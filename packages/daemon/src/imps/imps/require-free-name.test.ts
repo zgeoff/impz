@@ -76,9 +76,9 @@ test('it starts when no imp has the name of the API host', async () => {
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'dev' });
 
-  const started = await requireNoImpNamedLikeApiHost(ctx.db, ctx.https);
+  const outcome = await requireNoImpNamedLikeApiHost(ctx.db, ctx.https).then(() => 'started');
 
-  expect(started).toBeUndefined();
+  expect(outcome).toBe('started');
 });
 
 test('it starts when only an abandoned incoming move holds the name of the API host', async () => {
@@ -90,7 +90,7 @@ test('it starts when only an abandoned incoming move holds the name of the API h
     buildMockNewImp({ name: 'dash', imageId: image.id, moveState: 'receiving' }),
   );
 
-  const started = await requireNoImpNamedLikeApiHost(ctx.db, ctx.https);
+  const outcome = await requireNoImpNamedLikeApiHost(ctx.db, ctx.https).then(() => 'started');
 
-  expect(started).toBeUndefined();
+  expect(outcome).toBe('started');
 });
