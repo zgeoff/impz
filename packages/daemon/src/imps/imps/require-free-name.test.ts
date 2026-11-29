@@ -59,8 +59,14 @@ test('it refuses to start when an imp already has the name of the API host', asy
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'dash' });
 
-  await expect(requireNoImpNamedLikeApiHost(ctx.db, ctx.https)).rejects.toThrow(
-    'IMP_API_HOST dash.imp.example.com is the hostname of the imp dash; destroy that imp, or choose another host',
+  const failure = await requireNoImpNamedLikeApiHost(ctx.db, ctx.https).catch(
+    (error: unknown) => error,
+  );
+
+  expect(failure).toStrictEqual(
+    new Error(
+      'IMP_API_HOST dash.imp.example.com is the hostname of the imp dash; destroy that imp, or choose another host',
+    ),
   );
 });
 
@@ -70,7 +76,9 @@ test('it starts when no imp has the name of the API host', async () => {
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'dev' });
 
-  await expect(requireNoImpNamedLikeApiHost(ctx.db, ctx.https)).resolves.toBeUndefined();
+  const started = await requireNoImpNamedLikeApiHost(ctx.db, ctx.https);
+
+  expect(started).toBeUndefined();
 });
 
 test('it starts when only an abandoned incoming move holds the name of the API host', async () => {
@@ -82,5 +90,7 @@ test('it starts when only an abandoned incoming move holds the name of the API h
     buildMockNewImp({ name: 'dash', imageId: image.id, moveState: 'receiving' }),
   );
 
-  await expect(requireNoImpNamedLikeApiHost(ctx.db, ctx.https)).resolves.toBeUndefined();
+  const started = await requireNoImpNamedLikeApiHost(ctx.db, ctx.https);
+
+  expect(started).toBeUndefined();
 });

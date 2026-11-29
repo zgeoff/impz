@@ -907,9 +907,9 @@ test('#restoreBackup refuses a reserved name before it restores any imp of a bul
   await fresh.createTestImage('other');
   await fresh.db.updateTable('images').set({ name: 'base' }).execute();
 
-  const restoring = freshBackups.restoreBackup({ all: true });
+  const failure = await freshBackups.restoreBackup({ all: true }).catch((error: unknown) => error);
 
-  await expect(restoring).rejects.toMatchObject({
+  expect(failure).toMatchObject({
     code: 'BAD_REQUEST',
     message: 'imp name web is taken',
   });
