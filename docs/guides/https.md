@@ -5,7 +5,9 @@ API is at `https://imp.example.com`. Both answer on the tailnet only, except the
 [public](#public-imps). impd gets one wildcard certificate from Let's Encrypt with the ACME DNS-01
 challenge, renews it, and keeps the DNS records pointed at the host's tailnet IP. Without
 `IMP_DOMAIN`, nothing changes: the
-[per-port URLs](../architecture/network/ingress.md#the-wake-proxy) stay the only tailnet URLs.
+[per-port URLs](../architecture/network/ingress.md#the-wake-proxy) stay the only tailnet URLs. To
+keep the bare domain for something else, such as a tunnel, set `IMP_API_HOST` and serve the API on
+[its own host](#the-api-on-its-own-host).
 
 This is the recommended way to give imps names. Tailscale Services can give each imp a name instead
 ([per-imp names](./tailscale.md#per-imp-names)), but that needs an API credential that reaches every
@@ -134,8 +136,10 @@ connections.
   [wake proxy](../architecture/network/ingress.md#the-wake-proxy). The Host header must be exactly
   `<name>.<domain>` for an imp, or exactly `<domain>` for the API. Anything else, such as
   `a.b.<domain>`, gets a 404. The bare domain therefore never reaches an imp named after its first
-  label. The upstream request carries `x-forwarded-proto: https`. The dashboard's session cookie
-  goes to the API on the bare domain, and never to an imp.
+  label. The upstream request carries `x-forwarded-proto: https`. By default the dashboard's session
+  cookie goes to the API on the bare domain, and never to an imp.
+- With `IMP_API_HOST` set, the Host header for the API is exactly that host, and the bare domain
+  gets a 404.
 - **80** answers `308` with the same path on `https://`, for hosts under the domain only. It never
   wakes an imp.
 - One wildcard certificate covers every name, so SNI needs no choice.
@@ -158,6 +162,34 @@ own on a name, it logs a warning and updates only the first.
 **CAUTION:** Give impd a name of its own, such as `imp.example.com`. Do not use a zone apex such as
 `example.com` that already serves a website. impd refuses to replace the website's record, so HTTPS
 never starts. If you delete that record so that impd can write its own, the website goes offline.
+When the bare name must belong to another record, set `IMP_API_HOST`.
+
+### The API on its own host
+
+Set `IMP_API_HOST` to one label below `IMP_DOMAIN` when something else owns the bare domain, such as
+the [public MCP route](./mcp.md#turn-it-on) behind a tunnel at `https://imp.example.com`:
+
+```sh
+IMP_DOMAIN=imp.example.com
+IMP_API_HOST=dash.imp.example.com
+```
+
+impd then serves the API and the dashboard at `https://dash.imp.example.com`, and imps stay at
+`https://<name>.imp.example.com`. Any other value is a start error, because only a host one label
+below the domain is under the wildcard certificate.
+
+- impd sets the `dash.imp.example.com` and `*.imp.example.com` records, and never writes or reads
+  the record of `imp.example.com`. A record there, such as a tunnel's CNAME, is left alone.
+- impd answers a request for `imp.example.com` on the tailnet listener with a 404.
+- `impz login https://dash.imp.example.com` reaches the API, `https://dash.imp.example.com` opens
+  the dashboard, and `impz info` shows `dash.imp.example.com` on its `https` line.
+- No imp can take the name `dash`: a create, restore or move with that name fails, so the imp never
+  shares the API's host.
+- impd refuses to start while an imp named `dash` exists, because the imp would lose its hostname to
+  the API. Destroy that imp, or choose another host. An imp that cannot be created cannot be
+  generated either: a random `imp-xxxx` name skips the host's label.
+- A record that impd wrote on the bare domain before you set `IMP_API_HOST` stays. Delete it in
+  Cloudflare.
 
 ## Public imps
 

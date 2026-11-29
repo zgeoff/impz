@@ -30,6 +30,9 @@ const PassStatusSchema = z.object({
 const HttpsInfoSchema = z.object({
   domain: z.string(),
 
+  // absent from a daemon older than IMP_API_HOST; read it as the domain
+  apiHost: z.string().optional(),
+
   dnsToken: PassStatusSchema.nullable(),
 });
 

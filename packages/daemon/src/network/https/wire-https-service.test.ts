@@ -26,6 +26,7 @@ test('it says at start that DNS records and certificates wait for a DNS token fi
   const service = wireHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'file', path: tokenPath }, apiUrl: null },

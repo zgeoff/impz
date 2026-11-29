@@ -457,6 +457,9 @@
                   "domain": {
                     "type": "string"
                   },
+                  "apiHost": {
+                    "type": "string"
+                  },
                   "dnsToken": {
                     "anyOf": [
                       {

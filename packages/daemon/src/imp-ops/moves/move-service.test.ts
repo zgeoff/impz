@@ -3278,3 +3278,74 @@ test('it writes each move mark MOVE_TRANSITIONS holds, and no other, on both hos
     new Set(MOVE_TRANSITIONS.map(([from, to]) => `${String(from)} → ${String(to)}`)),
   );
 });
+
+test('it refuses a commit for a name that became the API host after the stream landed', async () => {
+  const ctx = await setupTest({
+    hook: (request, forward, hosts) => {
+      if (request.url.endsWith('/move/commit')) {
+        Object.assign(hosts.target.config, {
+          https: {
+            domain: 'imp.example.com',
+            apiHost: 'dev.imp.example.com',
+            httpsPort: 443,
+            public: null,
+          },
+        });
+      }
+
+      return forward();
+    },
+  });
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const status = await ctx.runMove('dev');
+  const target = await readImpByName(ctx.target.db, 'dev');
+
+  expect(status.error).toContain('imp name dev is taken');
+  expect(target?.moveState).not.toBeNull();
+  expect(ctx.commits).toStrictEqual([]);
+});
+
+test('it leaves a ticket unused when its name became the API host before the stream', async () => {
+  const used: (number | null)[] = [];
+
+  const ctx = await setupTest({
+    hook: async (request, forward, hosts) => {
+      if (request.headers.get(MOVE_PART_HEADER) !== '0') {
+        return forward();
+      }
+
+      Object.assign(hosts.target.config, {
+        https: {
+          domain: 'imp.example.com',
+          apiHost: 'dev.imp.example.com',
+          httpsPort: 443,
+          public: null,
+        },
+      });
+
+      const response = await forward();
+      const tickets = await listMoveTickets(hosts.target.db);
+
+      used.push(...tickets.map((ticket) => ticket.stream_used_at));
+
+      return response;
+    },
+  });
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const status = await ctx.runMove('dev');
+
+  expect(status.error).toContain('imp name dev is taken');
+  expect(used).toStrictEqual([null]);
+});

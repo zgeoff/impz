@@ -3,7 +3,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildErrorPage } from '../proxy/build-error-page';
 import type { ProxyListenOptions, ProxyRoute } from '../proxy/wake-proxy';
 import type { Certificate } from './acme/cert-store';
-import type { DomainRoute } from './parse-domain-host';
+import type { DomainNames, DomainRoute } from './parse-domain-host';
 import { parseDomainHost } from './parse-domain-host';
 
 export interface HttpsListeners {
@@ -38,6 +38,7 @@ export type ListenerScope =
 interface HttpsListenersOptions {
   readonly proxy: ProxyListen;
   readonly domain: string;
+  readonly apiHost: string;
 
   readonly httpsPort: number;
   readonly httpPort: number;
@@ -52,6 +53,7 @@ interface AddressListeners {
 
 export function createHttpsListeners(options: HttpsListenersOptions): HttpsListeners {
   const domain = options.domain;
+  const names = { domain, apiHost: options.apiHost };
   const ports = { https: options.httpsPort, http: options.httpPort };
 
   const byAddress = new Map<string, AddressListeners>();
@@ -65,14 +67,14 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
   const hint = scope.kind === 'public' ? 'No public imp here.' : `Use https://<imp>.${domain}/.`;
 
   const resolveRoute = async (request: Request): Promise<ProxyRoute> => {
-    const parsed = parseDomainHost(request.headers.get('host'), domain);
+    const parsed = parseDomainHost(request.headers.get('host'), names);
 
     if (parsed === null) {
       return { kind: 'none', hint };
     }
 
     if (scope.kind === 'tailnet') {
-      return parsed.kind === 'apex' ? { kind: 'api' } : parsed;
+      return parsed.kind === 'api' ? { kind: 'api' } : parsed;
     }
 
     const route = parsed.kind === 'imp' ? await scope.routeImp(parsed.name, request) : null;
@@ -81,7 +83,7 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
   };
 
   const checkRedirect = (request: Request): Promise<boolean> => {
-    const parsed = parseDomainHost(request.headers.get('host'), domain);
+    const parsed = parseDomainHost(request.headers.get('host'), names);
 
     if (parsed === null || scope.kind === 'tailnet') {
       return Promise.resolve(parsed !== null);
@@ -136,7 +138,7 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
     const isRedirected = await checkRedirect(request);
 
     return isRedirected
-      ? buildRedirect(request, domain, readRedirectPort(), hint)
+      ? buildRedirect(request, names, readRedirectPort(), hint)
       : buildErrorPage(404, hint);
   };
 
@@ -221,11 +223,11 @@ export function createHttpsListeners(options: HttpsListenersOptions): HttpsListe
 // the target is built from the parsed name, never from the raw Host header
 function buildRedirect(
   request: Request,
-  domain: string,
+  names: DomainNames,
   httpsPort: number,
   hint: string,
 ): Response {
-  const parsed = parseDomainHost(request.headers.get('host'), domain);
+  const parsed = parseDomainHost(request.headers.get('host'), names);
 
   if (parsed === null) {
     return buildErrorPage(404, hint);
@@ -238,11 +240,11 @@ function buildRedirect(
   return new Response(null, {
     status: 308,
     headers: {
-      location: `https://${buildHostname(parsed, domain)}${port}${url.pathname}${url.search}`,
+      location: `https://${buildHostname(parsed, names)}${port}${url.pathname}${url.search}`,
     },
   });
 }
 
-function buildHostname(route: DomainRoute, domain: string): string {
-  return route.kind === 'apex' ? domain : `${route.name}.${domain}`;
+function buildHostname(route: DomainRoute, names: DomainNames): string {
+  return route.kind === 'api' ? names.apiHost : `${route.name}.${names.domain}`;
 }

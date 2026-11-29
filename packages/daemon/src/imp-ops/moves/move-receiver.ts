@@ -93,7 +93,7 @@ export interface MoveReceiverDeps {
   readonly storageGate: Pick<StorageGate, 'join'>;
   readonly diskBudget: Pick<DiskBudget, 'requireRoom' | 'withRoom'>;
   readonly images: Pick<ImageService, 'withImagePublisher' | 'removeIdleRootfs' | 'resolveImage'>;
-  readonly imps: Pick<Imps, 'createImp' | 'destroyImp' | 'lockImpId'>;
+  readonly imps: Pick<Imps, 'createImp' | 'destroyImp' | 'lockImpId' | 'requireFreeName'>;
   readonly grants: Pick<ImpGrants, 'addGrant'>;
   readonly egress: Pick<EgressService, 'writeAnswers'>;
   readonly ranges: PeerRanges;
@@ -196,6 +196,9 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
     if (deps.now() > row.stream_by) {
       throw new MoveRequestError('GONE', 'the move ticket expired before its stream started');
     }
+
+    // an old ticket must stay unused when its name has since become the API host's
+    deps.imps.requireFreeName(row.name);
 
     const isClaimed = await claimMoveTicketStream(deps.db, row.id, deps.now());
 
@@ -312,6 +315,9 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
         throw new MoveRequestError('GONE', 'the commit window ended; reissue the ticket');
       }
 
+      // the setting may have turned on since the stream landed
+      deps.imps.requireFreeName(row.name);
+
       await writeCommit(imp, row);
 
       return { isCommitted: true };
@@ -355,6 +361,8 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
 
   return {
     issueTicket: async (name, bytes, warm) => {
+      deps.imps.requireFreeName(name);
+
       const taken = await readImpByName(deps.db, name);
 
       if (taken !== undefined) {

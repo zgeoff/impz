@@ -12,6 +12,7 @@ import { createBuilders } from '../imps/images/builders/create-builders';
 import { readSetfcapWarning } from '../imps/images/rootfs/assert-unpacked';
 import { createKernelOopsWatch } from '../imps/imps/kernel-oops-watch';
 import { removeUnusedDrives } from '../imps/imps/remove-unused-drives';
+import { requireNoImpNamedLikeApiHost } from '../imps/imps/require-free-name';
 import { createAuthorizedKeys } from '../imps/ssh/authorized-keys';
 import { createSecretFiles } from '../network/broker/secrets/secret-files';
 import { createDnsToken } from '../network/https/dns/dns-token';
@@ -132,6 +133,8 @@ async function startImpdParts(
   );
 
   plan.db = boundaries.db === undefined ? db : null;
+
+  await requireNoImpNamedLikeApiHost(db, config.https);
 
   const kernelOops = boundaries.imps?.kernelOops ?? createKernelOopsWatch();
 

@@ -66,7 +66,7 @@ interface ReceiveStreamDeps {
   readonly storageGate: Pick<StorageGate, 'join'>;
   readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
   readonly images: Pick<ImageService, 'withImagePublisher' | 'removeIdleRootfs' | 'resolveImage'>;
-  readonly imps: Pick<Imps, 'createImp' | 'destroyImp'>;
+  readonly imps: Pick<Imps, 'createImp' | 'destroyImp' | 'requireFreeName'>;
   readonly grants: Pick<ImpGrants, 'addGrant'>;
   readonly egress: Pick<EgressService, 'writeAnswers'>;
   readonly readIdentity: () => HostIdentity;
@@ -101,6 +101,8 @@ export async function readMoveStream(
   const headerAt = deps.now();
 
   requireTicketedName(row.name, header.imp.name);
+
+  deps.imps.requireFreeName(header.imp.name);
 
   if ((await readImpById(deps.db, header.imp.id)) !== undefined) {
     throw new MoveRequestError('CONFLICT', `this host has an imp with id ${header.imp.id}`);

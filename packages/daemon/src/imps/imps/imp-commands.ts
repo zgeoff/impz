@@ -29,6 +29,7 @@ import { toLockedImp } from './imp-lock';
 import type { ImpLock, LockedImp } from './imp-lock';
 import type { ImpPresenter, ImpUrls } from './imp-presenter';
 import type { ImpVmOps } from './imp-vm-ops';
+import { requireFreeName } from './require-free-name';
 import { resolveCpuSettings } from './resolve-cpu-settings';
 
 interface CreateImpInput {
@@ -80,6 +81,9 @@ interface ImpUpdate {
 
 export interface ImpCommands {
   readonly createImp: (input: CreateImpInput) => Promise<Imp>;
+
+  // refuses a name that clashes with the API host, before anything is written
+  readonly requireFreeName: (name: string) => void;
   readonly listImps: () => Promise<Imp[]>;
   readonly readImp: (name: string) => Promise<Imp>;
   readonly listImpRecords: () => Promise<ImpRecord[]>;
@@ -148,9 +152,14 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
   };
 
   return {
+    requireFreeName: (name) => {
+      requireFreeName(context.config.https, name);
+    },
     createImp: async (input) => {
       const received = performance.now();
       const image = input.image;
+
+      requireFreeName(context.config.https, input.name);
 
       if (input.policy !== undefined) {
         context.egress.requirePolicy(input.policy);

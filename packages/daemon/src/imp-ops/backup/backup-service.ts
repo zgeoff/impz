@@ -82,7 +82,7 @@ export interface BackupServiceDeps {
   readonly dataDir: string;
   readonly backup: BackupConfig;
   readonly db: ImpDatabase;
-  readonly imps: Pick<Imps, 'createImp' | 'destroyImp' | 'tryLockImpId'>;
+  readonly imps: Pick<Imps, 'createImp' | 'destroyImp' | 'tryLockImpId' | 'requireFreeName'>;
   readonly grants: Pick<ImpGrants, 'addGrant'>;
   readonly tokens: Pick<TokenStore, 'createRestored'>;
   readonly networks: Pick<NetworkService, 'writeMissingNetworks' | 'removeEmptyNetworks'>;

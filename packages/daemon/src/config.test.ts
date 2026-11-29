@@ -429,6 +429,7 @@ test('it reads the HTTPS settings when IMP_DOMAIN is set', () => {
 
   expect(config.https).toStrictEqual({
     domain: 'imp.example.com',
+    apiHost: 'imp.example.com',
     httpsPort: 443,
     httpPort: 80,
     dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -596,6 +597,50 @@ test.each([
 
 test('it leaves HTTPS off without IMP_DOMAIN, whatever else is set', () => {
   expect(loadConfig({ IMP_DNS_PROVIDER: 'cloudflare' }).https).toBeNull();
+});
+
+test('it serves the API on its own host when IMP_API_HOST is one label below the domain', () => {
+  const https = loadConfig({
+    IMP_DOMAIN: 'imp.example.com',
+    IMP_API_HOST: 'Dash.imp.example.com.',
+    IMP_DNS_PROVIDER: 'cloudflare',
+    IMP_DNS_API_TOKEN: 'cf-token',
+  }).https;
+
+  expect(https).toMatchObject({ domain: 'imp.example.com', apiHost: 'dash.imp.example.com' });
+});
+
+test.each([
+  ['imp.example.com', 'the domain itself'],
+  ['a.dash.imp.example.com', 'two labels below the domain'],
+  ['dash.other.example.com', 'a host under another domain'],
+  ['dashimp.example.com', 'a host that only ends with the domain'],
+])('it refuses IMP_API_HOST %s, %s', (apiHost) => {
+  expect(() =>
+    loadConfig({
+      IMP_DOMAIN: 'imp.example.com',
+      IMP_API_HOST: apiHost,
+      IMP_DNS_PROVIDER: 'cloudflare',
+      IMP_DNS_API_TOKEN: 'cf-token',
+    }),
+  ).toThrow('IMP_API_HOST');
+});
+
+test('it refuses IMP_API_HOST without IMP_DOMAIN', () => {
+  expect(() => loadConfig({ IMP_API_HOST: 'dash.imp.example.com' })).toThrow(
+    'IMP_API_HOST needs IMP_DOMAIN',
+  );
+});
+
+test('it refuses an IMP_API_HOST that is no domain name', () => {
+  expect(() =>
+    loadConfig({
+      IMP_DOMAIN: 'imp.example.com',
+      IMP_API_HOST: 'dash_.imp.example.com',
+      IMP_DNS_PROVIDER: 'cloudflare',
+      IMP_DNS_API_TOKEN: 'cf-token',
+    }),
+  ).toThrow('IMP_API_HOST must be a domain name');
 });
 
 test('it refuses a domain without a DNS provider', () => {

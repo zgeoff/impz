@@ -45,6 +45,7 @@ test('it listens on nothing before the first certificate', async () => {
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: { kind: 'tailnet' },
@@ -62,6 +63,7 @@ test('it sends the bare domain to the API over https', async () => {
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: { kind: 'tailnet' },
@@ -100,6 +102,7 @@ test('it takes one label in front of the domain as an imp, even one named like t
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: { kind: 'tailnet' },
@@ -130,6 +133,7 @@ test('it answers two labels in front of the domain with a 404 that says how', as
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: { kind: 'tailnet' },
@@ -160,6 +164,7 @@ test('it answers another domain with a 404', async () => {
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: { kind: 'tailnet' },
@@ -186,6 +191,7 @@ test('it hands the dashboard session to the API on the bare domain', async () =>
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: { kind: 'tailnet' },
@@ -229,6 +235,7 @@ test('it never hands the dashboard session to an imp', async () => {
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: { kind: 'tailnet' },
@@ -275,6 +282,7 @@ test('it redirects plain http on the domain to https on its port', async () => {
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: { kind: 'tailnet' },
@@ -307,6 +315,7 @@ test('it answers plain http for another domain with a 404', async () => {
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: { kind: 'tailnet' },
@@ -335,6 +344,7 @@ test('it wakes no imp for plain http on the domain', async () => {
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: { kind: 'tailnet' },
@@ -369,6 +379,7 @@ test('it serves the first certificate to a new connection', async () => {
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: { kind: 'tailnet' },
@@ -408,6 +419,7 @@ test('it serves a new certificate to every new connection once it is set', async
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: { kind: 'tailnet' },
@@ -459,6 +471,7 @@ test('it keeps an open WebSocket up across a new certificate', async () => {
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: { kind: 'tailnet' },
@@ -507,6 +520,7 @@ test('it stops serving an address that goes away', async () => {
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: { kind: 'tailnet' },
@@ -551,6 +565,7 @@ test('it logs an address it cannot bind once', async () => {
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: squatter.port ?? 0,
     httpPort: 0,
     scope: { kind: 'tailnet' },
@@ -586,6 +601,7 @@ test('it binds an address it could not bind once the port is free, and says so',
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: port,
     httpPort: 0,
     scope: { kind: 'tailnet' },
@@ -615,6 +631,7 @@ test.each([['web.imp.test'], ['WEB.imp.test.'], ['web.imp.test:443']])(
     const listeners = createHttpsListeners({
       proxy: ctx.proxy,
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
@@ -649,6 +666,7 @@ test('it answers an imp that does not exist on the public listener with the same
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
@@ -679,6 +697,7 @@ test('it answers the bare domain on the public listener with the 404 for no imp'
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
@@ -711,6 +730,7 @@ test('it answers plain http for a tailnet-only imp on the public listener with a
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
@@ -742,6 +762,7 @@ test('it wakes no tailnet-only imp for a request on the public listener', async 
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
@@ -778,6 +799,7 @@ test('it serves a public imp without auth on the public listener', async () => {
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
@@ -825,6 +847,7 @@ test('it redirects plain http for a public imp to port 443', async () => {
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
@@ -869,6 +892,7 @@ test.each([
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
@@ -907,6 +931,7 @@ test('it wakes no token imp for a request without its token', async () => {
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
@@ -950,6 +975,7 @@ test('it serves a token imp given its token, without passing the token on', asyn
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
@@ -1006,6 +1032,7 @@ test.each([
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
@@ -1047,6 +1074,7 @@ test('it serves a basic auth imp given its user and password, without passing th
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
@@ -1103,6 +1131,7 @@ test('it takes no open slot and no wake for plain http on the public listener', 
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: createPublicScope((name) => readPublicImp(ctx.db, name), limits),
@@ -1149,6 +1178,7 @@ test('it answers a WebSocket upgrade without the token with a 401', async () => 
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
@@ -1201,6 +1231,7 @@ test('it replaces a public client’s forwarding headers with its own', async ()
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
@@ -1255,6 +1286,7 @@ test('it names neither the imp’s port nor the error on the public listener whe
   const listeners = createHttpsListeners({
     proxy: ctx.proxy,
     domain: 'imp.test',
+    apiHost: 'imp.test',
     httpsPort: 0,
     httpPort: 0,
     scope: createPublicScope((name) => readPublicImp(ctx.db, name), createPublicLimits()),
@@ -1284,4 +1316,90 @@ test('it names neither the imp’s port nor the error on the public listener whe
   expect(response.status).toBe(502);
   expect(page).toInclude('This site did not answer.');
   expect(page).not.toInclude('port 1');
+});
+
+test('it sends the API host to the API when the API has its own host', async () => {
+  const ctx = await setupTest();
+
+  const listeners = createHttpsListeners({
+    proxy: ctx.proxy,
+    domain: 'imp.test',
+    apiHost: 'dash.imp.test',
+    httpsPort: 0,
+    httpPort: 0,
+    scope: { kind: 'tailnet' },
+  });
+
+  ctx.stack.defer(() => listeners.stop());
+  listeners.setAddresses(['127.0.0.1']);
+
+  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
+
+  listeners.setCertificate(certificate);
+
+  const response = await fetch(`https://127.0.0.1:${String(listeners.readPorts().https)}/health`, {
+    headers: { host: 'dash.imp.test' },
+    tls: { rejectUnauthorized: false },
+  });
+
+  const body: unknown = await response.json();
+
+  expect(body).toMatchObject({ path: '/health', host: 'dash.imp.test' });
+});
+
+test('it answers the bare domain with a 404 when the API has its own host', async () => {
+  const ctx = await setupTest();
+
+  const listeners = createHttpsListeners({
+    proxy: ctx.proxy,
+    domain: 'imp.test',
+    apiHost: 'dash.imp.test',
+    httpsPort: 0,
+    httpPort: 0,
+    scope: { kind: 'tailnet' },
+  });
+
+  ctx.stack.defer(() => listeners.stop());
+  listeners.setAddresses(['127.0.0.1']);
+
+  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
+
+  listeners.setCertificate(certificate);
+
+  const response = await fetch(`https://127.0.0.1:${String(listeners.readPorts().https)}/`, {
+    headers: { host: 'imp.test' },
+    tls: { rejectUnauthorized: false },
+  });
+
+  expect(response.status).toBe(404);
+});
+
+test('it redirects plain http on the API host to https on the API host', async () => {
+  const ctx = await setupTest();
+
+  const listeners = createHttpsListeners({
+    proxy: ctx.proxy,
+    domain: 'imp.test',
+    apiHost: 'dash.imp.test',
+    httpsPort: 0,
+    httpPort: 0,
+    scope: { kind: 'tailnet' },
+  });
+
+  ctx.stack.defer(() => listeners.stop());
+  listeners.setAddresses(['127.0.0.1']);
+
+  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
+
+  listeners.setCertificate(certificate);
+
+  const ports = listeners.readPorts();
+
+  const response = await fetch(`http://127.0.0.1:${String(ports.http)}/ui/`, {
+    headers: { host: 'dash.imp.test' },
+    redirect: 'manual',
+  });
+
+  expect(response.status).toBe(308);
+  expect(response.headers.get('location')).toBe(`https://dash.imp.test:${String(ports.https)}/ui/`);
 });
