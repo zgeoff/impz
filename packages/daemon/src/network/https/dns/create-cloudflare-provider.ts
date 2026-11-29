@@ -184,7 +184,7 @@ export function createCloudflareProvider(options: CloudflareOptions): DnsProvide
 
       if (foreign !== undefined) {
         throw new Error(
-          `Cloudflare: ${fqdn} already has a record impd did not make (${foreign.type ?? ''} ${foreign.content}); remove it; to serve the API on a name of its own, set IMP_API_HOST`,
+          `Cloudflare: ${fqdn} already has a record impd did not make (${foreign.type ?? ''} ${foreign.content}); remove it; when it is the bare IMP_DOMAIN, set IMP_API_HOST to put the API on a name of its own`,
         );
       }
 

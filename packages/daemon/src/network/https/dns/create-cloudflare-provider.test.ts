@@ -247,7 +247,7 @@ test('it never replaces an address record it did not make, and names it', async 
 
   expect(setting).rejects.toThrowWithMessage(
     Error,
-    'Cloudflare: example.com already has a record impd did not make (A 203.0.113.5); remove it; to serve the API on a name of its own, set IMP_API_HOST',
+    'Cloudflare: example.com already has a record impd did not make (A 203.0.113.5); remove it; when it is the bare IMP_DOMAIN, set IMP_API_HOST to put the API on a name of its own',
   );
 
   expect(api.records.findFirst((query) => query.where({ id: 'web' }))?.content).toBe('203.0.113.5');

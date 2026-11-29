@@ -1,5 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { createImp } from '../../platform/db/list-imps';
+import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { requireFreeName, requireNoImpNamedLikeApiHost } from './require-free-name';
 
 function setupTest() {
@@ -67,6 +69,18 @@ test('it starts when no imp has the name of the API host', async () => {
 
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'dev' });
+
+  await expect(requireNoImpNamedLikeApiHost(ctx.db, ctx.https)).resolves.toBeUndefined();
+});
+
+test('it starts when only an abandoned incoming move holds the name of the API host', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dash', imageId: image.id, moveState: 'receiving' }),
+  );
 
   await expect(requireNoImpNamedLikeApiHost(ctx.db, ctx.https)).resolves.toBeUndefined();
 });
