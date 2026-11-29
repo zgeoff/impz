@@ -160,18 +160,19 @@ passes restic those, never the rest of its environment.
 With `IMP_DOMAIN` set, impd serves every imp at `https://<name>.<domain>` on the tailnet
 ([HTTPS](./https.md)). Without it, impd ignores the rest of these.
 
-| Variable                 | Default        | Meaning                                                                                                                                                             |
-| ------------------------ | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `IMP_DOMAIN`             | none           | The domain: imps at `<name>.<domain>`, impd's API at `<domain>`.                                                                                                    |
-| `IMP_DNS_PROVIDER`       | none           | `cloudflare`, or `challtestsrv` with `IMP_E2E=1` in tests. Needed with `IMP_DOMAIN`.                                                                                |
-| `IMP_DNS_API_TOKEN`      | none           | The provider's API token; a secret ([HTTPS](./https.md#set-it-up)). Cloudflare needs it or `IMP_DNS_API_TOKEN_FILE`.                                                |
-| `IMP_DNS_API_TOKEN_FILE` | none           | A file that holds the token, read at each API call, so a new token works without a restart ([HTTPS](./https.md#the-token-in-a-file)). Not with `IMP_DNS_API_TOKEN`. |
-| `IMP_DNS_API_URL`        | the provider's | The provider's API, https unless on loopback. Needed for `challtestsrv`: its management URL.                                                                        |
-| `IMP_ACME_DIRECTORY`     | Let's Encrypt  | The ACME directory URL. Staging is `https://acme-staging-v02.api.letsencrypt.org/directory`.                                                                        |
-| `IMP_ACME_EMAIL`         | none           | The contact on the ACME account.                                                                                                                                    |
-| `IMP_ACME_CA_FILE`       | none           | A PEM file the ACME server's own TLS chains to, for a test CA such as Pebble.                                                                                       |
-| `IMP_HTTPS_PORT`         | `443`          | The HTTPS port on the tailnet IP and loopback.                                                                                                                      |
-| `IMP_HTTP_PORT`          | `80`           | The port that redirects to HTTPS.                                                                                                                                   |
+| Variable                 | Default        | Meaning                                                                                                                                                                              |
+| ------------------------ | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `IMP_DOMAIN`             | none           | The domain: imps at `<name>.<domain>`, impd's API at `<domain>`.                                                                                                                     |
+| `IMP_API_HOST`           | `IMP_DOMAIN`   | The host for impd's API and dashboard, one label below `IMP_DOMAIN`, such as `dash.<domain>` ([HTTPS](./https.md#the-api-on-its-own-host)). Unset, they answer on the domain itself. |
+| `IMP_DNS_PROVIDER`       | none           | `cloudflare`, or `challtestsrv` with `IMP_E2E=1` in tests. Needed with `IMP_DOMAIN`.                                                                                                 |
+| `IMP_DNS_API_TOKEN`      | none           | The provider's API token; a secret ([HTTPS](./https.md#set-it-up)). Cloudflare needs it or `IMP_DNS_API_TOKEN_FILE`.                                                                 |
+| `IMP_DNS_API_TOKEN_FILE` | none           | A file that holds the token, read at each API call, so a new token works without a restart ([HTTPS](./https.md#the-token-in-a-file)). Not with `IMP_DNS_API_TOKEN`.                  |
+| `IMP_DNS_API_URL`        | the provider's | The provider's API, https unless on loopback. Needed for `challtestsrv`: its management URL.                                                                                         |
+| `IMP_ACME_DIRECTORY`     | Let's Encrypt  | The ACME directory URL. Staging is `https://acme-staging-v02.api.letsencrypt.org/directory`.                                                                                         |
+| `IMP_ACME_EMAIL`         | none           | The contact on the ACME account.                                                                                                                                                     |
+| `IMP_ACME_CA_FILE`       | none           | A PEM file the ACME server's own TLS chains to, for a test CA such as Pebble.                                                                                                        |
+| `IMP_HTTPS_PORT`         | `443`          | The HTTPS port on the tailnet IP and loopback.                                                                                                                                       |
+| `IMP_HTTP_PORT`          | `80`           | The port that redirects to HTTPS.                                                                                                                                                    |
 
 [Public imps](./https.md#public-imps) need `IMP_DOMAIN` too. Without `IMP_PUBLIC_IP`, every imp is
 tailnet-only and `impz expose` fails.
@@ -323,17 +324,17 @@ impd tuning passes through an allowlist. When set on your machine, `dev.sh` pass
 `IMP_WARM_CAP_MIB`, `IMP_SSH_AUTHORIZED_KEYS`, `IMP_STORAGE_BACKEND`, `IMP_ZFS_ROOT`,
 `IMP_ZFS_ALLOW_UIOMOVE_BUG`, `IMP_SUBNET6`, `IMP_JAILER`, `IMP_JAILER_BIN`, `IMP_PEER_URL`,
 `IMP_MOVE_TEST_CIDR`, `IMP_BUILD_TEST_REGISTRY` and `IMP_HOST_ADDRESSES` to impd, the `IMP_BACKUP_*`
-variables, and the HTTPS settings except the token: `IMP_DOMAIN`, `IMP_DNS_PROVIDER`,
-`IMP_DNS_API_URL`, `IMP_ACME_DIRECTORY`, `IMP_ACME_EMAIL`, `IMP_HTTPS_PORT`, `IMP_HTTP_PORT`,
-`IMP_PUBLIC_IP`, `IMP_PUBLIC_HTTPS_PORT`, `IMP_PUBLIC_HTTP_PORT`, and `IMP_ACME_CA_FILE` and
-`IMP_BUILD_TEST_REGISTRY_CA` as paths under the repo. `IMP_E2E=1` lets impd use the `challtestsrv`
-DNS provider. With `IMP_BUILD_TEST_REGISTRY` set, the container resolves the registry's name to the
-address your machine resolves it to. With `IMP_TAILNET_NAMES=1`, `dev.sh` writes the OAuth client
-from 1Password into the data directory and sets `IMP_TAILNET_OAUTH_FILE`. `IMP_DEV_NETWORK` puts the
-container on that Docker network. `IMP_DEV_BACKUP_ENV_FILE` names a Docker env file with the
-repository's `AWS_*` keys, so the keys in your own shell never reach the container. Other impd
-variables keep their defaults in the dev container. A ZFS dev instance needs the zfs module on the
-machine; `scripts/zfs-host-test.sh` runs one on a throwaway pool.
+variables, and the HTTPS settings except the token: `IMP_DOMAIN`, `IMP_API_HOST`,
+`IMP_DNS_PROVIDER`, `IMP_DNS_API_URL`, `IMP_ACME_DIRECTORY`, `IMP_ACME_EMAIL`, `IMP_HTTPS_PORT`,
+`IMP_HTTP_PORT`, `IMP_PUBLIC_IP`, `IMP_PUBLIC_HTTPS_PORT`, `IMP_PUBLIC_HTTP_PORT`, and
+`IMP_ACME_CA_FILE` and `IMP_BUILD_TEST_REGISTRY_CA` as paths under the repo. `IMP_E2E=1` lets impd
+use the `challtestsrv` DNS provider. With `IMP_BUILD_TEST_REGISTRY` set, the container resolves the
+registry's name to the address your machine resolves it to. With `IMP_TAILNET_NAMES=1`, `dev.sh`
+writes the OAuth client from 1Password into the data directory and sets `IMP_TAILNET_OAUTH_FILE`.
+`IMP_DEV_NETWORK` puts the container on that Docker network. `IMP_DEV_BACKUP_ENV_FILE` names a
+Docker env file with the repository's `AWS_*` keys, so the keys in your own shell never reach the
+container. Other impd variables keep their defaults in the dev container. A ZFS dev instance needs
+the zfs module on the machine; `scripts/zfs-host-test.sh` runs one on a throwaway pool.
 
 ## CLI
 

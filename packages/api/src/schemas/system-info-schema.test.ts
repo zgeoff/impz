@@ -54,6 +54,7 @@ test('it accepts the system info of a host with every part turned on', () => {
     },
     https: {
       domain: 'imps.example.com',
+      apiHost: 'imps.example.com',
       dnsToken: {
         isOk: false,
         error: 'cannot read /etc/imp/dns-token',
@@ -1546,6 +1547,7 @@ test('it rejects a DNS token read time that is not a date', () => {
     },
     https: {
       domain: 'imps.example.com',
+      apiHost: 'imps.example.com',
       dnsToken: { isOk: true, error: null, at: '2026-01-02T03:04:05.000Z' },
     },
   });

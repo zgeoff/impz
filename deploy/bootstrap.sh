@@ -1621,6 +1621,9 @@ IMP_TAILSCALE_HOSTNAME=imp
 # instead, not both; impd reads the file at each use, so a new token needs
 # no restart. The container sees /etc/imp read-only.
 IMP_DOMAIN=
+# To leave the bare domain to another record, such as a tunnel, serve the API
+# and the dashboard one label below it instead: IMP_API_HOST=dash.<IMP_DOMAIN>.
+# IMP_API_HOST=
 IMP_DNS_PROVIDER=cloudflare
 IMP_DNS_API_TOKEN=
 # IMP_DNS_API_TOKEN_FILE=/etc/imp/dns-api-token

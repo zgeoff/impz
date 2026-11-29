@@ -507,6 +507,60 @@ test('it reports the https URL when impd has a domain', async () => {
   expect(urls.https).toBe('https://box.imp.example.com');
 });
 
+test('it refuses an imp named like the API host’s first label', async () => {
+  updateEnv('IMP_DOMAIN', 'imp.example.com');
+  updateEnv('IMP_API_HOST', 'dash.imp.example.com');
+  updateEnv('IMP_DNS_PROVIDER', 'cloudflare');
+  updateEnv('IMP_DNS_API_TOKEN', 'unused');
+
+  const ctx = await setupTest({
+    cgroups: buildStubCpuCgroups().cgroups,
+  });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'ubuntu', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
+  );
+
+  expect(ctx.client.imps.create({ name: 'dash' })).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message: expect.toInclude("dash.imp.example.com serves impd's API and dashboard"),
+  });
+});
+
+test('it reports the API host in system.info and keeps imp URLs on the domain', async () => {
+  updateEnv('IMP_DOMAIN', 'imp.example.com');
+  updateEnv('IMP_API_HOST', 'dash.imp.example.com');
+  updateEnv('IMP_DNS_PROVIDER', 'cloudflare');
+  updateEnv('IMP_DNS_API_TOKEN', 'unused');
+
+  const ctx = await setupTest({
+    cgroups: buildStubCpuCgroups().cgroups,
+  });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'ubuntu', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
+  );
+
+  await ctx.client.imps.create({ name: 'box' });
+
+  const urls = await ctx.client.imps.url({ name: 'box' });
+  const info = await ctx.client.system.info();
+
+  expect(urls.https).toBe('https://box.imp.example.com');
+
+  expect(info.https).toStrictEqual({
+    domain: 'imp.example.com',
+    apiHost: 'dash.imp.example.com',
+    dnsToken: null,
+  });
+});
+
 test('it names a missing DNS token file as an error in system.info, and still answers', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'imp-dns-token-'));
 
@@ -523,6 +577,7 @@ test('it names a missing DNS token file as an error in system.info, and still an
 
   expect(info.https).toStrictEqual({
     domain: 'imp.example.com',
+    apiHost: 'imp.example.com',
     dnsToken: {
       isOk: false,
       error: `cannot read the DNS API token from ${join(directory, 'dns-api-token')}: ENOENT`,
@@ -672,7 +727,11 @@ test('it counts exposed imps in system.info, with no token check for a token fro
     records: { at: expect.toBeValidDate(), isOk: true, error: null },
   });
 
-  expect(info.https).toStrictEqual({ domain: 'imp.example.com', dnsToken: null });
+  expect(info.https).toStrictEqual({
+    domain: 'imp.example.com',
+    apiHost: 'imp.example.com',
+    dnsToken: null,
+  });
 });
 
 test('it keeps only a hash of an exposed imp’s credential', async () => {

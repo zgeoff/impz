@@ -66,6 +66,7 @@ interface HttpsServiceDeps {
 export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
   const config = deps.config;
   const domain = config.domain;
+  const apiHost = config.apiHost;
 
   const certs = createCertManager({
     domain,
@@ -77,6 +78,7 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
   const listeners = createHttpsListeners({
     proxy: deps.proxy,
     domain,
+    apiHost,
     httpsPort: config.httpsPort,
     httpPort: config.httpPort,
     scope: { kind: 'tailnet' },
@@ -90,6 +92,7 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
       : createHttpsListeners({
           proxy: deps.proxy,
           domain,
+          apiHost,
           httpsPort: publicConfig.httpsPort,
           httpPort: publicConfig.httpPort,
           scope: createPublicScope(deps.readPublicImpByName, createPublicLimits(deps.now)),
@@ -131,15 +134,19 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
   // stayed offline
   const setRecords = async (ip: string): Promise<void> => {
     try {
-      await deps.dns.setA(domain, ip);
+      await deps.dns.setA(apiHost, ip);
       await deps.dns.setA(`*.${domain}`, ip);
 
       state.recordsIp = ip;
       state.recordsError = null;
 
-      getImpdLogger('https').info('{domain} and *.{domain} point at {ip}', { domain, ip });
+      getImpdLogger('https').info('{apiHost} and *.{domain} point at {ip}', {
+        apiHost,
+        domain,
+        ip,
+      });
     } catch (error) {
-      const message = `cannot point ${domain} at ${ip}: ${getErrorMessage(error)}`;
+      const message = `cannot point ${apiHost} at ${ip}: ${getErrorMessage(error)}`;
 
       if (message !== state.recordsError) {
         state.recordsError = message;

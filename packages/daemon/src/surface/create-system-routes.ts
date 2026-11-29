@@ -142,16 +142,17 @@ function readPublicInfo(
 }
 
 async function readHttpsInfo(deps: RouterDeps): Promise<SystemInfo['https']> {
-  const domain = deps.config.https?.domain;
+  const https = deps.config.https;
 
-  if (domain === undefined) {
+  if (https === null) {
     return null;
   }
 
   const token = deps.checkDnsToken === null ? null : await deps.checkDnsToken();
 
   return {
-    domain,
+    domain: https.domain,
+    apiHost: https.apiHost,
     dnsToken:
       token === null ? null : { isOk: token.isOk, error: token.error, at: new Date(token.at) },
   };

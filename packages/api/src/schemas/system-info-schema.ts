@@ -29,6 +29,7 @@ const PassStatusSchema = z.object({
 
 const HttpsInfoSchema = z.object({
   domain: z.string(),
+  apiHost: z.string(),
 
   dnsToken: PassStatusSchema.nullable(),
 });

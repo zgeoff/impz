@@ -5,18 +5,22 @@ import type { DnsTokenSource } from './dns/dns-token';
 
 const LETS_ENCRYPT_DIRECTORY = 'https://acme-v02.api.letsencrypt.org/directory';
 
-const DomainSchema = z
-  .string()
-  .transform((value) => value.toLowerCase().replace(/\.$/u, ''))
-  .pipe(
-    z
-      .string()
-      .regex(
-        /^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/u,
-        'IMP_DOMAIN must be a domain name such as imp.example.com',
-      ),
-  );
+function buildDomainSchema(setting: string, example: string) {
+  return z
+    .string()
+    .transform((value) => value.toLowerCase().replace(/\.$/u, ''))
+    .pipe(
+      z
+        .string()
+        .regex(
+          /^(?:[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?\.)+[a-z\d](?:[a-z\d-]{0,61}[a-z\d])?$/u,
+          `${setting} must be a domain name such as ${example}`,
+        ),
+    );
+}
 
+const DomainSchema = buildDomainSchema('IMP_DOMAIN', 'imp.example.com');
+const ApiHostSchema = buildDomainSchema('IMP_API_HOST', 'dash.imp.example.com');
 const PortSchema = z.coerce.number().pipe(z.int().min(1).max(65_535));
 const DNS_PROVIDERS = ['cloudflare', 'challtestsrv'] as const;
 
@@ -24,6 +28,7 @@ type DnsProviderKind = (typeof DNS_PROVIDERS)[number];
 
 export const HttpsEnvSchema = z.object({
   IMP_DOMAIN: DomainSchema.optional(),
+  IMP_API_HOST: ApiHostSchema.optional(),
   IMP_HTTPS_PORT: PortSchema.default(443),
   IMP_HTTP_PORT: PortSchema.default(80),
   IMP_DNS_PROVIDER: z.enum(DNS_PROVIDERS).optional(),
@@ -58,6 +63,9 @@ interface PublicConfig {
 
 export interface HttpsConfig {
   readonly domain: string;
+
+  // the host that serves the API and the dashboard: the domain, or one label below it
+  readonly apiHost: string;
   readonly httpsPort: number;
   readonly httpPort: number;
   readonly dns: DnsConfig;
@@ -75,6 +83,10 @@ export function readHttpsConfig(env: z.infer<typeof HttpsEnvSchema>): HttpsConfi
   }
 
   if (env.IMP_DOMAIN === undefined) {
+    if (env.IMP_API_HOST !== undefined) {
+      throw new Error('IMP_API_HOST needs IMP_DOMAIN: it is one label below it');
+    }
+
     if (env.IMP_PUBLIC_IP !== undefined) {
       throw new Error('IMP_PUBLIC_IP needs IMP_DOMAIN: public imps are served on it');
     }
@@ -85,6 +97,12 @@ export function readHttpsConfig(env: z.infer<typeof HttpsEnvSchema>): HttpsConfi
   if (env.IMP_DNS_PROVIDER === undefined) {
     throw new Error(
       `IMP_DOMAIN needs IMP_DNS_PROVIDER (${DNS_PROVIDERS.join(' or ')}) for its certificate`,
+    );
+  }
+
+  if (env.IMP_API_HOST !== undefined && !isOneLabelBelow(env.IMP_API_HOST, env.IMP_DOMAIN)) {
+    throw new Error(
+      `IMP_API_HOST ${env.IMP_API_HOST} must be one label below IMP_DOMAIN, such as dash.${env.IMP_DOMAIN}, so the wildcard certificate covers it`,
     );
   }
 
@@ -114,6 +132,7 @@ export function readHttpsConfig(env: z.infer<typeof HttpsEnvSchema>): HttpsConfi
 
   return {
     domain: env.IMP_DOMAIN,
+    apiHost: env.IMP_API_HOST ?? env.IMP_DOMAIN,
     httpsPort: env.IMP_HTTPS_PORT,
     httpPort: env.IMP_HTTP_PORT,
     dns: {
@@ -133,6 +152,10 @@ export function readHttpsConfig(env: z.infer<typeof HttpsEnvSchema>): HttpsConfi
             httpPort: env.IMP_PUBLIC_HTTP_PORT,
           },
   };
+}
+
+function isOneLabelBelow(host: string, domain: string): boolean {
+  return host.endsWith(`.${domain}`) && !host.slice(0, -(domain.length + 1)).includes('.');
 }
 
 const isUnreachable = buildRangeMatcher([
