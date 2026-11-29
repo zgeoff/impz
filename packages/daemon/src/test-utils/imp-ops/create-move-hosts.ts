@@ -18,7 +18,7 @@ const SOURCE_URL = 'http://100.100.0.1:7070';
 const TARGET_PEER = '100.100.0.2';
 
 interface MoveHookHosts {
-  readonly target: Readonly<Pick<TestImpd, 'advance'>>;
+  readonly target: Readonly<Pick<TestImpd, 'advance' | 'config' | 'db'>>;
   readonly sourceApp: Readonly<Pick<TestImpd, 'client'>>;
 }
 

@@ -197,6 +197,9 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
       throw new MoveRequestError('GONE', 'the move ticket expired before its stream started');
     }
 
+    // an old ticket must stay unused when its name has since become the API host's
+    deps.imps.requireFreeName(row.name);
+
     const isClaimed = await claimMoveTicketStream(deps.db, row.id, deps.now());
 
     if (!isClaimed) {
@@ -311,6 +314,9 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
       if (row.commit_until !== null && deps.now() > row.commit_until) {
         throw new MoveRequestError('GONE', 'the commit window ended; reissue the ticket');
       }
+
+      // the setting may have turned on since the stream landed
+      deps.imps.requireFreeName(row.name);
 
       await writeCommit(imp, row);
 
