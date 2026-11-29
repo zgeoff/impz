@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.12.0](https://github.com/zgeoff/impz/compare/v7.11.0...v7.12.0) (2026-11-29)
+
+
+### Features
+
+* **daemon:** serve the api on its own host under the domain ([#1171](https://github.com/zgeoff/impz/issues/1171)) ([42ee763](https://github.com/zgeoff/impz/commit/42ee7633f3d2d09b44e2c473d20db6b74e92deab))
+
 ## [7.11.0](https://github.com/zgeoff/impz/compare/v7.10.0...v7.11.0) (2026-11-28)
 
 ### Features
