@@ -158,7 +158,8 @@ passes restic those, never the rest of its environment.
 ### HTTPS
 
 With `IMP_DOMAIN` set, impd serves every imp at `https://<name>.<domain>` on the tailnet
-([HTTPS](./https.md)). Without it, impd ignores the rest of these.
+([HTTPS](./https.md)). Without it, impd ignores the rest of these, and refuses to start when
+`IMP_API_HOST` or `IMP_PUBLIC_IP` is set.
 
 | Variable                 | Default        | Meaning                                                                                                                                                                              |
 | ------------------------ | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

@@ -2,11 +2,12 @@ import type { EgressPolicy, ImpKind } from '@impz/api';
 import { countSlots } from '../../host-net/net/derive-slot-address';
 import type { ImageRecord } from '../../platform/db/create-image';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
-import { createImpInFreeSlot, readImpByName } from '../../platform/db/list-imps';
+import { createImpInFreeSlot } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { buildConflictError } from '../../platform/errors/build-not-found-error';
 import type { ImpClock, ImpHost, ImpVms } from './imp-context';
 import { resolveCpuSettings } from './resolve-cpu-settings';
+import { resolveImpName } from './resolve-imp-name';
 
 const CREATE_TRIES = 3;
 
@@ -84,26 +85,6 @@ export async function createImpRecord(
       }
 
       throw error;
-    }
-  }
-}
-
-const NAME_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';
-
-async function resolveImpName(context: ImpHost, requested: string | undefined): Promise<string> {
-  if (requested !== undefined) {
-    return requested;
-  }
-
-  for (;;) {
-    const picks = Array.from({ length: 4 }, () => Math.random() * NAME_ALPHABET.length);
-    const suffix = picks.map((pick) => NAME_ALPHABET[Math.floor(pick)]).join('');
-    const name = `imp-${suffix}`;
-
-    const taken = await readImpByName(context.db, name);
-
-    if (taken === undefined) {
-      return name;
     }
   }
 }

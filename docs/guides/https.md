@@ -136,8 +136,8 @@ connections.
   [wake proxy](../architecture/network/ingress.md#the-wake-proxy). The Host header must be exactly
   `<name>.<domain>` for an imp, or exactly `<domain>` for the API. Anything else, such as
   `a.b.<domain>`, gets a 404. The bare domain therefore never reaches an imp named after its first
-  label. The upstream request carries `x-forwarded-proto: https`. The dashboard's session cookie
-  goes to the API on the bare domain, and never to an imp.
+  label. The upstream request carries `x-forwarded-proto: https`. By default the dashboard's session
+  cookie goes to the API on the bare domain, and never to an imp.
 - With `IMP_API_HOST` set, the Host header for the API is exactly that host, and the bare domain
   gets a 404.
 - **80** answers `308` with the same path on `https://`, for hosts under the domain only. It never
@@ -185,6 +185,9 @@ below the domain is under the wildcard certificate.
   the dashboard, and `impz info` shows `dash.imp.example.com` on its `https` line.
 - No imp can take the name `dash`: a create, restore or move with that name fails, so the imp never
   shares the API's host.
+- impd refuses to start while an imp named `dash` exists, because the imp would lose its hostname to
+  the API. Destroy that imp, or choose another host. An imp that cannot be created cannot be
+  generated either: a random `imp-xxxx` name skips the host's label.
 - A record that impd wrote on the bare domain before you set `IMP_API_HOST` stays. Delete it in
   Cloudflare.
 

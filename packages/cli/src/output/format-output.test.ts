@@ -481,6 +481,12 @@ test('#formatHttps names the API host, not the domain, when the API has its own 
   ).toStrictEqual([['https', 'dash.imp.example.com']]);
 });
 
+test('#formatHttps names the domain when an older daemon sends no API host', () => {
+  expect(formatHttps({ domain: 'imp.example.com', dnsToken: null })).toStrictEqual([
+    ['https', 'imp.example.com'],
+  ]);
+});
+
 test('#formatHttps says the DNS token file is readable', () => {
   const rows = formatHttps({
     domain: 'imp.example.com',

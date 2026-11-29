@@ -81,6 +81,9 @@ interface ImpUpdate {
 
 export interface ImpCommands {
   readonly createImp: (input: CreateImpInput) => Promise<Imp>;
+
+  // refuses a name that clashes with the API host, before anything is written
+  readonly requireFreeName: (name: string) => void;
   readonly listImps: () => Promise<Imp[]>;
   readonly readImp: (name: string) => Promise<Imp>;
   readonly listImpRecords: () => Promise<ImpRecord[]>;
@@ -149,6 +152,9 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
   };
 
   return {
+    requireFreeName: (name) => {
+      requireFreeName(context.config.https, name);
+    },
     createImp: async (input) => {
       const received = performance.now();
       const image = input.image;

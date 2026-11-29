@@ -494,7 +494,6 @@
                 },
                 "required": [
                   "domain",
-                  "apiHost",
                   "dnsToken"
                 ],
                 "additionalProperties": false

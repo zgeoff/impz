@@ -1,0 +1,72 @@
+import { expect, onTestFinished, test } from 'bun:test';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { requireFreeName, requireNoImpNamedLikeApiHost } from './require-free-name';
+
+function setupTest() {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  return startTestImpd(stack).then((ctx) =>
+    Object.assign(ctx, {
+      https: {
+        domain: 'imp.example.com',
+        apiHost: 'dash.imp.example.com',
+        httpsPort: 443,
+        public: null,
+      },
+    }),
+  );
+}
+
+test('it refuses an imp named like the label of the API host', async () => {
+  const ctx = await setupTest();
+
+  expect(() => {
+    requireFreeName(ctx.https, 'dash');
+  }).toThrow(
+    "imp name dash is taken: dash.imp.example.com serves impd's API and dashboard (IMP_API_HOST), so an imp named dash would share its host",
+  );
+});
+
+test('it allows any other name', async () => {
+  const ctx = await setupTest();
+
+  expect(() => {
+    requireFreeName(ctx.https, 'dev');
+  }).not.toThrow();
+});
+
+test('it allows every name when the API is on the bare domain', async () => {
+  const ctx = await setupTest();
+
+  expect(() => {
+    requireFreeName({ ...ctx.https, apiHost: ctx.https.domain }, 'dash');
+  }).not.toThrow();
+});
+
+test('it allows every name when HTTPS is off', () => {
+  expect(() => {
+    requireFreeName(null, 'dash');
+  }).not.toThrow();
+});
+
+test('it refuses to start when an imp already has the name of the API host', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dash' });
+
+  await expect(requireNoImpNamedLikeApiHost(ctx.db, ctx.https)).rejects.toThrow(
+    'IMP_API_HOST dash.imp.example.com is the hostname of the imp dash; destroy that imp, or choose another host',
+  );
+});
+
+test('it starts when no imp has the name of the API host', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dev' });
+
+  await expect(requireNoImpNamedLikeApiHost(ctx.db, ctx.https)).resolves.toBeUndefined();
+});

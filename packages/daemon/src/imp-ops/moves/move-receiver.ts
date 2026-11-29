@@ -93,7 +93,7 @@ export interface MoveReceiverDeps {
   readonly storageGate: Pick<StorageGate, 'join'>;
   readonly diskBudget: Pick<DiskBudget, 'requireRoom' | 'withRoom'>;
   readonly images: Pick<ImageService, 'withImagePublisher' | 'removeIdleRootfs' | 'resolveImage'>;
-  readonly imps: Pick<Imps, 'createImp' | 'destroyImp' | 'lockImpId'>;
+  readonly imps: Pick<Imps, 'createImp' | 'destroyImp' | 'lockImpId' | 'requireFreeName'>;
   readonly grants: Pick<ImpGrants, 'addGrant'>;
   readonly egress: Pick<EgressService, 'writeAnswers'>;
   readonly ranges: PeerRanges;
@@ -355,6 +355,8 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
 
   return {
     issueTicket: async (name, bytes, warm) => {
+      deps.imps.requireFreeName(name);
+
       const taken = await readImpByName(deps.db, name);
 
       if (taken !== undefined) {

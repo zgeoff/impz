@@ -136,6 +136,47 @@ test('it accepts the system info of an impd from before the optional parts', () 
   expect(result.data).toStrictEqual(payload);
 });
 
+test('it accepts the https info of an impd from before the API host', () => {
+  const payload = {
+    version: '0.40.0',
+    ramBudgetMib: 8192,
+    ramUsedMib: 2048,
+    ramReservedMib: 256,
+    ramCommittedMib: 3072,
+    awakeCount: 2,
+    impCount: 5,
+    sessionCount: 3,
+    bootStatus: {
+      coldBoots: 1,
+      outdated: { firecracker: 0, kernel: 1, agent: 0 },
+    },
+    firecrackerVersion: '1.12.0',
+    guestKernel: { version: '6.1.102', sha256: 'abc123' },
+    systemDrive: { sha256: 'def456' },
+    storage: {
+      backend: 'xfs',
+      usedBytes: 1_000_000,
+      availableBytes: 9_000_000,
+      reserveBytes: 500_000,
+      pendingBytes: 0,
+      isLow: false,
+      impDiskBytes: 20_000_000,
+    },
+    tailscale: {
+      enabled: false,
+      state: null,
+      hostname: null,
+      ip: null,
+      names: null,
+    },
+    https: { domain: 'imps.example.com', dnsToken: null },
+  } as const;
+
+  const result = SystemInfoSchema.safeParse(payload);
+
+  expect(result.data).toStrictEqual(payload);
+});
+
 test('it accepts a null ksm, public and https', () => {
   const payload = {
     version: '0.40.0',
