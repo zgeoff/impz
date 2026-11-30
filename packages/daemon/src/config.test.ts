@@ -952,3 +952,11 @@ test('it leaves KSM off and reads no headroom when IMP_KSM is 0', () => {
 
   expect(config.ksm).toBeNull();
 });
+
+test('it accepts a list of host TCP ports and refuses the broker port among them', () => {
+  expect(() => loadConfig({ IMP_HOST_TCP_PORTS: '9418,9419' })).not.toThrow();
+
+  expect(() => loadConfig({ IMP_HOST_TCP_PORTS: '9418,7081' })).toThrow(
+    'IMP_HOST_TCP_PORTS lists port 7081, which is IMP_BROKER_PORT',
+  );
+});

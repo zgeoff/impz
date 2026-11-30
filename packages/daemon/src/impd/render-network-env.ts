@@ -1,4 +1,4 @@
-import { NetworkEnvSchema } from '../config';
+import { NetworkEnvSchema, checkHostTcpPorts } from '../config';
 import { formatSubnet, parseSubnet } from '../host-net/net/derive-slot-address';
 
 export function renderNetworkEnv(env: Readonly<Record<string, string | undefined>>): string {
@@ -6,10 +6,13 @@ export function renderNetworkEnv(env: Readonly<Record<string, string | undefined
   const present = Object.fromEntries(Object.entries(env).filter(([, value]) => value !== ''));
   const parsed = NetworkEnvSchema.parse(present);
 
+  checkHostTcpPorts(parsed);
+
   return [
     `IMP_SUBNET=${formatSubnet(parseSubnet(parsed.IMP_SUBNET))}`,
     `IMP_BROKER_PORT=${String(parsed.IMP_BROKER_PORT)}`,
     `IMP_EGRESS_DNS_PORT=${String(parsed.IMP_EGRESS_DNS_PORT)}`,
+    `IMP_HOST_TCP_PORTS=${parsed.IMP_HOST_TCP_PORTS.join(',')}`,
     '',
   ].join('\n');
 }
