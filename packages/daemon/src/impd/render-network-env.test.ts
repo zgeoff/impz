@@ -34,6 +34,9 @@ test.each([
   ['a duplicate', '9418,9418'],
   ['the broker port', '9418,7081'],
   ['the resolver port', '7053'],
+  ['port 53', '53'],
+  ['a missing entry', '9418,,8080'],
+  ['a lone comma', ','],
 ])('it refuses host TCP ports with %s, naming the setting', (_name, value) => {
   expect(() => renderNetworkEnv({ IMP_HOST_TCP_PORTS: value })).toThrow('IMP_HOST_TCP_PORTS');
 });

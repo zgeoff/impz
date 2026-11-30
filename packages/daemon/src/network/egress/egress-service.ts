@@ -52,7 +52,7 @@ const OPEN_RATE: BucketSpec = { size: 2000, refillMs: 1 };
 export interface EgressDeps {
   readonly config: Pick<
     NetworkConfig,
-    'subnet' | 'dns' | 'egressDnsPort' | 'egressDeny' | 'hostAddresses'
+    'subnet' | 'dns' | 'egressDnsPort' | 'hostTcpPorts' | 'egressDeny' | 'hostAddresses'
   >;
   readonly db: ImpDatabase;
 
@@ -201,6 +201,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
       uplinks4: host.uplinks.ipv4,
       uplinks6: host.uplinks.ipv6,
       dnsPort: deps.config.egressDnsPort,
+      hostTcpPorts: deps.config.hostTcpPorts,
       setSize: SET_SIZE,
       slots: [...views.values()].map((view) => ({
         slot: view.entry.slot,

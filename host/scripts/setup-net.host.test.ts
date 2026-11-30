@@ -1,4 +1,5 @@
-import { expect, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildSetupNetGates, readHostNetfilter, runInNetns } from '@impz/daemon/test-utils';
@@ -9,6 +10,16 @@ import { buildSetupNetGates, readHostNetfilter, runInNetns } from '@impz/daemon/
 
 // At module level: Bun's skipIf takes a boolean and has no in-body skip.
 const gates = buildSetupNetGates(readHostNetfilter());
+
+function setupTest() {
+  const directory = mkdtempSync(join(tmpdir(), 'imp-setup-net-'));
+
+  onTestFinished(() => {
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  return { directoryPath: directory };
+}
 
 test.skipIf(!gates.fullRun)(
   'it leaves one pair of broker rules after a port change and an older INPUT drop',
@@ -263,7 +274,7 @@ iptables -S FORWARD | grep -- '-i imp+ -o imp+'
 );
 
 test.skipIf(!gates.fullRun)(
-  'it writes one pair of host port rules per listed port, and the IPv6 drop with them',
+  'it writes the host port rules per listed port, and the IPv6 rules with them',
   () => {
     const run = runInNetns({
       script: `
@@ -276,7 +287,7 @@ IMP_HOST_TCP_PORTS=9418 bash "$SETUP_NET" >/dev/null
 iptables -S INPUT | grep imp-host-tcp
 iptables -t raw -S PREROUTING | grep imp-host-tcp
 ip6tables -t raw -S PREROUTING | grep imp-host-tcp
-ip6tables -S INPUT | grep -c 'dport 9418' || true
+ip6tables -S INPUT | grep imp-host-tcp
 `,
       env: {
         SETUP_NET: join(import.meta.dir, 'setup-net.sh'),
@@ -292,7 +303,7 @@ ip6tables -S INPUT | grep -c 'dport 9418' || true
         '-A INPUT -i imp+ -p tcp -m tcp --dport 9418 -m comment --comment imp-host-tcp -j ACCEPT',
         '-A PREROUTING ! -i imp+ -p tcp -m tcp --dport 9418 -m addrtype --dst-type LOCAL -m comment --comment imp-host-tcp -j DROP',
         '-A PREROUTING ! -i imp+ -p tcp -m tcp --dport 9418 -m addrtype --dst-type LOCAL -m comment --comment imp-host-tcp -j DROP',
-        '0',
+        '-A INPUT -i imp+ -p tcp -m tcp --dport 9418 -m comment --comment imp-host-tcp -j ACCEPT',
         '',
       ].join('\n'),
       stderr: '',
@@ -304,6 +315,8 @@ ip6tables -S INPUT | grep -c 'dport 9418' || true
 test.skipIf(!gates.fullRun)(
   'it keeps one rule set for a changed list, and leaves the rules as they were for an empty one',
   () => {
+    const ctx = setupTest();
+
     const run = runInNetns({
       script: `
 ip link add up0 type dummy
@@ -312,17 +325,17 @@ ip addr add 192.0.2.2/24 dev up0
 ip route add default via 192.0.2.1
 bash "$SETUP_NET" >/dev/null
 save() { { iptables-save; ip6tables-save; } | grep -v '^#'; }
-save > "$TMPDIR/without"
+save > "$WORK/without"
 IMP_HOST_TCP_PORTS=9418,9419 bash "$SETUP_NET" >/dev/null
 IMP_HOST_TCP_PORTS=9419,9420 bash "$SETUP_NET" >/dev/null
 save | grep imp-host-tcp | grep -o 'dport [0-9]*' | sort | uniq -c
 IMP_HOST_TCP_PORTS= bash "$SETUP_NET" >/dev/null
-save > "$TMPDIR/after"
-cmp "$TMPDIR/without" "$TMPDIR/after" && echo same
+save > "$WORK/after"
+cmp "$WORK/without" "$WORK/after" && echo same
 `,
       env: {
         SETUP_NET: join(import.meta.dir, 'setup-net.sh'),
-        TMPDIR: tmpdir(),
+        WORK: ctx.directoryPath,
         IMP_SUBNET: '10.66.0.0/16',
         IMP_BROKER_PORT: '7081',
         IMP_EGRESS_DNS_PORT: '7053',
@@ -331,7 +344,7 @@ cmp "$TMPDIR/without" "$TMPDIR/after" && echo same
     });
 
     expect(run).toStrictEqual({
-      stdout: ['      3 dport 9419', '      3 dport 9420', 'same', ''].join('\n'),
+      stdout: ['      4 dport 9419', '      4 dport 9420', 'same', ''].join('\n'),
       stderr: '',
       exitCode: 0,
     });
@@ -376,6 +389,7 @@ probe() {
 }
 for port in 9418 9419; do
   probe tap 10.66.0.1 $port
+  probe tap fd66::1 $port
   probe other 10.77.0.1 $port
   probe other fd77::1 $port
 done
@@ -394,9 +408,11 @@ kill "$LISTENER_PID"
     expect(run).toStrictEqual({
       stdout: [
         'tap 10.66.0.1 9418 0',
+        'tap fd66::1 9418 0',
         'other 10.77.0.1 9418 124',
         'other fd77::1 9418 124',
         'tap 10.66.0.1 9419 124',
+        'tap fd66::1 9419 124',
         'other 10.77.0.1 9419 0',
         'other fd77::1 9419 0',
         '',

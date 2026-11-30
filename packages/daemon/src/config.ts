@@ -29,17 +29,17 @@ import type { SurfaceConfig } from './surface/surface-config';
 import type { KsmConfig, PriorityRam } from './vm/vm-config';
 import { MAX_GROWTH_FACTOR } from './vm/vmm/resolve-max-memory-mib';
 
+const DNS_REDIRECT_PORT = 53;
 const PortSchema = z.coerce.number().pipe(z.int().min(1).max(65_535));
 
-// Each entry is checked here, and the list against the broker and DNS ports by
-// checkHostTcpPorts, so a refusal names IMP_HOST_TCP_PORTS.
 const HostTcpPortsSchema = z
   .string()
   .default('')
   .transform((value, ctx) => {
     const ports: number[] = [];
+    const entries = value.trim() === '' ? [] : splitList(value);
 
-    for (const entry of splitList(value).filter((item) => item !== '')) {
+    for (const entry of entries) {
       const port = /^\d+$/u.test(entry) ? Number(entry) : Number.NaN;
 
       if (!Number.isInteger(port) || port < 1 || port > 65_535) {
@@ -169,7 +169,8 @@ export const NetworkEnvSchema = EnvSchema.pick({
   IMP_HOST_TCP_PORTS: true,
 });
 
-// A host port that is the broker's or the resolver's would give a guest that listener's rules.
+// A host port that is the broker's or the resolver's would give a guest that listener's rules, and
+// port 53 is the one impd redirects to the resolver.
 export function checkHostTcpPorts(
   parsed: Pick<
     z.output<typeof NetworkEnvSchema>,
@@ -183,6 +184,12 @@ export function checkHostTcpPorts(
     if (parsed.IMP_HOST_TCP_PORTS.includes(port)) {
       throw new Error(`IMP_HOST_TCP_PORTS lists port ${String(port)}, which is ${name}`);
     }
+  }
+
+  if (parsed.IMP_HOST_TCP_PORTS.includes(DNS_REDIRECT_PORT)) {
+    throw new Error(
+      `IMP_HOST_TCP_PORTS lists port ${String(DNS_REDIRECT_PORT)}, which impd redirects to its resolver`,
+    );
   }
 }
 
@@ -342,6 +349,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
     sshAuthorizedKeys: parsed.IMP_SSH_AUTHORIZED_KEYS === 'true',
     brokerPort: parsed.IMP_BROKER_PORT,
     egressDnsPort: parsed.IMP_EGRESS_DNS_PORT,
+    hostTcpPorts: parsed.IMP_HOST_TCP_PORTS,
     egressDeny: [
       ...new Set([
         ...parseCidrList(parsed.IMP_EGRESS_DENY),

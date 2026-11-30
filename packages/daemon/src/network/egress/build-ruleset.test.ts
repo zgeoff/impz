@@ -57,6 +57,7 @@ test('#buildRuleset writes the whole table for one slot of each mode and a netwo
     uplinks4: ['eth0'],
     uplinks6: ['eth0'],
     dnsPort: 5353,
+    hostTcpPorts: [],
     setSize: 4096,
   });
 
@@ -214,6 +215,7 @@ test('#buildRuleset writes the same table for the same input', () => {
     uplinks4: [],
     uplinks6: [],
     dnsPort: 5353,
+    hostTcpPorts: [],
     setSize: 4096,
   };
 
@@ -241,6 +243,7 @@ test('#buildRuleset makes a network a set of tap and address pairs, checked at b
     uplinks4: [],
     uplinks6: [],
     dnsPort: 5353,
+    hostTcpPorts: [],
     setSize: 4096,
   });
 
@@ -275,6 +278,7 @@ test('#buildRuleset refuses imp to imp traffic before any policy when there are 
     uplinks4: [],
     uplinks6: [],
     dnsPort: 5353,
+    hostTcpPorts: [],
     setSize: 4096,
   });
 
@@ -307,6 +311,7 @@ test('#buildRuleset redirects no query to an imp, and redirects an open peer onl
     uplinks4: [],
     uplinks6: [],
     dnsPort: 5353,
+    hostTcpPorts: [],
     setSize: 4096,
   });
 
@@ -347,6 +352,7 @@ test('#buildRuleset redirects no open peer when IMP_DNS is empty', () => {
     uplinks4: [],
     uplinks6: [],
     dnsPort: 5353,
+    hostTcpPorts: [],
     setSize: 4096,
   });
 
@@ -373,6 +379,7 @@ test('#buildRuleset lets a public slot out only by an uplink, then refuses its r
     uplinks4: ['eth0'],
     uplinks6: ['eth1'],
     dnsPort: 5353,
+    hostTcpPorts: [],
     setSize: 4096,
   });
 
@@ -441,6 +448,7 @@ test('#buildRuleset lets a public slot with a test registry reach that one addre
     uplinks4: ['eth0'],
     uplinks6: ['eth0'],
     dnsPort: 5353,
+    hostTcpPorts: [],
     setSize: 4096,
   });
 
@@ -474,6 +482,7 @@ test('#buildRuleset writes empty uplink sets, which refuse a public slot everyth
     uplinks4: [],
     uplinks6: [],
     dnsPort: 5353,
+    hostTcpPorts: [],
     setSize: 4096,
   });
 
@@ -495,6 +504,7 @@ test('#buildRuleset writes no public sets without a public slot', () => {
     uplinks4: ['eth0'],
     uplinks6: ['eth0'],
     dnsPort: 5353,
+    hostTcpPorts: [],
     setSize: 4096,
   });
 
@@ -522,6 +532,7 @@ test('#buildRuleset checks the source /128 of a slot with IPv6', () => {
     uplinks4: [],
     uplinks6: [],
     dnsPort: 5353,
+    hostTcpPorts: [],
     setSize: 4096,
   });
 
@@ -546,4 +557,24 @@ test('#buildElementChange deletes from only the family the addresses are in', ()
 
 test('#buildElementChange writes nothing for no addresses', () => {
   expect(buildElementChange('add', 0, [])).toBe('');
+});
+
+test('#buildRuleset lets a guest reach the listed host ports over IPv6 in the input chain', () => {
+  const script = buildRuleset({
+    slots: [buildMockFirewallSlot({ slot: 0, mode: 'open' })],
+    networks: [],
+    subnet: '10.66.0.0/16',
+    dnsServers: [],
+    privateRanges: [],
+    blocked6: [],
+    public4: [],
+    public6: [],
+    uplinks4: [],
+    uplinks6: [],
+    dnsPort: 5353,
+    hostTcpPorts: [9418, 8080],
+    setSize: 4096,
+  });
+
+  expect(script).toContain('    tcp dport { 9418, 8080 } accept\n    drop\n');
 });

@@ -72,7 +72,9 @@ rule6() {
   ip6tables -t "$table" -C "$chain" "$@" 2> /dev/null || ip6tables -t "$table" -A "$chain" "$@"
 }
 out6=
+have_ip6=
 if ip6tables -S INPUT > /dev/null 2>&1 && [ -d /proc/sys/net/ipv6 ]; then
+  have_ip6=1
   out6=$(ip -6 route show default | awk '{for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit }}')
   # A key that holds its value already (docker run --sysctl) is not
   # written, so a read-only /proc/sys works.
@@ -151,8 +153,9 @@ rule raw PREROUTING ! -i imp+ -p tcp --dport "$broker_port" -m addrtype --dst-ty
 # drop of the port for anything else, for IPv4 and IPv6. Both carry a
 # comment, so a start with another list removes the rules of a port no longer
 # listed. impd's nft input chain accepts guests' IPv4, so iptables decides it;
-# a guest's IPv6 to this namespace gets neighbour discovery only, so IPv6
-# has the drop and no accept. Empty, as by default, there are no rules.
+# a guest's IPv6 to this namespace gets neighbour discovery only, so IPv6 has
+# the accept here and in impd's nft input chain. Empty, as by default, there
+# are no rules.
 host_tcp_tag=(-m comment --comment imp-host-tcp)
 host_tcp_ports=()
 if [ -n "${IMP_HOST_TCP_PORTS:-}" ]; then
@@ -165,8 +168,9 @@ if [ "${#host_tcp_ports[@]}" -gt 0 ]; then
 fi
 # prune_host_tcp TOOL TABLE CHAIN TARGET: delete the tagged rules of ports that are no longer listed.
 prune_host_tcp() {
-  local tool=$1 table=$2 chain=$3 target=$4 stale spec
-  stale=$("$tool" -t "$table" -S "$chain" | grep -- '--comment imp-host-tcp' |
+  local tool=$1 table=$2 chain=$3 target=$4 saved stale spec
+  saved=$("$tool" -t "$table" -S "$chain")
+  stale=$(grep -- '--comment imp-host-tcp' <<< "$saved" |
     grep -v -E -- "--dport ($host_tcp_keep) .*-j $target\$" || true)
   while read -r spec; do
     # shellcheck disable=SC2086 # the saved rule is split back into its words
@@ -175,9 +179,8 @@ prune_host_tcp() {
 }
 prune_host_tcp iptables filter INPUT ACCEPT
 prune_host_tcp iptables raw PREROUTING DROP
-have_ip6_raw=
-if ip6tables -t raw -S PREROUTING > /dev/null 2>&1; then
-  have_ip6_raw=1
+if [ -n "$have_ip6" ]; then
+  prune_host_tcp ip6tables filter INPUT ACCEPT
   prune_host_tcp ip6tables raw PREROUTING DROP
 fi
 for port in "${host_tcp_ports[@]}"; do
@@ -185,7 +188,9 @@ for port in "${host_tcp_ports[@]}"; do
     iptables -I INPUT 1 -i imp+ -p tcp --dport "$port" "${host_tcp_tag[@]}" -j ACCEPT
   rule raw PREROUTING ! -i imp+ -p tcp --dport "$port" -m addrtype --dst-type LOCAL \
     "${host_tcp_tag[@]}" -j DROP
-  if [ -n "$have_ip6_raw" ]; then
+  if [ -n "$have_ip6" ]; then
+    ip6tables -C INPUT -i imp+ -p tcp --dport "$port" "${host_tcp_tag[@]}" -j ACCEPT 2> /dev/null ||
+      ip6tables -I INPUT 1 -i imp+ -p tcp --dport "$port" "${host_tcp_tag[@]}" -j ACCEPT
     rule6 raw PREROUTING ! -i imp+ -p tcp --dport "$port" -m addrtype --dst-type LOCAL \
       "${host_tcp_tag[@]}" -j DROP
   fi
