@@ -72,7 +72,9 @@ rule6() {
   ip6tables -t "$table" -C "$chain" "$@" 2> /dev/null || ip6tables -t "$table" -A "$chain" "$@"
 }
 out6=
+have_ip6=
 if ip6tables -S INPUT > /dev/null 2>&1 && [ -d /proc/sys/net/ipv6 ]; then
+  have_ip6=1
   out6=$(ip -6 route show default | awk '{for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit }}')
   # A key that holds its value already (docker run --sysctl) is not
   # written, so a read-only /proc/sys works.
@@ -113,6 +115,12 @@ if ip6tables -S INPUT > /dev/null 2>&1 && [ -d /proc/sys/net/ipv6 ]; then
   # (and link-local, which its tap's own fe80::/64 route passes)
   rule6 raw PREROUTING -i imp+ -m rpfilter --invert -j DROP
 else
+  # Host ports need an IPv6 rule pair too: without ip6tables, a namespace
+  # with any IPv6 address, loopback's ::1 included, leaves a wildcard listener open.
+  if [ -n "${IMP_HOST_TCP_PORTS:-}" ] && grep -q . /proc/net/if_inet6 2> /dev/null; then
+    echo "setup-net: IMP_HOST_TCP_PORTS is set and this namespace has IPv6, but ip6tables is unusable; refusing to leave the ports open over IPv6" >&2
+    exit 1
+  fi
   echo "setup-net: no ip6tables; impd gives imps no IPv6, and only impd's nft input chain keeps guests' link-local IPv6 from the host container" >&2
 fi
 
@@ -144,6 +152,55 @@ iptables -C INPUT -i imp+ -p tcp --dport "$broker_port" "${broker_tag[@]}" -j AC
   iptables -I INPUT 1 -i imp+ -p tcp --dport "$broker_port" "${broker_tag[@]}" -j ACCEPT
 rule raw PREROUTING ! -i imp+ -p tcp --dport "$broker_port" -m addrtype --dst-type LOCAL \
   "${broker_tag[@]}" -j DROP
+
+# The host ports (IMP_HOST_TCP_PORTS): TCP ports of listeners in this
+# namespace that guests reach, and nothing else does. The broker's pattern,
+# one pair of rules per port: an ACCEPT first in INPUT for the taps, and a raw
+# drop of the port for anything else, for IPv4 and IPv6. Both carry a
+# comment, so a start with another list removes the rules of a port no longer
+# listed. impd's nft input chain accepts guests' IPv4, so iptables decides it;
+# a guest's IPv6 to this namespace gets neighbour discovery only, so IPv6 has
+# the accept here and in impd's nft input chain. Empty, as by default, there
+# are no rules.
+host_tcp_tag=(-m comment --comment imp-host-tcp)
+host_tcp_ports=()
+if [ -n "${IMP_HOST_TCP_PORTS:-}" ]; then
+  IFS=, read -r -a host_tcp_ports <<< "$IMP_HOST_TCP_PORTS"
+fi
+# the ports to keep, for grep; no port matches NONE
+host_tcp_keep=NONE
+if [ "${#host_tcp_ports[@]}" -gt 0 ]; then
+  host_tcp_keep=$(IFS='|' && echo "${host_tcp_ports[*]}")
+fi
+# prune_host_tcp TOOL TABLE CHAIN TARGET: delete the tagged rules of ports that are no longer listed.
+prune_host_tcp() {
+  local tool=$1 table=$2 chain=$3 target=$4 saved stale spec
+  saved=$("$tool" -t "$table" -S "$chain")
+  stale=$(grep -E -- '--comment imp-host-tcp( |$)' <<< "$saved" |
+    grep -v -E -- "--dport ($host_tcp_keep) .*-j $target\$" || true)
+  while read -r spec; do
+    # shellcheck disable=SC2086 # the saved rule is split back into its words
+    [ -z "$spec" ] || "$tool" -t "$table" ${spec/#-A/-D}
+  done <<< "$stale"
+}
+prune_host_tcp iptables filter INPUT ACCEPT
+prune_host_tcp iptables raw PREROUTING DROP
+if [ -n "$have_ip6" ]; then
+  prune_host_tcp ip6tables filter INPUT ACCEPT
+  prune_host_tcp ip6tables raw PREROUTING DROP
+fi
+for port in "${host_tcp_ports[@]}"; do
+  iptables -C INPUT -i imp+ -p tcp --dport "$port" "${host_tcp_tag[@]}" -j ACCEPT 2> /dev/null ||
+    iptables -I INPUT 1 -i imp+ -p tcp --dport "$port" "${host_tcp_tag[@]}" -j ACCEPT
+  rule raw PREROUTING ! -i imp+ -p tcp --dport "$port" -m addrtype --dst-type LOCAL \
+    "${host_tcp_tag[@]}" -j DROP
+  if [ -n "$have_ip6" ]; then
+    ip6tables -C INPUT -i imp+ -p tcp --dport "$port" "${host_tcp_tag[@]}" -j ACCEPT 2> /dev/null ||
+      ip6tables -I INPUT 1 -i imp+ -p tcp --dport "$port" "${host_tcp_tag[@]}" -j ACCEPT
+    rule6 raw PREROUTING ! -i imp+ -p tcp --dport "$port" -m addrtype --dst-type LOCAL \
+      "${host_tcp_tag[@]}" -j DROP
+  fi
+done
 
 # Tailnet identity (docs/guides/tokens.md) names a peer by its source
 # address, so only tailscale0 may bring in Tailscale's ranges. tailscaled's
@@ -203,4 +260,4 @@ if [ -n "$out6" ]; then
   done
 fi
 
-echo "setup-net: forwarding imp+ ($subnet) via $out (mss: ${clamp[*]}, broker :$broker_port, dns :$dns_port)${out6:+; IPv6 via $out6}"
+echo "setup-net: forwarding imp+ ($subnet) via $out (mss: ${clamp[*]}, broker :$broker_port, dns :$dns_port${host_tcp_ports[0]:+, host ports ${IMP_HOST_TCP_PORTS}})${out6:+; IPv6 via $out6}"

@@ -14,6 +14,7 @@ test('it fills every setting from its default when the env is empty', () => {
     sshAuthorizedKeys: true,
     brokerPort: 7081,
     egressDnsPort: 7053,
+    hostTcpPorts: [],
     egressDeny: [],
     hostAddresses: [],
     brokerTestUpstreams: null,
@@ -952,3 +953,28 @@ test('it leaves KSM off and reads no headroom when IMP_KSM is 0', () => {
 
   expect(config.ksm).toBeNull();
 });
+
+test('it reads the host TCP ports as a list of numbers', () => {
+  const config = loadConfig({ IMP_HOST_TCP_PORTS: '9418, 9419' });
+
+  expect(config.hostTcpPorts).toStrictEqual([9418, 9419]);
+});
+
+test('it refuses a host TCP port that is the broker port', () => {
+  expect(() => loadConfig({ IMP_HOST_TCP_PORTS: '9418,7081' })).toThrow(
+    'IMP_HOST_TCP_PORTS lists port 7081, which is IMP_BROKER_PORT',
+  );
+});
+
+test('it refuses a host TCP port that is the resolver port', () => {
+  expect(() => loadConfig({ IMP_HOST_TCP_PORTS: '9418,7053' })).toThrow(
+    'IMP_HOST_TCP_PORTS lists port 7053, which is IMP_EGRESS_DNS_PORT',
+  );
+});
+
+test.each(['9418,,8080', ',', '9418,', ' ,9418'])(
+  'it refuses the host TCP ports %j, which miss an entry, naming the setting',
+  (value) => {
+    expect(() => loadConfig({ IMP_HOST_TCP_PORTS: value })).toThrow('IMP_HOST_TCP_PORTS');
+  },
+);

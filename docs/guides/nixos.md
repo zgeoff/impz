@@ -183,10 +183,14 @@ of the file, so those values win as they would over `--env-file`.
 
 The file is written again at each start of `imp-host`, so edit the module's options, not the file:
 
-- `settings`: any [variable](./configuration.md) but the module's own keys (`IMP_HOST_IMAGE`,
-  `IMP_STORAGE_BACKEND`, `IMP_ZFS_ROOT`, `IMP_HOST_FIREWALL`, `IMP_HOST_IPV6`, `IMP_HOST_SUBNET6`),
-  `IMP_HOST_NETWORK`, `TAILSCALE_AUTHKEY` and `IMP_DNS_API_TOKEN_FILE`, which the module refuses
-  there. They are in the Nix store, so never put a secret here.
+- `settings`: any [variable](./configuration.md), except the keys that the module sets from its own
+  options or from a secret file: `IMP_HOST_IMAGE`, `IMP_STORAGE_BACKEND`, `IMP_ZFS_ROOT`,
+  `IMP_HOST_FIREWALL`, `IMP_HOST_IPV6`, `IMP_HOST_SUBNET6`, `IMP_EGRESS_DENY`, `IMP_PUBLIC_PORTS`,
+  `IMP_HOST_NETWORK`, `TAILSCALE_AUTHKEY`, `IMP_BACKUP_PASSWORD_FILE` and `IMP_DNS_API_TOKEN_FILE`.
+  The module refuses a build that sets one of them here. The values are in the Nix store, so never
+  put a secret here. To let imps reach a listener in the host container's network namespace, set
+  `settings.IMP_HOST_TCP_PORTS` to its ports, such as `"9418,8080"`
+  ([configuration](./configuration.md)).
 - `environmentFile`: a file outside the store, such as a sops or agenix secret, copied in at each
   start.
 - `IMP_RAM_BUDGET_MIB`: `ramBudgetMiB`, else measured at each start, as `bootstrap.sh` does, less

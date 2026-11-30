@@ -30,6 +30,41 @@ import type { KsmConfig, PriorityRam } from './vm/vm-config';
 import { MAX_GROWTH_FACTOR } from './vm/vmm/resolve-max-memory-mib';
 
 const PortSchema = z.coerce.number().pipe(z.int().min(1).max(65_535));
+
+const HostTcpPortsSchema = z
+  .string()
+  .default('')
+  .transform((value, ctx) => {
+    const ports: number[] = [];
+    const entries = value.trim() === '' ? [] : splitList(value);
+
+    for (const entry of entries) {
+      const port = /^\d+$/u.test(entry) ? Number(entry) : Number.NaN;
+
+      if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `IMP_HOST_TCP_PORTS must list TCP ports from 1 to 65535, got ${JSON.stringify(entry)}`,
+        });
+
+        return z.NEVER;
+      }
+
+      if (ports.includes(port)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `IMP_HOST_TCP_PORTS lists port ${String(port)} twice`,
+        });
+
+        return z.NEVER;
+      }
+
+      ports.push(port);
+    }
+
+    return ports;
+  });
+
 const CountSchema = z.coerce.number().pipe(z.int().positive());
 const DnsServersSchema = z.array(z.ipv4()).min(1);
 const PercentSchema = z.coerce.number().pipe(z.int().min(0).max(100));
@@ -46,6 +81,10 @@ const EnvSchema = z.object({
   IMP_BROKER_TEST_UPSTREAMS: z.string().optional(),
   IMP_IDENTITY_ISSUER: IdentityIssuerSchema.optional(),
   IMP_EGRESS_DNS_PORT: PortSchema.default(7053),
+
+  // TCP ports in imp-host's network namespace that imps reach, and nothing else does.
+  // host/scripts/setup-net.sh opens them; impd listens on none of them.
+  IMP_HOST_TCP_PORTS: HostTcpPortsSchema,
   IMP_EGRESS_DENY: z.string().default(''),
 
   // The unit and the NixOS module fill this at each start from `ip -o addr`, because the
@@ -120,13 +159,37 @@ const EnvSchema = z.object({
   ...PublicMcpEnvSchema.shape,
 });
 
+// A host port that is the broker's or the resolver's would give a guest that listener's rules.
+function refineHostTcpPorts(
+  parsed: Pick<
+    z.output<typeof EnvSchema>,
+    'IMP_HOST_TCP_PORTS' | 'IMP_BROKER_PORT' | 'IMP_EGRESS_DNS_PORT'
+  >,
+  ctx: z.core.$RefinementCtx,
+): void {
+  for (const [name, port] of [
+    ['IMP_BROKER_PORT', parsed.IMP_BROKER_PORT],
+    ['IMP_EGRESS_DNS_PORT', parsed.IMP_EGRESS_DNS_PORT],
+  ] as const) {
+    if (parsed.IMP_HOST_TCP_PORTS.includes(port)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `IMP_HOST_TCP_PORTS lists port ${String(port)}, which is ${name}`,
+      });
+    }
+  }
+}
+
+const CheckedEnvSchema = EnvSchema.superRefine(refineHostTcpPorts);
+
 // `impd --network-env` runs before the host joins the tailnet, so it parses only these
 // settings: the rest may need the tailnet.
 export const NetworkEnvSchema = EnvSchema.pick({
   IMP_SUBNET: true,
   IMP_BROKER_PORT: true,
   IMP_EGRESS_DNS_PORT: true,
-});
+  IMP_HOST_TCP_PORTS: true,
+}).superRefine(refineHostTcpPorts);
 
 export interface Config extends SurfaceConfig {
   readonly brokerTestUpstreams: string | null;
@@ -198,7 +261,7 @@ function checkMoveSettings(
 export function loadConfig(env: Readonly<Record<string, string | undefined>>): Config {
   // an empty variable (`TAILSCALE_AUTHKEY=` in an env file) means unset
   const present = Object.fromEntries(Object.entries(env).filter(([, value]) => value !== ''));
-  const parsed = EnvSchema.parse(present);
+  const parsed = CheckedEnvSchema.parse(present);
   const subnet = parseSubnet(parsed.IMP_SUBNET);
   const lastPort = parsed.IMP_PORT_BASE + countSlots(subnet) - 1;
 
@@ -281,6 +344,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
     sshAuthorizedKeys: parsed.IMP_SSH_AUTHORIZED_KEYS === 'true',
     brokerPort: parsed.IMP_BROKER_PORT,
     egressDnsPort: parsed.IMP_EGRESS_DNS_PORT,
+    hostTcpPorts: parsed.IMP_HOST_TCP_PORTS,
     egressDeny: [
       ...new Set([
         ...parseCidrList(parsed.IMP_EGRESS_DENY),

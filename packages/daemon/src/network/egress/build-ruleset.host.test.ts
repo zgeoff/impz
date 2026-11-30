@@ -57,6 +57,7 @@ test.skipIf(!probeUnshare(['nft', 'list', 'ruleset']))(
       uplinks4: ['eth0'],
       uplinks6: ['eth0'],
       dnsPort: 7053,
+      hostTcpPorts: [],
       setSize: 4096,
     });
 
@@ -126,6 +127,7 @@ test.skipIf(!probeUnshare(['nft', 'list', 'ruleset']))(
       uplinks4: ['eth0'],
       uplinks6: ['eth0'],
       dnsPort: 7053,
+      hostTcpPorts: [],
       setSize: 4096,
     });
 
@@ -200,6 +202,7 @@ test.skipIf(!probeUnshare(['nft', 'list', 'ruleset']))(
       uplinks4: ['eth0'],
       uplinks6: ['eth0'],
       dnsPort: 7053,
+      hostTcpPorts: [],
       setSize: 4096,
     });
 
@@ -239,6 +242,7 @@ test.skipIf(!probeUnshare(['nft', 'list', 'ruleset']))(
       uplinks4: ['eth0'],
       uplinks6: ['eth0'],
       dnsPort: 7053,
+      hostTcpPorts: [],
       setSize: 4096,
     });
 
@@ -310,6 +314,7 @@ test.skipIf(!probeUnshare(['nft', 'list', 'ruleset']))(
       uplinks4: ['eth0'],
       uplinks6: ['eth0'],
       dnsPort: 7053,
+      hostTcpPorts: [],
       setSize: 4096,
     });
 
@@ -399,6 +404,7 @@ test.skipIf(!probeUnshare(['nft', 'list', 'ruleset']))(
       uplinks4: ['eth0'],
       uplinks6: ['eth0'],
       dnsPort: 7053,
+      hostTcpPorts: [],
       setSize: 4096,
     });
 
@@ -477,6 +483,7 @@ test.skipIf(!probeUnshare(['nft', 'list', 'ruleset']))(
       uplinks4: ['eth0'],
       uplinks6: ['eth0'],
       dnsPort: 7053,
+      hostTcpPorts: [],
       setSize: 4096,
     });
 
@@ -525,6 +532,7 @@ test.skipIf(!probeUnshare(['nft', 'list', 'ruleset']))(
       uplinks4: ['eth0'],
       uplinks6: ['eth0'],
       dnsPort: 7053,
+      hostTcpPorts: [],
       setSize: 4096,
     });
 
@@ -608,6 +616,7 @@ test.skipIf(
     uplinks4: ['eth0'],
     uplinks6: ['eth0'],
     dnsPort: 7053,
+    hostTcpPorts: [],
     setSize: 4096,
   });
 
@@ -722,6 +731,7 @@ test.skipIf(
     uplinks4: ['up0'],
     uplinks6: ['up0'],
     dnsPort: 7053,
+    hostTcpPorts: [],
     setSize: 4096,
   });
 
@@ -793,6 +803,7 @@ test.skipIf(
     uplinks4: ['up0'],
     uplinks6: ['up0'],
     dnsPort: 7053,
+    hostTcpPorts: [],
     setSize: 4096,
   });
 
@@ -853,6 +864,7 @@ test.skipIf(
     uplinks4: [],
     uplinks6: [],
     dnsPort: 7053,
+    hostTcpPorts: [],
     setSize: 4096,
   });
 
@@ -919,6 +931,7 @@ test.skipIf(
       uplinks4: ['up0'],
       uplinks6: ['up0'],
       dnsPort: 7053,
+      hostTcpPorts: [],
       setSize: 4096,
     });
 

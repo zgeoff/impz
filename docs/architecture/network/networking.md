@@ -32,6 +32,10 @@ The host container's setup script writes the rules every policy rests on, before
   the broker's port and the resolver's port. The broker and the resolver listen on every address, so
   their ports are dropped for anything but a tap before the input rules, where tailscaled would
   otherwise accept tailnet packets first.
+- The same for each port in `IMP_HOST_TCP_PORTS`, which is empty by default: a tap reaches a
+  listener on that port in the container's namespace, and every other interface drops the port, over
+  IPv4 and IPv6. impd's input chain accepts a guest's IPv6 to those ports, and ip6tables does the
+  same, so a guest's IPv6 reaches the container for neighbour discovery and those ports only.
 - A strict reverse-path check on the taps only, so a guest cannot send with another imp's address.
   The broker names an imp by its address, so this check is what makes that safe. A sysctl would set
   the same floor for the uplink and the tailnet too, and break an exit node or subnet routes.
@@ -56,9 +60,9 @@ advertisements and redirects on the guest's side.
 
 A guest on a tap could send router advertisements or redirects, and the container, which forwards,
 could take one as its route out. So nothing a guest sends changes the container's routes: the taps
-and the defaults ignore both, and the container's input from a tap allows only neighbour discovery.
-impd's own table holds the same input rule under every policy, so it holds where the setup script's
-rules are missing.
+and the defaults ignore both, and the container's input from a tap allows only neighbour discovery
+and the ports in `IMP_HOST_TCP_PORTS`. impd's own table holds the same input rule under every
+policy, so it holds where the setup script's rules are missing.
 
 A snapshot holds the prefix it was made under, so when the host's prefix changes, or IPv6 goes off,
 an imp boots cold on its next wake. An imp that booted with no IPv6 wakes as it was, and gets IPv6
