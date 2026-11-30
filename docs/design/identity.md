@@ -28,7 +28,7 @@ flowchart LR
 
 ```ts
 await impz.imps.wake({ name: 'shop/pr-142' }); // or a plain name, or the imp's ID
-// → the imp with project 'shop' and name 'pr-142'
+// → the imp with project 'shop' and name 'pr-142', served at pr-142--shop.<domain>
 ```
 
 ```ts
@@ -43,29 +43,41 @@ type ImpRef =
 const ImpRefInputSchema = z.object({ name: ImpRefSchema });
 ```
 
+- These fields take an `ImpRef`: every `name` input that names an existing imp, a fork's `source`,
+  an image's `imp`, `secret.imp`, `network.imps[]` and an exposure's `name`. `imps.create`'s `name`
+  and a fork's `name` are new names.
 - A plain name means the imp with no project. It never falls back to an imp in a project.
-- An imp in a project gets `<name>.<project>.<domain>` as its host name. An imp with no project
-  keeps `<name>.<domain>`. The guest's hostname stays the bare name.
-- The imps table gains `owner`, `project` and `labels`. Names are unique per project.
+- When an input carries both an `id` and an `ImpRef`, they must name the same imp, or the call fails
+  with `BAD_REQUEST`.
+- A name the caller may not see fails with the same `not_found` as a name that doesn't exist.
+- An imp in a project is served at `<name>--<project>.<domain>`, one label under the existing
+  wildcard certificate. An imp with no project keeps `<name>.<domain>`. The guest's hostname stays
+  the bare name.
+- A project name is 3 to 30 characters of `a-z`, `0-9` and `-`, with no leading, trailing or doubled
+  `-`. An imp in a project needs a name of 3 or more characters with no `--`, so the host label
+  splits one way.
+- Labels are at most 32 per imp. Keys and values are 1 to 63 characters of `a-z`, `0-9`, `-`, `_`
+  and `.`.
+- The imps table gains `owner`, `project` and `labels`. Names are unique per project, with no
+  project counted as one project.
+- `imps.create` and a fork take `project` and `labels`. A fork's default is its source's project and
+  labels, and its owner is the caller. `imps.update` changes `project` and `labels`.
+- An imp that arrives by a move keeps its owner, project and labels. A restore keeps the stored
+  ones.
 
 ### Principals and grants
 
 ```ts
-const token = await impz.tokens.create({
-  grants: [{ scope: 'operate', on: { projects: ['shop'] } }],
-});
+const token = await impz.tokens.create({ grants: [{ scope: 'exec', on: { projects: ['shop'] } }] });
 
-decide({
-  principal,
-  scope: 'operate',
-  target: { on: 'imps', imps: [shopPr142] },
-  noGrantable: false,
-});
-// → { allowed: true, by: { scope: 'operate', on: { projects: ['shop'] } } }
+decide({ principal, scope: 'exec', target: { on: 'imps', imps: [shopPr142], becomes: null }, now });
+// → { allowed: true, by: { scope: 'exec', on: { projects: ['shop'] } } }
 ```
 
 ```ts
 // @impz/api
+type Scope = 'read' | 'exec' | 'manage'; // ranked: a grant of one scope allows every lower one
+
 interface PrincipalId {
   readonly iss: string; // `host:<hostId>` for this impd; a controller's URL later
   readonly sub: string; // `token:<id>`, `ssh:<fingerprint>`, `tailnet:<login>`, `grant:<id>`, `imp:<id>`
@@ -76,7 +88,7 @@ interface Selector {
   readonly projects?: readonly (string | '-')[]; // '-' is no project
   readonly owners?: readonly PrincipalId[];
   readonly labels?: Readonly<Record<string, string>>; // each pair must be on the imp
-  readonly names?: readonly string[]; // name globs from tokens made before grants; matches only imps with no project
+  readonly names?: readonly string[]; // name globs from callers made before grants; match only imps with no project
 }
 
 interface Grant {
@@ -87,14 +99,21 @@ interface Grant {
 
 ```ts
 // daemon identity/policy. Pure and synchronous: every fact it needs is in the request.
+interface AccessRequest {
+  readonly principal: Principal;
+  readonly scope: Scope;
+  readonly target: Target;
+  readonly now: number; // epoch ms; decide() refuses a principal past expiresAt
+}
+
 interface Principal {
   readonly id: PrincipalId;
   readonly kind: 'token' | 'dashboard' | 'ssh' | 'tailnet' | 'oauth' | 'service' | 'host' | 'imp';
   readonly display: string; // for messages and the audit log
   readonly grants: readonly Grant[];
-  readonly grantable: readonly GrantableSecret[];
-  readonly imageRefPrefix: string | null;
-  readonly credential: Credential; // what proved the identity, for revocation and audit
+  readonly grantable: readonly GrantableSecret[]; // as today; empty for oauth and service
+  readonly imageRefPrefix: string | null; // as today
+  readonly credentialId: string; // what proved the identity, for revocation and audit
   readonly expiresAt: number | null;
   readonly impId: string | null; // set for an `imp` principal; `self` reads it
 }
@@ -108,37 +127,68 @@ interface ImpAttributes {
 }
 
 type Target =
-  | { readonly on: 'any' }
-  | { readonly on: 'host' }
+  | { readonly on: 'any' } // a call that touches no imp, such as whoami
+  | { readonly on: 'host' } // host settings, tokens, system info
   | {
       readonly on: 'imps';
       readonly imps: readonly ImpAttributes[];
-      readonly creates: PlannedImp | null;
-    }
-  | { readonly on: 'create'; readonly creates: PlannedImp }
-  | { readonly on: 'image'; readonly ref: string | null; readonly held: ImpAttributes | null }
+      readonly becomes: ImpAttributes | null;
+    } // becomes: after an update
+  | { readonly on: 'create'; readonly creates: Omit<ImpAttributes, 'id'> } // create and fork; owner is the caller
+  | { readonly on: 'image'; readonly ref: string | null; readonly heldBy: ImpAttributes | null }
   | {
       readonly on: 'grant';
       readonly imps: readonly ImpAttributes[];
-      readonly secretGeneration: string | null;
+      readonly secret: GrantableSecret;
     }
-  | { readonly on: 'move'; readonly peer: PrincipalId; readonly ticketId: string };
+  | { readonly on: 'move'; readonly peer: PrincipalId; readonly ticket: MoveTicketFacts };
+
+interface MoveTicketFacts {
+  readonly id: string;
+  readonly peer: PrincipalId; // the host the ticket was issued to
+  readonly phase: MovePhase; // the move's phase, as artifacts.md#moves defines it
+  readonly expiresAt: number;
+}
 
 type Decision =
   | { readonly allowed: true; readonly by: Grant }
-  | { readonly allowed: false; readonly message: string; readonly reason: ForbiddenReason | null };
+  | {
+      readonly allowed: false;
+      readonly message: string;
+      readonly reason: ForbiddenReason | null;
+      readonly closest: Grant | null;
+    };
 
 declare function decide(request: AccessRequest): Decision;
 ```
 
+- A grant allows a request when its scope ranks at or above the request's, and its `on` matches
+  every imp the target names. For `imps` with `becomes`, a grant must match both the imp and what it
+  becomes, so a caller can't relabel an imp out of reach of its own grants or into another's.
+- When several grants allow a request, `by` is the first in the principal's order. A target that
+  names several imps is allowed only when every imp is matched by some grant.
+- A refusal's `closest` is the grant whose `on` matches and whose scope is too low, or failing that,
+  the first grant whose scope suffices. `ForbiddenReason` keeps today's values.
+- `decide()` allows a `move` target only when the peer is the ticket's peer, the ticket hasn't
+  expired, and the [move's phase](./artifacts.md#moves) allows the call.
 - The implementer middleware resolves every imp reference in the input, builds the `Target`, calls
   `decide()`, and hands the resolved `ImpAttributes` to the handler in its context. A handler never
   resolves a name again.
-- `imps.list` and the event streams filter with the same grants.
+- A write that changes grants, secrets, an owner, a project or labels runs `decide()` again inside
+  its transaction, on facts read in that transaction, as `create-checked-grant` does today.
+- `imps.list` and the event streams filter with the same grants. A stream checks each event against
+  the imp's attributes when the event is sent.
 - An imp's owner is the principal that created it, never a value from the input. Imps that existed
-  before owners get `{ iss: 'host:<hostId>', sub: 'owner' }`.
-- A token made before grants keeps its `imps` name patterns as one `names` grant at its old scope,
-  until the next major version.
+  before owners get `{ iss: 'host:<hostId>', sub: 'owner' }`, which matches no principal, so an
+  `owners` selector never reaches them. `all`, project and name grants do.
+- Every caller made before grants keeps its scope and `imps` patterns as one grant: `'all'` for no
+  patterns, and a `names` selector otherwise. This covers tokens, tailnet rules, OAuth and MCP
+  grants, SSH keys, the dashboard and service callers.
+- `tokens.create` takes `grants`, or the old `scope` and `imps`, never both. `tokens.list` and
+  whoami return `grants`, and the old fields too until the next major version.
+- The audit log records an imp's ID and its `project/name`.
+- `decide()` and `Principal` replace `access-policy.ts`, `check-grantable.ts`, the image checks in
+  `check-image-*.ts`, and the `Caller` type.
 
 ### Authenticators
 
@@ -170,18 +220,19 @@ const lease = attribution.attributeDatagram(source); // SlotLease | null
 // host-net. Reads leases from GuestNetwork and never writes them.
 interface GuestAttribution {
   readonly attributeConnection: (socket: Socket) => SlotLease | null;
-  readonly attributeDatagram: (source: DatagramSource) => SlotLease | null;
+  readonly attributeDatagram: (source: DatagramSource) => SlotLease | null; // address and port, or a PROXY v2 header
 }
 ```
 
-- **Linux:** the source address is the slot's outside address. The host accepts that address only
-  from the slot's veth: an nft rule drops a packet from a veth whose source is not that slot's
-  `outsideIp`, and inside the namespace another rule drops a frame whose source is not the guest's
-  address.
+- **Linux:** the source address is the lease's outside address, which the
+  [guest network](./guest-network.md#outside-addresses) never gives two leases at once. The
+  namespace drops a frame whose source isn't the guest's own address, and the host drops a packet
+  from a veth whose source isn't that lease's outside address.
 - **macOS:** every flow arrives from `imp-net`. The broker and the resolver accept a connection only
-  when its peer pid is `imp-net`'s, and read the slot and the `leaseId` from its PROXY v2 header. A
-  header whose `leaseId` is not the slot's current lease is refused before a byte of guest data is
+  when its peer's audit token is `imp-net`'s, and read the slot and the `leaseId` from its PROXY v2
+  header. A header whose `leaseId` isn't an open lease is refused before a byte of guest data is
   read.
+- Attribution returns `null` for a lease that is `retiring`, and the caller drops the input.
 - The broker and the resolver key every piece of per-guest state by `leaseId`, and the broker reads
   the lease again after the CONNECT head.
 
@@ -204,17 +255,22 @@ interface TrustBundle {
 interface TrustedIssuer {
   readonly issuer: string; // `host:<hostId>`, or a controller's URL later
   readonly kind: 'host' | 'controller';
-  readonly keys: readonly JsonWebKey[];
+  readonly keys: readonly JsonWebKey[]; // more than one during a key rotation
 }
 ```
 
 - impd signs every request to a peer with HTTP Message Signatures (RFC 9421). The signature covers
   the method, the target URI, `Content-Digest` of the body, the `Imp-Move-Ticket` header, a
-  `created` time and a nonce. The peer signs its response the same way.
-- The receiver accepts a signature that is at most 60 s old, and refuses a nonce it has seen in that
-  window. It keeps seen nonces in SQLite, so a restart doesn't reopen the window.
-- A verified peer becomes a `host` principal, and `decide()` answers its move calls with a `move`
-  target.
+  `created` time and a nonce.
+- The receiver hashes the body as it reads it, and commits nothing whose hash differs from
+  `Content-Digest`.
+- The peer signs its response. The response signature covers the status, the response's
+  `Content-Digest`, and the request's signature through the `req` parameter, so a response answers
+  exactly one request.
+- The receiver refuses a `created` time more than 60 s old or more than 5 s in the future. It
+  inserts each nonce under a unique key before acting, so two copies of one request change state at
+  most once, and keeps each nonce for 70 s.
+- A verified peer becomes a `host` principal.
 - A controller's key vouches for a host key through a signed host credential that the request
   carries. It is the same bundle and the same check.
 
@@ -223,7 +279,7 @@ interface TrustedIssuer {
 - `decide()` reads no database and no clock. Its callers read every fact first.
 - Every API call, SSH session, MCP call, dashboard call and move peer call goes through `decide()`.
 - A reused slot never sees a previous imp's grants, tunnels, flows or rate buckets, because each of
-  them is keyed by a `leaseId` that `releaseSlot` retires.
+  them is keyed by a `leaseId` that `releaseSlot` retires first.
 - The tailnet address range no longer decides trust between hosts. A send still needs HTTPS, or
   plain HTTP to a tailnet address, because the disk stream must stay private.
 
@@ -234,7 +290,7 @@ interface TrustedIssuer {
   Selector field.
 - **Libraries for the crypto.** `jose` signs and checks every JWS and JWKS and computes key
   thumbprints, in place of the broker's own JWT code. Move requests use RFC 9421 with
-  `Content-Digest`, in place of a JWT bound to the request.
+  `Content-Digest`.
 - **Conditions on grants come later, in CEL.** When a grant needs a rule that a selector can't
   express, a grant gains a `cel` condition and a `note` that says in one sentence what it means,
   evaluated with `@marcbachmann/cel-js`. Nothing is built until a grant needs one.
@@ -242,15 +298,18 @@ interface TrustedIssuer {
 
 ## Builder decides
 
-- The RFC 9421 library, after a check of each candidate's maturity and tests.
+- The RFC 9421 library. When no maintained library passes the RFC's own test vectors, the builder
+  writes the signing base on WebCrypto and tests it against those vectors.
 - The table layout for grants, issuers and seen nonces.
 - How `explain` prints an imp's owner and project.
+- Whether SSH and the dashboard move onto `decide()` in the same PR as the API.
 
 ## Out of scope
 
 - Workload identity tokens that guests present to outside services. The `imp` principal and the
   `self` grant are what that design builds on.
 - Users and projects as managed objects. A controller owns them; impd only stores the names on imps.
+- Key rotation for host keys, beyond `TrustedIssuer` holding more than one key.
 
 ## Code placement
 
@@ -266,6 +325,8 @@ packages/daemon/src/host-net/  GuestAttribution
 ## Chaos and explain
 
 - A chaos case destroys an imp and creates another in its slot while a guest holds open broker
-  tunnels and resolver grants. No tunnel, grant or flow of the first imp reaches the second.
-- `explain` shows an imp's owner, project and labels, and for a refused call, the grant that came
-  closest.
+  tunnels, queued connections and resolver grants. No tunnel, grant or flow of the first imp reaches
+  the second.
+- A chaos case sends one signed move request twice at once, and across a restart. State changes
+  once.
+- `explain` shows an imp's owner, project and labels, and for a refused call, the closest grant.

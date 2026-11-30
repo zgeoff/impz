@@ -28,26 +28,30 @@ a lease whose attachment is `{ kind: 'datagram', slot, attachSocket }`.
 // host-net/forwarder. impd's requests on net/control.sock, one JSON object per line, each
 // answered by { ok: true } or { ok: false, error }.
 type ForwarderRequest =
-  | { op: 'slot.add'; lease: SlotLease; guestIp: string }
-  | { op: 'slot.bind'; slot: number; peer: AuditToken } // a new socketpair; the old one closes
+  | { op: 'sync'; epoch: number; leases: readonly SlotLease[] } // first after every connect
+  | { op: 'slot.add'; lease: SlotLease }
+  | { op: 'slot.bind'; leaseId: string; peer: HelperProcess } // a new socketpair; the old one closes
+  | { op: 'slot.open'; leaseId: string } // 'claiming' → 'open'
   | { op: 'slot.remove'; leaseId: string } // answers after the lease's flows, dials and frames are gone
   | { op: 'apply'; epoch: number; version: number; input: RulesetInput } // the whole ruleset
   | { op: 'allow'; grant: AddressGrant } // answers once the addresses are allowed
-  | { op: 'flush'; leaseId: string; peerLeaseId?: string }
-  | { op: 'dial'; leaseId: string; port: number }; // the control connection becomes the stream
+  | { op: 'flush'; leaseId: string; peerLeaseId?: string }; // closes the lease's flows, or only those to one peer
 
-// macOS's audit token: the pid and its pidversion, so a reused pid is a different peer.
-interface AuditToken {
+// The imp-vz helper that may take a lease's socketpair end, from its group record.
+interface HelperProcess {
   readonly pid: number;
-  readonly pidVersion: number;
+  readonly startTime: number; // imp-net checks it against the peer's audit token, so a reused pid fails
 }
 
 interface AddressGrant {
-  readonly leaseId: string; // refused unless it is the slot's current lease
+  readonly leaseId: string; // refused unless the lease is open
   readonly addresses: readonly string[];
   readonly expiresAt: number; // epoch ms; imp-net drops each address at this time
 }
 ```
+
+A dial to a guest uses its own connection on `net/dial.sock`: impd writes one JSON line,
+`{ leaseId, port }`, and the connection then carries the stream.
 
 ## Constraints
 
@@ -56,58 +60,68 @@ interface AddressGrant {
 - impd runs as a dedicated user, and `net/` belongs to that user with mode `0700`. Any process of
   impd's user can already read impd's database and keys, so that user is the trust boundary, and
   `imp-net` adds no secret of its own on the control socket.
-- `imp-net` checks every peer with `LOCAL_PEERTOKEN`, macOS's audit token, never with
-  `LOCAL_PEERPID` alone, so a reused pid can't pass.
-- `imp-net` hands a slot's socketpair end over `net/attach.sock` only to the peer that `slot.bind`
-  named, and only once per bind.
-- The broker and the resolver accept a connection on `net/broker.sock` and `net/resolver.sock` only
+- `imp-net` checks every peer with `LOCAL_PEERTOKEN`, macOS's audit token, never with a pid alone.
+- `imp-net` hands a lease's socketpair end over `net/attach.sock` only to the helper that the
+  lease's latest `slot.bind` named, and only once per bind. A bind for a lease that isn't current is
+  refused.
+- The broker and the resolver accept connections on `net/broker.sock` and `net/resolver.sock` only
   from `imp-net`'s audit token.
 
 ### What a guest may send
 
-- `imp-net` drops a frame whose source MAC or source IP is not the slot's.
+- `imp-net` drops a frame whose source MAC or source IP isn't the lease link's.
 - It accepts Ethernet II frames with the IPv4 or ARP ethertype, and drops every other frame, VLAN
   tags included.
 - It answers ARP for the gateway itself, and never forwards an ARP frame.
 - It reassembles IPv4 fragments before any check, and checks only the whole packet. It holds at most
-  64 fragments and 256 KiB per slot, and drops a datagram that isn't whole within 30 s.
+  64 fragments and 256 KiB per lease, and drops a datagram that isn't whole within 30 s.
 - ICMP is accepted only as echo to the gateway.
-- For a `public`, `box` or `none` slot, TCP and UDP to port 53 at any address outside the imp range
+- A lease in `claiming` sends and receives nothing.
+- For a `public`, `box` or `none` lease, TCP and UDP to port 53 at any address outside the imp range
   go to impd's resolver, before the policy check.
+
+### Private networks
+
 - A destination inside `IMP_SUBNET` goes to peer delivery only, and never to a host socket.
-  `imp-net` delivers a frame from one slot to another only when both share a private network in the
+- `imp-net` delivers a frame from one lease to another only when both share a private network in the
   current ruleset.
+- It translates each delivered packet as a Linux namespace would: the source becomes the sender's
+  outside address, the destination becomes the receiver's inside address, and it fixes the
+  checksums.
 
 ### What a host socket may reach
 
 - In every mode, `imp-net` refuses to dial loopback, link-local, the metadata range, the tailnet
   range, `IMP_SUBNET`, and every address on the Mac's own interfaces. It reads those addresses at
   dial time, and refuses the dial when it can't read them.
-- After that check, the slot's mode applies with the ranges the Linux nft table uses: `open` reaches
-  the rest, `public` only globally reachable addresses that leave by the default route, `box` its
-  list's ranges and granted addresses, and `none` nothing.
+- After that check, the lease's mode applies with the ranges the Linux nft table uses: `open`
+  reaches the rest, `public` only globally reachable addresses that leave by the default route,
+  `box` its list's ranges and granted addresses, and `none` nothing.
 
 ### The broker and the resolver
 
 - `imp-net` hands a guest's TCP connection to the broker or the resolver with a PROXY protocol v2
   header first. The header carries the guest's address and a TLV with the slot and the `leaseId`.
-- `imp-net` hands each DNS datagram over a `SOCK_SEQPACKET` unix socket, with a PROXY v2 header of
-  type `DGRAM` before each datagram.
+- macOS has no `SOCK_SEQPACKET` for unix sockets, so `imp-net` hands DNS datagrams over one
+  `SOCK_STREAM` connection on `net/resolver-udp.sock`. Each datagram is framed as a 2-byte length, a
+  PROXY v2 header of type `DGRAM`, then the payload.
 - [Identity](../identity.md#guest-attribution) defines how the broker and the resolver check the
   header.
 
 ### Changes and failures
 
-- `imp-net` starts with every slot refused, and stays so until its first `apply`.
-- `apply` refuses an `epoch` lower than the one `imp-net` holds, or the same `epoch` with a
-  `version` that isn't higher. impd takes a new `epoch` each time it starts.
+- `imp-net` starts with every lease refused. After every connect from impd, it accepts only `sync`
+  first. `sync` drops every lease, attachment, grant and flow it doesn't list, and refuses an
+  `epoch` lower than the one `imp-net` holds.
+- Traffic stays refused until the first `apply` after the `sync`. `apply` refuses an `epoch` lower
+  than the one `imp-net` holds, or the same `epoch` with a `version` that isn't higher. impd takes a
+  new `epoch` each time it starts.
 - `apply` answers only after every path the new ruleset refuses is gone: open flows, pending dials,
   UDP mappings and peer pairs that left a network.
-- When impd's control connection closes, `imp-net` refuses all traffic on every slot, `open` ones
-  included, until a new `apply` arrives. Guests keep running.
+- When impd's control connection closes, `imp-net` refuses all traffic on every lease, `open` ones
+  included, until a new `sync` and `apply` arrive. Guests keep running.
 - `imp-net` outlives impd. impd starts it detached and reconnects after a restart.
-- When `imp-net` exits, impd restarts it and sends `slot.add` and `slot.bind` for each lease, then
-  `apply`.
+- When `imp-net` exits, impd restarts it, sends `sync`, `slot.bind` for each lease, then `apply`.
 - On macOS, `requirePolicy` refuses to boot or wake a `public`, `box` or `none` imp while `imp-net`
   isn't running.
 
@@ -117,10 +131,11 @@ interface AddressGrant {
   attachment that hands impd every frame with no restricted entitlement. The bridged attachment
   needs the restricted `com.apple.vm.networking` entitlement. The NAT attachment gives impd no
   per-VM hook, and Apple's developer support has said that pf is not an API.
-- **Each slot's frames travel on a socketpair with no path.** Only the process `imp-net` handed the
+- **Each lease's frames travel on a socketpair with no path.** Only the process `imp-net` handed the
   end to can send on it.
-- **`imp-net` fails closed when it loses impd.** An impd restart costs every guest its network for
-  the restart. Keeping the last ruleset would let a stale policy outlive the impd that wrote it.
+- **`imp-net` fails closed when it loses impd.** Every impd restart and upgrade cuts every guest's
+  network until impd sends `apply`, `open` guests included. Keeping the last ruleset would let a
+  stale policy outlive the impd that wrote it.
 - **A grant's upstream on the owner's machine stays reachable.** The broker dials it, as on Linux.
   The host-socket rules cover guest traffic, and the broker's own reach rules cover the broker.
 
@@ -137,7 +152,7 @@ interface AddressGrant {
 
 - **Does the owner approve moving the isolation boundary into `imp-net`?** The owner settles it, and
   a decision record follows. Until then, `imp-net` isn't built.
-- **Can a running VM's NIC take a new socketpair after `imp-net` restarts?** The Check 6 of the
+- **Can a running VM's NIC take a new socketpair after `imp-net` restarts?** Check 6 of the
   [spike](./vz-runner.md#the-spike) settles it. Until then, an `imp-net` crash also restarts every
   running VM.
 - **Is `imp-net` fast enough?** A measurement settles it: a guest's `iperf3` to the host and a

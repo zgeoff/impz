@@ -6,27 +6,30 @@
 ## Decision
 
 Every guest sees the same inside IPv4 address, gateway and MAC, and a fixed IPv6 ULA. On Linux each
-imp runs in its own network namespace, which translates the inside address to the slot's unique
-outside address. The host, nftables and the broker see only outside addresses.
+imp runs in its own network namespace, which translates the inside address to an outside address
+that belongs to the imp's slot lease. The host, nftables and the broker see only outside addresses.
 
 ## Why
 
 - A saved VM holds its network settings in its memory. With one inside address, a memory fork, a
-  restore into another slot, a pool claim and a restore on macOS need no change inside a running
-  guest, and open connections survive.
+  restore into another slot, a pool claim and a restore on macOS need no change to the guest's
+  network settings, and the guest's processes keep running.
+- Connections that were open across a restore into another slot break, because the outside address
+  changes. The guest opens new ones at once, with no change to its interface or routes. A wake in
+  the same slot keeps its connections, as today.
 - Re-identifying a guest shrinks to its hostname, machine ID, SSH host keys and boot ID.
-- The host keeps one unique address per slot, so the egress rules, private networks and the broker
+- The host keeps one unique address per lease, so the egress rules, private networks and the broker
   keep their shape.
 
 ## Rejected alternatives
 
 | Option                                                  | Why not                                                                                                     |
 | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| an address per slot inside the guest, as before         | every restore into another slot changes the guest's address while it runs, and breaks its open connections  |
+| an address per slot inside the guest, as before         | every restore into another slot must change the guest's interface and routes while it runs                  |
 | one inside address with no namespace, told apart by tap | two guests with one address on one host need policy routing per tap, and replies can leave by the wrong tap |
 
 ## Consequences
 
-- The isolation boundary for a guest's source address moves from the host's per-slot nft chain into
-  the imp's namespace.
-- An imp created before the change keeps its old inside address until its next cold boot.
+- The check that a guest sends only from its own address moves from the host's per-slot nft chain
+  into the imp's namespace.
+- An imp created before the change keeps its old inside link until its next cold boot.
