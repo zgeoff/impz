@@ -7,8 +7,8 @@ The roadmap designs carry most of it: the [vm runtime](../vm-runtime.md) takes a
 [guest network](../guest-network.md) takes a forwarder in place of namespaces, and the
 [artifacts](../artifacts.md) take an APFS storage backend. The parts below are what only a Mac
 needs. Build none of the `vz` backend, `imp-net`, the APFS backend or the macOS readers until the
-save and restore spike passes. Build `imp-net` only after the owner approves it in a decision
-record, as [imp-net](./imp-net.md) says.
+save and restore spike passes. `imp-net` moves the guest isolation boundary into a process, as
+[decision record 0002](../../decisions/0002-imp-net-enforces-guest-policy-on-macos.md) records.
 
 ## Shape
 
@@ -40,9 +40,7 @@ flowchart LR
    and a VMM on Hypervisor.framework takes its place. That VMM needs its own design.
 3. The roadmap designs, on Linux. Each lands with no change in behaviour on Firecracker, except
    where its parts say otherwise.
-4. The owner's approval of `imp-net`, which moves the guest isolation boundary from the kernel into
-   a process.
-5. The `vz` backend, `imp-net`, the APFS backend and the macOS readers.
+4. The `vz` backend, `imp-net`, the APFS backend and the macOS readers.
 
 ## Decisions
 

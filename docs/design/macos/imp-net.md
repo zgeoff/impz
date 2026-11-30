@@ -6,8 +6,8 @@ On Linux, each imp's network namespace and nftables keep a guest to its own addr
 policy. macOS has no namespaces, no tap and no supported packet filter. On a Mac, `imp-net` carries
 every guest frame and enforces the same rules. It is a user-space forwarder on gVisor's netstack,
 one per impd. impd's `GuestNetwork` adapter for macOS, `createForwarderGuestNetwork`, drives it over
-a control socket. `imp-net` moves the isolation boundary out of the kernel and into a process, so
-build it only after the owner approves it in a decision record.
+a control socket. `imp-net` moves the isolation boundary out of the kernel and into a process, as
+[decision record 0002](../../decisions/0002-imp-net-enforces-guest-policy-on-macos.md) records.
 
 ## Shape
 
@@ -140,6 +140,9 @@ A dial to a guest uses its own connection on `net/dial.sock`: impd writes one JS
 
 ## Decisions
 
+- **`imp-net` enforces guest policy on macOS.**
+  [0002](../../decisions/0002-imp-net-enforces-guest-policy-on-macos.md)
+
 - **Guest traffic goes through a user-space forwarder on the file-handle attachment.** It is the one
   attachment that hands a process outside the VM every frame, with no restricted entitlement. The
   bridged attachment needs the restricted `com.apple.vm.networking` entitlement. The NAT attachment
@@ -162,11 +165,9 @@ A dial to a guest uses its own connection on `net/dial.sock`: impd writes one JS
 
 ## Open questions
 
-- **Does the owner approve moving the isolation boundary into `imp-net`?** The owner settles it, and
-  a decision record follows. Until then, `imp-net` isn't built.
 - **Can a running VM's NIC take a new socketpair after `imp-net` restarts?** Check 6 of the
   [spike](./vz-runner.md#the-spike) settles it. Until then, an `imp-net` crash also restarts every
   running VM.
 - **Is `imp-net` fast enough?** A measurement settles it: a guest's `iperf3` to the host and a
   download through `imp-net`, against the same guest on the NAT attachment. Until then, no
-  throughput target is set.
+  throughput target is set, and impd on macOS doesn't ship.
