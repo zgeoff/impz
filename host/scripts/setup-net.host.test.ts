@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildSetupNetGates, readHostNetfilter, runInNetns } from '@impz/daemon/test-utils';
 
@@ -253,6 +254,151 @@ iptables -S FORWARD | grep -- '-i imp+ -o imp+'
       stdout: [
         '-A FORWARD -i imp+ -o imp+ -m mark --mark 0x1000000/0x1000000 -m comment --comment imp-network -j ACCEPT',
         '-A FORWARD -i imp+ -o imp+ -j DROP',
+        '',
+      ].join('\n'),
+      stderr: '',
+      exitCode: 0,
+    });
+  },
+);
+
+test.skipIf(!gates.fullRun)(
+  'it writes one pair of host port rules per listed port, and the IPv6 drop with them',
+  () => {
+    const run = runInNetns({
+      script: `
+ip link add up0 type dummy
+ip link set up0 up
+ip addr add 192.0.2.2/24 dev up0
+ip route add default via 192.0.2.1
+IMP_HOST_TCP_PORTS=9418 bash "$SETUP_NET" >/dev/null
+IMP_HOST_TCP_PORTS=9418 bash "$SETUP_NET" >/dev/null
+iptables -S INPUT | grep imp-host-tcp
+iptables -t raw -S PREROUTING | grep imp-host-tcp
+ip6tables -t raw -S PREROUTING | grep imp-host-tcp
+ip6tables -S INPUT | grep -c 'dport 9418' || true
+`,
+      env: {
+        SETUP_NET: join(import.meta.dir, 'setup-net.sh'),
+        IMP_SUBNET: '10.66.0.0/16',
+        IMP_BROKER_PORT: '7081',
+        IMP_EGRESS_DNS_PORT: '7053',
+      },
+      mount: false,
+    });
+
+    expect(run).toStrictEqual({
+      stdout: [
+        '-A INPUT -i imp+ -p tcp -m tcp --dport 9418 -m comment --comment imp-host-tcp -j ACCEPT',
+        '-A PREROUTING ! -i imp+ -p tcp -m tcp --dport 9418 -m addrtype --dst-type LOCAL -m comment --comment imp-host-tcp -j DROP',
+        '-A PREROUTING ! -i imp+ -p tcp -m tcp --dport 9418 -m addrtype --dst-type LOCAL -m comment --comment imp-host-tcp -j DROP',
+        '0',
+        '',
+      ].join('\n'),
+      stderr: '',
+      exitCode: 0,
+    });
+  },
+);
+
+test.skipIf(!gates.fullRun)(
+  'it keeps one rule set for a changed list, and leaves the rules as they were for an empty one',
+  () => {
+    const run = runInNetns({
+      script: `
+ip link add up0 type dummy
+ip link set up0 up
+ip addr add 192.0.2.2/24 dev up0
+ip route add default via 192.0.2.1
+bash "$SETUP_NET" >/dev/null
+save() { { iptables-save; ip6tables-save; } | grep -v '^#'; }
+save > "$TMPDIR/without"
+IMP_HOST_TCP_PORTS=9418,9419 bash "$SETUP_NET" >/dev/null
+IMP_HOST_TCP_PORTS=9419,9420 bash "$SETUP_NET" >/dev/null
+save | grep imp-host-tcp | grep -o 'dport [0-9]*' | sort | uniq -c
+IMP_HOST_TCP_PORTS= bash "$SETUP_NET" >/dev/null
+save > "$TMPDIR/after"
+cmp "$TMPDIR/without" "$TMPDIR/after" && echo same
+`,
+      env: {
+        SETUP_NET: join(import.meta.dir, 'setup-net.sh'),
+        TMPDIR: tmpdir(),
+        IMP_SUBNET: '10.66.0.0/16',
+        IMP_BROKER_PORT: '7081',
+        IMP_EGRESS_DNS_PORT: '7053',
+      },
+      mount: false,
+    });
+
+    expect(run).toStrictEqual({
+      stdout: ['      3 dport 9419', '      3 dport 9420', 'same', ''].join('\n'),
+      stderr: '',
+      exitCode: 0,
+    });
+  },
+);
+
+test.skipIf(!gates.fullRun)(
+  'it lets a guest-side tap reach a host port and no other interface, over IPv4 and IPv6',
+  () => {
+    // imp0 and eth1 each face a namespace of their own; 9418 is listed and 9419 is
+    // not. A probe prints 0 connected or 124 timed out (a drop), so a reset
+    // does not pass as a drop.
+    const run = runInNetns({
+      script: `
+ip link add up0 type dummy
+ip link set up0 up
+ip addr add 192.0.2.2/24 dev up0
+ip route add default via 192.0.2.1
+mount -t tmpfs tmpfs /run
+mkdir -p /run/netns
+while read -r dev peer a4 b4 a6 b6; do
+  ip netns add "$peer"
+  ip link add "$dev" type veth peer name eth0 netns "$peer"
+  ip addr add "$a4/30" dev "$dev"
+  ip -6 addr add "$a6/64" dev "$dev" nodad
+  ip link set "$dev" up
+  ip netns exec "$peer" ip addr add "$b4/30" dev eth0
+  ip netns exec "$peer" ip -6 addr add "$b6/64" dev eth0 nodad
+  ip netns exec "$peer" ip link set eth0 up
+  ip netns exec "$peer" ip link set lo up
+done <<'PEERS'
+imp0 tap 10.66.0.1 10.66.0.2 fd66::1 fd66::2
+eth1 other 10.77.0.1 10.77.0.2 fd77::1 fd77::2
+PEERS
+IMP_HOST_TCP_PORTS=9418 bash "$SETUP_NET" >/dev/null
+coproc LISTENER { exec "$BUN" -e 'for (const port of [9418, 9419]) Bun.listen({ hostname: "::", port, socket: { data() {} } }); console.log("listening")'; }
+read -r _ <&"\${LISTENER[0]}"
+probe() {
+  code=0
+  ip netns exec "$1" timeout 1 bash -c "exec 3<>/dev/tcp/$2/$3" 2>/dev/null || code=$?
+  echo "$1 $2 $3 $code"
+}
+for port in 9418 9419; do
+  probe tap 10.66.0.1 $port
+  probe other 10.77.0.1 $port
+  probe other fd77::1 $port
+done
+kill "$LISTENER_PID"
+`,
+      env: {
+        SETUP_NET: join(import.meta.dir, 'setup-net.sh'),
+        BUN: process.execPath,
+        IMP_SUBNET: '10.66.0.0/16',
+        IMP_BROKER_PORT: '7081',
+        IMP_EGRESS_DNS_PORT: '7053',
+      },
+      mount: true,
+    });
+
+    expect(run).toStrictEqual({
+      stdout: [
+        'tap 10.66.0.1 9418 0',
+        'other 10.77.0.1 9418 124',
+        'other fd77::1 9418 124',
+        'tap 10.66.0.1 9419 124',
+        'other 10.77.0.1 9419 0',
+        'other fd77::1 9419 0',
         '',
       ].join('\n'),
       stderr: '',
