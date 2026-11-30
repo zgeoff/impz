@@ -1,5 +1,13 @@
 # Changelog
 
+## [7.13.1](https://github.com/zgeoff/impz/compare/v7.13.0...v7.13.1) (2026-11-30)
+
+### Bug Fixes
+
+- **release:** pin packed dependencies to the catalog's exact versions
+  ([#1182](https://github.com/zgeoff/impz/issues/1182))
+  ([93b7bb6](https://github.com/zgeoff/impz/commit/93b7bb6133f1f03afde377d600a338d51017b872))
+
 ## [7.13.0](https://github.com/zgeoff/impz/compare/v7.12.0...v7.13.0) (2026-11-30)
 
 ### Features
