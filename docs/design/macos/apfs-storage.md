@@ -14,7 +14,6 @@ flowchart LR
   svc[ArtifactService] --> be[apfs StorageBackend]
   writer["impd's mke2fs -d tar"] -->|finished ext4| svc
   be --> clone[clonefile]
-  be --> punch[F_PUNCHHOLE]
 ```
 
 ## Contracts
@@ -27,10 +26,12 @@ flowchart LR
 - impd's data directory sits on an APFS volume. impd refuses to start the `apfs` backend on any
   other filesystem.
 - `captureDisk` clones the imp's disk file with `clonefile`, while the guest's filesystem is frozen.
+  The [vz runner](./vz-runner.md#the-vm) attaches disks with full synchronization, so the freeze
+  reaches the file first.
 - `createImpDisk` clones an artifact's disk with `clonefile` and grows the file. The guest agent
   grows the filesystem online at boot, as it does on Linux.
-- impd punches the holes in a memory file with `F_PUNCHHOLE`, where Linux uses
-  `fallocate --dig-holes`.
+- impd punches holes in a `vz` save file only when check 8 of the [spike](./vz-runner.md#the-spike)
+  shows that a punched file still restores.
 - `readUsage` reports the volume's size and free space. A clone's shared blocks count once, so
   artifacts report their logical size only.
 - impd on macOS ships its own e2fsprogs, built with libarchive, and writes an image's ext4 file with

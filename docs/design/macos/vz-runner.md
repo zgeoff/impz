@@ -36,12 +36,14 @@ the results go in `docs/design/spikes/vz-save-restore/`. Its code is the helper'
    track the guest.
 6. A running VM's network attachment is replaced, which an `imp-net` restart needs.
 7. The time from a helper's exit until its RAM is free again is measured.
-8. The save is made from a helper signed with only `com.apple.security.virtualization`. One report
-   says a save needs the private `com.apple.private.virtualization` entitlement and fails with
-   `VZErrorInternal` without it. Tart, an ordinary signed app, saves and restores Linux guests, so
-   the spike records which holds.
+8. A save file is checked for runs of zero pages, and whether punching holes in them still restores.
+9. A disk file cloned with `clonefile` right after a guest `fsfreeze` mounts clean in a second VM.
+10. The save is made from a helper signed with only `com.apple.security.virtualization`. One report
+    says a save needs the private `com.apple.private.virtualization` entitlement and fails with
+    `VZErrorInternal` without it. Tart, an ordinary signed app, saves and restores Linux guests, so
+    the spike records which holds.
 
-When check 8 fails, the spike tries a VMM on Hypervisor.framework in its place, the way Firecracker
+When check 10 fails, the spike tries a VMM on Hypervisor.framework in its place, the way Firecracker
 runs on KVM. libkrun has no snapshots, and the projects that add them are young, so that path needs
 its own design.
 
@@ -58,8 +60,8 @@ GET /version        → {"helper":"7.13.0","macos":"15.2 (24C101)","framework":"
 ```
 
 - The calls mirror Firecracker's API, so the two backends' TypeScript clients share their shape.
-- `imp-vz` writes its group record into `run/<vmId>/` before it starts the VM, as the vm runtime
-  requires.
+- `imp-vz` writes its group record, with its pid and its audit token's pid version, into the imp's
+  run directory before it starts the VM, as the vm runtime requires.
 - The guest agent's vsock handshake is Firecracker's: the client writes `CONNECT <port>\n` and the
   helper answers `OK <n>\n`.
 
@@ -67,9 +69,13 @@ GET /version        → {"helper":"7.13.0","macos":"15.2 (24C101)","framework":"
 
 ### The VM
 
-- The VM has a raw disk, the system drive, a vsock device, a balloon, a virtio console and one
+- The VM has a raw user disk, the system drive, a vsock device, a balloon, a virtio console and one
   file-handle network attachment. It has no device that breaks a restore, such as the USB
   screen-coordinate pointer.
+- The user disk is the first block device and the system drive the second, so the guest sees
+  `/dev/vda` and `/dev/vdb` as it does on Firecracker.
+- Both disks attach with `VZDiskImageSynchronizationModeFull`, so a guest `fsfreeze` reaches the
+  file before a clone.
 - A `vz` memory artifact has two parts: `mem`, the save file, and `config`, which holds the VM's
   `VZGenericMachineIdentifier` and device set. A restore uses the identifier from `config`; another
   identifier fails with VZErrorDomain code 12. A published set carries both parts.
@@ -77,15 +83,15 @@ GET /version        → {"helper":"7.13.0","macos":"15.2 (24C101)","framework":"
 
 ### Lifetime
 
-- `imp-vz` outlives impd. impd starts it detached and finds it again with `findVms` after a restart,
-  as with Firecracker.
+- `imp-vz` outlives impd. impd starts it detached and finds it again with `adoptVms` after a
+  restart, as with Firecracker.
 - When impd dies during a save or a restore, `imp-vz` finishes it and leaves the VM paused.
   `inspect` then reads `paused` or `loaded`.
 - A helper's exit doesn't prove its RAM is free: Apple gives no timeline for freeing a VM's memory.
   Admission keeps counting a VM's `memoryMib` after its helper exits, for as long as check 7 of the
   spike measures.
 
-### Facets
+### Optional features
 
 - `hotplug` and `templates` are `null` on `vz`.
 - `forks` is set once the spike shows that a VM resumes after a save. A save leaves the VM paused

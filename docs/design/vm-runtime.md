@@ -7,7 +7,8 @@ Code outside `vm/` starts, wakes, sleeps and stops VMs through one `VmRuntime`, 
 hypervisor shares, written once: the restore path, the fallback to a fresh boot when a wake can't
 use its memory, and adopting running VMs after an impd restart. Each hypervisor is a `VmBackend`
 adapter: Firecracker on Linux, and `vz` on macOS. A feature that only some hypervisors have, such as
-memory hotplug, is a field that is `null` where it's missing.
+memory hotplug, is a field that is `null` where it's missing. The work lands in four
+[parts](#parts), and only the second changes behaviour.
 
 ## Shape
 
@@ -24,15 +25,18 @@ flowchart LR
 ## Contracts
 
 ```ts
+// SlotLease comes from the guest network design, Artifact from the artifacts design, and
+// buildVmSpec is the caller's own mapping from an imp row.
 const outcome = await vms.wakeVm({
   memory: await artifacts.readTagged({ scope: { imp: imp.id }, name: 'sleep' }), // Artifact | undefined
   spec: buildVmSpec(imp),
-  lease, // SlotLease, from GuestNetwork
+  lease,
   onUnusableMemory: 'boot', // or 'fail'
 });
 // → { kind: 'restored', vm: { handle: { vmm: 'firecracker', vmId: 'v_9f2…' }, … } }
 //   or { kind: 'booted', vm, fallback: { reason: { code: 'incompatible', part: 'vmmVersion',
-//        was: 'v1.16.0', now: 'v1.17.0' }, lost: 'processes', isMemoryKept: true } }
+//        was: 'v1.16.0', now: 'v1.17.0' }, isMemoryKept: true } }
+// isMemoryKept is true here because the check failed before the VM was launched.
 ```
 
 ```ts
@@ -41,11 +45,14 @@ interface VmRuntime {
   readonly traits: VmmTraits;
   readonly bootVm: (spec: VmSpec, lease: SlotLease) => Promise<RunningVm>;
   readonly wakeVm: (request: WakeRequest) => Promise<WakeOutcome>;
-  readonly sleepVm: (handle: VmHandle, impId: string) => Promise<Artifact>; // a new sleep artifact
-  readonly stopVm: (handle: VmHandle, options: { readonly isGraceful: boolean }) => Promise<void>; // whole group
-  readonly findVms: () => Promise<readonly FoundVm[]>; // every group this impd launched, by run directory
-  readonly probeVm: (handle: VmHandle) => Promise<boolean>; // checks the pid's start time
+  readonly sleepVm: (handle: VmHandle, impId: string) => Promise<Artifact>; // impId names the sleep tag's scope
+  readonly stopVm: (handle: VmHandle, options: { readonly isGraceful: boolean }) => Promise<void>; // whole group; throws VmSurvivedError
+  readonly adoptVms: () => Promise<readonly AdoptedVm[]>; // after a restart: one entry per group found
+  readonly probeVm: (handle: VmHandle) => Promise<boolean>; // the group's owner and its pids' start times
+  readonly probeAgent: (handle: VmHandle) => Promise<boolean>;
   readonly dialAgent: (handle: VmHandle) => AgentDial;
+  readonly readGuestUptimeMs: (handle: VmHandle) => Promise<number | null>;
+  readonly growDisk: (handle: VmHandle, bytes: number) => Promise<void>;
   readonly reidentifyGuest: (
     handle: VmHandle,
     identity: GuestIdentity,
@@ -59,6 +66,19 @@ interface VmHandle {
   readonly vmm: Vmm; // 'firecracker' | 'vz'
   readonly vmId: string; // minted before launch, never reused; callers compare it and read nothing else
 }
+
+interface AgentDial {
+  readonly connect: (port: number) => Promise<Duplex>; // the agent-client functions take this in place of a path
+}
+
+interface AdoptedVm {
+  readonly handle: VmHandle;
+  readonly impId: string; // from the group record
+  readonly phase: VmPhase;
+}
+
+// Today's StartedVm, with the handle in place of the pid.
+type RunningVm = Omit<StartedVm, 'pid'> & { readonly handle: VmHandle };
 
 // What the guest is. A backend maps pages to huge pages or ignores them, maps limits to cgroups
 // or reports them kept and not enforced, and adds its jail on its own.
@@ -94,13 +114,12 @@ type WakeOutcome =
 
 interface Fallback {
   readonly reason: UnusableMemory;
-  readonly lost: 'processes'; // the disk is never lost
   readonly atMs: number;
   readonly isMemoryKept: boolean; // true only when resume never started
 }
 
 type UnusableMemory =
-  | { readonly code: 'none' } // there was no memory artifact
+  | { readonly code: 'none' } // there was no memory artifact; events call this a cold boot
   | {
       readonly code: 'incompatible';
       readonly part: keyof MemoryIdentity;
@@ -115,14 +134,15 @@ type UnusableMemory =
 ```
 
 ```ts
-// vm/runtime. The steps the lifecycle operations run. Each takes and returns JSON, and its
-// comment gives its restart rule in @impz/durable's terms. Only the lifecycle operations call
-// them; an import zone keeps every other caller out.
+// vm/runtime. The steps the lifecycle operations run, from part 3. Each takes and returns JSON.
+// Each comment gives the step's onRestart rule in @impz/durable: rerun runs the step again,
+// fail ends the operation and runs its undo, and unknown runs `inspect` and lets its answer decide.
+// Only the lifecycle operations call these; an import zone keeps every other caller out.
 interface VmSteps {
-  readonly launch: (plan: LaunchPlan) => Promise<void>; // plan carries the vmId; unknown, then inspect
+  readonly launch: (plan: LaunchPlan) => Promise<void>; // plan carries the vmId; unknown
   readonly inspect: (handle: VmHandle) => Promise<VmPhase>; // a pure read
   readonly configureBoot: (handle: VmHandle, spec: VmSpec) => Promise<void>; // rerun
-  readonly loadMemory: (handle: VmHandle, memory: string) => Promise<void>; // unknown, then inspect
+  readonly loadMemory: (handle: VmHandle, memory: string) => Promise<void>; // unknown
   readonly resume: (handle: VmHandle) => Promise<void>; // rerun; a no-op when running
   readonly waitForGuest: (handle: VmHandle, expect: GuestExpectation) => Promise<RunningVm>; // rerun
   readonly claimGuest: (handle: VmHandle, claim: GuestClaim) => Promise<RunningVm>; // rerun by claimId
@@ -162,13 +182,15 @@ interface VmBackend {
   readonly stop: (
     group: ProcessGroup,
     options: { readonly isGraceful: boolean },
-  ) => Promise<boolean>; // false: survived
+  ) => Promise<boolean>; // false: a process survived
   readonly readPhase: (group: ProcessGroup) => Promise<VmPhase>;
   readonly listGroups: () => readonly ProcessGroup[]; // owner proved
   readonly dialAgent: (group: ProcessGroup) => AgentDial;
   readonly hotplug: ((group: ProcessGroup, mib: number) => Promise<void>) | null;
 }
 
+// Facts with no method behind them. A feature with methods, such as hotplug, is a null field
+// instead of a trait.
 interface VmmTraits {
   readonly vmm: Vmm;
   readonly hasDiffMemory: boolean;
@@ -177,9 +199,10 @@ interface VmmTraits {
   readonly isRestoreStrict: boolean; // vz: an incompatible config fails the restore outright
 }
 
-// The backend's record of a VM's processes, in run/<vmId>/. Never leaves vm/.
-// firecracker: { vmm: { pid, startTicks }, jailer, pageHandler, apiSocket }; vz: { helper, controlSocket }
-type ProcessGroup = JsonValue & { readonly vmId: string };
+// The backend's record of a VM's processes, in imps/<impId>/run/group.json. Never leaves vm/.
+// firecracker: { impId, vmId, jailUid, vmm: { pid, startTicks }, jailer, pageHandler, apiSocket }
+// vz: { impId, vmId, helper: { pid, startTicks }, controlSocket }
+type ProcessGroup = JsonValue & { readonly impId: string; readonly vmId: string };
 
 // What a restore must match, stored as the memory artifact's meta. A memory file written before
 // this change reads as vmm 'firecracker', arch 'x86_64' and cpuTemplate 'none'.
@@ -192,7 +215,8 @@ interface MemoryIdentity {
   readonly cpuTemplate: string; // a Firecracker CPU template or custom template hash; vz: 'host'
   readonly cpu: { readonly model: string; readonly flags: string };
   readonly guestKernel: string;
-  readonly systemDrive: string;
+  readonly systemDrive: string; // the drive's hash
+  readonly systemDrivePath: string; // the drive the guest booted with
   readonly agentVersion: string;
   readonly pages: 'host' | 'huge' | 'transparent';
 }
@@ -215,23 +239,25 @@ guest.
 - A restore that takes a new identity gets a lease in `claiming`, which admits only the agent's
   vsock. `claimGuest` reidentifies the guest, checks that the boot ID changed, and then opens the
   lease. Broker credentials in the guest's memory name the source lease, so they fail.
-- `stopVm` stops the whole process group: VMM, jailer and page handler on Firecracker, the helper on
-  vz. It throws only when a process survives SIGKILL.
+- `stopVm` stops the whole process group and removes its jail: VMM, jailer and page handler on
+  Firecracker, the helper on vz. When the backend's `stop` returns `false`, `stopVm` throws
+  `VmSurvivedError`.
 
 ### Wake fallback
 
 - `wakeVm` with `onUnusableMemory: 'boot'` boots fresh from disk for every `UnusableMemory` code and
   returns `booted` with the `Fallback`. With `'fail'`, it throws `UnusableMemoryError` and boots
   nothing.
-- Memory is kept when the failure came before `resume` started, as the step table records. Once
-  `resume` has started, the guest may have written its disk, so the memory is spent, even when the
-  VM is `gone` by the time impd looks.
+- The lifecycle operation commits a "resume started" record before it calls `resume`. Memory is kept
+  only when that record doesn't exist. Once it does, the guest may have written its disk, so the
+  memory is spent, even when the VM is `gone` by the time impd looks.
 - A VM that won't stop is never a fallback. Its error goes to the caller, and the imp goes to
   `error`, because the group may still hold the disk.
 - impd writes the `Fallback` into the `woke` event and the imp's status, and `explain` shows it.
 - `wakeVm` never boots fresh in any other case.
-- When a wake's saved kernel and system drive are still on disk, the wake uses them by path, and
-  `findIncompatibility` skips `guestKernel` and `systemDrive`, as a Linux wake does today.
+- `findIncompatibility` never compares `guestKernel`, because the kernel lives in the memory image.
+  It skips `systemDrive` when the drive at `systemDrivePath` still exists, and the wake reopens that
+  drive, as a Linux wake does today.
 
 ### Memory
 
@@ -242,44 +268,57 @@ guest.
 ### Handles and adopt
 
 - The imps table gains `vm_id`, and `update-imp-state` compares `{ state, vmId }` where it compares
-  `{ state, pid }` today.
-- The lifecycle operation mints the `vmId` in a step before `launch`, so the step table names it
-  even when impd dies during `launch`.
-- The backend writes the group record into `run/<vmId>/` before it spawns a process. `findVms` lists
-  run directories, so it finds a VM whose imp row never committed.
+  `{ state, pid }` today. The `pid` column goes at the end of part 1.
+- The backend writes the group record into the imp's run directory before it spawns a process. An
+  imp has at most one group, and its jail and jail uid stay per imp.
+- `adoptVms` lists every imp's run directory, so it finds a VM whose imp row never committed. It
+  proves each group's owner from the jail uid in its record, as `isImpVm` does today.
 - After an impd restart, an operation cut during `launch` or `loadMemory` resolves through
-  `inspect`: `gone` reruns the step, `launched` reruns `loadMemory`, and `loaded` goes on to
-  `resume`.
+  `inspect`: `gone` reruns the step, `launched` reruns `loadMemory`, `loaded` goes on to `resume`,
+  and `unresponsive` stops the group and then counts as `gone`.
 - The startup reconcile stops every group whose `vmId` no imp row and no running operation holds.
 - A VM that an older impd started has a pid file and no record. The first start of the new impd
-  mints a `vmId` for it, writes its record and adopts it.
+  writes a record with a new `vmId`, then writes that `vmId` into the imp row. A second start finds
+  the record and reuses its `vmId`.
 
 ### Outside `vm/`
 
 - No code outside `vm/` holds a pid, an API socket, a vsock path or a jail path. `ImpPaths` keeps
   the disk and snapshot paths, and the rest move inside `vm/`.
-- The broker's guest trust keys a boot on `vmId`, in place of the UUID it mints for each pid.
+- The broker's guest trust and SSH agent forwarding key a boot on `vmId`, in place of a pid.
 - Code outside `vm/` logs the `vmId`; only `vm/` logs pids.
-- The RAM governor, the sampler and the idle loop read through `HostResources`, as
-  [macOS: host resources](./macos/host-resources.md) defines, which takes a `VmHandle`.
+- The RAM governor, the sampler, the idle loop and cgroup adoption read through `HostResources`,
+  which [macOS: host resources](./macos/host-resources.md) defines, and which takes a `VmHandle`.
 - The move status schema keeps sending `firecrackerVersion` until the next major version, and
   `OutdatedPart`'s `'firecracker'` value stands for `vmmVersion`.
 
 ## Parts
 
-Each part lands with no change in behaviour on Firecracker, unless the part says otherwise.
-
-1. **Handles.** `VmHandle`, `vm_id`, the group record, `findVms`, `probeVm` and `dialAgent`, over
-   today's Firecracker code moved into `backends/firecracker`. `bootVm`, `wakeVm` and `sleepVm` take
-   today's inputs, and the slot in place of a lease.
-2. **Host readings.** `HostResources` over the Linux readers.
-3. **Durable lifecycle.** Boot, wake and sleep become durable operations over `VmSteps`, with the
-   fallback rules above and adopt through the step table. This part changes behaviour: it adds the
-   `Fallback` and the kept-memory rule.
-4. **Memory as artifacts.** Once the artifact service exists, `sleepVm` returns an artifact, and
-   `MemoryIdentity` replaces today's snapshot metadata.
-5. **New identities.** Once the guest network exists, `wakeVm` takes a lease, and `claimGuest` and
+1. **Handles and host readings.** `VmHandle`, `vm_id`, the group record, `adoptVms`,
+   `HostResources`, and today's Firecracker code moved into `backends/firecracker`. `bootVm`,
+   `wakeVm` and `sleepVm` take today's `VmPlan` and `WakePlan` without paths, jail, cgroup or
+   binaries, plus the slot number. `wakeVm` returns a `RunningVm`, `sleepVm` keeps its target
+   `SnapshotPaths`, and the cold-boot fallback stays where it is. The schema changes, and the
+   behaviour doesn't.
+2. **Durable lifecycle.** Boot, wake and sleep become durable operations over `VmSteps`, and adopt
+   runs through the step table. This part changes behaviour: it adds the `Fallback` and the
+   kept-memory rule.
+3. **Memory as artifacts.** Once the artifact service exists, `sleepVm` returns an artifact, and
+   `MemoryIdentity` replaces today's snapshot metadata and `firecrackerVersion`.
+4. **New identities.** Once the guest network exists, `wakeVm` takes a lease, and `claimGuest` and
    `Reidentify` land with forks and pools.
+
+Today's `VmRunner` calls from outside `vm/` move as follows.
+
+| `VmRunner` call today                                                                       | In part 1                                     |
+| ------------------------------------------------------------------------------------------- | --------------------------------------------- |
+| `startVm`, `wakeVm`, `sleepVm`                                                              | `bootVm`, `wakeVm`, `sleepVm`                 |
+| `stopVm`, `releaseVm`, `removeJail`                                                         | `stopVm`                                      |
+| `probeVmAlive`, `readPid`, `readVmOwner`                                                    | `probeVm`                                     |
+| `probeAgentReady`, `readGuestUptimeMs`, `growDrive`                                         | `probeAgent`, `readGuestUptimeMs`, `growDisk` |
+| `listVms`, `readVmState`, `resumeVm`, `finishWake`, `watchUffdHandler`, `removeOrphanJails` | inside `adoptVms`                             |
+| `createTemplateVm`, `loadTemplateVm`                                                        | `templates`                                   |
+| `readGuestMemory`, `requestPluggedMib`                                                      | `hotplug`                                     |
 
 ## Decisions
 
@@ -300,7 +339,8 @@ Each part lands with no change in behaviour on Firecracker, unless the part says
 - The names and layout inside `vm/runtime`, `vm/backends/firecracker` and `vm/backends/vz`, and
   their place in the `daemon-vm-folder-*` order: backends below runtime. Today's `vm/vmm` becomes
   `backends/firecracker`. `memory`, `sleep`, `templates`, `watchdog`, `agent-client` and
-  `guest-channels` stay, and call the runtime or the backend's facets.
+  `guest-channels` stay and call the runtime. `files`, `storage`, `imps-contract` and `vm-config.ts`
+  don't change.
 - How `VmSpec` is built from an imp row.
 - Whether `@impz/testing` keeps its pid-based stand-ins behind its current API, or takes a major
   version.
@@ -322,13 +362,12 @@ packages/daemon/src/vm/
 
 ## Chaos and explain
 
-- The step-boundary chaos suites from the durable operations design cover every `VmSteps` call,
-  before and after its commit. After each restart, every imp has exactly one process group or none,
-  and no memory artifact that a guest resumed from is marked kept.
+- A kill round runs before and after the commit of every `VmSteps` call. After each restart, every
+  imp has exactly one process group or none, and no memory artifact that a guest resumed from is
+  marked kept.
 - A chaos case kills impd after `launch` spawns and before the imp row commits. After the restart,
-  `findVms` finds the group, and the reconcile stops it.
-- `explain` shows the last boot's cause and, for a fallback, its `UnusableMemory` code and what was
-  lost.
+  `adoptVms` finds the group, and the reconcile stops it.
+- `explain` shows the last boot's cause and, for a fallback, its `UnusableMemory` code.
 
 ## Open questions
 

@@ -14,7 +14,7 @@ record before it is built.
 ```mermaid
 flowchart LR
   gn["GuestNetwork (forwarder)"] -->|control.sock| fwd[imp-net]
-  guest[guest NIC] -->|"L2 frames, socketpair"| fwd
+  helper[imp-vz] -->|"L2 frames, socketpair"| fwd
   fwd -->|allowed flows, as host sockets| up[uplink]
   fwd -->|"PROXY v2: slot, leaseId"| broker[broker and resolver]
 ```
@@ -22,7 +22,8 @@ flowchart LR
 ## Contracts
 
 `imp-net` implements [`GuestNetwork`](../guest-network.md#contracts) for macOS. `setupSlot` returns
-a lease whose attachment is `{ kind: 'datagram', slot, attachSocket }`.
+a lease whose attachment is `{ kind: 'datagram', slot, attachSocket }`. The lease, its `claiming`,
+`open` and `retiring` states, and `RulesetInput` are the guest network design's.
 
 ```ts
 // host-net/forwarder. impd's requests on net/control.sock, one JSON object per line, each
@@ -37,10 +38,11 @@ type ForwarderRequest =
   | { op: 'allow'; grant: AddressGrant } // answers once the addresses are allowed
   | { op: 'flush'; leaseId: string; peerLeaseId?: string }; // closes the lease's flows, or only those to one peer
 
-// The imp-vz helper that may take a lease's socketpair end, from its group record.
+// The imp-vz helper that may take a lease's socketpair end. The helper reads its own audit token
+// at start and writes both numbers into its group record.
 interface HelperProcess {
   readonly pid: number;
-  readonly startTime: number; // imp-net checks it against the peer's audit token, so a reused pid fails
+  readonly pidVersion: number; // from the audit token, so a reused pid is a different process
 }
 
 interface AddressGrant {
@@ -60,19 +62,20 @@ A dial to a guest uses its own connection on `net/dial.sock`: impd writes one JS
 - impd runs as a dedicated user, and `net/` belongs to that user with mode `0700`. Any process of
   impd's user can already read impd's database and keys, so that user is the trust boundary, and
   `imp-net` adds no secret of its own on the control socket.
-- `imp-net` checks every peer with `LOCAL_PEERTOKEN`, macOS's audit token, never with a pid alone.
+- `imp-net` checks every peer with `LOCAL_PEERTOKEN`, macOS's audit token, and compares its pid and
+  pid version.
 - `imp-net` hands a lease's socketpair end over `net/attach.sock` only to the helper that the
   lease's latest `slot.bind` named, and only once per bind. A bind for a lease that isn't current is
   refused.
-- The broker and the resolver accept connections on `net/broker.sock` and `net/resolver.sock` only
-  from `imp-net`'s audit token.
+- The broker and the resolver accept connections on `net/broker.sock` and `net/resolver-udp.sock`
+  only from `imp-net`'s audit token.
 
 ### What a guest may send
 
 - `imp-net` drops a frame whose source MAC or source IP isn't the lease link's.
 - It accepts Ethernet II frames with the IPv4 or ARP ethertype, and drops every other frame, VLAN
   tags included.
-- It answers ARP for the gateway itself, and never forwards an ARP frame.
+- It answers ARP for the gateway with the link's `gatewayMac`, and never forwards an ARP frame.
 - It reassembles IPv4 fragments before any check, and checks only the whole packet. It holds at most
   64 fragments and 256 KiB per lease, and drops a datagram that isn't whole within 30 s.
 - ICMP is accepted only as echo to the gateway.
@@ -85,8 +88,9 @@ A dial to a guest uses its own connection on `net/dial.sock`: impd writes one JS
 - A destination inside `IMP_SUBNET` goes to peer delivery only, and never to a host socket.
 - `imp-net` delivers a frame from one lease to another only when both share a private network in the
   current ruleset.
-- It translates each delivered packet as a Linux namespace would: the source becomes the sender's
-  outside address, the destination becomes the receiver's inside address, and it fixes the
+- It rewrites each delivered frame as a Linux namespace and the host would: the source IP becomes
+  the sender's outside address, the destination IP becomes the receiver's inside address, the source
+  MAC becomes the gateway's MAC, and the destination MAC becomes the receiver's MAC. It fixes the
   checksums.
 
 ### What a host socket may reach
@@ -110,18 +114,23 @@ A dial to a guest uses its own connection on `net/dial.sock`: impd writes one JS
 
 ### Changes and failures
 
-- `imp-net` starts with every lease refused. After every connect from impd, it accepts only `sync`
-  first. `sync` drops every lease, attachment, grant and flow it doesn't list, and refuses an
-  `epoch` lower than the one `imp-net` holds.
-- Traffic stays refused until the first `apply` after the `sync`. `apply` refuses an `epoch` lower
-  than the one `imp-net` holds, or the same `epoch` with a `version` that isn't higher. impd takes a
-  new `epoch` each time it starts.
+- `imp-net` starts with every lease refused, and keeps its last ruleset in memory only.
+- When impd's control connection closes, `imp-net` keeps enforcing its last ruleset, as nft keeps
+  its rules on Linux while impd restarts. Address grants still expire on time. Nothing can change
+  the policy while impd is down.
+- After every connect from impd, `imp-net` accepts only `sync` first. `sync` drops every lease,
+  attachment, grant and flow it doesn't list, and refuses an `epoch` lower than the one `imp-net`
+  holds.
+- Before it sends `sync`, impd finishes resuming every `retiring` lease and drops every expired
+  grant, so the first `sync` and `apply` carry no state that impd has retired.
+- `apply` refuses an `epoch` lower than the one `imp-net` holds, or the same `epoch` with a
+  `version` that isn't higher. impd takes a new `epoch` each time it starts.
 - `apply` answers only after every path the new ruleset refuses is gone: open flows, pending dials,
   UDP mappings and peer pairs that left a network.
-- When impd's control connection closes, `imp-net` refuses all traffic on every lease, `open` ones
-  included, until a new `sync` and `apply` arrive. Guests keep running.
 - `imp-net` outlives impd. impd starts it detached and reconnects after a restart.
-- When `imp-net` exits, impd restarts it, sends `sync`, `slot.bind` for each lease, then `apply`.
+- When `imp-net` exits, every guest's open connections break, because `imp-net` held their host
+  sockets. impd restarts it, sends `sync`, `slot.bind` for each lease, then `apply`. Every lease is
+  refused until then.
 - On macOS, `requirePolicy` refuses to boot or wake a `public`, `box` or `none` imp while `imp-net`
   isn't running.
 
@@ -133,9 +142,8 @@ A dial to a guest uses its own connection on `net/dial.sock`: impd writes one JS
   per-VM hook, and Apple's developer support has said that pf is not an API.
 - **Each lease's frames travel on a socketpair with no path.** Only the process `imp-net` handed the
   end to can send on it.
-- **`imp-net` fails closed when it loses impd.** Every impd restart and upgrade cuts every guest's
-  network until impd sends `apply`, `open` guests included. Keeping the last ruleset would let a
-  stale policy outlive the impd that wrote it.
+- **`imp-net` keeps its last ruleset while impd is down.** Guests keep their network through an impd
+  restart or upgrade, and the policy can't change until impd is back.
 - **A grant's upstream on the owner's machine stays reachable.** The broker dials it, as on Linux.
   The host-socket rules cover guest traffic, and the broker's own reach rules cover the broker.
 

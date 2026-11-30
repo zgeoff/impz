@@ -5,17 +5,17 @@
 
 Every guest sees the same inside address, so a saved VM wakes in any slot with no change to its
 network settings. On Linux each imp gets its own network namespace, which translates the inside
-address to an outside address that belongs to the imp's slot lease. impd, the broker and nftables
-see only outside addresses, so the egress rules keep their shape. A lease names which imp holds a
-slot, and every service that keeps state for a guest keys it by the lease, so a reused slot starts
-empty.
+address to the slot's outside address, the guest address each slot has today. impd, the broker,
+private networks and nftables see only outside addresses, so they keep their rules. A slot lease
+names which imp holds a slot, and every service that keeps state for a guest keys it by the lease
+and drains it before the slot is reused.
 
 ## Shape
 
 ```mermaid
 flowchart LR
   guest["guest 10.0.0.2"] -->|tap0| ns["netns: NAT, anti-spoof"]
-  ns -->|veth imp7| host["host: outside 10.42.0.30"]
+  ns -->|veth imp7| host["host: outside 10.66.0.30"]
   host --> nft[nftables egress]
   host --> broker[broker and resolver]
   gn[GuestNetwork] -->|setupSlot, releaseSlot| ns
@@ -25,8 +25,8 @@ flowchart LR
 ## Contracts
 
 ```ts
-const lease = await network.setupSlot({ slot: 7, impId });
-// → { slot: 7, impId: '0193…', leaseId: 'l_4kq…', state: 'open', outsideIp: '10.42.0.30',
+const lease = await network.setupSlot({ slot: 7, impId, link: GUEST_LINK, state: 'open' });
+// → { slot: 7, impId: '0193…', leaseId: 'l_4kq…', state: 'open', outsideIp: '10.66.0.30',
 //     link: GUEST_LINK, attachment: { kind: 'netns', netns: 'imp-dev1-7', tap: 'tap0', hostIf: 'imp7' } }
 const socket = await network.dialGuest(lease, 8080);
 await network.releaseSlot(lease); // returns once every drain has finished and the row is gone
@@ -40,17 +40,20 @@ interface GuestNetwork {
     readonly hasIpv6: boolean;
     readonly hasExposedImps: boolean; // impz expose, which forwards a public port to a guest
   };
-  readonly setupSlot: (claim: SlotClaim) => Promise<SlotLease>; // idempotent for the same holder
+  readonly setupSlot: (claim: SlotClaim) => Promise<SlotLease>; // idempotent for the same impId
+  readonly ensureSlots: () => Promise<void>; // at impd start: rebuilds every lease's missing namespace
   readonly releaseSlot: (lease: SlotLease) => Promise<void>; // idempotent; resumes after a restart
   readonly openLease: (lease: SlotLease) => Promise<void>; // 'claiming' → 'open'
-  readonly findLease: (by: { slot: number } | { outsideIp: string }) => SlotLease | null; // 'open' and 'claiming' only
+  readonly findLease: (by: { slot: number } | { outsideIp: string }) => SlotLease | null; // 'open' only
   readonly dialGuest: (lease: SlotLease, port: number) => Promise<Duplex>;
-  readonly apply: (input: RulesetInput) => Promise<void>; // the whole egress ruleset, all or nothing
+  // The whole egress ruleset, all or nothing. On Linux it writes nft; on macOS imp-net enforces
+  // it, so policy goes through GuestNetwork on both.
+  readonly apply: (input: RulesetInput) => Promise<void>;
 }
 
 interface SlotClaim {
   readonly slot: number; // allocated by the caller, as today, from imps.slot and move_tickets.slot
-  readonly impId: string | null; // null for the template-build VM, which no grant reaches
+  readonly impId: string;
   readonly link: GuestLink; // GUEST_LINK, or an existing imp's stored link
   readonly state: 'open' | 'claiming'; // 'claiming' for a restore that takes a new identity
 }
@@ -58,13 +61,22 @@ interface SlotClaim {
 // Stored in the slot_leases table, so a lease survives an impd restart while VMs keep running.
 interface SlotLease {
   readonly slot: number;
-  readonly impId: string | null;
-  readonly leaseId: string; // new for every setupSlot that changes the holder
+  readonly impId: string;
+  readonly leaseId: string; // minted by each setupSlot that creates a row
   readonly state: 'claiming' | 'open' | 'retiring';
-  readonly outsideIp: string; // from the outside pool; never two leases at once
-  readonly outsideIp6: string | null;
+  readonly outsideIp: string; // the slot's guest address, as derive-slot-address gives it today
+  readonly outsideIp6: string | null; // derived from outsideIp as today; the uplink masquerade stays
   readonly link: GuestLink;
   readonly attachment: NetAttachment; // what the VM backend attaches the guest's NIC to
+}
+
+interface GuestLink {
+  readonly ip: string;
+  readonly gateway: string;
+  readonly mac: string;
+  readonly gatewayMac: string; // the guest's ARP entry for its gateway
+  readonly ip6: string | null;
+  readonly gateway6: string | null;
 }
 
 type NetAttachment =
@@ -80,40 +92,49 @@ type NetAttachment =
 // Each network service registers a drain at composition. host-net defines the interface, and the
 // services in network/ implement it, so releaseSlot never imports a layer above it.
 interface LeaseDrain {
-  readonly name: string; // 'egress', 'broker', 'resolver', 'private-networks', 'conntrack'
-  readonly drain: (leaseId: string) => Promise<void>; // idempotent
+  readonly name: string; // 'egress', 'broker', 'resolver', 'private-networks', 'wake-proxy', 'conntrack'
+  readonly drain: (lease: SlotLease) => Promise<void>; // idempotent
+}
+
+// The host ports a guest reaches at its gateway. The composition root passes them in.
+interface GatewayPorts {
+  readonly broker: number;
+  readonly resolver: number;
 }
 ```
 
 ```ts
-// host-net. The inside link of every guest booted with namespaces on. Boot args carry it.
+// host-net. The inside link of every guest cold-booted with namespaces on. Boot args carry it.
 const GUEST_LINK: GuestLink = {
   ip: '10.0.0.2/30',
   gateway: '10.0.0.1',
   mac: '06:00:0a:00:00:02',
-  ip6: 'fd00:696d:70::2/64', // a fixed ULA; the namespace maps it 1:1 to the lease's outsideIp6
+  gatewayMac: '06:00:0a:00:00:01',
+  ip6: 'fd00:696d:70::2/64', // a fixed ULA; the namespace maps it 1:1 to outsideIp6
   gateway6: 'fd00:696d:70::1',
 };
 ```
 
-The imps table gains `guest_link`, the JSON of the inside link that the imp's memory holds. It is
-`GUEST_LINK` for every imp cold-booted with namespaces on, and the imp's old slot link for one that
-ran before.
+The imps table gains `guest_link`, the JSON of the inside link that the imp's memory holds. A move
+carries it in the imp's row.
 
 ## Constraints
 
 ### Namespaces
 
 - impd creates the namespace in `setupSlot` and removes it in `releaseSlot`. A sleep and a wake
-  leave the namespace in place.
+  leave it in place.
+- A host reboot or a container restart loses every namespace. `ensureSlots` rebuilds the missing
+  ones at impd start, before any wake.
 - The namespace holds `tap0`, one end of a veth whose host end is `imp<slot>`, and one nftables
-  table.
-- Firecracker runs inside the namespace. With the jailer, the jailer takes `--netns`. Without it,
-  the process that execs Firecracker joins the namespace with `setns` first.
-- The guest reaches only its gateway. It never sees another slot's devices or the host's interfaces.
-- `setupSlot` fails when the slot holds a lease of another holder. The caller releases the old lease
+  table. Each dev instance runs in its own container network namespace, so host-end names never
+  collide.
+- The veth carries only link-local addresses: `169.254.0.1` on the host end and `169.254.0.2` in the
+  namespace. The host routes `outsideIp` through `imp<slot>`.
+- `ksm-exec`, which starts Firecracker, joins the namespace with `setns` before it execs. With the
+  jailer, the jailer takes `--netns` instead.
+- `setupSlot` fails when the slot holds a lease of another imp. The caller releases the old lease
   first.
-- Namespace names carry the dev instance name, so two impd instances on one host never collide.
 - The container needs no new capability: `SYS_ADMIN` and `NET_ADMIN` already cover namespaces, veths
   and per-namespace sysctls.
 
@@ -121,12 +142,11 @@ ran before.
 
 - The nft table drops a frame from `tap0` whose source is not the link's `ip` or `ip6`, except IPv6
   neighbour discovery from `::` and the link-local address.
-- It translates the link's `ip` to `outsideIp` one to one, in both directions, and `ip6` to
-  `outsideIp6` the same way. IPv6 uses 1:1 NAT66, not NPTv6, because the outside `/128` is chosen
-  per lease.
-- It forwards the gateway's broker and resolver ports to the same ports on the host end of the veth,
-  so a guest reaches them at its gateway. The broker sees the connection from `outsideIp`, on the
-  veth's host address, which is `outsideIp` minus one.
+- It translates the link's `ip` to `outsideIp` one to one in both directions, and `ip6` to
+  `outsideIp6` the same way, with 1:1 NAT66.
+- It forwards the gateway's `GatewayPorts` to the same ports on `169.254.0.1`, so a guest reaches
+  the broker and the resolver at its gateway. The broker and the resolver listen on every address,
+  and see the connection from `outsideIp`.
 - Every other packet to the gateway is dropped.
 
 ### Leases
@@ -135,70 +155,74 @@ ran before.
   the new imp's identity is in place.
 - `releaseSlot` first sets the lease to `retiring` in one write. From then on, `findLease` doesn't
   return it, and new tunnels, grants and flows for it are refused.
-- `releaseSlot` then runs every `LeaseDrain`, removes the namespace and returns the outside address
-  to the pool, and only then deletes the row.
+- `releaseSlot` then removes the namespace, so no new packet can carry `outsideIp`. It then runs
+  every `LeaseDrain`, and only then deletes the row.
+- The broker's and the resolver's drains return once each has seen its accept queue and its receive
+  queue empty after the namespace was removed. They drop everything from `outsideIp` until then. No
+  input of the old lease can reach a later lease of the slot.
 - When a drain takes more than 10 s, `releaseSlot` fails. The lease stays `retiring` and its slot
   stays unusable, and a reconciler retries. impd never reuses a slot whose drain failed.
 - After a restart, impd resumes the release of every `retiring` lease before it accepts work for
   that slot.
 - Every write that adds per-lease state checks, inside its transaction, that the lease is still
   `open` or `claiming`. A dial or grant that started before `retiring` and finishes after it fails.
-
-### Outside addresses
-
-- Outside addresses come from a pool of `/30` blocks in `IMP_SUBNET`, apart from the slot number.
-  The pool holds at least twice as many blocks as slots.
-- A released address returns to the pool after 60 s, and the pool hands out the address that has
-  been free the longest. A connection or datagram still queued from the old lease then matches no
-  lease, and the host drops it.
-- A packet or connection whose source is not the `outsideIp` of a lease in `open` is dropped.
+- A destroy, a move out, and a restore that leaves its slot each release the lease.
 
 ### Host side
 
-- The nft egress table matches outside addresses, and sets key on the veth's `imp<slot>` name, as
-  they key on the tap today.
-- `RulesetInput` and `buildRuleset` move into `host-net`. `EgressService` builds the input and calls
-  `apply`.
-- The wake proxy, the SSH gateway and every other host-side dial reach a guest through `dialGuest`.
+- The nft egress table matches outside addresses, as today. Sets key on `imp<slot>`, the veth's host
+  end, which keeps today's tap names.
+- `RulesetInput` and `buildRuleset` move into `host-net`. `EgressService` keeps its updates per
+  lease, and calls `apply` for a whole ruleset.
+- The wake proxy, the SSH gateway and every other host-side dial reach a guest through `dialGuest`,
+  which connects to `outsideIp`.
+- Private networks and their DNS keep `imps.ip`, which is `outsideIp`.
+- The tailnet port of a slot stays `portBase + slot`. The wake proxy's drain closes its connections.
+- The template-build VM runs in a namespace of its own with no lease, and keeps its link-local
+  address.
 
 ### Existing imps
 
-- Namespaces are behind the `IMP_GUEST_NETNS` setting. impd refuses to start with it off while any
-  lease has a `netns` attachment.
-- An imp running when namespaces are turned on keeps its host tap, as a `host-tap` lease, until it
-  next sleeps or stops. The kernel can't move a running VM's tap into a namespace.
-- A sleeping imp from before namespaces gets its namespace on its next wake, once. That wake runs
-  `setupSlot` with the imp's stored link, and Firecracker renames the saved NIC to `tap0` through
-  `network_overrides`.
-- An imp from before namespaces keeps its old inside link, gateway and MAC until its next cold boot.
-  Its namespace answers on that old gateway, and its outside address comes from the pool.
+| The imp when namespaces are turned on | What happens                                                                                    |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| running                               | keeps its host tap, as a `host-tap` lease, until it next sleeps or stops                        |
+| sleeping                              | its next wake runs `setupSlot` once with its stored link; Firecracker renames its NIC to `tap0` |
+| stopped                               | its next cold boot runs `setupSlot` with `GUEST_LINK`                                           |
+
+- The migration writes a `host-tap` lease and the old link for every existing imp, while namespaces
+  are off.
+- An imp from before namespaces keeps its old inside link until its next cold boot. Its outside
+  address is the same as its inside address, and NAT between them is the identity. Its namespace
+  answers on its old gateway with its old gateway MAC.
 - At its next cold boot, the boot args carry `GUEST_LINK`, and impd writes `GUEST_LINK` into
   `guest_link`.
+- Namespaces are behind the `IMP_GUEST_NETNS` setting. impd refuses to start with it off while any
+  lease has a `netns` attachment.
 - The host ruleset carries host taps and veths side by side while any `host-tap` lease exists.
 
 ### Speed
 
-- `setupSlot` runs at create, restore, a move's receive and the one migration wake. It never runs on
-  any other wake.
+- `setupSlot` runs at create, at a restore, a fork or a pool claim into a new slot, at a move's
+  receive, and at the one migration wake. It never runs on any other wake.
 
 ## Decisions
 
 - **Every guest sees the same inside address.**
   [0001](../decisions/0001-every-guest-sees-the-same-address.md)
 - **A network namespace per imp, with NAT inside it.** Firecracker documents this network for
-  restoring one snapshot many times. The host keeps one outside address per lease, so nft, the
-  broker and private networks keep their rules.
-- **Outside addresses belong to leases, not slots.** A reused slot gets an address that no queued
-  packet of the old lease carries.
+  restoring one snapshot many times. The host keeps one outside address per slot, so nft, the broker
+  and private networks keep their rules.
+- **A slot is reused only after its drains prove its old input is gone.** A hold time on the address
+  would only make reuse unlikely.
 - **`GuestNetwork` owns leases.** Slot allocation stays where it is. The vm runtime takes a
   `SlotLease`, and identity reads leases and never writes them.
 
 ## Builder decides
 
-- The namespace's nft table layout, and the pool's table layout.
-- How `slot_leases` rows are laid out, and when `leaseId` is minted inside `setupSlot`.
-- Whether the template-build VM keeps its link-local address inside its namespace.
-- The order of the PRs. A safe order is `slot_leases` beside today's slots, then namespaces behind
+- The namespace's nft table layout, and how `slot_leases` rows are laid out.
+- Whether templates rebuild on `GUEST_LINK`.
+- How the warm-move check reads the MAC of `tap0` inside the namespace.
+- The order of the PRs. A safe order is `slot_leases` with `host-tap` leases, then namespaces behind
   the setting with old links, then `GUEST_LINK` for new imps.
 
 ## Out of scope

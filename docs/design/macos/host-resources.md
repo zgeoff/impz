@@ -41,7 +41,8 @@ interface HostResources {
   readonly readCpuInfo: () => string; // the text read-host-info parses, as now
   readonly readKernel: () => string;
   readonly hostCpus: number;
-  readonly limits: { readonly cgroups: CpuCgroups; readonly memoryLimit: MemoryLimit };
+  readonly cgroups: CpuCgroups | null; // macOS: null
+  readonly memoryLimit: MemoryLimit | null; // macOS: null
   readonly hostLoad: { readonly read: () => HostLoad } | null; // macOS: null
   readonly threads: {
     readonly readThreadIds: (handle: VmHandle) => Promise<readonly number[]>;
@@ -76,11 +77,10 @@ shapes.
   cgroup to cap a guest at what admission charged.
 - On macOS, the governor counts a live helper that doesn't answer within 1 s at its full
   `memoryMib`. The sampler skips that interval, and the idle check counts the imp as active.
-- On macOS, `limits.cgroups.isEnforced` and `isMemoryEnforced` are false, and every member that
-  would write a limit does nothing. impd keeps `--cpu-limit` and `--cpu-weight`, reports
-  `cpu.limitsEnforced: false`, and logs `CPU limits are kept, not applied` once at start.
-- Code that reads `hostLoad`, `threads`, `hugePages` or `ksm` checks for `null` first, and does
-  nothing when it is `null`.
+- On macOS, `cgroups` and `memoryLimit` are `null`. impd keeps `--cpu-limit` and `--cpu-weight`,
+  reports `cpu.limitsEnforced: false`, and logs `CPU limits are kept, not applied` once at start.
+- Code that reads `hostLoad`, `threads`, `hugePages`, `ksm`, `cgroups` or `memoryLimit` checks for
+  `null` first, and does nothing when it is `null`.
 - The `ImpBoundaries` readers are synchronous today, and sleep calls them inline. They become
   asynchronous, and sleep awaits them, because the macOS readers ask the helper over a socket.
 - `RamGovernorDeps.readLockedMib` stays with boot templates: it isn't a host reading.
