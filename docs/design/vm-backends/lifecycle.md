@@ -79,22 +79,26 @@ interface StartedVm {
   `WakePlan` gains `network` too. On a wake Firecracker reads only its kind, because the
   snapshot holds the slot's tap.
 - The Firecracker runner throws a plain `Error` on a `datagram` attachment, in a wake plan too.
-- The boot template plans keep `tap` and `guestMac`. Only Firecracker has boot templates.
+- The boot template plans keep their fields: `TemplateBuildPlan` its `tap` and `guestMac`, and
+  `TemplateRestorePlan` its `tap`, with the slot's MAC in the guest claim. Only Firecracker has
+  boot templates.
 
-| Member                               | Its caller checks  | When the trait is false                                 |
-| ------------------------------------ | ------------------ | ------------------------------------------------------- |
-| `requestPluggedMib`                  | `hasMemoryHotplug` | throws; impd builds no memory controller                |
-| `createTemplateVm`, `loadTemplateVm` | `hasBootTemplates` | throw; impd builds no boot templates                    |
-| `watchUffdHandler`                   | nothing            | does nothing, so the reconciler calls it on every adopt |
-| `removeJail`, `removeOrphanJails`    | nothing            | do nothing, and `removeOrphanJails` returns `[]`        |
+| Member                               | Its caller checks  | When the trait is false                                    |
+| ------------------------------------ | ------------------ | ---------------------------------------------------------- |
+| `requestPluggedMib`                  | `hasMemoryHotplug` | throws; no controller, no shrink on sleep                  |
+| `createTemplateVm`, `loadTemplateVm` | `hasBootTemplates` | throw; checked at each call, injected stores included      |
+| `readGuestMemory`                    | nothing            | returns balloon figures, `pluggedMib` and `requestedMib` 0 |
+| `watchUffdHandler`                   | nothing            | does nothing, so the reconciler calls it on every adopt    |
+| `removeJail`, `removeOrphanJails`    | nothing            | do nothing, and `removeOrphanJails` returns `[]`           |
 
 - A throw from a member behind a false trait is a plain `Error`. It marks a bug in the caller, and
   it never reaches an API client.
-- `hasDiffSnapshots`, `hasHugePages` and `hasJail` join the config checks that already guard diff
-  snapshots, huge page wakes and jail setup. Each check reads `trait && config`.
+- `hasDiffSnapshots`, `hasHugePages` and `hasJail` join every config check that picks dirty page
+  tracking, a diff snapshot, a huge page mode (2 MiB, transparent, or the pool fallback on a wake)
+  or a jail. Each check reads `trait && config`.
 - `buildStubVmm` takes an optional `traits`, defaulting to Firecracker's, and reports them. Its
-  `readState` returns `VmState`, and `spawnOrphan` accepts both the `InstanceState` values and
-  `VmState`. `@impz/testing` takes a minor release.
+  public `readState` and `spawnOrphan` keep the `InstanceState` values, and its `readVmState` maps
+  them to `VmState`. `@impz/testing` takes a minor release.
 
 ## Constraints
 
@@ -131,8 +135,12 @@ The `vz` runner's design covers these, after the spike:
   impd dies mid-save or mid-restore. Also what `growDrive`, `listVms` and `readVmOwner` do on `vz`.
 - Stored and wire names: `vmm` and a backend-neutral version in `meta.json`, `vm.json`, the `imps`
   table, the event log, system info and the warm move protocol, and a refusal to move an imp
-  between backends.
+  between backends. Equal backends don't prove a move restores: a save file may be bound to the
+  Mac that wrote it.
 - A sleep with no `mem` file, and every reader that expects one, `readSnapshotMeta` included.
 - The `vz` command line, which leaves out `imp.ip6` and `imp.gw6`.
-- Boot templates and elastic memory on `vz`. A restore fails when the NIC's MAC differs from the
-  saved one, and Virtualization.framework has no memory hotplug.
+- Boot templates and elastic memory on `vz`. Apple's docs require a restore's configuration to be
+  compatible with the saved one, and whether a changed MAC passes is unverified. The balloon
+  resizes a guest only up to its configured size, so `requestPluggedMib` has no `vz` equivalent.
+- What a helper's exit proves. Apple gives no timeline for freeing a crashed VM's memory, so the
+  `vz` runner can't take a helper's exit as proof that its RAM is free.
