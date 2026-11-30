@@ -3,9 +3,9 @@
 - **Status:** draft
 
 imp builds every guest part for x86_64 only: the kernel config, the agent's busybox, the base image
-and the release scripts. This part adds an arm64 build of each, and teaches impd to tell the two
-apart. The `vz` backend boots the arm64 guest on a Mac, and Firecracker can boot it on an aarch64
-Linux host. The part needs no Mac, so it lands first.
+and the release scripts. Add an arm64 build of each, and teach impd to tell the two apart. The `vz`
+backend boots the arm64 guest on a Mac, and Firecracker can boot it on an aarch64 Linux host. This
+part needs no Mac, so land it first.
 
 ## Shape
 
@@ -59,16 +59,16 @@ release assets, beside today's x86_64 names
 ### Agent, drive and images
 
 - The agent and busybox build with `GOARCH` and the musl headers of the target architecture. No path
-  names an architecture by hand.
+  has an architecture written into it by hand.
 - On arm64, the agent powers the guest off with `LINUX_REBOOT_CMD_RESTART`, which PSCI turns into a
   VM exit on Firecracker, `vz` and QEMU.
 - Every backend attaches the user disk first and the system drive second, so the guest sees
   `/dev/vda` and `/dev/vdb` on every hypervisor.
 - Release scripts, `build-base-image.ts` and `check-base-image.sh` take a `GuestArch` argument. The
   x86_64 assets keep their names.
-- Each architecture's base image is built and checked on a runner of that architecture, and pushed
-  by digest. A last step joins the two digests into one index, so the image checked is the image in
-  the index.
+- Build and check each architecture's base image on a runner of that architecture, and push it by
+  digest. In a last step, join the two digests into one index, so the image you checked is the image
+  in the index.
 - `default-build-image.ts` pins the index digest. An image pulled through the index records its
   platform manifest's digest.
 - The arm64 kernel and system drive pass `check-reproducible.sh` on the arm runner, as the x86_64

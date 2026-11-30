@@ -38,10 +38,10 @@ flowchart LR
 1. The arm64 guest. It needs no Mac.
 2. The spike, on a Mac. When a save needs Apple's private entitlement, the `vz` backend can't ship,
    and a VMM on Hypervisor.framework takes its place. That VMM needs its own design.
-3. The roadmap designs, on Linux. Each changes behaviour on Firecracker only where its own
-   constraints say so.
+3. The roadmap designs, on Linux. Each changes behaviour on Firecracker only where one of its own
+   constraints requires it.
 4. The `vz` backend, `imp-net`, the APFS backend and the macOS readers.
-5. impd on macOS ships once `imp-net`'s fuzz test runs in CI, its throughput is measured, and
+5. Ship impd on macOS once `imp-net`'s fuzz test runs in CI, its throughput is measured, and
    e2fsprogs builds with libarchive on the Mac CI runner.
 
 ## Decisions

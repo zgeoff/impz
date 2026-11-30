@@ -8,8 +8,8 @@ slot with no change to its network settings. On Linux each imp gets its own netw
 its first boot or wake with namespaces on, as [Existing imps](#existing-imps) says. The namespace
 translates the inside address to the slot's outside address, which impd derives from the slot
 number. impd, the broker, private networks and the host's nftables see only outside addresses, so
-they keep their rules. A slot lease names which imp holds a slot, and every service that keeps state
-for a guest keys it by the lease and drains it before the slot is reused.
+they keep their rules. A slot lease records which imp holds a slot, and every service that keeps
+state for a guest keys it by the lease and drains it before the slot is reused.
 
 ## Shape
 
@@ -245,10 +245,10 @@ carries it in the imp's row.
 
 ## Out of scope
 
-- The macOS forwarder, `imp-net`. [macOS: imp-net](./macos/imp-net.md) implements `GuestNetwork`
-  there.
-- Which imp a connection came from, for the broker and the resolver.
-  [Identity](./identity.md#guest-attribution) owns that, on top of `findLease`.
+- The macOS forwarder, `imp-net`, which implements `GuestNetwork` on macOS. See
+  [macOS: imp-net](./macos/imp-net.md).
+- Which imp a connection came from, for the broker and the resolver. See
+  [Identity](./identity.md#guest-attribution) for that design, which builds on `findLease`.
 
 ## Open questions
 

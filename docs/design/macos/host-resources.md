@@ -81,8 +81,8 @@ shapes.
 - On macOS, `cgroups` and `memoryLimit` are `null`, so impd applies no limit. It keeps `--cpu-limit`
   and `--cpu-weight` in its settings, reports `cpu.limitsEnforced: false`, and logs
   `CPU limits are kept, not applied` once at start.
-- Code that reads `hostLoad`, `threads`, `hugePages`, `ksm`, `cgroups` or `memoryLimit` checks for
-  `null` first, and skips that reading or limit when it is `null`.
+- Check `hostLoad`, `threads`, `hugePages`, `ksm`, `cgroups` or `memoryLimit` for `null` before
+  reading it, and skip that reading or limit when it is `null`.
 - The `ImpBoundaries` readers are synchronous today, and sleep calls them inline. They become
   asynchronous, and sleep awaits them, because the macOS readers ask the helper over a socket.
 - `RamGovernorDeps.readLockedMib` stays with boot templates: it isn't a host reading.
@@ -107,5 +107,5 @@ shapes.
 - **Which process holds the guest's RAM and runs its vCPUs, and does `phys_footprint` track it?**
   Virtualization.framework runs a separate `com.apple.Virtualization.VirtualMachine` process. Check
   5 of the [spike](./vz-runner.md#the-spike) settles which process's footprint and CPU time track
-  the guest, and whether the footprint falls when the balloon reclaims memory. Until then, no macOS
-  reader is built.
+  the guest, and whether the footprint falls when the balloon reclaims memory. Until then, build no
+  macOS reader.

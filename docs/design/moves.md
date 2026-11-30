@@ -59,8 +59,8 @@ type MoveCall = 'fetch' | 'accept' | 'abort' | 'ask' | 'done';
 | `accepted`  | sent its accept                           | `ask`                    |
 | `committed` | a runnable imp                            | `ask`, `done`            |
 
-On the sender, `decide()` passes a call only when the table above allows it in the sender's phase
-for the ticket. A ticket whose outcome is `aborted` allows only `ask`.
+On the sender, `decide()` passes only the calls in the table's row for the sender's phase of the
+ticket. For a ticket whose outcome is `aborted`, it passes only `ask`.
 
 ## Constraints
 
@@ -71,16 +71,16 @@ for the ticket. A ticket whose outcome is `aborted` allows only `ask`.
   ticket already has `aborted`, and an `abort` writes `aborted` unless the ticket already has
   `moved`. Each call answers with the outcome on record.
 - The receiver never drops its copy or runs the imp on its own judgement. After a restart in
-  `fetched` or `accepted`, it calls `ask` until the sender answers. `moved` commits, and `aborted`
-  drops its copy.
+  `fetched` or `accepted`, it calls `ask` until the sender answers. On `moved` it commits, and on
+  `aborted` it drops its copy.
 - A receiver in `fetched` that wants to give up calls `abort`, and drops its copy only when the
   answer is `aborted`.
 - On `aborted`, the sender's imp leaves `moving`.
 - The sender keeps its files until a `done` arrives, and after a restart answers `ask` and `done`
   from its record.
 - A ticket expires 24 h after it was issued. At expiry, the sender records `aborted` for a ticket
-  with no outcome yet. An expired ticket still allows `ask` and `done`, so a receiver that restarts
-  late learns the outcome.
+  with no outcome yet. `decide()` still passes `ask` and `done` for an expired ticket, so a receiver
+  that restarts late learns the outcome.
 
 ## Decisions
 
@@ -104,7 +104,7 @@ for the ticket. A ticket whose outcome is `aborted` allows only `ask`.
 
 ## Chaos and explain
 
-- Kill rounds at each phase, on either side, with the last reply of each call dropped. After each
+- Run kill rounds at each phase, on either side, and drop the last reply of each call. After each
   restart, the imp runs on at most one host, and one host still has its files.
 - A chaos case delays an `accept` until the receiver has restarted and asked. The sender records one
   outcome, and the host it names has a runnable imp.

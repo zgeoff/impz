@@ -293,8 +293,8 @@ guest.
 - SSH agent forwarding keys a boot on `vmId`, in place of a pid. The broker's per-guest state keys
   on `leaseId`, as [identity](./identity.md#guest-attribution) says.
 - Code outside `vm/` logs the `vmId`; only `vm/` logs pids.
-- Every host reading outside `vm/` goes through `HostResources`, which takes a `VmHandle`.
-  [macOS: host resources](./macos/host-resources.md) defines it and lists its readers.
+- Every host reading outside `vm/` goes through `HostResources`, which takes a `VmHandle`. Its
+  definition and its readers are in [macOS: host resources](./macos/host-resources.md).
 - The move status schema keeps sending `firecrackerVersion` until the next major version, and
   `OutdatedPart`'s `'firecracker'` value stands for `vmmVersion`.
 
@@ -335,8 +335,8 @@ Today's `VmRunner` calls from outside `vm/` move as follows.
   templates or forks.
 - **Memory snapshots are artifacts.** The [artifact service](./artifacts.md) owns their rows,
   references and removal.
-- **No run record.** The durable operation's step table says which step ran, and `inspect` says
-  where the VM is.
+- **No run record.** impd reads which step ran from the durable operation's step table, and where
+  the VM is from `inspect`.
 - **Arbitrary memory forks ship only after the settling test passes:** restore a fork's memory into
   a new slot, run `claimGuest`, check that a TCP listener in the guest accepts a new connection, and
   check that a connection open across the fork fails at once instead of hanging.
@@ -378,6 +378,6 @@ packages/daemon/src/vm/
 
 ## Open questions
 
-- **Does a Firecracker CPU template change a restore's speed on geoffcloud?** A bench run with and
-  without the template settles it. Until then, `cpuTemplate` is recorded and compared, and the
+- **Does a Firecracker CPU template change a restore's speed on geoffcloud?** Run a bench with and
+  without the template to settle it. Until then, `cpuTemplate` is recorded and compared, and the
   default stays `none`.

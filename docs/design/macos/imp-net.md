@@ -107,8 +107,8 @@ A dial to a guest uses its own connection on `net/dial.sock`: impd writes one JS
 - macOS has no `SOCK_SEQPACKET` for unix sockets, so `imp-net` hands DNS datagrams over one
   `SOCK_STREAM` connection on `net/resolver-udp.sock`. Each datagram is framed as a 2-byte length, a
   PROXY v2 header of type `DGRAM`, then the payload.
-- [Identity](../identity.md#guest-attribution) defines how the broker and the resolver check the
-  header.
+- The broker and the resolver check the header by the rules in
+  [Identity](../identity.md#guest-attribution).
 
 ### Changes and failures
 
@@ -132,7 +132,7 @@ A dial to a guest uses its own connection on `net/dial.sock`: impd writes one JS
   `apply`. When check 6 of the [spike](./vz-runner.md#the-spike) shows that a running VM's NIC takes
   a new socketpair, impd sends `slot.bind` for each running lease, then `apply`. Until check 6 shows
   that, impd restarts each running VM, which binds a new socketpair as it boots.
-- A fuzz test of the frame parser runs in CI. impd on macOS doesn't ship without it.
+- Run a fuzz test of the frame parser in CI, and don't ship impd on macOS without it.
 - On macOS, `requirePolicy` refuses to boot or wake a `public`, `box` or `none` imp while `imp-net`
   isn't running.
 
@@ -167,5 +167,5 @@ A dial to a guest uses its own connection on `net/dial.sock`: impd writes one JS
   [spike](./vz-runner.md#the-spike) settles it. Until then, an `imp-net` crash also restarts every
   running VM.
 - **Is `imp-net` fast enough?** A measurement settles it: a guest's `iperf3` to the host and a
-  download through `imp-net`, against the same guest on the NAT attachment. Until then, no
-  throughput target is set, and impd on macOS doesn't ship.
+  download through `imp-net`, against the same guest on the NAT attachment. Until then, set no
+  throughput target, and don't ship impd on macOS.

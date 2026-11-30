@@ -36,7 +36,7 @@ flowchart LR
   artifacts report their logical size only.
 - impd on macOS ships its own e2fsprogs, built with libarchive, and writes an image's ext4 file with
   the same `mke2fs -d <tar>` as on Linux. Until a build on the Mac CI runner settles the
-  [open question](../artifacts.md#open-questions), the APFS backend doesn't ship.
+  [open question](../artifacts.md#open-questions), don't ship the APFS backend.
 
 ## Decisions
 

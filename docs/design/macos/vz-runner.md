@@ -22,9 +22,9 @@ flowchart LR
 
 ## The spike
 
-The spike runs on an Apple Silicon Mac with macOS 15. It passes when checks 1, 2, 3, 9 and 10 hold,
-and the spike records what checks 4 to 8 measure. The results go in
-`docs/design/spikes/vz-save-restore/`. Its code is the helper's first version, in `host/imp-vz/`.
+Run the spike on an Apple Silicon Mac with macOS 15. It passes when checks 1, 2, 3, 9 and 10 hold.
+Record what checks 4 to 8 measure, and put the results in `docs/design/spikes/vz-save-restore/`. Put
+its code, the helper's first version, in `host/imp-vz/`.
 
 1. A 1 GiB and a 4 GiB arm64 guest boot with the device set below.
 2. Each is saved, its helper exits, and a new helper restores it. A guest process keeps its PID and

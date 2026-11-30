@@ -8,10 +8,10 @@
 Every guest cold-booted after this change sees the same inside IPv4 address, gateway and MAC, and on
 Linux a fixed IPv6 ULA. On Linux each imp runs in its own network namespace, which translates the
 inside address to the slot's outside address. impd, the host's egress rules and the broker see only
-outside addresses. Only the imp's own namespace sees the inside address, and it checks that the
-guest sends from it, except for the IPv6 neighbour discovery that the
-[guest network](../design/guest-network.md#inside-the-namespace) design allows. On macOS, `imp-net`
-alone sees the inside address and checks the sender.
+outside addresses. Only the imp's own namespace sees the inside address, and the namespace checks
+that the guest sends from that address, except for the IPv6 neighbour discovery allowed in the
+[guest network](../design/guest-network.md#inside-the-namespace) design. On macOS, `imp-net` alone
+sees the inside address and checks the sender.
 
 ## Why
 
@@ -21,7 +21,7 @@ alone sees the inside address and checks the sender.
 - Connections that were open across a restore into another slot break, because the outside address
   changes. The guest opens new ones at once, with no change to its interface or routes. A wake in
   the same slot keeps its connections, as today.
-- Re-identifying a guest shrinks to its hostname, machine ID, SSH host keys and boot ID.
+- Re-identifying a guest means changing only its hostname, machine ID, SSH host keys and boot ID.
 - The host keeps one unique address per slot, so the egress rules, private networks and the broker
   keep their shape.
 

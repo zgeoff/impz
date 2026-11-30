@@ -4,9 +4,9 @@
 
 Every procedure takes an imp by ID or by name, and names can sit in a project. Every caller becomes
 one `Principal`, an issuer and a subject with a list of access grants, and one pure function,
-`decide()`, answers every call. An imp can be a caller too, so the broker and the resolver learn
-which imp a guest connection came from through its slot lease. Hosts trust each other through pinned
-keys, and a fleet controller later becomes one more trusted issuer.
+`decide()`, answers every call. An imp can be a caller too. The broker and the resolver learn which
+imp a guest connection came from through its slot lease. Hosts trust each other through pinned keys,
+and a fleet controller later becomes one more trusted issuer.
 
 ## Shape
 
@@ -196,7 +196,7 @@ declare function decide(request: AccessRequest): Decision;
   patterns do today, and, when `sourceImp` is set, by a grant that covers that imp. The
   `imageRefPrefix` rule applies as today.
 - A `move` target is allowed only when the peer is the ticket's peer, `isAllowedNow` is true, and
-  the ticket hasn't expired or the call is `ask` or `done`. [Moves](./moves.md#phases) gives which
+  the ticket hasn't expired or the call is `ask` or `done`. See [Moves](./moves.md#phases) for the
   calls each phase allows.
 - `grantable`, the rule that `oauth` and `service` callers may not grant secrets, and the rule that
   a caller with `grantable` may not fork or move, run inside `decide()` and keep their
@@ -238,11 +238,11 @@ declare function decide(request: AccessRequest): Decision;
 ### Callers from before grants
 
 - Every caller made before grants keeps its scope and `imps` patterns as one grant: `'all'` for no
-  patterns, and a `names` selector otherwise. This covers tokens, tailnet rules, OAuth and MCP
+  patterns, and a `names` selector otherwise. These callers are tokens, tailnet rules, OAuth and MCP
   grants, SSH keys, the dashboard and service callers.
 - A `names` selector with no `projects` matches only imps with no project, so such a caller can't
-  move an imp into a project, and loses sight of an imp that someone else moves into one. This is
-  intended: a project is a boundary these callers never had.
+  move an imp into a project, and loses sight of an imp that someone else moves into one. A project
+  is a boundary these callers never had.
 - An imp created before owners has no owner, so an `owners` selector never matches it. `'all'`,
   project and name grants do.
 - The audit log records an imp's ID and its `project/name`.
@@ -283,11 +283,11 @@ interface GuestAttribution {
 }
 ```
 
-- **Linux:** the source address is the slot's outside address. The namespace drops a frame whose
+- On Linux, the source address is the slot's outside address. The namespace drops a frame whose
   source isn't the guest's own address, and the host drops a packet from a veth whose source isn't
   that slot's outside address. The [guest network's drains](./guest-network.md#leases) make sure no
   input of a released lease reaches the slot's next lease.
-- **macOS:** every flow arrives from `imp-net`. The broker and the resolver accept a connection only
+- On macOS, every flow arrives from `imp-net`. The broker and the resolver accept a connection only
   when its peer's audit token is `imp-net`'s, and read the slot and the `leaseId` from its PROXY v2
   header. A header whose `leaseId` isn't an open lease is refused before a byte of guest data is
   read.
@@ -331,7 +331,7 @@ interface TrustedIssuer {
   most once, and keeps each nonce for 70 s.
 - A verified peer becomes a `host` principal.
 - A controller's key vouches for a host key through a signed host credential that the request
-  carries. It is the same bundle and the same check.
+  carries. impd checks that credential against the same bundle, in the same way.
 
 ## Constraints
 
@@ -339,8 +339,8 @@ interface TrustedIssuer {
 - Every API call, SSH session, MCP call, dashboard call and move peer call goes through `decide()`.
 - A reused slot never sees a previous imp's grants, tunnels, flows or rate buckets, because each of
   them is keyed by a `leaseId` that `releaseSlot` retires and drains first.
-- The tailnet address range no longer decides trust between hosts. A send still needs HTTPS, or
-  plain HTTP to a tailnet address, because impd trusts the tailnet to keep the disk stream private.
+- impd no longer trusts a peer host for having a tailnet address. A send still needs HTTPS, or plain
+  HTTP to a tailnet address, because impd trusts the tailnet to keep the disk stream private.
 
 ## Decisions
 
@@ -352,7 +352,7 @@ interface TrustedIssuer {
   `Content-Digest`.
 - **Conditions on grants come later, in CEL.** When a grant needs a rule that a selector can't
   express, a grant gains a `cel` condition and a `note` that says in one sentence what it means,
-  evaluated with `@marcbachmann/cel-js`. Nothing is built until a grant needs one.
+  evaluated with `@marcbachmann/cel-js`. Build none of it until a grant needs one.
 - **Leases, not slots, name a guest.** [Guest network](./guest-network.md) owns the lease.
 
 ## Builder decides
