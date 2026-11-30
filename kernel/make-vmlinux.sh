@@ -10,8 +10,10 @@
 #   x86_64  config-base + docker.fragment; OUT gets vmlinux and config
 #   arm64   config-base-arm64 + docker.fragment; OUT gets arm64/Image, the
 #           uncompressed Image that Firecracker and vz boot, and arm64/config
-# The config inputs sit next to this script. An arm64 build runs natively on
-# an arm64 host; set CROSS_COMPILE to build it elsewhere.
+# The config inputs sit next to this script, and base-drops-ok lists the base
+# symbols the build may lose. An arm64 build runs natively on an arm64 host: a
+# cross compiler cannot link, which drops symbols that base-drops-ok does not
+# list.
 set -euo pipefail
 
 src=$1

@@ -10,11 +10,13 @@
 # sees it as /dev/vda, and the system drive second, as /dev/vdb. The console
 # is the PL011.
 #
-# It passes when the console shows "boot: ready on vsock port", the agent
-# listening. On a runner without /dev/vhost-vsock the guest has no vsock, so
-# it passes on "boot: user disk mounted" and then waits for the agent to power
-# the guest off, which makes QEMU exit (-no-reboot). The probe's result goes to
-# the job summary. SMOKE_BOOT_TIMEOUT_S bounds the boot, 900 s by default; VHOST_VSOCK_DEVICE
+# Two boots. The first passes when the console shows "boot: ready on vsock
+# port", the agent listening, and then stops QEMU: an agent that listens never
+# powers off. On a runner without /dev/vhost-vsock the guest has no vsock
+# device, and it passes on "boot: user disk mounted" instead. The second boot
+# has no user disk, so the agent fails and powers the guest off, which the
+# kernel turns into a PSCI reset, and -no-reboot makes QEMU exit: it passes
+# when QEMU exits by itself. The vsock probe's result goes to the job summary. SMOKE_BOOT_TIMEOUT_S bounds the boot, 900 s by default; VHOST_VSOCK_DEVICE
 # names the vsock device to probe, /dev/vhost-vsock by default.
 set -euo pipefail
 
@@ -62,19 +64,44 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# console=ttyAMA0 is the PL011; the kernel resets through PSCI when the agent
-# reboots, and -no-reboot turns that reset into QEMU's exit
-qemu-system-aarch64 -M virt -cpu max -smp 2 -m 1024 -nographic -no-reboot \
-  -kernel "$image" \
-  -append 'console=ttyAMA0 loglevel=5 panic=1 root=/dev/vdb rootfstype=squashfs ro init=/imp-agent imp.id=smoke imp.hostname=smoke' \
-  -global virtio-mmio.force-legacy=false \
-  -drive "if=none,id=user,file=$user_disk,format=raw" -device virtio-blk-device,drive=user \
-  -drive "if=none,id=system,file=$system_drive,format=raw,readonly=on" -device virtio-blk-device,drive=system \
-  -netdev user,id=net0 -device virtio-net-device,netdev=net0 \
-  "${vsock[@]}" > "$log" 2>&1 &
-qemu_pid=$!
-tail -n +1 -f "$log" &
-tail_pid=$!
+# start_qemu ROOT_DEVICE DEVICE...: the boot's console goes to the log. The
+# virt machine gives a device without a bus the highest free transport, and the
+# guest probes them from the lowest, so a bus pins each device to a slot, in the
+# order Firecracker attaches them: /dev/vda is the user disk. console=ttyAMA0
+# is the PL011; the kernel resets through PSCI when the agent reboots, and
+# -no-reboot turns that reset into QEMU's exit.
+start_qemu() {
+  local root=$1
+  shift
+  : > "$log"
+  qemu-system-aarch64 -M virt -cpu max -smp 2 -m 1024 -nographic -no-reboot \
+    -kernel "$image" \
+    -append "console=ttyAMA0 loglevel=5 panic=1 root=$root rootfstype=squashfs ro init=/imp-agent imp.id=smoke imp.hostname=smoke" \
+    -global virtio-mmio.force-legacy=false "$@" > "$log" 2>&1 &
+  qemu_pid=$!
+  tail -n +1 -f "$log" &
+  tail_pid=$!
+}
+
+stop_qemu() {
+  kill "$qemu_pid" 2> /dev/null || true
+  wait "$qemu_pid" 2> /dev/null || true
+  kill "$tail_pid" 2> /dev/null || true
+  qemu_pid=
+  tail_pid=
+}
+
+system_device=(
+  -drive "if=none,id=system,file=$system_drive,format=raw,readonly=on"
+  -device "virtio-blk-device,drive=system,bus=virtio-mmio-bus.1"
+)
+
+echo "smoke-boot-arm64: boot 1, the agent comes up"
+start_qemu /dev/vdb \
+  -drive "if=none,id=user,file=$user_disk,format=raw" -device virtio-blk-device,drive=user,bus=virtio-mmio-bus.0 \
+  "${system_device[@]}" \
+  -netdev user,id=net0 -device virtio-net-device,netdev=net0,bus=virtio-mmio-bus.2 \
+  "${vsock[@]}"
 
 deadline=$((SECONDS + timeout_s))
 until grep -qF "$want" "$log"; do
@@ -88,22 +115,25 @@ until grep -qF "$want" "$log"; do
   fi
   sleep 1
 done
-echo "smoke-boot-arm64: the console shows '$want'"
+summary "ok: the console shows '$want'"
+stop_qemu
 
-# An agent that listens never powers off by itself: stop QEMU. Without vsock
-# the agent fails its listen and powers the guest off, and QEMU exits.
-if [ "$want" = 'boot: ready on vsock port' ]; then
-  kill "$qemu_pid"
-  wait "$qemu_pid" || true
-  summary "ok: the agent listens on vsock"
-  exit 0
-fi
+echo "smoke-boot-arm64: boot 2, the agent powers the guest off"
+# the system drive alone is /dev/vda, and the agent finds no user disk to mount
+# (-nic none: QEMU adds a PCI NIC of its own to a machine with no network)
+start_qemu /dev/vda "${system_device[@]}" -nic none
+
+deadline=$((SECONDS + timeout_s))
 while kill -0 "$qemu_pid" 2> /dev/null; do
   if [ "$SECONDS" -ge "$deadline" ]; then
-    summary "FAIL: the agent did not power the guest off within ${timeout_s} s"
+    summary "FAIL: QEMU still ran ${timeout_s} s after the agent had no user disk"
     exit 1
   fi
   sleep 1
 done
 wait "$qemu_pid" || true
-summary "ok: the user disk mounted and the agent powered the guest off"
+if ! grep -qF 'imp-agent: fatal:' "$log"; then
+  summary "FAIL: QEMU exited, but the agent did not report its failure first"
+  exit 1
+fi
+summary "ok: the agent powered the guest off and QEMU exited"

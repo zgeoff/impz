@@ -70,17 +70,16 @@ scripts/ci/build-arm64-user-disk.sh <base image> /tmp/user.ext4
 scripts/ci/smoke-boot-arm64.sh kernel/out/arm64/Image /tmp/user.ext4 build/arm64/imp-system-arm64.squashfs
 ```
 
-The user disk comes first and the system drive second, both on virtio-mmio, as Firecracker attaches
-them, and the console is the PL011. The boot passes when the console shows
-`boot: ready on vsock port`. On a host with no `/dev/vhost-vsock` the guest gets no vsock device,
-and it passes on `boot: user disk mounted` once the agent has powered the guest off. The script
-writes the vsock probe's result to the job summary.
+Run `scripts/ci/smoke-boot-arm64.sh` to boot the Image twice, on virtio-mmio devices with the PL011
+console. QEMU's `virt` machine hands the highest free transport to a device with no `bus=`, and the
+guest probes from the lowest, so the script pins the user disk to the first slot and the system
+drive to the second, as Firecracker attaches them: `/dev/vda` is the user disk and `/dev/vdb` the
+system drive.
 
-## Check
-
-```sh
-bash kernel/check-config.sh kernel/out/config
-```
-
-`check-config.sh` is moby's `contrib/check-config.sh`. Expected "missing" items: `SECURITY_APPARMOR`
-and the zfs lines. Its cgroup section reads the machine you run it on, not the config file.
+1. The first boot has both drives. It passes when the console shows `boot: ready on vsock port`. A
+   host without `/dev/vhost-vsock` gives the guest no vsock device, and the boot passes on
+   `boot: user disk mounted`. The script then stops QEMU, because an agent that listens never powers
+   the guest off. The script writes the vsock probe's result to the job summary.
+2. The second boot has the system drive alone. The agent finds no user disk, reports a fatal error
+   and reboots, and the kernel resets through PSCI. The boot passes when QEMU exits by itself, which
+   `-no-reboot` makes it do on that reset.

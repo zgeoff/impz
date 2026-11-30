@@ -2,46 +2,32 @@
 # or change without failing make-vmlinux.sh. One shell glob per line, without
 # the CONFIG_ prefix. A symbol of docker.fragment may never drop, and any other
 # base symbol that drops fails the build, so a kernel bump that loses a driver
-# shows at once.
+# shows at once. Each entry is a symbol that drops in the kernel-builder stage
+# for the architecture it names; a native build on the builder's toolchain is
+# the proof.
 
-# What the compiler, assembler and linker probes give: they follow the
-# builder's toolchain, not the toolchain that made the config.
+# x86_64 and arm64: the toolchain the config was made with, which the
+# builder's replaces
 CC_VERSION_TEXT
 GCC_VERSION
 AS_VERSION
 LD_VERSION
-LLD_VERSION
-CLANG_VERSION
 PAHOLE_VERSION
-GCC_ASM_GOTO_OUTPUT_WORKAROUND
-CC_CAN_LINK*
-CC_HAS_*
-CC_HAVE_*
-AS_HAS_*
-ARM64_AS_HAS_*
-ARM64_LD_HAS_*
 
-# Features that need an assembler or compiler the probes above found, or an
-# objtool or ftrace the tree decides on.
-BPFILTER_UMH
-ARM64_LSE_ATOMICS
-ARM64_PTR_AUTH_KERNEL
-ARM64_MTE
-ARM64_TLB_RANGE
-STACKPROTECTOR_PER_TASK
+# x86_64 and arm64: Amazon Linux's patches, which Firecracker's configs set
+# and the mainline tree lacks
+SYSGENID
+PTP_1588_CLOCK_VMCLOCK
+CRYPTO_JITTERENTROPY_OSR
+
+# x86_64
+AMAZON_DRIVER_UPDATES
+
+# arm64
+ARCH_MEMORY_PROBE
+HAVE_LIVEPATCH
 HAVE_OBJTOOL
 HAVE_STACK_VALIDATION
 HAVE_RELIABLE_STACKTRACE
-HAVE_LIVEPATCH
 HAVE_DYNAMIC_FTRACE_WITH_ARGS
-HAVE_ARCH_KASAN_HW_TAGS
-ARCH_HAS_SUBPAGE_FAULTS
-ARCH_USES_HIGH_VMA_FLAGS
 UNWINDER_FRAME_POINTER
-
-# Amazon Linux's patches, which Firecracker's configs set and mainline lacks
-SYSGENID
-PTP_1588_CLOCK_VMCLOCK
-AMAZON_DRIVER_UPDATES
-ARCH_MEMORY_PROBE
-CRYPTO_JITTERENTROPY_OSR

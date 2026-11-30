@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStubBin, readStubCalls } from '@zgeoff/testing/bin';
 
-// The script runs QEMU, which a stand-in on PATH replaces: it prints the console lines a test
-// gives it, and the script reads them from the log it keeps.
+// The script runs QEMU, which a stand-in on PATH replaces. The stand-in is a shell script that
+// prints the console of each boot: the one with root=/dev/vda is the second, the boot that has
+// no user disk.
 function setupTest() {
   const directory = mkdtempSync(join(tmpdir(), 'imp-smoke-boot-'));
 
@@ -34,22 +35,33 @@ function setupTest() {
   return {
     stubs,
     summary,
+    script,
     readQemuArgv: () =>
       readStubCalls(stubs)
         .filter((call) => call.name === 'qemu-system-aarch64')
         .map((call) => call.argv),
-    stubQemu: (body: string) => createStubBin(stubs, 'qemu-system-aarch64', { script: body }),
-    script,
+    stubQemu: (firstBoot: string, secondBoot: string) =>
+      createStubBin(stubs, 'qemu-system-aarch64', {
+        script: [
+          '#!/bin/bash',
+          'if [[ "$*" == *root=/dev/vda* ]]; then',
+          secondBoot,
+          'else',
+          firstBoot,
+          'fi',
+          '',
+        ].join('\n'),
+      }),
     runWith,
     runScript: (env: Record<string, string>) =>
       runWith(['Image-arm64', 'user.ext4', 'system.squashfs'], env),
   };
 }
 
-test('it passes on the user disk line and QEMU exiting, when the runner has no vsock device', () => {
+test('it passes when the first boot mounts the user disk and the second powers off, on a runner with no vsock device', () => {
   const ctx = setupTest();
 
-  ctx.stubQemu('#!/bin/bash\necho "boot: user disk mounted"\necho "imp-agent: fatal: vsock"\n');
+  ctx.stubQemu('echo "boot: user disk mounted"; sleep 30', 'echo "imp-agent: fatal: no user disk"');
 
   const result = ctx.runScript({});
 
@@ -57,49 +69,78 @@ test('it passes on the user disk line and QEMU exiting, when the runner has no v
 
   expect(readFileSync(ctx.summary, 'utf8').split('\n')).toStrictEqual([
     expect.stringMatching(/no-such-device: not usable on .*, the guest gets no vsock device/u),
-    'ok: the user disk mounted and the agent powered the guest off',
+    "ok: the console shows 'boot: user disk mounted'",
+    'ok: the agent powered the guest off and QEMU exited',
     '',
   ]);
 
-  expect(ctx.readQemuArgv()).toStrictEqual([
-    [
-      '-M',
-      'virt',
-      '-cpu',
-      'max',
-      '-smp',
-      '2',
-      '-m',
-      '1024',
-      '-nographic',
-      '-no-reboot',
-      '-kernel',
-      'Image-arm64',
-      '-append',
-      'console=ttyAMA0 loglevel=5 panic=1 root=/dev/vdb rootfstype=squashfs ro init=/imp-agent imp.id=smoke imp.hostname=smoke',
-      '-global',
-      'virtio-mmio.force-legacy=false',
-      '-drive',
-      'if=none,id=user,file=user.ext4,format=raw',
-      '-device',
-      'virtio-blk-device,drive=user',
-      '-drive',
-      'if=none,id=system,file=system.squashfs,format=raw,readonly=on',
-      '-device',
-      'virtio-blk-device,drive=system',
-      '-netdev',
-      'user,id=net0',
-      '-device',
-      'virtio-net-device,netdev=net0',
-    ],
+  const [first, second] = ctx.readQemuArgv();
+
+  expect(first).toStrictEqual([
+    '-M',
+    'virt',
+    '-cpu',
+    'max',
+    '-smp',
+    '2',
+    '-m',
+    '1024',
+    '-nographic',
+    '-no-reboot',
+    '-kernel',
+    'Image-arm64',
+    '-append',
+    'console=ttyAMA0 loglevel=5 panic=1 root=/dev/vdb rootfstype=squashfs ro init=/imp-agent imp.id=smoke imp.hostname=smoke',
+    '-global',
+    'virtio-mmio.force-legacy=false',
+    '-drive',
+    'if=none,id=user,file=user.ext4,format=raw',
+    '-device',
+    'virtio-blk-device,drive=user,bus=virtio-mmio-bus.0',
+    '-drive',
+    'if=none,id=system,file=system.squashfs,format=raw,readonly=on',
+    '-device',
+    'virtio-blk-device,drive=system,bus=virtio-mmio-bus.1',
+    '-netdev',
+    'user,id=net0',
+    '-device',
+    'virtio-net-device,netdev=net0,bus=virtio-mmio-bus.2',
+  ]);
+
+  expect(second).toStrictEqual([
+    '-M',
+    'virt',
+    '-cpu',
+    'max',
+    '-smp',
+    '2',
+    '-m',
+    '1024',
+    '-nographic',
+    '-no-reboot',
+    '-kernel',
+    'Image-arm64',
+    '-append',
+    'console=ttyAMA0 loglevel=5 panic=1 root=/dev/vda rootfstype=squashfs ro init=/imp-agent imp.id=smoke imp.hostname=smoke',
+    '-global',
+    'virtio-mmio.force-legacy=false',
+    '-drive',
+    'if=none,id=system,file=system.squashfs,format=raw,readonly=on',
+    '-device',
+    'virtio-blk-device,drive=system,bus=virtio-mmio-bus.1',
+    '-nic',
+    'none',
   ]);
 });
 
-test('it gives the guest a vsock device and passes on the agent listening, when the runner has one', () => {
+test('it gives the first boot a vsock device and passes on the agent listening, when the runner has one', () => {
   const ctx = setupTest();
 
   // the agent listens until the script stops QEMU
-  ctx.stubQemu('#!/bin/bash\necho "boot: ready on vsock port 1024"\nsleep 30\n');
+  ctx.stubQemu(
+    'echo "boot: ready on vsock port 1024"; sleep 30',
+    'echo "imp-agent: fatal: no user disk"',
+  );
 
   const result = ctx.runScript({ VHOST_VSOCK_DEVICE: '/dev/null' });
 
@@ -107,7 +148,8 @@ test('it gives the guest a vsock device and passes on the agent listening, when 
 
   expect(readFileSync(ctx.summary, 'utf8').split('\n')).toStrictEqual([
     expect.stringMatching(/^\/dev\/null: usable on \S+, the guest gets a vsock device$/u),
-    'ok: the agent listens on vsock',
+    "ok: the console shows 'boot: ready on vsock port'",
+    'ok: the agent powered the guest off and QEMU exited',
     '',
   ]);
 
@@ -120,7 +162,7 @@ test('it gives the guest a vsock device and passes on the agent listening, when 
 test('it fails when the runner has vsock and the console shows only the user disk line', () => {
   const ctx = setupTest();
 
-  ctx.stubQemu('#!/bin/bash\necho "boot: user disk mounted"\n');
+  ctx.stubQemu('echo "boot: user disk mounted"', 'echo "imp-agent: fatal: no user disk"');
 
   const result = ctx.runScript({ VHOST_VSOCK_DEVICE: '/dev/null' });
 
@@ -134,7 +176,7 @@ test('it fails when the runner has vsock and the console shows only the user dis
 test('it fails when QEMU exits before the console shows the line', () => {
   const ctx = setupTest();
 
-  ctx.stubQemu('#!/bin/bash\necho "Kernel panic - not syncing"\n');
+  ctx.stubQemu('echo "Kernel panic - not syncing"', 'echo "imp-agent: fatal: no user disk"');
 
   const result = ctx.runScript({});
 
@@ -145,10 +187,10 @@ test('it fails when QEMU exits before the console shows the line', () => {
   );
 });
 
-test('it fails when the guest shows no line within the timeout', () => {
+test('it fails when the first boot shows no line within the timeout', () => {
   const ctx = setupTest();
 
-  ctx.stubQemu('#!/bin/bash\nsleep 30\n');
+  ctx.stubQemu('sleep 30', 'echo "imp-agent: fatal: no user disk"');
 
   const result = ctx.runScript({ SMOKE_BOOT_TIMEOUT_S: '1' });
 
@@ -159,17 +201,31 @@ test('it fails when the guest shows no line within the timeout', () => {
   );
 });
 
-test('it fails when the agent mounts the disk but never powers the guest off', () => {
+test('it fails when QEMU keeps running after the agent has no user disk', () => {
   const ctx = setupTest();
 
-  ctx.stubQemu('#!/bin/bash\necho "boot: user disk mounted"\nsleep 30\n');
+  ctx.stubQemu('echo "boot: user disk mounted"; sleep 30', 'sleep 30');
 
   const result = ctx.runScript({ SMOKE_BOOT_TIMEOUT_S: '2' });
 
   expect(result.exitCode).toBe(1);
 
   expect(readFileSync(ctx.summary, 'utf8')).toContain(
-    'FAIL: the agent did not power the guest off within 2 s',
+    'FAIL: QEMU still ran 2 s after the agent had no user disk',
+  );
+});
+
+test('it fails when QEMU exits in the second boot without the agent reporting a failure', () => {
+  const ctx = setupTest();
+
+  ctx.stubQemu('echo "boot: user disk mounted"; sleep 30', 'echo "qemu: failed to find romfile"');
+
+  const result = ctx.runScript({});
+
+  expect(result.exitCode).toBe(1);
+
+  expect(readFileSync(ctx.summary, 'utf8')).toContain(
+    'FAIL: QEMU exited, but the agent did not report its failure first',
   );
 });
 
