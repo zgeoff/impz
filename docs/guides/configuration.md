@@ -22,6 +22,7 @@ error.
 | `IMP_SSH_PORT`                       | `22`                                      | The [SSH gateway](./ssh.md), on IPv4 in the container's namespace. `0` turns it off.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `IMP_SSH_AUTHORIZED_KEYS`            | `true`                                    | `false`: keys in `<data>/ssh/authorized_keys` log in nowhere; only [keys bound to tokens](./ssh.md#keys-bound-to-tokens) do.                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `IMP_BROKER_PORT`                    | `7081`                                    | The credential broker on every guest's gateway ([connectors](./connectors.md)). Only guests reach it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `IMP_HOST_TCP_PORTS`                 | none                                      | TCP ports that a listener in the host container's network namespace opens to guests, comma-separated, such as `9418,8080`. Only guests reach them: every other interface drops them, over IPv4 and IPv6. impd listens on none of them, and refuses a duplicate, a port outside 1 to 65535, and the broker's or the resolver's port.                                                                                                                                                                                                                                           |
 | `IMP_IDENTITY_ISSUER`                | none                                      | The issuer name in the [imp identity](./imp-identity.md) tokens the broker adds. Unset turns identity off.                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `IMP_EGRESS_DNS_PORT`                | `7053`                                    | The egress resolver on every guest's gateway ([egress](../architecture/network/egress.md)). Only guests reach it.                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `IMP_BROKER_TEST_UPSTREAMS`          | none                                      | Tests only: a file of fake upstreams for granted hosts ([development](../runbooks/development.md#end-to-end-tests)). impd logs each load.                                                                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -214,9 +215,9 @@ set. The OTLP exporters read the other standard `OTEL_EXPORTER_OTLP_*` variables
 ## Host container
 
 The host container's scripts in `host/` read these before impd starts. The network setup also reads
-impd's `IMP_SUBNET`, `IMP_BROKER_PORT` and `IMP_EGRESS_DNS_PORT`, its defaults included: the
-entrypoint takes them from `impd --network-env`, so a setting impd refuses stops the container
-before anything starts.
+impd's `IMP_SUBNET`, `IMP_BROKER_PORT`, `IMP_EGRESS_DNS_PORT` and `IMP_HOST_TCP_PORTS`, its defaults
+included: the entrypoint takes them from `impd --network-env`, so a setting impd refuses stops the
+container before anything starts.
 
 | Variable                     | Default                            | Read by            | Meaning                                                                                                                                                                                                           |
 | ---------------------------- | ---------------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -321,21 +322,22 @@ impd tuning passes through an allowlist. When set on your machine, `dev.sh` pass
 `IMP_DEFAULT_DISK_GIB`, `IMP_DISK_RESERVE_GIB`, `IMP_WATCHDOG_TIMEOUT_S`, `IMP_WATCHDOG_ACTION`,
 `IMP_TAILSCALE_HOSTNAME`, `IMP_TAILNET_IDENTITIES`, `IMP_TAILNET_NAMES`, `IMP_TAILNET_NAME_PREFIX`,
 `IMP_BUILD_CONTEXT_MAX_MIB`, `IMP_BUILD_MEMORY_MIB`, `IMP_BUILD_MAX_MEMORY_MIB`, `IMP_BROKER_PORT`,
-`IMP_KSM`, `IMP_KSM_HEADROOM_PERCENT`, `IMP_HUGE_PAGES`, `IMP_ELASTIC_TRANSPARENT_HUGE_PAGES`,
-`IMP_WARM_CAP_MIB`, `IMP_SSH_AUTHORIZED_KEYS`, `IMP_STORAGE_BACKEND`, `IMP_ZFS_ROOT`,
-`IMP_ZFS_ALLOW_UIOMOVE_BUG`, `IMP_SUBNET6`, `IMP_JAILER`, `IMP_JAILER_BIN`, `IMP_PEER_URL`,
-`IMP_MOVE_TEST_CIDR`, `IMP_BUILD_TEST_REGISTRY` and `IMP_HOST_ADDRESSES` to impd, the `IMP_BACKUP_*`
-variables, and the HTTPS settings except the token: `IMP_DOMAIN`, `IMP_API_HOST`,
-`IMP_DNS_PROVIDER`, `IMP_DNS_API_URL`, `IMP_ACME_DIRECTORY`, `IMP_ACME_EMAIL`, `IMP_HTTPS_PORT`,
-`IMP_HTTP_PORT`, `IMP_PUBLIC_IP`, `IMP_PUBLIC_HTTPS_PORT`, `IMP_PUBLIC_HTTP_PORT`, and
-`IMP_ACME_CA_FILE` and `IMP_BUILD_TEST_REGISTRY_CA` as paths under the repo. `IMP_E2E=1` lets impd
-use the `challtestsrv` DNS provider. With `IMP_BUILD_TEST_REGISTRY` set, the container resolves the
-registry's name to the address your machine resolves it to. With `IMP_TAILNET_NAMES=1`, `dev.sh`
-writes the OAuth client from 1Password into the data directory and sets `IMP_TAILNET_OAUTH_FILE`.
-`IMP_DEV_NETWORK` puts the container on that Docker network. `IMP_DEV_BACKUP_ENV_FILE` names a
-Docker env file with the repository's `AWS_*` keys, so the keys in your own shell never reach the
-container. Other impd variables keep their defaults in the dev container. A ZFS dev instance needs
-the zfs module on the machine; `scripts/zfs-host-test.sh` runs one on a throwaway pool.
+`IMP_HOST_TCP_PORTS`, `IMP_KSM`, `IMP_KSM_HEADROOM_PERCENT`, `IMP_HUGE_PAGES`,
+`IMP_ELASTIC_TRANSPARENT_HUGE_PAGES`, `IMP_WARM_CAP_MIB`, `IMP_SSH_AUTHORIZED_KEYS`,
+`IMP_STORAGE_BACKEND`, `IMP_ZFS_ROOT`, `IMP_ZFS_ALLOW_UIOMOVE_BUG`, `IMP_SUBNET6`, `IMP_JAILER`,
+`IMP_JAILER_BIN`, `IMP_PEER_URL`, `IMP_MOVE_TEST_CIDR`, `IMP_BUILD_TEST_REGISTRY` and
+`IMP_HOST_ADDRESSES` to impd, the `IMP_BACKUP_*` variables, and the HTTPS settings except the token:
+`IMP_DOMAIN`, `IMP_API_HOST`, `IMP_DNS_PROVIDER`, `IMP_DNS_API_URL`, `IMP_ACME_DIRECTORY`,
+`IMP_ACME_EMAIL`, `IMP_HTTPS_PORT`, `IMP_HTTP_PORT`, `IMP_PUBLIC_IP`, `IMP_PUBLIC_HTTPS_PORT`,
+`IMP_PUBLIC_HTTP_PORT`, and `IMP_ACME_CA_FILE` and `IMP_BUILD_TEST_REGISTRY_CA` as paths under the
+repo. `IMP_E2E=1` lets impd use the `challtestsrv` DNS provider. With `IMP_BUILD_TEST_REGISTRY` set,
+the container resolves the registry's name to the address your machine resolves it to. With
+`IMP_TAILNET_NAMES=1`, `dev.sh` writes the OAuth client from 1Password into the data directory and
+sets `IMP_TAILNET_OAUTH_FILE`. `IMP_DEV_NETWORK` puts the container on that Docker network.
+`IMP_DEV_BACKUP_ENV_FILE` names a Docker env file with the repository's `AWS_*` keys, so the keys in
+your own shell never reach the container. Other impd variables keep their defaults in the dev
+container. A ZFS dev instance needs the zfs module on the machine; `scripts/zfs-host-test.sh` runs
+one on a throwaway pool.
 
 ## CLI
 

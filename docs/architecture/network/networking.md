@@ -32,6 +32,10 @@ The host container's setup script writes the rules every policy rests on, before
   the broker's port and the resolver's port. The broker and the resolver listen on every address, so
   their ports are dropped for anything but a tap before the input rules, where tailscaled would
   otherwise accept tailnet packets first.
+- The same for each port in `IMP_HOST_TCP_PORTS`, which is empty by default: a tap reaches a
+  listener on that port in the container's namespace, and every other interface drops the port, over
+  IPv4 and IPv6. A guest's IPv6 reaches the container for neighbour discovery only, so IPv6 has the
+  drop and no accept.
 - A strict reverse-path check on the taps only, so a guest cannot send with another imp's address.
   The broker names an imp by its address, so this check is what makes that safe. A sysctl would set
   the same floor for the uplink and the tailnet too, and break an exit node or subnet routes.
