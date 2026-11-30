@@ -6,12 +6,11 @@ import (
 	"os"
 	"time"
 
-	"golang.org/x/sys/unix"
-
 	"github.com/zgeoff/impz/agent/internal/boot"
 	"github.com/zgeoff/impz/agent/internal/feature/dial"
 	"github.com/zgeoff/impz/agent/internal/feature/inner"
 	"github.com/zgeoff/impz/agent/internal/feature/outer"
+	"github.com/zgeoff/impz/agent/internal/feature/poweroff"
 	"github.com/zgeoff/impz/agent/internal/feature/sftpserver"
 	"github.com/zgeoff/impz/agent/internal/feature/tartool"
 	"github.com/zgeoff/impz/agent/internal/host/dropcaps"
@@ -76,5 +75,5 @@ func main() {
 	// cleanly, after a pause that keeps the message on the console.
 	log.Printf("fatal: %v", err)
 	time.Sleep(time.Second)
-	_ = unix.Reboot(unix.LINUX_REBOOT_CMD_RESTART)
+	poweroff.Reboot()
 }

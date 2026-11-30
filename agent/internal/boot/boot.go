@@ -57,6 +57,16 @@ func setupAgentWorld() error {
 	return nil
 }
 
+// The smoke boot of a guest without vsock passes on this line, so it names
+// the mount that every boot makes before it can listen.
+func mountUserDisk(mount func() error) error {
+	if err := mount(); err != nil {
+		return err
+	}
+	log.Print("boot: user disk mounted")
+	return nil
+}
+
 func parkTemplate(agentBinary string, park func() (*proto.Claim, error)) (*proto.Claim, error) {
 	// The code the agent and the inner init first run after a claim would
 	// page in from the squashfs system drive, one block at a time behind its
