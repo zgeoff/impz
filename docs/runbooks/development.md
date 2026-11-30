@@ -321,18 +321,18 @@ Lefthook installs the hooks with `bun install`.
 
 `.github/workflows/ci.yml` runs these jobs on every push to `main` and every pull request:
 
-| Job          | Required | What it runs                                                                                                                                                                                                                                                                                      |
-| ------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `gitleaks`   | yes      | A secret scan over the history.                                                                                                                                                                                                                                                                   |
-| `checks`     | yes      | Passes only when the `checks-unit` and `checks-lanes` jobs passed (below the table).                                                                                                                                                                                                              |
-| `go`         | yes      | In `agent/`, `host/ksm-exec`, `host/oci-fetch` and `host/uffd-handler`: `gofmt`, `go vet`, golangci-lint, govulncheck, deadcode, the tests; the agent's again as root with the `root` tag. Also `gofmt`, vet and lint on the Go module in `scripts/dockerfile-difftest/`.                         |
-| `shellcheck` | yes      | `bun run lint:shell`, actionlint, the shared workflow lint and zizmor over `.github/`, hadolint over both Dockerfiles, and the tests that shellcheck the shell production code holds as text.                                                                                                     |
-| `cli`        | yes      | Compiles the CLI for every platform and runs the linux-x64 one; builds the release image's compile stage.                                                                                                                                                                                         |
-| `client`     | yes      | Packs `@impz/client`, installs it on the oldest Node it supports, and smokes it under Node, Bun and a compiled Bun binary.                                                                                                                                                                        |
-| `e2e`        | yes      | Passes only when every `e2e-group` job passed, or when all skipped on a pull request outside their paths: the `fast` end-to-end set on real microVMs, in four groups on four runners (below).                                                                                                     |
-| `zfs`        | yes      | Passes only when every `zfs-shard` job passed, or when all skipped on a pull request outside their paths: real imps on a ZFS pool in three shards, and `scripts/test-zfs.sh` in one (below).                                                                                                      |
-| `arm64`      | yes      | Passes only when the `arm64-build`, `arm64-boot` and `arm64-reproducible` jobs passed, or when all skipped on a pull request outside their paths: the arm64 kernel, agent, busybox and system drive built on an arm64 runner, rebuilt to the same bytes, and the Image booted under QEMU (below). |
-| `podman`     | no       | `scripts/run-podman-proof.sh`: the proof that an imp host runs with no Docker engine (below).                                                                                                                                                                                                     |
+| Job          | Required | What it runs                                                                                                                                                                                                                                                              |
+| ------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `gitleaks`   | yes      | A secret scan over the history.                                                                                                                                                                                                                                           |
+| `checks`     | yes      | Passes only when the `checks-unit` and `checks-lanes` jobs passed (below the table).                                                                                                                                                                                      |
+| `go`         | yes      | In `agent/`, `host/ksm-exec`, `host/oci-fetch` and `host/uffd-handler`: `gofmt`, `go vet`, golangci-lint, govulncheck, deadcode, the tests; the agent's again as root with the `root` tag. Also `gofmt`, vet and lint on the Go module in `scripts/dockerfile-difftest/`. |
+| `shellcheck` | yes      | `bun run lint:shell`, actionlint, the shared workflow lint and zizmor over `.github/`, hadolint over both Dockerfiles, and the tests that shellcheck the shell production code holds as text.                                                                             |
+| `cli`        | yes      | Compiles the CLI for every platform and runs the linux-x64 one; builds the release image's compile stage.                                                                                                                                                                 |
+| `client`     | yes      | Packs `@impz/client`, installs it on the oldest Node it supports, and smokes it under Node, Bun and a compiled Bun binary.                                                                                                                                                |
+| `e2e`        | yes      | Passes only when every `e2e-group` job passed, or when all skipped on a pull request outside their paths: the `fast` end-to-end set on real microVMs, in four groups on four runners (below).                                                                             |
+| `zfs`        | yes      | Passes only when every `zfs-shard` job passed, or when all skipped on a pull request outside their paths: real imps on a ZFS pool in three shards, and `scripts/test-zfs.sh` in one (below).                                                                              |
+| `arm64`      | yes      | Passes only when the `arm64-build` and `arm64-boot` jobs passed, or when both skipped on a pull request outside their paths: the arm64 kernel, agent, busybox and system drive built on an arm64 runner, and the Image booted under QEMU (below).                         |
+| `podman`     | no       | `scripts/run-podman-proof.sh`: the proof that an imp host runs with no Docker engine (below).                                                                                                                                                                             |
 
 The `checks-unit` job runs `bun run test` in two shards of two workers, each capped at 1792 MiB with
 no swap. The `checks-lanes` job runs:
@@ -468,18 +468,18 @@ hand, then download its `e2e-images-results` artifact:
 gh workflow run e2e-images.yml --ref <branch>
 ```
 
-The `arm64-build`, `arm64-boot`, `arm64-reproducible` and `arm64` jobs run on `ubuntu-24.04-arm`,
-and the `arm64` job is the required check over the other three. `arm64-build` builds the arm64
-kernel, agent, busybox and system drive natively (`scripts/ci/build-arm64-guest.sh`, with the GitHub
-cache scope `system-files-arm64`) and passes them on as an artifact. `arm64-boot` builds and checks
-the arm64 base image, builds the user disk from it, and boots the Image under QEMU's `virt` machine
-with no acceleration (`scripts/ci/smoke-boot-arm64.sh`). With `/dev/vhost-vsock` on the runner, the
-boot sends the agent the shutdown request and requires QEMU to exit with status 0. Without it, the
-boot requires the console to show the user disk mount and QEMU to exit with status 0 by itself,
-after the agent ends the guest, and never runs the shutdown request. Either way a kernel panic on
-the console fails the boot. The job summary shows which. `arm64-reproducible` runs
-`scripts/release/check-reproducible.sh arm64`, which builds the kernel and drive three times and
-compares them. To build and boot the arm64 guest by hand, see
+The `arm64-build`, `arm64-boot` and `arm64` jobs run on `ubuntu-24.04-arm`, and the `arm64` job is
+the required check over the other two. `arm64-build` builds the arm64 kernel, agent, busybox and
+system drive natively (`scripts/ci/build-arm64-guest.sh`, with the GitHub cache scope
+`system-files-arm64`) and passes them on as an artifact. `arm64-boot` builds and checks the arm64
+base image, builds the user disk from it, and boots the Image under QEMU's `virt` machine with no
+acceleration (`scripts/ci/smoke-boot-arm64.sh`). With `/dev/vhost-vsock` on the runner, the boot
+sends the agent the shutdown request and requires QEMU to exit with status 0. Without it, the boot
+requires the console to show the user disk mount and QEMU to exit with status 0 by itself, after the
+agent ends the guest, and never runs the shutdown request. Either way a kernel panic on the console
+fails the boot. The job summary shows which. The `system-files-arm64` job of `reproducible.yml`,
+which you start by hand, runs `scripts/release/check-reproducible.sh arm64` and compares three
+builds of the kernel and drive. To build and boot the arm64 guest by hand, see
 [Guest kernel](./kernel.md#boot-the-arm64-guest).
 
 `.github/workflows/reproducible.yml` runs `scripts/release/check-reproducible.sh` (the guest kernel

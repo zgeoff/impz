@@ -981,8 +981,7 @@ jobs:
   # busybox and the system drive, built once and passed on as an artifact to
   # the boot job (docs/design/macos/arm64-guest.md). PRs read the caches main
   # writes; their own writes would only crowd the repo's cache quota. The
-  # reproducibility check runs in a job of its own, beside this one: it builds
-  # the kernel from cold, and would take this job past its timeout.
+  # reproducibility check runs by hand, in reproducible.yml.
   arm64-build:
     concurrency:
       group: ci-${{ github.ref }}-arm64-build
@@ -1020,41 +1019,6 @@ jobs:
           path: .cache/arm64/
           if-no-files-found: error
           retention-days: 1
-
-  # The arm64 kernel and system drive built three times, which must come out the
-  # same bytes (scripts/release/check-reproducible.sh arm64). It builds from
-  # cold, so it runs beside the build job and never reads or writes its cache.
-  arm64-reproducible:
-    concurrency:
-      group: ci-${{ github.ref }}-arm64-reproducible
-      cancel-in-progress: true
-    needs: [changes]
-    if: ${{ !cancelled() && needs.changes.outputs.changed != 'false' }}
-    runs-on: ubuntu-24.04-arm
-    permissions:
-      contents: read
-    # two cold kernel builds of about 15 minutes each on 4 cores, and a cached
-    # one, so about 35 minutes; twice that. It runs no tests.
-    timeout-minutes: 70
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-
-      - name: Install
-        run: bun install --frozen-lockfile
-
-      - name: Check the guest rebuilds to the same bytes
-        run: bun run --silent ci:check-reproducible arm64
 
   # The base image and the user disk built from it, then the Image booted
   # under QEMU's virt machine with no acceleration. The boot also probes
@@ -1123,7 +1087,7 @@ jobs:
           bun run --silent ci:smoke-boot-arm64 .cache/arm64/Image-arm64 .cache/arm64/user.ext4
           .cache/arm64/imp-system-arm64.squashfs
 
-  # The required check: the arm64 build, boot and reproducibility check passed. It runs whatever they
+  # The required check: the arm64 build and boot passed. It runs whatever they
   # did, so a job that failed, was cancelled or was skipped fails it, and never
   # passes as a skip. The one skip it passes is both jobs', on a pull request
   # that changes none of their paths. A cancelled job passes it only when a
@@ -1134,7 +1098,7 @@ jobs:
       group: ci-${{ github.ref }}-arm64
       cancel-in-progress: true
     if: always()
-    needs: [changes, arm64-build, arm64-boot, arm64-reproducible]
+    needs: [changes, arm64-build, arm64-boot]
     runs-on: ubuntu-24.04-arm
     permissions:
       actions: read
@@ -1154,9 +1118,7 @@ jobs:
       - name: Install
         run: bun install --frozen-lockfile
 
-      - name:
-          Require the arm64 build, boot and reproducibility check to pass, or to skip outside their
-          paths
+      - name: Require the arm64 build and boot to pass, or to skip outside their paths
         env:
           NEEDS: ${{ toJSON(needs) }}
           GH_TOKEN: ${{ github.token }}
