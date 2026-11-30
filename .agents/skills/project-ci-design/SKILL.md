@@ -22,7 +22,7 @@ metadata:
 - Add each CI job to one of imp's own workflows in
   [`.github/workflows/`](../../../.github/workflows/): most often
   [`ci.yml`](../../../.github/workflows/ci.yml), or [`nix.yml`](../../../.github/workflows/nix.yml)
-  when the job runs `nix`. The Jobs section of [ci-design](../ci-design/SKILL.md) has the repo call
+  when the job runs `nix`. The Jobs section of the `ci-design` skill has the repo call
   `bun-checks.yml` and add CI work as a package script, but that workflow has no input for what
   imp's jobs need: KVM for the microVM suites, Docker, Go, root for the host networking lane, and a
   ZFS pool.
