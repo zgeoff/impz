@@ -94,7 +94,7 @@ if grep -Eq '"(catalog|workspace):' "$stage/package.json"; then
   exit 1
 fi
 
-if jq -e '.dependencies | to_entries | any(.value | test("^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$") | not)' "$stage/package.json" > /dev/null; then
+if ! jq -e '.dependencies | all(.[]; type == "string" and test("^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"))' "$stage/package.json" > /dev/null; then
   echo "pack-testing: a packed dependency is not an exact version" >&2
   exit 1
 fi
