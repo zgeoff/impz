@@ -204,6 +204,9 @@ export const ignoredPaths = [
   'scripts/{ci,dockerfile-difftest,proto,render,src,zfs,verify-gate}/**',
   'scripts/*.{ts,sh,json}',
   'scripts/release/*.ts',
+
+  // the arm64 kernel config no host verifies yet, and the list that only decides whether a kernel build passes
+  'kernel/{config-base-arm64,base-drops-ok}',
   'scripts/release/{build-cli,build-formula,build-release-assets,build-release,check-base-image,check-client-package,check-client-runtimes,check-release-image,check-reproducible,check-testing-package,pack-client,pack-testing}.sh',
 
   // 3. release-please's own files. A package's manifest is no exception: its exports and

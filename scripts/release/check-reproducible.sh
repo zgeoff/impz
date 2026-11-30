@@ -4,10 +4,13 @@
 # so an upgrade whose kernel and agent did not change must keep both hashes.
 # Only these two files are reproducible; the host image digest is not.
 #
-#   scripts/release/check-reproducible.sh
+#   scripts/release/check-reproducible.sh [GuestArch]
 #
-# Builds the system-files stage of host/Dockerfile three times and compares
-# the sha256 of vmlinux and imp-system.squashfs:
+# GuestArch is x86_64 (the default) or arm64; the arm64 check wants an arm64
+# builder (the arm64 CI job runs it natively) and compares Image-arm64 and
+# imp-system-arm64.squashfs. It builds the system-files stage of
+# host/Dockerfile three times and compares the sha256 of the kernel and the
+# system drive:
 #   1. with the default builder, from scratch (--no-cache)
 #   2. with a fresh builder of its own (no layer cache, no Go cache mount),
 #      minutes later, with half the build jobs
@@ -17,6 +20,21 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
+arch=${1:-x86_64}
+case "$arch" in
+  x86_64)
+    platform=()
+    files=(vmlinux imp-system.squashfs)
+    ;;
+  arm64)
+    platform=(--platform linux/arm64)
+    files=(Image-arm64 imp-system-arm64.squashfs)
+    ;;
+  *)
+    echo "usage: $0 [x86_64 | arm64]" >&2
+    exit 2
+    ;;
+esac
 work=$(mktemp -d)
 builder=imp-reproducible-$$
 trap 'docker buildx rm "$builder" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
@@ -26,9 +44,9 @@ build() {
   local name=$1 context=$2
   shift 2
   echo "check-reproducible: building $name" >&2
-  docker buildx build -q -f "$context/host/Dockerfile" --target system-files \
+  docker buildx build -q -f "$context/host/Dockerfile" --target system-files "${platform[@]}" \
     --output "type=local,dest=$work/$name" "$@" "$context" > /dev/null
-  (cd "$work/$name" && sha256sum vmlinux imp-system.squashfs) > "$work/$name.sha256"
+  (cd "$work/$name" && sha256sum "${files[@]}") > "$work/$name.sha256"
 }
 
 build first "$root" --no-cache
