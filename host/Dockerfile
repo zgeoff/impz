@@ -136,24 +136,15 @@ ARG UBUNTU_SNAPSHOT=20261001T000000Z
 ARG DEBIAN_FRONTEND=noninteractive
 
 # The snapshot is served over https only, so ca-certificates comes from the
-# live archive first; it holds CA roots, nothing that reaches the kernel. The
-# snapshot answers some package requests with a 5xx now and then, which apt's
-# own retries do not cover, so the snapshot's update and install run in a loop
-# of up to 5 attempts.
-RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries \
- && apt-get update \
+# live archive first; it holds CA roots, nothing that reaches the kernel.
+RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates \
  && printf 'deb https://snapshot.ubuntu.com/ubuntu/%s jammy%s main universe\n' \
       "$UBUNTU_SNAPSHOT" "" "$UBUNTU_SNAPSHOT" -updates "$UBUNTU_SNAPSHOT" -security \
       > /etc/apt/sources.list \
- && for attempt in 1 2 3 4 5; do \
-      apt-get update \
-        && apt-get install -y --no-install-recommends \
-          build-essential bc bison flex libelf-dev libssl-dev python3 cpio kmod xz-utils curl \
-        && break; \
-      [ "$attempt" = 5 ] && exit 1; \
-      sleep $((attempt * 10)); \
-    done \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends \
+      build-essential bc bison flex libelf-dev libssl-dev python3 cpio kmod xz-utils curl \
  && rm -rf /var/lib/apt/lists/*
 
 # --- kernel: vmlinux (x86_64) or arm64/Image from kernel/build.sh, kernel/version
