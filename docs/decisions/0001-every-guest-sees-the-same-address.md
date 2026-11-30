@@ -11,7 +11,7 @@ inside address to the slot's outside address. impd, the host's egress rules and 
 outside addresses. Only the imp's own namespace sees the inside address, and it checks that the
 guest sends from it, except for the IPv6 neighbour discovery that the
 [guest network](../design/guest-network.md#inside-the-namespace) design allows. On macOS, `imp-net`
-does both.
+alone sees the inside address and checks the sender.
 
 ## Why
 

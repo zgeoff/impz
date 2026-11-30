@@ -208,13 +208,13 @@ interface ArtifactRepository {
 - Destroying an imp drops every tag in its scope and every `imp:` holder it has, so its checkpoints
   go too, except those a user pinned.
 - A sleep moves the imp's `sleep` tag to the new sleep artifact. A wake holds its sleep artifact
-  with an `imp:` holder until the next sleep commits. A sleep artifact that has lost its `sleep` tag
-  and has no holder goes on the next retention pass.
+  with an `imp:` holder until the next sleep commits. impd removes a sleep artifact that has lost
+  its `sleep` tag and has no holder on the next retention pass.
 - Image re-add makes a new artifact and moves the image's name tag to it, so an image's ID changes
   on re-add. The CLI and the API address images by name.
 - Above the high-water mark, image eviction drops the name tag of the `image` artifact with no
-  holder and the oldest `lastUsedAt`. After the retention reconciler removes it, eviction reads
-  usage again, and repeats until usage is under the mark.
+  holder and the oldest `lastUsedAt`. After the retention reconciler removes that artifact, eviction
+  reads usage again, and repeats until usage is under the mark.
 
 ### Fetch
 
