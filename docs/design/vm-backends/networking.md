@@ -75,13 +75,20 @@ a `SOCK_DGRAM` socketpair and keeps one end. The slot's VM process gets the othe
 ```ts
 // host-net/forwarder. Requests from impd, each answered by { ok: true } or { ok: false, error }.
 type ForwarderRequest =
-  | { op: "slot.add"; slot: number; impId: string; guestIp: string; guestMac: string; hostIp: string }
-  | { op: "slot.bind"; slot: number; peerPid: number } // a new socketpair; the old one is closed
-  | { op: "slot.remove"; slot: number } // answers after the slot's flows, dials and frames are gone
-  | { op: "apply"; input: RulesetInput } // replaces the whole ruleset
-  | { op: "allow"; grant: AddressGrant } // answers once the addresses are allowed
-  | { op: "flush"; guestIp: string; peerIp?: string } // closes the matching flows
-  | { op: "dial"; slot: number; port: number }; // the control connection becomes the stream
+  | {
+      op: 'slot.add';
+      slot: number;
+      impId: string;
+      guestIp: string;
+      guestMac: string;
+      hostIp: string;
+    }
+  | { op: 'slot.bind'; slot: number; peerPid: number } // a new socketpair; the old one is closed
+  | { op: 'slot.remove'; slot: number } // answers after the slot's flows, dials and frames are gone
+  | { op: 'apply'; input: RulesetInput } // replaces the whole ruleset
+  | { op: 'allow'; grant: AddressGrant } // answers once the addresses are allowed
+  | { op: 'flush'; guestIp: string; peerIp?: string } // closes the matching flows
+  | { op: 'dial'; slot: number; port: number }; // the control connection becomes the stream
 ```
 
 ## Constraints
@@ -89,8 +96,9 @@ type ForwarderRequest =
 - On Linux, `GuestNetwork` changes no behaviour. The egress, network and broker tests and the
   `setup-net` host tests change only where they build a `FirewallSlot`, a `NetworkPeer` or a
   `RulesetInput`, and `buildRuleset` writes the same nft script for the same imps.
-- Each rule below that refers to Linux behaviour matches [egress](../../architecture/network/egress.md)
-  and [networking](../../architecture/network/networking.md).
+- Each rule below that refers to Linux behaviour matches
+  [egress](../../architecture/network/egress.md) and
+  [networking](../../architecture/network/networking.md).
 
 ### Who sent a frame
 
@@ -132,14 +140,14 @@ type ForwarderRequest =
   It writes a PROXY protocol v2 header first, with the guest's address and a TLV that holds the
   `impId`.
 - The broker and the resolver accept that socket's connections only from `imp-net`'s pid, checked
-  with `LOCAL_PEERPID`. They close a connection whose header is missing or invalid, or whose
-  `impId` is not the slot's current occupant, before they read a byte of the guest's data.
+  with `LOCAL_PEERPID`. They close a connection whose header is missing or invalid, or whose `impId`
+  is not the slot's current occupant, before they read a byte of the guest's data.
 
 ### Changes and failures
 
 - `imp-net` starts with every slot refused, and stays so until its first `apply`.
-- `apply` refuses an `epoch` lower than the one `imp-net` holds, or the same `epoch` with a `version`
-  that is not higher. impd takes a new `epoch` each time it starts.
+- `apply` refuses an `epoch` lower than the one `imp-net` holds, or the same `epoch` with a
+  `version` that is not higher. impd takes a new `epoch` each time it starts.
 - When impd's control connection closes, `imp-net` refuses all traffic on every slot, `open` ones
   included, until a new `apply` arrives. Guests keep running.
 - `apply` answers only after every path the new ruleset refuses is gone: open flows, pending dials,
@@ -162,8 +170,8 @@ type ForwarderRequest =
   attachment needs the restricted `com.apple.vm.networking` entitlement. The NAT attachment gives
   impd no per-VM hook, and an Apple DTS engineer has said in the developer forums that pf is not an
   API. Whether an unsandboxed process may use vmnet without the entitlement is unverified, and
-  custom vmnet networks for VMs need macOS 26. This choice moves a security
-  boundary, so it gets a decision record once the owner approves it.
+  custom vmnet networks for VMs need macOS 26. This choice moves a security boundary, so it gets a
+  decision record once the owner approves it.
 - **Each slot's frames travel on a socketpair with no path.** Only the process `imp-net` handed the
   end to can send on it, so a slot's frames can't come from another local process.
 - **`GuestNetwork` takes `RulesetInput`, above `buildRuleset`.** Both backends enforce the same
@@ -192,8 +200,8 @@ type ForwarderRequest =
 ## Open questions
 
 - **Can a running VM's NIC take a new socketpair after `imp-net` restarts?** The
-  [save and restore spike](./README.md#open-questions) settles it. Until then, an `imp-net` crash also
-  restarts every running VM. An impd restart doesn't, because `imp-net` outlives it.
+  [save and restore spike](./README.md#open-questions) settles it. Until then, an `imp-net` crash
+  also restarts every running VM. An impd restart doesn't, because `imp-net` outlives it.
 - **Is `imp-net` fast enough?** A measurement settles it: a guest's `iperf3` to the host and a
   download through `imp-net`, against the same guest on the NAT attachment. Until then, no
   throughput target is set.

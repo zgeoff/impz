@@ -40,16 +40,15 @@ flowchart LR
 ## Decisions
 
 - **One backend per impd, set by `IMP_VMM`.** It lands with the `vz` runner. The values are
-  `firecracker` and `vz`. The default is
-  `firecracker` on Linux and `vz` on macOS, and impd refuses to start with a backend its platform
-  can't run.
+  `firecracker` and `vz`. The default is `firecracker` on Linux and `vz` on macOS, and impd refuses
+  to start with a backend its platform can't run.
 - **Each interface grows from code that exists.** `VmRunner` stays the lifecycle interface, and the
   readers in `ImpBoundaries` become `HostResources`. Callers keep their call shapes.
 - **Each backend states what it supports in traits.** `VmmTraits` covers the VM, and
   `GuestNetwork.traits` the network. Callers branch on a trait, never on the backend's name. A
   setting a backend can't apply, such as a CPU limit on macOS, is still stored and reported as not
-  enforced. impd refuses only the requests that can't work without it, such as an imp exposed
-  to the internet on macOS.
+  enforced. impd refuses only the requests that can't work without it, such as an imp exposed to the
+  internet on macOS.
 - **The interfaces land first, with no change in behaviour.** Each interface is its own PR on the
   Firecracker backend, and lifecycle goes first because the other two read its traits. The `vz`
   backend builds on all three after its spike passes.
@@ -77,9 +76,8 @@ flowchart LR
   device set (a raw disk, vsock, a file-handle network attachment and a balloon), saves it, exits,
   restores it in a new process, and checks that a guest process kept running and that vsock and the
   network work again. It records the save and restore times for a 1 GiB and a 4 GiB guest, and the
-  footprint and CPU time of the process that runs the guest, before and after the guest frees memory.
-  It also checks that a running VM's network attachment can be replaced, which `imp-net` restarts
-  need. Apple documents
-  `saveMachineStateTo` and `restoreMachineStateFrom` for macOS 14 and later, but no source shows
-  them on a Linux guest with this device set. Until the spike passes, no `vz` backend work starts.
-  The three interfaces land on Firecracker either way.
+  footprint and CPU time of the process that runs the guest, before and after the guest frees
+  memory. It also checks that a running VM's network attachment can be replaced, which `imp-net`
+  restarts need. Apple documents `saveMachineStateTo` and `restoreMachineStateFrom` for macOS 14 and
+  later, but no source shows them on a Linux guest with this device set. Until the spike passes, no
+  `vz` backend work starts. The three interfaces land on Firecracker either way.

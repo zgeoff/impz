@@ -5,8 +5,7 @@
 The RAM governor, the resource sampler, the idle loop and host info read RAM, CPU and load from
 `/proc` and `/sys`, through readers spread across `ImpServiceDeps`, `RamGovernorDeps` and
 `HostInfoSources`. This part gathers them into one `HostResources` interface with a Linux and a
-macOS implementation. The governor's logic stays the same: only where its numbers come from
-changes.
+macOS implementation. The governor's logic stays the same: only where its numbers come from changes.
 
 ## Shape
 
@@ -24,7 +23,7 @@ flowchart LR
 
 ```ts
 const resources = createDarwinHostResources({ readHelperStats });
-await resources.readVmRam(4120, "/var/lib/imp/imps/i_7f3/run/api.sock");
+await resources.readVmRam(4120, '/var/lib/imp/imps/i_7f3/run/api.sock');
 // → { ramMib: 812, hugetlbMib: 0 }
 resources.limits;
 // → { cgroups: <a CpuCgroups with isEnforced false>, memoryLimit: NO_MEMORY_LIMIT }
@@ -80,8 +79,8 @@ interface HostResources {
 
 ## Decisions
 
-- **The helper reports the guest's memory and CPU time.** impd then needs no native calls, and
-  Bun's FFI stays out of the daemon.
+- **The helper reports the guest's memory and CPU time.** impd then needs no native calls, and Bun's
+  FFI stays out of the daemon.
 
 ## Builder decides
 
@@ -94,20 +93,20 @@ interface HostResources {
 
 ## Open questions
 
-- **How does each existing reader map onto `HostResources`?** The sampler's RSS, sleep's
-  synchronous owned and unshared readings, and the test daemon's single `readRamMib` override each
-  need a member or a stated mapping. A builder test against the code settles it before this part is
-  built. Until then, this part is not ready to build.
+- **How does each existing reader map onto `HostResources`?** The sampler's RSS, sleep's synchronous
+  owned and unshared readings, and the test daemon's single `readRamMib` override each need a member
+  or a stated mapping. A builder test against the code settles it before this part is built. Until
+  then, this part is not ready to build.
 - **Is `phys_footprint` the right RAM count on macOS?** The spike's measurement settles it, against
   the guest's own memory figures. Until then, no macOS reader is built.
 - **Which process holds the guest's RAM and runs its vCPUs?** Virtualization.framework starts a
-  separate `com.apple.Virtualization.VirtualMachine` process, so the helper's own figures may
-  leave the guest out. The [save and restore spike](./README.md#open-questions) settles which
-  pid's footprint and CPU time track the guest. Until then, no macOS reader is built.
+  separate `com.apple.Virtualization.VirtualMachine` process, so the helper's own figures may leave
+  the guest out. The [save and restore spike](./README.md#open-questions) settles which pid's
+  footprint and CPU time track the guest. Until then, no macOS reader is built.
 - **Does `phys_footprint` fall when the guest frees memory and the balloon reclaims it?** A
-  measurement on the guest of the
-  [save and restore spike](./README.md#open-questions) settles it. Until then, the governor treats `ramMib` as
-  the VM's RAM, as it treats PSS on Linux, and a VM's count may stay at its peak.
+  measurement on the guest of the [save and restore spike](./README.md#open-questions) settles it.
+  Until then, the governor treats `ramMib` as the VM's RAM, as it treats PSS on Linux, and a VM's
+  count may stay at its peak.
 - **Does `phys_footprint` count a guest page twice when the host also touched it?** Reports exist
   for Hypervisor.framework. The same measurement settles it for Virtualization.framework. Until
   then, the governor may sleep imps early, which is the safe direction.

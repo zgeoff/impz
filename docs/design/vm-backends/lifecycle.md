@@ -28,7 +28,7 @@ vms.traits;
 //     hasBootTemplates: true, hasJail: true }
 const started = await vms.startVm({
   ...plan, // …existing VmPlan fields
-  network: { kind: "tap", tap: "imp7", guestMac: "06:00:0a:42:00:1e" },
+  network: { kind: 'tap', tap: 'imp7', guestMac: '06:00:0a:42:00:1e' },
 });
 // → { pid: 4120, vmm: 'firecracker', firecrackerVersion: 'v1.17.0', agentVersion: '7.12.0', ... }
 ```
@@ -52,18 +52,18 @@ interface VmmTraits {
   readonly hasJail: boolean;
 }
 
-type Vmm = "firecracker" | "vz";
+type Vmm = 'firecracker' | 'vz';
 
 // 'stopped' means the guest never ran in this process, so its disk is untouched.
 // The Firecracker runner maps 'Not started' to it, inside readVmState.
-type VmState = "stopped" | "running" | "paused";
+type VmState = 'stopped' | 'running' | 'paused';
 
 // Built from the imp's SlotAddress, so its MAC is always address.guestMac. GuestNetwork.setupSlot
 // returns it once the networking part lands.
 type NetAttachment =
-  | { readonly kind: "tap"; readonly tap: string; readonly guestMac: string }
+  | { readonly kind: 'tap'; readonly tap: string; readonly guestMac: string }
   | {
-      readonly kind: "datagram";
+      readonly kind: 'datagram';
       readonly slot: number;
       readonly attachSocket: string; // where the VM process fetches its socketpair end
       readonly guestMac: string;
@@ -76,12 +76,12 @@ interface StartedVm {
 ```
 
 - `VmPlan` keeps `address: SlotAddress`, which `buildBootArgs` reads, and gains `network`.
-  `WakePlan` gains `network` too. On a wake Firecracker reads only its kind, because the
-  snapshot holds the slot's tap.
+  `WakePlan` gains `network` too. On a wake Firecracker reads only its kind, because the snapshot
+  holds the slot's tap.
 - The Firecracker runner throws a plain `Error` on a `datagram` attachment, in a wake plan too.
 - The boot template plans keep their fields: `TemplateBuildPlan` its `tap` and `guestMac`, and
-  `TemplateRestorePlan` its `tap`, with the slot's MAC in the guest claim. Only Firecracker has
-  boot templates.
+  `TemplateRestorePlan` its `tap`, with the slot's MAC in the guest claim. Only Firecracker has boot
+  templates.
 
 | Member                               | Its caller checks  | When the trait is false                                    |
 | ------------------------------------ | ------------------ | ---------------------------------------------------------- |
@@ -114,8 +114,8 @@ interface StartedVm {
 - **No CPU-limit trait.** `limits.cgroups.isEnforced` in
   [host resources](./host-resources.md#contracts) shows whether limits apply.
 - **Stored and wire names wait for the `vz` runner.** Renaming `firecrackerVersion` in snapshots,
-  the database, the event log and the move protocol only pays off once a second backend writes
-  them. Until then it costs a migration and a compatibility window for no reader.
+  the database, the event log and the move protocol only pays off once a second backend writes them.
+  Until then it costs a migration and a compatibility window for no reader.
 - **One helper process per VM on `vz`.** A Virtualization.framework VM dies with the process that
   made it. A helper per VM keeps an impd restart from killing every imp, as on Firecracker.
 - **The helper copies Firecracker's vsock handshake.** The client writes `CONNECT <port>\n` and the
@@ -134,13 +134,13 @@ The `vz` runner's design covers these, after the spike:
 - The `imp-vz` helper: how it starts, proves its pid, reports its version, stops, and behaves when
   impd dies mid-save or mid-restore. Also what `growDrive`, `listVms` and `readVmOwner` do on `vz`.
 - Stored and wire names: `vmm` and a backend-neutral version in `meta.json`, `vm.json`, the `imps`
-  table, the event log, system info and the warm move protocol, and a refusal to move an imp
-  between backends. Equal backends don't prove a move restores: a save file may be bound to the
-  Mac that wrote it.
+  table, the event log, system info and the warm move protocol, and a refusal to move an imp between
+  backends. Equal backends don't prove a move restores: a save file may be bound to the Mac that
+  wrote it.
 - A sleep with no `mem` file, and every reader that expects one, `readSnapshotMeta` included.
 - The `vz` command line, which leaves out `imp.ip6` and `imp.gw6`.
 - Boot templates and elastic memory on `vz`. Apple's docs require a restore's configuration to be
-  compatible with the saved one, and whether a changed MAC passes is unverified. The balloon
-  resizes a guest only up to its configured size, so `requestPluggedMib` has no `vz` equivalent.
+  compatible with the saved one, and whether a changed MAC passes is unverified. The balloon resizes
+  a guest only up to its configured size, so `requestPluggedMib` has no `vz` equivalent.
 - What a helper's exit proves. Apple gives no timeline for freeing a crashed VM's memory, so the
   `vz` runner can't take a helper's exit as proof that its RAM is free.
