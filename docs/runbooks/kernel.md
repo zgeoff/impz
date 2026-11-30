@@ -56,9 +56,9 @@ build keeps `kernel/out/vmlinux`, from `config-base`, so every sleeping imp's me
   `VIRTIO_CONSOLE` and `HVC_DRIVER` for `vz`, and `SERIAL_AMBA_PL011` for the QEMU smoke boot. It
   uses 4 KiB pages.
 - It runs in a `linux/arm64` container, natively on an arm64 host and emulated on any other, which
-  is far slower. The release and CI builds run natively.
-- The release stages build the same kernel with `--platform linux/arm64`. The `system-files` stage
-  then holds `Image-arm64` and `imp-system-arm64.squashfs`:
+  is far slower. CI builds it natively on `ubuntu-24.04-arm`. The release doesn't build arm64 assets
+  yet.
+- Build the arm64 system drive, and check that the kernel and drive rebuild to the same bytes:
 
   ```sh
   scripts/release/build-system-drive.sh arm64   # build/arm64/imp-system-arm64.squashfs
@@ -71,7 +71,8 @@ build keeps `kernel/out/vmlinux`, from `config-base`, so every sleeping imp's me
 
 The `arm64-build` and `arm64-boot` CI jobs build the arm64 kernel, agent, busybox, system drive and
 base image, and boot the Image under QEMU's `virt` machine with no acceleration. To repeat it on an
-arm64 Linux host with `qemu-system-arm`, `docker` and `sudo`:
+arm64 Linux host, install Ubuntu's `qemu-system-arm` package (it holds `qemu-system-aarch64`),
+`docker`, `socat` and `sudo`, and run `bun install` in the checkout:
 
 ```sh
 GUEST_ARCH=arm64 kernel/build.sh
@@ -84,17 +85,17 @@ scripts/ci/smoke-boot-arm64.sh kernel/out/arm64/Image /tmp/user.ext4 build/arm64
 ```
 
 Run `scripts/ci/smoke-boot-arm64.sh` to boot the Image once, on virtio-mmio devices with the PL011
-console. It needs `qemu-system-arm` and `socat`. QEMU's `virt` machine hands the highest free
-transport to a device with no `bus=`, and the guest probes from the lowest, so the script pins the
-user disk to the first slot and the system drive to the second, as Firecracker attaches them:
-`/dev/vda` is the user disk and `/dev/vdb` the system drive. `-no-reboot` makes QEMU exit on the
-PSCI reset that ends the guest. The script writes the vsock probe's result to the job summary.
+console. QEMU's `virt` machine hands the highest free transport to a device with no `bus=`, and the
+guest probes from the lowest, so the script pins the user disk to the first slot and the system
+drive to the second, as Firecracker attaches them: `/dev/vda` is the user disk and `/dev/vdb` the
+system drive. `-no-reboot` makes QEMU exit on the PSCI reset that ends the guest. The script writes
+the vsock probe's result to the job summary.
 
-- With `/dev/vhost-vsock`, the guest gets a vsock device. The boot passes when the console shows
-  `boot: ready on vsock port`, the script sends the agent the shutdown request that impd sends, and
-  QEMU exits by itself with status 0 after the agent logs `powering off`. When the user cannot open
-  the device, the script grants that user access with `setfacl` and puts the device's whole ACL back
-  on exit.
+- When the user can open `/dev/vhost-vsock`, or gets access to it through passwordless `sudo`, the
+  guest gets a vsock device. The boot passes when the console shows `boot: ready on vsock port`, the
+  script sends the agent the shutdown request that impd sends, and QEMU exits by itself with status
+  0 after the agent logs `powering off`. When the user cannot open the device, the script grants
+  that user access with `setfacl` and puts the device's whole ACL back on exit.
 - Without it, the guest has no vsock device, so the script cannot send the shutdown request. The
   boot passes when the console shows the agent's `boot: user disk mounted` and QEMU then exits by
   itself with status 0, after the agent logs `powering off` or `fatal: vsock listen`. A guest that

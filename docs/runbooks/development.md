@@ -457,7 +457,8 @@ check waits for a status. The nix and bootstrap workflows therefore run on every
 first job compares the files the pull request changes against the workflow's path list. When none
 match, the work jobs skip, and GitHub reports a job skipped by its condition as a success. A push to
 `main` keeps its own path filter. In `ci.yml`, the `changes` job gates the `host-image`,
-`e2e-group`, `zfs-shard` and `podman` jobs the same way, and a push to `main` runs them all.
+`e2e-group`, `zfs-shard`, `podman`, `arm64-build` and `arm64-boot` jobs the same way, and a push to
+`main` runs them all.
 
 `.github/workflows/e2e-images.yml` runs the images suite, which sits outside `FAST_GROUPS`, on a KVM
 runner with the e2e groups' sizes and caches. It runs each day on `main`, and on a pull request that
@@ -473,14 +474,14 @@ the required check over the other two. `arm64-build` builds the arm64 kernel, ag
 system drive natively (`scripts/ci/build-arm64-guest.sh`, with the GitHub cache scope
 `system-files-arm64`) and passes them on as an artifact. `arm64-boot` builds and checks the arm64
 base image, builds the user disk from it, and boots the Image under QEMU's `virt` machine with no
-acceleration (`scripts/ci/smoke-boot-arm64.sh`). With `/dev/vhost-vsock` on the runner, the boot
-sends the agent the shutdown request and requires QEMU to exit with status 0. Without it, the boot
-requires the console to show the user disk mount and QEMU to exit with status 0 by itself, after the
-agent ends the guest, and never runs the shutdown request. Either way a kernel panic on the console
-fails the boot. The job summary shows which. The `system-files-arm64` job of `reproducible.yml`,
-which you start by hand, runs `scripts/release/check-reproducible.sh arm64` and compares three
-builds of the kernel and drive. To build and boot the arm64 guest by hand, see
-[Guest kernel](./kernel.md#boot-the-arm64-guest).
+acceleration (`scripts/ci/smoke-boot-arm64.sh`). When the runner's user can open `/dev/vhost-vsock`,
+directly or through passwordless `sudo`, the boot sends the agent the shutdown request and requires
+QEMU to exit with status 0. Without it, the boot requires the console to show the user disk mount
+and QEMU to exit with status 0 by itself, after the agent ends the guest, and never runs the
+shutdown request. Either way a kernel panic on the console fails the boot. The job summary shows
+which. The `system-files-arm64` job of `reproducible.yml`, which you start by hand, runs
+`scripts/release/check-reproducible.sh arm64` and compares three builds of the kernel and drive. To
+build and boot the arm64 guest by hand, see [Guest kernel](./kernel.md#boot-the-arm64-guest).
 
 `.github/workflows/reproducible.yml` runs `scripts/release/check-reproducible.sh` (the guest kernel
 and the system drive rebuild to the same bytes) for x86_64. It takes two cold kernel builds, so it
