@@ -60,9 +60,9 @@ advertisements and redirects on the guest's side.
 
 A guest on a tap could send router advertisements or redirects, and the container, which forwards,
 could take one as its route out. So nothing a guest sends changes the container's routes: the taps
-and the defaults ignore both, and the container's input from a tap allows only neighbour discovery.
-impd's own table holds the same input rule under every policy, so it holds where the setup script's
-rules are missing.
+and the defaults ignore both, and the container's input from a tap allows only neighbour discovery
+and the ports in `IMP_HOST_TCP_PORTS`. impd's own table holds the same input rule under every
+policy, so it holds where the setup script's rules are missing.
 
 A snapshot holds the prefix it was made under, so when the host's prefix changes, or IPv6 goes off,
 an imp boots cold on its next wake. An imp that booted with no IPv6 wakes as it was, and gets IPv6

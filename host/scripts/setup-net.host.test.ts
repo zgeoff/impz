@@ -357,7 +357,7 @@ ip link set up0 up
 ip addr add 192.0.2.2/24 dev up0
 ip route add default via 192.0.2.1
 IMP_HOST_TCP_PORTS=9418 bash "$SETUP_NET" >/dev/null
-echo "rules after the first run: $({ iptables-save; ip6tables-save; } | grep -c imp-host-tcp)"
+echo "rules after the first run: $({ iptables-save; ip6tables-save; } | grep imp-host-tcp | grep -c 'dport 9418 ')"
 IMP_HOST_TCP_PORTS= bash "$SETUP_NET" >/dev/null
 { iptables-save; ip6tables-save; } | grep -v '^#'
 `,
