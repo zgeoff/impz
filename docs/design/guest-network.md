@@ -45,17 +45,29 @@ interface GuestNetwork {
   readonly ensureSlots: () => Promise<void>; // at impd start: rebuilds every lease's missing namespace
   readonly releaseSlot: (lease: SlotLease) => Promise<void>; // idempotent; resumes after a restart
   readonly openLease: (lease: SlotLease) => Promise<void>; // 'claiming' → 'open'
-  readonly findLease: (by: { slot: number } | { outsideIp: string }) => SlotLease | null; // 'open' only
+  readonly findLease: (
+    by: { slot: number } | { outsideIp: string } | { leaseId: string },
+  ) => SlotLease | null; // 'open' only
   readonly dialGuest: (lease: SlotLease, port: number) => Promise<Duplex>;
   // The whole egress ruleset, all or nothing. On Linux it writes nft; on macOS imp-net enforces
   // it, so policy goes through GuestNetwork on both.
   readonly apply: (input: RulesetInput) => Promise<void>;
+  // A box lease's granted addresses, until expiresAt. Linux: nft set elements with timeouts.
+  readonly allowAddresses: (grant: AddressGrant) => Promise<void>;
+  // Closes the lease's open flows, or only those to one peer. Linux: conntrack.
+  readonly flushFlows: (lease: SlotLease, peerLeaseId?: string) => Promise<void>;
+}
+
+interface AddressGrant {
+  readonly leaseId: string; // refused unless the lease is open
+  readonly addresses: readonly string[];
+  readonly expiresAt: number; // epoch ms; each address is dropped at this time
 }
 
 interface SlotClaim {
   readonly slot: number; // allocated by the caller, as today, from imps.slot and move_tickets.slot
   readonly impId: string;
-  readonly link: GuestLink; // GUEST_LINK, or an existing imp's stored link
+  readonly link: GuestLink; // GUEST_LINK (ip6 and gateway6 null when traits.hasIpv6 is false), or an existing imp's stored link
   readonly state: 'open' | 'claiming'; // 'claiming' for a restore that takes a new identity
 }
 
@@ -172,6 +184,8 @@ carries it in the imp's row.
 
 ### Host side
 
+- The host's nft drops a packet from `imp<slot>` whose source isn't that slot's `outsideIp` or
+  `outsideIp6`.
 - The nft egress table matches outside addresses, as today. Sets key on `imp<slot>`, the veth's host
   end, which keeps today's tap names.
 - `RulesetInput` and `buildRuleset` move into `host-net`. `EgressService` keeps its updates per

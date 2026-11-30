@@ -24,7 +24,10 @@ flowchart LR
 `createForwarderGuestNetwork` implements [`GuestNetwork`](../guest-network.md#contracts) on top of
 `imp-net`. `setupSlot` returns a lease whose attachment is
 `{ kind: 'datagram', slot, attachSocket }`. The lease, its `claiming`, `open` and `retiring` states,
-and `RulesetInput` are the guest network design's.
+`RulesetInput` and `AddressGrant` are the guest network design's. `allowAddresses` sends `allow`,
+`flushFlows` sends `flush`, and `releaseSlot` sends `slot.remove`. The adapter also exports
+`bindHelper(leaseId, peer)`, which the `vz` backend calls once `imp-vz` has started, and which sends
+`slot.bind`.
 
 ```ts
 // host-net/forwarder. impd's requests on net/control.sock, one JSON object per line, each
@@ -40,16 +43,10 @@ type ForwarderRequest =
   | { op: 'flush'; leaseId: string; peerLeaseId?: string }; // closes the lease's flows, or only those to one peer
 
 // The imp-vz helper that may take a lease's socketpair end. The helper reads its own audit token
-// at start and writes both numbers into its group record.
+// at start and adds both numbers to the group record that the vz backend wrote.
 interface HelperProcess {
   readonly pid: number;
   readonly pidVersion: number; // from the audit token, so a reused pid is a different process
-}
-
-interface AddressGrant {
-  readonly leaseId: string; // refused unless the lease is open
-  readonly addresses: readonly string[];
-  readonly expiresAt: number; // epoch ms; imp-net drops each address at this time
 }
 ```
 
@@ -135,6 +132,7 @@ A dial to a guest uses its own connection on `net/dial.sock`: impd writes one JS
   `apply`. When check 6 of the [spike](./vz-runner.md#the-spike) shows that a running VM's NIC takes
   a new socketpair, impd sends `slot.bind` for each running lease, then `apply`. Until check 6 shows
   that, impd restarts each running VM, which binds a new socketpair as it boots.
+- A fuzz test of the frame parser runs in CI. impd on macOS doesn't ship without it.
 - On macOS, `requirePolicy` refuses to boot or wake a `public`, `box` or `none` imp while `imp-net`
   isn't running.
 

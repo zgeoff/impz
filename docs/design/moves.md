@@ -34,7 +34,9 @@ await impz.moves.send({ imp: 'shop/pr-142', to: 'cobalt' });
 ```
 
 ```ts
-// imp-ops/moves. The receiver's ticket records its phase.
+// imp-ops/moves. Each host's ticket records its phase. The sender moves its copy on from the calls it
+// answers: the last blob of a fetch to 'fetched', an accept to 'accepted', and a 'moved' answer to
+// 'committed'.
 type MovePhase = 'open' | 'fetched' | 'accepted' | 'committed';
 
 // The sender's record, one row per ticket. Written once; it never changes after.
@@ -57,7 +59,8 @@ type MoveCall = 'fetch' | 'accept' | 'abort' | 'ask' | 'done';
 | `accepted`  | sent its accept                           | `ask`                    |
 | `committed` | a runnable imp                            | `done`                   |
 
-`decide()` passes a call only when the table above allows it in the ticket's current phase.
+On the sender, `decide()` passes a call only when the table above allows it in the sender's phase
+for the ticket.
 
 ## Constraints
 
@@ -75,8 +78,9 @@ type MoveCall = 'fetch' | 'accept' | 'abort' | 'ask' | 'done';
 - On `aborted`, the sender's imp leaves `moving`.
 - The sender keeps its files until a `done` arrives, and after a restart answers `ask` and `done`
   from its record.
-- A ticket expires 24 h after it was issued. An expired ticket in `open` or `fetched` is aborted
-  through the sender as above.
+- A ticket expires 24 h after it was issued. At expiry, the sender records `aborted` for a ticket
+  with no outcome yet. An expired ticket still allows `ask` and `done`, so a receiver that restarts
+  late learns the outcome.
 
 ## Decisions
 

@@ -35,8 +35,9 @@ alone sees the inside address and checks the sender.
 ## Consequences
 
 - Build this from the [guest network](../design/guest-network.md) design.
-- The check that a guest sends only from its own address moves from the host's per-slot nft chain
-  into the imp's namespace.
+- The check that a guest sends only from its inside address moves from the host's per-slot nft chain
+  into the imp's namespace. The host still drops a packet from a veth whose source isn't that slot's
+  outside address.
 - An imp created before the change keeps its old inside link until its next cold boot.
 - On macOS, a restart of `imp-net` also breaks the guest's open connections, because `imp-net` holds
   their host sockets.

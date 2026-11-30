@@ -44,8 +44,8 @@ const ImpRefInputSchema = z.object({ name: ImpRefSchema });
 ```
 
 - These fields take an `ImpRef`: every `name` input that names an existing imp, a fork's `source`,
-  an image's `imp`, `secret.imp`, `network.imps[]` and an exposure's `name`. `imps.create`'s `name`
-  and a fork's `name` are new names.
+  an image's `imp`, `secret.imp`, `network.imps[]`, an exposure's `name` and a move's `imp`.
+  `imps.create`'s `name` and a fork's `name` are new names.
 - A plain name means the imp with no project. It never falls back to an imp in a project.
 - When an input carries both an `id` and an `ImpRef`, they must name the same imp, or the call fails
   with `BAD_REQUEST`.
@@ -195,8 +195,9 @@ declare function decide(request: AccessRequest): Decision;
 - An `image` target is matched by a grant whose `names` or `'all'` covers the image's name, as
   patterns do today, and, when `sourceImp` is set, by a grant that covers that imp. The
   `imageRefPrefix` rule applies as today.
-- A `move` target is allowed only when the peer is the ticket's peer, the ticket hasn't expired, and
-  `isAllowedNow` is true. [Moves](./moves.md#phases) gives which calls each phase allows.
+- A `move` target is allowed only when the peer is the ticket's peer, `isAllowedNow` is true, and
+  the ticket hasn't expired or the call is `ask` or `done`. [Moves](./moves.md#phases) gives which
+  calls each phase allows.
 - `grantable`, the rule that `oauth` and `service` callers may not grant secrets, and the rule that
   a caller with `grantable` may not fork or move, run inside `decide()` and keep their
   `ForbiddenReason` values.

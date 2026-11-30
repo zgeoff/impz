@@ -38,9 +38,11 @@ flowchart LR
 1. The arm64 guest. It needs no Mac.
 2. The spike, on a Mac. When a save needs Apple's private entitlement, the `vz` backend can't ship,
    and a VMM on Hypervisor.framework takes its place. That VMM needs its own design.
-3. The roadmap designs, on Linux. Each lands with no change in behaviour on Firecracker, except
-   where its parts say otherwise.
+3. The roadmap designs, on Linux. Each changes behaviour on Firecracker only where its own
+   constraints say so.
 4. The `vz` backend, `imp-net`, the APFS backend and the macOS readers.
+5. impd on macOS ships once `imp-net`'s fuzz test runs in CI, its throughput is measured, and
+   e2fsprogs builds with libarchive on the Mac CI runner.
 
 ## Decisions
 
@@ -58,6 +60,7 @@ flowchart LR
 
 - IPv6 and `impz expose` on macOS. `GuestNetwork.traits` reports both as false, and a guest link's
   `ip6` is `null` there.
-- Boot templates, memory hotplug and huge pages on macOS. Their fields are `null` on `vz`.
+- Boot templates, memory hotplug and huge pages on macOS. `templates` and `hotplug` are `null` on
+  `vz`, and `traits.hasHugePages` is false.
 - impd's installer and service files on macOS. The spike settles which entitlements the helper's
   signature needs.

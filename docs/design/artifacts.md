@@ -236,8 +236,8 @@ interface ArtifactRepository {
 
 ### Durable operations
 
-- Create, remove, publish, fetch and gc are durable operations. They are impd's first, so they set
-  the conventions the others follow.
+- Create, remove, publish, fetch and gc are durable operations, as are the vm runtime's boot, wake
+  and sleep. Whichever of them lands first sets the conventions the others follow.
 - Every step other than create's capture reruns safely.
 
 ## Migration

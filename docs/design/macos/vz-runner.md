@@ -28,7 +28,7 @@ and the spike records what checks 4 to 8 measure. The results go in
 
 1. A 1 GiB and a 4 GiB arm64 guest boot with the device set below.
 2. Each is saved, its helper exits, and a new helper restores it. A guest process keeps its PID and
-   its counter, and the boot ID is unchanged.
+   its counter, and the boot ID is unchanged. A saved VM also resumes in place and keeps running.
 3. vsock and the network work after the restore.
 4. The save and restore times are recorded for both sizes.
 5. The footprint and CPU time of the helper and of the `com.apple.Virtualization.VirtualMachine`
@@ -60,8 +60,9 @@ GET /version        → {"helper":"7.13.0","macos":"15.2 (24C101)","framework":"
 ```
 
 - The calls mirror Firecracker's API, so the two backends' TypeScript clients share their shape.
-- `imp-vz` writes its group record, with its pid and its audit token's pid version, into the imp's
-  run directory before it starts the VM, as the vm runtime requires.
+- The `vz` backend writes the group record before it spawns `imp-vz`, as the vm runtime requires.
+  `imp-vz` adds its pid and its audit token's pid version to the record at start, before it starts
+  the VM.
 - The guest agent's vsock handshake is Firecracker's: the client writes `CONNECT <port>\n` and the
   helper answers `OK <n>\n`.
 
@@ -94,8 +95,9 @@ GET /version        → {"helper":"7.13.0","macos":"15.2 (24C101)","framework":"
 ### Optional features
 
 - `hotplug` and `templates` are `null` on `vz`.
-- `forks` is set once the spike shows that a VM resumes after a save. A save leaves the VM paused
-  with its state unchanged.
+- `forks` is set once check 2 of the spike shows that a VM resumes after a save. Arbitrary memory
+  forks still wait for the vm runtime's settling test. A save leaves the VM paused with its state
+  unchanged.
 
 ## Decisions
 

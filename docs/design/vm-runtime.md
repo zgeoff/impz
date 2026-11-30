@@ -59,7 +59,7 @@ interface VmRuntime {
   ) => Promise<{ readonly bootId: string }>;
   readonly hotplug: MemoryHotplug | null; // vz: null
   readonly templates: BootTemplates | null; // vz: null
-  readonly forks: MemoryForks | null; // a memory artifact from a VM that keeps running; vz: null until the spike passes
+  readonly forks: MemoryForks | null; // a memory artifact from a VM that keeps running; vz: null until check 2 of the vz spike shows a VM resumes after a save
 }
 
 interface VmHandle {
@@ -202,7 +202,7 @@ interface VmmTraits {
 
 // The backend's record of a VM's processes, in imps/<impId>/run/group.json. Never leaves vm/.
 // firecracker: { impId, vmId, jailUid, vmm: { pid, startTicks }, jailer, pageHandler, apiSocket }
-// vz: { impId, vmId, helper: { pid, startTicks }, controlSocket }
+// vz: { impId, vmId, controlSocket, helper: { pid, pidVersion } | null } // imp-vz fills helper at start
 type ProcessGroup = JsonValue & { readonly impId: string; readonly vmId: string };
 
 // What a restore must match, stored as the memory artifact's meta. A memory file written before
@@ -275,10 +275,11 @@ guest.
 - The backend writes the group record into the imp's run directory before it spawns a process. An
   imp has at most one group, and its jail and jail uid stay per imp.
 - `adoptVms` lists every imp's run directory, so it finds a VM whose imp row never committed. It
-  proves each group's owner from the jail uid in its record, as `isImpVm` does today.
+  proves each group's owner from its record: Firecracker's by the jail uid, as `isImpVm` does today,
+  and `vz`'s by the helper's pid and pid version.
 - After an impd restart, an operation cut during `launch` or `loadMemory` resolves through
-  `inspect`: `gone` reruns the step, `launched` reruns `loadMemory`, `loaded` goes on to `resume`,
-  and `unresponsive` stops the group and then counts as `gone`.
+  `inspect`: `gone` reruns the step, `launched` reruns `loadMemory`, `loaded` or `paused` goes on to
+  `resume`, and `unresponsive` stops the group and then counts as `gone`.
 - The startup reconcile stops every group whose `vmId` no imp row and no running operation holds.
 - A VM that an older impd started has a pid file and no record. The first start of the new impd
   writes a record with a new `vmId`, then writes that `vmId` into the imp row. A second start finds
@@ -288,7 +289,8 @@ guest.
 
 - No code outside `vm/` holds a pid, an API socket, a vsock path or a jail path. `ImpPaths` keeps
   the disk and snapshot paths, and the rest move inside `vm/`.
-- The broker's guest trust and SSH agent forwarding key a boot on `vmId`, in place of a pid.
+- SSH agent forwarding keys a boot on `vmId`, in place of a pid. The broker's per-guest state keys
+  on `leaseId`, as [identity](./identity.md#guest-attribution) says.
 - Code outside `vm/` logs the `vmId`; only `vm/` logs pids.
 - The RAM governor, the sampler, the idle loop and cgroup adoption read through `HostResources`,
   which [macOS: host resources](./macos/host-resources.md) defines, and which takes a `VmHandle`.
