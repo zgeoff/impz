@@ -985,8 +985,8 @@ jobs:
   # the kernel from cold, and would take this job past its timeout.
   arm64-build:
     concurrency:
-      group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}-arm64-build
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+      group: ci-${{ github.ref }}-arm64-build
+      cancel-in-progress: true
     needs: [changes]
     if: ${{ !cancelled() && needs.changes.outputs.changed != 'false' }}
     runs-on: ubuntu-24.04-arm
@@ -1026,8 +1026,8 @@ jobs:
   # cold, so it runs beside the build job and never reads or writes its cache.
   arm64-reproducible:
     concurrency:
-      group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}-arm64-reproducible
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+      group: ci-${{ github.ref }}-arm64-reproducible
+      cancel-in-progress: true
     needs: [changes]
     if: ${{ !cancelled() && needs.changes.outputs.changed != 'false' }}
     runs-on: ubuntu-24.04-arm
@@ -1061,8 +1061,8 @@ jobs:
   # /dev/vhost-vsock and writes the result to the job summary.
   arm64-boot:
     concurrency:
-      group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}-arm64-boot
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+      group: ci-${{ github.ref }}-arm64-boot
+      cancel-in-progress: true
     needs: [changes, arm64-build]
     if:
       ${{ !cancelled() && needs.changes.outputs.changed != 'false' && needs.arm64-build.result ==
@@ -1131,8 +1131,8 @@ jobs:
   # (scripts/ci/require-gate.ts).
   arm64:
     concurrency:
-      group: ci-${{ github.event_name == 'push' && github.sha || github.ref }}-arm64
-      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+      group: ci-${{ github.ref }}-arm64
+      cancel-in-progress: true
     if: always()
     needs: [changes, arm64-build, arm64-boot, arm64-reproducible]
     runs-on: ubuntu-24.04-arm

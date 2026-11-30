@@ -29,11 +29,11 @@ func TestRebootCommandRefusesAnArchitectureNoGuestRunsOn(t *testing.T) {
 	assert.Check(t, !ok)
 }
 
-func TestRebootCallsTheSyscallWithRestartOnEachArchitecture(t *testing.T) {
+func TestRestartCallsTheSyscallWithRestartOnEachArchitecture(t *testing.T) {
 	for _, goarch := range []string{"amd64", "arm64"} {
 		var commands []int
 
-		reboot(goarch, func(command int) error {
+		restart(goarch, func(command int) error {
 			commands = append(commands, command)
 			return nil
 		})
@@ -42,13 +42,28 @@ func TestRebootCallsTheSyscallWithRestartOnEachArchitecture(t *testing.T) {
 	}
 }
 
-func TestRebootRestartsAnUnknownArchitecture(t *testing.T) {
+func TestRestartRestartsAnUnknownArchitecture(t *testing.T) {
 	var commands []int
 
-	reboot("riscv64", func(command int) error {
+	restart("riscv64", func(command int) error {
 		commands = append(commands, command)
 		return nil
 	})
 
+	assert.DeepEqual(t, commands, []int{unix.LINUX_REBOOT_CMD_RESTART})
+}
+
+func TestRestartMakesTheRebootCallWithRestartForTheArchitectureTheAgentIsBuiltFor(t *testing.T) {
+	var commands []int
+	prior := rebootSyscall
+	t.Cleanup(func() { rebootSyscall = prior })
+	rebootSyscall = func(command int) error {
+		commands = append(commands, command)
+		return nil
+	}
+
+	err := Restart()
+
+	assert.NilError(t, err)
 	assert.DeepEqual(t, commands, []int{unix.LINUX_REBOOT_CMD_RESTART})
 }

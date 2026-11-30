@@ -76,9 +76,10 @@ arm64 Linux host with `qemu-system-arm`, `docker` and `sudo`:
 ```sh
 GUEST_ARCH=arm64 kernel/build.sh
 scripts/release/build-system-drive.sh arm64
+USER_DISK_IMAGE=imp-base-arm64-local:dev
 BASE_IMAGE=imp-base-arm64-local PUSH_TAG=dev VERSION=dev SOURCE=https://example.com/imp \
-  GITHUB_WORKSPACE="$PWD" bun scripts/release/build-base-image.ts arm64   # builds imp-base-arm64-local:dev
-scripts/ci/build-arm64-user-disk.sh imp-base-arm64-local:dev /tmp/user.ext4
+  GITHUB_WORKSPACE="$PWD" bun scripts/release/build-base-image.ts arm64   # builds $USER_DISK_IMAGE
+scripts/ci/build-arm64-user-disk.sh "$USER_DISK_IMAGE" /tmp/user.ext4
 scripts/ci/smoke-boot-arm64.sh kernel/out/arm64/Image /tmp/user.ext4 build/arm64/imp-system-arm64.squashfs
 ```
 
@@ -92,11 +93,11 @@ PSCI reset that ends the guest. The script writes the vsock probe's result to th
 - With `/dev/vhost-vsock`, the guest gets a vsock device. The boot passes when the console shows
   `boot: ready on vsock port`, the script sends the agent the shutdown request that impd sends, and
   QEMU exits by itself with status 0 after the agent logs `powering off`. When the user cannot open
-  the device, the script grants that user access with `setfacl` and puts the user's previous entry
-  back on exit.
-- Without it, the guest has no vsock device. The boot passes when the console shows the agent's
-  `boot: user disk mounted` and the guest then stays up for `SMOKE_SETTLE_S` seconds (10 by
-  default), when the script stops QEMU, or ends itself with status 0. It never runs the shutdown
-  request.
+  the device, the script grants that user access with `setfacl` and puts the device's whole ACL back
+  on exit.
+- Without it, the guest has no vsock device, so the script cannot send the shutdown request. The
+  boot passes when the console shows the agent's `boot: user disk mounted` and QEMU then exits by
+  itself with status 0, after the agent logs `powering off` or `fatal: vsock listen`. A guest that
+  stays up fails the boot at the timeout.
 - Either way, a kernel panic on the console fails the boot, even when `panic=1` turns it into a
   clean QEMU exit.

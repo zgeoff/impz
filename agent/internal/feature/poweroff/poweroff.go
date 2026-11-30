@@ -56,22 +56,32 @@ func rebootCommand(goarch string) (int, bool) {
 	return command, ok
 }
 
-// Reboot ends the guest, on the architecture the agent was built for.
+// rebootSyscall is the call that Restart makes, which a test replaces.
+var rebootSyscall = unix.Reboot
+
+// Restart makes the reboot call that ends the guest, on the architecture the
+// agent was built for. Every path that ends the guest makes it, the fatal one
+// in main included.
+func Restart() error {
+	return restart(runtime.GOARCH, rebootSyscall)
+}
+
+// Reboot ends the guest, and parks the agent if the call fails.
 func Reboot() {
-	reboot(runtime.GOARCH, unix.Reboot)
+	if err := Restart(); err != nil {
+		log.Printf("reboot: %v", err)
+	}
 	select {}
 }
 
-// reboot passes the call the reboot command for goarch.
-func reboot(goarch string, call func(command int) error) {
+// restart passes the call the reboot command for goarch.
+func restart(goarch string, call func(command int) error) error {
 	command, ok := rebootCommand(goarch)
 	if !ok {
 		log.Printf("reboot: no command for %s", goarch)
 		command = unix.LINUX_REBOOT_CMD_RESTART
 	}
-	if err := call(command); err != nil {
-		log.Printf("reboot: %v", err)
-	}
+	return call(command)
 }
 
 // Kernel threads and zombies have an empty cmdline.

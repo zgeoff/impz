@@ -24,20 +24,37 @@ function setupTest() {
   createStubBin(stubs, 'bun');
   createStubBin(stubs, 'socat', { script: `#!/bin/bash\ncat > /dev/null\ntouch '${flag}'\n` });
 
-  const settleEnv = { SMOKE_SETTLE_S: '1' };
-
   const runWith = (args: string[], env: Record<string, string>) =>
     Bun.spawnSync([script, ...args], {
       env: {
         PATH: `${stubs}:${process.env['PATH'] ?? ''}`,
         GITHUB_STEP_SUMMARY: summary,
         VHOST_VSOCK_DEVICE: join(directory, 'no-such-device'),
-        ...settleEnv,
         ...env,
       },
     });
 
+  // The stand-in for sudo prints the ACL that getfacl would, and keeps the ACL that setfacl is given on stdin.
+  const stubAcl = (acl: string) => {
+    const restored = join(directory, 'restored-acl');
+
+    createStubBin(stubs, 'sudo', {
+      script: [
+        '#!/bin/bash',
+        `if [ "$2" = getfacl ]; then cat <<'EOF'`,
+        acl,
+        'EOF',
+        'fi',
+        `if [ "$2" = setfacl ] && [ "$3" = --set-file=- ]; then cat > '${restored}'; fi`,
+        '',
+      ].join('\n'),
+    });
+
+    return restored;
+  };
+
   return {
+    stubAcl,
     ext4Line: 'echo "imp-agent: boot: user disk mounted"',
     fatalLine: 'echo "imp-agent: fatal: vsock listen: address family not supported"',
     stubs,
@@ -212,27 +229,30 @@ test('it fails when the console shows no mount within the timeout', () => {
   );
 });
 
-test('it passes on a runner with no vsock device when the guest stays up after the mount, and stops QEMU', () => {
+test('it fails on a runner with no vsock device when the guest stays up after the mount', () => {
   const ctx = setupTest();
 
   ctx.stubQemu([ctx.ext4Line, 'echo "boot: ready on vsock port 1024"', 'sleep 30'].join('\n'));
 
-  const result = ctx.runScript({});
+  const result = ctx.runScript({ SMOKE_BOOT_TIMEOUT_S: '2' });
 
-  expect(result.exitCode).toBe(0);
+  expect(result.exitCode).toBe(1);
 
   expect(readFileSync(ctx.summary, 'utf8')).toContain(
-    'ok: the guest stayed up 1 s after the mount with no panic; QEMU stopped',
+    'FAIL: QEMU still ran 2 s after the boot marker',
   );
 });
 
-test('it fails on a runner with no vsock device when the guest panics after the mount and stays up', () => {
+test('it fails when a panic comes late, just before QEMU exits with status 0', () => {
   const ctx = setupTest();
 
   ctx.stubQemu(
-    [ctx.ext4Line, 'echo "Kernel panic - not syncing: Attempted to kill init!"', 'sleep 30'].join(
-      '\n',
-    ),
+    [
+      ctx.ext4Line,
+      ctx.fatalLine,
+      'sleep 2',
+      'echo "Kernel panic - not syncing: Attempted to kill init!"',
+    ].join('\n'),
   );
 
   const result = ctx.runScript({});
@@ -285,9 +305,11 @@ test('it fails when QEMU keeps running after the shutdown request', () => {
 });
 
 test.skipIf(process.getuid?.() === 0)(
-  'it gives only this user access to a vsock device it cannot open, and takes the access back on exit',
+  'it gives only this user access to a vsock device it cannot open, and puts the whole ACL back on exit',
   () => {
     const ctx = setupTest();
+    const acl = ['user::rw-', 'group::rw-', 'other::---'].join('\n');
+    const restored = ctx.stubAcl(acl);
 
     ctx.stubQemu([ctx.ext4Line, ctx.fatalLine].join('\n'));
 
@@ -301,33 +323,32 @@ test.skipIf(process.getuid?.() === 0)(
       ['-n', 'modprobe', 'vhost_vsock'],
       ['-n', 'getfacl', '-c', '-p', '/dev/mem'],
       ['-n', 'setfacl', '-m', `u:${user}:rw`, '/dev/mem'],
-      ['-n', 'setfacl', '-x', `u:${user}`, '/dev/mem'],
+      ['-n', 'setfacl', '--set-file=-', '/dev/mem'],
     ]);
+
+    expect(readFileSync(restored, 'utf8')).toBe(`${acl}\n`);
   },
 );
 
 test.skipIf(process.getuid?.() === 0)(
-  'it puts back the read-only entry this user had on a vsock device',
+  'it restores the user entry, the group entry and the mask that a device had, whole',
   () => {
     const ctx = setupTest();
     const user = userInfo().username;
 
-    createStubBin(ctx.stubs, 'sudo', {
-      script: `#!/bin/bash\nif [ "$2" = getfacl ]; then echo 'user:${user}:r--'; fi\n`,
-    });
+    // the entries that a setfacl -m of the user's entry would leave with the group's write access
+    const acl = ['user::rw-', `user:${user}:r--`, 'group::rw-', 'mask::r--', 'other::---'].join(
+      '\n',
+    );
+
+    const restored = ctx.stubAcl(acl);
 
     ctx.stubQemu([ctx.ext4Line, ctx.fatalLine].join('\n'));
 
     const result = ctx.runScript({ VHOST_VSOCK_DEVICE: '/dev/mem' });
 
     expect(result.exitCode).toBe(0);
-
-    expect(ctx.readCalls('sudo').map((call) => call.argv)).toStrictEqual([
-      ['-n', 'modprobe', 'vhost_vsock'],
-      ['-n', 'getfacl', '-c', '-p', '/dev/mem'],
-      ['-n', 'setfacl', '-m', `u:${user}:rw`, '/dev/mem'],
-      ['-n', 'setfacl', '-m', `u:${user}:r--`, '/dev/mem'],
-    ]);
+    expect(readFileSync(restored, 'utf8')).toBe(`${acl}\n`);
   },
 );
 

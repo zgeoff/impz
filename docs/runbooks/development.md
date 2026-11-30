@@ -475,9 +475,9 @@ cache scope `system-files-arm64`) and passes them on as an artifact. `arm64-boot
 the arm64 base image, builds the user disk from it, and boots the Image under QEMU's `virt` machine
 with no acceleration (`scripts/ci/smoke-boot-arm64.sh`). With `/dev/vhost-vsock` on the runner, the
 boot sends the agent the shutdown request and requires QEMU to exit with status 0. Without it, the
-boot requires the console to show the user disk mount and the guest to stay up for 10 s, or to end
-itself with status 0, and never runs the shutdown request. Either way a kernel panic on the console
-fails the boot. The job summary shows which. `arm64-reproducible` runs
+boot requires the console to show the user disk mount and QEMU to exit with status 0 by itself,
+after the agent ends the guest, and never runs the shutdown request. Either way a kernel panic on
+the console fails the boot. The job summary shows which. `arm64-reproducible` runs
 `scripts/release/check-reproducible.sh arm64`, which builds the kernel and drive three times and
 compares them. To build and boot the arm64 guest by hand, see
 [Guest kernel](./kernel.md#boot-the-arm64-guest).

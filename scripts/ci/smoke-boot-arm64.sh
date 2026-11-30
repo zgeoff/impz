@@ -17,19 +17,16 @@
 # guest off, and QEMU must exit by itself with status 0.
 #
 # On a runner without it, the guest has no vsock device, and there is no way
-# to send the shutdown request. The agent may fail to listen and end the guest
-# itself, or listen on a port that nothing reaches and stay up. The boot passes
-# when the console shows "boot: user disk mounted" and the guest then stays up
-# for SMOKE_SETTLE_S seconds, which the script ends by stopping QEMU, or ends
-# by itself with QEMU's exit status 0 and the agent's "powering off" or "fatal:
-# vsock listen" line. That checks the boot as far as the mount, not the
-# shutdown request.
+# to send the shutdown request. The agent then fails to listen and ends the
+# guest itself. The boot passes when the console shows "boot: user disk
+# mounted" and QEMU then exits by itself with status 0 after the agent's
+# "powering off" or "fatal: vsock listen" line. That checks the boot as far as
+# the mount and the agent's end of the guest, not the shutdown request.
 #
 # Either way the boot fails when the console shows a kernel panic, even one
 # that panic=1 turns into a clean exit. The vsock probe's result goes to the
 # job summary. SMOKE_BOOT_TIMEOUT_S bounds each wait, 900 s by default;
-# SMOKE_SETTLE_S is how long a guest without vsock must stay up, 10 s by
-# default; VHOST_VSOCK_DEVICE names the vsock device to probe,
+# VHOST_VSOCK_DEVICE names the vsock device to probe,
 # /dev/vhost-vsock by default; VSOCK_PORT is the agent's port.
 set -euo pipefail
 
@@ -39,7 +36,6 @@ if [ $# -ne 3 ]; then
 fi
 image=$1 user_disk=$2 system_drive=$3
 timeout_s=${SMOKE_BOOT_TIMEOUT_S:-900}
-settle_s=${SMOKE_SETTLE_S:-10}
 vsock_device=${VHOST_VSOCK_DEVICE:-/dev/vhost-vsock}
 vsock_port=${VSOCK_PORT:-1024}
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -56,20 +52,18 @@ probe_vsock() {
   [ -c "$vsock_device" ] && (exec 3<> "$vsock_device") 2> /dev/null
 }
 
-# Give only this user access to the device, and put the user's entry back on
-# exit as it was: a chmod would leave the device open to every user of a shared
-# host, and a read-only entry of the user's own must come back read-only.
-acl_user=
-acl_prior=
+# Give only this user access to the device, and put the device's whole ACL back
+# on exit as it was: a chmod would leave the device open to every user of a
+# shared host, and a setfacl -m on the user's entry would recalculate the mask,
+# which can leave the group with write access.
+acl_saved=
 vsock=()
 sudo -n modprobe vhost_vsock 2> /dev/null || true
 if ! probe_vsock && [ -c "$vsock_device" ]; then
   user=$(id -un)
-  prior=$(sudo -n getfacl -c -p "$vsock_device" 2> /dev/null |
-    awk -F: -v user="$user" '$1 == "user" && $2 == user { split($3, perms, /[ \t]/); print perms[1] }') || true
-  if sudo -n setfacl -m "u:$user:rw" "$vsock_device" 2> /dev/null; then
-    acl_user=$user
-    acl_prior=$prior
+  saved=$(sudo -n getfacl -c -p "$vsock_device" 2> /dev/null) || saved=
+  if [ -n "$saved" ] && sudo -n setfacl -m "u:$user:rw" "$vsock_device" 2> /dev/null; then
+    acl_saved=$saved
   fi
 fi
 if probe_vsock; then
@@ -82,12 +76,8 @@ else
 fi
 
 restore_acl() {
-  [ -n "$acl_user" ] || return 0
-  if [ -n "$acl_prior" ]; then
-    sudo -n setfacl -m "u:$acl_user:$acl_prior" "$vsock_device" 2> /dev/null || true
-  else
-    sudo -n setfacl -x "u:$acl_user" "$vsock_device" 2> /dev/null || true
-  fi
+  [ -n "$acl_saved" ] || return 0
+  printf '%s\n' "$acl_saved" | sudo -n setfacl --set-file=- "$vsock_device" 2> /dev/null || true
 }
 
 log=$(mktemp)
@@ -154,20 +144,8 @@ if [ ${#vsock[@]} -gt 0 ]; then
   summary "ok: the agent took the shutdown request"
   expected_pattern='powering off'
 else
-  # nothing reaches the agent, so it may stay up: give it time to panic, then stop it
+  # nothing reaches the agent: it fails to listen and ends the guest itself
   expected_pattern='powering off|fatal: vsock listen'
-  settle_deadline=$((SECONDS + settle_s))
-  while kill -0 "$qemu_pid" 2> /dev/null && [ "$SECONDS" -lt "$settle_deadline" ]; do
-    sleep 1
-  done
-  if kill -0 "$qemu_pid" 2> /dev/null; then
-    check_no_panic
-    kill "$qemu_pid" 2> /dev/null || true
-    wait "$qemu_pid" 2> /dev/null || true
-    qemu_pid=
-    summary "ok: the guest stayed up ${settle_s} s after the mount with no panic; QEMU stopped"
-    exit 0
-  fi
 fi
 
 deadline=$((SECONDS + timeout_s))
