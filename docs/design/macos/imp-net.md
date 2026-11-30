@@ -65,8 +65,8 @@ A dial to a guest uses its own connection on `net/dial.sock`: impd writes one JS
 - `imp-net` hands a lease's socketpair end over `net/attach.sock` only to the helper that the
   lease's latest `slot.bind` named, and only once per bind. A bind for a lease that isn't current is
   refused.
-- The broker and the resolver accept connections on `net/broker.sock` and `net/resolver-udp.sock`
-  only from `imp-net`'s audit token.
+- The broker and the resolver accept connections on `net/broker.sock`, `net/resolver.sock` and
+  `net/resolver-udp.sock` only from `imp-net`'s audit token.
 
 ### What a guest may send
 

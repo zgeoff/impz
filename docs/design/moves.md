@@ -57,10 +57,10 @@ type MoveCall = 'fetch' | 'accept' | 'abort' | 'ask' | 'done';
 | `open`      | a ticket and a reserved slot              | `fetch`, `abort`         |
 | `fetched`   | every artifact, and the imp as `arriving` | `accept`, `abort`, `ask` |
 | `accepted`  | sent its accept                           | `ask`                    |
-| `committed` | a runnable imp                            | `done`                   |
+| `committed` | a runnable imp                            | `ask`, `done`            |
 
 On the sender, `decide()` passes a call only when the table above allows it in the sender's phase
-for the ticket.
+for the ticket. A ticket whose outcome is `aborted` allows only `ask`.
 
 ## Constraints
 
@@ -98,8 +98,9 @@ for the ticket.
 
 ## Out of scope
 
-- Moves between hosts on versions with and without sets. The sender refuses a move to a peer that
-  doesn't serve the set routes, with a message that names the peer's version.
+- Moves between hosts on versions with and without sets. While the `peer` repository is on, the
+  sender refuses a move to a peer that doesn't serve the set routes, with a message that names the
+  peer's version.
 
 ## Chaos and explain
 

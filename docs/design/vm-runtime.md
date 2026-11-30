@@ -134,7 +134,7 @@ type UnusableMemory =
 ```
 
 ```ts
-// vm/runtime. The steps the lifecycle operations run, from part 2. Each takes and returns JSON.
+// vm/runtime. The steps the lifecycle operations run, from part 2; claimGuest from part 4. Each takes and returns JSON.
 // Each comment gives the step's onRestart rule in @impz/durable: rerun runs the step again,
 // fail ends the operation and runs its undo, and unknown runs `inspect` and lets its answer decide.
 // Only the lifecycle operations in vm/runtime call these, and an import zone fails any import of
@@ -250,10 +250,11 @@ guest.
   returns `booted` with the `Fallback`. With `'fail'`, it throws `UnusableMemoryError` and boots
   nothing.
 - Before the `resume` step calls the backend, impd records in the durable step table that the step
-  started. impd keeps the memory only when `resume` never started. Once `resume` has started, the
-  guest may have written its disk, so impd never resumes that imp's sleep memory again, even when
-  the VM is `gone` by the time impd looks. A boot template's memory stays usable, because each
-  restore from it gets a disk of its own.
+  started, and in the same transaction drops the imp's `sleep` tag from that memory. The wake's
+  `imp:` holder keeps the artifact until the next sleep commits. impd keeps the memory only when
+  `resume` never started. Once `resume` has started, the guest may have written its disk, so impd
+  never resumes that imp's sleep memory again, even when the VM is `gone` by the time impd looks. A
+  boot template's memory stays usable, because each restore from it gets a disk of its own.
 - A VM that won't stop is never a fallback. Its error goes to the caller, and the imp goes to
   `error`, because the group may still hold the disk.
 - impd writes the `Fallback` into the `woke` event and the imp's status, and `explain` shows it.
@@ -292,8 +293,8 @@ guest.
 - SSH agent forwarding keys a boot on `vmId`, in place of a pid. The broker's per-guest state keys
   on `leaseId`, as [identity](./identity.md#guest-attribution) says.
 - Code outside `vm/` logs the `vmId`; only `vm/` logs pids.
-- The RAM governor, the sampler, the idle loop and cgroup adoption read through `HostResources`,
-  which [macOS: host resources](./macos/host-resources.md) defines, and which takes a `VmHandle`.
+- Every host reading outside `vm/` goes through `HostResources`, which takes a `VmHandle`.
+  [macOS: host resources](./macos/host-resources.md) defines it and lists its readers.
 - The move status schema keeps sending `firecrackerVersion` until the next major version, and
   `OutdatedPart`'s `'firecracker'` value stands for `vmmVersion`.
 
@@ -306,10 +307,11 @@ guest.
    `SnapshotPaths`, and the cold-boot fallback stays where it is. The schema changes, and the
    behaviour doesn't.
 2. **Durable lifecycle.** Boot, wake and sleep become durable operations over `VmSteps`, and adopt
-   runs through the step table. This part changes behaviour: it adds the `Fallback` and the
-   kept-memory rule.
+   runs through the step table. This part changes behaviour: it adds `MemoryIdentity`, read from
+   today's snapshot metadata, the `Fallback` and the kept-memory rule.
 3. **Memory as artifacts.** Once the artifact service exists, `sleepVm` returns an artifact, and
-   `MemoryIdentity` replaces today's snapshot metadata and `firecrackerVersion`.
+   `MemoryIdentity` moves into the memory artifact's meta, in place of today's snapshot metadata and
+   `firecrackerVersion`.
 4. **New identities.** Once the [guest network](./guest-network.md) exists, `wakeVm` takes a lease,
    and `claimGuest` and `Reidentify` land with forks and pools.
 
@@ -368,8 +370,8 @@ packages/daemon/src/vm/
 ## Chaos and explain
 
 - A kill round runs before and after the commit of every `VmSteps` call. After each restart, every
-  imp has exactly one process group or none, and no memory artifact that a guest resumed from is
-  marked kept.
+  imp has exactly one process group or none, and no memory artifact that a guest resumed from still
+  holds a `sleep` tag.
 - A chaos case kills impd after `launch` spawns and before the imp row commits. After the restart,
   `adoptVms` finds the group, and the reconcile stops it.
 - `explain` shows the last boot's cause and, for a fallback, its `UnusableMemory` code.

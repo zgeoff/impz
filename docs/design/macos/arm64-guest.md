@@ -89,7 +89,7 @@ release assets, beside today's x86_64 names
 
 ### CI
 
-- Build arm64 natively on `ubuntu-24.04-arm`.
+- Build arm64 on `ubuntu-24.04-arm`.
 - Add the arm64 build as a new required check by the
   [project-ci-design](../../../.agents/skills/project-ci-design/SKILL.md) rules.
 - CI boots the arm64 `Image` under QEMU's `virt` machine without acceleration, with virtio-mmio

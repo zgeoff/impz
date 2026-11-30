@@ -40,12 +40,12 @@ and the spike records what checks 4 to 8 measure. The results go in
 9. A disk file cloned with `clonefile` right after a guest `fsfreeze` mounts clean in a second VM.
 10. The save is made from a helper signed with only `com.apple.security.virtualization`. One report
     says a save needs the private `com.apple.private.virtualization` entitlement and fails with
-    `VZErrorInternal` without it. Tart, an ordinary signed app, saves and restores Linux guests, so
-    the spike records which holds.
+    `VZErrorInternal` without it. Tart, an ordinary signed app, saves and restores Linux guests. The
+    check passes when the save and the restore work.
 
-When check 10 fails, the spike tries a VMM on Hypervisor.framework in its place, the way Firecracker
-runs on KVM. libkrun has no snapshots, and the projects that add them are young, so that path needs
-its own design.
+When check 10 fails, the `vz` backend can't ship, and a VMM on Hypervisor.framework takes its place,
+the way Firecracker runs on KVM. libkrun has no snapshots, and the projects that add them are young,
+so that path needs its own design.
 
 ## Contracts
 

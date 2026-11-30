@@ -50,10 +50,10 @@ flowchart LR
   `firecracker` on Linux and `vz` on macOS, and impd refuses to start with a backend its platform
   can't run.
 - **Callers branch on a trait or a `null` field, never on the backend's name.** Traits are the
-  booleans on `VmmTraits` and `GuestNetwork.traits`, for facts with no method behind them. A feature
-  with methods, such as hotplug, is a field that is `null` where it's missing. A setting a backend
-  can't apply, such as a CPU limit on macOS, is stored and reported as not enforced. impd refuses
-  only a request that can't work without it, such as `impz expose` on macOS.
+  boolean fields of `VmmTraits` and `GuestNetwork.traits`, for facts with no method behind them. A
+  feature with methods, such as hotplug, is a field that is `null` where it's missing. A setting a
+  backend can't apply, such as a CPU limit on macOS, is stored and reported as not enforced. impd
+  refuses only a request that can't work without it, such as `impz expose` on macOS.
 - **impd on macOS is a launchd service with no host container.** It uses the host's own tailscaled.
 
 ## Out of scope
