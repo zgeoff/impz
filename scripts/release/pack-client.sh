@@ -20,11 +20,11 @@ rm -rf "$stage"
 mkdir -p "$stage"
 cp -R "$package/dist" "$package/README.md" "$root/LICENSE" "$stage/"
 
-# a catalog: dependency becomes a caret range on the catalog's version, so
-# the published ranges follow the workspace's pins
+# a catalog: dependency becomes the catalog's exact version, so an install
+# resolves what the workspace tested and a new upstream release cannot reach it
 jq --slurpfile workspace "$root/package.json" '
   .dependencies |= with_entries(
-    if .value == "catalog:" then .value = "^" + $workspace[0].workspaces.catalog[.key] else . end
+    if .value == "catalog:" then .value = $workspace[0].workspaces.catalog[.key] else . end
   )
   | del(.scripts, .devDependencies)
   | .exports = {
@@ -38,6 +38,11 @@ jq --slurpfile workspace "$root/package.json" '
 
 if grep -Eq '"(catalog|workspace):' "$stage/package.json"; then
   echo "pack-client: the packed package.json still has a catalog: or workspace: version" >&2
+  exit 1
+fi
+
+if jq -e '.dependencies | to_entries | any(.value | test("^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$") | not)' "$stage/package.json" > /dev/null; then
+  echo "pack-client: a packed dependency is not an exact version" >&2
   exit 1
 fi
 
