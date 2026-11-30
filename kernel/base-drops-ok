@@ -14,6 +14,7 @@ LLD_VERSION
 CLANG_VERSION
 PAHOLE_VERSION
 GCC_ASM_GOTO_OUTPUT_WORKAROUND
+CC_CAN_LINK*
 CC_HAS_*
 CC_HAVE_*
 AS_HAS_*
@@ -22,6 +23,7 @@ ARM64_LD_HAS_*
 
 # Features that need an assembler or compiler the probes above found, or an
 # objtool or ftrace the tree decides on.
+BPFILTER_UMH
 ARM64_LSE_ATOMICS
 ARM64_PTR_AUTH_KERNEL
 ARM64_MTE
