@@ -29,7 +29,6 @@ import type { SurfaceConfig } from './surface/surface-config';
 import type { KsmConfig, PriorityRam } from './vm/vm-config';
 import { MAX_GROWTH_FACTOR } from './vm/vmm/resolve-max-memory-mib';
 
-const DNS_REDIRECT_PORT = 53;
 const PortSchema = z.coerce.number().pipe(z.int().min(1).max(65_535));
 
 const HostTcpPortsSchema = z
@@ -160,6 +159,29 @@ const EnvSchema = z.object({
   ...PublicMcpEnvSchema.shape,
 });
 
+// A host port that is the broker's or the resolver's would give a guest that listener's rules.
+function refineHostTcpPorts(
+  parsed: Pick<
+    z.output<typeof EnvSchema>,
+    'IMP_HOST_TCP_PORTS' | 'IMP_BROKER_PORT' | 'IMP_EGRESS_DNS_PORT'
+  >,
+  ctx: z.core.$RefinementCtx,
+): void {
+  for (const [name, port] of [
+    ['IMP_BROKER_PORT', parsed.IMP_BROKER_PORT],
+    ['IMP_EGRESS_DNS_PORT', parsed.IMP_EGRESS_DNS_PORT],
+  ] as const) {
+    if (parsed.IMP_HOST_TCP_PORTS.includes(port)) {
+      ctx.addIssue({
+        code: 'custom',
+        message: `IMP_HOST_TCP_PORTS lists port ${String(port)}, which is ${name}`,
+      });
+    }
+  }
+}
+
+const CheckedEnvSchema = EnvSchema.superRefine(refineHostTcpPorts);
+
 // `impd --network-env` runs before the host joins the tailnet, so it parses only these
 // settings: the rest may need the tailnet.
 export const NetworkEnvSchema = EnvSchema.pick({
@@ -167,31 +189,7 @@ export const NetworkEnvSchema = EnvSchema.pick({
   IMP_BROKER_PORT: true,
   IMP_EGRESS_DNS_PORT: true,
   IMP_HOST_TCP_PORTS: true,
-});
-
-// A host port that is the broker's or the resolver's would give a guest that listener's rules, and
-// port 53 is the one impd redirects to the resolver.
-export function checkHostTcpPorts(
-  parsed: Pick<
-    z.output<typeof NetworkEnvSchema>,
-    'IMP_HOST_TCP_PORTS' | 'IMP_BROKER_PORT' | 'IMP_EGRESS_DNS_PORT'
-  >,
-): void {
-  for (const [name, port] of [
-    ['IMP_BROKER_PORT', parsed.IMP_BROKER_PORT],
-    ['IMP_EGRESS_DNS_PORT', parsed.IMP_EGRESS_DNS_PORT],
-  ] as const) {
-    if (parsed.IMP_HOST_TCP_PORTS.includes(port)) {
-      throw new Error(`IMP_HOST_TCP_PORTS lists port ${String(port)}, which is ${name}`);
-    }
-  }
-
-  if (parsed.IMP_HOST_TCP_PORTS.includes(DNS_REDIRECT_PORT)) {
-    throw new Error(
-      `IMP_HOST_TCP_PORTS lists port ${String(DNS_REDIRECT_PORT)}, which impd redirects to its resolver`,
-    );
-  }
-}
+}).superRefine(refineHostTcpPorts);
 
 export interface Config extends SurfaceConfig {
   readonly brokerTestUpstreams: string | null;
@@ -263,11 +261,8 @@ function checkMoveSettings(
 export function loadConfig(env: Readonly<Record<string, string | undefined>>): Config {
   // an empty variable (`TAILSCALE_AUTHKEY=` in an env file) means unset
   const present = Object.fromEntries(Object.entries(env).filter(([, value]) => value !== ''));
-  const parsed = EnvSchema.parse(present);
+  const parsed = CheckedEnvSchema.parse(present);
   const subnet = parseSubnet(parsed.IMP_SUBNET);
-
-  checkHostTcpPorts(parsed);
-
   const lastPort = parsed.IMP_PORT_BASE + countSlots(subnet) - 1;
 
   if (lastPort > 65_535) {

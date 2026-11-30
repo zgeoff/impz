@@ -1,12 +1,10 @@
-import { NetworkEnvSchema, checkHostTcpPorts } from '../config';
+import { NetworkEnvSchema } from '../config';
 import { formatSubnet, parseSubnet } from '../host-net/net/derive-slot-address';
 
 export function renderNetworkEnv(env: Readonly<Record<string, string | undefined>>): string {
   // an empty variable (`IMP_SUBNET=` in an env file) means unset
   const present = Object.fromEntries(Object.entries(env).filter(([, value]) => value !== ''));
   const parsed = NetworkEnvSchema.parse(present);
-
-  checkHostTcpPorts(parsed);
 
   return [
     `IMP_SUBNET=${formatSubnet(parseSubnet(parsed.IMP_SUBNET))}`,

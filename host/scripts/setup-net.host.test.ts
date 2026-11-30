@@ -1,8 +1,13 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildSetupNetGates, readHostNetfilter, runInNetns } from '@impz/daemon/test-utils';
+import {
+  buildHostPortsTable,
+  buildSetupNetGates,
+  readHostNetfilter,
+  runInNetns,
+} from '@impz/daemon/test-utils';
 
 // setup-net.sh runs as root in a fresh network namespace, through a user
 // namespace when not root, with a dummy uplink. Each test skips where that or
@@ -87,6 +92,7 @@ kill "$LISTENER_PID"
       env: {
         SETUP_NET: join(import.meta.dir, 'setup-net.sh'),
         BUN: process.execPath,
+        TABLE: buildHostPortsTable({ hostTcpPorts: [9418], tap: 'imp0' }),
         IMP_SUBNET: '10.66.0.0/16',
         IMP_BROKER_PORT: '7081',
         IMP_EGRESS_DNS_PORT: '7053',
@@ -312,30 +318,50 @@ ip6tables -S INPUT | grep imp-host-tcp
   },
 );
 
-test.skipIf(!gates.fullRun)(
-  'it keeps one rule set for a changed list, and leaves the rules as they were for an empty one',
-  () => {
-    const ctx = setupTest();
+test.skipIf(!gates.fullRun)('it keeps one rule set for a changed list', () => {
+  const run = runInNetns({
+    script: `
+ip link add up0 type dummy
+ip link set up0 up
+ip addr add 192.0.2.2/24 dev up0
+ip route add default via 192.0.2.1
+IMP_HOST_TCP_PORTS=9418,9419 bash "$SETUP_NET" >/dev/null
+IMP_HOST_TCP_PORTS=9419,9420 bash "$SETUP_NET" >/dev/null
+{ iptables-save; ip6tables-save; } | grep imp-host-tcp | grep -o 'dport [0-9]*' | sort | uniq -c
+`,
+    env: {
+      SETUP_NET: join(import.meta.dir, 'setup-net.sh'),
+      IMP_SUBNET: '10.66.0.0/16',
+      IMP_BROKER_PORT: '7081',
+      IMP_EGRESS_DNS_PORT: '7053',
+    },
+    mount: false,
+  });
 
+  expect(run).toStrictEqual({
+    stdout: ['      4 dport 9419', '      4 dport 9420', ''].join('\n'),
+    stderr: '',
+    exitCode: 0,
+  });
+});
+
+// setup-net.default-rules.txt is what the script wrote before IMP_HOST_TCP_PORTS existed, so
+// a change that is not behind the setting shows as a difference from it.
+test.skipIf(!gates.fullRun)(
+  'it leaves the rules as the script wrote them before the setting, for an empty list',
+  () => {
     const run = runInNetns({
       script: `
 ip link add up0 type dummy
 ip link set up0 up
 ip addr add 192.0.2.2/24 dev up0
 ip route add default via 192.0.2.1
-bash "$SETUP_NET" >/dev/null
-save() { { iptables-save; ip6tables-save; } | grep -v '^#'; }
-save > "$WORK/without"
-IMP_HOST_TCP_PORTS=9418,9419 bash "$SETUP_NET" >/dev/null
-IMP_HOST_TCP_PORTS=9419,9420 bash "$SETUP_NET" >/dev/null
-save | grep imp-host-tcp | grep -o 'dport [0-9]*' | sort | uniq -c
+IMP_HOST_TCP_PORTS=9418 bash "$SETUP_NET" >/dev/null
 IMP_HOST_TCP_PORTS= bash "$SETUP_NET" >/dev/null
-save > "$WORK/after"
-cmp "$WORK/without" "$WORK/after" && echo same
+{ iptables-save; ip6tables-save; } | grep -v '^#'
 `,
       env: {
         SETUP_NET: join(import.meta.dir, 'setup-net.sh'),
-        WORK: ctx.directoryPath,
         IMP_SUBNET: '10.66.0.0/16',
         IMP_BROKER_PORT: '7081',
         IMP_EGRESS_DNS_PORT: '7053',
@@ -344,7 +370,38 @@ cmp "$WORK/without" "$WORK/after" && echo same
     });
 
     expect(run).toStrictEqual({
-      stdout: ['      4 dport 9419', '      4 dport 9420', 'same', ''].join('\n'),
+      stdout: readFileSync(join(import.meta.dir, 'setup-net.default-rules.txt'), 'utf8'),
+      stderr: '',
+      exitCode: 0,
+    });
+  },
+);
+
+test.skipIf(!gates.fullRun)(
+  'it keeps an unrelated rule whose comment starts like the host port tag',
+  () => {
+    const run = runInNetns({
+      script: `
+ip link add up0 type dummy
+ip link set up0 up
+ip addr add 192.0.2.2/24 dev up0
+ip route add default via 192.0.2.1
+iptables -t raw -A PREROUTING ! -i imp+ -p tcp --dport 9420 -m comment --comment imp-host-tcp-audit -j DROP
+IMP_HOST_TCP_PORTS= bash "$SETUP_NET" >/dev/null
+iptables -t raw -S PREROUTING | grep imp-host-tcp
+`,
+      env: {
+        SETUP_NET: join(import.meta.dir, 'setup-net.sh'),
+        IMP_SUBNET: '10.66.0.0/16',
+        IMP_BROKER_PORT: '7081',
+        IMP_EGRESS_DNS_PORT: '7053',
+      },
+      mount: false,
+    });
+
+    expect(run).toStrictEqual({
+      stdout:
+        '-A PREROUTING ! -i imp+ -p tcp -m tcp --dport 9420 -m comment --comment imp-host-tcp-audit -j DROP\n',
       stderr: '',
       exitCode: 0,
     });
@@ -355,7 +412,7 @@ test.skipIf(!gates.fullRun)(
   'it lets a guest-side tap reach a host port and no other interface, over IPv4 and IPv6',
   () => {
     // imp0 and eth1 each face a namespace of their own; 9418 is listed and 9419 is
-    // not. A probe prints 0 connected or 124 timed out (a drop), so a reset
+    // not. impd's nft table is loaded too, because its input chain decides a guest's IPv6. A probe prints 0 connected or 124 timed out (a drop), so a reset
     // does not pass as a drop.
     const run = runInNetns({
       script: `
@@ -380,6 +437,7 @@ imp0 tap 10.66.0.1 10.66.0.2 fd66::1 fd66::2
 eth1 other 10.77.0.1 10.77.0.2 fd77::1 fd77::2
 PEERS
 IMP_HOST_TCP_PORTS=9418 bash "$SETUP_NET" >/dev/null
+printf '%s' "$TABLE" | nft -f -
 coproc LISTENER { exec "$BUN" -e 'for (const port of [9418, 9419]) Bun.listen({ hostname: "::", port, socket: { data() {} } }); console.log("listening")'; }
 read -r _ <&"\${LISTENER[0]}"
 probe() {
@@ -398,6 +456,7 @@ kill "$LISTENER_PID"
       env: {
         SETUP_NET: join(import.meta.dir, 'setup-net.sh'),
         BUN: process.execPath,
+        TABLE: buildHostPortsTable({ hostTcpPorts: [9418], tap: 'imp0' }),
         IMP_SUBNET: '10.66.0.0/16',
         IMP_BROKER_PORT: '7081',
         IMP_EGRESS_DNS_PORT: '7053',
@@ -434,6 +493,48 @@ ip link add up0 type dummy
 ip link set up0 up
 ip addr add 192.0.2.2/24 dev up0
 ip -6 addr add fd66::2/64 dev up0 nodad
+ip route add default via 192.0.2.1
+printf '#!/bin/sh\\nexit 42\\n' > "$WORK/ip6tables"
+chmod +x "$WORK/ip6tables"
+code=0
+PATH="$WORK:$PATH" IMP_HOST_TCP_PORTS=9418 bash "$SETUP_NET" >/dev/null 2>"$WORK/err" || code=$?
+echo "exit=$code"
+cat "$WORK/err"
+`,
+      env: {
+        SETUP_NET: join(import.meta.dir, 'setup-net.sh'),
+        WORK: ctx.directoryPath,
+        IMP_SUBNET: '10.66.0.0/16',
+        IMP_BROKER_PORT: '7081',
+        IMP_EGRESS_DNS_PORT: '7053',
+      },
+      mount: false,
+    });
+
+    expect(run).toStrictEqual({
+      stdout: [
+        'exit=1',
+        'setup-net: IMP_HOST_TCP_PORTS is set and this namespace has IPv6, but ip6tables is unusable; refusing to leave the ports open over IPv6',
+        '',
+      ].join('\n'),
+      stderr: '',
+      exitCode: 0,
+    });
+  },
+);
+
+test.skipIf(!gates.fullRun)(
+  'it refuses to leave a host port open on loopback IPv6 when ip6tables is unusable',
+  () => {
+    const ctx = setupTest();
+
+    const run = runInNetns({
+      script: `
+ip link set lo up
+sysctl -qw net.ipv6.conf.default.disable_ipv6=1
+ip link add up0 type dummy
+ip link set up0 up
+ip addr add 192.0.2.2/24 dev up0
 ip route add default via 192.0.2.1
 printf '#!/bin/sh\\nexit 42\\n' > "$WORK/ip6tables"
 chmod +x "$WORK/ip6tables"

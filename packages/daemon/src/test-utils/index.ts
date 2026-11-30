@@ -26,6 +26,7 @@ export { readPebbleEndpoints } from './network/read-pebble-endpoints';
 export type { PebbleEndpoints } from './network/read-pebble-endpoints';
 export { startPebbleStack } from './network/start-pebble-stack';
 export { buildSetupNetGates } from './host-net/build-setup-net-gates';
+export { buildHostPortsTable } from './network/build-host-ports-table';
 export { probeUnshare } from './host-net/probe-unshare';
 export { readHostNetfilter } from './host-net/read-host-netfilter';
 export { runInNetns } from './host-net/run-in-netns';

@@ -966,9 +966,9 @@ test('it refuses a host TCP port that is the broker port', () => {
   );
 });
 
-test('it refuses port 53 among the host TCP ports', () => {
-  expect(() => loadConfig({ IMP_HOST_TCP_PORTS: '53' })).toThrow(
-    'IMP_HOST_TCP_PORTS lists port 53, which impd redirects to its resolver',
+test('it refuses a host TCP port that is the resolver port', () => {
+  expect(() => loadConfig({ IMP_HOST_TCP_PORTS: '9418,7053' })).toThrow(
+    'IMP_HOST_TCP_PORTS lists port 7053, which is IMP_EGRESS_DNS_PORT',
   );
 });
 

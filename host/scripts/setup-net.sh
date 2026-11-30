@@ -116,8 +116,8 @@ if ip6tables -S INPUT > /dev/null 2>&1 && [ -d /proc/sys/net/ipv6 ]; then
   rule6 raw PREROUTING -i imp+ -m rpfilter --invert -j DROP
 else
   # Host ports need an IPv6 rule pair too: without ip6tables, a namespace
-  # that has an IPv6 address on a non-loopback interface leaves them open.
-  if [ -n "${IMP_HOST_TCP_PORTS:-}" ] && awk '$6 != "lo" { found = 1 } END { exit !found }' /proc/net/if_inet6 2> /dev/null; then
+  # with any IPv6 address, loopback's ::1 included, leaves a wildcard listener open.
+  if [ -n "${IMP_HOST_TCP_PORTS:-}" ] && grep -q . /proc/net/if_inet6 2> /dev/null; then
     echo "setup-net: IMP_HOST_TCP_PORTS is set and this namespace has IPv6, but ip6tables is unusable; refusing to leave the ports open over IPv6" >&2
     exit 1
   fi
@@ -176,7 +176,7 @@ fi
 prune_host_tcp() {
   local tool=$1 table=$2 chain=$3 target=$4 saved stale spec
   saved=$("$tool" -t "$table" -S "$chain")
-  stale=$(grep -- '--comment imp-host-tcp' <<< "$saved" |
+  stale=$(grep -E -- '--comment imp-host-tcp( |$)' <<< "$saved" |
     grep -v -E -- "--dport ($host_tcp_keep) .*-j $target\$" || true)
   while read -r spec; do
     # shellcheck disable=SC2086 # the saved rule is split back into its words
