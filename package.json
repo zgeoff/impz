@@ -59,7 +59,7 @@
       "@zgeoff/chex": "0.3.14",
       "@zgeoff/diet": "0.3.3",
       "@zgeoff/format-codemod": "0.3.6",
-      "@zgeoff/kysely-bun-sqlite": "0.3.3",
+      "@zgeoff/kysely-bun-sqlite": "0.4.0",
       "@zgeoff/mcp-auth": "0.3.0",
       "@zgeoff/oxlint-config": "0.11.4",
       "@zgeoff/rig": "0.3.2",
