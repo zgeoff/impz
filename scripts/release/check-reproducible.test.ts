@@ -88,8 +88,8 @@ test.each<{ arch: string[]; platform: string; files: string[] }>([
       result.stdout
         .split('\n')
         .filter((line) => line.includes('  '))
-        .map((line) => line.split('  ')[1])
-        .toSorted(),
+        .map((line) => line.split('  ')[1] ?? '')
+        .toSorted((left, right) => left.localeCompare(right)),
     ).toStrictEqual(row.files);
 
     expect(ctx.readBuildPlatforms()).toStrictEqual([row.platform, row.platform, row.platform]);

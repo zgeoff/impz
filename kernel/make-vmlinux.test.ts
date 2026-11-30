@@ -454,7 +454,10 @@ test('it names a dropped setting on the last line of an unterminated base config
 test('it reads a base-drops-ok that lists exact symbols, each with its reason, and none from docker.fragment', () => {
   const allowlist = readFileSync(new URL('base-drops-ok', import.meta.url).pathname, 'utf8');
   const fragment = readFileSync(new URL('docker.fragment', import.meta.url).pathname, 'utf8');
-  const entries = allowlist.split('\n').filter((line) => line.trim() && !line.startsWith('#'));
+
+  const entries = allowlist
+    .split('\n')
+    .filter((line) => line.trim() !== '' && !line.startsWith('#'));
 
   const fragmentSymbols = new Set(
     [...fragment.matchAll(/CONFIG_(?<symbol>[A-Za-z0-9_]+)/gu)].map(

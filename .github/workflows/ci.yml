@@ -1007,6 +1007,14 @@ jobs:
       - name: Expose GitHub runtime
         uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
       - name: Build the kernel, agent, busybox and system drive
         env:
           WRITE_CACHE: ${{ github.event_name == 'push' }}
