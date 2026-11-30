@@ -29,7 +29,9 @@ jobs:
 
   system-files-arm64:
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 90
+    # two cold kernel builds of about 15 minutes each on 4 cores, and a cached
+    # one, so about 35 minutes; twice that. It runs no tests, and by hand only.
+    timeout-minutes: 70
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
