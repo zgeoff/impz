@@ -366,3 +366,63 @@ test('it accepts a base setting that the fragment overrides', () => {
     stderr: '',
   });
 });
+
+test('it accepts a base setting that base-drops-ok names, and still fails a fragment setting that drops', () => {
+  const ctx = setupTest();
+
+  writeFileSync(
+    join(ctx.kernel, 'base-drops-ok'),
+    '# reason comments and blank lines are skipped\n\nSYSGENID  # Amazon Linux patch\nVETH # listed, yet a fragment symbol\n',
+  );
+
+  writeFileSync(join(ctx.kernel, 'config-base'), 'CONFIG_PRINTK=y\nCONFIG_SYSGENID=y\n');
+  writeFileSync(join(ctx.kernel, 'docker.fragment'), 'CONFIG_VETH=y\n');
+  mkdirSync(ctx.obj);
+  writeFileSync(join(ctx.obj, '.config'), 'CONFIG_PRINTK=y\n');
+
+  const result = Bun.spawnSync([ctx.script, ctx.source, ctx.obj, ctx.out], {
+    env: { PATH: ctx.path, JOBS: '5' },
+  });
+
+  expect({ exitCode: result.exitCode, stderr: result.stderr.toString() }).toStrictEqual({
+    exitCode: 1,
+    stderr: 'make-vmlinux: CONFIG_VETH=y not in final config\n',
+  });
+});
+
+test('it names a base setting that base-drops-ok only matches as a prefix', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.kernel, 'base-drops-ok'), 'SYSGENID\n');
+  writeFileSync(join(ctx.kernel, 'config-base'), 'CONFIG_SYSGENID_EXTRA=y\n');
+  writeFileSync(join(ctx.kernel, 'docker.fragment'), 'CONFIG_VETH=y\n');
+  mkdirSync(ctx.obj);
+  writeFileSync(join(ctx.obj, '.config'), 'CONFIG_VETH=y\n');
+
+  const result = Bun.spawnSync([ctx.script, ctx.source, ctx.obj, ctx.out], {
+    env: { PATH: ctx.path, JOBS: '5' },
+  });
+
+  expect({ exitCode: result.exitCode, stderr: result.stderr.toString() }).toStrictEqual({
+    exitCode: 1,
+    stderr: 'make-vmlinux: CONFIG_SYSGENID_EXTRA=y not in final config\n',
+  });
+});
+
+test('it reads a base-drops-ok that lists exact symbols, each with its reason, and none from docker.fragment', () => {
+  const allowlist = readFileSync(new URL('base-drops-ok', import.meta.url).pathname, 'utf8');
+  const fragment = readFileSync(new URL('docker.fragment', import.meta.url).pathname, 'utf8');
+  const entries = allowlist.split('\n').filter((line) => line.trim() && !line.startsWith('#'));
+
+  const fragmentSymbols = new Set(
+    [...fragment.matchAll(/CONFIG_(?<symbol>[A-Za-z0-9_]+)/gu)].map(
+      (match) => match.groups?.['symbol'],
+    ),
+  );
+
+  expect(entries.filter((line) => !/^[A-Z0-9_]+ +# \S/u.test(line))).toStrictEqual([]);
+
+  expect(
+    entries.map((line) => line.split(/\s/u)[0]).filter((symbol) => fragmentSymbols.has(symbol)),
+  ).toStrictEqual([]);
+});

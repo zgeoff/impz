@@ -11,10 +11,11 @@
 #   arm64   config-base-arm64 + docker.fragment; OUT gets arm64/Image, the
 #           uncompressed Image that Firecracker and vz boot, and arm64/config
 # The config inputs sit next to this script. The build fails when olddefconfig
-# drops or changes a setting of the base config or docker.fragment, so neither
-# file keeps a setting that the kernel does not take. An arm64 build runs
-# natively on an arm64 host: a cross compiler cannot link, which drops the
-# symbols that depend on the link probe.
+# drops or changes a setting of the base config or docker.fragment. A base
+# symbol that the kernel drops for a known reason is named in base-drops-ok; a
+# docker.fragment symbol may never drop. An arm64 build runs natively on an
+# arm64 host: a cross compiler cannot link, which drops the symbols that depend
+# on the link probe.
 set -euo pipefail
 
 src=$1
@@ -62,19 +63,34 @@ make O="$obj" olddefconfig
 # typos), before the long build. Both inputs count: a base setting that a new
 # kernel version drops would otherwise leave a driver out of the guest. The
 # comparison is exact: a value is text, and "# CONFIG_X is not set" is a
-# setting too.
+# setting too. base-drops-ok holds the exact base symbols that may drop; the
+# fragment has no such list.
+declare -A drops_ok=()
+if [ -f "$here/base-drops-ok" ]; then
+  while IFS= read -r line; do
+    line=${line%%#*}
+    line=${line//[[:space:]]/}
+    if [ -n "$line" ]; then
+      drops_ok["CONFIG_$line"]=1
+    fi
+  done < "$here/base-drops-ok"
+fi
 missing=0
-# check_settings FILE OVERRIDDEN_BY: OVERRIDDEN_BY is a file whose settings win
-# over FILE's, or empty. The final config then holds the winning value, so the
-# check skips that symbol.
+# check_settings FILE OVERRIDDEN_BY ALLOW: OVERRIDDEN_BY is a file whose
+# settings win over FILE's, or empty. The final config then holds the winning
+# value, so the check skips that symbol. ALLOW is 1 when base-drops-ok excuses
+# the file's symbols, and 0 when none may drop.
 check_settings() {
-  local file=$1 overrides=$2 line symbol
+  local file=$1 overrides=$2 allow=$3 line symbol
   while IFS= read -r line; do
     if [[ "$line" =~ ^(CONFIG_[A-Za-z0-9_]+)=.*$ ]]; then
       symbol=${BASH_REMATCH[1]}
     elif [[ "$line" =~ ^\#\ (CONFIG_[A-Za-z0-9_]+)\ is\ not\ set$ ]]; then
       symbol=${BASH_REMATCH[1]}
     else
+      continue
+    fi
+    if [ "$allow" = 1 ] && [ -n "${drops_ok[$symbol]:-}" ]; then
       continue
     fi
     if [ -n "$overrides" ] && grep -qE "^(# )?$symbol( is not set|=)" "$overrides"; then
@@ -86,8 +102,8 @@ check_settings() {
     fi
   done < "$file"
 }
-check_settings "$base" "$here/docker.fragment"
-check_settings "$here/docker.fragment" ""
+check_settings "$base" "$here/docker.fragment" 1
+check_settings "$here/docker.fragment" "" 0
 if [ "$missing" != 0 ]; then
   cp "$obj/.config" "$dest/config"
   exit 1
