@@ -6,10 +6,10 @@ Images, templates and checkpoints become one record, the artifact, and sleep sna
 templates join once the vm runtime moves memory onto artifacts. An artifact gets a stable ID when it
 is created, and a background seal records its content digest after, so a checkpoint takes no longer
 than it does now. impd keeps every artifact's tags and holders in one table, and keeps every
-artifact that has one. It removes an artifact only after an explicit step, such as an eviction or a
-destroy, drops the last one. The fleet's image sharing, and [moves](./moves.md) once the `peer`
-repository passes its upload test, publish a set of artifacts in the OCI layout to a peer or a
-registry. Backups stay on restic.
+artifact that has at least one. It removes an artifact only after an explicit step, such as an
+eviction or a destroy, drops its last tag or holder. The fleet's image sharing, and
+[moves](./moves.md) once the `peer` repository passes its upload test, publish a set of artifacts in
+the OCI layout to a peer or a registry. Backups stay on restic.
 
 ## Shape
 

@@ -131,9 +131,9 @@ A dial to a guest uses its own connection on `net/dial.sock`: impd writes one JS
 - `imp-net` outlives impd. impd starts it detached and reconnects after a restart.
 - When `imp-net` exits, every guest's open connections break, because `imp-net` held their host
   sockets. impd restarts it and sends `sync`, and `imp-net` refuses every lease until the next
-  `apply`. When check 6 of the spike shows that a running VM's NIC takes a new socketpair, impd
-  sends `slot.bind` for each running lease, then `apply`. Until check 6 shows that, impd restarts
-  each running VM, which binds a new socketpair as it boots.
+  `apply`. When check 6 of the [spike](./vz-runner.md#the-spike) shows that a running VM's NIC takes
+  a new socketpair, impd sends `slot.bind` for each running lease, then `apply`. Until check 6 shows
+  that, impd restarts each running VM, which binds a new socketpair as it boots.
 - On macOS, `requirePolicy` refuses to boot or wake a `public`, `box` or `none` imp while `imp-net`
   isn't running.
 

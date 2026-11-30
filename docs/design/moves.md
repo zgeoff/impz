@@ -4,9 +4,9 @@
 
 A move sends an imp from one host to another as a set of [artifacts](./artifacts.md): the sender
 publishes the set to its own store, and the receiver fetches it over signed requests. Only the
-sender records whether the imp moved, and the receiver runs or drops its copy only on the sender's
-answer. An imp runs on at most one host at any time, and at least one host keeps its files until the
-other has committed.
+sender records whether the imp moved, and the receiver waits for the sender's answer before it runs
+or drops its copy. An imp runs on at most one host at any time, and at least one host keeps its
+files until the other has committed.
 
 ## Shape
 
