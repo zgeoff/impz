@@ -24,8 +24,57 @@ Output: `kernel/out/vmlinux` (uncompressed ELF, what Firecracker x86_64 boots) a
   kernel stage uses the same paths, so `kernel/out/vmlinux` matches the release image's.
 - Sources and the object tree live in `kernel/.build/` (gitignored), so a rerun is incremental. On a
   16-core box: first build about 8.5 minutes, a config-only change about 30 seconds.
-- The script exits non-zero if a symbol in the fragment does not reach the final config (unmet
-  dependency or typo).
+- The script exits non-zero, before the long build, if a symbol in the fragment or in the base
+  config does not reach the final config (unmet dependency or typo), and names it. It tolerates a
+  base symbol only when `kernel/base-drops-ok` lists it: the compiler probes and the symbols that
+  exist only in Amazon Linux's patched tree. The fragment may lose none.
+
+## Build the arm64 kernel
+
+```sh
+GUEST_ARCH=arm64 kernel/build.sh
+```
+
+Output: `kernel/out/arm64/Image` (the uncompressed arm64 Image, never `Image.gz`: Firecracker on
+aarch64 and the `vz` backend both refuse a compressed one) and `kernel/out/arm64/config`. The x86_64
+build keeps `kernel/out/vmlinux`, from `config-base`, so every sleeping imp's memory stays valid.
+
+- It builds from `config-base-arm64`, Firecracker's aarch64 guest config for Linux 6.1, plus the
+  same `docker.fragment`. One kernel serves both hypervisors: `VIRTIO_MMIO`, `SERIAL_8250`,
+  `SERIAL_OF_PLATFORM` and `RTC_DRV_PL031` for Firecracker, `VIRTIO_PCI`, `PCI_HOST_GENERIC`,
+  `VIRTIO_CONSOLE` and `HVC_DRIVER` for `vz`, and `SERIAL_AMBA_PL011` for the QEMU smoke boot. It
+  uses 4 KiB pages.
+- It runs in a `linux/arm64` container, natively on an arm64 host and emulated on any other, which
+  is far slower. The release and CI builds run natively.
+- The release stages build the same kernel with `--platform linux/arm64`. The `system-files` stage
+  then holds `Image-arm64` and `imp-system-arm64.squashfs`:
+
+  ```sh
+  scripts/release/build-system-drive.sh arm64   # build/arm64/imp-system-arm64.squashfs
+  scripts/release/check-reproducible.sh arm64   # on an arm64 host
+  ```
+
+  The agent and busybox build in the same stage, with `GOARCH` and the target's musl headers.
+
+## Boot the arm64 guest
+
+The `arm64` CI job builds the arm64 kernel, agent, busybox, system drive and base image, and boots
+the Image under QEMU's `virt` machine with no acceleration. To repeat it on an arm64 Linux host with
+`qemu-system-arm`, `docker` and `sudo`:
+
+```sh
+GUEST_ARCH=arm64 kernel/build.sh
+scripts/release/build-system-drive.sh arm64
+bun scripts/release/build-base-image.ts arm64   # needs BASE_IMAGE, PUSH_TAG, VERSION, SOURCE and GITHUB_WORKSPACE in its env
+scripts/ci/build-arm64-user-disk.sh <base image> /tmp/user.ext4
+scripts/ci/smoke-boot-arm64.sh kernel/out/arm64/Image /tmp/user.ext4 build/arm64/imp-system-arm64.squashfs
+```
+
+The user disk comes first and the system drive second, both on virtio-mmio, as Firecracker attaches
+them, and the console is the PL011. The boot passes when the console shows
+`boot: ready on vsock port`. On a host with no `/dev/vhost-vsock` the guest gets no vsock device,
+and it passes on `boot: user disk mounted` once the agent has powered the guest off. The script
+writes the vsock probe's result to the job summary.
 
 ## Check
 

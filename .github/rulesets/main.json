@@ -41,6 +41,7 @@
           { "context": "client" },
           { "context": "e2e" },
           { "context": "zfs" },
+          { "context": "arm64" },
           { "context": "breaking-change" },
           { "context": "eval" },
           { "context": "vm" },

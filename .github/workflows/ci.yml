@@ -977,6 +977,120 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bun run --silent ci:require-gate
 
+  # The arm64 guest, built natively and booted: the kernel, the agent, busybox,
+  # the system drive and the base image, then the kernel and the drive
+  # reproduced, then the Image booted under QEMU's virt machine with no
+  # acceleration (docs/design/macos/arm64-guest.md). A pull request that
+  # changes none of the paths in `changes` skips it. The `arm64` job below is
+  # the required check.
+  arm64-guest:
+    concurrency:
+      group: ci-${{ github.ref }}-arm64-guest
+      cancel-in-progress: true
+    name: arm64 (build and boot)
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.changed != 'false' }}
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    # a cache miss rebuilds the kernel three times over: about 15 minutes
+    # each on 4 cores, twice of them in the reproducibility check
+    timeout-minutes: 75
+    env:
+      BASE_IMAGE: imp-base-arm64-ci
+      USER_DISK_IMAGE: imp-base-arm64-ci:ci
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # type=gha cache needs the runtime token and URL in the environment,
+      # which only actions get by default
+      - name: Expose GitHub runtime
+        uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Build the kernel, agent, busybox and system drive
+        env:
+          WRITE_CACHE: ${{ github.event_name == 'push' }}
+        run: scripts/ci/build-arm64-guest.sh
+
+      - name: Build the base image
+        env:
+          PUSH_TAG: ci
+          VERSION: ci
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: bun scripts/release/build-base-image.ts arm64
+
+      - name: Check the base image
+        run: scripts/release/check-base-image.sh "$USER_DISK_IMAGE" arm64
+
+      - name: Build the user disk
+        run: scripts/ci/build-arm64-user-disk.sh "$USER_DISK_IMAGE" .cache/arm64/user.ext4
+
+      - name: Update the package lists
+        run: sudo apt-get update
+
+      - name: Install QEMU
+        run: sudo apt-get install -y --no-install-recommends qemu-system-arm
+
+      # also probes /dev/vhost-vsock and writes the result to the job summary
+      - name: Boot the guest under QEMU
+        env:
+          SMOKE_BOOT_TIMEOUT_S: 900
+        run: >-
+          scripts/ci/smoke-boot-arm64.sh .cache/arm64/Image-arm64 .cache/arm64/user.ext4
+          .cache/arm64/imp-system-arm64.squashfs
+
+      # last: two more cold kernel builds
+      - name: Check the kernel and the drive rebuild to the same bytes
+        run: scripts/release/check-reproducible.sh arm64
+
+  # The required check: the arm64 build and boot passed. It runs whatever the
+  # job did, so a job that failed, was cancelled or was skipped fails it, and
+  # never passes as a skip. The one skip it passes is on a pull request that
+  # changes none of the paths in `changes`. A cancelled job passes it only
+  # when a newer run on the branch reports the check in its place
+  # (scripts/ci/require-gate.ts).
+  arm64:
+    concurrency:
+      group: ci-${{ github.ref }}-arm64
+      cancel-in-progress: true
+    if: always()
+    needs: [changes, arm64-guest]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Require the arm64 build and boot to pass, or to skip outside its paths
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          GH_TOKEN: ${{ github.token }}
+        run: bun run --silent ci:require-gate
+
   # Main-only jobs go below with `if: github.event_name == 'push'` and
   # `needs:` on the gates above.
 
@@ -1015,7 +1129,7 @@ jobs:
       # longer than any pull request job's timeout, with time for the runner
       # queue: a check still pending at the deadline leaves the release PR
       # open, unmerged, until the next push to main
-      checks-timeout-minutes: 60
+      checks-timeout-minutes: 90
     secrets:
       app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
