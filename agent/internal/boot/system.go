@@ -79,7 +79,7 @@ func Run() error {
 	}
 	mgr := inner.New(r, inner.Config{RunSize: innerRunSize()})
 	mgr.Prestart()
-	if err := inner.MountUserDisk(); err != nil {
+	if err := mountUserDisk(inner.MountUserDisk); err != nil {
 		return err
 	}
 	steps.mark("mount")
