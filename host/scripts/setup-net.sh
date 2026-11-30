@@ -115,6 +115,12 @@ if ip6tables -S INPUT > /dev/null 2>&1 && [ -d /proc/sys/net/ipv6 ]; then
   # (and link-local, which its tap's own fe80::/64 route passes)
   rule6 raw PREROUTING -i imp+ -m rpfilter --invert -j DROP
 else
+  # Host ports need an IPv6 rule pair too: without ip6tables, a namespace
+  # that has an IPv6 address on a non-loopback interface leaves them open.
+  if [ -n "${IMP_HOST_TCP_PORTS:-}" ] && awk '$6 != "lo" { found = 1 } END { exit !found }' /proc/net/if_inet6 2> /dev/null; then
+    echo "setup-net: IMP_HOST_TCP_PORTS is set and this namespace has IPv6, but ip6tables is unusable; refusing to leave the ports open over IPv6" >&2
+    exit 1
+  fi
   echo "setup-net: no ip6tables; impd gives imps no IPv6, and only impd's nft input chain keeps guests' link-local IPv6 from the host container" >&2
 fi
 

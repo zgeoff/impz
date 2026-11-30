@@ -422,3 +422,44 @@ kill "$LISTENER_PID"
     });
   },
 );
+
+test.skipIf(!gates.fullRun)(
+  'it refuses to leave a host port open over IPv6 when ip6tables is unusable',
+  () => {
+    const ctx = setupTest();
+
+    const run = runInNetns({
+      script: `
+ip link add up0 type dummy
+ip link set up0 up
+ip addr add 192.0.2.2/24 dev up0
+ip -6 addr add fd66::2/64 dev up0 nodad
+ip route add default via 192.0.2.1
+printf '#!/bin/sh\\nexit 42\\n' > "$WORK/ip6tables"
+chmod +x "$WORK/ip6tables"
+code=0
+PATH="$WORK:$PATH" IMP_HOST_TCP_PORTS=9418 bash "$SETUP_NET" >/dev/null 2>"$WORK/err" || code=$?
+echo "exit=$code"
+cat "$WORK/err"
+`,
+      env: {
+        SETUP_NET: join(import.meta.dir, 'setup-net.sh'),
+        WORK: ctx.directoryPath,
+        IMP_SUBNET: '10.66.0.0/16',
+        IMP_BROKER_PORT: '7081',
+        IMP_EGRESS_DNS_PORT: '7053',
+      },
+      mount: false,
+    });
+
+    expect(run).toStrictEqual({
+      stdout: [
+        'exit=1',
+        'setup-net: IMP_HOST_TCP_PORTS is set and this namespace has IPv6, but ip6tables is unusable; refusing to leave the ports open over IPv6',
+        '',
+      ].join('\n'),
+      stderr: '',
+      exitCode: 0,
+    });
+  },
+);
