@@ -26,8 +26,19 @@ Output: `kernel/out/vmlinux` (uncompressed ELF, what Firecracker x86_64 boots) a
   16-core box: first build about 8.5 minutes, a config-only change about 30 seconds.
 - The script exits non-zero, before the long build, if a setting in the fragment or in the base
   config does not reach the final config exactly (unmet dependency, typo, or a disabled setting that
-  the kernel no longer has), and names it. Neither file keeps a setting that the kernel drops: when
-  a kernel bump drops one, delete its line from the base config.
+  the kernel no longer has), and names it. `kernel/base-drops-ok` lists the base symbols that the
+  kernel drops for a known reason, such as the toolchain's version symbols, with the reason beside
+  each. A fragment symbol may never drop. When a kernel bump drops another base symbol, find out why
+  and either fix the cause or add its exact name to that file with the reason.
+
+## Check
+
+```sh
+bash kernel/check-config.sh kernel/out/config
+```
+
+`check-config.sh` is moby's `contrib/check-config.sh`. Expected "missing" items: `SECURITY_APPARMOR`
+and the zfs lines. Its cgroup section reads the machine you run it on, not the config file.
 
 ## Build the arm64 kernel
 
@@ -66,7 +77,7 @@ arm64 Linux host with `qemu-system-arm`, `docker` and `sudo`:
 GUEST_ARCH=arm64 kernel/build.sh
 scripts/release/build-system-drive.sh arm64
 bun scripts/release/build-base-image.ts arm64   # needs BASE_IMAGE, PUSH_TAG, VERSION, SOURCE and GITHUB_WORKSPACE in its env
-scripts/ci/build-arm64-user-disk.sh <base image> /tmp/user.ext4
+scripts/ci/build-arm64-user-disk.sh "$USER_DISK_IMAGE" /tmp/user.ext4   # the tag that build-base-image.ts built
 scripts/ci/smoke-boot-arm64.sh kernel/out/arm64/Image /tmp/user.ext4 build/arm64/imp-system-arm64.squashfs
 ```
 
@@ -81,7 +92,6 @@ PSCI reset that ends the guest. The script writes the vsock probe's result to th
   `boot: ready on vsock port`, the script sends the agent the shutdown request that impd sends, and
   QEMU exits by itself with status 0 after the agent logs `powering off`. When the user cannot open
   the device, the script grants that user access with `setfacl` and takes it back on exit.
-- Without it, the guest has no vsock device. The boot passes when the console shows the kernel
-  mounting the user disk (`EXT4-fs (vda): mounted filesystem`), the agent logs
-  `fatal: vsock listen`, and QEMU exits by itself with status 0. That checks the reset that ends the
-  guest, and never runs the shutdown request.
+- Without it, the guest has no vsock device. The boot passes when the console shows the agent's
+  `boot: user disk mounted`, the agent logs `fatal: vsock listen`, and QEMU exits by itself with
+  status 0. That checks the reset that ends the guest, and never runs the shutdown request.

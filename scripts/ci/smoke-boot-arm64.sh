@@ -18,7 +18,7 @@
 #
 # On a runner without it, the guest has no vsock device, and the agent fails
 # to listen once it has mounted the user disk. The boot passes when the console
-# shows the kernel mounting the user disk, then the agent's "fatal: vsock
+# shows "boot: user disk mounted", then the agent's "fatal: vsock
 # listen" line, and QEMU exits by itself with status 0. That checks the
 # reset the agent ends the guest with, but not the shutdown request.
 #
@@ -65,7 +65,7 @@ if probe_vsock; then
   boot_marker='boot: ready on vsock port'
 else
   summary "$vsock_device: not usable on $(uname -m), the guest gets no vsock device"
-  boot_marker='EXT4-fs (vda): mounted filesystem'
+  boot_marker='boot: user disk mounted'
 fi
 
 log=$(mktemp)
@@ -82,8 +82,7 @@ trap cleanup EXIT
 # The virt machine gives a device without a bus the highest free transport, and
 # the guest probes them from the lowest, so a bus pins each device to a slot, in
 # the order Firecracker attaches them: /dev/vda is the user disk. console=ttyAMA0
-# is the PL011; loglevel=7 shows the kernel's info lines, such as the ext4
-# mount.
+# is the PL011; loglevel=7 shows the kernel's info lines.
 qemu-system-aarch64 -M virt -cpu max -smp 2 -m 1024 -nographic -no-reboot \
   -kernel "$image" \
   -append "console=ttyAMA0 loglevel=7 panic=1 root=/dev/vdb rootfstype=squashfs ro init=/imp-agent imp.id=smoke imp.hostname=smoke" \

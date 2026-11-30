@@ -35,7 +35,7 @@ function setupTest() {
     });
 
   return {
-    ext4Line: 'echo "EXT4-fs (vda): mounted filesystem with ordered data mode."',
+    ext4Line: 'echo "imp-agent: boot: user disk mounted"',
     fatalLine: 'echo "imp-agent: fatal: vsock listen: address family not supported"',
     stubs,
     summary,
@@ -61,7 +61,7 @@ test('it passes on a runner with no vsock device when the guest mounts the user 
 
   expect(readFileSync(ctx.summary, 'utf8').split('\n')).toStrictEqual([
     expect.stringMatching(/no-such-device: not usable on .*, the guest gets no vsock device/u),
-    "ok: the console shows 'EXT4-fs (vda): mounted filesystem'",
+    "ok: the console shows 'boot: user disk mounted'",
     'ok: the agent ended the guest and QEMU exited with status 0',
     '',
   ]);
@@ -191,7 +191,7 @@ test('it fails when QEMU exits before the console shows the mount', () => {
   expect(result.exitCode).toBe(1);
 
   expect(readFileSync(ctx.summary, 'utf8')).toContain(
-    "FAIL: QEMU exited before the console showed 'EXT4-fs (vda): mounted filesystem'",
+    "FAIL: QEMU exited before the console showed 'boot: user disk mounted'",
   );
 });
 
@@ -205,7 +205,7 @@ test('it fails when the console shows no mount within the timeout', () => {
   expect(result.exitCode).toBe(1);
 
   expect(readFileSync(ctx.summary, 'utf8')).toContain(
-    "FAIL: no 'EXT4-fs (vda): mounted filesystem' within 1 s",
+    "FAIL: no 'boot: user disk mounted' within 1 s",
   );
 });
 

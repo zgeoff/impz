@@ -992,8 +992,8 @@ jobs:
     runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
-    # a cache miss rebuilds the guest kernel, about 15 minutes on 4 cores
-    timeout-minutes: 25
+    # a cache miss rebuilds the guest kernel and the builder image from cold on 4 cores
+    timeout-minutes: 45
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
