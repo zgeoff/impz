@@ -7,7 +7,8 @@
 
 Every guest sees the same inside IPv4 address, gateway and MAC, and a fixed IPv6 ULA. On Linux each
 imp runs in its own network namespace, which translates the inside address to the slot's outside
-address. The host, nftables and the broker see only outside addresses.
+address. impd, the host's egress rules and the broker see only outside addresses. Only the imp's own
+namespace sees the inside address, and it checks that the guest sends from it.
 
 ## Why
 
@@ -29,6 +30,8 @@ address. The host, nftables and the broker see only outside addresses.
 | one inside address with no namespace, told apart by tap | two guests with one address on one host need policy routing per tap, and replies can leave by the wrong tap |
 
 ## Consequences
+
+- [Guest network](../design/guest-network.md) is the design that builds this.
 
 - The check that a guest sends only from its own address moves from the host's per-slot nft chain
   into the imp's namespace.

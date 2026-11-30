@@ -6,8 +6,8 @@ A Virtualization.framework VM lives inside the process that made it, and Apple s
 as a library that some program has to host. `imp-vz` is that program: a Go helper on
 [Code-Hex/vz](https://github.com/Code-Hex/vz), one process per VM, which impd drives over a unix
 socket as it drives Firecracker. The `vz` backend in the [vm runtime](../vm-runtime.md) is impd's
-client for it. A spike proves that a Linux guest survives a save and a restore before any of this is
-built.
+client for it. A spike proves that a Linux guest survives a save and a restore before the backend is
+built, and the spike's code becomes the helper's first version.
 
 ## Shape
 
@@ -112,4 +112,4 @@ GET /version        → {"helper":"7.13.0","macos":"15.2 (24C101)","framework":"
 ## Open questions
 
 - **Does a Linux guest survive a save and a restore under Virtualization.framework, with no private
-  entitlement?** The spike settles it. Until then, no `vz` work starts.
+  entitlement?** The spike settles it. Until then, no work starts beyond the spike.

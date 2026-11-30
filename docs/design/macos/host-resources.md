@@ -4,9 +4,10 @@
 
 The RAM governor, the resource sampler, the idle loop, sleep and host info read RAM, CPU and load
 through one `HostResources` interface, with a Linux and a macOS implementation. Every reader takes a
-`VmHandle` in place of a pid and an API socket. A reading that exists only on Linux, such as KSM or
-huge pages, is a field that is `null` on macOS. The governor's logic stays the same; only where its
-numbers come from changes.
+`VmHandle` in place of a pid and an API socket. A reader that only Linux has, such as KSM or huge
+pages, is a field that is `null` on macOS, and a figure inside a shared shape, such as
+`VmRam.hugetlbMib`, is 0. The governor keeps its logic, and adds the macOS rules in the constraints,
+which stand in for the memory cgroup that macOS lacks.
 
 ## Shape
 
@@ -77,10 +78,11 @@ shapes.
   cgroup to cap a guest at what admission charged.
 - On macOS, the governor counts a live helper that doesn't answer within 1 s at its full
   `memoryMib`. The sampler skips that interval, and the idle check counts the imp as active.
-- On macOS, `cgroups` and `memoryLimit` are `null`. impd keeps `--cpu-limit` and `--cpu-weight`,
-  reports `cpu.limitsEnforced: false`, and logs `CPU limits are kept, not applied` once at start.
+- On macOS, `cgroups` and `memoryLimit` are `null`, so impd applies no limit. It keeps `--cpu-limit`
+  and `--cpu-weight` in its settings, reports `cpu.limitsEnforced: false`, and logs
+  `CPU limits are kept, not applied` once at start.
 - Code that reads `hostLoad`, `threads`, `hugePages`, `ksm`, `cgroups` or `memoryLimit` checks for
-  `null` first, and does nothing when it is `null`.
+  `null` first, and skips that reading or limit when it is `null`.
 - The `ImpBoundaries` readers are synchronous today, and sleep calls them inline. They become
   asynchronous, and sleep awaits them, because the macOS readers ask the helper over a socket.
 - `RamGovernorDeps.readLockedMib` stays with boot templates: it isn't a host reading.

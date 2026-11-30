@@ -25,7 +25,7 @@ flowchart LR
 ## Contracts
 
 ```ts
-// SlotLease comes from the guest network design, Artifact from the artifacts design, and
+// SlotLease comes from guest-network.md, Artifact from the artifacts design, and
 // buildVmSpec is the caller's own mapping from an imp row.
 const outcome = await vms.wakeVm({
   memory: await artifacts.readTagged({ scope: { imp: imp.id }, name: 'sleep' }), // Artifact | undefined
@@ -134,7 +134,7 @@ type UnusableMemory =
 ```
 
 ```ts
-// vm/runtime. The steps the lifecycle operations run, from part 3. Each takes and returns JSON.
+// vm/runtime. The steps the lifecycle operations run, from part 2. Each takes and returns JSON.
 // Each comment gives the step's onRestart rule in @impz/durable: rerun runs the step again,
 // fail ends the operation and runs its undo, and unknown runs `inspect` and lets its answer decide.
 // Only the lifecycle operations call these; an import zone keeps every other caller out.
@@ -248,9 +248,9 @@ guest.
 - `wakeVm` with `onUnusableMemory: 'boot'` boots fresh from disk for every `UnusableMemory` code and
   returns `booted` with the `Fallback`. With `'fail'`, it throws `UnusableMemoryError` and boots
   nothing.
-- The lifecycle operation commits a "resume started" record before it calls `resume`. Memory is kept
-  only when that record doesn't exist. Once it does, the guest may have written its disk, so the
-  memory is spent, even when the VM is `gone` by the time impd looks.
+- The durable step table records that `resume` started before the step calls the backend. Memory is
+  kept only when the step table shows `resume` never started. Once it does, the guest may have
+  written its disk, so the memory is spent, even when the VM is `gone` by the time impd looks.
 - A VM that won't stop is never a fallback. Its error goes to the caller, and the imp goes to
   `error`, because the group may still hold the disk.
 - impd writes the `Fallback` into the `woke` event and the imp's status, and `explain` shows it.
@@ -305,8 +305,8 @@ guest.
    kept-memory rule.
 3. **Memory as artifacts.** Once the artifact service exists, `sleepVm` returns an artifact, and
    `MemoryIdentity` replaces today's snapshot metadata and `firecrackerVersion`.
-4. **New identities.** Once the guest network exists, `wakeVm` takes a lease, and `claimGuest` and
-   `Reidentify` land with forks and pools.
+4. **New identities.** Once the [guest network](./guest-network.md) exists, `wakeVm` takes a lease,
+   and `claimGuest` and `Reidentify` land with forks and pools.
 
 Today's `VmRunner` calls from outside `vm/` move as follows.
 

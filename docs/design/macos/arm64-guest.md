@@ -83,18 +83,19 @@ release assets, beside today's x86_64 names
   message that names both.
 - Images stored before this change are `x86_64`. An image built from an imp's disk takes the host's
   architecture.
-- Until the vm runtime gives each backend `buildBootArgs`, `setup-vm.ts` picks its boot args by the
-  host's architecture. The x86_64 args are today's; the arm64 args drop `pci=off` and the i8042
-  options.
+- Until the [vm runtime](../vm-runtime.md) gives each backend `buildBootArgs`, `setup-vm.ts` picks
+  its boot args by the host's architecture. The x86_64 args are today's; the arm64 args drop
+  `pci=off` and the i8042 options.
 
 ### CI
 
-- The arm64 build runs natively on `ubuntu-24.04-arm`, as a new required check that follows
-  project-ci-design's rules for one.
+- The arm64 build runs natively on `ubuntu-24.04-arm`, as a new required check that follows the
+  [project-ci-design](../../../.agents/skills/project-ci-design/SKILL.md) rules for one.
 - CI boots the arm64 `Image` under QEMU's `virt` machine without acceleration, with virtio-mmio
   devices as Firecracker attaches them, a user disk built from the arm64 base image, and the PL011
-  console. The smoke boot passes when the agent prints `boot: ready on vsock port`, and QEMU exits
-  after the agent powers off.
+  console. The smoke boot passes when the agent prints `boot: ready on vsock port`, or
+  `boot: user disk mounted` on a runner without vsock as the [open question](#open-questions) says,
+  and QEMU exits after the agent powers off.
 
 ## Decisions
 

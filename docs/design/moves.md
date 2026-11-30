@@ -19,7 +19,7 @@ sequenceDiagram
   R->>R: write imp as arriving
   R->>S: accept (signed)
   S->>S: record moved
-  S-->>R: commit (signed)
+  S-->>R: answer: moved (signed)
   R->>R: make imp runnable
   R->>S: done (signed)
   S->>S: drop its copy
@@ -81,8 +81,9 @@ type MoveCall = 'fetch' | 'accept' | 'abort' | 'ask' | 'done';
 
 - **The sender decides.** One host writes the outcome, so a lost accept, a lost commit or a restart
   on either side never leaves two runnable copies or none.
-- **A move is a publish and a fetch.** The move stream goes once the `peer` repository passes the
-  oras-go upload test in the artifacts design.
+- **A move is a publish and a fetch.** Today's move stream, which sends a disk and memory over one
+  long request, goes once the `peer` repository passes the oras-go upload test in the
+  [artifacts design](./artifacts.md#open-questions).
 
 ## Builder decides
 

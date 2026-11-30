@@ -61,7 +61,7 @@ interface CreateArtifactRequest {
     | { readonly kind: 'imp-disk'; readonly impId: string } // the caller holds the guest's freeze
     | { readonly kind: 'tar'; readonly path: string } // an image's root filesystem
     | { readonly kind: 'files'; readonly parts: Readonly<Partial<Record<PartName, string>>> }; // memory, config
-  readonly meta?: JsonValue; // stored and published as given; the vm runtime's MemoryIdentity for memory
+  readonly meta?: JsonValue; // stored and published as given; MemoryIdentity from vm-runtime.md for memory
   readonly tag?: Tag; // fails when the tag names another artifact, except a moving tag
   readonly holder?: ArtifactHolder;
 }
@@ -194,7 +194,7 @@ interface ArtifactRepository {
   idle I/O priority, so it never slows a wake.
 - A failed seal records `sealError` and retries with backoff. `waitForSeals` rejects once a seal has
   failed 3 times.
-- A migrated artifact stays unsealed until something waits for its digest.
+- The seal reconciler skips a migrated artifact until something waits for its digest.
 
 ### References and retention
 
@@ -210,8 +210,8 @@ interface ArtifactRepository {
   with an `imp:` holder until the next sleep commits. An unheld sleep artifact is removed at once.
 - Image re-add makes a new artifact and moves the image's name tag to it, so an image's ID changes
   on re-add. The CLI and the API address images by name.
-- Image eviction is a retention rule over `image` artifacts with no holder, by `lastUsedAt` against
-  the high-water mark, and uses the same removal path.
+- Image eviction drops the name tags of `image` artifacts with no holder, oldest `lastUsedAt` first,
+  until usage is under the high-water mark. Retention then removes them on the same path.
 
 ### Fetch
 
@@ -239,20 +239,20 @@ interface ArtifactRepository {
 
 ## Migration
 
-| Today                                     | Becomes                                                         |
-| ----------------------------------------- | --------------------------------------------------------------- |
-| `images` rows that share a digest         | one `image` artifact, with every row's name as a tag            |
-| `images.name`, each `image_aliases` entry | a tag in scope `images`                                         |
-| `images.digest`, `received_digest`        | the storage key, and `sourceDigest`                             |
-| `images.ref`, `source`, `source_imp`      | `meta`, and `origin` for `source_imp`                           |
-| `images.pinned`                           | a `pin:migrated` holder                                         |
-| `images.last_used_at`                     | `lastUsedAt`                                                    |
-| `image_removals`                          | the `removing` state                                            |
-| an image the template service lists       | a `template` artifact                                           |
-| a `checkpoints` row                       | a `checkpoint` artifact with an `imp:` holder for its imp       |
-| `checkpoints.label`                       | a tag in the imp's scope                                        |
-| `imps.image_id`                           | an `imp:` holder on the image, where the backend clones from it |
-| a fork's disk on a ZFS snapshot           | an `imp:` holder on the checkpoint                              |
+| Today                                               | Becomes                                                         |
+| --------------------------------------------------- | --------------------------------------------------------------- |
+| `images` rows that share a digest                   | one `image` artifact, with every row's name as a tag            |
+| `images.name`, each `image_aliases` entry           | a tag in scope `images`                                         |
+| `images.digest`, `received_digest`                  | the storage key, and `sourceDigest`                             |
+| `images.ref`, `source`, `source_imp`                | `meta`, and `origin` for `source_imp`                           |
+| `images.pinned`                                     | a `pin:migrated` holder                                         |
+| `images.last_used_at`                               | `lastUsedAt`                                                    |
+| `image_removals`                                    | the `removing` state                                            |
+| an image the template service lists                 | a `template` artifact                                           |
+| a `checkpoints` row                                 | a `checkpoint` artifact with an `imp:` holder for its imp       |
+| `checkpoints.label`                                 | a tag in the imp's scope                                        |
+| `imps.image_id`                                     | an `imp:` holder on the image, where the backend clones from it |
+| an imp disk cloned from a checkpoint's ZFS snapshot | an `imp:` holder on the checkpoint                              |
 
 - The migration keeps the old tables, unread, for one release.
 - Every caller that writes images or checkpoints today moves onto `ArtifactService` in the same
@@ -268,7 +268,7 @@ interface ArtifactRepository {
 - An image's root filesystem is written with `mke2fs -d <tar>` from e2fsprogs 1.47.1 or later, built
   with libarchive. It takes owners, modes and extended attributes from the tar headers, so impd
   never unpacks a tree as root and needs no `CAP_SETFCAP`.
-- The same writer runs on Linux and macOS.
+- The same writer runs on Linux and on macOS, where impd ships its own e2fsprogs build.
 
 ## Decisions
 
@@ -276,7 +276,8 @@ interface ArtifactRepository {
   now, and everything that leaves the host is named by its content.
 - **One references table for every reason to keep an artifact.** Pins, imp holds, backend
   dependencies and running operations share one check, so retention can't remove anything held.
-- **Sets in the OCI layout, with a registry for the fleet.** A move is a publish and a fetch.
+- **Sets in the OCI layout, with a registry for the fleet.** A move becomes a publish and a fetch
+  once `peer` passes the upload test below.
 - **Backups stay on restic.** OCI deduplicates whole blobs only, so a backup to a registry would
   upload a whole disk for each changed block, and a registry doesn't encrypt.
 - **`mke2fs -d` from a tar.** It writes the same journaled ext4 as today with no root, and drops a
@@ -317,5 +318,5 @@ host/oci-fetch/                              OCI layout and registry reads and w
   the move stream.
 - **How do backups leave restic?** Chunked, encrypted OCI layers would let a registry hold backups.
   That needs its own design. Until then, backups stay on restic.
-- **Does the Mac build of e2fsprogs read tarballs?** A build on the Mac CI runner settles it. impd
-  ships its own e2fsprogs on macOS.
+- **Does e2fsprogs build with libarchive on macOS?** A build on the Mac CI runner settles it. Until
+  then, the macOS writer is unproven.

@@ -180,9 +180,9 @@ declare function decide(request: AccessRequest): Decision;
 
 ### How `decide()` answers
 
-- A grant allows a request when its scope ranks at or above the request's, and its `on` matches
-  every imp the target names. A target that names several imps is allowed only when every imp is
-  matched by some grant, and `by` is the grant that matched the first imp.
+- A grant matches an imp when its scope ranks at or above the request's, and its `on` matches that
+  imp. A request is allowed when every imp the target names is matched by some grant, and `by` is
+  the grant that matched the first imp.
 - `'all'` matches every target. `host` and `any` targets match only `'all'`.
 - For `imps` with `becomes`, a grant must match both the imp and what it becomes, so a caller can't
   relabel an imp out of reach of its own grants or into another's.
@@ -210,8 +210,9 @@ declare function decide(request: AccessRequest): Decision;
   fails when it was revoked or expired. A write that changes grants, secrets, a project or labels
   also runs `decide()` again in that transaction, as `create-checked-grant` does today.
 - Exec tickets, lease routes, event, network and secret lists, and `imps.list` filter with
-  `decide(read, { on: 'imps', imps: [imp] })`. An event stream checks each event against the imp's
-  attributes, which it reads from the imp change log.
+  `decide({ principal, scope: 'read', target: { on: 'imps', imps: [imp], becomes: null }, now })`.
+  An event stream checks each event against the imp's attributes, which it reads from the imp change
+  log.
 - `imps.expose`, `imps.unexpose`, `networks.join` and `networks.leave` take `imps` targets at
   `manage`.
 - MCP filters its tools by the highest scope among the principal's grants. The CLI's placement check

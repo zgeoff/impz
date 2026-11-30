@@ -5,9 +5,9 @@
 On Linux, each imp's network namespace and nftables keep a guest to its own address and its egress
 policy. macOS has no namespaces, no tap and no supported packet filter. On a Mac, `imp-net` carries
 every guest frame and enforces the same rules. It is a user-space forwarder on gVisor's netstack,
-one per impd, and impd's `GuestNetwork` adapter for macOS drives it. This moves the isolation
-boundary out of the kernel and into a process, so it needs the owner's approval and a decision
-record before it is built.
+one per impd. impd's `GuestNetwork` adapter for macOS, `createForwarderGuestNetwork`, drives it over
+a control socket. This moves the isolation boundary out of the kernel and into a process, so it
+needs the owner's approval and a decision record before it is built.
 
 ## Shape
 
@@ -21,15 +21,16 @@ flowchart LR
 
 ## Contracts
 
-`imp-net` implements [`GuestNetwork`](../guest-network.md#contracts) for macOS. `setupSlot` returns
-a lease whose attachment is `{ kind: 'datagram', slot, attachSocket }`. The lease, its `claiming`,
-`open` and `retiring` states, and `RulesetInput` are the guest network design's.
+`createForwarderGuestNetwork` implements [`GuestNetwork`](../guest-network.md#contracts) on top of
+`imp-net`. `setupSlot` returns a lease whose attachment is
+`{ kind: 'datagram', slot, attachSocket }`. The lease, its `claiming`, `open` and `retiring` states,
+and `RulesetInput` are the guest network design's.
 
 ```ts
 // host-net/forwarder. impd's requests on net/control.sock, one JSON object per line, each
 // answered by { ok: true } or { ok: false, error }.
 type ForwarderRequest =
-  | { op: 'sync'; epoch: number; leases: readonly SlotLease[] } // first after every connect
+  | { op: 'sync'; epoch: number; leases: readonly SlotLease[]; grants: readonly AddressGrant[] } // first after every connect
   | { op: 'slot.add'; lease: SlotLease }
   | { op: 'slot.bind'; leaseId: string; peer: HelperProcess } // a new socketpair; the old one closes
   | { op: 'slot.open'; leaseId: string } // 'claiming' → 'open'
@@ -129,8 +130,9 @@ A dial to a guest uses its own connection on `net/dial.sock`: impd writes one JS
   UDP mappings and peer pairs that left a network.
 - `imp-net` outlives impd. impd starts it detached and reconnects after a restart.
 - When `imp-net` exits, every guest's open connections break, because `imp-net` held their host
-  sockets. impd restarts it, sends `sync`, `slot.bind` for each lease, then `apply`. Every lease is
-  refused until then.
+  sockets. impd restarts it, sends `sync`, `slot.bind` for each lease, then `apply`, and every lease
+  is refused until then. Until check 6 of the spike shows that a running VM's NIC takes a new
+  socketpair, impd restarts each running VM instead of binding it.
 - On macOS, `requirePolicy` refuses to boot or wake a `public`, `box` or `none` imp while `imp-net`
   isn't running.
 

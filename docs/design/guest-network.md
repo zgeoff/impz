@@ -3,12 +3,12 @@
 - **Status:** draft
 - **Decision records:** [0001](../decisions/0001-every-guest-sees-the-same-address.md)
 
-Every guest sees the same inside address, so a saved VM wakes in any slot with no change to its
-network settings. On Linux each imp gets its own network namespace, which translates the inside
-address to the slot's outside address, the guest address each slot has today. impd, the broker,
-private networks and nftables see only outside addresses, so they keep their rules. A slot lease
-names which imp holds a slot, and every service that keeps state for a guest keys it by the lease
-and drains it before the slot is reused.
+Every guest cold-booted with this design sees the same inside address, so a saved VM wakes in any
+slot with no change to its network settings. On Linux each imp gets its own network namespace, after
+the [migration](#existing-imps), which translates the inside address to the slot's outside address,
+the guest address each slot has today. impd, the broker, private networks and nftables see only
+outside addresses, so they keep their rules. A slot lease names which imp holds a slot, and every
+service that keeps state for a guest keys it by the lease and drains it before the slot is reused.
 
 ## Shape
 
@@ -29,7 +29,7 @@ const lease = await network.setupSlot({ slot: 7, impId, link: GUEST_LINK, state:
 // → { slot: 7, impId: '0193…', leaseId: 'l_4kq…', state: 'open', outsideIp: '10.66.0.30',
 //     link: GUEST_LINK, attachment: { kind: 'netns', netns: 'imp-dev1-7', tap: 'tap0', hostIf: 'imp7' } }
 const socket = await network.dialGuest(lease, 8080);
-await network.releaseSlot(lease); // returns once every drain has finished and the row is gone
+await network.releaseSlot(lease); // returns once every drain has finished and the row is gone; throws when a drain fails
 ```
 
 ```ts
@@ -122,8 +122,8 @@ carries it in the imp's row.
 
 ### Namespaces
 
-- impd creates the namespace in `setupSlot` and removes it in `releaseSlot`. A sleep and a wake
-  leave it in place.
+- impd creates a lease's namespace in `setupSlot` and removes it in `releaseSlot`. A sleep and a
+  wake leave it in place.
 - A host reboot or a container restart loses every namespace. `ensureSlots` rebuilds the missing
   ones at impd start, before any wake.
 - The namespace holds `tap0`, one end of a veth whose host end is `imp<slot>`, and one nftables
@@ -161,7 +161,8 @@ carries it in the imp's row.
   queue empty after the namespace was removed. They drop everything from `outsideIp` until then. No
   input of the old lease can reach a later lease of the slot.
 - When a drain takes more than 10 s, `releaseSlot` fails. The lease stays `retiring` and its slot
-  stays unusable, and a reconciler retries. impd never reuses a slot whose drain failed.
+  stays unusable, and a reconciler retries. impd reuses the slot only once a retry of the release
+  succeeds.
 - After a restart, impd resumes the release of every `retiring` lease before it accepts work for
   that slot.
 - Every write that adds per-lease state checks, inside its transaction, that the lease is still
