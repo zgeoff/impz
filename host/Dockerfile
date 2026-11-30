@@ -147,18 +147,24 @@ RUN apt-get update \
       build-essential bc bison flex libelf-dev libssl-dev python3 cpio kmod xz-utils curl \
  && rm -rf /var/lib/apt/lists/*
 
-# --- kernel: vmlinux from kernel/build.sh, kernel/version and the config
-# files only, so a change anywhere else never reruns the long build. The
-# script runs here as in kernel/build.sh's own container (kernel/ at /k), so
-# both builds give the same vmlinux. ---
+# --- kernel: vmlinux (x86_64) or arm64/Image from kernel/build.sh, kernel/version
+# and the config files only, so a change anywhere else never reruns the long
+# build. The script runs here as in kernel/build.sh's own container (kernel/ at
+# /k), so both builds give the same kernel. --platform linux/arm64 builds the
+# arm64 one, natively on an arm64 builder. The kernel lands in /k/pick under
+# the name its release asset has: vmlinux or Image-arm64. ---
 FROM kernel-builder AS kernel
+ARG TARGETARCH
 WORKDIR /k
 COPY kernel/version kernel/build.sh ./
 RUN ./build.sh --fetch && rm -f .build/linux-*.tar.xz
-COPY kernel/config-base kernel/docker.fragment kernel/make-vmlinux.sh ./
+COPY kernel/config-base kernel/config-base-arm64 kernel/docker.fragment kernel/base-drops-ok kernel/make-vmlinux.sh ./
 # Empty JOBS means every core; scripts/release/check-reproducible.sh varies it.
 ARG JOBS=
-RUN ./build.sh --in-builder && rm -rf /k/.build
+RUN if [ "$TARGETARCH" = arm64 ]; then arch=arm64 from=arm64/Image to=Image-arm64; else arch=x86_64 from=vmlinux to=vmlinux; fi \
+ && GUEST_ARCH=$arch ./build.sh --in-builder \
+ && mkdir /k/pick && cp "/k/out/$from" "/k/pick/$to" \
+ && rm -rf /k/.build
 
 # --- agent: the static guest agent and the system drive that holds it.
 # scripts/release/build-system-drive.sh builds the same stage for the dev
@@ -167,6 +173,9 @@ FROM golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0
 
 ARG DEBIAN_SNAPSHOT=20261001T000000Z
 ARG DEBIAN_FRONTEND=noninteractive
+# the architecture this stage builds for: --platform sets it, and the Go build,
+# the musl headers and the drive's name follow it
+ARG TARGETARCH
 # mksquashfs from a dated snapshot: the drive's bytes depend on its version.
 # check-valid-until=no: a snapshot's Release file expires after a week.
 # musl-tools and bzip2 from there too: they build busybox, with the
@@ -190,9 +199,10 @@ ARG JOBS=
 # the build runs in the source tree it unpacks, which no WORKDIR can name
 # before the download; the pipe feeds echo into `sha256sum -c`
 # hadolint ignore=DL3003,DL4006
-RUN m=/usr/include/x86_64-linux-musl \
+RUN triple=$(gcc -dumpmachine) \
+ && m=/usr/include/${triple%-gnu}-musl \
  && ln -s /usr/include/linux /usr/include/asm-generic /usr/include/mtd "$m/" \
- && ln -s /usr/include/x86_64-linux-gnu/asm "$m/asm" \
+ && ln -s "/usr/include/$triple/asm" "$m/asm" \
  && curl -fsSL --retry 3 -o /tmp/busybox.tar.bz2 "https://busybox.net/downloads/busybox-${BUSYBOX_VERSION}.tar.bz2" \
  && echo "${BUSYBOX_SHA256}  /tmp/busybox.tar.bz2" | sha256sum -c - \
  && tar -xjf /tmp/busybox.tar.bz2 -C /tmp \
@@ -210,7 +220,7 @@ RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY agent/ ./
 # -buildvcs=false and -trimpath keep git state and paths out of the binaries.
 RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags='-s -w' -o /out/imp-agent ./cmd/imp-agent
+    CGO_ENABLED=0 GOARCH="$TARGETARCH" go build -buildvcs=false -trimpath -ldflags='-s -w' -o /out/imp-agent ./cmd/imp-agent
 
 # The drive is mounted read-only as the root of the agent's world, so its
 # mountpoints must exist in it: /user takes the user disk. /bin holds
@@ -218,12 +228,13 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 # the same bytes for the same agent, so an upgrade that leaves the agent
 # alone keeps every snapshot valid.
 RUN d=$(mktemp -d) && chmod 755 "$d" \
+ && if [ "$TARGETARCH" = arm64 ]; then drive=imp-system-arm64.squashfs; else drive=imp-system.squashfs; fi \
  && mkdir -p "$d/dev" "$d/proc" "$d/sys" "$d/run" "$d/user" "$d/bin" \
  && cp /out/imp-agent "$d/imp-agent" \
  && cp /out/busybox/busybox "$d/bin/busybox" \
  && while read -r applet; do [ "$applet" = busybox ] || ln -s busybox "$d/bin/$applet"; done </out/busybox/applets \
  && rm -rf /out/busybox \
- && mksquashfs "$d" /out/imp-system.squashfs -all-root -noappend -quiet -no-progress -comp zstd \
+ && mksquashfs "$d" "/out/$drive" -all-root -noappend -quiet -no-progress -comp zstd \
       -no-xattrs -mkfs-time 0 -all-time 0 -processors 1 \
  && rm -rf "$d"
 
@@ -235,8 +246,8 @@ COPY --from=agent /out/ /
 # --- system-files: the guest kernel and the system drive, for `--output`
 # (scripts/release/check-reproducible.sh, release assets) and the release image ---
 FROM scratch AS system-files
-COPY --from=kernel /k/out/vmlinux /
-COPY --from=agent /out/imp-system.squashfs /
+COPY --from=kernel /k/pick/ /
+COPY --from=agent /out/*.squashfs /
 
 # --- compile: impd and the impz CLI as standalone binaries ---
 FROM bun AS compile

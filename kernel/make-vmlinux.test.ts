@@ -208,3 +208,116 @@ test('it refuses to run without the source, object and output folders', () => {
   expect(result.stderr.toString()).toEndWith(': $1: unbound variable\n');
   expect(formatStubCalls(readStubCalls(ctx.stubs))).toBe('');
 });
+
+test('it builds an uncompressed arm64 Image from config-base-arm64 for the arm64 architecture', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.kernel, 'config-base'), 'CONFIG_X86=y\n');
+  writeFileSync(join(ctx.kernel, 'config-base-arm64'), 'CONFIG_ARM64=y\n');
+  writeFileSync(join(ctx.kernel, 'docker.fragment'), 'CONFIG_VETH=y\n');
+  mkdirSync(ctx.obj);
+  writeFileSync(join(ctx.obj, '.config'), 'CONFIG_ARM64=y\nCONFIG_VETH=y\n');
+  mkdirSync(join(ctx.obj, 'arch', 'arm64', 'boot'), { recursive: true });
+  writeFileSync(join(ctx.obj, 'arch', 'arm64', 'boot', 'Image'), 'ARMd');
+
+  const result = Bun.spawnSync([ctx.script, ctx.source, ctx.obj, ctx.out, 'arm64'], {
+    env: { PATH: ctx.path, JOBS: '5' },
+  });
+
+  expect({
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+  }).toStrictEqual({ exitCode: 0, stdout: '', stderr: '' });
+
+  expect(formatStubCalls(readStubCalls(ctx.stubs)).split('\n')).toStrictEqual([
+    `merge_config -m -O ${ctx.obj} ${ctx.kernel}/config-base-arm64 ${ctx.kernel}/docker.fragment`,
+    `  KCONFIG_CONFIG=${ctx.obj}/.config PWD=${ctx.source}`,
+    `make O=${ctx.obj} olddefconfig`,
+    '  KBUILD_BUILD_TIMESTAMP=1970-01-01 00:00:00 UTC KBUILD_BUILD_USER=imp KBUILD_BUILD_HOST=imp KBUILD_BUILD_VERSION=1',
+    `make O=${ctx.obj} -j5 Image`,
+    '  KBUILD_BUILD_TIMESTAMP=1970-01-01 00:00:00 UTC KBUILD_BUILD_USER=imp KBUILD_BUILD_HOST=imp KBUILD_BUILD_VERSION=1',
+    '',
+  ]);
+
+  expect(readFileSync(join(ctx.out, 'arm64', 'Image'), 'utf8')).toBe('ARMd');
+
+  expect(readFileSync(join(ctx.out, 'arm64', 'config'), 'utf8')).toBe(
+    'CONFIG_ARM64=y\nCONFIG_VETH=y\n',
+  );
+
+  expect(existsSync(join(ctx.out, 'vmlinux'))).toBeFalse();
+});
+
+test('it names an architecture it does not know and builds nothing', () => {
+  const ctx = setupTest();
+
+  const result = Bun.spawnSync([ctx.script, ctx.source, ctx.obj, ctx.out, 'riscv64'], {
+    env: { PATH: ctx.path, JOBS: '5' },
+  });
+
+  expect({
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+  }).toStrictEqual({
+    exitCode: 2,
+    stdout: '',
+    stderr: 'make-vmlinux: unknown architecture riscv64, want x86_64 or arm64\n',
+  });
+
+  expect(formatStubCalls(readStubCalls(ctx.stubs))).toBe('');
+});
+
+test('it fails naming a base config symbol that olddefconfig dropped, before the long build', () => {
+  const ctx = setupTest();
+
+  writeFileSync(
+    join(ctx.kernel, 'config-base-arm64'),
+    'CONFIG_ARM64=y\nCONFIG_VIRTIO_MMIO=y\nCONFIG_RTC_DRV_PL031=y\n',
+  );
+
+  writeFileSync(join(ctx.kernel, 'docker.fragment'), 'CONFIG_VETH=y\n');
+  writeFileSync(join(ctx.kernel, 'base-drops-ok'), '# one tolerated\nRTC_DRV_*\n');
+  mkdirSync(ctx.obj);
+  writeFileSync(join(ctx.obj, '.config'), 'CONFIG_ARM64=y\nCONFIG_VETH=y\n');
+
+  const result = Bun.spawnSync([ctx.script, ctx.source, ctx.obj, ctx.out, 'arm64'], {
+    env: { PATH: ctx.path, JOBS: '5' },
+  });
+
+  expect({
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+  }).toStrictEqual({
+    exitCode: 1,
+    stdout: '',
+    stderr: 'make-vmlinux: CONFIG_VIRTIO_MMIO=y not in final config\n',
+  });
+
+  expect(formatStubCalls(readStubCalls(ctx.stubs)).split('\n')).toStrictEqual([
+    `merge_config -m -O ${ctx.obj} ${ctx.kernel}/config-base-arm64 ${ctx.kernel}/docker.fragment`,
+    `  KCONFIG_CONFIG=${ctx.obj}/.config PWD=${ctx.source}`,
+    `make O=${ctx.obj} olddefconfig`,
+    '  KBUILD_BUILD_TIMESTAMP=1970-01-01 00:00:00 UTC KBUILD_BUILD_USER=imp KBUILD_BUILD_HOST=imp KBUILD_BUILD_VERSION=1',
+    '',
+  ]);
+});
+
+test('it never tolerates a dropped fragment symbol, whatever base-drops-ok lists', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.kernel, 'config-base'), 'CONFIG_PRINTK=y\n');
+  writeFileSync(join(ctx.kernel, 'docker.fragment'), 'CONFIG_VETH=y\n');
+  writeFileSync(join(ctx.kernel, 'base-drops-ok'), 'VETH\n');
+  mkdirSync(ctx.obj);
+  writeFileSync(join(ctx.obj, '.config'), 'CONFIG_PRINTK=y\n');
+
+  const result = Bun.spawnSync([ctx.script, ctx.source, ctx.obj, ctx.out], {
+    env: { PATH: ctx.path, JOBS: '5' },
+  });
+
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toBe('make-vmlinux: CONFIG_VETH=y not in final config\n');
+});
