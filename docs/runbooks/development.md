@@ -476,15 +476,16 @@ system drive natively (`scripts/ci/build-arm64-guest.sh`, with the GitHub cache 
 base image, builds the user disk from it, and boots the Image under QEMU's `virt` machine with no
 acceleration (`scripts/ci/smoke-boot-arm64.sh`). When the runner's user can open `/dev/vhost-vsock`,
 directly or through passwordless `sudo`, the boot sends the agent the shutdown request and requires
-QEMU to exit with status 0. Without it, the boot requires the console to show the user disk mount
-and QEMU to exit with status 0 by itself, after the agent ends the guest, and never runs the
-shutdown request. Either way a kernel panic on the console fails the boot. The job summary shows
-which. The `system-files-arm64` job of `reproducible.yml`, which you start by hand, runs
-`scripts/release/check-reproducible.sh arm64` and compares three builds of the kernel and drive. To
-build and boot the arm64 guest by hand, see [Guest kernel](./kernel.md#boot-the-arm64-guest).
+QEMU to exit with status 0. Without that access, the boot never sends the shutdown request, and
+requires the console to show the user disk mount and QEMU to exit with status 0 by itself, after the
+agent ends the guest. The job summary shows which of the two ran. Either way, a kernel panic on the
+console fails the boot. The `system-files-arm64` job of `reproducible.yml`, which you start by hand,
+runs `scripts/release/check-reproducible.sh arm64` and compares three builds of the kernel and
+drive. To build and boot the arm64 guest by hand, see
+[Guest kernel](./kernel.md#boot-the-arm64-guest).
 
-`.github/workflows/reproducible.yml` runs `scripts/release/check-reproducible.sh` (the guest kernel
-and the system drive rebuild to the same bytes) for x86_64. It takes two cold kernel builds, so it
+`.github/workflows/reproducible.yml` runs `scripts/release/check-reproducible.sh` for x86_64 (the
+guest kernel and the system drive rebuild to the same bytes). It takes two cold kernel builds, so it
 runs by hand: `gh workflow run reproducible.yml`.
 
 ### The bench job

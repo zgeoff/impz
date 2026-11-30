@@ -87,18 +87,18 @@ scripts/ci/smoke-boot-arm64.sh kernel/out/arm64/Image /tmp/user.ext4 build/arm64
 Run `scripts/ci/smoke-boot-arm64.sh` to boot the Image once, on virtio-mmio devices with the PL011
 console. QEMU's `virt` machine hands the highest free transport to a device with no `bus=`, and the
 guest probes from the lowest, so the script pins the user disk to the first slot and the system
-drive to the second, as Firecracker attaches them: `/dev/vda` is the user disk and `/dev/vdb` the
-system drive. `-no-reboot` makes QEMU exit on the PSCI reset that ends the guest. The script writes
-the vsock probe's result to the job summary.
+drive to the second. Firecracker attaches them in the same order: `/dev/vda` is the user disk and
+`/dev/vdb` the system drive. `-no-reboot` makes QEMU exit on the PSCI reset that ends the guest. The
+script writes the vsock probe's result to the job summary.
 
 - When the user can open `/dev/vhost-vsock`, or gets access to it through passwordless `sudo`, the
-  guest gets a vsock device. The boot passes when the console shows `boot: ready on vsock port`, the
-  script sends the agent the shutdown request that impd sends, and QEMU exits by itself with status
-  0 after the agent logs `powering off`. When the user cannot open the device, the script grants
-  that user access with `setfacl` and puts the device's whole ACL back on exit.
-- Without it, the guest has no vsock device, so the script cannot send the shutdown request. The
-  boot passes when the console shows the agent's `boot: user disk mounted` and QEMU then exits by
-  itself with status 0, after the agent logs `powering off` or `fatal: vsock listen`. A guest that
-  stays up fails the boot at the timeout.
+  guest gets a vsock device. The script waits for the console to show `boot: ready on vsock port`,
+  sends the agent the shutdown request that impd sends, and passes the boot when QEMU exits by
+  itself with status 0 after the agent logs `powering off`. When the user cannot open the device,
+  the script grants that user access with `setfacl` and puts the device's whole ACL back on exit.
+- Without that access, the guest has no vsock device, so the script cannot send the shutdown
+  request. The boot passes when the console shows the agent's `boot: user disk mounted` and QEMU
+  then exits by itself with status 0, after the agent logs `powering off` or `fatal: vsock listen`.
+  A guest that stays up fails the boot at the timeout.
 - Either way, a kernel panic on the console fails the boot, even when `panic=1` turns it into a
   clean QEMU exit.
