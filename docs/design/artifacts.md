@@ -212,9 +212,9 @@ interface ArtifactRepository {
   and has no holder goes on the next retention pass.
 - Image re-add makes a new artifact and moves the image's name tag to it, so an image's ID changes
   on re-add. The CLI and the API address images by name.
-- Above the high-water mark, image eviction picks `image` artifacts with no holder, oldest
-  `lastUsedAt` first, until their summed sizes bring usage under the mark. It drops the picked
-  images' name tags in one transaction, and the retention reconciler removes them.
+- Above the high-water mark, image eviction drops the name tag of the `image` artifact with no
+  holder and the oldest `lastUsedAt`. After the retention reconciler removes it, eviction reads
+  usage again, and repeats until usage is under the mark.
 
 ### Fetch
 

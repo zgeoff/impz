@@ -2,12 +2,12 @@
 
 - **Status:** draft
 
-A move sends an imp from one host to another as a set of [artifacts](./artifacts.md): the sender
-publishes the set to its own store, and the receiver fetches it over signed requests. Only the
-sender records whether the imp moved, and the receiver waits for the sender's answer before it runs
-or drops its copy. An imp runs on at most one host at any time, and at least one host keeps its
-files until the other has committed. While the `peer` repository is behind its setting, a move sends
-the same files over the move stream, as [Decisions](#decisions) says.
+A move sends an imp from one host to another. The sender publishes the imp as a set of
+[artifacts](./artifacts.md) to its own store, and the receiver fetches it over signed requests.
+While the `peer` repository is behind its setting, the move stream carries the same files in place
+of the set, as [Decisions](#decisions) says. Only the sender records whether the imp moved, and the
+receiver waits for the sender's answer before it runs or drops its copy. An imp runs on at most one
+host at any time, and at least one host keeps its files until the other has committed.
 
 ## Shape
 
@@ -16,7 +16,7 @@ sequenceDiagram
   participant S as sender
   participant R as receiver
   S->>S: stop imp, state moving, publish set
-  R->>S: fetch set (signed)
+  R->>S: fetch set, or the move stream (signed)
   R->>R: write imp as arriving
   R->>S: accept (signed)
   S->>S: record moved

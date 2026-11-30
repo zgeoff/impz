@@ -9,7 +9,9 @@ Every guest cold-booted after this change sees the same inside IPv4 address, gat
 Linux a fixed IPv6 ULA. On Linux each imp runs in its own network namespace, which translates the
 inside address to the slot's outside address. impd, the host's egress rules and the broker see only
 outside addresses. Only the imp's own namespace sees the inside address, and it checks that the
-guest sends from it. On macOS, `imp-net` does both.
+guest sends from it, except for the IPv6 neighbour discovery that the
+[guest network](../design/guest-network.md#inside-the-namespace) design allows. On macOS, `imp-net`
+does both.
 
 ## Why
 
