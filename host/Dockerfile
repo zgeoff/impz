@@ -201,6 +201,8 @@ RUN rm -f /etc/apt/sources.list.d/debian.sources \
 # SOURCE_DATE_EPOCH and no config timestamp keep the build date out of the
 # binary. Before the agent's sources, so a change to them never rebuilds it;
 # a new Go image does, with its gcc, and changes the binary's bytes.
+# busybox 1.37's SHA hardware paths are x86-only, and fail to compile
+# elsewhere, so an arm64 build turns them off.
 ARG BUSYBOX_VERSION=1.37.0
 ARG BUSYBOX_SHA256=3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4
 COPY host/busybox.config /tmp/busybox.config
@@ -217,6 +219,7 @@ RUN triple=$(gcc -dumpmachine) \
  && tar -xjf /tmp/busybox.tar.bz2 -C /tmp \
  && cd "/tmp/busybox-${BUSYBOX_VERSION}" \
  && cp /tmp/busybox.config .config \
+ && { [ "$(uname -m)" = x86_64 ] || sed -i -E 's/^CONFIG_(SHA1|SHA256)_HWACCEL=y$/# CONFIG_\1_HWACCEL is not set/' .config; } \
  && SOURCE_DATE_EPOCH=0 KCONFIG_NOTIMESTAMP=1 make CC=musl-gcc -j"${JOBS:-$(nproc)}" busybox \
  && mkdir -p /out/busybox \
  && install -m 0755 busybox /out/busybox/busybox \
