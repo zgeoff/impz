@@ -357,6 +357,7 @@ ip link set up0 up
 ip addr add 192.0.2.2/24 dev up0
 ip route add default via 192.0.2.1
 IMP_HOST_TCP_PORTS=9418 bash "$SETUP_NET" >/dev/null
+echo "rules after the first run: $({ iptables-save; ip6tables-save; } | grep -c imp-host-tcp)"
 IMP_HOST_TCP_PORTS= bash "$SETUP_NET" >/dev/null
 { iptables-save; ip6tables-save; } | grep -v '^#'
 `,
@@ -370,7 +371,7 @@ IMP_HOST_TCP_PORTS= bash "$SETUP_NET" >/dev/null
     });
 
     expect(run).toStrictEqual({
-      stdout: readFileSync(join(import.meta.dir, 'setup-net.default-rules.txt'), 'utf8'),
+      stdout: `rules after the first run: 4\n${readFileSync(join(import.meta.dir, 'setup-net.default-rules.txt'), 'utf8')}`,
       stderr: '',
       exitCode: 0,
     });
