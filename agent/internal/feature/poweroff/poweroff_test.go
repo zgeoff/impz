@@ -28,3 +28,27 @@ func TestRebootCommandRefusesAnArchitectureNoGuestRunsOn(t *testing.T) {
 
 	assert.Check(t, !ok)
 }
+
+func TestRebootCallsTheSyscallWithRestartOnEachArchitecture(t *testing.T) {
+	for _, goarch := range []string{"amd64", "arm64"} {
+		var commands []int
+
+		reboot(goarch, func(command int) error {
+			commands = append(commands, command)
+			return nil
+		})
+
+		assert.DeepEqual(t, commands, []int{unix.LINUX_REBOOT_CMD_RESTART})
+	}
+}
+
+func TestRebootRestartsAnUnknownArchitecture(t *testing.T) {
+	var commands []int
+
+	reboot("riscv64", func(command int) error {
+		commands = append(commands, command)
+		return nil
+	})
+
+	assert.DeepEqual(t, commands, []int{unix.LINUX_REBOOT_CMD_RESTART})
+}

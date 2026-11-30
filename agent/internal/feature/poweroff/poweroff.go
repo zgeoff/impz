@@ -58,15 +58,20 @@ func rebootCommand(goarch string) (int, bool) {
 
 // Reboot ends the guest, on the architecture the agent was built for.
 func Reboot() {
-	command, ok := rebootCommand(runtime.GOARCH)
+	reboot(runtime.GOARCH, unix.Reboot)
+	select {}
+}
+
+// reboot passes the call the reboot command for goarch.
+func reboot(goarch string, call func(command int) error) {
+	command, ok := rebootCommand(goarch)
 	if !ok {
-		log.Printf("reboot: no command for %s", runtime.GOARCH)
+		log.Printf("reboot: no command for %s", goarch)
 		command = unix.LINUX_REBOOT_CMD_RESTART
 	}
-	if err := unix.Reboot(command); err != nil {
+	if err := call(command); err != nil {
 		log.Printf("reboot: %v", err)
 	}
-	select {}
 }
 
 // Kernel threads and zombies have an empty cmdline.

@@ -409,6 +409,48 @@ test('it names a base setting that base-drops-ok only matches as a prefix', () =
   });
 });
 
+test('it accepts a base setting that the last line of an unterminated base-drops-ok names', () => {
+  const ctx = setupTest();
+
+  writeFileSync(
+    join(ctx.kernel, 'base-drops-ok'),
+    'GCC_VERSION  # toolchain\nSTACK_VALIDATION  # arm64 tree',
+  );
+
+  writeFileSync(join(ctx.kernel, 'config-base'), 'CONFIG_PRINTK=y\nCONFIG_STACK_VALIDATION=y\n');
+  writeFileSync(join(ctx.kernel, 'docker.fragment'), 'CONFIG_VETH=y\n');
+  mkdirSync(ctx.obj);
+  writeFileSync(join(ctx.obj, '.config'), 'CONFIG_PRINTK=y\nCONFIG_VETH=y\n');
+  writeFileSync(join(ctx.obj, 'vmlinux'), 'ELF');
+
+  const result = Bun.spawnSync([ctx.script, ctx.source, ctx.obj, ctx.out], {
+    env: { PATH: ctx.path, JOBS: '5' },
+  });
+
+  expect({ exitCode: result.exitCode, stderr: result.stderr.toString() }).toStrictEqual({
+    exitCode: 0,
+    stderr: '',
+  });
+});
+
+test('it names a dropped setting on the last line of an unterminated base config', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.kernel, 'config-base'), 'CONFIG_PRINTK=y\nCONFIG_LAST=y');
+  writeFileSync(join(ctx.kernel, 'docker.fragment'), 'CONFIG_VETH=y');
+  mkdirSync(ctx.obj);
+  writeFileSync(join(ctx.obj, '.config'), 'CONFIG_PRINTK=y\nCONFIG_VETH=y\n');
+
+  const result = Bun.spawnSync([ctx.script, ctx.source, ctx.obj, ctx.out], {
+    env: { PATH: ctx.path, JOBS: '5' },
+  });
+
+  expect({ exitCode: result.exitCode, stderr: result.stderr.toString() }).toStrictEqual({
+    exitCode: 1,
+    stderr: 'make-vmlinux: CONFIG_LAST=y not in final config\n',
+  });
+});
+
 test('it reads a base-drops-ok that lists exact symbols, each with its reason, and none from docker.fragment', () => {
   const allowlist = readFileSync(new URL('base-drops-ok', import.meta.url).pathname, 'utf8');
   const fragment = readFileSync(new URL('docker.fragment', import.meta.url).pathname, 'utf8');
@@ -425,4 +467,21 @@ test('it reads a base-drops-ok that lists exact symbols, each with its reason, a
   expect(
     entries.map((line) => line.split(/\s/u)[0]).filter((symbol) => fragmentSymbols.has(symbol)),
   ).toStrictEqual([]);
+});
+
+test('it finds every file it reads beside itself in the kernel stage of the host image', () => {
+  const dockerfile = readFileSync(new URL('../host/Dockerfile', import.meta.url).pathname, 'utf8');
+
+  const copies = dockerfile
+    .split('\n')
+    .filter((line) => line.startsWith('COPY kernel/config-base '))
+    .flatMap((line) => line.split(' ').slice(1, -1));
+
+  expect(copies).toIncludeAllMembers([
+    'kernel/config-base',
+    'kernel/config-base-arm64',
+    'kernel/base-drops-ok',
+    'kernel/docker.fragment',
+    'kernel/make-vmlinux.sh',
+  ]);
 });

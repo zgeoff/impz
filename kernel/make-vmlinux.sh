@@ -67,7 +67,7 @@ make O="$obj" olddefconfig
 # fragment has no such list.
 declare -A drops_ok=()
 if [ -f "$here/base-drops-ok" ]; then
-  while IFS= read -r line; do
+  while IFS= read -r line || [ -n "$line" ]; do
     line=${line%%#*}
     line=${line//[[:space:]]/}
     if [ -n "$line" ]; then
@@ -82,7 +82,7 @@ missing=0
 # the file's symbols, and 0 when none may drop.
 check_settings() {
   local file=$1 overrides=$2 allow=$3 line symbol
-  while IFS= read -r line; do
+  while IFS= read -r line || [ -n "$line" ]; do
     if [[ "$line" =~ ^(CONFIG_[A-Za-z0-9_]+)=.*$ ]]; then
       symbol=${BASH_REMATCH[1]}
     elif [[ "$line" =~ ^\#\ (CONFIG_[A-Za-z0-9_]+)\ is\ not\ set$ ]]; then

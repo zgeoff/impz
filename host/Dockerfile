@@ -167,7 +167,7 @@ ARG TARGETARCH
 WORKDIR /k
 COPY kernel/version kernel/build.sh ./
 RUN ./build.sh --fetch && rm -f .build/linux-*.tar.xz
-COPY kernel/config-base kernel/config-base-arm64 kernel/docker.fragment kernel/make-vmlinux.sh ./
+COPY kernel/config-base kernel/config-base-arm64 kernel/base-drops-ok kernel/docker.fragment kernel/make-vmlinux.sh ./
 # Empty JOBS means every core; scripts/release/check-reproducible.sh varies it.
 ARG JOBS=
 RUN if [ "$TARGETARCH" = arm64 ]; then arch=arm64 from=arm64/Image to=Image-arm64; else arch=x86_64 from=vmlinux to=vmlinux; fi \

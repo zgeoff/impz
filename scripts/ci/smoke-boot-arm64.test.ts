@@ -24,12 +24,15 @@ function setupTest() {
   createStubBin(stubs, 'bun');
   createStubBin(stubs, 'socat', { script: `#!/bin/bash\ncat > /dev/null\ntouch '${flag}'\n` });
 
+  const settleEnv = { SMOKE_SETTLE_S: '1' };
+
   const runWith = (args: string[], env: Record<string, string>) =>
     Bun.spawnSync([script, ...args], {
       env: {
         PATH: `${stubs}:${process.env['PATH'] ?? ''}`,
         GITHUB_STEP_SUMMARY: summary,
         VHOST_VSOCK_DEVICE: join(directory, 'no-such-device'),
+        ...settleEnv,
         ...env,
       },
     });
@@ -177,7 +180,7 @@ test('it fails when QEMU exits with status 0 without the agent reporting why it 
   expect(result.exitCode).toBe(1);
 
   expect(readFileSync(ctx.summary, 'utf8')).toContain(
-    "FAIL: QEMU exited, but the console never showed 'fatal: vsock listen'",
+    "FAIL: QEMU exited, but the console never showed 'powering off|fatal: vsock listen'",
   );
 });
 
@@ -209,12 +212,70 @@ test('it fails when the console shows no mount within the timeout', () => {
   );
 });
 
-test('it fails when QEMU keeps running after the boot marker', () => {
+test('it passes on a runner with no vsock device when the guest stays up after the mount, and stops QEMU', () => {
   const ctx = setupTest();
 
-  ctx.stubQemu([ctx.ext4Line, 'sleep 30'].join('\n'));
+  ctx.stubQemu([ctx.ext4Line, 'echo "boot: ready on vsock port 1024"', 'sleep 30'].join('\n'));
 
-  const result = ctx.runScript({ SMOKE_BOOT_TIMEOUT_S: '2' });
+  const result = ctx.runScript({});
+
+  expect(result.exitCode).toBe(0);
+
+  expect(readFileSync(ctx.summary, 'utf8')).toContain(
+    'ok: the guest stayed up 1 s after the mount with no panic; QEMU stopped',
+  );
+});
+
+test('it fails on a runner with no vsock device when the guest panics after the mount and stays up', () => {
+  const ctx = setupTest();
+
+  ctx.stubQemu(
+    [ctx.ext4Line, 'echo "Kernel panic - not syncing: Attempted to kill init!"', 'sleep 30'].join(
+      '\n',
+    ),
+  );
+
+  const result = ctx.runScript({});
+
+  expect(result.exitCode).toBe(1);
+  expect(readFileSync(ctx.summary, 'utf8')).toContain('FAIL: the console shows a kernel panic');
+});
+
+test('it fails when a panic after the mount ends QEMU with status 0', () => {
+  const ctx = setupTest();
+
+  ctx.stubQemu([ctx.ext4Line, ctx.fatalLine, 'echo "Attempted to kill init!"'].join('\n'));
+
+  const result = ctx.runScript({});
+
+  expect(result.exitCode).toBe(1);
+  expect(readFileSync(ctx.summary, 'utf8')).toContain('FAIL: the console shows a kernel panic');
+});
+
+test('it fails when a panic follows the shutdown request and QEMU exits with status 0', () => {
+  const ctx = setupTest();
+
+  ctx.stubQemu(
+    [
+      'echo "boot: ready on vsock port 1024"',
+      `until [ -e '${ctx.flag}' ]; do sleep 0.1; done`,
+      'echo "powering off"',
+      'echo "Kernel panic - not syncing: Attempted to kill init!"',
+    ].join('\n'),
+  );
+
+  const result = ctx.runScript({ VHOST_VSOCK_DEVICE: '/dev/null' });
+
+  expect(result.exitCode).toBe(1);
+  expect(readFileSync(ctx.summary, 'utf8')).toContain('FAIL: the console shows a kernel panic');
+});
+
+test('it fails when QEMU keeps running after the shutdown request', () => {
+  const ctx = setupTest();
+
+  ctx.stubQemu(['echo "boot: ready on vsock port 1024"', 'sleep 30'].join('\n'));
+
+  const result = ctx.runScript({ VHOST_VSOCK_DEVICE: '/dev/null', SMOKE_BOOT_TIMEOUT_S: '2' });
 
   expect(result.exitCode).toBe(1);
 
@@ -238,8 +299,34 @@ test.skipIf(process.getuid?.() === 0)(
 
     expect(ctx.readCalls('sudo').map((call) => call.argv)).toStrictEqual([
       ['-n', 'modprobe', 'vhost_vsock'],
+      ['-n', 'getfacl', '-c', '-p', '/dev/mem'],
       ['-n', 'setfacl', '-m', `u:${user}:rw`, '/dev/mem'],
       ['-n', 'setfacl', '-x', `u:${user}`, '/dev/mem'],
+    ]);
+  },
+);
+
+test.skipIf(process.getuid?.() === 0)(
+  'it puts back the read-only entry this user had on a vsock device',
+  () => {
+    const ctx = setupTest();
+    const user = userInfo().username;
+
+    createStubBin(ctx.stubs, 'sudo', {
+      script: `#!/bin/bash\nif [ "$2" = getfacl ]; then echo 'user:${user}:r--'; fi\n`,
+    });
+
+    ctx.stubQemu([ctx.ext4Line, ctx.fatalLine].join('\n'));
+
+    const result = ctx.runScript({ VHOST_VSOCK_DEVICE: '/dev/mem' });
+
+    expect(result.exitCode).toBe(0);
+
+    expect(ctx.readCalls('sudo').map((call) => call.argv)).toStrictEqual([
+      ['-n', 'modprobe', 'vhost_vsock'],
+      ['-n', 'getfacl', '-c', '-p', '/dev/mem'],
+      ['-n', 'setfacl', '-m', `u:${user}:rw`, '/dev/mem'],
+      ['-n', 'setfacl', '-m', `u:${user}:r--`, '/dev/mem'],
     ]);
   },
 );
