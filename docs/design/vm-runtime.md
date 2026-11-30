@@ -8,7 +8,7 @@ hypervisor shares, written once: the restore path, the fallback to a fresh boot 
 use its memory, and adopting running VMs after an impd restart. Each hypervisor is a `VmBackend`
 adapter: Firecracker on Linux, and `vz` on macOS. A feature that only some hypervisors have, such as
 memory hotplug, is a field that is `null` where it's missing. The work lands in four
-[parts](#parts), and only the second changes behaviour.
+[parts](#parts); parts 2 and 4 change behaviour, and parts 1 and 3 don't.
 
 ## Shape
 
@@ -64,7 +64,7 @@ interface VmRuntime {
 
 interface VmHandle {
   readonly vmm: Vmm; // 'firecracker' | 'vz'
-  readonly vmId: string; // minted before launch, never reused; callers compare it and read nothing else
+  readonly vmId: string; // minted once per launch, or once when impd adopts a VM an older impd started; never reused
 }
 
 interface AgentDial {
@@ -137,7 +137,8 @@ type UnusableMemory =
 // vm/runtime. The steps the lifecycle operations run, from part 2. Each takes and returns JSON.
 // Each comment gives the step's onRestart rule in @impz/durable: rerun runs the step again,
 // fail ends the operation and runs its undo, and unknown runs `inspect` and lets its answer decide.
-// Only the lifecycle operations call these; an import zone keeps every other caller out.
+// The lifecycle operations live in vm/runtime and are the only callers; an import zone keeps
+// VmSteps inside vm/runtime.
 interface VmSteps {
   readonly launch: (plan: LaunchPlan) => Promise<void>; // plan carries the vmId; unknown
   readonly inspect: (handle: VmHandle) => Promise<VmPhase>; // a pure read
@@ -234,8 +235,8 @@ guest.
 
 - A wake, a boot template restore, a pool claim and a fork restore all run the same steps: `launch`,
   `loadMemory`, `resume`, `waitForGuest`, then `claimGuest` when the restore takes a new identity.
-- `bootVm`, `wakeVm` and `sleepVm` are built from `VmSteps` in their fixed order. No other code
-  calls the backend.
+- `bootVm`, `wakeVm` and `sleepVm` are built from `VmSteps` in their fixed order. No code outside
+  `vm/runtime` calls the backend.
 - A restore that takes a new identity gets a lease in `claiming`, which admits only the agent's
   vsock. `claimGuest` reidentifies the guest, checks that the boot ID changed, and then opens the
   lease. Broker credentials in the guest's memory name the source lease, so they fail.

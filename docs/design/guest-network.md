@@ -4,11 +4,12 @@
 - **Decision records:** [0001](../decisions/0001-every-guest-sees-the-same-address.md)
 
 Every guest cold-booted with this design sees the same inside address, so a saved VM wakes in any
-slot with no change to its network settings. On Linux each imp gets its own network namespace, after
-the [migration](#existing-imps), which translates the inside address to the slot's outside address,
-the guest address each slot has today. impd, the broker, private networks and nftables see only
-outside addresses, so they keep their rules. A slot lease names which imp holds a slot, and every
-service that keeps state for a guest keys it by the lease and drains it before the slot is reused.
+slot with no change to its network settings. On Linux each imp gets its own network namespace, from
+its first boot or wake with namespaces on, as [Existing imps](#existing-imps) says, which translates
+the inside address to the slot's outside address, the guest address each slot has today. impd, the
+broker, private networks and nftables see only outside addresses, so they keep their rules. A slot
+lease names which imp holds a slot, and every service that keeps state for a guest keys it by the
+lease and drains it before the slot is reused.
 
 ## Shape
 
@@ -204,7 +205,8 @@ carries it in the imp's row.
 ### Speed
 
 - `setupSlot` runs at create, at a restore, a fork or a pool claim into a new slot, at a move's
-  receive, and at the one migration wake. It never runs on any other wake.
+  receive, at the one migration wake, and at the first cold boot of an imp that holds a `host-tap`
+  lease, which releases that lease first. It never runs on any other wake.
 
 ## Decisions
 

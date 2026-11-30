@@ -5,9 +5,11 @@
 Images, templates and checkpoints become one record, the artifact, and sleep snapshots and boot
 templates join once the vm runtime moves memory onto artifacts. An artifact gets a stable ID when it
 is created, and a background seal records its content digest after, so a checkpoint takes no longer
-than it does now. One table of references decides what impd keeps, and nothing with a tag or a
-holder is ever removed. [Moves](./moves.md) and the fleet's image sharing publish a set of artifacts
-in the OCI layout to a peer or a registry. Backups stay on restic.
+than it does now. One table of tags and holders decides what impd keeps: impd removes an artifact
+only once its last tag and holder are gone, and dropping them is an explicit step, such as an
+eviction or a destroy. The fleet's image sharing, and [moves](./moves.md) once the `peer` repository
+passes its upload test, publish a set of artifacts in the OCI layout to a peer or a registry.
+Backups stay on restic.
 
 ## Shape
 

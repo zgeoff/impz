@@ -3,9 +3,9 @@
 - **Status:** draft
 
 The RAM governor, the resource sampler, the idle loop, sleep and host info read RAM, CPU and load
-through one `HostResources` interface, with a Linux and a macOS implementation. Every reader takes a
-`VmHandle` in place of a pid and an API socket. A reader that only Linux has, such as KSM or huge
-pages, is a field that is `null` on macOS, and a figure inside a shared shape, such as
+through one `HostResources` interface, with a Linux and a macOS implementation. Every reader of one
+VM takes a `VmHandle` in place of a pid and an API socket. A reader that only Linux has, such as KSM
+or huge pages, is a field that is `null` on macOS, and a figure inside a shared shape, such as
 `VmRam.hugetlbMib`, is 0. The governor keeps its logic, and adds the macOS rules in the constraints,
 which stand in for the memory cgroup that macOS lacks.
 

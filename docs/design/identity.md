@@ -89,7 +89,8 @@ interface PrincipalId {
   readonly sub: string; // `token:<id>`, `ssh:<fingerprint>`, `tailnet:<login>`, `grant:<id>`, `imp:<id>`
 }
 
-// Every listed dimension must match; an absent one matches all.
+// Every listed dimension must match; an absent one matches all, except that `names` with no
+// `projects` matches only imps with no project.
 interface Selector {
   readonly projects?: readonly (string | '-')[]; // '-' is no project
   readonly owners?: readonly PrincipalId[];
@@ -183,7 +184,8 @@ declare function decide(request: AccessRequest): Decision;
 - A grant matches an imp when its scope ranks at or above the request's, and its `on` matches that
   imp. A request is allowed when every imp the target names is matched by some grant, and `by` is
   the grant that matched the first imp.
-- `'all'` matches every target. `host` and `any` targets match only `'all'`.
+- `'all'` matches every imp, image and grant target. `host` and `any` targets match only `'all'`. A
+  `move` target ignores grants and takes the checks below.
 - For `imps` with `becomes`, a grant must match both the imp and what it becomes, so a caller can't
   relabel an imp out of reach of its own grants or into another's.
 - A fork checks its source as an `imps` target and its new imp as a `create` target, both at the
@@ -223,7 +225,7 @@ declare function decide(request: AccessRequest): Decision;
 
 - A caller mints a grant only when one of its own grants covers it. Grant A covers grant B when A's
   scope ranks at or above B's, and A's `on` is `'all'`, or every dimension A lists, B lists with a
-  subset of A's values. A `names` grant covers only a `names` grant with the same globs.
+  subset of A's values. For `names`, B's globs must each appear, as written, among A's globs.
 - Only an `imp` principal holds a `self` grant.
 - `tokens.create` takes `grants`, or the old `scope` and `imps`, never both. `tokens.list` and
   whoami return `grants`, and the old fields too until the next major version.

@@ -112,4 +112,5 @@ GET /version        → {"helper":"7.13.0","macos":"15.2 (24C101)","framework":"
 ## Open questions
 
 - **Does a Linux guest survive a save and a restore under Virtualization.framework, with no private
-  entitlement?** The spike settles it. Until then, no work starts beyond the spike.
+  entitlement?** The spike settles it. Until then, no work on the `vz` backend, `imp-net` or the
+  APFS backend starts beyond the spike.

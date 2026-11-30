@@ -130,18 +130,19 @@ A dial to a guest uses its own connection on `net/dial.sock`: impd writes one JS
   UDP mappings and peer pairs that left a network.
 - `imp-net` outlives impd. impd starts it detached and reconnects after a restart.
 - When `imp-net` exits, every guest's open connections break, because `imp-net` held their host
-  sockets. impd restarts it, sends `sync`, `slot.bind` for each lease, then `apply`, and every lease
-  is refused until then. Until check 6 of the spike shows that a running VM's NIC takes a new
-  socketpair, impd restarts each running VM instead of binding it.
+  sockets. impd restarts it and sends `sync`, and every lease is refused until the next `apply`.
+  When check 6 of the spike shows that a running VM's NIC takes a new socketpair, impd sends
+  `slot.bind` for each running lease, then `apply`. Until then, impd restarts each running VM, which
+  binds a new socketpair as it boots.
 - On macOS, `requirePolicy` refuses to boot or wake a `public`, `box` or `none` imp while `imp-net`
   isn't running.
 
 ## Decisions
 
 - **Guest traffic goes through a user-space forwarder on the file-handle attachment.** It is the one
-  attachment that hands impd every frame with no restricted entitlement. The bridged attachment
-  needs the restricted `com.apple.vm.networking` entitlement. The NAT attachment gives impd no
-  per-VM hook, and Apple's developer support has said that pf is not an API.
+  attachment that hands a process outside the VM every frame, with no restricted entitlement. The
+  bridged attachment needs the restricted `com.apple.vm.networking` entitlement. The NAT attachment
+  gives impd no per-VM hook, and Apple's developer support has said that pf is not an API.
 - **Each lease's frames travel on a socketpair with no path.** Only the process `imp-net` handed the
   end to can send on it.
 - **`imp-net` keeps its last ruleset while impd is down.** Guests keep their network through an impd

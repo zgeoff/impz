@@ -57,7 +57,8 @@ flowchart LR
 
 ## Out of scope
 
-- IPv6 guests and `impz expose` on macOS. `GuestNetwork.traits` reports both as false.
+- IPv6 and `impz expose` on macOS. `GuestNetwork.traits` reports both as false, and a guest link's
+  `ip6` is `null` there.
 - Boot templates, memory hotplug and huge pages on macOS. Their fields are `null` on `vz`.
 - impd's installer and service files on macOS. The spike settles which entitlements the helper's
   signature needs.
