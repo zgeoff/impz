@@ -8,7 +8,8 @@
 #
 # GUEST_ARCH=arm64 builds the arm64 guest instead: kernel/out/arm64/Image and
 # kernel/out/arm64/config, in a linux/arm64 container (native on an arm64
-# host, emulated elsewhere). GUEST_ARCH is x86_64 by default.
+# host, emulated elsewhere). GUEST_ARCH is x86_64 by default, in a linux/amd64
+# container.
 #
 # The build runs as the calling user in the kernel-builder stage of
 # host/Dockerfile, the same pinned toolchain the host image build uses; that
@@ -37,7 +38,7 @@ JOBS="${JOBS:-$(nproc)}"
 GUEST_ARCH=${GUEST_ARCH:-x86_64}
 BUILDER_IMAGE="imp-kernel-builder:dev"
 case "$GUEST_ARCH" in
-  x86_64) platform=() built=vmlinux objdir=obj ;;
+  x86_64) platform=(--platform linux/amd64) built=vmlinux objdir=obj ;;
   arm64) platform=(--platform linux/arm64) built=arm64/Image objdir=obj-arm64 BUILDER_IMAGE="imp-kernel-builder:dev-arm64" ;;
   *)
     echo "kernel/build.sh: GUEST_ARCH is $GUEST_ARCH, want x86_64 or arm64" >&2

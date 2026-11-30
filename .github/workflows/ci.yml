@@ -977,87 +977,92 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: bun run --silent ci:require-gate
 
-  # The arm64 guest, built natively and booted: the kernel, the agent, busybox,
-  # the system drive and the base image, then the kernel and the drive
-  # reproduced, then the Image booted under QEMU's virt machine with no
-  # acceleration (docs/design/macos/arm64-guest.md). A pull request that
-  # changes none of the paths below skips every step but the first two, and
-  # the job still passes: the broad `changes` list would run two cold kernel
-  # builds on nearly every pull request. The `arm64` job below is the required
-  # check.
-  arm64-guest:
+  # The arm64 guest, built natively on an arm64 runner: the kernel, the agent,
+  # busybox and the system drive, built once and passed on as an artifact to
+  # the boot job (docs/design/macos/arm64-guest.md). PRs read the caches main
+  # writes; their own writes would only crowd the repo's cache quota. The
+  # reproducibility check runs apart, in arm64-reproducible.yml: it builds the
+  # kernel twice more from cold, and would take the job past its timeout.
+  arm64-build:
     concurrency:
-      group: ci-${{ github.ref }}-arm64-guest
+      group: ci-${{ github.ref }}-arm64-build
       cancel-in-progress: true
-    name: arm64 (build and boot)
+    needs: [changes]
+    if: ${{ !cancelled() && needs.changes.outputs.changed != 'false' }}
     runs-on: ubuntu-24.04-arm
     permissions:
       contents: read
-    # a cache miss rebuilds the kernel three times over: about 15 minutes
-    # each on 4 cores, twice of them in the reproducibility check
-    timeout-minutes: 75
-    env:
-      BASE_IMAGE: imp-base-arm64-ci
-      USER_DISK_IMAGE: imp-base-arm64-ci:ci
+    # a cache miss rebuilds the guest kernel, about 15 minutes on 4 cores
+    timeout-minutes: 25
     steps:
-      # two commits, so the paths filter has the pull request's merge commit
-      # and its base
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          fetch-depth: 2
-
-      # everything the steps below read: the Dockerfile's agent, kernel and
-      # busybox stages, the base image, and the scripts that run here
-      - name: Check what the pull request changes
-        id: paths
-        uses: ./.github/actions/paths-changed
-        with:
-          paths: |
-            agent/**
-            proto/**
-            kernel/**
-            images/base/**
-            host/Dockerfile
-            host/busybox.config
-            .dockerignore
-            .bun-version
-            scripts/ci/build-arm64-guest.sh
-            scripts/ci/build-arm64-user-disk.sh
-            scripts/ci/smoke-boot-arm64.sh
-            scripts/release/build-base-image.ts
-            scripts/release/check-base-image.sh
-            scripts/release/check-reproducible.sh
-            scripts/release/parse-guest-arch.ts
-            scripts/release/types.ts
-            scripts/lib/get-step-env.ts
-            .github/workflows/ci.yml
 
       - name: Setup Buildx
-        if: steps.paths.outputs.changed != 'false'
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # type=gha cache needs the runtime token and URL in the environment,
       # which only actions get by default
       - name: Expose GitHub runtime
-        if: steps.paths.outputs.changed != 'false'
         uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
 
-      - name: Setup Bun
-        if: steps.paths.outputs.changed != 'false'
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-
       - name: Build the kernel, agent, busybox and system drive
-        if: steps.paths.outputs.changed != 'false'
         env:
           WRITE_CACHE: ${{ github.event_name == 'push' }}
         run: scripts/ci/build-arm64-guest.sh
 
+      - name: Upload the arm64 guest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arm64-guest
+          path: .cache/arm64/
+          if-no-files-found: error
+          retention-days: 1
+
+  # The base image and the user disk built from it, then the Image booted
+  # under QEMU's virt machine with no acceleration. The boot also probes
+  # /dev/vhost-vsock and writes the result to the job summary.
+  arm64-boot:
+    concurrency:
+      group: ci-${{ github.ref }}-arm64-boot
+      cancel-in-progress: true
+    needs: [changes, arm64-build]
+    if:
+      ${{ !cancelled() && needs.changes.outputs.changed != 'false' && needs.arm64-build.result ==
+      'success' }}
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    env:
+      BASE_IMAGE: imp-base-arm64-ci
+      USER_DISK_IMAGE: imp-base-arm64-ci:ci
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Download the arm64 guest
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arm64-guest
+          path: .cache/arm64/
+
       - name: Build the base image
-        if: steps.paths.outputs.changed != 'false'
         env:
           PUSH_TAG: ci
           VERSION: ci
@@ -1065,39 +1070,28 @@ jobs:
         run: bun scripts/release/build-base-image.ts arm64
 
       - name: Check the base image
-        if: steps.paths.outputs.changed != 'false'
         run: scripts/release/check-base-image.sh "$USER_DISK_IMAGE" arm64
 
       - name: Build the user disk
-        if: steps.paths.outputs.changed != 'false'
         run: scripts/ci/build-arm64-user-disk.sh "$USER_DISK_IMAGE" .cache/arm64/user.ext4
 
       - name: Update the package lists
-        if: steps.paths.outputs.changed != 'false'
         run: sudo apt-get update
 
-      - name: Install QEMU
-        if: steps.paths.outputs.changed != 'false'
-        run: sudo apt-get install -y --no-install-recommends qemu-system-arm
+      - name: Install QEMU and socat
+        run: sudo apt-get install -y --no-install-recommends qemu-system-arm socat
 
-      # also probes /dev/vhost-vsock and writes the result to the job summary
       - name: Boot the guest under QEMU
-        if: steps.paths.outputs.changed != 'false'
         env:
-          SMOKE_BOOT_TIMEOUT_S: 900
+          SMOKE_BOOT_TIMEOUT_S: 300
         run: >-
           scripts/ci/smoke-boot-arm64.sh .cache/arm64/Image-arm64 .cache/arm64/user.ext4
           .cache/arm64/imp-system-arm64.squashfs
 
-      # last: two more cold kernel builds
-      - name: Check the kernel and the drive rebuild to the same bytes
-        if: steps.paths.outputs.changed != 'false'
-        run: scripts/release/check-reproducible.sh arm64
-
-  # The required check: the arm64 job passed. It runs whatever the job did, so a
-  # job that failed, was cancelled or was skipped fails it, and never passes as
-  # a skip. A pull request outside the job's paths passes it, since the job
-  # itself passes with its steps skipped. A cancelled job passes it only when a
+  # The required check: the arm64 build and boot passed. It runs whatever they
+  # did, so a job that failed, was cancelled or was skipped fails it, and never
+  # passes as a skip. The one skip it passes is both jobs', on a pull request
+  # that changes none of their paths. A cancelled job passes it only when a
   # newer run on the branch reports the check in its place
   # (scripts/ci/require-gate.ts).
   arm64:
@@ -1105,7 +1099,7 @@ jobs:
       group: ci-${{ github.ref }}-arm64
       cancel-in-progress: true
     if: always()
-    needs: [arm64-guest]
+    needs: [changes, arm64-build, arm64-boot]
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -1125,7 +1119,7 @@ jobs:
       - name: Install
         run: bun install --frozen-lockfile
 
-      - name: Require the arm64 build and boot to pass
+      - name: Require the arm64 build and boot to pass, or to skip outside their paths
         env:
           NEEDS: ${{ toJSON(needs) }}
           GH_TOKEN: ${{ github.token }}

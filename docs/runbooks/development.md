@@ -331,7 +331,7 @@ Lefthook installs the hooks with `bun install`.
 | `client`     | yes      | Packs `@impz/client`, installs it on the oldest Node it supports, and smokes it under Node, Bun and a compiled Bun binary.                                                                                                                                                |
 | `e2e`        | yes      | Passes only when every `e2e-group` job passed, or when all skipped on a pull request outside their paths: the `fast` end-to-end set on real microVMs, in four groups on four runners (below).                                                                             |
 | `zfs`        | yes      | Passes only when every `zfs-shard` job passed, or when all skipped on a pull request outside their paths: real imps on a ZFS pool in three shards, and `scripts/test-zfs.sh` in one (below).                                                                              |
-| `arm64`      | yes      | Passes only when the `arm64-guest` job passed: the arm64 kernel, agent, busybox, system drive and base image built on an arm64 runner, the kernel and drive rebuilt to the same bytes, and the Image booted under QEMU (below).                                           |
+| `arm64`      | yes      | Passes only when the `arm64-build` and `arm64-boot` jobs passed, or when both skipped on a pull request outside their paths: the arm64 kernel, agent, busybox and system drive built on an arm64 runner, and the Image booted under QEMU (below).                         |
 | `podman`     | no       | `scripts/run-podman-proof.sh`: the proof that an imp host runs with no Docker engine (below).                                                                                                                                                                             |
 
 The `checks-unit` job runs `bun run test` in two shards of two workers, each capped at 1792 MiB with
@@ -468,20 +468,20 @@ hand, then download its `e2e-images-results` artifact:
 gh workflow run e2e-images.yml --ref <branch>
 ```
 
-The `arm64-guest` job runs on `ubuntu-24.04-arm`, and the `arm64` job is the required check over it.
-A pull request that changes none of the paths the job's second step lists skips every step after it,
-and the job still passes, because the `changes` list is wide enough to run two cold kernel builds on
-nearly every pull request. It builds the arm64 guest natively (`scripts/ci/build-arm64-guest.sh`,
-with the GitHub cache scope `system-files-arm64`), builds and checks the arm64 base image, and boots
-the Image under QEMU's `virt` machine with no acceleration (`scripts/ci/smoke-boot-arm64.sh`). It
-passes on `boot: ready on vsock port`, or on `boot: user disk mounted` when the runner has no
-`/dev/vhost-vsock`: the job summary shows which. Last, it runs
-`scripts/release/check-reproducible.sh arm64`. To build and boot the arm64 guest by hand, see
+The `arm64-build` and `arm64-boot` jobs run on `ubuntu-24.04-arm`, and the `arm64` job is the
+required check over them. `arm64-build` builds the arm64 kernel, agent, busybox and system drive
+natively (`scripts/ci/build-arm64-guest.sh`, with the GitHub cache scope `system-files-arm64`) and
+passes them on as an artifact. `arm64-boot` builds and checks the arm64 base image, builds the user
+disk from it, and boots the Image under QEMU's `virt` machine with no acceleration
+(`scripts/ci/smoke-boot-arm64.sh`). With `/dev/vhost-vsock` on the runner, the boot sends the agent
+the shutdown request and requires QEMU to exit with status 0. Without it, the boot requires the
+agent to fail to listen, reset the guest, and QEMU to exit with status 0, so it never runs the
+shutdown request. The job summary shows which. To build and boot the arm64 guest by hand, see
 [Guest kernel](./kernel.md#boot-the-arm64-guest).
 
 `.github/workflows/reproducible.yml` runs `scripts/release/check-reproducible.sh` (the guest kernel
-and the system drive rebuild to the same bytes). It takes two cold kernel builds, so it runs by
-hand: `gh workflow run reproducible.yml`.
+and the system drive rebuild to the same bytes), for x86_64 and, on an arm64 runner, for arm64. It
+takes two cold kernel builds, so it runs by hand: `gh workflow run reproducible.yml`.
 
 ### The bench job
 

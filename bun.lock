@@ -313,6 +313,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@bufbuild/protobuf": "catalog:",
+        "@impz/agent-protocol": "workspace:*",
         "@impz/api": "workspace:*",
         "@impz/cli": "workspace:*",
         "@impz/client": "workspace:*",

@@ -23,7 +23,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 arch=${1:-x86_64}
 case "$arch" in
   x86_64)
-    platform=()
+    platform=(--platform linux/amd64)
     files=(vmlinux imp-system.squashfs)
     ;;
   arm64)

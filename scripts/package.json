@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@bufbuild/protobuf": "catalog:",
+    "@impz/agent-protocol": "workspace:*",
     "@impz/api": "workspace:*",
     "@impz/cli": "workspace:*",
     "@impz/client": "workspace:*",

@@ -123,5 +123,5 @@ release assets, beside today's x86_64 names
 ## Open questions
 
 - **Does `ubuntu-24.04-arm` have `/dev/vhost-vsock`?** A probe job settles it. Until then, the smoke
-  boot uses QEMU's vsock where the runner has it, and otherwise passes when the agent prints
-  `boot: user disk mounted`, a line the agent gains in this part.
+  boot uses QEMU's vsock where the runner has it, and otherwise passes when the console shows the
+  kernel mounting the user disk and the agent fails to listen on vsock.

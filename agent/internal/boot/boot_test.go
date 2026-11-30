@@ -1,11 +1,8 @@
 package boot
 
 import (
-	"errors"
-	"log"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"unsafe"
 
@@ -79,30 +76,4 @@ func TestParkTemplateParksWhenTheAgentBinaryIsMissing(t *testing.T) {
 
 	assert.NilError(t, err)
 	assert.Check(t, parked)
-}
-
-func captureLog(t *testing.T) *strings.Builder {
-	t.Helper()
-	var out strings.Builder
-	log.SetOutput(&out)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
-	return &out
-}
-
-func TestMountUserDiskPrintsTheLineTheSmokeBootWaitsForOnceTheDiskIsMounted(t *testing.T) {
-	out := captureLog(t)
-
-	err := mountUserDisk(func() error { return nil })
-
-	assert.NilError(t, err)
-	assert.Check(t, cmp.Contains(out.String(), "boot: user disk mounted\n"))
-}
-
-func TestMountUserDiskPrintsNothingWhenTheMountFails(t *testing.T) {
-	out := captureLog(t)
-
-	err := mountUserDisk(func() error { return errors.New("no such device") })
-
-	assert.Error(t, err, "no such device")
-	assert.Check(t, cmp.Equal(out.String(), ""))
 }

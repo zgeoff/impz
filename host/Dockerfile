@@ -136,8 +136,11 @@ ARG UBUNTU_SNAPSHOT=20261001T000000Z
 ARG DEBIAN_FRONTEND=noninteractive
 
 # The snapshot is served over https only, so ca-certificates comes from the
-# live archive first; it holds CA roots, nothing that reaches the kernel.
-RUN apt-get update \
+# live archive first; it holds CA roots, nothing that reaches the kernel. The
+# snapshot answers some arm64 package requests with a 500 now and then, so apt
+# retries each fetch.
+RUN echo 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80-retries \
+ && apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates \
  && printf 'deb https://snapshot.ubuntu.com/ubuntu/%s jammy%s main universe\n' \
       "$UBUNTU_SNAPSHOT" "" "$UBUNTU_SNAPSHOT" -updates "$UBUNTU_SNAPSHOT" -security \
@@ -158,7 +161,7 @@ ARG TARGETARCH
 WORKDIR /k
 COPY kernel/version kernel/build.sh ./
 RUN ./build.sh --fetch && rm -f .build/linux-*.tar.xz
-COPY kernel/config-base kernel/config-base-arm64 kernel/docker.fragment kernel/base-drops-ok kernel/make-vmlinux.sh ./
+COPY kernel/config-base kernel/config-base-arm64 kernel/docker.fragment kernel/make-vmlinux.sh ./
 # Empty JOBS means every core; scripts/release/check-reproducible.sh varies it.
 ARG JOBS=
 RUN if [ "$TARGETARCH" = arm64 ]; then arch=arm64 from=arm64/Image to=Image-arm64; else arch=x86_64 from=vmlinux to=vmlinux; fi \

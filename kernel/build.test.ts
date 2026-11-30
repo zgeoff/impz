@@ -101,8 +101,8 @@ test('it downloads, checks and unpacks the source, then builds it in the kernel-
 
   expect(formatStubCalls(readStubCalls(ctx.stubs)).split('\n')).toStrictEqual([
     `curl -fL --retry 3 -o ${ctx.build}/linux-6.1.999.tar.xz.part https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.1.999.tar.xz`,
-    `docker build -q -t imp-kernel-builder:dev --target kernel-builder -f ${ctx.kernel}/../host/Dockerfile ${ctx.kernel}/..`,
-    `docker run --rm --user ${userInfo().uid}:${userInfo().gid} -v ${ctx.kernel}:/k -e JOBS=7 imp-kernel-builder:dev /k/make-vmlinux.sh /k/.build/linux-6.1.999 /k/.build/obj /k/out x86_64`,
+    `docker build -q -t imp-kernel-builder:dev --platform linux/amd64 --target kernel-builder -f ${ctx.kernel}/../host/Dockerfile ${ctx.kernel}/..`,
+    `docker run --rm --platform linux/amd64 --user ${userInfo().uid}:${userInfo().gid} -v ${ctx.kernel}:/k -e JOBS=7 imp-kernel-builder:dev /k/make-vmlinux.sh /k/.build/linux-6.1.999 /k/.build/obj /k/out x86_64`,
     '',
   ]);
 

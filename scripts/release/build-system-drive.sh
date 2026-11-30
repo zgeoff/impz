@@ -9,7 +9,8 @@
 #
 # It builds the system-drive stage of host/Dockerfile, the same recipe as
 # the release image, so the dev drive has the same bytes as the release one.
-# The arm64 build wants an arm64 builder; buildx emulates one elsewhere, slowly.
+# Each architecture builds for its own platform, so an arm64 builder never
+# builds the x86_64 drive natively; buildx emulates the other one, slowly.
 set -euo pipefail
 IMP_ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 IMP_BUILD=${IMP_BUILD:-$IMP_ROOT/build}
@@ -17,7 +18,7 @@ arch=${1:-x86_64}
 
 case "$arch" in
   x86_64)
-    platform=()
+    platform=(--platform linux/amd64)
     dest=$IMP_BUILD
     drive=imp-system.squashfs
     ;;

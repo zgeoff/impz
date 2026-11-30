@@ -3,7 +3,6 @@ package poweroff
 import (
 	"log"
 	"os"
-	"runtime"
 	"strconv"
 	"time"
 
@@ -40,30 +39,10 @@ func Run(sup *services.Supervisor, mgr *inner.Manager, thaw func() error) {
 	Reboot()
 }
 
-// rebootCommands holds the reboot call that ends the guest on each GOARCH.
-// Neither Firecracker nor QEMU has a power-off device for the guest to use, so
-// both read a reboot as the end of the VM: on x86_64, with reboot=k on the
-// kernel cmdline, the kernel resets through the i8042 controller; on arm64 it
-// calls PSCI SYSTEM_RESET, which Firecracker, vz and QEMU (with -no-reboot)
-// turn into a VM exit.
-var rebootCommands = map[string]int{
-	"amd64": unix.LINUX_REBOOT_CMD_RESTART,
-	"arm64": unix.LINUX_REBOOT_CMD_RESTART,
-}
-
-func rebootCommand(goarch string) (int, bool) {
-	command, ok := rebootCommands[goarch]
-	return command, ok
-}
-
-// Reboot ends the guest, on the architecture the agent was built for.
+// Firecracker has no power-off device; with reboot=k on the kernel cmdline a
+// reboot resets through the i8042 controller, which makes Firecracker exit.
 func Reboot() {
-	command, ok := rebootCommand(runtime.GOARCH)
-	if !ok {
-		log.Printf("reboot: no command for %s", runtime.GOARCH)
-		command = unix.LINUX_REBOOT_CMD_RESTART
-	}
-	if err := unix.Reboot(command); err != nil {
+	if err := unix.Reboot(unix.LINUX_REBOOT_CMD_RESTART); err != nil {
 		log.Printf("reboot: %v", err)
 	}
 	select {}

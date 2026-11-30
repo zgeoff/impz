@@ -1,12 +1,11 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { createStubBin, readStubCalls } from '@zgeoff/testing/bin';
 
-// The script runs QEMU, which a stand-in on PATH replaces. The stand-in is a shell script that
-// prints the console of each boot: the one with root=/dev/vda is the second, the boot that has
-// no user disk.
+// The script runs QEMU, socat and bun, which stand-ins on PATH replace. The socat stand-in
+// leaves a flag file that the QEMU stand-in can wait for, as the agent waits for the request.
 function setupTest() {
   const directory = mkdtempSync(join(tmpdir(), 'imp-smoke-boot-'));
 
@@ -18,9 +17,12 @@ function setupTest() {
 
   const stubs = join(directory, 'stubs');
   const summary = join(directory, 'summary.md');
+  const flag = join(directory, 'shutdown-requested');
 
-  // modprobe and chmod must never reach this machine
+  // modprobe and setfacl must never reach this machine
   createStubBin(stubs, 'sudo');
+  createStubBin(stubs, 'bun');
+  createStubBin(stubs, 'socat', { script: `#!/bin/bash\ncat > /dev/null\ntouch '${flag}'\n` });
 
   const runWith = (args: string[], env: Record<string, string>) =>
     Bun.spawnSync([script, ...args], {
@@ -33,35 +35,25 @@ function setupTest() {
     });
 
   return {
+    ext4Line: 'echo "EXT4-fs (vda): mounted filesystem with ordered data mode."',
+    fatalLine: 'echo "imp-agent: fatal: vsock listen: address family not supported"',
     stubs,
     summary,
+    flag,
     script,
-    readQemuArgv: () =>
-      readStubCalls(stubs)
-        .filter((call) => call.name === 'qemu-system-aarch64')
-        .map((call) => call.argv),
-    stubQemu: (firstBoot: string, secondBoot: string) =>
-      createStubBin(stubs, 'qemu-system-aarch64', {
-        script: [
-          '#!/bin/bash',
-          'if [[ "$*" == *root=/dev/vda* ]]; then',
-          secondBoot,
-          'else',
-          firstBoot,
-          'fi',
-          '',
-        ].join('\n'),
-      }),
+    readCalls: (name: string) => readStubCalls(stubs).filter((call) => call.name === name),
+    stubQemu: (console: string) =>
+      createStubBin(stubs, 'qemu-system-aarch64', { script: `#!/bin/bash\n${console}\n` }),
     runWith,
     runScript: (env: Record<string, string>) =>
       runWith(['Image-arm64', 'user.ext4', 'system.squashfs'], env),
   };
 }
 
-test('it passes when the first boot mounts the user disk and the second powers off, on a runner with no vsock device', () => {
+test('it passes on a runner with no vsock device when the guest mounts the user disk, the agent fails to listen and QEMU exits with status 0', () => {
   const ctx = setupTest();
 
-  ctx.stubQemu('echo "boot: user disk mounted"; sleep 30', 'echo "imp-agent: fatal: no user disk"');
+  ctx.stubQemu([ctx.ext4Line, ctx.fatalLine].join('\n'));
 
   const result = ctx.runScript({});
 
@@ -69,77 +61,57 @@ test('it passes when the first boot mounts the user disk and the second powers o
 
   expect(readFileSync(ctx.summary, 'utf8').split('\n')).toStrictEqual([
     expect.stringMatching(/no-such-device: not usable on .*, the guest gets no vsock device/u),
-    "ok: the console shows 'boot: user disk mounted'",
-    'ok: the agent powered the guest off and QEMU exited',
+    "ok: the console shows 'EXT4-fs (vda): mounted filesystem'",
+    'ok: the agent ended the guest and QEMU exited with status 0',
     '',
   ]);
 
-  const [first, second] = ctx.readQemuArgv();
-
-  expect(first).toStrictEqual([
-    '-M',
-    'virt',
-    '-cpu',
-    'max',
-    '-smp',
-    '2',
-    '-m',
-    '1024',
-    '-nographic',
-    '-no-reboot',
-    '-kernel',
-    'Image-arm64',
-    '-append',
-    'console=ttyAMA0 loglevel=5 panic=1 root=/dev/vdb rootfstype=squashfs ro init=/imp-agent imp.id=smoke imp.hostname=smoke',
-    '-global',
-    'virtio-mmio.force-legacy=false',
-    '-drive',
-    'if=none,id=user,file=user.ext4,format=raw',
-    '-device',
-    'virtio-blk-device,drive=user,bus=virtio-mmio-bus.0',
-    '-drive',
-    'if=none,id=system,file=system.squashfs,format=raw,readonly=on',
-    '-device',
-    'virtio-blk-device,drive=system,bus=virtio-mmio-bus.1',
-    '-netdev',
-    'user,id=net0',
-    '-device',
-    'virtio-net-device,netdev=net0,bus=virtio-mmio-bus.2',
+  expect(ctx.readCalls('qemu-system-aarch64').map((call) => call.argv)).toStrictEqual([
+    [
+      '-M',
+      'virt',
+      '-cpu',
+      'max',
+      '-smp',
+      '2',
+      '-m',
+      '1024',
+      '-nographic',
+      '-no-reboot',
+      '-kernel',
+      'Image-arm64',
+      '-append',
+      'console=ttyAMA0 loglevel=7 panic=1 root=/dev/vdb rootfstype=squashfs ro init=/imp-agent imp.id=smoke imp.hostname=smoke',
+      '-global',
+      'virtio-mmio.force-legacy=false',
+      '-drive',
+      'if=none,id=user,file=user.ext4,format=raw',
+      '-device',
+      'virtio-blk-device,drive=user,bus=virtio-mmio-bus.0',
+      '-drive',
+      'if=none,id=system,file=system.squashfs,format=raw,readonly=on',
+      '-device',
+      'virtio-blk-device,drive=system,bus=virtio-mmio-bus.1',
+      '-netdev',
+      'user,id=net0',
+      '-device',
+      'virtio-net-device,netdev=net0,bus=virtio-mmio-bus.2',
+    ],
   ]);
 
-  expect(second).toStrictEqual([
-    '-M',
-    'virt',
-    '-cpu',
-    'max',
-    '-smp',
-    '2',
-    '-m',
-    '1024',
-    '-nographic',
-    '-no-reboot',
-    '-kernel',
-    'Image-arm64',
-    '-append',
-    'console=ttyAMA0 loglevel=5 panic=1 root=/dev/vda rootfstype=squashfs ro init=/imp-agent imp.id=smoke imp.hostname=smoke',
-    '-global',
-    'virtio-mmio.force-legacy=false',
-    '-drive',
-    'if=none,id=system,file=system.squashfs,format=raw,readonly=on',
-    '-device',
-    'virtio-blk-device,drive=system,bus=virtio-mmio-bus.1',
-    '-nic',
-    'none',
-  ]);
+  expect(ctx.readCalls('socat')).toStrictEqual([]);
 });
 
-test('it gives the first boot a vsock device and passes on the agent listening, when the runner has one', () => {
+test('it gives the guest a vsock device, sends the shutdown request once the agent listens, and passes when QEMU then exits with status 0', () => {
   const ctx = setupTest();
 
-  // the agent listens until the script stops QEMU
+  // the agent powers off only after the request comes in
   ctx.stubQemu(
-    'echo "boot: ready on vsock port 1024"; sleep 30',
-    'echo "imp-agent: fatal: no user disk"',
+    [
+      'echo "boot: ready on vsock port 1024"',
+      `until [ -e '${ctx.flag}' ]; do sleep 0.1; done`,
+      'echo "powering off"',
+    ].join('\n'),
   );
 
   const result = ctx.runScript({ VHOST_VSOCK_DEVICE: '/dev/null' });
@@ -149,85 +121,128 @@ test('it gives the first boot a vsock device and passes on the agent listening, 
   expect(readFileSync(ctx.summary, 'utf8').split('\n')).toStrictEqual([
     expect.stringMatching(/^\/dev\/null: usable on \S+, the guest gets a vsock device$/u),
     "ok: the console shows 'boot: ready on vsock port'",
-    'ok: the agent powered the guest off and QEMU exited',
+    'ok: the agent took the shutdown request',
+    'ok: the agent ended the guest and QEMU exited with status 0',
     '',
   ]);
 
-  expect(ctx.readQemuArgv()[0]?.slice(-2)).toStrictEqual([
+  expect(ctx.readCalls('qemu-system-aarch64')[0]?.argv.slice(-2)).toStrictEqual([
     '-device',
     'vhost-vsock-device,guest-cid=3',
   ]);
+
+  expect(ctx.readCalls('socat').map((call) => call.argv)).toStrictEqual([
+    ['-t', '10', '-', 'VSOCK-CONNECT:3:1024'],
+  ]);
+
+  expect(ctx.readCalls('bun').map((call) => call.argv.slice(-2))).toStrictEqual([
+    ['--silent', 'ci:write-shutdown-request'],
+  ]);
 });
 
-test('it fails when the runner has vsock and the console shows only the user disk line', () => {
+test('it fails when the agent takes no shutdown request', () => {
   const ctx = setupTest();
 
-  ctx.stubQemu('echo "boot: user disk mounted"', 'echo "imp-agent: fatal: no user disk"');
+  createStubBin(ctx.stubs, 'socat', { script: '#!/bin/bash\nexit 1\n' });
+
+  ctx.stubQemu('echo "boot: ready on vsock port 1024"\nsleep 30');
 
   const result = ctx.runScript({ VHOST_VSOCK_DEVICE: '/dev/null' });
 
   expect(result.exitCode).toBe(1);
 
   expect(readFileSync(ctx.summary, 'utf8')).toContain(
-    "FAIL: QEMU exited before the console showed 'boot: ready on vsock port'",
+    'FAIL: the agent took no shutdown request on vsock port 1024',
   );
 });
 
-test('it fails when QEMU exits before the console shows the line', () => {
+test('it fails when QEMU exits with a status other than 0', () => {
   const ctx = setupTest();
 
-  ctx.stubQemu('echo "Kernel panic - not syncing"', 'echo "imp-agent: fatal: no user disk"');
+  ctx.stubQemu([ctx.ext4Line, ctx.fatalLine, 'exit 3'].join('\n'));
+
+  const result = ctx.runScript({});
+
+  expect(result.exitCode).toBe(1);
+  expect(readFileSync(ctx.summary, 'utf8')).toContain('FAIL: QEMU exited with status 3');
+});
+
+test('it fails when QEMU exits with status 0 without the agent reporting why it ended the guest', () => {
+  const ctx = setupTest();
+
+  ctx.stubQemu([ctx.ext4Line, 'echo "qemu: guest reset"'].join('\n'));
 
   const result = ctx.runScript({});
 
   expect(result.exitCode).toBe(1);
 
   expect(readFileSync(ctx.summary, 'utf8')).toContain(
-    "FAIL: QEMU exited before the console showed 'boot: user disk mounted'",
+    "FAIL: QEMU exited, but the console never showed 'fatal: vsock listen'",
   );
 });
 
-test('it fails when the first boot shows no line within the timeout', () => {
+test('it fails when QEMU exits before the console shows the mount', () => {
   const ctx = setupTest();
 
-  ctx.stubQemu('sleep 30', 'echo "imp-agent: fatal: no user disk"');
+  ctx.stubQemu('echo "Kernel panic - not syncing"');
+
+  const result = ctx.runScript({});
+
+  expect(result.exitCode).toBe(1);
+
+  expect(readFileSync(ctx.summary, 'utf8')).toContain(
+    "FAIL: QEMU exited before the console showed 'EXT4-fs (vda): mounted filesystem'",
+  );
+});
+
+test('it fails when the console shows no mount within the timeout', () => {
+  const ctx = setupTest();
+
+  ctx.stubQemu('sleep 30');
 
   const result = ctx.runScript({ SMOKE_BOOT_TIMEOUT_S: '1' });
 
   expect(result.exitCode).toBe(1);
 
   expect(readFileSync(ctx.summary, 'utf8')).toContain(
-    "FAIL: no 'boot: user disk mounted' within 1 s",
+    "FAIL: no 'EXT4-fs (vda): mounted filesystem' within 1 s",
   );
 });
 
-test('it fails when QEMU keeps running after the agent has no user disk', () => {
+test('it fails when QEMU keeps running after the boot marker', () => {
   const ctx = setupTest();
 
-  ctx.stubQemu('echo "boot: user disk mounted"; sleep 30', 'sleep 30');
+  ctx.stubQemu([ctx.ext4Line, 'sleep 30'].join('\n'));
 
   const result = ctx.runScript({ SMOKE_BOOT_TIMEOUT_S: '2' });
 
   expect(result.exitCode).toBe(1);
 
   expect(readFileSync(ctx.summary, 'utf8')).toContain(
-    'FAIL: QEMU still ran 2 s after the agent had no user disk',
+    'FAIL: QEMU still ran 2 s after the boot marker',
   );
 });
 
-test('it fails when QEMU exits in the second boot without the agent reporting a failure', () => {
-  const ctx = setupTest();
+test.skipIf(process.getuid?.() === 0)(
+  'it gives only this user access to a vsock device it cannot open, and takes the access back on exit',
+  () => {
+    const ctx = setupTest();
 
-  ctx.stubQemu('echo "boot: user disk mounted"; sleep 30', 'echo "qemu: failed to find romfile"');
+    ctx.stubQemu([ctx.ext4Line, ctx.fatalLine].join('\n'));
 
-  const result = ctx.runScript({});
+    // a device that only root opens, and that a stand-in for sudo cannot change
+    const result = ctx.runScript({ VHOST_VSOCK_DEVICE: '/dev/mem' });
+    const user = userInfo().username;
 
-  expect(result.exitCode).toBe(1);
+    expect(result.exitCode).toBe(0);
 
-  expect(readFileSync(ctx.summary, 'utf8')).toContain(
-    'FAIL: QEMU exited, but the agent did not report its failure first',
-  );
-});
+    expect(ctx.readCalls('sudo').map((call) => call.argv)).toStrictEqual([
+      ['-n', 'modprobe', 'vhost_vsock'],
+      ['-n', 'setfacl', '-m', `u:${user}:rw`, '/dev/mem'],
+      ['-n', 'setfacl', '-x', `u:${user}`, '/dev/mem'],
+    ]);
+  },
+);
 
 test('it refuses a call without the three files', () => {
   const ctx = setupTest();

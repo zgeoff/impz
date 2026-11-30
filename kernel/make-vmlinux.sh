@@ -10,10 +10,11 @@
 #   x86_64  config-base + docker.fragment; OUT gets vmlinux and config
 #   arm64   config-base-arm64 + docker.fragment; OUT gets arm64/Image, the
 #           uncompressed Image that Firecracker and vz boot, and arm64/config
-# The config inputs sit next to this script, and base-drops-ok lists the base
-# symbols the build may lose. An arm64 build runs natively on an arm64 host: a
-# cross compiler cannot link, which drops symbols that base-drops-ok does not
-# list.
+# The config inputs sit next to this script. The build fails when olddefconfig
+# drops or changes a setting of the base config or docker.fragment, so neither
+# file keeps a setting that the kernel does not take. An arm64 build runs
+# natively on an arm64 host: a cross compiler cannot link, which drops the
+# symbols that depend on the link probe.
 set -euo pipefail
 
 src=$1
@@ -57,37 +58,36 @@ KCONFIG_CONFIG="$obj/.config" scripts/kconfig/merge_config.sh -m -O "$obj" \
   "$base" "$here/docker.fragment"
 make O="$obj" olddefconfig
 
-# Fail on symbols that olddefconfig dropped or changed (unmet dependencies or
-# typos), before the long build. Both inputs count: a base symbol that a new
-# kernel version drops would otherwise leave a driver out of the guest.
+# Fail on settings that olddefconfig dropped or changed (unmet dependencies or
+# typos), before the long build. Both inputs count: a base setting that a new
+# kernel version drops would otherwise leave a driver out of the guest. The
+# comparison is exact: a value is text, and "# CONFIG_X is not set" is a
+# setting too.
 missing=0
-# the base config may lose the symbols in base-drops-ok; a fragment never may
-tolerated() {
-  local symbol=${1#CONFIG_} glob
-  while IFS= read -r glob; do
-    [[ -z "$glob" || "$glob" == '#'* ]] && continue
-    # shellcheck disable=SC2053 # the line is a glob on purpose
-    [[ "$symbol" == $glob ]] && return 0
-  done < "$here/base-drops-ok"
-  return 1
-}
-# check_symbols FILE MAY_DROP: MAY_DROP is yes for the base config
-check_symbols() {
-  local file=$1 may_drop=$2 line
+# check_settings FILE OVERRIDDEN_BY: OVERRIDDEN_BY is a file whose settings win
+# over FILE's, or empty. The final config then holds the winning value, so the
+# check skips that symbol.
+check_settings() {
+  local file=$1 overrides=$2 line symbol
   while IFS= read -r line; do
-    [[ "$line" =~ ^(CONFIG_[A-Za-z0-9_]+)=(.*)$ ]] || continue
-    if grep -qx "${BASH_REMATCH[1]}=${BASH_REMATCH[2]}" "$obj/.config"; then
+    if [[ "$line" =~ ^(CONFIG_[A-Za-z0-9_]+)=.*$ ]]; then
+      symbol=${BASH_REMATCH[1]}
+    elif [[ "$line" =~ ^\#\ (CONFIG_[A-Za-z0-9_]+)\ is\ not\ set$ ]]; then
+      symbol=${BASH_REMATCH[1]}
+    else
       continue
     fi
-    if [ "$may_drop" = yes ] && tolerated "${BASH_REMATCH[1]}"; then
+    if [ -n "$overrides" ] && grep -qE "^(# )?$symbol( is not set|=)" "$overrides"; then
       continue
     fi
-    echo "make-vmlinux: ${BASH_REMATCH[1]}=${BASH_REMATCH[2]} not in final config" >&2
-    missing=1
+    if ! grep -qxF -- "$line" "$obj/.config"; then
+      echo "make-vmlinux: $line not in final config" >&2
+      missing=1
+    fi
   done < "$file"
 }
-check_symbols "$base" yes
-check_symbols "$here/docker.fragment" no
+check_settings "$base" "$here/docker.fragment"
+check_settings "$here/docker.fragment" ""
 if [ "$missing" != 0 ]; then
   cp "$obj/.config" "$dest/config"
   exit 1

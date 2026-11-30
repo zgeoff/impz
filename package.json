@@ -137,6 +137,7 @@
     "ci:small-fs-tests": "bun scripts/ci/run-small-fs-tests.ts",
     "ci:check-generated-protocol": "bun scripts/ci/check-generated-protocol.ts",
     "ci:check-embedded-shell": "bun scripts/ci/check-embedded-shell.ts",
+    "ci:write-shutdown-request": "bun scripts/ci/write-shutdown-request.ts",
     "ci:go": "bun scripts/ci/run-go-checks.ts",
     "ci:install-linter": "bun scripts/ci/install-linter.ts",
     "ci:check-workflows": "chex workflows",

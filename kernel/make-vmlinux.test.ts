@@ -75,7 +75,12 @@ test('it merges the config, builds vmlinux with fixed build metadata, and copies
 
   // the object tree a previous run left, which the stubbed make leaves alone
   mkdirSync(ctx.obj);
-  writeFileSync(join(ctx.obj, '.config'), 'CONFIG_PRINTK=y\nCONFIG_NF_TABLES=y\nCONFIG_VETH=y\n');
+
+  writeFileSync(
+    join(ctx.obj, '.config'),
+    'CONFIG_PRINTK=y\nCONFIG_NF_TABLES=y\nCONFIG_VETH=y\n# CONFIG_MODULES is not set\n',
+  );
+
   writeFileSync(join(ctx.obj, 'vmlinux'), 'ELF');
 
   const result = Bun.spawnSync([ctx.script, ctx.source, ctx.obj, ctx.out], {
@@ -101,7 +106,7 @@ test('it merges the config, builds vmlinux with fixed build metadata, and copies
   expect(readFileSync(join(ctx.out, 'vmlinux'), 'utf8')).toBe('ELF');
 
   expect(readFileSync(join(ctx.out, 'config'), 'utf8')).toBe(
-    'CONFIG_PRINTK=y\nCONFIG_NF_TABLES=y\nCONFIG_VETH=y\n',
+    'CONFIG_PRINTK=y\nCONFIG_NF_TABLES=y\nCONFIG_VETH=y\n# CONFIG_MODULES is not set\n',
   );
 });
 
@@ -269,20 +274,19 @@ test('it names an architecture it does not know and builds nothing', () => {
   expect(formatStubCalls(readStubCalls(ctx.stubs))).toBe('');
 });
 
-test('it fails naming a base config symbol that olddefconfig dropped, before the long build', () => {
+test('it fails naming a base config setting that olddefconfig dropped, before the long build', () => {
   const ctx = setupTest();
 
   writeFileSync(
-    join(ctx.kernel, 'config-base-arm64'),
-    'CONFIG_ARM64=y\nCONFIG_VIRTIO_MMIO=y\nCONFIG_RTC_DRV_PL031=y\n',
+    join(ctx.kernel, 'config-base'),
+    'CONFIG_PRINTK=y\nCONFIG_SYSGENID=y\nCONFIG_VIRTIO_MMIO=y\n',
   );
 
   writeFileSync(join(ctx.kernel, 'docker.fragment'), 'CONFIG_VETH=y\n');
-  writeFileSync(join(ctx.kernel, 'base-drops-ok'), '# one tolerated\nRTC_DRV_*\n');
   mkdirSync(ctx.obj);
-  writeFileSync(join(ctx.obj, '.config'), 'CONFIG_ARM64=y\nCONFIG_VETH=y\n');
+  writeFileSync(join(ctx.obj, '.config'), 'CONFIG_PRINTK=y\nCONFIG_VETH=y\n');
 
-  const result = Bun.spawnSync([ctx.script, ctx.source, ctx.obj, ctx.out, 'arm64'], {
+  const result = Bun.spawnSync([ctx.script, ctx.source, ctx.obj, ctx.out], {
     env: { PATH: ctx.path, JOBS: '5' },
   });
 
@@ -293,11 +297,15 @@ test('it fails naming a base config symbol that olddefconfig dropped, before the
   }).toStrictEqual({
     exitCode: 1,
     stdout: '',
-    stderr: 'make-vmlinux: CONFIG_VIRTIO_MMIO=y not in final config\n',
+    stderr: [
+      'make-vmlinux: CONFIG_SYSGENID=y not in final config',
+      'make-vmlinux: CONFIG_VIRTIO_MMIO=y not in final config',
+      '',
+    ].join('\n'),
   });
 
   expect(formatStubCalls(readStubCalls(ctx.stubs)).split('\n')).toStrictEqual([
-    `merge_config -m -O ${ctx.obj} ${ctx.kernel}/config-base-arm64 ${ctx.kernel}/docker.fragment`,
+    `merge_config -m -O ${ctx.obj} ${ctx.kernel}/config-base ${ctx.kernel}/docker.fragment`,
     `  KCONFIG_CONFIG=${ctx.obj}/.config PWD=${ctx.source}`,
     `make O=${ctx.obj} olddefconfig`,
     '  KBUILD_BUILD_TIMESTAMP=1970-01-01 00:00:00 UTC KBUILD_BUILD_USER=imp KBUILD_BUILD_HOST=imp KBUILD_BUILD_VERSION=1',
@@ -305,19 +313,56 @@ test('it fails naming a base config symbol that olddefconfig dropped, before the
   ]);
 });
 
-test('it never tolerates a dropped fragment symbol, whatever base-drops-ok lists', () => {
+test.each([
+  {
+    name: 'a disabled base setting that the final config lacks or enables',
+    base: '# CONFIG_MODULES is not set\n# CONFIG_DEBUG_INFO is not set\nCONFIG_PRINTK=y\n',
+    final: 'CONFIG_PRINTK=y\nCONFIG_DEBUG_INFO=y\nCONFIG_VETH=y\n',
+    stderr: [
+      'make-vmlinux: # CONFIG_MODULES is not set not in final config',
+      'make-vmlinux: # CONFIG_DEBUG_INFO is not set not in final config',
+      '',
+    ].join('\n'),
+  },
+  {
+    name: 'a base value that the final config only matches as a pattern',
+    base: 'CONFIG_TEST="a.b"\n',
+    final: 'CONFIG_TEST="axb"\nCONFIG_VETH=y\n',
+    stderr: 'make-vmlinux: CONFIG_TEST="a.b" not in final config\n',
+  },
+])('it fails on $name', (row) => {
   const ctx = setupTest();
 
-  writeFileSync(join(ctx.kernel, 'config-base'), 'CONFIG_PRINTK=y\n');
+  writeFileSync(join(ctx.kernel, 'config-base'), row.base);
   writeFileSync(join(ctx.kernel, 'docker.fragment'), 'CONFIG_VETH=y\n');
-  writeFileSync(join(ctx.kernel, 'base-drops-ok'), 'VETH\n');
   mkdirSync(ctx.obj);
-  writeFileSync(join(ctx.obj, '.config'), 'CONFIG_PRINTK=y\n');
+  writeFileSync(join(ctx.obj, '.config'), row.final);
 
   const result = Bun.spawnSync([ctx.script, ctx.source, ctx.obj, ctx.out], {
     env: { PATH: ctx.path, JOBS: '5' },
   });
 
-  expect(result.exitCode).toBe(1);
-  expect(result.stderr.toString()).toBe('make-vmlinux: CONFIG_VETH=y not in final config\n');
+  expect({ exitCode: result.exitCode, stderr: result.stderr.toString() }).toStrictEqual({
+    exitCode: 1,
+    stderr: row.stderr,
+  });
+});
+
+test('it accepts a base setting that the fragment overrides', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.kernel, 'config-base'), '# CONFIG_VETH is not set\nCONFIG_PRINTK=y\n');
+  writeFileSync(join(ctx.kernel, 'docker.fragment'), 'CONFIG_VETH=y\n');
+  mkdirSync(ctx.obj);
+  writeFileSync(join(ctx.obj, '.config'), 'CONFIG_PRINTK=y\nCONFIG_VETH=y\n');
+  writeFileSync(join(ctx.obj, 'vmlinux'), 'ELF');
+
+  const result = Bun.spawnSync([ctx.script, ctx.source, ctx.obj, ctx.out], {
+    env: { PATH: ctx.path, JOBS: '5' },
+  });
+
+  expect({ exitCode: result.exitCode, stderr: result.stderr.toString() }).toStrictEqual({
+    exitCode: 0,
+    stderr: '',
+  });
 });

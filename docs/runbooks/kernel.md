@@ -24,10 +24,10 @@ Output: `kernel/out/vmlinux` (uncompressed ELF, what Firecracker x86_64 boots) a
   kernel stage uses the same paths, so `kernel/out/vmlinux` matches the release image's.
 - Sources and the object tree live in `kernel/.build/` (gitignored), so a rerun is incremental. On a
   16-core box: first build about 8.5 minutes, a config-only change about 30 seconds.
-- The script exits non-zero, before the long build, if a symbol in the fragment or in the base
-  config does not reach the final config (unmet dependency or typo), and names it. It tolerates a
-  base symbol only when `kernel/base-drops-ok` lists it: the compiler probes and the symbols that
-  exist only in Amazon Linux's patched tree. The fragment may lose none.
+- The script exits non-zero, before the long build, if a setting in the fragment or in the base
+  config does not reach the final config exactly (unmet dependency, typo, or a disabled setting that
+  the kernel no longer has), and names it. Neither file keeps a setting that the kernel drops: when
+  a kernel bump drops one, delete its line from the base config.
 
 ## Build the arm64 kernel
 
@@ -58,9 +58,9 @@ build keeps `kernel/out/vmlinux`, from `config-base`, so every sleeping imp's me
 
 ## Boot the arm64 guest
 
-The `arm64` CI job builds the arm64 kernel, agent, busybox, system drive and base image, and boots
-the Image under QEMU's `virt` machine with no acceleration. To repeat it on an arm64 Linux host with
-`qemu-system-arm`, `docker` and `sudo`:
+The `arm64-build` and `arm64-boot` CI jobs build the arm64 kernel, agent, busybox, system drive and
+base image, and boot the Image under QEMU's `virt` machine with no acceleration. To repeat it on an
+arm64 Linux host with `qemu-system-arm`, `docker` and `sudo`:
 
 ```sh
 GUEST_ARCH=arm64 kernel/build.sh
@@ -70,16 +70,18 @@ scripts/ci/build-arm64-user-disk.sh <base image> /tmp/user.ext4
 scripts/ci/smoke-boot-arm64.sh kernel/out/arm64/Image /tmp/user.ext4 build/arm64/imp-system-arm64.squashfs
 ```
 
-Run `scripts/ci/smoke-boot-arm64.sh` to boot the Image twice, on virtio-mmio devices with the PL011
-console. QEMU's `virt` machine hands the highest free transport to a device with no `bus=`, and the
-guest probes from the lowest, so the script pins the user disk to the first slot and the system
-drive to the second, as Firecracker attaches them: `/dev/vda` is the user disk and `/dev/vdb` the
-system drive.
+Run `scripts/ci/smoke-boot-arm64.sh` to boot the Image once, on virtio-mmio devices with the PL011
+console. It needs `qemu-system-arm` and `socat`. QEMU's `virt` machine hands the highest free
+transport to a device with no `bus=`, and the guest probes from the lowest, so the script pins the
+user disk to the first slot and the system drive to the second, as Firecracker attaches them:
+`/dev/vda` is the user disk and `/dev/vdb` the system drive. `-no-reboot` makes QEMU exit on the
+PSCI reset that ends the guest. The script writes the vsock probe's result to the job summary.
 
-1. The first boot has both drives. It passes when the console shows `boot: ready on vsock port`. A
-   host without `/dev/vhost-vsock` gives the guest no vsock device, and the boot passes on
-   `boot: user disk mounted`. The script then stops QEMU, because an agent that listens never powers
-   the guest off. The script writes the vsock probe's result to the job summary.
-2. The second boot has the system drive alone. The agent finds no user disk, reports a fatal error
-   and reboots, and the kernel resets through PSCI. The boot passes when QEMU exits by itself, which
-   `-no-reboot` makes it do on that reset.
+- With `/dev/vhost-vsock`, the guest gets a vsock device. The boot passes when the console shows
+  `boot: ready on vsock port`, the script sends the agent the shutdown request that impd sends, and
+  QEMU exits by itself with status 0 after the agent logs `powering off`. When the user cannot open
+  the device, the script grants that user access with `setfacl` and takes it back on exit.
+- Without it, the guest has no vsock device. The boot passes when the console shows the kernel
+  mounting the user disk (`EXT4-fs (vda): mounted filesystem`), the agent logs
+  `fatal: vsock listen`, and QEMU exits by itself with status 0. That checks the reset that ends the
+  guest, and never runs the shutdown request.

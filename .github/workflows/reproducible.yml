@@ -1,8 +1,9 @@
 name: Reproducible
 
 # Rebuilds the guest kernel and the system drive from scratch and checks they
-# come out the same bytes (scripts/release/check-reproducible.sh). Two cold kernel
-# builds are too slow for every push, so it runs by hand; the release
+# come out the same bytes (scripts/release/check-reproducible.sh), for the x86_64
+# guest and for the arm64 guest, which builds natively on an arm64 runner. Two
+# cold kernel builds are too slow for every push, so it runs by hand; the release
 # pipeline can call it too.
 on:
   workflow_dispatch:
@@ -25,3 +26,18 @@ jobs:
 
       - name: Check
         run: scripts/release/check-reproducible.sh
+
+  system-files-arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Check
+        run: scripts/release/check-reproducible.sh arm64
