@@ -7,7 +7,7 @@ Code outside `vm/` starts, wakes, sleeps and stops VMs through one `VmRuntime`, 
 hypervisor shares, written once: the restore path, the fallback to a fresh boot when a wake can't
 use its memory, and adopting running VMs after an impd restart. Each hypervisor is a `VmBackend`
 adapter: Firecracker on Linux, and `vz` on macOS. A feature that only some hypervisors have, such as
-memory hotplug, is a field that is `null` where it's missing. The work lands in four
+memory hotplug, is a field that is `null` on a hypervisor without it. The work lands in four
 [parts](#parts); parts 2 and 4 change behaviour, and parts 1 and 3 don't.
 
 ## Shape
@@ -369,15 +369,15 @@ packages/daemon/src/vm/
 
 ## Chaos and explain
 
-- A kill round runs before and after the commit of every `VmSteps` call. After each restart, every
+- Run a kill round before and after the commit of every `VmSteps` call. After each restart, every
   imp has exactly one process group or none, and no memory artifact that a guest resumed from still
   holds a `sleep` tag.
-- A chaos case kills impd after `launch` spawns and before the imp row commits. After the restart,
-  `adoptVms` finds the group, and the reconcile stops it.
+- Run a chaos case that kills impd after `launch` spawns and before the imp row commits. After the
+  restart, `adoptVms` finds the group, and the reconcile stops it.
 - `explain` shows the last boot's cause and, for a fallback, its `UnusableMemory` code.
 
 ## Open questions
 
-- **Does a Firecracker CPU template change a restore's speed on geoffcloud?** Run a bench with and
-  without the template to settle it. Until then, `cpuTemplate` is recorded and compared, and the
-  default stays `none`.
+- **Does a Firecracker CPU template change a restore's speed on a production host?** Run a bench
+  with and without the template to settle it. Until then, `cpuTemplate` is recorded and compared,
+  and the default stays `none`.

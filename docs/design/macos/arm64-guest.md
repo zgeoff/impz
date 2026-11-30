@@ -58,8 +58,8 @@ release assets, beside today's x86_64 names
 
 ### Agent, drive and images
 
-- The agent and busybox build with `GOARCH` and the musl headers of the target architecture. No path
-  has an architecture written into it by hand.
+- The agent and busybox build with `GOARCH` and the musl headers of the target architecture. Write
+  no architecture into a path by hand.
 - On arm64, the agent powers the guest off with `LINUX_REBOOT_CMD_RESTART`, which PSCI turns into a
   VM exit on Firecracker, `vz` and QEMU.
 - Every backend attaches the user disk first and the system drive second, so the guest sees

@@ -106,6 +106,6 @@ ticket. For a ticket whose outcome is `aborted`, it passes only `ask`.
 
 - Run kill rounds at each phase, on either side, and drop the last reply of each call. After each
   restart, the imp runs on at most one host, and one host still has its files.
-- A chaos case delays an `accept` until the receiver has restarted and asked. The sender records one
-  outcome, and the host it names has a runnable imp.
+- Run a chaos case that delays an `accept` until the receiver has restarted and asked. The sender
+  records one outcome, and the host it names has a runnable imp.
 - `explain` on a moving imp shows the ticket, its phase and the sender's outcome.

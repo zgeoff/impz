@@ -24,8 +24,8 @@ flowchart LR
 `createForwarderGuestNetwork` implements [`GuestNetwork`](../guest-network.md#contracts) on top of
 `imp-net`. `setupSlot` returns a lease whose attachment is
 `{ kind: 'datagram', slot, attachSocket }`. The lease, its `claiming`, `open` and `retiring` states,
-`RulesetInput` and `AddressGrant` are the guest network design's. `allowAddresses` sends `allow`,
-`flushFlows` sends `flush`, and `releaseSlot` sends `slot.remove`. The adapter also exports
+`RulesetInput` and `AddressGrant` come from the guest network design. `allowAddresses` sends
+`allow`, `flushFlows` sends `flush`, and `releaseSlot` sends `slot.remove`. The adapter also exports
 `bindHelper(leaseId, peer)`, which the `vz` backend calls once `imp-vz` has started, and which sends
 `slot.bind`.
 
@@ -76,7 +76,7 @@ A dial to a guest uses its own connection on `net/dial.sock`: impd writes one JS
 - It answers ARP for the gateway with the link's `gatewayMac`, and never forwards an ARP frame.
 - It reassembles IPv4 fragments before any check, and checks only the whole packet. It holds at most
   64 fragments and 256 KiB per lease, and drops a datagram that isn't whole within 30 s.
-- ICMP is accepted only as echo to the gateway.
+- It accepts ICMP only as echo to the gateway.
 - A lease in `claiming` sends and receives nothing.
 - For a `public`, `box` or `none` lease, TCP and UDP to port 53 at any address outside the imp range
   go to impd's resolver, before the policy check.

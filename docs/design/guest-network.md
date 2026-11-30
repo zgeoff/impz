@@ -252,6 +252,6 @@ carries it in the imp's row.
 
 ## Open questions
 
-- **What does `setupSlot` cost?** A measurement on geoffcloud settles it: create p50 and p95 on
-  `impz bench`, with and without namespaces. Until then, the target is 20 ms added to create p50,
+- **What does `setupSlot` cost?** A measurement on a production host settles it: create p50 and p95
+  on `impz bench`, with and without namespaces. Until then, the target is 20 ms added to create p50,
   and namespaces stay behind the setting.

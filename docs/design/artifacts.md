@@ -319,7 +319,7 @@ host/oci-fetch/                              OCI layout and registry reads and w
 - **How do multi-GiB parts upload through oras-go?** A test on one real memory file and one disk
   settles it. Until then, `peer` and `registry` ship behind a setting, and [moves](./moves.md) keep
   the move stream.
-- **How do backups leave restic?** Chunked, encrypted OCI layers would let a registry hold backups.
+- **How do backups leave restic?** A registry could hold backups as chunked, encrypted OCI layers.
   That needs its own design. Until then, backups stay on restic.
 - **Does e2fsprogs build with libarchive on macOS?** A build on the Mac CI runner settles it. Until
   then, the macOS writer is unproven.

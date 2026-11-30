@@ -198,9 +198,9 @@ declare function decide(request: AccessRequest): Decision;
 - A `move` target is allowed only when the peer is the ticket's peer, `isAllowedNow` is true, and
   the ticket hasn't expired or the call is `ask` or `done`. See [Moves](./moves.md#phases) for the
   calls each phase allows.
-- `grantable`, the rule that `oauth` and `service` callers may not grant secrets, and the rule that
-  a caller with `grantable` may not fork or move, run inside `decide()` and keep their
-  `ForbiddenReason` values.
+- `decide()` also runs the `grantable` check, the rule that `oauth` and `service` callers may not
+  grant secrets, and the rule that a caller with `grantable` may not fork or move. Each keeps its
+  `ForbiddenReason` value.
 - A refusal's `closest` is the grant that matched the most target imps; among those, the one with
   the highest scope.
 - The refusal of builder imps stays a separate check after `decide()`, because it reads the imp's
@@ -229,8 +229,8 @@ declare function decide(request: AccessRequest): Decision;
 - A caller mints a grant only when one of its own grants covers it. Grant A covers grant B when A's
   scope ranks at or above B's, and A's `on` is `'all'`, or every dimension A lists, B lists with a
   subset of A's values. For `names`, B's globs must each appear, as written, among A's globs. When A
-  lists `names` and no `projects`, B lists no `projects` other than `'-'`, so a minted grant never
-  reaches an imp in a project.
+  lists `names` and no `projects`, B may list no `projects` other than `'-'`, so a minted grant
+  never reaches an imp in a project.
 - Only an `imp` principal holds a `self` grant.
 - `tokens.create` takes `grants`, or the old `scope` and `imps`, never both. `tokens.list` and
   whoami return `grants`, and the old fields too until the next major version.
@@ -330,8 +330,8 @@ interface TrustedIssuer {
   inserts each nonce under a unique key before acting, so two copies of one request change state at
   most once, and keeps each nonce for 70 s.
 - A verified peer becomes a `host` principal.
-- A controller's key vouches for a host key through a signed host credential that the request
-  carries. impd checks that credential against the same bundle, in the same way.
+- A controller signs a host credential for a host key with its own key, and the request carries that
+  credential. impd checks that credential against the same bundle, in the same way.
 
 ## Constraints
 
@@ -345,15 +345,15 @@ interface TrustedIssuer {
 ## Decisions
 
 - **Identities are an issuer and a subject.** Joining a fleet adds an issuer and renames nobody.
-- **One pure `decide()`.** A new principal kind is one Authenticator, and a new attribute is one
-  Selector field.
+- **One pure `decide()`.** Adding a principal kind takes one Authenticator, and adding an attribute
+  takes one Selector field.
 - **Libraries for the crypto.** `jose` signs and checks every JWS and JWKS and computes key
   thumbprints, in place of the broker's own JWT code. Move requests use RFC 9421 with
   `Content-Digest`.
 - **Conditions on grants come later, in CEL.** When a grant needs a rule that a selector can't
-  express, a grant gains a `cel` condition and a `note` that says in one sentence what it means,
-  evaluated with `@marcbachmann/cel-js`. Build none of it until a grant needs one.
-- **Leases, not slots, name a guest.** [Guest network](./guest-network.md) owns the lease.
+  express, give the grant a `cel` condition, which impd evaluates with `@marcbachmann/cel-js`, and a
+  one-sentence `note` on what the condition means. Build none of it until a grant needs one.
+- **Leases, not slots, name a guest.** [Guest network](./guest-network.md) defines the lease.
 
 ## Builder decides
 
@@ -366,8 +366,8 @@ interface TrustedIssuer {
 
 ## Out of scope
 
-- Workload identity tokens that guests present to outside services. The `imp` principal and the
-  `self` grant are what that design builds on, and `decide()` handles them from the start.
+- Workload identity tokens that guests present to outside services. Build them later on the `imp`
+  principal and the `self` grant, which `decide()` handles from the start.
 - Users and projects as managed objects. A controller owns them; impd only stores the names on imps.
 - Key rotation for host keys, beyond `TrustedIssuer` holding more than one key.
 
@@ -384,11 +384,11 @@ packages/daemon/src/host-net/      GuestAttribution
 
 ## Chaos and explain
 
-- A chaos case destroys an imp and creates another in its slot while a guest holds open broker
-  tunnels, queued connections and resolver grants. No tunnel, grant or flow of the first imp reaches
-  the second.
-- A chaos case sends one signed move request twice at once, and across a restart. State changes
-  once.
-- A chaos case revokes a token while its stop request waits after `decide()`. The stop doesn't
-  commit.
+- Run a chaos case that destroys an imp and creates another in its slot while a guest holds open
+  broker tunnels, queued connections and resolver grants. No tunnel, grant or flow of the first imp
+  reaches the second.
+- Run a chaos case that sends one signed move request twice at once, and across a restart. State
+  changes once.
+- Run a chaos case that revokes a token while its stop request waits after `decide()`. The stop
+  doesn't commit.
 - `explain` shows an imp's owner, project and labels, and for a refused call, the closest grant.
