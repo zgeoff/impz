@@ -5,11 +5,10 @@
 Images, templates and checkpoints become one record, the artifact, and sleep snapshots and boot
 templates join once the vm runtime moves memory onto artifacts. An artifact gets a stable ID when it
 is created, and a background seal records its content digest after, so a checkpoint takes no longer
-than it does now. impd keeps every artifact's tags and holders in one table, and keeps every
-artifact that has at least one. It removes an artifact only after an explicit step, such as an
-eviction or a destroy, drops its last tag or holder. The fleet's image sharing, and
-[moves](./moves.md) once the `peer` repository passes its upload test, publish a set of artifacts in
-the OCI layout to a peer or a registry. Backups stay on restic.
+than it does now. impd keeps every artifact's tags and holders in one table, and removes an artifact
+only when it has no tag and no holder. The fleet's image sharing, and [moves](./moves.md) once the
+`peer` repository passes its upload test, publish a set of artifacts in the OCI layout to a peer or
+a registry. Backups stay on restic.
 
 ## Shape
 
@@ -209,11 +208,13 @@ interface ArtifactRepository {
 - Destroying an imp drops every tag in its scope and every `imp:` holder it has, so its checkpoints
   go too, except those a user pinned.
 - A sleep moves the imp's `sleep` tag to the new sleep artifact. A wake holds its sleep artifact
-  with an `imp:` holder until the next sleep commits. An unheld sleep artifact is removed at once.
+  with an `imp:` holder until the next sleep commits. A sleep artifact that has lost its `sleep` tag
+  and has no holder goes on the next retention pass.
 - Image re-add makes a new artifact and moves the image's name tag to it, so an image's ID changes
   on re-add. The CLI and the API address images by name.
-- Image eviction drops the name tags of `image` artifacts with no holder, oldest `lastUsedAt` first,
-  until usage is under the high-water mark. The retention reconciler then removes those artifacts.
+- Above the high-water mark, image eviction picks `image` artifacts with no holder, oldest
+  `lastUsedAt` first, until their summed sizes bring usage under the mark. It drops the picked
+  images' name tags in one transaction, and the retention reconciler removes them.
 
 ### Fetch
 
@@ -270,7 +271,7 @@ interface ArtifactRepository {
 - An image's root filesystem is written with `mke2fs -d <tar>` from e2fsprogs 1.47.1 or later, built
   with libarchive. It takes owners, modes and extended attributes from the tar headers, so impd
   never unpacks a tree as root and needs no `CAP_SETFCAP`.
-- The same writer runs on Linux and on macOS, where impd ships its own e2fsprogs build.
+- The same writer runs on Linux and on macOS, as [APFS storage](./macos/apfs-storage.md) says.
 
 ## Decisions
 

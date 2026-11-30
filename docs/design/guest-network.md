@@ -6,10 +6,10 @@
 Every guest cold-booted with this design sees the same inside address, so a saved VM wakes in any
 slot with no change to its network settings. On Linux each imp gets its own network namespace from
 its first boot or wake with namespaces on, as [Existing imps](#existing-imps) says. The namespace
-translates the inside address to the slot's outside address, the guest address each slot has today.
-impd, the broker, private networks and nftables see only outside addresses, so they keep their
-rules. A slot lease names which imp holds a slot, and every service that keeps state for a guest
-keys it by the lease and drains it before the slot is reused.
+translates the inside address to the slot's outside address, which impd derives from the slot
+number. impd, the broker, private networks and the host's nftables see only outside addresses, so
+they keep their rules. A slot lease names which imp holds a slot, and every service that keeps state
+for a guest keys it by the lease and drains it before the slot is reused.
 
 ## Shape
 
@@ -206,7 +206,8 @@ carries it in the imp's row.
 
 - `setupSlot` runs at create, at a restore, a fork or a pool claim into a new slot, at a move's
   receive, at the one migration wake, and at the first cold boot of an imp that holds a `host-tap`
-  lease, after impd releases that lease. It never runs on any other wake.
+  lease. Before the migration wake and that cold boot, impd releases the `host-tap` lease. It never
+  runs on any other wake.
 
 ## Decisions
 

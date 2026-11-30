@@ -89,13 +89,14 @@ release assets, beside today's x86_64 names
 
 ### CI
 
-- Build arm64 natively on `ubuntu-24.04-arm`, and add the job as a new required check by the
+- Build arm64 natively on `ubuntu-24.04-arm`.
+- Add the arm64 build as a new required check by the
   [project-ci-design](../../../.agents/skills/project-ci-design/SKILL.md) rules.
 - CI boots the arm64 `Image` under QEMU's `virt` machine without acceleration, with virtio-mmio
   devices as Firecracker attaches them, a user disk built from the arm64 base image, and the PL011
   console. The smoke boot passes when the agent prints `boot: ready on vsock port`. On a runner
-  without vsock, it passes when the agent prints `boot: user disk mounted`, as
-  [Open questions](#open-questions) explains. QEMU exits after the agent powers off.
+  without vsock, the pass line is the one [Open questions](#open-questions) gives. QEMU exits after
+  the agent powers off.
 
 ## Decisions
 

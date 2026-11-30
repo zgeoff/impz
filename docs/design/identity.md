@@ -168,7 +168,7 @@ type Target =
     };
 
 type Decision =
-  | { readonly allowed: true; readonly by: AccessGrant }
+  | { readonly allowed: true; readonly by: AccessGrant | null } // null for a `move` target
   | {
       readonly allowed: false;
       readonly message: string;
@@ -182,8 +182,10 @@ declare function decide(request: AccessRequest): Decision;
 ### How `decide()` answers
 
 - A grant matches an imp when its scope ranks at or above the request's, and its `on` matches that
-  imp. A request is allowed when each imp the target names has a matching grant, and `by` is the
-  grant that matched the first imp.
+  imp. A request whose target names imps is allowed when each of them has a matching grant, and `by`
+  is the grant that matched the first imp. A request whose target names no imp, such as `host`,
+  `any`, `create`, `grant` or an `image` with no `sourceImp`, is allowed when one grant matches the
+  target itself, and `by` is that grant.
 - `'all'` matches every imp, image and grant target. `host` and `any` targets match only `'all'`.
   `decide()` ignores grants for a `move` target and runs the checks below.
 - For `imps` with `becomes`, a grant must match both the imp and what it becomes, so a caller can't
@@ -225,7 +227,9 @@ declare function decide(request: AccessRequest): Decision;
 
 - A caller mints a grant only when one of its own grants covers it. Grant A covers grant B when A's
   scope ranks at or above B's, and A's `on` is `'all'`, or every dimension A lists, B lists with a
-  subset of A's values. For `names`, B's globs must each appear, as written, among A's globs.
+  subset of A's values. For `names`, B's globs must each appear, as written, among A's globs. When A
+  lists `names` and no `projects`, B lists no `projects` other than `'-'`, so a minted grant never
+  reaches an imp in a project.
 - Only an `imp` principal holds a `self` grant.
 - `tokens.create` takes `grants`, or the old `scope` and `imps`, never both. `tokens.list` and
   whoami return `grants`, and the old fields too until the next major version.
@@ -235,9 +239,9 @@ declare function decide(request: AccessRequest): Decision;
 - Every caller made before grants keeps its scope and `imps` patterns as one grant: `'all'` for no
   patterns, and a `names` selector otherwise. This covers tokens, tailnet rules, OAuth and MCP
   grants, SSH keys, the dashboard and service callers.
-- A `names` selector matches only imps with no project, so such a caller can't move an imp into a
-  project, and loses sight of an imp that someone else moves into one. This is intended: a project
-  is a boundary these callers never had.
+- A `names` selector with no `projects` matches only imps with no project, so such a caller can't
+  move an imp into a project, and loses sight of an imp that someone else moves into one. This is
+  intended: a project is a boundary these callers never had.
 - An imp created before owners has no owner, so an `owners` selector never matches it. `'all'`,
   project and name grants do.
 - The audit log records an imp's ID and its `project/name`.

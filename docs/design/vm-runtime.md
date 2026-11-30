@@ -251,8 +251,9 @@ guest.
   nothing.
 - Before the `resume` step calls the backend, impd records in the durable step table that the step
   started. impd keeps the memory only when `resume` never started. Once `resume` has started, the
-  guest may have written its disk, so impd never uses that memory again, even when the VM is `gone`
-  by the time impd looks.
+  guest may have written its disk, so impd never resumes that imp's sleep memory again, even when
+  the VM is `gone` by the time impd looks. A boot template's memory stays usable, because each
+  restore from it gets a disk of its own.
 - A VM that won't stop is never a fallback. Its error goes to the caller, and the imp goes to
   `error`, because the group may still hold the disk.
 - impd writes the `Fallback` into the `woke` event and the imp's status, and `explain` shows it.

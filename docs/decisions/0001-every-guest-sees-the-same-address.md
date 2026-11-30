@@ -5,11 +5,11 @@
 
 ## Decision
 
-Every guest cold-booted after this change sees the same inside IPv4 address, gateway and MAC, and a
-fixed IPv6 ULA. On Linux each imp runs in its own network namespace, which translates the inside
-address to the slot's outside address. impd, the host's egress rules and the broker see only outside
-addresses. Only the imp's own namespace sees the inside address, and it checks that the guest sends
-from it.
+Every guest cold-booted after this change sees the same inside IPv4 address, gateway and MAC, and on
+Linux a fixed IPv6 ULA. On Linux each imp runs in its own network namespace, which translates the
+inside address to the slot's outside address. impd, the host's egress rules and the broker see only
+outside addresses. Only the imp's own namespace sees the inside address, and it checks that the
+guest sends from it. On macOS, `imp-net` does both.
 
 ## Why
 

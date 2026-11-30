@@ -7,7 +7,8 @@ The roadmap designs carry most of it: the [vm runtime](../vm-runtime.md) takes a
 [guest network](../guest-network.md) takes a forwarder in place of namespaces, and the
 [artifacts](../artifacts.md) take an APFS storage backend. The parts below are what only a Mac
 needs. Build none of the `vz` backend, `imp-net`, the APFS backend or the macOS readers until the
-save and restore spike passes and the owner approves `imp-net`.
+save and restore spike passes. Build `imp-net` only after the owner approves it in a decision
+record, as [imp-net](./imp-net.md) says.
 
 ## Shape
 

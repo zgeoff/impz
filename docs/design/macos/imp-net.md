@@ -7,7 +7,7 @@ policy. macOS has no namespaces, no tap and no supported packet filter. On a Mac
 every guest frame and enforces the same rules. It is a user-space forwarder on gVisor's netstack,
 one per impd. impd's `GuestNetwork` adapter for macOS, `createForwarderGuestNetwork`, drives it over
 a control socket. `imp-net` moves the isolation boundary out of the kernel and into a process, so
-build it only after the owner approves it and a decision record is written.
+build it only after the owner approves it in a decision record.
 
 ## Shape
 
@@ -122,8 +122,9 @@ A dial to a guest uses its own connection on `net/dial.sock`: impd writes one JS
 - After every connect from impd, `imp-net` accepts only `sync` first. `sync` drops every lease,
   attachment, grant and flow it doesn't list, and refuses an `epoch` lower than the one `imp-net`
   holds.
-- Before it sends `sync`, impd finishes resuming every `retiring` lease and drops every expired
-  grant, so the first `sync` and `apply` carry no state that impd has retired.
+- Before it sends `sync`, impd drops every expired grant. `sync` lists only `open` and `claiming`
+  leases, and answers only after the flows, dials and frames of each lease it drops are gone, as
+  `slot.remove` does. impd then finishes the release of each `retiring` lease.
 - `apply` refuses an `epoch` lower than the one `imp-net` holds, or the same `epoch` with a
   `version` that isn't higher. impd takes a new `epoch` each time it starts.
 - `apply` answers only after every path the new ruleset refuses is gone: open flows, pending dials,
