@@ -1,0 +1,325 @@
+# Artifacts
+
+- **Status:** draft
+
+Images, templates and checkpoints become one record, the artifact, and sleep snapshots and boot
+templates join once the vm runtime moves memory onto artifacts. An artifact gets a stable ID when it
+is created, and a background seal records its content digest after, so a checkpoint takes no longer
+than it does now. impd keeps every artifact's tags and holders in its references tables, and removes
+an artifact only when it has no tag and no holder. To share images across the fleet, and for
+[moves](./moves.md) once the `peer` repository passes its upload test, impd publishes a set of
+artifacts in the OCI layout to a peer or a registry. Backups stay on restic.
+
+## Shape
+
+```mermaid
+flowchart LR
+  callers[images, checkpoints, sleep] --> svc[ArtifactService]
+  svc --> rows[(artifacts, tags, refs)]
+  svc --> store[StorageBackend: xfs, zfs, apfs]
+  rows --> seal[seal reconciler]
+  rows --> ret[retention reconciler]
+  sets[ArtifactSets: publish, fetch] --> svc
+  sets --> repo[peer layout or registry]
+```
+
+## Contracts
+
+```ts
+const checkpoint = await artifacts.createArtifact({
+  kind: 'checkpoint',
+  origin: { impId },
+  source: { kind: 'imp-disk', impId },
+  tag: { scope: { imp: impId }, name: 'before-upgrade' },
+  holder: `imp:${impId}`, // every checkpoint is held by its imp until the imp is destroyed
+});
+// → { id: 'cp-0193…', kind: 'checkpoint', digest: null, state: 'ready', … }  the seal fills digest next
+
+await artifacts.releaseArtifact(checkpoint.id, {
+  tag: { scope: { imp: impId }, name: 'before-upgrade' },
+});
+// the label is gone; the imp's holder still keeps the checkpoint
+```
+
+```ts
+// vm/storage. The one entry point for every caller. Every method takes an optional transaction,
+// so a caller commits its own row and its holds together.
+interface ArtifactService {
+  readonly createArtifact: (request: CreateArtifactRequest, trx?: Transaction) => Promise<Artifact>; // returns once the row is committed
+  readonly holdArtifact: (id: string, by: Hold, trx?: Transaction) => Promise<void>; // refused with ARTIFACT_REMOVING
+  readonly releaseArtifact: (id: string, by: Hold, trx?: Transaction) => Promise<void>; // idempotent; never removes files
+  readonly readTagged: (tag: Tag) => Promise<Artifact | undefined>;
+  readonly waitForSeals: (ids: readonly string[], signal: AbortSignal) => Promise<Artifact[]>; // starts any seal not yet run
+}
+
+type Hold = { readonly holder: ArtifactHolder } | { readonly tag: Tag };
+
+interface CreateArtifactRequest {
+  readonly kind: ArtifactKind;
+  readonly origin: { readonly impId: string } | null;
+  readonly parentId?: string; // a diff sleep's previous sleep
+  readonly source:
+    | { readonly kind: 'imp-disk'; readonly impId: string } // the caller holds the guest's freeze
+    | { readonly kind: 'tar'; readonly path: string } // an image's root filesystem
+    | { readonly kind: 'files'; readonly parts: Readonly<Partial<Record<PartName, string>>> }; // memory, config
+  readonly meta?: JsonValue; // stored and published as given; MemoryIdentity from vm-runtime.md for memory
+  readonly tag?: Tag; // fails when the tag names another artifact, except a moving tag
+  readonly holder?: ArtifactHolder;
+}
+
+type ArtifactKind = 'image' | 'template' | 'checkpoint' | 'sleep' | 'boot-template';
+type PartName = 'disk' | 'config' | 'vmstate' | 'mem';
+
+interface Artifact {
+  readonly id: string; // a UUIDv7 with the kind's prefix, unique across hosts; migrated IDs carry over
+  readonly kind: ArtifactKind;
+  readonly origin: { readonly impId: string } | null; // where it came from; the imp doesn't own it
+  readonly parentId: string | null; // lineage on this host; a manifest carries the parent's digest
+  readonly digest: string | null; // the OCI manifest digest; null until sealed
+  readonly sealError: string | null; // the last failed seal; the seal retries
+  readonly sourceDigest: string | null; // a registry's digest or a build hash; never the identity
+  readonly state: 'ready' | 'removing';
+  readonly parts: readonly PartName[];
+  readonly meta: JsonValue | null;
+  readonly sizeBytes: number;
+  readonly createdAt: Date;
+  readonly lastUsedAt: Date; // image eviction reads it
+}
+
+interface Tag {
+  readonly scope: 'images' | 'boot' | { readonly imp: string }; // an imp scope holds its checkpoint labels and 'sleep'
+  readonly name: string; // 'sleep' is reserved; a checkpoint label can't take it
+}
+
+type ArtifactHolder =
+  | `imp:${string}` // an imp made it, boots from it, wakes from it, or has a disk cloned from it
+  | `artifact:${string}` // a backend dependency, such as a ZFS clone on its parent's snapshot
+  | `pin:${string}` // a user's pin, by the pinning principal's subject; migrated pins use `pin:migrated`
+  | `operation:${string}`; // a running durable operation reads or writes it
+```
+
+```ts
+// vm/storage. A backend stores finished files by storage key. It never runs mkfs or sets owners.
+interface StorageBackend {
+  readonly kind: 'xfs' | 'zfs' | 'apfs';
+  readonly captureDisk: (key: StorageKey, impId: string) => Promise<CapturedDisk>;
+  readonly importDisk: (key: StorageKey, path: string) => Promise<CapturedDisk>; // a finished ext4 image
+  readonly openPart: (key: StorageKey, part: PartName) => Promise<ReadableStream<Uint8Array>>;
+  readonly writePart: (
+    key: StorageKey,
+    part: PartName,
+    body: ReadableStream<Uint8Array>,
+  ) => Promise<void>;
+  readonly cloneMemory: (from: StorageKey, to: StorageKey) => Promise<void>; // a reflink or clonefile
+  readonly removeArtifact: (key: StorageKey) => Promise<void>; // idempotent
+  readonly sweep: (live: LiveStorage) => Promise<SweepResult>; // removes what no row and no running operation names
+  readonly readUsage: () => Promise<StorageUsage>;
+  // Imp disks, which aren't artifacts, stay on the same backend because a disk is cloned from an
+  // artifact and an artifact is captured from a disk.
+  readonly createImpDisk: (impId: string, from: StorageKey | null) => Promise<CapturedDisk>;
+  readonly removeImpDisk: (impId: string) => Promise<void>; // moves out a held checkpoint first
+  readonly restoreImpDisk: (impId: string, from: StorageKey) => Promise<void>; // the caller stops the guest first
+}
+
+// Unique per artifact. The artifact's ID for a new artifact; for a migrated one, the image's digest,
+// or `<impId>/<checkpointId>` for a checkpoint.
+type StorageKey = string;
+
+interface CapturedDisk {
+  readonly sizeBytes: number;
+  readonly dependsOn: readonly StorageKey[]; // what this one can't outlive; ZFS names its origin
+}
+```
+
+### The OCI layout
+
+An artifact is one OCI image manifest:
+
+- `artifactType` is `application/vnd.impz.<kind>.v1`.
+- The config blob, `application/vnd.impz.artifact.config.v1+json`, holds the artifact's kind, its
+  parts, its parent's digest and its `meta`, in JSON canonical form (RFC 8785).
+- Each part is one uncompressed layer, `application/vnd.impz.part.<part>.v1`, of the part's bytes. A
+  `disk` part is the raw ext4 image on every backend, so the same disk gets the same digest on XFS,
+  ZFS and APFS.
+
+The manifest holds no ID, no time and no retention, so the same bytes get the same digest on any
+host.
+
+A set is one OCI image index. Its annotations carry each artifact's ID, its tags, and the caller's
+own annotations.
+
+```ts
+// imp-ops/artifact-sets. Above vm/storage, so ArtifactService never imports it.
+interface ArtifactSets {
+  readonly publishSet: (request: PublishRequest) => Promise<SetDescriptor>;
+  readonly fetchSet: (request: FetchRequest) => Promise<readonly Artifact[]>;
+}
+
+interface PublishRequest {
+  readonly name: string; // the index's tag, such as `move/<ticketId>`
+  readonly repository: ArtifactRepository;
+  readonly artifactIds: readonly string[]; // parents are added
+  readonly annotations: Readonly<Record<string, string>>;
+}
+
+interface ArtifactRepository {
+  readonly kind: 'peer' | 'registry';
+  readonly hasBlob: (digest: string) => Promise<boolean>;
+  readonly putBlob: (digest: string, body: ReadableStream<Uint8Array>) => Promise<void>;
+  readonly openBlob: (digest: string) => Promise<ReadableStream<Uint8Array>>;
+  readonly putIndex: (name: string, index: OciIndex) => Promise<void>; // written last: its presence is the commit
+  readonly readIndex: (name: string) => Promise<OciIndex | undefined>;
+}
+```
+
+- `peer` reads another host's store as an OCI layout over the move routes, with each request signed
+  as [identity](./identity.md#host-trust) says. Two hosts need no registry.
+- `registry` is any OCI registry, such as zot on S3. The fleet shares images and templates through
+  it.
+- The Go helper `oci-fetch` does the OCI work through oras-go, and impd drives it.
+
+## Constraints
+
+### Creation and sealing
+
+- Create stages the files under a name that carries its operation's ID, then commits the row, its
+  tag or holder, and nothing else unsealed in one transaction. `createArtifact` returns after that
+  commit.
+- After a restart, create's last step checks for the row. When the row exists, the step is done.
+  When it doesn't, the capture step fails, and its undo drops the staged files: a rerun would
+  capture a later disk with no freeze held.
+- The files of an artifact never change after its row is committed. A diff sleep clones the previous
+  memory file into a new artifact with `cloneMemory`, then writes the dirty pages.
+- The seal is a reconciler over unsealed rows. It hashes each part and writes the manifest digest,
+  and seals any unsealed parent first in the same pass. It runs one at a time, in a child process at
+  idle I/O priority, so it never slows a wake.
+- A failed seal records `sealError` and retries with backoff. `waitForSeals` rejects once a seal has
+  failed 3 times.
+- The seal reconciler skips a migrated artifact until something waits for its digest.
+
+### References and retention
+
+- An artifact with a tag or any holder is never removed.
+- The retention reconciler marks a row `removing` in the same transaction that finds no tag and no
+  holder, then removes its files.
+- A child drops its `artifact:` hold on its parent only after its own files are gone.
+- A durable operation drops its `operation:` holders when it ends, by success, undo or failure. At
+  startup, impd drops every `operation:` holder whose operation isn't running.
+- Destroying an imp drops every tag in its scope and every `imp:` holder it has, so its checkpoints
+  go too, except those a user pinned.
+- A sleep moves the imp's `sleep` tag to the new sleep artifact. A wake holds its sleep artifact
+  with an `imp:` holder until the next sleep commits. impd removes a sleep artifact that has lost
+  its `sleep` tag and has no holder on the next retention pass.
+- Image re-add makes a new artifact and moves the image's name tag to it, so an image's ID changes
+  on re-add. The CLI and the API address images by name.
+- Above the high-water mark, image eviction drops the name tag of the `image` artifact with no
+  holder and the oldest `lastUsedAt`. After the retention reconciler removes that artifact, eviction
+  reads usage again, and repeats until usage is under the mark.
+
+### Fetch
+
+- A fetch writes each blob to staging and checks its digest as it writes. It refuses a set whose
+  artifacts name a parent digest that is neither in the set nor stored here.
+- It commits the artifacts, their tags and their holders in one transaction, after every blob has
+  passed.
+- A fetch keeps each artifact's ID. It refuses an ID that exists here with another digest, and seals
+  a local artifact first to compare.
+- A failed or cut fetch leaves no row. The sweep removes its staging.
+
+### Storage
+
+- `sweep` never touches a staging name that a running operation holds.
+- A ZFS fork from a live disk keeps its `@fork-<uuid>` snapshot as a backend dependency outside the
+  artifact tables, as today.
+- The public API's image and checkpoint shapes stay the same, read from the artifact tables. The
+  change log logs the artifact tables, with the same events as today.
+
+### Durable operations
+
+- Create, remove, publish, fetch and gc are durable operations, as are the vm runtime's boot, wake
+  and sleep. Build the others on the conventions of whichever of them lands first.
+- Every step other than create's capture reruns safely.
+
+## Migration
+
+| Today                                               | Becomes                                                         |
+| --------------------------------------------------- | --------------------------------------------------------------- |
+| `images` rows that share a digest                   | one `image` artifact, with every row's name as a tag            |
+| `images.name`, each `image_aliases` entry           | a tag in scope `images`                                         |
+| `images.digest`, `received_digest`                  | the storage key, and `sourceDigest`                             |
+| `images.ref`, `source`, `source_imp`                | `meta`, and `origin` for `source_imp`                           |
+| `images.pinned`                                     | a `pin:migrated` holder                                         |
+| `images.last_used_at`                               | `lastUsedAt`                                                    |
+| `image_removals`                                    | the `removing` state                                            |
+| an image the template service lists                 | a `template` artifact                                           |
+| a `checkpoints` row                                 | a `checkpoint` artifact with an `imp:` holder for its imp       |
+| `checkpoints.label`                                 | a tag in the imp's scope                                        |
+| `imps.image_id`                                     | an `imp:` holder on the image, where the backend clones from it |
+| an imp disk cloned from a checkpoint's ZFS snapshot | an `imp:` holder on the checkpoint                              |
+
+- The migration keeps the old tables, unread, for one release.
+- Every caller that writes images or checkpoints today moves onto `ArtifactService` in the same
+  part.
+- Sleep snapshots and boot templates join the tables when the vm runtime moves memory onto
+  artifacts. Until then, `sweep` leaves `snapshotDir` and `vm/templates` alone.
+- Each old `StorageBackend` method stays until its last caller moves. The move and backup methods go
+  when moves use sets.
+- The `tar` source feeds today's tree writer until the `mke2fs -d` writer lands, in its own part.
+
+### The `mke2fs -d` writer
+
+- An image's root filesystem is written with `mke2fs -d <tar>` from e2fsprogs 1.47.1 or later, built
+  with libarchive. It takes owners, modes and extended attributes from the tar headers, so impd
+  never unpacks a tree as root and needs no `CAP_SETFCAP`.
+- The same writer runs on Linux and on macOS, as [APFS storage](./macos/apfs-storage.md) says.
+
+## Decisions
+
+- **An ID at once, a digest from a background seal.** Checkpoints and sleeps take no longer than
+  now, and everything that leaves the host is named by its content.
+- **One set of references tables for every reason to keep an artifact.** Pins, imp holds, backend
+  dependencies and running operations share one check, so retention can't remove anything held.
+- **Sets in the OCI layout, with a registry for the fleet.** A move becomes a publish and a fetch
+  once `peer` passes the upload test below.
+- **Backups stay on restic.** OCI deduplicates whole blobs only, so a backup to a registry would
+  upload a whole disk for each changed block, and a registry doesn't encrypt.
+- **`mke2fs -d` from a tar.** It writes the same journaled ext4 as today with no root, and drops a
+  privilege from impd on Linux.
+
+## Builder decides
+
+- The table layout and the migration's SQL, within the table above.
+- The per-imp count and byte budgets for checkpoints.
+- How a pinned checkpoint leaves its imp's directory on XFS, or keeps its dataset on ZFS, when the
+  imp is destroyed.
+- How the seal reads a ZFS disk's bytes.
+
+## Out of scope
+
+- Lazy disks, and chunks smaller than a part.
+- Pulling an imp's disk from a registry on another host while the imp runs.
+
+## Code placement
+
+```text
+packages/daemon/src/vm/storage/              ArtifactService, StorageBackend and its xfs, zfs and apfs adapters
+packages/daemon/src/imp-ops/artifact-sets/   ArtifactSets, ArtifactRepository
+host/oci-fetch/                              OCI layout and registry reads and writes, through oras-go
+```
+
+## Chaos and explain
+
+- Kill rounds during create, seal, remove, publish and fetch. After each restart, every tagged or
+  held artifact still has its files, and no file exists that no row and no running operation names.
+- `explain` lists an imp's checkpoints with their pins and digests, and what destroying the imp
+  deletes and keeps.
+
+## Open questions
+
+- **How do multi-GiB parts upload through oras-go?** A test on one real memory file and one disk
+  settles it. Until then, `peer` and `registry` ship behind a setting, and [moves](./moves.md) keep
+  the move stream.
+- **How do backups leave restic?** A registry could hold backups as chunked, encrypted OCI layers.
+  That needs its own design. Until then, backups stay on restic.
+- **Does e2fsprogs build with libarchive on macOS?** A build on the Mac CI runner settles it. Until
+  then, the macOS writer is unproven.
