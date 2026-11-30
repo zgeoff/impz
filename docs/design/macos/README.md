@@ -6,8 +6,8 @@ impd runs imps on an Apple Silicon Mac as arm64 Linux guests under Apple's Virtu
 The roadmap designs carry most of it: the [vm runtime](../vm-runtime.md) takes a `vz` backend, the
 [guest network](../guest-network.md) takes a forwarder in place of namespaces, and the
 [artifacts](../artifacts.md) take an APFS storage backend. The parts below are what only a Mac
-needs. Two gates come before the `vz` backend, `imp-net`, the APFS backend and the macOS readers:
-the save and restore spike, and the owner's approval of `imp-net`.
+needs. Build none of the `vz` backend, `imp-net`, the APFS backend or the macOS readers until the
+save and restore spike passes and the owner approves `imp-net`.
 
 ## Shape
 

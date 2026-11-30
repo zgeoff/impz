@@ -32,8 +32,7 @@ from it.
 
 ## Consequences
 
-- [Guest network](../design/guest-network.md) is the design that builds this.
-
+- Build this from the [guest network](../design/guest-network.md) design.
 - The check that a guest sends only from its own address moves from the host's per-slot nft chain
   into the imp's namespace.
 - An imp created before the change keeps its old inside link until its next cold boot.

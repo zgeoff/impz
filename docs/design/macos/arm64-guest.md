@@ -93,9 +93,9 @@ release assets, beside today's x86_64 names
   [project-ci-design](../../../.agents/skills/project-ci-design/SKILL.md) rules for one.
 - CI boots the arm64 `Image` under QEMU's `virt` machine without acceleration, with virtio-mmio
   devices as Firecracker attaches them, a user disk built from the arm64 base image, and the PL011
-  console. The smoke boot passes when the agent prints `boot: ready on vsock port`, or
-  `boot: user disk mounted` on a runner without vsock as the [open question](#open-questions) says,
-  and QEMU exits after the agent powers off.
+  console. The smoke boot passes when the agent prints `boot: ready on vsock port`. On a runner
+  without vsock, it passes on `boot: user disk mounted`, as under [Open questions](#open-questions).
+  QEMU exits after the agent powers off.
 
 ## Decisions
 

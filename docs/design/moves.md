@@ -3,8 +3,8 @@
 - **Status:** draft
 
 A move sends an imp from one host to another as a set of [artifacts](./artifacts.md): the sender
-publishes the set to its own store, and the receiver fetches it over signed requests. The sender's
-record decides whether the imp moved, and the receiver runs or drops its copy only on the sender's
+publishes the set to its own store, and the receiver fetches it over signed requests. Only the
+sender records whether the imp moved, and the receiver runs or drops its copy only on the sender's
 answer. An imp runs on at most one host at any time, and at least one host keeps its files until the
 other has committed.
 
@@ -79,7 +79,7 @@ type MoveCall = 'fetch' | 'accept' | 'abort' | 'ask' | 'done';
 
 ## Decisions
 
-- **The sender decides.** One host writes the outcome, so a lost accept, a lost commit or a restart
+- **The sender decides.** One host writes the outcome, so a lost accept, a lost answer or a restart
   on either side never leaves two runnable copies or none.
 - **A move is a publish and a fetch.** While the `peer` repository is behind its setting, as the
   [artifacts design](./artifacts.md#open-questions) says, a move uses the move stream, which sends a

@@ -137,8 +137,8 @@ type UnusableMemory =
 // vm/runtime. The steps the lifecycle operations run, from part 2. Each takes and returns JSON.
 // Each comment gives the step's onRestart rule in @impz/durable: rerun runs the step again,
 // fail ends the operation and runs its undo, and unknown runs `inspect` and lets its answer decide.
-// The lifecycle operations live in vm/runtime and are the only callers; an import zone keeps
-// VmSteps inside vm/runtime.
+// Only the lifecycle operations in vm/runtime call these, and an import zone fails any import of
+// VmSteps from outside vm/runtime.
 interface VmSteps {
   readonly launch: (plan: LaunchPlan) => Promise<void>; // plan carries the vmId; unknown
   readonly inspect: (handle: VmHandle) => Promise<VmPhase>; // a pure read
@@ -249,9 +249,10 @@ guest.
 - `wakeVm` with `onUnusableMemory: 'boot'` boots fresh from disk for every `UnusableMemory` code and
   returns `booted` with the `Fallback`. With `'fail'`, it throws `UnusableMemoryError` and boots
   nothing.
-- The durable step table records that `resume` started before the step calls the backend. Memory is
-  kept only when the step table shows `resume` never started. Once it does, the guest may have
-  written its disk, so the memory is spent, even when the VM is `gone` by the time impd looks.
+- Before the `resume` step calls the backend, impd records in the durable step table that the step
+  started. impd keeps the memory only when `resume` never started. Once `resume` has started, the
+  guest may have written its disk, so the memory is spent, even when the VM is `gone` by the time
+  impd looks.
 - A VM that won't stop is never a fallback. Its error goes to the caller, and the imp goes to
   `error`, because the group may still hold the disk.
 - impd writes the `Fallback` into the `woke` event and the imp's status, and `explain` shows it.

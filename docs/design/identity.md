@@ -184,8 +184,8 @@ declare function decide(request: AccessRequest): Decision;
 - A grant matches an imp when its scope ranks at or above the request's, and its `on` matches that
   imp. A request is allowed when every imp the target names is matched by some grant, and `by` is
   the grant that matched the first imp.
-- `'all'` matches every imp, image and grant target. `host` and `any` targets match only `'all'`. A
-  `move` target ignores grants and takes the checks below.
+- `'all'` matches every imp, image and grant target. `host` and `any` targets match only `'all'`.
+  `decide()` ignores grants for a `move` target and runs the checks below.
 - For `imps` with `becomes`, a grant must match both the imp and what it becomes, so a caller can't
   relabel an imp out of reach of its own grants or into another's.
 - A fork checks its source as an `imps` target and its new imp as a `create` target, both at the
