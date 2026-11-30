@@ -22,8 +22,8 @@ if [ -n "${IMP_ENV_FILE:-}" ]; then
 fi
 daemon=${IMP_DAEMON:-/src/packages/daemon/src/main.ts}
 case $daemon in
-*.ts) run_daemon=(bun "$daemon") ;;
-*) run_daemon=("$daemon") ;;
+  *.ts) run_daemon=(bun "$daemon") ;;
+  *) run_daemon=("$daemon") ;;
 esac
 
 # impd's values for the settings setup-net.sh reads, its defaults included;
@@ -31,7 +31,7 @@ esac
 network_env=$("${run_daemon[@]}" --network-env)
 while IFS= read -r line; do
   export "${line?}"
-done <<<"$network_env"
+done <<< "$network_env"
 
 "$lib/setup-cgroups.sh"
 "$lib/setup-storage.sh"
@@ -55,7 +55,7 @@ stopping=
 on_signal() {
   stopping=1
   if [ -n "$child" ]; then
-    kill -TERM "$child" 2>/dev/null || true
+    kill -TERM "$child" 2> /dev/null || true
   fi
 }
 trap on_signal TERM INT
@@ -65,12 +65,12 @@ while [ -z "$stopping" ]; do
   child=$!
   # A signal between the fork and the line above found no child to kill.
   if [ -n "$stopping" ]; then
-    kill -TERM "$child" 2>/dev/null || true
+    kill -TERM "$child" 2> /dev/null || true
   fi
   rc=0
   wait "$child" || rc=$?
   # A trapped signal interrupts wait before impd has exited.
-  while kill -0 "$child" 2>/dev/null; do
+  while kill -0 "$child" 2> /dev/null; do
     wait "$child" || rc=$?
   done
   child=

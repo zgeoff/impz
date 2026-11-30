@@ -4,11 +4,11 @@
 # container's own network namespace.
 set -euo pipefail
 
-# impd's own values, its defaults included, which host/entrypoint exports
+# impd's own values, its defaults included, which host/entrypoint.sh exports
 # from `impd --network-env`, so this script keeps no default of its own
 for name in IMP_SUBNET IMP_BROKER_PORT IMP_EGRESS_DNS_PORT; do
   if [ -z "${!name:-}" ]; then
-    echo "setup-net: $name is unset; host/entrypoint sets it from impd --network-env" >&2
+    echo "setup-net: $name is unset; host/entrypoint.sh sets it from impd --network-env" >&2
     exit 1
   fi
 done

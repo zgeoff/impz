@@ -48,7 +48,7 @@ let
   # The unit's --env-file is on the system disk, and podman keeps every value
   # it reads in the container's config there too. Here imp-host-env.sh writes
   # the file to tmpfs, and the container gets it as a read-only mount that
-  # host/entrypoint exports from.
+  # host/entrypoint.sh exports from.
   envFileLine = [
     "--env-file"
     "/etc/imp/imp-host.env"
@@ -174,7 +174,7 @@ let
     exec ${pkgs.bash}/bin/bash ${./imp-host-dns-token.sh} ${lib.escapeShellArg cfg.dnsApiTokenFile} ${dnsStageDir}
   '';
   runArgs = privileges ++ probedArgs ++ sharedArgs ++ secretArgs ++ dnsArgs ++ [ cfg.image ];
-  # The keys podman run sets with -e KEY=value. host/entrypoint exports the
+  # The keys podman run sets with -e KEY=value. host/entrypoint.sh exports the
   # env file over the container's env, so imp-host-env.sh leaves these keys
   # out of it, and they keep their -e values as they would over --env-file.
   containerKeys =
