@@ -2,10 +2,11 @@
 
 ## [7.13.0](https://github.com/zgeoff/impz/compare/v7.12.0...v7.13.0) (2026-11-30)
 
-
 ### Features
 
-* **host:** open listed host tcp ports to imps only ([#1176](https://github.com/zgeoff/impz/issues/1176)) ([17d09da](https://github.com/zgeoff/impz/commit/17d09da51428976c36d8edfc90856bbf04a5b1b1))
+- **host:** open listed host tcp ports to imps only
+  ([#1176](https://github.com/zgeoff/impz/issues/1176))
+  ([17d09da](https://github.com/zgeoff/impz/commit/17d09da51428976c36d8edfc90856bbf04a5b1b1))
 
 ## [7.12.0](https://github.com/zgeoff/impz/compare/v7.11.0...v7.12.0) (2026-11-29)
 
