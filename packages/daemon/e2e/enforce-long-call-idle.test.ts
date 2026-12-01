@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { config } from '@impz/e2e-harness/config';
+import { E2E_IMAGES } from '@impz/e2e-harness/e2e-images';
 import { REPO_ROOT, instance, readToken } from '@impz/e2e-harness/instance';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImageIfPresent } from '@impz/e2e-harness/reset-baseline';
@@ -41,13 +42,13 @@ test('it answers an on-host build that stays silent past Bun’s fetch idle limi
   const longDir = await writeBuildContext(
     ctx.buildRoot,
     'long',
-    `FROM busybox:1.37\nRUN echo ${String(startedAtMs)} > /started && sleep 10\n`,
+    `FROM ${E2E_IMAGES.busybox}\nRUN echo ${String(startedAtMs)} > /started && sleep 10\n`,
   );
 
   const controlDir = await writeBuildContext(
     ctx.buildRoot,
     'control',
-    `FROM busybox:1.37\nRUN echo ${String(startedAtMs)} control > /started && sleep 30\n`,
+    `FROM ${E2E_IMAGES.busybox}\nRUN echo ${String(startedAtMs)} control > /started && sleep 30\n`,
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, longName));
@@ -55,19 +56,22 @@ test('it answers an on-host build that stays silent past Bun’s fetch idle limi
 
   const token = await readToken();
 
+  // The token goes in on stdin: a process's arguments are readable in /proc.
   const child = Bun.spawn(
     [
       process.execPath,
       Bun.resolveSync('@impz/e2e-harness/run-idle-limited-builds', import.meta.dir),
-      JSON.stringify({
-        url: instance.apiUrl,
-        token,
-        long: { contextDir: longDir, name: longName },
-        control: { contextDir: controlDir, name: controlName },
-      }),
     ],
     {
       env: { ...process.env, BUN_CONFIG_HTTP_IDLE_TIMEOUT: '1' },
+      stdin: new Blob([
+        JSON.stringify({
+          url: instance.apiUrl,
+          token,
+          long: { contextDir: longDir, name: longName },
+          control: { contextDir: controlDir, name: controlName },
+        }),
+      ]),
       stdout: 'pipe',
       stderr: 'inherit',
     },
@@ -82,7 +86,11 @@ test('it answers an on-host build that stays silent past Bun’s fetch idle limi
   const result: unknown = JSON.parse(output);
 
   expect(result).toStrictEqual({
-    long: { isOk: true, name: longName, elapsedMs: expect.toBeWithin(10_000, 60_000) },
+    long: {
+      isOk: true,
+      name: longName,
+      elapsedMs: expect.toBeWithin(10_000, 60_000),
+    },
     control: { isOk: false, error: 'TimeoutError' },
   });
 });

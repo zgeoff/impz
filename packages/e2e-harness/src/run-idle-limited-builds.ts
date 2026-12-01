@@ -12,7 +12,9 @@ const ArgsSchema = z.object({
   control: BuildSchema,
 });
 
-const args = ArgsSchema.parse(JSON.parse(process.argv[2] ?? ''));
+const input = await Bun.stdin.text();
+
+const args = ArgsSchema.parse(JSON.parse(input));
 const client = createImpClient({ url: args.url, token: args.token });
 
 const plainClient = createImpClient({
@@ -27,9 +29,16 @@ async function runBuild(build: () => Promise<{ readonly name: string }>) {
   try {
     const image = await build();
 
-    return { isOk: true, name: image.name, elapsedMs: Date.now() - startedAtMs };
+    return {
+      isOk: true,
+      name: image.name,
+      elapsedMs: Date.now() - startedAtMs,
+    };
   } catch (error) {
-    return { isOk: false, error: error instanceof Error ? error.name : 'unknown' };
+    return {
+      isOk: false,
+      error: error instanceof Error ? error.name : 'unknown',
+    };
   }
 }
 
