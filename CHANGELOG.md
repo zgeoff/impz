@@ -2,10 +2,11 @@
 
 ## [7.14.1](https://github.com/zgeoff/impz/compare/v7.14.0...v7.14.1) (2026-12-01)
 
-
 ### Bug Fixes
 
-* **client:** export one archive per build in the alias test ([#1211](https://github.com/zgeoff/impz/issues/1211)) ([6a55213](https://github.com/zgeoff/impz/commit/6a55213bf5995f940c5dcf476ff6e934fac32493))
+- **client:** export one archive per build in the alias test
+  ([#1211](https://github.com/zgeoff/impz/issues/1211))
+  ([6a55213](https://github.com/zgeoff/impz/commit/6a55213bf5995f940c5dcf476ff6e934fac32493))
 
 ## [7.14.0](https://github.com/zgeoff/impz/compare/v7.13.1...v7.14.0) (2026-12-01)
 
