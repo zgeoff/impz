@@ -36,7 +36,7 @@
             "key": "ms",
             "files": [
               "packages/daemon/src/test-utils/vm/start-stub-parked-agent.{test.,}ts",
-              "packages/daemon/src/vm/vmm/vm-runner.test.ts"
+              "packages/daemon/src/vm/backends/firecracker/vm-runner.test.ts"
             ]
           },
           // the key of the manifest that stored backups hold
