@@ -451,7 +451,8 @@
               "**/*.{test,e2e}.{ts,tsx}",
               "**/{test-utils,smoke,mocks}/**",
               "**/test-setup.ts",
-              "packages/daemon/src/vm/**"
+              "packages/daemon/src/vm/**",
+              "packages/testing/src/stand-in/vm/**"
             ],
             "to": ["daemon-vm-paths"],
             "allow": [],

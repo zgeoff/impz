@@ -3,7 +3,14 @@
 export interface StandInImpd {
   readonly url: string;
   readonly dataDir: string;
-  readonly fake: { readonly agent: { version: string } };
+  readonly fake: {
+    readonly agent: { version: string };
+    readonly startGuestAgent: (
+      impId: string,
+      handler: (...args: never[]) => unknown,
+      stack: Readonly<AsyncDisposableStack>,
+    ) => Promise<unknown>;
+  };
   readonly tickers: { readonly fire: (label: string) => Promise<void> };
   readonly createTestImage: (name: string) => Promise<unknown>;
 }
