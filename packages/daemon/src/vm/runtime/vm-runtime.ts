@@ -50,7 +50,7 @@ export interface AdoptedVm {
   readonly wake: (admit: () => Promise<void>) => Promise<FinishedWake>;
 }
 
-export interface FinishedWake {
+interface FinishedWake {
   readonly agentVersion: string;
   readonly firecrackerVersion: string;
   readonly bootId?: string | undefined;
