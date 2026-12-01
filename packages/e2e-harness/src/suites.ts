@@ -48,7 +48,7 @@ export const SUITES: readonly Suite[] = [
     name: 'images',
     prefix: 'e2e-img-',
     images: ['base'],
-    journeys: ['images-build', 'images-refusals', 'images-isolation'],
+    journeys: ['images-build', 'images-refusals', 'images-isolation', 'long-call-idle'],
   },
 
   {
