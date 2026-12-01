@@ -49,6 +49,7 @@ files=(
   /usr/share/doc/docker-ce-cli/LICENSE
   /usr/share/doc/docker-ce-cli/NOTICE
   /usr/share/doc/docker-buildx-plugin/LICENSE
+  /usr/share/doc/busybox-static/copyright
 )
 for file in "${files[@]}"; do
   in_image "test -f $file" || fail "$file is missing"
@@ -71,6 +72,9 @@ done
 for tool in docker git curl; do
   in_image "$tool --version > /dev/null" || fail "$tool --version fails"
 done
+
+# busybox-static is a static binary with an httpd applet, for images built FROM this one
+in_image 'busybox --list | grep -qx httpd' || fail "busybox has no httpd applet"
 
 if ! agents=$(in_image 'find / -xdev -name "imp-agent*"'); then
   fail "cannot search the image for imp-agent"

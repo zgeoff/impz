@@ -429,10 +429,11 @@ them on a running imp, and `impz logs` prints their logs ([services](./services.
 
 ## Make your own
 
-Any image boots. Start FROM the published base to get Docker and the usual tools. Copy its FROM line
-from `images/examples/hello/Dockerfile`, which names it by digest. `FROM imp/base`, a base you built
-yourself, builds on the containerd image store, where impd pins it by its content digest, and the
-classic store refuses it ([#156](https://github.com/zgeoff/impz/issues/156)):
+Any image boots. Start FROM the published base to get Docker and the usual tools, including a static
+`busybox` with its `httpd` applet. Copy its FROM line from `images/examples/hello/Dockerfile`, which
+names it by digest. `FROM imp/base`, a base you built yourself, builds on the containerd image
+store, where impd pins it by its content digest, and the classic store refuses it
+([#156](https://github.com/zgeoff/impz/issues/156)):
 
 ```dockerfile
 FROM ghcr.io/zgeoff/imp-base:<tag>@sha256:<digest>
