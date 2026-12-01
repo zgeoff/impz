@@ -1,5 +1,16 @@
 # Changelog
 
+## [8.0.0](https://github.com/zgeoff/impz/compare/v7.16.1...v8.0.0) (2026-12-01)
+
+
+### ⚠ BREAKING CHANGES
+
+* **client:** @impz/client renames ImpClient.buildImage to createImage and the exported type BuildImageOptions to CreateImageOptions, with no aliases.
+
+### Code Refactoring
+
+* **client:** rename the image build method, bump oxlint-config ([#1226](https://github.com/zgeoff/impz/issues/1226)) ([1d65663](https://github.com/zgeoff/impz/commit/1d65663306d0809c401e5e05edbe65a8046c4df0))
+
 ## [7.16.1](https://github.com/zgeoff/impz/compare/v7.16.0...v7.16.1) (2026-12-01)
 
 ### Bug Fixes
