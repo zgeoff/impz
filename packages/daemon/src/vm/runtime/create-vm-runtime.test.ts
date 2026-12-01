@@ -196,7 +196,10 @@ test('#stopVm stops the VM of the record when a stray survives, and keeps the ja
     'firecracker 20 survived SIGKILL',
   );
 
-  expect(calls).toStrictEqual(['stop 20', 'stop 10']);
+  expect({
+    calls,
+    vmId: readGroupRecord(ctx.findPaths('dev'))?.vmId,
+  }).toStrictEqual({ calls: ['stop 20', 'stop 10'], vmId: 'v_one' });
 });
 
 test('#stopVm leaves a live process alone when another jail owns it', async () => {

@@ -157,9 +157,12 @@ export function createVmReconciler(
       if (imp.state === 'sleeping' && orphan !== undefined && orphan.hasStrays) {
         // a VM that won't stop may still hold the disk, so the imp can't boot cold
         if (!(await stopOrphan(imp.name, orphan))) {
+          // the row names the surviving group, so a later stop tries it again
           return ops.updateState(imp, {
             reason: 'failed',
             state: 'error',
+            pid: orphan.pid,
+            vmId: orphan.handle.vmId,
             error: "impd could not stop the VMs that share this imp's socket",
           });
         }

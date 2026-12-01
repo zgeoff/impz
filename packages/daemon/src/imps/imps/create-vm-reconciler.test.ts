@@ -337,6 +337,37 @@ test('it sends a sleeping imp to error, and keeps the snapshot, when one of the 
   }).toStrictEqual({ alive: 1, state: 'error', hasSnapshot: true });
 });
 
+test('it keeps an imp whose stray will not die in error, with its snapshot, when a stop fails again', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const paths = buildImpPaths(ctx.dataDir, created.id);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const first = ctx.fake.spawnOrphan({ paths });
+  const second = ctx.fake.spawnOrphan({ paths });
+
+  ctx.fake.queue('stop', 'fail', 'fail');
+
+  await ctx.restartImpd();
+
+  ctx.fake.queue('stop', 'fail');
+
+  await expect(ctx.client.imps.stop({ name: 'dev' })).rejects.toThrow();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({
+    alive: [first, second].filter((pid) => ctx.fake.alive.has(pid)).length,
+    state: imp?.state,
+    hasSnapshot: existsSync(paths.snapshotMeta),
+  }).toStrictEqual({ alive: 1, state: 'error', hasSnapshot: true });
+});
+
 test('it kills a VM a cut wake left before its load, and keeps the snapshot', async () => {
   const ctx = await setupTest();
 
