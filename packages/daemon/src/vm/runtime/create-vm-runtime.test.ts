@@ -290,7 +290,11 @@ test('#adoptVms marks a VM as named by the legacy row only when the kept pid is 
 
   const vms = await ctx.runtime.adoptVms();
 
-  expect(vms.map((vm) => [vm.impId, vm.isNamedByLegacyRow]).toSorted()).toStrictEqual([
+  expect(
+    vms
+      .map((vm) => [vm.impId, vm.isNamedByLegacyRow] as const)
+      .toSorted((left, right) => left[0].localeCompare(right[0])),
+  ).toStrictEqual([
     ['named', true],
     ['other', false],
   ]);
