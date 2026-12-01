@@ -96,5 +96,5 @@ test('it refuses a record kept past the callback that held its lock', async () =
 
 test('it takes only an imp record that carries the lock, as its type says', () => {
   expectTypeOf<ImpRecord>().not.toExtend<LockedImp>();
-  expectTypeOf(updateLockedImpState).parameter(1).toEqualTypeOf<LockedImp>();
+  expectTypeOf<Parameters<typeof updateLockedImpState>[1]>().toEqualTypeOf<LockedImp>();
 });

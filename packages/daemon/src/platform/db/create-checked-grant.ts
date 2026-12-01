@@ -243,6 +243,7 @@ export function createCheckedGrant(
   });
 }
 
+/* @internal */
 export async function createFileRemoval(
   db: ImpQueries,
   valueFile: string,

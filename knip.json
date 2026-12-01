@@ -33,7 +33,6 @@
         "parse-stats-layout.ts!",
         "proto/*.ts!",
         "release/*.ts!",
-        "render/render-imp-host.ts!",
         "render-protocol-schema.ts!",
         "verify-gate/run-verify-gate.ts!",
         "verify/verify.ts!",
@@ -92,7 +91,7 @@
     "packages/client": {
       // the package smoke (scripts/release/check-client-runtimes.sh), and
       // the scripts a test runs in a child Bun
-      "entry": ["smoke/*.ts", "src/test-utils/run-*.ts"],
+      "entry": ["smoke/*.ts"],
       "project": ["src/**/*.ts!", "!src/test-utils/**!", "smoke/*.ts"]
     }
   }
