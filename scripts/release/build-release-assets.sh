@@ -9,8 +9,10 @@
 # Extra args go to the `docker buildx build` of the kernel and the drive, for
 # example the --cache-from a CI runner needs to keep the kernel layer.
 #
-# The kernel and the drive are for x86_64 guests only, as is the host image
-# (scripts/release/build-release.sh): Firecracker and the guest kernel config are x86_64.
+# The kernel and the drive are x86_64 (vmlinux, imp-system.squashfs), as is the host
+# image (scripts/release/build-release.sh). When IMP_ARM64_ASSETS names a folder that
+# scripts/release/build-arm64-assets.sh filled, its Image-arm64 and
+# imp-system-arm64.squashfs join dist/ and SHA256SUMS beside them, byte for byte.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -24,6 +26,10 @@ IMP_DIST=$dist "$root/scripts/release/build-cli.sh"
 docker buildx build \
   -f "$root/host/Dockerfile" --target system-files --platform linux/amd64 \
   --output "type=local,dest=$dist" "$@" "$root"
+
+if [ -n "${IMP_ARM64_ASSETS:-}" ]; then
+  cp "$IMP_ARM64_ASSETS/Image-arm64" "$IMP_ARM64_ASSETS/imp-system-arm64.squashfs" "$dist/"
+fi
 
 (cd "$dist" && sha256sum -- * > SHA256SUMS)
 cat "$dist/SHA256SUMS"

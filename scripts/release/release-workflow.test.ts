@@ -16,3 +16,64 @@ test('it holds the latest job under one queued group that every release run shar
     },
   });
 });
+
+test('it builds the arm64 assets on an arm64 runner, ahead of the assets job that adds them to the release', async () => {
+  const text = await Bun.file(
+    new URL('../../.github/workflows/release.yml', import.meta.url),
+  ).text();
+
+  const workflow: unknown = Bun.YAML.parse(text);
+
+  expect(workflow).toMatchObject({
+    jobs: {
+      'assets-arm64': { 'runs-on': 'ubuntu-24.04-arm' },
+      assets: { needs: 'assets-arm64' },
+    },
+  });
+
+  expect(text).toInclude(
+    `\${{ needs.assets-arm64.outputs.built == 'true' && 'arm64-assets' || '' }}`,
+  );
+});
+
+test('it builds and checks the base image on a runner of each architecture, then joins the checked digests into the index', async () => {
+  const text = await Bun.file(
+    new URL('../../.github/workflows/release.yml', import.meta.url),
+  ).text();
+
+  const workflow: unknown = Bun.YAML.parse(text);
+
+  expect(workflow).toMatchObject({
+    jobs: {
+      base: {
+        'runs-on': `\${{ matrix.runner }}`,
+        strategy: {
+          matrix: {
+            include: [
+              { arch: 'x86_64', runner: 'ubuntu-latest' },
+              { arch: 'arm64', runner: 'ubuntu-24.04-arm' },
+            ],
+          },
+        },
+      },
+      'base-index': { needs: ['assets', 'base'] },
+    },
+  });
+});
+
+test('it attests the digest of the joined index, not of either image', async () => {
+  const text = await Bun.file(
+    new URL('../../.github/workflows/release.yml', import.meta.url),
+  ).text();
+
+  const workflow: unknown = Bun.YAML.parse(text);
+
+  const attestStep = expect.objectContaining({
+    name: 'Attest image',
+    with: expect.objectContaining({ 'subject-digest': `\${{ steps.join.outputs.digest }}` }),
+  });
+
+  expect(workflow).toMatchObject({
+    jobs: { 'base-index': { steps: expect.arrayContaining([attestStep]) } },
+  });
+});

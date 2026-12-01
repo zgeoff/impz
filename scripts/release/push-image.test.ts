@@ -144,3 +144,29 @@ test('it fails, outputting nothing, when the push fails', async () => {
     'docker push ghcr.io/zgeoff/imp-host:2.0.1\n',
   );
 });
+
+test('it writes the digest to DIGEST_FILE when the step sets one', async () => {
+  const ctx = setupTest();
+  const digest = `sha256:${'0123456789abcdef'.repeat(4)}`;
+  const digestFile = join(ctx.directoryPath, 'x86_64');
+
+  createStubBin(ctx.directoryPath, 'docker', {
+    script: buildStubPushDocker({ inspected: digest }),
+  });
+
+  const result = await $`bun ${ctx.scriptPath}`
+    .env({
+      ...process.env,
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      IMAGE: 'ghcr.io/zgeoff/imp-base',
+      BUILT_TAG: '2.0.1-x86_64',
+      PUSH_TAG: '2.0.1-x86_64',
+      GITHUB_OUTPUT: ctx.outputs,
+      DIGEST_FILE: digestFile,
+    })
+    .nothrow()
+    .quiet();
+
+  expect(result.exitCode).toBe(0);
+  expect(readFileSync(digestFile, 'utf8')).toBe(`${digest}\n`);
+});
