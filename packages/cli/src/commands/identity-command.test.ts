@@ -11,11 +11,13 @@ async function setupTest() {
   onTestFinished(() => stack.disposeAsync());
 
   const rootToken = faker.string.alphanumeric(32);
+  const nowMs = Date.UTC(2026, 11, 1, 3, 0, 0);
 
   const harness = await startTestImpd(stack, {
     rootToken,
     env: { IMP_IDENTITY_ISSUER: 'imp-host-a' },
-    frozenClockMs: Date.UTC(2026, 11, 1, 3, 0, 0),
+    frozenClockMs: nowMs,
+    brokerNow: () => nowMs,
   });
 
   const sendRequest = (request: Request) => harness.impd.api.app.handle(request);
