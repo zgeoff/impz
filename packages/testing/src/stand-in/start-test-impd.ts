@@ -315,7 +315,7 @@ export async function startTestImpd(
           ((name) => Promise.reject(new TunnelRefusedError(`${name}: no network in tests`))),
         ...(options.dialTunnel !== undefined && { dialTunnel: options.dialTunnel }),
         ...(options.oauthFetch !== undefined && { oauthFetch: options.oauthFetch }),
-        now: options.brokerNow ?? Date.now,
+        now: options.brokerNow ?? readClock,
         ...extra.broker,
       },
       egress: {
