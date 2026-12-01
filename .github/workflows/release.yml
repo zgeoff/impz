@@ -402,7 +402,7 @@ jobs:
           IMAGE: ${{ env.BASE_IMAGE }}
           BUILT_TAG: ${{ env.STAGING_TAG }}
           PUSH_TAG: ${{ env.STAGING_TAG }}
-          DIGEST_FILE: base-digests/${{ matrix.arch }}
+          DIGEST_FILE: ${{ github.workspace }}/base-digests/${{ matrix.arch }}
         run: bun run --silent --cwd .release-tools release:push-image
 
       - name: Upload the digest
@@ -486,7 +486,7 @@ jobs:
         env:
           IMAGE: ${{ env.BASE_IMAGE }}
           PUSH_TAG: ${{ needs.assets.outputs.push_tag }}
-          DIGESTS_DIR: base-digests
+          DIGESTS_DIR: ${{ github.workspace }}/base-digests
         run: bun run --silent --cwd .release-tools release:join-base-index
 
       - name: Attest image
