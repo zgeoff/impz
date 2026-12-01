@@ -42,7 +42,9 @@ in a builder imp, as it does a build, and the host's Docker engine never has the
    `public` policy's deny list, which `IMP_HOST_ADDRESSES` fills
    ([public](../architecture/network/egress.md#public)).
 3. impd streams `docker export` out of the builder into the host's `tar` unpack, with every limit of
-   an isolated build's step 5, and computes the image's `imp-build-` digest as a build does.
+   an isolated build's step 5. The image's digest is the platform manifest's digest, which the
+   builder reads with `docker manifest inspect` when the ref is an index. When the builder cannot
+   read the manifest, impd computes the `imp-build-` digest as a build does.
 4. impd destroys the builder, on success, failure or a client that goes.
 
 An add costs a builder boot and a cold pull, about 6 to 10 s for a small image. impd logs each add

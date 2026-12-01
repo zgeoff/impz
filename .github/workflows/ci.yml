@@ -82,6 +82,13 @@ jobs:
       - name: Install
         run: bun install --frozen-lockfile
 
+      - name: Update the package lists
+        run: sudo apt-get update
+
+      # the tests that read a real SquashFS system drive
+      - name: Install squashfs-tools
+        run: sudo apt-get install -y --no-install-recommends squashfs-tools
+
       # this shard's files, under diet's cgroup cap below an imp's 2 GiB with no
       # swap, so a test fails here before it outgrows the imps it runs on.
       # The tests' temp dirs go on tmpfs, so a test impd's data dir and its

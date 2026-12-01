@@ -77,3 +77,34 @@ test('it attests the digest of the joined index, not of either image', async () 
     jobs: { 'base-index': { steps: expect.arrayContaining([attestStep]) } },
   });
 });
+
+test('it runs each release step as one script that the release tools hold', async () => {
+  const text = await Bun.file(
+    new URL('../../.github/workflows/release.yml', import.meta.url),
+  ).text();
+
+  const workflow: unknown = Bun.YAML.parse(text);
+
+  const arm64Step = expect.objectContaining({
+    name: 'Build arm64 assets',
+    run: expect.stringContaining('release:build-arm64-assets arm64-assets'),
+  });
+
+  const planStep = expect.objectContaining({
+    name: 'Plan',
+    env: expect.objectContaining({ ARCH: `\${{ matrix.arch }}` }),
+  });
+
+  const checkStep = expect.objectContaining({
+    name: 'Check image',
+    env: expect.objectContaining({ ARCH: `\${{ matrix.arch }}` }),
+    run: 'bun run --silent --cwd .release-tools release:run-base-image-check',
+  });
+
+  expect(workflow).toMatchObject({
+    jobs: {
+      'assets-arm64': { steps: expect.arrayContaining([arm64Step]) },
+      base: { steps: expect.arrayContaining([planStep, checkStep]) },
+    },
+  });
+});

@@ -18,17 +18,25 @@ The release has two sets of guest assets. The x86_64 kernel `vmlinux` and system
 `imp-system.squashfs` keep their names and bytes. The `assets-arm64` job builds the arm64 kernel
 `Image-arm64` and system drive `imp-system-arm64.squashfs` on an `ubuntu-24.04-arm` runner, and the
 `assets` job adds both to `dist/` and to `SHA256SUMS`, which the release attests. A tag from before
-the arm64 guest has no script that builds them, so a republish of it builds the assets it always
+the arm64 guest has no `kernel/config-base-arm64`, so a republish of it builds the assets it always
 had.
 
 `imp-base:X.Y.Z` is one index of two images. The `base` job builds and checks each architecture's
 image on a runner of that architecture, and pushes it under the staging tag `X.Y.Z-x86_64` or
 `X.Y.Z-arm64`, which only the release reads. The `base-index` job joins the two checked digests into
-the index under `X.Y.Z`, reads the index back to check that it holds those two digests and nothing
-else, and attests the index. A pin of the base image, such as `DEFAULT_BUILD_IMAGE` in
-`default-build-image.ts`, holds the index digest, which
-`docker buildx imagetools inspect ghcr.io/zgeoff/imp-base:X.Y.Z` prints, and `gh attestation verify`
-checks that digest. Delete old staging tags, like the `dryrun-` tags, in the package settings.
+the index under `X.Y.Z`, and attests the index. Before the tag moves, `base-index` has
+`docker buildx imagetools create --dry-run` print the index it would make, and fails unless that
+index holds those two digests, each for its own linux platform, and nothing else. It checks the
+registry's index again after the join. Each leg takes the digest from its own `docker push`, so a
+staging tag that changes afterwards names nothing the release attests. A tag from before the arm64
+guest has no arm64 base image: its arm64 leg skips, its x86_64 leg checks the image with the
+arguments that tag's `check-base-image.sh` takes, and `base-index` publishes that one image under
+`X.Y.Z`. A pin of the base image, such as `DEFAULT_BUILD_IMAGE` in `default-build-image.ts`, holds
+the index digest, which `docker buildx imagetools inspect ghcr.io/zgeoff/imp-base:X.Y.Z` prints, and
+`gh attestation verify` checks that digest. `DEFAULT_BUILD_IMAGE` stays on the last
+single-architecture image until a release has published an index: a pin of an x86_64 image makes an
+arm64 host refuse its builder image, with a message that names both architectures, and the fix is to
+pin the new index. Delete old staging tags, like the `dryrun-` tags, in the package settings.
 
 ## Release changes that open no release PR
 

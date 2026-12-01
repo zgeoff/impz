@@ -416,7 +416,7 @@ test('#images.addStream hands on each progress event, then the image', async () 
         id: expect.toBeString(),
         name: 'box',
         ref: 'busybox:1.37',
-        digest: expect.stringMatching(/^imp-build-[0-9a-f]{64}$/u),
+        digest: `sha256:${'d'.repeat(64)}`,
         source: 'oci',
         createdAt: expect.toBeDate(),
         sizeBytes: expect.toBeNumber(),

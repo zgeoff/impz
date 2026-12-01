@@ -6,6 +6,8 @@ test('it skips a tree without the check script, with a notice', () => {
     pickBaseImageStep({
       ref: 'ghcr.io/example/imp-base:1.2.3',
       repository: 'example/impz',
+      arch: 'x86_64',
+      hasArm64Tree: true,
       hasCheckScript: false,
       dockerfile: 'FROM ubuntu\nARG DOCKER_CE_VERSION=5:29.8.2-1\n',
       inspected: null,
@@ -24,6 +26,8 @@ test('it skips a tree whose base image is unpinned', () => {
     pickBaseImageStep({
       ref: 'ghcr.io/example/imp-base:1.2.3',
       repository: 'example/impz',
+      arch: 'x86_64',
+      hasArm64Tree: true,
       hasCheckScript: true,
       dockerfile: 'FROM ubuntu\nRUN apt-get install -y docker-ce\n',
       inspected: null,
@@ -42,6 +46,8 @@ test('it asks the registry first about a pinned tree', () => {
     pickBaseImageStep({
       ref: 'ghcr.io/example/imp-base:1.2.3',
       repository: 'example/impz',
+      arch: 'x86_64',
+      hasArm64Tree: true,
       hasCheckScript: true,
       dockerfile: 'FROM ubuntu\nARG DOCKER_CE_VERSION=5:29.8.2-1\n',
       inspected: null,
@@ -55,6 +61,8 @@ test('it pushes a tag the registry reports as not found', () => {
     pickBaseImageStep({
       ref: 'ghcr.io/example/imp-base:1.2.3',
       repository: 'example/impz',
+      arch: 'x86_64',
+      hasArm64Tree: true,
       hasCheckScript: true,
       dockerfile: 'FROM ubuntu\nARG DOCKER_CE_VERSION=5:29.8.2-1\n',
       inspected: {
@@ -72,6 +80,8 @@ test('it fails when the registry refuses to say whether the tag exists', () => {
     pickBaseImageStep({
       ref: 'ghcr.io/example/imp-base:1.2.3',
       repository: 'example/impz',
+      arch: 'x86_64',
+      hasArm64Tree: true,
       hasCheckScript: true,
       dockerfile: 'FROM ubuntu\nARG DOCKER_CE_VERSION=5:29.8.2-1\n',
       inspected: { exitCode: 1, stdout: '', stderr: 'ERROR: 403 Forbidden\n' },
@@ -89,6 +99,8 @@ test('it fails on an existing tag whose digest is not a sha256', () => {
     pickBaseImageStep({
       ref: 'ghcr.io/example/imp-base:1.2.3',
       repository: 'example/impz',
+      arch: 'x86_64',
+      hasArm64Tree: true,
       hasCheckScript: true,
       dockerfile: 'FROM ubuntu\nARG DOCKER_CE_VERSION=5:29.8.2-1\n',
       inspected: { exitCode: 0, stdout: 'sha512:abc\n', stderr: '' },
@@ -107,6 +119,8 @@ test('it verifies the attestation of an existing tag at its digest', () => {
     pickBaseImageStep({
       ref: 'ghcr.io/example/imp-base:1.2.3',
       repository: 'example/impz',
+      arch: 'x86_64',
+      hasArm64Tree: true,
       hasCheckScript: true,
       dockerfile: 'FROM ubuntu\nARG DOCKER_CE_VERSION=5:29.8.2-1\n',
       inspected: { exitCode: 0, stdout: `sha256:${'a'.repeat(64)}\n`, stderr: '' },
@@ -120,6 +134,8 @@ test('it fails on an existing tag without an attestation from the repository', (
     pickBaseImageStep({
       ref: 'ghcr.io/example/imp-base:1.2.3',
       repository: 'example/impz',
+      arch: 'x86_64',
+      hasArm64Tree: true,
       hasCheckScript: true,
       dockerfile: 'FROM ubuntu\nARG DOCKER_CE_VERSION=5:29.8.2-1\n',
       inspected: { exitCode: 0, stdout: `sha256:${'a'.repeat(64)}\n`, stderr: '' },
@@ -137,6 +153,8 @@ test('it leaves an attested existing tag alone, with a notice', () => {
     pickBaseImageStep({
       ref: 'ghcr.io/example/imp-base:1.2.3',
       repository: 'example/impz',
+      arch: 'x86_64',
+      hasArm64Tree: true,
       hasCheckScript: true,
       dockerfile: 'FROM ubuntu\nARG DOCKER_CE_VERSION=5:29.8.2-1\n',
       inspected: { exitCode: 0, stdout: `sha256:${'a'.repeat(64)}\n`, stderr: '' },
@@ -147,4 +165,39 @@ test('it leaves an attested existing tag alone, with a notice', () => {
     action: 'skip',
     notice: `ghcr.io/example/imp-base:1.2.3 exists already at sha256:${'a'.repeat(64)}, attested; a published imp-base never moves, so this run leaves it alone`,
   });
+});
+
+test('it skips the arm64 leg of a tree from before the arm64 guest, with a notice', () => {
+  expect(
+    pickBaseImageStep({
+      ref: 'ghcr.io/example/imp-base:1.2.3',
+      repository: 'example/impz',
+      arch: 'arm64',
+      hasArm64Tree: false,
+      hasCheckScript: true,
+      dockerfile: 'FROM ubuntu\nARG DOCKER_CE_VERSION=5:29.8.2-1\n',
+      inspected: null,
+      verified: null,
+    }),
+  ).toStrictEqual({
+    kind: 'finish',
+    action: 'skip',
+    notice:
+      'this tree predates the arm64 guest, so ghcr.io/example/imp-base:1.2.3 is one x86_64 image and its arm64 leg builds none',
+  });
+});
+
+test('it asks the registry first on the x86_64 leg of a tree from before the arm64 guest', () => {
+  expect(
+    pickBaseImageStep({
+      ref: 'ghcr.io/example/imp-base:1.2.3',
+      repository: 'example/impz',
+      arch: 'x86_64',
+      hasArm64Tree: false,
+      hasCheckScript: true,
+      dockerfile: 'FROM ubuntu\nARG DOCKER_CE_VERSION=5:29.8.2-1\n',
+      inspected: null,
+      verified: null,
+    }),
+  ).toStrictEqual({ kind: 'inspect' });
 });

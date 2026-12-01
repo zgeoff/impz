@@ -184,7 +184,12 @@ export function createImageBuilds(deps: ImageBuildsDeps, writer: ImageWriter): I
 
           options.setPhase?.('unpack');
 
-          const image = await writer.writeGuestImage(exec, imageName, tag, signal);
+          const image = await writer.writeGuestImage(
+            exec,
+            imageName,
+            { ref: tag, manifestDigest: null },
+            signal,
+          );
 
           const pinsMs = Math.round(pinned - started);
           const buildMs = Math.round(ran - pinned);

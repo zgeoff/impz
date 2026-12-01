@@ -41,10 +41,11 @@ wakes on it with its memory and its old agent, jailed or not
 drive that is not the current one and that no snapshot, live VM or boot template names.
 
 Before it copies either file, impd reads their architecture and refuses to start when it differs
-from the host's. It reads a kernel's from its header: the ELF machine of a `vmlinux`, or the
-`ARM\x64` magic at offset 56 of an arm64 `Image`. It reads a drive's from the ELF header of the
-`/imp-agent` inside, which it reads with `unsquashfs`. The error names both architectures. A file
-whose header names no architecture passes, because only a known mismatch is a refusal.
+from the host's, or when it cannot read the drive's. It reads a kernel's from its header: the ELF
+machine of a `vmlinux`, or the `ARM\x64` magic at offset 56 of an arm64 `Image`. It reads a drive's
+from the ELF header of the `/imp-agent` inside, which it reads with `unsquashfs`: a host without
+`unsquashfs`, or a drive with no agent, fails the start. The error names both architectures. A
+kernel whose header names no architecture passes, because only a known mismatch is a refusal.
 
 ## Checkpoints, restores and forks
 

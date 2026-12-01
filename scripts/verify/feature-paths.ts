@@ -207,7 +207,7 @@ export const ignoredPaths = [
 
   // the arm64 kernel config that no host verifies yet
   'kernel/config-base-arm64',
-  'scripts/release/{build-arm64-assets,build-cli,build-formula,build-release-assets,build-release,check-base-image,check-client-package,check-client-runtimes,check-release-image,check-reproducible,check-testing-package,pack-client,pack-testing}.sh',
+  'scripts/release/{build-cli,build-formula,build-release-assets,build-release,check-base-image,check-client-package,check-client-runtimes,check-release-image,check-reproducible,check-testing-package,pack-client,pack-testing}.sh',
 
   // 3. release-please's own files. A package's manifest is no exception: its exports and
   //    dependencies change what impd runs, so it sits under its package's feature paths.

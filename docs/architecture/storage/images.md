@@ -29,12 +29,22 @@ that finishes, whether it worked or not.
 
 Every image row records the architecture of its guests, `x86_64` or `arm64`. An image built from a
 builder imp or from an imp's disk takes the host's architecture. impd records the platform that
-oci-fetch resolved for the builder image, whose digest names that platform's manifest, never the
-index that held it. A row from before architectures reads as `x86_64`, because only x86_64 hosts
-built images then. impd refuses an imp create from an image whose architecture differs from the
-host's, and a wake of an imp whose image has changed to another one, with a message that names both
-architectures. impd maps `process.arch` of the host to the host's architecture: `x64` is `x86_64`.
-The API shows each image's `arch` and the host's `guestArch` in `system.info`.
+oci-fetch resolved for the builder image, and exports the platform manifest whose config it read, by
+that manifest's digest, so a tag that moves in between changes nothing. The row's digest is that
+manifest's digest, never the index that held it. An image that `impz image add` pulls through an
+index takes the digest of the platform manifest the builder's engine reports for the builder's
+platform. When the engine cannot read the manifest, the row keeps the hash of the exported tree. An
+image whose architecture impd does not boot, such as `386`, is refused. A row from before
+architectures reads as `x86_64`, because only x86_64 hosts built images then.
+
+impd refuses an imp create from an image whose architecture differs from the host's. A wake checks
+the architecture of the image the imp's disk came from, found by the imp's own digest, so an image
+row that has since moved to another digest changes nothing. A snapshot also records the architecture
+of the VM that wrote it. A move, a backup restore or any other import of an image of another
+architecture is refused, with a message that names both architectures: a move's header carries the
+architecture, an older sender's reads as `x86_64`, and the receiver refuses before it reads the
+rootfs. impd maps `process.arch` of the host to the host's architecture: `x64` is `x86_64`. The API
+shows each image's `arch` and the host's `guestArch` in `system.info`.
 
 ## Where builds run
 

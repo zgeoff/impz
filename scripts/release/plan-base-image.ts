@@ -4,8 +4,10 @@ import { $ } from 'bun';
 import { formatStepValues } from '../lib/format-step-values.ts';
 import { getStepEnv } from '../lib/get-step-env.ts';
 import { findTreeScript } from './find-tree-script.ts';
+import { parseGuestArch } from './parse-guest-arch.ts';
 import { pickBaseImageStep } from './pick-base-image-step.ts';
 import type { BaseImageFacts, CommandResult } from './pick-base-image-step.ts';
+import { probeArm64Tree } from './probe-arm64-tree.ts';
 
 async function main(): Promise<void> {
   const baseImage = getStepEnv(process.env, 'BASE_IMAGE');
@@ -16,6 +18,8 @@ async function main(): Promise<void> {
 
   const facts: BaseImageFacts = {
     ref: `${baseImage}:${pushTag}`,
+    arch: parseGuestArch(process.env['ARCH']),
+    hasArm64Tree: probeArm64Tree(tree),
     repository: getStepEnv(process.env, 'GITHUB_REPOSITORY'),
     hasCheckScript: checkScript !== null,
     dockerfile: readFileSync(join(tree, 'images', 'base', 'Dockerfile'), 'utf8'),

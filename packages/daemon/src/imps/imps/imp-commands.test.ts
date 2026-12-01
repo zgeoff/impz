@@ -83,11 +83,29 @@ test('it refuses to create an imp from an image of another architecture, naming 
   );
 });
 
-test('it refuses to wake an imp whose image is of another architecture, naming both', async () => {
+test('it refuses to wake an imp whose disk came from an image of another architecture, naming both', async () => {
   const ctx = await setupTest();
 
   const host = readHostGuestArch();
   const other = host === 'x86_64' ? 'arm64' : 'x86_64';
+
+  await ctx.createTestImage('ubuntu');
+
+  const foreign = await ctx.createTestImage('foreign', other);
+
+  await ctx.imps.createImp({ name: 'dev', imageDigest: foreign.digest });
+  await ctx.imps.sleepImp('dev');
+
+  expect(ctx.imps.wakeImp('dev')).rejects.toThrowWithMessage(
+    Error,
+    `the image of imp dev, foreign is for ${other}, and this host boots ${host} guests`,
+  );
+});
+
+test('it wakes an imp whose image row has since taken a new digest and another architecture', async () => {
+  const ctx = await setupTest();
+
+  const host = readHostGuestArch();
 
   const image = await ctx.createTestImage('ubuntu');
 
@@ -96,13 +114,12 @@ test('it refuses to wake an imp whose image is of another architecture, naming b
 
   await updateImage(ctx.db, image.id, {
     ref: image.ref,
-    digest: image.digest,
+    digest: `sha256:${'e'.repeat(64)}`,
     sizeBytes: image.sizeBytes,
-    arch: other,
+    arch: host === 'x86_64' ? 'arm64' : 'x86_64',
   });
 
-  expect(ctx.imps.wakeImp('dev')).rejects.toThrowWithMessage(
-    Error,
-    `the image of imp dev, ubuntu is for ${other}, and this host boots ${host} guests`,
-  );
+  const woken = await ctx.imps.wakeImp('dev');
+
+  expect(woken.state).toBe('running');
 });

@@ -179,7 +179,7 @@ test('#ensureBuilderImage records the architecture of the platform manifest it p
       {
         ref: config.build.image,
         digest: `sha256:${'d'.repeat(64)}`,
-        architecture: 'arm64',
+        architecture: { x86_64: 'amd64', arm64: 'arm64' }[config.guestArch],
         exportTar: createFilesTar(ctx.dataDir, { dockerd: 'builder\n' }),
       },
     ],
@@ -208,8 +208,152 @@ test('#ensureBuilderImage records the architecture of the platform manifest it p
 
   expect(builder).toMatchObject({
     digest: `sha256:${'d'.repeat(64)}`,
-    arch: 'arm64',
+    arch: config.guestArch,
   });
+});
+
+test('#ensureBuilderImage exports the platform manifest whose config it read', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({ IMP_DATA_DIR: ctx.dataDir });
+  const [repository] = config.build.image.split('@');
+
+  const ociFetch = createStubOciFetch({
+    directory: ctx.dataDir,
+    images: [
+      {
+        ref: config.build.image,
+        digest: `sha256:${'d'.repeat(64)}`,
+        exportTar: createFilesTar(ctx.dataDir, { dockerd: 'builder\n' }),
+      },
+    ],
+  });
+
+  updateEnv('PATH', ociFetch.path);
+  mkdirSync(join(ctx.dataDir, 'images'));
+
+  const images = createImageService({
+    runCommand,
+    startTar: startTarProcess,
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    config,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: createStorageGate(),
+    diskBudget: ctx.diskBudget,
+    readBuilders: () => null,
+  });
+
+  await images.ensureBuilderImage();
+
+  expect(ociFetch.readCalls()).toStrictEqual([
+    `config ${config.build.image}`,
+    `export ${repository}@sha256:${'d'.repeat(64)}`,
+  ]);
+});
+
+test('#ensureBuilderImage refuses a builder image of an architecture impd does not boot', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({ IMP_DATA_DIR: ctx.dataDir });
+
+  const ociFetch = createStubOciFetch({
+    directory: ctx.dataDir,
+    images: [
+      {
+        ref: config.build.image,
+        digest: `sha256:${'d'.repeat(64)}`,
+        architecture: '386',
+        exportTar: createFilesTar(ctx.dataDir, { dockerd: 'builder\n' }),
+      },
+    ],
+  });
+
+  updateEnv('PATH', ociFetch.path);
+  mkdirSync(join(ctx.dataDir, 'images'));
+
+  const images = createImageService({
+    runCommand,
+    startTar: startTarProcess,
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    config,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: createStorageGate(),
+    diskBudget: ctx.diskBudget,
+    readBuilders: () => null,
+  });
+
+  const ensuring = images.ensureBuilderImage();
+
+  expect(ensuring).rejects.toMatchObject({
+    code: 'SERVICE_UNAVAILABLE',
+    message: expect.stringContaining(
+      `the builder image ${config.build.image} is for 386, which impd does not boot`,
+    ),
+  });
+
+  await ensuring.catch(() => {});
+
+  const builder = await readImageByName(ctx.db, BUILDER_IMAGE);
+
+  expect(builder).toBeUndefined();
+});
+
+test('#ensureBuilderImage refuses a builder image of another architecture than the hosts, naming both', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({ IMP_DATA_DIR: ctx.dataDir });
+  const foreign = { x86_64: 'arm64', arm64: 'amd64' }[config.guestArch];
+  const foreignName = { x86_64: 'arm64', arm64: 'x86_64' }[config.guestArch];
+
+  const ociFetch = createStubOciFetch({
+    directory: ctx.dataDir,
+    images: [
+      {
+        ref: config.build.image,
+        digest: `sha256:${'d'.repeat(64)}`,
+        architecture: foreign,
+        exportTar: createFilesTar(ctx.dataDir, { dockerd: 'builder\n' }),
+      },
+    ],
+  });
+
+  updateEnv('PATH', ociFetch.path);
+  mkdirSync(join(ctx.dataDir, 'images'));
+
+  const images = createImageService({
+    runCommand,
+    startTar: startTarProcess,
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    config,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: createStorageGate(),
+    diskBudget: ctx.diskBudget,
+    readBuilders: () => null,
+  });
+
+  const ensuring = images.ensureBuilderImage();
+
+  expect(ensuring).rejects.toMatchObject({
+    code: 'SERVICE_UNAVAILABLE',
+    message: expect.stringContaining(
+      `the builder image ${config.build.image} is for ${foreignName}, and this host boots ${config.guestArch} guests`,
+    ),
+  });
+
+  await ensuring.catch(() => {});
+
+  const builder = await readImageByName(ctx.db, BUILDER_IMAGE);
+
+  expect(builder).toBeUndefined();
 });
 
 test('#ensureBuilderImage fails with the error of the given export runner and publishes nothing', async () => {
@@ -353,7 +497,9 @@ test('#ensureBuilderImage ends an export that sends nothing on the given timer',
 
   expect(ensuring).rejects.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
-    message: expect.toEndWith(`: oci-fetch export ${config.build.image} sent nothing in 120 s`),
+    message: expect.toEndWith(
+      `: oci-fetch export ${config.build.image.split('@')[0]}@sha256:${'c'.repeat(64)} sent nothing in 120 s`,
+    ),
   });
 });
 

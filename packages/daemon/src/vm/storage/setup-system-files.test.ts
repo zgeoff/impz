@@ -5,8 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { updateEnv } from '@zgeoff/testing';
 import { loadConfig } from '../../config';
+import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { buildMockELFHeader } from '../../test-utils/vm/build-mock-elf-header';
+import { createSquashfsDrive } from '../../test-utils/vm/create-squashfs-drive';
 import { createStubUnsquashfs } from '../../test-utils/vm/create-stub-unsquashfs';
+import { probeSquashfsTools } from '../../test-utils/vm/probe-squashfs-tools';
 import { setupSystemFiles } from './setup-system-files';
 
 async function setupTest() {
@@ -14,7 +17,18 @@ async function setupTest() {
 
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
 
-  return { directoryPath: directory };
+  const originalPath = process.env['PATH'] ?? '';
+
+  // an unsquashfs that finds an agent of the host's own architecture in any drive
+  updateEnv(
+    'PATH',
+    createStubUnsquashfs({
+      directory,
+      machine: { x86_64: 62, arm64: 183 }[readHostGuestArch()],
+    }).path,
+  );
+
+  return { directoryPath: directory, originalPath };
 }
 
 test('it installs the system drive under its sha256', async () => {
@@ -334,4 +348,44 @@ test('it installs a kernel and a drive built for the host architecture, and repo
   const files = await setupSystemFiles({ ...config, guestArch: 'x86_64' });
 
   expect(files.arch).toBe('x86_64');
+});
+
+test.skipIf(!probeSquashfsTools())(
+  'it refuses a real arm64 SquashFS drive on an x86_64 host, naming both',
+  async () => {
+    const ctx = await setupTest();
+    const drive = await createSquashfsDrive({ directory: ctx.directoryPath, machine: 183 });
+
+    writeFileSync(join(ctx.directoryPath, 'vmlinux'), buildMockELFHeader(62, 4096));
+
+    // the host's real tools in place of the stub that setupTest installed
+    updateEnv('PATH', ctx.originalPath);
+
+    const config = loadConfig({
+      IMP_DATA_DIR: join(ctx.directoryPath, 'data'),
+      IMP_KERNEL: join(ctx.directoryPath, 'vmlinux'),
+      IMP_SYSTEM_DRIVE: drive,
+    });
+
+    expect(setupSystemFiles({ ...config, guestArch: 'x86_64' })).rejects.toThrowWithMessage(
+      Error,
+      `system drive ${drive} is for arm64, and this host boots x86_64 guests`,
+    );
+  },
+);
+
+test('it refuses to start when the architecture of the system drive cannot be read', async () => {
+  const ctx = await setupTest();
+
+  writeFileSync(join(ctx.directoryPath, 'vmlinux'), buildMockELFHeader(62, 4096));
+  writeFileSync(join(ctx.directoryPath, 'drive.squashfs'), 'drive a');
+  updateEnv('PATH', ctx.directoryPath);
+
+  const config = loadConfig({
+    IMP_DATA_DIR: join(ctx.directoryPath, 'data'),
+    IMP_KERNEL: join(ctx.directoryPath, 'vmlinux'),
+    IMP_SYSTEM_DRIVE: join(ctx.directoryPath, 'drive.squashfs'),
+  });
+
+  expect(setupSystemFiles(config)).rejects.toThrow('cannot read the architecture of system drive');
 });

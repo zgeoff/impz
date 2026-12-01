@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { pickArm64AssetsPlan } from './pick-arm64-assets-plan';
 
-test('#pickArm64AssetsPlan builds the arm64 assets of a tree that has the script', () => {
+test('#pickArm64AssetsPlan builds the arm64 assets of a tree that holds the arm64 guest', () => {
   expect(pickArm64AssetsPlan(true)).toStrictEqual({ isBuilt: true, notice: null });
 });
 

@@ -6,6 +6,15 @@ import { formatShellWord } from '@impz/shared/test-utils/format-shell-word';
 import { formatStubCalls } from '@impz/shared/test-utils/format-stub-calls';
 import { createStubBin, readStubCalls } from '@zgeoff/testing/bin';
 import { $ } from 'bun';
+import { buildMockBaseIndex } from '../src/test-utils/build-mock-base-index';
+
+interface StubIndex {
+  // what the registry would hold after the join, which --dry-run and --raw print
+  readonly raw: string;
+
+  // the digest the tag has after the join
+  readonly digest: string;
+}
 
 function setupTest() {
   const x86_64 = `sha256:${'a'.repeat(64)}`;
@@ -18,6 +27,7 @@ function setupTest() {
   });
 
   mkdirSync(join(directory, 'digests'));
+  mkdirSync(join(directory, 'tree', 'kernel'), { recursive: true });
   writeFileSync(join(directory, 'outputs'), '');
 
   return {
@@ -28,109 +38,157 @@ function setupTest() {
     digestsDir: join(directory, 'digests'),
     outputs: join(directory, 'outputs'),
     scriptPath: join(import.meta.dir, 'join-base-index.ts'),
-    stubDocker: (rawIndex: string) => {
+    holdArm64Tree: () => {
+      writeFileSync(join(directory, 'tree', 'kernel', 'config-base-arm64'), '');
+    },
+    stubDocker: (index: StubIndex) => {
       createStubBin(directory, 'docker', {
         script: `#!/bin/bash
 case "$*" in
-  *"--raw"*) printf '%s\\n' ${formatShellWord(rawIndex)} ;;
-  *"--format"*) printf '%s\\n' ${formatShellWord(indexDigest)} ;;
+  *"--dry-run"*) printf '%s\\n' ${formatShellWord(index.raw)} ;;
+  *"--raw"*) printf '%s\\n' ${formatShellWord(index.raw)} ;;
+  *"--format"*) printf '%s\\n' ${formatShellWord(index.digest)} ;;
 esac
 exit 0`,
       });
     },
+    runScript: () =>
+      $`bun ${join(import.meta.dir, 'join-base-index.ts')}`
+        .env({
+          ...process.env,
+          PATH: `${directory}:${process.env['PATH'] ?? ''}`,
+          IMAGE: 'ghcr.io/zgeoff/imp-base',
+          PUSH_TAG: '2.0.1',
+          DIGESTS_DIR: join(directory, 'digests'),
+          GITHUB_OUTPUT: join(directory, 'outputs'),
+          GITHUB_WORKSPACE: join(directory, 'tree'),
+        })
+        .nothrow()
+        .quiet(),
   };
 }
 
-test('it joins the two checked digests into one index under the tag and outputs its digest', async () => {
+test('it checks the index the join would make, then joins the two checked digests and outputs its digest', async () => {
   const ctx = setupTest();
+
+  ctx.holdArm64Tree();
 
   writeFileSync(join(ctx.digestsDir, 'x86_64'), `${ctx.x86_64}\n`);
   writeFileSync(join(ctx.digestsDir, 'arm64'), `${ctx.arm64}\n`);
 
-  ctx.stubDocker(
-    JSON.stringify({
-      manifests: [
-        { digest: ctx.x86_64, platform: { architecture: 'amd64' } },
-        { digest: ctx.arm64, platform: { architecture: 'arm64' } },
-      ],
-    }),
-  );
+  ctx.stubDocker({
+    raw: buildMockBaseIndex([
+      { digest: ctx.x86_64, arch: 'amd64' },
+      { digest: ctx.arm64, arch: 'arm64' },
+    ]),
+    digest: ctx.indexDigest,
+  });
 
-  const result = await $`bun ${ctx.scriptPath}`
-    .env({
-      ...process.env,
-      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
-      IMAGE: 'ghcr.io/zgeoff/imp-base',
-      PUSH_TAG: '2.0.1',
-      DIGESTS_DIR: ctx.digestsDir,
-      GITHUB_OUTPUT: ctx.outputs,
-    })
-    .nothrow()
-    .quiet();
+  const result = await ctx.runScript();
 
   expect(result.exitCode).toBe(0);
   expect(readFileSync(ctx.outputs, 'utf8')).toBe(`digest=${ctx.indexDigest}\n`);
 
+  const sources = `ghcr.io/zgeoff/imp-base@${ctx.x86_64} ghcr.io/zgeoff/imp-base@${ctx.arm64}`;
+
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
     [
-      `docker buildx imagetools create --tag ghcr.io/zgeoff/imp-base:2.0.1 ghcr.io/zgeoff/imp-base@${ctx.x86_64} ghcr.io/zgeoff/imp-base@${ctx.arm64}`,
+      `docker buildx imagetools create --dry-run --tag ghcr.io/zgeoff/imp-base:2.0.1 ${sources}`,
+      `docker buildx imagetools create --tag ghcr.io/zgeoff/imp-base:2.0.1 ${sources}`,
+      'docker buildx imagetools inspect ghcr.io/zgeoff/imp-base:2.0.1 --format {{.Manifest.Digest}}',
       'docker buildx imagetools inspect ghcr.io/zgeoff/imp-base:2.0.1 --raw',
+      '',
+    ].join('\n'),
+  );
+});
+
+test.each([
+  ['an image no runner checked', [{ digest: `sha256:${'d'.repeat(64)}`, arch: 'arm64' }]],
+  ['only the x86_64 image', []],
+  [
+    'an arm64 image for windows',
+    [{ digest: `sha256:${'b'.repeat(64)}`, os: 'windows', arch: 'arm64' }],
+  ],
+] as const)(
+  'it fails before it moves the tag when the index it would make holds %s',
+  async (_label, rest) => {
+    const ctx = setupTest();
+
+    ctx.holdArm64Tree();
+
+    writeFileSync(join(ctx.digestsDir, 'x86_64'), `${ctx.x86_64}\n`);
+    writeFileSync(join(ctx.digestsDir, 'arm64'), `${ctx.arm64}\n`);
+
+    ctx.stubDocker({
+      raw: buildMockBaseIndex([{ digest: ctx.x86_64, arch: 'amd64' }, ...rest]),
+      digest: ctx.indexDigest,
+    });
+
+    const result = await ctx.runScript();
+
+    expect(result.exitCode).toBe(1);
+
+    expect(result.stdout.toString()).toStartWith(
+      '::error::ghcr.io/zgeoff/imp-base:2.0.1 would not be the index of the checked images: the index holds [linux/amd64 ',
+    );
+
+    expect(readFileSync(ctx.outputs, 'utf8')).toBe('');
+
+    expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
+      `docker buildx imagetools create --dry-run --tag ghcr.io/zgeoff/imp-base:2.0.1 ghcr.io/zgeoff/imp-base@${ctx.x86_64} ghcr.io/zgeoff/imp-base@${ctx.arm64}\n`,
+    );
+  },
+);
+
+test('it fails and joins nothing when one architecture left no digest', async () => {
+  const ctx = setupTest();
+
+  ctx.holdArm64Tree();
+
+  writeFileSync(join(ctx.digestsDir, 'x86_64'), `${ctx.x86_64}\n`);
+
+  ctx.stubDocker({ raw: '{}', digest: ctx.indexDigest });
+
+  const result = await ctx.runScript();
+
+  expect(result.exitCode).toBe(1);
+  expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe('');
+});
+
+test('it publishes the one x86_64 image of a tree from before the arm64 guest under the tag, and outputs its digest', async () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.digestsDir, 'x86_64'), `${ctx.x86_64}\n`);
+
+  ctx.stubDocker({ raw: '{}', digest: ctx.x86_64 });
+
+  const result = await ctx.runScript();
+
+  expect(result.exitCode).toBe(0);
+  expect(readFileSync(ctx.outputs, 'utf8')).toBe(`digest=${ctx.x86_64}\n`);
+
+  expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
+    [
+      `docker buildx imagetools create --tag ghcr.io/zgeoff/imp-base:2.0.1 ghcr.io/zgeoff/imp-base@${ctx.x86_64}`,
       'docker buildx imagetools inspect ghcr.io/zgeoff/imp-base:2.0.1 --format {{.Manifest.Digest}}',
       '',
     ].join('\n'),
   );
 });
 
-test('it fails, outputting no digest, when the registry index is not the checked images', async () => {
+test('it fails when the tag of a tree from before the arm64 guest holds another image than the checked one', async () => {
   const ctx = setupTest();
 
   writeFileSync(join(ctx.digestsDir, 'x86_64'), `${ctx.x86_64}\n`);
-  writeFileSync(join(ctx.digestsDir, 'arm64'), `${ctx.arm64}\n`);
 
-  ctx.stubDocker(
-    JSON.stringify({ manifests: [{ digest: ctx.x86_64, platform: { architecture: 'amd64' } }] }),
-  );
+  ctx.stubDocker({ raw: '{}', digest: ctx.indexDigest });
 
-  const result = await $`bun ${ctx.scriptPath}`
-    .env({
-      ...process.env,
-      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
-      IMAGE: 'ghcr.io/zgeoff/imp-base',
-      PUSH_TAG: '2.0.1',
-      DIGESTS_DIR: ctx.digestsDir,
-      GITHUB_OUTPUT: ctx.outputs,
-    })
-    .nothrow()
-    .quiet();
+  const result = await ctx.runScript();
 
-  expect(result.exitCode).toBe(1);
-
-  expect(result.stdout.toString()).toStartWith(
-    '::error::ghcr.io/zgeoff/imp-base:2.0.1 is not the index of the checked images: the index holds [amd64 ',
-  );
+  expect({ exitCode: result.exitCode, stdout: result.stdout.toString() }).toStrictEqual({
+    exitCode: 1,
+    stdout: `::error::ghcr.io/zgeoff/imp-base:2.0.1 is ${ctx.indexDigest}, not the checked image ${ctx.x86_64}\n`,
+  });
 
   expect(readFileSync(ctx.outputs, 'utf8')).toBe('');
-});
-
-test('it fails and joins nothing when one architecture left no digest', async () => {
-  const ctx = setupTest();
-
-  writeFileSync(join(ctx.digestsDir, 'x86_64'), `${ctx.x86_64}\n`);
-
-  ctx.stubDocker('{}');
-
-  const result = await $`bun ${ctx.scriptPath}`
-    .env({
-      ...process.env,
-      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
-      IMAGE: 'ghcr.io/zgeoff/imp-base',
-      PUSH_TAG: '2.0.1',
-      DIGESTS_DIR: ctx.digestsDir,
-      GITHUB_OUTPUT: ctx.outputs,
-    })
-    .nothrow()
-    .quiet();
-
-  expect(result.exitCode).toBe(1);
-  expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe('');
 });

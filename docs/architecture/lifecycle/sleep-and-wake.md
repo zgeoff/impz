@@ -102,8 +102,9 @@ The CPU matters because the guest kernel picked its code paths from the CPU's fl
 snapshot loaded on a CPU without one of them faults later, not at the load. That covers a cloud host
 whose CPU changes at a reboot, and a move to another machine.
 
-A `vm.json` from before guest architectures reads as `x86_64`, so every sleeping imp on an x86_64
-host still restores.
+A `vm.json` or `meta.json` from before guest architectures reads as `x86_64`, so every sleeping imp
+on an x86_64 host still restores. A snapshot of another architecture than the host's boots cold,
+whatever else matches.
 
 A new guest kernel does not force a cold boot, because the snapshot holds the kernel in memory. The
 snapshot reopens the system drive by path, so impd keeps every drive file a snapshot names

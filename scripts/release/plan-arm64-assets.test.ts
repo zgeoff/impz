@@ -12,7 +12,7 @@ function setupTest() {
   });
 
   writeFileSync(join(directory, 'outputs'), '');
-  mkdirSync(join(directory, 'tree', 'scripts', 'release'), { recursive: true });
+  mkdirSync(join(directory, 'tree', 'kernel'), { recursive: true });
 
   return {
     tree: join(directory, 'tree'),
@@ -21,10 +21,10 @@ function setupTest() {
   };
 }
 
-test('it builds the arm64 assets of a tree that has build-arm64-assets.sh', async () => {
+test('it builds the arm64 assets of a tree that holds the arm64 kernel config', async () => {
   const ctx = setupTest();
 
-  writeFileSync(join(ctx.tree, 'scripts', 'release', 'build-arm64-assets.sh'), '');
+  writeFileSync(join(ctx.tree, 'kernel', 'config-base-arm64'), '');
 
   const result = await $`bun ${ctx.scriptPath}`
     .env({ ...process.env, GITHUB_WORKSPACE: ctx.tree, GITHUB_OUTPUT: ctx.outputs })

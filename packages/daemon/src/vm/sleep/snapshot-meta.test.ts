@@ -174,12 +174,32 @@ test.each([
   expect(readColdBootReason({ ...host, ipv6Prefix }, host)).toBeNull();
 });
 
+test.each([
+  ['written by an arm64 guest', { arch: 'arm64' }, 'x86_64', 'arm64 → x86_64'],
+  ['written by an x86_64 guest', { arch: 'x86_64' }, 'arm64', 'x86_64 → arm64'],
+  ['written before guest architectures', {}, 'arm64', 'x86_64 → arm64'],
+] as const)(
+  '#readColdBootReason boots cold a snapshot %s on a host of another architecture, when it holds no CPU identity',
+  (_label, snapshotArch, hostArch, change) => {
+    const ctx = setupTest();
+    const drive = join(ctx.directoryPath, 'drive.squashfs');
+
+    writeFileSync(drive, 'drive');
+
+    const host = buildMockHostIdentity({ arch: hostArch, systemDrivePath: drive });
+    const { arch: _arch, cpuModel: _model, cpuFlags: _flags, ...snapshot } = host;
+
+    expect(readColdBootReason({ ...snapshot, ...snapshotArch }, host)).toBe(
+      `the guest architecture changed (${change})`,
+    );
+  },
+);
+
 test('#buildSnapshotIdentity records the identity a VM booted with, without its boot reason', () => {
   const host = buildMockHostIdentity();
   const vm = { ...host, agentVersion: '0.1.0', bootReason: 'wake failed' };
-  const { arch: _, ...snapshotHost } = host;
 
-  expect(buildSnapshotIdentity(vm, host)).toStrictEqual({ ...snapshotHost, agentVersion: '0.1.0' });
+  expect(buildSnapshotIdentity(vm, host)).toStrictEqual({ ...host, agentVersion: '0.1.0' });
 });
 
 test('#buildSnapshotIdentity records for a VM with no identity one that boots cold', () => {
@@ -187,6 +207,7 @@ test('#buildSnapshotIdentity records for a VM with no identity one that boots co
   const identity = buildSnapshotIdentity(null, host);
 
   expect(identity).toStrictEqual({
+    arch: host.arch,
     firecrackerVersion: host.firecrackerVersion,
     snapshotVersion: host.snapshotVersion,
     hostKernel: host.hostKernel,

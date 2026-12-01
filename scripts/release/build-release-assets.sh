@@ -11,7 +11,7 @@
 #
 # The kernel and the drive are x86_64 (vmlinux, imp-system.squashfs), as is the host
 # image (scripts/release/build-release.sh). When IMP_ARM64_ASSETS names a folder that
-# scripts/release/build-arm64-assets.sh filled, its Image-arm64 and
+# scripts/release/build-arm64-assets.ts filled, its Image-arm64 and
 # imp-system-arm64.squashfs join dist/ and SHA256SUMS beside them, byte for byte.
 set -euo pipefail
 

@@ -121,7 +121,7 @@ test('it adds an image through a builder for one platform, with no host engine c
     id: expect.toBeString(),
     name: 'box',
     ref: 'busybox',
-    digest: expect.stringMatching(/^imp-build-[a-f0-9]{64}$/v),
+    digest: `sha256:${'b'.repeat(64)}`,
     receivedDigest: null,
     source: 'oci',
     sourceImp: null,
@@ -239,6 +239,102 @@ test('it adds an image through a builder, with no host engine call, under a left
   expect(builder.guest.runs.map((run) => run.argv.slice(1).join(' '))).toContain(
     'pull --quiet --platform linux/amd64 busybox:latest',
   );
+});
+
+test('it records the digest of the platform manifest an index names for the builders platform', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+    manifest: {
+      stdout: JSON.stringify({
+        schemaVersion: 2,
+        manifests: [
+          { digest: `sha256:${'a'.repeat(64)}`, platform: { os: 'linux', architecture: 'amd64' } },
+          { digest: `sha256:${'e'.repeat(64)}`, platform: { os: 'linux', architecture: 'arm64' } },
+        ],
+      }),
+    },
+  });
+
+  const images = createImageService({
+    config,
+    runCommand,
+    startTar: startTarProcess,
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const image = await images.addImage('busybox', 'box');
+
+  expect(image.digest).toBe(`sha256:${'a'.repeat(64)}`);
+});
+
+test('it keeps the hash of the export when the builder cannot read the manifest', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+    manifest: { stderr: 'unauthorized' },
+  });
+
+  const images = createImageService({
+    config,
+    runCommand,
+    startTar: startTarProcess,
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const image = await images.addImage('busybox', 'box');
+
+  expect(image.digest).toStartWith('imp-build-');
 });
 
 test('it returns a failed pull in the builder as the client error', async () => {
@@ -880,7 +976,7 @@ test('it adds an image whose name matches IMP_PRIORITY_IMPS from the RAM kept fo
     id: expect.toBeString(),
     name: 'chat-notes',
     ref: 'busybox',
-    digest: expect.stringMatching(/^imp-build-[a-f0-9]{64}$/v),
+    digest: `sha256:${'b'.repeat(64)}`,
     receivedDigest: null,
     source: 'oci',
     sourceImp: null,
@@ -1084,7 +1180,7 @@ test('it adds a bumped IMP_BUILD_IMAGE once, by its digest, and moves the row', 
 
   expect(ctx.ociFetch.readCalls()).toStrictEqual([
     `config ${config.build.image}`,
-    `export ${config.build.image}`,
+    `export ${config.build.image.split('@')[0]}@sha256:${'f'.repeat(64)}`,
   ]);
 });
 
@@ -1142,7 +1238,11 @@ test('it seeds the default image at first start through a builder', async () => 
   const image = config.build.image;
 
   expect(seeded?.ref).toBe('ubuntu:24.04');
-  expect(ctx.ociFetch.readCalls()).toStrictEqual([`config ${image}`, `export ${image}`]);
+
+  expect(ctx.ociFetch.readCalls()).toStrictEqual([
+    `config ${image}`,
+    `export ${image.split('@')[0]}@sha256:${'f'.repeat(64)}`,
+  ]);
 });
 
 test('it seeds the default image at the next start once the builder image has landed', async () => {
@@ -2116,8 +2216,6 @@ test('it logs a cleanup removal that fails, and returns the add its own error', 
   );
 
   expect(ctx.lines).toContainEqual(
-    expect.stringMatching(
-      /^WARNING impd\.image image box: could not remove the unused rootfs of imp-build-[a-f0-9]{64}: the disk is read-only$/v,
-    ),
+    `WARNING impd.image image box: could not remove the unused rootfs of sha256:${'b'.repeat(64)}: the disk is read-only`,
   );
 });

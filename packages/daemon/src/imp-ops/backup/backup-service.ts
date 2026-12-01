@@ -255,6 +255,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
           digest: image.digest,
           source: image.source,
           sourceImp: image.sourceImp,
+          arch: image.arch,
           sizeBytes: image.sizeBytes,
           // oxlint-disable-next-line zgeoff/no-abbreviated-names -- a key of the manifest that backups store
           dir: BACKUP_TREE.buildImageDir(image.digest),

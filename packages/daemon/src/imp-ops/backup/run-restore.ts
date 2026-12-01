@@ -300,6 +300,7 @@ async function createJoinedImage(
         sizeBytes: image.sizeBytes,
         source: image.source,
         sourceImp: image.sourceImp,
+        arch: image.arch,
         rootfsPath: join(directory, 'rootfs.ext4'),
         configPath: join(directory, 'config.json'),
       },

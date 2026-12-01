@@ -53,9 +53,7 @@ export async function setupSystemFiles(
 
   const driveArch = await readDriveArch(config.systemDriveSource);
 
-  if (driveArch !== null) {
-    requireGuestArch(`system drive ${config.systemDriveSource}`, driveArch, config.guestArch);
-  }
+  requireGuestArch(`system drive ${config.systemDriveSource}`, driveArch, config.guestArch);
 
   const sha256 = await deriveFileSha256(config.systemDriveSource);
 

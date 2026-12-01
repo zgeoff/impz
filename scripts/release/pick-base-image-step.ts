@@ -1,3 +1,5 @@
+import type { GuestArch } from './types.ts';
+
 export interface CommandResult {
   readonly exitCode: number;
   readonly stdout: string;
@@ -6,6 +8,12 @@ export interface CommandResult {
 
 export interface BaseImageFacts {
   readonly ref: string;
+
+  // the architecture of the leg that plans; the index job plans as x86_64, which every tree builds
+  readonly arch: GuestArch;
+
+  // false for a tree from before the arm64 guest, whose base is one x86_64 image
+  readonly hasArm64Tree: boolean;
   readonly repository: string;
   readonly hasCheckScript: boolean;
   readonly dockerfile: string;
@@ -35,6 +43,14 @@ export function pickBaseImageStep(facts: BaseImageFacts): BaseImageStep {
       kind: 'finish',
       action: 'skip',
       notice: `this tree predates the published imp-base, so ${ref} is not built`,
+    };
+  }
+
+  if (facts.arch === 'arm64' && !facts.hasArm64Tree) {
+    return {
+      kind: 'finish',
+      action: 'skip',
+      notice: `this tree predates the arm64 guest, so ${ref} is one x86_64 image and its arm64 leg builds none`,
     };
   }
 

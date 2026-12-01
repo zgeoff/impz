@@ -48,8 +48,13 @@ export function createStubOciFetch(options: Readonly<StubOciFetchOptions>) {
 
       writeFileSync(tar, image.exportTar);
 
+      // an export reads the platform manifest that the config call named, never the ref again
       arms.push(
-        buildExportArm(`export ${image.ref}`, image.export ?? 'ok', { tar, state, stalls }),
+        buildExportArm(
+          `export ${image.ref.split('@')[0] ?? image.ref}@${image.digest}`,
+          image.export ?? 'ok',
+          { tar, state, stalls },
+        ),
       );
     }
   }

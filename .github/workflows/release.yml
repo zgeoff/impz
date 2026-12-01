@@ -43,7 +43,7 @@ env:
 jobs:
   # The arm64 kernel and system drive, built natively. The assets job adds them
   # to dist/ and SHA256SUMS beside the x86_64 ones. A tree from before the
-  # arm64 guest has no script for them, and builds none.
+  # arm64 guest has no arm64 kernel config, and builds none.
   assets-arm64:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 60
@@ -89,9 +89,8 @@ jobs:
       - name: Build arm64 assets
         if: steps.plan.outputs.build == 'true'
         run:
-          bun run --silent --cwd .release-tools release:tree-script build-arm64-assets.sh --
-          arm64-assets --cache-from type=gha,scope=system-files-arm64 --cache-to
-          type=gha,scope=system-files-arm64,mode=max
+          bun run --silent --cwd .release-tools release:build-arm64-assets arm64-assets --cache-from
+          type=gha,scope=system-files-arm64 --cache-to type=gha,scope=system-files-arm64,mode=max
 
       - name: Upload arm64 assets
         if: steps.plan.outputs.build == 'true'
@@ -318,7 +317,9 @@ jobs:
   # checks it there, and pushes the checked image under the staging tag
   # <push_tag>-<arch>, which only base-index reads, by the digest this job
   # saves. The leg decides, as the plan step of base-index does, whether the
-  # release pushes the base at all.
+  # release pushes the base at all. A tree from before the arm64 guest has
+  # one x86_64 base image, so its arm64 leg skips and its x86_64 leg checks
+  # with the arguments that tree's script takes.
   base:
     needs: [assets, smoke]
     strategy:
@@ -374,6 +375,7 @@ jobs:
       - name: Plan
         id: plan
         env:
+          ARCH: ${{ matrix.arch }}
           PUSH_TAG: ${{ needs.assets.outputs.push_tag }}
           GH_TOKEN: ${{ github.token }}
         run: bun run --silent --cwd .release-tools release:plan-base-image
@@ -392,9 +394,7 @@ jobs:
         env:
           ARCH: ${{ matrix.arch }}
           IMAGE_REF: ${{ env.BASE_IMAGE }}:${{ env.STAGING_TAG }}
-        run:
-          bun run --silent --cwd .release-tools release:tree-script check-base-image.sh --
-          "$IMAGE_REF" "$ARCH"
+        run: bun run --silent --cwd .release-tools release:run-base-image-check
 
       - name: Push image
         if: steps.plan.outputs.action == 'push'

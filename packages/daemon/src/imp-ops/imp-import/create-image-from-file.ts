@@ -1,5 +1,7 @@
-import type { ImageSource } from '@impz/api';
+import type { GuestArch, ImageSource } from '@impz/api';
 import type { ImageService } from '../../imps/images/image-service';
+import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
+import { requireGuestArch } from '../../platform/arch/require-guest-arch';
 import { createImage } from '../../platform/db/create-image';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
@@ -21,10 +23,16 @@ export interface ImportedImage extends ImageFiles {
   readonly sizeBytes: number;
   readonly source: ImageSource;
   readonly sourceImp: string | null;
+  readonly arch: GuestArch;
 }
 
-export function createImageFromFile(deps: ImageImportDeps, image: ImportedImage): Promise<string> {
-  return deps.images.withImagePublisher(image.digest, image.name, async () => {
+export async function createImageFromFile(
+  deps: ImageImportDeps,
+  image: ImportedImage,
+): Promise<string> {
+  requireGuestArch(`image ${image.name}`, image.arch, readHostGuestArch());
+
+  return await deps.images.withImagePublisher(image.digest, image.name, async () => {
     const name = await resolveImportedImageName(deps.db, image.name, image.digest);
 
     await deps.storage.createImage(image.digest, (directory) =>
@@ -42,6 +50,7 @@ export function createImageFromFile(deps: ImageImportDeps, image: ImportedImage)
         sizeBytes: image.sizeBytes,
         source: image.source,
         sourceImp: image.sourceImp,
+        arch: image.arch,
       },
       deps.now(),
     ).catch(async (error: unknown) => {
