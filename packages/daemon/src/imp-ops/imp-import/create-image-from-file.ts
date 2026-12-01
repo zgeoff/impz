@@ -32,7 +32,7 @@ export async function createImageFromFile(
 ): Promise<string> {
   requireGuestArch(`image ${image.name}`, image.arch, readHostGuestArch());
 
-  return await deps.images.withImagePublisher(image.digest, image.name, async () => {
+  const imageName = await deps.images.withImagePublisher(image.digest, image.name, async () => {
     const name = await resolveImportedImageName(deps.db, image.name, image.digest);
 
     await deps.storage.createImage(image.digest, (directory) =>
@@ -61,4 +61,6 @@ export async function createImageFromFile(
 
     return name;
   });
+
+  return imageName;
 }
