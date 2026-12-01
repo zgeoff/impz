@@ -4,6 +4,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,6 +29,9 @@ type helper struct {
 	dir     string
 	console *os.File
 
+	// op serializes every call that changes the VM: start, pause, resume,
+	// stop, save, restore and the NIC swap. mu guards the fields below.
+	op       sync.Mutex
 	mu       sync.Mutex
 	spec     *machineSpec
 	vm       *vz.VirtualMachine
@@ -63,14 +67,28 @@ func newNic() (vmEnd *os.File, peerEnd *os.File, err error) {
 		_ = unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_SNDBUF, 1<<20)
 		_ = unix.SetsockoptInt(fd, unix.SOL_SOCKET, unix.SO_RCVBUF, 4<<20)
 	}
+	// The peer end is non-blocking, so Go's poller runs its reads and a Close
+	// wakes a read that waits. A blocking socket's read would outlive a Close.
+	if err := unix.SetNonblock(fds[1], true); err != nil {
+		unix.Close(fds[0])
+		unix.Close(fds[1])
+		return nil, nil, err
+	}
 	return os.NewFile(uintptr(fds[0]), "nic-vm"), os.NewFile(uintptr(fds[1]), "nic-peer"), nil
 }
 
 func (h *helper) configure(spec *machineSpec) error {
+	h.op.Lock()
+	defer h.op.Unlock()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.vm != nil {
-		return errors.New("the machine is already configured")
+		// impd replays this call after a restart, so the same machine again
+		// succeeds.
+		if sameMachine(h.spec, spec) {
+			return nil
+		}
+		return errors.New("the machine is already configured with another spec")
 	}
 	vmEnd, peerEnd, err := newNic()
 	if err != nil {
@@ -78,11 +96,15 @@ func (h *helper) configure(spec *machineSpec) error {
 	}
 	config, err := buildConfig(spec, h.console, vmEnd)
 	if err != nil {
+		vmEnd.Close()
+		peerEnd.Close()
 		return err
 	}
 	before := listVirtualMachinePids()
 	vm, err := vz.NewVirtualMachine(config)
 	if err != nil {
+		vmEnd.Close()
+		peerEnd.Close()
 		return fmt.Errorf("new VM: %w", err)
 	}
 	h.spec, h.vm = spec, vm
@@ -103,12 +125,29 @@ func (h *helper) watch() {
 			h.phase = "gone"
 			h.mu.Unlock()
 			log.Printf("the VM stopped; exiting")
-			os.Exit(0)
+			// a moment for the stop call's answer to go out
+			time.AfterFunc(100*time.Millisecond, func() { os.Exit(0) })
+			return
 		}
 	}
 }
 
+// sameMachine reports whether a repeated PUT /machine asks for the machine
+// the helper already has. An empty machine identifier in the repeat matches
+// the one the helper generated.
+func sameMachine(have, want *machineSpec) bool {
+	w := *want
+	if len(w.MachineIdentifier) == 0 {
+		w.MachineIdentifier = have.MachineIdentifier
+	}
+	a, _ := json.Marshal(have)
+	b, _ := json.Marshal(&w)
+	return bytes.Equal(a, b)
+}
+
 func (h *helper) act(action string) error {
+	h.op.Lock()
+	defer h.op.Unlock()
 	h.mu.Lock()
 	vm := h.vm
 	h.mu.Unlock()
@@ -124,13 +163,14 @@ func (h *helper) act(action string) error {
 			return err
 		}
 		h.setPhase("running")
+		h.mu.Lock()
 		if h.vmPid == 0 {
-			h.mu.Lock()
 			h.vmPid = findNewPid(h.vmBefore)
-			h.mu.Unlock()
 		}
+		h.mu.Unlock()
 	case "pause":
 		if vm.State() == vz.VirtualMachineStatePaused {
+			h.setPhase("paused")
 			return nil
 		}
 		if err := vm.Pause(); err != nil {
@@ -142,6 +182,7 @@ func (h *helper) act(action string) error {
 		h.setPhase("paused")
 	case "resume":
 		if vm.State() == vz.VirtualMachineStateRunning {
+			h.setPhase("running")
 			return nil
 		}
 		if err := vm.Resume(); err != nil {
@@ -152,13 +193,17 @@ func (h *helper) act(action string) error {
 		}
 		h.setPhase("running")
 	case "stop":
-		go func() {
-			time.Sleep(50 * time.Millisecond)
-			if err := vm.Stop(); err != nil {
-				log.Printf("stop: %v", err)
-			}
-			os.Exit(0)
-		}()
+		// The VM stops before the call answers.
+		if err := vm.Stop(); err != nil {
+			return fmt.Errorf("stop: %w", err)
+		}
+		if err := waitForState(vm, 30*time.Second, vz.VirtualMachineStateStopped); err != nil {
+			return err
+		}
+		// waitForState took the stopped notification from watch, so the
+		// process ends here, after the answer goes out.
+		h.setPhase("gone")
+		time.AfterFunc(100*time.Millisecond, func() { os.Exit(0) })
 	default:
 		return fmt.Errorf("unknown action %q", action)
 	}
@@ -174,6 +219,8 @@ func (h *helper) setPhase(p string) {
 // save writes the save file and, beside it, the config part: the spec with
 // the machine identifier that a restore must reuse.
 func (h *helper) save(path string) error {
+	h.op.Lock()
+	defer h.op.Unlock()
 	h.mu.Lock()
 	vm, spec := h.vm, h.spec
 	h.mu.Unlock()
@@ -194,6 +241,8 @@ func (h *helper) save(path string) error {
 }
 
 func (h *helper) restore(path string) error {
+	h.op.Lock()
+	defer h.op.Unlock()
 	h.mu.Lock()
 	vm := h.vm
 	h.mu.Unlock()
@@ -213,6 +262,8 @@ func (h *helper) restore(path string) error {
 // swapNic gives the running VM's NIC a new socketpair, as an imp-net restart
 // needs.
 func (h *helper) swapNic() error {
+	h.op.Lock()
+	defer h.op.Unlock()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.vm == nil {
@@ -223,6 +274,7 @@ func (h *helper) swapNic() error {
 		return err
 	}
 	if err := replaceNetworkAttachment(h.vm, vmEnd); err != nil {
+		peerEnd.Close()
 		return err
 	}
 	h.gateway.stop()
@@ -310,12 +362,19 @@ func (h *helper) serveControl(path string) error {
 			frames = h.gateway.counts()
 		}
 		h.mu.Unlock()
-		writeJSON(w, map[string]any{
-			"helper":  readProcessStats(os.Getpid()),
-			"vmPid":   vmPid,
-			"vm":      readProcessStats(vmPid),
-			"gateway": frames,
-		})
+		// The contract's fields are the guest process's figures; helper and
+		// gateway are the spike's extras.
+		body := map[string]any{
+			"guestPid": vmPid,
+			"helper":   readProcessStats(os.Getpid()),
+			"gateway":  frames,
+		}
+		if g := readProcessStats(vmPid); g != nil {
+			body["footprintMib"] = g.FootprintMib
+			body["residentMib"] = g.ResidentMib
+			body["cpuTicks"] = g.CpuTicks
+		}
+		writeJSON(w, body)
 	})
 	mux.HandleFunc("GET /version", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, map[string]string{
@@ -351,16 +410,25 @@ func (h *helper) serveVsock(path string) error {
 
 func (h *helper) joinVsock(c net.Conn) {
 	defer c.Close()
-	br := bufio.NewReader(c)
-	line, err := br.ReadString('\n')
+	// The handshake is one short line, so a client that sends more, or
+	// nothing, loses its connection after a few seconds.
+	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	br := bufio.NewReaderSize(c, 64)
+	line, err := br.ReadSlice('\n')
 	if err != nil {
 		return
 	}
-	port, err := strconv.ParseUint(strings.TrimPrefix(strings.TrimSpace(line), "CONNECT "), 10, 32)
+	req, ok := strings.CutPrefix(strings.TrimSpace(string(line)), "CONNECT ")
+	if !ok {
+		fmt.Fprintf(c, "ERR bad request\n")
+		return
+	}
+	port, err := strconv.ParseUint(req, 10, 32)
 	if err != nil {
 		fmt.Fprintf(c, "ERR bad request\n")
 		return
 	}
+	_ = c.SetDeadline(time.Time{})
 	h.mu.Lock()
 	vm := h.vm
 	h.mu.Unlock()

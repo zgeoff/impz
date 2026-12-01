@@ -1,7 +1,8 @@
 # vz save and restore results
 
 These are the figures behind the [spike's answer](./README.md#answer), one section per check of
-[the spike](../../macos/vz-runner.md#the-spike). Checks 1, 2, 3, 9 and 10 pass, so the spike passes.
+[the spike](../../macos/vz-runner.md#the-spike). The spike passes when checks 1, 2, 3, 9 and 10
+pass, and they all do. Checks 4 to 8 have no pass mark: each records figures that a design needs.
 
 ## Setup
 
@@ -16,61 +17,94 @@ swap.
 | System drive | `imp-system-arm64.squashfs` from the same artifact, with imp-agent 0.21.0                     |
 | User disk    | an 8 GiB sparse ext4 file holding `images/base` built for `linux/arm64`                       |
 
-Every guest has 2 vCPUs, its user disk as `/dev/vda`, the system drive as `/dev/vdb`, one
-file-handle NIC with the MAC `06:00:0a:00:00:02`, vsock, a traditional balloon, a virtio console and
-an entropy device. Both disks attach with full synchronization. The NIC's other end is a stub in the
-helper that answers ARP and ICMP echo for the gateway, `10.0.0.1`, and drops every other frame.
+The spike has two programs, both in [`host/imp-vz/`](../../../../host/imp-vz/):
 
-To get the guest parts, download the `arm64-guest` artifact of a CI run on main with
-`gh run download <run id> -n arm64-guest`. To build the user disk, build `images/base` with
-`docker build --platform linux/arm64`, export a container of it with `docker export`, and run
-`mkfs.ext4 -d <tree> user.ext4` on the tree in an arm64 Ubuntu container.
+- **The helper, `imp-vz`,** runs one VM and serves the control API from the
+  [vz runner](../../macos/vz-runner.md#contracts) design on a unix socket.
+- **The driver, `spike`,** starts helpers, calls their API, and talks to the guest agent through the
+  helper's vsock socket. Its subcommands are listed at the top of
+  [`spike/main.go`](../../../../host/imp-vz/spike/main.go).
+
+Every guest has 2 vCPUs and these devices, all from Virtualization.framework:
+
+- the user disk as `/dev/vda` and the system drive as `/dev/vdb`, both attached with full
+  synchronization;
+- one NIC on a `VZFileHandleNetworkDeviceAttachment`, which hands every frame to a socketpair, with
+  the MAC `06:00:0a:00:00:02`;
+- a vsock device, a `VZVirtioTraditionalMemoryBalloonDevice`, a virtio console and an entropy
+  device.
+
+The helper holds the socketpair's other end. A stub in the helper answers ARP and ICMP echo for the
+gateway, `10.0.0.1`, and drops every other frame.
+
+To get the guest parts:
+
+1. Download the `arm64-guest` artifact of a CI run on main with
+   `gh run download <run id> -n arm64-guest`. Expect: `Image-arm64` and `imp-system-arm64.squashfs`.
+2. Build `images/base` with `docker build --platform linux/arm64`, and export a container of it with
+   `docker export`.
+3. In an arm64 Ubuntu container, extract the export to a folder, make an 8 GiB sparse file with
+   `truncate -s 8G user.ext4`, and run `mkfs.ext4 -d <folder> user.ext4`.
 
 [`run-spike.sh`](../../../../host/imp-vz/spike/run-spike.sh) runs checks 1, 2, 3, 4 and 6. The other
-checks ran by hand with the driver's subcommands, listed at the top of
-[`spike/main.go`](../../../../host/imp-vz/spike/main.go).
+checks ran by hand with the driver's subcommands.
 
 ## Check 1: boot
 
-A 1 GiB and a 4 GiB guest each boot, and the agent answers its first ping 450 ms after the start
-call. The guest sees the user disk as `/dev/vda` and the system drive as `/dev/vdb`, and `eth0` has
-the configured MAC.
+The check asks whether a 1 GiB and a 4 GiB guest boot with the device set above. Both do, and the
+guest agent answers its first ping 450 ms after the start call answers. `run-spike.sh` checks that
+the user disk is mounted from `/dev/vda` and that `eth0` has the configured MAC.
 
 ## Checks 2 and 3: save, restore and resume
 
-The driver started a counter loop in its own session in the guest, recorded its PID, its count and
-the boot ID, paused and saved the VM, killed the helper with `kill -9`, and restored the save in a
-new helper. The new helper took its configuration, machine identifier included, from the `config`
-file the save wrote.
+The checks ask whether a guest's processes survive a save and a restore in a new helper, and whether
+vsock and the network work afterwards. They do.
 
-In each of the 5 restores, the counter's process kept its PID and went on counting from where it
-stopped, the boot ID stayed the same, the agent answered on vsock, and the guest pinged the gateway.
-A save followed by a resume in the same helper kept the guest running: the counter went from 22 to
-25 over the save.
+In each run, the driver:
+
+1. started a loop in the guest, in its own session, that adds 1 to a counter each second;
+2. recorded the loop's PID, its count and the boot ID;
+3. paused and saved the VM, and the helper wrote a `config` file beside the save file with the
+   machine identifier and the device set;
+4. killed the helper with `kill -9`;
+5. started a new helper with that `config`, restored the save, and resumed the VM.
+
+In every restore the spike ran, the loop kept its PID and went on counting from where it stopped,
+and the boot ID stayed the same. `run-spike.sh` waits 2 s after the resume and fails unless the
+count has risen. The guest agent answered on vsock, and the guest pinged the gateway.
+
+In one more run, the helper saved the VM and then resumed it in the same process, with no exit. The
+guest kept running: the counter went from 22 before the save to 25 three seconds after the resume.
 
 ## Check 4: times
 
-| Guest                           | Save file | Save    | Restore |
-| ------------------------------- | --------- | ------- | ------- |
-| 1 GiB, idle, about 130 MiB used | 72 MiB    | 411–503 | 254–804 |
-| 1 GiB, 450 MiB touched          | 528 MiB   | 824     | 1,334   |
-| 4 GiB, idle                     | 95 MiB    | 1,447   | 712     |
-| 4 GiB, 1.5 GiB of random data   | 1,612 MiB | 3,247   | 4,665   |
+The check records the save and restore times for a 1 GiB and a 4 GiB guest.
 
-Times are in milliseconds, from the helper's API call to its answer. The two 1 GiB idle runs give
-the range. During the last run, the host had 3.4 of its 4 GiB of swap in use, which slows the
-restore.
+| Guest                                   | Save file | Save          | Restore       |
+| --------------------------------------- | --------- | ------------- | ------------- |
+| 1 GiB, idle, about 130 MiB used, 2 runs | 72 MiB    | 411 to 503 ms | 254 to 804 ms |
+| 1 GiB, 450 MiB touched                  | 528 MiB   | 824 ms        | 1,334 ms      |
+| 4 GiB, idle                             | 95 MiB    | 1,447 ms      | 712 ms        |
+| 4 GiB, holding 1.5 GiB of random data   | 1,612 MiB | 3,247 ms      | 4,665 ms      |
 
-The save file holds the guest's touched pages only, already compressed: the idle 4 GiB guest saves
-to 95 MiB. Restore time grows with the file, so the restore call reads the whole file before it
-answers. Right after the 4 GiB restore, the guest process's footprint read 4,152 MiB, the guest's
-full size.
+Each time runs from the driver's API call to the helper's answer, and the file size is the space
+`du` reports. The two idle 1 GiB runs differ by 550 ms on restore, so treat one run's time as rough.
+During the run of the 4 GiB guest holding 1.5 GiB, the host had 3.4 of its 4 GiB of swap in use,
+which slows that restore.
+
+The save file's size follows the memory the guest touched, not its configured size: the idle 4 GiB
+guest saves to 95 MiB. The restore call's time grows with the file's size.
 
 ## Check 5: which process holds the guest's RAM
 
-The helper read both processes with `proc_pid_rusage`. The guest filled 450 MiB of `/dev/shm` with
-random data in the user's container, deleted it, then the balloon's target went to 400 MiB and back
-to 1,024 MiB.
+The check asks which process holds the guest's memory and runs its vCPUs, and whether that process's
+memory figure falls when the balloon takes memory back from the guest.
+
+Virtualization.framework runs each guest in its own `com.apple.Virtualization.VirtualMachine`
+process, the guest process below. The helper read its own figures and the guest process's figures
+with `proc_pid_rusage`. In the guest, a shell in the container that runs the guest's workloads
+filled 450 MiB of `/dev/shm` with random data and deleted it. The driver then set the balloon's
+target to 400 MiB, and back to 1,024 MiB.
 
 | Step                     | Helper footprint | Guest process footprint | Guest process resident |
 | ------------------------ | ---------------- | ----------------------- | ---------------------- |
@@ -80,73 +114,105 @@ to 1,024 MiB.
 | Balloon target 400 MiB   | 19 MiB           | 777 MiB                 | 273 MiB                |
 | Balloon target 1,024 MiB | 19 MiB           | 777 MiB                 | 245 MiB                |
 
-The `com.apple.Virtualization.VirtualMachine` process holds the guest's memory and runs its vCPUs:
-its CPU time rose with the guest's work, and the helper's stayed at 0.04 s. Its `phys_footprint`
-rises as the guest touches memory and never falls, not even when the balloon hands memory back. Its
-resident size falls with the balloon, and it also falls when macOS compresses or swaps the guest's
-pages: right after the 4 GiB restore it read 593 MiB for a guest holding 1.5 GiB.
+The guest process holds the guest's memory and runs its vCPUs: its CPU time rose from 0.57 s to 1.35
+s over these steps, and the helper's stayed at 0.04 s.
 
-The guest process has no link to the helper that the helper can read, such as a parent PID: its
-parent is `launchd`. The helper finds its own by listing the guest processes before it creates the
-VM and again after.
+Neither of the guest process's figures tracks the guest's memory:
+
+- `phys_footprint` rose as the guest touched memory and didn't fall in one balloon cycle. It read at
+  or above the guest's use at every step. Right after the 4 GiB restore in check 4, it read 4,152
+  MiB, 56 MiB above the guest's configured size.
+- The resident size fell with the balloon. Right after the 4 GiB restore, while the host was
+  swapping, it read 593 MiB for a guest holding 1.5 GiB. The spike didn't measure how much of the
+  gap macOS had compressed or swapped.
+
+The guest process's parent is `launchd`, so the helper can't find its guest process by its parent
+PID. The helper lists the guest processes before it creates the VM and again after, and takes the
+new one.
 
 ## Check 6: NIC swap
 
-The helper replaced the running VM's NIC attachment with a new file-handle attachment on a new
-socketpair, through `VZNetworkDevice.attachment` on the VM's dispatch queue. The guest pinged the
-gateway through the new socketpair at once, with no change inside the guest. Code-Hex/vz v3.8.0 has
-no binding for that property, so [`native.go`](../../../../host/imp-vz/native.go) reads the VM's
-Objective-C object and queue out of the binding's unexported fields and calls the framework itself.
+The check asks whether a running VM's NIC can switch to a new socketpair, which `imp-net` needs when
+it restarts. It can.
+
+The helper made a new socketpair and set the running VM's `VZNetworkDevice.attachment` to a new
+file-handle attachment on it, on the VM's dispatch queue. The guest pinged the gateway through the
+new socketpair at once, with no change inside the guest.
+
+Code-Hex/vz v3.8.0 has no binding for that property.
+[`native.go`](../../../../host/imp-vz/native.go) reads the VM's Objective-C object and dispatch
+queue out of the binding's unexported fields, and calls the framework itself.
 
 ## Check 7: RAM after a helper exits
 
-With the guest holding about 780 MiB, the spike killed the helper with `kill -9` and polled the
-guest process and the host's free pages every 70 ms. The guest process had exited by the first poll,
-7 ms after the kill, and the host's free memory rose by about 820 MiB by the second poll, at 76 ms.
+The check asks how long a guest's RAM stays in use after its helper exits. Under 100 ms.
+
+In one run, with the guest holding about 780 MiB, the driver killed the helper with `kill -9`, and
+polled the guest process and the host's free pages every 70 ms. The guest process had exited by the
+first poll, 7 ms after the kill. The host's free memory had risen by about 820 MiB by the second
+poll, at 76 ms. The [vz runner](../../macos/vz-runner.md#lifetime) design keeps admission's charge
+until the guest process exits, so one run is enough to set that rule.
 
 ## Check 8: zero pages in a save file
 
-A 72 MiB save file holds no zero block of 4 KiB or 16 KiB, and `zlib` at level 1 can't shrink it, so
-the file is compressed. A 528 MiB save file holds no zero 4 KiB block either. There is nothing to
-punch.
+The check asks whether a save file has runs of zero pages, whose blocks impd could free by punching
+holes in the file. It has none, so punching would free nothing.
+
+A 72 MiB save file holds no zero block of 4 KiB or 16 KiB, and `zlib` at level 1 can't shrink it. A
+528 MiB save file holds no zero 4 KiB block either. Apple's `VZVirtualMachine.h` says why: each save
+file "is protected by an encryption key that is tied to the host on which it is created". The same
+header says a restore of a file from another host fails with a permission error, so a save file
+never leaves its Mac.
 
 ## Check 9: clone after `fsfreeze`
 
-The driver wrote a marker file to the user disk, sent the agent's `freeze`, cloned the disk file
-with `cp -c`, which calls `clonefile`, and sent `thaw`. The clone took 7 ms. `e2fsck -fn` on a copy
-of the clone found no errors and the state `clean`. A second VM booted from the clone, mounted it
-with no journal recovery in its kernel log, and read the marker.
+The check asks whether a disk file cloned while the guest's filesystem is frozen mounts clean in a
+second VM. It does.
+
+The driver wrote a marker file to the user disk, sent the guest agent's `freeze`, which answered
+`{"ok":true}`, cloned the disk file with `cp -c`, which calls `clonefile`, and sent `thaw`. The
+clone of the 8 GiB file, holding 512 MiB of data, took 7 ms, too fast for the copy that `cp -c`
+falls back to when it can't clone. `e2fsck -fn` on a copy of the clone found no errors and the state
+`clean`. A second VM booted from the clone, mounted it with no journal recovery in its kernel log,
+and read the marker.
 
 ## Check 10: the entitlement
 
-Every save in this spike came from a helper signed ad hoc with only
-`com.apple.security.virtualization`, and none failed. The private `com.apple.private.virtualization`
-entitlement isn't needed.
+The check asks whether a save works from a helper signed with only
+`com.apple.security.virtualization`. It does: every save in this spike came from such a helper,
+signed ad hoc, and none failed. The helper needs no private `com.apple.private.virtualization`
+entitlement.
 
 ## What changes in the designs
 
-- [vz runner](../../macos/vz-runner.md): admission stops counting a VM's memory once its guest
-  process exits, and the helper needs a binding for the NIC swap that Code-Hex/vz lacks.
-- [Host resources](../../macos/host-resources.md): neither `phys_footprint` nor the resident size of
-  the guest process tracks the guest's memory. `phys_footprint` misses the balloon, and the resident
-  size misses compressed and swapped pages.
+This branch makes each of these changes in the design named:
+
+- [vz runner](../../macos/vz-runner.md): admission, the step in which impd reserves RAM for an imp
+  before it starts, stops counting a VM's memory once its guest process exits. The helper gets a
+  call for the NIC swap. A memory file restores only on the Mac that wrote it, so a move between
+  Macs boots fresh.
+- [Host resources](../../macos/host-resources.md): the macOS readers return the guest process's
+  `phys_footprint` until a figure that falls with the balloon is found.
 - [imp-net](../../macos/imp-net.md): after an `imp-net` restart, impd gives each running VM a new
   socketpair, and restarts no VM.
 - [APFS storage](../../macos/apfs-storage.md): impd never punches holes in a save file.
-- [vm runtime](../../vm-runtime.md): a saved VM resumes, so `forks` on `vz` waits only on a restore
-  onto a disk at another path.
+- [vm runtime](../../vm-runtime.md): `VmRuntime.forks`, the call that makes a memory copy of a
+  running VM, stays `null` on `vz` until a restore onto a disk at another path works and the vm
+  runtime's settling test passes.
 
 ## Untested
 
-- **A restore with another MAC.** A wake into another slot keeps the MAC, because every guest uses
-  the lease link's MAC, so nothing depends on it yet.
-- **A restore onto another disk file path.** A fork or a move restores a save with a cloned disk at
-  a new path. Before building forks, run a restore whose `config` holds a clone of the disk at a new
-  path.
+- **A restore with another MAC.** impd gives every guest the same inside address and MAC, as the
+  [guest network](../../guest-network.md) design says, so a wake keeps the MAC, and nothing needs
+  this restore yet.
+- **A restore onto a disk file at another path.** A fork gives the guest a cloned disk at a new
+  path, and then restores the save. Before building forks, run a restore whose `config` holds a
+  clone of the disk at a new path.
 - **A restore with another machine identifier.** Apple documents that it fails. The spike always
-  reused the saved one.
-- **A restore on another Mac, or after a macOS update.** A move between Macs and a wake after an
-  update depend on it. Until a run shows a restore across builds, the `vz` backend treats a
-  different `MemoryIdentity.hostBuild` as incompatible, and the wake boots fresh.
+  reused the saved identifier.
+- **A restore after a macOS update.** Apple's header says a restore can fail after an update. Until
+  a run shows a restore across macOS builds, the `vz` backend treats a different build in a memory
+  artifact's `MemoryIdentity.hostBuild`, from the [vm runtime](../../vm-runtime.md) design, as
+  incompatible, and the wake boots fresh.
 - **Times on an idle host.** Every run shared the host with other apps, and the largest run hit
   swap. Rerun check 4 with at least 8 GiB free before setting a wake-time target.

@@ -29,15 +29,20 @@ static char *replaceAttachment(void *vmPtr, void *queuePtr, int fd) {
 		VZFileHandleNetworkDeviceAttachment *attachment =
 			[[VZFileHandleNetworkDeviceAttachment alloc] initWithFileHandle:handle];
 		vm.networkDevices[0].attachment = attachment;
+		// The framework clears the attachment when it can't use it.
+		if (vm.networkDevices[0].attachment != attachment) {
+			err = strdup("the VM refused the new attachment");
+		}
 	});
 	return err;
 }
 
-static uint64_t ticksToNanos(uint64_t t) {
-	static mach_timebase_info_data_t tb;
-	if (tb.denom == 0) mach_timebase_info(&tb);
-	return t * tb.numer / tb.denom;
-}
+static mach_timebase_info_data_t timebase;
+
+// Called once before any reading, so readUsage never writes timebase.
+static void initTimebase(void) { mach_timebase_info(&timebase); }
+
+static uint64_t ticksToNanos(uint64_t t) { return t * timebase.numer / timebase.denom; }
 
 // footprint and CPU time of one process; returns -1 when it can't be read
 static int readUsage(int pid, uint64_t *footprint, uint64_t *cpuNanos, uint64_t *resident) {
@@ -87,6 +92,8 @@ func replaceNetworkAttachment(vm *vz.VirtualMachine, f *os.File) error {
 	}
 	return nil
 }
+
+func init() { C.initTimebase() }
 
 type processStats struct {
 	Pid          int     `json:"pid"`

@@ -100,7 +100,7 @@ func answerEcho(frame []byte, src net.HardwareAddr) []byte {
 	}
 	ihl := int(ip[0]&0x0f) * 4
 	total := int(binary.BigEndian.Uint16(ip[2:4]))
-	if ip[9] != 1 || !net.IP(ip[16:20]).Equal(gatewayIP) || total > len(ip) || ihl+8 > total {
+	if ihl < 20 || ip[9] != 1 || !net.IP(ip[16:20]).Equal(gatewayIP) || total > len(ip) || ihl+8 > total {
 		return nil
 	}
 	icmp := ip[ihl:total]

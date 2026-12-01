@@ -79,6 +79,9 @@ func main() {
 	case "freeze", "thaw":
 		var b []byte
 		b, err = unary(dir, map[string]any{"op": cmd}, 30*time.Second)
+		if err == nil && !bytes.Contains(b, []byte(`"ok":true`)) {
+			err = fmt.Errorf("%s: %s", cmd, b)
+		}
 		if err == nil {
 			fmt.Println(string(b))
 		}
@@ -160,6 +163,7 @@ func dialAgent(dir string) (net.Conn, *bufio.Reader, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
 	fmt.Fprintf(c, "CONNECT %d\n", agentPort)
 	br := bufio.NewReader(c)
 	line, err := br.ReadString('\n')
@@ -171,6 +175,7 @@ func dialAgent(dir string) (net.Conn, *bufio.Reader, error) {
 		c.Close()
 		return nil, nil, fmt.Errorf("handshake: %s", strings.TrimSpace(line))
 	}
+	_ = c.SetDeadline(time.Time{})
 	return c, br, nil
 }
 

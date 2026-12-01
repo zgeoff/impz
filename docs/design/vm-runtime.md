@@ -202,7 +202,7 @@ interface VmmTraits {
 
 // The backend's record of a VM's processes, in imps/<impId>/run/group.json. Never leaves vm/.
 // firecracker: { impId, vmId, jailUid, vmm: { pid, startTicks }, jailer, pageHandler, apiSocket }
-// vz: { impId, vmId, controlSocket, helper: { pid, pidVersion } | null } // imp-vz fills helper at start
+// vz: { impId, vmId, controlSocket, helper: { pid, pidVersion } | null, guest: { pid, pidVersion } | null } // imp-vz fills both
 type ProcessGroup = JsonValue & { readonly impId: string; readonly vmId: string };
 
 // What a restore must match, stored as the memory artifact's meta. A memory file written before

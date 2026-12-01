@@ -47,17 +47,18 @@ figure. Its code is in `host/imp-vz/`.
 ## Contracts
 
 ```http
-PUT /machine        {"vcpus":2,"memoryMib":2048,"kernel":"…/Image","cmdline":"console=hvc0 …","disks":[…],"machineIdentifier":"…"}
+PUT /machine        {"vcpus":2,"memoryMib":2048,"kernel":"…/Image","cmdline":"console=hvc0 …","disks":[…],"mac":"06:00:0a:00:00:02","machineIdentifier":"…"}
 PUT /actions        {"action":"start" | "pause" | "resume" | "stop"}
 PUT /save           {"path":".../mem"}          → 204 once the save file is written; the VM stays paused
 PUT /restore        {"path":".../mem"}          → 204 with the VM paused
 GET /state          → {"phase":"launched" | "loaded" | "running" | "paused" | "gone"}
 PUT /network        {}                         → 204 once the NIC runs on a new socketpair end from imp-net
-GET /stats          → {"footprintMib":812,"residentMib":604,"cpuTicks":40211} // the guest process's figures
-GET /version        → {"helper":"7.13.0","macos":"15.2 (24C101)","framework":"…"}
+GET /stats          → {"guestPid":41210,"footprintMib":812,"residentMib":604,"cpuTicks":40211} // the guest process's figures
+GET /version        → {"helper":"7.13.0","macos":"15.2 (24C101)"}
 ```
 
 - The calls mirror Firecracker's API, so the two backends' TypeScript clients share their shape.
+- A repeated `PUT /machine` with the same spec answers 204, so impd can replay it after a restart.
 - The `vz` backend writes the group record before it spawns `imp-vz`, as the vm runtime requires.
   `imp-vz` adds its pid and its audit token's pid version to the record at start, before it starts
   the VM.
@@ -86,20 +87,29 @@ GET /version        → {"helper":"7.13.0","macos":"15.2 (24C101)","framework":"
   restart, as with Firecracker.
 - When impd dies during a save or a restore, `imp-vz` finishes it and leaves the VM paused.
   `inspect` then reads `paused` or `loaded`.
-- A separate `com.apple.Virtualization.VirtualMachine` process runs the guest and holds its memory.
-  Its parent is `launchd`, so the helper finds it by listing those processes before it creates the
-  VM and again after, and reads its figures for `/stats`.
-- Admission counts a VM's `memoryMib` until its guest process exits. The spike measured under 100 ms
-  from a helper's `kill -9` until the guest process was gone and its RAM free.
-- `PUT /network` replaces the running VM's NIC attachment, which an `imp-net` restart needs.
+- A separate `com.apple.Virtualization.VirtualMachine` process, the guest process, runs the guest
+  and holds its memory. Its parent is `launchd`, so the helper finds it by listing those processes
+  before it creates the VM and again after. The helper adds the guest process's pid and pid version
+  to the group record.
+- Admission counts a VM's `memoryMib` until the guest process in its group record exits, even after
+  the helper exits.
+- The helper calls every `VZVirtualMachine` method on the VM's dispatch queue, and never closes a
+  descriptor that a `VZVirtioSocketConnection` owns. Code-Hex/vz v3.8.0 breaks both rules in its
+  vsock calls.
 
 ### Optional features
 
 - `hotplug` and `templates` are `null` on `vz`.
-- A save leaves the VM paused with its state unchanged, and the VM resumes. `forks` stays `null` on
-  `vz` until a restore onto a disk at another path works, the first of the
-  [open questions](#open-questions). Arbitrary memory forks also wait for the vm runtime's settling
-  test.
+- `forks` stays `null` on `vz` until a restore onto a disk at another path works, the first of the
+  [open questions](#open-questions), and the vm runtime's settling test passes.
+
+### Memory files
+
+- Apple encrypts each save file with a key tied to the Mac that wrote it, and a restore on another
+  Mac fails. A `vz` memory artifact restores only on the Mac that wrote it, so a move between Macs
+  carries the disk, and the guest boots fresh.
+- The `vz` backend's `MemoryIdentity.hostBuild` holds the macOS build and the Mac's hardware UUID,
+  so `findIncompatibility` reports a save from another Mac or another macOS build as `incompatible`.
 
 ## Decisions
 
@@ -111,12 +121,13 @@ GET /version        → {"helper":"7.13.0","macos":"15.2 (24C101)","framework":"
 ## Builder decides
 
 - The helper's Go package layout and its error bodies.
-- How the helper sets `VZNetworkDevice.attachment`, which Code-Hex/vz v3.8.0 doesn't bind: a patch
-  upstream, or the spike's cgo call.
+- How the helper sets `VZNetworkDevice.attachment` and keeps the vsock rules, which Code-Hex/vz
+  v3.8.0 doesn't: patches upstream, or calls to the framework of its own, as the spike makes for the
+  NIC.
 - How the backend's TypeScript client is shared with Firecracker's.
 
 ## Open questions
 
-- **Does a save restore onto a disk file at another path?** A fork or a move restores a save with a
-  cloned disk at a new path. A run of the spike's restore with a cloned disk settles it. Until then,
-  `forks` stays `null` on `vz`, and a move between Macs boots fresh.
+- **Does a save restore onto a disk file at another path?** A fork restores a save with a cloned
+  disk at a new path. A run of the spike's restore with a cloned disk settles it. Until then,
+  `forks` stays `null` on `vz`.

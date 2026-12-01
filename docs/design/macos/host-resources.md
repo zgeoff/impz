@@ -114,5 +114,5 @@ shapes.
   [spike](../spikes/vz-save-restore/results.md#check-5-which-process-holds-the-guests-ram) found
   that `phys_footprint` misses the balloon and that the resident size misses compressed and swapped
   pages. A rerun of its check 5 that also reads `TASK_VM_INFO`'s internal and compressed counts
-  settles it. Until then, the readers return `phys_footprint`, which never reads below the guest's
-  use.
+  settles it. Until then, the readers return `phys_footprint`, which read at or above the guest's
+  use at every step the spike measured.

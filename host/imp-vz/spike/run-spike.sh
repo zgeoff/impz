@@ -45,7 +45,9 @@ cmdline+=" imp.id=spike imp.hostname=spike imp.ip=10.0.0.2/30 imp.gw=10.0.0.1 im
 {\"path\":\"$guest/imp-system-arm64.squashfs\",\"readOnly\":true}],\"mac\":\"06:00:0a:00:00:02\"}"
 "$spike" call "$run" PUT /actions '{"action":"start"}'
 "$spike" wait "$run" 90 > /dev/null || fail "check 1: the agent never answered"
-echo "ok: check 1, a ${mem} MiB guest boots"
+devices=$("$spike" exec "$run" 'echo "$(grep -c "^/dev/vda /user " /proc/mounts) $(cat /sys/class/net/eth0/address)"')
+[ "$devices" = "1 06:00:0a:00:00:02" ] || fail "check 1: expected the user disk on /dev/vda and the MAC, got: $devices"
+echo "ok: check 1, a ${mem} MiB guest boots, with the user disk on /dev/vda and the configured MAC"
 
 # the counter runs in its own session, so the agent's exec leaves it running
 "$spike" exec "$run" 'setsid sh -c "i=0; while :; do i=\$((i+1)); echo \$i > /run/counter; sleep 1; done" \
@@ -72,11 +74,12 @@ mv "$run/control.sock" "$run/vsock.sock" "$run/old/"
 "$spike" call "$run" PUT /restore "{\"path\":\"$run/mem/mem\"}" || fail "check 2: the restore failed"
 "$spike" call "$run" PUT /actions '{"action":"resume"}'
 
+sleep 2
 after=$("$spike" exec "$run" "kill -0 $pid && echo \"\$(cat /run/counter) \$(cat /proc/sys/kernel/random/boot_id)\"") ||
   fail "check 2: the counter's process $pid is gone"
 read -r count2 boot2 <<< "$after"
 [ "$boot2" = "$boot" ] || fail "check 2: the boot ID changed"
-[ "$count2" -ge "$count" ] || fail "check 2: the counter went back from $count to $count2"
+[ "$count2" -gt "$count" ] || fail "check 2: the counter stopped at $count2, from $count before the save"
 echo "ok: check 2, PID $pid kept, counter $count then $count2, boot ID kept"
 "$spike" exec "$run" 'ping -c 2 -W 2 10.0.0.1 > /dev/null' || fail "check 3: no ping to the gateway"
 echo "ok: check 3, vsock and the network work after the restore"
