@@ -3,12 +3,7 @@ import type { Clock } from '@zgeoff/std';
 import { systemClock } from '@zgeoff/std';
 import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
 import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
-import {
-  sendGrow,
-  sendPing,
-  sendResumed,
-  sendShutdown,
-} from '../../agent-client/send-agent-request';
+import { sendGrow, sendPing, sendResumed } from '../../agent-client/send-agent-request';
 import { waitForAgent } from '../../agent-client/wait-for-agent';
 import { buildVmId } from '../../imps-contract/vm-handle';
 import type { VmHandle } from '../../imps-contract/vm-handle';
@@ -26,6 +21,7 @@ import type { JailUser, Jails } from './create-jails';
 import { createTemplateVm, loadTemplateVm } from './create-template-vm';
 import type { TemplateBuildPlan, TemplateRestorePlan } from './create-template-vm';
 import { createUffdWatch } from './create-uffd-watch';
+import { createVmStopper } from './create-vm-stopper';
 import { createFirecrackerClient } from './firecracker-client';
 import type {
   CreateFirecrackerClient,
@@ -60,7 +56,6 @@ import {
 } from './start-uffd-handler';
 import type { UffdStats } from './start-uffd-handler';
 
-const SHUTDOWN_TIMEOUT_MS = 10_000;
 const UFFD_WATCH_INTERVAL_MS = 100;
 
 // a wake that finds its memory file cold reads each 2 MiB block in about
@@ -124,7 +119,13 @@ export interface VmRunner {
 
   // stopVm and releaseVm leave the group record in place, for the caller to remove once nothing of
   // the VM is left; releaseVm also stops the page handler
-  readonly stopVm: (pid: number, paths: ImpPaths, graceful: boolean) => Promise<void>;
+  // isStray leaves the page handler alone: it serves the VM that the record names
+  readonly stopVm: (
+    pid: number,
+    paths: ImpPaths,
+    graceful: boolean,
+    isStray?: boolean,
+  ) => Promise<void>;
   readonly releaseVm: (paths: ImpPaths) => Promise<void>;
   readonly removeJail: (paths: ImpPaths) => Promise<void>;
   readonly removeOrphanJails: (impIds: ReadonlySet<string>) => Promise<string[]>;
@@ -255,57 +256,9 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     }
   };
 
-  const stopVmNow = async (
-    pid: number,
-    paths: ImpPaths,
-    isRecordKept = false,
-  ): Promise<boolean> => {
-    stopPid(pid);
-
-    const exited = await waitForExit(pid, paths.apiSocket, VM_DEADLINES.killMs, { procRoot });
-
-    if (exited) {
-      await removeVmMounts(paths, pid, isRecordKept);
-    }
-
-    return exited;
-  };
-
-  const stopVmProcess = async (pid: number, paths: ImpPaths, graceful: boolean): Promise<void> => {
-    if (!probeProcessAlive(pid, paths.apiSocket, procRoot)) {
-      await removeVmMounts(paths, pid, true);
-
-      return;
-    }
-
-    if (graceful) {
-      try {
-        await sendShutdown(paths.vsockSocket);
-
-        const exited = await waitForExit(pid, paths.apiSocket, SHUTDOWN_TIMEOUT_MS, { procRoot });
-
-        if (exited) {
-          await removeVmMounts(paths, pid, true);
-
-          return;
-        }
-      } catch {
-        // the agent is gone or hung; kill below
-      }
-    }
-
-    const killed = await stopVmNow(pid, paths, true);
-
-    if (!killed) {
-      throw new VmSurvivedError(pid);
-    }
-  };
-
-  const stopVm = async (pid: number, paths: ImpPaths, graceful: boolean): Promise<void> => {
-    await stopVmProcess(pid, paths, graceful);
-
-    stopUffdHandler(paths, procRoot);
-  };
+  const stopper = createVmStopper({ procRoot, removeVmMounts });
+  const stopVmNow = stopper.stopVmNow;
+  const stopVm = stopper.stopVm;
 
   return {
     startVm: async (plan) => {
@@ -501,10 +454,19 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
       } catch (error) {
         const reason = explainUffdFailure(plan.paths, procRoot, getErrorMessage(error));
 
-        await stopVmNow(pid, plan.paths);
+        const exited = await stopVmNow(pid, plan.paths);
 
         stopUffdHandler(plan.paths, procRoot);
         plan.cgroup?.applyLimit();
+
+        // a VM that will not die may hold the disk, so the wake does not fail into a cold boot
+        if (!exited) {
+          throw new VmSurvivedError(
+            pid,
+            `wake failed: ${reason}; firecracker ${String(pid)} survived SIGKILL`,
+            group.handle.vmId,
+          );
+        }
 
         throw new Error(`wake failed: ${reason}\n${readLogTail(plan.paths.logFile, 5)}`, {
           cause: error,

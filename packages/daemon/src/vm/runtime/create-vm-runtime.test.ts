@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import invariant from 'tiny-invariant';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import { IMPD_USER } from '../../platform/process/impd-user';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
@@ -14,6 +15,7 @@ import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import { buildImpPaths, buildImpsDir } from '../storage/build-imp-paths';
 import type { ImpPaths } from '../storage/build-imp-paths';
+import { readSocketImpId } from '../storage/read-imp-ids';
 import { createVmRuntime } from './create-vm-runtime';
 import type { ImpRow } from './create-vm-runtime';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
@@ -82,6 +84,7 @@ function setupTest(options: Readonly<SetupOptions>) {
         prefix6: null,
       }),
     listImpIds: () => readdirSync(buildImpsDir(dataDir)),
+    readSocketImpId: (apiSocket) => readSocketImpId(dataDir, apiSocket),
     readImpRows: () => Promise.resolve(options.rows ?? new Map()),
   });
 
@@ -263,6 +266,7 @@ test('#adoptVms returns the group of a VM whose imp row never committed', async 
         phase: 'running',
         pid: 10,
         hasStrays: false,
+        resume: expect.toBeFunction(),
         finishWake: expect.toBeFunction(),
       },
     ],
@@ -326,7 +330,7 @@ test('#adoptVms proves a VM that an older impd started by the jail uid of its ro
   expect(jailUids).toStrictEqual([900_001]);
 });
 
-test('#adoptVms resumes a VM that a cut sleep left paused', async () => {
+test('#adoptVms leaves a paused VM paused until its resume is called', async () => {
   const resumed: number[] = [];
 
   const ctx = setupTest({
@@ -344,12 +348,106 @@ test('#adoptVms resumes a VM that a cut sleep left paused', async () => {
 
   ctx.writeGroup('dev', 'v_one', 10, null);
 
-  const vms = await ctx.runtime.adoptVms();
+  const [vm] = await ctx.runtime.adoptVms();
 
-  expect({ phases: vms.map((vm) => vm.phase), resumed }).toStrictEqual({
-    phases: ['running'],
+  invariant(vm !== undefined);
+
+  const adoptedResumes = [...resumed];
+
+  const after = await vm.resume();
+
+  expect({ phase: vm.phase, adoptedResumes, after, resumed }).toStrictEqual({
+    phase: 'paused',
+    adoptedResumes: [],
+    after: 'running',
     resumed: [10],
   });
+});
+
+test('#adoptVms reports a paused phase when the resume of its VM fails', async () => {
+  const ctx = setupTest({
+    runner: (findPaths, ownedByImpd) => ({
+      listVms: () => [{ pid: 10, apiSocket: findPaths('dev').apiSocket, owner: ownedByImpd }],
+      adoptVm: () => buildFirecrackerHandle('v_one'),
+      readVmState: () => Promise.resolve('Paused'),
+      resumeVm: () => Promise.reject(new Error('resume failed')),
+    }),
+  });
+
+  ctx.writeGroup('dev', 'v_one', 10, null);
+
+  const [vm] = await ctx.runtime.adoptVms();
+
+  invariant(vm !== undefined);
+
+  const phase = await vm.resume();
+
+  expect(phase).toBe('paused');
+});
+
+test('#adoptVms returns a VM whose imp has no row and no directory, found in the process scan', async () => {
+  const adopted: string[] = [];
+
+  const ctx = setupTest({
+    runner: (findPaths, ownedByImpd) => ({
+      listVms: () => [{ pid: 30, apiSocket: findPaths('ghost').apiSocket, owner: ownedByImpd }],
+      adoptVm: (paths) => {
+        adopted.push(paths.impId);
+
+        return buildFirecrackerHandle('v_ghost');
+      },
+    }),
+  });
+
+  const vms = await ctx.runtime.adoptVms();
+
+  expect({ impIds: vms.map((vm) => vm.impId), adopted }).toStrictEqual({
+    impIds: ['ghost'],
+    adopted: ['ghost'],
+  });
+});
+
+test('#stopVm stops a stray without its page handler, and the VM of the record with it', async () => {
+  const calls: string[] = [];
+
+  const ctx = setupTest({
+    runner: (findPaths, ownedByImpd) => ({
+      listVms: () => [
+        { pid: 10, apiSocket: findPaths('dev').apiSocket, owner: ownedByImpd },
+        { pid: 20, apiSocket: findPaths('dev').apiSocket, owner: ownedByImpd },
+      ],
+      stopVm: (pid, _paths, _isGraceful, isStray = false) => {
+        calls.push(`stop ${String(pid)} stray=${String(isStray)}`);
+
+        return Promise.resolve();
+      },
+      removeJail: () => Promise.resolve(),
+    }),
+  });
+
+  const handle = ctx.writeGroup('dev', 'v_one', 10, null);
+
+  await ctx.runtime.stopVm(handle, { isGraceful: false });
+
+  expect(calls).toStrictEqual(['stop 20 stray=true', 'stop 10 stray=false']);
+});
+
+test('#removeJail removes the jail of an imp that has no group', async () => {
+  const removals: string[] = [];
+
+  const ctx = setupTest({
+    runner: () => ({
+      removeJail: (paths) => {
+        removals.push(paths.impId);
+
+        return Promise.resolve();
+      },
+    }),
+  });
+
+  await ctx.runtime.removeJail('dev');
+
+  expect(removals).toStrictEqual(['dev']);
 });
 
 test('#adoptVms stops the VMs of the socket that the record does not name', async () => {

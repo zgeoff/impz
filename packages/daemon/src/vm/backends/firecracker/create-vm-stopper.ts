@@ -1,0 +1,90 @@
+import { stopPid } from '../../../platform/process/read-stat-fields';
+import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
+import { sendShutdown } from '../../agent-client/send-agent-request';
+import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
+import type { ImpPaths } from '../../storage/build-imp-paths';
+import { probeProcessAlive, waitForExit } from './start-firecracker';
+import { stopUffdHandler } from './start-uffd-handler';
+
+const SHUTDOWN_TIMEOUT_MS = 10_000;
+
+interface VmStopperDeps {
+  readonly procRoot: string;
+  readonly removeVmMounts: (
+    paths: ImpPaths,
+    stoppedPid?: number,
+    isRecordKept?: boolean,
+  ) => Promise<void>;
+}
+
+interface VmStopper {
+  readonly stopVmNow: (pid: number, paths: ImpPaths, isRecordKept?: boolean) => Promise<boolean>;
+
+  // The page handler belongs to the VM that the group record names, and a stray shares its path,
+  // so only the stop of the record's VM stops the handler, and it stops whether or not the VM died.
+  readonly stopVm: (
+    pid: number,
+    paths: ImpPaths,
+    graceful: boolean,
+    isStray?: boolean,
+  ) => Promise<void>;
+}
+
+export function createVmStopper(deps: Readonly<VmStopperDeps>): VmStopper {
+  const procRoot = deps.procRoot;
+  const removeVmMounts = deps.removeVmMounts;
+
+  const stopVmNow: VmStopper['stopVmNow'] = async (pid, paths, isRecordKept = false) => {
+    stopPid(pid);
+
+    const exited = await waitForExit(pid, paths.apiSocket, VM_DEADLINES.killMs, { procRoot });
+
+    if (exited) {
+      await removeVmMounts(paths, pid, isRecordKept);
+    }
+
+    return exited;
+  };
+
+  const stopVmProcess = async (pid: number, paths: ImpPaths, graceful: boolean): Promise<void> => {
+    if (!probeProcessAlive(pid, paths.apiSocket, procRoot)) {
+      await removeVmMounts(paths, pid, true);
+
+      return;
+    }
+
+    if (graceful) {
+      try {
+        await sendShutdown(paths.vsockSocket);
+
+        const exited = await waitForExit(pid, paths.apiSocket, SHUTDOWN_TIMEOUT_MS, { procRoot });
+
+        if (exited) {
+          await removeVmMounts(paths, pid, true);
+
+          return;
+        }
+      } catch {
+        // the agent is gone or hung; kill below
+      }
+    }
+
+    const killed = await stopVmNow(pid, paths, true);
+
+    if (!killed) {
+      throw new VmSurvivedError(pid);
+    }
+  };
+
+  const stopVm: VmStopper['stopVm'] = async (pid, paths, graceful, isStray = false) => {
+    try {
+      await stopVmProcess(pid, paths, graceful);
+    } finally {
+      if (!isStray) {
+        stopUffdHandler(paths, procRoot);
+      }
+    }
+  };
+
+  return { stopVmNow, stopVm };
+}

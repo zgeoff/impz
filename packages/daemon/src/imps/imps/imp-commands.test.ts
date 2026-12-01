@@ -55,6 +55,22 @@ test('it removes the tap an imp booted with when it destroys the imp', async () 
   expect(ctx.removedTaps).toStrictEqual([booted]);
 });
 
+test('it removes the jail of a stopped imp that holds no VM when it destroys the imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.imps.createImp({ name: 'dev' });
+
+  await ctx.imps.stopImp('dev');
+
+  const removedBefore = ctx.fake.removedJails.length;
+
+  await ctx.imps.destroyImp('dev');
+
+  expect(ctx.fake.removedJails.slice(removedBefore)).toStrictEqual([created.id]);
+});
+
 test('it keeps the imp’s id through a sleep and a wake', async () => {
   const ctx = await setupTest();
 

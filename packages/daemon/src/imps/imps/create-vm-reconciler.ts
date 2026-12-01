@@ -49,13 +49,34 @@ export function createVmReconciler(
     }
   };
 
+  // A VM that will not stop may hold the disk, so the imp goes to error and its row names the
+  // survivor: a later stop finds it, even after a second restart.
+  const holdSurvivor = (imp: LockedImp, vm: AdoptedVm, error: string): Promise<LockedImp> => {
+    if (imp.state === 'error' && imp.pid === vm.pid && imp.vmId === vm.handle.vmId) {
+      return Promise.resolve(imp);
+    }
+
+    return ops.updateState(imp, {
+      reason: 'failed',
+      state: 'error',
+      pid: vm.pid,
+      vmId: vm.handle.vmId,
+      error,
+    });
+  };
+
   const wakeOrphan = async (imp: LockedImp, paths: ImpPaths, vm: AdoptedVm): Promise<LockedImp> => {
     const handle = vm.handle;
     const loading = readLoadingMeta(paths);
 
+    // A VM that a cut wake left paused runs again: its seal lands before the guest runs.
+    const phase = vm.phase === 'paused' ? await vm.resume() : vm.phase;
+
     // The guest never ran, so its disk is as the snapshot left it.
-    if (vm.phase === 'launched') {
-      await stopOrphan(imp.name, vm);
+    if (phase === 'launched') {
+      if (!(await stopOrphan(imp.name, vm))) {
+        return holdSurvivor(imp, vm, 'could not stop a VM a wake left');
+      }
 
       if (loading !== null) {
         resetSnapshotLoading(paths);
@@ -67,11 +88,11 @@ export function createVmReconciler(
     const meta = loading ?? readSnapshotMeta(paths);
 
     try {
-      if (vm.phase === 'unresponsive') {
+      if (phase === 'unresponsive') {
         throw new Error('its API does not answer');
       }
 
-      if (vm.phase === 'paused') {
+      if (phase === 'paused') {
         throw new Error('it stays paused');
       }
 
@@ -123,13 +144,7 @@ export function createVmReconciler(
       removeSnapshot(paths);
 
       if (!(await stopOrphan(imp.name, vm))) {
-        return ops.updateState(imp, {
-          reason: 'failed',
-          state: 'error',
-          pid: vm.pid,
-          vmId: handle.vmId,
-          error: 'could not stop a VM a wake left',
-        });
+        return holdSurvivor(imp, vm, 'could not stop a VM a wake left');
       }
 
       return ops.updateState(imp, {
@@ -158,13 +173,11 @@ export function createVmReconciler(
         // a VM that won't stop may still hold the disk, so the imp can't boot cold
         if (!(await stopOrphan(imp.name, orphan))) {
           // the row names the surviving group, so a later stop tries it again
-          return ops.updateState(imp, {
-            reason: 'failed',
-            state: 'error',
-            pid: orphan.pid,
-            vmId: orphan.handle.vmId,
-            error: "impd could not stop the VMs that share this imp's socket",
-          });
+          return holdSurvivor(
+            imp,
+            orphan,
+            "impd could not stop the VMs that share this imp's socket",
+          );
         }
 
         removeSnapshot(paths);
@@ -182,8 +195,13 @@ export function createVmReconciler(
         return wakeOrphan(imp, paths, orphan);
       }
 
-      if (orphan !== undefined) {
-        await stopOrphan(imp.name, orphan);
+      if (orphan !== undefined && !(await stopOrphan(imp.name, orphan))) {
+        return holdSurvivor(imp, orphan, 'impd could not stop a VM that no record owns');
+      }
+
+      // a cut sleep leaves its VM paused, and only an imp that runs lets a guest run
+      if (orphan === undefined && vm?.phase === 'paused' && imp.state === 'running') {
+        await vm.resume();
       }
 
       if (imp.state === 'sleeping' && readLoadingMeta(paths) !== null) {

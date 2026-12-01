@@ -16,6 +16,7 @@ import type { VmOwner } from '@impz/daemon/host/vm/backends/firecracker/start-fi
 import type { UffdStats } from '@impz/daemon/host/vm/backends/firecracker/start-uffd-handler';
 import type { VmRunner } from '@impz/daemon/host/vm/backends/firecracker/vm-runner';
 import { buildFirecrackerHandle, buildVmId } from '@impz/daemon/host/vm/imps-contract/vm-handle';
+import { VmSurvivedError } from '@impz/daemon/host/vm/imps-contract/vm-survived-error';
 import { readLoadingMeta } from '@impz/daemon/host/vm/sleep/snapshot-meta';
 import type { FirecrackerPaths, ImpPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 
@@ -35,7 +36,10 @@ export type VmStep =
   | 'template'
   | 'restore'
   | 'parkedAgent'
-  | 'claim';
+  | 'claim'
+
+  // a failed wake whose VM then survives its kill, when it fails
+  | 'wakeKill';
 
 export type VmOutcome = 'ok' | 'fail' | 'die' | 'hang';
 
@@ -94,6 +98,7 @@ export function buildStubVmm() {
   const wakePlans: Parameters<VmRunner['wakeVm']>[0][] = [];
   const buildPlans: TemplateBuildPlan[] = [];
   const handlerWatches: { pid: number; impId: string }[] = [];
+  const removedJails: string[] = [];
   const wakeJails: { jail: JailUser | null; files: string[] }[] = [];
 
   const usedSnapshots = new Set<string>();
@@ -319,7 +324,20 @@ export function buildStubVmm() {
           }
 
           try {
-            const vm = await startFakeVm('wake', plan.paths);
+            const vm = await startFakeVm('wake', plan.paths).catch(async (error: unknown) => {
+              if ((await chooseOutcome('wakeKill')) === 'ok') {
+                throw error;
+              }
+
+              const survivor = startPid();
+              const survivorId = buildVmId();
+
+              pidFiles.set(plan.paths.pidFile, survivor);
+
+              writeStubVmId(plan.paths, survivor, survivorId);
+              setVm(survivor, plan.paths, 'Running');
+              throw new VmSurvivedError(survivor, undefined, survivorId);
+            });
 
             wakes.push(vm.pid);
 
@@ -368,7 +386,12 @@ export function buildStubVmm() {
           return {};
         }),
       releaseVm: () => runInGeneration(() => Promise.resolve()),
-      removeJail: () => runInGeneration(() => Promise.resolve()),
+      removeJail: (paths) =>
+        runInGeneration(() => {
+          removedJails.push(paths.impId);
+
+          return Promise.resolve();
+        }),
       removeOrphanJails: (impIds) =>
         runInGeneration(() => {
           sweeps.push('jails');
@@ -582,6 +605,7 @@ export function buildStubVmm() {
     handlerWatches,
     restorePlans,
     wakeJails,
+    removedJails,
     sweeps,
     orphanJails,
 

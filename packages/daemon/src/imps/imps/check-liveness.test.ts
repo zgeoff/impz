@@ -11,6 +11,7 @@ import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
 import { writeTestSnapshot } from '../../test-utils/vm/write-test-snapshot';
+import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import type { VmRuntime } from '../../vm/runtime/vm-runtime';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { checkLiveness } from './check-liveness';
@@ -42,7 +43,53 @@ async function setupTest(options: TestImpdOptions = {}) {
     ...options,
   });
 
-  return Object.assign(harness, { taintPath, bootIdPath, kmsgPath, procRoot });
+  const createContext = (stopVm: VmRuntime['stopVm']) => {
+    const runtime: VmRuntime = {
+      traits: {
+        vmm: 'firecracker',
+        hasDiffMemory: true,
+        hasHugePages: true,
+        hasJail: true,
+        isRestoreStrict: false,
+      },
+      bootVm: () => Promise.reject(new Error('no boot')),
+      setupCgroup: () => {},
+      removeJail: () => Promise.resolve(),
+      wakeVm: () => Promise.reject(new Error('no wake')),
+      sleepVm: () => Promise.reject(new Error('no sleep')),
+      stopVm,
+      adoptVms: () => Promise.resolve([]),
+      probeVm: () => Promise.resolve(false),
+      probeAgent: () => Promise.resolve(false),
+      readGuestUptimeMs: () => Promise.resolve(null),
+      growDisk: () => Promise.resolve(),
+      hotplug: null,
+      templates: null,
+    };
+
+    return createImpContext({
+      config: harness.config,
+      db: harness.db,
+      taps: { setupTap: () => Promise.resolve(), removeTap: () => Promise.resolve() },
+      admission: { admit: () => Promise.resolve(), release: () => {} },
+      vms: runtime,
+      storage: harness.storage,
+      identity: harness.readIdentity(),
+      storageGate: harness.storageGate,
+      cgroups: buildStubCpuCgroups().cgroups,
+      host: buildStubHostResources(),
+      probeUffdDevice: () => false,
+      probeTransparentHugePages: () => true,
+      growFilesystem: () => Promise.resolve(false),
+      sleep: () => Promise.resolve(),
+      sleepTiming: { now: () => 0, sleep: () => Promise.resolve() },
+      kernelOops: NO_KERNEL_OOPS,
+      readNetBytes: () => null,
+      runCommand: () => Promise.resolve({ exitCode: 127, stdout: '', stderr: 'no command here' }),
+    });
+  };
+
+  return Object.assign(harness, { taintPath, bootIdPath, kmsgPath, procRoot, createContext });
 }
 
 test('it finds a VM that died after its sleep wrote the snapshot asleep, not stopped', async () => {
@@ -915,51 +962,10 @@ test('it stops the group of a VM that the runtime reports gone, and marks its im
 
   const stops: unknown[] = [];
 
-  const runtime: VmRuntime = {
-    traits: {
-      vmm: 'firecracker',
-      hasDiffMemory: true,
-      hasHugePages: true,
-      hasJail: true,
-      isRestoreStrict: false,
-    },
-    bootVm: () => Promise.reject(new Error('no boot')),
-    setupCgroup: () => {},
-    wakeVm: () => Promise.reject(new Error('no wake')),
-    sleepVm: () => Promise.reject(new Error('no sleep')),
-    stopVm: (handle, options) => {
-      stops.push({ handle, options });
+  const context = ctx.createContext((handle, options) => {
+    stops.push({ handle, options });
 
-      return Promise.resolve();
-    },
-    adoptVms: () => Promise.resolve([]),
-    probeVm: () => Promise.resolve(false),
-    probeAgent: () => Promise.resolve(false),
-    readGuestUptimeMs: () => Promise.resolve(null),
-    growDisk: () => Promise.resolve(),
-    hotplug: null,
-    templates: null,
-  };
-
-  const context = createImpContext({
-    config: ctx.config,
-    db: ctx.db,
-    taps: { setupTap: () => Promise.resolve(), removeTap: () => Promise.resolve() },
-    admission: { admit: () => Promise.resolve(), release: () => {} },
-    vms: runtime,
-    storage: ctx.storage,
-    identity: ctx.readIdentity(),
-    storageGate: ctx.storageGate,
-    cgroups: buildStubCpuCgroups().cgroups,
-    host: buildStubHostResources(),
-    probeUffdDevice: () => false,
-    probeTransparentHugePages: () => true,
-    growFilesystem: () => Promise.resolve(false),
-    sleep: () => Promise.resolve(),
-    sleepTiming: { now: () => 0, sleep: () => Promise.resolve() },
-    kernelOops: NO_KERNEL_OOPS,
-    readNetBytes: () => null,
-    runCommand: () => Promise.resolve({ exitCode: 127, stdout: '', stderr: 'no command here' }),
+    return Promise.resolve();
   });
 
   const created = await createImp(ctx.db, buildMockNewImp({ name: 'gone', imageId: image.id }));
@@ -977,4 +983,26 @@ test('it stops the group of a VM that the runtime reports gone, and marks its im
     state: 'stopped',
     stops: [{ handle: { vmm: 'firecracker', vmId: 'v_gone' }, options: { isGraceful: false } }],
   });
+});
+
+test('it sends an imp to error, keeping its handle, when a stray outlives the VM the row names', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const context = ctx.createContext(() => Promise.reject(new VmSurvivedError(4343)));
+
+  const created = await createImp(ctx.db, buildMockNewImp({ name: 'gone', imageId: image.id }));
+
+  const running = await updateImpState(ctx.db, created.id, {
+    reason: 'booted',
+    state: 'running',
+    pid: 4242,
+    vmId: 'v_gone',
+  });
+
+  await expect(checkLiveness(context, running, true)).rejects.toThrow(VmSurvivedError);
+
+  const imp = await readImpByName(ctx.db, 'gone');
+
+  expect(imp).toMatchObject({ state: 'error', pid: 4242, vmId: 'v_gone' });
 });

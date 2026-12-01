@@ -22,7 +22,7 @@ import {
   removeUffdFiles,
   startUffdHandler,
 } from '../../vm/backends/firecracker/start-uffd-handler';
-import { readSnapshotMeta, writeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
+import { readLoadingMeta, readSnapshotMeta, writeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
@@ -194,6 +194,92 @@ test('it leaves an imp in error when its wake and the cold boot after it fail', 
 
   expect(imp?.state).toBe('error');
   expect(broken).toBeEmpty();
+});
+
+test('it leaves an imp in error with its snapshot, and boots nothing cold, when the VM of a failed wake will not die', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  ctx.fake.queue('wake', 'fail');
+  ctx.fake.queue('wakeKill', 'fail');
+
+  await expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toMatchObject({
+    code: 'INTERNAL_SERVER_ERROR',
+  });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof imp?.pid === 'number');
+
+  const paths = buildImpPaths(ctx.dataDir, created.id);
+
+  expect({
+    state: imp.state,
+    isAlive: ctx.fake.alive.has(imp.pid),
+    boots: ctx.fake.boots.length,
+    hasSnapshot: (readLoadingMeta(paths) ?? readSnapshotMeta(paths)) !== null,
+    holdsHandle: ctx.fake.findPid(imp.vmId ?? '') === imp.pid,
+  }).toStrictEqual({
+    state: 'error',
+    isAlive: true,
+    boots: 1,
+    hasSnapshot: true,
+    holdsHandle: true,
+  });
+});
+
+test('it keeps the snapshot, and sends the imp to error, when a wake lands on another agent and its VM will not die', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const paths = buildImpPaths(ctx.dataDir, created.id);
+  const meta = readSnapshotMeta(paths);
+
+  invariant(meta);
+  writeSnapshotMeta(paths, { ...meta, agentVersion: '0.0.1' });
+
+  ctx.fake.queue('stop', 'fail');
+
+  await expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toThrow();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({
+    state: imp?.state,
+    boots: ctx.fake.boots.length,
+    hasSnapshot: (readLoadingMeta(paths) ?? readSnapshotMeta(paths)) !== null,
+  }).toStrictEqual({ state: 'error', boots: 1, hasSnapshot: true });
+});
+
+test('it sends a running imp to error, keeping its handle, when its stop leaves a survivor', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const running = await readImpByName(ctx.db, 'dev');
+
+  ctx.fake.queue('stop', 'fail');
+
+  await expect(ctx.client.imps.stop({ name: 'dev' })).rejects.toThrow();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({ state: imp?.state, pid: imp?.pid, vmId: imp?.vmId }).toStrictEqual({
+    state: 'error',
+    pid: running?.pid,
+    vmId: running?.vmId,
+  });
 });
 
 test('it drops the used snapshot when the budget refuses the cold boot after a failed wake', async () => {

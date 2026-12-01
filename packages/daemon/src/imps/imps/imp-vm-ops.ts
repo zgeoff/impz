@@ -268,7 +268,22 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
 
     await context.memoryWarm?.stop(imp.id, 'stopped');
 
-    await stopImpGroup(imp, graceful);
+    try {
+      await stopImpGroup(imp, graceful);
+    } catch (error) {
+      // the group may still hold the disk, and its handle stays on the row for the next stop
+      if (imp.state === 'running') {
+        await updateState(imp, {
+          reason: 'failed',
+          state: 'error',
+          pid: imp.pid,
+          vmId: imp.vmId,
+          error: `could not stop: ${getErrorMessage(error)}`,
+        });
+      }
+
+      throw error;
+    }
 
     await context.cgroups.remove(imp.id);
 

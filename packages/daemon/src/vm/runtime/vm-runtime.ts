@@ -24,7 +24,13 @@ export type RunningVm = StartedVm;
 export interface AdoptedVm {
   readonly handle: VmHandle;
   readonly impId: string;
+
+  // what the VM was when the adoption found it; the adoption resumes nothing
   readonly phase: VmPhase;
+
+  // resumes a paused VM and returns its phase after; the reconciler calls it only for an imp
+  // whose row lets a guest run
+  readonly resume: () => Promise<VmPhase>;
 
   // the pid column of the imps table holds it until the column goes
   readonly pid: number;
@@ -117,6 +123,9 @@ export interface VmRuntime {
     handle: VmHandle,
     plan: SleepPlan,
   ) => Promise<Readonly<Record<string, number>>>;
+
+  // removes the jail of an imp that has no VM to stop, such as one that an earlier removal left
+  readonly removeJail: (impId: string) => Promise<void>;
 
   // stops the whole group and removes its jail; throws VmSurvivedError when a process survives
   readonly stopVm: (handle: VmHandle, options: StopOptions) => Promise<void>;

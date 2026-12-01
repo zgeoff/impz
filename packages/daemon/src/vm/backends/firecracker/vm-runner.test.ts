@@ -760,6 +760,38 @@ test('#startVm returns a handle that names the VM in its group record', async ()
   });
 });
 
+test('#stopVm leaves the page handler running when it stops a stray', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+  const handler = createStubUffdHandler(ctx.directoryPath);
+
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(paths.memFile, '');
+
+  const stray = await startStubFirecracker({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
+
+  const handlerPid = await startUffdHandler({
+    handlerBin: handler.path,
+    paths,
+    memFile: paths.memFile,
+    jail: null,
+    cgroup: null,
+  });
+
+  onTestFinished(() => {
+    stopPid(handlerPid);
+  });
+
+  await createVmRunner(buildStubJails().jails, { readFile: readFileSync }).stopVm(
+    stray.pid,
+    paths,
+    false,
+    true,
+  );
+
+  expect(readHandlerState(paths)).toStrictEqual({ state: 'alive', pid: handlerPid });
+});
+
 test('#stopVm leaves the group record of the VM it stops for the caller to remove', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');

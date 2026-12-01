@@ -7,6 +7,7 @@ import { buildStoppingError } from '../../platform/errors/build-not-found-error'
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildUffdDeviceError } from '../../vm/imps-contract/build-uffd-device-error';
 import { isOrdinaryBudgetError } from '../../vm/imps-contract/ram-budget-error';
+import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import type { HugePages } from '../../vm/runtime';
 import { NoJailCgroupError } from '../../vm/runtime/no-jail-cgroup-error';
 import type { RunningVm } from '../../vm/runtime/vm-runtime';
@@ -127,10 +128,24 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     const woken = await loadSnapshot(imp, {
       systemDrivePath: meta.systemDrivePath,
       hugePages,
-    }).catch((error: unknown) => {
-      // a wake that cannot start stays asleep with its snapshot
+    }).catch(async (error: unknown) => {
       context.admission.release(imp.id);
 
+      // a VM that will not die may hold the disk, so the imp goes to error with its snapshot, and
+      // its row names the survivor
+      if (error instanceof VmSurvivedError) {
+        await updateState(imp, {
+          reason: 'failed',
+          state: 'error',
+          pid: error.pid,
+          vmId: error.vmId,
+          error: `could not stop: ${error.message.split('\n')[0] ?? ''}`,
+        });
+
+        throw error;
+      }
+
+      // a wake that cannot start stays asleep with its snapshot
       resetSnapshotLoading(paths);
       throw error;
     });
@@ -142,7 +157,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     // The snapshot reopens the drive the VM booted from, so its agent answers
     // with the version it had then, and any other version is another VM.
     if (meta.agentVersion !== undefined && woken.agentVersion !== meta.agentVersion) {
-      await stopWrongVm(imp, paths, woken);
+      await stopWrongVm(imp, woken);
 
       const wrong = new Error(
         `the agent answered as ${woken.agentVersion}, not ${meta.agentVersion}`,
@@ -248,7 +263,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
         ...(snapshot.hugePages !== null && { hugePages: snapshot.hugePages }),
       });
     } catch (error) {
-      if (error instanceof NoJailCgroupError) {
+      if (error instanceof NoJailCgroupError || error instanceof VmSurvivedError) {
         throw error;
       }
 
@@ -262,7 +277,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
 
   // A VM that will not stop still has the disk open, and a cold boot now would
   // put two VMs on one disk.
-  const stopWrongVm = async (imp: LockedImp, paths: ImpPaths, vm: RunningVm): Promise<void> => {
+  const stopWrongVm = async (imp: LockedImp, vm: RunningVm): Promise<void> => {
     try {
       await context.vms.stopVm(vm.handle, { isGraceful: false });
     } catch (error) {
@@ -274,8 +289,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
 
       context.admission.release(imp.id);
 
-      removeSnapshot(paths);
-
+      // the snapshot stays: the guest ran, and the stop that clears the error removes it
       await updateState(imp, {
         reason: 'failed',
         state: 'error',

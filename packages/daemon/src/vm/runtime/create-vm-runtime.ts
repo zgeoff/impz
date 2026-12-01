@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
+import { match } from 'ts-pattern';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { CpuCgroups, ImpCgroup } from '../backends/firecracker/cpu-cgroups';
@@ -33,6 +34,9 @@ export interface VmRuntimeDeps {
   readonly findPaths: (impId: string) => ImpPaths;
   readonly findAddress: (slot: number) => SlotAddress;
   readonly listImpIds: () => readonly string[];
+
+  // the imp whose run directory holds the API socket; null for any other path
+  readonly readSocketImpId: (apiSocket: string) => string | null;
 
   // what the rows of the imps table add to a group record: the name that logs show in place of the
   // ID, and the jail uid of a VM that an older impd started, whose record names none
@@ -139,7 +143,8 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
   const stopStray = async (label: string, pid: number, paths: ImpPaths): Promise<void> => {
     try {
-      await runner.stopVm(pid, paths, false);
+      // the handler belongs to the VM of the record, which this stop leaves
+      await runner.stopVm(pid, paths, false, true);
 
       getImpdLogger('imps')
         .with({ imp: label })
@@ -206,17 +211,11 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
     const state = await readStateWithin(paths);
 
-    // Two VMs on one socket: the reconciler stops both and discards the snapshot, so a paused VM
-    // stays paused and no guest runs again.
-    const phase =
-      strays.length > 0 && state === 'Paused'
-        ? 'paused'
-        : await settlePhase(label, primary, paths, state);
-
     const adopted: AdoptedVm = {
       handle,
       impId,
-      phase,
+      phase: pickPhase(state),
+      resume: () => resumeVm(label, primary, paths),
       pid: primary,
       hasStrays: strays.length > 0,
       finishWake: () => runner.finishWake(paths),
@@ -225,26 +224,9 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     return adopted;
   };
 
-  // A VM that a cut sleep or a cut wake left paused runs again: its seal lands before the guest
-  // runs.
-  const settlePhase = async (
-    label: string,
-    pid: number,
-    paths: ImpPaths,
-    state: InstanceState | null,
-  ): Promise<VmPhase> => {
-    if (state === null) {
-      return 'unresponsive';
-    }
-
-    if (state === 'Not started') {
-      return 'launched';
-    }
-
-    if (state === 'Running') {
-      return 'running';
-    }
-
+  // The reconciler resumes a paused VM only once the row of its imp says a guest may run: a cut
+  // sleep or a cut wake leaves its seal landing before the guest runs.
+  const resumeVm = async (label: string, pid: number, paths: ImpPaths): Promise<VmPhase> => {
     try {
       await runner.resumeVm(pid, paths);
 
@@ -318,6 +300,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
       return timings;
     },
+    removeJail: (impId) => runner.removeJail(deps.findPaths(impId)),
     stopVm: async (handle, options) => {
       const group = findGroup(handle);
 
@@ -333,7 +316,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
       // every process gets its stop, so one survivor leaves no other process of the group running
       for (const stray of listStrays(group)) {
-        await runner.stopVm(stray, group.paths, options.isGraceful).catch(collectFailure);
+        await runner.stopVm(stray, group.paths, options.isGraceful, true).catch(collectFailure);
       }
 
       // a recycled pid that a jail forged is alive, but it is not this imp's VM, and its stop
@@ -355,7 +338,18 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       deps.groups.remove(group.paths);
     },
     adoptVms: async () => {
-      const impIds = deps.listImpIds();
+      const found = runner.listVms();
+
+      // a VM whose imp has no row and no directory still shows in the process scan
+      const impIds = new Set(deps.listImpIds());
+
+      for (const vm of found) {
+        const impId = deps.readSocketImpId(vm.apiSocket);
+
+        if (impId !== null && isImpVm(vm.owner, impId, null)) {
+          impIds.add(impId);
+        }
+      }
 
       const rows = await deps.readImpRows();
 
@@ -366,10 +360,8 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
         });
       }
 
-      const found = runner.listVms();
-
       const adopted = await Promise.all(
-        impIds.map((impId) => adoptImp(impId, rows.get(impId), found)),
+        [...impIds].map((impId) => adoptImp(impId, rows.get(impId), found)),
       );
 
       return adopted.filter((vm) => vm !== null);
@@ -425,4 +417,13 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 // the process that the record names, then the one the pid file names, then the oldest
 function pickPrimary(pids: readonly number[], named: readonly (number | null | undefined)[]) {
   return named.find((pid) => pid !== null && pid !== undefined && pids.includes(pid)) ?? pids[0];
+}
+
+function pickPhase(state: InstanceState | null): VmPhase {
+  return match(state)
+    .with(null, () => 'unresponsive' as const)
+    .with('Not started', () => 'launched' as const)
+    .with('Running', () => 'running' as const)
+    .with('Paused', () => 'paused' as const)
+    .exhaustive();
 }

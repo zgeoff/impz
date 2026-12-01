@@ -2,8 +2,8 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildImpsDir } from './build-imp-paths';
-import { readImpIds } from './read-imp-ids';
+import { buildImpPaths, buildImpsDir } from './build-imp-paths';
+import { readImpIds, readSocketImpId } from './read-imp-ids';
 
 function setupTest() {
   const dataDir = mkdtempSync(join(tmpdir(), 'imp-ids-'));
@@ -36,4 +36,12 @@ test('it throws when the imps path is a file', () => {
   writeFileSync(buildImpsDir(ctx.dataDir), '');
 
   expect(() => readImpIds(ctx.dataDir)).toThrow();
+});
+
+test.each([
+  ['the API socket of an imp', buildImpPaths('/data', 'dev').apiSocket, 'dev'],
+  ['another file of its run directory', buildImpPaths('/data', 'dev').vsockSocket, null],
+  ['a socket outside the data dir', '/elsewhere/imps/dev/run/api.sock', null],
+])('#readSocketImpId reads %s', (_label, socket, expected) => {
+  expect(readSocketImpId('/data', socket)).toBe(expected);
 });

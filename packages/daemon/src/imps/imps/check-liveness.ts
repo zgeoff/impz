@@ -1,8 +1,10 @@
+import { getErrorMessage } from '@impz/shared';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import type { ImpStateChange } from '../../platform/db/update-imp-state';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { probeSnapshot, readLoadingMeta, readSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { findImpHandle } from './find-imp-handle';
@@ -28,6 +30,12 @@ export async function checkLiveness(
 
   if ((!lostSnapshot && !lostVm) || !canRepair) {
     return imp;
+  }
+
+  // A stray can outlive the VM the row names, so the group stops before the row lets go of its
+  // handle: a stop that fails leaves the handle where a later stop finds it.
+  if (lostVm && handle !== null) {
+    await stopLostGroup(context, imp, handle);
   }
 
   const trigger = lostVm ? readLostVmTrigger(context, imp) : null;
@@ -77,15 +85,37 @@ export async function checkLiveness(
     .with({ imp: imp.name })
     .info('{what}; marked it {state}{hold}', { what, state: repaired.state, hold });
 
-  if (lostVm && handle !== null) {
-    await context.vms.stopVm(handle, { isGraceful: false });
-  }
-
   if (repaired.state === 'stopped') {
     await context.cgroups.remove(imp.id);
   }
 
   return repaired;
+}
+
+async function stopLostGroup(
+  context: ImpHost & ImpVms & ImpMemory,
+  imp: ImpRecord,
+  handle: VmHandle,
+): Promise<void> {
+  try {
+    await context.vms.stopVm(handle, { isGraceful: false });
+  } catch (error) {
+    // a process that survives may still hold the disk
+    await updateImpState(
+      context.db,
+      imp.id,
+      {
+        reason: 'failed',
+        state: 'error',
+        pid: imp.pid,
+        vmId: handle.vmId,
+        error: `could not stop its VM: ${getErrorMessage(error)}`,
+      },
+      { state: imp.state, vmId: imp.vmId },
+    );
+
+    throw error;
+  }
 }
 
 function readLostVmTrigger(

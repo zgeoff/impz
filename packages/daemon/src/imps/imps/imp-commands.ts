@@ -129,11 +129,13 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
     const handle = findImpHandle(imp);
 
-    // The jail goes with the VM, because a jail mount would keep a ZFS disk busy.
     if (handle !== null) {
       await context.vms.stopVm(handle, { isGraceful: false });
     }
 
+    // A jail mount would keep a ZFS disk busy, so the jail goes before the disk, whether or not the
+    // row held a VM: an earlier removal may have failed.
+    await context.vms.removeJail(imp.id);
     await context.cgroups.remove(imp.id);
     await context.taps.removeTap(context.findAddress(imp.slot).tap);
     await context.egress.releaseSlot(imp.slot);

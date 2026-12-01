@@ -34,7 +34,7 @@ import type { MemoryHotplug } from '../vm/runtime/vm-runtime';
 import { readHostIdentity, readVmIdentity } from '../vm/sleep/vm-identity';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import { buildImpPaths } from '../vm/storage/build-imp-paths';
-import { readImpIds } from '../vm/storage/read-imp-ids';
+import { readImpIds, readSocketImpId } from '../vm/storage/read-imp-ids';
 import type { ImpdHost } from './create-impd-host';
 import type { ImpdStorage } from './create-impd-storage';
 import type { ImpBoundaries, ImpdDeps } from './impd-deps';
@@ -120,6 +120,7 @@ export function createImpdImps(
     findPaths: (impId) => deps.storage.resolveImpPaths(impId),
     findAddress: (slot) => deriveSlotAddress(slot, slotPlan),
     listImpIds: () => readImpIds(config.dataDir),
+    readSocketImpId: (apiSocket) => readSocketImpId(config.dataDir, apiSocket),
     readImpRows: async () => {
       const rows = await listImps(deps.db);
 
