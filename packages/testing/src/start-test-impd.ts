@@ -45,7 +45,6 @@ export async function startTestImpd(options: TestImpdOptions = {}): Promise<Test
       refuseExec: proxy.refuseExec,
       closeTunnels: proxy.closeTunnels,
       calls: proxy.calls,
-      // oxlint-disable-next-line zgeoff/function-verb -- seedImage is the published name of this method
       seedImage: async (name) => {
         await harness.createTestImage(name);
       },

@@ -31,7 +31,6 @@ const ManifestImpSchema = z
     state: z.string(),
     synced: z.boolean(),
 
-    // oxlint-disable-next-line zgeoff/no-abbreviated-names -- stored backups hold this key
     dir: z.string(),
     disk: z.string(),
 
@@ -63,7 +62,6 @@ const ManifestImageSchema = z
     arch: GuestArchSchema.default('x86_64'),
     sizeBytes: z.int(),
 
-    // oxlint-disable-next-line zgeoff/no-abbreviated-names -- stored backups hold this key
     dir: z.string(),
   })
   .readonly();

@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import type { Socket } from 'node:net';
@@ -26,6 +25,7 @@ import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-rec
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { seedImpTrustPending } from '../../test-utils/platform/seed-imp-trust-pending';
 import { buildStubMounts } from '../../test-utils/vm/build-stub-mounts';
 import { buildStubUidProcesses } from '../../test-utils/vm/build-stub-uid-processes';
 import { startStubInnerAgent } from '../../test-utils/vm/start-stub-inner-agent';
@@ -1458,7 +1458,9 @@ test('it installs the broker CA within the wake a warm move left it to', async (
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_EXAMPLE' });
   await ctx.broker.addGrant('dev', 'gh');
   await ctx.imps.sleepImp('dev');
-  await ctx.db.updateTable('imps').set({ trust_pending: 1 }).where('id', '=', imp.id).execute();
+
+  await seedImpTrustPending(ctx, imp.id);
+
   await ctx.imps.wakeImp('dev');
 
   expect(ctx.bundleInstalls).toStrictEqual([buildImpPaths(ctx.dataDir, imp.id).vsockSocket]);
@@ -1472,7 +1474,9 @@ test('it clears the pending CA install in the wake that does it', async () => {
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
   await ctx.imps.sleepImp('dev');
-  await ctx.db.updateTable('imps').set({ trust_pending: 1 }).where('id', '=', imp.id).execute();
+
+  await seedImpTrustPending(ctx, imp.id);
+
   await ctx.imps.wakeImp('dev');
 
   const record = await readImpByName(ctx.db, 'dev');
@@ -1488,7 +1492,8 @@ test('it wakes the imp, and logs why, when the pending broker CA install cannot 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
   await ctx.imps.sleepImp('dev');
-  await ctx.db.updateTable('imps').set({ trust_pending: 1 }).where('id', '=', imp.id).execute();
+
+  await seedImpTrustPending(ctx, imp.id);
 
   await runSql(
     ctx.db,

@@ -1,13 +1,15 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, expectTypeOf, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { createImp, readImpById } from '../../platform/db/list-imps';
+import type { ImpRecord } from '../../platform/db/list-imps';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
 import { createCpuCgroups } from '../../vm/vmm/cpu-cgroups';
 import { createImpContext } from './imp-context';
 import { createImpLock } from './imp-lock';
+import type { LockedImp } from './imp-lock';
 import { NO_KERNEL_OOPS } from './kernel-oops-watch';
 import { updateLockedImpState } from './update-locked-imp-state';
 
@@ -92,17 +94,32 @@ test('it refuses a record kept past the callback that held its lock', async () =
   expect(refusal).rejects.toThrow(/a state write needs the imp's lock/u);
 });
 
-test("it refuses a record read without the imp's lock", async () => {
+test('it refuses a plain imp record that carries no lock, and leaves the database as it was', async () => {
   const ctx = await setupTest();
   const image = await ctx.createTestImage('ubuntu');
   const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+  const plain = await readImpById(ctx.db, imp.id);
 
-  // @ts-expect-error a plain record is no LockedImp: the type refuses it too
-  const refusal = updateLockedImpState(ctx.db, imp, { reason: 'stopped', state: 'stopped' });
+  invariant(plain);
+
+  // Reflect.apply takes untyped arguments, the way a caller that lost the lock's type would call
+  const called: unknown = Reflect.apply(updateLockedImpState, undefined, [
+    ctx.db,
+    plain,
+    { reason: 'stopped', state: 'stopped' },
+  ]);
+
+  const refusal = Promise.resolve(called);
+
+  await Promise.allSettled([refusal]);
+
+  const after = await readImpById(ctx.db, imp.id);
 
   expect(refusal).rejects.toThrow(/a state write needs the imp's lock/u);
+  expect(after).toStrictEqual(plain);
+});
 
-  const unchanged = await readImpById(ctx.db, imp.id);
-
-  expect(unchanged?.state).toBe('creating');
+test('it takes only an imp record that carries the lock, as its type says', () => {
+  expectTypeOf<ImpRecord>().not.toExtend<LockedImp>();
+  expectTypeOf<Parameters<typeof updateLockedImpState>[1]>().toEqualTypeOf<LockedImp>();
 });

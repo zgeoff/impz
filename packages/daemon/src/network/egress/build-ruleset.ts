@@ -11,7 +11,6 @@ export interface RegistryAddress {
   readonly port: number;
 }
 
-/* @internal */
 export interface FirewallSlot {
   readonly slot: number;
   readonly tap: string;

@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync, readdirSync } from 'node:fs';
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -14,6 +13,7 @@ import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
 import { buildStubPressureSwitch } from '../../test-utils/vm/build-stub-pressure-switch';
 import { buildImagePaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
@@ -427,11 +427,7 @@ test('it makes an old template again when an eviction runs during the clone', as
 
   const first = await ctx.impd.templates.createTemplate('dev', 'tools');
 
-  await ctx.db
-    .updateTable('images')
-    .set({ last_used_at: Date.parse('2026-08-01T00:00:00Z') })
-    .where('name', '=', 'tools')
-    .execute();
+  await seedImageLastUsed(ctx, { name: 'tools', atMs: Date.parse('2026-08-01T00:00:00Z') });
 
   ctx.pressure.setPressure({ usedBytes: 90, availableBytes: 10, freedBytes: 1 });
 
@@ -485,11 +481,7 @@ test('it evicts an old unused image after it makes a template while storage is f
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-  await ctx.db
-    .updateTable('images')
-    .set({ last_used_at: Date.parse('2026-08-01T00:00:00Z') })
-    .where('name', '=', 'web-2222222')
-    .execute();
+  await seedImageLastUsed(ctx, { name: 'web-2222222', atMs: Date.parse('2026-08-01T00:00:00Z') });
 
   ctx.pressure.setPressure({ usedBytes: 90, availableBytes: 10, freedBytes: 1 });
 

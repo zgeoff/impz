@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -27,6 +26,9 @@ import { createFilesTar } from '../../test-utils/imps/create-files-tar';
 import { createStubOciFetch } from '../../test-utils/imps/create-stub-oci-fetch';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { seedImageAlias } from '../../test-utils/platform/seed-image-alias';
+import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
+import { seedRemovedImageAliases } from '../../test-utils/platform/seed-removed-image-aliases';
 import { buildImagePaths } from '../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../vm/storage/count-tree-bytes';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
@@ -976,8 +978,7 @@ test('#addImage evicts an old image under storage pressure, even when the add fa
   });
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-1111111', digest: 'sha256:1' }));
-
-  await ctx.db.updateTable('images').set({ last_used_at: 0 }).execute();
+  await seedImageLastUsed(ctx, { atMs: 0 });
 
   const failure = await images.addImage('--help', 'x').then(
     () => null,
@@ -1020,8 +1021,7 @@ test('#runImageBuild evicts an old image under storage pressure, even when the b
   });
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-1111111', digest: 'sha256:1' }));
-
-  await ctx.db.updateTable('images').set({ last_used_at: 0 }).execute();
+  await seedImageLastUsed(ctx, { atMs: 0 });
 
   const failure = await images.runImageBuild('--file=/etc/passwd', 'x').then(
     () => null,
@@ -1064,8 +1064,7 @@ test('#buildImageFromContext evicts an old image under storage pressure, even wh
   });
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-1111111', digest: 'sha256:1' }));
-
-  await ctx.db.updateTable('images').set({ last_used_at: 0 }).execute();
+  await seedImageLastUsed(ctx, { atMs: 0 });
 
   const failure = await images
     .buildImageFromContext('/nowhere.tar', BUILDER_IMAGE, undefined, {
@@ -1192,12 +1191,7 @@ test('#resolveImage keeps an old image that an eviction reaches while the lookup
   });
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-1111111', digest: 'sha256:1' }));
-
-  await ctx.db
-    .updateTable('images')
-    .set({ last_used_at: Date.parse('2026-08-01T00:00:00Z') })
-    .where('name', '=', 'web-1111111')
-    .execute();
+  await seedImageLastUsed(ctx, { name: 'web-1111111', atMs: Date.parse('2026-08-01T00:00:00Z') });
 
   gate.arm();
 
@@ -1750,7 +1744,7 @@ test('#resolveImage answers NOT_FOUND for an alias removed between the image loo
 
   hookSQLiteStatements(ctx.db.sqlite, (statement) => {
     if (statement.includes('image_aliases')) {
-      ctx.db.sqlite.run('DELETE FROM image_aliases');
+      seedRemovedImageAliases(ctx);
     }
   });
 
@@ -1817,14 +1811,11 @@ test('#removeImage answers CONFLICT when an alias set after the check stops the 
     if (statement.startsWith('delete from "images"') && !state.isAliasAdded) {
       state.isAliasAdded = true;
 
-      ctx.db.sqlite.run('INSERT INTO image_aliases (name, image_id, updated_at) VALUES (?, ?, 1)', [
-        'agent',
-        created.id,
-      ]);
+      seedImageAlias(ctx, 'agent', created.id);
     } else if (state.isAliasAdded && !state.isAliasRemoved && statement.includes('image_aliases')) {
       state.isAliasRemoved = true;
 
-      ctx.db.sqlite.run('DELETE FROM image_aliases');
+      seedRemovedImageAliases(ctx);
     }
   });
 

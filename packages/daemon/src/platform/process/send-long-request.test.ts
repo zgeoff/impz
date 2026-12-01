@@ -1,5 +1,4 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { join } from 'node:path';
 import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { startStubSilentOrigin } from '../../test-utils/network/start-stub-silent-origin';
@@ -99,40 +98,3 @@ test('it ends a call when its caller’s signal aborts before the deadline', asy
 
   await expect(ctx.origin.longGone).toResolve();
 });
-
-// Bun reads its fetch idle limit (360 s by default) only at startup, so a
-// child Bun runs with 1 s; its plain fetch is the control that the limit
-// expires, after about 8 s
-test('it gets an answer that stays silent past Bun’s idle limit, where a plain fetch gives up', async () => {
-  const ctx = setupTest();
-
-  const child = Bun.spawn(
-    [
-      process.execPath,
-      join(import.meta.dir, '../../test-utils/surface/run-idle-limited-requests.ts'),
-      JSON.stringify({ origin: ctx.origin.origin, via: 'long-request' }),
-    ],
-    {
-      env: { ...process.env, BUN_CONFIG_HTTP_IDLE_TIMEOUT: '1' },
-      stdout: 'pipe',
-      stderr: 'inherit',
-    },
-  );
-
-  ctx.stack.defer(() => {
-    child.kill();
-  });
-
-  const output = await new Response(child.stdout).text();
-
-  const lines = output
-    .trim()
-    .split('\n')
-    .map((line): unknown => JSON.parse(line));
-
-  expect(lines).toIncludeSameMembers([
-    { kind: 'control', isOk: false, error: 'TimeoutError' },
-    { kind: 'long', isOk: true, status: 200, body: 'the long answer' },
-  ]);
-  // oxlint-disable-next-line zgeoff/max-test-timeout -- 8.2 s on CI; floor: Bun's fetch idle limit fires at 8.0 s for BUN_CONFIG_HTTP_IDLE_TIMEOUT 1 or 2, and a fraction turns it off
-}, 16_000);

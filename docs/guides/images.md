@@ -308,13 +308,14 @@ A build costs about 1.5 s for the builder and its dockerd beyond the build itsel
 which start cold in every builder (about 7.5 s for `busybox` and the frontend on a home link). impd
 logs each build's phases as `pins=… build=… image=…`.
 
-The SDK has the same upload:
-`client.buildImage(name, context, { dockerfile, size, signal, onProgress, onLog })`, where `context`
-is a tar as a `Blob`, bytes or a `ReadableStream`. Give a stream's `size` so impd holds only that
-much disk; without it, impd holds the whole limit. It uploads the context, follows
+From a program, call the same build with the SDK's
+`client.createImage(name, context, { dockerfile, size, signal, onProgress, onLog })`. `context` is a
+tar as a `Blob`, bytes or a `ReadableStream`. Give a stream's `size` so impd holds only that much
+disk; without it, impd holds the whole limit. The call uploads the context, follows
 `images.buildStream`, and calls `onProgress` with each progress event and `onLog` with each line of
 the build's output. It throws an `ORPCError` as a contract call would, and a `MissingFeatureError`,
-before it uploads, for an impd without `buildContextUpload` among its features.
+before it uploads, for an impd without `buildContextUpload` among its features. A build can outlast
+a client's wait: read [Long calls](#long-calls) next.
 
 ## Long calls
 

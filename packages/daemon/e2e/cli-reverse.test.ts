@@ -19,6 +19,7 @@ import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { waitAwakePastIdle } from '@impz/e2e-harness/wait-awake-past-idle';
 import { waitFor } from '@impz/e2e-harness/wait-for';
 import { holdImp, waitForExec, waitForGuestPathGone } from '@impz/e2e-harness/wait-for-exec';
+import { waitUntilElapsed } from '@impz/e2e-harness/wait-until-elapsed';
 import invariant from 'tiny-invariant';
 
 // One stack for every release, so a forward stops before the agent and the
@@ -162,8 +163,7 @@ test('it listens again at the same path once the imp wakes, without waking it', 
 
   // The dwell's length is the contract: it outlasts the CLI's retry interval,
   // so a reopen would have woken the imp by now.
-  // oxlint-disable-next-line zgeoff/no-test-sleep -- the elapsed time is the contract
-  await Bun.sleep(3000);
+  await waitUntilElapsed(3000);
 
   const waiting = await requireImp(name);
 

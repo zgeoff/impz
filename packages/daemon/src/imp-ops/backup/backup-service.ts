@@ -214,7 +214,6 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
           httpPort: imp.httpPort,
           state: copies.get(imp.id)?.state ?? imp.state,
           synced: copies.get(imp.id)?.synced ?? false,
-          // oxlint-disable-next-line zgeoff/no-abbreviated-names -- a key of the manifest that backups store
           dir: BACKUP_TREE.buildImpDir(imp.id),
           egressPolicy: parseStoredPolicy(imp.egressPolicy, imp.egressAllow).mode,
           egressAllow: parseStoredPolicy(imp.egressPolicy, imp.egressAllow).allow,
@@ -257,7 +256,6 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
           sourceImp: image.sourceImp,
           arch: image.arch,
           sizeBytes: image.sizeBytes,
-          // oxlint-disable-next-line zgeoff/no-abbreviated-names -- a key of the manifest that backups store
           dir: BACKUP_TREE.buildImageDir(image.digest),
         })),
       database: options.database,

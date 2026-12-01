@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, jest, onTestFinished, test } from 'bun:test';
 import type { ImpContract, ImpEvent } from '@impz/api';
 import { pruneEvents } from '@impz/durable';
@@ -16,6 +15,7 @@ import { withImpTransaction } from '../platform/db/with-imp-transaction';
 import { buildSessionValue } from '../platform/http/session-cookie';
 import { readInBackground } from '../test-utils/platform/read-in-background';
 import { readQueuedText } from '../test-utils/platform/read-queued-text';
+import { seedImpName } from '../test-utils/platform/seed-imp-name';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -479,7 +479,8 @@ test('it drops a snapshot imp that fails the schema and goes on', async () => {
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'bad', image: 'ubuntu' });
   await ctx.client.imps.create({ name: 'good', image: 'ubuntu' });
-  await ctx.db.updateTable('imps').set({ name: 'Bad Name' }).where('name', '=', 'bad').execute();
+
+  await seedImpName(ctx, { from: 'bad', to: 'Bad Name' });
 
   const controller = new AbortController();
 

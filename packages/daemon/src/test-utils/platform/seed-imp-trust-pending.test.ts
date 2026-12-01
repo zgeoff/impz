@@ -1,0 +1,19 @@
+import { expect, test } from 'bun:test';
+import { createImage } from '../../platform/db/create-image';
+import { createImp, readImpById } from '../../platform/db/list-imps';
+import { buildMockNewImage } from '../imps/build-mock-new-image';
+import { buildMockNewImp } from '../imps/build-mock-new-imp';
+import { createTestDatabase } from './create-test-database';
+import { seedImpTrustPending } from './seed-imp-trust-pending';
+
+test('it marks the imp as pending its trust', async () => {
+  const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage());
+  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  await seedImpTrustPending(ctx, imp.id);
+
+  const seeded = await readImpById(ctx.db, imp.id);
+
+  expect(seeded?.isTrustPending).toBe(true);
+});

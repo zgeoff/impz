@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { createConnection } from 'node:net';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
@@ -9,7 +8,12 @@ import { parsePrefix64 } from '../../host-net/net/derive-guest-ip6';
 import { resolveIpv6Plan } from '../../host-net/net/ipv6-plan';
 import type { ImpdDeps } from '../../impd/impd-deps';
 import { readImpByName, updateImpMove } from '../../platform/db/list-imps';
-import { removeMember, removeNetwork, writeNetwork } from '../../platform/db/list-networks';
+import {
+  removeMember,
+  removeNetwork,
+  writeMember,
+  writeNetwork,
+} from '../../platform/db/list-networks';
 import { buildStubHostRoutes } from '../../test-utils/host-net/build-stub-host-routes';
 import { buildStubNft } from '../../test-utils/network/build-stub-nft';
 import { startStubEchoServer } from '../../test-utils/network/start-stub-echo-server';
@@ -1345,10 +1349,7 @@ test('it rethrows the refusal of nft, and keeps the network, when the undo of a 
   const change = ctx.impd.egress.changeNetworks({
     write: () => removeMember(ctx.db, network.id, dbImp.id),
     undo: async () => {
-      await ctx.db
-        .insertInto('network_members')
-        .values({ network_id: network.id, imp_id: dbImp.id })
-        .execute();
+      await writeMember(ctx.db, network.id, dbImp.id);
     },
   });
 

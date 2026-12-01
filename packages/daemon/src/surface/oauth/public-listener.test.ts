@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { readMcpAnswer } from '@impz/mcp/test-utils/read-mcp-answer';
@@ -16,6 +15,7 @@ import { seedServiceFiles } from '../../test-utils/identity/seed-service-files';
 import { seedTokenOAuthGrant } from '../../test-utils/identity/seed-token-oauth-grant';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { seedDeletedUser } from '../../test-utils/platform/seed-deleted-user';
 import { buildStubMcpTransport } from '../../test-utils/surface/build-stub-mcp-transport';
 import { buildStubExecGuest } from '../../test-utils/vm/build-stub-exec-guest';
 import { startStubExecAgent } from '../../test-utils/vm/start-stub-exec-agent';
@@ -656,7 +656,7 @@ test.each([['Bearer'], ['bearer']])(
     });
 
     // A revoke in another process deletes the row and fires no onGrantRevoked here.
-    await ctx.db.deleteFrom('user').where('id', '=', tokens.grantID).execute();
+    await seedDeletedUser(ctx, tokens.grantID);
 
     const text = await call.text();
 

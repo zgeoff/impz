@@ -86,7 +86,7 @@ export async function runImageBuild(
   }
 
   try {
-    return await client.buildImage(
+    return await client.createImage(
       options.name,
       createContextStream(entries, progress, writeWarning),
       {

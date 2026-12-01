@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -9,6 +8,7 @@ import { systemClock } from '@zgeoff/std';
 import { loadConfig } from '../../../config';
 import {
   createImage,
+  createImageRemoval,
   listImageRemovals,
   listImageUses,
   updateImagePin,
@@ -21,6 +21,7 @@ import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image
 import { buildMockNewImp } from '../../../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../../test-utils/platform/create-test-database';
+import { seedImageLastUsed } from '../../../test-utils/platform/seed-image-last-used';
 import { buildStubFiemap } from '../../../test-utils/vm/build-stub-fiemap';
 import { buildImagePaths } from '../../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
@@ -92,7 +93,8 @@ test('it keeps every image while no marks are set', async () => {
     { logical: 0, physical: 4096, length: 50, flags: 0 },
   ]);
 
-  await ctx.db.updateTable('images').set({ last_used_at: 0 }).execute();
+  await seedImageLastUsed(ctx, { atMs: 0 });
+
   await eviction.runEviction();
 
   const uses = await listImageUses(ctx.db);
@@ -123,8 +125,8 @@ test('it keeps every image and measures none while usage is below the high mark'
   await createImage(ctx.db, buildMockNewImage({ name: 'web-1111111', digest: 'sha256:1' }));
   await mkdir(buildImagePaths(ctx.dataDir, 'sha256:1').directory, { recursive: true });
   await writeFile(buildImagePaths(ctx.dataDir, 'sha256:1').rootfs, '');
+  await seedImageLastUsed(ctx, { atMs: 0 });
 
-  await ctx.db.updateTable('images').set({ last_used_at: 0 }).execute();
   await eviction.runEviction();
 
   const uses = await listImageUses(ctx.db);
@@ -183,23 +185,9 @@ test('it removes the least recently used images until usage falls under the low 
     { logical: 0, physical: 12_288, length: 20, flags: 0 },
   ]);
 
-  await ctx.db
-    .updateTable('images')
-    .set({ last_used_at: Date.parse('2026-09-01T00:00:00Z') })
-    .where('name', '=', 'web-1111111')
-    .execute();
-
-  await ctx.db
-    .updateTable('images')
-    .set({ last_used_at: Date.parse('2026-09-02T00:00:00Z') })
-    .where('name', '=', 'web-2222222')
-    .execute();
-
-  await ctx.db
-    .updateTable('images')
-    .set({ last_used_at: Date.parse('2026-09-03T00:00:00Z') })
-    .where('name', '=', 'web-3333333')
-    .execute();
+  await seedImageLastUsed(ctx, { name: 'web-1111111', atMs: Date.parse('2026-09-01T00:00:00Z') });
+  await seedImageLastUsed(ctx, { name: 'web-2222222', atMs: Date.parse('2026-09-02T00:00:00Z') });
+  await seedImageLastUsed(ctx, { name: 'web-3333333', atMs: Date.parse('2026-09-03T00:00:00Z') });
 
   await eviction.runEviction();
 
@@ -246,7 +234,8 @@ test('it counts the bytes a pool still frees in the background as available', as
     { logical: 0, physical: 4096, length: 50, flags: 0 },
   ]);
 
-  await ctx.db.updateTable('images').set({ last_used_at: 0 }).execute();
+  await seedImageLastUsed(ctx, { atMs: 0 });
+
   await eviction.runEviction();
 
   const uses = await listImageUses(ctx.db);
@@ -287,7 +276,8 @@ test('it reads usage again after the measure, once the storage settled earlier r
     { logical: 0, physical: 4096, length: 50, flags: 0 },
   ]);
 
-  await ctx.db.updateTable('images').set({ last_used_at: 0 }).execute();
+  await seedImageLastUsed(ctx, { atMs: 0 });
+
   await eviction.runEviction();
 
   const uses = await listImageUses(ctx.db);
@@ -330,7 +320,8 @@ test('it runs one more pass for an eviction asked for while a pass runs', async 
     { logical: 0, physical: 4096, length: 50, flags: 0 },
   ]);
 
-  await ctx.db.updateTable('images').set({ last_used_at: 0 }).execute();
+  await seedImageLastUsed(ctx, { atMs: 0 });
+
   await Promise.all([eviction.runEviction(), eviction.runEviction()]);
 
   const uses = await listImageUses(ctx.db);
@@ -403,8 +394,8 @@ test('it never removes an image an imp uses, a pinned image, or the image impd b
   await writeFile(buildImagePaths(ctx.dataDir, 'sha256:2').rootfs, '');
   await mkdir(buildImagePaths(ctx.dataDir, 'sha256:3').directory, { recursive: true });
   await writeFile(buildImagePaths(ctx.dataDir, 'sha256:3').rootfs, '');
+  await seedImageLastUsed(ctx, { atMs: 0 });
 
-  await ctx.db.updateTable('images').set({ last_used_at: 0 }).execute();
   await eviction.runEviction();
 
   const uses = await listImageUses(ctx.db);
@@ -436,8 +427,8 @@ test('it records the eviction as the last use of each image an imp uses', async 
 
   await createImage(ctx.db, buildMockNewImage({ name: 'idle' }));
   await createImp(ctx.db, buildMockNewImp({ imageId: used.id }));
+  await seedImageLastUsed(ctx, { atMs: 0 });
 
-  await ctx.db.updateTable('images').set({ last_used_at: 0 }).execute();
   await eviction.runEviction();
 
   const uses = await listImageUses(ctx.db);
@@ -473,8 +464,7 @@ test('it removes at the next run a rootfs whose removal failed after its row wen
   });
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-1111111', digest: 'sha256:1' }));
-
-  await ctx.db.updateTable('images').set({ last_used_at: 0 }).execute();
+  await seedImageLastUsed(ctx, { atMs: 0 });
 
   // a file where the images directory belongs makes the rootfs removal fail
   await writeFile(join(ctx.dataDir, 'images'), '');
@@ -530,8 +520,7 @@ test('it keeps the record of a leftover rootfs whose removal fails again, and wa
   });
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-1111111', digest: 'sha256:1' }));
-
-  await ctx.db.updateTable('images').set({ last_used_at: 0 }).execute();
+  await seedImageLastUsed(ctx, { atMs: 0 });
 
   // a file where the images directory belongs makes every rootfs removal fail
   await writeFile(join(ctx.dataDir, 'images'), '');
@@ -566,8 +555,7 @@ test('it keeps the rootfs of a removed image that a new image row uses again', a
     clock: { now: () => Date.parse('2026-10-01T00:00:00Z') },
   });
 
-  await ctx.db.insertInto('image_removals').values({ digest: 'sha256:1', created_at: 0 }).execute();
-
+  await createImageRemoval(ctx.db, 'sha256:1', 0);
   await createImage(ctx.db, buildMockNewImage({ name: 'web-1111111', digest: 'sha256:1' }));
   await mkdir(buildImagePaths(ctx.dataDir, 'sha256:1').directory, { recursive: true });
   await writeFile(buildImagePaths(ctx.dataDir, 'sha256:1').rootfs, '');
@@ -593,8 +581,7 @@ test('it keeps the record of a removed rootfs while a publisher of its digest de
     clock: { now: () => Date.parse('2026-10-01T00:00:00Z') },
   });
 
-  await ctx.db.insertInto('image_removals').values({ digest: 'sha256:1', created_at: 0 }).execute();
-
+  await createImageRemoval(ctx.db, 'sha256:1', 0);
   await mkdir(buildImagePaths(ctx.dataDir, 'sha256:1').directory, { recursive: true });
   await writeFile(buildImagePaths(ctx.dataDir, 'sha256:1').rootfs, '');
 

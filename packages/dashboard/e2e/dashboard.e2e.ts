@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/no-destructured-params -- Playwright reads fixture names from the pattern
 import { expect, test } from '@playwright/test';
 
 test.skip(

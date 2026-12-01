@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -11,6 +10,7 @@ import {
   createUbuntuImage,
   makeStubStalledMovePart,
 } from '@impz/daemon/test-utils';
+import { seedMoveSendPeer } from '@impz/daemon/test-utils/platform/seed-move-send-peer';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import {
@@ -347,11 +347,7 @@ test('#resetBaseline fails when the move of a marked imp cannot be ended', async
   await ctx.client.imps.stop({ name: 'e2e-x-dev' });
   await ctx.client.moves.prepare({ name: 'e2e-x-dev', targetStorage: 'xfs' });
 
-  await ctx.db
-    .updateTable('move_sends')
-    .set({ peer_url: 'http://127.0.0.1:1', ticket: 'ticket' })
-    .where('imp_id', '=', imp.id)
-    .execute();
+  await seedMoveSendPeer(ctx, imp.id, { peerUrl: 'http://127.0.0.1:1', ticket: 'ticket' });
 
   expect(
     resetBaseline({ client: ctx.client, prefixes: ['e2e-x-'], dataDir: ctx.dataDir }),

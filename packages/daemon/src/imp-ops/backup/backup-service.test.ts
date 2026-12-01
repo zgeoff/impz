@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
 import {
@@ -24,7 +23,7 @@ import { loadOrCreateIdentity } from '../../network/broker/identity/load-or-crea
 import { createNetworkService } from '../../network/networks/network-service';
 import { readSecret } from '../../platform/db/create-checked-grant';
 import { createCheckpoint, listCheckpoints } from '../../platform/db/create-checkpoint';
-import { readImageByName } from '../../platform/db/create-image';
+import { createImageRemoval, readImageByName } from '../../platform/db/create-image';
 import { createImp, readImpByName } from '../../platform/db/list-imps';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
@@ -34,6 +33,8 @@ import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
+import { seedImageName } from '../../test-utils/platform/seed-image-name';
 import { buildStubPressureSwitch } from '../../test-utils/vm/build-stub-pressure-switch';
 import { buildStubPublishHook } from '../../test-utils/vm/build-stub-publish-hook';
 import { BACKUP_TREE, buildImagePaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
@@ -555,11 +556,7 @@ test('#restoreBackup keeps an old image it reuses when an eviction reaches the r
   await backups.runBackup();
   await ctx.imps.destroyImp('dev');
 
-  await ctx.db
-    .updateTable('images')
-    .set({ last_used_at: Date.parse('2026-08-01T00:00:00Z') })
-    .where('name', '=', 'web-1111111')
-    .execute();
+  await seedImageLastUsed(ctx, { name: 'web-1111111', atMs: Date.parse('2026-08-01T00:00:00Z') });
 
   ctx.pressure.setPressure({ usedBytes: 90, availableBytes: 10, freedBytes: 1 });
   gate.arm();
@@ -620,7 +617,8 @@ test('#restoreBackup keeps the rootfs it publishes when the cleanup of an earlie
   await ctx.images.removeImage('web-1111111');
 
   ctx.publish.setAfterPublish(async (digest) => {
-    await ctx.db.insertInto('image_removals').values({ digest, created_at: 0 }).execute();
+    await createImageRemoval(ctx.db, digest, 0);
+
     await ctx.images.runImageEviction();
   });
 
@@ -849,7 +847,8 @@ test('#restoreBackup restores every imp and its image on a fresh host, renaming 
   });
 
   await fresh.createTestImage('other');
-  await fresh.db.updateTable('images').set({ name: 'base' }).execute();
+
+  await seedImageName(fresh, { to: 'base' });
 
   const restored = await freshBackups.restoreBackup({ all: true });
   const freshDev = await readImpByName(fresh.db, 'dev');
@@ -905,7 +904,8 @@ test('#restoreBackup refuses a reserved name before it restores any imp of a bul
   });
 
   await fresh.createTestImage('other');
-  await fresh.db.updateTable('images').set({ name: 'base' }).execute();
+
+  await seedImageName(fresh, { to: 'base' });
 
   const failure = await freshBackups.restoreBackup({ all: true }).catch((error: unknown) => error);
 
@@ -952,14 +952,12 @@ test('#restoreBackup rejects a restored image as CONFLICT when its name and its 
   });
 
   await fresh.createTestImage('other');
-  await fresh.db.updateTable('images').set({ name: 'base' }).where('name', '=', 'other').execute();
+
+  await seedImageName(fresh, { from: 'other', to: 'base' });
+
   await fresh.createTestImage('third');
 
-  await fresh.db
-    .updateTable('images')
-    .set({ name: 'base-base' })
-    .where('name', '=', 'third')
-    .execute();
+  await seedImageName(fresh, { from: 'third', to: 'base-base' });
 
   expect(freshBackups.restoreBackup({ name: 'dev' })).rejects.toMatchObject({
     code: 'CONFLICT',

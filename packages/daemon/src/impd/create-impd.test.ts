@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, onTestFinished, test } from 'bun:test';
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -20,6 +19,7 @@ import { createImage } from '../platform/db/create-image';
 import { createImp, listImps } from '../platform/db/list-imps';
 import { openDatabase } from '../platform/db/open-database';
 import type { ImpDatabase } from '../platform/db/open-database';
+import { writeMoveTicket } from '../platform/db/read-move-ticket';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { buildStubImageBuilder } from '../test-utils/imps/build-stub-image-builder';
@@ -375,23 +375,20 @@ test('it removes a builder that a stopped impd left when it boots', async () => 
 test('it drops a move ticket whose stream never came when it boots', async () => {
   const ctx = await setupTest();
 
-  await ctx.db
-    .insertInto('move_tickets')
-    .values({
-      id: 'ticket',
-      secret_sha256: 'sha',
-      name: 'moved',
-      bytes: 1,
-      imp_id: null,
-      issued_at: 0,
-      stream_by: 0,
-      stream_used_at: null,
-      receipt: null,
-      commit_until: null,
-      committed_at: null,
-      slot: 0,
-    })
-    .execute();
+  await writeMoveTicket(ctx.db, {
+    id: 'ticket',
+    secret_sha256: 'sha',
+    name: 'moved',
+    bytes: 1,
+    imp_id: null,
+    issued_at: 0,
+    stream_by: 0,
+    stream_used_at: null,
+    receipt: null,
+    commit_until: null,
+    committed_at: null,
+    slot: 0,
+  });
 
   await ctx.restartImpd();
 

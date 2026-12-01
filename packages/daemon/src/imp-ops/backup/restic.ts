@@ -223,7 +223,6 @@ export function createRestic(deps: ResticDeps): Restic {
   };
 }
 
-/* @internal */
 export function parseSnapshots(stdout: string): ResticSnapshot[] {
   const parsed = z.array(SnapshotSchema).parse(JSON.parse(stdout || '[]'));
 
