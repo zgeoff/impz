@@ -15,12 +15,11 @@ test('it lists imps by the RAM they own, largest first', async () => {
   const dashboardImpd = await startDashboardImpd(stack, {
     boundaries: {
       host: {
-        readVmRam: (handle) => {
+        readVmMemory: (handle) => {
           const pid = harness.fake.findPid(handle.vmId);
           const ramMib = pid === null ? null : (ramByPid.get(pid) ?? null);
-          const ram = ramMib === null ? null : { ramMib, hugetlbMib: 0 };
 
-          return Promise.resolve(ram);
+          return Promise.resolve({ ramMib, rssMib: null });
         },
       },
     },
