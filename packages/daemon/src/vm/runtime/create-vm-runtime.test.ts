@@ -144,7 +144,7 @@ test('#stopVm stops every process on the socket of the group, then removes the j
   expect(calls).toStrictEqual(['stop 20 false', 'stop 10 false', 'remove jail']);
 });
 
-test('#stopVm throws VmSurvivedError and keeps the jail when a process survives', async () => {
+test('#stopVm throws VmSurvivedError and keeps the jail when a process survives', () => {
   const removals: string[] = [];
 
   const ctx = setupTest({
@@ -161,15 +161,11 @@ test('#stopVm throws VmSurvivedError and keeps the jail when a process survives'
   const handle = ctx.writeGroup('dev', 'v_one', 10, null);
   const outcome = ctx.runtime.stopVm(handle, { isGraceful: true });
 
-  await expect(outcome).rejects.toThrowWithMessage(
-    VmSurvivedError,
-    'firecracker 10 survived SIGKILL',
-  );
-
+  expect(outcome).rejects.toThrowWithMessage(VmSurvivedError, 'firecracker 10 survived SIGKILL');
   expect(removals).toStrictEqual([]);
 });
 
-test('#stopVm stops the VM of the record when a stray survives, and keeps the jail', async () => {
+test('#stopVm stops the VM of the record when a stray survives, and keeps the jail', () => {
   const calls: string[] = [];
 
   const ctx = setupTest({
@@ -194,10 +190,7 @@ test('#stopVm stops the VM of the record when a stray survives, and keeps the ja
   const handle = ctx.writeGroup('dev', 'v_one', 10, null);
   const outcome = ctx.runtime.stopVm(handle, { isGraceful: false });
 
-  await expect(outcome).rejects.toThrowWithMessage(
-    VmSurvivedError,
-    'firecracker 20 survived SIGKILL',
-  );
+  expect(outcome).rejects.toThrowWithMessage(VmSurvivedError, 'firecracker 20 survived SIGKILL');
 
   expect({
     calls,
@@ -615,15 +608,15 @@ test('#setupCgroup throws NoJailCgroupError when a jailed imp can have no cgroup
     cgroups: buildStubCpuCgroups({ isEnforced: false }).cgroups,
   });
 
-  expect(() =>
+  expect(() => {
     ctx.runtime.setupCgroup({
       impId: 'dev',
       slot: 1,
       cpu: { limit: null, weight: 100 },
       memoryMib: 512,
       jailUid: 900_001,
-    }),
-  ).toThrow(NoJailCgroupError);
+    });
+  }).toThrow(NoJailCgroupError);
 });
 
 test('#wakeVm takes the cgroup that #setupCgroup made, and makes none of its own', async () => {

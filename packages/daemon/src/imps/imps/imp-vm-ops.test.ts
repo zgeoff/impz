@@ -208,7 +208,7 @@ test('it leaves an imp in error with its snapshot, and boots nothing cold, when 
   ctx.fake.queue('wake', 'fail');
   ctx.fake.queue('wakeKill', 'fail');
 
-  await expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toMatchObject({
+  expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toMatchObject({
     code: 'INTERNAL_SERVER_ERROR',
   });
 
@@ -250,7 +250,7 @@ test('it keeps the snapshot, and sends the imp to error, when a wake lands on an
 
   ctx.fake.queue('stop', 'fail');
 
-  await expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toThrow();
+  expect(ctx.client.imps.wake({ name: 'dev' })).rejects.toThrow();
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -271,7 +271,7 @@ test('it sends a running imp to error, keeping its handle, when its stop leaves 
 
   ctx.fake.queue('stop', 'fail');
 
-  await expect(ctx.client.imps.stop({ name: 'dev' })).rejects.toThrow();
+  expect(ctx.client.imps.stop({ name: 'dev' })).rejects.toThrow();
 
   const imp = await readImpByName(ctx.db, 'dev');
 

@@ -357,7 +357,7 @@ test('it keeps an imp whose stray will not die in error, with its snapshot, when
 
   ctx.fake.queue('stop', 'fail');
 
-  await expect(ctx.client.imps.stop({ name: 'dev' })).rejects.toThrow();
+  expect(ctx.client.imps.stop({ name: 'dev' })).rejects.toThrow();
 
   const imp = await readImpByName(ctx.db, 'dev');
 

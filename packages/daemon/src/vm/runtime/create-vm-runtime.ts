@@ -269,12 +269,12 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       hasJail: true,
       isRestoreStrict: false,
     },
-    bootVm: async (plan) => {
+    bootVm: (plan) => {
       const { slot, cpu, memoryMib, jailUid, ...rest } = plan;
       const placement = { impId: plan.impId, slot, cpu, memoryMib, jailUid };
       const cgroup = setupCgroup(placement);
 
-      return await runner.startVm({
+      return runner.startVm({
         ...rest,
         memoryMib,
         firecrackerBin: deps.firecrackerBin,
@@ -287,10 +287,10 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     setupCgroup: (placement) => {
       preparedCgroups.set(placement.impId, setupCgroup(placement));
     },
-    wakeVm: async (plan) => {
+    wakeVm: (plan) => {
       const cgroup = takeCgroup(plan);
 
-      return await runner.wakeVm({
+      return runner.wakeVm({
         firecrackerBin: deps.firecrackerBin,
         paths: deps.findPaths(plan.impId),
         cgroup,

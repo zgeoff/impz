@@ -303,7 +303,7 @@ test('#stopUffdHandler stops the handler of an imp', async () => {
     stopPid(pid);
   });
 
-  stopUffdHandler(paths);
+  await stopUffdHandler(paths);
 
   await waitFor(() => {
     expect(probeProcessAlive(pid, paths.uffdSocket)).toBeFalse();
