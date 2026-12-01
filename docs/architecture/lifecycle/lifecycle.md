@@ -1,10 +1,11 @@
 # The lifecycle
 
-The lifecycle service owns every imp's state and is the one part of impd that starts, sleeps, wakes,
-stops and destroys VMs. Every other part that needs a running guest, such as the API, the wake
-proxy, the SSH gateway or a tunnel, asks the lifecycle for one.
-[Sleep and wake](./sleep-and-wake.md) covers how a sleep and a wake run, and
-[the RAM governor](./ram-governor.md) covers the admission every boot and wake passes.
+The lifecycle service owns every imp's state, and every start, sleep, wake, stop and destroy of a VM
+runs through it. That includes the sleeps that the idle loop, the governor and the watchdog start in
+the background. Every other part that needs a running guest, such as the API, the wake proxy, the
+SSH gateway or a tunnel, asks the lifecycle for one. [Sleep and wake](./sleep-and-wake.md) covers
+how a sleep and a wake run, and [the RAM governor](./ram-governor.md) covers the admission every
+boot and wake passes.
 
 ## States
 

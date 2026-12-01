@@ -3,7 +3,7 @@
 The governor keeps the RAM of every awake imp under one budget, which the owner sets for the host.
 Imps share the host with everything else on it, and a host that runs out of RAM kills processes at
 random, so the budget is a hard line the governor holds. It admits every boot, wake and memory grow
-before it happens, and sleeps the least recently active imps to make room. The
+before it happens, and asks the lifecycle to sleep the least recently active imps to make room. The
 [lifecycle](./lifecycle.md) asks it for room under the imp's lock;
 [elastic memory](./elastic-memory.md) covers the grows it admits.
 
