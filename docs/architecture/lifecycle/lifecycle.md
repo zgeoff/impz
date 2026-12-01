@@ -10,15 +10,16 @@ boot and wake passes.
 ## The VM runtime
 
 Code outside `packages/daemon/src/vm/` boots, wakes, sleeps and stops a VM through `VmRuntime`, in
-`vm/runtime`, and holds a VM handle where it once held a pid. The Firecracker backend sits in
+`vm/runtime`, and holds a VM handle for each call. The Firecracker backend sits in
 `vm/backends/firecracker`: the jailer, the page handler, the cgroups and Firecracker's API client.
 Only the composition root builds a backend, and an import zone in `.oxlintrc.json` fails an import
 of `vm/backends` from any other code outside `vm/`.
 
 The runtime maps a handle to the group record, resolves the imp's paths, jail, cgroup and binaries,
 and calls the backend. A stop through the runtime stops every process of the VM's group and removes
-its jail, and it throws `VmSurvivedError` when a process outlives the kill. Code outside `vm/` still
-reads the imp row's `pid` column and the paths in `ImpPaths`.
+its jail, and it throws `VmSurvivedError` when a process outlives the kill. Code outside `vm/` also
+still reads the imp row's `pid` column and the paths in `ImpPaths`, until a later change removes
+them.
 
 ## States
 
@@ -201,8 +202,8 @@ impd finds every group before it settles any imp: the runtime lists each imp's r
 finds a VM whose imp row never committed, and it stops any other process on that imp's socket. It
 also resumes a paused VM. impd then settles each imp under its lock:
 
-- A VM that no record owns is killed: a second VM on one imp's socket, a VM on a stopped imp's
-  socket, or a VM of an imp with no row.
+- A VM that has no record and that the ownership check above does not match to an imp is killed: a
+  second VM on one imp's socket, a VM on a stopped imp's socket, or a VM of an imp with no row.
 - A running imp with a live VM is adopted as it is. One whose sleep was cut short left its VM
   paused, and impd resumes it.
 - A running imp with no live VM is marked `stopped`, and its next use boots cold. The exception is
