@@ -95,3 +95,43 @@ test('it lets the composition root and the vm runtime import the firecracker bac
 
   expect(failures).toStrictEqual([]);
 });
+
+test('it fails a read of the vm paths from imps, and names VmRuntime and dialAgent', async () => {
+  const ctx = setupTest();
+
+  ctx.writeSource(
+    'packages/daemon/src/vm/storage/vm-paths.ts',
+    'export const buildVmPaths = (directory: string) => ({ vsockSocket: directory });\n',
+  );
+
+  ctx.writeSource(
+    'packages/daemon/src/imps/imps/probePaths.ts',
+    "import { buildVmPaths } from '../../vm/storage/vm-paths';\n\nexport const probePaths = buildVmPaths('/data');\n",
+  );
+
+  const failures = await ctx.readFailures();
+
+  expect(failures).toStrictEqual([
+    expect.stringMatching(
+      /^packages\/daemon\/src\/imps\/imps\/probePaths\.ts: daemon-vm-paths-sealed: .*VmRuntime and its guest agent through dialAgent/v,
+    ),
+  ]);
+});
+
+test('it lets the vm layer import the vm paths', async () => {
+  const ctx = setupTest();
+
+  ctx.writeSource(
+    'packages/daemon/src/vm/storage/vm-paths.ts',
+    'export const buildVmPaths = (directory: string) => ({ vsockSocket: directory });\n',
+  );
+
+  ctx.writeSource(
+    'packages/daemon/src/vm/runtime/probePaths.ts',
+    "import { buildVmPaths } from '../storage/vm-paths';\n\nexport const probePaths = buildVmPaths('/data');\n",
+  );
+
+  const failures = await ctx.readFailures();
+
+  expect(failures).toStrictEqual([]);
+});

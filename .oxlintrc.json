@@ -126,6 +126,8 @@
           "daemon-vm-files": ["packages/daemon/src/vm/files/**"],
           "daemon-vm-imps-contract": ["packages/daemon/src/vm/imps-contract/**"],
           "daemon-vm-storage": ["packages/daemon/src/vm/storage/**"],
+          // the sockets, run directory and group file of a VM, which only vm/ reads
+          "daemon-vm-paths": ["packages/daemon/src/vm/storage/vm-paths.ts"],
           "daemon-vm-agent-client": ["packages/daemon/src/vm/agent-client/**"],
           "daemon-vm-guest-channels": ["packages/daemon/src/vm/guest-channels/**"],
           "daemon-vm-sleep": ["packages/daemon/src/vm/sleep/**"],
@@ -441,6 +443,21 @@
               "daemon-vm-runtime"
             ],
             "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host, watchdog, templates"
+          },
+          {
+            "name": "daemon-vm-paths-sealed",
+            "from": ["packages"],
+            "ignore": [
+              "**/*.{test,e2e}.{ts,tsx}",
+              "**/{test-utils,smoke,mocks}/**",
+              "**/test-setup.ts",
+              "packages/daemon/src/vm/**",
+              // the stand-ins play the Firecracker runner and the guest, below VmRuntime
+              "packages/testing/**"
+            ],
+            "to": ["daemon-vm-paths"],
+            "allow": [],
+            "reason": "reach a VM through VmRuntime and its guest agent through dialAgent, never through the paths of its sockets and files in vm/storage/vm-paths.ts: only vm/ holds them"
           },
           {
             "name": "daemon-vm-backends-sealed",
