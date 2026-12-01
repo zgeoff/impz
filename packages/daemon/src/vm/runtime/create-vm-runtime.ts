@@ -325,15 +325,29 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
         return;
       }
 
+      const failures: unknown[] = [];
+
+      const collectFailure = (error: unknown): void => {
+        failures.push(error);
+      };
+
+      // every process gets its stop, so one survivor leaves no other process of the group running
       for (const stray of listStrays(group)) {
-        await runner.stopVm(stray, group.paths, options.isGraceful);
+        await runner.stopVm(stray, group.paths, options.isGraceful).catch(collectFailure);
       }
 
       // a recycled pid that a jail forged is alive, but it is not this imp's VM, and its stop
       // would kill another jail's process
-      await (group.pid !== null && probeGroupVm(group)
-        ? runner.stopVm(group.pid, group.paths, options.isGraceful)
-        : runner.releaseVm(group.paths));
+      await (
+        group.pid !== null && probeGroupVm(group)
+          ? runner.stopVm(group.pid, group.paths, options.isGraceful)
+          : runner.releaseVm(group.paths)
+      ).catch(collectFailure);
+
+      // the jail and the record stay while a process survives, so the next stop finds the group
+      if (failures.length > 0) {
+        throw failures[0];
+      }
 
       await runner.removeJail(group.paths);
 

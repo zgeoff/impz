@@ -309,6 +309,34 @@ test('it kills both VMs of a sleeping imp that a retried wake left, and drops th
   }).toStrictEqual({ first: false, second: false, state: 'stopped', hasSnapshot: false });
 });
 
+test('it sends a sleeping imp to error, and keeps the snapshot, when one of the two VMs a retried wake left will not die', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const paths = buildImpPaths(ctx.dataDir, created.id);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const first = ctx.fake.spawnOrphan({ paths });
+  const second = ctx.fake.spawnOrphan({ paths });
+
+  // the stray fails its stop at adoption, and again when the reconcile stops the group
+  ctx.fake.queue('stop', 'fail', 'fail');
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({
+    alive: [first, second].filter((pid) => ctx.fake.alive.has(pid)).length,
+    state: imp?.state,
+    hasSnapshot: existsSync(paths.snapshotMeta),
+  }).toStrictEqual({ alive: 1, state: 'error', hasSnapshot: true });
+});
+
 test('it kills a VM a cut wake left before its load, and keeps the snapshot', async () => {
   const ctx = await setupTest();
 

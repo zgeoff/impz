@@ -166,6 +166,39 @@ test('#stopVm throws VmSurvivedError and keeps the jail when a process survives'
   expect(removals).toStrictEqual([]);
 });
 
+test('#stopVm stops the VM of the record when a stray survives, and keeps the jail', async () => {
+  const calls: string[] = [];
+
+  const ctx = setupTest({
+    runner: (findPaths, ownedByImpd) => ({
+      listVms: () => [
+        { pid: 10, apiSocket: findPaths('dev').apiSocket, owner: ownedByImpd },
+        { pid: 20, apiSocket: findPaths('dev').apiSocket, owner: ownedByImpd },
+      ],
+      stopVm: (pid) => {
+        calls.push(`stop ${String(pid)}`);
+
+        return pid === 20 ? Promise.reject(new VmSurvivedError(pid)) : Promise.resolve();
+      },
+      removeJail: () => {
+        calls.push('remove jail');
+
+        return Promise.resolve();
+      },
+    }),
+  });
+
+  const handle = ctx.writeGroup('dev', 'v_one', 10, null);
+  const outcome = ctx.runtime.stopVm(handle, { isGraceful: false });
+
+  await expect(outcome).rejects.toThrowWithMessage(
+    VmSurvivedError,
+    'firecracker 20 survived SIGKILL',
+  );
+
+  expect(calls).toStrictEqual(['stop 20', 'stop 10']);
+});
+
 test('#stopVm leaves a live process alone when another jail owns it', async () => {
   const calls: string[] = [];
 

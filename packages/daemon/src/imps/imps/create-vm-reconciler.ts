@@ -155,7 +155,14 @@ export function createVmReconciler(
       // Two VMs on one socket: neither is the sleeping imp's guest to trust, so both go, and the
       // snapshot with them.
       if (imp.state === 'sleeping' && orphan !== undefined && orphan.hasStrays) {
-        await stopOrphan(imp.name, orphan);
+        // a VM that won't stop may still hold the disk, so the imp can't boot cold
+        if (!(await stopOrphan(imp.name, orphan))) {
+          return ops.updateState(imp, {
+            reason: 'failed',
+            state: 'error',
+            error: "impd could not stop the VMs that share this imp's socket",
+          });
+        }
 
         removeSnapshot(paths);
 
