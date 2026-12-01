@@ -7,7 +7,7 @@ import { $ } from 'bun';
 function setupTest() {
   const dockerfile = join(import.meta.dir, '..', '..', 'images', 'base', 'Dockerfile');
 
-  // A docker that answers as a clean base image would, except for what MISSING_FILE and NO_HTTPD
+  // Make this docker answer as a clean base image would, except for what MISSING_FILE and NO_HTTPD
   // take away.
   const fakeDocker = `#!/bin/sh
   if [ "$1" = image ]; then
