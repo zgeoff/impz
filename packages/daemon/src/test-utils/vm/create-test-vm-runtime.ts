@@ -14,6 +14,7 @@ interface TestVmRuntimeOptions {
   readonly cgroups: CpuCgroups;
   readonly findPaths: (impId: string) => ImpPaths;
   readonly readImpRows?: VmRuntimeDeps['readImpRows'];
+  readonly readLegacyPids?: VmRuntimeDeps['readLegacyPids'];
 }
 
 export function createTestVmRuntime(options: Readonly<TestVmRuntimeOptions>): VmRuntime {
@@ -30,5 +31,6 @@ export function createTestVmRuntime(options: Readonly<TestVmRuntimeOptions>): Vm
     findAddress: (slot) =>
       deriveSlotAddress(slot, { subnet: config.subnet, portBase: config.portBase, prefix6: null }),
     readImpRows: options.readImpRows ?? (() => Promise.resolve(new Map())),
+    readLegacyPids: options.readLegacyPids ?? (() => Promise.resolve(new Map())),
   });
 }

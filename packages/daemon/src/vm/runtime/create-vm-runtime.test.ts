@@ -26,6 +26,7 @@ interface SetupOptions {
     ownedByImpd: VmOwner,
   ) => Partial<VmRunner>;
   readonly rows?: Awaited<ReturnType<VmRuntimeDeps['readImpRows']>>;
+  readonly legacyPids?: ReadonlyMap<string, number>;
   readonly cgroups?: CpuCgroups;
 }
 
@@ -85,6 +86,7 @@ function setupTest(options: Readonly<SetupOptions>) {
         prefix6: null,
       }),
     readImpRows: () => Promise.resolve(options.rows ?? new Map()),
+    readLegacyPids: () => Promise.resolve(options.legacyPids ?? new Map()),
   });
 
   // the group record that a VM impd started leaves in the run directory of its imp
@@ -268,6 +270,32 @@ test('#adoptVms returns the group of a VM whose imp row never committed', async 
   });
 });
 
+test('#adoptVms marks a VM as named by the legacy row only when the kept pid is its own', async () => {
+  const ctx = setupTest({
+    runner: (findPaths, ownedByImpd) => ({
+      listVms: () => [
+        { pid: 10, apiSocket: findPaths('named').apiSocket, owner: ownedByImpd },
+        { pid: 11, apiSocket: findPaths('other').apiSocket, owner: ownedByImpd },
+      ],
+      adoptVm: (paths) => buildFirecrackerHandle(`v_${paths.impId}`),
+    }),
+    legacyPids: new Map([
+      ['named', 10],
+      ['other', 99],
+    ]),
+  });
+
+  ctx.writeGroup('named', 'v_named', 10, null);
+  ctx.writeGroup('other', 'v_other', 11, null);
+
+  const vms = await ctx.runtime.adoptVms();
+
+  expect(vms.map((vm) => [vm.impId, vm.isNamedByLegacyRow]).toSorted()).toStrictEqual([
+    ['named', true],
+    ['other', false],
+  ]);
+});
+
 test('#adoptVms refuses a group whose process the jail uid shows to be another imp', async () => {
   const adopted: string[] = [];
 
@@ -313,7 +341,7 @@ test('#adoptVms proves a VM that an older impd started by the jail uid of its ro
         return buildFirecrackerHandle('v_new');
       },
     }),
-    rows: new Map([['dev', { name: 'dev', jailUid: 900_001, legacyPid: null }]]),
+    rows: new Map([['dev', { name: 'dev', jailUid: 900_001 }]]),
   });
 
   mkdirSync(ctx.findPaths('dev').runDir, { recursive: true });
@@ -526,7 +554,7 @@ test('#adoptVms removes the jail of an imp that has no row, though its directory
         return Promise.resolve([]);
       },
     }),
-    rows: new Map([['kept', { name: 'kept', jailUid: null, legacyPid: null }]]),
+    rows: new Map([['kept', { name: 'kept', jailUid: null }]]),
   });
 
   mkdirSync(ctx.findPaths('kept').runDir, { recursive: true });

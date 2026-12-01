@@ -122,15 +122,10 @@ export function createImpdImps(
     findAddress: (slot) => deriveSlotAddress(slot, slotPlan),
     readImpRows: async () => {
       const rows = await listImps(deps.db);
-      const legacyPids = await readLegacyVmPids(deps.db);
 
-      return new Map(
-        rows.map((imp) => [
-          imp.id,
-          { name: imp.name, jailUid: imp.jailUid, legacyPid: legacyPids.get(imp.id) ?? null },
-        ]),
-      );
+      return new Map(rows.map((imp) => [imp.id, { name: imp.name, jailUid: imp.jailUid }]));
     },
+    readLegacyPids: () => readLegacyVmPids(deps.db),
   });
 
   const boundaries = resolveImpBoundaries(deps.imps ?? {});

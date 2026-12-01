@@ -28,7 +28,6 @@ const STATE_RETRY_MS = 250;
 interface ImpRow {
   readonly name: string;
   readonly jailUid: number | null;
-  readonly legacyPid: number | null;
 }
 
 export interface VmRuntimeDeps {
@@ -42,8 +41,12 @@ export interface VmRuntimeDeps {
   readonly findAddress: (slot: number) => SlotAddress;
 
   // what the rows of the imps table add to a group record: the name that logs show in place of the
-  // ID, and the jail uid and pid of a VM that an older impd started, whose record names neither
+  // ID, and the jail uid of a VM that an older impd started, whose record names neither
   readonly readImpRows: () => Promise<ReadonlyMap<string, ImpRow>>;
+
+  // the pid that an older impd kept in the row of each running imp, by imp ID, for the adoption to
+  // match against the VM it finds: only this runtime reads it
+  readonly readLegacyPids: () => Promise<ReadonlyMap<string, number>>;
 }
 
 interface Group {
@@ -194,6 +197,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
   const adoptImp = async (
     impId: string,
     row: ImpRow | undefined,
+    legacyPid: number | undefined,
     found: ReturnType<VmRunner['listVms']>,
   ) => {
     const label = row?.name ?? impId;
@@ -249,7 +253,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       resume: () => resumeVm(label, primary, paths),
       hasStrays: strays.length > 0,
       hasLiveStrays,
-      isNamedByLegacyRow: row?.legacyPid === primary,
+      isNamedByLegacyRow: legacyPid === primary,
       adoptCgroup: (placement) => {
         deps.cgroups.adopt(impId, primary, placement.cpu, placement.memoryMib);
       },
@@ -400,6 +404,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       }
 
       const rows = await deps.readImpRows();
+      const legacyPids = await deps.readLegacyPids();
 
       // a jail whose imp has no row is an orphan, whether or not the imp's directory remains
       for (const impId of await runner.removeOrphanJails(new Set(rows.keys()))) {
@@ -409,7 +414,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       }
 
       const adopted = await Promise.all(
-        [...impIds].map((impId) => adoptImp(impId, rows.get(impId), found)),
+        [...impIds].map((impId) => adoptImp(impId, rows.get(impId), legacyPids.get(impId), found)),
       );
 
       return adopted.filter((vm) => vm !== null);
