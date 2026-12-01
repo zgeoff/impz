@@ -42,7 +42,7 @@ test('it fills every setting from its default when the env is empty', () => {
       imageMaxBytes: 8192 * 1024 ** 2,
       imageMaxFiles: 1_000_000,
       image:
-        'ghcr.io/zgeoff/imp-base:7.14.2@sha256:7d3716b185ee3f2152c1d63bfbaa89bf73a5fdb6152f55c0ad1d91f8aa7cf3c7',
+        'ghcr.io/zgeoff/imp-base:7.15.0@sha256:8382a397b16d38a778e5889b2bf7582c06be75e1520dc8decf3955c112fdd90f',
       testRegistry: null,
     },
     imageEviction: null,
