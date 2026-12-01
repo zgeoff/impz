@@ -216,7 +216,7 @@ test('it adopts a running imp from a release with a pid column and no VM ID in t
   });
 });
 
-test('it adopts no VM for a row from a release with a pid column whose pid names another process', async () => {
+test('it adopts no VM for a row from a release with a pid column whose pid is not the pid of its VM', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
