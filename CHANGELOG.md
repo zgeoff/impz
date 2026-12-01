@@ -2,11 +2,14 @@
 
 ## [7.14.2](https://github.com/zgeoff/impz/compare/v7.14.1...v7.14.2) (2026-12-01)
 
-
 ### Bug Fixes
 
-* **cli:** run the identity test's broker on its frozen clock ([#1214](https://github.com/zgeoff/impz/issues/1214)) ([5a3072c](https://github.com/zgeoff/impz/commit/5a3072c3c6a95c3bc7254221d32757ab23822e76))
-* **deps:** update cross-spawn, ignore 1 unfixed advisory ([#1175](https://github.com/zgeoff/impz/issues/1175)) ([5554f3e](https://github.com/zgeoff/impz/commit/5554f3ecd256fedacd905bfdd01a8ed3308d754d))
+- **cli:** run the identity test's broker on its frozen clock
+  ([#1214](https://github.com/zgeoff/impz/issues/1214))
+  ([5a3072c](https://github.com/zgeoff/impz/commit/5a3072c3c6a95c3bc7254221d32757ab23822e76))
+- **deps:** update cross-spawn, ignore 1 unfixed advisory
+  ([#1175](https://github.com/zgeoff/impz/issues/1175))
+  ([5554f3e](https://github.com/zgeoff/impz/commit/5554f3ecd256fedacd905bfdd01a8ed3308d754d))
 
 ## [7.14.1](https://github.com/zgeoff/impz/compare/v7.14.0...v7.14.1) (2026-12-01)
 
