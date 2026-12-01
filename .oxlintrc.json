@@ -452,8 +452,8 @@
               "**/{test-utils,smoke,mocks}/**",
               "**/test-setup.ts",
               "packages/daemon/src/vm/**",
-              // the stand-ins play the Firecracker runner and the guest, below VmRuntime
-              "packages/testing/**"
+              // the stub VMM plays the Firecracker runner, below VmRuntime
+              "packages/testing/src/stand-in/vm/**"
             ],
             "to": ["daemon-vm-paths"],
             "allow": [],

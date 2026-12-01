@@ -189,7 +189,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
 
   const trust = createGuestTrust(
     buildInstallInput(ca.certPem),
-    deps.installBundle ?? runBundleInstall,
+    deps.installBundle ?? ((dial, input) => runBundleInstall(dial, input)),
   );
 
   const unwatch = db.log.subscribe((event) => {

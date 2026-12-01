@@ -223,7 +223,12 @@ test('it keeps a successful install for the rest of the boot', async () => {
   const again = await trust.ensure({ id: 'imp-1', name: 'dev', vmId: 'v_7' }, dial);
 
   expect(again).toStrictEqual({ installed: true });
-  expect(install).toHaveBeenCalledExactlyOnceWith(dial, 'input');
+
+  expect(install).toHaveBeenCalledExactlyOnceWith(dial, 'input', {
+    id: 'imp-1',
+    name: 'dev',
+    vmId: 'v_7',
+  });
 });
 
 test('it runs one install for execs that ask at once', async () => {

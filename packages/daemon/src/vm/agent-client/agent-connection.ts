@@ -35,7 +35,9 @@ export async function openAgentConnection(
   dial: AgentDial,
   timeoutMs = 2000,
 ): Promise<AgentConnection> {
-  const connecting = dial.connect(AGENT_PORT);
+  const abort = new AbortController();
+
+  const connecting = dial.connect(AGENT_PORT, abort.signal);
   const timeout = Symbol('timeout');
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -49,7 +51,9 @@ export async function openAgentConnection(
     const winner = await Promise.race([connecting, expiry]);
 
     if (winner === timeout) {
-      // a stream that connects after the caller gave up has no owner
+      abort.abort();
+
+      // a stream that connected as the caller gave up has no owner
       void destroyLateStream(connecting);
       throw new Error(`agent connection timed out after ${String(timeoutMs)} ms`);
     }

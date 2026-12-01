@@ -258,6 +258,7 @@ test('#adoptVms returns the group of a VM whose imp row never committed', async 
         phase: 'running',
         hasStrays: false,
         hasLiveStrays: false,
+        isNamedByPidFile: false,
         resume: expect.toBeFunction(),
         adoptCgroup: expect.toBeFunction(),
         wake: expect.toBeFunction(),

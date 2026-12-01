@@ -10,10 +10,11 @@ const HANDSHAKE_CAP_MS = 10_000;
 // port with CONNECT, and the stream carries the guest's bytes once it answers OK.
 export function createVsockDial(paths: Readonly<Pick<VmPaths, 'vsockSocket'>>): AgentDial {
   return {
-    connect: (port) =>
+    connect: (port, signal) =>
       new Promise((resolve, reject) => {
         const vsockPath = paths.vsockSocket;
 
+        signal?.throwIfAborted();
         requireSocket(vsockPath);
 
         const socket = createConnection({ path: vsockPath });
@@ -24,6 +25,16 @@ export function createVsockDial(paths: Readonly<Pick<VmPaths, 'vsockSocket'>>): 
 
           reject(new Error('vsock handshake timed out'));
         }, HANDSHAKE_CAP_MS);
+
+        const onAbort = (): void => {
+          clearTimeout(timer);
+
+          socket.destroy();
+
+          reject(new Error('vsock handshake abandoned'));
+        };
+
+        signal?.addEventListener('abort', onAbort, { once: true });
 
         const onData = (chunk: Uint8Array): void => {
           const newline = chunk.indexOf(10);
@@ -40,6 +51,7 @@ export function createVsockDial(paths: Readonly<Pick<VmPaths, 'vsockSocket'>>): 
           socket.pause();
 
           clearTimeout(timer);
+          signal?.removeEventListener('abort', onAbort);
 
           if (!line.startsWith('OK ')) {
             socket.destroy();
@@ -69,11 +81,13 @@ export function createVsockDial(paths: Readonly<Pick<VmPaths, 'vsockSocket'>>): 
 
         socket.once('error', (error) => {
           clearTimeout(timer);
+          signal?.removeEventListener('abort', onAbort);
           reject(error);
         });
 
         socket.once('close', () => {
           clearTimeout(timer);
+          signal?.removeEventListener('abort', onAbort);
           reject(new Error('vsock closed during the handshake'));
         });
       }),

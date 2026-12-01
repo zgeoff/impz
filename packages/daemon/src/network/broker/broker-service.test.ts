@@ -29,7 +29,6 @@ import { buildMockNewAuditEntry } from '../../test-utils/platform/build-mock-new
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedSecretEnv } from '../../test-utils/platform/seed-secret-env';
 import { buildStubDial } from '../../test-utils/vm/build-stub-dial';
-import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import { createBroker } from './broker-service';
 import { resolvePublicUpstream } from './tls/resolve-public-upstream';
 
@@ -38,21 +37,23 @@ async function setupTest() {
 
   onTestFinished(() => stack.disposeAsync());
 
-  const installs: AgentDial[] = [];
+  const installs: string[] = [];
+
+  const unreachable = new Set<string>();
 
   const harness = await startTestImpd(stack, {
     env: { IMP_SUBNET: '127.0.0.0/16' },
 
-    installBundle: async (dial) => {
-      installs.push(dial);
+    installBundle: (vsockPath) => {
+      installs.push(vsockPath);
 
-      const stream = await dial.connect(1024);
-
-      stream.destroy();
+      return unreachable.has(vsockPath)
+        ? Promise.reject(new Error('ENOENT: no such file or directory'))
+        : Promise.resolve();
     },
   });
 
-  return Object.assign(harness, { stack, installs });
+  return Object.assign(harness, { stack, installs, unreachable });
 }
 
 test('it stores a secret value in an owner-only file the row names', async () => {
@@ -796,7 +797,11 @@ test('it installs the CA once per boot however many execs ask', async () => {
   await ctx.impd.broker.readExecEnv(imp, dial);
   await ctx.impd.broker.readExecEnv(imp, dial);
 
-  expect(ctx.installs).toStrictEqual([dial]);
+  const vsockPath = ctx.fake.findVsockPath(imp.id);
+
+  invariant(vsockPath !== null);
+
+  expect(ctx.installs).toStrictEqual([vsockPath]);
 });
 
 test('it gives a new boot whose install fails no broker variables, and logs why', async () => {
@@ -812,6 +817,12 @@ test('it gives a new boot whose install fails no broker variables, and logs why'
   invariant(typeof imp?.vmId === 'string');
 
   await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
+
+  const vsockPath = ctx.fake.findVsockPath(imp.id);
+
+  invariant(vsockPath !== null);
+
+  ctx.unreachable.add(vsockPath);
 
   const env = await ctx.impd.broker.readExecEnv(
     { ...imp, vmId: `${imp.vmId}-next` },
@@ -845,7 +856,11 @@ test('it installs again for the same VM ID after the imp stops', async () => {
   await ctx.client.imps.stop({ name: 'dev' });
   await ctx.impd.broker.readExecEnv(imp, dial);
 
-  expect(ctx.installs).toStrictEqual([dial, dial]);
+  const vsockPath = ctx.fake.findVsockPath(imp.id);
+
+  invariant(vsockPath !== null);
+
+  expect(ctx.installs).toStrictEqual([vsockPath, vsockPath]);
 });
 
 test('it keeps the newest audit rows of each imp', async () => {

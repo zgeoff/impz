@@ -135,3 +135,43 @@ test('it lets the vm layer import the vm paths', async () => {
 
   expect(failures).toStrictEqual([]);
 });
+
+test('it fails a read of the vm paths from the harness of @impz/testing, and names dialAgent', async () => {
+  const ctx = setupTest();
+
+  ctx.writeSource(
+    'packages/daemon/src/vm/storage/vm-paths.ts',
+    'export const buildVmPaths = (directory: string) => ({ vsockSocket: directory });\n',
+  );
+
+  ctx.writeSource(
+    'packages/testing/src/stand-in/probePaths.ts',
+    "import { buildVmPaths } from '../../../daemon/src/vm/storage/vm-paths';\n\nexport const probePaths = buildVmPaths('/data');\n",
+  );
+
+  const failures = await ctx.readFailures();
+
+  expect(failures).toContainEqual(
+    expect.stringMatching(
+      /^packages\/testing\/src\/stand-in\/probePaths\.ts: daemon-vm-paths-sealed: .*through dialAgent/v,
+    ),
+  );
+});
+
+test('it lets the stub VMM of @impz/testing import the vm paths', async () => {
+  const ctx = setupTest();
+
+  ctx.writeSource(
+    'packages/daemon/src/vm/storage/vm-paths.ts',
+    'export const buildVmPaths = (directory: string) => ({ vsockSocket: directory });\n',
+  );
+
+  ctx.writeSource(
+    'packages/testing/src/stand-in/vm/probePaths.ts',
+    "import { buildVmPaths } from '../../../../daemon/src/vm/storage/vm-paths';\n\nexport const probePaths = buildVmPaths('/data');\n",
+  );
+
+  const failures = await ctx.readFailures();
+
+  expect(failures).not.toContainEqual(expect.stringContaining('daemon-vm-paths-sealed'));
+});

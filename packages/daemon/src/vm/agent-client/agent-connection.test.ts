@@ -101,6 +101,36 @@ test('it rejects when the handshake gets no answer within the timeout', async ()
   );
 });
 
+test('it closes the socket of a handshake that gets no answer within the timeout', async () => {
+  const ctx = setupTest();
+  const closed = Promise.withResolvers<void>();
+
+  const server = createServer((socket) => {
+    socket.on('close', closed.resolve);
+
+    // a socket nobody reads never sees its peer's end
+    socket.resume();
+  });
+
+  await new Promise<void>((resolve) => {
+    server.listen(ctx.vsockPath, resolve);
+  });
+
+  onTestFinished(() => {
+    server.close();
+  });
+
+  const [opened] = await Promise.allSettled([
+    openAgentConnection(dialStubAgent(ctx.vsockPath), 50),
+    closed.promise,
+  ]);
+
+  expect(opened).toMatchObject({
+    status: 'rejected',
+    reason: new Error('agent connection timed out after 50 ms'),
+  });
+});
+
 test('it rejects with the connect error when nothing listens on the vsock socket', async () => {
   const ctx = setupTest();
 

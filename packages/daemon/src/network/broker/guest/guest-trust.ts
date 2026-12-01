@@ -76,7 +76,7 @@ export interface TrustedImp {
   readonly vmId: string | null;
 }
 
-export type InstallBundle = (dial: AgentDial, input: string) => Promise<void>;
+export type InstallBundle = (dial: AgentDial, input: string, imp: TrustedImp) => Promise<void>;
 
 type TrustOutcome =
   | { readonly installed: true }
@@ -138,7 +138,7 @@ export function createGuestTrust(input: string, install: InstallBundle): GuestTr
 
       const runInstall = async (): Promise<TrustOutcome> => {
         try {
-          await install(dial, input);
+          await install(dial, input, imp);
 
           return { installed: true };
         } catch (error) {

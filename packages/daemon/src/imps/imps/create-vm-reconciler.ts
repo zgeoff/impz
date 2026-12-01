@@ -64,6 +64,27 @@ export function createVmReconciler(
     });
   };
 
+  const resumeAdmitted = async (imp: LockedImp, vm: AdoptedVm): Promise<void> => {
+    try {
+      await context.admission.admit({
+        id: imp.id,
+        name: imp.name,
+        reserveMib: context.config.wakeReserveMib,
+        memoryMib: imp.maxMemoryMib,
+      });
+    } catch (error) {
+      getImpdLogger('imps')
+        .with({ imp: imp.name })
+        .warning('could not admit its paused VM: {error}; it stays paused', {
+          error: getErrorMessage(error),
+        });
+
+      return;
+    }
+
+    await vm.resume();
+  };
+
   const wakeOrphan = async (imp: LockedImp, paths: ImpPaths, vm: AdoptedVm): Promise<LockedImp> => {
     const handle = vm.handle;
     const loading = readLoadingMeta(paths);
@@ -197,9 +218,10 @@ export function createVmReconciler(
         return holdSurvivor(imp, vm, "impd could not stop the VMs that share this imp's socket");
       }
 
-      // a cut sleep leaves its VM paused, and only an imp that runs lets a guest run
+      // a cut sleep leaves its VM paused, and only an imp that runs lets a guest run, once
+      // admission has its RAM
       if (orphan === undefined && vm?.phase === 'paused' && imp.state === 'running') {
-        await vm.resume();
+        await resumeAdmitted(imp, vm);
       }
 
       if (imp.state === 'sleeping' && readLoadingMeta(paths) !== null) {
@@ -230,10 +252,11 @@ export function createVmReconciler(
   };
 }
 
-// A VM that an older impd started has no ID in its row, and no other running row lacks one. The
-// row takes the ID of its group record in the write that ends the startup adoption.
+// A VM that an older impd started has no ID in its row, and its pid file names it. A VM that file
+// does not name is none that the row's imp started. The row takes the ID of its group record in the
+// write that ends the startup adoption.
 function adoptLegacyVm(imp: LockedImp, adopted: AdoptedVm | undefined): LockedImp {
-  if (imp.state !== 'running' || imp.vmId !== null || adopted === undefined) {
+  if (imp.state !== 'running' || imp.vmId !== null || adopted?.isNamedByPidFile !== true) {
     return imp;
   }
 

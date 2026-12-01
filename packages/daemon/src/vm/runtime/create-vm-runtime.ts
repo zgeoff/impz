@@ -248,6 +248,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       resume: () => resumeVm(label, primary, paths),
       hasStrays: strays.length > 0,
       hasLiveStrays,
+      isNamedByPidFile: filed === primary,
       adoptCgroup: (placement) => {
         deps.cgroups.adopt(impId, primary, placement.cpu, placement.memoryMib);
       },
@@ -413,8 +414,8 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       return adopted.filter((vm) => vm !== null);
     },
     dialAgent: (handle) => ({
-      connect: async (port) => {
-        const stream = await createVsockDial(requireGroup(handle).paths).connect(port);
+      connect: async (port, signal) => {
+        const stream = await createVsockDial(requireGroup(handle).paths).connect(port, signal);
 
         return stream;
       },

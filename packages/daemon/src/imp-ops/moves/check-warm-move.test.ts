@@ -29,6 +29,7 @@ import { seedColdBootAt } from '../../test-utils/platform/seed-cold-boot-at';
 import { seedImpMemory } from '../../test-utils/platform/seed-imp-memory';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubExecReplies } from '../../test-utils/vm/build-stub-exec-replies';
+import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { readSnapshotMeta, writeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { VmIdentitySchema } from '../../vm/sleep/vm-identity';
 import { buildVmPaths } from '../../vm/storage/vm-paths';
@@ -660,7 +661,12 @@ test("it installs the target's broker CA once at the first wake after a warm mov
 });
 
 test('it keeps the broker CA install pending when the guest fails the push in the first wake after a warm move', async () => {
-  const ctx = await setupTest({ isShared: true, target: { installBundle: runBundleInstall } });
+  const ctx = await setupTest({
+    isShared: true,
+    target: {
+      installBundle: (vsockPath, input) => runBundleInstall(dialStubAgent(vsockPath), input),
+    },
+  });
 
   await createUbuntuImage(ctx.source);
 
@@ -687,7 +693,12 @@ test('it keeps the broker CA install pending when the guest fails the push in th
 });
 
 test('it pushes the broker CA in the next wake after the guest failed the push in the first wake after a warm move', async () => {
-  const ctx = await setupTest({ isShared: true, target: { installBundle: runBundleInstall } });
+  const ctx = await setupTest({
+    isShared: true,
+    target: {
+      installBundle: (vsockPath, input) => runBundleInstall(dialStubAgent(vsockPath), input),
+    },
+  });
 
   await createUbuntuImage(ctx.source);
 

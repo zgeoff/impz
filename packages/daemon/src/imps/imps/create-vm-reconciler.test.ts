@@ -1052,6 +1052,74 @@ test('it keeps the imp running, and logs why, when the VM a cut sleep left pause
   expect(imp).toMatchObject({ state: 'running', vmId: running.vmId });
 });
 
+test('it keeps the VM a cut sleep left paused, paused, when admission refuses its RAM', async () => {
+  updateEnv('IMP_RAM_BUDGET_MIB', '4096');
+  updateEnv('IMP_WAKE_RESERVE_MIB', '8192');
+
+  const ctx = await setupTest({ env: readImpEnv() });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const sleeping = ctx.fake.hold('sleep');
+
+  void ctx.client.imps.sleep({ name: 'dev' });
+
+  await sleeping.reached;
+
+  const running = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof running?.vmId === 'string');
+
+  const lines = captureImpdLogs();
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(lines).toContainEqual(
+    expect.toStartWith('WARNING impd.imps imp=dev could not admit its paused VM'),
+  );
+
+  expect(ctx.fake.readState(getStubPid(ctx.fake, running))).toBe('Paused');
+  expect(imp).toMatchObject({ state: 'running', vmId: running.vmId });
+});
+
+test('it stops the VM that the pid file of a running imp with no VM ID does not name, and leaves the row with no ID', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+  const booted = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof booted?.vmId === 'string');
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+
+  await updateImpState(ctx.db, created.id, {
+    reason: 'repaired',
+    state: 'running',
+    vmId: null,
+  });
+
+  rmSync(paths.groupFile);
+
+  // the VM that the row's imp started is gone, and another one holds its socket
+  ctx.fake.alive.delete(getStubPid(ctx.fake, booted));
+
+  const stray = ctx.fake.spawnOrphan({ paths, pidFile: false });
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({ isStrayAlive: ctx.fake.alive.has(stray), vmId: imp?.vmId }).toStrictEqual({
+    isStrayAlive: false,
+    vmId: null,
+  });
+});
+
 test('it lists an imp whose lost VM will not stop as in error, with its handle, and lists the others', async () => {
   const ctx = await setupTest();
 

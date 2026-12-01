@@ -18,7 +18,7 @@ import type { VmRunner } from '@impz/daemon/host/vm/backends/firecracker/vm-runn
 import { buildFirecrackerHandle, buildVmId } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '@impz/daemon/host/vm/imps-contract/vm-survived-error';
 import { readLoadingMeta } from '@impz/daemon/host/vm/sleep/snapshot-meta';
-import type { ImpVmPaths, VmPaths } from '@impz/daemon/host/vm/storage/vm-paths';
+import type { ImpVmPaths } from '@impz/daemon/host/vm/storage/vm-paths';
 
 export const STUB_AGENT_VERSION = '0.1.0';
 const IMPD_OWNER: VmOwner = { uid: process.getuid?.() ?? 0, cgroup: null };
@@ -78,6 +78,7 @@ export function buildStubVmm() {
 
   const vms = new Map<number, { apiSocket: string; state: InstanceState; owner: VmOwner }>();
   const pidFiles = new Map<string, number>();
+  const vsockPaths = new Map<string, string>();
   const vmIds = new Map<number, string>();
 
   const wakes: number[] = [];
@@ -185,10 +186,11 @@ export function buildStubVmm() {
 
   const setVm = (
     pid: number,
-    paths: Readonly<VmPaths>,
+    paths: Readonly<ImpVmPaths>,
     state: InstanceState,
     owner: VmOwner = IMPD_OWNER,
   ): void => {
+    vsockPaths.set(paths.impId, paths.vsockSocket);
     alive.add(pid);
     vms.set(pid, { apiSocket: paths.apiSocket, state, owner });
   };
@@ -719,6 +721,9 @@ export function buildStubVmm() {
     // the pid that a VM had, live or not
     findStartedPid: (vmId: string): number | null =>
       [...vmIds].find(([, id]) => id === vmId)?.[0] ?? null,
+
+    // where the agent of the latest VM of an imp listens
+    findVsockPath: (impId: string): string | null => vsockPaths.get(impId) ?? null,
 
     // the pid of the live VM that a handle names
     findPid: (vmId: string): number | null =>
