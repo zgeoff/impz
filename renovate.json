@@ -19,6 +19,12 @@
       "allowedVersions": "<0.42"
     },
     {
+      "description": "Look up images/base's Ubuntu on Docker Hub, though its FROM pulls from mirror.gcr.io. Only Docker Hub gives Renovate a release date, and without one minimumReleaseAge holds every update. The FROM keeps the mirror name, because Renovate writes the line from depName.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["mirror.gcr.io/library/ubuntu"],
+      "overridePackageName": "ubuntu"
+    },
+    {
       "description": "Hold the kernel-builder stage of host/Dockerfile on Ubuntu 22.04. Its gcc 11 is the compiler kernel/config-base records, its apt sources name jammy, and a new compiler changes the guest kernel's bytes. Digest updates of 22.04 still come.",
       "matchFileNames": ["host/Dockerfile"],
       "matchDepNames": ["ubuntu"],
