@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { E2E_IMAGES } from '../e2e-images';
 import { applyBootstrap } from './apply-bootstrap';
 import { BootstrapTestError } from './bootstrap-test-error';
 import { ARCHIVE_DIR } from './build-bootstrap-argv';
@@ -92,8 +93,6 @@ export async function checkDockerMove(run: BootstrapRun, target: BootstrapTarget
   });
 }
 
-const REGISTRY_IMAGE = 'docker.io/library/registry:3';
-
 async function startRegistry(run: BootstrapRun, distro: Distro): Promise<void> {
   await runInContainer(run, [
     'docker',
@@ -108,7 +107,7 @@ async function startRegistry(run: BootstrapRun, distro: Distro): Promise<void> {
     // Docker's default profile.
     '--security-opt',
     'apparmor=unconfined',
-    REGISTRY_IMAGE,
+    E2E_IMAGES.registry3,
   ]);
 
   try {
