@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { readStartTicks } from '../../../platform/process/read-stat-fields';
 import { buildFirecrackerHandle, buildVmId } from '../../imps-contract/vm-handle';
 import type { VmHandle } from '../../imps-contract/vm-handle';
@@ -45,7 +46,7 @@ export function adoptGroup(
   const handler = readHandlerState(paths, procRoot);
   const vmId = buildVmId();
 
-  groups.write(paths, {
+  const record = {
     impId: paths.impId,
     vmId,
     jailUid: vm.jailUid,
@@ -56,7 +57,14 @@ export function adoptGroup(
         ? { pid: handler.pid, startTicks: readStartTicks(handler.pid, procRoot) ?? 0 }
         : null,
     apiSocket: paths.apiSocket,
-  });
+  };
+
+  // an imp whose directory is gone still has a VM to stop, so the record stays in memory
+  if (existsSync(paths.directory)) {
+    groups.write(paths, record);
+  } else {
+    groups.hold(paths, record);
+  }
 
   return buildFirecrackerHandle(vmId);
 }

@@ -554,6 +554,37 @@ test('it kills a VM a cut wake left whose agent does not answer, so the imp boot
   expect(broken).toBeEmpty();
 });
 
+test('it keeps the snapshot, and the imp in error, when the VM of a wake with no agent will not die', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const paths = buildImpPaths(ctx.dataDir, created.id);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const pid = ctx.fake.spawnOrphan({ paths, vmId: 'v_cut' });
+
+  ctx.fake.queue('agentReady', 'fail');
+  ctx.fake.queue('stop', 'fail');
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({
+    isAlive: ctx.fake.alive.has(pid),
+    hasSnapshot: existsSync(paths.snapshotMeta),
+    imp: { state: imp?.state, pid: imp?.pid, vmId: imp?.vmId },
+  }).toStrictEqual({
+    isAlive: true,
+    hasSnapshot: true,
+    imp: { state: 'error', pid, vmId: 'v_cut' },
+  });
+});
+
 test('it kills a VM a cut wake left with another agent than the snapshot recorded', async () => {
   const ctx = await setupTest();
 

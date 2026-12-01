@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildImpPaths } from '../../storage/build-imp-paths';
@@ -142,4 +142,22 @@ test('#adoptGroup adopts no pid that no process holds', () => {
       ctx.procRoot,
     ),
   ).toBeNull();
+});
+
+test('#adoptGroup adopts a VM whose imp directory is gone, and leaves no directory behind', () => {
+  const ctx = setupTest();
+
+  ctx.spawnProcess(900_003, 5150);
+
+  rmSync(ctx.paths.directory, { recursive: true, force: true });
+
+  const index = createGroupIndex(ctx.directory);
+  const handle = adoptGroup(index, ctx.paths, { pid: 42, jailUid: 900_003 }, ctx.procRoot);
+
+  expect({
+    vmId: handle === null ? null : index.read(handle.vmId)?.vmId,
+    hasDirectory: existsSync(ctx.paths.directory),
+  }).toStrictEqual({ vmId: handle?.vmId, hasDirectory: false });
+
+  expect(handle).not.toBeNull();
 });

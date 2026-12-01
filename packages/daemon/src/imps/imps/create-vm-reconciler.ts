@@ -141,11 +141,12 @@ export function createVmReconciler(
 
       context.admission.release(imp.id);
 
-      removeSnapshot(paths);
-
+      // a VM that won't stop may still hold the disk, so the snapshot stays until it is gone
       if (!(await stopOrphan(imp.name, vm))) {
         return holdSurvivor(imp, vm, 'could not stop a VM a wake left');
       }
+
+      removeSnapshot(paths);
 
       return ops.updateState(imp, {
         reason: 'repaired',
