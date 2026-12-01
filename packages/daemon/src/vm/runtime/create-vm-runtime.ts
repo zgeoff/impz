@@ -205,7 +205,13 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     runner.watchUffdHandler(primary, paths);
 
     const state = await readStateWithin(paths);
-    const phase = await settlePhase(label, primary, paths, state);
+
+    // Two VMs on one socket: the reconciler stops both and discards the snapshot, so a paused VM
+    // stays paused and no guest runs again.
+    const phase =
+      strays.length > 0 && state === 'Paused'
+        ? 'paused'
+        : await settlePhase(label, primary, paths, state);
 
     const adopted: AdoptedVm = {
       handle,

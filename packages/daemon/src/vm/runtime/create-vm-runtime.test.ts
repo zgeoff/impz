@@ -344,6 +344,41 @@ test('#adoptVms stops the VMs of the socket that the record does not name', asyn
   }).toStrictEqual({ adopted: [{ pid: 10, hasStrays: true }], stopped: [20] });
 });
 
+test('#adoptVms does not resume a paused VM that shares its socket with another', async () => {
+  const resumed: number[] = [];
+
+  const ctx = setupTest({
+    runner: (findPaths, ownedByImpd) => ({
+      listVms: () => [
+        { pid: 10, apiSocket: findPaths('dev').apiSocket, owner: ownedByImpd },
+        { pid: 20, apiSocket: findPaths('dev').apiSocket, owner: ownedByImpd },
+      ],
+      adoptVm: () => buildFirecrackerHandle('v_one'),
+      readVmState: () => Promise.resolve('Paused'),
+      stopVm: (pid) => (pid === 20 ? Promise.reject(new Error('stop failed')) : Promise.resolve()),
+      resumeVm: (pid) => {
+        resumed.push(pid);
+
+        return Promise.resolve();
+      },
+    }),
+  });
+
+  ctx.writeGroup('dev', 'v_one', 10, null);
+
+  const vms = await ctx.runtime.adoptVms();
+
+  expect({
+    phases: vms.map((vm) => vm.phase),
+    hasStrays: vms.map((vm) => vm.hasStrays),
+    resumed,
+  }).toStrictEqual({
+    phases: ['paused'],
+    hasStrays: [true],
+    resumed: [],
+  });
+});
+
 test('#adoptVms removes the jail of an imp that has no row, though its directory remains', async () => {
   const swept: (readonly string[])[] = [];
 
