@@ -73,7 +73,7 @@ for tool in docker git curl; do
   in_image "$tool --version > /dev/null" || fail "$tool --version fails"
 done
 
-# Check for the httpd applet, because an image built FROM this base can run `busybox httpd`
+# Check for the httpd applet: a user who builds FROM this base serves HTTP with `busybox httpd`
 in_image 'busybox --list | grep -qx httpd' || fail "busybox has no httpd applet"
 
 if ! agents=$(in_image 'find / -xdev -name "imp-agent*"'); then
