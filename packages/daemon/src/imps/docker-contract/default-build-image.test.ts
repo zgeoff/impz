@@ -14,6 +14,20 @@ test.each(['images/examples/coder/Dockerfile', 'images/examples/hello/Dockerfile
   async (dockerfile) => {
     const text = await readFile(join(import.meta.dir, '../../../../..', dockerfile), 'utf8');
 
-    expect(text).toContain(`FROM ${DEFAULT_BUILD_IMAGE}\n`);
+    const fromLines = text.split('\n').filter((line) => line.startsWith('FROM '));
+
+    expect(fromLines).toStrictEqual([`FROM ${DEFAULT_BUILD_IMAGE}`]);
   },
 );
+
+test('it documents the default build image in the configuration guide', async () => {
+  const text = await readFile(
+    join(import.meta.dir, '../../../../..', 'docs/guides/configuration.md'),
+    'utf8',
+  );
+
+  const row = text.split('\n').find((line) => line.startsWith('| `IMP_BUILD_IMAGE`'));
+  const [nameAndTag] = DEFAULT_BUILD_IMAGE.split('@');
+
+  expect(row).toContain(`\`${nameAndTag}@sha256:…\``);
+});
