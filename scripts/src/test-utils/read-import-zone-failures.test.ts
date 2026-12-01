@@ -63,6 +63,21 @@ test('it fails an import of the firecracker backend from the surface layer', asy
   ]);
 });
 
+test('it fails an import of the firecracker backend from a top-level daemon file other than main', async () => {
+  const ctx = setupTest();
+
+  ctx.writeSource(
+    'packages/daemon/src/probeConfig.ts',
+    "import { vmRunner } from './vm/backends/firecracker/vm-runner';\n\nexport const probeConfig = vmRunner;\n",
+  );
+
+  const failures = await ctx.readFailures();
+
+  expect(failures).toStrictEqual([
+    expect.stringMatching(/^packages\/daemon\/src\/probeConfig\.ts: daemon-vm-backends-sealed/v),
+  ]);
+});
+
 test('it lets the composition root and the vm runtime import the firecracker backend', async () => {
   const ctx = setupTest();
 

@@ -27,7 +27,7 @@ import {
 } from './network/tailnet-names/tailnet-names-config';
 import { readHostGuestArch } from './platform/arch/read-host-guest-arch';
 import type { SurfaceConfig } from './surface/surface-config';
-import { MAX_GROWTH_FACTOR } from './vm/backends/firecracker/resolve-max-memory-mib';
+import { MAX_GROWTH_FACTOR } from './vm/runtime';
 import type { KsmConfig, PriorityRam } from './vm/vm-config';
 
 const PortSchema = z.coerce.number().pipe(z.int().min(1).max(65_535));

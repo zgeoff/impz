@@ -5,5 +5,10 @@ export { TemplateRestoreError } from '../backends/firecracker/create-template-vm
 export type { JailUser } from '../backends/firecracker/create-jails';
 export type { HugePages } from '../backends/firecracker/firecracker-client';
 export { dropTouchedBlocks, keepTouchedBlocks } from '../backends/firecracker/keep-touched-blocks';
-export { resolveMaxMemoryMib } from '../backends/firecracker/resolve-max-memory-mib';
+
+export {
+  MAX_GROWTH_FACTOR,
+  resolveMaxMemoryMib,
+} from '../backends/firecracker/resolve-max-memory-mib';
+
 export type { UffdStats } from '../backends/firecracker/start-uffd-handler';

@@ -450,7 +450,7 @@
               "**/{test-utils,smoke,mocks}/**",
               "**/test-setup.ts",
               "packages/daemon/src/vm/**",
-              "packages/daemon/src/*.ts",
+              "packages/daemon/src/main.ts",
               "packages/daemon/src/impd/**"
             ],
             "to": ["daemon-vm-backends"],
