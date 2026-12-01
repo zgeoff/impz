@@ -36,7 +36,7 @@ test('it runs and builds images with docker inside an imp', async () => {
     timeoutMs: 90_000,
   });
 
-  const hello = await runInImp(name, 'docker', 'run', '--rm', 'hello-world');
+  const hello = await runInImp(name, 'docker', 'run', '--rm', E2E_IMAGES.helloWorld);
 
   const built = await runShellInImp(
     name,

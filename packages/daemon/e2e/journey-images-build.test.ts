@@ -278,9 +278,16 @@ test('it still extracts a local ADD of a tar, and builds COPY --from a stage and
     'image',
     'inspect',
     '--format',
-    '{{index .RepoDigests 0}}',
+    '{{range .RepoDigests}}{{println .}}{{end}}',
     E2E_IMAGES.busybox,
   ]);
+
+  // The host's store can list a Docker Hub digest reference beside the mirror's, so pick the mirror's.
+  const mirrorDigest = inspected
+    .split('\n')
+    .find((line) => line.startsWith(`${E2E_IMAGES.busybox.split(':')[0]}@`));
+
+  expect(mirrorDigest).toBeDefined();
 
   const directory = await writeBuildContext(
     ctx.buildRoot,
@@ -291,7 +298,7 @@ test('it still extracts a local ADD of a tar, and builds COPY --from a stage and
       `FROM ${E2E_IMAGES.busybox}`,
       'ADD files.tar /extracted/',
       'COPY --from=build /staged /staged',
-      `COPY --from=${inspected.trim()} /bin/busybox /copied-busybox`,
+      `COPY --from=${mirrorDigest} /bin/busybox /copied-busybox`,
       `RUN --mount=type=bind,from=${E2E_IMAGES.busybox},target=/m test -x /m/bin/busybox`,
     ].join('\n'),
   );
