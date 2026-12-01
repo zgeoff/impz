@@ -106,8 +106,8 @@ GET /version        → {"helper":"7.13.0","macos":"15.2 (24C101)"}
 ### Memory files
 
 - Apple encrypts each save file with a key tied to the Mac that wrote it, and a restore on another
-  Mac fails. A `vz` memory artifact restores only on the Mac that wrote it, so a move between Macs
-  carries the disk, and the guest boots fresh.
+  Mac fails. impd restores a `vz` memory artifact only on the Mac that wrote it, so a move between
+  Macs carries the disk, and the guest boots fresh.
 - The `vz` backend's `MemoryIdentity.hostBuild` holds the macOS build and the Mac's hardware UUID,
   so `findIncompatibility` reports a save from another Mac or another macOS build as `incompatible`.
 
@@ -121,9 +121,8 @@ GET /version        → {"helper":"7.13.0","macos":"15.2 (24C101)"}
 ## Builder decides
 
 - The helper's Go package layout and its error bodies.
-- How the helper sets `VZNetworkDevice.attachment` and keeps the vsock rules, which Code-Hex/vz
-  v3.8.0 doesn't: patches upstream, or calls to the framework of its own, as the spike makes for the
-  NIC.
+- How the helper sets `VZNetworkDevice.attachment` and keeps the vsock rules that Code-Hex/vz v3.8.0
+  breaks: a patch upstream, or its own calls to the framework, as the spike makes for the NIC.
 - How the backend's TypeScript client is shared with Firecracker's.
 
 ## Open questions
