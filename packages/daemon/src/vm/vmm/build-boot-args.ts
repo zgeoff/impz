@@ -1,3 +1,4 @@
+import type { GuestArch } from '@impz/api';
 import { GATEWAY_IP6 } from '../../host-net/net/derive-guest-ip6';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import type { ImpPaths } from '../storage/build-imp-paths';
@@ -5,9 +6,10 @@ import type { ImpCgroup } from './cpu-cgroups';
 import type { JailUser } from './create-jails';
 import type { HugePages } from './firecracker-client';
 import { ONLINE_MOVABLE_ARG, getRegionMib } from './resolve-max-memory-mib';
-import { BASE_BOOT_ARGS } from './setup-vm';
+import { pickBaseBootArgs } from './setup-vm';
 
 export interface VmPlan {
+  readonly arch: GuestArch;
   readonly firecrackerBin: string;
   readonly kernelPath: string;
   readonly systemDrivePath: string;
@@ -29,7 +31,7 @@ export interface VmPlan {
 
 export function buildBootArgs(plan: Readonly<VmPlan>): string {
   return [
-    ...BASE_BOOT_ARGS,
+    ...pickBaseBootArgs(plan.arch),
     `imp.id=${plan.impId}`,
     `imp.hostname=${plan.hostname}`,
     `imp.ip=${plan.address.guestIp}/${String(plan.address.prefixLength)}`,

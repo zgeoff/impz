@@ -85,6 +85,7 @@ test('#runImageAdd makes a template from an imp through the stream of a current 
     source: 'imp',
     createdAt: expect.toBeValidDate(),
     sizeBytes: expect.any(Number),
+    arch: expect.toBeOneOf(['x86_64', 'arm64']),
     pinned: false,
     aliases: [],
   });
@@ -117,6 +118,7 @@ test('#runOnHostBuild builds an image from a directory on the impd host through 
     source: 'oci',
     createdAt: expect.toBeValidDate(),
     sizeBytes: expect.any(Number),
+    arch: expect.toBeOneOf(['x86_64', 'arm64']),
     pinned: false,
     aliases: [],
   });
@@ -171,6 +173,7 @@ test('#runImageAdd adds through the call that answers at the end on an impd from
     source: 'imp',
     createdAt: expect.toBeValidDate(),
     sizeBytes: expect.any(Number),
+    arch: expect.toBeOneOf(['x86_64', 'arm64']),
     pinned: false,
     aliases: [],
   });
@@ -207,6 +210,7 @@ test('#runOnHostBuild builds through the call that answers at the end on an impd
     source: 'oci',
     createdAt: expect.toBeValidDate(),
     sizeBytes: expect.any(Number),
+    arch: expect.toBeOneOf(['x86_64', 'arm64']),
     pinned: false,
     aliases: [],
   });

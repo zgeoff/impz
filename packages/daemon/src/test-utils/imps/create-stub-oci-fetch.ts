@@ -7,6 +7,7 @@ type StubOciFetchAnswer = 'ok' | 'hang' | { readonly stderr: string };
 interface StubOciImage {
   readonly ref: string;
   readonly digest: string;
+  readonly architecture?: string;
   readonly config?: Readonly<Record<string, unknown>>;
   readonly exportTar?: Uint8Array;
   readonly fetch?: StubOciFetchAnswer;
@@ -33,7 +34,11 @@ export function createStubOciFetch(options: Readonly<StubOciFetchOptions>) {
 
     writeFileSync(
       config,
-      `${JSON.stringify({ digest: image.digest, config: image.config ?? {} })}\n`,
+      `${JSON.stringify({
+        digest: image.digest,
+        ...(image.architecture !== undefined && { architecture: image.architecture }),
+        config: image.config ?? {},
+      })}\n`,
     );
 
     arms.push(buildConfigArm(`config ${image.ref}`, config, image.fetch ?? 'ok', state));

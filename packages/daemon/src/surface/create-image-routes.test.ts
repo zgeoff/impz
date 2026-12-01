@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -31,6 +32,7 @@ test('#images.alias returns the image with its aliases', async () => {
     source: 'oci',
     createdAt: created.createdAt,
     sizeBytes: created.sizeBytes,
+    arch: created.arch,
     pinned: false,
     aliases: ['agent', 'stable'],
   });
@@ -54,6 +56,7 @@ test('#images.list returns the aliases of each image', async () => {
       source: 'oci',
       createdAt: first.createdAt,
       sizeBytes: first.sizeBytes,
+      arch: first.arch,
       pinned: false,
       aliases: ['agent'],
     },
@@ -65,6 +68,7 @@ test('#images.list returns the aliases of each image', async () => {
       source: 'oci',
       createdAt: second.createdAt,
       sizeBytes: second.sizeBytes,
+      arch: second.arch,
       pinned: false,
       aliases: [],
     },
@@ -85,6 +89,7 @@ test('#images.pin returns the aliases of the image it pins', async () => {
     ref: created.ref,
     digest: created.digest,
     source: 'oci',
+    arch: created.arch,
     createdAt: created.createdAt,
     sizeBytes: created.sizeBytes,
     pinned: true,
@@ -110,6 +115,7 @@ test('#images.add of a template again returns the aliases of the image it replac
     source: 'imp',
     createdAt: expect.toBeValidDate(),
     sizeBytes: expect.toBeNumber(),
+    arch: readHostGuestArch(),
     pinned: false,
     aliases: ['agent'],
   });

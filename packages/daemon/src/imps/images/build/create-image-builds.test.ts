@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync, readFileSync, readdirSync, symlinkSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -8,6 +7,8 @@ import { buildStubAnswerQueue } from '@impz/shared/test-utils/build-stub-answer-
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../../../config';
+// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
+import { readHostGuestArch } from '../../../platform/arch/read-host-guest-arch';
 import {
   createImage,
   listImages,
@@ -163,6 +164,7 @@ test('it pins, builds and exports in its builder, with no host engine call', asy
     sourceImp: null,
     sizeBytes: expect.toBeNumber(),
     createdAt: expect.toBeValidDate(),
+    arch: readHostGuestArch(),
     isPinned: false,
   });
 

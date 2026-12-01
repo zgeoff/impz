@@ -24,9 +24,11 @@ import {
 import { createImp } from './create-imp.ts';
 import { createServiceClient } from './create-service-client.ts';
 import { featurePaths, ignoredPaths, sharedPaths } from './feature-paths.ts';
+import { listImages } from './list-images.ts';
 import { listImps } from './list-imps.ts';
 import { makeLaunchCommand } from './make-launch-command.ts';
 import { parseProdEndpoints } from './parse-prod-endpoints.ts';
+import { readGuestArch } from './read-guest-arch.ts';
 import { readImpEvents } from './read-imp-events.ts';
 import { removeImp } from './remove-imp.ts';
 import { parseRunEndpoints } from './run-endpoints.ts';
@@ -40,6 +42,9 @@ const noInput = z.strictObject({});
 const impData = z.strictObject({ name: z.string(), state: z.string() });
 const removedData = z.strictObject({ removed: z.string(), existed: z.boolean() });
 const impsData = z.strictObject({ imps: z.array(impData) });
+const imageData = z.strictObject({ name: z.string(), arch: z.string() });
+const imagesData = z.strictObject({ images: z.array(imageData) });
+const guestArchData = z.strictObject({ guestArch: z.string().nullable() });
 
 const commandData = z.strictObject({
   exitCode: z.number().int().nullable(),
@@ -152,6 +157,22 @@ export function createVerifyRegistry(): Wringer {
       args: noInput,
       data: impsData,
       run: makeLaunchCommand((_args, ctx) => listImps(ctx.endpoints)),
+    })
+    .command({
+      path: ['images', 'list'],
+      summary: 'List every image with its architecture, as an operator with the root token',
+      effect: 'read',
+      args: noInput,
+      data: imagesData,
+      run: makeLaunchCommand((_args, ctx) => listImages(ctx.endpoints)),
+    })
+    .command({
+      path: ['system', 'guest-arch'],
+      summary: 'Read the architecture of the guests the host boots, from the system info',
+      effect: 'read',
+      args: noInput,
+      data: guestArchData,
+      run: makeLaunchCommand((_args, ctx) => readGuestArch(ctx.endpoints)),
     })
     .command({
       path: ['imp-events'],

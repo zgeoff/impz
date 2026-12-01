@@ -378,6 +378,7 @@ test('#startVm returns the steps the guest reports for its boot', async () => {
   const starting = createVmRunner(buildStubJails({ argv }).jails, {
     readFile: readFileSync,
   }).startVm({
+    arch: 'x86_64',
     firecrackerBin: 'firecracker',
     kernelPath: '/data/system/vmlinux',
     systemDrivePath: '/data/system/drives/system.squashfs',
@@ -458,6 +459,7 @@ test('#startVm fails a boot whose Firecracker API refuses every call, and leaves
   });
 
   const starting = runner.startVm({
+    arch: 'x86_64',
     firecrackerBin: 'firecracker',
     kernelPath: '/data/system/vmlinux',
     systemDrivePath: '/data/system/drives/system.squashfs',

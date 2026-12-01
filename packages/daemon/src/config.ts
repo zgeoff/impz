@@ -25,6 +25,7 @@ import {
   TailnetNamesEnvSchema,
   parseTailnetNamesConfig,
 } from './network/tailnet-names/tailnet-names-config';
+import { readHostGuestArch } from './platform/arch/read-host-guest-arch';
 import type { SurfaceConfig } from './surface/surface-config';
 import type { KsmConfig, PriorityRam } from './vm/vm-config';
 import { MAX_GROWTH_FACTOR } from './vm/vmm/resolve-max-memory-mib';
@@ -394,6 +395,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
     dns: parsed.IMP_DNS,
     subnet,
     ipv6: parseIpv6Setting(parsed.IMP_SUBNET6),
+    guestArch: readHostGuestArch(),
     firecrackerBin: parsed.IMP_FIRECRACKER_BIN,
     jailerBin: parsed.IMP_JAILER === 'true' ? parsed.IMP_JAILER_BIN : null,
     jailDir: join(parsed.IMP_DATA_DIR, 'jail'),

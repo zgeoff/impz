@@ -74,6 +74,7 @@ async function readSystemInfo(deps: RouterDeps): Promise<SystemInfo> {
     sessionCount: imps.reduce((sum, imp) => sum + (deps.imps.countSessions(imp) ?? 0), 0),
     bootStatus: countBootStatuses(imps, deps.imps.readBootStatus),
     firecrackerVersion: deps.firecrackerVersion,
+    guestArch: deps.config.guestArch,
     guestKernel: deps.systemFiles.guestKernel,
     systemDrive: deps.systemFiles.systemDrive,
     guest: GUEST_INFO,

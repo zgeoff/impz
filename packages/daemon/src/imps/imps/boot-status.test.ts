@@ -29,6 +29,7 @@ test('#readBootStatus says a sleeping imp with no snapshot boots cold', () => {
   const ctx = setupTest();
 
   const status = readBootStatus({ state: 'sleeping' }, ctx.paths, {
+    arch: 'x86_64',
     firecrackerVersion: 'v1.17.0',
     snapshotVersion: 'v12.0.0',
     hostKernel: '6.1.0',
@@ -55,6 +56,7 @@ test('#readBootStatus says a sleeping imp boots cold on a newer firecracker, and
   });
 
   const status = readBootStatus({ state: 'sleeping' }, ctx.paths, {
+    arch: 'x86_64',
     firecrackerVersion: 'v1.17.0',
     snapshotVersion: 'v12.0.0',
     hostKernel: '6.1.0',
@@ -85,6 +87,7 @@ test('#readBootStatus lists the parts a sleeping imp whose snapshot still loads 
   });
 
   const status = readBootStatus({ state: 'sleeping' }, ctx.paths, {
+    arch: 'x86_64',
     firecrackerVersion: 'v1.17.0',
     snapshotVersion: 'v12.0.0',
     hostKernel: '6.1.0',
@@ -113,6 +116,7 @@ test('#readBootStatus says nothing of a sleeping imp whose snapshot matches the 
   });
 
   const status = readBootStatus({ state: 'sleeping' }, ctx.paths, {
+    arch: 'x86_64',
     firecrackerVersion: 'v1.17.0',
     snapshotVersion: 'v12.0.0',
     hostKernel: '6.1.0',
@@ -130,6 +134,7 @@ test('#readBootStatus says a running imp booted without a recorded identity is o
   const ctx = setupTest();
 
   const status = readBootStatus({ state: 'running' }, ctx.paths, {
+    arch: 'x86_64',
     firecrackerVersion: 'v1.17.0',
     snapshotVersion: 'v12.0.0',
     hostKernel: '6.1.0',
@@ -147,6 +152,7 @@ test('#readBootStatus keeps the reason a running imp last booted cold', () => {
   const ctx = setupTest();
 
   writeVmIdentity(ctx.paths, {
+    arch: 'x86_64',
     firecrackerVersion: 'v1.17.0',
     snapshotVersion: 'v12.0.0',
     hostKernel: '6.1.0',
@@ -158,6 +164,7 @@ test('#readBootStatus keeps the reason a running imp last booted cold', () => {
   });
 
   const status = readBootStatus({ state: 'running' }, ctx.paths, {
+    arch: 'x86_64',
     firecrackerVersion: 'v1.17.0',
     snapshotVersion: 'v12.0.0',
     hostKernel: '6.1.0',
@@ -175,6 +182,7 @@ test('#readBootStatus lists the parts a running imp booted before the host had t
   const ctx = setupTest();
 
   writeVmIdentity(ctx.paths, {
+    arch: 'x86_64',
     firecrackerVersion: 'v1.16.0',
     snapshotVersion: 'v12.0.0',
     hostKernel: '6.1.0',
@@ -186,6 +194,7 @@ test('#readBootStatus lists the parts a running imp booted before the host had t
   });
 
   const status = readBootStatus({ state: 'running' }, ctx.paths, {
+    arch: 'x86_64',
     firecrackerVersion: 'v1.17.0',
     snapshotVersion: 'v12.0.0',
     hostKernel: '6.1.0',
@@ -203,6 +212,7 @@ test('#readBootStatus says a running imp booted without the host IPv6 prefix is 
   const ctx = setupTest();
 
   writeVmIdentity(ctx.paths, {
+    arch: 'x86_64',
     firecrackerVersion: 'v1.17.0',
     snapshotVersion: 'v12.0.0',
     hostKernel: '6.1.0',
@@ -215,6 +225,7 @@ test('#readBootStatus says a running imp booted without the host IPv6 prefix is 
   });
 
   const status = readBootStatus({ state: 'running' }, ctx.paths, {
+    arch: 'x86_64',
     firecrackerVersion: 'v1.17.0',
     snapshotVersion: 'v12.0.0',
     hostKernel: '6.1.0',
@@ -242,6 +253,7 @@ test('#readBootStatus says nothing of a stopped imp, even with a snapshot on dis
   });
 
   const status = readBootStatus({ state: 'stopped' }, ctx.paths, {
+    arch: 'x86_64',
     firecrackerVersion: 'v1.17.0',
     snapshotVersion: 'v12.0.0',
     hostKernel: '6.1.0',

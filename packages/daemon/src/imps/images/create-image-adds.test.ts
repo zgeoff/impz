@@ -127,6 +127,7 @@ test('it adds an image through a builder for one platform, with no host engine c
     sourceImp: null,
     sizeBytes: expect.toBeNumber(),
     createdAt: expect.toBeValidDate(),
+    arch: config.guestArch,
     isPinned: false,
   });
 
@@ -885,6 +886,7 @@ test('it adds an image whose name matches IMP_PRIORITY_IMPS from the RAM kept fo
     sourceImp: null,
     sizeBytes: expect.toBeNumber(),
     createdAt: expect.toBeValidDate(),
+    arch: config.guestArch,
     isPinned: false,
   });
 });

@@ -168,6 +168,50 @@ test('#ensureBuilderImage leaves no work directory behind when the export fails'
   expect(readdirSync(join(ctx.dataDir, 'images'))).toStrictEqual([]);
 });
 
+test('#ensureBuilderImage records the architecture of the platform manifest it pulled', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({ IMP_DATA_DIR: ctx.dataDir });
+
+  const ociFetch = createStubOciFetch({
+    directory: ctx.dataDir,
+    images: [
+      {
+        ref: config.build.image,
+        digest: `sha256:${'d'.repeat(64)}`,
+        architecture: 'arm64',
+        exportTar: createFilesTar(ctx.dataDir, { dockerd: 'builder\n' }),
+      },
+    ],
+  });
+
+  updateEnv('PATH', ociFetch.path);
+  mkdirSync(join(ctx.dataDir, 'images'));
+
+  const images = createImageService({
+    runCommand,
+    startTar: startTarProcess,
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    config,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: createStorageGate(),
+    diskBudget: ctx.diskBudget,
+    readBuilders: () => null,
+  });
+
+  await images.ensureBuilderImage();
+
+  const builder = await readImageByName(ctx.db, BUILDER_IMAGE);
+
+  expect(builder).toMatchObject({
+    digest: `sha256:${'d'.repeat(64)}`,
+    arch: 'arm64',
+  });
+});
+
 test('#ensureBuilderImage fails with the error of the given export runner and publishes nothing', async () => {
   const ctx = await setupTest();
 

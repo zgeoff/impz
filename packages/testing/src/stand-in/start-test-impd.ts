@@ -2,7 +2,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
-import type { ImpContract } from '@impz/api';
+import type { GuestArch, ImpContract } from '@impz/api';
 import { loadConfig } from '@impz/daemon/host/config';
 import type { Config } from '@impz/daemon/host/config';
 import type { Ipv6Plan } from '@impz/daemon/host/host-net/net/ipv6-plan';
@@ -260,6 +260,7 @@ export async function startTestImpd(
       rootToken: options.rootToken ?? TEST_TOKEN,
       storage,
       systemFiles: {
+        arch: identity.arch,
         kernelPath: `${dataDir}/system/vmlinux`,
         systemDrivePath: identity.systemDrivePath,
         info: TEST_SYSTEM_FILES,
@@ -471,10 +472,17 @@ export async function startTestImpd(
     }),
   );
 
-  const createTestImage = async (name: string): Promise<ImageRecord> => {
+  // the host's own architecture unless the test names another
+  const createTestImage = async (name: string, arch?: GuestArch): Promise<ImageRecord> => {
     await Bun.write(`${dataDir}/images/${name}/rootfs.ext4`, 'rootfs');
 
-    return createImage(db, { name, ref: `${name}:latest`, digest: `sha256:${name}`, sizeBytes: 6 });
+    return createImage(db, {
+      name,
+      ref: `${name}:latest`,
+      digest: `sha256:${name}`,
+      sizeBytes: 6,
+      ...(arch !== undefined && { arch }),
+    });
   };
 
   return {
@@ -585,6 +593,7 @@ export type TestImpd = Awaited<ReturnType<typeof startTestImpd>>;
 
 function buildTestIdentity(dataDir: string, drive: string): HostIdentity {
   return {
+    arch: 'x86_64',
     firecrackerVersion: 'v1.17.0',
     snapshotVersion: 'v12.0.0',
     hostKernel: 'test',

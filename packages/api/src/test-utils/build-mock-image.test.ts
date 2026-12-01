@@ -14,6 +14,7 @@ test('it builds a default image', () => {
     source: 'oci',
     createdAt: expect.toBeBefore(new Date('2026-01-01T00:00:00.000Z')),
     sizeBytes: expect.any(Number),
+    arch: 'x86_64',
     pinned: false,
     aliases: [],
   });
@@ -33,6 +34,7 @@ test('it applies overrides on top of the defaults', () => {
     source: 'imp',
     createdAt: expect.toBeValidDate(),
     sizeBytes: 6,
+    arch: 'x86_64',
     pinned: false,
     aliases: [],
   });

@@ -177,8 +177,9 @@ test.each([
 test('#buildSnapshotIdentity records the identity a VM booted with, without its boot reason', () => {
   const host = buildMockHostIdentity();
   const vm = { ...host, agentVersion: '0.1.0', bootReason: 'wake failed' };
+  const { arch: _, ...snapshotHost } = host;
 
-  expect(buildSnapshotIdentity(vm, host)).toStrictEqual({ ...host, agentVersion: '0.1.0' });
+  expect(buildSnapshotIdentity(vm, host)).toStrictEqual({ ...snapshotHost, agentVersion: '0.1.0' });
 });
 
 test('#buildSnapshotIdentity records for a VM with no identity one that boots cold', () => {

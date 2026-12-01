@@ -28,7 +28,7 @@ import type { CpuCgroups } from '../vmm/cpu-cgroups';
 import type { JailUser } from '../vmm/create-jails';
 import type { TemplateBuildPlan, TemplateFault } from '../vmm/create-template-vm';
 import type { HugePages } from '../vmm/firecracker-client';
-import { TEMPLATE_BOOT_ARGS, buildTemplateKey } from './build-template-key';
+import { buildTemplateBootArgs, buildTemplateKey } from './build-template-key';
 import type { TemplateShape } from './build-template-key';
 import { pickRestoreFailureOutcome } from './pick-restore-failure-outcome';
 import { createTemplateLocks } from './template-locks';
@@ -292,7 +292,7 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
         firecrackerBin: deps.firecrackerBin,
         kernelPath: deps.kernelPath,
         systemDrivePath: deps.identity.systemDrivePath,
-        bootArgs: TEMPLATE_BOOT_ARGS,
+        bootArgs: buildTemplateBootArgs(deps.identity.arch),
         vcpus: shape.vcpus,
         memoryMib: shape.memoryMib,
         hugePages: shape.hugePages ?? 'None',

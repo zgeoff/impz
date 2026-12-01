@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import type { EgressPolicy, Imp, ImpKind } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { requireGuestArch } from '../../platform/arch/require-guest-arch';
 import { listCheckpoints } from '../../platform/db/create-checkpoint';
 import type { ImageRecord } from '../../platform/db/create-image';
 import {
@@ -160,6 +161,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
       const image = input.image;
 
       requireFreeName(context.config.https, input.name);
+      requireGuestArch(`image ${image.name}`, image.arch, context.config.guestArch);
 
       if (input.policy !== undefined) {
         context.egress.requirePolicy(input.policy);

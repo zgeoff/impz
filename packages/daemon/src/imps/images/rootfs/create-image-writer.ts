@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { GuestArch } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
-import type { ImageRecord } from '../../../platform/db/create-image';
+import type { ImageRecord, NewImage } from '../../../platform/db/create-image';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { buildConflictError } from '../../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
@@ -21,6 +22,7 @@ import type { GuestExec } from '../builders/guest-exec';
 import { buildImageRuntimeConfig } from '../derive-image-name';
 import { readHeldImage } from '../read-held-image';
 import { writeImageRow } from '../write-image-row';
+import { pickOCIGuestArch } from './pick-oci-guest-arch';
 import { planRootfs } from './plan-rootfs';
 import { readOciConfig } from './read-oci-config';
 import { removeUnusedRootfs } from './remove-unused-rootfs';
@@ -84,6 +86,7 @@ export interface ImageWriterDeps {
 interface GuestRootfs {
   readonly root: string;
   readonly digest: string;
+  readonly arch: GuestArch;
   readonly config: unknown;
   readonly imageName: string;
   readonly ref: string;
@@ -152,7 +155,7 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
     imageName: string,
     ref: string,
     digest: string,
-    sizeBytes: number,
+    stored: Readonly<Pick<NewImage, 'sizeBytes' | 'arch'>>,
   ): Promise<ImageRecord> => {
     const at = deps.clock.now();
 
@@ -167,7 +170,7 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
     const written = await writeImageRow(
       deps.db,
       existing,
-      { name: imageName, ref, digest, sizeBytes },
+      { name: imageName, ref, digest, ...stored },
       at,
     );
 
@@ -262,7 +265,10 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
 
       guest.signal.throwIfAborted();
 
-      return await writeDockerImageRow(guest.imageName, guest.ref, digest, sizeBytes);
+      return await writeDockerImageRow(guest.imageName, guest.ref, digest, {
+        sizeBytes,
+        arch: guest.arch,
+      });
     } finally {
       await releasePublisher(digest, guest.imageName);
     }
@@ -296,6 +302,9 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
           return await writeGuestRootfsAndRow({
             root,
             digest: exported.digest,
+
+            // the builder boots on the host's own architecture
+            arch: deps.config.guestArch,
             config: exported.config,
             imageName,
             ref,
@@ -342,6 +351,7 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
           return await writeGuestRootfsAndRow({
             root,
             digest: image.digest,
+            arch: pickOCIGuestArch(image.architecture) ?? deps.config.guestArch,
             config: image.config,
             imageName,
             ref,

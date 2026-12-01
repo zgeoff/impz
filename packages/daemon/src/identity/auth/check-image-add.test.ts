@@ -54,6 +54,7 @@ test('it lets a tansy-* token add tansy-x from a pinned ref under its prefix', a
     source: 'oci',
     createdAt: expect.toBeValidDate(),
     sizeBytes: expect.any(Number),
+    arch: expect.toBeOneOf(['x86_64', 'arm64']),
     pinned: false,
     aliases: [],
   });

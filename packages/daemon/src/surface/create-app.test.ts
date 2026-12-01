@@ -97,6 +97,7 @@ test('it serves system.info from config and the database', async () => {
     sessionCount: 0,
     bootStatus: { coldBoots: 0, outdated: { firecracker: 0, kernel: 0, agent: 0 } },
     firecrackerVersion: 'v1.17.0',
+    guestArch: expect.toBeOneOf(['x86_64', 'arm64']),
     guestKernel: { version: '6.1.188', sha256: 'a'.repeat(64) },
     systemDrive: { sha256: 'b'.repeat(64) },
     guest: { scratchDir: '/tmp', isClearedOnBoot: false },

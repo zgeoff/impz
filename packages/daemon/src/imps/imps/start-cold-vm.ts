@@ -133,6 +133,7 @@ export async function startColdVm(
   await diskBytes;
 
   const vm = await context.vms.startVm({
+    arch: context.identity.arch,
     firecrackerBin: context.config.firecrackerBin,
     kernelPath: context.config.kernelPath,
     systemDrivePath: context.identity.systemDrivePath,

@@ -127,6 +127,7 @@ test('it uploads a Blob as the build context and answers the image', async () =>
     source: 'oci',
     createdAt: expect.toBeDate(),
     sizeBytes: expect.toBeNumber(),
+    arch: 'x86_64',
     pinned: false,
     aliases: [],
   });
@@ -167,6 +168,7 @@ test('it answers the image with the aliases that point at it', async () => {
     source: 'oci',
     createdAt: expect.toBeDate(),
     sizeBytes: expect.toBeNumber(),
+    arch: 'x86_64',
     pinned: false,
     aliases: ['agent'],
   });
@@ -203,6 +205,7 @@ test('it uploads bytes as the build context', async () => {
     source: 'oci',
     createdAt: expect.toBeDate(),
     sizeBytes: expect.toBeNumber(),
+    arch: 'x86_64',
     pinned: false,
     aliases: [],
   });
@@ -241,6 +244,7 @@ test('it uploads a stream as the build context', async () => {
     source: 'oci',
     createdAt: expect.toBeDate(),
     sizeBytes: expect.toBeNumber(),
+    arch: 'x86_64',
     pinned: false,
     aliases: [],
   });
@@ -331,6 +335,7 @@ test('it sends the size of a stream as its Content-Length, which impd builds to'
     source: 'oci',
     createdAt: expect.toBeDate(),
     sizeBytes: expect.toBeNumber(),
+    arch: 'x86_64',
     pinned: false,
     aliases: [],
   });
@@ -536,6 +541,7 @@ test('it reports each progress event as it arrives, before the image', async () 
     source: 'oci',
     createdAt: expect.toBeDate(),
     sizeBytes: expect.toBeNumber(),
+    arch: 'x86_64',
     pinned: false,
     aliases: [],
   });

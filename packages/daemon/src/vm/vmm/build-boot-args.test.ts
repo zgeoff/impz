@@ -11,6 +11,7 @@ test('#buildBootArgs builds the kernel cmdline with the slot addressing', () => 
 
   expect(
     buildBootArgs({
+      arch: 'x86_64',
       firecrackerBin: 'firecracker',
       kernelPath: '/k',
       systemDrivePath: '/s',
@@ -35,6 +36,7 @@ test('#buildBootArgs quiets the kernel console but keeps warnings on ttyS0', () 
   const address = deriveSlotAddress(3, { subnet: parseSubnet('10.66.0.0/16'), portBase: 20_000 });
 
   const tokens = buildBootArgs({
+    arch: 'x86_64',
     firecrackerBin: 'firecracker',
     kernelPath: '/k',
     systemDrivePath: '/s',
@@ -61,6 +63,7 @@ test('#buildBootArgs asks for no identity reset on a later boot', () => {
 
   expect(
     buildBootArgs({
+      arch: 'x86_64',
       firecrackerBin: 'firecracker',
       kernelPath: '/k',
       systemDrivePath: '/s',
@@ -84,6 +87,7 @@ test('#buildBootArgs asks for an identity reset on the first boot of a template 
 
   expect(
     buildBootArgs({
+      arch: 'x86_64',
       firecrackerBin: 'firecracker',
       kernelPath: '/k',
       systemDrivePath: '/s',
@@ -109,6 +113,7 @@ test('#buildBootArgs builds the cmdline the agent reads whole (agent/internal/co
 
   expect(
     buildBootArgs({
+      arch: 'x86_64',
       firecrackerBin: 'firecracker',
       kernelPath: '/k',
       systemDrivePath: '/s',
@@ -136,6 +141,7 @@ test('#buildBootArgs names the /128 and the gateway fe80::1 with IPv6', () => {
 
   expect(
     buildBootArgs({
+      arch: 'x86_64',
       firecrackerBin: 'firecracker',
       kernelPath: '/k',
       systemDrivePath: '/s',
@@ -161,6 +167,7 @@ test('#buildBootArgs onlines hot-plugged memory movable for an elastic imp', () 
 
   expect(
     buildBootArgs({
+      arch: 'x86_64',
       firecrackerBin: 'firecracker',
       kernelPath: '/k',
       systemDrivePath: '/s',
@@ -184,6 +191,7 @@ test('#buildBootArgs leaves hot-plugged memory alone for an imp that does not gr
 
   expect(
     buildBootArgs({
+      arch: 'x86_64',
       firecrackerBin: 'firecracker',
       kernelPath: '/k',
       systemDrivePath: '/s',
@@ -200,4 +208,30 @@ test('#buildBootArgs leaves hot-plugged memory alone for an imp that does not gr
       jail: null,
     }),
   ).not.toInclude('memhp_default_state');
+});
+
+test('#buildBootArgs leaves out pci=off and the i8042 options for an arm64 guest', () => {
+  const address = deriveSlotAddress(3, { subnet: parseSubnet('10.66.0.0/16'), portBase: 20_000 });
+
+  expect(
+    buildBootArgs({
+      arch: 'arm64',
+      firecrackerBin: 'firecracker',
+      kernelPath: '/k',
+      systemDrivePath: '/s',
+      paths: buildImpPaths('/var/lib/imp', 'id'),
+      address,
+      impId: 'id',
+      hostname: 'dev',
+      vcpus: 2,
+      memoryMib: 1024,
+      maxMemoryMib: 1024,
+      dns: ['1.1.1.1', '8.8.8.8'],
+      cgroup: null,
+      isIdentityReset: false,
+      jail: null,
+    }),
+  ).toBe(
+    'console=ttyS0 quiet loglevel=5 reboot=k panic=1 root=/dev/vdb rootfstype=squashfs ro init=/imp-agent imp.id=id imp.hostname=dev imp.ip=10.66.0.14/30 imp.gw=10.66.0.13 imp.dns=1.1.1.1,8.8.8.8',
+  );
 });
