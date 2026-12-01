@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.15.0](https://github.com/zgeoff/impz/compare/v7.14.2...v7.15.0) (2026-12-01)
+
+
+### Features
+
+* **images:** add busybox-static to the base image ([#1217](https://github.com/zgeoff/impz/issues/1217)) ([09576d3](https://github.com/zgeoff/impz/commit/09576d311c70c708ad3ab97178223a006e4cb0bb))
+
 ## [7.14.2](https://github.com/zgeoff/impz/compare/v7.14.1...v7.14.2) (2026-12-01)
 
 ### Bug Fixes
