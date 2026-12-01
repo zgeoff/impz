@@ -34,6 +34,7 @@
     "./host/platform/process/ticker": "./src/platform/process/ticker.ts",
     "./host/vm/agent-client/agent-connection": "./src/vm/agent-client/agent-connection.ts",
     "./host/vm/agent-client/build-agent-outdated-error": "./src/vm/agent-client/build-agent-outdated-error.ts",
+    "./host/vm/imps-contract/vm-handle": "./src/vm/imps-contract/vm-handle.ts",
     "./host/vm/sleep/snapshot-meta": "./src/vm/sleep/snapshot-meta.ts",
     "./host/vm/sleep/vm-identity": "./src/vm/sleep/vm-identity.ts",
     "./host/vm/storage/build-imp-paths": "./src/vm/storage/build-imp-paths.ts",

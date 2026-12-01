@@ -19,7 +19,7 @@ import { parseMounts, readMounts as readHostMounts } from '../../platform/proces
 import { listPids, readStatFields } from '../../platform/process/read-stat-fields';
 import type { CommandRunner } from '../../platform/process/run-command';
 import { writeRegularFile } from '../files/write-regular-file';
-import { UFFD_RUN_FILES } from '../storage/build-imp-paths';
+import { GROUP_RUN_FILE, UFFD_RUN_FILES } from '../storage/build-imp-paths';
 import type { FirecrackerPaths, ImpPaths } from '../storage/build-imp-paths';
 import { probeProcessOfUid, stopProcessOfUid } from './read-process-uid';
 
@@ -487,6 +487,7 @@ function probeSealedEntry(paths: Readonly<RunPaths>, path: string): boolean {
   const uffdPidFile = join(paths.runDir, UFFD_RUN_FILES.pidFile);
   const uffdStatsFile = join(paths.runDir, UFFD_RUN_FILES.statsFile);
   const uffdTouchedFile = join(paths.runDir, UFFD_RUN_FILES.touchedFile);
+  const groupFile = join(paths.runDir, GROUP_RUN_FILE);
 
   if (path === paths.apiSocket || path === paths.vsockSocket || path === uffdSocket) {
     return entry.isSocket();
@@ -497,7 +498,8 @@ function probeSealedEntry(paths: Readonly<RunPaths>, path: string): boolean {
       path === paths.pidFile ||
       path === uffdPidFile ||
       path === uffdStatsFile ||
-      path === uffdTouchedFile) &&
+      path === uffdTouchedFile ||
+      path === groupFile) &&
     entry.isFile() &&
     entry.uid === IMPD_USER.uid &&
     entry.nlink === 1

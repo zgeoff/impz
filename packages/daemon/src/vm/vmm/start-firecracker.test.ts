@@ -7,7 +7,11 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { stopPid } from '../../platform/process/read-stat-fields';
 import { startStubFirecrackerProcess } from '../../test-utils/vm/start-stub-firecracker-process';
+import { buildImpPaths } from '../storage/build-imp-paths';
+import { createGroupIndex } from './create-group-index';
+import { createGroupLaunch } from './create-group-launch';
 import { buildJailerCommand } from './create-jails';
+import { parseGroupRecord, readGroupRecord } from './group-record';
 import { readProcessCgroup } from './read-process-uid';
 import {
   buildFirecrackerCommand,
@@ -428,4 +432,45 @@ test('#waitForExit resolves true at once for a pid gone from the /proc it is giv
 
   expect(exited).toBeTrue();
   expect(clock.delays).toStrictEqual([]);
+});
+
+test('#startFirecracker writes the group record before the process spawns, and fills in its pid after', async () => {
+  const ctx = setupTest();
+  const paths = buildImpPaths(ctx.directoryPath, 'imp1');
+  const seenPath = join(ctx.directoryPath, 'seen.json');
+
+  mkdirSync(paths.runDir, { recursive: true });
+
+  const group = createGroupLaunch(createGroupIndex(null), paths, {
+    vmId: 'v_launch',
+    jailUid: 900_002,
+    isJailed: true,
+  });
+
+  // the process copies the record it finds when it starts, and a missing record fails the copy
+  const script = [
+    `require('node:fs').copyFileSync(${JSON.stringify(paths.groupFile)}, ${JSON.stringify(seenPath)});`,
+    `Bun.listen({ unix: ${JSON.stringify(paths.apiSocket)}, socket: { data() {} } });`,
+    'await Bun.sleep(30_000);',
+  ].join(' ');
+
+  const pid = await startFirecracker([process.execPath, '-e', script], paths, null, { group });
+
+  onTestFinished(() => {
+    stopPid(pid);
+  });
+
+  const seen = parseGroupRecord(readFileSync(seenPath, 'utf8'));
+
+  // the process may start after the pid is filled in, so only the fields known before it spawned
+  // show that the record came first
+  expect(seen).toMatchObject({
+    impId: 'imp1',
+    vmId: 'v_launch',
+    jailUid: 900_002,
+    jailer: { id: 'imp1' },
+    apiSocket: paths.apiSocket,
+  });
+
+  expect(readGroupRecord(paths)?.vmm).toStrictEqual({ pid, startTicks: expect.toBePositive() });
 });

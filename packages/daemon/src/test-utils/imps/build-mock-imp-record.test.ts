@@ -24,6 +24,7 @@ test('it builds a default imp record', () => {
     hasOopsHold: false,
     oopsBootId: null,
     pid: expect.toBeWithin(2, 4_194_305),
+    vmId: expect.stringMatching(/^v_[0-9a-f]{32}$/v),
     firecrackerVersion: 'v1.17.0',
     httpPort: expect.toBeWithin(0, 65_536),
     diskBytes: expect.toBeWithin(1024 ** 3, 64 * 1024 ** 3 + 1),

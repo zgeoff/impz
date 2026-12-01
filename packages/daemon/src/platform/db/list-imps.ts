@@ -43,6 +43,7 @@ export interface ImpRecord {
 
   readonly oopsBootId: string | null;
   readonly pid: number | null;
+  readonly vmId: string | null;
   readonly firecrackerVersion: string | null;
   readonly httpPort: number;
   readonly diskBytes: number;

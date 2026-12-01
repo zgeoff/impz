@@ -8,9 +8,14 @@ import { sendClaim, sendPing } from '../agent-client/send-agent-request';
 import type { Claim } from '../agent-client/send-agent-request';
 import { waitForAgent } from '../agent-client/wait-for-agent';
 import { createOwnedFile } from '../files/write-regular-file';
+import { buildVmId } from '../imps-contract/vm-handle';
 import { waitForGuestAge } from '../sleep/wait-for-guest-age';
 import type { ImpPaths } from '../storage/build-imp-paths';
 import type { ImpCgroup } from './cpu-cgroups';
+import { createGroupIndex } from './create-group-index';
+import type { GroupIndex } from './create-group-index';
+import { createGroupLaunch } from './create-group-launch';
+import type { GroupLaunch } from './create-group-launch';
 import { setupTemplateFile } from './create-jails';
 import type { JailUser, Jails, RunPaths } from './create-jails';
 import type { UffdWatch } from './create-uffd-watch';
@@ -83,6 +88,7 @@ export interface TemplateVmOptions {
   readonly createClient?: CreateFirecrackerClient;
   readonly uffdHandlerBin?: string | null;
   readonly uffdWatch?: UffdWatch;
+  readonly groups?: GroupIndex;
   readonly parkedAgentMs?: number;
 }
 
@@ -125,12 +131,9 @@ async function runBuildVm(
             scratchFiles: [plan.placeholderPath],
           });
 
-    const pid = await startFirecracker(
-      argv,
-      plan.paths,
-      plan.cgroup?.procsPath ?? null,
-      options.mergeWrapper ?? null,
-    );
+    const pid = await startFirecracker(argv, plan.paths, plan.cgroup?.procsPath ?? null, {
+      mergeWrapper: options.mergeWrapper ?? null,
+    });
 
     try {
       const api = (options.createClient ?? createFirecrackerClient)(plan.paths.apiSocket);
@@ -200,14 +203,20 @@ async function startRestoreProcess(
   plan: Readonly<TemplateRestorePlan>,
   jails: Jails,
   mergeWrapper: string | null,
+  group: GroupLaunch,
 ): Promise<number> {
   try {
     const argv = await setupRestoreCommand(plan, jails);
 
     removeUffdFiles(plan.paths);
 
-    return await startFirecracker(argv, plan.paths, plan.cgroup?.procsPath ?? null, mergeWrapper);
+    return await startFirecracker(argv, plan.paths, plan.cgroup?.procsPath ?? null, {
+      mergeWrapper,
+      group,
+    });
   } catch (error) {
+    group.remove();
+
     await jails.release(plan.paths.impId);
 
     throw error;
@@ -256,8 +265,15 @@ export async function loadTemplateVm(
   options: Readonly<TemplateVmOptions> = {},
 ): Promise<StartedVm> {
   const marks = createMarks();
+  const groups = options.groups ?? createGroupIndex(null);
 
-  const pid = await startRestoreProcess(plan, jails, options.mergeWrapper ?? null);
+  const group = createGroupLaunch(groups, plan.paths, {
+    vmId: buildVmId(),
+    jailUid: plan.jail?.uid ?? null,
+    isJailed: plan.jail !== null,
+  });
+
+  const pid = await startRestoreProcess(plan, jails, options.mergeWrapper ?? null, group);
 
   marks.setMark('spawn');
 
@@ -268,7 +284,7 @@ export async function loadTemplateVm(
     const isUffd = plan.hugePages === '2M';
 
     if (isUffd) {
-      await startUffdHandler({
+      const handlerPid = await startUffdHandler({
         handlerBin: requireHandlerBin(options.uffdHandlerBin ?? null),
         paths: plan.paths,
         memFile: plan.memFile,
@@ -276,6 +292,7 @@ export async function loadTemplateVm(
         cgroup: plan.cgroup,
       });
 
+      group.setPageHandler(handlerPid);
       options.uffdWatch?.watch(pid, plan.paths);
       marks.setMark('handler');
     }
@@ -347,6 +364,7 @@ export async function loadTemplateVm(
 
     return {
       pid,
+      handle: group.handle,
       hugePages: plan.hugePages,
       firecrackerVersion,
       agentVersion: ping.version,
@@ -364,6 +382,8 @@ export async function loadTemplateVm(
     stopUffdHandler(plan.paths);
 
     await waitForExit(pid, plan.paths.apiSocket, VM_DEADLINES.killMs);
+
+    group.remove();
 
     await jails.release(plan.paths.impId);
 

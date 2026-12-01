@@ -68,20 +68,32 @@ export function createVmReconciler(
     return [...pids].toSorted((left, right) => left - right);
   };
 
-  const stopOrphan = async (name: string, pid: number, paths: ImpPaths): Promise<boolean> => {
+  const stopOrphan = async (
+    name: string,
+    pid: number,
+    paths: ImpPaths,
+    jailUid: number | null,
+  ): Promise<boolean> => {
+    const handle = context.vms.adoptVm(paths, pid, jailUid);
+
+    // the VM exited since it was listed
+    if (handle === null) {
+      return true;
+    }
+
     try {
       await context.vms.stopVm(pid, paths, false);
 
       getImpdLogger('imps')
         .with({ imp: name })
-        .info('killed firecracker pid {pid}, which no record owns', { pid: String(pid) });
+        .info('killed firecracker VM {vmId}, which no record owns', { vmId: handle.vmId });
 
       return true;
     } catch (error) {
       getImpdLogger('imps')
         .with({ imp: name })
-        .warning('could not kill pid {pid}: {error}', {
-          pid: String(pid),
+        .warning('could not kill VM {vmId}: {error}', {
+          vmId: handle.vmId,
           error: getErrorMessage(error),
         });
 
@@ -90,13 +102,20 @@ export function createVmReconciler(
   };
 
   const wakeOrphan = async (imp: LockedImp, paths: ImpPaths, pid: number): Promise<LockedImp> => {
+    const handle = context.vms.adoptVm(paths, pid, imp.jailUid);
+
+    // the VM exited since it was listed
+    if (handle === null) {
+      return imp;
+    }
+
     const state = await readVmStateWithin(paths);
 
     const loading = readLoadingMeta(paths);
 
     // The guest never ran, so its disk is as the snapshot left it.
     if (state === 'Not started') {
-      await stopOrphan(imp.name, pid, paths);
+      await stopOrphan(imp.name, pid, paths, imp.jailUid);
 
       if (loading !== null) {
         resetSnapshotLoading(paths);
@@ -133,7 +152,7 @@ export function createVmReconciler(
 
       getImpdLogger('imps')
         .with({ imp: imp.name })
-        .info('adopted firecracker pid {pid}, which a wake left', { pid: String(pid) });
+        .info('adopted firecracker VM {vmId}, which a wake left', { vmId: handle.vmId });
 
       await updateImpActivity(context.db, imp.id, new Date());
 
@@ -145,6 +164,7 @@ export function createVmReconciler(
         reason: 'adopted',
         state: 'running',
         pid,
+        vmId: handle.vmId,
         error: null,
         sleptAt: null,
         firecrackerVersion: woken.firecrackerVersion,
@@ -164,11 +184,12 @@ export function createVmReconciler(
 
       removeSnapshot(paths);
 
-      if (!(await stopOrphan(imp.name, pid, paths))) {
+      if (!(await stopOrphan(imp.name, pid, paths, imp.jailUid))) {
         return ops.updateState(imp, {
           reason: 'failed',
           state: 'error',
           pid,
+          vmId: handle.vmId,
           error: 'could not stop a VM a wake left',
         });
       }
@@ -177,6 +198,7 @@ export function createVmReconciler(
         reason: 'repaired',
         state: 'stopped',
         pid: null,
+        vmId: null,
         nextBootCause: 'wake_fallback',
       });
     }
@@ -198,9 +220,32 @@ export function createVmReconciler(
     }
   };
 
+  // A VM that an older impd started has a pid in its row and no ID. Its group record gets a new ID,
+  // or keeps the one an earlier start of this impd wrote, and the row takes that ID.
+  const adoptLegacyVm = (imp: LockedImp, paths: ImpPaths): Promise<LockedImp> => {
+    if (imp.state !== 'running' || imp.pid === null || imp.vmId !== null) {
+      return Promise.resolve(imp);
+    }
+
+    const handle = context.vms.adoptVm(paths, imp.pid, imp.jailUid);
+
+    if (handle === null) {
+      return Promise.resolve(imp);
+    }
+
+    return ops.updateState(imp, {
+      reason: 'adopted',
+      state: 'running',
+      pid: imp.pid,
+      vmId: handle.vmId,
+    });
+  };
+
   return {
-    reconcileImp: async (imp) => {
-      const paths = context.findPaths(imp.id);
+    reconcileImp: async (found) => {
+      const paths = context.findPaths(found.id);
+
+      const imp = await adoptLegacyVm(found, paths);
 
       removePartialFiles(paths);
 
@@ -213,7 +258,7 @@ export function createVmReconciler(
       }
 
       for (const pid of orphans) {
-        await stopOrphan(imp.name, pid, paths);
+        await stopOrphan(imp.name, pid, paths, imp.jailUid);
       }
 
       if (imp.state === 'sleeping' && orphans.length > 1) {
@@ -223,6 +268,7 @@ export function createVmReconciler(
           reason: 'repaired',
           state: 'stopped',
           pid: null,
+          vmId: null,
           nextBootCause: 'wake_fallback',
         });
       }
@@ -238,6 +284,7 @@ export function createVmReconciler(
           reason: 'repaired',
           state: 'stopped',
           pid: null,
+          vmId: null,
           nextBootCause: 'wake_fallback',
         });
       }
@@ -258,7 +305,7 @@ export function createVmReconciler(
         const id = parseImpId(dataDir, vm.apiSocket);
 
         if (id !== null && !ids.has(id) && isImpVm(vm.owner, id, null)) {
-          await stopOrphan(id, vm.pid, buildImpPaths(dataDir, id));
+          await stopOrphan(id, vm.pid, buildImpPaths(dataDir, id), null);
         }
       }
     },

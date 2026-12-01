@@ -372,12 +372,14 @@ test('it settles imps a restarted impd finds in every state', async () => {
     reason: 'failed',
     state: 'creating',
     pid: orphanPid,
+    vmId: 'v_orphan',
   });
 
   await updateImpState(ctx.db, creatingDead.id, {
     reason: 'failed',
     state: 'creating',
     pid: 99_999,
+    vmId: 'v_gone',
   });
 
   await ctx.client.imps.sleep({ name: 'asleep' });
@@ -456,7 +458,12 @@ test('it starts the next impd past a creating imp whose VM will not stop', async
     buildMockNewImp({ name: 'stuck', imageId: image.id, slot: 0, ip: '10.66.0.2' }),
   );
 
-  await updateImpState(ctx.db, creating.id, { reason: 'failed', state: 'creating', pid });
+  await updateImpState(ctx.db, creating.id, {
+    reason: 'failed',
+    state: 'creating',
+    pid,
+    vmId: 'v_orphan',
+  });
 
   ctx.fake.queue('stop', 'fail');
 
@@ -484,7 +491,12 @@ test('it kills the VM of a creating imp that would not stop once a destroy lets 
     buildMockNewImp({ name: 'stuck', imageId: image.id, slot: 0, ip: '10.66.0.2' }),
   );
 
-  await updateImpState(ctx.db, creating.id, { reason: 'failed', state: 'creating', pid });
+  await updateImpState(ctx.db, creating.id, {
+    reason: 'failed',
+    state: 'creating',
+    pid,
+    vmId: 'v_orphan',
+  });
 
   ctx.fake.queue('stop', 'fail');
 
@@ -1678,7 +1690,7 @@ test("it logs the page handler's faults, data blocks and serve time on a 2M imp'
   await ctx.client.imps.wake({ name: 'dev' });
 
   expect(ctx.logs).toSatisfyAny((line: string) =>
-    /^INFO impd\.imps imp=dev woke pid \d+ in \d+ms .*; page handler faults=214 blocks=151 serve=388ms$/u.test(
+    /^INFO impd\.imps imp=dev woke VM v_[0-9a-f]{32} in \d+ms .*; page handler faults=214 blocks=151 serve=388ms$/u.test(
       line,
     ),
   );
@@ -1696,7 +1708,7 @@ test('it logs no page handler on the wake line of an imp on host pages', async (
   await ctx.client.imps.wake({ name: 'dev' });
 
   expect(ctx.logs).toSatisfyAny((line: string) =>
-    /^INFO impd\.imps imp=dev woke pid \d+ in \d+ms [^;]*$/u.test(line),
+    /^INFO impd\.imps imp=dev woke VM v_[0-9a-f]{32} in \d+ms [^;]*$/u.test(line),
   );
 });
 

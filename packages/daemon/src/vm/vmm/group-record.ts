@@ -1,0 +1,58 @@
+import { renameSync, rmSync } from 'node:fs';
+import * as z from 'zod';
+import { readRegularFile, writeRegularFile } from '../files/write-regular-file';
+import type { ImpPaths } from '../storage/build-imp-paths';
+
+const GroupProcessSchema = z.object({
+  pid: z.int(),
+
+  // field 22 of /proc/<pid>/stat: the pid alone can come round again
+  startTicks: z.int(),
+});
+
+export type GroupProcess = z.infer<typeof GroupProcessSchema>;
+
+// The processes of one imp's VM, in imps/<impId>/run/group.json. Each field fills in as it becomes
+// known: the record exists before the first process does. It never leaves vm/.
+const GroupRecordSchema = z.object({
+  impId: z.string(),
+  vmId: z.string(),
+  jailUid: z.int().nullable(),
+  vmm: GroupProcessSchema.nullable(),
+  jailer: z.object({ id: z.string() }).nullable(),
+  pageHandler: GroupProcessSchema.nullable(),
+  apiSocket: z.string(),
+});
+
+export type GroupRecord = z.infer<typeof GroupRecordSchema>;
+
+type GroupPaths = Pick<ImpPaths, 'groupFile' | 'groupTempFile'>;
+
+export function parseGroupRecord(text: string): GroupRecord | null {
+  try {
+    const parsed = GroupRecordSchema.safeParse(JSON.parse(text));
+
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+export function readGroupRecord(paths: Pick<ImpPaths, 'groupFile'>): GroupRecord | null {
+  try {
+    return parseGroupRecord(readRegularFile(paths.groupFile));
+  } catch {
+    return null;
+  }
+}
+
+// The file appears whole or not at all: the rename replaces whatever stood at the old name.
+export function writeGroupRecord(paths: Readonly<GroupPaths>, record: Readonly<GroupRecord>): void {
+  writeRegularFile(paths.groupTempFile, `${JSON.stringify(record)}\n`);
+  renameSync(paths.groupTempFile, paths.groupFile);
+}
+
+export function removeGroupRecord(paths: Readonly<GroupPaths>): void {
+  rmSync(paths.groupFile, { force: true });
+  rmSync(paths.groupTempFile, { force: true });
+}

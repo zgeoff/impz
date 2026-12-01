@@ -103,9 +103,9 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
 
               getImpdLogger('imps')
                 .with({ imp: imp.name })
-                .info('re-adopted {jailed}firecracker pid {pid}{note}', {
+                .info('re-adopted {jailed}firecracker VM {vmId}{note}', {
                   jailed,
-                  pid: String(imp.pid),
+                  vmId: imp.vmId ?? 'unknown',
                   note,
                 });
 
@@ -148,7 +148,13 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
               return;
             }
 
-            await ops.updateState(imp, { reason: 'failed', state: 'error', pid: null, error });
+            await ops.updateState(imp, {
+              reason: 'failed',
+              state: 'error',
+              pid: null,
+              vmId: null,
+              error,
+            });
           },
           { isMove: true },
         ),

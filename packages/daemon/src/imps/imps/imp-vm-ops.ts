@@ -122,6 +122,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
       reason: 'failed',
       state: 'error',
       pid: null,
+      vmId: null,
       error: message.split('\n')[0] ?? '',
     });
   };
@@ -235,6 +236,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
         ...(isWake && { countsWake: true }),
         state: 'running',
         pid: vm.pid,
+        vmId: vm.handle.vmId,
         error: null,
         sleptAt: null,
         firecrackerVersion: vm.firecrackerVersion,
@@ -285,7 +287,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
 
     return imp.state === 'stopped'
       ? imp
-      : updateState(imp, { reason: 'stopped', state: 'stopped', pid: null });
+      : updateState(imp, { reason: 'stopped', state: 'stopped', pid: null, vmId: null });
   };
 
   const sleepImpVm = makeSleepImpVm({
@@ -385,6 +387,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
       detail: { trigger: reason },
       state: 'stopped',
       pid: null,
+      vmId: null,
     });
 
     return startColdImpVm(stopped, 'watchdog', reason);

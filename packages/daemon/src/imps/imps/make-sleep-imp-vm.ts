@@ -217,6 +217,7 @@ export function makeSleepImpVm(
         detail: { trigger: isOomKill ? OOM_KILL_TRIGGER : reason },
         state: 'stopped',
         pid: null,
+        vmId: null,
         ...(isOomKill && { error: OOM_KILL_TRIGGER }),
       });
 
@@ -230,6 +231,7 @@ export function makeSleepImpVm(
       detail: slept.detail,
       state: 'sleeping',
       pid: null,
+      vmId: null,
       sleptAt: new Date(),
     });
 

@@ -91,7 +91,7 @@ test('it builds the template on the second boot of a shape, and the next restore
   expect(second?.state).toBe('running');
 
   expect(ctx.logs).toSatisfyAny((line: string) =>
-    line.startsWith(`INFO impd.imps imp=second restored boot template ${key.slice(0, 12)} as pid `),
+    line.startsWith(`INFO impd.imps imp=second restored boot template ${key.slice(0, 12)} as VM `),
   );
 });
 
@@ -173,7 +173,7 @@ test('it logs the guest steps after the host steps of a kernel boot', async () =
 
   expect(ctx.logs).toSatisfyAny(
     (line: string) =>
-      line.startsWith('INFO impd.imps imp=once booted pid ') &&
+      line.startsWith('INFO impd.imps imp=once booted VM ') &&
       line.endsWith('; guest world=9ms mount=35ms ready=1ms'),
   );
 });
@@ -216,7 +216,7 @@ test('it logs the host stall that grew while a kernel boot ran, after its guest 
 
   expect(ctx.logs).toSatisfyAny(
     (line: string) =>
-      line.startsWith('INFO impd.imps imp=once booted pid ') &&
+      line.startsWith('INFO impd.imps imp=once booted VM ') &&
       line.endsWith(
         '; guest world=9ms mount=35ms; host stall cpu=3ms io=1210ms memory=25ms steal=10ms thp_fault_alloc=60 thp_fault_fallback=2 compact_stall=2',
       ),

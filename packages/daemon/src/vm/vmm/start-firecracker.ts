@@ -6,6 +6,7 @@ import { IMPD_USER } from '../../platform/process/impd-user';
 import { listPids, readStatFields, stopPid } from '../../platform/process/read-stat-fields';
 import { readRegularFile, setupLogFile, writeRegularFile } from '../files/write-regular-file';
 import type { FirecrackerPaths } from '../storage/build-imp-paths';
+import type { GroupLaunch } from './create-group-launch';
 import { readProcessCgroup, readProcessUid } from './read-process-uid';
 
 // a jailed process cannot change its uid or its cgroup, so ownership rests
@@ -47,17 +48,27 @@ export function buildSpawnArgv(
   return ['sh', '-c', 'echo $$ > "$1" && shift && exec setsid "$@"', 'sh', cgroupProcs, ...wrapped];
 }
 
+export interface FirecrackerLaunch {
+  readonly mergeWrapper?: string | null;
+  readonly group?: GroupLaunch | null;
+}
+
 export async function startFirecracker(
   command: readonly string[],
   paths: Readonly<FirecrackerPaths>,
   cgroupProcs: string | null = null,
-  mergeWrapper: string | null = null,
+  launch: Readonly<FirecrackerLaunch> = {},
 ) {
+  const group = launch.group ?? null;
+  const mergeWrapper = launch.mergeWrapper ?? null;
+
   rmSync(paths.apiSocket, { force: true });
   rmSync(paths.vsockSocket, { force: true });
 
   const log = setupLogFile(paths.logFile);
   const argv = buildSpawnArgv(command, cgroupProcs, mergeWrapper);
+
+  group?.begin();
 
   const child = Bun.spawn(argv, {
     stdin: 'ignore',
@@ -70,7 +81,7 @@ export async function startFirecracker(
   child.unref();
 
   writeRegularFile(paths.pidFile, `${String(child.pid)}\n`);
-
+  group?.setVmm(child.pid);
   const deadline = Date.now() + SOCKET_WAIT_MS;
 
   // the socket file appears at bind(2), before Firecracker's listen(2), and a

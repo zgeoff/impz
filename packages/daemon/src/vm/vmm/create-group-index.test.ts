@@ -1,0 +1,106 @@
+import { expect, onTestFinished, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { buildImpPaths } from '../storage/build-imp-paths';
+import { createGroupIndex } from './create-group-index';
+import { writeGroupRecord } from './group-record';
+import type { GroupRecord } from './group-record';
+
+function setupTest() {
+  const directory = mkdtempSync(join(tmpdir(), 'imp-index-'));
+
+  onTestFinished(() => {
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  const writeGroup = (impId: string, vmId: string) => {
+    const paths = buildImpPaths(directory, impId);
+
+    mkdirSync(paths.runDir, { recursive: true });
+
+    const record: GroupRecord = {
+      impId,
+      vmId,
+      jailUid: null,
+      vmm: { pid: 100, startTicks: 5 },
+      jailer: null,
+      pageHandler: null,
+      apiSocket: paths.apiSocket,
+    };
+
+    writeGroupRecord(paths, record);
+
+    return { paths, record };
+  };
+
+  return { directory, writeGroup };
+}
+
+test('#read finds a record that an earlier impd run wrote, by the ID of its VM', () => {
+  const ctx = setupTest();
+  const first = ctx.writeGroup('imp1', 'v_one');
+  const second = ctx.writeGroup('imp2', 'v_two');
+  const index = createGroupIndex(ctx.directory);
+
+  expect(index.read('v_two')).toStrictEqual(second.record);
+  expect(index.read('v_one')).toStrictEqual(first.record);
+});
+
+test('#read finds no record for an ID that no imp holds', () => {
+  const ctx = setupTest();
+
+  ctx.writeGroup('imp1', 'v_one');
+
+  expect(createGroupIndex(ctx.directory).read('v_other')).toBeNull();
+});
+
+test('#read finds no record when the index has no data directory', () => {
+  const ctx = setupTest();
+
+  ctx.writeGroup('imp1', 'v_one');
+
+  expect(createGroupIndex(null).read('v_one')).toBeNull();
+});
+
+test('#read skips a record that names another imp than the one whose directory holds it', () => {
+  const ctx = setupTest();
+  const paths = buildImpPaths(ctx.directory, 'imp1');
+
+  mkdirSync(paths.runDir, { recursive: true });
+
+  writeGroupRecord(paths, {
+    impId: 'imp2',
+    vmId: 'v_copied',
+    jailUid: null,
+    vmm: null,
+    jailer: null,
+    pageHandler: null,
+    apiSocket: paths.apiSocket,
+  });
+
+  expect(createGroupIndex(ctx.directory).read('v_copied')).toBeNull();
+});
+
+test('#write replaces the record of the same imp and files', () => {
+  const ctx = setupTest();
+  const group = ctx.writeGroup('imp1', 'v_one');
+  const index = createGroupIndex(ctx.directory);
+
+  index.write(group.paths, group.record);
+  index.write(group.paths, { ...group.record, vmId: 'v_two' });
+
+  expect(index.read('v_one')).toBeNull();
+  expect(index.read('v_two')).toStrictEqual({ ...group.record, vmId: 'v_two' });
+});
+
+test('#remove drops the record from the disk and the index', () => {
+  const ctx = setupTest();
+  const group = ctx.writeGroup('imp1', 'v_one');
+  const index = createGroupIndex(ctx.directory);
+
+  index.write(group.paths, group.record);
+  index.remove(group.paths);
+
+  expect(index.read('v_one')).toBeNull();
+});

@@ -6,6 +6,7 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
+import { updateImpState } from '../../platform/db/update-imp-state';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
@@ -120,7 +121,7 @@ test('it resumes a VM a cut sleep left paused, and removes the half-written file
 
   expect(lines).toIncludeAllMembers([
     'INFO impd.imps imp=dev resumed the VM a cut sleep left paused',
-    `INFO impd.imps imp=dev re-adopted firecracker pid ${String(running.pid)}`,
+    `INFO impd.imps imp=dev re-adopted firecracker VM ${String(imp?.vmId)}`,
     `WARNING impd.imps imp=dev could not read its boot id: ENOENT: no such file or directory, lstat '${paths.vsockSocket}'`,
   ]);
 
@@ -129,6 +130,38 @@ test('it resumes a VM a cut sleep left paused, and removes the half-written file
   expect(imp).toMatchObject({ state: 'running', pid: running.pid });
   expect(existsSync(`${paths.vmstate}.new`)).toBeFalse();
   expect(existsSync(`${paths.memFile}.new`)).toBeFalse();
+});
+
+test('it writes the ID of a running imp that an older impd started into its row, and keeps it on the next start', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+  const booted = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof booted?.pid === 'number');
+
+  // the row of an imp that an older impd booted holds a pid and no ID
+  await updateImpState(ctx.db, created.id, {
+    reason: 'repaired',
+    state: 'running',
+    pid: booted.pid,
+    vmId: null,
+  });
+
+  await ctx.restartImpd();
+
+  const first = await readImpByName(ctx.db, 'dev');
+
+  await ctx.restartImpd();
+
+  const second = await readImpByName(ctx.db, 'dev');
+
+  invariant(first?.vmId !== null && first?.vmId !== undefined);
+
+  expect(ctx.fake.findPid(first.vmId)).toBe(booted.pid);
+  expect(second?.vmId).toBe(first.vmId);
 });
 
 test('it adopts a VM a cut wake left running with its memory', async () => {
@@ -151,7 +184,7 @@ test('it adopts a VM a cut wake left running with its memory', async () => {
   const broken = await readBrokenInvariants(ctx, true);
 
   expect(lines).toContain(
-    `INFO impd.imps imp=dev adopted firecracker pid ${String(pid)}, which a wake left`,
+    `INFO impd.imps imp=dev adopted firecracker VM ${String(imp?.vmId)}, which a wake left`,
   );
 
   expect(imp).toMatchObject({ state: 'running', pid });
@@ -295,8 +328,10 @@ test('it kills a second VM on a running imp socket, and keeps the one on the rec
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  expect(lines).toContain(
-    `INFO impd.imps imp=dev killed firecracker pid ${String(second)}, which no record owns`,
+  expect(lines).toContainEqual(
+    expect.stringMatching(
+      /^INFO impd\.imps imp=dev killed firecracker VM v_[0-9a-f]{32}, which no record owns$/u,
+    ),
   );
 
   expect(ctx.fake.alive.has(second)).toBeFalse();
@@ -327,10 +362,12 @@ test('it keeps the imp on its own VM, and logs why, when a second VM on its sock
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  expect(lines).toContain(
-    `WARNING impd.imps imp=dev could not kill pid ${String(second)}: firecracker ${String(second)} survived SIGKILL`,
+  const warning = new RegExp(
+    `^WARNING impd\\.imps imp=dev could not kill VM v_[0-9a-f]{32}: firecracker ${String(second)} survived SIGKILL$`,
+    'u',
   );
 
+  expect(lines).toContainEqual(expect.stringMatching(warning));
   expect(ctx.fake.alive.has(second)).toBeTrue();
   expect(imp).toMatchObject({ state: 'running', pid: running.pid });
 });
