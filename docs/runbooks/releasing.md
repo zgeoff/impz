@@ -31,12 +31,12 @@ registry's index again after the join. Each leg takes the digest from its own `d
 staging tag that changes afterwards names nothing the release attests. A tag from before the arm64
 guest has no arm64 base image: its arm64 leg skips, its x86_64 leg checks the image with the
 arguments that tag's `check-base-image.sh` takes, and `base-index` publishes that one image under
-`X.Y.Z`. A pin of the base image, such as `DEFAULT_BUILD_IMAGE` in `default-build-image.ts`, holds
-the index digest, which `docker buildx imagetools inspect ghcr.io/zgeoff/imp-base:X.Y.Z` prints, and
-`gh attestation verify` checks that digest. `DEFAULT_BUILD_IMAGE` stays on the last
-single-architecture image until a release has published an index: a pin of an x86_64 image makes an
-arm64 host refuse its builder image, with a message that names both architectures, and the fix is to
-pin the new index. Delete old staging tags, like the `dryrun-` tags, in the package settings.
+`X.Y.Z`. Once a release has published an index, pin the base image to the index digest that
+`docker buildx imagetools inspect ghcr.io/zgeoff/imp-base:X.Y.Z` prints, and check that digest with
+`gh attestation verify`. `DEFAULT_BUILD_IMAGE` in `default-build-image.ts` stays on the last
+single-architecture image until the first release publishes an index, and a follow-up pull request
+repins it. Until then, an arm64 host refuses its builder image, with a message that names both
+architectures. Delete old staging tags, like the `dryrun-` tags, in the package settings.
 
 ## Release changes that open no release PR
 
@@ -83,9 +83,9 @@ rules:
   changed type, a looser bound, or a variant of a tagged union that impd stops sending breaks a
   client. A new field, a new value of an enum, and a new variant of a tagged union do not, because a
   client passes over what it does not know. The union's tag is its discriminator: the property each
-  variant fixes to its own value, such as `type`. The client passes over an unknown event kind from
-  the release that added `Position` on. An older client fails on one, so impd sends a new kind to it
-  only behind an input it could not have sent, such as the event stream's cursor.
+  variant fixes to its own value, such as `type`. One case needs care: a client from before the
+  release that added `Position` fails on an unknown event kind, so impd sends a new kind to such a
+  client only behind an input it could not have sent, such as the event stream's cursor.
 - A removed procedure, message, error code or constant, a changed error status, and a procedure that
   changes between one answer and an event stream all break a client.
 

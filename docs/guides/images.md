@@ -63,9 +63,10 @@ way: build it with `impz image build` instead.
 `impz image build <directory> --name <name>` packs the directory on the machine that runs the CLI
 and uploads it to impd, which builds it with BuildKit in a throwaway builder imp
 ([isolated builds](#isolated-builds)) and adds the result as the image `<name>`. `--file <path>`
-names a Dockerfile inside the context. A later image can start FROM an image you built this way on
-Docker's containerd image store, where impd pins it by its content digest (Docker 29.8 builds from
-that pin, 29.7 does not; see the digest the build uses, below). The classic store refuses it
+names a Dockerfile inside the context. A later image can start FROM an image you built this way only
+on Docker's containerd image store, where the image has a content digest that impd pins (Docker 29.8
+builds from that pin, 29.7 does not; see the digest the build uses, below). On the classic store the
+image has no registry digest and the build is refused
 ([#156](https://github.com/zgeoff/impz/issues/156)). The published base, `ghcr.io/zgeoff/imp-base`
 by digest as `images/examples/hello` names it, works on both.
 
@@ -130,7 +131,8 @@ by digest as `images/examples/hello` names it, works on both.
   registry digest of the image impd inspected: `FROM busybox:1.37` becomes `FROM busybox@sha256:…`,
   so a tag that moves in the registry after the pull does not change the build. impd picks the
   digest under the image's own repository, else another of its registry digests, which holds the
-  same content. An image with no registry digest is refused:
+  same content. An image with no registry digest, such as one built here on the classic store, is
+  refused:
 
   ```text
   FROM imp/base: this image exists only on this host and has no registry digest, so impd cannot bind the build to it; build FROM a registry image by tag or digest. Local base images are not supported yet (#156).
@@ -144,8 +146,9 @@ by digest as `images/examples/hello` names it, works on both.
   it, and refuses with `BAD_REQUEST`:
   - an `ADD` from a URL or a git remote (`http://`, `https://`, `git://`, `ssh://`,
     `user@host:path`), which the engine would fetch from the host's network;
-  - a variable (`$`) in `FROM`, in an `ADD` source, in `COPY --from` or in `RUN --mount=from=`. impd
-    passes no build arguments, so write the image or the source literally;
+  - a variable (`$`) in `FROM`, in an `ADD` source, in `COPY --from` or in `RUN --mount=from=`,
+    except the `$BUILDPLATFORM` or `$TARGETPLATFORM` of a `FROM --platform` flag. impd passes no
+    build arguments, so write the image or the source literally;
   - any `ONBUILD`;
   - `FROM --platform` with any value but `$BUILDPLATFORM` or `$TARGETPLATFORM`, written so, and an
     `ARG` of `BUILDPLATFORM`, `BUILDOS`, `BUILDARCH`, `BUILDVARIANT`, `TARGETPLATFORM`, `TARGETOS`,
@@ -428,8 +431,8 @@ them on a running imp, and `impz logs` prints their logs ([services](./services.
 
 Any image boots. Start FROM the published base to get Docker and the usual tools. Copy its FROM line
 from `images/examples/hello/Dockerfile`, which names it by digest. `FROM imp/base`, a base you built
-yourself, is pinned by its content digest on the containerd image store and refused on the classic
-store (#156):
+yourself, builds on the containerd image store, where impd pins it by its content digest, and the
+classic store refuses it ([#156](https://github.com/zgeoff/impz/issues/156)):
 
 ```dockerfile
 FROM ghcr.io/zgeoff/imp-base:<tag>@sha256:<digest>

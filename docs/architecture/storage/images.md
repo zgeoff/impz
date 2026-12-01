@@ -9,8 +9,9 @@ from a separate system drive, so the image needs nothing of impz in it. The
 
 1. impd gets the image: a pull for an add, or a BuildKit build of an uploaded context or a host
    directory.
-2. It creates a container from the image and exports its filesystem as a tar, then unpacks it on the
-   host with owners, modes, file capabilities and user extended attributes, which ext4 keeps.
+2. It creates a container from the image in the builder imp ([where builds run](#where-builds-run))
+   and exports its filesystem as a tar, then unpacks it on the host with owners, modes, file
+   capabilities and user extended attributes, which ext4 keeps.
 3. It writes the image's config, its environment, working directory and user, into the tree, where
    the agent reads it as the default for every exec and service.
 4. It writes the tree into a sparse ext4 file with room to spare, and puts it in place under the
