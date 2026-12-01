@@ -1,26 +1,9 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-export interface FirecrackerPaths {
-  readonly apiSocket: string;
-  readonly vsockSocket: string;
-  readonly logFile: string;
-  readonly pidFile: string;
-}
-
-export interface ImpPaths extends FirecrackerPaths {
+export interface ImpPaths {
   readonly impId: string;
   readonly directory: string;
-  readonly runDir: string;
-  readonly uffdSocket: string;
-  readonly uffdPidFile: string;
-  readonly uffdStatsFile: string;
-  readonly uffdTouchedFile: string;
-
-  // the group record of the imp's VM; the temporary file it is written through sits beside the run
-  // directory, which a jailed VM can write to
-  readonly groupFile: string;
-  readonly groupTempFile: string;
   readonly disk: string;
   readonly snapshotDir: string;
   readonly vmstate: string;
@@ -40,16 +23,6 @@ export interface ImagePaths {
   readonly config: string;
 }
 
-// A 2 MiB guest's page handler listens, records its pid and counts its faults
-// and marks the blocks it serves in the run directory, beside its VM's sockets.
-export const UFFD_RUN_FILES = {
-  socket: 'uffd.sock',
-  pidFile: 'uffd.pid',
-  statsFile: 'uffd.stats',
-  touchedFile: 'uffd.touched',
-} as const;
-
-export const GROUP_RUN_FILE = 'group.json';
 const DATA_DIRS = ['db', 'system', 'images', 'imps'] as const;
 
 export function createDataDirs(dataDir: string): void {
@@ -72,23 +45,11 @@ export function toDigestHex(digest: string): string {
 
 export function buildImpPaths(dataDir: string, impId: string): ImpPaths {
   const directory = join(buildImpsDir(dataDir), impId);
-  const runDir = join(directory, 'run');
 
   return {
     impId,
     directory,
-    runDir,
     disk: join(directory, 'disk.ext4'),
-    apiSocket: join(runDir, 'api.sock'),
-    vsockSocket: join(runDir, 'vsock.sock'),
-    logFile: join(runDir, 'firecracker.log'),
-    pidFile: join(runDir, 'pid'),
-    uffdSocket: join(runDir, UFFD_RUN_FILES.socket),
-    uffdPidFile: join(runDir, UFFD_RUN_FILES.pidFile),
-    uffdStatsFile: join(runDir, UFFD_RUN_FILES.statsFile),
-    uffdTouchedFile: join(runDir, UFFD_RUN_FILES.touchedFile),
-    groupFile: join(runDir, GROUP_RUN_FILE),
-    groupTempFile: join(directory, `${GROUP_RUN_FILE}.new`),
     ...buildSnapshotPaths(join(directory, 'snapshot')),
     vmIdentity: join(directory, 'vm.json'),
     checkpointsDir: join(directory, 'checkpoints'),

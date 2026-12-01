@@ -1,6 +1,7 @@
 import { createImpClient, watchEvents } from '@impz/client';
 import type { ImpEvent } from '@impz/client';
 import { buildImpPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
+import { buildVmPaths } from '@impz/daemon/host/vm/storage/vm-paths';
 import { startTestImpd as startHarness } from '@impz/testing/stand-in/start-test-impd';
 import { startFaultProxy } from './fault-proxy/start-fault-proxy';
 import { startRelayGuest } from './start-relay-guest';
@@ -51,7 +52,9 @@ export async function startTestImpd(options: TestImpdOptions = {}): Promise<Test
       startGuest: async (impName) => {
         const imp = await guestClient.imps.get({ name: impName });
 
-        const vsockPath = buildImpPaths(harness.dataDir, imp.id).vsockSocket;
+        const vsockPath = buildVmPaths(
+          buildImpPaths(harness.dataDir, imp.id).directory,
+        ).vsockSocket;
 
         const relay = await startRelayGuest(stack, vsockPath);
 

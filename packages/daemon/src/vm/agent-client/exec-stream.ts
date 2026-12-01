@@ -20,6 +20,7 @@ import type {
 } from '@impz/api';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
+import type { AgentDial } from '../imps-contract/agent-dial';
 import { AgentError, openAgentConnection } from './agent-connection';
 import type { AgentConnection } from './agent-connection';
 import { buildAgentOutdatedError, handleUnknownOp } from './build-agent-outdated-error';
@@ -77,7 +78,7 @@ export interface ExecStream {
 const EXEC_START_TIMEOUT_MS = 10_000;
 
 export async function openExecStream(
-  vsockPath: string,
+  dial: AgentDial,
   request: Readonly<AgentExecRequest>,
   startTimeoutMs = EXEC_START_TIMEOUT_MS,
   startTimer: StartTimer = startRealTimer,
@@ -86,7 +87,7 @@ export async function openExecStream(
   const op = outer === true ? 'exec.outer' : 'exec';
 
   const opening = openStream(
-    vsockPath,
+    dial,
     {
       op,
       ...rest,
@@ -111,13 +112,13 @@ export async function openExecStream(
 }
 
 export function openTapStream(
-  vsockPath: string,
+  dial: AgentDial,
   session: string,
   resumeFrom?: ResumeFrom,
   startTimeoutMs = EXEC_START_TIMEOUT_MS,
 ): Promise<ExecStream> {
   return openStream(
-    vsockPath,
+    dial,
     {
       op: 'session.tap',
       session,
@@ -128,14 +129,14 @@ export function openTapStream(
 }
 
 export function openAttachStream(
-  vsockPath: string,
+  dial: AgentDial,
   request: Readonly<AgentAttachRequest>,
   startTimeoutMs = EXEC_START_TIMEOUT_MS,
 ): Promise<ExecStream> {
   const { resumeFrom, wake: _wake, ...rest } = request;
 
   return openStream(
-    vsockPath,
+    dial,
     {
       op: 'session.attach',
       ...rest,
@@ -146,12 +147,12 @@ export function openAttachStream(
 }
 
 async function openStream(
-  vsockPath: string,
+  dial: AgentDial,
   request: AgentRequest,
   startTimeoutMs: number,
   startTimer: StartTimer = startRealTimer,
 ): Promise<ExecStream> {
-  const connection = await openAgentConnection(vsockPath);
+  const connection = await openAgentConnection(dial);
 
   let started: Started;
   let output: SessionOutput | null;
@@ -161,7 +162,6 @@ async function openStream(
 
     const first = await readFrameWithin(connection, {
       call: `${request.op} start`,
-      vsockPath,
       timeoutMs: startTimeoutMs,
       startTimer,
     });

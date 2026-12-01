@@ -37,9 +37,9 @@ import {
   buildSystemDrivePath,
   buildSystemDrivesDir,
 } from '@impz/daemon/host/vm/storage/build-imp-paths';
-import type { ImpPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import { createXfsBackend } from '@impz/daemon/host/vm/storage/create-xfs-backend';
 import type { StorageBackend } from '@impz/daemon/host/vm/storage/storage-backend';
+import type { ImpVmPaths } from '@impz/daemon/host/vm/storage/vm-paths';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { ContractRouterClient } from '@orpc/contract';
@@ -377,8 +377,8 @@ export async function startTestImpd(
           ? runner
           : {
               ...runner,
-              releaseVm: (paths: ImpPaths) => jails.release(paths.impId),
-              removeJail: (paths: ImpPaths) => jails.remove(paths.impId),
+              releaseVm: (paths: ImpVmPaths) => jails.release(paths.impId),
+              removeJail: (paths: ImpVmPaths) => jails.remove(paths.impId),
             },
       freezer: extra.freezer ?? NO_FREEZER,
       host: { ...buildHost(), ...extra.host },
@@ -404,8 +404,8 @@ export async function startTestImpd(
       broker: {
         installBundle:
           options.installBundle ??
-          ((vsockPath) => {
-            bundleInstalls.push(vsockPath);
+          ((_dial, input) => {
+            bundleInstalls.push(input);
 
             return Promise.resolve();
           }),

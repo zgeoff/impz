@@ -11,8 +11,9 @@ import { buildStubBootId } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import invariant from 'tiny-invariant';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { getStubPid } from '../../test-utils/imps/get-stub-pid';
+import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startStubAttachAgent } from '../../test-utils/vm/start-stub-attach-agent';
-import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createImage } from './create-image';
 import { listColdBoots, writeColdBoot } from './list-cold-boots';
 import { createImp, readImpByName } from './list-imps';
@@ -89,10 +90,10 @@ test('it records a wake that falls back to a cold boot as wake_fallback, with a 
   const boots = await listColdBoots(ctx.db, created.id);
   const imp = await readImpByName(ctx.db, 'dev');
 
-  invariant(typeof imp?.pid === 'number');
+  invariant(typeof imp?.vmId === 'string');
 
   expect(boots.map((boot) => boot.cause)).toStrictEqual(['wake_fallback', 'start']);
-  expect(boots[0]?.bootId).toBe(buildStubBootId(imp.pid));
+  expect(boots[0]?.bootId).toBe(buildStubBootId(getStubPid(ctx.fake, imp)));
   expect(new Set(boots.map((boot) => boot.bootId)).size).toBe(2);
 });
 
@@ -164,9 +165,9 @@ test('it records the boot after impd found the VM gone as recovery, and only tha
   const created = await ctx.client.imps.create({ name: 'dev' });
   const running = await readImpByName(ctx.db, 'dev');
 
-  invariant(typeof running?.pid === 'number');
+  invariant(typeof running?.vmId === 'string');
 
-  ctx.fake.alive.delete(running.pid);
+  ctx.fake.alive.delete(getStubPid(ctx.fake, running));
 
   const found = await ctx.client.imps.get({ name: 'dev' });
 
@@ -188,9 +189,9 @@ test('it answers an attach that boots a crashed imp with NO_SESSION and its cold
   const created = await ctx.client.imps.create({ name: 'dev' });
   const running = await readImpByName(ctx.db, 'dev');
 
-  invariant(typeof running?.pid === 'number');
+  invariant(typeof running?.vmId === 'string');
 
-  await startStubAttachAgent(buildImpPaths(ctx.dataDir, created.id).vsockSocket, {
+  await startStubAttachAgent(buildTestVmPaths(ctx.dataDir, created.id).vsockSocket, {
     bootId: 'boot-old',
     replies: [
       {
@@ -214,7 +215,7 @@ test('it answers an attach that boots a crashed imp with NO_SESSION and its cold
     stack: ctx.stack,
   });
 
-  ctx.fake.alive.delete(running.pid);
+  ctx.fake.alive.delete(getStubPid(ctx.fake, running));
 
   await ctx.client.imps.get({ name: 'dev' });
 
@@ -278,7 +279,7 @@ test('it names the cold boots in a session’s started output', async () => {
 
   const createdBefore = new Date(Date.now());
 
-  await startStubAttachAgent(buildImpPaths(ctx.dataDir, created.id).vsockSocket, {
+  await startStubAttachAgent(buildTestVmPaths(ctx.dataDir, created.id).vsockSocket, {
     bootId: 'boot-old',
     replies: [
       {
@@ -312,7 +313,7 @@ test('it names the cold boots in a session’s started output', async () => {
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  invariant(typeof imp?.pid === 'number');
+  invariant(typeof imp?.vmId === 'string');
 
   expect(stream.output).toStrictEqual({
     continuity: 'offsets',
@@ -324,7 +325,7 @@ test('it names the cold boots in a session’s started output', async () => {
     prelude: 0,
     coldBoots: [
       {
-        bootId: buildStubBootId(imp.pid),
+        bootId: buildStubBootId(getStubPid(ctx.fake, imp)),
         cause: 'start',
         at: expect.toBeDateString(),
       },
@@ -348,7 +349,7 @@ test('it keeps the data of a resume error the agent sends', async () => {
 
   const created = await ctx.client.imps.create({ name: 'dev' });
 
-  await startStubAttachAgent(buildImpPaths(ctx.dataDir, created.id).vsockSocket, {
+  await startStubAttachAgent(buildTestVmPaths(ctx.dataDir, created.id).vsockSocket, {
     bootId: 'boot-old',
     replies: [
       {
@@ -380,7 +381,7 @@ test('it records a VM impd adopts with a boot it has no record of as unknown', a
 
   const created = await ctx.client.imps.create({ name: 'dev' });
 
-  await startStubAttachAgent(buildImpPaths(ctx.dataDir, created.id).vsockSocket, {
+  await startStubAttachAgent(buildTestVmPaths(ctx.dataDir, created.id).vsockSocket, {
     bootId: 'boot-before',
     stack: ctx.stack,
   });
@@ -422,7 +423,7 @@ test('it records the next boot of a sleeping imp whose snapshot is gone as wake_
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  rmSync(buildImpPaths(ctx.dataDir, created.id).snapshotDir, { recursive: true, force: true });
+  rmSync(buildTestVmPaths(ctx.dataDir, created.id).snapshotDir, { recursive: true, force: true });
 
   const found = await ctx.client.imps.get({ name: 'dev' });
 
@@ -442,9 +443,9 @@ test('it spends the pending cause on a boot without a boot_id, so a later boot d
   const created = await ctx.client.imps.create({ name: 'dev' });
   const running = await readImpByName(ctx.db, 'dev');
 
-  invariant(typeof running?.pid === 'number');
+  invariant(typeof running?.vmId === 'string');
 
-  ctx.fake.alive.delete(running.pid);
+  ctx.fake.alive.delete(getStubPid(ctx.fake, running));
 
   await ctx.client.imps.get({ name: 'dev' });
 

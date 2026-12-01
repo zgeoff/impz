@@ -2,7 +2,8 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { linkSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildImpPaths, buildImpsDir } from '../../storage/build-imp-paths';
+import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
+import { buildImpsDir } from '../../storage/build-imp-paths';
 import { createGroupIndex } from './create-group-index';
 import { writeGroupRecord } from './group-record';
 import type { GroupRecord } from './group-record';
@@ -15,7 +16,7 @@ function setupTest() {
   });
 
   const writeGroup = (impId: string, vmId: string) => {
-    const paths = buildImpPaths(directory, impId);
+    const paths = buildTestVmPaths(directory, impId);
 
     mkdirSync(paths.runDir, { recursive: true });
 
@@ -65,7 +66,7 @@ test('#read finds no record when the index has no data directory', () => {
 
 test('#read skips a record that names another imp than the one whose directory holds it', () => {
   const ctx = setupTest();
-  const paths = buildImpPaths(ctx.directory, 'imp1');
+  const paths = buildTestVmPaths(ctx.directory, 'imp1');
 
   mkdirSync(paths.runDir, { recursive: true });
 

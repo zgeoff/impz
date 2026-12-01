@@ -24,6 +24,7 @@ import type { VmIdentity } from '../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { buildPlacement } from './build-placement';
 import { checkMergeFlag } from './check-merge-flag';
+import { dialImpAgent } from './dial-imp-agent';
 import { formatPageHandler } from './format-page-handler';
 import { formatTimings } from './format-timings';
 import type { ImpContext } from './imp-context';
@@ -137,7 +138,6 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
         await updateState(imp, {
           reason: 'failed',
           state: 'error',
-          pid: error.pid,
           vmId: error.vmId,
           error: `could not stop: ${error.message.split('\n')[0] ?? ''}`,
         });
@@ -193,7 +193,6 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
       reason: 'woke',
       detail: { durationMs: wakeMs, steps: woken.timings },
       state: 'running',
-      pid: woken.pid,
       vmId: woken.handle.vmId,
       error: null,
       sleptAt: null,
@@ -202,7 +201,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
 
     removeSnapshotMeta(paths);
 
-    const trusted = running.isTrustPending ? await applyPendingTrust(running, paths) : running;
+    const trusted = running.isTrustPending ? await applyPendingTrust(running) : running;
 
     if (!trusted.isDiskGrowPending) {
       return trusted;
@@ -211,9 +210,9 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     return growGuestDisk(trusted).catch(() => trusted);
   };
 
-  const applyPendingTrust = async (imp: LockedImp, paths: ImpPaths): Promise<LockedImp> => {
+  const applyPendingTrust = async (imp: LockedImp): Promise<LockedImp> => {
     try {
-      const env = await context.readExecEnv(imp, paths.vsockSocket);
+      const env = await context.readExecEnv(imp, dialImpAgent(context.vms, imp));
 
       if (env.kind === 'untrusted') {
         logTrustFailure(imp, env.detail);
@@ -293,7 +292,6 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
       await updateState(imp, {
         reason: 'failed',
         state: 'error',
-        pid: vm.pid,
         vmId: vm.handle.vmId,
         error: `could not stop: ${message}`,
       });
@@ -321,7 +319,6 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
       reason: 'stopped',
       detail: { trigger: failure },
       state: 'stopped',
-      pid: null,
       vmId: null,
     });
 

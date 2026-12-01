@@ -6,8 +6,8 @@ import { awaitWithClock } from '@impz/shared/test-utils/await-with-clock';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { stopPid } from '../../../platform/process/read-stat-fields';
+import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { startStubFirecrackerProcess } from '../../../test-utils/vm/start-stub-firecracker-process';
-import { buildImpPaths } from '../../storage/build-imp-paths';
 import { createGroupIndex } from './create-group-index';
 import { createGroupLaunch } from './create-group-launch';
 import { buildJailerCommand } from './create-jails';
@@ -438,7 +438,7 @@ test('#waitForExit resolves true at once for a pid gone from the /proc it is giv
 
 test('#startFirecracker writes the group record before it spawns the process, and fills in its pid after', async () => {
   const ctx = setupTest();
-  const paths = buildImpPaths(ctx.directoryPath, 'imp1');
+  const paths = buildTestVmPaths(ctx.directoryPath, 'imp1');
   const recordsAtSpawn: (GroupRecord | null)[] = [];
 
   mkdirSync(paths.runDir, { recursive: true });
@@ -486,7 +486,7 @@ test('#startFirecracker writes the group record before it spawns the process, an
 
 test('#startFirecracker stops the process it spawned when the group record cannot take its pid', async () => {
   const ctx = setupTest();
-  const paths = buildImpPaths(ctx.directoryPath, 'imp1');
+  const paths = buildTestVmPaths(ctx.directoryPath, 'imp1');
   const spawned: number[] = [];
 
   mkdirSync(paths.runDir, { recursive: true });

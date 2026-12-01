@@ -1,13 +1,13 @@
 import { expect, test } from 'bun:test';
-import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { buildMockTemplateRestorePlan } from './build-mock-template-restore-plan';
+import { buildTestVmPaths } from './build-test-vm-paths';
 
 test('it builds a default template restore plan', () => {
   const plan = buildMockTemplateRestorePlan();
 
   expect(plan).toStrictEqual({
     firecrackerBin: 'firecracker',
-    paths: buildImpPaths('/data', plan.paths.impId),
+    paths: buildTestVmPaths('/data', plan.paths.impId),
     vmstate: expect.toEndWith('/vmstate'),
     memFile: expect.toEndWith('/mem'),
     hugePages: 'None',
@@ -36,7 +36,7 @@ test('it builds a default template restore plan', () => {
 });
 
 test('it derives the disk path and the claim id from overridden paths', () => {
-  const plan = buildMockTemplateRestorePlan({ paths: buildImpPaths('/srv', 'i1') });
+  const plan = buildMockTemplateRestorePlan({ paths: buildTestVmPaths('/srv', 'i1') });
 
   expect(plan.diskPath).toBe('/srv/imps/i1/disk.ext4');
   expect(plan.claim.id).toBe('i1');
@@ -44,7 +44,7 @@ test('it derives the disk path and the claim id from overridden paths', () => {
 
 test('it merges a partial claim override into the default claim', () => {
   const plan = buildMockTemplateRestorePlan({
-    paths: buildImpPaths('/srv', 'i1'),
+    paths: buildTestVmPaths('/srv', 'i1'),
     claim: { hostname: 'dev', isIdentityReset: true },
   });
 
@@ -68,7 +68,7 @@ test('it merges a partial paths override into the paths of its imp id', () => {
   });
 
   expect(plan.paths).toStrictEqual({
-    ...buildImpPaths('/data', 'i1'),
+    ...buildTestVmPaths('/data', 'i1'),
     disk: '/elsewhere/disk.ext4',
   });
 
@@ -93,7 +93,7 @@ test('it applies overrides on top of the defaults', () => {
 
   const plan = buildMockTemplateRestorePlan({
     firecrackerBin: '/usr/local/bin/firecracker',
-    paths: buildImpPaths('/srv', 'i1'),
+    paths: buildTestVmPaths('/srv', 'i1'),
     vmstate: '/t/vmstate',
     memFile: '/t/mem',
     hugePages: '2M',
@@ -109,7 +109,7 @@ test('it applies overrides on top of the defaults', () => {
 
   expect(plan).toStrictEqual({
     firecrackerBin: '/usr/local/bin/firecracker',
-    paths: buildImpPaths('/srv', 'i1'),
+    paths: buildTestVmPaths('/srv', 'i1'),
     vmstate: '/t/vmstate',
     memFile: '/t/mem',
     hugePages: '2M',

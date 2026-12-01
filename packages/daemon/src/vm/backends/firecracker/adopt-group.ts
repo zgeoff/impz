@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { readStartTicks } from '../../../platform/process/read-stat-fields';
 import { buildFirecrackerHandle, buildVmId } from '../../imps-contract/vm-handle';
 import type { VmHandle } from '../../imps-contract/vm-handle';
-import type { ImpPaths } from '../../storage/build-imp-paths';
+import type { ImpVmPaths } from '../../storage/vm-paths';
 import type { GroupIndex } from './create-group-index';
 import { readGroupRecord } from './group-record';
 import {
@@ -23,7 +23,7 @@ export interface AdoptedProcess {
 
 export function adoptGroup(
   groups: GroupIndex,
-  paths: Readonly<ImpPaths>,
+  paths: Readonly<ImpVmPaths>,
   vm: Readonly<AdoptedProcess>,
   procRoot = '/proc',
 ): VmHandle | null {

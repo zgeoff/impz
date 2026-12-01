@@ -7,7 +7,6 @@ import { createVmRuntime } from '../../vm/runtime/create-vm-runtime';
 import type { VmRuntimeDeps } from '../../vm/runtime/create-vm-runtime';
 import type { VmRuntime } from '../../vm/runtime/vm-runtime';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
-import { readImpIds, readSocketImpId } from '../../vm/storage/read-imp-ids';
 
 interface TestVmRuntimeOptions {
   readonly runner: VmRunner;
@@ -26,11 +25,10 @@ export function createTestVmRuntime(options: Readonly<TestVmRuntimeOptions>): Vm
     cgroups: options.cgroups,
     firecrackerBin: config.firecrackerBin,
     isJailed: config.jailerBin !== null,
+    dataDir: config.dataDir,
     findPaths: options.findPaths,
     findAddress: (slot) =>
       deriveSlotAddress(slot, { subnet: config.subnet, portBase: config.portBase, prefix6: null }),
-    listImpIds: () => readImpIds(config.dataDir),
-    readSocketImpId: (apiSocket) => readSocketImpId(config.dataDir, apiSocket),
     readImpRows: options.readImpRows ?? (() => Promise.resolve(new Map())),
   });
 }

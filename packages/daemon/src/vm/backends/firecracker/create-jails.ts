@@ -20,8 +20,8 @@ import { listPids, readStatFields } from '../../../platform/process/read-stat-fi
 import type { CommandRunner } from '../../../platform/process/run-command';
 import { writeRegularFile } from '../../files/write-regular-file';
 import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
-import { GROUP_RUN_FILE, UFFD_RUN_FILES } from '../../storage/build-imp-paths';
-import type { FirecrackerPaths, ImpPaths } from '../../storage/build-imp-paths';
+import { GROUP_RUN_FILE, UFFD_RUN_FILES } from '../../storage/vm-paths';
+import type { ImpVmPaths, VmPaths } from '../../storage/vm-paths';
 import { probeProcessOfUid, stopProcessOfUid } from './read-process-uid';
 
 export interface JailUser {
@@ -32,15 +32,16 @@ export interface JailUser {
 interface JailPlan {
   readonly impId: string;
   readonly user: JailUser;
-  readonly paths: ImpPaths;
+  readonly paths: ImpVmPaths;
   readonly readOnlyFiles: readonly string[];
   readonly scratchFiles?: readonly string[];
   readonly isDiskLate?: boolean;
 }
 
-export interface RunPaths extends FirecrackerPaths {
-  readonly runDir: string;
-}
+export type RunPaths = Pick<
+  VmPaths,
+  'runDir' | 'apiSocket' | 'vsockSocket' | 'logFile' | 'pidFile'
+>;
 
 interface BuildJailPlan {
   readonly id: string;
@@ -54,9 +55,9 @@ interface BuildJailPlan {
 export interface Jails {
   readonly prepare: (plan: Readonly<JailPlan>) => Promise<readonly string[]>;
   readonly prepareBuild: (plan: Readonly<BuildJailPlan>) => Promise<readonly string[]>;
-  readonly setupDiskOwner: (paths: ImpPaths, user: Readonly<JailUser>) => void;
+  readonly setupDiskOwner: (paths: ImpVmPaths, user: Readonly<JailUser>) => void;
   readonly release: (impId: string) => Promise<void>;
-  readonly sweepRunDir: (paths: ImpPaths) => Promise<void>;
+  readonly sweepRunDir: (paths: ImpVmPaths) => Promise<void>;
   readonly remove: (impId: string) => Promise<void>;
   readonly removeOrphans: (impIds: ReadonlySet<string>) => Promise<string[]>;
 
@@ -397,7 +398,7 @@ export function buildJailerCommand(command: Readonly<JailerCommand>): readonly s
 }
 
 /* @internal */
-export function listBoundDirs(paths: Readonly<ImpPaths>): readonly string[] {
+export function listBoundDirs(paths: Readonly<ImpVmPaths>): readonly string[] {
   const isInside = paths.snapshotDir.startsWith(`${paths.directory}/`);
 
   return isInside ? [paths.directory] : [paths.directory, paths.snapshotDir];
@@ -414,7 +415,7 @@ export function listMountsUnder(mounts: string, root: string): string[] {
 // Directories stay impd's, so the VM can write into a file but never replace
 // one with a symlink or a FIFO that impd then opens as root.
 function setupOwnership(
-  paths: Readonly<ImpPaths>,
+  paths: Readonly<ImpVmPaths>,
   user: Readonly<JailUser>,
   isDiskLate: boolean,
 ): void {

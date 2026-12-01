@@ -68,7 +68,6 @@ test('#createImp returns a creating imp with the defaults for what it leaves out
     error: null,
     hasOopsHold: false,
     oopsBootId: null,
-    pid: null,
     vmId: null,
     firecrackerVersion: null,
     httpPort: 8080,

@@ -1,11 +1,12 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import { IMPD_USER } from '../../platform/process/impd-user';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
+import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import type { CpuCgroups } from '../backends/firecracker/cpu-cgroups';
 import { createGroupIndex } from '../backends/firecracker/create-group-index';
 import { readGroupRecord, writeGroupRecord } from '../backends/firecracker/group-record';
@@ -13,16 +14,15 @@ import type { VmOwner } from '../backends/firecracker/start-firecracker';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import { VmSurvivedError } from '../imps-contract/vm-survived-error';
-import { buildImpPaths, buildImpsDir } from '../storage/build-imp-paths';
-import type { ImpPaths } from '../storage/build-imp-paths';
-import { readSocketImpId } from '../storage/read-imp-ids';
+import { buildImpsDir } from '../storage/build-imp-paths';
+import type { ImpVmPaths } from '../storage/vm-paths';
 import { createVmRuntime } from './create-vm-runtime';
 import type { VmRuntimeDeps } from './create-vm-runtime';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
 
 interface SetupOptions {
   readonly runner: (
-    findPaths: (impId: string) => ImpPaths,
+    findPaths: (impId: string) => ImpVmPaths,
     ownedByImpd: VmOwner,
   ) => Partial<VmRunner>;
   readonly rows?: Awaited<ReturnType<VmRuntimeDeps['readImpRows']>>;
@@ -65,7 +65,7 @@ function setupTest(options: Readonly<SetupOptions>) {
 
   mkdirSync(buildImpsDir(dataDir), { recursive: true });
 
-  const findPaths = (impId: string) => buildImpPaths(dataDir, impId);
+  const findPaths = (impId: string) => buildTestVmPaths(dataDir, impId);
 
   const runtime = createVmRuntime({
     runner: {
@@ -76,6 +76,7 @@ function setupTest(options: Readonly<SetupOptions>) {
     cgroups: options.cgroups ?? buildStubCpuCgroups().cgroups,
     firecrackerBin: 'firecracker',
     isJailed: true,
+    dataDir,
     findPaths,
     findAddress: (slot) =>
       deriveSlotAddress(slot, {
@@ -83,8 +84,6 @@ function setupTest(options: Readonly<SetupOptions>) {
         portBase: 20_000,
         prefix6: null,
       }),
-    listImpIds: () => readdirSync(buildImpsDir(dataDir)),
-    readSocketImpId: (apiSocket) => readSocketImpId(dataDir, apiSocket),
     readImpRows: () => Promise.resolve(options.rows ?? new Map()),
   });
 
@@ -257,11 +256,11 @@ test('#adoptVms returns the group of a VM whose imp row never committed', async 
         handle: buildFirecrackerHandle('v_lost'),
         impId: 'lost',
         phase: 'running',
-        pid: 10,
         hasStrays: false,
         hasLiveStrays: false,
         resume: expect.toBeFunction(),
-        finishWake: expect.toBeFunction(),
+        adoptCgroup: expect.toBeFunction(),
+        wake: expect.toBeFunction(),
       },
     ],
     adopted: ['lost 10'],
@@ -468,13 +467,12 @@ test('#adoptVms stops the VMs of the socket that the record does not name', asyn
 
   expect({
     adopted: vms.map((vm) => ({
-      pid: vm.pid,
       hasStrays: vm.hasStrays,
       hasLiveStrays: vm.hasLiveStrays,
     })),
     stopped,
   }).toStrictEqual({
-    adopted: [{ pid: 10, hasStrays: true, hasLiveStrays: false }],
+    adopted: [{ hasStrays: true, hasLiveStrays: false }],
     stopped: [20],
   });
 });
@@ -665,4 +663,79 @@ test('#traits describe the firecracker backend', () => {
     hasJail: true,
     isRestoreStrict: false,
   });
+});
+
+test('#adoptVms wakes a paused VM only after admission has admitted it', async () => {
+  const calls: string[] = [];
+
+  const ctx = setupTest({
+    runner: (findPaths, ownedByImpd) => ({
+      listVms: () => [{ pid: 10, apiSocket: findPaths('dev').apiSocket, owner: ownedByImpd }],
+      adoptVm: () => buildFirecrackerHandle('v_one'),
+      readVmState: () => Promise.resolve('Paused'),
+      resumeVm: () => {
+        calls.push('resume');
+
+        return Promise.resolve();
+      },
+      finishWake: () => {
+        calls.push('agent wait');
+
+        return Promise.resolve({ agentVersion: '1.0.0', firecrackerVersion: 'v1.17.0' });
+      },
+    }),
+  });
+
+  ctx.writeGroup('dev', 'v_one', 10, null);
+
+  const [vm] = await ctx.runtime.adoptVms();
+
+  invariant(vm !== undefined);
+
+  await vm.wake(() => {
+    calls.push('admit');
+
+    return Promise.resolve();
+  });
+
+  expect(calls).toStrictEqual(['admit', 'resume', 'agent wait']);
+});
+
+test('#adoptVms leaves a paused VM paused when admission refuses its RAM', async () => {
+  const resumed: string[] = [];
+
+  const ctx = setupTest({
+    runner: (findPaths, ownedByImpd) => ({
+      listVms: () => [{ pid: 10, apiSocket: findPaths('dev').apiSocket, owner: ownedByImpd }],
+      adoptVm: () => buildFirecrackerHandle('v_one'),
+      readVmState: () => Promise.resolve('Paused'),
+      resumeVm: () => {
+        resumed.push('resume');
+
+        return Promise.resolve();
+      },
+    }),
+  });
+
+  ctx.writeGroup('dev', 'v_one', 10, null);
+
+  const [vm] = await ctx.runtime.adoptVms();
+
+  invariant(vm !== undefined);
+
+  const woken = vm.wake(() => Promise.reject(new Error('no room')));
+
+  expect(woken).rejects.toThrowWithMessage(Error, 'no room');
+
+  await woken.catch(() => {});
+
+  expect(resumed).toStrictEqual([]);
+});
+
+test('#dialAgent rejects a connection to a VM that no record names', () => {
+  const ctx = setupTest({ runner: () => ({}) });
+
+  expect(
+    ctx.runtime.dialAgent(buildFirecrackerHandle('v_unknown')).connect(1024),
+  ).rejects.toThrowWithMessage(Error, 'no VM v_unknown is known');
 });

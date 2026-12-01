@@ -1,4 +1,5 @@
 import { FRAME_TYPES } from '@impz/agent-protocol';
+import type { AgentDial } from '../imps-contract/agent-dial';
 import { openAgentConnection } from './agent-connection';
 import type { AgentConnection } from './agent-connection';
 import { handleUnknownOp } from './build-agent-outdated-error';
@@ -27,27 +28,26 @@ export interface DialStream {
 const DIAL_ANSWER_TIMEOUT_MS = 10_000;
 
 export function openDialStream(
-  vsockPath: string,
+  dial: AgentDial,
   target: Readonly<DialTarget>,
   answerTimeoutMs = DIAL_ANSWER_TIMEOUT_MS,
 ): Promise<DialStream> {
-  return openRelayStream(vsockPath, { op: 'dial', ...target }, 'ssh', answerTimeoutMs);
+  return openRelayStream(dial, { op: 'dial', ...target }, 'ssh', answerTimeoutMs);
 }
 
 export async function openRelayStream(
-  vsockPath: string,
+  dial: AgentDial,
   request: AgentRequest,
   feature: AgentFeature,
   answerTimeoutMs: number,
 ): Promise<DialStream> {
-  const connection = await openAgentConnection(vsockPath);
+  const connection = await openAgentConnection(dial);
 
   try {
     sendRequestFrame(connection, request);
 
     const answer = await readFrameWithin(connection, {
       call: `${request.op} answer`,
-      vsockPath,
       timeoutMs: answerTimeoutMs,
     });
 

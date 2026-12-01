@@ -19,9 +19,9 @@ import invariant from 'tiny-invariant';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { buildStubMounts } from '../../../test-utils/vm/build-stub-mounts';
 import { buildStubUidProcesses } from '../../../test-utils/vm/build-stub-uid-processes';
+import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { writeStubUffdStats } from '../../../test-utils/vm/write-stub-uffd-stats';
 import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
-import { buildImpPaths } from '../../storage/build-imp-paths';
 import {
   buildJailerCommand,
   createJails,
@@ -65,7 +65,7 @@ function setupTest() {
   });
 
   const createImpDir = (impId: string) => {
-    const paths = buildImpPaths(dataDir, impId);
+    const paths = buildTestVmPaths(dataDir, impId);
 
     mkdirSync(paths.directory, { recursive: true });
 
@@ -115,11 +115,11 @@ test('#buildJailerCommand execs Firecracker in place with the API socket at its 
 });
 
 test('#listBoundDirs binds only the imp dir when the snapshot dir lives inside it', () => {
-  expect(listBoundDirs(buildImpPaths('/data', 'i1'))).toStrictEqual(['/data/imps/i1']);
+  expect(listBoundDirs(buildTestVmPaths('/data', 'i1'))).toStrictEqual(['/data/imps/i1']);
 });
 
 test('#listBoundDirs binds the snapshot dir too when it lives outside the imp dir', () => {
-  const paths = { ...buildImpPaths('/data', 'i1'), snapshotDir: '/data/mem/i1' };
+  const paths = { ...buildTestVmPaths('/data', 'i1'), snapshotDir: '/data/mem/i1' };
 
   expect(listBoundDirs(paths)).toStrictEqual(['/data/imps/i1', '/data/mem/i1']);
 });

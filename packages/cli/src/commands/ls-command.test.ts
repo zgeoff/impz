@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   buildImagePaths,
-  buildImpPaths,
   buildMockNewImage,
   buildMockNewImp,
   createImage,
@@ -14,6 +13,7 @@ import {
   startStubInnerAgent,
   updateImpMove,
 } from '@impz/daemon/test-utils';
+import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -553,7 +553,7 @@ test('#ls marks an awake imp whose inner container is down', async () => {
 
   const imp = await box.client.imps.create({ name: 'web' });
 
-  await startStubInnerAgent(buildImpPaths(box.dataDir, imp.id).vsockSocket, {
+  await startStubInnerAgent(buildTestVmPaths(box.dataDir, imp.id).vsockSocket, {
     inner: { up: false, restarts: 3, lastError: 'start inner init: exit status 1' },
     stack: ctx.stack,
   });

@@ -43,7 +43,7 @@ async function listDrivesInUse(
       drives.add(basename(meta.systemDrivePath));
     }
 
-    const vm = imp.pid === null ? null : readVmIdentity(paths);
+    const vm = imp.vmId === null ? null : readVmIdentity(paths);
 
     if (vm !== null) {
       drives.add(basename(vm.systemDrivePath));

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FRAME_TYPES, OKSchema, encodeMessageFrame } from '@impz/agent-protocol';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { openAgentConnection } from './agent-connection';
 
 function setupTest() {
@@ -24,7 +25,7 @@ test('it hands over the frames the agent sends after its OK', async () => {
     socket.end(encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true }));
   });
 
-  const connection = await openAgentConnection(ctx.vsockPath);
+  const connection = await openAgentConnection(dialStubAgent(ctx.vsockPath));
 
   onTestFinished(() => {
     connection.close();
@@ -55,7 +56,7 @@ test('it rejects a handshake that Firecracker refuses', async () => {
     server.close();
   });
 
-  expect(openAgentConnection(ctx.vsockPath)).rejects.toThrowWithMessage(
+  expect(openAgentConnection(dialStubAgent(ctx.vsockPath))).rejects.toThrowWithMessage(
     Error,
     'vsock handshake refused: "FAILURE"',
   );
@@ -76,7 +77,7 @@ test('it rejects when the socket closes during the handshake', async () => {
     server.close();
   });
 
-  expect(openAgentConnection(ctx.vsockPath)).rejects.toThrowWithMessage(
+  expect(openAgentConnection(dialStubAgent(ctx.vsockPath))).rejects.toThrowWithMessage(
     Error,
     'vsock closed during the handshake',
   );
@@ -94,9 +95,9 @@ test('it rejects when the handshake gets no answer within the timeout', async ()
     server.close();
   });
 
-  expect(openAgentConnection(ctx.vsockPath, 1)).rejects.toThrowWithMessage(
+  expect(openAgentConnection(dialStubAgent(ctx.vsockPath), 1)).rejects.toThrowWithMessage(
     Error,
-    'vsock handshake timed out after 1 ms',
+    'agent connection timed out after 1 ms',
   );
 });
 
@@ -124,7 +125,9 @@ test('it rejects with the connect error when nothing listens on the vsock socket
     });
   });
 
-  expect(openAgentConnection(ctx.vsockPath)).rejects.toMatchObject({ code: 'ECONNREFUSED' });
+  expect(openAgentConnection(dialStubAgent(ctx.vsockPath))).rejects.toMatchObject({
+    code: 'ECONNREFUSED',
+  });
 });
 
 test('it rejects a vsock path that is not a socket', () => {
@@ -132,7 +135,7 @@ test('it rejects a vsock path that is not a socket', () => {
 
   writeFileSync(ctx.vsockPath, '');
 
-  expect(openAgentConnection(ctx.vsockPath)).rejects.toThrowWithMessage(
+  expect(openAgentConnection(dialStubAgent(ctx.vsockPath))).rejects.toThrowWithMessage(
     Error,
     `${ctx.vsockPath} is not a socket`,
   );

@@ -18,9 +18,10 @@ import { stopPid } from '../../../platform/process/read-stat-fields';
 import { buildMockTemplateBuildPlan } from '../../../test-utils/vm/build-mock-template-build-plan';
 import { buildMockTemplateRestorePlan } from '../../../test-utils/vm/build-mock-template-restore-plan';
 import { buildStubJails } from '../../../test-utils/vm/build-stub-jails';
+import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { buildStubFirecrackerArgv } from '../../../test-utils/vm/start-stub-firecracker';
 import { startStubParkedAgent } from '../../../test-utils/vm/start-stub-parked-agent';
-import { GROUP_RUN_FILE, buildImpPaths } from '../../storage/build-imp-paths';
+import { GROUP_RUN_FILE } from '../../storage/vm-paths';
 import { TemplateRestoreError, createTemplateVm, loadTemplateVm } from './create-template-vm';
 import { createFirecrackerClient } from './firecracker-client';
 import { readGroupRecord } from './group-record';
@@ -38,7 +39,7 @@ function setupTest() {
 
 test('#loadTemplateVm owns the disk of a jailed restore once the clone is done, before it patches the drive', async () => {
   const ctx = setupTest();
-  const paths = buildImpPaths(ctx.directoryPath, 'i1');
+  const paths = buildTestVmPaths(ctx.directoryPath, 'i1');
 
   mkdirSync(paths.runDir, { recursive: true });
 
@@ -112,7 +113,7 @@ test('#loadTemplateVm owns the disk of a jailed restore once the clone is done, 
 
 test('#loadTemplateVm fails a restore whose load fails as a fault of the template', () => {
   const ctx = setupTest();
-  const paths = buildImpPaths(ctx.directoryPath, 'i1');
+  const paths = buildTestVmPaths(ctx.directoryPath, 'i1');
 
   mkdirSync(paths.runDir, { recursive: true });
 
@@ -136,7 +137,7 @@ test('#loadTemplateVm fails a restore whose load fails as a fault of the templat
 
 test('#loadTemplateVm fails a restore whose parked agent never answers as an agent fault', () => {
   const ctx = setupTest();
-  const paths = buildImpPaths(ctx.directoryPath, 'i1');
+  const paths = buildTestVmPaths(ctx.directoryPath, 'i1');
 
   mkdirSync(paths.runDir, { recursive: true });
 
@@ -156,7 +157,7 @@ test('#loadTemplateVm fails a restore whose parked agent never answers as an age
 
 test('#loadTemplateVm fails a restore whose drive patch fails as a fault of the imp', async () => {
   const ctx = setupTest();
-  const paths = buildImpPaths(ctx.directoryPath, 'i1');
+  const paths = buildTestVmPaths(ctx.directoryPath, 'i1');
 
   mkdirSync(paths.runDir, { recursive: true });
   writeFileSync(paths.disk, '');
@@ -186,7 +187,7 @@ test('#loadTemplateVm fails a restore whose drive patch fails as a fault of the 
 
 test('#loadTemplateVm returns the steps the claimed guest reports for its boot', async () => {
   const ctx = setupTest();
-  const paths = buildImpPaths(ctx.directoryPath, 'i1');
+  const paths = buildTestVmPaths(ctx.directoryPath, 'i1');
 
   mkdirSync(paths.runDir, { recursive: true });
   writeFileSync(paths.disk, '');
@@ -219,7 +220,7 @@ test('#loadTemplateVm returns the steps the claimed guest reports for its boot',
 
 test('#loadTemplateVm kills the VM and releases the jail of a restore that fails', () => {
   const ctx = setupTest();
-  const paths = buildImpPaths(ctx.directoryPath, 'i1');
+  const paths = buildTestVmPaths(ctx.directoryPath, 'i1');
 
   mkdirSync(paths.runDir, { recursive: true });
 
@@ -246,7 +247,7 @@ test('#loadTemplateVm kills the VM and releases the jail of a restore that fails
 
 test('#loadTemplateVm asks Firecracker through the client factory it is given', () => {
   const ctx = setupTest();
-  const paths = buildImpPaths(ctx.directoryPath, 'i1');
+  const paths = buildTestVmPaths(ctx.directoryPath, 'i1');
   const sockets: string[] = [];
 
   mkdirSync(paths.runDir, { recursive: true });
@@ -278,7 +279,7 @@ test('#loadTemplateVm asks Firecracker through the client factory it is given', 
 
 test('#loadTemplateVm releases the jail of a restore whose prepare fails, and passes the error on', () => {
   const ctx = setupTest();
-  const paths = buildImpPaths(ctx.directoryPath, 'i1');
+  const paths = buildTestVmPaths(ctx.directoryPath, 'i1');
   const stub = buildStubJails({ argv: [] });
 
   stub.refusePrepare(new Error('mount --rbind: no space'));
@@ -567,7 +568,7 @@ test('#buildTemplateVm boots a 2M build on 2 MiB pages and snapshots only the bl
 
 test('#loadTemplateVm restores a 2M template through its page handler on 2 MiB pages', () => {
   const ctx = setupTest();
-  const paths = buildImpPaths(ctx.directoryPath, 'i1');
+  const paths = buildTestVmPaths(ctx.directoryPath, 'i1');
   const handler = createStubUffdHandler(ctx.directoryPath);
   const memFile = join(ctx.directoryPath, 'mem');
 
@@ -610,7 +611,7 @@ test('#loadTemplateVm restores a 2M template through its page handler on 2 MiB p
 
 test('#loadTemplateVm restores a host-page template from its memory file', () => {
   const ctx = setupTest();
-  const paths = buildImpPaths(ctx.directoryPath, 'i1');
+  const paths = buildTestVmPaths(ctx.directoryPath, 'i1');
 
   mkdirSync(paths.runDir, { recursive: true });
 

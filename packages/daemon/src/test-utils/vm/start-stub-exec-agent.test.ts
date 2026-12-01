@@ -8,6 +8,7 @@ import invariant from 'tiny-invariant';
 import { openAgentConnection } from '../../vm/agent-client/agent-connection';
 import { openExecStream } from '../../vm/agent-client/exec-stream';
 import { buildStubExecGuest } from './build-stub-exec-guest';
+import { dialStubAgent } from './dial-stub-agent';
 import { startStubExecAgent } from './start-stub-exec-agent';
 
 async function setupTest() {
@@ -33,7 +34,7 @@ test('it runs an exec on the guest and sends its output and exit as frames', asy
     agent.close();
   });
 
-  const stream = await openExecStream(join(ctx.directoryPath, 'v.sock'), {
+  const stream = await openExecStream(dialStubAgent(join(ctx.directoryPath, 'v.sock')), {
     argv: ['/bin/sh', '-c', 'echo hi'],
     tty: false,
   });
@@ -58,7 +59,7 @@ test('it sends the guest’s stderr as frames', async () => {
     agent.close();
   });
 
-  const stream = await openExecStream(join(ctx.directoryPath, 'v.sock'), {
+  const stream = await openExecStream(dialStubAgent(join(ctx.directoryPath, 'v.sock')), {
     argv: ['/bin/sh', '-c', 'fail'],
     tty: false,
   });
@@ -99,7 +100,7 @@ test('it sends a detach of the guest’s command as a frame', async () => {
     agent.close();
   });
 
-  const stream = await openExecStream(join(ctx.directoryPath, 'v.sock'), {
+  const stream = await openExecStream(dialStubAgent(join(ctx.directoryPath, 'v.sock')), {
     argv: ['/bin/sh', '-c', 'sleepy'],
     tty: false,
   });
@@ -124,7 +125,7 @@ test('it hands the guest the request as impd sent it', async () => {
     agent.close();
   });
 
-  const stream = await openExecStream(join(ctx.directoryPath, 'v.sock'), {
+  const stream = await openExecStream(dialStubAgent(join(ctx.directoryPath, 'v.sock')), {
     argv: ['/bin/sh', '-c', 'echo hi'],
     env: ['A=1'],
     cwd: '/work',
@@ -149,7 +150,7 @@ test('it reports the guest’s group kill in STARTED', async () => {
     agent.close();
   });
 
-  const stream = await openExecStream(join(ctx.directoryPath, 'v.sock'), {
+  const stream = await openExecStream(dialStubAgent(join(ctx.directoryPath, 'v.sock')), {
     argv: ['/bin/sh', '-c', 'sleepy'],
     tty: false,
     killGraceMs: 50,
@@ -173,7 +174,7 @@ test('it hands the guest the user, session and terminal size impd sent', async (
     agent.close();
   });
 
-  const connection = await openAgentConnection(join(ctx.directoryPath, 'v.sock'));
+  const connection = await openAgentConnection(dialStubAgent(join(ctx.directoryPath, 'v.sock')));
 
   ctx.stack.defer(() => {
     connection.close();
@@ -211,7 +212,7 @@ test('it echoes the asked kill grace in STARTED, capped at a minute', async () =
     agent.close();
   });
 
-  const connection = await openAgentConnection(join(ctx.directoryPath, 'v.sock'));
+  const connection = await openAgentConnection(dialStubAgent(join(ctx.directoryPath, 'v.sock')));
 
   ctx.stack.defer(() => {
     connection.close();
@@ -239,7 +240,7 @@ test('it echoes the asked kill grace in STARTED as it was under a minute', async
     agent.close();
   });
 
-  const connection = await openAgentConnection(join(ctx.directoryPath, 'v.sock'));
+  const connection = await openAgentConnection(dialStubAgent(join(ctx.directoryPath, 'v.sock')));
 
   ctx.stack.defer(() => {
     connection.close();
@@ -267,7 +268,7 @@ test('it leaves the kill grace out of STARTED for an exec with a terminal', asyn
     agent.close();
   });
 
-  const connection = await openAgentConnection(join(ctx.directoryPath, 'v.sock'));
+  const connection = await openAgentConnection(dialStubAgent(join(ctx.directoryPath, 'v.sock')));
 
   ctx.stack.defer(() => {
     connection.close();
@@ -299,7 +300,7 @@ test('it leaves the kill grace out of STARTED for a guest from before the group 
     agent.close();
   });
 
-  const stream = await openExecStream(join(ctx.directoryPath, 'v.sock'), {
+  const stream = await openExecStream(dialStubAgent(join(ctx.directoryPath, 'v.sock')), {
     argv: ['/bin/sh', '-c', 'sleepy'],
     tty: false,
     killGraceMs: 50,
@@ -329,7 +330,7 @@ test('it names the guest’s session in STARTED', async () => {
     agent.close();
   });
 
-  const stream = await openExecStream(join(ctx.directoryPath, 'v.sock'), {
+  const stream = await openExecStream(dialStubAgent(join(ctx.directoryPath, 'v.sock')), {
     argv: ['/bin/sh', '-c', 'sleepy'],
     tty: true,
     session: 'work',
@@ -354,7 +355,7 @@ test('it passes a signal to the guest’s command', async () => {
     agent.close();
   });
 
-  const stream = await openExecStream(join(ctx.directoryPath, 'v.sock'), {
+  const stream = await openExecStream(dialStubAgent(join(ctx.directoryPath, 'v.sock')), {
     argv: ['/bin/sh', '-c', 'sleepy'],
     tty: false,
   });
@@ -379,7 +380,7 @@ test('it passes stdin and its end to the guest’s command', async () => {
     agent.close();
   });
 
-  const stream = await openExecStream(join(ctx.directoryPath, 'v.sock'), {
+  const stream = await openExecStream(dialStubAgent(join(ctx.directoryPath, 'v.sock')), {
     argv: ['/bin/sh', '-c', 'cat'],
     tty: false,
   });
@@ -410,7 +411,7 @@ test('it closes the guest’s stream when impd drops the connection', async () =
     agent.close();
   });
 
-  const stream = await openExecStream(join(ctx.directoryPath, 'v.sock'), {
+  const stream = await openExecStream(dialStubAgent(join(ctx.directoryPath, 'v.sock')), {
     argv: ['/bin/sh', '-c', 'sleepy'],
     tty: false,
   });
@@ -432,7 +433,7 @@ test('it refuses an op other than exec with UNKNOWN_OP', async () => {
     agent.close();
   });
 
-  const connection = await openAgentConnection(join(ctx.directoryPath, 'v.sock'));
+  const connection = await openAgentConnection(dialStubAgent(join(ctx.directoryPath, 'v.sock')));
 
   ctx.stack.defer(() => {
     connection.close();

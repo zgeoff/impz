@@ -26,7 +26,7 @@ export function createFileApi(parts: FileApiParts): FileApi {
       const data = new TextEncoder().encode(content);
 
       await runtime
-        .sendToAgent(name, (vsockPath) => sendFilesWrite(vsockPath, path, data), 'files')
+        .sendToAgent(name, (dial) => sendFilesWrite(dial, path, data), 'files')
         .catch((error: unknown) => {
           throw toApiError(error);
         });
@@ -36,7 +36,7 @@ export function createFileApi(parts: FileApiParts): FileApi {
 
     removeFile: async (name, path) => {
       const removed = await runtime
-        .sendToAgent(name, (vsockPath) => sendFilesRemove(vsockPath, path), 'files')
+        .sendToAgent(name, (dial) => sendFilesRemove(dial, path), 'files')
         .catch((error: unknown) => {
           throw toApiError(error);
         });

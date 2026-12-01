@@ -52,14 +52,13 @@ export function createVmReconciler(
   // A VM that will not stop may hold the disk, so the imp goes to error and its row names the
   // survivor: a later stop finds it, even after a second restart.
   const holdSurvivor = (imp: LockedImp, vm: AdoptedVm, error: string): Promise<LockedImp> => {
-    if (imp.state === 'error' && imp.pid === vm.pid && imp.vmId === vm.handle.vmId) {
+    if (imp.state === 'error' && imp.vmId === vm.handle.vmId) {
       return Promise.resolve(imp);
     }
 
     return ops.updateState(imp, {
       reason: 'failed',
       state: 'error',
-      pid: vm.pid,
       vmId: vm.handle.vmId,
       error,
     });
@@ -69,11 +68,8 @@ export function createVmReconciler(
     const handle = vm.handle;
     const loading = readLoadingMeta(paths);
 
-    // A VM that a cut wake left paused runs again: its seal lands before the guest runs.
-    const phase = vm.phase === 'paused' ? await vm.resume() : vm.phase;
-
     // The guest never ran, so its disk is as the snapshot left it.
-    if (phase === 'launched') {
+    if (vm.phase === 'launched') {
       if (!(await stopOrphan(imp.name, vm))) {
         return holdSurvivor(imp, vm, 'could not stop a VM a wake left');
       }
@@ -88,22 +84,20 @@ export function createVmReconciler(
     const meta = loading ?? readSnapshotMeta(paths);
 
     try {
-      if (phase === 'unresponsive') {
+      if (vm.phase === 'unresponsive') {
         throw new Error('its API does not answer');
       }
 
-      if (phase === 'paused') {
-        throw new Error('it stays paused');
-      }
-
-      await context.admission.admit({
-        id: imp.id,
-        name: imp.name,
-        reserveMib: Math.max(meta?.ramMib ?? 0, context.config.wakeReserveMib),
-        memoryMib: imp.maxMemoryMib,
-      });
-
-      const woken = await vm.finishWake();
+      // A VM that a cut wake left paused runs again once admission has its RAM: its seal lands
+      // before the guest runs.
+      const woken = await vm.wake(() =>
+        context.admission.admit({
+          id: imp.id,
+          name: imp.name,
+          reserveMib: Math.max(meta?.ramMib ?? 0, context.config.wakeReserveMib),
+          memoryMib: imp.maxMemoryMib,
+        }),
+      );
 
       if (meta?.agentVersion !== undefined && woken.agentVersion !== meta.agentVersion) {
         throw new Error(`the agent answered as ${woken.agentVersion}, not ${meta.agentVersion}`);
@@ -122,7 +116,6 @@ export function createVmReconciler(
       const running = await ops.updateState(imp, {
         reason: 'adopted',
         state: 'running',
-        pid: vm.pid,
         vmId: handle.vmId,
         error: null,
         sleptAt: null,
@@ -151,7 +144,6 @@ export function createVmReconciler(
       return ops.updateState(imp, {
         reason: 'repaired',
         state: 'stopped',
-        pid: null,
         vmId: null,
         nextBootCause: 'wake_fallback',
       });
@@ -165,8 +157,8 @@ export function createVmReconciler(
 
       removePartialFiles(paths);
 
-      const owned = imp.state === 'sleeping' || imp.state === 'stopped' ? null : imp.pid;
-      const orphan = vm !== undefined && vm.pid !== owned ? vm : undefined;
+      const owned = imp.state === 'sleeping' || imp.state === 'stopped' ? null : imp.vmId;
+      const orphan = vm !== undefined && vm.handle.vmId !== owned ? vm : undefined;
 
       // Two VMs on one socket: neither is the sleeping imp's guest to trust, so both go, and the
       // snapshot with them.
@@ -186,7 +178,6 @@ export function createVmReconciler(
         return ops.updateState(imp, {
           reason: 'repaired',
           state: 'stopped',
-          pid: null,
           vmId: null,
           nextBootCause: 'wake_fallback',
         });
@@ -221,7 +212,6 @@ export function createVmReconciler(
         return ops.updateState(imp, {
           reason: 'repaired',
           state: 'stopped',
-          pid: null,
           vmId: null,
           nextBootCause: 'wake_fallback',
         });
@@ -240,16 +230,10 @@ export function createVmReconciler(
   };
 }
 
-// A VM that an older impd started has a pid in its row and no ID. Its group record gets a new ID,
-// or keeps the one an earlier start of this impd wrote. The row takes that ID in the write that
-// ends the startup adoption, so the adoption is one event.
+// A VM that an older impd started has no ID in its row, and no other running row lacks one. The
+// row takes the ID of its group record in the write that ends the startup adoption.
 function adoptLegacyVm(imp: LockedImp, adopted: AdoptedVm | undefined): LockedImp {
-  if (
-    imp.state !== 'running' ||
-    imp.pid === null ||
-    imp.vmId !== null ||
-    adopted?.pid !== imp.pid
-  ) {
+  if (imp.state !== 'running' || imp.vmId !== null || adopted === undefined) {
     return imp;
   }
 

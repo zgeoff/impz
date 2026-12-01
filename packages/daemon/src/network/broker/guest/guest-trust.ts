@@ -7,6 +7,7 @@ import { buildExitError } from '../../../platform/process/run-command';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import type { StartTimer } from '../../../platform/process/start-timer';
 import { openExecStream } from '../../../vm/agent-client/exec-stream';
+import type { AgentDial } from '../../../vm/imps-contract/agent-dial';
 import installScript from './install-broker-ca.sh' with { type: 'text' };
 
 const GUEST_BUNDLE_PATH = '/etc/imp/broker-ca.pem';
@@ -72,17 +73,17 @@ export interface TrustedImp {
   readonly id: string;
   readonly name: string;
 
-  readonly pid: number | null;
+  readonly vmId: string | null;
 }
 
-export type InstallBundle = (vsockPath: string, input: string) => Promise<void>;
+export type InstallBundle = (dial: AgentDial, input: string) => Promise<void>;
 
 type TrustOutcome =
   | { readonly installed: true }
   | { readonly installed: false; readonly detail: string };
 
 export interface GuestTrust {
-  readonly ensure: (imp: TrustedImp, vsockPath: string) => Promise<TrustOutcome>;
+  readonly ensure: (imp: TrustedImp, dial: AgentDial) => Promise<TrustOutcome>;
 
   readonly observe: (imp: Readonly<TrustedImp & { readonly state: string }>) => void;
 
@@ -90,24 +91,23 @@ export interface GuestTrust {
 }
 
 interface Boot {
-  readonly pid: number | null;
+  readonly vmId: string | null;
   readonly id: string;
 }
 
 export function createGuestTrust(input: string, install: InstallBundle): GuestTrust {
-  // a boot is an ID impd mints, not the pid, which the kernel can hand out
-  // again: the same pid after a stop, sleep or halt is a new boot
+  // a boot is an ID impd mints for each launch, so a new VM is a new boot
   const boots = new Map<string, Boot>();
   const installs = new Map<string, { readonly boot: string; done: Promise<TrustOutcome> }>();
 
   const readBoot = (imp: TrustedImp): Boot => {
     const known = boots.get(imp.id);
 
-    if (known !== undefined && known.pid === imp.pid) {
+    if (known !== undefined && known.vmId === imp.vmId) {
       return known;
     }
 
-    const boot = { pid: imp.pid, id: randomUUID() };
+    const boot = { vmId: imp.vmId, id: randomUUID() };
 
     boots.set(imp.id, boot);
 
@@ -120,7 +120,7 @@ export function createGuestTrust(input: string, install: InstallBundle): GuestTr
   };
 
   return {
-    ensure: (imp, vsockPath) => {
+    ensure: (imp, dial) => {
       const boot = readBoot(imp);
       const known = installs.get(imp.id);
 
@@ -138,7 +138,7 @@ export function createGuestTrust(input: string, install: InstallBundle): GuestTr
 
       const runInstall = async (): Promise<TrustOutcome> => {
         try {
-          await install(vsockPath, input);
+          await install(dial, input);
 
           return { installed: true };
         } catch (error) {
@@ -165,7 +165,7 @@ export function createGuestTrust(input: string, install: InstallBundle): GuestTr
       return entry.done;
     },
     observe: (imp) => {
-      if (imp.pid === null || imp.state !== 'running') {
+      if (imp.vmId === null || imp.state !== 'running') {
         removeImp(imp.id);
 
         return;
@@ -196,14 +196,14 @@ interface BundleInstallOptions {
 }
 
 export async function runBundleInstall(
-  vsockPath: string,
+  dial: AgentDial,
   input: string,
   options: Readonly<BundleInstallOptions> = {},
 ): Promise<void> {
   const timeoutMs = options.timeoutMs ?? INSTALL_TIMEOUT_MS;
   const startTimer = options.startTimer ?? startRealTimer;
 
-  const stream = await openExecStream(vsockPath, {
+  const stream = await openExecStream(dial, {
     argv: buildInstallArgv(),
     tty: false,
 

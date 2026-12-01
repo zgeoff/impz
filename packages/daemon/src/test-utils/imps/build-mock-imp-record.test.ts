@@ -23,7 +23,6 @@ test('it builds a default imp record', () => {
     error: null,
     hasOopsHold: false,
     oopsBootId: null,
-    pid: expect.toBeWithin(2, 4_194_305),
     vmId: expect.stringMatching(/^v_[0-9a-f]{32}$/v),
     firecrackerVersion: 'v1.17.0',
     httpPort: expect.toBeWithin(0, 65_536),
@@ -43,9 +42,9 @@ test('it builds a default imp record', () => {
 });
 
 test('it applies overrides on top of the defaults', () => {
-  const imp = buildMockImpRecord({ name: 'dev', state: 'sleeping', pid: null, moveState: 'moved' });
+  const imp = buildMockImpRecord({ name: 'dev', state: 'sleeping', moveState: 'moved' });
 
-  expect(imp).toMatchObject({ name: 'dev', state: 'sleeping', pid: null, moveState: 'moved' });
+  expect(imp).toMatchObject({ name: 'dev', state: 'sleeping', moveState: 'moved' });
 });
 
 test('it grows to its own memory by default', () => {

@@ -2,8 +2,8 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { buildStubJails } from './build-stub-jails';
+import { buildTestVmPaths } from './build-test-vm-paths';
 
 function setupTest() {
   const directory = mkdtempSync(join(tmpdir(), 'stub-jails-'));
@@ -21,7 +21,7 @@ test('it hands a prepare the command it was given, and keeps the plan', async ()
   const plan = {
     impId: 'i1',
     user: { uid: 900_001, gid: 900_001 },
-    paths: buildImpPaths('/nonexistent', 'i1'),
+    paths: buildTestVmPaths('/nonexistent', 'i1'),
     readOnlyFiles: [],
     scratchFiles: [],
     isDiskLate: true,
@@ -36,7 +36,7 @@ test('it hands a prepare the command it was given, and keeps the plan', async ()
 test('it notes whether the disk is there when a prepare comes', async () => {
   const ctx = setupTest();
   const stub = buildStubJails({ argv: [] });
-  const paths = buildImpPaths(ctx.directoryPath, 'i1');
+  const paths = buildTestVmPaths(ctx.directoryPath, 'i1');
 
   await stub.jails.prepare({
     impId: 'i1',
@@ -53,7 +53,7 @@ test('it notes whether the disk is there when a prepare comes', async () => {
 test('it notes whether the disk is there when it takes the disk', () => {
   const ctx = setupTest();
   const stub = buildStubJails();
-  const paths = buildImpPaths(ctx.directoryPath, 'i1');
+  const paths = buildTestVmPaths(ctx.directoryPath, 'i1');
 
   mkdirSync(paths.directory, { recursive: true });
   writeFileSync(paths.disk, '');
@@ -93,7 +93,7 @@ test('it rejects each prepare once told to refuse them', () => {
     stub.jails.prepare({
       impId: 'i1',
       user: { uid: 900_001, gid: 900_001 },
-      paths: buildImpPaths('/nonexistent', 'i1'),
+      paths: buildTestVmPaths('/nonexistent', 'i1'),
       readOnlyFiles: [],
       scratchFiles: [],
       isDiskLate: false,
@@ -107,7 +107,7 @@ test('it throws from each seal once told to refuse them, after noting it', () =>
   stub.refuseSeal(new Error('run/ is planted'));
 
   expect(() => {
-    stub.jails.seal(buildImpPaths('/nonexistent', 'i1'), 1);
+    stub.jails.seal(buildTestVmPaths('/nonexistent', 'i1'), 1);
   }).toThrowWithMessage(Error, 'run/ is planted');
 
   expect(stub.notes).toStrictEqual(['seal']);
@@ -135,7 +135,7 @@ test('it notes each release, sweep and remove in order, and hands each note on',
     },
   });
 
-  await stub.jails.sweepRunDir(buildImpPaths('/nonexistent', 'i1'));
+  await stub.jails.sweepRunDir(buildTestVmPaths('/nonexistent', 'i1'));
   await stub.jails.release('i1');
   await stub.jails.remove('i1');
 

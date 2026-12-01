@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openAccept, openDialStream, openListener } from '@impz/daemon/test-utils';
+import { dialStubAgent } from '@impz/daemon/test-utils/vm/dial-stub-agent';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import invariant from 'tiny-invariant';
 import { buildStubListenAgent } from './build-stub-listen-agent';
@@ -22,7 +23,7 @@ test('it answers a listen with the port it was given', async () => {
 
   await startStubAgent(ctx.vsockPath, agent.readFrame);
 
-  const listener = await openListener(ctx.vsockPath, { network: 'tcp', port: 9000 });
+  const listener = await openListener(dialStubAgent(ctx.vsockPath), { network: 'tcp', port: 9000 });
 
   onTestFinished(() => {
     listener.close();
@@ -42,7 +43,10 @@ test('it answers a listen with the socket path it was given', async () => {
 
   await startStubAgent(ctx.vsockPath, agent.readFrame);
 
-  const listener = await openListener(ctx.vsockPath, { network: 'unix', path: null });
+  const listener = await openListener(dialStubAgent(ctx.vsockPath), {
+    network: 'unix',
+    path: null,
+  });
 
   onTestFinished(() => {
     listener.close();
@@ -62,8 +66,8 @@ test('it names each listen in turn and keeps it open until the test ends it', as
 
   await startStubAgent(ctx.vsockPath, agent.readFrame);
 
-  const first = await openListener(ctx.vsockPath, { network: 'tcp', port: 9000 });
-  const second = await openListener(ctx.vsockPath, { network: 'tcp', port: 9000 });
+  const first = await openListener(dialStubAgent(ctx.vsockPath), { network: 'tcp', port: 9000 });
+  const second = await openListener(dialStubAgent(ctx.vsockPath), { network: 'tcp', port: 9000 });
 
   onTestFinished(() => {
     first.close();
@@ -90,7 +94,7 @@ test('it has one client waiting on each listen when clientSends is set', async (
 
   await startStubAgent(ctx.vsockPath, agent.readFrame);
 
-  const listener = await openListener(ctx.vsockPath, { network: 'tcp', port: 9000 });
+  const listener = await openListener(dialStubAgent(ctx.vsockPath), { network: 'tcp', port: 9000 });
 
   onTestFinished(() => {
     listener.close();
@@ -114,7 +118,7 @@ test('it sends an accepted client’s bytes and closes once the forward’s side
 
   await startStubAgent(ctx.vsockPath, agent.readFrame);
 
-  const stream = await openAccept(ctx.vsockPath, 'fwd1', 1);
+  const stream = await openAccept(dialStubAgent(ctx.vsockPath), 'fwd1', 1);
 
   onTestFinished(() => {
     stream.close();
@@ -139,7 +143,9 @@ test('it refuses each listen after refuseListens with its error', async () => {
 
   agent.refuseListens({ code: 'LISTEN_FAILED', message: 'port 9000 is in use in the imp' });
 
-  expect(openListener(ctx.vsockPath, { network: 'tcp', port: 9000 })).rejects.toMatchObject({
+  expect(
+    openListener(dialStubAgent(ctx.vsockPath), { network: 'tcp', port: 9000 }),
+  ).rejects.toMatchObject({
     code: 'LISTEN_FAILED',
     detail: 'port 9000 is in use in the imp',
   });
@@ -153,6 +159,6 @@ test('it ends a call of another op without an answer', async () => {
   await startStubAgent(ctx.vsockPath, agent.readFrame);
 
   expect(
-    openDialStream(ctx.vsockPath, { network: 'tcp', address: '127.0.0.1:22' }),
+    openDialStream(dialStubAgent(ctx.vsockPath), { network: 'tcp', address: '127.0.0.1:22' }),
   ).rejects.toThrowWithMessage(Error, 'agent closed the dial connection before it answered');
 });

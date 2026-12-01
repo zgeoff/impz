@@ -6,9 +6,9 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { listApiCalls } from '../../platform/db/list-api-calls';
 import { readImpByName } from '../../platform/db/list-imps';
-import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { buildQueryGate } from '../platform/build-query-gate';
 import { buildStubExecGuest } from '../vm/build-stub-exec-guest';
+import { buildTestVmPaths } from '../vm/build-test-vm-paths';
 import { startStubExecAgent } from '../vm/start-stub-exec-agent';
 import { buildImpdSocketUrl, tryExecSocket, tryTunnelSocket } from './try-exec-socket';
 
@@ -176,7 +176,10 @@ test('#tryExecSocket starts true without a terminal', async () => {
 
   invariant(record);
 
-  const agent = await startStubExecAgent(buildImpPaths(ctx.dataDir, record.id).vsockSocket, guest);
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
 
   ctx.stack.defer(() => {
     agent.close();

@@ -27,7 +27,6 @@ export function toImpRecord(row: Readonly<ImpRow>): ImpRecord {
     error: row.error,
     hasOopsHold: row.oops_hold === 1,
     oopsBootId: row.oops_boot_id,
-    pid: row.pid,
     vmId: row.vm_id,
     firecrackerVersion: row.firecracker_version,
     httpPort: row.http_port,

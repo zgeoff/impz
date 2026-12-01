@@ -42,6 +42,7 @@ import {
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { TickerTimer } from '../../platform/process/ticker';
+import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import type { NetworkConfig } from '../network-config';
 import {
   buildBrokerEnv,
@@ -114,7 +115,7 @@ export interface BrokerService {
     authority: Readonly<ForkAuthority> | null,
   ) => Promise<ForkGrantsReport>;
 
-  readonly readExecEnv: (imp: ImpRecord, vsockPath: string) => Promise<BrokerExecEnv>;
+  readonly readExecEnv: (imp: ImpRecord, dial: AgentDial) => Promise<BrokerExecEnv>;
 
   readonly applyGrants: () => Promise<void>;
 
@@ -378,16 +379,16 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       }
     },
 
-    readExecEnv: async (imp, vsockPath) => {
+    readExecEnv: async (imp, dial) => {
       const granted = await listGrantedRules(db, imp.id);
 
       if (granted.length === 0) {
         return { kind: 'ungranted' };
       }
 
-      const trusted: TrustedImp = { id: imp.id, name: imp.name, pid: imp.pid };
+      const trusted: TrustedImp = { id: imp.id, name: imp.name, vmId: imp.vmId };
 
-      const outcome = await trust.ensure(trusted, vsockPath);
+      const outcome = await trust.ensure(trusted, dial);
 
       if (!outcome.installed) {
         return { kind: 'untrusted', detail: outcome.detail };

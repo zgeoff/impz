@@ -18,9 +18,9 @@ import type { LoggedImpEvent } from '../../../platform/db/imp-log-entry';
 import { createEventBus } from '../../../platform/events/event-bus';
 import { readInBackground } from '../../../test-utils/platform/read-in-background';
 import { readQueuedText } from '../../../test-utils/platform/read-queued-text';
+import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { startStubServiceAgent } from '../../../test-utils/vm/start-stub-service-agent';
 import { readSnapshotMeta } from '../../../vm/sleep/snapshot-meta';
-import { buildImpPaths } from '../../../vm/storage/build-imp-paths';
 import { createServiceApi } from './service-api';
 
 async function setupTest() {
@@ -42,7 +42,7 @@ test('it sends the agent the service an add names, its env values included', asy
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -74,7 +74,7 @@ test('it lists an added service with its command, its source, and only its env k
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -122,7 +122,7 @@ test('it refuses an add of a service that exists as CONFLICT', async () => {
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -143,7 +143,7 @@ test('it replaces a service that exists when the add replaces', async () => {
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -168,7 +168,7 @@ test('it returns the agent’s refusal of a command as BAD_REQUEST', async () =>
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -187,7 +187,7 @@ test('it refuses a remove of a service the agent lacks as NOT_FOUND', async () =
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -207,7 +207,7 @@ test('it refuses a restart of a service the agent lacks as NOT_FOUND', async () 
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -233,7 +233,7 @@ test.each([
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -253,7 +253,7 @@ test('it refuses a remove of a service name with a slash before the agent', asyn
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -273,7 +273,7 @@ test('it refuses an exec-scope add of a service that runs as root as FORBIDDEN',
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -298,7 +298,7 @@ test('it adds, restarts and removes an exec-scope service that runs as the image
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -335,7 +335,7 @@ test('it refuses an exec-scope remove of a service that runs as root as FORBIDDE
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -365,7 +365,7 @@ test('it refuses an exec-scope restart of a service that runs as root as FORBIDD
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -395,7 +395,7 @@ test('it refuses an exec-scope replace of a service that runs as root as FORBIDD
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -425,7 +425,7 @@ test('it refuses an exec-scope restart of a service not started yet as FORBIDDEN
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -448,7 +448,7 @@ test('it refuses an add on an agent from before the services API as AGENT_OUTDAT
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: false,
     stack: ctx.stack,
   });
@@ -467,7 +467,7 @@ test('it lists the image’s services as root on an agent from before the servic
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: false,
     stack: ctx.stack,
   });
@@ -505,7 +505,7 @@ test('it sends one service’s log, 100 lines by default', async () => {
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -535,7 +535,7 @@ test('it shares 10 000 lines among every service’s log', async () => {
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -561,7 +561,7 @@ test('it merges a follow of every service, and closes each when the reader stops
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -600,7 +600,7 @@ test('it waits out a sleep in a follow without a wake, and goes on from its curs
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -659,7 +659,7 @@ test('it sends a keepalive comment every 5 s through a silent follow', async () 
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -715,7 +715,7 @@ test('it leaves a sleeping imp asleep through a follow', async () => {
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -747,7 +747,7 @@ test('it lists a sleeping imp’s services as its sleep recorded them, and wakes
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -776,7 +776,7 @@ test('it refuses a list of a stopped imp’s services as INVALID_STATE', async (
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -797,7 +797,7 @@ test('it lists no services, and says it recorded none, for a sleep the agent gav
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -822,7 +822,7 @@ test('it keeps a character that a sleep splits whole in a follow', async () => {
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -866,7 +866,7 @@ test('it looks again after the short retry, not the long recheck, while a lifecy
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -879,7 +879,7 @@ test('it looks again after the short retry, not the long recheck, while a lifecy
     runtime: ctx.impd.imps,
     events: ctx.impd.imps.events,
     readSleptServices: (record) =>
-      readSnapshotMeta(buildImpPaths(ctx.dataDir, record.id))?.services,
+      readSnapshotMeta(buildTestVmPaths(ctx.dataDir, record.id))?.services,
     startTimer: timers.schedule,
   });
 
@@ -936,7 +936,7 @@ test('it says the imp sleeps when it goes to sleep after a step held it running'
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -949,7 +949,7 @@ test('it says the imp sleeps when it goes to sleep after a step held it running'
     runtime: ctx.impd.imps,
     events: ctx.impd.imps.events,
     readSleptServices: (record) =>
-      readSnapshotMeta(buildImpPaths(ctx.dataDir, record.id))?.services,
+      readSnapshotMeta(buildTestVmPaths(ctx.dataDir, record.id))?.services,
     startTimer: timers.schedule,
   });
 
@@ -1003,7 +1003,7 @@ test('it says the imp stopped when it stops after a step held it running', async
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -1016,7 +1016,7 @@ test('it says the imp stopped when it stops after a step held it running', async
     runtime: ctx.impd.imps,
     events: ctx.impd.imps.events,
     readSleptServices: (record) =>
-      readSnapshotMeta(buildImpPaths(ctx.dataDir, record.id))?.services,
+      readSnapshotMeta(buildTestVmPaths(ctx.dataDir, record.id))?.services,
     startTimer: timers.schedule,
   });
 
@@ -1070,7 +1070,7 @@ test('it goes on with a follow when the wake’s event comes before the wake let
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -1086,7 +1086,7 @@ test('it goes on with a follow when the wake’s event comes before the wake let
     runtime: ctx.impd.imps,
     events,
     readSleptServices: (record) =>
-      readSnapshotMeta(buildImpPaths(ctx.dataDir, record.id))?.services,
+      readSnapshotMeta(buildTestVmPaths(ctx.dataDir, record.id))?.services,
     startTimer: timers.schedule,
   });
 
@@ -1148,7 +1148,7 @@ test('it ends a follow with the error once its log fails to open five times in a
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -1163,7 +1163,7 @@ test('it ends a follow with the error once its log fails to open five times in a
     runtime: ctx.impd.imps,
     events: ctx.impd.imps.events,
     readSleptServices: (record) =>
-      readSnapshotMeta(buildImpPaths(ctx.dataDir, record.id))?.services,
+      readSnapshotMeta(buildTestVmPaths(ctx.dataDir, record.id))?.services,
     startTimer: timers.schedule,
   });
 
@@ -1201,7 +1201,7 @@ test('it lets a list wait out a step that holds a running imp', async () => {
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -1216,7 +1216,7 @@ test('it lets a list wait out a step that holds a running imp', async () => {
     runtime: ctx.impd.imps,
     events: ctx.impd.imps.events,
     readSleptServices: (record) =>
-      readSnapshotMeta(buildImpPaths(ctx.dataDir, record.id))?.services,
+      readSnapshotMeta(buildTestVmPaths(ctx.dataDir, record.id))?.services,
     now: () => 0,
     startTimer: timers.schedule,
   });
@@ -1253,7 +1253,7 @@ test('it refuses a list as INVALID_STATE once a step holds a running imp past 10
     runtime: ctx.impd.imps,
     events: ctx.impd.imps.events,
     readSleptServices: (record) =>
-      readSnapshotMeta(buildImpPaths(ctx.dataDir, record.id))?.services,
+      readSnapshotMeta(buildTestVmPaths(ctx.dataDir, record.id))?.services,
     now: () => clock.durationMs,
     startTimer: timers.schedule,
   });
@@ -1289,7 +1289,7 @@ test('it ends a follow when the imp is destroyed', async () => {
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -1322,7 +1322,7 @@ test('it ends a follow with restarting when impd restarts', async () => {
 
   const imp = await ctx.client.imps.create({ name: 'dev' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });

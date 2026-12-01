@@ -3,7 +3,7 @@ import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fie
 import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
 import { createZeroedFile, setupLogFile, writeRegularFile } from '../../files/write-regular-file';
 import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
-import type { ImpPaths } from '../../storage/build-imp-paths';
+import type { ImpVmPaths } from '../../storage/vm-paths';
 import type { ImpCgroup } from './cpu-cgroups';
 import type { JailUser } from './create-jails';
 import type { GroupProcess } from './group-record';
@@ -23,7 +23,7 @@ const SOCKET_WAIT_MS = 3000;
 
 export interface UffdHandlerPlan {
   readonly handlerBin: string;
-  readonly paths: ImpPaths;
+  readonly paths: ImpVmPaths;
   readonly memFile: string;
   readonly jail: JailUser | null;
   readonly cgroup: ImpCgroup | null;
@@ -79,7 +79,7 @@ export async function startUffdHandler(plan: Readonly<UffdHandlerPlan>): Promise
   return child.pid;
 }
 
-export function removeUffdFiles(paths: Readonly<ImpPaths>): void {
+export function removeUffdFiles(paths: Readonly<ImpVmPaths>): void {
   rmSync(paths.uffdSocket, { force: true });
   rmSync(`${paths.uffdSocket}.new`, { force: true });
   rmSync(paths.uffdPidFile, { force: true });
@@ -96,7 +96,7 @@ export interface UffdStats {
 // The handler counts from its start, and a wake starts a handler of its own,
 // so the counts read at the end of a wake are that wake's.
 export function readUffdStats(
-  paths: Readonly<ImpPaths>,
+  paths: Readonly<ImpVmPaths>,
   readFile: (path: string) => Buffer,
 ): UffdStats {
   const raw = readFile(paths.uffdStatsFile);
@@ -115,7 +115,7 @@ export type HandlerState =
 
 // A VM with no pid file has no handler: it booted cold, or restored from its
 // memory file. One whose handler is gone waits on its next fault forever.
-export function readHandlerState(paths: Readonly<ImpPaths>, procRoot = '/proc'): HandlerState {
+export function readHandlerState(paths: Readonly<ImpVmPaths>, procRoot = '/proc'): HandlerState {
   if (!existsSync(paths.uffdPidFile)) {
     return { state: 'none' };
   }
@@ -137,7 +137,7 @@ export function buildServedFilePath(handlerPid: number, procRoot = '/proc'): str
 // since a pid file that is missing leaves the record as the only name of a live handler. A handler
 // that outlives its SIGKILL throws VmSurvivedError, so no caller drops the record of a live one.
 export async function stopUffdHandler(
-  paths: Readonly<ImpPaths>,
+  paths: Readonly<ImpVmPaths>,
   procRoot = '/proc',
   recorded: Readonly<GroupProcess> | null = null,
 ): Promise<void> {
@@ -184,7 +184,7 @@ export function requireHandlerBin(handlerBin: string | null): string {
 // A load that waits on a page its handler never serves fails as a lost API
 // connection, which names nothing that went wrong.
 export function explainUffdFailure(
-  paths: Readonly<ImpPaths>,
+  paths: Readonly<ImpVmPaths>,
   procRoot: string,
   reason: string,
 ): string {

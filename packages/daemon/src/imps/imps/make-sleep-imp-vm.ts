@@ -22,6 +22,7 @@ import type { VmIdentity } from '../../vm/sleep/vm-identity';
 import { waitForGuestAge } from '../../vm/sleep/wait-for-guest-age';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { buildPlacement } from './build-placement';
+import { dialImpAgent } from './dial-imp-agent';
 import { findImpHandle } from './find-imp-handle';
 import { formatTimings } from './format-timings';
 import type { ImpContext } from './imp-context';
@@ -64,8 +65,8 @@ export function makeSleepImpVm(
   const updateState = deps.updateState;
   const writeIdentity = deps.writeIdentity;
 
-  const readSessionsForSleep = async (imp: LockedImp, paths: ImpPaths) => {
-    const seen = await sendActivity(paths.vsockSocket).then(
+  const readSessionsForSleep = async (imp: LockedImp) => {
+    const seen = await sendActivity(dialImpAgent(context.vms, imp)).then(
       (activity) => toSeenSessions(activity.sessions, new Date()),
       () => context.sessions.read(imp.id) ?? [],
     );
@@ -147,11 +148,12 @@ export function makeSleepImpVm(
 
     const ramMib = sleepRamMib ?? 0;
 
-    const sessions = await readSessionsForSleep(imp, paths);
+    const sessions = await readSessionsForSleep(imp);
 
-    const services = await sendServicesList(paths.vsockSocket, SERVICES_FOR_SLEEP_MS).catch(
-      () => null,
-    );
+    const services = await sendServicesList(
+      dialImpAgent(context.vms, imp),
+      SERVICES_FOR_SLEEP_MS,
+    ).catch(() => null);
 
     const started = context.sleepTiming.now();
 
@@ -242,7 +244,6 @@ export function makeSleepImpVm(
         reason: 'stopped',
         detail: { trigger: isOomKill ? OOM_KILL_TRIGGER : reason },
         state: 'stopped',
-        pid: null,
         vmId: null,
         ...(isOomKill && { error: OOM_KILL_TRIGGER }),
       });
@@ -256,7 +257,6 @@ export function makeSleepImpVm(
       reason: 'slept',
       detail: slept.detail,
       state: 'sleeping',
-      pid: null,
       vmId: null,
       sleptAt: new Date(),
     });
@@ -286,8 +286,8 @@ export function makeSleepImpVm(
     const paths = context.findPaths(imp.id);
     const handle = findImpHandle(imp);
 
-    if (imp.pid === null || handle === null) {
-      throw new Error(`${imp.name} is running without a firecracker pid`);
+    if (handle === null) {
+      throw new Error(`${imp.name} is running without a VM`);
     }
 
     // The memory file is written in full before its holes are dug, so no wait

@@ -20,11 +20,11 @@ import {
 } from '@impz/api';
 import {
   buildImagePaths,
-  buildImpPaths,
   buildMockNewImage,
   createImage,
   startStubDialAgent,
 } from '@impz/daemon/test-utils';
+import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
@@ -78,7 +78,7 @@ test('#startProxy relays a half-closed request and its reply on both loopbacks',
   const imp = await ctx.client.imps.create({ name: 'box' });
 
   const agent = await startStubDialAgent(
-    buildImpPaths(ctx.dataDir, imp.id).vsockSocket,
+    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
     (asked) => `got ${asked}`,
     { stack: ctx.stack },
   );
@@ -133,10 +133,13 @@ test('#startProxy stops reading an upload at the window while the guest takes no
 
   // the guest's server takes the dial, then reads nothing, so impd holds
   // its acks once the agent's socket is full
-  const agent = await startStubAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, (socket) => {
-    socket.write(encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true }));
-    socket.pause();
-  });
+  const agent = await startStubAgent(
+    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
+    (socket) => {
+      socket.write(encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true }));
+      socket.pause();
+    },
+  );
 
   ctx.stack.defer(() => {
     agent.close();
@@ -198,7 +201,7 @@ test('#startProxy sends the rest of an upload once the guest takes it again', as
   // the guest holds the dial unanswered and unread, so the whole upload
   // reaches the client before any ack can; once whole, it answers its size
   const agent = await startStubAgent(
-    buildImpPaths(ctx.dataDir, imp.id).vsockSocket,
+    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
     (socket, _request, frames) => {
       if (frames.length === 1) {
         socket.pause();
@@ -371,13 +374,16 @@ test('#startProxy reports impd’s refusal of a dial and resets the local connec
 
   const imp = await ctx.client.imps.create({ name: 'box' });
 
-  const agent = await startStubAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, (socket) => {
-    socket.end(
-      encodeMessageFrame(FRAME_TYPES.response, ErrorResponseSchema, {
-        error: { code: 'DIAL_FAILED', message: 'dial tcp 127.0.0.1:9: connection refused' },
-      }),
-    );
-  });
+  const agent = await startStubAgent(
+    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
+    (socket) => {
+      socket.end(
+        encodeMessageFrame(FRAME_TYPES.response, ErrorResponseSchema, {
+          error: { code: 'DIAL_FAILED', message: 'dial tcp 127.0.0.1:9: connection refused' },
+        }),
+      );
+    },
+  );
 
   ctx.stack.defer(() => {
     agent.close();
@@ -425,7 +431,7 @@ test('#startProxy ends only the tunnel that gets a message that is not JSON, and
   const imp = await ctx.client.imps.create({ name: 'box' });
 
   await startStubDialAgent(
-    buildImpPaths(ctx.dataDir, imp.id).vsockSocket,
+    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
     (asked) => `got ${asked}`,
     { stack: ctx.stack },
   );
@@ -513,10 +519,13 @@ test('#startProxy says impd restarted when impd closes an open tunnel to restart
 
   const dialed = Promise.withResolvers<void>();
 
-  const agent = await startStubAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, (socket) => {
-    socket.write(encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true }));
-    dialed.resolve();
-  });
+  const agent = await startStubAgent(
+    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
+    (socket) => {
+      socket.write(encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true }));
+      dialed.resolve();
+    },
+  );
 
   ctx.stack.defer(() => {
     agent.close();

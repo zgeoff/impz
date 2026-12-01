@@ -17,14 +17,12 @@ test('#updateImpState sets the state and the fields the change names', async () 
   const running = await updateImpState(ctx.db, imp.id, {
     reason: 'booted',
     state: 'running',
-    pid: 4242,
     vmId: 'v_first',
     firecrackerVersion: 'v1.17.0',
   });
 
   expect(running).toMatchObject({
     state: 'running',
-    pid: 4242,
     vmId: 'v_first',
     firecrackerVersion: 'v1.17.0',
   });
@@ -38,14 +36,12 @@ test('#updateImpState keeps the fields the change leaves out', async () => {
   await updateImpState(ctx.db, imp.id, {
     reason: 'booted',
     state: 'running',
-    pid: 42,
     vmId: 'v_first',
   });
 
   await updateImpState(ctx.db, imp.id, {
     reason: 'slept',
     state: 'sleeping',
-    pid: null,
     vmId: null,
     sleptAt: new Date('2026-10-02T00:00:00Z'),
     firecrackerVersion: 'v1.17.0',
@@ -73,7 +69,6 @@ test('#updateImpState keeps the oops hold through a change that writes no error'
   await updateImpState(ctx.db, imp.id, {
     reason: 'booted',
     state: 'running',
-    pid: 42,
     vmId: 'v_first',
   });
 
@@ -202,7 +197,6 @@ test('#updateImpState adds no awake time when a repair ends the span before its 
   const running = await updateImpState(ctx.db, imp.id, {
     reason: 'booted',
     state: 'running',
-    pid: 42,
     vmId: 'v_first',
   });
 
@@ -214,7 +208,6 @@ test('#updateImpState adds no awake time when a repair ends the span before its 
     {
       reason: 'repaired',
       state: 'stopped',
-      pid: null,
       vmId: null,
       awakeUntil: new Date(running.awakeSince.getTime() - 5000),
     },
@@ -232,21 +225,20 @@ test('#updateImpState leaves an expected row whose vmId changed first', async ()
   await updateImpState(ctx.db, imp.id, {
     reason: 'booted',
     state: 'running',
-    pid: 42,
     vmId: 'v_first',
   });
 
   const stale = await updateImpState(
     ctx.db,
     imp.id,
-    { reason: 'stopped', state: 'stopped', pid: null, vmId: null },
+    { reason: 'stopped', state: 'stopped', vmId: null },
     { state: 'running', vmId: 'v_other' },
   );
 
   expect(stale).toBeUndefined();
 });
 
-test('#updateImpState leaves an expected row that a new VM took over under the same pid', async () => {
+test('#updateImpState leaves an expected row that a new VM took over under the same state', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
   const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
@@ -254,21 +246,20 @@ test('#updateImpState leaves an expected row that a new VM took over under the s
   await updateImpState(ctx.db, imp.id, {
     reason: 'booted',
     state: 'running',
-    pid: 42,
     vmId: 'v_second',
   });
 
   const stale = await updateImpState(
     ctx.db,
     imp.id,
-    { reason: 'stopped', state: 'stopped', pid: null, vmId: null },
+    { reason: 'stopped', state: 'stopped', vmId: null },
     { state: 'running', vmId: 'v_first' },
   );
 
   expect(stale).toBeUndefined();
 });
 
-test('#updateImpState writes the vmId with the pid', async () => {
+test('#updateImpState clears the vmId when it stops the imp', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
   const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
@@ -276,18 +267,16 @@ test('#updateImpState writes the vmId with the pid', async () => {
   await updateImpState(ctx.db, imp.id, {
     reason: 'booted',
     state: 'running',
-    pid: 42,
     vmId: 'v_first',
   });
 
   const stopped = await updateImpState(ctx.db, imp.id, {
     reason: 'stopped',
     state: 'stopped',
-    pid: null,
     vmId: null,
   });
 
-  expect(stopped).toMatchObject({ pid: null, vmId: null });
+  expect(stopped).toMatchObject({ vmId: null });
 });
 
 test('#updateImpState applies the change while the row matches what it expects', async () => {
@@ -298,14 +287,13 @@ test('#updateImpState applies the change while the row matches what it expects',
   await updateImpState(ctx.db, imp.id, {
     reason: 'booted',
     state: 'running',
-    pid: 42,
     vmId: 'v_first',
   });
 
   const fresh = await updateImpState(
     ctx.db,
     imp.id,
-    { reason: 'stopped', state: 'stopped', pid: null, vmId: null },
+    { reason: 'stopped', state: 'stopped', vmId: null },
     { state: 'running', vmId: 'v_first' },
   );
 
@@ -337,7 +325,7 @@ test('#updateImpState keeps the firecracker version a compare-and-set write carr
   const running = await updateImpState(
     ctx.db,
     imp.id,
-    { reason: 'booted', state: 'running', pid: 42, vmId: 'v_first', firecrackerVersion: 'v1.18.2' },
+    { reason: 'booted', state: 'running', vmId: 'v_first', firecrackerVersion: 'v1.18.2' },
     { state: 'stopped', vmId: null },
   );
 

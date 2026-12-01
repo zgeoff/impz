@@ -2,9 +2,9 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
 import { readVmIdentity, writeVmIdentity } from '../../vm/sleep/vm-identity';
-import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -23,7 +23,7 @@ test('it refuses to start a session that requires the broker without a grant', a
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const paths = buildImpPaths(ctx.dataDir, imp.id);
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
   const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
 
@@ -52,7 +52,7 @@ test('it passes an attach that requires the broker to a session started with it'
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const paths = buildImpPaths(ctx.dataDir, imp.id);
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
   const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
 
@@ -93,7 +93,7 @@ test('it refuses an attach that requires the broker to a session started without
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const paths = buildImpPaths(ctx.dataDir, imp.id);
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
   const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
 
@@ -131,7 +131,7 @@ test('it leaves the viewer of a session its output after a refused attach', asyn
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const paths = buildImpPaths(ctx.dataDir, imp.id);
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
   const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
 
@@ -167,7 +167,7 @@ test('it passes an attach that requires the broker after an impd restart', async
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const paths = buildImpPaths(ctx.dataDir, imp.id);
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
   const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
 
@@ -210,7 +210,7 @@ test('it refuses an attach that requires the broker to a session a cold boot sta
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const paths = buildImpPaths(ctx.dataDir, imp.id);
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
   const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
 
@@ -273,7 +273,7 @@ test('it keeps the record of an exited run while it is listed, so a resume of it
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const paths = buildImpPaths(ctx.dataDir, imp.id);
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
   const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
 
@@ -334,7 +334,7 @@ test('it refuses a resume of an exited run started without the requirement befor
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  const paths = buildImpPaths(ctx.dataDir, imp.id);
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
 
   const agent = await startStubSessionAgent(paths.vsockSocket, { stack: ctx.stack });
 

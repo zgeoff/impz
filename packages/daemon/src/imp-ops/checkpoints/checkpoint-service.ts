@@ -104,7 +104,6 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
   const storage = deps.storage;
 
   const withConsistentDisk = createConsistentDisk({
-    storage,
     imps: deps.imps,
     freezer: deps.freezer,
   });

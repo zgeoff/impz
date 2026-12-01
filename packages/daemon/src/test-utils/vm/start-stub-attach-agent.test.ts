@@ -12,6 +12,7 @@ import {
 } from '@impz/agent-protocol';
 import { openAttachStream } from '../../vm/agent-client/exec-stream';
 import { sendPing } from '../../vm/agent-client/send-agent-request';
+import { dialStubAgent } from './dial-stub-agent';
 import { startStubAttachAgent } from './start-stub-attach-agent';
 
 async function setupTest() {
@@ -33,7 +34,7 @@ test('it reports its boot and a 0.15.0 agent in its ping', async () => {
 
   await startStubAttachAgent(path, { bootId: 'boot-a', stack: ctx.stack });
 
-  const ping = await sendPing(path);
+  const ping = await sendPing(dialStubAgent(path));
 
   expect(ping).toStrictEqual(create(PingSchema, { ok: true, version: '0.15.0', bootId: 'boot-a' }));
 });
@@ -51,7 +52,7 @@ test('it answers a session request with the first reply, and keeps a stream open
     stack: ctx.stack,
   });
 
-  const stream = await openAttachStream(path, { session: 'main' });
+  const stream = await openAttachStream(dialStubAgent(path), { session: 'main' });
 
   ctx.stack.defer(() => {
     stream.close();
@@ -79,13 +80,13 @@ test('it answers the next session request with the next reply, and ends its conn
     stack: ctx.stack,
   });
 
-  const first = await openAttachStream(path, { session: 'main' });
+  const first = await openAttachStream(dialStubAgent(path), { session: 'main' });
 
   ctx.stack.defer(() => {
     first.close();
   });
 
-  expect(openAttachStream(path, { session: 'main' })).rejects.toMatchObject({
+  expect(openAttachStream(dialStubAgent(path), { session: 'main' })).rejects.toMatchObject({
     code: 'NO_SESSION',
   });
 });
@@ -97,7 +98,7 @@ test('it ends the connection of a session request past its last reply', async ()
 
   await startStubAttachAgent(path, { bootId: 'boot-a', stack: ctx.stack });
 
-  expect(openAttachStream(path, { session: 'main' })).rejects.toThrow();
+  expect(openAttachStream(dialStubAgent(path), { session: 'main' })).rejects.toThrow();
 });
 
 test('it lists the ops of the requests it got', async () => {
@@ -107,9 +108,9 @@ test('it lists the ops of the requests it got', async () => {
 
   const agent = await startStubAttachAgent(path, { bootId: 'boot-a', stack: ctx.stack });
 
-  await sendPing(path);
+  await sendPing(dialStubAgent(path));
 
-  expect(openAttachStream(path, { session: 'main' })).rejects.toThrow();
+  expect(openAttachStream(dialStubAgent(path), { session: 'main' })).rejects.toThrow();
   expect(agent.readOps()).toStrictEqual(['ping', 'session.attach']);
 });
 
@@ -126,5 +127,5 @@ test('it stops listening once its stack is released', async () => {
 
   await stack.disposeAsync();
 
-  expect(sendPing(path)).rejects.toThrow();
+  expect(sendPing(dialStubAgent(path))).rejects.toThrow();
 });

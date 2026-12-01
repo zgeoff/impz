@@ -18,8 +18,9 @@ import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedDeletedUser } from '../../test-utils/platform/seed-deleted-user';
 import { buildStubMcpTransport } from '../../test-utils/surface/build-stub-mcp-transport';
 import { buildStubExecGuest } from '../../test-utils/vm/build-stub-exec-guest';
+import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startStubExecAgent } from '../../test-utils/vm/start-stub-exec-agent';
-import { buildImagePaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
+import { buildImagePaths } from '../../vm/storage/build-imp-paths';
 import { createPublicHandler, startPublicListener } from './public-listener';
 
 async function setupTest() {
@@ -439,7 +440,7 @@ test('it ends a grant’s running command when the grant is revoked', async () =
   invariant(boxImp);
 
   const boxAgent = await startStubExecAgent(
-    buildImpPaths(ctx.dataDir, boxImp.id).vsockSocket,
+    buildTestVmPaths(ctx.dataDir, boxImp.id).vsockSocket,
     guest,
   );
 
@@ -593,7 +594,7 @@ test.each([['Bearer'], ['bearer']])(
     invariant(boxImp);
 
     const boxAgent = await startStubExecAgent(
-      buildImpPaths(ctx.dataDir, boxImp.id).vsockSocket,
+      buildTestVmPaths(ctx.dataDir, boxImp.id).vsockSocket,
       guest,
     );
 
@@ -681,7 +682,7 @@ test('it ends the grant a removed token approved, and its running command', asyn
   invariant(boxImp);
 
   const boxAgent = await startStubExecAgent(
-    buildImpPaths(ctx.dataDir, boxImp.id).vsockSocket,
+    buildTestVmPaths(ctx.dataDir, boxImp.id).vsockSocket,
     guest,
   );
 
@@ -902,7 +903,7 @@ test.each([
     invariant(boxImp);
 
     const boxAgent = await startStubExecAgent(
-      buildImpPaths(ctx.dataDir, boxImp.id).vsockSocket,
+      buildTestVmPaths(ctx.dataDir, boxImp.id).vsockSocket,
       guest,
     );
 
@@ -917,7 +918,7 @@ test.each([
     invariant(devaImp);
 
     const devaAgent = await startStubExecAgent(
-      buildImpPaths(ctx.dataDir, devaImp.id).vsockSocket,
+      buildTestVmPaths(ctx.dataDir, devaImp.id).vsockSocket,
       guest,
     );
 
@@ -1009,7 +1010,7 @@ test('it audits a grant’s change under its client and grant id', async () => {
   invariant(devaImp);
 
   const devaAgent = await startStubExecAgent(
-    buildImpPaths(ctx.dataDir, devaImp.id).vsockSocket,
+    buildTestVmPaths(ctx.dataDir, devaImp.id).vsockSocket,
     guest,
   );
 
@@ -1095,7 +1096,7 @@ test('it audits a grant’s change refused past its patterns as FORBIDDEN', asyn
   invariant(boxImp);
 
   const boxAgent = await startStubExecAgent(
-    buildImpPaths(ctx.dataDir, boxImp.id).vsockSocket,
+    buildTestVmPaths(ctx.dataDir, boxImp.id).vsockSocket,
     guest,
   );
 
@@ -1507,7 +1508,7 @@ test('it lets a cancel through with every slot held, which stops its tool and fr
   invariant(boxImp);
 
   const boxAgent = await startStubExecAgent(
-    buildImpPaths(ctx.dataDir, boxImp.id).vsockSocket,
+    buildTestVmPaths(ctx.dataDir, boxImp.id).vsockSocket,
     guest,
   );
 
@@ -1700,7 +1701,7 @@ test('it refuses a signed-in notification too large for the allowance with every
   invariant(boxImp);
 
   const boxAgent = await startStubExecAgent(
-    buildImpPaths(ctx.dataDir, boxImp.id).vsockSocket,
+    buildTestVmPaths(ctx.dataDir, boxImp.id).vsockSocket,
     guest,
   );
 
@@ -1809,7 +1810,7 @@ test('it ends a signed-in session with its DELETE with every slot held', async (
   invariant(boxImp);
 
   const boxAgent = await startStubExecAgent(
-    buildImpPaths(ctx.dataDir, boxImp.id).vsockSocket,
+    buildTestVmPaths(ctx.dataDir, boxImp.id).vsockSocket,
     guest,
   );
 

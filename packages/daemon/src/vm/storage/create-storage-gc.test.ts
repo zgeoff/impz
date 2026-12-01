@@ -13,7 +13,8 @@ import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { buildStubZfs } from '../../test-utils/vm/build-stub-zfs';
-import { buildImagePaths, buildImpPaths } from './build-imp-paths';
+import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { buildImagePaths } from './build-imp-paths';
 import { createStorageGc } from './create-storage-gc';
 import { createXfsBackend } from './create-xfs-backend';
 import { readLiveStorage } from './read-live-storage';
@@ -51,12 +52,12 @@ test('it lists what a sweep would drop and keep in a dry run, and removes nothin
 
   await ctx.client.imps.create({ name: 'dev' });
 
-  const lost = buildImpPaths(ctx.dataDir, 'lost');
+  const lost = buildTestVmPaths(ctx.dataDir, 'lost');
 
   await mkdir(lost.directory, { recursive: true });
   await writeFile(lost.disk, 'disk');
 
-  const done = buildImpPaths(ctx.dataDir, 'done');
+  const done = buildTestVmPaths(ctx.dataDir, 'done');
 
   await mkdir(done.runDir, { recursive: true });
 
@@ -82,11 +83,11 @@ test('it removes what a destroy left and keeps an imp no row names', async () =>
 
   const dev = await ctx.client.imps.create({ name: 'dev' });
 
-  const lost = buildImpPaths(ctx.dataDir, 'lost');
+  const lost = buildTestVmPaths(ctx.dataDir, 'lost');
 
   await mkdir(lost.directory, { recursive: true });
   await writeFile(lost.disk, 'disk');
-  await mkdir(buildImpPaths(ctx.dataDir, 'done').runDir, { recursive: true });
+  await mkdir(buildTestVmPaths(ctx.dataDir, 'done').runDir, { recursive: true });
 
   const swept = await ctx.client.system.gc({});
 
@@ -102,7 +103,7 @@ test('it removes what a destroy left and keeps an imp no row names', async () =>
 test('it lists an imp no row names as dropped in a dry run with orphans, and keeps its disk', async () => {
   const ctx = await setupTest();
 
-  const lost = buildImpPaths(ctx.dataDir, 'lost');
+  const lost = buildTestVmPaths(ctx.dataDir, 'lost');
 
   await mkdir(lost.directory, { recursive: true });
   await writeFile(lost.disk, 'disk');
@@ -124,7 +125,7 @@ test('it removes an imp no row names when asked for orphans, and keeps a live im
 
   const dev = await ctx.client.imps.create({ name: 'dev' });
 
-  const lost = buildImpPaths(ctx.dataDir, 'lost');
+  const lost = buildTestVmPaths(ctx.dataDir, 'lost');
 
   await mkdir(lost.directory, { recursive: true });
   await writeFile(lost.disk, 'disk');
@@ -354,7 +355,7 @@ test('it waits with orphans for an imp whose disk exists before its row', async 
 
   expect(inFlight).toBe(1);
   expect(swept).toStrictEqual({ dryRun: false, dropped: [], kept: [] });
-  expect(existsSync(buildImpPaths(ctx.dataDir, dev.id).disk)).toBeTrue();
+  expect(existsSync(buildTestVmPaths(ctx.dataDir, dev.id).disk)).toBeTrue();
 });
 
 test('it waits with orphans for a destroy that holds the gate', async () => {
@@ -385,7 +386,7 @@ test('it waits with orphans for a destroy that holds the gate', async () => {
   });
 
   const inFlight = ctx.impd.storageGate.countInFlight();
-  const diskWhileWaiting = existsSync(buildImpPaths(ctx.dataDir, dev.id).disk);
+  const diskWhileWaiting = existsSync(buildTestVmPaths(ctx.dataDir, dev.id).disk);
 
   stop.release();
 

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { faker } from '@faker-js/faker';
 import { FRAME_TYPES, decodeJsonPayload } from '@impz/agent-protocol';
 import type { ImpState } from '@impz/api';
-import { buildImpPaths } from '@impz/daemon/test-utils';
+import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
@@ -55,7 +55,7 @@ test('it relays a client in the imp to the local unix socket, both ways', async 
   });
 
   const guest = await startStubAgent(
-    buildImpPaths(ctx.dataDir, imp.id).vsockSocket,
+    buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket,
     agent.readFrame,
     { stack: ctx.stack },
   );
@@ -126,7 +126,7 @@ test('it rejects a listen the agent refuses, with the agent’s code', async () 
     message: 'the directory /nope does not exist in the imp',
   });
 
-  await startStubAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
+  await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
     stack: ctx.stack,
   });
 
@@ -168,7 +168,7 @@ test('it fails the forward when the imp is destroyed while it waits for a wake',
 
   const agent = buildStubListenAgent({ listening: { port: 9000 } });
 
-  await startStubAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
+  await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
     stack: ctx.stack,
   });
 
@@ -219,7 +219,7 @@ test('it fails the forward with impd’s refusal of the state watch once its tok
 
   const agent = buildStubListenAgent({ listening: { port: 9000 } });
 
-  await startStubAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
+  await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
     stack: ctx.stack,
   });
 
@@ -271,7 +271,7 @@ test('it waits for an imp that slept to wake before it listens again after a los
 
   const agent = buildStubListenAgent({ listening: { port: 9000 } });
 
-  await startStubAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
+  await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
     stack: ctx.stack,
   });
 
@@ -335,7 +335,7 @@ test('it listens again once the grace passes on an imp that stayed running', asy
 
   const agent = buildStubListenAgent({ listening: { port: 9000 } });
 
-  await startStubAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
+  await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
     stack: ctx.stack,
   });
 
@@ -391,7 +391,7 @@ test('it fails the forward for good when the agent refuses the listen after a lo
 
   const agent = buildStubListenAgent({ listening: { port: 9000 } });
 
-  await startStubAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
+  await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
     stack: ctx.stack,
   });
 
@@ -448,7 +448,7 @@ test('it ends the wait for a wake when the forward stops', async () => {
 
   const agent = buildStubListenAgent({ listening: { port: 9000 } });
 
-  await startStubAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
+  await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
     stack: ctx.stack,
   });
 
@@ -530,7 +530,7 @@ test('it fails the forward when the imp’s state watch ends while it waits', as
 
   const agent = buildStubListenAgent({ listening: { port: 9000 } });
 
-  await startStubAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
+  await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
     stack: ctx.stack,
   });
 
@@ -574,7 +574,7 @@ test('it listens again after the retry time when impd closes the tunnel to resta
 
   const agent = buildStubListenAgent({ listening: { port: 9000 } });
 
-  await startStubAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
+  await startStubAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, agent.readFrame, {
     stack: ctx.stack,
   });
 

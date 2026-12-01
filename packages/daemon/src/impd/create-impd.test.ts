@@ -25,6 +25,7 @@ import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { buildStubImageBuilder } from '../test-utils/imps/build-stub-image-builder';
 import { createFilesTar } from '../test-utils/imps/create-files-tar';
 import { createStubOciFetch } from '../test-utils/imps/create-stub-oci-fetch';
+import { getStubPid } from '../test-utils/imps/get-stub-pid';
 import { startBuilderImpd } from '../test-utils/imps/start-builder-impd';
 import { buildQueryGate } from '../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
@@ -86,7 +87,7 @@ test('it adopts a running VM through the new runner when it boots again', async 
 
   const [before] = await listImps(ctx.db);
 
-  invariant(typeof before?.pid === 'number');
+  invariant(typeof before?.vmId === 'string');
 
   await ctx.restartImpd();
 
@@ -95,7 +96,7 @@ test('it adopts a running VM through the new runner when it boots again', async 
   expect(slept.state).toBe('sleeping');
   expect(ctx.fake.boots).toHaveLength(1);
   expect(ctx.fake.stops).toStrictEqual([]);
-  expect(ctx.fake.alive.has(before.pid)).toBeFalse();
+  expect(ctx.fake.alive.has(getStubPid(ctx.fake, before))).toBeFalse();
 });
 
 test('it says CPU limits are kept on a host without a cpu controller', async () => {

@@ -3,7 +3,7 @@ import { readAgentFixture } from '@impz/shared/test-utils/read-agent-fixture';
 import * as z from 'zod';
 import { parsePrefix64 } from '../../../host-net/net/derive-guest-ip6';
 import { deriveSlotAddress, parseSubnet } from '../../../host-net/net/derive-slot-address';
-import { buildImpPaths } from '../../storage/build-imp-paths';
+import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { buildBootArgs } from './build-boot-args';
 
 test('#buildBootArgs builds the kernel cmdline with the slot addressing', () => {
@@ -15,7 +15,7 @@ test('#buildBootArgs builds the kernel cmdline with the slot addressing', () => 
       firecrackerBin: 'firecracker',
       kernelPath: '/k',
       systemDrivePath: '/s',
-      paths: buildImpPaths('/var/lib/imp', 'id'),
+      paths: buildTestVmPaths('/var/lib/imp', 'id'),
       address,
       impId: 'id',
       hostname: 'dev',
@@ -40,7 +40,7 @@ test('#buildBootArgs quiets the kernel console but keeps warnings on ttyS0', () 
     firecrackerBin: 'firecracker',
     kernelPath: '/k',
     systemDrivePath: '/s',
-    paths: buildImpPaths('/var/lib/imp', 'id'),
+    paths: buildTestVmPaths('/var/lib/imp', 'id'),
     address,
     impId: 'id',
     hostname: 'dev',
@@ -67,7 +67,7 @@ test('#buildBootArgs asks for no identity reset on a later boot', () => {
       firecrackerBin: 'firecracker',
       kernelPath: '/k',
       systemDrivePath: '/s',
-      paths: buildImpPaths('/var/lib/imp', 'id'),
+      paths: buildTestVmPaths('/var/lib/imp', 'id'),
       address,
       impId: 'id',
       hostname: 'dev',
@@ -91,7 +91,7 @@ test('#buildBootArgs asks for an identity reset on the first boot of a template 
       firecrackerBin: 'firecracker',
       kernelPath: '/k',
       systemDrivePath: '/s',
-      paths: buildImpPaths('/var/lib/imp', 'id'),
+      paths: buildTestVmPaths('/var/lib/imp', 'id'),
       address,
       impId: 'id',
       hostname: 'dev',
@@ -117,7 +117,7 @@ test('#buildBootArgs builds the cmdline the agent reads whole (agent/internal/co
       firecrackerBin: 'firecracker',
       kernelPath: '/k',
       systemDrivePath: '/s',
-      paths: buildImpPaths('/var/lib/imp', 'imp_01hx'),
+      paths: buildTestVmPaths('/var/lib/imp', 'imp_01hx'),
       address,
       impId: 'imp_01hx',
       hostname: 'web',
@@ -145,7 +145,7 @@ test('#buildBootArgs names the /128 and the gateway fe80::1 with IPv6', () => {
       firecrackerBin: 'firecracker',
       kernelPath: '/k',
       systemDrivePath: '/s',
-      paths: buildImpPaths('/var/lib/imp', 'id'),
+      paths: buildTestVmPaths('/var/lib/imp', 'id'),
       address,
       impId: 'id',
       hostname: 'dev',
@@ -171,7 +171,7 @@ test('#buildBootArgs onlines hot-plugged memory movable for an elastic imp', () 
       firecrackerBin: 'firecracker',
       kernelPath: '/k',
       systemDrivePath: '/s',
-      paths: buildImpPaths('/var/lib/imp', 'id'),
+      paths: buildTestVmPaths('/var/lib/imp', 'id'),
       address,
       impId: 'id',
       hostname: 'dev',
@@ -195,7 +195,7 @@ test('#buildBootArgs leaves hot-plugged memory alone for an imp that does not gr
       firecrackerBin: 'firecracker',
       kernelPath: '/k',
       systemDrivePath: '/s',
-      paths: buildImpPaths('/var/lib/imp', 'id'),
+      paths: buildTestVmPaths('/var/lib/imp', 'id'),
       address,
       impId: 'id',
       hostname: 'dev',
@@ -219,7 +219,7 @@ test('#buildBootArgs leaves out pci=off and the i8042 options for an arm64 guest
       firecrackerBin: 'firecracker',
       kernelPath: '/k',
       systemDrivePath: '/s',
-      paths: buildImpPaths('/var/lib/imp', 'id'),
+      paths: buildTestVmPaths('/var/lib/imp', 'id'),
       address,
       impId: 'id',
       hostname: 'dev',

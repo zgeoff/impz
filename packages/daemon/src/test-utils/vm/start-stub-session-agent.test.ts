@@ -12,6 +12,7 @@ import {
   sendAgentRequest,
   sendSessionKill,
 } from '../../vm/agent-client/send-agent-request';
+import { dialStubAgent } from './dial-stub-agent';
 import { startStubSessionAgent } from './start-stub-session-agent';
 
 async function setupTest() {
@@ -33,7 +34,7 @@ test('it answers a plain exec with STARTED and no session', async () => {
 
   await startStubSessionAgent(path, { stack: ctx.stack });
 
-  const stream = await openExecStream(path, { argv: ['true'], tty: false });
+  const stream = await openExecStream(dialStubAgent(path), { argv: ['true'], tty: false });
 
   ctx.stack.defer(() => {
     stream.close();
@@ -53,7 +54,11 @@ test('it starts a new run for a session name it does not know', async () => {
     stack: ctx.stack,
   });
 
-  const stream = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+  const stream = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
 
   ctx.stack.defer(() => {
     stream.close();
@@ -87,9 +92,9 @@ test('it refuses a session without a tty', async () => {
 
   await startStubSessionAgent(path, { stack: ctx.stack });
 
-  expect(openExecStream(path, { argv: ['sh'], tty: false, session: 'main' })).rejects.toMatchObject(
-    { code: 'BAD_REQUEST', detail: 'a session needs a tty' },
-  );
+  expect(
+    openExecStream(dialStubAgent(path), { argv: ['sh'], tty: false, session: 'main' }),
+  ).rejects.toMatchObject({ code: 'BAD_REQUEST', detail: 'a session needs a tty' });
 });
 
 test('it attaches to a running session and takes it over from its viewer', async () => {
@@ -98,7 +103,12 @@ test('it attaches to a running session and takes it over from its viewer', async
   const path = join(ctx.directoryPath, 'v.sock');
 
   const agent = await startStubSessionAgent(path, { stack: ctx.stack });
-  const first = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+
+  const first = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
 
   ctx.stack.defer(() => {
     first.close();
@@ -108,7 +118,11 @@ test('it attaches to a running session and takes it over from its viewer', async
 
   invariant(run);
 
-  const second = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+  const second = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
 
   ctx.stack.defer(() => {
     second.close();
@@ -127,7 +141,12 @@ test('it detaches the viewer when its connection closes', async () => {
   const path = join(ctx.directoryPath, 'v.sock');
 
   const agent = await startStubSessionAgent(path, { stack: ctx.stack });
-  const stream = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+
+  const stream = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
 
   stream.close();
 
@@ -144,7 +163,12 @@ test('it keeps output written with no viewer and replays it to the next one', as
   const path = join(ctx.directoryPath, 'v.sock');
 
   const agent = await startStubSessionAgent(path, { stack: ctx.stack });
-  const first = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+
+  const first = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
 
   first.close();
 
@@ -154,7 +178,11 @@ test('it keeps output written with no viewer and replays it to the next one', as
 
   agent.writeOutput('main', Buffer.from('kept'));
 
-  const second = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+  const second = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
 
   ctx.stack.defer(() => {
     second.close();
@@ -172,7 +200,12 @@ test('it sends the EXIT to the viewer attached when the run exits, and the run i
   const path = join(ctx.directoryPath, 'v.sock');
 
   const agent = await startStubSessionAgent(path, { stack: ctx.stack });
-  const stream = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+
+  const stream = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
 
   ctx.stack.defer(() => {
     stream.close();
@@ -192,7 +225,12 @@ test('it starts a new run for an exited session opened without a resume, naming 
   const path = join(ctx.directoryPath, 'v.sock');
 
   const agent = await startStubSessionAgent(path, { stack: ctx.stack });
-  const first = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+
+  const first = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
 
   const exited = agent.readRun('main');
 
@@ -207,7 +245,11 @@ test('it starts a new run for an exited session opened without a resume, naming 
   agent.writeOutput('main', Buffer.from('bye'));
   agent.exitRun('main', { code: 2, signal: 0 });
 
-  const second = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+  const second = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
 
   ctx.stack.defer(() => {
     second.close();
@@ -231,7 +273,12 @@ test('it sends STARTED then the EXIT on a resume of an exited run', async () => 
   const path = join(ctx.directoryPath, 'v.sock');
 
   const agent = await startStubSessionAgent(path, { stack: ctx.stack });
-  const first = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+
+  const first = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
 
   const exited = agent.readRun('main');
 
@@ -246,7 +293,7 @@ test('it sends STARTED then the EXIT on a resume of an exited run', async () => 
   agent.writeOutput('main', Buffer.from('done'));
   agent.exitRun('main', { code: 0, signal: 0 });
 
-  const resumed = await openExecStream(path, {
+  const resumed = await openExecStream(dialStubAgent(path), {
     argv: ['sh'],
     tty: true,
     session: 'main',
@@ -281,7 +328,12 @@ test('it marks a resume of another generation as generation_changed and sends th
   const path = join(ctx.directoryPath, 'v.sock');
 
   const agent = await startStubSessionAgent(path, { stack: ctx.stack });
-  const first = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+
+  const first = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
 
   ctx.stack.defer(() => {
     first.close();
@@ -291,7 +343,7 @@ test('it marks a resume of another generation as generation_changed and sends th
 
   invariant(run);
 
-  const resumed = await openExecStream(path, {
+  const resumed = await openExecStream(dialStubAgent(path), {
     argv: ['sh'],
     tty: true,
     session: 'main',
@@ -314,7 +366,12 @@ test('it refuses a resume past the end of the output with INVALID_RESUME', async
   const path = join(ctx.directoryPath, 'v.sock');
 
   const agent = await startStubSessionAgent(path, { stack: ctx.stack });
-  const first = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+
+  const first = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
 
   ctx.stack.defer(() => {
     first.close();
@@ -325,7 +382,7 @@ test('it refuses a resume past the end of the output with INVALID_RESUME', async
   invariant(run);
 
   expect(
-    openExecStream(path, {
+    openExecStream(dialStubAgent(path), {
       argv: ['sh'],
       tty: true,
       session: 'main',
@@ -344,7 +401,11 @@ test('it answers session.attach to a name with no run with NO_SESSION and the pr
     stack: ctx.stack,
   });
 
-  const stream = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+  const stream = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
 
   ctx.stack.defer(() => {
     stream.close();
@@ -356,7 +417,7 @@ test('it answers session.attach to a name with no run with NO_SESSION and the pr
 
   agent.exitRun('main', { code: 1, signal: 0 });
 
-  expect(openAttachStream(path, { session: 'main' })).rejects.toMatchObject({
+  expect(openAttachStream(dialStubAgent(path), { session: 'main' })).rejects.toMatchObject({
     code: 'NO_SESSION',
     data: {
       bootId: '22222222-2222-4222-8222-222222222222',
@@ -373,7 +434,10 @@ test('it starts no run on session.attach to an unknown name', async () => {
 
   const agent = await startStubSessionAgent(path, { stack: ctx.stack });
 
-  expect(openAttachStream(path, { session: 'main' })).rejects.toMatchObject({ code: 'NO_SESSION' });
+  expect(openAttachStream(dialStubAgent(path), { session: 'main' })).rejects.toMatchObject({
+    code: 'NO_SESSION',
+  });
+
   expect(agent.readRun('main')).toBeUndefined();
 });
 
@@ -383,7 +447,12 @@ test('it attaches session.attach to a running run as its viewer', async () => {
   const path = join(ctx.directoryPath, 'v.sock');
 
   const agent = await startStubSessionAgent(path, { stack: ctx.stack });
-  const first = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+
+  const first = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
 
   first.close();
 
@@ -391,7 +460,7 @@ test('it attaches session.attach to a running run as its viewer', async () => {
     expect(agent.readRun('main')?.isAttached).toBeFalse();
   });
 
-  const attached = await openAttachStream(path, { session: 'main' });
+  const attached = await openAttachStream(dialStubAgent(path), { session: 'main' });
 
   ctx.stack.defer(() => {
     attached.close();
@@ -407,7 +476,13 @@ test('it taps a logged run without becoming its viewer', async () => {
   const path = join(ctx.directoryPath, 'v.sock');
 
   const agent = await startStubSessionAgent(path, { stack: ctx.stack });
-  const first = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main', log: true });
+
+  const first = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+    log: true,
+  });
 
   first.close();
 
@@ -415,7 +490,7 @@ test('it taps a logged run without becoming its viewer', async () => {
     expect(agent.readRun('main')?.isAttached).toBeFalse();
   });
 
-  const tapped = await openTapStream(path, 'main');
+  const tapped = await openTapStream(dialStubAgent(path), 'main');
 
   ctx.stack.defer(() => {
     tapped.close();
@@ -436,13 +511,17 @@ test('it refuses a tap of a run kept with no log', async () => {
 
   await startStubSessionAgent(path, { stack: ctx.stack });
 
-  const stream = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+  const stream = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
 
   ctx.stack.defer(() => {
     stream.close();
   });
 
-  expect(openTapStream(path, 'main')).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+  expect(openTapStream(dialStubAgent(path), 'main')).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });
 
 test('it refuses a tap of a name with no run with NO_SESSION', async () => {
@@ -452,7 +531,7 @@ test('it refuses a tap of a name with no run with NO_SESSION', async () => {
 
   await startStubSessionAgent(path, { stack: ctx.stack });
 
-  expect(openTapStream(path, 'main')).rejects.toMatchObject({ code: 'NO_SESSION' });
+  expect(openTapStream(dialStubAgent(path), 'main')).rejects.toMatchObject({ code: 'NO_SESSION' });
 });
 
 test('it counts open connections as exec_sessions, not runs and not taps', async () => {
@@ -461,7 +540,13 @@ test('it counts open connections as exec_sessions, not runs and not taps', async
   const path = join(ctx.directoryPath, 'v.sock');
 
   const agent = await startStubSessionAgent(path, { stack: ctx.stack });
-  const job = await openExecStream(path, { argv: ['sh'], tty: true, session: 'job', log: true });
+
+  const job = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'job',
+    log: true,
+  });
 
   job.close();
 
@@ -469,25 +554,29 @@ test('it counts open connections as exec_sessions, not runs and not taps', async
     expect(agent.readRun('job')?.isAttached).toBeFalse();
   });
 
-  const main = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+  const main = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
 
   ctx.stack.defer(() => {
     main.close();
   });
 
-  const plain = await openExecStream(path, { argv: ['true'], tty: false });
+  const plain = await openExecStream(dialStubAgent(path), { argv: ['true'], tty: false });
 
   ctx.stack.defer(() => {
     plain.close();
   });
 
-  const tapped = await openTapStream(path, 'job');
+  const tapped = await openTapStream(dialStubAgent(path), 'job');
 
   ctx.stack.defer(() => {
     tapped.close();
   });
 
-  const activity = await sendActivity(path);
+  const activity = await sendActivity(dialStubAgent(path));
 
   expect(activity.execSessions).toBe(2);
   expect(activity.sessions).toHaveLength(2);
@@ -499,7 +588,12 @@ test('it lists every run in its activity, exited ones with their exit', async ()
   const path = join(ctx.directoryPath, 'v.sock');
 
   const agent = await startStubSessionAgent(path, { stack: ctx.stack });
-  const job = await openExecStream(path, { argv: ['sh'], tty: true, session: 'job' });
+
+  const job = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'job',
+  });
 
   job.close();
 
@@ -509,13 +603,17 @@ test('it lists every run in its activity, exited ones with their exit', async ()
 
   agent.exitRun('job', { code: 0, signal: 9 });
 
-  const main = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+  const main = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
 
   ctx.stack.defer(() => {
     main.close();
   });
 
-  const activity = await sendActivity(path);
+  const activity = await sendActivity(dialStubAgent(path));
 
   expect(activity.sessions).toMatchObject([
     { name: 'job', state: 'exited', attached: false, exit: { code: 0, signal: 9 } },
@@ -530,9 +628,13 @@ test('it lists the exec requests it got, not its activity requests', async () =>
 
   const agent = await startStubSessionAgent(path, { stack: ctx.stack });
 
-  await sendActivity(path);
+  await sendActivity(dialStubAgent(path));
 
-  const stream = await openExecStream(path, { argv: ['true'], tty: false, env: ['A=1'] });
+  const stream = await openExecStream(dialStubAgent(path), {
+    argv: ['true'],
+    tty: false,
+    env: ['A=1'],
+  });
 
   ctx.stack.defer(() => {
     stream.close();
@@ -550,9 +652,9 @@ test('it keeps the JSON of each exec request as it came, not its activity reques
 
   const agent = await startStubSessionAgent(path, { stack: ctx.stack });
 
-  await sendActivity(path);
+  await sendActivity(dialStubAgent(path));
 
-  const stream = await openExecStream(path, { argv: ['true'], tty: false });
+  const stream = await openExecStream(dialStubAgent(path), { argv: ['true'], tty: false });
 
   ctx.stack.defer(() => {
     stream.close();
@@ -567,7 +669,12 @@ test('it sends a run’s output to the client attached to it', async () => {
   const path = join(ctx.directoryPath, 'v.sock');
 
   const agent = await startStubSessionAgent(path, { stack: ctx.stack });
-  const stream = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+
+  const stream = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
 
   ctx.stack.defer(() => {
     stream.close();
@@ -610,7 +717,12 @@ test('it forgets every run and every previous run once the guest boots cold', as
   const path = join(ctx.directoryPath, 'v.sock');
 
   const agent = await startStubSessionAgent(path, { stack: ctx.stack });
-  const stream = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+
+  const stream = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
 
   ctx.stack.defer(() => {
     stream.close();
@@ -621,10 +733,13 @@ test('it forgets every run and every previous run once the guest boots cold', as
 
   expect(agent.readRun('main')).toBeUndefined();
 
-  expect(openAttachStream(path, { session: 'main' })).rejects.toHaveProperty('data', {
-    bootId: '6f1c2d3e-4b5a-4c6d-8e7f-0a1b2c3d4e5f',
-    coldBoots: [],
-  });
+  expect(openAttachStream(dialStubAgent(path), { session: 'main' })).rejects.toHaveProperty(
+    'data',
+    {
+      bootId: '6f1c2d3e-4b5a-4c6d-8e7f-0a1b2c3d4e5f',
+      coldBoots: [],
+    },
+  );
 });
 
 test('it stops listening once its stack is released', async () => {
@@ -640,7 +755,7 @@ test('it stops listening once its stack is released', async () => {
 
   await stack.disposeAsync();
 
-  expect(openExecStream(path, { argv: ['true'], tty: false })).rejects.toThrow();
+  expect(openExecStream(dialStubAgent(path), { argv: ['true'], tty: false })).rejects.toThrow();
 });
 
 test.each([
@@ -654,13 +769,18 @@ test.each([
 
   await startStubSessionAgent(path, { stack: ctx.stack });
 
-  const stream = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main', ...size });
+  const stream = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+    ...size,
+  });
 
   ctx.stack.defer(() => {
     stream.close();
   });
 
-  const activity = await sendActivity(path);
+  const activity = await sendActivity(dialStubAgent(path));
 
   expect(activity.sessions.map((session) => [session.cols, session.rows])).toStrictEqual([
     expected,
@@ -673,13 +793,18 @@ test('it hangs up a running run on session.kill, sending its viewer the EXIT of 
   const path = join(ctx.directoryPath, 'v.sock');
 
   const agent = await startStubSessionAgent(path, { stack: ctx.stack });
-  const stream = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+
+  const stream = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
 
   ctx.stack.defer(() => {
     stream.close();
   });
 
-  await sendSessionKill(path, 'main');
+  await sendSessionKill(dialStubAgent(path), 'main');
 
   const events = await Array.fromAsync(stream.events());
 
@@ -697,7 +822,11 @@ test('it names a killed run as the previous of its session', async () => {
     stack: ctx.stack,
   });
 
-  const stream = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+  const stream = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
 
   ctx.stack.defer(() => {
     stream.close();
@@ -709,9 +838,9 @@ test('it names a killed run as the previous of its session', async () => {
 
   agent.writeOutput('main', Buffer.from('work'));
 
-  await sendSessionKill(path, 'main');
+  await sendSessionKill(dialStubAgent(path), 'main');
 
-  expect(openAttachStream(path, { session: 'main' })).rejects.toMatchObject({
+  expect(openAttachStream(dialStubAgent(path), { session: 'main' })).rejects.toMatchObject({
     code: 'NO_SESSION',
     data: {
       bootId: '22222222-2222-4222-8222-222222222222',
@@ -727,7 +856,12 @@ test('it removes an exited run on session.kill, keeping its own exit as the prev
   const path = join(ctx.directoryPath, 'v.sock');
 
   const agent = await startStubSessionAgent(path, { stack: ctx.stack });
-  const stream = await openExecStream(path, { argv: ['sh'], tty: true, session: 'job' });
+
+  const stream = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'job',
+  });
 
   stream.close();
 
@@ -737,11 +871,11 @@ test('it removes an exited run on session.kill, keeping its own exit as the prev
 
   agent.exitRun('job', { code: 2, signal: 0 });
 
-  await sendSessionKill(path, 'job');
+  await sendSessionKill(dialStubAgent(path), 'job');
 
   expect(agent.readRun('job')).toBeUndefined();
 
-  expect(openAttachStream(path, { session: 'job' })).rejects.toMatchObject({
+  expect(openAttachStream(dialStubAgent(path), { session: 'job' })).rejects.toMatchObject({
     code: 'NO_SESSION',
     data: { previous: { end: 0, exitCode: 2 } },
   });
@@ -757,7 +891,7 @@ test('it refuses session.kill of a name with no run with NO_SESSION and its boot
     stack: ctx.stack,
   });
 
-  const killing = sendAgentRequest(path, { op: 'session.kill', session: 'main' });
+  const killing = sendAgentRequest(dialStubAgent(path), { op: 'session.kill', session: 'main' });
 
   expect(killing).rejects.toMatchObject({
     code: 'NO_SESSION',
@@ -773,7 +907,7 @@ test('it lists no sessions in its activity as an agent from before sessions', as
 
   await startStubSessionAgent(path, { release: 'before-sessions', stack: ctx.stack });
 
-  const activity = await sendAgentRequest(path, { op: 'activity' });
+  const activity = await sendAgentRequest(dialStubAgent(path), { op: 'activity' });
 
   expect(activity).toStrictEqual({ tcp_established: 0, exec_sessions: 0, load1: 0 });
 });
@@ -788,7 +922,7 @@ test('it ignores an exec’s session name as an agent from before sessions', asy
     stack: ctx.stack,
   });
 
-  const opening = openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+  const opening = openExecStream(dialStubAgent(path), { argv: ['sh'], tty: true, session: 'main' });
 
   expect(opening).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
   expect(agent.readRun('main')).toBeUndefined();
@@ -803,7 +937,7 @@ test.each(['session.kill', 'session.attach', 'session.tap'])(
 
     await startStubSessionAgent(path, { release: 'before-sessions', stack: ctx.stack });
 
-    const answering = sendAgentRequest(path, { op, session: 'main' });
+    const answering = sendAgentRequest(dialStubAgent(path), { op, session: 'main' });
 
     expect(answering).rejects.toMatchObject({ code: 'UNKNOWN_OP', detail: `unknown op ${op}` });
   },
@@ -816,7 +950,7 @@ test('it lists sessions without generation, boot or end as an agent from before 
 
   await startStubSessionAgent(path, { release: 'before-offsets', stack: ctx.stack });
 
-  const stream = await openExecStream(path, {
+  const stream = await openExecStream(dialStubAgent(path), {
     argv: ['sh'],
     tty: true,
     cols: 80,
@@ -829,7 +963,7 @@ test('it lists sessions without generation, boot or end as an agent from before 
     stream.close();
   });
 
-  const activity = await sendAgentRequest(path, { op: 'activity' });
+  const activity = await sendAgentRequest(dialStubAgent(path), { op: 'activity' });
 
   expect(activity).toStrictEqual({
     tcp_established: 0,
@@ -857,7 +991,11 @@ test('it sends no output place in STARTED as an agent from before offsets', asyn
 
   await startStubSessionAgent(path, { release: 'before-offsets', stack: ctx.stack });
 
-  const stream = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+  const stream = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
 
   ctx.stack.defer(() => {
     stream.close();
@@ -874,7 +1012,7 @@ test('it answers session.tap with UNKNOWN_OP as an agent from before offsets', a
 
   await startStubSessionAgent(path, { release: 'before-offsets', stack: ctx.stack });
 
-  const answering = sendAgentRequest(path, { op: 'session.tap', session: 'main' });
+  const answering = sendAgentRequest(dialStubAgent(path), { op: 'session.tap', session: 'main' });
 
   expect(answering).rejects.toMatchObject({ code: 'UNKNOWN_OP', detail: 'unknown op session.tap' });
 });
@@ -885,13 +1023,18 @@ test('it hangs up a run on session.kill as an agent from before offsets', async 
   const path = join(ctx.directoryPath, 'v.sock');
 
   const agent = await startStubSessionAgent(path, { release: 'before-offsets', stack: ctx.stack });
-  const stream = await openExecStream(path, { argv: ['sh'], tty: true, session: 'main' });
+
+  const stream = await openExecStream(dialStubAgent(path), {
+    argv: ['sh'],
+    tty: true,
+    session: 'main',
+  });
 
   ctx.stack.defer(() => {
     stream.close();
   });
 
-  await sendSessionKill(path, 'main');
+  await sendSessionKill(dialStubAgent(path), 'main');
 
   expect(agent.readRun('main')).toBeUndefined();
 });

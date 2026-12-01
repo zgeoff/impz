@@ -12,6 +12,7 @@ import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
 import type { openTapStream } from '../../vm/agent-client/exec-stream';
 import type { HostResources } from '../../vm/host/host-resources';
+import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import type { RamAdmission } from '../../vm/imps-contract/ram-admission';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { createPluggedSizes } from '../../vm/memory/plugged-sizes';
@@ -97,7 +98,7 @@ export interface ImpServiceDeps {
 
   readonly execStartTimer?: StartTimer;
 
-  readonly readExecEnv?: (imp: ImpRecord, vsockPath: string) => Promise<BrokerExecEnv>;
+  readonly readExecEnv?: (imp: ImpRecord, dial: AgentDial) => Promise<BrokerExecEnv>;
 
   readonly storageGate?: StorageGate;
 
@@ -173,7 +174,7 @@ export interface ImpMemory {
 }
 
 export interface ImpGuest {
-  readonly readExecEnv: (imp: ImpRecord, vsockPath: string) => Promise<BrokerExecEnv>;
+  readonly readExecEnv: (imp: ImpRecord, dial: AgentDial) => Promise<BrokerExecEnv>;
   readonly tracker: ActivityTracker;
   readonly sessions: SessionCache;
   readonly inners: InnerCache;

@@ -41,6 +41,7 @@
     "./host/vm/sleep/vm-identity": "./src/vm/sleep/vm-identity.ts",
     "./host/vm/storage/build-imp-paths": "./src/vm/storage/build-imp-paths.ts",
     "./host/vm/storage/create-xfs-backend": "./src/vm/storage/create-xfs-backend.ts",
+    "./host/vm/storage/vm-paths": "./src/vm/storage/vm-paths.ts",
     "./host/vm/storage/storage-backend": "./src/vm/storage/storage-backend.ts",
     "./host/vm/backends/firecracker/cpu-cgroups": "./src/vm/backends/firecracker/cpu-cgroups.ts",
     "./host/vm/backends/firecracker/create-jails": "./src/vm/backends/firecracker/create-jails.ts",

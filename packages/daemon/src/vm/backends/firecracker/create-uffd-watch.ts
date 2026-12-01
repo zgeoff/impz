@@ -1,10 +1,10 @@
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import type { ImpPaths } from '../../storage/build-imp-paths';
+import type { ImpVmPaths } from '../../storage/vm-paths';
 import type { HandlerState } from './start-uffd-handler';
 
 export interface UffdWatchDeps {
-  readonly probeVmAlive: (pid: number, paths: ImpPaths) => boolean;
-  readonly readHandlerState: (paths: ImpPaths) => HandlerState;
+  readonly probeVmAlive: (pid: number, paths: ImpVmPaths) => boolean;
+  readonly readHandlerState: (paths: ImpVmPaths) => HandlerState;
   readonly stopPid: (pid: number) => void;
 
   // calls tick at an interval until the returned function stops it
@@ -13,12 +13,12 @@ export interface UffdWatchDeps {
 
 export interface UffdWatch {
   // stops the VM if its handler is already gone, and from then on when it goes
-  readonly watch: (pid: number, paths: ImpPaths) => void;
+  readonly watch: (pid: number, paths: ImpVmPaths) => void;
 }
 
 interface WatchedVm {
   readonly pid: number;
-  readonly paths: ImpPaths;
+  readonly paths: ImpVmPaths;
 }
 
 export function createUffdWatch(deps: Readonly<UffdWatchDeps>): UffdWatch {

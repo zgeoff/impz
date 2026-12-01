@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { access, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import type { Socket } from 'node:net';
 import { join } from 'node:path';
@@ -28,6 +28,8 @@ import { startStubBrokerReplyTarget } from '../../test-utils/network/start-stub-
 import { buildMockNewAuditEntry } from '../../test-utils/platform/build-mock-new-audit-entry';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedSecretEnv } from '../../test-utils/platform/seed-secret-env';
+import { buildStubDial } from '../../test-utils/vm/build-stub-dial';
+import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import { createBroker } from './broker-service';
 import { resolvePublicUpstream } from './tls/resolve-public-upstream';
 
@@ -36,15 +38,17 @@ async function setupTest() {
 
   onTestFinished(() => stack.disposeAsync());
 
-  const installs: string[] = [];
+  const installs: AgentDial[] = [];
 
   const harness = await startTestImpd(stack, {
     env: { IMP_SUBNET: '127.0.0.0/16' },
 
-    installBundle: (vsockPath) => {
-      installs.push(vsockPath);
+    installBundle: async (dial) => {
+      installs.push(dial);
 
-      return access(vsockPath);
+      const stream = await dial.connect(1024);
+
+      stream.destroy();
     },
   });
 
@@ -538,11 +542,7 @@ test('it gives an imp without a grant no broker variables and installs nothing',
 
   invariant(imp);
 
-  const vsock = join(ctx.dataDir, 'vsock');
-
-  await writeFile(vsock, '');
-
-  const env = await ctx.impd.broker.readExecEnv(imp, vsock);
+  const env = await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
 
   expect(env).toStrictEqual({ kind: 'ungranted' });
   expect(ctx.installs).toStrictEqual([]);
@@ -560,11 +560,7 @@ test('it gives a granted imp the broker variables once the CA is in its boot', a
 
   invariant(imp);
 
-  const vsock = join(ctx.dataDir, 'vsock');
-
-  await writeFile(vsock, '');
-
-  const env = await ctx.impd.broker.readExecEnv(imp, vsock);
+  const env = await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
 
   expect(env).toStrictEqual({
     kind: 'ready',
@@ -608,11 +604,7 @@ test.each([
 
     invariant(imp);
 
-    const vsock = join(ctx.dataDir, 'vsock');
-
-    await writeFile(vsock, '');
-
-    const env = await ctx.impd.broker.readExecEnv(imp, vsock);
+    const env = await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
 
     expect(env).toStrictEqual({
       kind: 'ready',
@@ -653,11 +645,7 @@ test('it gives an imp granted a static secret the variables the secret names', a
 
   invariant(imp);
 
-  const vsock = join(ctx.dataDir, 'vsock');
-
-  await writeFile(vsock, '');
-
-  const env = await ctx.impd.broker.readExecEnv(imp, vsock);
+  const env = await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
 
   expect(env).toStrictEqual({
     kind: 'ready',
@@ -703,11 +691,7 @@ test('it gives an imp granted an oauth secret the variables the secret names', a
 
   invariant(imp);
 
-  const vsock = join(ctx.dataDir, 'vsock');
-
-  await writeFile(vsock, '');
-
-  const env = await ctx.impd.broker.readExecEnv(imp, vsock);
+  const env = await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
 
   expect(env).toStrictEqual({
     kind: 'ready',
@@ -741,11 +725,7 @@ test('it sets the placeholders of a granted secret’s stored env list, not its 
 
   invariant(imp);
 
-  const vsock = join(ctx.dataDir, 'vsock');
-
-  await writeFile(vsock, '');
-
-  const env = await ctx.impd.broker.readExecEnv(imp, vsock);
+  const env = await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
 
   expect(env).toStrictEqual({
     kind: 'ready',
@@ -778,11 +758,7 @@ test('it points an imp in another slot at that slot’s gateway', async () => {
 
   invariant(imp);
 
-  const vsock = join(ctx.dataDir, 'vsock');
-
-  await writeFile(vsock, '');
-
-  const env = await ctx.impd.broker.readExecEnv(imp, vsock);
+  const env = await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
 
   expect(env).toStrictEqual({
     kind: 'ready',
@@ -815,14 +791,12 @@ test('it installs the CA once per boot however many execs ask', async () => {
 
   invariant(imp);
 
-  const vsock = join(ctx.dataDir, 'vsock');
+  const dial = buildStubDial('reachable');
 
-  await writeFile(vsock, '');
+  await ctx.impd.broker.readExecEnv(imp, dial);
+  await ctx.impd.broker.readExecEnv(imp, dial);
 
-  await ctx.impd.broker.readExecEnv(imp, vsock);
-  await ctx.impd.broker.readExecEnv(imp, vsock);
-
-  expect(ctx.installs).toStrictEqual([vsock]);
+  expect(ctx.installs).toStrictEqual([dial]);
 });
 
 test('it gives a new boot whose install fails no broker variables, and logs why', async () => {
@@ -835,17 +809,13 @@ test('it gives a new boot whose install fails no broker variables, and logs why'
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  invariant(typeof imp?.pid === 'number');
+  invariant(typeof imp?.vmId === 'string');
 
-  const vsock = join(ctx.dataDir, 'vsock');
-
-  await writeFile(vsock, '');
-
-  await ctx.impd.broker.readExecEnv(imp, vsock);
+  await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
 
   const env = await ctx.impd.broker.readExecEnv(
-    { ...imp, pid: imp.pid + 1 },
-    join(ctx.dataDir, 'gone'),
+    { ...imp, vmId: `${imp.vmId}-next` },
+    buildStubDial('gone'),
   );
 
   expect(env).toStrictEqual({ kind: 'untrusted', detail: expect.toStartWith('ENOENT') });
@@ -857,7 +827,7 @@ test('it gives a new boot whose install fails no broker variables, and logs why'
   );
 });
 
-test('it installs again for the same pid after the imp stops', async () => {
+test('it installs again for the same VM ID after the imp stops', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
@@ -869,15 +839,13 @@ test('it installs again for the same pid after the imp stops', async () => {
 
   invariant(imp);
 
-  const vsock = join(ctx.dataDir, 'vsock');
+  const dial = buildStubDial('reachable');
 
-  await writeFile(vsock, '');
-
-  await ctx.impd.broker.readExecEnv(imp, vsock);
+  await ctx.impd.broker.readExecEnv(imp, dial);
   await ctx.client.imps.stop({ name: 'dev' });
-  await ctx.impd.broker.readExecEnv(imp, vsock);
+  await ctx.impd.broker.readExecEnv(imp, dial);
 
-  expect(ctx.installs).toStrictEqual([vsock, vsock]);
+  expect(ctx.installs).toStrictEqual([dial, dial]);
 });
 
 test('it keeps the newest audit rows of each imp', async () => {

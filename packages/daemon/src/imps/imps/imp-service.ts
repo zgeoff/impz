@@ -3,12 +3,14 @@ import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import type { ResourceDelta } from '../../platform/telemetry/resource-delta';
+import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import { readSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import type { AgentWatchdog } from '../../vm/watchdog/agent-watchdog';
 import { createFileApi } from '../files/file-api';
 import type { FileApi } from '../files/file-api';
 import { readBootStatus } from './boot-status';
 import type { BootStatus } from './boot-status';
+import { dialImpAgent } from './dial-imp-agent';
 import type { ImpCommands } from './imp-commands';
 import { createImpCommands } from './imp-commands';
 import { createImpContext } from './imp-context';
@@ -55,6 +57,7 @@ export interface ImpCheckpointHooks {
   readonly bootImp: (imp: LockedImp) => Promise<LockedImp>;
 
   readonly requireRunningImp: (imp: LockedImp) => Promise<LockedImp>;
+  readonly dialImp: (imp: Pick<ImpRecord, 'name' | 'vmId'>) => AgentDial;
   readonly toApi: (imp: ImpRecord) => Promise<Imp>;
 }
 
@@ -141,6 +144,7 @@ export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImp
     haltImp: ops.stopImpVm,
     bootImp: (imp) => ops.startImpVm(imp, 'restore'),
     requireRunningImp: ops.requireRunningImp,
+    dialImp: (imp) => dialImpAgent(context.vms, imp),
     toApi: presenter.readApi,
     events,
     sampleResources: async () => {

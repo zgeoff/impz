@@ -29,11 +29,13 @@ import { openAccept, openListener } from '../../vm/agent-client/open-listener';
 import type { GuestListener, ListenSpec } from '../../vm/agent-client/open-listener';
 import { toSeenSessions } from '../../vm/agent-client/seen-session';
 import { sendActivity, sendPing } from '../../vm/agent-client/send-agent-request';
+import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import type { MemoryWarm } from '../../vm/runtime';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { isDiskFullError } from '../../vm/storage/disk-full-error';
 import type { BootTemplates } from '../../vm/templates/boot-templates';
 import type { ActivityTracker, ConnectionKind } from './activity-tracker';
+import { dialImpAgent } from './dial-imp-agent';
 import type { ImpClock, ImpGuest, ImpHost, ImpMemory, ImpVms } from './imp-context';
 import type { ImpLock, LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
@@ -79,18 +81,18 @@ export interface ImpRuntime {
 
   readonly openAgentStream: <T extends { readonly close: () => void }>(
     name: string,
-    open: (vsockPath: string) => Promise<T>,
+    open: (dial: AgentDial) => Promise<T>,
     feature?: AgentFeature,
   ) => Promise<T>;
 
   readonly readAgent: (
     name: string,
     feature?: AgentFeature,
-  ) => Promise<{ readonly imp: ImpRecord; readonly vsockPath: string | null }>;
+  ) => Promise<{ readonly imp: ImpRecord; readonly dial: AgentDial | null }>;
 
   readonly sendToAgent: <T>(
     name: string,
-    send: (vsockPath: string) => Promise<T>,
+    send: (dial: AgentDial) => Promise<T>,
     feature?: AgentFeature,
   ) => Promise<T>;
 
@@ -143,7 +145,7 @@ const BUILDER_EXEC_START_TIMEOUT_MS = 30_000;
 interface OpenStreamOptions<T extends { readonly close: () => void }> {
   readonly name: string;
   readonly kind: ConnectionKind | null;
-  readonly open: (paths: ImpPaths, imp: ImpRecord) => Promise<T>;
+  readonly open: (paths: ImpPaths, imp: ImpRecord, dial: AgentDial) => Promise<T>;
   readonly wake?: boolean;
   readonly isBuilderAllowed?: boolean;
 }
@@ -237,7 +239,11 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
 
       await updateImpActivity(context.db, imp.id, new Date());
 
-      const stream = await options.open(context.findPaths(imp.id), imp);
+      const stream = await options.open(
+        context.findPaths(imp.id),
+        imp,
+        dialImpAgent(context.vms, imp),
+      );
 
       return {
         ...stream,
@@ -321,13 +327,8 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       openStream({
         name,
         kind: 'exec',
-        open: (paths) =>
-          openExecStream(
-            paths.vsockSocket,
-            request,
-            BUILDER_EXEC_START_TIMEOUT_MS,
-            context.execStartTimer,
-          ),
+        open: (_paths, _imp, dial) =>
+          openExecStream(dial, request, BUILDER_EXEC_START_TIMEOUT_MS, context.execStartTimer),
         wake: true,
         isBuilderAllowed: true,
       }),
@@ -335,53 +336,52 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       openStream({
         name,
         kind: 'exec',
-        open: (paths, imp) =>
-          withColdBoots(context, imp, openAttachStream(paths.vsockSocket, request)),
+        open: (_paths, imp, dial) => withColdBoots(context, imp, openAttachStream(dial, request)),
         wake: request.wake ?? true,
       }),
     openDial: (name, target, kind) =>
       openStream({
         name,
         kind,
-        open: (paths) => {
+        open: (paths, _imp, dial) => {
           // An older agent dials a unix socket as root, past the socket's mode.
           const feature = target.network === 'unix' ? 'unix-dial-as-user' : 'ssh';
 
           requireFeature(paths, feature);
 
-          return openDialStream(paths.vsockSocket, target);
+          return openDialStream(dial, target);
         },
       }),
     openListener: (name, spec, kind) =>
       openStream({
         name,
         kind,
-        open: (paths) => {
+        open: (paths, _imp, dial) => {
           const feature = spec.network === 'ssh-agent' ? 'agent-forwarding' : 'reverse-forward';
 
           requireFeature(paths, feature);
 
-          return openListener(paths.vsockSocket, spec);
+          return openListener(dial, spec);
         },
       }),
     openAccept: (name, listener, connection, kind) =>
       openStream({
         name,
         kind,
-        open: (paths) => openAccept(paths.vsockSocket, listener, connection),
+        open: (_paths, _imp, dial) => openAccept(dial, listener, connection),
       }),
 
     readActivity: async (imp) => {
-      const vsockPath = context.findPaths(imp.id).vsockSocket;
+      const dial = dialImpAgent(context.vms, imp);
 
       try {
         const [activity, ping] = await Promise.all([
-          sendActivity(vsockPath),
-          sendPing(vsockPath, INNER_PING_TIMEOUT_MS).catch(() => null),
+          sendActivity(dial),
+          sendPing(dial, INNER_PING_TIMEOUT_MS).catch(() => null),
         ]);
 
         context.sessions.record(imp.id, toSeenSessions(activity.sessions, new Date()));
-        context.sessionLogs.observe(findSessionLogImp(context.findPaths, imp), activity.sessions);
+        context.sessionLogs.observe(findSessionLogImp(context, imp), activity.sessions);
 
         updateInner(context, imp.id, ping?.inner);
 
@@ -397,12 +397,12 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       openStream({
         name,
         kind: 'exec',
-        open: (paths) => {
+        open: (paths, _imp, dial) => {
           if (feature !== undefined) {
             requireFeature(paths, feature);
           }
 
-          return open(paths.vsockSocket);
+          return open(dial);
         },
       }),
 
@@ -414,7 +414,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       }
 
       if (imp.state !== 'running' || lock.isLocked(imp.id)) {
-        return { imp, vsockPath: null };
+        return { imp, dial: null };
       }
 
       const paths = context.findPaths(imp.id);
@@ -423,19 +423,19 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
         requireFeature(paths, feature);
       }
 
-      return { imp, vsockPath: paths.vsockSocket };
+      return { imp, dial: dialImpAgent(context.vms, imp) };
     },
 
     sendToAgent: async (name, send, feature) => {
       const sent = await openStream({
         name,
         kind: 'exec',
-        open: async (paths) => {
+        open: async (paths, _imp, dial) => {
           if (feature !== undefined) {
             requireFeature(paths, feature);
           }
 
-          const value = await send(paths.vsockSocket);
+          const value = await send(dial);
 
           return { value, close: () => {} };
         },
@@ -487,7 +487,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
     sweepSessionLogs: async () => {
       const imps = await listImps(context.db);
 
-      await context.sessionLogs.sweep(imps.map((imp) => findSessionLogImp(context.findPaths, imp)));
+      await context.sessionLogs.sweep(imps.map((imp) => findSessionLogImp(context, imp)));
     },
 
     reconcileImps: makeReconcileImps(parts),

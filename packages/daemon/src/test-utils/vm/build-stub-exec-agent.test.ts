@@ -12,6 +12,7 @@ import {
   STUB_GENERATION,
   buildStubExecAgent,
 } from './build-stub-exec-agent';
+import { dialStubAgent } from './dial-stub-agent';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -36,7 +37,7 @@ async function setupTest() {
 
 test('it writes out and err and exits 3 for fail', async () => {
   const ctx = await setupTest();
-  const stream = await openExecStream(ctx.vsockPath, { argv: ['fail'], tty: false });
+  const stream = await openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['fail'], tty: false });
   const events = await Array.fromAsync(stream.events());
 
   expect(events).toStrictEqual([
@@ -49,14 +50,16 @@ test('it writes out and err and exits 3 for fail', async () => {
 test('it refuses to start nope with EXEC_FAILED', async () => {
   const ctx = await setupTest();
 
-  expect(openExecStream(ctx.vsockPath, { argv: ['nope'], tty: false })).rejects.toMatchObject({
+  expect(
+    openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['nope'], tty: false }),
+  ).rejects.toMatchObject({
     code: 'EXEC_FAILED',
   });
 });
 
 test('it echoes the stdin of cat and exits 0 when stdin ends', async () => {
   const ctx = await setupTest();
-  const stream = await openExecStream(ctx.vsockPath, { argv: ['cat'], tty: false });
+  const stream = await openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['cat'], tty: false });
 
   stream.writeStdin(new TextEncoder().encode('hello'));
   stream.closeStdin();
@@ -73,7 +76,7 @@ test('it echoes the stdin of cat and exits 0 when stdin ends', async () => {
 
 test('it floods both streams for big', async () => {
   const ctx = await setupTest();
-  const stream = await openExecStream(ctx.vsockPath, { argv: ['big'], tty: false });
+  const stream = await openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['big'], tty: false });
   const events = await Array.fromAsync(stream.events());
 
   const stdout = events.flatMap((event) => (event.type === 'stdout' ? [event.data] : []));
@@ -86,7 +89,7 @@ test('it floods both streams for big', async () => {
 
 test('it ends wait with the signal it gets', async () => {
   const ctx = await setupTest();
-  const stream = await openExecStream(ctx.vsockPath, { argv: ['wait'], tty: false });
+  const stream = await openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['wait'], tty: false });
 
   stream.sendSignal(15);
 
@@ -98,7 +101,11 @@ test('it ends wait with the signal it gets', async () => {
 
 test('it ends the console shell on a ^C key and records a resize', async () => {
   const ctx = await setupTest();
-  const stream = await openExecStream(ctx.vsockPath, { argv: ['/bin/sh'], tty: true });
+
+  const stream = await openExecStream(dialStubAgent(ctx.vsockPath), {
+    argv: ['/bin/sh'],
+    tty: true,
+  });
 
   stream.resize(120, 40);
   stream.writeStdin(new TextEncoder().encode('\u0003'));
@@ -112,7 +119,7 @@ test('it ends the console shell on a ^C key and records a resize', async () => {
 test('it reports a group kill for a kill grace', async () => {
   const ctx = await setupTest();
 
-  const stream = await openExecStream(ctx.vsockPath, {
+  const stream = await openExecStream(dialStubAgent(ctx.vsockPath), {
     argv: ['wait'],
     tty: false,
     killGraceMs: 2000,
@@ -128,7 +135,7 @@ test('it reports a group kill for a kill grace', async () => {
 test('it reports no group kill for old, an agent from before it', async () => {
   const ctx = await setupTest();
 
-  const stream = await openExecStream(ctx.vsockPath, {
+  const stream = await openExecStream(dialStubAgent(ctx.vsockPath), {
     argv: ['old'],
     tty: false,
     killGraceMs: 2000,
@@ -144,7 +151,7 @@ test('it reports no group kill for old, an agent from before it', async () => {
 test('it creates the session a start names, without offsets', async () => {
   const ctx = await setupTest();
 
-  const stream = await openExecStream(ctx.vsockPath, {
+  const stream = await openExecStream(dialStubAgent(ctx.vsockPath), {
     argv: ['/bin/sh'],
     tty: true,
     session: 'main',
@@ -162,7 +169,7 @@ test('it creates the session a start names, without offsets', async () => {
 test('it records each request it parses', async () => {
   const ctx = await setupTest();
 
-  const stream = await openExecStream(ctx.vsockPath, {
+  const stream = await openExecStream(dialStubAgent(ctx.vsockPath), {
     argv: ['fail'],
     tty: false,
     cwd: '/srv',
@@ -177,7 +184,7 @@ test('it records each request it parses', async () => {
 
 test('it records a command whose connection closed while it ran', async () => {
   const ctx = await setupTest();
-  const stream = await openExecStream(ctx.vsockPath, { argv: ['tick'], tty: false });
+  const stream = await openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['tick'], tty: false });
 
   stream.close();
 
@@ -188,13 +195,13 @@ test('it records a command whose connection closed while it ran', async () => {
 
 test('it never records a command that exited as closed', async () => {
   const ctx = await setupTest();
-  const stream = await openExecStream(ctx.vsockPath, { argv: ['fail'], tty: false });
+  const stream = await openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['fail'], tty: false });
 
   await Array.fromAsync(stream.events());
 
   stream.close();
 
-  const tick = await openExecStream(ctx.vsockPath, { argv: ['tick'], tty: false });
+  const tick = await openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['tick'], tty: false });
 
   tick.close();
 
@@ -205,7 +212,7 @@ test('it never records a command that exited as closed', async () => {
 
 test('it replays main and detaches it on a write of taken', async () => {
   const ctx = await setupTest();
-  const stream = await openAttachStream(ctx.vsockPath, { session: 'main' });
+  const stream = await openAttachStream(dialStubAgent(ctx.vsockPath), { session: 'main' });
 
   stream.writeStdin(new TextEncoder().encode('taken'));
 
@@ -220,7 +227,7 @@ test('it replays main and detaches it on a write of taken', async () => {
 test('it resumes counted at its offset with the tail, then exits', async () => {
   const ctx = await setupTest();
 
-  const stream = await openAttachStream(ctx.vsockPath, {
+  const stream = await openAttachStream(dialStubAgent(ctx.vsockPath), {
     session: 'counted',
     resumeFrom: { executionGeneration: STUB_GENERATION, offset: 95 },
   });
@@ -248,7 +255,9 @@ test('it resumes counted at its offset with the tail, then exits', async () => {
 test('it refuses ended with NO_SESSION and the generation that last ran', async () => {
   const ctx = await setupTest();
 
-  expect(openAttachStream(ctx.vsockPath, { session: 'ended' })).rejects.toMatchObject({
+  expect(
+    openAttachStream(dialStubAgent(ctx.vsockPath), { session: 'ended' }),
+  ).rejects.toMatchObject({
     code: 'NO_SESSION',
     data: {
       bootId: STUB_BOOT_ID,
@@ -261,17 +270,19 @@ test('it refuses ended with NO_SESSION and the generation that last ran', async 
 test('it refuses a session it does not run with NO_SESSION and no data', async () => {
   const ctx = await setupTest();
 
-  expect(openAttachStream(ctx.vsockPath, { session: 'gone' })).rejects.toMatchObject({
-    code: 'NO_SESSION',
-    data: undefined,
-  });
+  expect(openAttachStream(dialStubAgent(ctx.vsockPath), { session: 'gone' })).rejects.toMatchObject(
+    {
+      code: 'NO_SESSION',
+      data: undefined,
+    },
+  );
 });
 
 test('it refuses a resume past the end with INVALID_RESUME', async () => {
   const ctx = await setupTest();
 
   expect(
-    openAttachStream(ctx.vsockPath, {
+    openAttachStream(dialStubAgent(ctx.vsockPath), {
       session: 'main',
       resumeFrom: { executionGeneration: STUB_GENERATION, offset: 101 },
     }),
@@ -281,16 +292,18 @@ test('it refuses a resume past the end with INVALID_RESUME', async () => {
 test('it refuses an op it does not know, as an agent from before it does', async () => {
   const ctx = await setupTest();
 
-  expect(openTapStream(ctx.vsockPath, 'main')).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
+  expect(openTapStream(dialStubAgent(ctx.vsockPath), 'main')).rejects.toMatchObject({
+    code: 'AGENT_OUTDATED',
+  });
 });
 
 test('it keeps serving after impd closes the connection of a command that floods', async () => {
   const ctx = await setupTest();
-  const stream = await openExecStream(ctx.vsockPath, { argv: ['big'], tty: false });
+  const stream = await openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['big'], tty: false });
 
   stream.close();
 
-  const tick = await openExecStream(ctx.vsockPath, { argv: ['tick'], tty: false });
+  const tick = await openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['tick'], tty: false });
 
   onTestFinished(() => {
     tick.close();

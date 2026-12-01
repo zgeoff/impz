@@ -8,8 +8,9 @@ import { AgentError } from '@impz/daemon/host/vm/agent-client/agent-connection';
 import { TemplateRestoreError } from '@impz/daemon/host/vm/backends/firecracker/create-template-vm';
 import type { TemplateRestorePlan } from '@impz/daemon/host/vm/backends/firecracker/create-template-vm';
 import { setSnapshotLoading, writeSnapshotMeta } from '@impz/daemon/host/vm/sleep/snapshot-meta';
-import { buildImpPaths, buildSnapshotPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
+import { buildSnapshotPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import { buildMockHostIdentity } from '@impz/daemon/test-utils/vm/build-mock-host-identity';
+import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { waitFor } from '@zgeoff/testing';
 import { STUB_AGENT_VERSION, StubVmError, buildStubBootId, buildStubVmm } from './build-stub-vmm';
 
@@ -18,7 +19,7 @@ async function setupTest() {
 
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
 
-  const paths = buildImpPaths(directory, 'imp-1');
+  const paths = buildTestVmPaths(directory, 'imp-1');
   const fake = buildStubVmm();
   const runner = fake.startGeneration();
 
@@ -1271,7 +1272,7 @@ test('#buildStubVmm lists only the live VMs', async () => {
   const ctx = await setupTest();
 
   const stopped = ctx.fake.spawnOrphan({ paths: ctx.paths });
-  const other = buildImpPaths(ctx.directoryPath, 'imp-2');
+  const other = buildTestVmPaths(ctx.directoryPath, 'imp-2');
   const live = ctx.fake.spawnOrphan({ paths: other, owner: { uid: 30_002, cgroup: null } });
 
   await ctx.runner.stopVm(stopped, ctx.paths, false);

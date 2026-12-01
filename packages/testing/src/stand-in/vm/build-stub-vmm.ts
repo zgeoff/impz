@@ -18,7 +18,7 @@ import type { VmRunner } from '@impz/daemon/host/vm/backends/firecracker/vm-runn
 import { buildFirecrackerHandle, buildVmId } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '@impz/daemon/host/vm/imps-contract/vm-survived-error';
 import { readLoadingMeta } from '@impz/daemon/host/vm/sleep/snapshot-meta';
-import type { FirecrackerPaths, ImpPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
+import type { ImpVmPaths, VmPaths } from '@impz/daemon/host/vm/storage/vm-paths';
 
 export const STUB_AGENT_VERSION = '0.1.0';
 const IMPD_OWNER: VmOwner = { uid: process.getuid?.() ?? 0, cgroup: null };
@@ -185,7 +185,7 @@ export function buildStubVmm() {
 
   const setVm = (
     pid: number,
-    paths: Readonly<FirecrackerPaths>,
+    paths: Readonly<VmPaths>,
     state: InstanceState,
     owner: VmOwner = IMPD_OWNER,
   ): void => {
@@ -193,7 +193,7 @@ export function buildStubVmm() {
     vms.set(pid, { apiSocket: paths.apiSocket, state, owner });
   };
 
-  const findServing = (paths: Readonly<ImpPaths>) => {
+  const findServing = (paths: Readonly<ImpVmPaths>) => {
     const serving = [...vms].filter(
       ([pid, vm]) => alive.has(pid) && vm.apiSocket === paths.apiSocket,
     );
@@ -209,7 +209,7 @@ export function buildStubVmm() {
   };
 
   // the record has the format that production reads, so a restart finds the ID on the disk
-  const writeStubVmId = (paths: Readonly<ImpPaths>, pid: number, vmId: string): void => {
+  const writeStubVmId = (paths: Readonly<ImpVmPaths>, pid: number, vmId: string): void => {
     mkdirSync(paths.runDir, { recursive: true });
 
     writeGroupRecord(paths, {
@@ -225,7 +225,7 @@ export function buildStubVmm() {
     vmIds.set(pid, vmId);
   };
 
-  const startFakeVm = async (step: 'boot' | 'wake' | 'restore', paths: Readonly<ImpPaths>) => {
+  const startFakeVm = async (step: 'boot' | 'wake' | 'restore', paths: Readonly<ImpVmPaths>) => {
     const outcome = await chooseOutcome(step);
 
     if (outcome === 'fail') {
@@ -678,7 +678,7 @@ export function buildStubVmm() {
 
     spawnOrphan: (
       orphan: {
-        readonly paths: Readonly<ImpPaths>;
+        readonly paths: Readonly<ImpVmPaths>;
         readonly state?: InstanceState;
         readonly pidFile?: boolean;
         readonly owner?: VmOwner;
@@ -715,6 +715,10 @@ export function buildStubVmm() {
     },
 
     readState: (pid: number): InstanceState | undefined => vms.get(pid)?.state,
+
+    // the pid that a VM had, live or not
+    findStartedPid: (vmId: string): number | null =>
+      [...vmIds].find(([, id]) => id === vmId)?.[0] ?? null,
 
     // the pid of the live VM that a handle names
     findPid: (vmId: string): number | null =>
