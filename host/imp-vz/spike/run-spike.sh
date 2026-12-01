@@ -50,16 +50,19 @@ cmdline+=" imp.id=spike imp.hostname=spike imp.ip=10.0.0.2/30 imp.gw=10.0.0.1 im
 "$spike" call "$run" PUT /actions '{"action":"start"}'
 "$spike" wait "$run" 90 > /dev/null || fail "check 1: the agent never answered"
 # The guest's shell runs these scripts, so the host shell leaves them as they are.
-guest_devices=$(cat << 'GUEST'
+guest_devices=$(
+  cat << 'GUEST'
 echo "$(grep -c "^/dev/vda /user " /proc/mounts) $(cat /sys/class/net/eth0/address)"
 GUEST
 )
-guest_counter=$(cat << 'GUEST'
+guest_counter=$(
+  cat << 'GUEST'
 setsid sh -c 'i=0; while :; do i=$((i+1)); echo $i > /run/counter; sleep 1; done' < /dev/null > /dev/null 2>&1 &
 echo $! > /run/counter.pid
 GUEST
 )
-guest_state=$(cat << 'GUEST'
+guest_state=$(
+  cat << 'GUEST'
 echo "$(cat /run/counter.pid) $(cat /run/counter) $(cat /proc/sys/kernel/random/boot_id)"
 GUEST
 )
