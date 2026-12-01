@@ -3,7 +3,7 @@
 #   docker build -t imp/hello images/examples/hello
 # The published images/base, pinned by digest. A bump to a newer base is a
 # reviewed change; check it with gh attestation verify (docs/guides/images.md).
-FROM ghcr.io/zgeoff/imp-base:0.29.0@sha256:1851f631ea77f3a99b6f1f9af8ca8868434f4cd066158bcf9def8678c29b0c21
+FROM ghcr.io/zgeoff/imp-base:7.14.2@sha256:7d3716b185ee3f2152c1d63bfbaa89bf73a5fdb6152f55c0ad1d91f8aa7cf3c7
 
 ARG DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
