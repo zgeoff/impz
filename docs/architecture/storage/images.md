@@ -25,6 +25,17 @@ impd that predates the digest lands the imp with the digest of its image. When a
 at all, impd adds Ubuntu as a default in the background, and the health check reports ready once
 that finishes, whether it worked or not.
 
+## Guest architecture
+
+Every image row records the architecture of its guests, `x86_64` or `arm64`. An image built from a
+builder imp or from an imp's disk takes the host's architecture. impd records the platform that
+oci-fetch resolved for the builder image, whose digest names that platform's manifest, never the
+index that held it. A row from before architectures reads as `x86_64`, because only x86_64 hosts
+built images then. impd refuses an imp create from an image whose architecture differs from the
+host's, and a wake of an imp whose image has changed to another one, with a message that names both
+architectures. impd maps `process.arch` of the host to the host's architecture: `x64` is `x86_64`.
+The API shows each image's `arch` and the host's `guestArch` in `system.info`.
+
 ## Where builds run
 
 A build or a pull runs in a builder imp: a throwaway imp from a builder image, under the `public`
