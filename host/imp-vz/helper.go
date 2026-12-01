@@ -170,7 +170,7 @@ func (h *helper) act(action string) error {
 		h.mu.Unlock()
 	case "pause":
 		if vm.State() == vz.VirtualMachineStatePaused {
-			h.setPhase("paused")
+			// a restored VM stays loaded until its first resume
 			return nil
 		}
 		if err := vm.Pause(); err != nil {
@@ -193,9 +193,12 @@ func (h *helper) act(action string) error {
 		}
 		h.setPhase("running")
 	case "stop":
-		// The VM stops before the call answers.
-		if err := vm.Stop(); err != nil {
-			return fmt.Errorf("stop: %w", err)
+		// The VM stops before the call answers. A VM that never started, or
+		// already stopped, needs no Stop, and the helper still exits.
+		if vm.CanStop() {
+			if err := vm.Stop(); err != nil {
+				return fmt.Errorf("stop: %w", err)
+			}
 		}
 		if err := waitForState(vm, 30*time.Second, vz.VirtualMachineStateStopped); err != nil {
 			return err

@@ -13,7 +13,7 @@ func TestAnswerDropsShortIPv4Header(t *testing.T) {
 	frame := make([]byte, 14+20)
 	binary.BigEndian.PutUint16(frame[12:14], 0x0800)
 	ip := frame[14:]
-	ip[0] = 0x41 // version 4, IHL 4 words: 16 bytes
+	ip[0] = 0x41 // version 4, IHL 1 word: a 4-byte header
 	binary.BigEndian.PutUint16(ip[2:4], 12)
 	ip[9] = 1 // ICMP
 	copy(ip[16:20], gatewayIP)

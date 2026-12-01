@@ -73,8 +73,8 @@ shapes.
   `com.apple.Virtualization.VirtualMachine` process, in MiB, as `ramMib`, and `hugetlbMib` is 0.
   `readResidentRam` and `readUnsharedRamMib` return the same figure, so a governor check that
   compares them finds no difference and does nothing.
-- The footprint never falls when the balloon reclaims memory, and it reads the guest's full size
-  after a restore. On macOS, a balloon shrink lowers no imp's charge until the imp sleeps.
+- The footprint didn't fall when the spike's balloon reclaimed memory, and it read the guest's full
+  size after a restore. On macOS, a balloon shrink lowers no imp's charge until the imp sleeps.
 - `readCpuTicks` reads the guest process's CPU time. The helper's own footprint and CPU time stay
   out of every reading.
 - On macOS, `readHeadroomMib` reads the host's free and inactive pages through `sysctl`, with no

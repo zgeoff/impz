@@ -31,11 +31,15 @@ run=$(mktemp -d "$guest/runs/run.XXXXXX")
 cp -c "$guest/user.ext4" "$run/user.ext4"
 echo "run dir: $run"
 
+stop_vm() {
+  "$spike" call "$run" PUT /actions '{"action":"stop"}' 2> /dev/null || true
+}
 fail() {
   echo "FAIL: $*" >&2
-  "$spike" call "$run" PUT /actions '{"action":"stop"}' 2> /dev/null || true
   exit 1
 }
+# Any exit, a failed command under set -e included, stops the guest.
+trap stop_vm EXIT
 
 cmdline="console=hvc0 loglevel=5 panic=1 root=/dev/vdb rootfstype=squashfs ro init=/imp-agent"
 cmdline+=" imp.id=spike imp.hostname=spike imp.ip=10.0.0.2/30 imp.gw=10.0.0.1 imp.dns=10.0.0.1"
@@ -88,5 +92,4 @@ echo "ok: check 3, vsock and the network work after the restore"
 "$spike" exec "$run" 'ping -c 2 -W 2 10.0.0.1 > /dev/null' || fail "check 6: no ping after the NIC swap"
 echo "ok: check 6, the NIC took a new socketpair"
 
-"$spike" call "$run" PUT /actions '{"action":"stop"}'
 echo "passed"
