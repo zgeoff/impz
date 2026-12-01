@@ -1,0 +1,67 @@
+# Symbols of config-base and config-base-arm64 that the kernel build may drop
+# or change without failing make-vmlinux.sh. One exact symbol per line, without
+# the CONFIG_ prefix, and a comment with its reason. A symbol of
+# docker.fragment may never drop, and any other base symbol that drops fails
+# the build, naming it, so a kernel bump that loses a driver shows at once.
+
+# The toolchain the config was made with, which the kernel-builder's replaces.
+CC_VERSION_TEXT         # compiler banner of the machine that made the config
+GCC_VERSION             # version of that compiler
+AS_VERSION              # version of that machine's assembler
+LD_VERSION              # version of that machine's linker
+PAHOLE_VERSION          # version of that machine's pahole
+GCC_ASM_GOTO_OUTPUT_WORKAROUND # set by a compiler probe that the builder's gcc answers differently
+
+# Amazon Linux's patches, which Firecracker's configs set and the mainline tree lacks.
+SYSGENID                  # Amazon Linux patch
+PTP_1588_CLOCK_VMCLOCK    # Amazon Linux patch
+CRYPTO_JITTERENTROPY_OSR  # Amazon Linux patch
+AMAZON_DRIVER_UPDATES     # Amazon Linux patch menu
+AMAZON_ENA_ETHERNET       # Amazon Linux patch driver, behind AMAZON_DRIVER_UPDATES
+AMAZON_IGB_UIO            # Amazon Linux patch driver, behind AMAZON_DRIVER_UPDATES
+AMAZON_SCSI_MPI3MR        # Amazon Linux patch driver, behind AMAZON_DRIVER_UPDATES
+AMAZON_SCSI_SMARTPQI      # Amazon Linux patch driver, behind AMAZON_DRIVER_UPDATES
+HW_RANDOM_GRAVITON        # Amazon Linux patch driver
+
+# Cross-build link probe: a cross compiler cannot link, so the symbols that
+# depend on it drop in a cross build, and a native build keeps them.
+CC_CAN_LINK               # the link probe itself
+CC_CAN_LINK_STATIC        # the static link probe
+BPFILTER_UMH              # needs CC_CAN_LINK
+
+# Disabled lines whose option the mainline 6.1 tree hides or lacks, so
+# olddefconfig drops the "is not set" line.
+NF_SOCKET_IPV4  # its disabled line drops because the mainline 6.1 tree hides or lacks the option
+NF_TPROXY_IPV4  # its disabled line drops because the mainline 6.1 tree hides or lacks the option
+NF_DUP_IPV4  # its disabled line drops because the mainline 6.1 tree hides or lacks the option
+NF_SOCKET_IPV6  # its disabled line drops because the mainline 6.1 tree hides or lacks the option
+NF_TPROXY_IPV6  # its disabled line drops because the mainline 6.1 tree hides or lacks the option
+NF_DUP_IPV6  # its disabled line drops because the mainline 6.1 tree hides or lacks the option
+CRYPTO_AUTHENC  # its disabled line drops because the mainline 6.1 tree hides or lacks the option
+CRYPTO_ECHAINIV  # its disabled line drops because the mainline 6.1 tree hides or lacks the option
+CRYPTO_BLAKE2B  # its disabled line drops because the mainline 6.1 tree hides or lacks the option
+CRYPTO_XXHASH  # its disabled line drops because the mainline 6.1 tree hides or lacks the option
+CRYPTO_CURVE25519_X86  # its disabled line drops because the mainline 6.1 tree hides or lacks the option
+CRYPTO_CHACHA20_X86_64  # its disabled line drops because the mainline 6.1 tree hides or lacks the option
+CRYPTO_BLAKE2S_X86  # its disabled line drops because the mainline 6.1 tree hides or lacks the option
+CRYPTO_POLY1305_X86_64  # its disabled line drops because the mainline 6.1 tree hides or lacks the option
+CRYPTO_CHACHA20_NEON  # its disabled line drops because the mainline 6.1 tree hides or lacks the option
+CRYPTO_POLY1305_NEON  # its disabled line drops because the mainline 6.1 tree hides or lacks the option
+CRYPTO_LIB_CHACHA  # its disabled line drops because the mainline 6.1 tree hides or lacks the option
+CRYPTO_LIB_CURVE25519  # its disabled line drops because the mainline 6.1 tree hides or lacks the option
+CRYPTO_LIB_POLY1305  # its disabled line drops because the mainline 6.1 tree hides or lacks the option
+CRYPTO_LIB_CHACHA20POLY1305  # its disabled line drops because the mainline 6.1 tree hides or lacks the option
+DMA_PAGE_TOUCHING  # its disabled line drops because the mainline 6.1 tree hides or lacks the option
+
+# arm64: options that the tree decides on, which Amazon Linux's kernel sets
+# differently from the mainline tree.
+ARCH_MEMORY_PROBE  # the mainline arm64 tree decides this itself, unlike Amazon Linux's kernel
+ARCH_MEMORY_REMOVE  # the mainline arm64 tree decides this itself, unlike Amazon Linux's kernel
+HAVE_LIVEPATCH  # the mainline arm64 tree decides this itself, unlike Amazon Linux's kernel
+HAVE_OBJTOOL  # the mainline arm64 tree decides this itself, unlike Amazon Linux's kernel
+HAVE_STACK_VALIDATION  # the mainline arm64 tree decides this itself, unlike Amazon Linux's kernel
+HAVE_RELIABLE_STACKTRACE  # the mainline arm64 tree decides this itself, unlike Amazon Linux's kernel
+HAVE_DYNAMIC_FTRACE_WITH_ARGS  # the mainline arm64 tree decides this itself, unlike Amazon Linux's kernel
+UNWINDER_FRAME_POINTER  # the mainline arm64 tree decides this itself, unlike Amazon Linux's kernel
+
+STACK_VALIDATION  # depends on HAVE_STACK_VALIDATION, which the mainline arm64 tree decides itself

@@ -25,3 +25,29 @@ jobs:
 
       - name: Check
         run: scripts/release/check-reproducible.sh
+
+  # The arm64 kernel and system drive, rebuilt on an arm64 runner the same way.
+  system-files-arm64:
+    runs-on: ubuntu-24.04-arm
+    # two cold kernel builds of about 15 minutes each on 4 cores, and a cached
+    # one, so about 35 minutes; twice that
+    timeout-minutes: 70
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Check the guest rebuilds to the same bytes
+        run: bun run --silent ci:check-reproducible arm64

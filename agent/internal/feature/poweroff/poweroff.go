@@ -3,6 +3,7 @@ package poweroff
 import (
 	"log"
 	"os"
+	"runtime"
 	"strconv"
 	"time"
 
@@ -39,13 +40,48 @@ func Run(sup *services.Supervisor, mgr *inner.Manager, thaw func() error) {
 	Reboot()
 }
 
-// Firecracker has no power-off device; with reboot=k on the kernel cmdline a
-// reboot resets through the i8042 controller, which makes Firecracker exit.
+// rebootCommands holds the reboot call that ends the guest on each GOARCH.
+// Neither Firecracker nor QEMU has a power-off device for the guest to use, so
+// both read a reboot as the end of the VM: on x86_64, with reboot=k on the
+// kernel cmdline, the kernel resets through the i8042 controller; on arm64 it
+// calls PSCI SYSTEM_RESET, which Firecracker, vz and QEMU (with -no-reboot)
+// turn into a VM exit.
+var rebootCommands = map[string]int{
+	"amd64": unix.LINUX_REBOOT_CMD_RESTART,
+	"arm64": unix.LINUX_REBOOT_CMD_RESTART,
+}
+
+func rebootCommand(goarch string) (int, bool) {
+	command, ok := rebootCommands[goarch]
+	return command, ok
+}
+
+// rebootSyscall is the call that Restart makes, which a test replaces.
+var rebootSyscall = unix.Reboot
+
+// Restart makes the reboot call that ends the guest, on the architecture the
+// agent was built for. Every path that ends the guest makes it, the fatal one
+// in main included.
+func Restart() error {
+	return restart(runtime.GOARCH, rebootSyscall)
+}
+
+// Reboot ends the guest, and parks the agent if the call fails.
 func Reboot() {
-	if err := unix.Reboot(unix.LINUX_REBOOT_CMD_RESTART); err != nil {
+	if err := Restart(); err != nil {
 		log.Printf("reboot: %v", err)
 	}
 	select {}
+}
+
+// restart passes the call the reboot command for goarch.
+func restart(goarch string, call func(command int) error) error {
+	command, ok := rebootCommand(goarch)
+	if !ok {
+		log.Printf("reboot: no command for %s", goarch)
+		command = unix.LINUX_REBOOT_CMD_RESTART
+	}
+	return call(command)
 }
 
 // Kernel threads and zombies have an empty cmdline.

@@ -65,3 +65,56 @@ test('it builds images/base for linux/amd64 alone, labelled with the commit chec
 
   expect(readStubCalls(ctx.directoryPath).map((call) => call.cwd)).toStrictEqual([ctx.tree]);
 });
+
+test('it builds images/base for linux/arm64 when the argument is arm64', async () => {
+  const ctx = setupTest();
+
+  await $`git init -q -b main ${ctx.tree}`.env(ctx.env).quiet();
+
+  writeFileSync(join(ctx.tree, 'README.md'), 'base\n');
+
+  await $`git -C ${ctx.tree} add README.md`.env(ctx.env).quiet();
+
+  await $`git -C ${ctx.tree} -c user.name=seed -c user.email=seed@example.test commit -q -m seed`
+    .env(ctx.env)
+    .quiet();
+
+  createStubBin(ctx.directoryPath, 'docker');
+
+  const result = await $`bun ${ctx.scriptPath} arm64`
+    .env({
+      ...ctx.env,
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      BASE_IMAGE: 'ghcr.io/zgeoff/imp-base',
+      PUSH_TAG: '2.0.1',
+      VERSION: '2.0.1',
+      SOURCE: 'https://github.com/zgeoff/impz',
+      GITHUB_WORKSPACE: ctx.tree,
+    })
+    .nothrow()
+    .quiet();
+
+  expect(result.exitCode).toBe(0);
+
+  expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toStartWith(
+    'docker buildx build images/base --platform linux/arm64 --load --tag ghcr.io/zgeoff/imp-base:2.0.1 ',
+  );
+});
+
+test('it refuses an architecture it does not know and builds nothing', async () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'docker');
+
+  const result = await $`bun ${ctx.scriptPath} riscv64`
+    .env({
+      ...ctx.env,
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+    })
+    .nothrow()
+    .quiet();
+
+  expect(result.exitCode).not.toBe(0);
+  expect(result.stderr.toString()).toContain('the architecture is riscv64, want x86_64 or arm64');
+  expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe('');
+});

@@ -1,20 +1,29 @@
 #!/bin/bash
 # Check a built imp base image (images/base) before it is pushed: it is
-# linux/amd64, it carries the Docker service, config and licence notices, its
+# the platform of its GuestArch, it carries the Docker service, config and licence notices, its
 # tools run, and it holds nothing of imp's own beyond that service file. The
 # agent comes from the system drive at boot, so a copy in the image would be
 # stale.
 #
-#   scripts/release/check-base-image.sh IMAGE
+#   scripts/release/check-base-image.sh IMAGE [GuestArch]
 #
-# IMAGE must be in the local docker.
+# IMAGE must be in the local docker. GuestArch is x86_64 (the default), for
+# linux/amd64, or arm64, for linux/arm64.
 set -euo pipefail
 
-if [ $# -ne 1 ]; then
-  echo "usage: $0 IMAGE" >&2
+if [ $# -lt 1 ] || [ $# -gt 2 ]; then
+  echo "usage: $0 IMAGE [x86_64 | arm64]" >&2
   exit 2
 fi
 image=$1
+case "${2:-x86_64}" in
+  x86_64) want_platform=linux/amd64 ;;
+  arm64) want_platform=linux/arm64 ;;
+  *)
+    echo "usage: $0 IMAGE [x86_64 | arm64]" >&2
+    exit 2
+    ;;
+esac
 
 status=0
 fail() {
@@ -22,10 +31,9 @@ fail() {
   status=1
 }
 
-# imp releases are x86_64 only, as are the guest kernel and the system drive
 platform=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")
-if [ "$platform" != linux/amd64 ]; then
-  fail "the platform is $platform, want linux/amd64"
+if [ "$platform" != "$want_platform" ]; then
+  fail "the platform is $platform, want $want_platform"
 fi
 
 in_image() {

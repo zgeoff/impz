@@ -101,8 +101,8 @@ test('it downloads, checks and unpacks the source, then builds it in the kernel-
 
   expect(formatStubCalls(readStubCalls(ctx.stubs)).split('\n')).toStrictEqual([
     `curl -fL --retry 3 -o ${ctx.build}/linux-6.1.999.tar.xz.part https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.1.999.tar.xz`,
-    `docker build -q -t imp-kernel-builder:dev --target kernel-builder -f ${ctx.kernel}/../host/Dockerfile ${ctx.kernel}/..`,
-    `docker run --rm --user ${userInfo().uid}:${userInfo().gid} -v ${ctx.kernel}:/k -e JOBS=7 imp-kernel-builder:dev /k/make-vmlinux.sh /k/.build/linux-6.1.999 /k/.build/obj /k/out`,
+    `docker build -q -t imp-kernel-builder:dev --platform linux/amd64 --target kernel-builder -f ${ctx.kernel}/../host/Dockerfile ${ctx.kernel}/..`,
+    `docker run --rm --platform linux/amd64 --user ${userInfo().uid}:${userInfo().gid} -v ${ctx.kernel}:/k -e JOBS=7 imp-kernel-builder:dev /k/make-vmlinux.sh /k/.build/linux-6.1.999 /k/.build/obj /k/out x86_64`,
     '',
   ]);
 
@@ -337,7 +337,7 @@ test('it runs make-vmlinux.sh on the unpacked source itself with --in-builder', 
   }).toStrictEqual({ exitCode: 0, stdout: '', stderr: '' });
 
   expect(formatStubCalls(readStubCalls(ctx.stubs)).split('\n')).toStrictEqual([
-    `make-vmlinux ${ctx.build}/linux-6.1.999 ${ctx.build}/obj ${ctx.out}`,
+    `make-vmlinux ${ctx.build}/linux-6.1.999 ${ctx.build}/obj ${ctx.out} x86_64`,
     '  JOBS=7',
     '',
   ]);
@@ -361,8 +361,70 @@ test('it builds with one job per processor when JOBS is unset', () => {
 
   expect(formatStubCalls(readStubCalls(ctx.stubs)).split('\n')).toStrictEqual([
     'nproc ',
-    `make-vmlinux ${ctx.build}/linux-6.1.999 ${ctx.build}/obj ${ctx.out}`,
+    `make-vmlinux ${ctx.build}/linux-6.1.999 ${ctx.build}/obj ${ctx.out} x86_64`,
     '  JOBS=3',
     '',
   ]);
+});
+
+test('it builds the arm64 kernel in a linux/arm64 kernel-builder container for GUEST_ARCH=arm64', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.kernel, 'version'), 'KVER=6.1.999\nKSHA256=0\n');
+
+  const source = join(ctx.directoryPath, 'source');
+  const tarball = join(ctx.directoryPath, 'linux.tar');
+
+  mkdirSync(join(source, 'linux-6.1.999'), { recursive: true });
+  writeFileSync(join(source, 'linux-6.1.999', 'Makefile'), 'VERSION = 6\n');
+
+  Bun.spawnSync(['tar', '-C', source, '-cf', tarball, 'linux-6.1.999']);
+
+  const sha256 = new Bun.CryptoHasher('sha256').update(readFileSync(tarball)).digest('hex');
+
+  createStubCurl(ctx.stubs, { source: tarball });
+  createStubBin(ctx.stubs, 'docker');
+
+  // docker run writes it in the container
+  mkdirSync(join(ctx.out, 'arm64'), { recursive: true });
+  writeFileSync(join(ctx.out, 'arm64', 'Image'), 'ARMd');
+
+  const result = Bun.spawnSync([ctx.script], {
+    env: { PATH: ctx.path, JOBS: '7', KSHA256: sha256, GUEST_ARCH: 'arm64' },
+  });
+
+  expect(result.stderr.toString()).toBe('');
+  expect(result.exitCode).toBe(0);
+
+  expect(formatStubCalls(readStubCalls(ctx.stubs)).split('\n')).toStrictEqual([
+    `curl -fL --retry 3 -o ${ctx.build}/linux-6.1.999.tar.xz.part https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.1.999.tar.xz`,
+    `docker build -q -t imp-kernel-builder:dev-arm64 --platform linux/arm64 --target kernel-builder -f ${ctx.kernel}/../host/Dockerfile ${ctx.kernel}/..`,
+    `docker run --rm --platform linux/arm64 --user ${userInfo().uid}:${userInfo().gid} -v ${ctx.kernel}:/k -e JOBS=7 imp-kernel-builder:dev-arm64 /k/make-vmlinux.sh /k/.build/linux-6.1.999 /k/.build/obj-arm64 /k/out arm64`,
+    '',
+  ]);
+});
+
+test('it refuses an architecture it does not know, before it touches anything', () => {
+  const ctx = setupTest();
+
+  writeFileSync(join(ctx.kernel, 'version'), 'KVER=6.1.999\nKSHA256=0\n');
+  createStubBin(ctx.stubs, 'curl');
+  createStubBin(ctx.stubs, 'docker');
+
+  const result = Bun.spawnSync([ctx.script], {
+    env: { PATH: ctx.path, GUEST_ARCH: 'riscv64' },
+  });
+
+  expect({
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    stderr: result.stderr.toString(),
+  }).toStrictEqual({
+    exitCode: 2,
+    stdout: '',
+    stderr: 'kernel/build.sh: GUEST_ARCH is riscv64, want x86_64 or arm64\n',
+  });
+
+  expect(formatStubCalls(readStubCalls(ctx.stubs))).toBe('');
+  expect(existsSync(ctx.build)).toBeFalse();
 });
