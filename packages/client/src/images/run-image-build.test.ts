@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ImageBuildProgress } from '@impz/api';
 import { buildStubImageBuilder, createFilesTar, startBuilderImpd } from '@impz/daemon/test-utils';
+import { buildStubRepeat } from '@impz/daemon/test-utils/platform/build-stub-repeat';
 import { network } from '@impz/shared/test-utils/network';
 import { ORPCError } from '@orpc/client';
 import { waitFor } from '@zgeoff/testing';
@@ -26,7 +27,10 @@ async function setupTest() {
 
   const startImpd = async (
     builder: Parameters<typeof startBuilderImpd>[1],
-    boundaries: Readonly<{ keepaliveMs?: number }> = {},
+    boundaries: Readonly<{
+      keepaliveMs?: number;
+      keepaliveRepeat?: ReturnType<typeof buildStubRepeat>['repeat'];
+    }> = {},
   ) => {
     const harness = await startBuilderImpd(stack, builder, {
       rootToken,
@@ -340,9 +344,10 @@ test('it sends the size of a stream as its Content-Length, which impd builds to'
   expect(note.stdout.toString()).toBe('with its size');
 });
 
-test('it receives a progress event on each keepalive while the build is silent, then the image', async () => {
+test('it receives one progress event per keepalive tick while the build is silent, then the image', async () => {
   const ctx = await setupTest();
 
+  const repeat = buildStubRepeat();
   const release = Promise.withResolvers<void>();
 
   onTestFinished(() => {
@@ -359,32 +364,49 @@ test('it receives a progress event on each keepalive while the build is silent, 
     },
   });
 
-  const host = await ctx.startImpd(builder, { keepaliveMs: 100 });
+  const host = await ctx.startImpd(builder, {
+    keepaliveMs: 100,
+    keepaliveRepeat: repeat.repeat,
+  });
 
   await mkdir(join(ctx.workDir, 'context'));
   await writeFile(join(ctx.workDir, 'context', 'Dockerfile'), 'FROM scratch\n');
 
   const tar = Bun.spawnSync(['tar', '-C', join(ctx.workDir, 'context'), '-c', '.']).stdout;
-  const arrivedAtMs: number[] = [];
+  const progress = mock<(event: ImageBuildProgress) => void>();
   const client = createImpClient({ url: host.url, token: ctx.rootToken });
-
-  const building = client.createImage('web', new Blob([tar]), {
-    onProgress: () => {
-      arrivedAtMs.push(performance.now());
-    },
-  });
+  const building = client.createImage('web', new Blob([tar]), { onProgress: progress });
 
   await waitFor(() => {
-    expect(arrivedAtMs.length).toBeGreaterThanOrEqual(4);
+    expect(progress).toHaveBeenCalledTimes(1);
+    expect(repeat.countRunning(100)).toBe(1);
   });
+
+  repeat.tick(100);
+
+  await waitFor(() => {
+    expect(progress).toHaveBeenCalledTimes(2);
+    expect(repeat.countRunning(100)).toBe(1);
+  });
+
+  repeat.tick(100);
+
+  await waitFor(() => {
+    expect(progress).toHaveBeenCalledTimes(3);
+  });
+
+  const eventsWhileHeld = [...progress.mock.calls];
 
   release.resolve();
 
   const built = await building;
 
-  const gapsMs = arrivedAtMs.slice(1, 4).map((atMs, index) => atMs - (arrivedAtMs[index] ?? 0));
+  expect(eventsWhileHeld).toStrictEqual([
+    [{ type: 'progress', phase: 'build', elapsedMs: 0 }],
+    [{ type: 'progress', phase: 'build', elapsedMs: 0 }],
+    [{ type: 'progress', phase: 'build', elapsedMs: 0 }],
+  ]);
 
-  expect(gapsMs).toSatisfyAll((gapMs: number) => gapMs >= 80 && gapMs < 1000);
   expect(built.name).toBe('web');
 });
 
