@@ -7,10 +7,12 @@ import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
 import { readImpEventsAfter } from '../../platform/db/read-imp-events-after';
+import { runMigrations } from '../../platform/db/run-migrations';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { seedPidReleaseImp } from '../../test-utils/platform/seed-pid-release-imp';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { readGroupRecord } from '../../vm/backends/firecracker/group-record';
@@ -180,6 +182,39 @@ test('it writes the ID of a running imp that an older impd started into its row,
   expect(ctx.fake.findPid(first.vmId)).toBe(bootedPid);
   expect(written?.vmId).toBe(first.vmId);
   expect(second?.vmId).toBe(first.vmId);
+});
+
+test('it adopts a running imp from a release with a pid column and no VM ID in the one start that drops the column', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+  const booted = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof booted?.vmId === 'string');
+
+  const bootedPid = getStubPid(ctx.fake, booted);
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+
+  // the database as that release left it, before the migration that drops the column
+  await seedPidReleaseImp(ctx.db, { id: created.id, pid: bootedPid });
+
+  rmSync(paths.groupFile);
+
+  // impd migrates the database, then adopts the VMs, in the one start
+  await runMigrations(ctx.db);
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof imp?.vmId === 'string');
+
+  expect({ state: imp.state, pidOfVm: ctx.fake.findPid(imp.vmId) }).toStrictEqual({
+    state: 'running',
+    pidOfVm: bootedPid,
+  });
 });
 
 test('it adds one adopted event for a running imp that an older impd started, at each start', async () => {

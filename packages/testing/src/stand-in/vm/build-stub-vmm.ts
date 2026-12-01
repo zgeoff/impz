@@ -18,7 +18,13 @@ import type { VmRunner } from '@impz/daemon/host/vm/backends/firecracker/vm-runn
 import { buildFirecrackerHandle, buildVmId } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '@impz/daemon/host/vm/imps-contract/vm-survived-error';
 import { readLoadingMeta } from '@impz/daemon/host/vm/sleep/snapshot-meta';
-import type { ImpVmPaths } from '@impz/daemon/host/vm/storage/vm-paths';
+import invariant from 'tiny-invariant';
+import { startStubAgent } from './start-stub-agent';
+import type { StubAgentHandler } from './start-stub-agent';
+
+// The paths of an imp's VM, as the runner is given them: the stub plays the runner, so it takes the
+// type from the runner's own signature and names no vm-only type of its own.
+type ImpVmPaths = Parameters<VmRunner['readPid']>[0];
 
 export const STUB_AGENT_VERSION = '0.1.0';
 const IMPD_OWNER: VmOwner = { uid: process.getuid?.() ?? 0, cgroup: null };
@@ -724,6 +730,19 @@ export function buildStubVmm() {
 
     // where the agent of the latest VM of an imp listens
     findVsockPath: (impId: string): string | null => vsockPaths.get(impId) ?? null,
+
+    // plays the guest agent of the latest VM of an imp, where that VM's agent listens
+    startGuestAgent: (
+      impId: string,
+      handler: StubAgentHandler,
+      stack: Readonly<AsyncDisposableStack>,
+    ) => {
+      const vsockPath = vsockPaths.get(impId);
+
+      invariant(vsockPath !== undefined, `imp ${impId} has no VM to host a guest`);
+
+      return startStubAgent(vsockPath, handler, { stack });
+    },
 
     // the pid of the live VM that a handle names
     findPid: (vmId: string): number | null =>
