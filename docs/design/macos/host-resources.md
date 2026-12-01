@@ -69,9 +69,14 @@ shapes.
 
 ## Constraints
 
-- On macOS, `readVmRam` returns the `phys_footprint` of the process that holds the guest's memory,
-  in MiB, as `ramMib`, and `hugetlbMib` is 0. `readResidentRam` and `readUnsharedRamMib` return the
-  same figure, so a governor check that compares them finds no difference and does nothing.
+- On macOS, `readVmRam` returns the `phys_footprint` of the guest's
+  `com.apple.Virtualization.VirtualMachine` process, in MiB, as `ramMib`, and `hugetlbMib` is 0.
+  `readResidentRam` and `readUnsharedRamMib` return the same figure, so a governor check that
+  compares them finds no difference and does nothing.
+- The footprint didn't fall when the spike's balloon reclaimed memory, and it read the guest's full
+  size after a restore. On macOS, a balloon shrink lowers no imp's charge until the imp sleeps.
+- `readCpuTicks` reads the guest process's CPU time. The helper's own footprint and CPU time stay
+  out of every reading.
 - On macOS, `readHeadroomMib` reads the host's free and inactive pages through `sysctl`, with no
   native calls in impd.
 - On macOS, admission reserves an imp's full `memoryMib` for a boot and a wake. macOS has no memory
@@ -104,8 +109,10 @@ shapes.
 
 ## Open questions
 
-- **Which process holds the guest's RAM and runs its vCPUs, and does `phys_footprint` track it?**
-  Virtualization.framework runs a separate `com.apple.Virtualization.VirtualMachine` process. Check
-  5 of the [spike](./vz-runner.md#the-spike) settles which process's footprint and CPU time track
-  the guest, and whether the footprint falls when the balloon reclaims memory. Until then, build no
-  macOS reader.
+- **Which figure of the guest process falls with the balloon and still counts compressed and swapped
+  pages?** The
+  [spike](../spikes/vz-save-restore/results.md#check-5-which-process-holds-the-guests-ram) found
+  that `phys_footprint` misses the balloon and that the resident size misses compressed and swapped
+  pages. A rerun of its check 5 that also reads `TASK_VM_INFO`'s internal and compressed counts
+  settles it. Until then, the readers return `phys_footprint`, which read at or above the guest's
+  use at every step the spike measured.

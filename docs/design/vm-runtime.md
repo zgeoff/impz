@@ -59,7 +59,7 @@ interface VmRuntime {
   ) => Promise<{ readonly bootId: string }>;
   readonly hotplug: MemoryHotplug | null; // vz: null
   readonly templates: BootTemplates | null; // vz: null
-  readonly forks: MemoryForks | null; // a memory artifact from a VM that keeps running; vz: null until check 2 of the vz spike shows a VM resumes after a save
+  readonly forks: MemoryForks | null; // a memory artifact from a VM that keeps running; vz: null until a restore onto a disk at another path works and the settling test passes
 }
 
 interface VmHandle {
@@ -202,7 +202,7 @@ interface VmmTraits {
 
 // The backend's record of a VM's processes, in imps/<impId>/run/group.json. Never leaves vm/.
 // firecracker: { impId, vmId, jailUid, vmm: { pid, startTicks }, jailer, pageHandler, apiSocket }
-// vz: { impId, vmId, controlSocket, helper: { pid, pidVersion } | null } // imp-vz fills helper at start
+// vz: { impId, vmId, controlSocket, helper: { pid, pidVersion } | null, guest: { pid, pidVersion } | null } // imp-vz fills both
 type ProcessGroup = JsonValue & { readonly impId: string; readonly vmId: string };
 
 // What a restore must match, stored as the memory artifact's meta. A memory file written before
@@ -212,7 +212,7 @@ interface MemoryIdentity {
   readonly arch: 'x86_64' | 'arm64';
   readonly vmmVersion: string; // was firecrackerVersion
   readonly formatVersion: string; // Firecracker snapshot version; vz: the save file's version
-  readonly hostBuild: string; // the Linux release, or the macOS build
+  readonly hostBuild: string; // the Linux release; vz: the macOS build and the Mac's hardware UUID, since a save restores only on its own Mac
   readonly cpuTemplate: string; // a Firecracker CPU template or custom template hash; vz: 'host'
   readonly cpu: { readonly model: string; readonly flags: string };
   readonly guestKernel: string;

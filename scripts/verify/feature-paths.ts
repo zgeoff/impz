@@ -207,6 +207,9 @@ export const ignoredPaths = [
 
   // the arm64 kernel config that no host verifies yet
   'kernel/config-base-arm64',
+
+  // the macOS VM helper, which only impd on a Mac runs; no journey's host is a Mac yet
+  'host/imp-vz/**',
   'scripts/release/{build-cli,build-formula,build-release-assets,build-release,check-base-image,check-client-package,check-client-runtimes,check-release-image,check-reproducible,check-testing-package,pack-client,pack-testing}.sh',
 
   // 3. release-please's own files. A package's manifest is no exception: its exports and

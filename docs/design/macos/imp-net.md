@@ -129,9 +129,8 @@ A dial to a guest uses its own connection on `net/dial.sock`: impd writes one JS
 - `imp-net` outlives impd. impd starts it detached and reconnects after a restart.
 - When `imp-net` exits, every guest's open connections break, because `imp-net` held their host
   sockets. impd restarts it and sends `sync`, and `imp-net` refuses every lease until the next
-  `apply`. When check 6 of the [spike](./vz-runner.md#the-spike) shows that a running VM's NIC takes
-  a new socketpair, impd sends `slot.bind` for each running lease, then `apply`. Until check 6 shows
-  that, impd restarts each running VM, which binds a new socketpair as it boots.
+  `apply`. impd then sends `slot.bind` for each running lease, the `vz` backend has its helper take
+  the new socketpair end with `PUT /network`, and impd sends `apply`. No running VM restarts.
 - Run a fuzz test of the frame parser in CI, and don't ship impd on macOS without it.
 - On macOS, `requirePolicy` refuses to boot or wake a `public`, `box` or `none` imp while `imp-net`
   isn't running.
@@ -163,9 +162,6 @@ A dial to a guest uses its own connection on `net/dial.sock`: impd writes one JS
 
 ## Open questions
 
-- **Can a running VM's NIC take a new socketpair after `imp-net` restarts?** Check 6 of the
-  [spike](./vz-runner.md#the-spike) settles it. Until then, an `imp-net` crash also restarts every
-  running VM.
 - **Is `imp-net` fast enough?** A measurement settles it: a guest's `iperf3` to the host and a
   download through `imp-net`, against the same guest on the NAT attachment. Until then, set no
   throughput target, and don't ship impd on macOS.
