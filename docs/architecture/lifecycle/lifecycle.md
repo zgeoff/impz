@@ -29,9 +29,9 @@ import of that file from outside `vm/`.
 ## States
 
 An imp is in one of five states. A transition table names the legal moves, and any other move fails
-with `INVALID_STATE`. The state write checks the table itself, and it takes only a record read under
-the imp's lock, so no command moves an imp past the table. A destroy works from every state and is
-no transition: it removes the imp.
+with `INVALID_STATE`. The state write checks the table itself, so no command moves an imp past the
+table. Every state write but one liveness repair takes a record read under the imp's lock. A destroy
+works from every state and is no transition: it removes the imp.
 
 ```mermaid
 stateDiagram-v2
