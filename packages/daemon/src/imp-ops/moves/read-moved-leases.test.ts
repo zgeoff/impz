@@ -9,6 +9,7 @@ import { listLeases, writeLease } from '../../platform/db/list-leases';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import type { MoveHostsOptions } from '../../test-utils/imp-ops/create-move-hosts';
 import { makeStubDroppedCommit } from '../../test-utils/imp-ops/make-stub-dropped-commit';
+import { makeStubHeldMoveEnd } from '../../test-utils/imp-ops/make-stub-held-move-end';
 import {
   buildJsonMoveFrame,
   makeStubMoveStreamRewrite,
@@ -17,7 +18,6 @@ import { makeStubOlderMoveTarget } from '../../test-utils/imp-ops/make-stub-olde
 import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedLeases } from '../../test-utils/platform/seed-leases';
-import { seedReceiptlessMoveTickets } from '../../test-utils/platform/seed-receiptless-move-tickets';
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
 import { buildStubStorageFaults } from '../../test-utils/vm/build-stub-storage-faults';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
@@ -695,8 +695,12 @@ test('it keeps the source leases and leaves the target none on an abort after th
 });
 
 test("it removes a staged imp's leases with it when the target restarts before the receipt", async () => {
+  const held = Promise.withResolvers<undefined>();
+
   const ctx = await setupTest({
-    hook: makeStubDroppedCommit({ count: Number.POSITIVE_INFINITY }),
+    hook: makeStubHeldMoveEnd(() => {
+      held.resolve(undefined);
+    }),
   });
 
   await createUbuntuImage(ctx.source);
@@ -719,11 +723,28 @@ test("it removes a staged imp's leases with it when the target restarts before t
 
   await writeLease(ctx.source.db, hold, { at: sourceNow, reason: null });
 
-  await ctx.runMove('dev');
+  const info = await ctx.target.client.system.info();
+  const facts = await ctx.target.client.moves.facts();
 
-  const staged = await listLeases(ctx.target.db, ctx.target.now(), [created.id]);
+  const plan = await ctx.sourceApp.client.moves.prepare({
+    name: 'dev',
+    targetStorage: info.storage.backend,
+    target: facts,
+  });
 
-  await seedReceiptlessMoveTickets(ctx.target);
+  const ticket = await ctx.target.client.moves.receive({ name: 'dev', bytes: plan.bytes });
+
+  await ctx.sourceApp.client.moves.send({ name: 'dev', to: ticket.peerUrl, ticket: ticket.ticket });
+
+  await held.promise;
+
+  const staged = await waitFor(async () => {
+    const leases = await listLeases(ctx.target.db, ctx.target.now(), [created.id]);
+
+    expect(leases).toHaveLength(1);
+
+    return leases;
+  });
 
   await ctx.target.moves.recover();
   await ctx.target.moves.waitForRecovery();
