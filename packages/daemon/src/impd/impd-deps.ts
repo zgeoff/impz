@@ -15,12 +15,12 @@ import type { StartTimer } from '../platform/process/start-timer';
 import type { TickerTimer } from '../platform/process/ticker';
 import type { TestRegistryBoundaries } from '../resolve-test-registry';
 import type { AppDeps } from '../surface/create-app';
+import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
+import type { VmRunner } from '../vm/backends/firecracker/vm-runner';
 import type { HostResources } from '../vm/host/host-resources';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import type { SystemFiles } from '../vm/storage/setup-system-files';
 import type { StorageBackend } from '../vm/storage/storage-backend';
-import type { CpuCgroups } from '../vm/vmm/cpu-cgroups';
-import type { VmRunner } from '../vm/vmm/vm-runner';
 import type { ImpdMoveBoundaries } from './create-impd-moves';
 
 type BrokerBoundaries = Pick<

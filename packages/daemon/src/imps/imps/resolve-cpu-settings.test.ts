@@ -7,9 +7,9 @@ import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { readImpByName, updateImpActivity } from '../../platform/db/list-imps';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
+import { createCpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
 import { probeSnapshot } from '../../vm/sleep/snapshot-meta';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
-import { createCpuCgroups } from '../../vm/vmm/cpu-cgroups';
 
 function setupTest(
   options: Pick<TestImpdOptions, 'env' | 'cgroups' | 'hostCpus' | 'frozenClockMs'> = {},

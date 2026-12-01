@@ -11,6 +11,7 @@ import { updateImpState } from '../../platform/db/update-imp-state';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
+import { readGroupRecord } from '../../vm/backends/firecracker/group-record';
 import {
   readLoadingMeta,
   readSnapshotMeta,
@@ -18,7 +19,6 @@ import {
   writeSnapshotMeta,
 } from '../../vm/sleep/snapshot-meta';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
-import { readGroupRecord } from '../../vm/vmm/group-record';
 
 function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();

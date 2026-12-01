@@ -500,7 +500,7 @@ func TestParseOptionsRefusesBadArguments(t *testing.T) {
 }
 
 // impd's tests read testdata/touched.golden too
-// (packages/daemon/src/vm/vmm/start-uffd-handler.test.ts), so a change to the
+// (packages/daemon/src/vm/backends/firecracker/start-uffd-handler.test.ts), so a change to the
 // layout on either side fails a test. The faults are blocks 3, 0, 3 and 1 of a
 // memory file of five.
 func TestTouchedBlocksWriteTheLayoutImpdReads(t *testing.T) {

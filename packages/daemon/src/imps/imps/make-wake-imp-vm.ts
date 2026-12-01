@@ -5,6 +5,9 @@ import { removeTrustPending, updateImpActivity } from '../../platform/db/list-im
 import type { ImpStateChange } from '../../platform/db/update-imp-state';
 import { buildStoppingError } from '../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { ImpCgroup } from '../../vm/backends/firecracker/cpu-cgroups';
+import type { HugePages } from '../../vm/backends/firecracker/firecracker-client';
+import type { StartedVm } from '../../vm/backends/firecracker/vm-runner';
 import { buildUffdDeviceError } from '../../vm/imps-contract/build-uffd-device-error';
 import { isOrdinaryBudgetError } from '../../vm/imps-contract/ram-budget-error';
 import {
@@ -17,9 +20,6 @@ import {
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import type { VmIdentity } from '../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
-import type { ImpCgroup } from '../../vm/vmm/cpu-cgroups';
-import type { HugePages } from '../../vm/vmm/firecracker-client';
-import type { StartedVm } from '../../vm/vmm/vm-runner';
 import { checkMergeFlag } from './check-merge-flag';
 import { formatPageHandler } from './format-page-handler';
 import { formatTimings } from './format-timings';

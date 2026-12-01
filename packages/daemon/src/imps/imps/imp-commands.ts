@@ -18,9 +18,9 @@ import {
   buildInvalidStateError,
 } from '../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { resolveMaxMemoryMib } from '../../vm/backends/firecracker/resolve-max-memory-mib';
 import { isRamBudgetError } from '../../vm/imps-contract/ram-budget-error';
 import { buildImagePaths } from '../../vm/storage/build-imp-paths';
-import { resolveMaxMemoryMib } from '../../vm/vmm/resolve-max-memory-mib';
 import { checkLiveness } from './check-liveness';
 import { createImpRecord } from './create-imp-record';
 import { MIB, buildDiskTooSmallError, growDiskFile, readFileBytes } from './grow-disk-file';

@@ -4,16 +4,16 @@ import {
   buildAgentUnknownError,
   hasFeature,
 } from '../agent-client/build-agent-outdated-error';
-import type { GrowRequest } from '../imps-contract/grow-request';
-import type { VmHandle } from '../imps-contract/vm-handle';
-import type { ImpPaths } from '../storage/build-imp-paths';
 import {
   GROW_STEP_MIB,
   getLowMib,
   getRegionMib,
   getStructPageMib,
-} from '../vmm/resolve-max-memory-mib';
-import type { GuestMemory, VmRunner } from '../vmm/vm-runner';
+} from '../backends/firecracker/resolve-max-memory-mib';
+import type { GuestMemory, VmRunner } from '../backends/firecracker/vm-runner';
+import type { GrowRequest } from '../imps-contract/grow-request';
+import type { VmHandle } from '../imps-contract/vm-handle';
+import type { ImpPaths } from '../storage/build-imp-paths';
 import type { MemoryLimit } from './memory-limit';
 import { getShrinkTargetMib, shrinkGuest } from './shrink-guest';
 

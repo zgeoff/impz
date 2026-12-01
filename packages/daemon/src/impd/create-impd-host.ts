@@ -1,8 +1,8 @@
 import type { Config } from '../config';
+import { createCpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
+import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import { createLinuxHostResources } from '../vm/host/create-linux-host-resources';
 import type { HostResources } from '../vm/host/host-resources';
-import { createCpuCgroups } from '../vm/vmm/cpu-cgroups';
-import type { CpuCgroups } from '../vm/vmm/cpu-cgroups';
 import type { ImpdDeps } from './impd-deps';
 
 export interface ImpdHost {

@@ -1,5 +1,8 @@
 import { writeFileSync } from 'node:fs';
-import { UFFD_STATS_BYTES, UFFD_STATS_LAYOUT } from '../../vm/vmm/uffd-stats-layout';
+import {
+  UFFD_STATS_BYTES,
+  UFFD_STATS_LAYOUT,
+} from '../../vm/backends/firecracker/uffd-stats-layout';
 
 // the counts a page handler writes to its stats file, as the handler keeps them
 export interface StubUffdCounts {

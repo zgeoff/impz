@@ -1,4 +1,4 @@
-import type { CpuCgroups } from '../../vm/vmm/cpu-cgroups';
+import type { CpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
 
 export const OOM_KILL_TRIGGER = 'its memory limit killed firecracker';
 

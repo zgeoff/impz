@@ -4,15 +4,14 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { readHostLoad } from '../../platform/process/read-host-load';
 import { readStartTicks } from '../../platform/process/read-stat-fields';
 import { readText } from '../../platform/process/read-text';
-import type { VmHandle } from '../imps-contract/vm-handle';
-import type { CpuCgroups } from '../vmm/cpu-cgroups';
-import { createGroupIndex } from '../vmm/create-group-index';
-import { readHugePagePool } from '../vmm/read-huge-page-pool';
+import type { CpuCgroups } from '../backends/firecracker/cpu-cgroups';
+import { createGroupIndex } from '../backends/firecracker/create-group-index';
+import { readHugePagePool } from '../backends/firecracker/read-huge-page-pool';
 import {
   checkGuestMemoryMergeable,
   readKsmHostStats,
   readKsmProfitMib,
-} from '../vmm/read-ksm-host-stats';
+} from '../backends/firecracker/read-ksm-host-stats';
 import {
   readCpuTicks,
   readHugetlbMibAsync,
@@ -21,7 +20,8 @@ import {
   readThreadIds,
   readUnsharedRamMib,
   readVmMemory,
-} from '../vmm/read-vm-memory';
+} from '../backends/firecracker/read-vm-memory';
+import type { VmHandle } from '../imps-contract/vm-handle';
 import type { HostResources } from './host-resources';
 
 export interface LinuxHostResourcesOptions {

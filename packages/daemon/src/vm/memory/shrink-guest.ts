@@ -1,5 +1,5 @@
-import { getSpareTotalMib, toWholeBlocks } from '../vmm/resolve-max-memory-mib';
-import type { GuestMemory, VmRunner } from '../vmm/vm-runner';
+import { getSpareTotalMib, toWholeBlocks } from '../backends/firecracker/resolve-max-memory-mib';
+import type { GuestMemory, VmRunner } from '../backends/firecracker/vm-runner';
 
 const POLL_MS = 100;
 const STALL_MS = 500;

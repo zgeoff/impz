@@ -6,7 +6,7 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
-import { createCpuCgroups } from '../../vm/vmm/cpu-cgroups';
+import { createCpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
 import { createImpContext } from './imp-context';
 import { createImpLock } from './imp-lock';
 import type { LockedImp } from './imp-lock';

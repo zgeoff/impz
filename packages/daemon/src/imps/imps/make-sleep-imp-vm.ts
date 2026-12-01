@@ -8,6 +8,10 @@ import { toSeenSessions } from '../../vm/agent-client/seen-session';
 import type { SeenSession } from '../../vm/agent-client/seen-session';
 import { sendActivity } from '../../vm/agent-client/send-agent-request';
 import { sendServicesList } from '../../vm/agent-client/send-services-list';
+import {
+  dropTouchedBlocks,
+  keepTouchedBlocks,
+} from '../../vm/backends/firecracker/keep-touched-blocks';
 import { shrinkGuest } from '../../vm/memory/shrink-guest';
 import {
   buildSnapshotIdentity,
@@ -19,7 +23,6 @@ import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import type { VmIdentity } from '../../vm/sleep/vm-identity';
 import { waitForGuestAge } from '../../vm/sleep/wait-for-guest-age';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
-import { dropTouchedBlocks, keepTouchedBlocks } from '../../vm/vmm/keep-touched-blocks';
 import { findImpHandle } from './find-imp-handle';
 import { formatTimings } from './format-timings';
 import type { ImpContext } from './imp-context';

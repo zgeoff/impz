@@ -281,11 +281,11 @@ same check before you push with `bun x buf breaking --against '.git#branch=main'
 After you change the page handler's stats file layout, `host/uffd-handler/stats-layout.json`, run
 `bun run gen:uffd-stats`. It writes the handler's field numbers to
 `host/uffd-handler/stats_layout.go` and impd's byte offsets to
-`packages/daemon/src/vm/vmm/uffd-stats-layout.ts`, and `bun test` fails while either committed file
-differs. Then rewrite `host/uffd-handler/testdata/stats.golden`, which no command writes. It holds
-the bytes that `TestHandlerStatsWriteTheLayoutImpdReads` writes, and the Go tests and impd's tests
-both compare against it. Make the bytes from that test's counts with the new layout, for example
-with `xxd -r -p`, then run both tests. Expect: both pass.
+`packages/daemon/src/vm/backends/firecracker/uffd-stats-layout.ts`, and `bun test` fails while
+either committed file differs. Then rewrite `host/uffd-handler/testdata/stats.golden`, which no
+command writes. It holds the bytes that `TestHandlerStatsWriteTheLayoutImpdReads` writes, and the Go
+tests and impd's tests both compare against it. Make the bytes from that test's counts with the new
+layout, for example with `xxd -r -p`, then run both tests. Expect: both pass.
 
 The property tests use fast-check. On a failure it prints the seed and the path of the shrunk case.
 Pass both to `fc.assert` as `{ seed, path, endOnFailure: true }` to replay the case.

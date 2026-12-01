@@ -30,9 +30,9 @@ import { buildQueryGate } from '../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubHostResources } from '../test-utils/vm/build-stub-host-resources';
+import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import { buildSystemDrivePath, buildSystemDrivesDir } from '../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../vm/storage/create-xfs-backend';
-import type { CpuCgroups } from '../vm/vmm/cpu-cgroups';
 import { createImpd } from './create-impd';
 import type { ImpdBoundaries } from './impd-deps';
 

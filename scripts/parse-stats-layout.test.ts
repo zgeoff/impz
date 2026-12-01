@@ -20,7 +20,10 @@ function setupTest() {
   });
 
   mkdirSync(join(checkout, 'host', 'uffd-handler'), { recursive: true });
-  mkdirSync(join(checkout, 'packages', 'daemon', 'src', 'vm', 'vmm'), { recursive: true });
+
+  mkdirSync(join(checkout, 'packages', 'daemon', 'src', 'vm', 'backends', 'firecracker'), {
+    recursive: true,
+  });
 
   return { checkout, scriptPath: join(import.meta.dir, 'parse-stats-layout.ts') };
 }

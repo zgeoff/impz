@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
+import type { CpuStat } from '../../vm/backends/firecracker/cpu-cgroups';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
-import type { CpuStat } from '../../vm/vmm/cpu-cgroups';
 import { createResourceSampler } from './resource-sampler';
 
 function setupTest() {

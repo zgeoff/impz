@@ -30,9 +30,9 @@ import { buildStubMounts } from '../../test-utils/vm/build-stub-mounts';
 import { buildStubUidProcesses } from '../../test-utils/vm/build-stub-uid-processes';
 import { startStubInnerAgent } from '../../test-utils/vm/start-stub-inner-agent';
 import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
+import { createJails } from '../../vm/backends/firecracker/create-jails';
 import { readVmIdentity, writeVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
-import { createJails } from '../../vm/vmm/create-jails';
 
 async function setupTest(
   options: Pick<TestImpdOptions, 'env' | 'frozenClockMs' | 'installBundle'> = {},

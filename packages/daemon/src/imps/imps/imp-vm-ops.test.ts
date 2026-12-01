@@ -18,11 +18,14 @@ import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { probeProcessRunning } from '../../test-utils/platform/probe-process-running';
 import { runWithStack } from '../../test-utils/platform/run-with-stack';
 import { writeTestSnapshot } from '../../test-utils/vm/write-test-snapshot';
+import {
+  removeUffdFiles,
+  startUffdHandler,
+} from '../../vm/backends/firecracker/start-uffd-handler';
 import { readSnapshotMeta, writeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
-import { removeUffdFiles, startUffdHandler } from '../../vm/vmm/start-uffd-handler';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();

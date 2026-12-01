@@ -1,20 +1,23 @@
 import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { buildAgentOutdatedError } from '@impz/daemon/host/vm/agent-client/build-agent-outdated-error';
-import { buildFirecrackerHandle, buildVmId } from '@impz/daemon/host/vm/imps-contract/vm-handle';
-import { readLoadingMeta } from '@impz/daemon/host/vm/sleep/snapshot-meta';
-import type { FirecrackerPaths, ImpPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
-import type { JailUser } from '@impz/daemon/host/vm/vmm/create-jails';
-import { TemplateRestoreError } from '@impz/daemon/host/vm/vmm/create-template-vm';
+import type { JailUser } from '@impz/daemon/host/vm/backends/firecracker/create-jails';
+import { TemplateRestoreError } from '@impz/daemon/host/vm/backends/firecracker/create-template-vm';
 import type {
   TemplateBuildPlan,
   TemplateRestorePlan,
-} from '@impz/daemon/host/vm/vmm/create-template-vm';
-import type { InstanceState } from '@impz/daemon/host/vm/vmm/firecracker-client';
-import { readGroupRecord, writeGroupRecord } from '@impz/daemon/host/vm/vmm/group-record';
-import { isImpVm } from '@impz/daemon/host/vm/vmm/start-firecracker';
-import type { VmOwner } from '@impz/daemon/host/vm/vmm/start-firecracker';
-import type { UffdStats } from '@impz/daemon/host/vm/vmm/start-uffd-handler';
-import type { VmRunner } from '@impz/daemon/host/vm/vmm/vm-runner';
+} from '@impz/daemon/host/vm/backends/firecracker/create-template-vm';
+import type { InstanceState } from '@impz/daemon/host/vm/backends/firecracker/firecracker-client';
+import {
+  readGroupRecord,
+  writeGroupRecord,
+} from '@impz/daemon/host/vm/backends/firecracker/group-record';
+import { isImpVm } from '@impz/daemon/host/vm/backends/firecracker/start-firecracker';
+import type { VmOwner } from '@impz/daemon/host/vm/backends/firecracker/start-firecracker';
+import type { UffdStats } from '@impz/daemon/host/vm/backends/firecracker/start-uffd-handler';
+import type { VmRunner } from '@impz/daemon/host/vm/backends/firecracker/vm-runner';
+import { buildFirecrackerHandle, buildVmId } from '@impz/daemon/host/vm/imps-contract/vm-handle';
+import { readLoadingMeta } from '@impz/daemon/host/vm/sleep/snapshot-meta';
+import type { FirecrackerPaths, ImpPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 
 export const STUB_AGENT_VERSION = '0.1.0';
 const IMPD_OWNER: VmOwner = { uid: process.getuid?.() ?? 0, cgroup: null };

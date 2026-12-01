@@ -3,7 +3,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createImp, updateImpMove } from '../../platform/db/list-imps';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
-import { createCpuCgroups } from '../../vm/vmm/cpu-cgroups';
+import { createCpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
 import { createImpContext } from './imp-context';
 import { createImpLock } from './imp-lock';
 import { NO_KERNEL_OOPS } from './kernel-oops-watch';

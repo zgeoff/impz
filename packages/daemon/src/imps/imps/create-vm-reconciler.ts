@@ -3,6 +3,7 @@ import { getErrorMessage } from '@impz/shared';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import { updateImpActivity } from '../../platform/db/list-imps';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { isImpVm } from '../../vm/backends/firecracker/start-firecracker';
 import {
   readLoadingMeta,
   readSnapshotMeta,
@@ -12,7 +13,6 @@ import {
 } from '../../vm/sleep/snapshot-meta';
 import { buildImpPaths, buildImpsDir, buildWatchdogSlot } from '../../vm/storage/build-imp-paths';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
-import { isImpVm } from '../../vm/vmm/start-firecracker';
 import type { ImpHost, ImpMemory, ImpVms } from './imp-context';
 import { toLockedImp } from './imp-lock';
 import type { LockedImp } from './imp-lock';

@@ -3,7 +3,7 @@ import * as z from 'zod';
 
 export const STATS_LAYOUT_FILE = 'host/uffd-handler/stats-layout.json';
 export const GO_LAYOUT_FILE = 'host/uffd-handler/stats_layout.go';
-export const TS_LAYOUT_FILE = 'packages/daemon/src/vm/vmm/uffd-stats-layout.ts';
+export const TS_LAYOUT_FILE = 'packages/daemon/src/vm/backends/firecracker/uffd-stats-layout.ts';
 
 // each field is a little-endian uint64, at its index times 8
 const FIELD_BYTES = 8;
