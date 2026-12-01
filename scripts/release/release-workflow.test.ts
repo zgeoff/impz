@@ -90,6 +90,43 @@ test('it passes a file or folder path to a release tools step from the workspace
   expect(paths).toSatisfyAll((path: string) => path.startsWith(`\${{ github.workspace }}/`));
 });
 
+test('it uploads the digest file each base leg writes, and joins the folder the index job downloads', async () => {
+  const text = await Bun.file(
+    new URL('../../.github/workflows/release.yml', import.meta.url),
+  ).text();
+
+  const workflow: unknown = Bun.YAML.parse(text);
+
+  const pushStep = expect.objectContaining({
+    name: 'Push image',
+    env: expect.objectContaining({
+      DIGEST_FILE: `\${{ github.workspace }}/base-digests/\${{ matrix.arch }}`,
+    }),
+  });
+
+  const uploadStep = expect.objectContaining({
+    name: 'Upload the digest',
+    with: expect.objectContaining({ path: `base-digests/\${{ matrix.arch }}` }),
+  });
+
+  const downloadStep = expect.objectContaining({
+    name: 'Download the digests',
+    with: expect.objectContaining({ path: 'base-digests' }),
+  });
+
+  const joinStep = expect.objectContaining({
+    name: 'Join the index',
+    env: expect.objectContaining({ DIGESTS_DIR: `\${{ github.workspace }}/base-digests` }),
+  });
+
+  expect(workflow).toMatchObject({
+    jobs: {
+      base: { steps: expect.arrayContaining([pushStep, uploadStep]) },
+      'base-index': { steps: expect.arrayContaining([downloadStep, joinStep]) },
+    },
+  });
+});
+
 test('it attests the digest of the joined index, not of either image', async () => {
   const text = await Bun.file(
     new URL('../../.github/workflows/release.yml', import.meta.url),
