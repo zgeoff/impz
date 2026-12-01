@@ -22,6 +22,9 @@ export interface GroupIndex {
 interface Entry {
   readonly record: GroupRecord;
   readonly groupFile: string;
+
+  // held entries have no file, so a scan of the disk can't find them again
+  readonly isHeld: boolean;
 }
 
 export function createGroupIndex(dataDir: string | null): GroupIndex {
@@ -32,37 +35,47 @@ export function createGroupIndex(dataDir: string | null): GroupIndex {
       return null;
     }
 
-    // the disk is the whole truth, so a record that is gone from it leaves the index
-    entries.clear();
+    // the disk is the truth for every record a file holds, so one gone from it leaves the index
+    for (const [id, entry] of entries) {
+      if (!entry.isHeld) {
+        entries.delete(id);
+      }
+    }
 
     for (const impId of listImpIds(dataDir)) {
       const paths = buildImpPaths(dataDir, impId);
       const record = readGroupRecord(paths);
 
       if (record !== null) {
-        entries.set(record.vmId, { record, groupFile: paths.groupFile });
+        entries.set(record.vmId, { record, groupFile: paths.groupFile, isHeld: false });
       }
     }
 
     return entries.get(vmId)?.record ?? null;
   };
 
-  const cache = (paths: Readonly<GroupPaths>, record: Readonly<GroupRecord>): void => {
+  const cache = (
+    paths: Readonly<GroupPaths>,
+    record: Readonly<GroupRecord>,
+    isHeld: boolean,
+  ): void => {
     for (const [vmId, entry] of entries) {
       if (entry.groupFile === paths.groupFile) {
         entries.delete(vmId);
       }
     }
 
-    entries.set(record.vmId, { record, groupFile: paths.groupFile });
+    entries.set(record.vmId, { record, groupFile: paths.groupFile, isHeld });
   };
 
   return {
     write: (paths, record) => {
       writeGroupRecord(paths, record);
-      cache(paths, record);
+      cache(paths, record, false);
     },
-    hold: cache,
+    hold: (paths, record) => {
+      cache(paths, record, true);
+    },
     read: (vmId) => entries.get(vmId)?.record ?? scan(vmId),
     remove: (paths) => {
       removeGroupRecord(paths);

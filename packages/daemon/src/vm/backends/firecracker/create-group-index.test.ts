@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { linkSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildImpPaths } from '../../storage/build-imp-paths';
+import { buildImpPaths, buildImpsDir } from '../../storage/build-imp-paths';
 import { createGroupIndex } from './create-group-index';
 import { writeGroupRecord } from './group-record';
 import type { GroupRecord } from './group-record';
@@ -103,6 +103,32 @@ test('#read forgets a record that left the disk once a miss reads the directorie
   index.read('v_other');
 
   expect(index.read('v_one')).toBeNull();
+});
+
+test('#read keeps a held record, whose imp has no directory, when a miss reads the directories again', () => {
+  const ctx = setupTest();
+  const group = ctx.writeGroup('imp1', 'v_ghost');
+  const index = createGroupIndex(ctx.directory);
+
+  rmSync(join(buildImpsDir(ctx.directory), 'imp1'), { recursive: true, force: true });
+
+  index.hold(group.paths, group.record);
+  index.read('v_gone');
+
+  expect(index.read('v_ghost')).toStrictEqual(group.record);
+});
+
+test('#remove drops a held record from the index', () => {
+  const ctx = setupTest();
+  const group = ctx.writeGroup('imp1', 'v_ghost');
+  const index = createGroupIndex(ctx.directory);
+
+  rmSync(join(buildImpsDir(ctx.directory), 'imp1'), { recursive: true, force: true });
+
+  index.hold(group.paths, group.record);
+  index.remove(group.paths);
+
+  expect(index.read('v_ghost')).toBeNull();
 });
 
 test('#write replaces the record of the same imp and files', () => {
