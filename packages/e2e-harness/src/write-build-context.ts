@@ -45,5 +45,5 @@ export async function runRawBuild(build: Readonly<RawBuild>): Promise<Image> {
 
   const client = createImpClient({ url: build.apiUrl, token: build.token });
 
-  return client.buildImage(build.name, body);
+  return client.createImage(build.name, body);
 }

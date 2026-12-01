@@ -32,7 +32,7 @@ export { CLIENT_VERSION } from './features/check-server';
 export type { CheckServerOptions, ServerCheck } from './features/check-server';
 export { createImpClient } from './create-imp-client';
 export type { ImpClient, ImpClientOptions } from './create-imp-client';
-export type { BuildContext, BuildImageOptions } from './images/run-image-build';
+export type { BuildContext, CreateImageOptions } from './images/run-image-build';
 export type { RequireAwakeOptions } from './require-awake';
 export { openExecSession } from './exec/open-exec-session';
 export { openToolExec } from './exec/open-tool-exec';

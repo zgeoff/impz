@@ -309,9 +309,9 @@ which start cold in every builder (about 7.5 s for `busybox` and the frontend on
 logs each build's phases as `pins=… build=… image=…`.
 
 The SDK has the same upload:
-`client.buildImage(name, context, { dockerfile, size, signal, onProgress, onLog })`, where `context`
-is a tar as a `Blob`, bytes or a `ReadableStream`. Give a stream's `size` so impd holds only that
-much disk; without it, impd holds the whole limit. It uploads the context, follows
+`client.createImage(name, context, { dockerfile, size, signal, onProgress, onLog })`, where
+`context` is a tar as a `Blob`, bytes or a `ReadableStream`. Give a stream's `size` so impd holds
+only that much disk; without it, impd holds the whole limit. It uploads the context, follows
 `images.buildStream`, and calls `onProgress` with each progress event and `onLog` with each line of
 the build's output. It throws an `ORPCError` as a contract call would, and a `MissingFeatureError`,
 before it uploads, for an impd without `buildContextUpload` among its features.

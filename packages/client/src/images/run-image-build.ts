@@ -7,7 +7,7 @@ import { requireFeatures } from '../features/require-features';
 
 export type BuildContext = Blob | Uint8Array<ArrayBuffer> | ReadableStream<Uint8Array>;
 
-export interface BuildImageOptions {
+export interface CreateImageOptions {
   readonly dockerfile?: string;
   readonly size?: number;
   readonly signal?: AbortSignal;
@@ -19,7 +19,7 @@ export async function runImageBuild(
   deps: Readonly<ExecDeps>,
   name: string,
   context: BuildContext,
-  options: Readonly<BuildImageOptions> = {},
+  options: Readonly<CreateImageOptions> = {},
 ): Promise<Image> {
   const call = { ...(options.signal !== undefined && { signal: options.signal }) };
 
@@ -53,7 +53,7 @@ async function writeBuildContext(
   deps: Readonly<ExecDeps>,
   name: string,
   context: BuildContext,
-  options: Readonly<BuildImageOptions>,
+  options: Readonly<CreateImageOptions>,
 ): Promise<BuildContextUpload> {
   const url = resolveImpdUrl(deps.baseUrl, BUILD_CONTEXT_PATH);
 
