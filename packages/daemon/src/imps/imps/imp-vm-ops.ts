@@ -27,6 +27,7 @@ import type { YoungGuestWait } from './make-sleep-imp-vm';
 import { makeWakeImpVm } from './make-wake-imp-vm';
 import { pickHugePages, readPageSettings } from './pick-huge-pages';
 import { startCounting } from './read-running-imp-usage';
+import { requireImpImageArch } from './require-imp-image-arch';
 import { requireNoOopsHold } from './require-no-oops-hold';
 import { findSessionLogImp } from './session-logs/find-session-log-imp';
 import { startColdVm } from './start-cold-vm';
@@ -362,6 +363,8 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     await context.diskBudget.requireRoom(0);
 
     requireTransition(imp.state, 'running', 'start');
+
+    await requireImpImageArch(context, imp);
 
     if (imp.pid !== null) {
       await context.vms.stopVm(imp.pid, context.findPaths(imp.id), false);

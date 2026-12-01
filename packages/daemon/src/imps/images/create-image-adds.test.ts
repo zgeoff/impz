@@ -1763,7 +1763,7 @@ test('it leaves no row, rootfs, hold or builder when the client leaves an add wh
   const imps = await listImps(ctx.db);
 
   const built = readdirSync(join(ctx.dataDir, 'images')).filter((entry) =>
-    entry.startsWith('imp-build-'),
+    entry.startsWith('sha256:'),
   );
 
   expect(box).toBe(undefined);
@@ -1834,7 +1834,7 @@ test('it leaves no new row and no rootfs when a template takes the name during a
   const status = await ctx.impd.diskBudget.readStatus();
 
   const built = readdirSync(join(ctx.dataDir, 'images')).filter((entry) =>
-    entry.startsWith('imp-build-'),
+    entry.startsWith('sha256:'),
   );
 
   expect(box?.source).toBe('imp');
@@ -1905,7 +1905,7 @@ test('it leaves no new row and no rootfs when an alias takes the name during an 
   const status = await ctx.impd.diskBudget.readStatus();
 
   const built = readdirSync(join(ctx.dataDir, 'images')).filter((entry) =>
-    entry.startsWith('imp-build-'),
+    entry.startsWith('sha256:'),
   );
 
   expect(box).toBeUndefined();
@@ -1929,6 +1929,7 @@ test("it keeps the other's row and rootfs when an add and a build of one digest 
   const builder = buildStubImageBuilder({
     exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
     repoDigest: `sha256:${'b'.repeat(64)}`,
+    manifest: { stderr: 'unauthorized' },
   });
 
   const images = createImageService({

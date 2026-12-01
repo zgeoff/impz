@@ -102,6 +102,25 @@ test('it refuses to wake an imp whose disk came from an image of another archite
   );
 });
 
+test('it refuses to start a stopped imp whose disk came from an image of another architecture, naming both', async () => {
+  const ctx = await setupTest();
+
+  const host = readHostGuestArch();
+  const other = host === 'x86_64' ? 'arm64' : 'x86_64';
+
+  await ctx.createTestImage('ubuntu');
+
+  const foreign = await ctx.createTestImage('foreign', other);
+
+  await ctx.imps.createImp({ name: 'dev', imageDigest: foreign.digest });
+  await ctx.imps.stopImp('dev');
+
+  expect(ctx.imps.startImp('dev')).rejects.toThrowWithMessage(
+    Error,
+    `the image of imp dev, foreign is for ${other}, and this host boots ${host} guests`,
+  );
+});
+
 test('it wakes an imp whose image row has since taken a new digest and another architecture', async () => {
   const ctx = await setupTest();
 

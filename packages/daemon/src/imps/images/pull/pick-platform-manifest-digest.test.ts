@@ -34,3 +34,20 @@ test('#pickPlatformManifestDigest gives null for an answer that is no manifest',
     pickPlatformManifestDigest('{"manifests":"none"}', `sha256:${'1'.repeat(64)}`, 'linux/arm64'),
   ).toBeNull();
 });
+
+test('#pickPlatformManifestDigest gives null for an index that lists two variants of the platform', () => {
+  const index = JSON.stringify({
+    manifests: [
+      {
+        digest: `sha256:${'a'.repeat(64)}`,
+        platform: { os: 'linux', architecture: 'arm64', variant: 'v8.1' },
+      },
+      {
+        digest: `sha256:${'b'.repeat(64)}`,
+        platform: { os: 'linux', architecture: 'arm64', variant: 'v8' },
+      },
+    ],
+  });
+
+  expect(pickPlatformManifestDigest(index, `sha256:${'1'.repeat(64)}`, 'linux/arm64')).toBeNull();
+});

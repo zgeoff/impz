@@ -7,7 +7,8 @@ const ManifestEntrySchema = z.object({ digest: DigestSchema, platform: PlatformS
 const ManifestListSchema = z.object({ manifests: z.array(ManifestEntrySchema).optional() });
 
 // An index names one manifest per platform. A manifest that is no index is its own platform's,
-// and its digest is the one the registry gave the pull.
+// and its digest is the one the registry gave the pull. Several variants of the platform give null:
+// the pull's variant is not known, and a wrong pick keys one variant's rootfs by another's digest.
 export function pickPlatformManifestDigest(
   manifestText: string,
   pulledDigest: string,
@@ -23,11 +24,11 @@ export function pickPlatformManifestDigest(
     return pulledDigest;
   }
 
-  const own = parsed.data.manifests.find(
+  const own = parsed.data.manifests.filter(
     (entry) => entry.platform !== undefined && isPlatform(entry.platform, platform),
   );
 
-  return own?.digest ?? null;
+  return own.length === 1 ? (own[0]?.digest ?? null) : null;
 }
 
 function isPlatform(entry: z.infer<typeof PlatformSchema>, platform: string): boolean {

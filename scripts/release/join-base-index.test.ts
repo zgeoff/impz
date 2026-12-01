@@ -14,6 +14,9 @@ interface StubIndex {
 
   // the digest the tag has after the join
   readonly digest: string;
+
+  // the digest the tag has when a single source was copied as it is, not wrapped in an index
+  readonly copiedDigest?: string;
 }
 
 function setupTest() {
@@ -47,7 +50,8 @@ function setupTest() {
 case "$*" in
   *"--dry-run"*) printf '%s\\n' ${formatShellWord(index.raw)} ;;
   *"--raw"*) printf '%s\\n' ${formatShellWord(index.raw)} ;;
-  *"--format"*) printf '%s\\n' ${formatShellWord(index.digest)} ;;
+  *"imagetools create"*"--prefer-index=false"*) touch ${formatShellWord(join(directory, 'copied'))} ;;
+  *"--format"*) if [ -e ${formatShellWord(join(directory, 'copied'))} ]; then printf '%s\\n' ${formatShellWord(index.copiedDigest ?? index.digest)}; else printf '%s\\n' ${formatShellWord(index.digest)}; fi ;;
 esac
 exit 0`,
       });
@@ -160,7 +164,7 @@ test('it publishes the one x86_64 image of a tree from before the arm64 guest un
 
   writeFileSync(join(ctx.digestsDir, 'x86_64'), `${ctx.x86_64}\n`);
 
-  ctx.stubDocker({ raw: '{}', digest: ctx.x86_64 });
+  ctx.stubDocker({ raw: '{}', digest: ctx.indexDigest, copiedDigest: ctx.x86_64 });
 
   const result = await ctx.runScript();
 
@@ -169,7 +173,7 @@ test('it publishes the one x86_64 image of a tree from before the arm64 guest un
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
     [
-      `docker buildx imagetools create --tag ghcr.io/zgeoff/imp-base:2.0.1 ghcr.io/zgeoff/imp-base@${ctx.x86_64}`,
+      `docker buildx imagetools create --prefer-index=false --tag ghcr.io/zgeoff/imp-base:2.0.1 ghcr.io/zgeoff/imp-base@${ctx.x86_64}`,
       'docker buildx imagetools inspect ghcr.io/zgeoff/imp-base:2.0.1 --format {{.Manifest.Digest}}',
       '',
     ].join('\n'),

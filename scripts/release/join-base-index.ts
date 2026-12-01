@@ -10,7 +10,7 @@ const digestPattern = /^sha256:[0-9a-f]{64}$/u;
 
 // Joins the images that the runners checked into one index under the tag, by digest, after it has
 // checked the index the registry would hold. A tree from before the arm64 guest has one x86_64
-// image, which takes the tag as it is.
+// image, which takes the tag as it is, with no index around it, so the digest stays the checked one.
 async function main(): Promise<void> {
   const image = getStepEnv(process.env, 'IMAGE');
   const pushTag = getStepEnv(process.env, 'PUSH_TAG');
@@ -48,7 +48,9 @@ async function main(): Promise<void> {
     }
   }
 
-  await $`docker buildx imagetools create --tag ${ref} ${sources}`;
+  const copyFlags = arm64 === null ? ['--prefer-index=false'] : [];
+
+  await $`docker buildx imagetools create ${copyFlags} --tag ${ref} ${sources}`;
 
   const inspected =
     await $`docker buildx imagetools inspect ${ref} --format ${'{{.Manifest.Digest}}'}`.text();
