@@ -70,6 +70,10 @@ export interface ResourceSampler {
 export function createResourceSampler(readers: SamplerReaders): ResourceSampler {
   const tracked = new Map<string, Tracked>();
 
+  // A look that began before startCounting for a later boot belongs to the earlier boot, and its
+  // numbers must not replace the later boot's.
+  const epochs = new Map<string, number>();
+
   const readCounters = async (vm: SampledVm): Promise<Counters> => {
     const stat = readers.host.cgroups?.readCpuStat(vm.impId) ?? null;
     const ticks = stat === null ? await readers.host.readCpuTicks(vm.handle) : null;
@@ -87,6 +91,7 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
     vm: SampledVm,
   ): Promise<{ entry: Tracked; delta: ResourceDelta | null }> => {
     const now = readers.now();
+    const epoch = epochs.get(vm.impId);
 
     const counters = await readCounters(vm);
     const memory = await readers.host.readVmMemory(vm.handle);
@@ -95,7 +100,7 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
     const threads = readThreads ?? [];
     const previous = tracked.get(vm.impId);
 
-    if (previous?.vmId !== vm.handle.vmId) {
+    if (previous?.vmId !== vm.handle.vmId || epochs.get(vm.impId) !== epoch) {
       const entry = {
         vmId: vm.handle.vmId,
         since: now,
@@ -106,7 +111,9 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
         threadIds: new Set(threads),
       };
 
-      tracked.set(vm.impId, entry);
+      if (epochs.get(vm.impId) === epoch) {
+        tracked.set(vm.impId, entry);
+      }
 
       return { entry, delta: null };
     }
@@ -163,6 +170,7 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
     readVmUsage,
     startCounting: async (vm) => {
       tracked.delete(vm.impId);
+      epochs.set(vm.impId, (epochs.get(vm.impId) ?? 0) + 1);
 
       await readVmUsage(vm);
     },

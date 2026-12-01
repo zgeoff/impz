@@ -5,6 +5,8 @@ import type { ImpPaths } from '../storage/build-imp-paths';
 import type { GroupIndex } from './create-group-index';
 import type { GroupRecord } from './group-record';
 
+type LaunchPaths = Pick<ImpPaths, 'impId' | 'apiSocket' | 'groupFile' | 'groupTempFile'>;
+
 export interface GroupLaunchPlan {
   readonly vmId: string;
   readonly jailUid: number | null;
@@ -23,7 +25,7 @@ export interface GroupLaunch {
 
 export function createGroupLaunch(
   index: GroupIndex,
-  paths: Readonly<ImpPaths>,
+  paths: Readonly<LaunchPaths>,
   plan: Readonly<GroupLaunchPlan>,
 ): GroupLaunch {
   let record: GroupRecord = {

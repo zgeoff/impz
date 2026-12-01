@@ -152,7 +152,7 @@ export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImp
     },
     readCpuHost: () => ({
       hostCpus: context.host.hostCpus,
-      limitsEnforced: context.cgroups.isEnforced,
+      limitsEnforced: context.host.cgroups?.isEnforced ?? false,
     }),
     readRebootReason: () => (context.kernelOops.isOopsed() ? KERNEL_OOPS_REASON : null),
     subscribeResources: (listener) => {

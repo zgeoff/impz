@@ -157,7 +157,7 @@ export function makeSleepImpVm(
     removeSnapshotMeta(paths);
     dropTouchedBlocks(paths);
 
-    const hasOomKill = startOomWatch(context.cgroups, imp.id);
+    const hasOomKill = startOomWatch(context.host.cgroups, imp.id);
 
     try {
       const cgroup = context.cgroups.setup(imp.id, imp.cpu, imp.memoryMib);

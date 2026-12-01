@@ -14,6 +14,7 @@ import { buildImpPaths, buildImpsDir, buildWatchdogSlot } from '../../vm/storage
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { isImpVm } from '../../vm/vmm/start-firecracker';
 import type { ImpHost, ImpMemory, ImpVms } from './imp-context';
+import { toLockedImp } from './imp-lock';
 import type { LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
 
@@ -68,32 +69,18 @@ export function createVmReconciler(
     return [...pids].toSorted((left, right) => left - right);
   };
 
-  const stopOrphan = async (
-    name: string,
-    pid: number,
-    paths: ImpPaths,
-    jailUid: number | null,
-  ): Promise<boolean> => {
-    const handle = context.vms.adoptVm(paths, pid, jailUid);
-
-    // the VM exited since it was listed
-    if (handle === null) {
-      return true;
-    }
-
+  // An orphan gets no group record: it may stand beside the imp's own VM on the same socket.
+  const stopOrphan = async (name: string, pid: number, paths: ImpPaths): Promise<boolean> => {
     try {
       await context.vms.stopVm(pid, paths, false);
 
-      getImpdLogger('imps')
-        .with({ imp: name })
-        .info('killed firecracker VM {vmId}, which no record owns', { vmId: handle.vmId });
+      getImpdLogger('imps').with({ imp: name }).info('killed a firecracker VM that no record owns');
 
       return true;
     } catch (error) {
       getImpdLogger('imps')
         .with({ imp: name })
-        .warning('could not kill VM {vmId}: {error}', {
-          vmId: handle.vmId,
+        .warning('could not kill a VM that no record owns: {error}', {
           error: getErrorMessage(error),
         });
 
@@ -115,7 +102,7 @@ export function createVmReconciler(
 
     // The guest never ran, so its disk is as the snapshot left it.
     if (state === 'Not started') {
-      await stopOrphan(imp.name, pid, paths, imp.jailUid);
+      await stopOrphan(imp.name, pid, paths);
 
       if (loading !== null) {
         resetSnapshotLoading(paths);
@@ -184,7 +171,7 @@ export function createVmReconciler(
 
       removeSnapshot(paths);
 
-      if (!(await stopOrphan(imp.name, pid, paths, imp.jailUid))) {
+      if (!(await stopOrphan(imp.name, pid, paths))) {
         return ops.updateState(imp, {
           reason: 'failed',
           state: 'error',
@@ -221,31 +208,22 @@ export function createVmReconciler(
   };
 
   // A VM that an older impd started has a pid in its row and no ID. Its group record gets a new ID,
-  // or keeps the one an earlier start of this impd wrote, and the row takes that ID.
-  const adoptLegacyVm = (imp: LockedImp, paths: ImpPaths): Promise<LockedImp> => {
+  // or keeps the one an earlier start of this impd wrote. The row takes that ID in the write that
+  // ends the startup adoption, so the adoption is one event.
+  const adoptLegacyVm = (imp: LockedImp, paths: ImpPaths): LockedImp => {
     if (imp.state !== 'running' || imp.pid === null || imp.vmId !== null) {
-      return Promise.resolve(imp);
+      return imp;
     }
 
     const handle = context.vms.adoptVm(paths, imp.pid, imp.jailUid);
 
-    if (handle === null) {
-      return Promise.resolve(imp);
-    }
-
-    return ops.updateState(imp, {
-      reason: 'adopted',
-      state: 'running',
-      pid: imp.pid,
-      vmId: handle.vmId,
-    });
+    return handle === null ? imp : toLockedImp(imp, { ...imp, vmId: handle.vmId });
   };
 
   return {
     reconcileImp: async (found) => {
       const paths = context.findPaths(found.id);
-
-      const imp = await adoptLegacyVm(found, paths);
+      const imp = adoptLegacyVm(found, paths);
 
       removePartialFiles(paths);
 
@@ -258,7 +236,7 @@ export function createVmReconciler(
       }
 
       for (const pid of orphans) {
-        await stopOrphan(imp.name, pid, paths, imp.jailUid);
+        await stopOrphan(imp.name, pid, paths);
       }
 
       if (imp.state === 'sleeping' && orphans.length > 1) {
@@ -305,7 +283,7 @@ export function createVmReconciler(
         const id = parseImpId(dataDir, vm.apiSocket);
 
         if (id !== null && !ids.has(id) && isImpVm(vm.owner, id, null)) {
-          await stopOrphan(id, vm.pid, buildImpPaths(dataDir, id), null);
+          await stopOrphan(id, vm.pid, buildImpPaths(dataDir, id));
         }
       }
     },

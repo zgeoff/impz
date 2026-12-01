@@ -11,7 +11,8 @@ import { buildImpPaths } from '../storage/build-imp-paths';
 import { createGroupIndex } from './create-group-index';
 import { createGroupLaunch } from './create-group-launch';
 import { buildJailerCommand } from './create-jails';
-import { parseGroupRecord, readGroupRecord } from './group-record';
+import { readGroupRecord } from './group-record';
+import type { GroupRecord } from './group-record';
 import { readProcessCgroup } from './read-process-uid';
 import {
   buildFirecrackerCommand,
@@ -26,6 +27,7 @@ import {
   startFirecracker,
   waitForExit,
 } from './start-firecracker';
+import type { FirecrackerLaunch } from './start-firecracker';
 
 function setupTest() {
   const directory = mkdtempSync(join(tmpdir(), 'imp-fc-'));
@@ -434,10 +436,10 @@ test('#waitForExit resolves true at once for a pid gone from the /proc it is giv
   expect(clock.delays).toStrictEqual([]);
 });
 
-test('#startFirecracker writes the group record before the process spawns, and fills in its pid after', async () => {
+test('#startFirecracker writes the group record before it spawns the process, and fills in its pid after', async () => {
   const ctx = setupTest();
   const paths = buildImpPaths(ctx.directoryPath, 'imp1');
-  const seenPath = join(ctx.directoryPath, 'seen.json');
+  const recordsAtSpawn: (GroupRecord | null)[] = [];
 
   mkdirSync(paths.runDir, { recursive: true });
 
@@ -447,30 +449,83 @@ test('#startFirecracker writes the group record before the process spawns, and f
     isJailed: true,
   });
 
-  // the process copies the record it finds when it starts, and a missing record fails the copy
   const script = [
-    `require('node:fs').copyFileSync(${JSON.stringify(paths.groupFile)}, ${JSON.stringify(seenPath)});`,
     `Bun.listen({ unix: ${JSON.stringify(paths.apiSocket)}, socket: { data() {} } });`,
     'await Bun.sleep(30_000);',
   ].join(' ');
 
-  const pid = await startFirecracker([process.execPath, '-e', script], paths, null, { group });
+  const spawn: FirecrackerLaunch['spawn'] = (argv, options) => {
+    recordsAtSpawn.push(readGroupRecord(paths));
+
+    return Bun.spawn(argv, options);
+  };
+
+  const pid = await startFirecracker([process.execPath, '-e', script], paths, null, {
+    group,
+    spawn,
+  });
 
   onTestFinished(() => {
     stopPid(pid);
   });
 
-  const seen = parseGroupRecord(readFileSync(seenPath, 'utf8'));
-
-  // the process may start after the pid is filled in, so only the fields known before it spawned
-  // show that the record came first
-  expect(seen).toMatchObject({
-    impId: 'imp1',
-    vmId: 'v_launch',
-    jailUid: 900_002,
-    jailer: { id: 'imp1' },
-    apiSocket: paths.apiSocket,
-  });
+  expect(recordsAtSpawn).toStrictEqual([
+    {
+      impId: 'imp1',
+      vmId: 'v_launch',
+      jailUid: 900_002,
+      vmm: null,
+      jailer: { id: 'imp1' },
+      pageHandler: null,
+      apiSocket: paths.apiSocket,
+    },
+  ]);
 
   expect(readGroupRecord(paths)?.vmm).toStrictEqual({ pid, startTicks: expect.toBePositive() });
+});
+
+test('#startFirecracker stops the process it spawned when the group record cannot take its pid', async () => {
+  const ctx = setupTest();
+  const paths = buildImpPaths(ctx.directoryPath, 'imp1');
+  const spawned: number[] = [];
+
+  mkdirSync(paths.runDir, { recursive: true });
+
+  const group = createGroupLaunch(createGroupIndex(null), paths, {
+    vmId: 'v_launch',
+    jailUid: null,
+    isJailed: false,
+  });
+
+  // a directory with a file in it where the record sits fails the rename that fills in the pid
+  const spawn: FirecrackerLaunch['spawn'] = (argv, options) => {
+    const child = Bun.spawn(argv, options);
+
+    spawned.push(child.pid);
+
+    rmSync(paths.groupFile);
+    mkdirSync(paths.groupFile);
+    writeFileSync(join(paths.groupFile, 'keep'), '');
+
+    return child;
+  };
+
+  const script = 'await Bun.sleep(30_000);';
+
+  await expect(
+    startFirecracker([process.execPath, '-e', script, paths.apiSocket], paths, null, {
+      group,
+      spawn,
+    }),
+  ).rejects.toThrow();
+
+  const [pid = 0] = spawned;
+
+  onTestFinished(() => {
+    stopPid(pid);
+  });
+
+  await waitFor(() => {
+    expect(probeProcessAlive(pid, paths.apiSocket)).toBeFalse();
+  });
 });

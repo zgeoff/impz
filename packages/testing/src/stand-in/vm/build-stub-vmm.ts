@@ -1,7 +1,9 @@
-import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { buildAgentOutdatedError } from '@impz/daemon/host/vm/agent-client/build-agent-outdated-error';
 import { buildFirecrackerHandle, buildVmId } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import { readLoadingMeta } from '@impz/daemon/host/vm/sleep/snapshot-meta';
+import { GROUP_RUN_FILE } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import type { FirecrackerPaths, ImpPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import type { JailUser } from '@impz/daemon/host/vm/vmm/create-jails';
 import { TemplateRestoreError } from '@impz/daemon/host/vm/vmm/create-template-vm';
@@ -199,6 +201,13 @@ export function buildStubVmm() {
     return new Promise<T>(() => {});
   };
 
+  const writeStubVmId = (paths: Readonly<FirecrackerPaths>, pid: number, vmId: string): void => {
+    mkdirSync(dirname(paths.apiSocket), { recursive: true });
+    writeFileSync(join(dirname(paths.apiSocket), GROUP_RUN_FILE), JSON.stringify({ pid, vmId }));
+
+    vmIds.set(pid, vmId);
+  };
+
   const startFakeVm = async (
     step: 'boot' | 'wake' | 'restore',
     paths: Readonly<FirecrackerPaths>,
@@ -213,7 +222,8 @@ export function buildStubVmm() {
     const vmId = buildVmId();
 
     pidFiles.set(paths.pidFile, pid);
-    vmIds.set(pid, vmId);
+
+    writeStubVmId(paths, pid, vmId);
 
     if (outcome === 'ok') {
       setVm(pid, paths, 'Running');
@@ -436,9 +446,10 @@ export function buildStubVmm() {
             return null;
           }
 
-          const known = vmIds.get(pid) ?? buildVmId();
+          // the ID lives on the disk, as a real group record's does, so a restart finds it
+          const known = readStubVmId(paths, pid) ?? buildVmId();
 
-          vmIds.set(pid, known);
+          writeStubVmId(paths, pid, known);
 
           return buildFirecrackerHandle(known);
         }),
@@ -665,4 +676,26 @@ export function buildStubVmm() {
     findPid: (vmId: string): number | null =>
       [...vmIds].find(([pid, id]) => id === vmId && alive.has(pid))?.[0] ?? null,
   };
+}
+
+function readStubVmId(paths: Readonly<FirecrackerPaths>, pid: number): string | null {
+  try {
+    const file = join(dirname(paths.apiSocket), GROUP_RUN_FILE);
+    const record: unknown = JSON.parse(readFileSync(file, 'utf8'));
+
+    if (
+      typeof record === 'object' &&
+      record !== null &&
+      'pid' in record &&
+      'vmId' in record &&
+      record.pid === pid &&
+      typeof record.vmId === 'string'
+    ) {
+      return record.vmId;
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
 }

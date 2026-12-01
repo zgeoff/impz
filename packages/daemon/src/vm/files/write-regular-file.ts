@@ -83,6 +83,23 @@ export function readRegularFile(path: string): string {
   }
 }
 
+// A file that another uid owns, or that a hard link also names, may hold what a jailed VM wrote.
+export function readOwnedFile(path: string, uid: number): string {
+  const fd = openSync(path, constants.O_RDONLY | SAFE_FLAGS);
+
+  try {
+    const stat = fstatSync(fd);
+
+    if (!stat.isFile() || stat.uid !== uid || stat.nlink !== 1) {
+      throw new Error(`${path} is not a regular file that uid ${String(uid)} owns alone`);
+    }
+
+    return readFileSync(fd, 'utf8');
+  } finally {
+    closeSync(fd);
+  }
+}
+
 export function createOwnedFile(path: string, owner: Readonly<{ uid: number; gid: number }>): void {
   rmSync(path, { force: true, recursive: true });
 

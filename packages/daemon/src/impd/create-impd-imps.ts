@@ -59,7 +59,7 @@ export function createImpdImps(
   const cgroups = parts.host.cgroups;
   const host = parts.host.host;
 
-  if (!cgroups.isEnforced) {
+  if (host.cgroups?.isEnforced !== true) {
     const effect =
       config.jailerBin === null
         ? 'CPU limits are kept, not applied'
@@ -89,7 +89,6 @@ export function createImpdImps(
         mergeWrapper: config.ksm?.execBin ?? null,
         uffdHandlerBin: config.hugePages?.handlerBin ?? null,
         readFile: readFileSync,
-        groups: parts.host.groups,
       },
     );
 

@@ -13,6 +13,7 @@ function setupTest() {
     net: { rxBytes: number; txBytes: number };
     memory: { ramMib: number | null; rssMib: number | null };
     memoryReads: number;
+    holdNextMemoryRead: Promise<void> | null;
     threads: number[] | null;
   } = {
     now: 0,
@@ -21,6 +22,7 @@ function setupTest() {
     net: { rxBytes: 0, txBytes: 0 },
     memory: { ramMib: null, rssMib: null },
     memoryReads: 0,
+    holdNextMemoryRead: null,
     threads: [],
   };
 
@@ -29,10 +31,15 @@ function setupTest() {
     host: buildStubHostResources({
       cgroups: { ...buildStubCpuCgroups().cgroups, readCpuStat: () => state.cpu },
       readCpuTicks: () => Promise.resolve(state.ticks),
-      readVmMemory: () => {
+      readVmMemory: async () => {
+        const hold = state.holdNextMemoryRead;
+
+        state.holdNextMemoryRead = null;
         state.memoryReads += 1;
 
-        return Promise.resolve(state.memory);
+        await hold;
+
+        return state.memory;
       },
       threads: { readThreadIds: () => Promise.resolve(state.threads ?? []) },
     }),
@@ -364,4 +371,41 @@ test('#listThreadOwners forgets the threads of an earlier Firecracker of the imp
   });
 
   expect(ctx.sampler.listThreadOwners(4242)).toStrictEqual([]);
+});
+
+test('#readVmUsage leaves a later boot alone when a look at an earlier boot finishes after it started counting', async () => {
+  const ctx = setupTest();
+  const release = Promise.withResolvers<void>();
+  const earlier = { impId: 'a', handle: buildFirecrackerHandle('v_10'), tap: 'imp0' };
+  const later = { impId: 'a', handle: buildFirecrackerHandle('v_11'), tap: 'imp0' };
+
+  ctx.state.now = 100;
+  ctx.state.holdNextMemoryRead = release.promise;
+
+  const looking = ctx.sampler.readVmUsage(earlier);
+
+  ctx.state.now = 200;
+  ctx.state.cpu = { usageUsec: 1_000_000, throttledUsec: 0 };
+
+  await ctx.sampler.startCounting(later);
+
+  release.resolve();
+
+  await looking;
+
+  ctx.state.now = 1200;
+  ctx.state.cpu = { usageUsec: 1_500_000, throttledUsec: 0 };
+
+  const delta = await ctx.sampler.readVmUsage(later);
+
+  expect(ctx.sampler.readLastSeenAt('a')).toStrictEqual(new Date(1200));
+
+  expect(delta).toStrictEqual({
+    intervalMs: 1000,
+    cpuPercent: 50,
+    cpuUsec: 500_000,
+    throttledUsec: 0,
+    netRxBytes: 0,
+    netTxBytes: 0,
+  });
 });

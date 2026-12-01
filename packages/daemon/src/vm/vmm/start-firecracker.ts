@@ -48,9 +48,22 @@ export function buildSpawnArgv(
   return ['sh', '-c', 'echo $$ > "$1" && shift && exec setsid "$@"', 'sh', cgroupProcs, ...wrapped];
 }
 
+interface SpawnedProcess {
+  readonly pid: number;
+  readonly exitCode: number | null;
+  readonly unref: () => void;
+}
+
+interface SpawnOptions {
+  readonly stdin: 'ignore';
+  readonly stdout: number;
+  readonly stderr: number;
+}
+
 export interface FirecrackerLaunch {
   readonly mergeWrapper?: string | null;
   readonly group?: GroupLaunch | null;
+  readonly spawn?: (argv: string[], options: SpawnOptions) => SpawnedProcess;
 }
 
 export async function startFirecracker(
@@ -70,7 +83,7 @@ export async function startFirecracker(
 
   group?.begin();
 
-  const child = Bun.spawn(argv, {
+  const child = (launch.spawn ?? Bun.spawn)(argv, {
     stdin: 'ignore',
     stdout: log,
     stderr: log,
@@ -80,8 +93,14 @@ export async function startFirecracker(
 
   child.unref();
 
-  writeRegularFile(paths.pidFile, `${String(child.pid)}\n`);
-  group?.setVmm(child.pid);
+  try {
+    writeRegularFile(paths.pidFile, `${String(child.pid)}\n`);
+    group?.setVmm(child.pid);
+  } catch (error) {
+    stopPid(child.pid);
+    throw error;
+  }
+
   const deadline = Date.now() + SOCKET_WAIT_MS;
 
   // the socket file appears at bind(2), before Firecracker's listen(2), and a

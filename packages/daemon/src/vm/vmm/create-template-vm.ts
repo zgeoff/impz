@@ -1,4 +1,5 @@
 import { mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
 import { IMPD_USER } from '../../platform/process/impd-user';
 import { stopPid } from '../../platform/process/read-stat-fields';
@@ -10,6 +11,7 @@ import { waitForAgent } from '../agent-client/wait-for-agent';
 import { createOwnedFile } from '../files/write-regular-file';
 import { buildVmId } from '../imps-contract/vm-handle';
 import { waitForGuestAge } from '../sleep/wait-for-guest-age';
+import { GROUP_RUN_FILE } from '../storage/build-imp-paths';
 import type { ImpPaths } from '../storage/build-imp-paths';
 import type { ImpCgroup } from './cpu-cgroups';
 import { createGroupIndex } from './create-group-index';
@@ -118,6 +120,13 @@ async function runBuildVm(
   jails: Jails,
   options: Readonly<TemplateVmOptions>,
 ): Promise<void> {
+  // the build's jail ID stands for the imp ID, and its work directory holds the temporary file
+  const group = createGroupLaunch(options.groups ?? createGroupIndex(null), buildGroupPaths(plan), {
+    vmId: buildVmId(),
+    jailUid: plan.jail?.uid ?? null,
+    isJailed: plan.jail !== null,
+  });
+
   try {
     const argv =
       plan.jail === null
@@ -133,6 +142,7 @@ async function runBuildVm(
 
     const pid = await startFirecracker(argv, plan.paths, plan.cgroup?.procsPath ?? null, {
       mergeWrapper: options.mergeWrapper ?? null,
+      group,
     });
 
     try {
@@ -193,10 +203,21 @@ async function runBuildVm(
       await waitForExit(pid, plan.paths.apiSocket, VM_DEADLINES.killMs);
     }
   } finally {
+    group.remove();
+
     if (plan.jail !== null) {
       await jails.release(plan.jailId);
     }
   }
+}
+
+function buildGroupPaths(plan: Readonly<TemplateBuildPlan>) {
+  return {
+    impId: plan.jailId,
+    apiSocket: plan.paths.apiSocket,
+    groupFile: join(plan.paths.runDir, GROUP_RUN_FILE),
+    groupTempFile: join(plan.workDir, `${GROUP_RUN_FILE}.new`),
+  };
 }
 
 async function startRestoreProcess(

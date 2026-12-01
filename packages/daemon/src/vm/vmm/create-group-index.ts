@@ -28,12 +28,14 @@ export function createGroupIndex(dataDir: string | null): GroupIndex {
       return null;
     }
 
+    // the disk is the whole truth, so a record that is gone from it leaves the index
+    entries.clear();
+
     for (const impId of listImpIds(dataDir)) {
       const paths = buildImpPaths(dataDir, impId);
       const record = readGroupRecord(paths);
 
-      // a record that names another imp was copied there, and is no VM of this one
-      if (record !== null && record.impId === impId) {
+      if (record !== null) {
         entries.set(record.vmId, { record, groupFile: paths.groupFile });
       }
     }

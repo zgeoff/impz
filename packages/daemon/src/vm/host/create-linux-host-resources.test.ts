@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import { buildImpPaths } from '../storage/build-imp-paths';
-import { createGroupIndex } from '../vmm/create-group-index';
+import { writeGroupRecord } from '../vmm/group-record';
 import { createLinuxHostResources } from './create-linux-host-resources';
 
 function setupTest() {
@@ -17,7 +17,6 @@ function setupTest() {
 
   const paths = buildImpPaths(directory, 'imp1');
   const procRoot = join(directory, 'proc');
-  const groups = createGroupIndex(directory);
 
   mkdirSync(paths.runDir, { recursive: true });
   mkdirSync(join(procRoot, '42', 'task', '42'), { recursive: true });
@@ -29,23 +28,26 @@ function setupTest() {
   fields[11] = '100';
   fields[12] = '50';
 
+  // field 22, the start time, is the 20th of them
+  fields[19] = '1';
+
   writeFileSync(join(procRoot, '42', 'stat'), `42 (firecracker) ${fields.join(' ')}`);
   writeFileSync(join(procRoot, 'cpuinfo'), 'model name\t: Test CPU\n');
 
   const host = createLinuxHostResources({
-    groups,
+    dataDir: directory,
     cgroups: buildStubCpuCgroups().cgroups,
     ksmHeadroomPercent: null,
     procRoot,
     sysRoot: join(directory, 'sys'),
   });
 
-  const writeRecord = () => {
-    groups.write(paths, {
+  const writeRecord = (startTicks = 1) => {
+    writeGroupRecord(paths, {
       impId: 'imp1',
       vmId: 'v_known',
       jailUid: null,
-      vmm: { pid: 42, startTicks: 1 },
+      vmm: { pid: 42, startTicks },
       jailer: null,
       pageHandler: null,
       apiSocket: paths.apiSocket,
@@ -87,6 +89,19 @@ test('it reads nothing for a handle that no group record names', async () => {
   const threads = await ctx.host.threads?.readThreadIds(unknown);
 
   expect([ticks, ram, threads]).toStrictEqual([null, null, []]);
+});
+
+test('it reads nothing for a handle whose process has another start time than its record, such as a pid that came round', async () => {
+  const ctx = setupTest();
+
+  ctx.writeRecord(0);
+
+  const handle = buildFirecrackerHandle('v_known');
+
+  const ticks = await ctx.host.readCpuTicks(handle);
+  const threads = await ctx.host.threads?.readThreadIds(handle);
+
+  expect([ticks, threads]).toStrictEqual([null, []]);
 });
 
 test('it reads the CPU model from the proc root it was given', () => {

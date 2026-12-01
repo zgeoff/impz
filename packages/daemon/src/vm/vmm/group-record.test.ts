@@ -1,5 +1,13 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildImpPaths } from '../storage/build-imp-paths';
@@ -57,6 +65,26 @@ test('#readGroupRecord reads no record from a file that is no record', () => {
   const ctx = setupTest();
 
   writeFileSync(ctx.paths.groupFile, '{"impId": 3}');
+
+  expect(readGroupRecord(ctx.paths)).toBeNull();
+});
+
+test.each([
+  ['another imp', { impId: 'imp2' }],
+  ['another socket', { apiSocket: '/elsewhere/api.sock' }],
+])('#readGroupRecord reads no record that names %s', (_name, change) => {
+  const ctx = setupTest();
+
+  writeGroupRecord(ctx.paths, { ...ctx.record, ...change });
+
+  expect(readGroupRecord(ctx.paths)).toBeNull();
+});
+
+test('#readGroupRecord reads no record from a file that a hard link also names', () => {
+  const ctx = setupTest();
+
+  writeGroupRecord(ctx.paths, ctx.record);
+  linkSync(ctx.paths.groupFile, join(ctx.paths.runDir, 'planted'));
 
   expect(readGroupRecord(ctx.paths)).toBeNull();
 });

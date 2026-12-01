@@ -127,7 +127,12 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
                 await writeAdoptedBoot(context, imp);
               }
 
-              await ops.updateState(imp, { reason: 'adopted', state: 'running' });
+              await ops.updateState(imp, {
+                reason: 'adopted',
+                state: 'running',
+                pid: imp.pid,
+                vmId: imp.vmId,
+              });
 
               return;
             }

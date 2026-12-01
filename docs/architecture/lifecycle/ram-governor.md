@@ -33,9 +33,11 @@ walk. When they do not fit, it reads every summary and makes room as below.
 
 The governor, the resource sampler, the idle loop, sleep and the host info read the host through
 `HostResources`, and name a VM by its handle. On Linux the adapter reads the VM's group record to
-find its processes, then reads `/proc`. A reading that only some hosts have, such as KSM or the huge
-page pool, is null on the others, and a caller checks for null before it reads. The resource sampler
-also reads the VM's resident set size, which the interface exposes as `readVmMemory`.
+find its processes, then reads `/proc`. It reads nothing when the process at that pid started at
+another time than the record says, because the pid came round again. A reading that only some hosts
+have, such as KSM or the huge page pool, is null on the others, and a caller checks for null before
+it reads. The resource sampler also reads the VM's resident set size, which the interface exposes as
+`readVmMemory`.
 
 A VM that just booted or woke measures small for some seconds while it faults its pages in. So each
 admission also leaves a reservation: a share of the memory for a cold boot, and for a wake the

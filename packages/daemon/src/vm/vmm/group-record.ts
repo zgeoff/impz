@@ -1,6 +1,7 @@
 import { renameSync, rmSync } from 'node:fs';
 import * as z from 'zod';
-import { readRegularFile, writeRegularFile } from '../files/write-regular-file';
+import { IMPD_USER } from '../../platform/process/impd-user';
+import { readOwnedFile, writeRegularFile } from '../files/write-regular-file';
 import type { ImpPaths } from '../storage/build-imp-paths';
 
 const GroupProcessSchema = z.object({
@@ -38,9 +39,15 @@ export function parseGroupRecord(text: string): GroupRecord | null {
   }
 }
 
-export function readGroupRecord(paths: Pick<ImpPaths, 'groupFile'>): GroupRecord | null {
+// The run directory belongs to the jail's uid while a VM runs, so only a file that impd owns and
+// that names this imp and its socket counts as a record.
+export function readGroupRecord(
+  paths: Pick<ImpPaths, 'groupFile' | 'impId' | 'apiSocket'>,
+): GroupRecord | null {
   try {
-    return parseGroupRecord(readRegularFile(paths.groupFile));
+    const record = parseGroupRecord(readOwnedFile(paths.groupFile, IMPD_USER.uid));
+
+    return record?.impId === paths.impId && record.apiSocket === paths.apiSocket ? record : null;
   } catch {
     return null;
   }

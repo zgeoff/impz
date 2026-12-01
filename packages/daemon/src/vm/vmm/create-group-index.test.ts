@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { linkSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildImpPaths } from '../storage/build-imp-paths';
@@ -80,6 +80,29 @@ test('#read skips a record that names another imp than the one whose directory h
   });
 
   expect(createGroupIndex(ctx.directory).read('v_copied')).toBeNull();
+});
+
+test('#read skips a record file that a hard link also names', () => {
+  const ctx = setupTest();
+  const group = ctx.writeGroup('imp1', 'v_one');
+
+  linkSync(group.paths.groupFile, join(group.paths.runDir, 'planted'));
+
+  expect(createGroupIndex(ctx.directory).read('v_one')).toBeNull();
+});
+
+test('#read forgets a record that left the disk once a miss reads the directories again', () => {
+  const ctx = setupTest();
+  const group = ctx.writeGroup('imp1', 'v_one');
+  const index = createGroupIndex(ctx.directory);
+
+  index.read('v_one');
+
+  rmSync(group.paths.groupFile);
+
+  index.read('v_other');
+
+  expect(index.read('v_one')).toBeNull();
 });
 
 test('#write replaces the record of the same imp and files', () => {

@@ -2,10 +2,11 @@ import { readFileSync } from 'node:fs';
 import { availableParallelism, release } from 'node:os';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { readHostLoad } from '../../platform/process/read-host-load';
+import { readStartTicks } from '../../platform/process/read-stat-fields';
 import { readText } from '../../platform/process/read-text';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import type { CpuCgroups } from '../vmm/cpu-cgroups';
-import type { GroupIndex } from '../vmm/create-group-index';
+import { createGroupIndex } from '../vmm/create-group-index';
 import { readHugePagePool } from '../vmm/read-huge-page-pool';
 import {
   checkGuestMemoryMergeable,
@@ -24,7 +25,8 @@ import {
 import type { HostResources } from './host-resources';
 
 export interface LinuxHostResourcesOptions {
-  readonly groups: GroupIndex;
+  // where the imps' group records are found
+  readonly dataDir: string;
   readonly cgroups: CpuCgroups;
 
   // percent of a VM's KSM profit that admission counts as headroom; null when KSM is off
@@ -46,11 +48,17 @@ export function createLinuxHostResources(
   const procRoot = options.procRoot ?? '/proc';
   const sysRoot = options.sysRoot ?? '/sys';
   const cgroups = options.cgroups;
+  const groups = createGroupIndex(options.dataDir);
 
-  const findProcess = (handle: VmHandle): VmProcess | null => {
-    const record = handle.vmm === 'firecracker' ? options.groups.read(handle.vmId) : null;
+  const readProcess = (handle: VmHandle): VmProcess | null => {
+    const record = handle.vmm === 'firecracker' ? groups.read(handle.vmId) : null;
 
-    if (record === null || record.vmm === null) {
+    // a pid can come round again, and the start time tells the VM's process from its successor
+    if (
+      record === null ||
+      record.vmm === null ||
+      readStartTicks(record.vmm.pid, procRoot) !== record.vmm.startTicks
+    ) {
       return null;
     }
 
@@ -63,7 +71,7 @@ export function createLinuxHostResources(
     fallback: T,
     read: (vm: VmProcess) => T | Promise<T>,
   ): Promise<T> => {
-    const vm = findProcess(handle);
+    const vm = readProcess(handle);
 
     if (vm === null) {
       return Promise.resolve(fallback);
@@ -73,7 +81,7 @@ export function createLinuxHostResources(
   };
 
   const readProfitMib = async (handle: VmHandle): Promise<number> => {
-    const vm = findProcess(handle);
+    const vm = readProcess(handle);
 
     if (vm === null) {
       return 0;
@@ -85,7 +93,7 @@ export function createLinuxHostResources(
   };
 
   const readHugetlbMib = async (handle: VmHandle): Promise<number> => {
-    const vm = findProcess(handle);
+    const vm = readProcess(handle);
 
     if (vm === null) {
       return 0;

@@ -230,7 +230,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     cgroup: ImpCgroup | null,
     snapshot: Readonly<{ systemDrivePath: string; hugePages: HugePages | null }>,
   ) => {
-    const hasOomKill = startOomWatch(context.cgroups, imp.id);
+    const hasOomKill = startOomWatch(context.host.cgroups, imp.id);
 
     try {
       // A container restart takes the taps with it.

@@ -28,6 +28,7 @@ import type {
   InstanceState,
   LoadOptions,
 } from './firecracker-client';
+import { readGroupRecord } from './group-record';
 import { BLOCK_MIB, SLOT_MIB, getRegionMib } from './resolve-max-memory-mib';
 import { runVmSleep } from './run-vm-sleep';
 import { VM_DEVICES, createMarks, setupVm } from './setup-vm';
@@ -179,9 +180,14 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
 
   const templates = { mergeWrapper, createClient, uffdHandlerBin, uffdWatch, groups };
 
-  // the VM's processes are gone or going: its record and its mounts go with them
-  const removeVmMounts = (paths: ImpPaths): Promise<void> => {
-    groups.remove(paths);
+  // The VM's processes are gone or going: its record and its mounts go with them. A stray process
+  // on the imp's socket is no VM of the record, so its stop leaves a record that names another one.
+  const removeVmMounts = (paths: ImpPaths, stoppedPid?: number): Promise<void> => {
+    const vmm = readGroupRecord(paths)?.vmm;
+
+    if (stoppedPid === undefined || vmm === null || vmm === undefined || vmm.pid === stoppedPid) {
+      groups.remove(paths);
+    }
 
     return jails.release(paths.impId);
   };
@@ -229,7 +235,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     const exited = await waitForExit(pid, paths.apiSocket, VM_DEADLINES.killMs, { procRoot });
 
     if (exited) {
-      await removeVmMounts(paths);
+      await removeVmMounts(paths, pid);
     }
 
     return exited;
@@ -237,7 +243,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
 
   const stopVm = async (pid: number, paths: ImpPaths, graceful: boolean): Promise<void> => {
     if (!probeProcessAlive(pid, paths.apiSocket, procRoot)) {
-      await removeVmMounts(paths);
+      await removeVmMounts(paths, pid);
 
       return;
     }
@@ -249,7 +255,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
         const exited = await waitForExit(pid, paths.apiSocket, SHUTDOWN_TIMEOUT_MS, { procRoot });
 
         if (exited) {
-          await removeVmMounts(paths);
+          await removeVmMounts(paths, pid);
 
           return;
         }
@@ -470,7 +476,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
       }
     },
     stopVm,
-    releaseVm: removeVmMounts,
+    releaseVm: (paths) => removeVmMounts(paths),
     removeJail: (paths) => jails.remove(paths.impId),
     removeOrphanJails: jails.removeOrphans,
     growDrive: async (paths, diskBytes) => {

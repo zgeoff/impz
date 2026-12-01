@@ -89,8 +89,11 @@ export async function checkLiveness(
   return repaired;
 }
 
-function readLostVmTrigger(context: ImpVms & ImpMemory, imp: Readonly<ImpRecord>): string | null {
-  if (context.cgroups.probeOomKillSinceStart(imp.id)) {
+function readLostVmTrigger(
+  context: ImpHost & ImpVms & ImpMemory,
+  imp: Readonly<ImpRecord>,
+): string | null {
+  if (context.host.cgroups?.probeOomKillSinceStart(imp.id) === true) {
     return OOM_KILL_TRIGGER;
   }
 

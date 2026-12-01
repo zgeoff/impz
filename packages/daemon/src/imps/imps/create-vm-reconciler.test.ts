@@ -1,11 +1,12 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
+import { readImpEventsAfter } from '../../platform/db/read-imp-events-after';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -132,7 +133,7 @@ test('it resumes a VM a cut sleep left paused, and removes the half-written file
   expect(existsSync(`${paths.memFile}.new`)).toBeFalse();
 });
 
-test('it writes the ID of a running imp that an older impd started into its row, and keeps it on the next start', async () => {
+test('it writes the ID of a running imp that an older impd started into its row, and finds the same ID on the disk at the next start', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -142,17 +143,23 @@ test('it writes the ID of a running imp that an older impd started into its row,
 
   invariant(typeof booted?.pid === 'number');
 
+  const clearVmId = () =>
+    updateImpState(ctx.db, created.id, {
+      reason: 'repaired',
+      state: 'running',
+      pid: booted.pid,
+      vmId: null,
+    });
+
   // the row of an imp that an older impd booted holds a pid and no ID
-  await updateImpState(ctx.db, created.id, {
-    reason: 'repaired',
-    state: 'running',
-    pid: booted.pid,
-    vmId: null,
-  });
+  await clearVmId();
 
   await ctx.restartImpd();
 
   const first = await readImpByName(ctx.db, 'dev');
+
+  // a row that holds no ID again leaves only the disk to say which ID the VM has
+  await clearVmId();
 
   await ctx.restartImpd();
 
@@ -162,6 +169,47 @@ test('it writes the ID of a running imp that an older impd started into its row,
 
   expect(ctx.fake.findPid(first.vmId)).toBe(booted.pid);
   expect(second?.vmId).toBe(first.vmId);
+});
+
+test('it adds one adopted event for a running imp that an older impd started, at each start', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+  const booted = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof booted?.pid === 'number');
+
+  await updateImpState(ctx.db, created.id, {
+    reason: 'repaired',
+    state: 'running',
+    pid: booted.pid,
+    vmId: null,
+  });
+
+  const countAdopted = async () => {
+    const read = await readImpEventsAfter(ctx.db, { after: 0, limit: 10_000 });
+
+    invariant(read.kind === 'events');
+
+    return read.events.filter(
+      (event) =>
+        event.ev === 'ImpChanged' && event.imp.id === created.id && event.reason === 'adopted',
+    ).length;
+  };
+
+  const before = await countAdopted();
+
+  await ctx.restartImpd();
+
+  const afterFirst = await countAdopted();
+
+  await ctx.restartImpd();
+
+  const afterSecond = await countAdopted();
+
+  expect([afterFirst - before, afterSecond - afterFirst]).toStrictEqual([1, 1]);
 });
 
 test('it adopts a VM a cut wake left running with its memory', async () => {
@@ -329,14 +377,18 @@ test('it kills a second VM on a running imp socket, and keeps the one on the rec
   const imp = await readImpByName(ctx.db, 'dev');
 
   expect(lines).toContainEqual(
-    expect.stringMatching(
-      /^INFO impd\.imps imp=dev killed firecracker VM v_[0-9a-f]{32}, which no record owns$/u,
-    ),
+    expect.stringMatching(/^INFO impd\.imps imp=dev killed a firecracker VM that no record owns$/u),
   );
 
   expect(ctx.fake.alive.has(second)).toBeFalse();
   expect(ctx.fake.alive.has(running.pid)).toBeTrue();
   expect(imp).toMatchObject({ state: 'running', pid: running.pid });
+
+  // the record on the disk still names the imp's own VM, not the one that was stopped
+  expect(JSON.parse(readFileSync(paths.groupFile, 'utf8'))).toStrictEqual({
+    pid: running.pid,
+    vmId: running.vmId,
+  });
 });
 
 test('it keeps the imp on its own VM, and logs why, when a second VM on its socket will not die', async () => {
@@ -363,7 +415,7 @@ test('it keeps the imp on its own VM, and logs why, when a second VM on its sock
   const imp = await readImpByName(ctx.db, 'dev');
 
   const warning = new RegExp(
-    `^WARNING impd\\.imps imp=dev could not kill VM v_[0-9a-f]{32}: firecracker ${String(second)} survived SIGKILL$`,
+    `^WARNING impd\\.imps imp=dev could not kill a VM that no record owns: firecracker ${String(second)} survived SIGKILL$`,
     'u',
   );
 

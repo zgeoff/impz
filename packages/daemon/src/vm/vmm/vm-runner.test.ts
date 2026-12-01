@@ -789,6 +789,33 @@ test('#stopVm removes the group record of the VM it stops', async () => {
   expect(groups.read('v_stopped')).toBeNull();
 });
 
+test('#stopVm keeps the group record when the process it stops is not the one the record names', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+
+  const stray = await startStubFirecracker({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
+
+  const record = {
+    impId: 'vm',
+    vmId: 'v_kept',
+    jailUid: null,
+    vmm: { pid: stray.pid + 1, startTicks: 1 },
+    jailer: null,
+    pageHandler: null,
+    apiSocket: paths.apiSocket,
+  };
+
+  writeGroupRecord(paths, record);
+
+  await createVmRunner(buildStubJails().jails, { readFile: readFileSync }).stopVm(
+    stray.pid,
+    paths,
+    false,
+  );
+
+  expect(readGroupRecord(paths)).toStrictEqual(record);
+});
+
 test('#isVmAlive reads the liveness of a VM from the given /proc', () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
