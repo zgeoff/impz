@@ -39,6 +39,8 @@ export { openToolExec } from './exec/open-tool-exec';
 export type { ToolExec, ToolExecOptions } from './exec/open-tool-exec';
 export { UnknownProcedureError } from './connection/unknown-procedure-error';
 export { resolveImpdWebSocketUrl } from './connection/resolve-impd-web-socket-url';
+export { readWithoutIdleLimit } from './connection/read-without-idle-limit';
+export type { NoIdleLimitInit } from './connection/read-without-idle-limit';
 export { watchEvents } from './events/watch-events';
 export type { EventSource, WatchEventsOptions, WatchReconnect } from './events/watch-events';
 
