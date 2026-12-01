@@ -14,9 +14,11 @@ test.each(['images/examples/coder/Dockerfile', 'images/examples/hello/Dockerfile
   async (dockerfile) => {
     const text = await readFile(join(import.meta.dir, '../../../../..', dockerfile), 'utf8');
 
-    const fromLines = text.split('\n').filter((line) => line.startsWith('FROM '));
+    const stageImages = text
+      .split('\n')
+      .map((line) => /^\s*from\s+(?:--\S+\s+)*(?<image>\S+)/iu.exec(line)?.groups?.['image']);
 
-    expect(fromLines).toStrictEqual([`FROM ${DEFAULT_BUILD_IMAGE}`]);
+    expect(stageImages.filter((image) => image !== undefined)).toStrictEqual([DEFAULT_BUILD_IMAGE]);
   },
 );
 
@@ -27,7 +29,13 @@ test('it documents the default build image in the configuration guide', async ()
   );
 
   const row = text.split('\n').find((line) => line.startsWith('| `IMP_BUILD_IMAGE`'));
+
+  const defaultCell = (row ?? '')
+    .split('|')
+    .map((cell) => cell.trim())
+    .at(2);
+
   const [nameAndTag] = DEFAULT_BUILD_IMAGE.split('@');
 
-  expect(row).toContain(`\`${nameAndTag}@sha256:…\``);
+  expect(defaultCell).toBe(`\`${nameAndTag}@sha256:…\``);
 });
