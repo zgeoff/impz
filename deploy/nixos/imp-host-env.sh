@@ -4,7 +4,7 @@
 # imp-host. The module's settings come from the Nix store, so they hold no
 # secret; the secrets come from a file outside it, read here and written
 # only to the env file (0600), in tmpfs. The module mounts it into the
-# container, where host/entrypoint exports it. The Tailscale key never
+# container, where host/entrypoint.sh exports it. The Tailscale key never
 # comes here: the module mounts its file into the container.
 #
 # It sources deploy/lib/host-env.sh for the RAM budget, which bootstrap.sh
@@ -104,7 +104,7 @@ content=$(
     echo "IMP_HOST_ADDRESSES=$addresses"
   } | awk -v container_keys="${IMP_CONTAINER_KEYS:-}" '
     BEGIN { n = split(container_keys, keys, " "); for (i = 1; i <= n; i++) dropped[keys[i]] = 1 }
-    # podman and host/entrypoint drop leading space, so a key matches here as there
+    # podman and host/entrypoint.sh drop leading space, so a key matches here as there
     { sub(/^[[:space:]]+/, "") }
     /^[A-Za-z_][A-Za-z0-9_]*=/ { key = substr($0, 1, index($0, "=") - 1); last[key] = NR }
     { line[NR] = $0 }

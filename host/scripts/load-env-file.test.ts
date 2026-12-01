@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// The script is sourced under set -euo pipefail, as host/entrypoint sources it.
+// The script is sourced under set -euo pipefail, as host/entrypoint.sh sources it.
 function setupTest() {
   const directory = mkdtempSync(join(tmpdir(), 'imp-load-env-file-'));
 

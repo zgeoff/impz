@@ -116,7 +116,7 @@ LABEL imp.tailscale-keyless="1"
 # needs no Docker socket; deploy/upgrade.sh refuses an image without this
 # once the unit gives imp-host none.
 LABEL imp.host-contract="no-docker"
-COPY host/entrypoint /usr/local/bin/imp-entrypoint
+COPY host/entrypoint.sh /usr/local/bin/imp-entrypoint
 
 EXPOSE 7070 7080
 # CMD, not ENTRYPOINT: the build scripts run their own commands in this image.

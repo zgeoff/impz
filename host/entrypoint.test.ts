@@ -72,7 +72,7 @@ ${lastRun}
 
   return {
     directoryPath: directory,
-    script: new URL('entrypoint', import.meta.url).pathname,
+    script: new URL('entrypoint.sh', import.meta.url).pathname,
     createStubImpd,
   };
 }

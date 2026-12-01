@@ -695,11 +695,6 @@
       "rules": { "max-lines": "off" }
     },
     {
-      // host/entrypoint has no extension, which the rule needs to match a module
-      "files": ["host/entrypoint.test.ts"],
-      "rules": { "zgeoff/test-beside-module": "off" }
-    },
-    {
       // a release job runs these from a sparse checkout with no install of its own, beside the
       // tag's install, so they import only Bun's and Node's built-ins
       "files": [

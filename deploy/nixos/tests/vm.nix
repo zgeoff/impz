@@ -5,7 +5,7 @@
 #
 # host: a ZFS pool on a second disk and a stand-in image that runs the real
 #   host/scripts/tailscale-up.sh against a fake tailscale, after
-#   host/scripts/load-env-file.sh exports the env file as host/entrypoint
+#   host/scripts/load-env-file.sh exports the env file as host/entrypoint.sh
 #   does. It checks the env file, that its secrets stay off the disk, the
 #   kernel settings, that the stand-in binds impd's ports below 1024 as
 #   impd does, that the host has no imp rules, and the three
@@ -309,7 +309,7 @@ pkgs.testers.runNixOSTest {
           # the system disk: /etc (but the test's own secrets file), /var and /root
           host.fail("grep -rqF --exclude-dir=imp-test ${fakeAwsSecret} /etc /var /root")
           assert "${fakeAwsSecret}" not in host.succeed("journalctl -b --no-pager")
-          # the stand-in's last process, as impd under host/entrypoint, has the file's values
+          # the stand-in's last process, as impd under host/entrypoint.sh, has the file's values
           host.wait_until_succeeds("podman exec imp-host pgrep -fx 'sleep infinity'", timeout=60)
           environ = host.succeed("podman exec imp-host sh -c 'tr \"\\\\0\" \"\\\\n\" </proc/$(pgrep -fx \"sleep infinity\")/environ'").splitlines()
           assert "AWS_SECRET_ACCESS_KEY=${fakeAwsSecret}" in environ, [line.split("=")[0] for line in environ]
