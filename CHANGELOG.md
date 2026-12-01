@@ -1,5 +1,16 @@
 # Changelog
 
+## [7.14.0](https://github.com/zgeoff/impz/compare/v7.13.1...v7.14.0) (2026-12-01)
+
+### Features
+
+- **daemon:** run arm64 guests and publish arm64 release assets
+  ([#1208](https://github.com/zgeoff/impz/issues/1208))
+  ([743ac85](https://github.com/zgeoff/impz/commit/743ac858d4e5178325817d337fdfdbdd335d57f5))
+- **kernel:** build and smoke-boot an arm64 guest in ci
+  ([#1197](https://github.com/zgeoff/impz/issues/1197))
+  ([a2502e0](https://github.com/zgeoff/impz/commit/a2502e07de810802174964fc35ada5e76b57e2ee))
+
 ## [7.13.1](https://github.com/zgeoff/impz/compare/v7.13.0...v7.13.1) (2026-11-30)
 
 ### Bug Fixes
