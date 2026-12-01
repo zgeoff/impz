@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { buildReachScript } from '@impz/e2e-harness/build-reach-script';
 import { config } from '@impz/e2e-harness/config';
+import { E2E_IMAGES } from '@impz/e2e-harness/e2e-images';
 import {
   REPO_ROOT,
   readContainerGateway,
@@ -71,7 +72,7 @@ test('it lets an isolated build reach the internet but not the host, impd or a p
     ctx.buildRoot,
     'isolation',
     [
-      'FROM busybox:1.37',
+      `FROM ${E2E_IMAGES.busybox}`,
       `RUN for t in ${targets.join(' ')}; do \\`,
       '      if wget -T 3 -q -O /dev/null "http://$t/"; then echo "$t open"; else echo "$t closed"; fi; \\',
       '    done > /probe.txt; \\',
@@ -147,7 +148,7 @@ test("it lets an isolated build's broker tunnel reach the internet, but not the 
     ctx.buildRoot,
     'broker',
     [
-      'FROM busybox:1.37',
+      `FROM ${E2E_IMAGES.busybox}`,
       "RUN gw=$(traceroute -n -m 2 -w 2 1.1.1.1 2>/dev/null | awk '$1 == 2 { print $2 }'); \\",
       '    awk \'$6 != "lo" { print "ipv6 " $6 }\' /proc/net/if_inet6 > /probe.txt; \\',
       '    if wget -T 3 -q -O /dev/null "http://$gw:7070/"; then echo "direct open"; else echo "direct closed"; fi >> /probe.txt; \\',
@@ -192,7 +193,7 @@ test.skipIf(ipv6RouteMissing)(
       ctx.buildRoot,
       'broker6',
       [
-        'FROM busybox:1.37',
+        `FROM ${E2E_IMAGES.busybox}`,
         "RUN gw=$(traceroute -n -m 2 -w 2 1.1.1.1 2>/dev/null | awk '$1 == 2 { print $2 }'); \\",
         '    t=[2606:4700:4700::1111]:80; \\',
         '    reply=$( (printf \'CONNECT %s HTTP/1.1\\r\\nHost: %s\\r\\n\\r\\n\' "$t" "$t"; sleep 3) | nc -w 5 "$gw" 7081 | head -1 | cut -d \' \' -f 2); \\',
@@ -232,24 +233,24 @@ test('it pulls an added image in a builder: the host engine gains no image, the 
     '--no-trunc',
     '--format',
     '{{.Repository}}:{{.Tag}}@{{.Digest}} {{.ID}}',
-    'busybox',
+    'mirror.gcr.io/library/busybox',
   ];
 
   const before = await runChecked(busyboxArgv);
 
-  await runImp('image', 'add', 'busybox:1.36.1', '--name', name);
+  await runImp('image', 'add', E2E_IMAGES.busyboxOld, '--name', name);
 
   registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, name));
 
   const after = await runChecked(busyboxArgv);
-  const inspected = await runCommand(['docker', 'image', 'inspect', 'busybox:1.36.1']);
+  const inspected = await runCommand(['docker', 'image', 'inspect', E2E_IMAGES.busyboxOld]);
 
   expect(after.split('\n').toSorted()).toStrictEqual(before.split('\n').toSorted());
 
   expect(inspected).toStrictEqual({
     exitCode: 1,
     stdout: '[]\n',
-    stderr: expect.toInclude('No such image: busybox:1.36.1'),
+    stderr: expect.toInclude(`No such image: ${E2E_IMAGES.busyboxOld}`),
   });
 
   // impd writes the audit row after the answer.
@@ -270,7 +271,7 @@ test('it pulls an added image in a builder: the host engine gains no image, the 
     return found;
   });
 
-  expect(add.detail).toMatch(/^busybox@sha256:[a-f0-9]{64}$/v);
+  expect(add.detail).toBe(E2E_IMAGES.busyboxOld.replace(':1.36.1@', '@'));
 
   await runImp('new', name, '--image', name);
 

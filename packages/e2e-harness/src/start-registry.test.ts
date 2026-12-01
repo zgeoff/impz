@@ -8,6 +8,7 @@ import { formatStubCalls } from '@impz/shared/test-utils/format-stub-calls';
 import { updateEnv } from '@zgeoff/testing';
 import { createStubBin, readStubCalls } from '@zgeoff/testing/bin';
 import { CommandTimeoutError } from './command-timeout-error';
+import { E2E_IMAGES } from './e2e-images';
 import { instance } from './instance';
 import {
   collectUnpinnedRequests,
@@ -122,7 +123,7 @@ test("#startRegistry runs a registry labelled with the instance on its network's
     'docker container inspect e2e-reg-registry-1',
     'docker network inspect imp-dev-registry --format {{index .Labels "imp-e2e-instance"}}',
     `docker network create --label imp-e2e-instance=${instance.container} --subnet 10.200.0.0/24 --gateway 10.200.0.1 imp-dev-registry`,
-    `docker run --detach --name e2e-reg-registry-1 --label imp-e2e-instance=${instance.container} --network host --volume ${certs}:/certs:ro --env REGISTRY_HTTP_ADDR=10.200.0.1:15443 --env REGISTRY_HTTP_TLS_CERTIFICATE=/certs/cert.pem --env REGISTRY_HTTP_TLS_KEY=/certs/key.pem registry:2`,
+    `docker run --detach --name e2e-reg-registry-1 --label imp-e2e-instance=${instance.container} --network host --volume ${certs}:/certs:ro --env REGISTRY_HTTP_ADDR=10.200.0.1:15443 --env REGISTRY_HTTP_TLS_CERTIFICATE=/certs/cert.pem --env REGISTRY_HTTP_TLS_KEY=/certs/key.pem ${E2E_IMAGES.registry}`,
     '',
   ]);
 
@@ -402,7 +403,7 @@ test('#createMovedTag moves the tag to new content and pins the old, and removes
   createStubBin(ctx.directoryPath, 'docker', {
     script: `#!/bin/bash\n${[
       'case "$*" in',
-      `  'image inspect --format {{json .RepoDigests}} busybox:1.37') echo '["busybox@sha256:aaa"]' ;;`,
+      `  'image inspect --format {{json .RepoDigests}} ${E2E_IMAGES.busybox}') echo '["mirror.gcr.io/library/busybox@sha256:aaa"]' ;;`,
       `  'image inspect --format {{json .RepoDigests}} sha256:new') echo '["imp-e2e-registry.test:49153/e2e/mutable@sha256:ccc"]' ;;`,
       `  'image inspect'*) echo '["imp-e2e-registry.test:49153/e2e/mutable@sha256:bbb"]' ;;`,
       `  build*mutable-new) echo sha256:new ;;`,
@@ -435,8 +436,8 @@ test('#createMovedTag moves the tag to new content and pins the old, and removes
   });
 
   expect(calls.split('\n')).toStrictEqual([
-    'docker pull --quiet busybox:1.37',
-    'docker image inspect --format {{json .RepoDigests}} busybox:1.37',
+    `docker pull --quiet ${E2E_IMAGES.busybox}`,
+    `docker image inspect --format {{json .RepoDigests}} ${E2E_IMAGES.busybox}`,
     `docker build --quiet --provenance=false --sbom=false --tag ${tag} ${join(ctx.directoryPath, 'e2e', 'mutable-old')}`,
     `docker push --quiet ${tag}`,
     `docker tag ${tag} ${kept}`,
@@ -457,7 +458,7 @@ test('#createMovedTag removes both tags with the docker it started with after PA
   createStubBin(ctx.directoryPath, 'docker', {
     script: `#!/bin/bash\n${[
       'case "$*" in',
-      `  'image inspect --format {{json .RepoDigests}} busybox:1.37') echo '["busybox@sha256:aaa"]' ;;`,
+      `  'image inspect --format {{json .RepoDigests}} ${E2E_IMAGES.busybox}') echo '["mirror.gcr.io/library/busybox@sha256:aaa"]' ;;`,
       `  'image inspect --format {{json .RepoDigests}} sha256:new') echo '["imp-e2e-registry.test:49153/e2e/mutable@sha256:ccc"]' ;;`,
       `  'image inspect'*) echo '["imp-e2e-registry.test:49153/e2e/mutable@sha256:bbb"]' ;;`,
       `  build*mutable-new) echo sha256:new ;;`,
@@ -502,7 +503,7 @@ test('#createMovedTag removes the tag it made when a later step fails', async ()
   createStubBin(ctx.directoryPath, 'docker', {
     script: `#!/bin/bash\n${[
       'case "$*" in',
-      `  'image inspect'*) echo '["busybox@sha256:aaa"]' ;;`,
+      `  'image inspect'*) echo '["mirror.gcr.io/library/busybox@sha256:aaa"]' ;;`,
       '  tag*) exit 1 ;;',
       'esac',
     ].join('\n')}`,
@@ -578,7 +579,7 @@ test('#createMovedTag fails a removal that never exits at its limit, and still r
   createStubBin(ctx.directoryPath, 'docker', {
     script: `#!/bin/bash\n${[
       'case "$*" in',
-      `  'image inspect --format {{json .RepoDigests}} busybox:1.37') echo '["busybox@sha256:aaa"]' ;;`,
+      `  'image inspect --format {{json .RepoDigests}} ${E2E_IMAGES.busybox}') echo '["mirror.gcr.io/library/busybox@sha256:aaa"]' ;;`,
       `  'image inspect --format {{json .RepoDigests}} sha256:new') echo '["imp-e2e-registry.test:49153/e2e/mutable@sha256:ccc"]' ;;`,
       `  'image inspect'*) echo '["imp-e2e-registry.test:49153/e2e/mutable@sha256:bbb"]' ;;`,
       `  build*mutable-new) echo sha256:new ;;`,
