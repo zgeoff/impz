@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { release } from 'node:os';
+import { GuestArchSchema } from '@impz/api';
 import type { OutdatedPart } from '@impz/api';
 import * as z from 'zod';
 import { writeFileDurably } from '../../platform/process/write-file-durably';
@@ -9,6 +10,8 @@ import { readCpuIdentity } from './cpu-identity';
 import type { CpuIdentity } from './cpu-identity';
 
 export const VmIdentitySchema = z.object({
+  // an identity written before guest architectures belongs to an x86_64 host
+  arch: GuestArchSchema.default('x86_64'),
   firecrackerVersion: z.string(),
   snapshotVersion: z.string(),
   hostKernel: z.string(),
@@ -38,6 +41,7 @@ export function readHostIdentity(
 ): HostIdentity {
   return {
     ...readCpuIdentity(),
+    arch: systemFiles.arch,
     ipv6Prefix,
     firecrackerVersion: readVersionOutput(firecrackerBin, '--version'),
     snapshotVersion: readVersionOutput(firecrackerBin, '--snapshot-version'),

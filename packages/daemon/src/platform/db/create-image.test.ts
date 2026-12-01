@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { readHostGuestArch } from '../arch/read-host-guest-arch';
 import {
   countImageDigestUses,
   createImage,
@@ -45,6 +46,7 @@ test('#createImage returns the stored image, a docker image by default', async (
     sourceImp: null,
     sizeBytes: 2048,
     createdAt: expect.toBeValidDate(),
+    arch: readHostGuestArch(),
     isPinned: false,
   });
 });
@@ -94,6 +96,23 @@ test('#readImageById finds the image of that id', async () => {
   const found = await readImageById(ctx.db, dev.id);
 
   expect(found).toStrictEqual(dev);
+});
+
+test('#createImage stores the architecture an image was built for', async () => {
+  const ctx = await createTestDatabase();
+  const created = await createImage(ctx.db, buildMockNewImage({ name: 'on-arm', arch: 'arm64' }));
+  const read = await readImageByName(ctx.db, 'on-arm');
+
+  expect(created.arch).toBe('arm64');
+  expect(read?.arch).toBe('arm64');
+});
+
+test('#updateImage stores the architecture of the image it replaces the digest with', async () => {
+  const ctx = await createTestDatabase();
+  const created = await createImage(ctx.db, buildMockNewImage({ name: 'swapped', arch: 'x86_64' }));
+  const updated = await updateImage(ctx.db, created.id, buildMockNewImage({ arch: 'arm64' }));
+
+  expect(updated.arch).toBe('arm64');
 });
 
 test('#readImageByDigest finds the oldest image of that digest', async () => {
@@ -195,6 +214,7 @@ test('#updateImage points the image at the new build and keeps its name', async 
     sourceImp: 'dev',
     sizeBytes: 4096,
     createdAt: image.createdAt,
+    arch: readHostGuestArch(),
     isPinned: false,
   });
 });

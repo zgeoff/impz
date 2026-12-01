@@ -249,6 +249,7 @@ async function readHeader(deps: MoveSendDeps, options: ReadHeaderOptions): Promi
       sizeBytes: image.sizeBytes,
       source: image.source,
       sourceImp: image.sourceImp,
+      arch: image.arch,
       isIncluded: options.isImageIncluded,
     },
     checkpoints: checkpoints.map((checkpoint) => ({

@@ -4,6 +4,10 @@ import type { CommandRunner } from '../../../platform/process/run-command';
 
 const OciConfigSchema = z.object({
   digest: z.string().regex(/^sha256:[a-f0-9]{64}$/v),
+
+  // the platform of the manifest the digest names; an oci-fetch from before guest architectures
+  // prints none
+  architecture: z.string().optional(),
   config: z.record(z.string(), z.unknown()).nullable(),
 });
 

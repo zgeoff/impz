@@ -9,6 +9,7 @@ import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import packageJson from '../../package.json' with { type: 'json' };
+import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import { listApiCalls } from '../platform/db/list-api-calls';
 import { MIGRATIONS } from '../platform/db/run-migrations';
 
@@ -60,6 +61,13 @@ test('it answers no identity in the system info while impd has no issuer', async
   const info = await ctx.client.system.info();
 
   expect(info).not.toHaveProperty('identity');
+});
+
+test('it answers the system info with the architecture of the guests the host boots', async () => {
+  const ctx = await setupTest();
+  const info = await ctx.client.system.info();
+
+  expect(info.guestArch).toBe(readHostGuestArch());
 });
 
 test('it refuses the key set while impd has no issuer', async () => {

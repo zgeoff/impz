@@ -50,10 +50,11 @@ test('it lets a tansy-* token add tansy-x from a pinned ref under its prefix', a
     id: expect.any(String),
     name: 'tansy-x',
     ref,
-    digest: expect.toStartWith('imp-build-'),
+    digest: `sha256:${'e'.repeat(64)}`,
     source: 'oci',
     createdAt: expect.toBeValidDate(),
     sizeBytes: expect.any(Number),
+    arch: expect.toBeOneOf(['x86_64', 'arm64']),
     pinned: false,
     aliases: [],
   });

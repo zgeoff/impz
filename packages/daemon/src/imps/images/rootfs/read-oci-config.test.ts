@@ -116,3 +116,25 @@ test('it ends the fetch with the reason of the signal that stops it', async () =
 
   expect(reading).rejects.toThrowWithMessage(Error, 'the limit passed');
 });
+
+test('it reads the architecture of the platform manifest oci-fetch resolved', async () => {
+  const run = mock(() =>
+    Promise.resolve({
+      exitCode: 0,
+      stdout: `{"digest":"sha256:${'c'.repeat(64)}","architecture":"arm64","config":null}\n`,
+      stderr: '',
+    }),
+  );
+
+  const image = await readOciConfig(
+    'registry.test/builder@sha256:1',
+    new AbortController().signal,
+    run,
+  );
+
+  expect(image).toStrictEqual({
+    digest: `sha256:${'c'.repeat(64)}`,
+    architecture: 'arm64',
+    config: null,
+  });
+});

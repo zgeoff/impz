@@ -12,6 +12,32 @@ and attests them. Every artifact carries the tag's version without the `v`, so a
 a NixOS flake pinned to one tag agree. The workflows' own comments cover each job; this runbook
 holds the steps they do not do.
 
+## What a release publishes for each architecture
+
+The release has two sets of guest assets. The x86_64 kernel `vmlinux` and system drive
+`imp-system.squashfs` keep their names and bytes. The `assets-arm64` job builds the arm64 kernel
+`Image-arm64` and system drive `imp-system-arm64.squashfs` on an `ubuntu-24.04-arm` runner, and the
+`assets` job adds both to `dist/` and to `SHA256SUMS`, which the release attests. A tag from before
+the arm64 guest has no `kernel/config-base-arm64`, so a republish of it builds the assets it always
+had.
+
+`imp-base:X.Y.Z` is one index of two images. The `base` job builds and checks each architecture's
+image on a runner of that architecture, and pushes it under the staging tag `X.Y.Z-x86_64` or
+`X.Y.Z-arm64`, which only the release reads. The `base-index` job joins the two checked digests into
+the index under `X.Y.Z`, and attests the index. Before the tag moves, `base-index` has
+`docker buildx imagetools create --dry-run` print the index it would make, and fails unless that
+index holds those two digests, each for its own linux platform, and nothing else. It checks the
+registry's index again after the join. Each leg takes the digest from its own `docker push`, so a
+staging tag that changes afterwards names nothing the release attests. A tag from before the arm64
+guest has no arm64 base image: its arm64 leg skips, its x86_64 leg checks the image with the
+arguments that tag's `check-base-image.sh` takes, and `base-index` publishes that one image under
+`X.Y.Z`. Once a release has published an index, pin the base image to the index digest that
+`docker buildx imagetools inspect ghcr.io/zgeoff/imp-base:X.Y.Z` prints, and check that digest with
+`gh attestation verify`. `DEFAULT_BUILD_IMAGE` in `default-build-image.ts` stays on the last
+single-architecture image until the first release publishes an index, and a follow-up pull request
+repins it. Until then, an arm64 host refuses its builder image, with a message that names both
+architectures. Delete old staging tags, like the `dryrun-` tags, in the package settings.
+
 ## Release changes that open no release PR
 
 A `refactor:`, `docs:`, `test:` or `chore:` commit opens no release PR, so it reaches no host until
@@ -57,9 +83,9 @@ rules:
   changed type, a looser bound, or a variant of a tagged union that impd stops sending breaks a
   client. A new field, a new value of an enum, and a new variant of a tagged union do not, because a
   client passes over what it does not know. The union's tag is its discriminator: the property each
-  variant fixes to its own value, such as `type`. The client passes over an unknown event kind from
-  the release that added `Position` on. An older client fails on one, so impd sends a new kind to it
-  only behind an input it could not have sent, such as the event stream's cursor.
+  variant fixes to its own value, such as `type`. One case needs care: a client from before the
+  release that added `Position` fails on an unknown event kind, so impd sends a new kind to such a
+  client only behind an input it could not have sent, such as the event stream's cursor.
 - A removed procedure, message, error code or constant, a changed error status, and a procedure that
   changes between one answer and an event stream all break a client.
 
@@ -168,10 +194,10 @@ needs a new release, not a republish.
 ## An unattested imp-base
 
 A published `imp-base` tag never moves, because consumers pin it by digest. So when `imp-base:X.Y.Z`
-exists before the release pushes it, and carries no attestation from this repository, the `base` job
-fails with an error that names the tag and its digest. This workflow did not vouch for that image:
-someone with a leaked `write:packages` token could have pushed it ahead of the release. Treat it as
-a possible compromise and investigate:
+exists before the release pushes it, and carries no attestation from this repository, the `base` and
+`base-index` jobs fail with an error that names the tag and its digest. This workflow did not vouch
+for that image: someone with a leaked `write:packages` token could have pushed it ahead of the
+release. Treat it as a possible compromise and investigate:
 
 ```sh
 docker buildx imagetools inspect ghcr.io/zgeoff/imp-base:X.Y.Z

@@ -23,7 +23,7 @@ import { createStubOciFetch } from '../../test-utils/imps/create-stub-oci-fetch'
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import type { StubAnswer } from '../../test-utils/vm/build-stub-guest';
-import { buildImagePaths } from '../../vm/storage/build-imp-paths';
+import { buildImagePaths, toDigestHex } from '../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../vm/storage/count-tree-bytes';
 import { BUILDER_IMAGE, createBuilders } from './builders/create-builders';
 import { createImageService } from './image-service';
@@ -121,12 +121,13 @@ test('it adds an image through a builder for one platform, with no host engine c
     id: expect.toBeString(),
     name: 'box',
     ref: 'busybox',
-    digest: expect.stringMatching(/^imp-build-[a-f0-9]{64}$/v),
+    digest: `sha256:${'b'.repeat(64)}`,
     receivedDigest: null,
     source: 'oci',
     sourceImp: null,
     sizeBytes: expect.toBeNumber(),
     createdAt: expect.toBeValidDate(),
+    arch: config.guestArch,
     isPinned: false,
   });
 
@@ -238,6 +239,102 @@ test('it adds an image through a builder, with no host engine call, under a left
   expect(builder.guest.runs.map((run) => run.argv.slice(1).join(' '))).toContain(
     'pull --quiet --platform linux/amd64 busybox:latest',
   );
+});
+
+test('it records the digest of the platform manifest an index names for the builders platform', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+    manifest: {
+      stdout: JSON.stringify({
+        schemaVersion: 2,
+        manifests: [
+          { digest: `sha256:${'a'.repeat(64)}`, platform: { os: 'linux', architecture: 'amd64' } },
+          { digest: `sha256:${'e'.repeat(64)}`, platform: { os: 'linux', architecture: 'arm64' } },
+        ],
+      }),
+    },
+  });
+
+  const images = createImageService({
+    config,
+    runCommand,
+    startTar: startTarProcess,
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const image = await images.addImage('busybox', 'box');
+
+  expect(image.digest).toBe(`sha256:${'a'.repeat(64)}`);
+});
+
+test('it keeps the hash of the export when the builder cannot read the manifest', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+    manifest: { stderr: 'unauthorized' },
+  });
+
+  const images = createImageService({
+    config,
+    runCommand,
+    startTar: startTarProcess,
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const image = await images.addImage('busybox', 'box');
+
+  expect(image.digest).toStartWith('imp-build-');
 });
 
 test('it returns a failed pull in the builder as the client error', async () => {
@@ -879,12 +976,13 @@ test('it adds an image whose name matches IMP_PRIORITY_IMPS from the RAM kept fo
     id: expect.toBeString(),
     name: 'chat-notes',
     ref: 'busybox',
-    digest: expect.stringMatching(/^imp-build-[a-f0-9]{64}$/v),
+    digest: `sha256:${'b'.repeat(64)}`,
     receivedDigest: null,
     source: 'oci',
     sourceImp: null,
     sizeBytes: expect.toBeNumber(),
     createdAt: expect.toBeValidDate(),
+    arch: config.guestArch,
     isPinned: false,
   });
 });
@@ -1082,7 +1180,7 @@ test('it adds a bumped IMP_BUILD_IMAGE once, by its digest, and moves the row', 
 
   expect(ctx.ociFetch.readCalls()).toStrictEqual([
     `config ${config.build.image}`,
-    `export ${config.build.image}`,
+    `export ${config.build.image.split('@')[0]}@sha256:${'f'.repeat(64)}`,
   ]);
 });
 
@@ -1140,7 +1238,11 @@ test('it seeds the default image at first start through a builder', async () => 
   const image = config.build.image;
 
   expect(seeded?.ref).toBe('ubuntu:24.04');
-  expect(ctx.ociFetch.readCalls()).toStrictEqual([`config ${image}`, `export ${image}`]);
+
+  expect(ctx.ociFetch.readCalls()).toStrictEqual([
+    `config ${image}`,
+    `export ${image.split('@')[0]}@sha256:${'f'.repeat(64)}`,
+  ]);
 });
 
 test('it seeds the default image at the next start once the builder image has landed', async () => {
@@ -1614,7 +1716,11 @@ test('it leaves no row, rootfs, hold or builder when the client leaves an add wh
     IMP_BUILD_DISK_GIB: '4',
   });
 
-  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+  const builderImage = await createBuilderImage({
+    db: ctx.db,
+    dataDir: ctx.dataDir,
+    ref: config.build.image,
+  });
 
   const mkfs = createStubImageMkfs(ctx.dataDir);
 
@@ -1660,8 +1766,8 @@ test('it leaves no row, rootfs, hold or builder when the client leaves an add wh
   const status = await ctx.impd.diskBudget.readStatus();
   const imps = await listImps(ctx.db);
 
-  const built = readdirSync(join(ctx.dataDir, 'images')).filter((entry) =>
-    entry.startsWith('imp-build-'),
+  const built = readdirSync(join(ctx.dataDir, 'images')).filter(
+    (entry) => entry !== toDigestHex(builderImage.digest) && /^[0-9a-f]{64}$/u.test(entry),
   );
 
   expect(box).toBe(undefined);
@@ -1679,7 +1785,11 @@ test('it leaves no new row and no rootfs when a template takes the name during a
     IMP_BUILD_DISK_GIB: '4',
   });
 
-  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+  const builderImage = await createBuilderImage({
+    db: ctx.db,
+    dataDir: ctx.dataDir,
+    ref: config.build.image,
+  });
 
   const exporting = Promise.withResolvers<null>();
   const aliased = Promise.withResolvers<null>();
@@ -1731,8 +1841,8 @@ test('it leaves no new row and no rootfs when a template takes the name during a
   const box = await readImageByName(ctx.db, 'box');
   const status = await ctx.impd.diskBudget.readStatus();
 
-  const built = readdirSync(join(ctx.dataDir, 'images')).filter((entry) =>
-    entry.startsWith('imp-build-'),
+  const built = readdirSync(join(ctx.dataDir, 'images')).filter(
+    (entry) => entry !== toDigestHex(builderImage.digest) && /^[0-9a-f]{64}$/u.test(entry),
   );
 
   expect(box?.source).toBe('imp');
@@ -1749,7 +1859,11 @@ test('it leaves no new row and no rootfs when an alias takes the name during an 
     IMP_BUILD_DISK_GIB: '4',
   });
 
-  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+  const builderImage = await createBuilderImage({
+    db: ctx.db,
+    dataDir: ctx.dataDir,
+    ref: config.build.image,
+  });
 
   const exporting = Promise.withResolvers<null>();
   const aliased = Promise.withResolvers<null>();
@@ -1802,8 +1916,8 @@ test('it leaves no new row and no rootfs when an alias takes the name during an 
   const box = await readImageByName(ctx.db, 'box');
   const status = await ctx.impd.diskBudget.readStatus();
 
-  const built = readdirSync(join(ctx.dataDir, 'images')).filter((entry) =>
-    entry.startsWith('imp-build-'),
+  const built = readdirSync(join(ctx.dataDir, 'images')).filter(
+    (entry) => entry !== toDigestHex(builderImage.digest) && /^[0-9a-f]{64}$/u.test(entry),
   );
 
   expect(box).toBeUndefined();
@@ -1827,6 +1941,7 @@ test("it keeps the other's row and rootfs when an add and a build of one digest 
   const builder = buildStubImageBuilder({
     exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
     repoDigest: `sha256:${'b'.repeat(64)}`,
+    manifest: { stderr: 'unauthorized' },
   });
 
   const images = createImageService({
@@ -2114,8 +2229,6 @@ test('it logs a cleanup removal that fails, and returns the add its own error', 
   );
 
   expect(ctx.lines).toContainEqual(
-    expect.stringMatching(
-      /^WARNING impd\.image image box: could not remove the unused rootfs of imp-build-[a-f0-9]{64}: the disk is read-only$/v,
-    ),
+    `WARNING impd.image image box: could not remove the unused rootfs of sha256:${'b'.repeat(64)}: the disk is read-only`,
   );
 });

@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv } from '@zgeoff/testing';
+import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { createImage, readImageByName } from '../../platform/db/create-image';
 import { createImp, readImpByName } from '../../platform/db/list-imps';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
@@ -104,6 +105,7 @@ test('it adds a template image named for its imp', async () => {
     name: 'tools',
     ref: 'imp:dev',
     source: 'imp',
+    arch: readHostGuestArch(),
     sourceImp: 'dev',
     digest: expect.stringMatching(/^imp-[\da-f\-]{36}$/v),
   });

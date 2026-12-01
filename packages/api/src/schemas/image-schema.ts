@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { GuestArchSchema } from './guest-arch-schema';
 import { NameSchema } from './name-schema';
 
 export const ImageSourceSchema = z.enum(['oci', 'imp']);
@@ -11,6 +12,9 @@ export const ImageSchema = z.object({
   source: ImageSourceSchema,
   createdAt: z.date(),
   sizeBytes: z.int().nonnegative(),
+
+  // An impd older than guest architectures sends none, and only builds x86_64.
+  arch: GuestArchSchema.default('x86_64'),
 
   // An impd older than image pins sends no pin, and pins nothing.
   pinned: z.boolean().default(false),

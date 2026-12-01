@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { GuestArchSchema } from './guest-arch-schema';
 import { IdentityIssuerSchema } from './identity-trust-document-schema';
 import { NameSchema } from './name-schema';
 
@@ -152,6 +153,10 @@ export const SystemInfoSchema = z.object({
 
   bootStatus: BootStatusSchema,
   firecrackerVersion: z.string().nullable(),
+
+  // the architecture of the guests this host boots; an impd older than guest architectures leaves it
+  // out, and boots only x86_64
+  guestArch: GuestArchSchema.optional(),
 
   guestKernel: z.object({ version: z.string().nullable(), sha256: z.string() }),
   systemDrive: z.object({ sha256: z.string() }),

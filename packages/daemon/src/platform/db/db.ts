@@ -2,7 +2,7 @@
 // `bun run render:db-schema` after a migration, never edit it by hand.
 
 import type { MoveSendStep } from "./move-send-steps";
-import type { ApiActor, AuditRefusal, ColdBootCause, ImageSource, ImpKind, ImpState, MoveState, Scope } from "@impz/api";
+import type { ApiActor, AuditRefusal, ColdBootCause, GuestArch, ImageSource, ImpKind, ImpState, MoveState, Scope } from "@impz/api";
 import type { ColumnType } from "kysely";
 
 export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
@@ -106,6 +106,7 @@ export interface ImageRemovals {
 }
 
 export interface Images {
+  arch: Generated<GuestArch>;
   created_at: number;
   digest: string;
   id: string;

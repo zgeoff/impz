@@ -7589,6 +7589,14 @@
               "minimum": 0,
               "maximum": 9007199254740991
             },
+            "arch": {
+              "default": "x86_64",
+              "type": "string",
+              "enum": [
+                "x86_64",
+                "arm64"
+              ]
+            },
             "pinned": {
               "default": false,
               "type": "boolean"
@@ -7610,6 +7618,7 @@
             "source",
             "createdAt",
             "sizeBytes",
+            "arch",
             "pinned",
             "aliases"
           ],
@@ -7689,6 +7698,14 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "arch": {
+            "default": "x86_64",
+            "type": "string",
+            "enum": [
+              "x86_64",
+              "arm64"
+            ]
+          },
           "pinned": {
             "default": false,
             "type": "boolean"
@@ -7710,6 +7727,7 @@
           "source",
           "createdAt",
           "sizeBytes",
+          "arch",
           "pinned",
           "aliases"
         ],
@@ -7775,6 +7793,14 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "arch": {
+            "default": "x86_64",
+            "type": "string",
+            "enum": [
+              "x86_64",
+              "arm64"
+            ]
+          },
           "pinned": {
             "default": false,
             "type": "boolean"
@@ -7796,6 +7822,7 @@
           "source",
           "createdAt",
           "sizeBytes",
+          "arch",
           "pinned",
           "aliases"
         ],
@@ -7934,6 +7961,14 @@
                     "minimum": 0,
                     "maximum": 9007199254740991
                   },
+                  "arch": {
+                    "default": "x86_64",
+                    "type": "string",
+                    "enum": [
+                      "x86_64",
+                      "arm64"
+                    ]
+                  },
                   "pinned": {
                     "default": false,
                     "type": "boolean"
@@ -7955,6 +7990,7 @@
                   "source",
                   "createdAt",
                   "sizeBytes",
+                  "arch",
                   "pinned",
                   "aliases"
                 ],
@@ -8108,6 +8144,14 @@
                     "minimum": 0,
                     "maximum": 9007199254740991
                   },
+                  "arch": {
+                    "default": "x86_64",
+                    "type": "string",
+                    "enum": [
+                      "x86_64",
+                      "arm64"
+                    ]
+                  },
                   "pinned": {
                     "default": false,
                     "type": "boolean"
@@ -8129,6 +8173,7 @@
                   "source",
                   "createdAt",
                   "sizeBytes",
+                  "arch",
                   "pinned",
                   "aliases"
                 ],
@@ -8269,6 +8314,14 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "arch": {
+            "default": "x86_64",
+            "type": "string",
+            "enum": [
+              "x86_64",
+              "arm64"
+            ]
+          },
           "pinned": {
             "default": false,
             "type": "boolean"
@@ -8290,6 +8343,7 @@
           "source",
           "createdAt",
           "sizeBytes",
+          "arch",
           "pinned",
           "aliases"
         ],
@@ -8342,6 +8396,14 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "arch": {
+            "default": "x86_64",
+            "type": "string",
+            "enum": [
+              "x86_64",
+              "arm64"
+            ]
+          },
           "pinned": {
             "default": false,
             "type": "boolean"
@@ -8363,6 +8425,7 @@
           "source",
           "createdAt",
           "sizeBytes",
+          "arch",
           "pinned",
           "aliases"
         ],
@@ -8420,6 +8483,14 @@
             "minimum": 0,
             "maximum": 9007199254740991
           },
+          "arch": {
+            "default": "x86_64",
+            "type": "string",
+            "enum": [
+              "x86_64",
+              "arm64"
+            ]
+          },
           "pinned": {
             "default": false,
             "type": "boolean"
@@ -8441,6 +8512,7 @@
           "source",
           "createdAt",
           "sizeBytes",
+          "arch",
           "pinned",
           "aliases"
         ],
@@ -14532,6 +14604,13 @@
             "type": [
               "string",
               "null"
+            ]
+          },
+          "guestArch": {
+            "type": "string",
+            "enum": [
+              "x86_64",
+              "arm64"
             ]
           },
           "guestKernel": {

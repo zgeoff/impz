@@ -24,8 +24,8 @@ impz runs on one Linux machine, in one host container, in one of two ways:
   guest addresses and the broker's port rule need both. Most distribution kernels and WSL2 have
   them; `setup-net.sh` fails at start without them.
 - A Tailscale tailnet and a tagged auth key for it. Other machines reach impd and the imps through
-  the tailnet, and without one impd listens on the host's loopback only. One exception: a public imp
-  listens on every address ([public imps](./https.md#public-imps)). The
+  the tailnet, and without one impd listens on the host's loopback only. A public imp is the
+  exception: it listens on every address ([public imps](./https.md#public-imps)). The
   [Tailscale guide](./tailscale.md) covers the key and the ACL.
 - [Bun](https://bun.sh) for the CLI, and Go for the guest agent.
 - Disk for the sparse XFS file. `IMP_STORAGE_GIB` (default 200) sets its apparent size; it uses only
@@ -54,7 +54,7 @@ impz runs on one Linux machine, in one host container, in one of two ways:
    TAILSCALE_AUTHKEY=tskey-auth-…
    ```
 
-4. Start impd. `up` builds the host image and the system drive when they are missing, starts the
+4. Start impd. `up` builds the host image, rebuilds the system drive from `agent/`, starts the
    container, and waits until impd reports ready.
 
    ```sh
@@ -418,8 +418,9 @@ drive from `/usr/local/share/imp`. `impz info` shows the kernel version and the 
 Each release pushes the image to `ghcr.io/zgeoff/imp-host`, tagged with its version and `latest`,
 for linux/amd64 only. The GitHub release has the CLI for Linux and macOS (`impz-linux-x64`,
 `impz-linux-arm64`, `impz-darwin-x64`, `impz-darwin-arm64`), the guest kernel `vmlinux` and the
-system drive `imp-system.squashfs`, both x86_64 and the same bytes as in the image, and `SHA256SUMS`
-over all of them. Check an asset or the image against them:
+system drive `imp-system.squashfs`, both x86_64 and the same bytes as in the image, the arm64 guest
+kernel `Image-arm64` and system drive `imp-system-arm64.squashfs`, and `SHA256SUMS` over all of
+them. Check an asset or the image against them:
 
 ```sh
 sha256sum -c SHA256SUMS
@@ -496,9 +497,10 @@ CI by hand.
    ```
 
    Without `TAILSCALE_AUTHKEY` the host is local-only: the API and the proxy listen on
-   `127.0.0.1:7070` and `127.0.0.1:7080`, and no imp is reachable from another machine. With a key,
-   the tailnet reaches impd and every imp through the container's own `tailscaled`. Use a
-   non-ephemeral tagged key on a server ([Tailscale guide](./tailscale.md)).
+   `127.0.0.1:7070` and `127.0.0.1:7080`, and no imp is reachable from another machine, except a
+   [public imp](./https.md#public-imps). With a key, the tailnet reaches impd and every imp through
+   the container's own `tailscaled`. Use a non-ephemeral tagged key on a server
+   ([Tailscale guide](./tailscale.md)).
 
 ### Start it
 

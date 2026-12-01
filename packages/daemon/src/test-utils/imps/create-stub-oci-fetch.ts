@@ -7,6 +7,7 @@ type StubOciFetchAnswer = 'ok' | 'hang' | { readonly stderr: string };
 interface StubOciImage {
   readonly ref: string;
   readonly digest: string;
+  readonly architecture?: string;
   readonly config?: Readonly<Record<string, unknown>>;
   readonly exportTar?: Uint8Array;
   readonly fetch?: StubOciFetchAnswer;
@@ -33,7 +34,11 @@ export function createStubOciFetch(options: Readonly<StubOciFetchOptions>) {
 
     writeFileSync(
       config,
-      `${JSON.stringify({ digest: image.digest, config: image.config ?? {} })}\n`,
+      `${JSON.stringify({
+        digest: image.digest,
+        ...(image.architecture !== undefined && { architecture: image.architecture }),
+        config: image.config ?? {},
+      })}\n`,
     );
 
     arms.push(buildConfigArm(`config ${image.ref}`, config, image.fetch ?? 'ok', state));
@@ -43,8 +48,13 @@ export function createStubOciFetch(options: Readonly<StubOciFetchOptions>) {
 
       writeFileSync(tar, image.exportTar);
 
+      // an export reads the platform manifest that the config call named, never the ref again
       arms.push(
-        buildExportArm(`export ${image.ref}`, image.export ?? 'ok', { tar, state, stalls }),
+        buildExportArm(
+          `export ${image.ref.split('@')[0] ?? image.ref}@${image.digest}`,
+          image.export ?? 'ok',
+          { tar, state, stalls },
+        ),
       );
     }
   }

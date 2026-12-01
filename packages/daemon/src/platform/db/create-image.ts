@@ -1,5 +1,6 @@
-import type { ImageSource } from '@impz/api';
+import type { GuestArch, ImageSource } from '@impz/api';
 import type { Selectable } from 'kysely';
+import { readHostGuestArch } from '../arch/read-host-guest-arch';
 import { buildConflictError } from '../errors/build-not-found-error';
 import type { DB } from './db';
 import type { ImpDatabase, ImpQueries } from './open-database';
@@ -11,6 +12,7 @@ export interface ImageRecord {
   readonly digest: string;
   readonly receivedDigest: string | null;
   readonly source: ImageSource;
+  readonly arch: GuestArch;
 
   readonly sourceImp: string | null;
   readonly sizeBytes: number;
@@ -25,6 +27,9 @@ export interface NewImage {
   readonly sizeBytes: number;
 
   readonly source?: ImageSource;
+
+  // the host's own when left out
+  readonly arch?: GuestArch;
   readonly sourceImp?: string | null;
 }
 
@@ -59,6 +64,7 @@ export async function createImage(
         digest: image.digest,
         size_bytes: image.sizeBytes,
         source: image.source ?? 'oci',
+        arch: image.arch ?? readHostGuestArch(),
         source_imp: image.sourceImp ?? null,
         created_at: now,
         last_used_at: now,
@@ -133,6 +139,7 @@ export function toImageRecord(row: Readonly<Selectable<DB['images']>>): ImageRec
     digest: row.digest,
     receivedDigest: row.received_digest,
     source: row.source,
+    arch: row.arch,
     sourceImp: row.source_imp,
     sizeBytes: row.size_bytes,
     createdAt: new Date(row.created_at),
@@ -175,6 +182,7 @@ export async function updateImage(
     .set({
       ref: image.ref,
       digest: image.digest,
+      arch: image.arch ?? readHostGuestArch(),
       received_digest: null,
       size_bytes: image.sizeBytes,
       source_imp: image.sourceImp ?? null,

@@ -1,10 +1,13 @@
 import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { GuestArch } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
-import type { ImageRecord } from '../../../platform/db/create-image';
+import { requireGuestArch } from '../../../platform/arch/require-guest-arch';
+import type { ImageRecord, NewImage } from '../../../platform/db/create-image';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import { buildConflictError } from '../../../platform/errors/build-not-found-error';
+import { ImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
 import { runChecked } from '../../../platform/process/run-command';
@@ -21,6 +24,8 @@ import type { GuestExec } from '../builders/guest-exec';
 import { buildImageRuntimeConfig } from '../derive-image-name';
 import { readHeldImage } from '../read-held-image';
 import { writeImageRow } from '../write-image-row';
+import { buildPinnedOCIRef } from './build-pinned-oci-ref';
+import { pickOCIGuestArch } from './pick-oci-guest-arch';
 import { planRootfs } from './plan-rootfs';
 import { readOciConfig } from './read-oci-config';
 import { removeUnusedRootfs } from './remove-unused-rootfs';
@@ -34,6 +39,13 @@ interface BuilderImageOptions {
   readonly onFetched: () => void;
 }
 
+interface GuestImageSource {
+  readonly ref: string;
+
+  // the platform manifest's digest of a pulled image; null for an image built in the builder
+  readonly manifestDigest: string | null;
+}
+
 export interface ImageWriter {
   readonly createBuilderImage: (
     imageName: string,
@@ -43,7 +55,7 @@ export interface ImageWriter {
   readonly writeGuestImage: (
     exec: GuestExec,
     imageName: string,
-    ref: string,
+    source: Readonly<GuestImageSource>,
     signal: AbortSignal,
   ) => Promise<ImageRecord>;
 
@@ -84,6 +96,7 @@ export interface ImageWriterDeps {
 interface GuestRootfs {
   readonly root: string;
   readonly digest: string;
+  readonly arch: GuestArch;
   readonly config: unknown;
   readonly imageName: string;
   readonly ref: string;
@@ -152,7 +165,7 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
     imageName: string,
     ref: string,
     digest: string,
-    sizeBytes: number,
+    stored: Readonly<Pick<NewImage, 'sizeBytes' | 'arch'>>,
   ): Promise<ImageRecord> => {
     const at = deps.clock.now();
 
@@ -167,7 +180,7 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
     const written = await writeImageRow(
       deps.db,
       existing,
-      { name: imageName, ref, digest, sizeBytes },
+      { name: imageName, ref, digest, ...stored },
       at,
     );
 
@@ -262,7 +275,10 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
 
       guest.signal.throwIfAborted();
 
-      return await writeDockerImageRow(guest.imageName, guest.ref, digest, sizeBytes);
+      return await writeDockerImageRow(guest.imageName, guest.ref, digest, {
+        sizeBytes,
+        arch: guest.arch,
+      });
     } finally {
       await releasePublisher(digest, guest.imageName);
     }
@@ -271,7 +287,7 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
   const writeGuestImage = (
     exec: GuestExec,
     imageName: string,
-    ref: string,
+    source: Readonly<GuestImageSource>,
     signal: AbortSignal,
   ): Promise<ImageRecord> => {
     const maxBytes = deps.config.build.imageMaxBytes;
@@ -295,10 +311,13 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
 
           return await writeGuestRootfsAndRow({
             root,
-            digest: exported.digest,
+            digest: source.manifestDigest ?? exported.digest,
+
+            // the builder boots on the host's own architecture
+            arch: deps.config.guestArch,
             config: exported.config,
             imageName,
-            ref,
+            ref: source.ref,
             signal,
           });
         } finally {
@@ -319,6 +338,8 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
 
     const image = await readOciConfig(ref, signal, deps.runCommand);
 
+    const arch = requireBuilderArch(ref, image.architecture, deps.config.guestArch);
+
     return deps.diskBudget.withGrowingRoom((grow) =>
       storageGate.join(async () => {
         const workDir = makeWorkDir();
@@ -326,7 +347,7 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
 
         try {
           await writeOciTree({
-            ref,
+            ref: buildPinnedOCIRef(ref, image.digest),
             root,
             limits,
             signal,
@@ -342,6 +363,7 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
           return await writeGuestRootfsAndRow({
             root,
             digest: image.digest,
+            arch,
             config: image.config,
             imageName,
             ref,
@@ -401,4 +423,27 @@ export function parseDuCount(stdout: string): number {
 
 function readDiskUsage(path: string): number {
   return statSync(path).blocks * 512;
+}
+
+// An oci-fetch from before guest architectures prints none, and ran on the host's own platform.
+function requireBuilderArch(
+  ref: string,
+  architecture: string | undefined,
+  host: GuestArch,
+): GuestArch {
+  if (architecture === undefined) {
+    return host;
+  }
+
+  const arch = pickOCIGuestArch(architecture);
+
+  if (arch === null) {
+    throw new ImpdError('BAD_REQUEST', {
+      message: `the builder image ${ref} is for ${architecture}, which impd does not boot`,
+    });
+  }
+
+  requireGuestArch(`the builder image ${ref}`, arch, host);
+
+  return arch;
 }

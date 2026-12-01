@@ -8,6 +8,7 @@ export function toApiImage(image: ImageRecord, aliases: readonly string[]): Imag
     ref: image.ref,
     digest: image.digest,
     source: image.source,
+    arch: image.arch,
     createdAt: image.createdAt,
     sizeBytes: image.sizeBytes,
     pinned: image.isPinned,

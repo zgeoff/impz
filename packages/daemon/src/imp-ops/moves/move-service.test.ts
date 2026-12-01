@@ -10,6 +10,7 @@ import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
+import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { listImages, readImageByDigest, readImageByName } from '../../platform/db/create-image';
 import type { LoggedImpEvent } from '../../platform/db/imp-log-entry';
 import {
@@ -1304,6 +1305,43 @@ test('it files a received image under the digest of what arrived, whatever diges
   expect(status).toMatchObject({ isDone: true, error: null });
   expect(claimed).toBeUndefined();
   expect(image.receivedDigest).toBeNull();
+});
+
+test('it refuses a move whose image is of another architecture than the target boots, and files no image', async () => {
+  const host = readHostGuestArch();
+  const other = host === 'x86_64' ? 'arm64' : 'x86_64';
+
+  const ctx = await setupTest({
+    hook: makeStubMoveStreamRewrite((frames) =>
+      frames.map((frame) => {
+        if (frame.type !== MOVE_FRAMES.header) {
+          return frame;
+        }
+
+        const header = MoveHeaderSchema.parse(readJsonPayload(frame.payload));
+
+        return buildJsonMoveFrame(frame.type, {
+          ...header,
+          image: { ...header.image, arch: other },
+        });
+      }),
+    ),
+  });
+
+  await createUbuntuImage(ctx.source);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const status = await ctx.runMove('dev');
+
+  expect(status.error).toContain(
+    `image ubuntu is for ${other}, and this host boots ${host} guests`,
+  );
+
+  const image = await readImageByName(ctx.target.db, 'ubuntu');
+
+  expect(image).toBeUndefined();
 });
 
 test('it lands a moved imp with the digest it cloned from', async () => {

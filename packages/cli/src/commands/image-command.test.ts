@@ -317,6 +317,7 @@ test('#imageCommand aliases an image so that image ls shows the alias', async ()
       source: 'oci',
       createdAt: expect.toBeString(),
       sizeBytes: expect.toBeNumber(),
+      arch: expect.toBeOneOf(['x86_64', 'arm64']),
       pinned: false,
       aliases: ['agent'],
     },

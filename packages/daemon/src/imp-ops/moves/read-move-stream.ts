@@ -6,6 +6,8 @@ import invariant from 'tiny-invariant';
 import type { ImageService } from '../../imps/images/image-service';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { EgressService } from '../../network/egress/egress-service';
+import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
+import { requireGuestArch } from '../../platform/arch/require-guest-arch';
 import { writeMovedBoots } from '../../platform/db/list-cold-boots';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -377,6 +379,9 @@ async function requireImage(
     return { name: existing.name, files: [] };
   }
 
+  // before the rootfs is read, so a foreign image costs no transfer
+  requireGuestArch(`image ${header.image.name}`, header.image.arch, readHostGuestArch());
+
   const temps = { rootfs: `${options.tempBase}.rootfs`, config: `${options.tempBase}.config` };
 
   try {
@@ -406,6 +411,7 @@ async function requireImage(
         sizeBytes: header.image.sizeBytes,
         source: header.image.source,
         sourceImp: header.image.sourceImp,
+        arch: header.image.arch,
         rootfsPath: temps.rootfs,
         configPath: temps.config,
       }),

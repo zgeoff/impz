@@ -130,6 +130,7 @@ test('it copies the images by name', async () => {
       digest: newSaved.digest,
       source: 'imp',
       sourceImp: 'dev',
+      arch: saved.arch,
       sizeBytes: newSaved.sizeBytes,
     },
     {
@@ -139,6 +140,7 @@ test('it copies the images by name', async () => {
       digest: newUbuntu.digest,
       source: 'oci',
       sourceImp: null,
+      arch: ubuntu.arch,
       sizeBytes: newUbuntu.sizeBytes,
     },
   ]);

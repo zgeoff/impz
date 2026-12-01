@@ -24,7 +24,11 @@ test('#ImageSchema accepts an image', () => {
     sizeBytes: 1_048_576,
   } as const;
 
-  expect(ImageSchema.safeParse(payload).data).toStrictEqual({ ...payload, aliases: [] });
+  expect(ImageSchema.safeParse(payload).data).toStrictEqual({
+    ...payload,
+    arch: 'x86_64',
+    aliases: [],
+  });
 });
 
 test('#ImageSchema keeps the aliases of an image', () => {
@@ -36,6 +40,7 @@ test('#ImageSchema keeps the aliases of an image', () => {
     source: 'oci',
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
     pinned: false,
+    arch: 'arm64',
     aliases: ['agent', 'stable'],
     sizeBytes: 1_048_576,
   } satisfies Image;
@@ -149,4 +154,33 @@ test('#ImageSchema rejects a pin that is not a boolean', () => {
   });
 
   expect(result.error?.issues).toPartiallyContain({ path: ['pinned'], code: 'invalid_type' });
+});
+
+test('#ImageSchema reads an image with no architecture, as an older impd sends it, as x86_64', () => {
+  const result = ImageSchema.safeParse({
+    id: 'img-1',
+    name: 'base',
+    ref: 'docker.io/library/alpine:3',
+    digest: 'sha256:abc',
+    source: 'oci',
+    createdAt: new Date('2026-01-02T03:04:05.000Z'),
+    sizeBytes: 1_048_576,
+  });
+
+  expect(result.data?.arch).toBe('x86_64');
+});
+
+test('#ImageSchema rejects an architecture outside the guest architectures', () => {
+  const result = ImageSchema.safeParse({
+    id: 'img-1',
+    name: 'base',
+    ref: 'docker.io/library/alpine:3',
+    digest: 'sha256:abc',
+    source: 'oci',
+    createdAt: new Date('2026-01-02T03:04:05.000Z'),
+    sizeBytes: 1_048_576,
+    arch: 'amd64',
+  });
+
+  expect(result.error?.issues).toPartiallyContain({ path: ['arch'], code: 'invalid_value' });
 });

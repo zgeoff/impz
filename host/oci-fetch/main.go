@@ -85,9 +85,12 @@ func parseArgs(args []string) (func(ref string, out io.Writer) error, string, er
 	return write, command.Arg(0), nil
 }
 
+// Digest is the digest of the platform's own manifest, which a multi-platform
+// ref resolves to, and Architecture is that platform's.
 type imageConfig struct {
-	Digest string          `json:"digest"`
-	Config json.RawMessage `json:"config"`
+	Digest       string          `json:"digest"`
+	Architecture string          `json:"architecture"`
+	Config       json.RawMessage `json:"config"`
 }
 
 func writeConfig(ref string, out io.Writer) error {
@@ -111,7 +114,7 @@ func writeConfig(ref string, out io.Writer) error {
 		return err
 	}
 
-	return json.NewEncoder(out).Encode(imageConfig{Digest: digest.String(), Config: config})
+	return json.NewEncoder(out).Encode(imageConfig{Digest: digest.String(), Architecture: file.Architecture, Config: config})
 }
 
 // docker export adds these directories to every container's tree, and the

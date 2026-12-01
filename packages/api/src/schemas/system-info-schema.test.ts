@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { buildMockSystemInfo } from '../test-utils/build-mock-system-info';
 import { SystemInfoSchema } from './system-info-schema';
 
 test('it accepts the system info of a host with every part turned on', () => {
@@ -16,6 +17,7 @@ test('it accepts the system info of a host with every part turned on', () => {
       outdated: { firecracker: 0, kernel: 1, agent: 0, ipv6: 2 },
     },
     firecrackerVersion: '1.12.0',
+    guestArch: 'arm64',
     guestKernel: { version: '6.1.102', sha256: 'abc123' },
     systemDrive: { sha256: 'def456' },
     guest: { scratchDir: '/var/scratch', isClearedOnBoot: true },
@@ -1597,4 +1599,10 @@ test('it rejects a DNS token read time that is not a date', () => {
     path: ['https', 'dnsToken', 'at'],
     code: 'invalid_type',
   });
+});
+
+test('it rejects a guest architecture outside the guest architectures', () => {
+  const result = SystemInfoSchema.safeParse({ ...buildMockSystemInfo(), guestArch: 'amd64' });
+
+  expect(result.error?.issues).toPartiallyContain({ path: ['guestArch'], code: 'invalid_value' });
 });

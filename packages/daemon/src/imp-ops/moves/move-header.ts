@@ -1,6 +1,7 @@
 import {
   ColdBootCauseSchema,
   GrantFilterSchema,
+  GuestArchSchema,
   ImageSourceSchema,
   LeaseLabelSchema,
   SystemDriveSchema,
@@ -116,6 +117,9 @@ export const MoveHeaderSchema = z
       sizeBytes: z.int().nonnegative(),
       source: ImageSourceSchema,
       sourceImp: z.string().nullable(),
+
+      // a sender from before guest architectures held x86_64 images only
+      arch: GuestArchSchema.default('x86_64'),
       isIncluded: z.boolean(),
     }),
 

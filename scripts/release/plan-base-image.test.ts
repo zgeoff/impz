@@ -314,3 +314,46 @@ test('it skips a tree with the check script but an unpinned base image', async (
   expect(readFileSync(ctx.outputs, 'utf8')).toBe('action=skip\n');
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe('');
 });
+
+test('it skips the arm64 leg of a tree from before the arm64 guest without asking the registry', async () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'docker', {
+    script: buildStubRegistryDocker({ kind: 'missing' }),
+  });
+
+  mkdirSync(join(ctx.tree, 'scripts', 'release'), { recursive: true });
+  writeFileSync(join(ctx.tree, 'scripts', 'release', 'check-base-image.sh'), '');
+
+  writeFileSync(
+    join(ctx.tree, 'images', 'base', 'Dockerfile'),
+    'FROM ubuntu\nARG DOCKER_CE_VERSION=5:29.8.2-1~ubuntu.24.04~noble\n',
+  );
+
+  const result = await $`bun ${ctx.scriptPath}`
+    .env({
+      ...process.env,
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      BASE_IMAGE: 'ghcr.io/zgeoff/imp-base',
+      PUSH_TAG: '1.2.3',
+      ARCH: 'arm64',
+      GITHUB_OUTPUT: ctx.outputs,
+      GITHUB_REPOSITORY: 'zgeoff/impz',
+      GITHUB_WORKSPACE: ctx.tree,
+    })
+    .nothrow()
+    .quiet();
+
+  expect({
+    exitCode: result.exitCode,
+    stdout: result.stdout.toString(),
+    outputs: readFileSync(ctx.outputs, 'utf8'),
+    calls: formatStubCalls(readStubCalls(ctx.directoryPath)),
+  }).toStrictEqual({
+    exitCode: 0,
+    stdout:
+      '::notice::this tree predates the arm64 guest, so ghcr.io/zgeoff/imp-base:1.2.3 is one x86_64 image and its arm64 leg builds none\n',
+    outputs: 'action=skip\n',
+    calls: '',
+  });
+});

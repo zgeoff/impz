@@ -95,12 +95,16 @@ Firecracker starts drops a snapshot no guest ran.
 
 A snapshot loads only on the software and hardware it was made on. A cold boot records what its VM
 booted with, `vm.json`: the Firecracker version and snapshot format, the host kernel, the hashes of
-the guest kernel and the system drive, the drive's path, the CPU model and a hash of its flags, and
-the agent's protocol version. Each sleep copies that into `meta.json`. A wake boots cold when the
-Firecracker version, the snapshot format, the host kernel or the CPU changed. The CPU matters
-because the guest kernel picked its code paths from the CPU's flags at boot, and a snapshot loaded
-on a CPU without one of them faults later, not at the load. That covers a cloud host whose CPU
-changes at a reboot, and a move to another machine.
+the guest kernel and the system drive, the drive's path, the guest architecture, the CPU model and a
+hash of its flags, and the agent's protocol version. Each sleep copies that into `meta.json`. A wake
+boots cold when the Firecracker version, the snapshot format, the host kernel or the CPU changed.
+The CPU matters because the guest kernel picked its code paths from the CPU's flags at boot, and a
+snapshot loaded on a CPU without one of them faults later, not at the load. That covers a cloud host
+whose CPU changes at a reboot, and a move to another machine.
+
+A `vm.json` or `meta.json` from before guest architectures reads as `x86_64`, so every sleeping imp
+on an x86_64 host still restores. A snapshot of another architecture than the host's boots cold,
+whatever else matches.
 
 A new guest kernel does not force a cold boot, because the snapshot holds the kernel in memory. The
 snapshot reopens the system drive by path, so impd keeps every drive file a snapshot names

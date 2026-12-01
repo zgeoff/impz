@@ -458,6 +458,7 @@ test('it closes the database it opened itself when it stops', async () => {
     rootToken: TEST_TOKEN,
     storage: createXfsBackend({ dataDir, cloneFile: (source, target) => copyFile(source, target) }),
     systemFiles: {
+      arch: 'x86_64',
       kernelPath: join(dataDir, 'system', 'vmlinux'),
       systemDrivePath,
       info: {
@@ -467,6 +468,7 @@ test('it closes the database it opened itself when it stops', async () => {
     },
     readDiskSpace: () => Promise.resolve({ usedBytes: 0, availableBytes: 1024 ** 4 }),
     readIdentity: (files, ipv6Prefix) => ({
+      arch: 'x86_64',
       firecrackerVersion: 'v1.17.0',
       snapshotVersion: 'v12.0.0',
       hostKernel: 'test',
@@ -559,6 +561,7 @@ test('it sets a lease end from the wall clock when no clock is given', async () 
     rootToken: TEST_TOKEN,
     storage: createXfsBackend({ dataDir, cloneFile: (source, target) => copyFile(source, target) }),
     systemFiles: {
+      arch: 'x86_64',
       kernelPath: join(dataDir, 'system', 'vmlinux'),
       systemDrivePath,
       info: {
@@ -568,6 +571,7 @@ test('it sets a lease end from the wall clock when no clock is given', async () 
     },
     readDiskSpace: () => Promise.resolve({ usedBytes: 0, availableBytes: 1024 ** 4 }),
     readIdentity: (files, ipv6Prefix) => ({
+      arch: 'x86_64',
       firecrackerVersion: 'v1.17.0',
       snapshotVersion: 'v12.0.0',
       hostKernel: 'test',
@@ -692,6 +696,7 @@ test('it answers /health without a token, not ready before the default image is 
     rootToken: TEST_TOKEN,
     storage: createXfsBackend({ dataDir, cloneFile: (source, target) => copyFile(source, target) }),
     systemFiles: {
+      arch: 'x86_64',
       kernelPath: join(dataDir, 'system', 'vmlinux'),
       systemDrivePath,
       info: {
@@ -701,6 +706,7 @@ test('it answers /health without a token, not ready before the default image is 
     },
     readDiskSpace: () => Promise.resolve({ usedBytes: 0, availableBytes: 1024 ** 4 }),
     readIdentity: (files, ipv6Prefix) => ({
+      arch: 'x86_64',
       firecrackerVersion: 'v1.17.0',
       snapshotVersion: 'v12.0.0',
       hostKernel: 'test',

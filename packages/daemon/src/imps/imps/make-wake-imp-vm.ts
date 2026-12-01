@@ -28,6 +28,7 @@ import type { LockedImp } from './imp-lock';
 import { pickHugePages } from './pick-huge-pages';
 import { pickWakeHugePages } from './pick-wake-huge-pages';
 import { startCounting } from './read-running-imp-usage';
+import { requireImpImageArch } from './require-imp-image-arch';
 import { requireNoOopsHold } from './require-no-oops-hold';
 import { OOM_KILL_TRIGGER, startOomWatch } from './start-oom-watch';
 
@@ -59,6 +60,8 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     }
 
     requireNoOopsHold(context, imp);
+
+    await requireImpImageArch(context, imp);
 
     await context.memoryWarm?.stop(imp.id, 'woke');
 

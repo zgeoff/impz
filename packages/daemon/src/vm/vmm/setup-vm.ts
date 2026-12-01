@@ -1,3 +1,4 @@
+import type { GuestArch } from '@impz/api';
 import type { FirecrackerClient, HugePages } from './firecracker-client';
 
 export function createMarks() {
@@ -28,11 +29,21 @@ interface VmConfig {
 }
 
 // quiet drops the console to level 4, so loglevel=5 after it puts warnings back
-export const BASE_BOOT_ARGS = [
+const X86_64_BOOT_ARGS = [
   'console=ttyS0 quiet loglevel=5 reboot=k panic=1 pci=off',
   'i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd',
   'root=/dev/vdb rootfstype=squashfs ro init=/imp-agent',
 ] as const;
+
+// an arm64 guest has no PS/2 controller, and its virtio devices may sit on a PCI bus
+const ARM64_BOOT_ARGS = [
+  'console=ttyS0 quiet loglevel=5 reboot=k panic=1',
+  'root=/dev/vdb rootfstype=squashfs ro init=/imp-agent',
+] as const;
+
+export function pickBaseBootArgs(arch: GuestArch): readonly string[] {
+  return arch === 'arm64' ? ARM64_BOOT_ARGS : X86_64_BOOT_ARGS;
+}
 
 export const VM_DEVICES = {
   drives: { rootfs: 'rootfs', system: 'system' },

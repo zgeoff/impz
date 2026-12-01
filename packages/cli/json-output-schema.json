@@ -110,6 +110,13 @@
               "null"
             ]
           },
+          "guestArch": {
+            "type": "string",
+            "enum": [
+              "x86_64",
+              "arm64"
+            ]
+          },
           "guestKernel": {
             "type": "object",
             "properties": {

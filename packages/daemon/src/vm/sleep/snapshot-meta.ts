@@ -3,6 +3,7 @@ import { toJson } from '@bufbuild/protobuf';
 import type { JsonValue } from '@bufbuild/protobuf';
 import { ServicesListSchema, SessionInfoSchema, decodeAgentMessage } from '@impz/agent-protocol';
 import type { ServicesList } from '@impz/agent-protocol';
+import { GuestArchSchema } from '@impz/api';
 import * as z from 'zod';
 import { writeFileDurably, writeRenamed } from '../../platform/process/write-file-durably';
 import { hasAgentNameForms } from '../agent-client/has-agent-name-forms';
@@ -15,6 +16,8 @@ import type { HostIdentity, VmIdentity } from './vm-identity';
 // A Firecracker memory snapshot holds the guest kernel and the page cache of the system drive it
 // reopens by path, so it is tied to the identity of the VM that wrote it.
 const SnapshotIdentitySchema = z.object({
+  // a snapshot written before guest architectures belongs to an x86_64 host
+  arch: GuestArchSchema.optional(),
   firecrackerVersion: z.string(),
   snapshotVersion: z.string(),
   hostKernel: z.string(),
@@ -80,6 +83,7 @@ export function buildSnapshotIdentity(
 ): SnapshotIdentity {
   if (vm === null) {
     return {
+      arch: host.arch,
       firecrackerVersion: host.firecrackerVersion,
       snapshotVersion: host.snapshotVersion,
       hostKernel: host.hostKernel,
@@ -89,6 +93,7 @@ export function buildSnapshotIdentity(
   }
 
   return {
+    arch: vm.arch,
     firecrackerVersion: vm.firecrackerVersion,
     snapshotVersion: vm.snapshotVersion,
     hostKernel: vm.hostKernel,
@@ -195,6 +200,13 @@ export function readColdBootReason(
   meta: Readonly<SnapshotIdentity>,
   host: Readonly<HostIdentity>,
 ): string | null {
+  // A snapshot holds the memory and the CPU state of one architecture's guest.
+  const metaArch = meta.arch ?? 'x86_64';
+
+  if (metaArch !== host.arch) {
+    return `the guest architecture changed (${metaArch} → ${host.arch})`;
+  }
+
   // The guest kernel does not count, because the snapshot holds it in memory.
   const keys = ['firecrackerVersion', 'snapshotVersion', 'hostKernel'] as const;
 

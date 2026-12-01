@@ -20,6 +20,7 @@ const CUSTOM_IMPORTS = {
   ApiActor: '@impz/api',
   AuditRefusal: '@impz/api',
   ColdBootCause: '@impz/api',
+  GuestArch: '@impz/api',
   ImageSource: '@impz/api',
   ImpKind: '@impz/api',
   ImpState: '@impz/api',
@@ -33,6 +34,7 @@ const CUSTOM_IMPORTS = {
 const COLUMN_OVERRIDES = {
   'api_audit.actor': new IdentifierNode('ApiActor'),
   'broker_audit.reason': new IdentifierNode('AuditRefusal'),
+  'images.arch': new GenericExpressionNode('Generated', [new IdentifierNode('GuestArch')]),
   'images.source': new GenericExpressionNode('Generated', [new IdentifierNode('ImageSource')]),
   'imp_cold_boots.cause': new IdentifierNode('ColdBootCause'),
   'imps.kind': new GenericExpressionNode('Generated', [new IdentifierNode('ImpKind')]),

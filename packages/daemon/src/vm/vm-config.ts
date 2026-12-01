@@ -1,3 +1,4 @@
+import type { GuestArch } from '@impz/api';
 import type { HostNetConfig } from '../host-net/host-net-config';
 
 export type StorageBackendKind = 'xfs' | 'zfs';
@@ -28,6 +29,8 @@ export interface PriorityRam {
 }
 
 export interface VmConfig extends HostNetConfig {
+  // the architecture of the guests this host boots, from the host's own
+  readonly guestArch: GuestArch;
   readonly dataDir: string;
   readonly ramBudgetMib: number;
   readonly priorityRam: PriorityRam | null;

@@ -29,6 +29,7 @@ test('#STUB_AGENT_VERSION is the agent version a boot reports by default', async
   const ctx = await setupTest();
 
   const vm = await ctx.runner.startVm({
+    arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
     systemDrivePath: '/images/system.ext4',
@@ -70,6 +71,7 @@ test('#buildStubVmm starts a running VM with a boot id from its pid on a boot', 
   const ctx = await setupTest();
 
   const vm = await ctx.runner.startVm({
+    arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
     systemDrivePath: '/images/system.ext4',
@@ -108,6 +110,7 @@ test('#buildStubVmm reports the agent version a test sets on a boot', async () =
   ctx.fake.agent.version = '0.5.0';
 
   const vm = await ctx.runner.startVm({
+    arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
     systemDrivePath: '/images/system.ext4',
@@ -133,6 +136,7 @@ test('#buildStubVmm rejects a failed boot and leaves no VM', async () => {
   ctx.fake.queue('boot', 'fail');
 
   const booting = ctx.runner.startVm({
+    arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
     systemDrivePath: '/images/system.ext4',
@@ -162,6 +166,7 @@ test('#buildStubVmm rejects a failed boot with a fake error', async () => {
   ctx.fake.queue('boot', 'fail');
 
   const booting = ctx.runner.startVm({
+    arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
     systemDrivePath: '/images/system.ext4',
@@ -187,6 +192,7 @@ test('#buildStubVmm returns the pid of a VM that is already gone when a boot die
   ctx.fake.queue('boot', 'die');
 
   const vm = await ctx.runner.startVm({
+    arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
     systemDrivePath: '/images/system.ext4',
@@ -214,6 +220,7 @@ test('#buildStubVmm reports the identity reset result on a boot that asks for on
   ctx.fake.setIdentityReset('failed');
 
   const vm = await ctx.runner.startVm({
+    arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
     systemDrivePath: '/images/system.ext4',
@@ -237,6 +244,7 @@ test('#buildStubVmm reports an ok identity reset by default', async () => {
   const ctx = await setupTest();
 
   const vm = await ctx.runner.startVm({
+    arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
     systemDrivePath: '/images/system.ext4',
@@ -262,6 +270,7 @@ test('#buildStubVmm reports an absent identity reset for an agent that leaves it
   ctx.fake.setIdentityReset(undefined);
 
   const vm = await ctx.runner.startVm({
+    arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
     systemDrivePath: '/images/system.ext4',
@@ -296,6 +305,7 @@ test('#buildStubVmm leaves the boot id out once guests stop reporting one', asyn
   ctx.fake.setGuestBootId(false);
 
   const vm = await ctx.runner.startVm({
+    arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
     systemDrivePath: '/images/system.ext4',
@@ -321,6 +331,7 @@ test('#buildStubVmm reports the boot steps a test sets on a boot', async () => {
   ctx.fake.setGuestBootSteps({ world: 8, mount: 30, ready: 1 });
 
   const vm = await ctx.runner.startVm({
+    arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
     systemDrivePath: '/images/system.ext4',
@@ -344,6 +355,7 @@ test('#buildStubVmm keeps the boot id of the socket last boot on a wake', async 
   const ctx = await setupTest();
 
   const booted = await ctx.runner.startVm({
+    arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
     systemDrivePath: '/images/system.ext4',
@@ -755,6 +767,7 @@ test('#buildStubVmm finishes a wake with the agent version and the socket boot i
   const ctx = await setupTest();
 
   const booted = await ctx.runner.startVm({
+    arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
     systemDrivePath: '/images/system.ext4',

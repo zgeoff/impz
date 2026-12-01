@@ -124,6 +124,7 @@ export function createTemplateService(deps: TemplateServiceDeps): TemplateServic
             ref: `imp:${imp.name}`,
             digest,
             source: 'imp',
+            arch: deps.config.guestArch,
             sourceImp: imp.name,
             sizeBytes: statSync(rootfs).blocks * 512,
           },
