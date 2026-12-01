@@ -1,8 +1,13 @@
 # vz save and restore results
 
-These are the figures behind the [spike's answer](./README.md#answer), one section per check of
-[the spike](../../macos/vz-runner.md#the-spike). The spike passes when checks 1, 2, 3, 9 and 10
-pass, and they all do. Checks 4 to 8 have no pass mark: each records figures that a design needs.
+Read this for the method and the figures behind the [spike's answer](./README.md#answer). The spike
+checks that impd, imp's host daemon, can save a guest VM's memory to a file and restore it on macOS,
+where `vz`, impd's backend on Apple's Virtualization.framework, runs each VM. impd uses that to
+sleep an idle imp and wake it later. Each section covers one check of
+[the spike](../../macos/vz-runner.md#the-spike).
+
+The spike passes when checks 1, 2, 3, 9 and 10 pass, and they all do. Checks 4 to 8 have no pass
+mark: each records figures that a design needs.
 
 ## Setup
 
@@ -29,8 +34,8 @@ Every guest has 2 vCPUs and these devices, all from Virtualization.framework:
 
 - the user disk as `/dev/vda` and the system drive as `/dev/vdb`, both attached with full
   synchronization;
-- one NIC on a `VZFileHandleNetworkDeviceAttachment`, which hands every frame to a socketpair, with
-  the MAC `06:00:0a:00:00:02`;
+- one network card (NIC) on a `VZFileHandleNetworkDeviceAttachment`, which hands every frame to a
+  socketpair, with the MAC `06:00:0a:00:00:02`;
 - a vsock device, a `VZVirtioTraditionalMemoryBalloonDevice`, a virtio console and an entropy
   device.
 
@@ -69,7 +74,7 @@ In each run, the driver:
 4. killed the helper with `kill -9`;
 5. started a new helper with that `config`, restored the save, and resumed the VM.
 
-In every restore the spike ran, the loop kept its PID and went on counting from where it stopped,
+In all 7 restores the spike ran, the loop kept its PID and went on counting from where it stopped,
 and the boot ID stayed the same. `run-spike.sh` waits 2 s after the resume and fails unless the
 count has risen. The guest agent answered on vsock, and the guest pinged the gateway.
 
@@ -80,17 +85,18 @@ guest kept running: the counter went from 22 before the save to 25 three seconds
 
 The check records the save and restore times for a 1 GiB and a 4 GiB guest.
 
-| Guest                                   | Save file | Save          | Restore       |
-| --------------------------------------- | --------- | ------------- | ------------- |
-| 1 GiB, idle, about 130 MiB used, 2 runs | 72 MiB    | 411 to 503 ms | 254 to 804 ms |
-| 1 GiB, 450 MiB touched                  | 528 MiB   | 824 ms        | 1,334 ms      |
-| 4 GiB, idle                             | 95 MiB    | 1,447 ms      | 712 ms        |
-| 4 GiB, holding 1.5 GiB of random data   | 1,612 MiB | 3,247 ms      | 4,665 ms      |
+| Guest                                 | Save file | Save          | Restore       |
+| ------------------------------------- | --------- | ------------- | ------------- |
+| 1 GiB, idle (2 runs)                  | 72 MiB    | 411 to 503 ms | 254 to 804 ms |
+| 1 GiB, 450 MiB touched                | 528 MiB   | 824 ms        | 1,334 ms      |
+| 4 GiB, idle                           | 95 MiB    | 1,447 ms      | 712 ms        |
+| 4 GiB, holding 1.5 GiB of random data | 1,612 MiB | 3,247 ms      | 4,665 ms      |
 
 Each time runs from the driver's API call to the helper's answer, and the file size is the space
-`du` reports. The two idle 1 GiB runs differ by 550 ms on restore, so treat one run's time as rough.
-During the run of the 4 GiB guest holding 1.5 GiB, the host had 3.4 of its 4 GiB of swap in use,
-which slows that restore.
+`du` reports. The idle 1 GiB guest uses about 130 MiB. The two idle 1 GiB runs differ by 550 ms on
+restore, so treat one run's time as rough. During the run of the 4 GiB guest holding 1.5 GiB, the
+host had 3.4 of its 4 GiB of swap in use, which likely slowed that restore. No run on an idle host
+compares it.
 
 The save file's size follows the memory the guest touched, not its configured size: the idle 4 GiB
 guest saves to 95 MiB. The restore call's time grows with the file's size.
@@ -101,10 +107,10 @@ The check asks which process holds the guest's memory and runs its vCPUs, and wh
 memory figure falls when the balloon takes memory back from the guest.
 
 Virtualization.framework runs each guest in its own `com.apple.Virtualization.VirtualMachine`
-process, the guest process below. The helper read its own figures and the guest process's figures
-with `proc_pid_rusage`. In the guest, a shell in the container that runs the guest's workloads
-filled 450 MiB of `/dev/shm` with random data and deleted it. The driver then set the balloon's
-target to 400 MiB, and back to 1,024 MiB.
+process, called the guest process from here on. The helper read its own figures and the guest
+process's figures with `proc_pid_rusage`. In the guest, a shell in the user's container, where the
+guest agent runs commands with the guest's memory limit, filled 450 MiB of `/dev/shm` with random
+data and deleted it. The driver then set the balloon's target to 400 MiB, and back to 1,024 MiB.
 
 | Step                     | Helper footprint | Guest process footprint | Guest process resident |
 | ------------------------ | ---------------- | ----------------------- | ---------------------- |
@@ -117,7 +123,7 @@ target to 400 MiB, and back to 1,024 MiB.
 The guest process holds the guest's memory and runs its vCPUs: its CPU time rose from 0.57 s to 1.35
 s over these steps, and the helper's stayed at 0.04 s.
 
-Neither of the guest process's figures tracks the guest's memory:
+The guest process's two figures each miss part of the guest's memory:
 
 - `phys_footprint` rose as the guest touched memory and didn't fall in one balloon cycle. It read at
   or above the guest's use at every step. Right after the 4 GiB restore in check 4, it read 4,152
@@ -132,8 +138,9 @@ new one.
 
 ## Check 6: NIC swap
 
-The check asks whether a running VM's NIC can switch to a new socketpair, which `imp-net` needs when
-it restarts. It can.
+The check asks whether a running VM's NIC can switch to a new socketpair, which
+[`imp-net`](../../macos/imp-net.md), impd's forwarder of guest traffic, needs when it restarts. It
+can.
 
 The helper made a new socketpair and set the running VM's `VZNetworkDevice.attachment` to a new
 file-handle attachment on it, on the VM's dispatch queue. The guest pinged the gateway through the
@@ -150,8 +157,9 @@ The check asks how long a guest's RAM stays in use after its helper exits. Under
 In one run, with the guest holding about 780 MiB, the driver killed the helper with `kill -9`, and
 polled the guest process and the host's free pages every 70 ms. The guest process had exited by the
 first poll, 7 ms after the kill. The host's free memory had risen by about 820 MiB by the second
-poll, at 76 ms. The [vz runner](../../macos/vz-runner.md#lifetime) design keeps admission's charge
-until the guest process exits, so one run is enough to set that rule.
+poll, at 76 ms. The [vz runner](../../macos/vz-runner.md#lifetime) design ties admission, the step
+in which impd reserves RAM for an imp, to the guest process's exit, not to a fixed delay, so the
+timing sets no rule.
 
 ## Check 8: zero pages in a save file
 
@@ -185,34 +193,35 @@ entitlement.
 
 ## What changes in the designs
 
-This branch makes each of these changes in the design named:
+The designs hold these rules from the spike:
 
-- [vz runner](../../macos/vz-runner.md): admission, the step in which impd reserves RAM for an imp
-  before it starts, stops counting a VM's memory once its guest process exits. The helper gets a
-  call for the NIC swap. A memory file restores only on the Mac that wrote it, so a move between
-  Macs boots fresh.
+- [vz runner](../../macos/vz-runner.md): admission stops counting a VM's memory once its guest
+  process exits. The helper has a call for the NIC swap. A save file restores only on the Mac that
+  wrote it, so a move between Macs boots the guest fresh.
 - [Host resources](../../macos/host-resources.md): the macOS readers return the guest process's
-  `phys_footprint` until a figure that falls with the balloon is found.
+  `phys_footprint`, which read at or above the guest's use at every step the spike measured, until a
+  figure that falls with the balloon and still counts swapped pages is found. The resident size
+  under-reports while the host swaps.
 - [imp-net](../../macos/imp-net.md): after an `imp-net` restart, impd gives each running VM a new
   socketpair, and restarts no VM.
 - [APFS storage](../../macos/apfs-storage.md): impd never punches holes in a save file.
-- [vm runtime](../../vm-runtime.md): `VmRuntime.forks`, the call that makes a memory copy of a
-  running VM, stays `null` on `vz` until a restore onto a disk at another path works and the vm
-  runtime's settling test passes.
+- [vm runtime](../../vm-runtime.md): `VmRuntime.forks`, the call that saves a running VM's memory
+  and restores it into a new VM, stays `null` on `vz` until a restore onto a disk at another path
+  works and the vm runtime's settling test passes.
 
 ## Untested
 
 - **A restore with another MAC.** impd gives every guest the same inside address and MAC, as the
-  [guest network](../../guest-network.md) design says, so a wake keeps the MAC, and nothing needs
-  this restore yet.
+  [guest network](../../guest-network.md) design says, so a wake, the restore of a sleeping imp,
+  keeps the MAC, and nothing needs this restore yet.
 - **A restore onto a disk file at another path.** A fork gives the guest a cloned disk at a new
   path, and then restores the save. Before building forks, run a restore whose `config` holds a
   clone of the disk at a new path.
 - **A restore with another machine identifier.** Apple documents that it fails. The spike always
   reused the saved identifier.
 - **A restore after a macOS update.** Apple's header says a restore can fail after an update. Until
-  a run shows a restore across macOS builds, the `vz` backend treats a different build in a memory
-  artifact's `MemoryIdentity.hostBuild`, from the [vm runtime](../../vm-runtime.md) design, as
-  incompatible, and the wake boots fresh.
+  a run shows a restore across macOS builds, the `vz` backend boots the imp fresh when the macOS
+  build differs from the one stored with the save file. The [vm runtime](../../vm-runtime.md) design
+  stores it in `MemoryIdentity.hostBuild`.
 - **Times on an idle host.** Every run shared the host with other apps, and the largest run hit
   swap. Rerun check 4 with at least 8 GiB free before setting a wake-time target.
