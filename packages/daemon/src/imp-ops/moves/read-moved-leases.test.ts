@@ -17,6 +17,7 @@ import {
 import { makeStubOlderMoveTarget } from '../../test-utils/imp-ops/make-stub-older-move-target';
 import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
 import { buildStubStorageFaults } from '../../test-utils/vm/build-stub-storage-faults';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { createIdleLoop } from '../idle/idle-loop';
@@ -862,6 +863,7 @@ test("it leaves a warm-moved leased imp awake through the target's idle loop", a
     db: ctx.target.db,
     imps: ctx.target.imps,
     now: ctx.target.now,
+    host: buildStubHostResources(),
   });
 
   await idle.runCheck();
@@ -890,6 +892,7 @@ test("it sleeps a warm-moved imp with no lease through the target's idle loop", 
     db: ctx.target.db,
     imps: ctx.target.imps,
     now: ctx.target.now,
+    host: buildStubHostResources(),
   });
 
   await idle.runCheck();

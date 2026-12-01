@@ -104,6 +104,7 @@
           "daemon-vm-sleep": ["packages/daemon/src/vm/sleep/**"],
           "daemon-vm-vmm": ["packages/daemon/src/vm/vmm/**"],
           "daemon-vm-memory": ["packages/daemon/src/vm/memory/**"],
+          "daemon-vm-host": ["packages/daemon/src/vm/host/**"],
           "daemon-vm-watchdog": ["packages/daemon/src/vm/watchdog/**"],
           "daemon-vm-templates": ["packages/daemon/src/vm/templates/**"],
           // the broker's folders from the bottom up, with broker-service.ts above them all
@@ -270,7 +271,7 @@
             ],
             "to": ["daemon-vm"],
             "allow": ["daemon-vm-config"],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, watchdog, templates"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, host, watchdog, templates"
           },
           {
             "name": "daemon-vm-folder-files",
@@ -282,7 +283,7 @@
             ],
             "to": ["daemon-vm"],
             "allow": ["daemon-vm-config", "daemon-vm-files"],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, watchdog, templates"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, host, watchdog, templates"
           },
           {
             "name": "daemon-vm-folder-imps-contract",
@@ -294,7 +295,7 @@
             ],
             "to": ["daemon-vm"],
             "allow": ["daemon-vm-config", "daemon-vm-files", "daemon-vm-imps-contract"],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, watchdog, templates"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, host, watchdog, templates"
           },
           {
             "name": "daemon-vm-folder-storage",
@@ -311,7 +312,7 @@
               "daemon-vm-imps-contract",
               "daemon-vm-storage"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, watchdog, templates"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, host, watchdog, templates"
           },
           {
             "name": "daemon-vm-folder-agent-client",
@@ -329,7 +330,7 @@
               "daemon-vm-storage",
               "daemon-vm-agent-client"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, watchdog, templates"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, host, watchdog, templates"
           },
           {
             "name": "daemon-vm-folder-guest-channels",
@@ -348,7 +349,7 @@
               "daemon-vm-agent-client",
               "daemon-vm-guest-channels"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, watchdog, templates"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, host, watchdog, templates"
           },
           {
             "name": "daemon-vm-folder-sleep",
@@ -368,7 +369,7 @@
               "daemon-vm-guest-channels",
               "daemon-vm-sleep"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, watchdog, templates"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, host, watchdog, templates"
           },
           {
             "name": "daemon-vm-folder-vmm",
@@ -389,7 +390,7 @@
               "daemon-vm-sleep",
               "daemon-vm-vmm"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, watchdog, templates"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, host, watchdog, templates"
           },
           {
             "name": "daemon-vm-folder-memory",
@@ -411,7 +412,30 @@
               "daemon-vm-vmm",
               "daemon-vm-memory"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, watchdog, templates"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, host, watchdog, templates"
+          },
+          {
+            "name": "daemon-vm-folder-host",
+            "from": ["daemon-vm-host"],
+            "ignore": [
+              "**/*.{test,e2e}.{ts,tsx}",
+              "**/{test-utils,smoke,mocks}/**",
+              "**/test-setup.ts"
+            ],
+            "to": ["daemon-vm"],
+            "allow": [
+              "daemon-vm-config",
+              "daemon-vm-files",
+              "daemon-vm-imps-contract",
+              "daemon-vm-storage",
+              "daemon-vm-agent-client",
+              "daemon-vm-guest-channels",
+              "daemon-vm-sleep",
+              "daemon-vm-vmm",
+              "daemon-vm-memory",
+              "daemon-vm-host"
+            ],
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, host, watchdog, templates"
           },
           {
             "name": "daemon-vm-folder-watchdog",
@@ -432,9 +456,10 @@
               "daemon-vm-sleep",
               "daemon-vm-vmm",
               "daemon-vm-memory",
+              "daemon-vm-host",
               "daemon-vm-watchdog"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, watchdog, templates"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, host, watchdog, templates"
           },
           {
             "name": "daemon-vm-folder-templates",
@@ -455,10 +480,11 @@
               "daemon-vm-sleep",
               "daemon-vm-vmm",
               "daemon-vm-memory",
+              "daemon-vm-host",
               "daemon-vm-watchdog",
               "daemon-vm-templates"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, watchdog, templates"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, host, watchdog, templates"
           },
           {
             "name": "daemon-broker-folder-identity",
@@ -558,6 +584,7 @@
               "daemon-vm-sleep",
               "daemon-vm-vmm",
               "daemon-vm-memory",
+              "daemon-vm-host",
               "daemon-vm-watchdog",
               "daemon-vm-templates"
             ],

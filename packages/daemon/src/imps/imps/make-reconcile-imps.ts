@@ -9,6 +9,7 @@ import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { probeJailedFirecracker } from '../../vm/vmm/start-firecracker';
 import { checkAdoptedMergeFlag } from './check-merge-flag';
 import { createVmReconciler } from './create-vm-reconciler';
+import { findImpHandle } from './find-imp-handle';
 import type { ImpClock, ImpGuest, ImpHost, ImpMemory, ImpVms } from './imp-context';
 import type { ImpLock, LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
@@ -36,7 +37,7 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
       () => imp.maxMemoryMib - imp.memoryMib,
     );
 
-    context.memoryLimit.setGuestMib(imp.id, imp.memoryMib + pluggedMib);
+    context.host.memoryLimit?.setGuestMib(imp.id, imp.memoryMib + pluggedMib);
   };
 
   return async () => {
@@ -114,9 +115,12 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
 
                 context.cgroups.adopt(imp.id, imp.pid, imp.cpu, imp.memoryMib);
 
-                startCounting(context, imp, imp.pid);
+                const handle = findImpHandle(imp);
 
-                await checkAdoptedMergeFlag(context, imp, imp.pid);
+                if (handle !== null) {
+                  await startCounting(context, imp, handle);
+                  await checkAdoptedMergeFlag(context, imp, handle);
+                }
               }
 
               if (ready) {

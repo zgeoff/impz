@@ -113,7 +113,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     }
 
     // The load restores what the guest held plugged, so the host limit allows it first.
-    context.memoryLimit.setGuestMib(imp.id, imp.memoryMib + (meta.pluggedMib ?? 0));
+    context.host.memoryLimit?.setGuestMib(imp.id, imp.memoryMib + (meta.pluggedMib ?? 0));
 
     if (meta.pluggedMib !== undefined) {
       context.pluggedSizes.write(imp.id, meta.pluggedMib);
@@ -159,9 +159,8 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
       writeHostPagesIdentity(imp, paths);
     }
 
-    startCounting(context, imp, woken.pid);
-
-    await checkMergeFlag(context, imp, woken.pid);
+    await startCounting(context, imp, woken.handle);
+    await checkMergeFlag(context, imp, woken.handle);
     await updateImpActivity(context.db, imp.id, new Date());
 
     if (woken.bootId !== undefined) {

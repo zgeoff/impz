@@ -1,13 +1,13 @@
+import type { HugePageReaders } from '../../vm/host/host-resources';
 import type { AdmissionRequest } from '../../vm/imps-contract/ram-admission';
 import { buildHugePoolError } from '../../vm/imps-contract/ram-budget-error';
+import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import type { PriorityRam } from '../../vm/vm-config';
-import type { HugePagePool } from '../../vm/vmm/read-huge-page-pool';
 import { buildHugePoolAdmission } from './build-huge-pool-admission';
 
 interface PoolGuest {
   readonly id: string;
-  readonly pid: number;
-  readonly apiSocket: string;
+  readonly handle: VmHandle;
   readonly hugePagesMib: number;
 }
 
@@ -20,8 +20,7 @@ interface PoolRefusal {
 
 interface CheckHugePoolDeps {
   readonly listAwake: () => Promise<readonly PoolGuest[]>;
-  readonly readHugePool?: () => HugePagePool | null;
-  readonly readHugetlbMib?: (pid: number, apiSocket: string) => Promise<number | null>;
+  readonly hugePages: HugePageReaders | null;
 
   // admitted guests on 2 MiB pages that are not awake yet, by imp
   readonly pendingHugePages: Map<string, number>;
@@ -45,13 +44,13 @@ export function makeCheckHugePool(
     const onPages = awake.filter((imp) => imp.hugePagesMib > 0);
 
     const held = await Promise.all(
-      onPages.map((imp) => deps.readHugetlbMib?.(imp.pid, imp.apiSocket) ?? Promise.resolve(0)),
+      onPages.map((imp) => deps.hugePages?.readHugetlbMib(imp.handle) ?? Promise.resolve(0)),
     );
 
     // Guests fault pages in while the reads above run. Read after them, a fault
     // shows in the pool and the guest's count alike, or only in the pool: never
     // as free pool that the guest's count also leaves out.
-    const pool = deps.readHugePool?.() ?? null;
+    const pool = deps.hugePages?.readPool() ?? null;
 
     const poolAdmission = buildHugePoolAdmission({
       pool,

@@ -177,7 +177,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     });
 
     const setupStarted = performance.now();
-    const loadBefore = context.readHostLoad();
+    const loadBefore = context.host.hostLoad?.read() ?? null;
 
     try {
       // A memory snapshot loads only with the disk it was taken with. It goes
@@ -194,8 +194,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
 
       // The cgroup keeps a plugged size from before a sleep, which a fresh
       // guest that holds nothing plugged must not inherit.
-      context.memoryLimit.setGuestMib(imp.id, imp.memoryMib);
-
+      context.host.memoryLimit?.setGuestMib(imp.id, imp.memoryMib);
       const cgroup = setupVmCgroup(imp);
 
       const vm = await startColdVm(context, {
@@ -209,9 +208,8 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
         diskReady,
       });
 
-      startCounting(context, imp, vm.pid);
-
-      await checkMergeFlag(context, imp, vm.pid);
+      await startCounting(context, imp, vm.handle);
+      await checkMergeFlag(context, imp, vm.handle);
 
       writeIdentity(imp, paths, {
         ...context.identity,

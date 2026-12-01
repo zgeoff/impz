@@ -1,4 +1,5 @@
 import { faker } from '@faker-js/faker';
+import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import type { ElasticImp } from '../../vm/memory/memory-controller';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 
@@ -9,7 +10,9 @@ export function buildMockElasticImp(overrides: Partial<ElasticImp> = {}): Elasti
   return {
     id,
     name: faker.word.noun(),
-    pid: faker.number.int({ min: 2, max: 4_194_304 }),
+    handle: buildFirecrackerHandle(
+      `v_${faker.string.hexadecimal({ length: 32, casing: 'lower', prefix: '' })}`,
+    ),
     memoryMib,
     maxMemoryMib: memoryMib * 2,
     paths: buildImpPaths('/data', id),

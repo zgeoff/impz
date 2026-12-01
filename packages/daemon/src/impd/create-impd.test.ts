@@ -29,24 +29,18 @@ import { startBuilderImpd } from '../test-utils/imps/start-builder-impd';
 import { buildQueryGate } from '../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
+import { buildStubHostResources } from '../test-utils/vm/build-stub-host-resources';
 import { buildSystemDrivePath, buildSystemDrivesDir } from '../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../vm/storage/create-xfs-backend';
 import type { CpuCgroups } from '../vm/vmm/cpu-cgroups';
-import type { KsmHostStats } from '../vm/vmm/read-ksm-host-stats';
 import { createImpd } from './create-impd';
 import type { ImpdBoundaries } from './impd-deps';
 
 interface SetupOptions {
   readonly cgroups?: CpuCgroups;
-  readonly readKsmHostStats?: () => KsmHostStats | null;
   readonly boundaries?: Pick<
     ImpdBoundaries,
-    | 'keepaliveMs'
-    | 'keepaliveRepeat'
-    | 'readProcStatus'
-    | 'readCpuInfo'
-    | 'hostKernelRelease'
-    | 'images'
+    'keepaliveMs' | 'keepaliveRepeat' | 'readProcStatus' | 'host' | 'images'
   >;
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
 }
@@ -135,8 +129,10 @@ test('it warns at start that an image with a file capability fails without CAP_S
 test("it reports the host's kernel and CPU from the readers it was given", async () => {
   const ctx = await setupTest({
     boundaries: {
-      hostKernelRelease: '6.12.9-arm64',
-      readCpuInfo: () => 'model name\t: Ampere Altra\nflags\t\t: fp asimd hypervisor\n',
+      host: {
+        readKernel: () => '6.12.9-arm64',
+        readCpuInfo: () => 'model name\t: Ampere Altra\nflags\t\t: fp asimd hypervisor\n',
+      },
     },
   });
 
@@ -163,7 +159,15 @@ test('it says at start that ksmd does not run when IMP_KSM is on', async () => {
   updateEnv('IMP_KSM', '1');
 
   const ctx = await setupTest({
-    readKsmHostStats: () => ({ running: false, sharedMib: 0, profitMib: 0, zeroMib: 0 }),
+    boundaries: {
+      host: {
+        ksm: {
+          readProfitMib: () => Promise.resolve(0),
+          checkGuestMerge: () => Promise.resolve(null),
+          readHostStats: () => ({ running: false, sharedMib: 0, profitMib: 0, zeroMib: 0 }),
+        },
+      },
+    },
   });
 
   expect(ctx.logs).toContain(
@@ -501,12 +505,20 @@ test('it closes the database it opened itself when it stops', async () => {
       readConnected6: () => Promise.resolve([]),
       readUplinks: () => Promise.resolve({ ipv4: ['eth0'], ipv6: [] }),
     },
-    imps: {
-      readRamMib: (pid) => (vmm.alive.has(pid) ? 300 : null),
-      readRssMib: (pid) => (vmm.alive.has(pid) ? 340 : null),
-      growFilesystem: () => Promise.resolve(false),
-      hostCpus: 8,
-    },
+    host: buildStubHostResources({
+      readVmRam: (handle) => {
+        const ram = vmm.findPid(handle.vmId) === null ? null : { ramMib: 300, hugetlbMib: 0 };
+
+        return Promise.resolve(ram);
+      },
+      readVmMemory: (handle) => {
+        const isAlive = vmm.findPid(handle.vmId) !== null;
+        const memory = isAlive ? { ramMib: 300, rssMib: 340 } : { ramMib: null, rssMib: null };
+
+        return Promise.resolve(memory);
+      },
+    }),
+    imps: { growFilesystem: () => Promise.resolve(false) },
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
     tickerTimer: buildStubTickerTimer().timer,
     proxyPorts: { proxy: 0, slot: () => 0 },
@@ -604,12 +616,20 @@ test('it sets a lease end from the wall clock when no clock is given', async () 
       readConnected6: () => Promise.resolve([]),
       readUplinks: () => Promise.resolve({ ipv4: ['eth0'], ipv6: [] }),
     },
-    imps: {
-      readRamMib: (pid) => (vmm.alive.has(pid) ? 300 : null),
-      readRssMib: (pid) => (vmm.alive.has(pid) ? 340 : null),
-      growFilesystem: () => Promise.resolve(false),
-      hostCpus: 8,
-    },
+    host: buildStubHostResources({
+      readVmRam: (handle) => {
+        const ram = vmm.findPid(handle.vmId) === null ? null : { ramMib: 300, hugetlbMib: 0 };
+
+        return Promise.resolve(ram);
+      },
+      readVmMemory: (handle) => {
+        const isAlive = vmm.findPid(handle.vmId) !== null;
+        const memory = isAlive ? { ramMib: 300, rssMib: 340 } : { ramMib: null, rssMib: null };
+
+        return Promise.resolve(memory);
+      },
+    }),
+    imps: { growFilesystem: () => Promise.resolve(false) },
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
     tickerTimer: buildStubTickerTimer().timer,
     proxyPorts: { proxy: 0, slot: () => 0 },
@@ -739,12 +759,20 @@ test('it answers /health without a token, not ready before the default image is 
       readConnected6: () => Promise.resolve([]),
       readUplinks: () => Promise.resolve({ ipv4: ['eth0'], ipv6: [] }),
     },
-    imps: {
-      readRamMib: (pid) => (vmm.alive.has(pid) ? 300 : null),
-      readRssMib: (pid) => (vmm.alive.has(pid) ? 340 : null),
-      growFilesystem: () => Promise.resolve(false),
-      hostCpus: 8,
-    },
+    host: buildStubHostResources({
+      readVmRam: (handle) => {
+        const ram = vmm.findPid(handle.vmId) === null ? null : { ramMib: 300, hugetlbMib: 0 };
+
+        return Promise.resolve(ram);
+      },
+      readVmMemory: (handle) => {
+        const isAlive = vmm.findPid(handle.vmId) !== null;
+        const memory = isAlive ? { ramMib: 300, rssMib: 340 } : { ramMib: null, rssMib: null };
+
+        return Promise.resolve(memory);
+      },
+    }),
+    imps: { growFilesystem: () => Promise.resolve(false) },
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
     tickerTimer: buildStubTickerTimer().timer,
     proxyPorts: { proxy: 0, slot: () => 0 },

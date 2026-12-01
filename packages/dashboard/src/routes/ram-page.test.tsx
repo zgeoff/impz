@@ -13,7 +13,17 @@ test('it lists imps by the RAM they own, largest first', async () => {
   const ramByPid = new Map<number, number>();
 
   const dashboardImpd = await startDashboardImpd(stack, {
-    boundaries: { imps: { readRamMib: (pid) => ramByPid.get(pid) ?? null } },
+    boundaries: {
+      host: {
+        readVmRam: (handle) => {
+          const pid = harness.fake.findPid(handle.vmId);
+          const ramMib = pid === null ? null : (ramByPid.get(pid) ?? null);
+          const ram = ramMib === null ? null : { ramMib, hugetlbMib: 0 };
+
+          return Promise.resolve(ram);
+        },
+      },
+    },
   });
 
   const harness = dashboardImpd.harness;

@@ -23,6 +23,8 @@ import type { ImpDatabase } from '@impz/daemon/host/platform/db/open-database';
 import { getImpdLogger } from '@impz/daemon/host/platform/process/get-impd-logger';
 import { readHostLoad } from '@impz/daemon/host/platform/process/read-host-load';
 import { readText } from '@impz/daemon/host/platform/process/read-text';
+import type { HostResources } from '@impz/daemon/host/vm/host/host-resources';
+import type { VmHandle } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import type { HostIdentity } from '@impz/daemon/host/vm/sleep/vm-identity';
 import {
   buildSystemDrivePath,
@@ -34,6 +36,7 @@ import type { StorageBackend } from '@impz/daemon/host/vm/storage/storage-backen
 import { createCpuCgroups } from '@impz/daemon/host/vm/vmm/cpu-cgroups';
 import type { CpuCgroups } from '@impz/daemon/host/vm/vmm/cpu-cgroups';
 import type { Jails } from '@impz/daemon/host/vm/vmm/create-jails';
+import type { HugePagePool } from '@impz/daemon/host/vm/vmm/read-huge-page-pool';
 import type { KsmHostStats } from '@impz/daemon/host/vm/vmm/read-ksm-host-stats';
 import { readThreadIds } from '@impz/daemon/host/vm/vmm/read-vm-memory';
 import type { VmRunner } from '@impz/daemon/host/vm/vmm/vm-runner';
@@ -95,6 +98,7 @@ export interface TestImpdOptions {
   readonly checkGuestMerge?: (pid: number) => Promise<boolean | null>;
   readonly readKsmProfitMib?: (pid: number) => Promise<number | null>;
   readonly readKsmHostStats?: () => KsmHostStats | null;
+  readonly readHugePagePool?: () => HugePagePool | null;
   readonly jails?: Jails;
   readonly rootToken?: string;
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
@@ -246,6 +250,102 @@ export async function startTestImpd(
   const cgroups = options.cgroups ?? createCpuCgroups({ root: '/nonexistent' });
   const extra = options.boundaries ?? {};
   const procRoot = options.procRoot;
+  const findPid = (handle: VmHandle): number | null => fake.findPid(handle.vmId);
+
+  const isAlive = (handle: VmHandle): boolean => {
+    const pid = findPid(handle);
+
+    return pid !== null && fake.alive.has(pid);
+  };
+
+  const readProfitMib = async (handle: VmHandle): Promise<number> => {
+    const pid = findPid(handle);
+    const profitMib = pid === null ? null : await options.readKsmProfitMib?.(pid);
+
+    return profitMib ?? 0;
+  };
+
+  // the fake VMs hold fixed memory; a test replaces any reading through its boundaries
+  const buildHost = (): Partial<HostResources> => ({
+    readVmRam: (handle) => {
+      const ram = isAlive(handle) ? { ramMib: FAKE_VM_RAM_MIB, hugetlbMib: 0 } : null;
+
+      return Promise.resolve(ram);
+    },
+    readResidentRam: (handle) => {
+      const ram = isAlive(handle) ? { ramMib: FAKE_VM_RAM_MIB, hugetlbMib: 0 } : null;
+
+      return Promise.resolve(ram);
+    },
+    readUnsharedRamMib: (handle) => {
+      const pid = findPid(handle);
+      const unsharedMib = pid === null ? null : (options.readUnsharedRamMib?.(pid) ?? null);
+
+      return Promise.resolve(unsharedMib);
+    },
+    readVmMemory: (handle) => {
+      const memory = isAlive(handle)
+        ? { ramMib: FAKE_VM_RAM_MIB, rssMib: FAKE_VM_RSS_MIB }
+        : { ramMib: null, rssMib: null };
+
+      return Promise.resolve(memory);
+    },
+    readCpuTicks: () => Promise.resolve(null),
+    readHeadroomMib: async (handles) => {
+      const percent = config.ksm?.headroomPercent ?? null;
+
+      if (percent === null) {
+        return 0;
+      }
+
+      const profits = await Promise.all(handles.map((handle) => readProfitMib(handle)));
+
+      const profitMib = profits.reduce((sum, mib) => sum + mib, 0);
+
+      return Math.ceil((Math.max(profitMib, 0) * percent) / 100);
+    },
+    readKernel: () => KSM_KERNEL,
+    hostCpus: options.hostCpus ?? 8,
+    memoryLimit: {
+      setGuestMib: (impId, guestMib) => {
+        memoryLimits.push({ impId, guestMib });
+        options.cgroups?.setGuestMib(impId, guestMib);
+      },
+    },
+    hostLoad: {
+      read: () =>
+        readHostLoad({
+          procRoot: procRoot ?? '/proc',
+          readFile: readText,
+          logger: getImpdLogger('imps'),
+        }),
+    },
+    threads: {
+      readThreadIds: (handle) => {
+        const pid = findPid(handle);
+
+        const ids =
+          pid === null || procRoot === undefined ? [] : (readThreadIds(pid, procRoot) ?? []);
+
+        return Promise.resolve(ids);
+      },
+    },
+    hugePages: {
+      readPool: options.readHugePagePool ?? (() => null),
+      readHugetlbMib: () => Promise.resolve(0),
+    },
+    ksm: {
+      readProfitMib,
+      readHostStats: options.readKsmHostStats ?? (() => IDLE_KSM),
+      checkGuestMerge: (handle) => {
+        const pid = findPid(handle);
+
+        return pid === null || options.checkGuestMerge === undefined
+          ? Promise.resolve(null)
+          : options.checkGuestMerge(pid);
+      },
+    },
+  });
 
   const buildBoundaries = (
     identity: HostIdentity,
@@ -281,8 +381,7 @@ export async function startTestImpd(
               removeJail: (paths: ImpPaths) => jails.remove(paths.impId),
             },
       freezer: extra.freezer ?? NO_FREEZER,
-      hostKernelRelease: extra.hostKernelRelease ?? KSM_KERNEL,
-      readKsmHostStats: options.readKsmHostStats ?? (() => IDLE_KSM),
+      host: { ...buildHost(), ...extra.host },
       tickerTimer: tickers.timer,
       reconcilerTimer: reconcilerTimers.schedule,
       proxyPorts: extra.proxyPorts ?? { proxy: 0, slot: () => 0 },
@@ -353,42 +452,14 @@ export async function startTestImpd(
         ...extra.reach,
       },
       imps: {
-        readRamMib: (pid) => (fake.alive.has(pid) ? FAKE_VM_RAM_MIB : null),
-        readRssMib: (pid) => (fake.alive.has(pid) ? FAKE_VM_RSS_MIB : null),
-        readHugePagePool: () => null,
         probeUffdDevice: () => true,
         probeTransparentHugePages: () => true,
-        readHugetlbMib: (pid) => {
-          const hugetlbMib = fake.alive.has(pid) ? 0 : null;
-
-          return Promise.resolve(hugetlbMib);
-        },
         growFilesystem: (disk) => {
           filesystemGrows.push(disk);
 
           return options.growFilesystem?.(disk) ?? Promise.resolve(true);
         },
-        memoryLimit: {
-          setGuestMib: (impId, guestMib) => {
-            memoryLimits.push({ impId, guestMib });
-            options.cgroups?.setGuestMib(impId, guestMib);
-          },
-        },
-        hostCpus: options.hostCpus ?? 8,
         kernelOops,
-        readThreadIds: (pid) =>
-          options.procRoot === undefined ? null : readThreadIds(pid, options.procRoot),
-        ...(procRoot !== undefined && {
-          readHostLoad: () =>
-            readHostLoad({ procRoot, readFile: readText, logger: getImpdLogger('imps') }),
-        }),
-        ...(options.readUnsharedRamMib !== undefined && {
-          readUnsharedRamMib: options.readUnsharedRamMib,
-        }),
-        ...(options.checkGuestMerge !== undefined && { checkGuestMerge: options.checkGuestMerge }),
-        ...(options.readKsmProfitMib !== undefined && {
-          readKsmProfitMib: options.readKsmProfitMib,
-        }),
         ...(options.frozenClockMs !== undefined && {
           sleepTiming: {
             now: readClock,

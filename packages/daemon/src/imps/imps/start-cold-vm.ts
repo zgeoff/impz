@@ -27,7 +27,7 @@ interface ColdVmStart {
   readonly hugePages: HugePages;
 
   readonly hostSteps: Readonly<Record<string, number>>;
-  readonly loadBefore: HostLoad;
+  readonly loadBefore: HostLoad | null;
   readonly diskReady: Promise<unknown>;
 }
 
@@ -108,7 +108,7 @@ export async function startColdVm(
           vmId: vm.handle.vmId,
           timings: formatTimings({ ...hostSteps, ...vm.timings }),
           guestSteps: formatGuestSteps(vm.guestSteps),
-          hostStall: formatHostStall(start.loadBefore, context.readHostLoad()),
+          hostStall: formatHostStall(start.loadBefore, context.host.hostLoad?.read() ?? null),
         });
 
       return vm;
@@ -157,7 +157,7 @@ export async function startColdVm(
       vmId: vm.handle.vmId,
       timings: formatTimings({ ...hostSteps, ...vm.timings }),
       guestSteps: formatGuestSteps(vm.guestSteps),
-      hostStall: formatHostStall(start.loadBefore, context.readHostLoad()),
+      hostStall: formatHostStall(start.loadBefore, context.host.hostLoad?.read() ?? null),
     });
 
   return vm;

@@ -4,7 +4,6 @@ import packageJson from '../../package.json' with { type: 'json' };
 import { countBootStatuses } from '../imps/imps/boot-status';
 import type { RecordsStatus } from '../network/https/https-service';
 import type { ImpRecord } from '../platform/db/list-imps';
-import { readKsmHostStats } from '../vm/vmm/read-ksm-host-stats';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import type { SurfaceConfig } from './surface-config';
@@ -108,7 +107,7 @@ function readKsmInfo(
   running: readonly ImpRecord[],
   headroomMib: number,
 ): SystemInfo['ksm'] {
-  const stats = deps.config.ksm === null ? null : (deps.readKsmHostStats ?? readKsmHostStats)();
+  const stats = deps.config.ksm === null ? null : (deps.readKsmHostStats?.() ?? null);
 
   if (stats === null) {
     return null;

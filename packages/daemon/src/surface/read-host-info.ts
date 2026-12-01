@@ -1,12 +1,10 @@
 import type { SystemInfo } from '@impz/api';
+import type { HostResources } from '../vm/host/host-resources';
 import { UNKNOWN_CPU, parseCpuInfo } from '../vm/sleep/cpu-identity';
-import type { HugePagePool } from '../vm/vmm/read-huge-page-pool';
 
 export interface HostInfoSources {
   readonly isHugePages: boolean;
-  readonly readKernel: () => string;
-  readonly readCpuInfo: () => string;
-  readonly readHugePagePool: () => HugePagePool | null;
+  readonly host: Pick<HostResources, 'readKernel' | 'readCpuInfo' | 'hugePages'>;
   readonly readBootTemplateCount: (() => number) | null;
 }
 
@@ -14,18 +12,18 @@ export function readHostInfo(sources: Readonly<HostInfoSources>): NonNullable<Sy
   const cpuInfo = readCpuInfoIfPresent(sources);
 
   return {
-    kernel: sources.readKernel(),
+    kernel: sources.host.readKernel(),
     cpuModel: cpuInfo === null ? UNKNOWN_CPU : parseCpuInfo(cpuInfo).cpuModel,
     isNested: cpuInfo !== null && isNestedCpu(cpuInfo),
     hugePages: sources.isHugePages ? '2M' : 'off',
-    hugePool: sources.readHugePagePool(),
+    hugePool: sources.host.hugePages?.readPool() ?? null,
     bootTemplates: sources.readBootTemplateCount?.() ?? null,
   };
 }
 
 function readCpuInfoIfPresent(sources: Readonly<HostInfoSources>): string | null {
   try {
-    return sources.readCpuInfo();
+    return sources.host.readCpuInfo();
   } catch {
     return null;
   }
