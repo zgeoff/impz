@@ -2,10 +2,11 @@
 
 ## [7.16.0](https://github.com/zgeoff/impz/compare/v7.15.0...v7.16.0) (2026-12-01)
 
-
 ### Features
 
-* **imp-vz:** add the vz save and restore spike and its results ([#1207](https://github.com/zgeoff/impz/issues/1207)) ([75f4c28](https://github.com/zgeoff/impz/commit/75f4c28a5f6cea2fc67938ebe0be3f02cfb1d7a3))
+- **imp-vz:** add the vz save and restore spike and its results
+  ([#1207](https://github.com/zgeoff/impz/issues/1207))
+  ([75f4c28](https://github.com/zgeoff/impz/commit/75f4c28a5f6cea2fc67938ebe0be3f02cfb1d7a3))
 
 ## [7.15.0](https://github.com/zgeoff/impz/compare/v7.14.2...v7.15.0) (2026-12-01)
 
