@@ -1,3 +1,4 @@
+import { readWithoutIdleLimit } from '@impz/client';
 import { getErrorMessage } from '@impz/shared';
 import type { Logger } from '@logtape/logtape';
 import type { Server, WebSocketHandler } from 'bun';
@@ -300,7 +301,7 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
     }
 
     try {
-      const upstream = await fetch(`http://${target}`, {
+      const upstream = await readWithoutIdleLimit(`http://${target}`, {
         method: request.method,
         headers: upstreamHeaders,
         body: request.body,
@@ -308,10 +309,9 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
         decompress: false,
         keepalive: false,
 
-        // Bun's 360 s limit on a silent answer is lifted: an imp's long poll
-        // or a long API call ends when its client's own deadline does, since
-        // a client that goes away stops the upstream request too
-        timeout: false,
+        // no limit on a silent answer here: an imp's long poll or a long API
+        // call ends when its client's own deadline does, since a client that
+        // goes away stops the upstream request too
         signal: request.signal,
       });
 

@@ -1,3 +1,5 @@
+import { readWithoutIdleLimit } from './read-without-idle-limit';
+
 export type StartTimer = (fire: () => void, durationMs: number) => () => void;
 
 // These calls answer only when their work ends, which can be later than
@@ -61,7 +63,7 @@ export async function sendLongCall(
     const limited = new Request(request, { signal });
 
     const sent =
-      call.send === null ? fetch(limited, { ...init, signal, timeout: false }) : call.send(limited);
+      call.send === null ? readWithoutIdleLimit(limited, { ...init, signal }) : call.send(limited);
 
     return await Promise.race([sent, expired.promise]);
   } finally {

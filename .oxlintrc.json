@@ -782,6 +782,24 @@
       // the cli keeps every error that main.ts maps to an exit code in one module
       "files": ["packages/cli/src/cli/usage-error.ts"],
       "rules": { "max-classes-per-file": "off" }
+    },
+    {
+      // these calls may stay silent for longer than Bun's fetch allows, and only an end-to-end
+      // journey can show that the limit is lifted, so each goes through the one helper
+      "files": [
+        "packages/client/src/connection/send-long-call.ts",
+        "packages/daemon/src/platform/process/send-long-request.ts",
+        "packages/daemon/src/network/proxy/wake-proxy.ts"
+      ],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "fetch",
+            "message": "call readWithoutIdleLimit from @impz/client, which lifts Bun's limit on a silent answer"
+          }
+        ]
+      }
     }
   ],
   // .claude/** holds the agent hooks' start-up stub, which repo-sync delivers from

@@ -1,3 +1,4 @@
+import { readWithoutIdleLimit } from '@impz/client';
 import { startRealTimer } from './start-real-timer';
 import type { StartTimer } from './start-timer';
 
@@ -23,14 +24,12 @@ export interface LongRequestOptions {
   readonly send?: (request: Request) => Promise<Response>;
 }
 
-// Bun's fetch ends an answer that stays silent for 360 s unless the call
-// passes `timeout: false`.
 export async function sendLongRequest(
   url: string,
   init: LongRequestInit,
   options: Readonly<LongRequestOptions>,
 ): Promise<Response> {
-  const send = options.send ?? ((request: Request) => fetch(request, { timeout: false }));
+  const send = options.send ?? ((request: Request) => readWithoutIdleLimit(request));
   const deadline = options.deadline;
 
   if (deadline === null) {
