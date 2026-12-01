@@ -19,8 +19,8 @@ ARG DOCKER_APT_GPG_SHA256=1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb9
 ARG DEBIAN_FRONTEND=noninteractive
 
 # git stays: coding agents clone and commit, and it costs about 20 MB.
-# busybox-static (about 2 MB) lets an image built FROM this one serve HTTP
-# with `busybox httpd`, with no apt-get step.
+# With busybox-static (about 2 MB), you can serve HTTP from an image built FROM
+# this one, using `busybox httpd` and no apt-get step.
 # the pipe feeds echo into `sha256sum -c`, where only the check can fail
 # hadolint ignore=DL4006
 RUN apt-get update \

@@ -73,7 +73,7 @@ for tool in docker git curl; do
   in_image "$tool --version > /dev/null" || fail "$tool --version fails"
 done
 
-# busybox-static is a static binary with an httpd applet, for images built FROM this one
+# Images built FROM this base run `busybox httpd`, so check that the httpd applet exists
 in_image 'busybox --list | grep -qx httpd' || fail "busybox has no httpd applet"
 
 if ! agents=$(in_image 'find / -xdev -name "imp-agent*"'); then
