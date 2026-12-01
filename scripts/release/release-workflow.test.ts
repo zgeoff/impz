@@ -1,5 +1,6 @@
 // oxlint-disable-next-line zgeoff/test-beside-module -- it tests .github/workflows/release.yml, and bun test never searches .github/ for a test beside it
 import { expect, test } from 'bun:test';
+import { z } from 'zod';
 
 // actionlint ignores the queue key (.github/actionlint.yaml), and the shared workflow lint does not
 // read it, so this test is the one check on the lock that the move of `latest` relies on.
@@ -57,6 +58,71 @@ test('it builds and checks the base image on a runner of each architecture, then
         },
       },
       'base-index': { needs: ['assets', 'base'] },
+    },
+  });
+});
+
+// A step that runs `bun run --cwd .release-tools` resolves a relative path under .release-tools/,
+// while upload-artifact and download-artifact resolve it from the workspace.
+test('it passes a file or folder path to a release tools step from the workspace root', async () => {
+  const text = await Bun.file(
+    new URL('../../.github/workflows/release.yml', import.meta.url),
+  ).text();
+
+  const stepSchema = z.object({
+    run: z.string().optional(),
+    env: z.record(z.string(), z.string()).optional(),
+  });
+
+  const jobSchema = z.object({ steps: z.array(stepSchema).optional() });
+  const workflow = z.object({ jobs: z.record(z.string(), jobSchema) }).parse(Bun.YAML.parse(text));
+
+  const paths = Object.values(workflow.jobs)
+    .flatMap((job) => job.steps ?? [])
+    .filter((step) => step.run?.includes('--cwd .release-tools') === true)
+    .flatMap((step) =>
+      Object.entries(step.env ?? {})
+        .filter(([name]) => name.endsWith('_FILE') || name.endsWith('_DIR'))
+        .map(([, value]) => value),
+    );
+
+  expect(paths).not.toBeEmpty();
+  expect(paths).toSatisfyAll((path: string) => path.startsWith(`\${{ github.workspace }}/`));
+});
+
+test('it uploads the digest file each base leg writes, and joins the folder the index job downloads', async () => {
+  const text = await Bun.file(
+    new URL('../../.github/workflows/release.yml', import.meta.url),
+  ).text();
+
+  const workflow: unknown = Bun.YAML.parse(text);
+
+  const pushStep = expect.objectContaining({
+    name: 'Push image',
+    env: expect.objectContaining({
+      DIGEST_FILE: `\${{ github.workspace }}/base-digests/\${{ matrix.arch }}`,
+    }),
+  });
+
+  const uploadStep = expect.objectContaining({
+    name: 'Upload the digest',
+    with: expect.objectContaining({ path: `base-digests/\${{ matrix.arch }}` }),
+  });
+
+  const downloadStep = expect.objectContaining({
+    name: 'Download the digests',
+    with: expect.objectContaining({ path: 'base-digests' }),
+  });
+
+  const joinStep = expect.objectContaining({
+    name: 'Join the index',
+    env: expect.objectContaining({ DIGESTS_DIR: `\${{ github.workspace }}/base-digests` }),
+  });
+
+  expect(workflow).toMatchObject({
+    jobs: {
+      base: { steps: expect.arrayContaining([pushStep, uploadStep]) },
+      'base-index': { steps: expect.arrayContaining([downloadStep, joinStep]) },
     },
   });
 });
