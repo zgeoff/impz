@@ -56,14 +56,17 @@ test('it answers an on-host build that stays silent past Bun’s fetch idle limi
 
   const token = await readToken();
 
-  // The token goes in on stdin: a process's arguments are readable in /proc.
+  // The token goes in on stdin, and the child's environment drops IMP_TOKEN:
+  // a process's arguments and environment are readable in /proc.
+  const { IMP_TOKEN: _rootToken, ...childEnv } = process.env;
+
   const child = Bun.spawn(
     [
       process.execPath,
       Bun.resolveSync('@impz/e2e-harness/run-idle-limited-builds', import.meta.dir),
     ],
     {
-      env: { ...process.env, BUN_CONFIG_HTTP_IDLE_TIMEOUT: '1' },
+      env: { ...childEnv, BUN_CONFIG_HTTP_IDLE_TIMEOUT: '1' },
       stdin: new Blob([
         JSON.stringify({
           url: instance.apiUrl,
