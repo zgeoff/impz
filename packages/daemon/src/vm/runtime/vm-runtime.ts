@@ -9,7 +9,7 @@ import type { SnapshotPaths } from '../storage/build-imp-paths';
 
 // Facts about a hypervisor that no method sits behind. A feature with methods, such as hotplug, is
 // a null field of the runtime.
-export interface VmmTraits {
+interface VmmTraits {
   readonly vmm: Vmm;
   readonly hasDiffMemory: boolean;
   readonly hasHugePages: boolean;
@@ -45,7 +45,7 @@ export interface AdoptedVm {
   readonly finishWake: () => Promise<FinishedWake>;
 }
 
-export interface FinishedWake {
+interface FinishedWake {
   readonly agentVersion: string;
   readonly firecrackerVersion: string;
   readonly bootId?: string | undefined;
@@ -63,7 +63,7 @@ export interface VmPlacement {
   readonly jailUid: number | null;
 }
 
-export interface BootPlan extends VmPlacement {
+interface BootPlan extends VmPlacement {
   readonly arch: GuestArch;
   readonly kernelPath: string;
   readonly systemDrivePath: string;
@@ -77,7 +77,7 @@ export interface BootPlan extends VmPlacement {
   readonly isIdentityReset: boolean;
 }
 
-export interface WakePlan extends VmPlacement {
+interface WakePlan extends VmPlacement {
   readonly readOnlyFiles: readonly string[];
 
   // 2M restores through a page handler, None restores a 2 MiB snapshot on the host's pages, and a
@@ -85,11 +85,11 @@ export interface WakePlan extends VmPlacement {
   readonly hugePages?: HugePages;
 }
 
-export interface SleepPlan extends VmPlacement {
+interface SleepPlan extends VmPlacement {
   readonly target: SnapshotPaths;
 }
 
-export interface TemplateRestorePlan extends VmPlacement {
+interface TemplateRestorePlan extends VmPlacement {
   readonly vmstate: string;
   readonly memFile: string;
   readonly hugePages: HugePages;
@@ -99,7 +99,7 @@ export interface TemplateRestorePlan extends VmPlacement {
   readonly claim: Omit<Claim, 'unixMs' | 'diskBytes'>;
 }
 
-export interface VmTemplates {
+interface VmTemplates {
   readonly create: (plan: TemplateBuildPlan) => Promise<void>;
   readonly restore: (plan: TemplateRestorePlan) => Promise<RunningVm>;
 }
@@ -109,7 +109,7 @@ export interface MemoryHotplug {
   readonly requestPluggedMib: (handle: VmHandle, mib: number) => Promise<void>;
 }
 
-export interface StopOptions {
+interface StopOptions {
   readonly isGraceful: boolean;
 }
 

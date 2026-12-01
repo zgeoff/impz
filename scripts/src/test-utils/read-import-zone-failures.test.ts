@@ -6,7 +6,7 @@ import { readImportZoneFailures } from './read-import-zone-failures';
 
 // a checkout that holds the repo's lint config, one file in the backend, and the files a test adds
 function setupTest() {
-  const repoRoot = join(import.meta.dir, '..');
+  const repoRoot = join(import.meta.dir, '../../..');
   const checkout = mkdtempSync(join(tmpdir(), 'imp-import-zones-'));
 
   onTestFinished(() => {

@@ -17,7 +17,7 @@ import { buildImpPaths, buildImpsDir } from '../storage/build-imp-paths';
 import type { ImpPaths } from '../storage/build-imp-paths';
 import { readSocketImpId } from '../storage/read-imp-ids';
 import { createVmRuntime } from './create-vm-runtime';
-import type { ImpRow } from './create-vm-runtime';
+import type { VmRuntimeDeps } from './create-vm-runtime';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
 
 interface SetupOptions {
@@ -25,7 +25,7 @@ interface SetupOptions {
     findPaths: (impId: string) => ImpPaths,
     ownedByImpd: VmOwner,
   ) => Partial<VmRunner>;
-  readonly rows?: ReadonlyMap<string, ImpRow>;
+  readonly rows?: Awaited<ReturnType<VmRuntimeDeps['readImpRows']>>;
   readonly cgroups?: CpuCgroups;
 }
 

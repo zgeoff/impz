@@ -1,4 +1,4 @@
-export type { CpuCgroups, CpuStat, ImpCgroup } from '../backends/firecracker/cpu-cgroups';
+export type { CpuCgroups } from '../backends/firecracker/cpu-cgroups';
 export { createMemoryWarm } from '../backends/firecracker/create-memory-warm';
 export type { MemoryWarm } from '../backends/firecracker/create-memory-warm';
 export { TemplateRestoreError } from '../backends/firecracker/create-template-vm';

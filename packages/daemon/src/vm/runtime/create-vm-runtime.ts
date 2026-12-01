@@ -20,7 +20,7 @@ import type { AdoptedVm, VmPhase, VmPlacement, VmRuntime } from './vm-runtime';
 const STATE_WAIT_MS = 10_000;
 const STATE_RETRY_MS = 250;
 
-export interface ImpRow {
+interface ImpRow {
   readonly name: string;
   readonly jailUid: number | null;
 }
