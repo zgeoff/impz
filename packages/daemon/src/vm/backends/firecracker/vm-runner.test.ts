@@ -19,7 +19,7 @@ import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { deriveSlotAddress, parseSubnet } from '../../../host-net/net/derive-slot-address';
-import { stopPid } from '../../../platform/process/read-stat-fields';
+import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
 import { buildMockTemplateBuildPlan } from '../../../test-utils/vm/build-mock-template-build-plan';
 import { buildMockTemplateRestorePlan } from '../../../test-utils/vm/build-mock-template-restore-plan';
 import { buildStubJails } from '../../../test-utils/vm/build-stub-jails';
@@ -33,6 +33,7 @@ import { startStubFirecrackerApi } from '../../../test-utils/vm/start-stub-firec
 import { startStubParkedAgent } from '../../../test-utils/vm/start-stub-parked-agent';
 import { writeStubUffdStats } from '../../../test-utils/vm/write-stub-uffd-stats';
 import { sendPing } from '../../agent-client/send-agent-request';
+import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import { buildImpPaths, buildSnapshotPaths } from '../../storage/build-imp-paths';
 import { createGroupIndex } from './create-group-index';
 import { buildJailerCommand } from './create-jails';
@@ -792,6 +793,49 @@ test('#stopVm leaves the page handler running when it stops a stray', async () =
   expect(readHandlerState(paths)).toStrictEqual({ state: 'alive', pid: handlerPid });
 });
 
+test('#stopVm stops the page handler that only the group record names, and returns once it has exited', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+  const handler = createStubUffdHandler(ctx.directoryPath);
+
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(paths.memFile, '');
+
+  const vm = await startStubFirecracker({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
+
+  const handlerPid = await startUffdHandler({
+    handlerBin: handler.path,
+    paths,
+    memFile: paths.memFile,
+    jail: null,
+    cgroup: null,
+  });
+
+  onTestFinished(() => {
+    stopPid(handlerPid);
+  });
+
+  writeGroupRecord(paths, {
+    impId: 'vm',
+    vmId: 'v_one',
+    jailUid: null,
+    vmm: { pid: vm.pid, startTicks: readStartTicks(vm.pid) ?? 0 },
+    jailer: null,
+    pageHandler: { pid: handlerPid, startTicks: readStartTicks(handlerPid) ?? 0 },
+    apiSocket: paths.apiSocket,
+  });
+
+  rmSync(paths.uffdPidFile);
+
+  await createVmRunner(buildStubJails().jails, { readFile: readFileSync }).stopVm(
+    vm.pid,
+    paths,
+    false,
+  );
+
+  expect(probeProcessAlive(handlerPid, paths.uffdSocket)).toBeFalse();
+});
+
 test('#stopVm leaves the group record of the VM it stops for the caller to remove', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
@@ -1203,6 +1247,38 @@ test('#wakeVm stops the page handler of a 2M wake that fails', async () => {
   await waitFor(() => {
     expect(readHandlerState(paths).state).toBe('gone');
   });
+});
+
+test('#wakeVm names its group in the error when the jail cleanup of a failed wake finds a survivor', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(paths.memFile, '');
+
+  const argv = buildStubFirecrackerArgv({
+    apiSocket: paths.apiSocket,
+    logPath: ctx.logPath,
+    failures: ['PATCH /vm'],
+  });
+
+  const stub = buildStubJails({ argv });
+
+  stub.refuseRelease(new VmSurvivedError(777, 'jail vm: uid 900000 still runs processes'));
+
+  const error = await createVmRunner(stub.jails, { readFile: readFileSync })
+    .wakeVm({
+      firecrackerBin: 'firecracker',
+      paths,
+      cgroup: null,
+      jail: { uid: 900_000, gid: 900_000 },
+      readOnlyFiles: [],
+    })
+    .catch((error_: unknown) => error_);
+
+  expect(error).toBeInstanceOf(VmSurvivedError);
+  expect(error).toMatchObject({ pid: 777, vmId: readGroupRecord(paths)?.vmId });
+  expect(readGroupRecord(paths)?.vmId).toStartWith('v_');
 });
 
 test('#wakeVm returns the counts the page handler of a 2M wake made by the time the guest answers', async () => {

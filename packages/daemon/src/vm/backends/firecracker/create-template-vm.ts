@@ -23,6 +23,7 @@ import type { JailUser, Jails, RunPaths } from './create-jails';
 import type { UffdWatch } from './create-uffd-watch';
 import { createFirecrackerClient } from './firecracker-client';
 import type { CreateFirecrackerClient, HugePages, LoadOptions } from './firecracker-client';
+import { readGroupRecord } from './group-record';
 import { VM_DEVICES, createMarks, setupVm } from './setup-vm';
 import {
   buildFirecrackerCommand,
@@ -400,8 +401,8 @@ export async function loadTemplateVm(
     const reason = explainUffdFailure(plan.paths, '/proc', getErrorMessage(error));
 
     stopPid(pid);
-    stopUffdHandler(plan.paths);
 
+    await stopUffdHandler(plan.paths, '/proc', readGroupRecord(plan.paths)?.pageHandler);
     await waitForExit(pid, plan.paths.apiSocket, VM_DEADLINES.killMs);
 
     group.remove();

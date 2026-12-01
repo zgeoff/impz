@@ -3,6 +3,7 @@ import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
 import { sendShutdown } from '../../agent-client/send-agent-request';
 import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import type { ImpPaths } from '../../storage/build-imp-paths';
+import { readGroupRecord } from './group-record';
 import { probeProcessAlive, waitForExit } from './start-firecracker';
 import { stopUffdHandler } from './start-uffd-handler';
 
@@ -77,12 +78,23 @@ export function createVmStopper(deps: Readonly<VmStopperDeps>): VmStopper {
   };
 
   const stopVm: VmStopper['stopVm'] = async (pid, paths, graceful, isStray = false) => {
-    try {
-      await stopVmProcess(pid, paths, graceful);
-    } finally {
-      if (!isStray) {
-        stopUffdHandler(paths, procRoot);
-      }
+    const failures: unknown[] = [];
+
+    await stopVmProcess(pid, paths, graceful).catch((error: unknown) => {
+      failures.push(error);
+    });
+
+    // the handler stops whether or not the VM died, and the record that names it stays while it lives
+    if (!isStray) {
+      await stopUffdHandler(paths, procRoot, readGroupRecord(paths)?.pageHandler).catch(
+        (error: unknown) => {
+          failures.push(error);
+        },
+      );
+    }
+
+    if (failures.length > 0) {
+      throw failures[0];
     }
   };
 

@@ -1000,9 +1000,7 @@ test('it sends an imp to error, keeping its handle, when a stray outlives the VM
     vmId: 'v_gone',
   });
 
-  await expect(checkLiveness(context, running, true)).rejects.toThrow(VmSurvivedError);
+  const held = await checkLiveness(context, running, true);
 
-  const imp = await readImpByName(ctx.db, 'gone');
-
-  expect(imp).toMatchObject({ state: 'error', pid: 4242, vmId: 'v_gone' });
+  expect(held).toMatchObject({ state: 'error', pid: 4242, vmId: 'v_gone' });
 });

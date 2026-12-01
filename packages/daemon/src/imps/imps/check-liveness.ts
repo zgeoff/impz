@@ -33,9 +33,14 @@ export async function checkLiveness(
   }
 
   // A stray can outlive the VM the row names, so the group stops before the row lets go of its
-  // handle: a stop that fails leaves the handle where a later stop finds it.
+  // handle: a stop that fails leaves the imp in error with the handle where a later stop finds it.
+  // The imp comes back as it is, so a listing or a startup goes on with the others.
   if (lostVm && handle !== null) {
-    await stopLostGroup(context, imp, handle);
+    const held = await stopLostGroup(context, imp, handle);
+
+    if (held !== null) {
+      return held;
+    }
   }
 
   const trigger = lostVm ? readLostVmTrigger(context, imp) : null;
@@ -96,12 +101,18 @@ async function stopLostGroup(
   context: ImpHost & ImpVms & ImpMemory,
   imp: ImpRecord,
   handle: VmHandle,
-): Promise<void> {
+): Promise<ImpRecord | null> {
   try {
     await context.vms.stopVm(handle, { isGraceful: false });
+
+    return null;
   } catch (error) {
+    getImpdLogger('imps')
+      .with({ imp: imp.name })
+      .warning('could not stop its lost VM: {error}', { error: getErrorMessage(error) });
+
     // a process that survives may still hold the disk
-    await updateImpState(
+    const held = await updateImpState(
       context.db,
       imp.id,
       {
@@ -114,7 +125,13 @@ async function stopLostGroup(
       { state: imp.state, vmId: imp.vmId },
     );
 
-    throw error;
+    if (held !== undefined) {
+      return held;
+    }
+
+    const current = await readImpById(context.db, imp.id);
+
+    return current ?? imp;
   }
 }
 

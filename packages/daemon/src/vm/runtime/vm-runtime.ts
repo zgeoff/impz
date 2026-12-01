@@ -38,6 +38,9 @@ export interface AdoptedVm {
   // the imp's socket had other processes of its own, which the adoption tried to stop
   readonly hasStrays: boolean;
 
+  // a stray of the imp's socket that the adoption could not stop is still running
+  readonly hasLiveStrays: boolean;
+
   // what a wake that impd did not finish reports once the guest answers
   readonly finishWake: () => Promise<FinishedWake>;
 }

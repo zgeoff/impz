@@ -141,7 +141,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       )
       .map((vm) => vm.pid);
 
-  const stopStray = async (label: string, pid: number, paths: ImpPaths): Promise<void> => {
+  const stopStray = async (label: string, pid: number, paths: ImpPaths): Promise<boolean> => {
     try {
       // the handler belongs to the VM of the record, which this stop leaves
       await runner.stopVm(pid, paths, false, true);
@@ -149,13 +149,33 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       getImpdLogger('imps')
         .with({ imp: label })
         .info('killed a firecracker VM that no record owns');
+
+      return true;
     } catch (error) {
       getImpdLogger('imps')
         .with({ imp: label })
         .warning('could not kill a VM that no record owns: {error}', {
           error: getErrorMessage(error),
         });
+
+      return false;
     }
+  };
+
+  const stopStrays = async (
+    label: string,
+    strays: readonly number[],
+    paths: ImpPaths,
+  ): Promise<boolean> => {
+    const stopped: boolean[] = [];
+
+    for (const stray of strays) {
+      const isStopped = await stopStray(label, stray, paths);
+
+      stopped.push(isStopped);
+    }
+
+    return stopped.includes(false);
   };
 
   const adoptImp = async (
@@ -203,9 +223,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
     const strays = sorted.filter((pid) => pid !== primary);
 
-    for (const stray of strays) {
-      await stopStray(label, stray, paths);
-    }
+    const hasLiveStrays = await stopStrays(label, strays, paths);
 
     runner.watchUffdHandler(primary, paths);
 
@@ -218,6 +236,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       resume: () => resumeVm(label, primary, paths),
       pid: primary,
       hasStrays: strays.length > 0,
+      hasLiveStrays,
       finishWake: () => runner.finishWake(paths),
     };
 

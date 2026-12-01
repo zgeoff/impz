@@ -266,6 +266,7 @@ test('#adoptVms returns the group of a VM whose imp row never committed', async 
         phase: 'running',
         pid: 10,
         hasStrays: false,
+        hasLiveStrays: false,
         resume: expect.toBeFunction(),
         finishWake: expect.toBeFunction(),
       },
@@ -473,9 +474,16 @@ test('#adoptVms stops the VMs of the socket that the record does not name', asyn
   const vms = await ctx.runtime.adoptVms();
 
   expect({
-    adopted: vms.map((vm) => ({ pid: vm.pid, hasStrays: vm.hasStrays })),
+    adopted: vms.map((vm) => ({
+      pid: vm.pid,
+      hasStrays: vm.hasStrays,
+      hasLiveStrays: vm.hasLiveStrays,
+    })),
     stopped,
-  }).toStrictEqual({ adopted: [{ pid: 10, hasStrays: true }], stopped: [20] });
+  }).toStrictEqual({
+    adopted: [{ pid: 10, hasStrays: true, hasLiveStrays: false }],
+    stopped: [20],
+  });
 });
 
 test('#adoptVms does not resume a paused VM that shares its socket with another', async () => {
@@ -505,10 +513,12 @@ test('#adoptVms does not resume a paused VM that shares its socket with another'
   expect({
     phases: vms.map((vm) => vm.phase),
     hasStrays: vms.map((vm) => vm.hasStrays),
+    hasLiveStrays: vms.map((vm) => vm.hasLiveStrays),
     resumed,
   }).toStrictEqual({
     phases: ['paused'],
     hasStrays: [true],
+    hasLiveStrays: [true],
     resumed: [],
   });
 });

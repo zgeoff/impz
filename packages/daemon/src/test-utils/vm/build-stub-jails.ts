@@ -10,7 +10,12 @@ interface StubJailsOptions {
 export function buildStubJails(options: Readonly<StubJailsOptions> = {}) {
   const notes: string[] = [];
   const plans: unknown[] = [];
-  const refusals: { prepare: Error | null; seal: Error | null } = { prepare: null, seal: null };
+
+  const refusals: { prepare: Error | null; seal: Error | null; release: Error | null } = {
+    prepare: null,
+    seal: null,
+    release: null,
+  };
 
   const writeNote = (note: string): void => {
     notes.push(note);
@@ -50,7 +55,7 @@ export function buildStubJails(options: Readonly<StubJailsOptions> = {}) {
     release: (id) => {
       writeNote(`release ${id}`);
 
-      return Promise.resolve();
+      return refusals.release === null ? Promise.resolve() : Promise.reject(refusals.release);
     },
     sweepRunDir: (paths) => {
       writeNote(`sweep ${paths.impId}`);
@@ -82,6 +87,10 @@ export function buildStubJails(options: Readonly<StubJailsOptions> = {}) {
 
     refusePrepare: (error: Error): void => {
       refusals.prepare = error;
+    },
+
+    refuseRelease: (error: Error): void => {
+      refusals.release = error;
     },
 
     refuseSeal: (error: Error): void => {

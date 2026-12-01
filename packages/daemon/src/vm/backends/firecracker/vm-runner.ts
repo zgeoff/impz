@@ -453,20 +453,44 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
         };
       } catch (error) {
         const reason = explainUffdFailure(plan.paths, procRoot, getErrorMessage(error));
+        const failures: unknown[] = [];
 
-        const exited = await stopVmNow(pid, plan.paths);
+        // the record stays until nothing of the group is left, since it names what a later stop tries
+        const exited = await stopVmNow(pid, plan.paths, true).catch((stopError: unknown) => {
+          failures.push(stopError);
 
-        stopUffdHandler(plan.paths, procRoot);
+          return true;
+        });
+
+        if (!exited) {
+          failures.push(new VmSurvivedError(pid));
+        }
+
+        await stopUffdHandler(plan.paths, procRoot, readGroupRecord(plan.paths)?.pageHandler).catch(
+          (stopError: unknown) => {
+            failures.push(stopError);
+          },
+        );
+
         plan.cgroup?.applyLimit();
 
-        // a VM that will not die may hold the disk, so the wake does not fail into a cold boot
-        if (!exited) {
+        // a VM that will not die may hold the disk, so the wake does not fail into a cold boot, and
+        // the error carries the group's ID whichever process survived
+        const survivor = failures.find((failure) => failure instanceof VmSurvivedError);
+
+        if (survivor !== undefined) {
           throw new VmSurvivedError(
-            pid,
-            `wake failed: ${reason}; firecracker ${String(pid)} survived SIGKILL`,
+            survivor.pid,
+            `wake failed: ${reason}; ${survivor.message}`,
             group.handle.vmId,
           );
         }
+
+        if (failures.length > 0) {
+          throw failures[0];
+        }
+
+        groups.remove(plan.paths);
 
         throw new Error(`wake failed: ${reason}\n${readLogTail(plan.paths.logFile, 5)}`, {
           cause: error,
@@ -476,8 +500,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     stopVm,
     releaseVm: async (paths) => {
       await removeVmMounts(paths, undefined, true);
-
-      stopUffdHandler(paths, procRoot);
+      await stopUffdHandler(paths, procRoot, readGroupRecord(paths)?.pageHandler);
     },
     removeJail: (paths) => jails.remove(paths.impId),
     removeOrphanJails: jails.removeOrphans,

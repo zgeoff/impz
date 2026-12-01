@@ -1,10 +1,19 @@
 import { closeSync, existsSync, openSync, rmSync } from 'node:fs';
-import { stopPid } from '../../../platform/process/read-stat-fields';
+import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
+import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
 import { createZeroedFile, setupLogFile, writeRegularFile } from '../../files/write-regular-file';
+import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import type { ImpPaths } from '../../storage/build-imp-paths';
 import type { ImpCgroup } from './cpu-cgroups';
 import type { JailUser } from './create-jails';
-import { buildSpawnArgv, probeProcessAlive, readLogTail, readPidFile } from './start-firecracker';
+import type { GroupProcess } from './group-record';
+import {
+  buildSpawnArgv,
+  probeProcessAlive,
+  readLogTail,
+  readPidFile,
+  waitForExit,
+} from './start-firecracker';
 import { UFFD_STATS_BYTES, UFFD_STATS_LAYOUT } from './uffd-stats-layout';
 
 // the descriptor the handler reads the memory file from, which outlives the
@@ -124,11 +133,41 @@ export function buildServedFilePath(handlerPid: number, procRoot = '/proc'): str
   return `${procRoot}/${String(handlerPid)}/fd/${String(MEM_FILE_FD)}`;
 }
 
-export function stopUffdHandler(paths: Readonly<ImpPaths>, procRoot = '/proc'): void {
+// The handler that the pid file names and the one that the group record names are each stopped,
+// since a pid file that is missing leaves the record as the only name of a live handler. A handler
+// that outlives its SIGKILL throws VmSurvivedError, so no caller drops the record of a live one.
+export async function stopUffdHandler(
+  paths: Readonly<ImpPaths>,
+  procRoot = '/proc',
+  recorded: Readonly<GroupProcess> | null = null,
+): Promise<void> {
+  const pids = new Set<number>();
+
   const handler = readHandlerState(paths, procRoot);
 
   if (handler.state === 'alive') {
-    stopPid(handler.pid);
+    pids.add(handler.pid);
+  }
+
+  // a recycled pid shows another start time, and a process of another socket is no handler
+  if (
+    recorded !== null &&
+    readStartTicks(recorded.pid, procRoot) === recorded.startTicks &&
+    probeProcessAlive(recorded.pid, paths.uffdSocket, procRoot)
+  ) {
+    pids.add(recorded.pid);
+  }
+
+  for (const pid of pids) {
+    stopPid(pid);
+  }
+
+  for (const pid of pids) {
+    const exited = await waitForExit(pid, paths.uffdSocket, VM_DEADLINES.killMs, { procRoot });
+
+    if (!exited) {
+      throw new VmSurvivedError(pid, `page handler ${String(pid)} survived SIGKILL`);
+    }
   }
 }
 
