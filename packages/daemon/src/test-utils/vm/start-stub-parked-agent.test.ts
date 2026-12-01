@@ -74,11 +74,9 @@ test('it reports the steps of its boot after the claim once claimed', async () =
 
   const ping = await sendPing(join(ctx.directoryPath, 'v.sock'));
 
-  // oxlint-disable zgeoff/no-abbreviated-names -- `ms` is BootStep's field in proto/
   expect(ping.bootSteps).toStrictEqual([
     create(BootStepSchema, { name: 'claim', ms: 3 }),
     create(BootStepSchema, { name: 'mount', ms: 40 }),
     create(BootStepSchema, { name: 'ready', ms: 2 }),
   ]);
-  // oxlint-enable zgeoff/no-abbreviated-names
 });

@@ -36,7 +36,6 @@ test('it reads an imp from a manifest written before cloned digests with no clon
         httpPort: 8080,
         state: 'stopped',
         synced: true,
-        // oxlint-disable-next-line zgeoff/no-abbreviated-names -- a key of the manifest that backups store
         dir: 'imps/imp-1',
         disk: 'imps/imp-1/disk.ext4',
         checkpoints: [],
@@ -65,7 +64,6 @@ test('it reads the cloned digest a manifest records for an imp', () => {
         httpPort: 8080,
         state: 'stopped',
         synced: true,
-        // oxlint-disable-next-line zgeoff/no-abbreviated-names -- a key of the manifest that backups store
         dir: 'imps/imp-1',
         disk: 'imps/imp-1/disk.ext4',
         checkpoints: [],
@@ -93,7 +91,6 @@ test('it drops an imp field it does not know, as a manifest from a newer impd ho
         httpPort: 8080,
         state: 'stopped',
         synced: true,
-        // oxlint-disable-next-line zgeoff/no-abbreviated-names -- a key of the manifest that backups store
         dir: 'imps/imp-1',
         disk: 'imps/imp-1/disk.ext4',
         checkpoints: [],

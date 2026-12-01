@@ -20,6 +20,33 @@
         ]
       }
     ],
+    "zgeoff/verb-contract": [
+      "error",
+      {
+        // p-retry's option, which decides whether a failed attempt retries
+        "exemptNames": ["shouldRetry"]
+      }
+    ],
+    "zgeoff/no-abbreviated-names": [
+      "error",
+      {
+        "allowedKeys": [
+          // the guest agent protocol's BootStep field, in proto/
+          {
+            "key": "ms",
+            "files": [
+              "packages/daemon/src/test-utils/vm/start-stub-parked-agent.{test.,}ts",
+              "packages/daemon/src/vm/vmm/vm-runner.test.ts"
+            ]
+          },
+          // the key of the manifest that stored backups hold
+          {
+            "key": "dir",
+            "files": ["packages/daemon/src/imp-ops/backup/backup-{manifest,service}.{test.,}ts"]
+          }
+        ]
+      }
+    ],
     // packages that have yet to fold their loose modules into feature folders, and to name each
     // file for its main export; each list shrinks as a package passes
     "zgeoff/feature-folders": [

@@ -1,19 +1,16 @@
 export type StartTimer = (fire: () => void, durationMs: number) => () => void;
 
-// oxlint-disable-next-line zgeoff/module-order -- LONG_CALL_DEADLINES_MS reads it as the module loads
-const HOUR_MS = 60 * 60 * 1000;
-
 // These calls answer only when their work ends, which can be later than
 // Bun's fetch waits for a silent answer (360 s).
 export const LONG_CALL_DEADLINES_MS: ReadonlyMap<string, number> = new Map([
-  ['backups.run', 24 * HOUR_MS],
-  ['backups.restore', 24 * HOUR_MS],
-  ['backups.check', 24 * HOUR_MS],
-  ['images.add', 6 * HOUR_MS],
-  ['images.build', 6 * HOUR_MS],
-  ['system.gc', HOUR_MS],
-  ['moves.abort', HOUR_MS],
-  ['moves.resume', HOUR_MS],
+  ['backups.run', toHoursMs(24)],
+  ['backups.restore', toHoursMs(24)],
+  ['backups.check', toHoursMs(24)],
+  ['images.add', toHoursMs(6)],
+  ['images.build', toHoursMs(6)],
+  ['system.gc', toHoursMs(1)],
+  ['moves.abort', toHoursMs(1)],
+  ['moves.resume', toHoursMs(1)],
 ]);
 
 export interface CallInit {
@@ -75,7 +72,11 @@ export async function sendLongCall(
 }
 
 function formatHours(durationMs: number): string {
-  const hours = durationMs / HOUR_MS;
+  const hours = durationMs / toHoursMs(1);
 
   return hours === 1 ? 'an hour' : `${String(hours)} hours`;
+}
+
+function toHoursMs(hours: number): number {
+  return hours * 60 * 60 * 1000;
 }

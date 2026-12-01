@@ -413,11 +413,9 @@ test('#startVm returns the steps the guest reports for its boot', async () => {
         ok: true,
         version: '0.1.0',
         bootSteps: [
-          // oxlint-disable zgeoff/no-abbreviated-names -- `ms` is BootStep's field in proto/
           { name: 'world', ms: 9 },
           { name: 'mount', ms: 35 },
           { name: 'ready', ms: 1 },
-          // oxlint-enable zgeoff/no-abbreviated-names
         ],
       }),
     );
