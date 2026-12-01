@@ -5,6 +5,7 @@ import {
   hasFeature,
 } from '../agent-client/build-agent-outdated-error';
 import type { GrowRequest } from '../imps-contract/grow-request';
+import type { VmHandle } from '../imps-contract/vm-handle';
 import type { ImpPaths } from '../storage/build-imp-paths';
 import {
   GROW_STEP_MIB,
@@ -28,7 +29,7 @@ const GROW_UNCOUNTED_MS = 3000;
 export interface ElasticImp {
   readonly id: string;
   readonly name: string;
-  readonly pid: number;
+  readonly handle: VmHandle;
   readonly memoryMib: number;
   readonly maxMemoryMib: number;
   readonly paths: ImpPaths;
@@ -47,7 +48,7 @@ export interface MemoryControllerDeps {
   readonly admitGrow: (request: GrowRequest) => Promise<boolean>;
   readonly releaseGrow: (id: string) => void;
   readonly limit: MemoryLimit;
-  readonly readRamMib: (imp: ElasticImp) => number | null;
+  readonly readRamMib: (imp: ElasticImp) => Promise<number | null>;
   readonly setPluggedMib: (id: string, mib: number | null) => void;
 
   // How long a guest could give back a step before the controller unplugs it.
@@ -107,7 +108,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     return created;
   };
 
-  const applyLowerLimit = (imp: ElasticImp, memory: Readonly<GuestMemory>): void => {
+  const applyLowerLimit = async (imp: ElasticImp, memory: Readonly<GuestMemory>): Promise<void> => {
     const state = readState(imp, memory);
 
     if (state.lowerTo === null || memory.requestedMib > memory.pluggedMib) {
@@ -116,7 +117,13 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
 
     const guestMib = imp.memoryMib + memory.pluggedMib;
 
-    if (memory.pluggedMib > state.lowerTo || (deps.readRamMib(imp) ?? guestMib) > guestMib) {
+    if (memory.pluggedMib > state.lowerTo) {
+      return;
+    }
+
+    const ramMib = await deps.readRamMib(imp);
+
+    if ((ramMib ?? guestMib) > guestMib) {
       return;
     }
 
@@ -321,7 +328,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
       state.stalledAtMib = null;
     }
 
-    applyLowerLimit(imp, memory);
+    await applyLowerLimit(imp, memory);
 
     if (state.uncountedGrow !== null) {
       state.uncountedGrow.until ??= time + GROW_UNCOUNTED_MS;

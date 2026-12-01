@@ -178,6 +178,7 @@ export interface Imps {
   state: ImpState;
   trust_pending: Generated<number>;
   vcpus: number;
+  vm_id: string | null;
   wake_count: Generated<number>;
 }
 

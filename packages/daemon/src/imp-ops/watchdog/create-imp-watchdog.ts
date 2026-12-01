@@ -23,7 +23,7 @@ export function createImpWatchdog(
       !(await context.vms.probeAgentReady(context.findPaths(imp.id), CONFIRM_MS)),
     recover: async (imp, action) => {
       const result = await lock.tryWithImpId(imp.id, async (fresh) => {
-        if (fresh?.state !== 'running' || fresh.pid !== imp.pid) {
+        if (fresh?.state !== 'running' || fresh.vmId !== imp.vmId) {
           return false;
         }
 

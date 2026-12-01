@@ -1,5 +1,7 @@
 import { listImps } from '../../platform/db/list-imps';
 import type { ResourceDelta } from '../../platform/telemetry/resource-delta';
+import type { VmHandle } from '../../vm/imps-contract/vm-handle';
+import { findImpHandle } from './find-imp-handle';
 import type { ImpHost, ImpMemory, ImpVms } from './imp-context';
 
 export async function readRunningImpUsage(
@@ -12,16 +14,17 @@ export async function readRunningImpUsage(
   const running = new Set<string>();
 
   for (const imp of imps) {
-    if (imp.state !== 'running' || imp.pid === null) {
+    const handle = findImpHandle(imp);
+
+    if (imp.state !== 'running' || imp.pid === null || handle === null) {
       continue;
     }
 
     running.add(imp.id);
 
-    const delta = context.resources.readVmUsage({
+    const delta = await context.resources.readVmUsage({
       impId: imp.id,
-      pid: imp.pid,
-      apiSocket: context.findPaths(imp.id).apiSocket,
+      handle,
       tap: context.findAddress(imp.slot).tap,
     });
 
@@ -42,12 +45,11 @@ export async function readRunningImpUsage(
 export function startCounting(
   context: ImpVms & ImpMemory,
   imp: Readonly<{ id: string; slot: number }>,
-  pid: number,
-): void {
-  context.resources.startCounting({
+  handle: VmHandle,
+): Promise<void> {
+  return context.resources.startCounting({
     impId: imp.id,
-    pid,
-    apiSocket: context.findPaths(imp.id).apiSocket,
+    handle,
     tap: context.findAddress(imp.slot).tap,
   });
 }

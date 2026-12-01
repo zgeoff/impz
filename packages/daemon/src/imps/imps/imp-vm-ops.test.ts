@@ -37,12 +37,8 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack, {
     env: readImpEnv(),
-    boundaries: {
-      imps: {
-        readHugePagePool: () => ({ ...hugePool }),
-        probeTransparentHugePages: () => kernel.hasTransparentHugePages,
-      },
-    },
+    readHugePagePool: () => ({ ...hugePool }),
+    boundaries: { imps: { probeTransparentHugePages: () => kernel.hasTransparentHugePages } },
   });
 
   // the fake wake starts no page handler, so this starts the stub through
@@ -372,12 +368,14 @@ test('it settles imps a restarted impd finds in every state', async () => {
     reason: 'failed',
     state: 'creating',
     pid: orphanPid,
+    vmId: 'v_orphan',
   });
 
   await updateImpState(ctx.db, creatingDead.id, {
     reason: 'failed',
     state: 'creating',
     pid: 99_999,
+    vmId: 'v_gone',
   });
 
   await ctx.client.imps.sleep({ name: 'asleep' });
@@ -456,7 +454,12 @@ test('it starts the next impd past a creating imp whose VM will not stop', async
     buildMockNewImp({ name: 'stuck', imageId: image.id, slot: 0, ip: '10.66.0.2' }),
   );
 
-  await updateImpState(ctx.db, creating.id, { reason: 'failed', state: 'creating', pid });
+  await updateImpState(ctx.db, creating.id, {
+    reason: 'failed',
+    state: 'creating',
+    pid,
+    vmId: 'v_orphan',
+  });
 
   ctx.fake.queue('stop', 'fail');
 
@@ -484,7 +487,12 @@ test('it kills the VM of a creating imp that would not stop once a destroy lets 
     buildMockNewImp({ name: 'stuck', imageId: image.id, slot: 0, ip: '10.66.0.2' }),
   );
 
-  await updateImpState(ctx.db, creating.id, { reason: 'failed', state: 'creating', pid });
+  await updateImpState(ctx.db, creating.id, {
+    reason: 'failed',
+    state: 'creating',
+    pid,
+    vmId: 'v_orphan',
+  });
 
   ctx.fake.queue('stop', 'fail');
 
@@ -935,7 +943,7 @@ test('it boots a fixed imp on 2 MiB pages with huge pages on, and records them',
 
   const ctx = await startTestImpd(stack, {
     env: readImpEnv(),
-    boundaries: { imps: { readHugePagePool: () => ({ totalMib: 4096, freeMib: 4096 }) } },
+    readHugePagePool: () => ({ totalMib: 4096, freeMib: 4096 }),
   });
 
   await ctx.createTestImage('ubuntu');
@@ -1073,7 +1081,7 @@ test('it refuses a 2M imp the huge page pool cannot hold before any VM starts', 
 
   const ctx = await startTestImpd(stack, {
     env: readImpEnv(),
-    boundaries: { imps: { readHugePagePool: () => ({ totalMib: 4096, freeMib: 128 }) } },
+    readHugePagePool: () => ({ totalMib: 4096, freeMib: 128 }),
   });
 
   await ctx.createTestImage('ubuntu');
@@ -1095,7 +1103,7 @@ test('it refuses a 2M imp the pool could hold only with the pages an awake 2M im
 
   const ctx = await startTestImpd(stack, {
     env: readImpEnv(),
-    boundaries: { imps: { readHugePagePool: () => ({ totalMib: 4096, freeMib: 384 }) } },
+    readHugePagePool: () => ({ totalMib: 4096, freeMib: 384 }),
   });
 
   await ctx.createTestImage('ubuntu');
@@ -1238,12 +1246,8 @@ test('it refuses a 2M imp on a host container with no userfaultfd device before 
 
   const ctx = await startTestImpd(stack, {
     env: readImpEnv(),
-    boundaries: {
-      imps: {
-        readHugePagePool: () => ({ totalMib: 4096, freeMib: 4096 }),
-        probeUffdDevice: () => false,
-      },
-    },
+    readHugePagePool: () => ({ totalMib: 4096, freeMib: 4096 }),
+    boundaries: { imps: { probeUffdDevice: () => false } },
   });
 
   await ctx.createTestImage('ubuntu');
@@ -1267,12 +1271,8 @@ test('it keeps a 2M imp asleep with its snapshot on a host container with no use
 
   const ctx = await startTestImpd(stack, {
     env: readImpEnv(),
-    boundaries: {
-      imps: {
-        readHugePagePool: () => ({ totalMib: 4096, freeMib: 4096 }),
-        probeUffdDevice: () => device.isThere,
-      },
-    },
+    readHugePagePool: () => ({ totalMib: 4096, freeMib: 4096 }),
+    boundaries: { imps: { probeUffdDevice: () => device.isThere } },
   });
 
   await ctx.createTestImage('ubuntu');
@@ -1319,7 +1319,7 @@ test('it wakes a 2M imp through its page handler with huge pages on', async () =
 
   const ctx = await startTestImpd(stack, {
     env: readImpEnv(),
-    boundaries: { imps: { readHugePagePool: () => ({ totalMib: 4096, freeMib: 4096 }) } },
+    readHugePagePool: () => ({ totalMib: 4096, freeMib: 4096 }),
   });
 
   await ctx.createTestImage('ubuntu');
@@ -1666,7 +1666,7 @@ test("it logs the page handler's faults, data blocks and serve time on a 2M imp'
 
   const ctx = await startTestImpd(stack, {
     env: readImpEnv(),
-    boundaries: { imps: { readHugePagePool: () => ({ totalMib: 4096, freeMib: 4096 }) } },
+    readHugePagePool: () => ({ totalMib: 4096, freeMib: 4096 }),
   });
 
   await ctx.createTestImage('ubuntu');
@@ -1678,7 +1678,7 @@ test("it logs the page handler's faults, data blocks and serve time on a 2M imp'
   await ctx.client.imps.wake({ name: 'dev' });
 
   expect(ctx.logs).toSatisfyAny((line: string) =>
-    /^INFO impd\.imps imp=dev woke pid \d+ in \d+ms .*; page handler faults=214 blocks=151 serve=388ms$/u.test(
+    /^INFO impd\.imps imp=dev woke VM v_[0-9a-f]{32} in \d+ms .*; page handler faults=214 blocks=151 serve=388ms$/u.test(
       line,
     ),
   );
@@ -1696,7 +1696,7 @@ test('it logs no page handler on the wake line of an imp on host pages', async (
   await ctx.client.imps.wake({ name: 'dev' });
 
   expect(ctx.logs).toSatisfyAny((line: string) =>
-    /^INFO impd\.imps imp=dev woke pid \d+ in \d+ms [^;]*$/u.test(line),
+    /^INFO impd\.imps imp=dev woke VM v_[0-9a-f]{32} in \d+ms [^;]*$/u.test(line),
   );
 });
 
@@ -1735,7 +1735,7 @@ test('it boots a fixed imp cold on the pool when its 4 KiB wake does not fit the
 
   const ctx = await startTestImpd(stack, {
     env: readImpEnv(),
-    boundaries: { imps: { readHugePagePool: () => ({ totalMib: 3968, freeMib: 3968 }) } },
+    readHugePagePool: () => ({ totalMib: 3968, freeMib: 3968 }),
   });
 
   await ctx.createTestImage('ubuntu');
@@ -1778,7 +1778,7 @@ test.each([
 
     const ctx = await startTestImpd(stack, {
       env: readImpEnv(),
-      boundaries: { imps: { readHugePagePool: () => pool } },
+      readHugePagePool: () => pool,
     });
 
     await ctx.createTestImage('ubuntu');
@@ -1812,7 +1812,7 @@ test('it keeps a fixed imp asleep with its snapshot when the pool is too short f
 
   const ctx = await startTestImpd(stack, {
     env: readImpEnv(),
-    boundaries: { imps: { readHugePagePool: () => pool } },
+    readHugePagePool: () => pool,
   });
 
   await ctx.createTestImage('ubuntu');
@@ -1852,7 +1852,7 @@ test('it wakes an imp on 4 KiB pages against the whole budget when the host pool
 
   const ctx = await startTestImpd(stack, {
     env: readImpEnv(),
-    boundaries: { imps: { readHugePagePool: () => ({ totalMib: 0, freeMib: 0 }) } },
+    readHugePagePool: () => ({ totalMib: 0, freeMib: 0 }),
   });
 
   await ctx.createTestImage('ubuntu');

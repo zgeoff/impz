@@ -1966,7 +1966,7 @@ test('it gives a session in a new VM, after a wake, a new agent socket at once',
 
   await first.result;
 
-  ctx.ssh.putImp({ ...imp, pid: (imp.pid ?? 0) + 1 });
+  ctx.ssh.putImp({ ...imp, vmId: 'v_after_wake' });
 
   const second = await openSshChannel((done) => {
     client.exec('two', done);

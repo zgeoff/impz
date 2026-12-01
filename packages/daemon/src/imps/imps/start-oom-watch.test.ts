@@ -45,6 +45,10 @@ test('#startOomWatch sees no OOM kill for an imp without a cgroup', () => {
   expect(hasOomKill()).toBeFalse();
 });
 
+test('#startOomWatch sees no OOM kill on a host that reads no cgroups', () => {
+  expect(startOomWatch(null, 'a')()).toBeFalse();
+});
+
 test('#sleepImp says a sleep the memory limit cut short failed for that reason', async () => {
   const stub = buildStubCpuCgroups({ isMemoryEnforced: true });
 

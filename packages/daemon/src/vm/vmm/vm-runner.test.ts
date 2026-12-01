@@ -34,8 +34,10 @@ import { startStubParkedAgent } from '../../test-utils/vm/start-stub-parked-agen
 import { writeStubUffdStats } from '../../test-utils/vm/write-stub-uffd-stats';
 import { sendPing } from '../agent-client/send-agent-request';
 import { buildImpPaths, buildSnapshotPaths } from '../storage/build-imp-paths';
+import { createGroupIndex } from './create-group-index';
 import { buildJailerCommand } from './create-jails';
 import { createFirecrackerClient } from './firecracker-client';
+import { readGroupRecord, writeGroupRecord } from './group-record';
 import { probeProcessAlive } from './start-firecracker';
 import { readHandlerState, startUffdHandler } from './start-uffd-handler';
 import { createVmRunner } from './vm-runner';
@@ -701,6 +703,180 @@ test('#stopVm releases the jail on a hard stop, as a checkpoint restore asks', a
 
   expect(probeProcessAlive(vm.pid, paths.apiSocket)).toBeFalse();
   expect(stub.notes).toStrictEqual(['release vm']);
+});
+
+test('#startVm returns a handle that names the VM in its group record', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+  const argv = buildStubFirecrackerArgv({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
+
+  const starting = createVmRunner(buildStubJails({ argv }).jails, {
+    readFile: readFileSync,
+    groups: createGroupIndex(ctx.directoryPath),
+  }).startVm({
+    arch: 'x86_64',
+    firecrackerBin: 'firecracker',
+    kernelPath: '/data/system/vmlinux',
+    systemDrivePath: '/data/system/drives/system.squashfs',
+    paths,
+    address: deriveSlotAddress(3, { subnet: parseSubnet('10.66.0.0/16'), portBase: 20_000 }),
+    impId: 'vm',
+    hostname: 'dev',
+    vcpus: 1,
+    memoryMib: 256,
+    maxMemoryMib: 256,
+    dns: ['1.1.1.1'],
+    cgroup: null,
+    isIdentityReset: false,
+    jail: { uid: 900_000, gid: 900_000 },
+  });
+
+  await waitFor(() => {
+    expect(existsSync(paths.apiSocket)).toBeTrue();
+  });
+
+  const pid = Number(readFileSync(paths.pidFile, 'utf8'));
+
+  onTestFinished(() => {
+    stopPid(pid);
+  });
+
+  await startStubAgent(paths.vsockSocket, (socket) => {
+    socket.end(
+      encodeMessageFrame(FRAME_TYPES.response, PingSchema, { ok: true, version: '0.1.0' }),
+    );
+  });
+
+  const vm = await starting;
+
+  expect(vm.handle).toStrictEqual({ vmm: 'firecracker', vmId: expect.stringMatching(/^v_/v) });
+
+  expect(readGroupRecord(paths)).toStrictEqual({
+    impId: 'vm',
+    vmId: vm.handle.vmId,
+    jailUid: 900_000,
+    vmm: { pid, startTicks: expect.toBePositive() },
+    jailer: { id: 'vm' },
+    pageHandler: null,
+    apiSocket: paths.apiSocket,
+  });
+});
+
+test('#stopVm removes the group record of the VM it stops', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+  const groups = createGroupIndex(ctx.directoryPath);
+
+  const vm = await startStubFirecracker({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
+
+  writeGroupRecord(paths, {
+    impId: 'vm',
+    vmId: 'v_stopped',
+    jailUid: null,
+    vmm: { pid: vm.pid, startTicks: 1 },
+    jailer: null,
+    pageHandler: null,
+    apiSocket: paths.apiSocket,
+  });
+
+  await createVmRunner(buildStubJails().jails, { readFile: readFileSync, groups }).stopVm(
+    vm.pid,
+    paths,
+    false,
+  );
+
+  expect(existsSync(paths.groupFile)).toBeFalse();
+  expect(groups.read('v_stopped')).toBeNull();
+});
+
+test('#stopVm keeps the record and the jail of a running VM when the process it stops is another one', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+  const stub = buildStubJails();
+
+  const stray = await startStubFirecracker({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
+  const running = await startStubFirecracker({ apiSocket: paths.apiSocket, logPath: ctx.logPath });
+
+  onTestFinished(() => {
+    stopPid(running.pid);
+  });
+
+  const record = {
+    impId: 'vm',
+    vmId: 'v_kept',
+    jailUid: null,
+    vmm: { pid: running.pid, startTicks: 1 },
+    jailer: null,
+    pageHandler: null,
+    apiSocket: paths.apiSocket,
+  };
+
+  writeGroupRecord(paths, record);
+
+  await createVmRunner(stub.jails, { readFile: readFileSync }).stopVm(stray.pid, paths, false);
+
+  expect({ record: readGroupRecord(paths), notes: stub.notes }).toStrictEqual({
+    record,
+    notes: [],
+  });
+});
+
+test('#stopVm keeps the record and the jail of a running VM when the process it stops is already gone', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+  const stub = buildStubJails();
+  const procRoot = join(ctx.directoryPath, 'proc');
+
+  mkdirSync(join(procRoot, '42'), { recursive: true });
+  writeFileSync(join(procRoot, '42', 'stat'), '42 (firecracker) S 1 42 42 0 -1');
+  writeFileSync(join(procRoot, '42', 'cmdline'), `firecracker\0--api-sock\0${paths.apiSocket}\0`);
+
+  const record = {
+    impId: 'vm',
+    vmId: 'v_kept',
+    jailUid: null,
+    vmm: { pid: 42, startTicks: 1 },
+    jailer: null,
+    pageHandler: null,
+    apiSocket: paths.apiSocket,
+  };
+
+  writeGroupRecord(paths, record);
+
+  await createVmRunner(stub.jails, { readFile: readFileSync, procRoot }).stopVm(99, paths, false);
+
+  expect({ record: readGroupRecord(paths), notes: stub.notes }).toStrictEqual({
+    record,
+    notes: [],
+  });
+});
+
+test('#stopVm removes the record of a VM that is gone when the process it stops is another one', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+  const stub = buildStubJails();
+
+  mkdirSync(join(ctx.directoryPath, 'proc'));
+
+  writeGroupRecord(paths, {
+    impId: 'vm',
+    vmId: 'v_dead',
+    jailUid: null,
+    vmm: { pid: 42, startTicks: 1 },
+    jailer: null,
+    pageHandler: null,
+    apiSocket: paths.apiSocket,
+  });
+
+  await createVmRunner(stub.jails, {
+    readFile: readFileSync,
+    procRoot: join(ctx.directoryPath, 'proc'),
+  }).stopVm(99, paths, false);
+
+  expect({ exists: existsSync(paths.groupFile), notes: stub.notes }).toStrictEqual({
+    exists: false,
+    notes: ['release vm'],
+  });
 });
 
 test('#isVmAlive reads the liveness of a VM from the given /proc', () => {

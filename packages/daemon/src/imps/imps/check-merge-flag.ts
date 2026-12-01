@@ -1,4 +1,5 @@
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import type { ImpHost, ImpMemory } from './imp-context';
 
 export interface MergeFlags {
@@ -25,13 +26,13 @@ export function createMergeFlags(): MergeFlags {
 export async function checkMergeFlag(
   context: ImpHost & ImpMemory,
   imp: Readonly<{ id: string; name: string }>,
-  pid: number,
+  handle: VmHandle,
 ): Promise<void> {
-  if (context.config.ksm === null) {
+  if (context.config.ksm === null || context.host.ksm === null) {
     return;
   }
 
-  const mergeable = await context.checkGuestMerge(pid);
+  const mergeable = await context.host.ksm.checkGuestMerge(handle);
 
   if (mergeable === null) {
     getImpdLogger('imps')
@@ -57,15 +58,19 @@ export async function checkMergeFlag(
 export async function checkAdoptedMergeFlag(
   context: ImpHost & ImpMemory,
   imp: Readonly<{ id: string; name: string }>,
-  pid: number,
+  handle: VmHandle,
 ): Promise<void> {
   if (context.config.ksm !== null) {
-    await checkMergeFlag(context, imp, pid);
+    await checkMergeFlag(context, imp, handle);
 
     return;
   }
 
-  if ((await context.checkGuestMerge(pid)) === true) {
+  if (context.host.ksm === null) {
+    return;
+  }
+
+  if ((await context.host.ksm.checkGuestMerge(handle)) === true) {
     getImpdLogger('imps')
       .with({ imp: imp.name })
       .info('its VM keeps the KSM merge flag with IMP_KSM off, until the imp restarts');

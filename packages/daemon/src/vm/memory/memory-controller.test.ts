@@ -79,7 +79,10 @@ test('it grows a guest low on memory by a step, its limit raised before the plug
   ctx.imps.push(imp);
   ctx.guests.addGuest(imp.paths, { usedMib: 490 });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   await controller.runTick();
 
@@ -101,7 +104,11 @@ test('it records what a grown guest holds without growing it again', async () =>
   ctx.imps.push(imp);
 
   const guest = ctx.guests.addGuest(imp.paths, { usedMib: 490 });
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   await controller.runTick();
   await controller.runTick();
@@ -124,7 +131,11 @@ test('it grows a guest step by step to its max and no further', async () => {
   ctx.imps.push(imp);
 
   const guest = ctx.guests.addGuest(imp.paths, { usedMib: 2000, regionMib: 512 });
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   for (let tick = 0; tick < 5; tick += 1) {
     await controller.runTick();
@@ -150,7 +161,11 @@ test('it leaves a guest whose grow is refused at its size, and logs it once', as
   ctx.imps.push(imp);
   ctx.guests.addGuest(imp.paths, { usedMib: 500 });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400, admitGrow });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+    admitGrow,
+  });
 
   await controller.runTick();
   await controller.runTick();
@@ -191,7 +206,10 @@ test.each([
     ctx.imps.push(imp);
     ctx.guests.addGuest(imp.paths, { usedMib: 490 });
 
-    const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+    const controller = createMemoryController({
+      ...ctx.deps,
+      readRamMib: () => Promise.resolve(400),
+    });
 
     await controller.runTick();
     await controller.runTick();
@@ -215,7 +233,10 @@ test('it waits for a plug under way and never asks twice', async () => {
   ctx.imps.push(imp);
   ctx.guests.addGuest(imp.paths, { usedMib: 500, isSlow: true });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   await controller.runTick();
   await controller.runTick();
@@ -240,7 +261,10 @@ test('it grows a guest once while its balloon statistics still show it from befo
     staleStats: { totalMib: 512, availableMib: 22 },
   });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   await controller.runTick();
 
@@ -272,7 +296,10 @@ test('it waits for balloon statistics that count only part of a grow', async () 
     staleStats: { totalMib: 512, availableMib: 22 },
   });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   await controller.runTick();
 
@@ -302,7 +329,10 @@ test('it grows a guest again once its balloon statistics count the grow and it i
     staleStats: { totalMib: 512, availableMib: 22 },
   });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   await controller.runTick();
 
@@ -333,7 +363,10 @@ test('it grows a guest again once its balloon statistics miss a landed grow for 
     staleStats: { totalMib: 512, availableMib: 22 },
   });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   await controller.runTick();
 
@@ -369,7 +402,10 @@ test('it holds the next grow while its balloon statistics miss a landed grow for
     staleStats: { totalMib: 512, availableMib: 22 },
   });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   await controller.runTick();
 
@@ -402,7 +438,10 @@ test('it holds the next grow for 3 s from when a slow plug lands, not from when 
     staleStats: { totalMib: 512, availableMib: 22 },
   });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   await controller.runTick();
 
@@ -447,7 +486,7 @@ test('it holds the next grow for 3 s from when the plug lands, not from a slow a
 
       return Promise.resolve(true);
     },
-    readRamMib: () => 400,
+    readRamMib: () => Promise.resolve(400),
   });
 
   await controller.runTick();
@@ -476,7 +515,10 @@ test('it counts a grow after a missed one on top of it', async () => {
     staleStats: { totalMib: 512, availableMib: 22 },
   });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   await controller.runTick();
 
@@ -511,7 +553,11 @@ test('it keeps a guest that could give back a step for less than a minute', asyn
   ctx.guests.addGuest(imp.paths, { pluggedMib: 1024, requestedMib: 1024, usedMib: 600 });
 
   const ram = { mib: 1400 };
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => ram.mib });
+
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(ram.mib),
+  });
 
   await controller.runTick();
 
@@ -537,7 +583,11 @@ test('it shrinks a guest that could give back a step for a minute', async () => 
   ctx.guests.addGuest(imp.paths, { pluggedMib: 1024, requestedMib: 1024, usedMib: 600 });
 
   const ram = { mib: 1400 };
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => ram.mib });
+
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(ram.mib),
+  });
 
   await controller.runTick();
 
@@ -565,7 +615,7 @@ test('it shrinks a guest that could give back a step for the delay impd is set t
   const controller = createMemoryController({
     ...ctx.deps,
     shrinkAfterMs: 10_000,
-    readRamMib: () => 1400,
+    readRamMib: () => Promise.resolve(1400),
   });
 
   await controller.runTick();
@@ -603,7 +653,11 @@ test('it keeps the limit of a shrunk guest until its RSS falls', async () => {
   });
 
   const ram = { mib: 1400 };
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => ram.mib });
+
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(ram.mib),
+  });
 
   await controller.runTick();
 
@@ -630,7 +684,11 @@ test('it lowers the limit of a shrunk guest once its RSS falls', async () => {
   ctx.guests.addGuest(imp.paths, { pluggedMib: 1024, requestedMib: 1024, usedMib: 600 });
 
   const ram = { mib: 1400 };
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => ram.mib });
+
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(ram.mib),
+  });
 
   await controller.runTick();
 
@@ -665,7 +723,10 @@ test('it counts what the guest holds once an unplug stops partway', async () => 
     unplugFloorMib: 768,
   });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 100 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(100),
+  });
 
   await controller.runTick();
 
@@ -697,7 +758,10 @@ test('it asks an unplug that stops partway back to what the guest holds, and log
     unplugFloorMib: 768,
   });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 100 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(100),
+  });
 
   await controller.runTick();
 
@@ -737,7 +801,10 @@ test('it sets the limit to what the guest holds after an unplug stops partway', 
     unplugFloorMib: 768,
   });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 100 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(100),
+  });
 
   await controller.runTick();
 
@@ -773,7 +840,10 @@ test('it starts no new shrink before the back-off of a stopped unplug ends', asy
     unplugFloorMib: 768,
   });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 100 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(100),
+  });
 
   await controller.runTick();
 
@@ -810,7 +880,7 @@ test('it leaves a locked imp alone', async () => {
 
   const controller = createMemoryController({
     ...ctx.deps,
-    readRamMib: () => 400,
+    readRamMib: () => Promise.resolve(400),
     isLocked: () => true,
     tryWhileRunning: () => Promise.resolve(false),
   });
@@ -834,7 +904,10 @@ test('it sets the limit of an adopted VM to what its guest holds', async () => {
   ctx.imps.push(imp);
   ctx.guests.addGuest(imp.paths, { pluggedMib: 512, requestedMib: 512, usedMib: 600 });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   await controller.runTick();
 
@@ -855,7 +928,10 @@ test('it forgets what an imp held once the imp no longer runs', async () => {
   ctx.imps.push(imp);
   ctx.guests.addGuest(imp.paths, { pluggedMib: 512, requestedMib: 512, usedMib: 600 });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   await controller.runTick();
 
@@ -903,7 +979,7 @@ test('it reclaims from idle guests only, and counts what they gave back', async 
 
   const controller = createMemoryController({
     ...ctx.deps,
-    readRamMib: () => 400,
+    readRamMib: () => Promise.resolve(400),
     isBusy: (id) => id === 'busy',
   });
 
@@ -931,7 +1007,7 @@ test('it counts no part of a plug that a reclaim stopped in the grow after it', 
 
   const controller = createMemoryController({
     ...ctx.deps,
-    readRamMib: () => 400,
+    readRamMib: () => Promise.resolve(400),
     sleep: (durationMs) => {
       ctx.advance(durationMs);
 
@@ -978,7 +1054,7 @@ test('it counts what a reclaim unplugs from a plug that moves after its first re
 
   const controller = createMemoryController({
     ...ctx.deps,
-    readRamMib: () => 400,
+    readRamMib: () => Promise.resolve(400),
     sleep: (durationMs) => {
       ctx.advance(durationMs);
 
@@ -1019,7 +1095,10 @@ test('it shrinks a large guest to leave 15 % of it free', async () => {
     regionMib: 3072,
   });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   await controller.runTick();
 
@@ -1050,7 +1129,10 @@ test('it never grows a large guest back on the ticks after it shrinks', async ()
     regionMib: 3072,
   });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   await controller.runTick();
 
@@ -1083,7 +1165,11 @@ test('it asks a plug that never finishes back, and logs it', async () => {
   ctx.imps.push(imp);
 
   const guest = ctx.guests.addGuest(imp.paths, { usedMib: 500, isSlow: true });
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   await controller.runTick();
   await controller.runTick();
@@ -1110,7 +1196,10 @@ test('it lowers the limit again after a plug that never finishes', async () => {
   ctx.imps.push(imp);
   ctx.guests.addGuest(imp.paths, { usedMib: 500, isSlow: true });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   await controller.runTick();
   await controller.runTick();
@@ -1136,7 +1225,10 @@ test('it asks for no grow before the back-off of a plug that never finished ends
   ctx.imps.push(imp);
   ctx.guests.addGuest(imp.paths, { usedMib: 500, isSlow: true });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   await controller.runTick();
   await controller.runTick();
@@ -1166,7 +1258,10 @@ test('it logs a second plug that never finishes no more', async () => {
   ctx.imps.push(imp);
   ctx.guests.addGuest(imp.paths, { usedMib: 500, isSlow: true });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   await controller.runTick();
   await controller.runTick();
@@ -1202,7 +1297,11 @@ test('it counts no part of a plug that never finished in the grow after it', asy
   ctx.imps.push(imp);
 
   const guest = ctx.guests.addGuest(imp.paths, { usedMib: 500, isSlow: true });
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   await controller.runTick();
   await controller.runTick();
@@ -1242,7 +1341,7 @@ test('it plugs nothing for a grow that a sleep overtakes, and gives its reservat
 
   const controller = createMemoryController({
     ...ctx.deps,
-    readRamMib: () => 400,
+    readRamMib: () => Promise.resolve(400),
     tryWhileRunning: () => Promise.resolve(false),
   });
 
@@ -1267,7 +1366,10 @@ test('it keeps the reservation of a plug that Firecracker applied but never answ
   ctx.imps.push(imp);
   ctx.guests.addGuest(imp.paths, { usedMib: 490, isAnswerLost: true });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   await controller.runTick();
 
@@ -1297,7 +1399,10 @@ test('it grows a guest once after a plug that Firecracker applied but never answ
     staleStats: { totalMib: 512, availableMib: 22 },
   });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   await controller.runTick();
 
@@ -1327,7 +1432,10 @@ test('it grows a guest once after a lost plug answer when the guest cannot be re
     staleStats: { totalMib: 512, availableMib: 22 },
   });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   await controller.runTick();
 
@@ -1352,7 +1460,10 @@ test('it gives back the reservation and the limit of a plug that Firecracker ref
   ctx.imps.push(imp);
   ctx.guests.addGuest(imp.paths, { usedMib: 490, regionMib: 128 });
 
-  const controller = createMemoryController({ ...ctx.deps, readRamMib: () => 400 });
+  const controller = createMemoryController({
+    ...ctx.deps,
+    readRamMib: () => Promise.resolve(400),
+  });
 
   await controller.runTick();
 

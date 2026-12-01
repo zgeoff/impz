@@ -1,10 +1,11 @@
 # The lifecycle
 
-The lifecycle service owns every imp's state and is the one part of impd that starts, sleeps, wakes,
-stops and destroys VMs. Every other part that needs a running guest, such as the API, the wake
-proxy, the SSH gateway or a tunnel, asks the lifecycle for one.
-[Sleep and wake](./sleep-and-wake.md) covers how a sleep and a wake run, and
-[the RAM governor](./ram-governor.md) covers the admission every boot and wake passes.
+The lifecycle service owns every imp's state, and every start, sleep, wake, stop and destroy of a VM
+runs through it. That includes the sleeps that the idle loop, the governor and the watchdog start in
+the background. Every other part that needs a running guest, such as the API, the wake proxy, the
+SSH gateway or a tunnel, asks the lifecycle for one. [Sleep and wake](./sleep-and-wake.md) covers
+how a sleep and a wake run, and [the RAM governor](./ram-governor.md) covers the admission every
+boot and wake passes.
 
 ## States
 
@@ -172,6 +173,16 @@ API socket in its argv and its pid file. A jailed process can put any socket in 
 takes a process as an imp's VM only when it runs as that imp's jail uid, as root for an unjailed VM,
 or in that imp's cgroup. A jail can change none of those, so it cannot get another imp's VM killed
 or its snapshot dropped.
+
+Each VM has a handle, a VM ID that impd mints before the spawn and stores on the imp row beside the
+pid. Impd also writes a group record, `run/group.json` in the imp's directory, that names the VM's
+processes by pid and start time, so a pid that comes round again is not taken for the VM. A VM that
+an older impd started has a pid file and no record. Impd adopts it by the ownership check above and
+gives it a record and a new VM ID, which the imp row takes in the write that ends the adoption. A
+second restart reuses the ID in the record. Impd trusts a record only when it owns the file alone
+and the record names that imp and its socket, because the jail's uid owns the run directory. A
+template build gets a record too, while it runs. Stopping a stray process on an imp's socket leaves
+the record of the imp's own VM in place.
 
 impd then settles each imp under its lock:
 

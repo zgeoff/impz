@@ -37,7 +37,7 @@ export async function createImpRecord(
   input: NewImpInput,
   image: ImageRecord,
 ): Promise<ImpRecord> {
-  const cpu = resolveCpuSettings(input, null, context.hostCpus);
+  const cpu = resolveCpuSettings(input, null, context.host.hostCpus);
 
   const name = await resolveImpName(context, input.name);
 

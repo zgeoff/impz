@@ -153,7 +153,7 @@ export function openImpExec(parts: ExecParts, options: OpenImpExecOptions): Prom
 async function requireSameBoot(context: ImpHost, imp: ImpRecord): Promise<void> {
   const fresh = await readImpById(context.db, imp.id);
 
-  if (fresh?.state !== 'running' || fresh.pid !== imp.pid) {
+  if (fresh?.state !== 'running' || fresh.vmId !== imp.vmId) {
     throw buildBrokerNotReadyError('the imp booted again after the broker CA step');
   }
 }

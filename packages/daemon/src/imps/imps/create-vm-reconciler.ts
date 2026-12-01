@@ -14,6 +14,7 @@ import { buildImpPaths, buildImpsDir, buildWatchdogSlot } from '../../vm/storage
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { isImpVm } from '../../vm/vmm/start-firecracker';
 import type { ImpHost, ImpMemory, ImpVms } from './imp-context';
+import { toLockedImp } from './imp-lock';
 import type { LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
 
@@ -68,20 +69,18 @@ export function createVmReconciler(
     return [...pids].toSorted((left, right) => left - right);
   };
 
+  // An orphan gets no group record: it may stand beside the imp's own VM on the same socket.
   const stopOrphan = async (name: string, pid: number, paths: ImpPaths): Promise<boolean> => {
     try {
       await context.vms.stopVm(pid, paths, false);
 
-      getImpdLogger('imps')
-        .with({ imp: name })
-        .info('killed firecracker pid {pid}, which no record owns', { pid: String(pid) });
+      getImpdLogger('imps').with({ imp: name }).info('killed a firecracker VM that no record owns');
 
       return true;
     } catch (error) {
       getImpdLogger('imps')
         .with({ imp: name })
-        .warning('could not kill pid {pid}: {error}', {
-          pid: String(pid),
+        .warning('could not kill a VM that no record owns: {error}', {
           error: getErrorMessage(error),
         });
 
@@ -90,6 +89,13 @@ export function createVmReconciler(
   };
 
   const wakeOrphan = async (imp: LockedImp, paths: ImpPaths, pid: number): Promise<LockedImp> => {
+    const handle = context.vms.adoptVm(paths, pid, imp.jailUid);
+
+    // the VM exited since it was listed
+    if (handle === null) {
+      return imp;
+    }
+
     const state = await readVmStateWithin(paths);
 
     const loading = readLoadingMeta(paths);
@@ -133,7 +139,7 @@ export function createVmReconciler(
 
       getImpdLogger('imps')
         .with({ imp: imp.name })
-        .info('adopted firecracker pid {pid}, which a wake left', { pid: String(pid) });
+        .info('adopted firecracker VM {vmId}, which a wake left', { vmId: handle.vmId });
 
       await updateImpActivity(context.db, imp.id, new Date());
 
@@ -145,6 +151,7 @@ export function createVmReconciler(
         reason: 'adopted',
         state: 'running',
         pid,
+        vmId: handle.vmId,
         error: null,
         sleptAt: null,
         firecrackerVersion: woken.firecrackerVersion,
@@ -169,6 +176,7 @@ export function createVmReconciler(
           reason: 'failed',
           state: 'error',
           pid,
+          vmId: handle.vmId,
           error: 'could not stop a VM a wake left',
         });
       }
@@ -177,6 +185,7 @@ export function createVmReconciler(
         reason: 'repaired',
         state: 'stopped',
         pid: null,
+        vmId: null,
         nextBootCause: 'wake_fallback',
       });
     }
@@ -198,9 +207,23 @@ export function createVmReconciler(
     }
   };
 
+  // A VM that an older impd started has a pid in its row and no ID. Its group record gets a new ID,
+  // or keeps the one an earlier start of this impd wrote. The row takes that ID in the write that
+  // ends the startup adoption, so the adoption is one event.
+  const adoptLegacyVm = (imp: LockedImp, paths: ImpPaths): LockedImp => {
+    if (imp.state !== 'running' || imp.pid === null || imp.vmId !== null) {
+      return imp;
+    }
+
+    const handle = context.vms.adoptVm(paths, imp.pid, imp.jailUid);
+
+    return handle === null ? imp : toLockedImp(imp, { ...imp, vmId: handle.vmId });
+  };
+
   return {
-    reconcileImp: async (imp) => {
-      const paths = context.findPaths(imp.id);
+    reconcileImp: async (found) => {
+      const paths = context.findPaths(found.id);
+      const imp = adoptLegacyVm(found, paths);
 
       removePartialFiles(paths);
 
@@ -223,6 +246,7 @@ export function createVmReconciler(
           reason: 'repaired',
           state: 'stopped',
           pid: null,
+          vmId: null,
           nextBootCause: 'wake_fallback',
         });
       }
@@ -238,6 +262,7 @@ export function createVmReconciler(
           reason: 'repaired',
           state: 'stopped',
           pid: null,
+          vmId: null,
           nextBootCause: 'wake_fallback',
         });
       }

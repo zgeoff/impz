@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { buildAgentOutdatedError } from '@impz/daemon/host/vm/agent-client/build-agent-outdated-error';
+import { buildFirecrackerHandle, buildVmId } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import { readLoadingMeta } from '@impz/daemon/host/vm/sleep/snapshot-meta';
 import type { FirecrackerPaths, ImpPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import type { JailUser } from '@impz/daemon/host/vm/vmm/create-jails';
@@ -9,6 +10,8 @@ import type {
   TemplateRestorePlan,
 } from '@impz/daemon/host/vm/vmm/create-template-vm';
 import type { InstanceState } from '@impz/daemon/host/vm/vmm/firecracker-client';
+import { readGroupRecord, writeGroupRecord } from '@impz/daemon/host/vm/vmm/group-record';
+import { isImpVm } from '@impz/daemon/host/vm/vmm/start-firecracker';
 import type { VmOwner } from '@impz/daemon/host/vm/vmm/start-firecracker';
 import type { UffdStats } from '@impz/daemon/host/vm/vmm/start-uffd-handler';
 import type { VmRunner } from '@impz/daemon/host/vm/vmm/vm-runner';
@@ -68,6 +71,7 @@ export function buildStubVmm() {
 
   const vms = new Map<number, { apiSocket: string; state: InstanceState; owner: VmOwner }>();
   const pidFiles = new Map<string, number>();
+  const vmIds = new Map<number, string>();
 
   const wakes: number[] = [];
 
@@ -196,10 +200,24 @@ export function buildStubVmm() {
     return new Promise<T>(() => {});
   };
 
-  const startFakeVm = async (
-    step: 'boot' | 'wake' | 'restore',
-    paths: Readonly<FirecrackerPaths>,
-  ) => {
+  // the record has the format that production reads, so a restart finds the ID on the disk
+  const writeStubVmId = (paths: Readonly<ImpPaths>, pid: number, vmId: string): void => {
+    mkdirSync(paths.runDir, { recursive: true });
+
+    writeGroupRecord(paths, {
+      impId: paths.impId,
+      vmId,
+      jailUid: null,
+      vmm: { pid, startTicks: 0 },
+      jailer: null,
+      pageHandler: null,
+      apiSocket: paths.apiSocket,
+    });
+
+    vmIds.set(pid, vmId);
+  };
+
+  const startFakeVm = async (step: 'boot' | 'wake' | 'restore', paths: Readonly<ImpPaths>) => {
     const outcome = await chooseOutcome(step);
 
     if (outcome === 'fail') {
@@ -207,14 +225,23 @@ export function buildStubVmm() {
     }
 
     const pid = startPid();
+    const vmId = buildVmId();
 
     pidFiles.set(paths.pidFile, pid);
+
+    writeStubVmId(paths, pid, vmId);
 
     if (outcome === 'ok') {
       setVm(pid, paths, 'Running');
     }
 
-    return { pid, firecrackerVersion: 'v1.17.0', agentVersion: agent.version, timings: {} };
+    return {
+      pid,
+      handle: buildFirecrackerHandle(vmId),
+      firecrackerVersion: 'v1.17.0',
+      agentVersion: agent.version,
+      timings: {},
+    };
   };
 
   const buildRunner = (generation: number): VmRunner => {
@@ -412,6 +439,27 @@ export function buildStubVmm() {
             .map(([pid, vm]) => ({ pid, apiSocket: vm.apiSocket, owner: vm.owner })),
         ),
       readVmOwner: (pid) => withGeneration(() => vms.get(pid)?.owner ?? IMPD_OWNER),
+      adoptVm: (paths, pid, jailUid) =>
+        withGeneration(() => {
+          const vm = vms.get(pid);
+
+          if (
+            !alive.has(pid) ||
+            vm === undefined ||
+            vm.apiSocket !== paths.apiSocket ||
+            !isImpVm(vm.owner, paths.impId, jailUid)
+          ) {
+            return null;
+          }
+
+          // the ID lives on the disk, as a real group record's does, so a restart finds it
+          const record = readGroupRecord(paths);
+          const known = record?.vmm?.pid === pid ? record.vmId : buildVmId();
+
+          writeStubVmId(paths, pid, known);
+
+          return buildFirecrackerHandle(known);
+        }),
       finishWake: (paths) =>
         runInGeneration(async () => {
           const outcome = await chooseOutcome('agentReady');
@@ -630,5 +678,9 @@ export function buildStubVmm() {
     },
 
     readState: (pid: number): InstanceState | undefined => vms.get(pid)?.state,
+
+    // the pid of the live VM that a handle names
+    findPid: (vmId: string): number | null =>
+      [...vmIds].find(([pid, id]) => id === vmId && alive.has(pid))?.[0] ?? null,
   };
 }

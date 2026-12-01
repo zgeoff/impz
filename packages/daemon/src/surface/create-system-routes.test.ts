@@ -23,11 +23,17 @@ async function setupTest() {
   const harness = await startTestImpd(stack, {
     frozenClockMs: Date.UTC(2026, 0, 2, 3, 4, 5),
     boundaries: {
-      imps: {
-        readRamMib: (pid) => {
+      host: {
+        readVmRam: (handle) => {
+          const pid = harness.fake.findPid(handle.vmId);
+
+          invariant(pid !== null);
+
           ramReads.push(pid);
 
-          return harness.fake.alive.has(pid) ? 300 : null;
+          const ram = harness.fake.alive.has(pid) ? { ramMib: 300, hugetlbMib: 0 } : null;
+
+          return Promise.resolve(ram);
         },
       },
     },

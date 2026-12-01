@@ -5,6 +5,7 @@ import { listLeases } from '../../platform/db/list-leases';
 import type { LeaseRecord } from '../../platform/db/list-leases';
 import type { ImpHttpsConfig } from '../imps-config';
 import { readBootStatus } from './boot-status';
+import { findImpHandle } from './find-imp-handle';
 import { MIB } from './grow-disk-file';
 import type { ImpContext } from './imp-context';
 import { countSessions } from './sessions/count-sessions';
@@ -39,7 +40,11 @@ export function createImpPresenter(
   const buildLocalUrl = (name: string): string =>
     `http://${name}.imp.localhost:${String(context.config.proxyPort)}`;
 
-  const readApiImp = (imp: ImpRecord, imageName: string, leases: readonly LeaseRecord[]): Imp => {
+  const readApiImp = async (
+    imp: ImpRecord,
+    imageName: string,
+    leases: readonly LeaseRecord[],
+  ): Promise<Imp> => {
     const api: Imp = {
       id: imp.id,
       name: imp.name,
@@ -108,11 +113,12 @@ export function createImpPresenter(
 
     api.resources = { wakeCount: imp.wakeCount, awakeMs };
 
-    if (imp.state === 'running' && imp.pid !== null) {
-      const sample = context.resources.readSample({
+    const handle = findImpHandle(imp);
+
+    if (imp.state === 'running' && imp.pid !== null && handle !== null) {
+      const sample = await context.resources.readSample({
         impId: imp.id,
-        pid: imp.pid,
-        apiSocket: paths.apiSocket,
+        handle,
         tap: context.findAddress(imp.slot).tap,
       });
 
@@ -192,8 +198,10 @@ export function createImpPresenter(
 
       const byImp = Map.groupBy(leases, (lease) => lease.impId);
 
-      return imps.map((imp) =>
-        readApiImp(imp, names.get(imp.imageId) ?? 'unknown', byImp.get(imp.id) ?? []),
+      return Promise.all(
+        imps.map((imp) =>
+          readApiImp(imp, names.get(imp.imageId) ?? 'unknown', byImp.get(imp.id) ?? []),
+        ),
       );
     },
     readUrls: async (imp) => {

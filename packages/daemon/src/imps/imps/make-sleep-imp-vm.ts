@@ -20,6 +20,7 @@ import type { VmIdentity } from '../../vm/sleep/vm-identity';
 import { waitForGuestAge } from '../../vm/sleep/wait-for-guest-age';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { dropTouchedBlocks, keepTouchedBlocks } from '../../vm/vmm/keep-touched-blocks';
+import { findImpHandle } from './find-imp-handle';
 import { formatTimings } from './format-timings';
 import type { ImpContext } from './imp-context';
 import type { LockedImp } from './imp-lock';
@@ -110,6 +111,24 @@ export function makeSleepImpVm(
     }
   };
 
+  // With IMP_KSM a sleep records the unshared size instead of the Pss, since a wake splits what KSM
+  // merged.
+  const readSleepRamMib = async (imp: LockedImp): Promise<number | null> => {
+    const handle = findImpHandle(imp);
+
+    if (handle === null) {
+      return null;
+    }
+
+    if (context.config.ksm !== null) {
+      return context.host.readUnsharedRamMib(handle);
+    }
+
+    const ram = await context.host.readVmRam(handle);
+
+    return ram?.ramMib ?? null;
+  };
+
   const sleepWithRoom = async (options: SleepWithRoomOptions): Promise<LockedImp> => {
     const imp = options.imp;
     const paths = options.paths;
@@ -118,8 +137,9 @@ export function makeSleepImpVm(
     const waitedMs = options.waitedMs;
 
     const pluggedMib = await shrinkForSleep(imp, paths);
+    const sleepRamMib = await readSleepRamMib(imp);
 
-    const ramMib = context.readSleepRamMib(pid, paths.apiSocket) ?? 0;
+    const ramMib = sleepRamMib ?? 0;
 
     const sessions = await readSessionsForSleep(imp, paths);
 
@@ -137,7 +157,7 @@ export function makeSleepImpVm(
     removeSnapshotMeta(paths);
     dropTouchedBlocks(paths);
 
-    const hasOomKill = startOomWatch(context.cgroups, imp.id);
+    const hasOomKill = startOomWatch(context.host.cgroups, imp.id);
 
     try {
       const cgroup = context.cgroups.setup(imp.id, imp.cpu, imp.memoryMib);
@@ -217,6 +237,7 @@ export function makeSleepImpVm(
         detail: { trigger: isOomKill ? OOM_KILL_TRIGGER : reason },
         state: 'stopped',
         pid: null,
+        vmId: null,
         ...(isOomKill && { error: OOM_KILL_TRIGGER }),
       });
 
@@ -230,6 +251,7 @@ export function makeSleepImpVm(
       detail: slept.detail,
       state: 'sleeping',
       pid: null,
+      vmId: null,
       sleptAt: new Date(),
     });
 

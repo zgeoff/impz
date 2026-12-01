@@ -28,12 +28,14 @@ import { createStubCloudflareApi } from '../test-utils/network/create-stub-cloud
 import { tryExecSocket, tryTunnelSocket } from '../test-utils/surface/try-exec-socket';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfsStorage } from '../test-utils/vm/build-stub-zfs-storage';
+import type { HostResources } from '../vm/host/host-resources';
 import { buildImagePaths } from '../vm/storage/build-imp-paths';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import type { CpuCgroups } from '../vm/vmm/cpu-cgroups';
 
 interface SetupOptions {
   readonly cgroups: CpuCgroups;
+  readonly host?: Partial<HostResources>;
   readonly createStorage?: (dataDir: string) => StorageBackend;
   readonly openBuilderExec?: ImpService['openBuilderExec'];
 }
@@ -62,9 +64,12 @@ async function setupTest(options: SetupOptions) {
     frozenClockMs: Date.UTC(2026, 0, 1),
     cgroups: options.cgroups,
     ...(options.createStorage !== undefined && { createStorage: options.createStorage }),
-    ...(options.openBuilderExec !== undefined && {
-      boundaries: { agent: { openBuilderExec: options.openBuilderExec } },
-    }),
+    boundaries: {
+      ...(options.openBuilderExec !== undefined && {
+        agent: { openBuilderExec: options.openBuilderExec },
+      }),
+      ...(options.host !== undefined && { host: options.host }),
+    },
     kernelFiles: {
       taintPath,
       bootIdPath: join(taintDir, 'boot_id'),
@@ -231,6 +236,17 @@ test('it counts a waking imp in its reservation and not among the sleepers', asy
 
 test('it reports cpu limits as not enforced on a host without a cpu controller', async () => {
   const ctx = await setupTest({ cgroups: buildStubCpuCgroups({ isEnforced: false }).cgroups });
+  const info = await ctx.client.system.info();
+
+  expect(info.cpu).toStrictEqual({ hostCpus: 8, limitsEnforced: false });
+});
+
+test('it reports cpu limits as not enforced on a host that reads no cgroups', async () => {
+  const ctx = await setupTest({
+    cgroups: buildStubCpuCgroups().cgroups,
+    host: { cgroups: null },
+  });
+
   const info = await ctx.client.system.info();
 
   expect(info.cpu).toStrictEqual({ hostCpus: 8, limitsEnforced: false });

@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-import { release } from 'node:os';
 import { join } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
 import packageJson from '../../package.json' with { type: 'json' };
@@ -33,10 +31,10 @@ import { isUsageChange } from '../vm/storage/is-usage-change';
 import { readLiveStorage } from '../vm/storage/read-live-storage';
 import { setupSystemFiles } from '../vm/storage/setup-system-files';
 import { writeImageFiles } from '../vm/storage/write-image-files';
-import { readHugePagePool } from '../vm/vmm/read-huge-page-pool';
-import { checkKsmHost, readKsmHostStats } from '../vm/vmm/read-ksm-host-stats';
+import { checkKsmHost } from '../vm/vmm/read-ksm-host-stats';
 import { createImpdApp } from './create-impd-app';
 import { createImpdFirewall } from './create-impd-firewall';
+import { createImpdHost } from './create-impd-host';
 import { createImpdImps } from './create-impd-imps';
 import { createImpdMoves } from './create-impd-moves';
 import { createImpdServices } from './create-impd-services';
@@ -85,15 +83,16 @@ async function startImpdParts(
     getImpdLogger('https').warning('{warning}', { warning });
   }
 
-  const readKsmStats = boundaries.readKsmHostStats ?? readKsmHostStats;
+  const hostParts = createImpdHost(config, boundaries);
+  const host = hostParts.host;
 
   runStep('ksm', () => {
     if (config.ksm === null) {
       return;
     }
 
-    const ksm = readKsmStats();
-    const refusal = checkKsmHost(boundaries.hostKernelRelease ?? release(), ksm);
+    const ksm = host.ksm?.readHostStats() ?? null;
+    const refusal = checkKsmHost(host.readKernel(), ksm);
 
     if (refusal !== null) {
       throw new Error(refusal);
@@ -183,6 +182,7 @@ async function startImpdParts(
   const governed = runStep('imps', () =>
     createImpdImps(config, deps, {
       storage: stored,
+      host: hostParts,
       broker,
       egress,
       ipv6: firewall.ipv6,
@@ -360,13 +360,8 @@ async function startImpdParts(
     checkDnsToken: dnsToken?.check ?? null,
     readTailscale,
     readTailnetNames: tailnetNames === null ? null : tailnetNames.readStatus,
-    hostReaders: {
-      readKernel: () => deps.hostKernelRelease ?? release(),
-      readCpuInfo: deps.readCpuInfo ?? (() => readFileSync('/proc/cpuinfo', 'utf8')),
-      readHugePagePool: deps.imps?.readHugePagePool ?? (() => readHugePagePool()),
-    },
+    host,
     isReady: () => state.ready,
-    readKsmHostStats: readKsmStats,
     ...(deps.keepaliveMs !== undefined && { keepaliveMs: deps.keepaliveMs }),
   });
 
@@ -393,7 +388,7 @@ async function startImpdParts(
     { runStep, plan },
   );
 
-  const idle = createIdleLoop({ config, db, imps });
+  const idle = createIdleLoop({ config, db, imps, host });
 
   const tickers = runStep('tickers', () =>
     startImpdTickers(

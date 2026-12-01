@@ -8,7 +8,7 @@ test('it builds a default elastic imp', () => {
   expect(imp).toStrictEqual({
     id: expect.toBeString(),
     name: expect.toBeString(),
-    pid: expect.toBeNumber(),
+    handle: { vmm: 'firecracker', vmId: expect.toBeString() },
     memoryMib: expect.toBeNumber(),
     maxMemoryMib: imp.memoryMib * 2,
     paths: buildImpPaths('/data', imp.id),
@@ -27,7 +27,7 @@ test('it applies overrides on top of the defaults', () => {
   const imp = buildMockElasticImp({
     id: 'dev',
     name: 'dev',
-    pid: 1,
+    handle: { vmm: 'firecracker', vmId: 'v_one' },
     memoryMib: 512,
     maxMemoryMib: 1536,
     paths: buildImpPaths('/srv', 'dev'),
@@ -37,7 +37,7 @@ test('it applies overrides on top of the defaults', () => {
   expect(imp).toStrictEqual({
     id: 'dev',
     name: 'dev',
-    pid: 1,
+    handle: { vmm: 'firecracker', vmId: 'v_one' },
     memoryMib: 512,
     maxMemoryMib: 1536,
     paths: buildImpPaths('/srv', 'dev'),

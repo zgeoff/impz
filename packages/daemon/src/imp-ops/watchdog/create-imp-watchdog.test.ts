@@ -289,7 +289,7 @@ test('it leaves alone under restart a VM that a sleep and a wake replaced during
 
   invariant(typeof created?.pid === 'number');
 
-  const seen = { ...created, pid: created.pid + 1000 };
+  const seen = { ...created, vmId: 'v_replaced' };
 
   ctx.impd.imps.watchdog.observe(seen, false);
   ctx.advance(11_000);

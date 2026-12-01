@@ -49,6 +49,7 @@ export async function checkLiveness(
       reason: 'repaired',
       state: 'stopped',
       pid: null,
+      vmId: null,
       awakeUntil: readLastSeenAlive(context, imp),
 
       nextBootCause: lostVm ? 'recovery' : 'wake_fallback',
@@ -59,7 +60,7 @@ export async function checkLiveness(
         oopsBootId,
       }),
     },
-    { state: imp.state, pid: imp.pid },
+    { state: imp.state, vmId: imp.vmId },
   );
 
   if (repaired === undefined) {
@@ -88,8 +89,11 @@ export async function checkLiveness(
   return repaired;
 }
 
-function readLostVmTrigger(context: ImpVms & ImpMemory, imp: Readonly<ImpRecord>): string | null {
-  if (context.cgroups.probeOomKillSinceStart(imp.id)) {
+function readLostVmTrigger(
+  context: ImpHost & ImpVms & ImpMemory,
+  imp: Readonly<ImpRecord>,
+): string | null {
+  if (context.host.cgroups?.probeOomKillSinceStart(imp.id) === true) {
     return OOM_KILL_TRIGGER;
   }
 
@@ -114,7 +118,14 @@ function readSleptChange(imp: ImpRecord, paths: ImpPaths): ImpStateChange | null
 
   const sleptAt = new Date(meta.createdAt);
 
-  return { reason: 'repaired', state: 'sleeping', pid: null, sleptAt, awakeUntil: sleptAt };
+  return {
+    reason: 'repaired',
+    state: 'sleeping',
+    pid: null,
+    vmId: null,
+    sleptAt,
+    awakeUntil: sleptAt,
+  };
 }
 
 function readLastSeenAlive(context: ImpMemory, imp: Readonly<ImpRecord>): Date {

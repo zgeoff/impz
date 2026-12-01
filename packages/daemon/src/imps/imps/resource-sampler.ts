@@ -1,6 +1,7 @@
 import type { GuestNetBytes } from '../../host-net/net/read-guest-net-bytes';
 import type { ResourceDelta } from '../../platform/telemetry/resource-delta';
-import type { CpuStat } from '../../vm/vmm/cpu-cgroups';
+import type { HostResources, VmMemory } from '../../vm/host/host-resources';
+import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 
 // /proc/<pid>/stat counts CPU time in USER_HZ ticks, hundredths of a second.
 const USEC_PER_TICK = 10_000;
@@ -16,28 +17,18 @@ interface ResourceSample {
   readonly rssMib: number | null;
 }
 
-interface VmMemory {
-  readonly ramMib: number | null;
-  readonly rssMib: number | null;
-}
-
 interface SampledVm {
   readonly impId: string;
-  readonly pid: number;
-  readonly apiSocket: string;
+  readonly handle: VmHandle;
   readonly tap: string;
 }
 
 interface SamplerReaders {
   readonly now: () => number;
 
-  readonly readCpuStat: (impId: string) => CpuStat | null;
-  readonly readCpuTicks: (pid: number) => number | null;
+  readonly host: Pick<HostResources, 'cgroups' | 'readCpuTicks' | 'readVmMemory' | 'threads'>;
+
   readonly readNetBytes: (tap: string) => GuestNetBytes | null;
-
-  readonly readMemory: (pid: number, apiSocket: string) => VmMemory;
-
-  readonly readThreadIds: (pid: number) => readonly number[] | null;
 }
 
 interface Counters {
@@ -48,7 +39,7 @@ interface Counters {
 }
 
 interface Tracked {
-  readonly pid: number;
+  readonly vmId: string;
   readonly since: number;
   readonly last: Counters;
   readonly lastAt: number;
@@ -63,11 +54,11 @@ interface Tracked {
 const ZERO: Counters = { cpuUsec: 0, throttledUsec: 0, rx: 0, tx: 0 };
 
 export interface ResourceSampler {
-  readonly readVmUsage: (vm: SampledVm) => ResourceDelta | null;
+  readonly readVmUsage: (vm: SampledVm) => Promise<ResourceDelta | null>;
 
-  readonly startCounting: (vm: SampledVm) => void;
+  readonly startCounting: (vm: SampledVm) => Promise<void>;
 
-  readonly readSample: (vm: SampledVm) => ResourceSample;
+  readonly readSample: (vm: SampledVm) => Promise<ResourceSample>;
 
   readonly readLastSeenAt: (impId: string) => Date | null;
 
@@ -79,9 +70,13 @@ export interface ResourceSampler {
 export function createResourceSampler(readers: SamplerReaders): ResourceSampler {
   const tracked = new Map<string, Tracked>();
 
-  const readCounters = (vm: SampledVm): Counters => {
-    const stat = readers.readCpuStat(vm.impId);
-    const ticks = stat === null ? readers.readCpuTicks(vm.pid) : null;
+  // The VM that startCounting last named for each imp. A look that holds an earlier boot's handle
+  // belongs to that boot, and its numbers must not replace the later boot's.
+  const counting = new Map<string, string>();
+
+  const readCounters = async (vm: SampledVm): Promise<Counters> => {
+    const stat = readers.host.cgroups?.readCpuStat(vm.impId) ?? null;
+    const ticks = stat === null ? await readers.host.readCpuTicks(vm.handle) : null;
     const net = readers.readNetBytes(vm.tap);
 
     return {
@@ -92,16 +87,23 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
     };
   };
 
-  const readVmSample = (vm: SampledVm): { entry: Tracked; delta: ResourceDelta | null } => {
+  const readVmSample = async (
+    vm: SampledVm,
+  ): Promise<{ entry: Tracked; delta: ResourceDelta | null }> => {
     const now = readers.now();
-    const counters = readCounters(vm);
-    const memory = readers.readMemory(vm.pid, vm.apiSocket);
-    const threads = readers.readThreadIds(vm.pid) ?? [];
-    const previous = tracked.get(vm.impId);
 
-    if (previous?.pid !== vm.pid) {
+    const counters = await readCounters(vm);
+    const memory = await readers.host.readVmMemory(vm.handle);
+    const readThreads = await readers.host.threads?.readThreadIds(vm.handle);
+
+    const threads = readThreads ?? [];
+    const previous = tracked.get(vm.impId);
+    const countedVmId = counting.get(vm.impId);
+    const isEarlierBoot = countedVmId !== undefined && countedVmId !== vm.handle.vmId;
+
+    if (previous?.vmId !== vm.handle.vmId || isEarlierBoot) {
       const entry = {
-        pid: vm.pid,
+        vmId: vm.handle.vmId,
         since: now,
         last: counters,
         lastAt: now,
@@ -110,7 +112,9 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
         threadIds: new Set(threads),
       };
 
-      tracked.set(vm.impId, entry);
+      if (!isEarlierBoot) {
+        tracked.set(vm.impId, entry);
+      }
 
       return { entry, delta: null };
     }
@@ -133,7 +137,7 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
     };
 
     const entry = {
-      pid: vm.pid,
+      vmId: vm.handle.vmId,
       since: previous.since,
       last: counters,
       lastAt: now,
@@ -157,23 +161,30 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
     };
   };
 
-  const readVmUsage = (vm: SampledVm): ResourceDelta | null => readVmSample(vm).delta;
+  const readVmUsage = async (vm: SampledVm): Promise<ResourceDelta | null> => {
+    const read = await readVmSample(vm);
+
+    return read.delta;
+  };
 
   return {
     readVmUsage,
-    startCounting: (vm) => {
+    startCounting: async (vm) => {
       tracked.delete(vm.impId);
+      counting.set(vm.impId, vm.handle.vmId);
 
-      readVmUsage(vm);
+      await readVmUsage(vm);
     },
-    readSample: (vm) => {
+    readSample: async (vm) => {
       const cached = tracked.get(vm.impId);
 
-      if (cached?.pid === vm.pid) {
+      if (cached?.vmId === vm.handle.vmId) {
         return cached.sample;
       }
 
-      return readVmSample(vm).entry.sample;
+      const read = await readVmSample(vm);
+
+      return read.entry.sample;
     },
     readLastSeenAt: (impId) => {
       const seen = tracked.get(impId);
@@ -186,6 +197,12 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
       for (const impId of tracked.keys()) {
         if (!impIds.has(impId)) {
           tracked.delete(impId);
+        }
+      }
+
+      for (const impId of counting.keys()) {
+        if (!impIds.has(impId)) {
+          counting.delete(impId);
         }
       }
     },

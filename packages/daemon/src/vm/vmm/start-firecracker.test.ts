@@ -7,7 +7,12 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { stopPid } from '../../platform/process/read-stat-fields';
 import { startStubFirecrackerProcess } from '../../test-utils/vm/start-stub-firecracker-process';
+import { buildImpPaths } from '../storage/build-imp-paths';
+import { createGroupIndex } from './create-group-index';
+import { createGroupLaunch } from './create-group-launch';
 import { buildJailerCommand } from './create-jails';
+import { readGroupRecord } from './group-record';
+import type { GroupRecord } from './group-record';
 import { readProcessCgroup } from './read-process-uid';
 import {
   buildFirecrackerCommand,
@@ -22,6 +27,7 @@ import {
   startFirecracker,
   waitForExit,
 } from './start-firecracker';
+import type { FirecrackerLaunch } from './start-firecracker';
 
 function setupTest() {
   const directory = mkdtempSync(join(tmpdir(), 'imp-fc-'));
@@ -428,4 +434,106 @@ test('#waitForExit resolves true at once for a pid gone from the /proc it is giv
 
   expect(exited).toBeTrue();
   expect(clock.delays).toStrictEqual([]);
+});
+
+test('#startFirecracker writes the group record before it spawns the process, and fills in its pid after', async () => {
+  const ctx = setupTest();
+  const paths = buildImpPaths(ctx.directoryPath, 'imp1');
+  const recordsAtSpawn: (GroupRecord | null)[] = [];
+
+  mkdirSync(paths.runDir, { recursive: true });
+
+  const group = createGroupLaunch(createGroupIndex(null), paths, {
+    vmId: 'v_launch',
+    jailUid: 900_002,
+    isJailed: true,
+  });
+
+  const script = [
+    `Bun.listen({ unix: ${JSON.stringify(paths.apiSocket)}, socket: { data() {} } });`,
+    'await Bun.sleep(30_000);',
+  ].join(' ');
+
+  const spawn: FirecrackerLaunch['spawn'] = (argv, options) => {
+    recordsAtSpawn.push(readGroupRecord(paths));
+
+    return Bun.spawn(argv, options);
+  };
+
+  const pid = await startFirecracker([process.execPath, '-e', script], paths, null, {
+    group,
+    spawn,
+  });
+
+  onTestFinished(() => {
+    stopPid(pid);
+  });
+
+  expect(recordsAtSpawn).toStrictEqual([
+    {
+      impId: 'imp1',
+      vmId: 'v_launch',
+      jailUid: 900_002,
+      vmm: null,
+      jailer: { id: 'imp1' },
+      pageHandler: null,
+      apiSocket: paths.apiSocket,
+    },
+  ]);
+
+  expect(readGroupRecord(paths)?.vmm).toStrictEqual({ pid, startTicks: expect.toBePositive() });
+});
+
+test('#startFirecracker stops the process it spawned when the group record cannot take its pid', async () => {
+  const ctx = setupTest();
+  const paths = buildImpPaths(ctx.directoryPath, 'imp1');
+  const spawned: number[] = [];
+
+  mkdirSync(paths.runDir, { recursive: true });
+
+  const group = createGroupLaunch(createGroupIndex(null), paths, {
+    vmId: 'v_launch',
+    jailUid: null,
+    isJailed: false,
+  });
+
+  // a directory with a file in it where the record sits fails the rename that fills in the pid
+  const spawn: FirecrackerLaunch['spawn'] = (argv, options) => {
+    const child = Bun.spawn(argv, options);
+
+    spawned.push(child.pid);
+
+    rmSync(paths.groupFile);
+    mkdirSync(paths.groupFile);
+    writeFileSync(join(paths.groupFile, 'keep'), '');
+
+    return child;
+  };
+
+  const script = 'await Bun.sleep(30_000);';
+
+  const failure = await startFirecracker(
+    [process.execPath, '-e', script, paths.apiSocket],
+    paths,
+    null,
+    {
+      group,
+      spawn,
+    },
+  ).then(
+    () => null,
+    (error: unknown) => error,
+  );
+
+  expect(failure).toBeInstanceOf(Error);
+
+  const [pid = 0] = spawned;
+
+  onTestFinished(() => {
+    stopPid(pid);
+  });
+
+  await waitFor(() => {
+    expect(probeProcessAlive(pid, paths.apiSocket)).toBeFalse();
+  });
 });

@@ -27,7 +27,7 @@ interface ColdVmStart {
   readonly hugePages: HugePages;
 
   readonly hostSteps: Readonly<Record<string, number>>;
-  readonly loadBefore: HostLoad;
+  readonly loadBefore: HostLoad | null;
   readonly diskReady: Promise<unknown>;
 }
 
@@ -103,12 +103,12 @@ export async function startColdVm(
 
       getImpdLogger('imps')
         .with({ imp: imp.name })
-        .info('restored boot template {key} as pid {pid} {timings}{guestSteps}{hostStall}', {
+        .info('restored boot template {key} as VM {vmId} {timings}{guestSteps}{hostStall}', {
           key: template.key.slice(0, 12),
-          pid: String(vm.pid),
+          vmId: vm.handle.vmId,
           timings: formatTimings({ ...hostSteps, ...vm.timings }),
           guestSteps: formatGuestSteps(vm.guestSteps),
-          hostStall: formatHostStall(start.loadBefore, context.readHostLoad()),
+          hostStall: formatHostStall(start.loadBefore, context.host.hostLoad?.read() ?? null),
         });
 
       return vm;
@@ -153,11 +153,11 @@ export async function startColdVm(
 
   getImpdLogger('imps')
     .with({ imp: imp.name })
-    .info('booted pid {pid} {timings}{guestSteps}{hostStall}', {
-      pid: String(vm.pid),
+    .info('booted VM {vmId} {timings}{guestSteps}{hostStall}', {
+      vmId: vm.handle.vmId,
       timings: formatTimings({ ...hostSteps, ...vm.timings }),
       guestSteps: formatGuestSteps(vm.guestSteps),
-      hostStall: formatHostStall(start.loadBefore, context.readHostLoad()),
+      hostStall: formatHostStall(start.loadBefore, context.host.hostLoad?.read() ?? null),
     });
 
   return vm;
