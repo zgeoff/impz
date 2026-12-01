@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { copyFile } from 'node:fs/promises';
@@ -11,7 +10,12 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
-import { listImages, readImageByDigest, readImageByName } from '../../platform/db/create-image';
+import {
+  createImageRemoval,
+  listImages,
+  readImageByDigest,
+  readImageByName,
+} from '../../platform/db/create-image';
 import type { LoggedImpEvent } from '../../platform/db/imp-log-entry';
 import {
   listImps,
@@ -21,7 +25,7 @@ import {
 } from '../../platform/db/list-imps';
 import { MOVE_TRANSITIONS } from '../../platform/db/move-transitions';
 import { readMoveSend, updateMoveSendStep } from '../../platform/db/read-move-send';
-import { listMoveTickets } from '../../platform/db/read-move-ticket';
+import { listMoveTickets, writeMoveTicket } from '../../platform/db/read-move-ticket';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
 import { buildStubOverlappingMove } from '../../test-utils/imp-ops/build-stub-overlapping-move';
 import {
@@ -44,6 +48,11 @@ import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
+import { seedImageSource } from '../../test-utils/platform/seed-image-source';
+import { seedImpIdentityResetPending } from '../../test-utils/platform/seed-imp-identity-reset-pending';
+import { seedImpMemory } from '../../test-utils/platform/seed-imp-memory';
+import { seedImpMoveState } from '../../test-utils/platform/seed-imp-move-state';
 import { buildStubPublishHook } from '../../test-utils/vm/build-stub-publish-hook';
 import { buildStubStorageFaults } from '../../test-utils/vm/build-stub-storage-faults';
 import { buildStubStoragePressure } from '../../test-utils/vm/build-stub-storage-pressure';
@@ -841,11 +850,7 @@ test.each([
     const failed = await ctx.runMove('dev');
     const send = await readMoveSend(ctx.source.db, created.id);
 
-    await ctx.source.db
-      .updateTable('imps')
-      .set({ move_state: 'sending' })
-      .where('id', '=', created.id)
-      .execute();
+    await seedImpMoveState(ctx.source, created.id, 'sending');
 
     await ctx.source.restartImpd();
     await ctx.source.moves.waitForRecovery();
@@ -1484,11 +1489,10 @@ test('it keeps an old image the target has by digest when an eviction reaches th
   });
 
   beforeStream.run = () =>
-    ctx.target.db
-      .updateTable('images')
-      .set({ last_used_at: Date.parse('2026-08-01T00:00:00Z') })
-      .where('name', '=', 'web-1111111')
-      .execute();
+    seedImageLastUsed(ctx.target, {
+      name: 'web-1111111',
+      atMs: Date.parse('2026-08-01T00:00:00Z'),
+    });
 
   await ctx.source.createTestImage('web-1111111');
   await ctx.target.createTestImage('web-1111111');
@@ -1537,11 +1541,10 @@ test('it keeps an old image the target has by digest when an eviction reaches th
 
   writeFileSync(buildImagePaths(ctx.source.dataDir, 'sha256:web-1111111').config, '{}');
 
-  await ctx.target.db
-    .updateTable('images')
-    .set({ last_used_at: Date.parse('2026-08-01T00:00:00Z') })
-    .where('name', '=', 'web-1111111')
-    .execute();
+  await seedImageLastUsed(ctx.target, {
+    name: 'web-1111111',
+    atMs: Date.parse('2026-08-01T00:00:00Z'),
+  });
 
   await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'web-1111111' });
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
@@ -1595,11 +1598,10 @@ test('it keeps an old image the target has under the digest of what arrived when
 
   invariant(filed);
 
-  await ctx.target.db
-    .updateTable('images')
-    .set({ last_used_at: Date.parse('2026-08-01T00:00:00Z') })
-    .where('name', '=', 'web-1111111')
-    .execute();
+  await seedImageLastUsed(ctx.target, {
+    name: 'web-1111111',
+    atMs: Date.parse('2026-08-01T00:00:00Z'),
+  });
 
   await ctx.sourceApp.client.imps.create({ name: 'two', image: 'web-1111111' });
   await ctx.sourceApp.client.imps.stop({ name: 'two' });
@@ -1642,7 +1644,8 @@ test('it keeps the rootfs a move publishes when the cleanup of an earlier remova
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
 
   publish.setAfterPublish(async (digest) => {
-    await ctx.target.db.insertInto('image_removals').values({ digest, created_at: 0 }).execute();
+    await createImageRemoval(ctx.target.db, digest, 0);
+
     await ctx.target.images.runImageEviction();
   });
 
@@ -1818,17 +1821,8 @@ test('it keeps the owed identity reset of a template copy, and its template stay
 
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
 
-  await ctx.source.db
-    .updateTable('images')
-    .set({ source: 'imp', source_imp: 'golden' })
-    .where('name', '=', 'ubuntu')
-    .execute();
-
-  await ctx.source.db
-    .updateTable('imps')
-    .set({ identity_reset_pending: 1 })
-    .where('id', '=', created.id)
-    .execute();
+  await seedImageSource(ctx.source, { name: 'ubuntu', source: 'imp', sourceImp: 'golden' });
+  await seedImpIdentityResetPending(ctx.source, created.id);
 
   const status = await ctx.runMove('dev');
   const image = await readImageByName(ctx.target.db, 'ubuntu');
@@ -1925,11 +1919,7 @@ test('it keeps the max memory of an elastic imp', async () => {
 
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
 
-  await ctx.source.db
-    .updateTable('imps')
-    .set({ memory_mib: 256, max_memory_mib: 1024 })
-    .where('id', '=', created.id)
-    .execute();
+  await seedImpMemory(ctx.source, created.id, { memoryMib: 256, maxMemoryMib: 1024 });
 
   const status = await ctx.runMove('dev');
   const moved = await readImpByName(ctx.target.db, 'dev');
@@ -1948,11 +1938,7 @@ test('it refuses to move an elastic imp to a target that would drop its max memo
 
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
 
-  await ctx.source.db
-    .updateTable('imps')
-    .set({ memory_mib: 256, max_memory_mib: 1024 })
-    .where('id', '=', created.id)
-    .execute();
+  await seedImpMemory(ctx.source, created.id, { memoryMib: 256, maxMemoryMib: 1024 });
 
   const status = await ctx.runMove('dev');
   const landed = await readImpByName(ctx.target.db, 'dev');
@@ -1972,11 +1958,7 @@ test('it starts a running elastic imp again that --stop halted when the target r
 
   const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
 
-  await ctx.source.db
-    .updateTable('imps')
-    .set({ memory_mib: 256, max_memory_mib: 1024 })
-    .where('id', '=', created.id)
-    .execute();
+  await seedImpMemory(ctx.source, created.id, { memoryMib: 256, maxMemoryMib: 1024 });
 
   const status = await ctx.runMove('dev', true);
   const source = await readImpByName(ctx.source.db, 'dev');
@@ -1995,11 +1977,7 @@ test('it logs a halted imp that does not start again when the target refuses its
 
   const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
 
-  await ctx.source.db
-    .updateTable('imps')
-    .set({ memory_mib: 256, max_memory_mib: 1024 })
-    .where('id', '=', created.id)
-    .execute();
+  await seedImpMemory(ctx.source, created.id, { memoryMib: 256, maxMemoryMib: 1024 });
 
   ctx.source.fake.queue('boot', 'fail');
 
@@ -2109,11 +2087,7 @@ test('it starts a halted imp again when the target refuses the send that comes a
 
   const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
 
-  await ctx.source.db
-    .updateTable('imps')
-    .set({ memory_mib: 256, max_memory_mib: 1024 })
-    .where('id', '=', created.id)
-    .execute();
+  await seedImpMemory(ctx.source, created.id, { memoryMib: 256, maxMemoryMib: 1024 });
 
   const plan = await ctx.sourceApp.client.moves.prepare({ name: 'dev', stop: true, force: true });
 
@@ -2292,18 +2266,16 @@ test('it removes on a target restart a stream cut short and tickets never used',
 
   const now = ctx.target.now();
 
-  await ctx.target.db
-    .insertInto('move_tickets')
-    .values(
-      buildMockMoveTicketRow({
-        name: 'half',
-        imp_id: staged.id,
-        issued_at: now,
-        stream_by: now + 1000,
-        stream_used_at: now,
-      }),
-    )
-    .execute();
+  await writeMoveTicket(
+    ctx.target.db,
+    buildMockMoveTicketRow({
+      name: 'half',
+      imp_id: staged.id,
+      issued_at: now,
+      stream_by: now + 1000,
+      stream_used_at: now,
+    }),
+  );
 
   await ctx.targetApp.client.moves.receive({ name: 'later', bytes: 1 });
 

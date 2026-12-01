@@ -1,0 +1,19 @@
+import { expect, test } from 'bun:test';
+import { createImage } from '../../platform/db/create-image';
+import { createImp, readImpById } from '../../platform/db/list-imps';
+import { buildMockNewImage } from '../imps/build-mock-new-image';
+import { buildMockNewImp } from '../imps/build-mock-new-imp';
+import { createTestDatabase } from './create-test-database';
+import { seedImpMemory } from './seed-imp-memory';
+
+test('it sets the memory and the memory ceiling of the imp', async () => {
+  const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage());
+  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  await seedImpMemory(ctx, imp.id, { memoryMib: 256, maxMemoryMib: 1024 });
+
+  const seeded = await readImpById(ctx.db, imp.id);
+
+  expect(seeded).toMatchObject({ memoryMib: 256, maxMemoryMib: 1024 });
+});

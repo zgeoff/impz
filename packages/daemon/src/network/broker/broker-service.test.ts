@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, onTestFinished, test } from 'bun:test';
 import { access, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
@@ -28,6 +27,7 @@ import { startStubBrokerGuestSocket } from '../../test-utils/network/start-stub-
 import { startStubBrokerReplyTarget } from '../../test-utils/network/start-stub-broker-reply-target';
 import { buildMockNewAuditEntry } from '../../test-utils/platform/build-mock-new-audit-entry';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { seedSecretEnv } from '../../test-utils/platform/seed-secret-env';
 import { createBroker } from './broker-service';
 import { resolvePublicUpstream } from './tls/resolve-public-upstream';
 
@@ -735,11 +735,7 @@ test('it sets the placeholders of a granted secret’s stored env list, not its 
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
-  await ctx.db
-    .updateTable('secrets')
-    .set({ env: JSON.stringify(['CUSTOM_TOKEN']) })
-    .where('name', '=', 'gh')
-    .execute();
+  await seedSecretEnv(ctx, 'gh', ['CUSTOM_TOKEN']);
 
   const imp = await readImpByName(ctx.db, 'dev');
 

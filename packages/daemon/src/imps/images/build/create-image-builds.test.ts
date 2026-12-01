@@ -32,6 +32,7 @@ import { createStubImageMkfs } from '../../../test-utils/imps/create-stub-image-
 import { spawnSparseFilesTar } from '../../../test-utils/imps/spawn-sparse-files-tar';
 import { buildQueryGate } from '../../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
+import { seedImageLastUsed } from '../../../test-utils/platform/seed-image-last-used';
 import { buildStubStoragePressure } from '../../../test-utils/vm/build-stub-storage-pressure';
 import { buildImagePaths } from '../../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
@@ -593,12 +594,7 @@ test('it removes the least recently used images after a build under storage pres
     await createImage(ctx.db, buildMockNewImage({ name, digest, sizeBytes: 1024 ** 3 }));
     await mkdir(buildImagePaths(ctx.dataDir, digest).directory, { recursive: true });
     await writeFile(buildImagePaths(ctx.dataDir, digest).rootfs, '');
-
-    await ctx.db
-      .updateTable('images')
-      .set({ last_used_at: Date.parse(lastUsedAt) })
-      .where('name', '=', name)
-      .execute();
+    await seedImageLastUsed(ctx, { name, atMs: Date.parse(lastUsedAt) });
   }
 
   const used = await readImageByName(ctx.db, 'web-1111111');
@@ -668,8 +664,7 @@ test('it keeps every image after a build under storage pressure while no marks a
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-1111111' }));
   await createImage(ctx.db, buildMockNewImage({ name: 'web-2222222' }));
-
-  await ctx.db.updateTable('images').set({ last_used_at: 0 }).execute();
+  await seedImageLastUsed(ctx, { atMs: 0 });
 
   await Bun.write(
     join(ctx.directoryPath, 'context.tar'),
@@ -734,12 +729,7 @@ test('it keeps an old image that a build of the same digest rebuilds', async () 
   );
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-2222222' }));
-
-  await ctx.db
-    .updateTable('images')
-    .set({ last_used_at: Date.parse('2026-08-01T00:00:00Z') })
-    .where('name', '=', 'web-1111111')
-    .execute();
+  await seedImageLastUsed(ctx, { name: 'web-1111111', atMs: Date.parse('2026-08-01T00:00:00Z') });
 
   const rebuilt = await images.buildImageFromContext(
     join(ctx.directoryPath, 'context.tar'),
@@ -946,12 +936,7 @@ test('it returns a row that still exists when an eviction reaches a same-digest 
   );
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-2222222' }));
-
-  await ctx.db
-    .updateTable('images')
-    .set({ last_used_at: Date.parse('2026-08-01T00:00:00Z') })
-    .where('name', '=', 'web-1111111')
-    .execute();
+  await seedImageLastUsed(ctx, { name: 'web-1111111', atMs: Date.parse('2026-08-01T00:00:00Z') });
 
   const rebuilding = images.buildImageFromContext(
     join(ctx.directoryPath, 'context.tar'),
@@ -1034,12 +1019,7 @@ test('it rebuilds an image under a new digest when an eviction reaches the build
   );
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-2222222' }));
-
-  await ctx.db
-    .updateTable('images')
-    .set({ last_used_at: Date.parse('2026-08-01T00:00:00Z') })
-    .where('name', '=', 'web-1111111')
-    .execute();
+  await seedImageLastUsed(ctx, { name: 'web-1111111', atMs: Date.parse('2026-08-01T00:00:00Z') });
 
   holder.builders = second.builders;
 
@@ -1127,12 +1107,7 @@ test('it keeps an image while a build of another name publishes its digest', asy
   );
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-2222222' }));
-
-  await ctx.db
-    .updateTable('images')
-    .set({ last_used_at: Date.parse('2026-08-01T00:00:00Z') })
-    .where('name', '=', 'web-1111111')
-    .execute();
+  await seedImageLastUsed(ctx, { name: 'web-1111111', atMs: Date.parse('2026-08-01T00:00:00Z') });
 
   const building = images.buildImageFromContext(
     join(ctx.directoryPath, 'context.tar'),

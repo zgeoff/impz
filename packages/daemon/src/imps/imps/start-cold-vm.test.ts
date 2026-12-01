@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,6 +13,7 @@ import { buildStubDiskTools } from '../../test-utils/imps/build-stub-disk-tools'
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { createStubHostLoad } from '../../test-utils/platform/create-stub-host-load';
+import { seedImpIdentityResetPending } from '../../test-utils/platform/seed-imp-identity-reset-pending';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildTemplateKey } from '../../vm/templates/build-template-key';
 
@@ -520,10 +520,14 @@ test('it claims the identity reset an imp owes with a restore, and clears it onc
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  const created = await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
   await ctx.client.imps.stop({ name: 'first' });
-  await ctx.db.updateTable('imps').set({ identity_reset_pending: 1 }).execute();
+
+  await seedImpIdentityResetPending(ctx, created.id);
+
   await ctx.client.imps.start({ name: 'first' });
 
   const first = await readImpByName(ctx.db, 'first');

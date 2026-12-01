@@ -1,10 +1,9 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, onTestFinished, test } from 'bun:test';
 import { connect } from 'node:tls';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readImpByName, updateImpExposure } from '../../platform/db/list-imps';
+import { readImpByName, updateImpAddress, updateImpExposure } from '../../platform/db/list-imps';
 import { readPublicImp } from '../../platform/db/read-public-imp';
 import { createMockCertificate } from '../../test-utils/network/create-mock-certificate';
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
@@ -245,7 +244,7 @@ test('it never hands the dashboard session to an imp', async () => {
 
   const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: ctx.echo.port });
 
-  await ctx.db.updateTable('imps').set({ ip: '127.0.0.1' }).where('id', '=', imp.id).execute();
+  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
 
   listeners.setAddresses(['127.0.0.1']);
 
@@ -809,8 +808,7 @@ test('it serves a public imp without auth on the public listener', async () => {
 
   const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: ctx.echo.port });
 
-  await ctx.db.updateTable('imps').set({ ip: '127.0.0.1' }).where('id', '=', imp.id).execute();
-
+  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
   await updateImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
 
   listeners.setAddresses(['127.0.0.1']);
@@ -985,7 +983,7 @@ test('it serves a token imp given its token, without passing the token on', asyn
 
   const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: ctx.echo.port });
 
-  await ctx.db.updateTable('imps').set({ ip: '127.0.0.1' }).where('id', '=', imp.id).execute();
+  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
 
   await updateImpExposure(ctx.db, imp.id, {
     auth: 'token',
@@ -1084,7 +1082,7 @@ test('it serves a basic auth imp given its user and password, without passing th
 
   const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: ctx.echo.port });
 
-  await ctx.db.updateTable('imps').set({ ip: '127.0.0.1' }).where('id', '=', imp.id).execute();
+  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
 
   await updateImpExposure(ctx.db, imp.id, {
     auth: 'basic',
@@ -1241,8 +1239,7 @@ test('it replaces a public client’s forwarding headers with its own', async ()
 
   const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: ctx.echo.port });
 
-  await ctx.db.updateTable('imps').set({ ip: '127.0.0.1' }).where('id', '=', imp.id).execute();
-
+  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
   await updateImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
 
   listeners.setAddresses(['127.0.0.1']);
@@ -1296,8 +1293,7 @@ test('it names neither the imp’s port nor the error on the public listener whe
 
   const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: 1 });
 
-  await ctx.db.updateTable('imps').set({ ip: '127.0.0.1' }).where('id', '=', imp.id).execute();
-
+  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
   await updateImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
 
   listeners.setAddresses(['127.0.0.1']);

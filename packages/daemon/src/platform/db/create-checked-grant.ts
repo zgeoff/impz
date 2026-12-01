@@ -243,10 +243,14 @@ export function createCheckedGrant(
   });
 }
 
-async function createFileRemoval(db: ImpQueries, valueFile: string): Promise<void> {
+export async function createFileRemoval(
+  db: ImpQueries,
+  valueFile: string,
+  now: number = Date.now(),
+): Promise<void> {
   await db
     .insertInto('secret_file_removals')
-    .values({ value_file: valueFile, created_at: Date.now() })
+    .values({ value_file: valueFile, created_at: now })
     .onConflict((conflict) => conflict.column('value_file').doNothing())
     .execute();
 }

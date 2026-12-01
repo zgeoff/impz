@@ -332,10 +332,14 @@ export function removeUnusedImage(
   });
 }
 
-async function createImageRemoval(db: ImpQueries, digest: string): Promise<void> {
+export async function createImageRemoval(
+  db: ImpQueries,
+  digest: string,
+  now: number = Date.now(),
+): Promise<void> {
   await db
     .insertInto('image_removals')
-    .values({ digest, created_at: Date.now() })
+    .values({ digest, created_at: now })
     .onConflict((conflict) => conflict.column('digest').doNothing())
     .execute();
 }

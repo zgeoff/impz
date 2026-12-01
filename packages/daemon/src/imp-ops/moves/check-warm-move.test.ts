@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { create } from '@bufbuild/protobuf';
@@ -26,6 +25,8 @@ import {
   makeStubMoveStreamRewrite,
 } from '../../test-utils/imp-ops/make-stub-move-stream-rewrite';
 import { buildMockAgentSession } from '../../test-utils/imps/build-mock-agent-session';
+import { seedColdBootAt } from '../../test-utils/platform/seed-cold-boot-at';
+import { seedImpMemory } from '../../test-utils/platform/seed-imp-memory';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubExecReplies } from '../../test-utils/vm/build-stub-exec-replies';
 import { readSnapshotMeta, writeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
@@ -219,11 +220,7 @@ test('it moves an elastic imp warm with its max memory', async () => {
 
   await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
 
-  await ctx.source.db
-    .updateTable('imps')
-    .set({ memory_mib: 256, max_memory_mib: 1024 })
-    .where('id', '=', created.id)
-    .execute();
+  await seedImpMemory(ctx.source, created.id, { memoryMib: 256, maxMemoryMib: 1024 });
 
   const status = await ctx.runMove('dev');
   const moved = await readImpByName(ctx.target.db, 'dev');
@@ -241,11 +238,7 @@ test('it lets the first wake on the target hold the memory an elastic imp had pl
 
   await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
 
-  await ctx.source.db
-    .updateTable('imps')
-    .set({ memory_mib: 256, max_memory_mib: 1024 })
-    .where('id', '=', created.id)
-    .execute();
+  await seedImpMemory(ctx.source, created.id, { memoryMib: 256, maxMemoryMib: 1024 });
 
   const sourcePaths = ctx.source.storage.resolveImpPaths(created.id);
   const slept = readSnapshotMeta(sourcePaths);
@@ -1172,11 +1165,7 @@ test('it clamps a carried boot whose time is ahead of the target to its now', as
 
   invariant(boot);
 
-  await ctx.source.db
-    .updateTable('imp_cold_boots')
-    .set({ at: ctx.target.now() + 60 * 60 * 1000 })
-    .where('boot_id', '=', boot.bootId)
-    .execute();
+  await seedColdBootAt(ctx.source, boot.bootId, ctx.target.now() + 60 * 60 * 1000);
 
   await ctx.runMove('dev');
 

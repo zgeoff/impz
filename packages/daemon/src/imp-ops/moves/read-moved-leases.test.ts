@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, onTestFinished, test } from 'bun:test';
 import { writeFileSync } from 'node:fs';
 import { copyFile } from 'node:fs/promises';
@@ -18,6 +17,8 @@ import { makeStubOlderMoveTarget } from '../../test-utils/imp-ops/make-stub-olde
 import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
+import { seedLeases } from '../../test-utils/platform/seed-leases';
+import { seedReceiptlessMoveTickets } from '../../test-utils/platform/seed-receiptless-move-tickets';
 import { buildStubStorageFaults } from '../../test-utils/vm/build-stub-storage-faults';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { createIdleLoop } from '../idle/idle-loop';
@@ -722,7 +723,8 @@ test("it removes a staged imp's leases with it when the target restarts before t
 
   const staged = await listLeases(ctx.target.db, ctx.target.now(), [created.id]);
 
-  await ctx.target.db.updateTable('move_tickets').set({ receipt: null }).execute();
+  await seedReceiptlessMoveTickets(ctx.target);
+
   await ctx.target.moves.recover();
   await ctx.target.moves.waitForRecovery();
 
@@ -1016,19 +1018,7 @@ test('it refuses at the offer an imp with more leases than a move carries, and r
 
   const sourceNow = ctx.source.now();
 
-  await ctx.source.db
-    .insertInto('imp_leases')
-    .values(
-      Array.from({ length: 1024 }, (_unused, index) => ({
-        imp_id: created.id,
-        principal: `tailnet:n${String(index)}`,
-        label: 'hold',
-        display: 'root',
-        until: sourceNow + 600_000,
-        created_at: sourceNow,
-      })),
-    )
-    .execute();
+  await seedLeases(ctx.source, created.id, { count: 1024, nowMs: sourceNow });
 
   await writeLease(
     ctx.source.db,

@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, onTestFinished, test } from 'bun:test';
 import { ImpSchema } from '@impz/api';
 import type { GrantNotCopied, ImpContract } from '@impz/api';
@@ -13,6 +12,7 @@ import { listApiCalls } from '../../platform/db/list-api-calls';
 import { readImpByName } from '../../platform/db/list-imps';
 import { listTokenRecords } from '../../platform/db/list-token-records';
 import { generateEd25519Key } from '../../surface/ssh/load-or-create-host-key';
+import { seedUnparsableSecretRules } from '../../test-utils/platform/seed-unparsable-secret-rules';
 import { checkAccess, findAccess } from './access-policy';
 
 async function setupTest() {
@@ -1888,11 +1888,7 @@ test('it returns a fork whose copy fails as a whole, with the error and no grant
   await ctx.client.grants.add({ name: 'dev-a', secret: 'gh' });
   await ctx.client.grants.add({ name: 'dev-a', secret: 'npm' });
 
-  await ctx.db
-    .updateTable('secrets')
-    .set({ rules: 'not json' })
-    .where('name', '=', 'npm')
-    .execute();
+  await seedUnparsableSecretRules(ctx, 'npm');
 
   const fork = await ctx.client.imps.fork({ source: 'dev-a', name: 'dev-b' });
 
