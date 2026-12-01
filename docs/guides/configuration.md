@@ -387,7 +387,7 @@ So a saved token never goes to the URL in `IMP_URL`, and `IMP_TOKEN` never goes 
 | `XDG_CONFIG_HOME` | `~/.config` | Where the CLI looks for `impz/config.json` and `impz/token`.               |
 
 `IMP_HOST` is a CLI setting. The `IMP_HOST_IMAGE`, `IMP_HOST_ENV_FILE` and `IMP_HOST_DATA` variables
-are for the deploy files and have nothing to do with it.
+are for the deploy files and `dev.sh`, and have nothing to do with it.
 
 impd writes the token to `<IMP_DATA_DIR>/token` on first start; `scripts/dev/dev.sh token` prints
 it.
@@ -406,10 +406,11 @@ impz completion fish > ~/.config/fish/completions/impz.fish
 ## Not covered here
 
 Some `IMP_*` variables are internal to the scripts and tests, not settings: `IMP_ROOT`, `IMP_BUILD`,
-`IMP_DATA`, `IMP_ID`, `IMP_CI_KERNEL`, `IMP_SMOKE_IMAGE`, `IMP_BASE_IMAGE` and `IMP_E2E_*`.
-`IMP_HOST_IMAGE`, `IMP_HOST_ENV_FILE` and `IMP_HOST_DATA` pick the image, the env file and the data
-directory for `deploy/`. `IMP_HOST_FIREWALL` (`own` or `none`) records who owns the host's inbound
-firewall; `deploy/bootstrap.sh` reads it, and impd ignores it
+`IMP_DATA`, `IMP_ID`, `IMP_CI_KERNEL`, `IMP_SMOKE_IMAGE`, `IMP_BASE_IMAGE` and the `IMP_E2E_*`
+variables other than `IMP_E2E_TAILNET_NAMES`, `IMP_E2E_TAILSCALE_AUTHKEY` and
+`IMP_E2E_TAILSCALE_OAUTH_REF`. `IMP_HOST_IMAGE`, `IMP_HOST_ENV_FILE` and `IMP_HOST_DATA` pick the
+image, the env file and the data directory for `deploy/`. `IMP_HOST_FIREWALL` (`own` or `none`)
+records who owns the host's inbound firewall; `deploy/bootstrap.sh` reads it, and impd ignores it
 ([host contract](../architecture/host.md#the-host-firewall)). `IMP_HOST_IPV6` (`on` or `off`),
 `IMP_HOST_SUBNET6` and `IMP_HOST_NETWORK` put `imp-host` on a Podman network with IPv6; the unit and
 `bootstrap.sh` read them, and impd ignores them ([IPv6](./install.md#ipv6)). `IMP_VERSION` and
