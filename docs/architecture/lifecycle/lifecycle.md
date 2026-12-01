@@ -196,12 +196,14 @@ or its snapshot dropped.
 Each VM has a handle, a VM ID that impd mints before the spawn and stores on the imp row. Impd also
 writes a group record, `run/group.json` in the imp's directory, that names the VM's processes by pid
 and start time, so a pid that comes round again is not taken for the VM. A VM that an older impd
-started has a pid file and no record. Impd adopts it by the ownership check above and gives it a
-record and a new VM ID, which the imp row takes in the write that ends the adoption. A second
-restart reuses the ID in the record. Impd trusts a record only when it owns the file alone and the
-record names that imp and its socket, because the jail's uid owns the run directory. A template
-build gets a record too, while it runs. Stopping a stray process on an imp's socket leaves the
-record of the imp's own VM in place.
+started has a pid file and no record, and its imp row holds its pid in place of a VM ID. The
+migration that drops the row's pid keeps that pid in a table only the VM runtime reads. At the next
+start, impd adopts the VM only when it passes the ownership check above and its pid matches the kept
+pid, then gives it a record and a new VM ID, which the imp row takes in the write that ends the
+adoption. Impd empties the table once the startup reconcile ends. A second restart reuses the ID in
+the record. Impd trusts a record only when it owns the file alone and the record names that imp and
+its socket, because the jail's uid owns the run directory. A template build gets a record too, while
+it runs. Stopping a stray process on an imp's socket leaves the record of the imp's own VM in place.
 
 impd finds every group before it settles any imp: the runtime lists each imp's run directory, so it
 finds a VM whose imp row never committed, and it stops any other process on that imp's socket. It
