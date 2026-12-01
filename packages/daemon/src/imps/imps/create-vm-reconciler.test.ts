@@ -7,7 +7,6 @@ import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
 import { readImpEventsAfter } from '../../platform/db/read-imp-events-after';
-import { readLegacyVmPids } from '../../platform/db/read-legacy-vm-pids';
 import { runMigrations } from '../../platform/db/run-migrations';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
@@ -17,6 +16,7 @@ import { seedPidReleaseImp } from '../../test-utils/platform/seed-pid-release-im
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { readGroupRecord } from '../../vm/backends/firecracker/group-record';
+import { readLegacyVmPids } from '../../vm/runtime/read-legacy-vm-pids';
 import {
   readLoadingMeta,
   readSnapshotMeta,
