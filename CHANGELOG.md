@@ -1,5 +1,12 @@
 # Changelog
 
+## [7.16.1](https://github.com/zgeoff/impz/compare/v7.16.0...v7.16.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **daemon:** pin the build image to the multi-arch imp-base index ([#1221](https://github.com/zgeoff/impz/issues/1221)) ([275c40d](https://github.com/zgeoff/impz/commit/275c40d1fc47bc4bc917c3466d1476326e2d053c))
+
 ## [7.16.0](https://github.com/zgeoff/impz/compare/v7.15.0...v7.16.0) (2026-12-01)
 
 ### Features
