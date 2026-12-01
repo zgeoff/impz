@@ -7,6 +7,19 @@ SSH gateway or a tunnel, asks the lifecycle for one. [Sleep and wake](./sleep-an
 how a sleep and a wake run, and [the RAM governor](./ram-governor.md) covers the admission every
 boot and wake passes.
 
+## The VM runtime
+
+Code outside `packages/daemon/src/vm/` boots, wakes, sleeps and stops a VM through `VmRuntime`, in
+`vm/runtime`, and holds a VM handle where it once held a pid. The Firecracker backend sits in
+`vm/backends/firecracker`: the jailer, the page handler, the cgroups and Firecracker's API client.
+Only the composition root builds a backend, and an import zone in `.oxlintrc.json` fails an import
+of `vm/backends` from any other code outside `vm/`.
+
+The runtime maps a handle to the group record, resolves the imp's paths, jail, cgroup and binaries,
+and calls the backend. A stop through the runtime stops every process of the VM's group and removes
+its jail, and it throws `VmSurvivedError` when a process outlives the kill. Code outside `vm/` still
+reads the imp row's `pid` column and the paths in `ImpPaths`.
+
 ## States
 
 An imp is in one of five states. A transition table names the legal moves, and any other move fails
@@ -138,9 +151,9 @@ after a few in an hour, so a guest that hangs on every boot does not loop.
 ## Stop and destroy
 
 A stop asks the agent to shut the guest down, kills Firecracker if it outlives a grace period,
-removes the imp's cgroup and drops its snapshot. A destroy kills the VM, then removes the cgroup,
-the jail, the tap, the slot and the files, and deletes the row last. So a destroy that a crash cuts
-short leaves a row that names what is left, and the next destroy finishes it.
+removes the jail and the imp's cgroup, and drops its snapshot. A destroy kills the VM and its jail,
+then removes the cgroup, the tap, the slot and the files, and deletes the row last. So a destroy
+that a crash cuts short leaves a row that names what is left, and the next destroy finishes it.
 
 A caller names the imp to destroy, and can pass the ID it read for that imp too. Between that read
 and the destroy, another caller can destroy the imp and make a new one under the same name. impd
@@ -184,7 +197,9 @@ and the record names that imp and its socket, because the jail's uid owns the ru
 template build gets a record too, while it runs. Stopping a stray process on an imp's socket leaves
 the record of the imp's own VM in place.
 
-impd then settles each imp under its lock:
+impd finds every group before it settles any imp: the runtime lists each imp's run directory, so it
+finds a VM whose imp row never committed, and it stops any other process on that imp's socket. It
+also resumes a paused VM. impd then settles each imp under its lock:
 
 - A VM that no record owns is killed: a second VM on one imp's socket, a VM on a stopped imp's
   socket, or a VM of an imp with no row.
