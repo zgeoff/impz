@@ -12,9 +12,9 @@ metadata:
 
 ## Departures
 
-- Keep a method name that a library interface sets, such as `saveTokens`. The Function naming
-  section of [code-style](../code-style/SKILL.md) asks for another verb or a suffix, but the library
-  calls the method by that name.
+- Keep a method name that a library interface sets, such as `saveTokens`. The `code-style` skill's
+  "Function names" section asks for another verb or a suffix, but the library calls the method by
+  that name.
 - Keep the name `on` in a stand-in for Node's process or stdin, because the code under test calls
   the EventEmitter method `on`.
 
