@@ -30,8 +30,8 @@ flowchart LR
   reaches the file first.
 - `createImpDisk` clones an artifact's disk with `clonefile` and grows the file. The guest agent
   grows the filesystem online at boot, as it does on Linux.
-- impd punches holes in a `vz` save file only when check 8 of the [spike](./vz-runner.md#the-spike)
-  shows that a punched file still restores.
+- impd stores a `vz` save file as the helper writes it. The file is compressed and holds no zero
+  pages, so punching holes in it frees nothing.
 - `readUsage` reports the volume's size and free space. A clone's shared blocks count once, so
   artifacts report their logical size only.
 - impd on macOS ships its own e2fsprogs, built with libarchive, and writes an image's ext4 file with

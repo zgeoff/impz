@@ -6,8 +6,7 @@ impd runs imps on an Apple Silicon Mac as arm64 Linux guests under Apple's Virtu
 The roadmap designs carry most of it: the [vm runtime](../vm-runtime.md) takes a `vz` backend, the
 [guest network](../guest-network.md) takes a forwarder in place of namespaces, and the
 [artifacts](../artifacts.md) take an APFS storage backend. The parts below are what only a Mac
-needs. Build none of the `vz` backend, `imp-net`, the APFS backend or the macOS readers until the
-save and restore spike passes. `imp-net` moves the guest isolation boundary into a process, as
+needs. `imp-net` moves the guest isolation boundary into a process, as
 [decision record 0002](../../decisions/0002-imp-net-enforces-guest-policy-on-macos.md) records.
 
 ## Shape
@@ -36,8 +35,8 @@ flowchart LR
 ## Order
 
 1. The arm64 guest. It needs no Mac.
-2. The spike, on a Mac. When a save needs Apple's private entitlement, the `vz` backend can't ship,
-   and a VMM on Hypervisor.framework takes its place. That VMM needs its own design.
+2. The [save and restore spike](../spikes/vz-save-restore/README.md), on a Mac. It passed with no
+   private entitlement.
 3. The roadmap designs, on Linux. Each changes behaviour on Firecracker only where one of its own
    constraints requires it.
 4. The `vz` backend, `imp-net`, the APFS backend and the macOS readers.
@@ -62,5 +61,5 @@ flowchart LR
   `ip6` is `null` there.
 - Boot templates, memory hotplug and huge pages on macOS. `templates` and `hotplug` are `null` on
   `vz`, and `traits.hasHugePages` is false.
-- impd's installer and service files on macOS. The spike settles which entitlements the helper's
-  signature needs.
+- impd's installer and service files on macOS. The helper's signature needs only
+  `com.apple.security.virtualization`.

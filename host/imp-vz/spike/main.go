@@ -2,7 +2,7 @@
 
 // spike drives imp-vz for the save and restore spike
 // (docs/design/macos/vz-runner.md#the-spike). Each subcommand does one step,
-// and run-spike.sh strings them into the checks.
+// and run-spike.sh strings them into checks 1, 2, 3, 4 and 6.
 //
 //	spike launch  DIR                 start a detached imp-vz on DIR
 //	spike call    DIR METHOD PATH [BODY]   one control API call; prints the body and the time it took

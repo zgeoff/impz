@@ -59,7 +59,7 @@ interface VmRuntime {
   ) => Promise<{ readonly bootId: string }>;
   readonly hotplug: MemoryHotplug | null; // vz: null
   readonly templates: BootTemplates | null; // vz: null
-  readonly forks: MemoryForks | null; // a memory artifact from a VM that keeps running; vz: null until check 2 of the vz spike shows a VM resumes after a save
+  readonly forks: MemoryForks | null; // a memory artifact from a VM that keeps running; vz: null until a restore onto a disk at another path works
 }
 
 interface VmHandle {
