@@ -19,12 +19,14 @@ ARG DOCKER_APT_GPG_SHA256=1500c1f56fa9e26b9b8f42452a553675796ade0807cdce11975eb9
 ARG DEBIAN_FRONTEND=noninteractive
 
 # git stays: coding agents clone and commit, and it costs about 20 MB.
+# With busybox-static (about 2 MB), you can serve HTTP from an image built FROM
+# this one, using `busybox httpd` and no apt-get step.
 # the pipe feeds echo into `sha256sum -c`, where only the check can fail
 # hadolint ignore=DL4006
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl iproute2 iptables procps sudo less vim-tiny \
-      openssh-client git \
+      openssh-client git busybox-static \
  && install -m 0755 -d /etc/apt/keyrings \
  && curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc \
  && echo "$DOCKER_APT_GPG_SHA256  /etc/apt/keyrings/docker.asc" | sha256sum -c - \

@@ -10,6 +10,7 @@ import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-rec
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
+import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
 import { buildImagePaths } from '../../vm/storage/build-imp-paths';
 import { createIdleLoop } from './idle-loop';
 
@@ -126,7 +127,7 @@ test('it keeps an idle imp awake while the earlier of its leases runs', async ()
     db: ctx.db,
     imps: ctx.impd.imps,
     now: ctx.now,
-    readCpuTicks: () => null,
+    host: buildStubHostResources(),
   });
 
   await idle.runCheck();
@@ -171,7 +172,7 @@ test('it sleeps an idle imp once the earlier of its leases has ended', async () 
     db: ctx.db,
     imps: ctx.impd.imps,
     now: ctx.now,
-    readCpuTicks: () => null,
+    host: buildStubHostResources(),
   });
 
   ctx.advance(60_000 + 1);
@@ -201,7 +202,7 @@ test('it moves the last active time of a busy guest and leaves its last request 
     db: ctx.db,
     imps: ctx.impd.imps,
     now: ctx.now,
-    readCpuTicks: () => ticks.next(),
+    host: buildStubHostResources({ readCpuTicks: () => Promise.resolve(ticks.next()) }),
   });
 
   await idle.runCheck();
@@ -257,7 +258,7 @@ test('it moves the last request time while a proxied WebSocket stays open with n
     db: ctx.db,
     imps: ctx.impd.imps,
     now: ctx.now,
-    readCpuTicks: () => null,
+    host: buildStubHostResources(),
   });
 
   ctx.advance(30 * 60_000);

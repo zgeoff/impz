@@ -13,16 +13,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createStubUffdHandler } from '@impz/testing/stand-in/vm/create-stub-uffd-handler';
 import { waitFor } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
 import { stopPid } from '../../platform/process/read-stat-fields';
 import { buildMockTemplateBuildPlan } from '../../test-utils/vm/build-mock-template-build-plan';
 import { buildMockTemplateRestorePlan } from '../../test-utils/vm/build-mock-template-restore-plan';
 import { buildStubJails } from '../../test-utils/vm/build-stub-jails';
 import { buildStubFirecrackerArgv } from '../../test-utils/vm/start-stub-firecracker';
 import { startStubParkedAgent } from '../../test-utils/vm/start-stub-parked-agent';
-import { buildImpPaths } from '../storage/build-imp-paths';
+import { GROUP_RUN_FILE, buildImpPaths } from '../storage/build-imp-paths';
 import { TemplateRestoreError, createTemplateVm, loadTemplateVm } from './create-template-vm';
 import { createFirecrackerClient } from './firecracker-client';
-import { probeProcessAlive } from './start-firecracker';
+import { readGroupRecord } from './group-record';
+import { probeProcessAlive, readPidFile } from './start-firecracker';
 
 function setupTest() {
   const directory = mkdtempSync(join(tmpdir(), 'imp-tpl-vm-'));
@@ -389,6 +391,58 @@ test('#buildTemplateVm binds the kernel and the system drive into a jailed build
       scratchFiles: [plan.placeholderPath],
     },
   ]);
+});
+
+test('#buildTemplateVm keeps a group record of the build VM while it runs, and removes it after', async () => {
+  const ctx = setupTest();
+
+  // the test's own uid, because a chown to another uid needs root
+  const user = { uid: process.getuid?.() ?? 0, gid: process.getgid?.() ?? 0 };
+
+  const plan = buildMockTemplateBuildPlan({
+    workDir: join(ctx.directoryPath, '.build-1'),
+    jailId: 'tpl-build',
+    jail: user,
+  });
+
+  mkdirSync(plan.paths.runDir, { recursive: true });
+
+  const stub = buildStubJails({
+    argv: buildStubFirecrackerArgv({ apiSocket: plan.paths.apiSocket, logPath: ctx.logPath }),
+  });
+
+  const building = createTemplateVm(plan, stub.jails);
+
+  await waitFor(() => {
+    expect(existsSync(plan.paths.apiSocket)).toBeTrue();
+  });
+
+  const paths = {
+    impId: 'tpl-build',
+    apiSocket: plan.paths.apiSocket,
+    groupFile: join(plan.paths.runDir, GROUP_RUN_FILE),
+  };
+
+  const pid = readPidFile(plan.paths.pidFile);
+
+  invariant(pid !== null);
+
+  const during = readGroupRecord(paths);
+
+  await startStubParkedAgent(plan.paths.vsockSocket);
+  await building;
+
+  expect(during).toStrictEqual({
+    impId: 'tpl-build',
+    vmId: expect.stringMatching(/^v_/v),
+    jailUid: user.uid,
+    vmm: { pid, startTicks: expect.toBePositive() },
+    jailer: { id: 'tpl-build' },
+    pageHandler: null,
+    apiSocket: plan.paths.apiSocket,
+  });
+
+  expect(existsSync(paths.groupFile)).toBeFalse();
 });
 
 test('#buildTemplateVm configures the VM through the client factory it is given', async () => {

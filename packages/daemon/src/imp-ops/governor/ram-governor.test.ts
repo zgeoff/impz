@@ -24,8 +24,8 @@ test('it admits on the resident counts and walks no VM pages while the budget is
     ],
   });
 
-  const readVmRam = mock(host.deps.readVmRam);
-  const governor = createRamGovernor({ ...host.deps, readVmRam });
+  const readVmRam = mock(host.deps.host.readVmRam);
+  const governor = createRamGovernor({ ...host.deps, host: { ...host.deps.host, readVmRam } });
 
   await governor.admit({ id: 'x', name: 'x', reserveMib: 300, memoryMib: 600 });
 
@@ -347,7 +347,13 @@ test("it takes a guest's pool pages from the reading of its RAM, never from a se
 
   const governor = createRamGovernor({
     ...host.deps,
-    readHugetlbMib: () => Promise.resolve(0),
+    host: {
+      ...host.deps.host,
+      hugePages: {
+        readPool: () => host.deps.host.hugePages?.readPool() ?? null,
+        readHugetlbMib: () => Promise.resolve(0),
+      },
+    },
   });
 
   expect(
@@ -416,8 +422,8 @@ test('it walks every VM and makes room when the resident counts leave too little
     ],
   });
 
-  const readVmRam = mock(host.deps.readVmRam);
-  const governor = createRamGovernor({ ...host.deps, readVmRam });
+  const readVmRam = mock(host.deps.host.readVmRam);
+  const governor = createRamGovernor({ ...host.deps, host: { ...host.deps.host, readVmRam } });
 
   await governor.admit({ id: 'x', name: 'x', reserveMib: 500, memoryMib: 600 });
 
@@ -434,7 +440,7 @@ test('it counts the KSM headroom beside the resident counts and makes room for i
 
   const governor = createRamGovernor({
     ...host.deps,
-    readHeadroomMib: () => Promise.resolve(300),
+    host: { ...host.deps.host, readHeadroomMib: () => Promise.resolve(300) },
   });
 
   await governor.admit({ id: 'x', name: 'x', reserveMib: 200, memoryMib: 600 });
@@ -905,7 +911,7 @@ test('it reports no headroom while KSM saves nothing', async () => {
 
   const governor = createRamGovernor({
     ...host.deps,
-    readHeadroomMib: () => Promise.resolve(0),
+    host: { ...host.deps.host, readHeadroomMib: () => Promise.resolve(0) },
   });
 
   const usage = await governor.readUsage();
@@ -966,12 +972,15 @@ test('it measures every awake imp at once, each read started before any ends', a
 
   const governor = createRamGovernor({
     ...host.deps,
-    readVmRam: (_pid, id) => {
-      const read = Promise.withResolvers<VmRam | null>();
+    host: {
+      ...host.deps.host,
+      readVmRam: (handle) => {
+        const read = Promise.withResolvers<VmRam | null>();
 
-      pending.set(id, read);
+        pending.set(handle.vmId, read);
 
-      return read.promise;
+        return read.promise;
+      },
     },
   });
 
@@ -982,7 +991,7 @@ test('it measures every awake imp at once, each read started before any ends', a
   });
 
   for (const [id, read] of pending) {
-    const ramMib = await host.deps.readVmRam(0, id);
+    const ramMib = await host.deps.host.readVmRam({ vmm: 'firecracker', vmId: id });
 
     read.resolve(ramMib);
   }
@@ -1009,7 +1018,7 @@ test('it reports the KSM headroom in the usage', async () => {
 
   const governor = createRamGovernor({
     ...host.deps,
-    readHeadroomMib: () => Promise.resolve(300),
+    host: { ...host.deps.host, readHeadroomMib: () => Promise.resolve(300) },
   });
 
   const usage = await governor.readUsage();
@@ -1065,7 +1074,7 @@ test('it counts the KSM headroom against the budget, so a merged page that split
 
   const governor = createRamGovernor({
     ...host.deps,
-    readHeadroomMib: () => Promise.resolve(300),
+    host: { ...host.deps.host, readHeadroomMib: () => Promise.resolve(300) },
   });
 
   await governor.admit({ id: 'c', name: 'c', reserveMib: 200, memoryMib: 512 });
@@ -1314,10 +1323,13 @@ test('it counts the KSM headroom for a grow, as for a boot or a wake', async () 
 
   const governor = createRamGovernor({
     ...host.deps,
-    readHeadroomMib: (pids) => {
-      const headroomMib = pids.length > 1 ? 300 : 0;
+    host: {
+      ...host.deps.host,
+      readHeadroomMib: (handles) => {
+        const headroomMib = handles.length > 1 ? 300 : 0;
 
-      return Promise.resolve(headroomMib);
+        return Promise.resolve(headroomMib);
+      },
     },
   });
 

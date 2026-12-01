@@ -9,7 +9,12 @@ import { requireTransition } from './require-transition';
 import { toImpRecord } from './to-imp-record';
 import { withImpTransaction } from './with-imp-transaction';
 
-export interface ImpStateChange {
+// A VM's pid and its ID change together.
+type ImpVmChange =
+  | { readonly pid?: undefined; readonly vmId?: undefined }
+  | { readonly pid: number | null; readonly vmId: string | null };
+
+export type ImpStateChange = ImpVmChange & {
   readonly reason: ImpChangeReason;
   readonly detail?: ImpEventDetail;
   readonly state: ImpState;
@@ -17,7 +22,6 @@ export interface ImpStateChange {
 
   readonly hasOopsHold?: boolean;
   readonly oopsBootId?: string | null;
-  readonly pid?: number | null;
   readonly sleptAt?: Date | null;
   readonly firecrackerVersion?: string | null;
 
@@ -26,11 +30,11 @@ export interface ImpStateChange {
   readonly awakeUntil?: Date;
 
   readonly nextBootCause?: Extract<ColdBootCause, 'recovery' | 'wake_fallback'>;
-}
+};
 
 interface ImpStateExpected {
   readonly state: ImpState;
-  readonly pid: number | null;
+  readonly vmId: string | null;
 }
 
 export async function updateImpState(
@@ -68,6 +72,7 @@ export async function updateImpState(
 
   if (change.pid !== undefined) {
     values.pid = change.pid;
+    values.vm_id = change.vmId;
   }
 
   if (change.sleptAt !== undefined) {
@@ -81,7 +86,7 @@ export async function updateImpState(
   const changed = await withImpTransaction(db, async (trx, at) => {
     const current = await trx
       .selectFrom('imps')
-      .select(['state', 'pid'])
+      .select(['state', 'vm_id'])
       .where('id', '=', id)
       .executeTakeFirst();
 
@@ -91,7 +96,7 @@ export async function updateImpState(
 
     if (
       expected !== undefined &&
-      (current.state !== expected.state || current.pid !== expected.pid)
+      (current.state !== expected.state || current.vm_id !== expected.vmId)
     ) {
       return null;
     }

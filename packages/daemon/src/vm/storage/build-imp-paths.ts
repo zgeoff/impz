@@ -16,6 +16,11 @@ export interface ImpPaths extends FirecrackerPaths {
   readonly uffdPidFile: string;
   readonly uffdStatsFile: string;
   readonly uffdTouchedFile: string;
+
+  // the group record of the imp's VM; the temporary file it is written through sits beside the run
+  // directory, which a jailed VM can write to
+  readonly groupFile: string;
+  readonly groupTempFile: string;
   readonly disk: string;
   readonly snapshotDir: string;
   readonly vmstate: string;
@@ -44,6 +49,7 @@ export const UFFD_RUN_FILES = {
   touchedFile: 'uffd.touched',
 } as const;
 
+export const GROUP_RUN_FILE = 'group.json';
 const DATA_DIRS = ['db', 'system', 'images', 'imps'] as const;
 
 export function createDataDirs(dataDir: string): void {
@@ -81,6 +87,8 @@ export function buildImpPaths(dataDir: string, impId: string): ImpPaths {
     uffdPidFile: join(runDir, UFFD_RUN_FILES.pidFile),
     uffdStatsFile: join(runDir, UFFD_RUN_FILES.statsFile),
     uffdTouchedFile: join(runDir, UFFD_RUN_FILES.touchedFile),
+    groupFile: join(runDir, GROUP_RUN_FILE),
+    groupTempFile: join(directory, `${GROUP_RUN_FILE}.new`),
     ...buildSnapshotPaths(join(directory, 'snapshot')),
     vmIdentity: join(directory, 'vm.json'),
     checkpointsDir: join(directory, 'checkpoints'),

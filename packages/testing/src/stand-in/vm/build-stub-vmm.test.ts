@@ -90,6 +90,7 @@ test('#buildStubVmm starts a running VM with a boot id from its pid on a boot', 
 
   expect(vm).toStrictEqual({
     pid: 1001,
+    handle: { vmm: 'firecracker', vmId: expect.stringMatching(/^v_[0-9a-f]{32}$/v) },
     firecrackerVersion: 'v1.17.0',
     agentVersion: '0.1.0',
     timings: {},
@@ -289,6 +290,7 @@ test('#buildStubVmm reports an absent identity reset for an agent that leaves it
 
   expect(vm).toStrictEqual({
     pid: 1001,
+    handle: { vmm: 'firecracker', vmId: expect.stringMatching(/^v_[0-9a-f]{32}$/v) },
     firecrackerVersion: 'v1.17.0',
     agentVersion: '0.1.0',
     timings: {},
@@ -384,6 +386,7 @@ test('#buildStubVmm keeps the boot id of the socket last boot on a wake', async 
 
   expect(woken).toStrictEqual({
     pid: 1002,
+    handle: { vmm: 'firecracker', vmId: expect.stringMatching(/^v_[0-9a-f]{32}$/v) },
     firecrackerVersion: 'v1.17.0',
     agentVersion: '0.1.0',
     timings: {},
@@ -1542,6 +1545,7 @@ test('#buildStubVmm starts a running VM and records the claim on a template rest
 
   expect(vm).toStrictEqual({
     pid: 1001,
+    handle: { vmm: 'firecracker', vmId: expect.stringMatching(/^v_[0-9a-f]{32}$/v) },
     firecrackerVersion: 'v1.17.0',
     agentVersion: '0.1.0',
     timings: {},

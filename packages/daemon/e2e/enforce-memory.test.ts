@@ -194,6 +194,6 @@ test('it grows an elastic guest under a gradual allocation, shrinks it once the 
   expect(totalAfterWake).toBeLessThan(256 + 256);
 
   // From the snapshot, not a cold boot that would pass the same checks.
-  expect(wakeLog).toContain(`imp=${name} woke pid`);
+  expect(wakeLog).toContain(`imp=${name} woke VM `);
   expect(wakeLog).not.toContain(`imp=${name} cold boot instead of a wake`);
 });

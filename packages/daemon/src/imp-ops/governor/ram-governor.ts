@@ -4,6 +4,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createPrioritySemaphore } from '../../platform/process/priority-semaphore';
 import type { TaskPriority } from '../../platform/process/priority-semaphore';
 import { VM_DEADLINES } from '../../platform/process/vm-deadlines';
+import type { HostResources } from '../../vm/host/host-resources';
 import type { GrowRequest } from '../../vm/imps-contract/grow-request';
 import type { AdmissionRequest, RamAdmission } from '../../vm/imps-contract/ram-admission';
 import {
@@ -13,9 +14,8 @@ import {
   buildRamBudgetError,
 } from '../../vm/imps-contract/ram-budget-error';
 import type { ProtectedImp } from '../../vm/imps-contract/ram-budget-error';
+import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import type { PriorityRam } from '../../vm/vm-config';
-import type { HugePagePool } from '../../vm/vmm/read-huge-page-pool';
-import type { VmRam } from '../../vm/vmm/read-vm-memory';
 import { buildBudgets } from './build-budgets';
 import type { Budgets } from './build-budgets';
 import { buildUsageTotals } from './build-usage-totals';
@@ -38,8 +38,7 @@ const ORDINARY_TRIGGER = 'RAM outside the huge page pool';
 interface AwakeImp {
   readonly id: string;
   readonly name: string;
-  readonly pid: number;
-  readonly apiSocket: string;
+  readonly handle: VmHandle;
   readonly lastActiveAt: number;
   readonly holdUntil: number | null;
 
@@ -98,22 +97,16 @@ export interface RamGovernor extends RamAdmission {
 export interface RamGovernorDeps {
   readonly budgetMib: number;
   readonly listAwake: () => Promise<AwakeImp[]>;
-  readonly readVmRam: (pid: number, apiSocket: string) => Promise<VmRam | null>;
 
-  // The kernel keeps this count per process, so a read walks no pages. A page's share of it is never
-  // less than its share of the owned RAM count, KSM or not.
-  readonly readResidentRam: (pid: number, apiSocket: string) => Promise<VmRam | null>;
-
-  // Writes split pages that KSM merged faster than a tick, so a share of what KSM saves stays free.
-  readonly readHeadroomMib?: (pids: readonly number[]) => Promise<number>;
+  // A guest on 2 MiB pages dies of SIGBUS on an empty pool, because Firecracker maps its memory
+  // with MAP_NORESERVE, so a host with huge pages needs its pool checked.
+  readonly host: Pick<
+    HostResources,
+    'readVmRam' | 'readResidentRam' | 'readHeadroomMib' | 'hugePages'
+  >;
 
   // Locked host memory outside any VM, such as boot templates' pages: no sleep frees it.
   readonly readLockedMib?: () => number;
-
-  // Firecracker maps a 2 MiB guest's memory with MAP_NORESERVE, so a guest that
-  // faults on an empty pool dies of SIGBUS, at any time after its boot.
-  readonly readHugePool?: () => HugePagePool | null;
-  readonly readHugetlbMib?: (pid: number, apiSocket: string) => Promise<number | null>;
   readonly isBusy: (id: string) => boolean;
   readonly trySleepImp: LockFreeSleep;
   readonly readDiskFullError?: () => Error | null;
@@ -175,7 +168,8 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
     }
   };
 
-  const readBudgets = (): Budgets => buildBudgets(deps.budgetMib, deps.readHugePool?.() ?? null);
+  const readBudgets = (): Budgets =>
+    buildBudgets(deps.budgetMib, deps.host.hugePages?.readPool() ?? null);
 
   const recordAdmission = (request: AdmissionRequest, usedMib: number): void => {
     reservations.set(request.id, {
@@ -210,8 +204,7 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
 
   const checkHugePool = makeCheckHugePool({
     listAwake: deps.listAwake,
-    ...(deps.readHugePool !== undefined && { readHugePool: deps.readHugePool }),
-    ...(deps.readHugetlbMib !== undefined && { readHugetlbMib: deps.readHugetlbMib }),
+    hugePages: deps.host.hugePages,
     pendingHugePages,
     onRefused: (refusal) => {
       emitDecision({
@@ -225,14 +218,14 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
 
   const readEffectiveUsage = async (
     excludeId: string | null,
-    readVm: RamGovernorDeps['readVmRam'] = deps.readVmRam,
+    readVm: HostResources['readVmRam'] = deps.host.readVmRam,
   ) => {
     const listed = await deps.listAwake();
 
     const awake = listed.filter((imp) => imp.id !== excludeId);
     const lockedMib = deps.readLockedMib?.() ?? 0;
 
-    const readings = await Promise.all(awake.map((imp) => readVm(imp.pid, imp.apiSocket)));
+    const readings = await Promise.all(awake.map((imp) => readVm(imp.handle)));
 
     const live = [...reservations.keys()]
       .filter((id) => id !== excludeId)
@@ -247,9 +240,7 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
       .filter(([id]) => id !== excludeId)
       .map(([id, mib]) => ({ id, mib, isPriority: admittedPriority.isAdmittedPriority(id) }));
 
-    const headroom = deps.readHeadroomMib?.(awake.map((imp) => imp.pid)) ?? Promise.resolve(0);
-
-    const headroomMib = await headroom;
+    const headroomMib = await deps.host.readHeadroomMib(awake.map((imp) => imp.handle));
 
     const totals = buildUsageTotals({
       awake: awake.map((imp) => ({ ...imp, isPriority: isPriorityImp(imp) })),
@@ -415,7 +406,7 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
           });
         }
 
-        const bound = await readEffectiveUsage(request.id, deps.readResidentRam);
+        const bound = await readEffectiveUsage(request.id, deps.host.readResidentRam);
 
         const isPriorityAdmission = admittedPriority.isPriorityRequest(request);
 

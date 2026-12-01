@@ -7,14 +7,12 @@ import type { TapDevices } from '../../host-net/net/tap-devices';
 import { TEMPLATE_BUILD_UID } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import type { HostLoad } from '../../platform/process/read-host-load';
 import type { CommandRunner } from '../../platform/process/run-command';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
 import type { openTapStream } from '../../vm/agent-client/exec-stream';
+import type { HostResources } from '../../vm/host/host-resources';
 import type { RamAdmission } from '../../vm/imps-contract/ram-admission';
-import { NO_MEMORY_LIMIT } from '../../vm/memory/memory-limit';
-import type { MemoryLimit } from '../../vm/memory/memory-limit';
 import { createPluggedSizes } from '../../vm/memory/plugged-sizes';
 import type { PluggedSizes } from '../../vm/memory/plugged-sizes';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
@@ -32,7 +30,6 @@ import type { CpuCgroups } from '../../vm/vmm/cpu-cgroups';
 import type { JailUser } from '../../vm/vmm/create-jails';
 import { createMemoryWarm } from '../../vm/vmm/create-memory-warm';
 import type { MemoryWarm } from '../../vm/vmm/create-memory-warm';
-import { readCpuTicks } from '../../vm/vmm/read-vm-memory';
 import type { VmRunner } from '../../vm/vmm/vm-runner';
 import type { BrokerExecEnv } from '../exec/broker-exec-env';
 import type { ImpsConfig } from '../imps-config';
@@ -81,16 +78,9 @@ export interface ImpServiceDeps {
   readonly identity: HostIdentity;
 
   readonly ipv6?: Ipv6Plan | null;
-  readonly readRamMib: (pid: number, apiSocket: string) => number | null;
-  readonly readRssMib: (pid: number, apiSocket: string) => number | null;
 
-  readonly readVmMemory: (
-    pid: number,
-    apiSocket: string,
-  ) => { readonly ramMib: number | null; readonly rssMib: number | null };
+  readonly host: HostResources;
 
-  readonly readUnsharedRamMib: (pid: number, apiSocket: string) => number | null;
-  readonly checkGuestMerge: (pid: number) => Promise<boolean | null>;
   readonly probeUffdDevice: () => boolean;
   readonly probeTransparentHugePages: () => boolean;
 
@@ -123,21 +113,13 @@ export interface ImpServiceDeps {
 
   readonly cgroups: CpuCgroups;
 
-  readonly hostCpus: number;
-
   readonly templates?: BootTemplates | null;
-
-  readonly memoryLimit?: MemoryLimit;
 
   readonly pluggedSizes?: PluggedSizes;
 
   readonly kernelOops: KernelOopsWatch;
 
-  readonly readThreadIds: (pid: number) => readonly number[] | null;
-
   readonly readNetBytes: (tap: string) => GuestNetBytes | null;
-
-  readonly readHostLoad: () => HostLoad;
 
   // runs the page handler's warm of a memory file after a sleep
   readonly runCommand: CommandRunner;
@@ -147,7 +129,7 @@ export interface ImpHost {
   readonly config: ImpsConfig;
   readonly db: ImpDatabase;
   readonly identity: HostIdentity;
-  readonly readHostLoad: () => HostLoad;
+  readonly host: HostResources;
 }
 
 export interface ImpClock {
@@ -162,7 +144,6 @@ export interface ImpVms {
   readonly vms: VmRunner;
   readonly storage: StorageBackend;
   readonly cgroups: CpuCgroups;
-  readonly hostCpus: number;
 
   readonly templates: BootTemplates | null;
   readonly findPaths: (impId: string) => ImpPaths;
@@ -175,17 +156,9 @@ export interface ImpVms {
 
 export interface ImpMemory {
   readonly admission: RamAdmission;
-  readonly readRamMib: (pid: number, apiSocket: string) => number | null;
-  readonly readRssMib: (pid: number, apiSocket: string) => number | null;
-
-  // With IMP_KSM a sleep records the unshared size instead of the Pss, since a
-  // wake splits what KSM merged.
-  readonly readSleepRamMib: (pid: number, apiSocket: string) => number | null;
-  readonly checkGuestMerge: (pid: number) => Promise<boolean | null>;
   readonly probeUffdDevice: () => boolean;
   readonly probeTransparentHugePages: () => boolean;
   readonly mergeFlags: MergeFlags;
-  readonly memoryLimit: MemoryLimit;
   readonly priorityNames: Map<string, string>;
 
   readonly pluggedSizes: PluggedSizes;
@@ -239,7 +212,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     config: deps.config,
     db: deps.db,
     identity: deps.identity,
-    readHostLoad: deps.readHostLoad,
+    host: deps.host,
   };
 
   const clock: ImpClock = {
@@ -254,7 +227,6 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     vms: deps.vms,
     storage: deps.storage,
     cgroups,
-    hostCpus: deps.hostCpus,
     templates:
       deps.templates === undefined ? createDefaultTemplates(deps, cgroups) : deps.templates,
     findPaths: (impId) => deps.storage.resolveImpPaths(impId),
@@ -278,23 +250,15 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
           priorityName: request.priorityName ?? priorityNames.get(request.id),
         }),
     },
-    readRamMib: deps.readRamMib,
-    readRssMib: deps.readRssMib,
-    readSleepRamMib: deps.config.ksm === null ? deps.readRamMib : deps.readUnsharedRamMib,
-    checkGuestMerge: deps.checkGuestMerge,
     probeUffdDevice: deps.probeUffdDevice,
     probeTransparentHugePages: deps.probeTransparentHugePages,
     mergeFlags: createMergeFlags(),
-    memoryLimit: deps.memoryLimit ?? NO_MEMORY_LIMIT,
     priorityNames,
     pluggedSizes: deps.pluggedSizes ?? createPluggedSizes(),
     resources: createResourceSampler({
       now,
-      readCpuStat: cgroups.readCpuStat,
-      readCpuTicks,
+      host: deps.host,
       readNetBytes: deps.readNetBytes,
-      readMemory: deps.readVmMemory,
-      readThreadIds: deps.readThreadIds,
     }),
     memoryWarm:
       deps.config.hugePages === null

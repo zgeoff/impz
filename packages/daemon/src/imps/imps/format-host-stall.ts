@@ -14,7 +14,14 @@ const HUGE_PAGE_FIGURES = [
   ['compact_stall', 'compactStall'],
 ] as const;
 
-export function formatHostStall(before: Readonly<HostLoad>, after: Readonly<HostLoad>): string {
+export function formatHostStall(
+  before: Readonly<HostLoad> | null,
+  after: Readonly<HostLoad> | null,
+): string {
+  if (before === null || after === null) {
+    return '';
+  }
+
   const stalls = STALL_FIGURES.flatMap(([name, field]) => {
     const startUs = before[field];
     const endUs = after[field];

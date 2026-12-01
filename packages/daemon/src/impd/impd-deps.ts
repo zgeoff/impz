@@ -15,12 +15,11 @@ import type { StartTimer } from '../platform/process/start-timer';
 import type { TickerTimer } from '../platform/process/ticker';
 import type { TestRegistryBoundaries } from '../resolve-test-registry';
 import type { AppDeps } from '../surface/create-app';
+import type { HostResources } from '../vm/host/host-resources';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import type { SystemFiles } from '../vm/storage/setup-system-files';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import type { CpuCgroups } from '../vm/vmm/cpu-cgroups';
-import type { HugePagePool } from '../vm/vmm/read-huge-page-pool';
-import type { KsmHostStats } from '../vm/vmm/read-ksm-host-stats';
 import type { VmRunner } from '../vm/vmm/vm-runner';
 import type { ImpdMoveBoundaries } from './create-impd-moves';
 
@@ -44,30 +43,18 @@ type EgressBoundaries = Pick<
 export type ImpBoundaries = Partial<
   Pick<
     ImpServiceDeps,
-    | 'readRamMib'
-    | 'readRssMib'
-    | 'readUnsharedRamMib'
-    | 'checkGuestMerge'
     | 'probeUffdDevice'
     | 'probeTransparentHugePages'
     | 'growFilesystem'
-    | 'hostCpus'
-    | 'memoryLimit'
     | 'now'
     | 'sleep'
     | 'sleepTiming'
     | 'execStartTimer'
     | 'openTap'
     | 'kernelOops'
-    | 'readThreadIds'
     | 'readNetBytes'
-    | 'readHostLoad'
   >
-> & {
-  readonly readKsmProfitMib?: (pid: number) => Promise<number | null>;
-  readonly readHugePagePool?: () => HugePagePool | null;
-  readonly readHugetlbMib?: (pid: number, apiSocket: string) => Promise<number | null>;
-};
+>;
 
 export interface ImpdDeps {
   readonly db: ImpDatabase;
@@ -81,6 +68,9 @@ export interface ImpdDeps {
   readonly readTailscale?: () => Promise<TailscaleStatus>;
   readonly whois?: (address: string) => Promise<TailnetPeer | null>;
   readonly cgroups?: CpuCgroups;
+
+  // the host readings that a test replaces; the Linux readers answer for the rest
+  readonly host?: Partial<HostResources>;
   readonly readIdentity?: (
     systemFiles: Readonly<SystemFiles>,
     ipv6Prefix: string | null,
@@ -99,10 +89,7 @@ export interface ImpdDeps {
   readonly freezer?: DiskFreezer;
   readonly keepaliveMs?: number;
   readonly keepaliveRepeat?: Repeat;
-  readonly hostKernelRelease?: string;
-  readonly readKsmHostStats?: () => KsmHostStats | null;
   readonly readProcStatus?: () => string;
-  readonly readCpuInfo?: () => string;
   readonly tickerTimer?: TickerTimer;
   readonly buildUploadTimer?: StartTimer;
   readonly reconcilerTimer?: StartTimer;

@@ -7,11 +7,11 @@ no init system: the guest kernel boots `imp-agent` from the read-only imp system
 stays PID 1 there, and runs the image filesystem in an
 [inner container](../architecture/guest/agent.md#the-inner-container).
 
-| Image                           | What it is                                                                      |
-| ------------------------------- | ------------------------------------------------------------------------------- |
-| `base/` → `imp/base`            | Ubuntu 26.04, Docker engine (dockerd supervised by the agent), git, curl        |
-| `examples/hello/` → `imp/hello` | the published base + a tiny HTTP service on :8080 (bring-your-own)              |
-| `examples/coder/` → `imp/coder` | the published base + Claude Code and gh, for a coding agent ([guide](coder.md)) |
+| Image                           | What it is                                                                               |
+| ------------------------------- | ---------------------------------------------------------------------------------------- |
+| `base/` → `imp/base`            | Ubuntu 26.04, Docker engine (dockerd supervised by the agent), git, curl, busybox-static |
+| `examples/hello/` → `imp/hello` | the published base + a tiny HTTP service on :8080 (bring-your-own)                       |
+| `examples/coder/` → `imp/coder` | the published base + Claude Code and gh, for a coding agent ([guide](coder.md))          |
 
 ```sh
 impz image build images/examples/hello --name hello   # FROM the published base, by digest
@@ -429,10 +429,11 @@ them on a running imp, and `impz logs` prints their logs ([services](./services.
 
 ## Make your own
 
-Any image boots. Start FROM the published base to get Docker and the usual tools. Copy its FROM line
-from `images/examples/hello/Dockerfile`, which names it by digest. `FROM imp/base`, a base you built
-yourself, builds on the containerd image store, where impd pins it by its content digest, and the
-classic store refuses it ([#156](https://github.com/zgeoff/impz/issues/156)):
+Any image boots. Start FROM the published base to get Docker and the usual tools, including a static
+`busybox` with its `httpd` applet. Copy its FROM line from `images/examples/hello/Dockerfile`, which
+names it by digest. `FROM imp/base`, a base you built yourself, builds on the containerd image
+store, where impd pins it by its content digest, and the classic store refuses it
+([#156](https://github.com/zgeoff/impz/issues/156)):
 
 ```dockerfile
 FROM ghcr.io/zgeoff/imp-base:<tag>@sha256:<digest>

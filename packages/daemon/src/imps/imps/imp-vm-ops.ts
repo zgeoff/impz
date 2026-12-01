@@ -122,6 +122,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
       reason: 'failed',
       state: 'error',
       pid: null,
+      vmId: null,
       error: message.split('\n')[0] ?? '',
     });
   };
@@ -176,7 +177,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     });
 
     const setupStarted = performance.now();
-    const loadBefore = context.readHostLoad();
+    const loadBefore = context.host.hostLoad?.read() ?? null;
 
     try {
       // A memory snapshot loads only with the disk it was taken with. It goes
@@ -193,8 +194,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
 
       // The cgroup keeps a plugged size from before a sleep, which a fresh
       // guest that holds nothing plugged must not inherit.
-      context.memoryLimit.setGuestMib(imp.id, imp.memoryMib);
-
+      context.host.memoryLimit?.setGuestMib(imp.id, imp.memoryMib);
       const cgroup = setupVmCgroup(imp);
 
       const vm = await startColdVm(context, {
@@ -208,9 +208,8 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
         diskReady,
       });
 
-      startCounting(context, imp, vm.pid);
-
-      await checkMergeFlag(context, imp, vm.pid);
+      await startCounting(context, imp, vm.handle);
+      await checkMergeFlag(context, imp, vm.handle);
 
       writeIdentity(imp, paths, {
         ...context.identity,
@@ -235,6 +234,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
         ...(isWake && { countsWake: true }),
         state: 'running',
         pid: vm.pid,
+        vmId: vm.handle.vmId,
         error: null,
         sleptAt: null,
         firecrackerVersion: vm.firecrackerVersion,
@@ -285,7 +285,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
 
     return imp.state === 'stopped'
       ? imp
-      : updateState(imp, { reason: 'stopped', state: 'stopped', pid: null });
+      : updateState(imp, { reason: 'stopped', state: 'stopped', pid: null, vmId: null });
   };
 
   const sleepImpVm = makeSleepImpVm({
@@ -385,6 +385,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
       detail: { trigger: reason },
       state: 'stopped',
       pid: null,
+      vmId: null,
     });
 
     return startColdImpVm(stopped, 'watchdog', reason);

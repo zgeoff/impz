@@ -487,7 +487,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           throw buildInvalidStateError(imp.state, ['stopped'], 'change the vCPU count of');
         }
 
-        const cpu = resolveCpuSettings(change, imp.cpu, context.hostCpus);
+        const cpu = resolveCpuSettings(change, imp.cpu, context.host.hostCpus);
 
         const updated = await updateImpSettings(context.db, imp.id, {
           cpu,

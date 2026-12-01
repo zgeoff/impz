@@ -19,6 +19,7 @@ import type { VmIdentity } from '../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import type { ImpCgroup } from '../../vm/vmm/cpu-cgroups';
 import type { HugePages } from '../../vm/vmm/firecracker-client';
+import type { StartedVm } from '../../vm/vmm/vm-runner';
 import { checkMergeFlag } from './check-merge-flag';
 import { formatPageHandler } from './format-page-handler';
 import { formatTimings } from './format-timings';
@@ -112,7 +113,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     }
 
     // The load restores what the guest held plugged, so the host limit allows it first.
-    context.memoryLimit.setGuestMib(imp.id, imp.memoryMib + (meta.pluggedMib ?? 0));
+    context.host.memoryLimit?.setGuestMib(imp.id, imp.memoryMib + (meta.pluggedMib ?? 0));
 
     if (meta.pluggedMib !== undefined) {
       context.pluggedSizes.write(imp.id, meta.pluggedMib);
@@ -134,7 +135,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     // The snapshot reopens the drive the VM booted from, so its agent answers
     // with the version it had then, and any other version is another VM.
     if (meta.agentVersion !== undefined && woken.agentVersion !== meta.agentVersion) {
-      await stopWrongVm(imp, paths, woken.pid);
+      await stopWrongVm(imp, paths, woken);
 
       const wrong = new Error(
         `the agent answered as ${woken.agentVersion}, not ${meta.agentVersion}`,
@@ -147,8 +148,8 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
 
     getImpdLogger('imps')
       .with({ imp: imp.name })
-      .info('woke pid {pid} in {wakeMs}ms {timings}{pageHandler}', {
-        pid: String(woken.pid),
+      .info('woke VM {vmId} in {wakeMs}ms {timings}{pageHandler}', {
+        vmId: woken.handle.vmId,
         wakeMs: String(wakeMs),
         timings: formatTimings(woken.timings),
         pageHandler: formatPageHandler(woken.pageHandler),
@@ -158,9 +159,8 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
       writeHostPagesIdentity(imp, paths);
     }
 
-    startCounting(context, imp, woken.pid);
-
-    await checkMergeFlag(context, imp, woken.pid);
+    await startCounting(context, imp, woken.handle);
+    await checkMergeFlag(context, imp, woken.handle);
     await updateImpActivity(context.db, imp.id, new Date());
 
     if (woken.bootId !== undefined) {
@@ -172,6 +172,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
       detail: { durationMs: wakeMs, steps: woken.timings },
       state: 'running',
       pid: woken.pid,
+      vmId: woken.handle.vmId,
       error: null,
       sleptAt: null,
       firecrackerVersion: woken.firecrackerVersion,
@@ -229,7 +230,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     cgroup: ImpCgroup | null,
     snapshot: Readonly<{ systemDrivePath: string; hugePages: HugePages | null }>,
   ) => {
-    const hasOomKill = startOomWatch(context.cgroups, imp.id);
+    const hasOomKill = startOomWatch(context.host.cgroups, imp.id);
 
     try {
       // A container restart takes the taps with it.
@@ -255,9 +256,9 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
 
   // A VM that will not stop still has the disk open, and a cold boot now would
   // put two VMs on one disk.
-  const stopWrongVm = async (imp: LockedImp, paths: ImpPaths, pid: number): Promise<void> => {
+  const stopWrongVm = async (imp: LockedImp, paths: ImpPaths, vm: StartedVm): Promise<void> => {
     try {
-      await context.vms.stopVm(pid, paths, false);
+      await context.vms.stopVm(vm.pid, paths, false);
     } catch (error) {
       const message = getErrorMessage(error);
 
@@ -272,7 +273,8 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
       await updateState(imp, {
         reason: 'failed',
         state: 'error',
-        pid,
+        pid: vm.pid,
+        vmId: vm.handle.vmId,
         error: `could not stop: ${message}`,
       });
 
@@ -300,6 +302,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
       detail: { trigger: failure },
       state: 'stopped',
       pid: null,
+      vmId: null,
     });
 
     return startColdImpVm(stopped, 'wake_fallback', failure);

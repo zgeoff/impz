@@ -1,0 +1,148 @@
+import { readFileSync } from 'node:fs';
+import { availableParallelism, release } from 'node:os';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { readHostLoad } from '../../platform/process/read-host-load';
+import { readStartTicks } from '../../platform/process/read-stat-fields';
+import { readText } from '../../platform/process/read-text';
+import type { VmHandle } from '../imps-contract/vm-handle';
+import type { CpuCgroups } from '../vmm/cpu-cgroups';
+import { createGroupIndex } from '../vmm/create-group-index';
+import { readHugePagePool } from '../vmm/read-huge-page-pool';
+import {
+  checkGuestMemoryMergeable,
+  readKsmHostStats,
+  readKsmProfitMib,
+} from '../vmm/read-ksm-host-stats';
+import {
+  readCpuTicks,
+  readHugetlbMibAsync,
+  readOwnedRamAsync,
+  readResidentRamAsync,
+  readThreadIds,
+  readUnsharedRamMib,
+  readVmMemory,
+} from '../vmm/read-vm-memory';
+import type { HostResources } from './host-resources';
+
+export interface LinuxHostResourcesOptions {
+  // where the imps' group records are found
+  readonly dataDir: string;
+  readonly cgroups: CpuCgroups;
+
+  // percent of a VM's KSM profit that admission counts as headroom; null when KSM is off
+  readonly ksmHeadroomPercent: number | null;
+  readonly procRoot?: string;
+  readonly sysRoot?: string;
+}
+
+interface VmProcess {
+  readonly pid: number;
+  readonly apiSocket: string;
+}
+
+// The readers of a Linux host: /proc, /sys and KSM. A handle names a VM, and the group record that
+// the launch wrote gives its pid.
+export function createLinuxHostResources(
+  options: Readonly<LinuxHostResourcesOptions>,
+): HostResources {
+  const procRoot = options.procRoot ?? '/proc';
+  const sysRoot = options.sysRoot ?? '/sys';
+  const cgroups = options.cgroups;
+  const groups = createGroupIndex(options.dataDir);
+
+  const readProcess = (handle: VmHandle): VmProcess | null => {
+    const record = handle.vmm === 'firecracker' ? groups.read(handle.vmId) : null;
+
+    // a pid can come round again, and the start time tells the VM's process from its successor
+    if (
+      record === null ||
+      record.vmm === null ||
+      readStartTicks(record.vmm.pid, procRoot) !== record.vmm.startTicks
+    ) {
+      return null;
+    }
+
+    return { pid: record.vmm.pid, apiSocket: record.apiSocket };
+  };
+
+  // a VM with no record or no process gives the fallback, and so does one whose process went while
+  // the read ran: a pid that came round again would have answered for its successor
+  const readFromVm = async <T>(
+    handle: VmHandle,
+    fallback: T,
+    read: (vm: VmProcess) => T | Promise<T>,
+  ): Promise<T> => {
+    const vm = readProcess(handle);
+
+    if (vm === null) {
+      return fallback;
+    }
+
+    const value = await read(vm);
+
+    return readProcess(handle)?.pid === vm.pid ? value : fallback;
+  };
+
+  const readProfitMib = async (handle: VmHandle): Promise<number> => {
+    const profitMib = await readFromVm(handle, null, (vm) => readKsmProfitMib(vm.pid, procRoot));
+
+    return profitMib ?? 0;
+  };
+
+  const readHugetlbMib = async (handle: VmHandle): Promise<number> => {
+    const hugetlbMib = await readFromVm(handle, null, (vm) =>
+      readHugetlbMibAsync(vm.pid, vm.apiSocket, procRoot),
+    );
+
+    return hugetlbMib ?? 0;
+  };
+
+  return {
+    readVmRam: (handle) =>
+      readFromVm(handle, null, (vm) => readOwnedRamAsync(vm.pid, vm.apiSocket, procRoot)),
+    readResidentRam: (handle) =>
+      readFromVm(handle, null, (vm) => readResidentRamAsync(vm.pid, vm.apiSocket, procRoot)),
+    readUnsharedRamMib: (handle) =>
+      readFromVm(handle, null, (vm) => readUnsharedRamMib(vm.pid, vm.apiSocket, procRoot)),
+    readVmMemory: (handle) =>
+      readFromVm(handle, { ramMib: null, rssMib: null }, (vm) =>
+        readVmMemory(vm.pid, vm.apiSocket, procRoot),
+      ),
+    readCpuTicks: (handle) => readFromVm(handle, null, (vm) => readCpuTicks(vm.pid, procRoot)),
+
+    // KSM reports a VM's profit as negative while its metadata outweighs what it merged
+    readHeadroomMib: async (handles) => {
+      if (options.ksmHeadroomPercent === null) {
+        return 0;
+      }
+
+      const profits = await Promise.all(handles.map((handle) => readProfitMib(handle)));
+
+      const profitMib = profits.reduce((sum, mib) => sum + mib, 0);
+
+      return Math.ceil((Math.max(profitMib, 0) * options.ksmHeadroomPercent) / 100);
+    },
+    readCpuInfo: () => readFileSync(`${procRoot}/cpuinfo`, 'utf8'),
+    readKernel: () => release(),
+    hostCpus: availableParallelism(),
+    cgroups,
+    memoryLimit: cgroups,
+    hostLoad: {
+      read: () => readHostLoad({ procRoot, readFile: readText, logger: getImpdLogger('imps') }),
+    },
+    threads: {
+      readThreadIds: (handle) =>
+        readFromVm(handle, [], (vm) => readThreadIds(vm.pid, procRoot) ?? []),
+    },
+    hugePages: {
+      readPool: () => readHugePagePool(sysRoot),
+      readHugetlbMib,
+    },
+    ksm: {
+      readProfitMib,
+      readHostStats: () => readKsmHostStats(),
+      checkGuestMerge: (handle) =>
+        readFromVm(handle, null, (vm) => checkGuestMemoryMergeable(vm.pid, procRoot)),
+    },
+  };
+}

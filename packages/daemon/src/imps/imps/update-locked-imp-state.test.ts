@@ -4,6 +4,7 @@ import invariant from 'tiny-invariant';
 import { createImp, readImpById } from '../../platform/db/list-imps';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
 import { createCpuCgroups } from '../../vm/vmm/cpu-cgroups';
 import { createImpContext } from './imp-context';
 import { createImpLock } from './imp-lock';
@@ -27,29 +28,14 @@ async function setupTest() {
     identity: harness.readIdentity(),
     storageGate: harness.storageGate,
     cgroups: createCpuCgroups({ root: '/nonexistent' }),
-    hostCpus: 8,
-    readRamMib: () => null,
-    readRssMib: () => null,
-    readVmMemory: () => ({ ramMib: null, rssMib: null }),
-    readUnsharedRamMib: () => null,
-    checkGuestMerge: () => Promise.resolve(null),
+    host: buildStubHostResources(),
     probeUffdDevice: () => false,
     probeTransparentHugePages: () => true,
     growFilesystem: () => Promise.resolve(false),
     sleep: () => Promise.resolve(),
     sleepTiming: { now: () => 0, sleep: () => Promise.resolve() },
     kernelOops: NO_KERNEL_OOPS,
-    readThreadIds: () => null,
     readNetBytes: () => null,
-    readHostLoad: () => ({
-      cpuStallUs: null,
-      ioStallUs: null,
-      memoryStallUs: null,
-      stealUs: null,
-      thpFaultAlloc: null,
-      thpFaultFallback: null,
-      compactStall: null,
-    }),
     runCommand: () => Promise.resolve({ exitCode: 127, stdout: '', stderr: 'no command here' }),
   });
 

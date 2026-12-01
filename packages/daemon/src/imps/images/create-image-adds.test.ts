@@ -49,7 +49,7 @@ async function setupTest() {
   const harness = await startTestImpd(stack, {
     dataDir,
     env: readImpEnv(),
-    boundaries: { imps: { readHugePagePool: () => ({ ...hugePool }) } },
+    readHugePagePool: () => ({ ...hugePool }),
 
     cloneDisk: async (source, target) => {
       await runChecked(['cp', '--sparse=always', source, target]);

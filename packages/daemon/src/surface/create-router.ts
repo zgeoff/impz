@@ -66,7 +66,7 @@ export interface RouterDeps {
   readonly moves: Omit<MoveService, 'peerCalls' | 'recover'>;
   readonly firecrackerVersion: string | null;
   readonly systemFiles: SystemFileInfo;
-  readonly readKsmHostStats?: () => KsmHostStats | null;
+  readonly readKsmHostStats: (() => KsmHostStats | null) | null;
   readonly readTailscale: () => Promise<TailscaleStatus>;
   readonly readHostInfo: () => NonNullable<SystemInfo['host']>;
   readonly readTailnetNames: (() => TailnetNamesStatus) | null;

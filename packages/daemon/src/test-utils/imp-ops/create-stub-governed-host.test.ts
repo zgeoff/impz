@@ -17,8 +17,7 @@ test('it lists the awake imps, least recently active first by their start order'
     {
       id: 'a',
       name: 'a',
-      pid: 1,
-      apiSocket: 'a',
+      handle: { vmm: 'firecracker', vmId: 'a' },
       lastActiveAt: 1,
       holdUntil: null,
       hugePagesMib: 0,
@@ -26,8 +25,7 @@ test('it lists the awake imps, least recently active first by their start order'
     {
       id: 'b',
       name: 'b',
-      pid: 2,
-      apiSocket: 'b',
+      handle: { vmm: 'firecracker', vmId: 'b' },
       lastActiveAt: 0,
       holdUntil: null,
       hugePagesMib: 0,
@@ -44,11 +42,15 @@ test('it lists a guest on 2 MiB pages with its memory and reads the pool pages i
   });
 
   const awake = await host.deps.listAwake();
-  const hugetlbMib = await host.deps.readHugetlbMib(1, 'a');
+
+  const hugetlbMib = await host.deps.host.hugePages?.readHugetlbMib({
+    vmm: 'firecracker',
+    vmId: 'a',
+  });
 
   expect(awake[0]?.hugePagesMib).toBe(512);
   expect(hugetlbMib).toBe(70);
-  expect(host.deps.readHugePool()).toStrictEqual({ totalMib: 1024, freeMib: 954 });
+  expect(host.deps.host.hugePages?.readPool()).toStrictEqual({ totalMib: 1024, freeMib: 954 });
 });
 
 test('it moves the pages a guest faults in during a read of its count from the pool to the guest', async () => {
@@ -59,18 +61,18 @@ test('it moves the pages a guest faults in during a read of its count from the p
     hugePool: { totalMib: 1024, freeMib: 954 },
   });
 
-  const during = await host.deps.readHugetlbMib(1, 'a');
-  const after = await host.deps.readHugetlbMib(1, 'a');
+  const during = await host.deps.host.hugePages?.readHugetlbMib({ vmm: 'firecracker', vmId: 'a' });
+  const after = await host.deps.host.hugePages?.readHugetlbMib({ vmm: 'firecracker', vmId: 'a' });
 
   expect(during).toBe(70);
   expect(after).toBe(100);
-  expect(host.deps.readHugePool()).toStrictEqual({ totalMib: 1024, freeMib: 924 });
+  expect(host.deps.host.hugePages?.readPool()).toStrictEqual({ totalMib: 1024, freeMib: 924 });
 });
 
 test('it reads no pool on a host given none', () => {
   const host = createStubGovernedHost({ budgetMib: 1000, ids: ['a'], awake: [] });
 
-  expect(host.deps.readHugePool()).toBeNull();
+  expect(host.deps.host.hugePages?.readPool()).toBeNull();
 });
 
 test('it lists a held imp with a hold that never expires', async () => {
@@ -94,7 +96,7 @@ test('it measures an awake imp', async () => {
     awake: [{ id: 'a', rssMib: 100 }],
   });
 
-  const ramMib = await host.deps.readVmRam(1, 'a');
+  const ramMib = await host.deps.host.readVmRam({ vmm: 'firecracker', vmId: 'a' });
 
   expect(ramMib).toStrictEqual({ ramMib: 100, hugetlbMib: 0 });
 });
@@ -107,7 +109,7 @@ test('it measures the pool pages of an awake imp on 2 MiB pages with its RAM', a
     hugePool: { totalMib: 1024, freeMib: 768 },
   });
 
-  const ramMib = await host.deps.readVmRam(1, 'a');
+  const ramMib = await host.deps.host.readVmRam({ vmm: 'firecracker', vmId: 'a' });
 
   expect(ramMib).toStrictEqual({ ramMib: 300, hugetlbMib: 256 });
 });
@@ -119,7 +121,7 @@ test('it measures nothing for an asleep imp', async () => {
     awake: [{ id: 'a', rssMib: 100 }],
   });
 
-  const ramMib = await host.deps.readVmRam(2, 'b');
+  const ramMib = await host.deps.host.readVmRam({ vmm: 'firecracker', vmId: 'b' });
 
   expect(ramMib).toBeNull();
 });
@@ -131,7 +133,7 @@ test('it counts every page an awake imp holds as resident', async () => {
     awake: [{ id: 'a', rssMib: 100 }],
   });
 
-  const residentMib = await host.deps.readResidentRam(1, 'a');
+  const residentMib = await host.deps.host.readResidentRam({ vmm: 'firecracker', vmId: 'a' });
 
   expect(residentMib).toStrictEqual({ ramMib: 100, hugetlbMib: 0 });
 });
@@ -143,7 +145,7 @@ test('it counts nothing resident for an asleep imp', async () => {
     awake: [{ id: 'a', rssMib: 100 }],
   });
 
-  const residentMib = await host.deps.readResidentRam(2, 'b');
+  const residentMib = await host.deps.host.readResidentRam({ vmm: 'firecracker', vmId: 'b' });
 
   expect(residentMib).toBeNull();
 });
@@ -157,8 +159,8 @@ test('it measures a dip on the next reading of an imp, and its resident count st
 
   host.applyChange({ kind: 'dip', id: 'a', mib: 200 }, { release: () => {} });
 
-  const ramMib = await host.deps.readVmRam(1, 'a');
-  const residentMib = await host.deps.readResidentRam(1, 'a');
+  const ramMib = await host.deps.host.readVmRam({ vmm: 'firecracker', vmId: 'a' });
+  const residentMib = await host.deps.host.readResidentRam({ vmm: 'firecracker', vmId: 'a' });
 
   expect(ramMib).toStrictEqual({ ramMib: 200, hugetlbMib: 0 });
   expect(residentMib).toStrictEqual({ ramMib: 900, hugetlbMib: 0 });
@@ -173,9 +175,9 @@ test('it measures an imp in full again after its dip', async () => {
 
   host.applyChange({ kind: 'dip', id: 'a', mib: 200 }, { release: () => {} });
 
-  await host.deps.readVmRam(1, 'a');
+  await host.deps.host.readVmRam({ vmm: 'firecracker', vmId: 'a' });
 
-  const ramMib = await host.deps.readVmRam(1, 'a');
+  const ramMib = await host.deps.host.readVmRam({ vmm: 'firecracker', vmId: 'a' });
 
   expect(ramMib).toStrictEqual({ ramMib: 900, hugetlbMib: 0 });
 });
