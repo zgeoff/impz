@@ -11,6 +11,7 @@ minimumReleaseAge = 604800
 # first-party packages skip the gate; their own dependencies stay behind it.
 # Renovate bumps @zgeoff packages as soon as they publish, so each one impz
 # uses needs an entry here, or bun install refuses the bump.
+# cross-spawn 7.1.0 (published 2026-11-28, patches GHSA-ghv9-86vm-4v8m) ages past the gate ~2026-12-05 — remove then (audit-fix)
 minimumReleaseAgeExcludes = [
   "@wringer/core",
   "@wringer/gunshi",
@@ -30,6 +31,7 @@ minimumReleaseAgeExcludes = [
   "@zgeoff/rig",
   "@zgeoff/std",
   "@zgeoff/testing",
+  "cross-spawn",
 ]
 
 [test]
