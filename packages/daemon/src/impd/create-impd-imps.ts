@@ -1,5 +1,6 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import type { Config } from '../config';
+import { deriveSlotAddress } from '../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import { readGuestNetBytes } from '../host-net/net/read-guest-net-bytes';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
@@ -19,6 +20,7 @@ import { countImpsByState, listImps } from '../platform/db/list-imps';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { runCommand } from '../platform/process/run-command';
 import { startImpTelemetry } from '../platform/telemetry/start-imp-telemetry';
+import { createGroupIndex } from '../vm/backends/firecracker/create-group-index';
 import { createJails } from '../vm/backends/firecracker/create-jails';
 import { probeTransparentHugePages } from '../vm/backends/firecracker/probe-transparent-huge-pages';
 import { probeUffdDevice } from '../vm/backends/firecracker/probe-uffd-device';
@@ -27,9 +29,11 @@ import { createMemoryController } from '../vm/memory/memory-controller';
 import type { MemoryController } from '../vm/memory/memory-controller';
 import { NO_MEMORY_LIMIT } from '../vm/memory/memory-limit';
 import { createPluggedSizes } from '../vm/memory/plugged-sizes';
+import { createVmRuntime } from '../vm/runtime/create-vm-runtime';
+import type { MemoryHotplug } from '../vm/runtime/vm-runtime';
 import { readHostIdentity, readVmIdentity } from '../vm/sleep/vm-identity';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
-import { buildImpPaths } from '../vm/storage/build-imp-paths';
+import { buildImpPaths, buildImpsDir } from '../vm/storage/build-imp-paths';
 import type { ImpdHost } from './create-impd-host';
 import type { ImpdStorage } from './create-impd-storage';
 import type { ImpBoundaries, ImpdDeps } from './impd-deps';
@@ -43,6 +47,11 @@ export interface GovernedParts {
   readonly readServiceUrl: (name: string) => string | null;
   readonly readTailscale: () => Promise<TailscaleStatus>;
 }
+
+const NO_HOTPLUG: MemoryHotplug = {
+  readGuestMemory: () => Promise.reject(new Error('this VM runtime has no memory hotplug')),
+  requestPluggedMib: () => Promise.reject(new Error('this VM runtime has no memory hotplug')),
+};
 
 export interface GovernedImps {
   readonly imps: Imps;
@@ -74,8 +83,10 @@ export function createImpdImps(
     deps.readIdentity ?? ((files, prefix) => readHostIdentity(config.firecrackerBin, files, prefix))
   )(deps.systemFiles, parts.ipv6?.prefix.text ?? null);
 
+  const groups = createGroupIndex(config.dataDir);
+
   // a VM adopted from a start with the jailer on still needs its jail cleaned up
-  const vms =
+  const runner =
     deps.vms ??
     createVmRunner(
       createJails({
@@ -89,8 +100,31 @@ export function createImpdImps(
         mergeWrapper: config.ksm?.execBin ?? null,
         uffdHandlerBin: config.hugePages?.handlerBin ?? null,
         readFile: readFileSync,
+        groups,
       },
     );
+
+  const slotPlan = {
+    subnet: config.subnet,
+    portBase: config.portBase,
+    prefix6: parts.ipv6?.prefix ?? null,
+  };
+
+  const vms = createVmRuntime({
+    runner,
+    groups,
+    cgroups,
+    firecrackerBin: config.firecrackerBin,
+    isJailed: config.jailerBin !== null,
+    findPaths: (impId) => deps.storage.resolveImpPaths(impId),
+    findAddress: (slot) => deriveSlotAddress(slot, slotPlan),
+    listImpIds: () => readdirSync(buildImpsDir(config.dataDir)),
+    readImpRows: async () => {
+      const rows = await listImps(deps.db);
+
+      return new Map(rows.map((imp) => [imp.id, { name: imp.name, jailUid: imp.jailUid }]));
+    },
+  });
 
   const boundaries = resolveImpBoundaries(deps.imps ?? {});
   const deferred = buildDeferredAdmission();
@@ -134,7 +168,12 @@ export function createImpdImps(
       return listed.flatMap((imp) => {
         const handle = findImpHandle(imp);
 
-        if (imp.state !== 'running' || handle === null || imp.maxMemoryMib <= imp.memoryMib) {
+        if (
+          vms.hotplug === null ||
+          imp.state !== 'running' ||
+          handle === null ||
+          imp.maxMemoryMib <= imp.memoryMib
+        ) {
           return [];
         }
 
@@ -147,13 +186,12 @@ export function createImpdImps(
             handle,
             memoryMib: imp.memoryMib,
             maxMemoryMib: imp.maxMemoryMib,
-            paths,
             agentVersion: readVmIdentity(paths)?.agentVersion,
           },
         ];
       });
     },
-    vms,
+    hotplug: vms.hotplug ?? NO_HOTPLUG,
     isLocked: (id) => imps.isImpBusy(id),
     isBusy,
     tryWhileRunning: imps.tryWhileRunning,

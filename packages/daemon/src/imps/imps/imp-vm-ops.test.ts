@@ -355,12 +355,15 @@ test('it settles imps a restarted impd finds in every state', async () => {
 
   const image = await ctx.images.resolveImage('ubuntu');
 
-  const orphanPid = ctx.fake.spawnOrphan();
-
   const creatingLive = await createImp(
     ctx.db,
     buildMockNewImp({ name: 'creating-live', imageId: image.id, slot: 20, ip: '10.66.0.82' }),
   );
+
+  const orphanPid = ctx.fake.spawnOrphan({
+    paths: buildImpPaths(ctx.dataDir, creatingLive.id),
+    vmId: 'v_orphan',
+  });
 
   const creatingDead = await createImp(
     ctx.db,
@@ -450,12 +453,15 @@ test('it starts the next impd past a creating imp whose VM will not stop', async
 
   const image = await ctx.images.resolveImage('ubuntu');
 
-  const pid = ctx.fake.spawnOrphan();
-
   const creating = await createImp(
     ctx.db,
     buildMockNewImp({ name: 'stuck', imageId: image.id, slot: 0, ip: '10.66.0.2' }),
   );
+
+  const pid = ctx.fake.spawnOrphan({
+    paths: buildImpPaths(ctx.dataDir, creating.id),
+    vmId: 'v_orphan',
+  });
 
   await updateImpState(ctx.db, creating.id, {
     reason: 'failed',
@@ -483,12 +489,15 @@ test('it kills the VM of a creating imp that would not stop once a destroy lets 
 
   const image = await ctx.images.resolveImage('ubuntu');
 
-  const pid = ctx.fake.spawnOrphan();
-
   const creating = await createImp(
     ctx.db,
     buildMockNewImp({ name: 'stuck', imageId: image.id, slot: 0, ip: '10.66.0.2' }),
   );
+
+  const pid = ctx.fake.spawnOrphan({
+    paths: buildImpPaths(ctx.dataDir, creating.id),
+    vmId: 'v_orphan',
+  });
 
   await updateImpState(ctx.db, creating.id, {
     reason: 'failed',

@@ -3,6 +3,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createImp, updateImpMove } from '../../platform/db/list-imps';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
+import { createTestVmRuntime } from '../../test-utils/vm/create-test-vm-runtime';
 import { createCpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
 import { createImpContext } from './imp-context';
 import { createImpLock } from './imp-lock';
@@ -15,16 +16,23 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack, {});
 
+  const cgroups = createCpuCgroups({ root: '/nonexistent' });
+
   const context = createImpContext({
     config: harness.config,
     db: harness.db,
     taps: { setupTap: () => Promise.resolve(), removeTap: () => Promise.resolve() },
     admission: { admit: () => Promise.resolve(), release: () => {} },
-    vms: harness.fake.startGeneration(),
+    vms: createTestVmRuntime({
+      runner: harness.fake.startGeneration(),
+      config: harness.config,
+      cgroups,
+      findPaths: harness.storage.resolveImpPaths,
+    }),
     storage: harness.storage,
     identity: harness.readIdentity(),
     storageGate: harness.storageGate,
-    cgroups: createCpuCgroups({ root: '/nonexistent' }),
+    cgroups,
     host: buildStubHostResources(),
     probeUffdDevice: () => false,
     probeTransparentHugePages: () => true,

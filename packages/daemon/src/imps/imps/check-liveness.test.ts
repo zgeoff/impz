@@ -5,11 +5,17 @@ import { join } from 'node:path';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import { readImpByName } from '../../platform/db/list-imps';
+import { createImp, readImpByName } from '../../platform/db/list-imps';
 import { updateImpState } from '../../platform/db/update-imp-state';
+import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
+import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
 import { writeTestSnapshot } from '../../test-utils/vm/write-test-snapshot';
+import type { VmRuntime } from '../../vm/runtime/vm-runtime';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
+import { checkLiveness } from './check-liveness';
+import { createImpContext } from './imp-context';
+import { NO_KERNEL_OOPS } from './kernel-oops-watch';
 
 async function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();
@@ -901,4 +907,73 @@ test('it logs at start that held imps stay held when it cannot read the taint fl
   expect(ctx.logs).toContain(
     'WARNING impd.imps cannot read the kernel taint flag; imps a kernel oops held stay held',
   );
+});
+
+test('it stops the group of a VM that the runtime reports gone, and marks its imp stopped', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const stops: unknown[] = [];
+
+  const runtime: VmRuntime = {
+    traits: {
+      vmm: 'firecracker',
+      hasDiffMemory: true,
+      hasHugePages: true,
+      hasJail: true,
+      isRestoreStrict: false,
+    },
+    bootVm: () => Promise.reject(new Error('no boot')),
+    wakeVm: () => Promise.reject(new Error('no wake')),
+    sleepVm: () => Promise.reject(new Error('no sleep')),
+    stopVm: (handle, options) => {
+      stops.push({ handle, options });
+
+      return Promise.resolve();
+    },
+    adoptVms: () => Promise.resolve([]),
+    probeVm: () => Promise.resolve(false),
+    probeAgent: () => Promise.resolve(false),
+    readGuestUptimeMs: () => Promise.resolve(null),
+    growDisk: () => Promise.resolve(),
+    hotplug: null,
+    templates: null,
+  };
+
+  const context = createImpContext({
+    config: ctx.config,
+    db: ctx.db,
+    taps: { setupTap: () => Promise.resolve(), removeTap: () => Promise.resolve() },
+    admission: { admit: () => Promise.resolve(), release: () => {} },
+    vms: runtime,
+    storage: ctx.storage,
+    identity: ctx.readIdentity(),
+    storageGate: ctx.storageGate,
+    cgroups: buildStubCpuCgroups().cgroups,
+    host: buildStubHostResources(),
+    probeUffdDevice: () => false,
+    probeTransparentHugePages: () => true,
+    growFilesystem: () => Promise.resolve(false),
+    sleep: () => Promise.resolve(),
+    sleepTiming: { now: () => 0, sleep: () => Promise.resolve() },
+    kernelOops: NO_KERNEL_OOPS,
+    readNetBytes: () => null,
+    runCommand: () => Promise.resolve({ exitCode: 127, stdout: '', stderr: 'no command here' }),
+  });
+
+  const created = await createImp(ctx.db, buildMockNewImp({ name: 'gone', imageId: image.id }));
+
+  const running = await updateImpState(ctx.db, created.id, {
+    reason: 'booted',
+    state: 'running',
+    pid: 4242,
+    vmId: 'v_gone',
+  });
+
+  const repaired = await checkLiveness(context, running, true);
+
+  expect({ state: repaired.state, stops }).toStrictEqual({
+    state: 'stopped',
+    stops: [{ handle: { vmm: 'firecracker', vmId: 'v_gone' }, options: { isGraceful: false } }],
+  });
 });

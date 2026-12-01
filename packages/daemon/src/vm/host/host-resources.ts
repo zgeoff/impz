@@ -6,6 +6,10 @@ import type { VmRam } from '../backends/firecracker/read-vm-memory';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import type { MemoryLimit } from '../memory/memory-limit';
 
+export type { HugePagePool } from '../backends/firecracker/read-huge-page-pool';
+export type { KsmHostStats } from '../backends/firecracker/read-ksm-host-stats';
+export type { VmRam } from '../backends/firecracker/read-vm-memory';
+
 // null: the kernel's ksm_stat and the VM's smaps could not tell
 export type GuestMerge = boolean | null;
 

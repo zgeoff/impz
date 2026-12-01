@@ -1,4 +1,4 @@
-import type { UffdStats } from '../../vm/backends/firecracker/start-uffd-handler';
+import type { UffdStats } from '../../vm/runtime';
 
 export function formatPageHandler(stats: Readonly<UffdStats> | undefined): string {
   return stats === undefined

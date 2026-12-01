@@ -18,7 +18,7 @@ function setupTest() {
 
   const deps: Omit<MemoryControllerDeps, 'readRamMib'> = {
     listElastic: () => Promise.resolve(imps),
-    vms: guests.vms,
+    hotplug: guests.hotplug,
     isLocked: () => false,
     isBusy: () => false,
     tryWhileRunning: async (_id, action) => {
@@ -77,7 +77,7 @@ test('it grows a guest low on memory by a step, its limit raised before the plug
   });
 
   ctx.imps.push(imp);
-  ctx.guests.addGuest(imp.paths, { usedMib: 490 });
+  ctx.guests.addGuest(imp.handle, { usedMib: 490 });
 
   const controller = createMemoryController({
     ...ctx.deps,
@@ -103,7 +103,7 @@ test('it records what a grown guest holds without growing it again', async () =>
 
   ctx.imps.push(imp);
 
-  const guest = ctx.guests.addGuest(imp.paths, { usedMib: 490 });
+  const guest = ctx.guests.addGuest(imp.handle, { usedMib: 490 });
 
   const controller = createMemoryController({
     ...ctx.deps,
@@ -130,7 +130,7 @@ test('it grows a guest step by step to its max and no further', async () => {
 
   ctx.imps.push(imp);
 
-  const guest = ctx.guests.addGuest(imp.paths, { usedMib: 2000, regionMib: 512 });
+  const guest = ctx.guests.addGuest(imp.handle, { usedMib: 2000, regionMib: 512 });
 
   const controller = createMemoryController({
     ...ctx.deps,
@@ -159,7 +159,7 @@ test('it leaves a guest whose grow is refused at its size, and logs it once', as
   const admitGrow = mock(() => Promise.resolve(false));
 
   ctx.imps.push(imp);
-  ctx.guests.addGuest(imp.paths, { usedMib: 500 });
+  ctx.guests.addGuest(imp.handle, { usedMib: 500 });
 
   const controller = createMemoryController({
     ...ctx.deps,
@@ -204,7 +204,7 @@ test.each([
     });
 
     ctx.imps.push(imp);
-    ctx.guests.addGuest(imp.paths, { usedMib: 490 });
+    ctx.guests.addGuest(imp.handle, { usedMib: 490 });
 
     const controller = createMemoryController({
       ...ctx.deps,
@@ -231,7 +231,7 @@ test('it waits for a plug under way and never asks twice', async () => {
   });
 
   ctx.imps.push(imp);
-  ctx.guests.addGuest(imp.paths, { usedMib: 500, isSlow: true });
+  ctx.guests.addGuest(imp.handle, { usedMib: 500, isSlow: true });
 
   const controller = createMemoryController({
     ...ctx.deps,
@@ -256,7 +256,7 @@ test('it grows a guest once while its balloon statistics still show it from befo
 
   ctx.imps.push(imp);
 
-  ctx.guests.addGuest(imp.paths, {
+  ctx.guests.addGuest(imp.handle, {
     usedMib: 490,
     staleStats: { totalMib: 512, availableMib: 22 },
   });
@@ -291,7 +291,7 @@ test('it waits for balloon statistics that count only part of a grow', async () 
 
   ctx.imps.push(imp);
 
-  const guest = ctx.guests.addGuest(imp.paths, {
+  const guest = ctx.guests.addGuest(imp.handle, {
     usedMib: 490,
     staleStats: { totalMib: 512, availableMib: 22 },
   });
@@ -324,7 +324,7 @@ test('it grows a guest again once its balloon statistics count the grow and it i
 
   ctx.imps.push(imp);
 
-  const guest = ctx.guests.addGuest(imp.paths, {
+  const guest = ctx.guests.addGuest(imp.handle, {
     usedMib: 490,
     staleStats: { totalMib: 512, availableMib: 22 },
   });
@@ -358,7 +358,7 @@ test('it grows a guest again once its balloon statistics miss a landed grow for 
 
   ctx.imps.push(imp);
 
-  ctx.guests.addGuest(imp.paths, {
+  ctx.guests.addGuest(imp.handle, {
     usedMib: 490,
     staleStats: { totalMib: 512, availableMib: 22 },
   });
@@ -397,7 +397,7 @@ test('it holds the next grow while its balloon statistics miss a landed grow for
 
   ctx.imps.push(imp);
 
-  ctx.guests.addGuest(imp.paths, {
+  ctx.guests.addGuest(imp.handle, {
     usedMib: 490,
     staleStats: { totalMib: 512, availableMib: 22 },
   });
@@ -432,7 +432,7 @@ test('it holds the next grow for 3 s from when a slow plug lands, not from when 
 
   ctx.imps.push(imp);
 
-  const guest = ctx.guests.addGuest(imp.paths, {
+  const guest = ctx.guests.addGuest(imp.handle, {
     usedMib: 490,
     isSlow: true,
     staleStats: { totalMib: 512, availableMib: 22 },
@@ -474,7 +474,7 @@ test('it holds the next grow for 3 s from when the plug lands, not from a slow a
 
   ctx.imps.push(imp);
 
-  ctx.guests.addGuest(imp.paths, {
+  ctx.guests.addGuest(imp.handle, {
     usedMib: 490,
     staleStats: { totalMib: 512, availableMib: 22 },
   });
@@ -510,7 +510,7 @@ test('it counts a grow after a missed one on top of it', async () => {
 
   ctx.imps.push(imp);
 
-  const guest = ctx.guests.addGuest(imp.paths, {
+  const guest = ctx.guests.addGuest(imp.handle, {
     usedMib: 490,
     staleStats: { totalMib: 512, availableMib: 22 },
   });
@@ -550,7 +550,7 @@ test('it keeps a guest that could give back a step for less than a minute', asyn
   });
 
   ctx.imps.push(imp);
-  ctx.guests.addGuest(imp.paths, { pluggedMib: 1024, requestedMib: 1024, usedMib: 600 });
+  ctx.guests.addGuest(imp.handle, { pluggedMib: 1024, requestedMib: 1024, usedMib: 600 });
 
   const ram = { mib: 1400 };
 
@@ -580,7 +580,7 @@ test('it shrinks a guest that could give back a step for a minute', async () => 
   });
 
   ctx.imps.push(imp);
-  ctx.guests.addGuest(imp.paths, { pluggedMib: 1024, requestedMib: 1024, usedMib: 600 });
+  ctx.guests.addGuest(imp.handle, { pluggedMib: 1024, requestedMib: 1024, usedMib: 600 });
 
   const ram = { mib: 1400 };
 
@@ -610,7 +610,7 @@ test('it shrinks a guest that could give back a step for the delay impd is set t
   });
 
   ctx.imps.push(imp);
-  ctx.guests.addGuest(imp.paths, { pluggedMib: 1024, requestedMib: 1024, usedMib: 600 });
+  ctx.guests.addGuest(imp.handle, { pluggedMib: 1024, requestedMib: 1024, usedMib: 600 });
 
   const controller = createMemoryController({
     ...ctx.deps,
@@ -646,7 +646,7 @@ test('it keeps the limit of a shrunk guest until its RSS falls', async () => {
 
   ctx.imps.push(imp);
 
-  const guest = ctx.guests.addGuest(imp.paths, {
+  const guest = ctx.guests.addGuest(imp.handle, {
     pluggedMib: 1024,
     requestedMib: 1024,
     usedMib: 600,
@@ -681,7 +681,7 @@ test('it lowers the limit of a shrunk guest once its RSS falls', async () => {
   });
 
   ctx.imps.push(imp);
-  ctx.guests.addGuest(imp.paths, { pluggedMib: 1024, requestedMib: 1024, usedMib: 600 });
+  ctx.guests.addGuest(imp.handle, { pluggedMib: 1024, requestedMib: 1024, usedMib: 600 });
 
   const ram = { mib: 1400 };
 
@@ -716,7 +716,7 @@ test('it counts what the guest holds once an unplug stops partway', async () => 
 
   ctx.imps.push(imp);
 
-  ctx.guests.addGuest(imp.paths, {
+  ctx.guests.addGuest(imp.handle, {
     pluggedMib: 1024,
     requestedMib: 1024,
     usedMib: 600,
@@ -751,7 +751,7 @@ test('it asks an unplug that stops partway back to what the guest holds, and log
 
   ctx.imps.push(imp);
 
-  const guest = ctx.guests.addGuest(imp.paths, {
+  const guest = ctx.guests.addGuest(imp.handle, {
     pluggedMib: 1024,
     requestedMib: 1024,
     usedMib: 600,
@@ -794,7 +794,7 @@ test('it sets the limit to what the guest holds after an unplug stops partway', 
 
   ctx.imps.push(imp);
 
-  ctx.guests.addGuest(imp.paths, {
+  ctx.guests.addGuest(imp.handle, {
     pluggedMib: 1024,
     requestedMib: 1024,
     usedMib: 600,
@@ -833,7 +833,7 @@ test('it starts no new shrink before the back-off of a stopped unplug ends', asy
 
   ctx.imps.push(imp);
 
-  ctx.guests.addGuest(imp.paths, {
+  ctx.guests.addGuest(imp.handle, {
     pluggedMib: 1024,
     requestedMib: 1024,
     usedMib: 600,
@@ -876,7 +876,7 @@ test('it leaves a locked imp alone', async () => {
   });
 
   ctx.imps.push(imp);
-  ctx.guests.addGuest(imp.paths, { usedMib: 500 });
+  ctx.guests.addGuest(imp.handle, { usedMib: 500 });
 
   const controller = createMemoryController({
     ...ctx.deps,
@@ -902,7 +902,7 @@ test('it sets the limit of an adopted VM to what its guest holds', async () => {
   });
 
   ctx.imps.push(imp);
-  ctx.guests.addGuest(imp.paths, { pluggedMib: 512, requestedMib: 512, usedMib: 600 });
+  ctx.guests.addGuest(imp.handle, { pluggedMib: 512, requestedMib: 512, usedMib: 600 });
 
   const controller = createMemoryController({
     ...ctx.deps,
@@ -926,7 +926,7 @@ test('it forgets what an imp held once the imp no longer runs', async () => {
   });
 
   ctx.imps.push(imp);
-  ctx.guests.addGuest(imp.paths, { pluggedMib: 512, requestedMib: 512, usedMib: 600 });
+  ctx.guests.addGuest(imp.handle, { pluggedMib: 512, requestedMib: 512, usedMib: 600 });
 
   const controller = createMemoryController({
     ...ctx.deps,
@@ -968,14 +968,14 @@ test('it reclaims from idle guests only, and counts what they gave back', async 
 
   ctx.imps.push(idle, busy, asker);
 
-  const idleGuest = ctx.guests.addGuest(idle.paths, {
+  const idleGuest = ctx.guests.addGuest(idle.handle, {
     pluggedMib: 1024,
     requestedMib: 1024,
     usedMib: 600,
   });
 
-  ctx.guests.addGuest(busy.paths, { pluggedMib: 1024, requestedMib: 1024, usedMib: 600 });
-  ctx.guests.addGuest(asker.paths, { pluggedMib: 1024, requestedMib: 1024, usedMib: 600 });
+  ctx.guests.addGuest(busy.handle, { pluggedMib: 1024, requestedMib: 1024, usedMib: 600 });
+  ctx.guests.addGuest(asker.handle, { pluggedMib: 1024, requestedMib: 1024, usedMib: 600 });
 
   const controller = createMemoryController({
     ...ctx.deps,
@@ -1003,7 +1003,7 @@ test('it counts no part of a plug that a reclaim stopped in the grow after it', 
 
   ctx.imps.push(imp);
 
-  const guest = ctx.guests.addGuest(imp.paths, { usedMib: 490, isSlow: true });
+  const guest = ctx.guests.addGuest(imp.handle, { usedMib: 490, isSlow: true });
 
   const controller = createMemoryController({
     ...ctx.deps,
@@ -1044,7 +1044,7 @@ test('it counts what a reclaim unplugs from a plug that moves after its first re
 
   ctx.imps.push(imp);
 
-  const guest = ctx.guests.addGuest(imp.paths, {
+  const guest = ctx.guests.addGuest(imp.handle, {
     pluggedMib: 64,
     requestedMib: 256,
     usedMib: 100,
@@ -1087,7 +1087,7 @@ test('it shrinks a large guest to leave 15 % of it free', async () => {
 
   ctx.imps.push(imp);
 
-  ctx.guests.addGuest(imp.paths, {
+  ctx.guests.addGuest(imp.handle, {
     baseMib: 1024,
     pluggedMib: 2048,
     requestedMib: 2048,
@@ -1121,7 +1121,7 @@ test('it never grows a large guest back on the ticks after it shrinks', async ()
 
   ctx.imps.push(imp);
 
-  const guest = ctx.guests.addGuest(imp.paths, {
+  const guest = ctx.guests.addGuest(imp.handle, {
     baseMib: 1024,
     pluggedMib: 2048,
     requestedMib: 2048,
@@ -1164,7 +1164,7 @@ test('it asks a plug that never finishes back, and logs it', async () => {
 
   ctx.imps.push(imp);
 
-  const guest = ctx.guests.addGuest(imp.paths, { usedMib: 500, isSlow: true });
+  const guest = ctx.guests.addGuest(imp.handle, { usedMib: 500, isSlow: true });
 
   const controller = createMemoryController({
     ...ctx.deps,
@@ -1194,7 +1194,7 @@ test('it lowers the limit again after a plug that never finishes', async () => {
   });
 
   ctx.imps.push(imp);
-  ctx.guests.addGuest(imp.paths, { usedMib: 500, isSlow: true });
+  ctx.guests.addGuest(imp.handle, { usedMib: 500, isSlow: true });
 
   const controller = createMemoryController({
     ...ctx.deps,
@@ -1223,7 +1223,7 @@ test('it asks for no grow before the back-off of a plug that never finished ends
   });
 
   ctx.imps.push(imp);
-  ctx.guests.addGuest(imp.paths, { usedMib: 500, isSlow: true });
+  ctx.guests.addGuest(imp.handle, { usedMib: 500, isSlow: true });
 
   const controller = createMemoryController({
     ...ctx.deps,
@@ -1256,7 +1256,7 @@ test('it logs a second plug that never finishes no more', async () => {
   });
 
   ctx.imps.push(imp);
-  ctx.guests.addGuest(imp.paths, { usedMib: 500, isSlow: true });
+  ctx.guests.addGuest(imp.handle, { usedMib: 500, isSlow: true });
 
   const controller = createMemoryController({
     ...ctx.deps,
@@ -1296,7 +1296,7 @@ test('it counts no part of a plug that never finished in the grow after it', asy
 
   ctx.imps.push(imp);
 
-  const guest = ctx.guests.addGuest(imp.paths, { usedMib: 500, isSlow: true });
+  const guest = ctx.guests.addGuest(imp.handle, { usedMib: 500, isSlow: true });
 
   const controller = createMemoryController({
     ...ctx.deps,
@@ -1337,7 +1337,7 @@ test('it plugs nothing for a grow that a sleep overtakes, and gives its reservat
   });
 
   ctx.imps.push(imp);
-  ctx.guests.addGuest(imp.paths, { usedMib: 500 });
+  ctx.guests.addGuest(imp.handle, { usedMib: 500 });
 
   const controller = createMemoryController({
     ...ctx.deps,
@@ -1364,7 +1364,7 @@ test('it keeps the reservation of a plug that Firecracker applied but never answ
   });
 
   ctx.imps.push(imp);
-  ctx.guests.addGuest(imp.paths, { usedMib: 490, isAnswerLost: true });
+  ctx.guests.addGuest(imp.handle, { usedMib: 490, isAnswerLost: true });
 
   const controller = createMemoryController({
     ...ctx.deps,
@@ -1393,7 +1393,7 @@ test('it grows a guest once after a plug that Firecracker applied but never answ
 
   ctx.imps.push(imp);
 
-  ctx.guests.addGuest(imp.paths, {
+  ctx.guests.addGuest(imp.handle, {
     usedMib: 490,
     isAnswerLost: true,
     staleStats: { totalMib: 512, availableMib: 22 },
@@ -1425,7 +1425,7 @@ test('it grows a guest once after a lost plug answer when the guest cannot be re
 
   ctx.imps.push(imp);
 
-  ctx.guests.addGuest(imp.paths, {
+  ctx.guests.addGuest(imp.handle, {
     usedMib: 490,
     isAnswerLost: true,
     lostReadsAfterRequest: 1,
@@ -1458,7 +1458,7 @@ test('it gives back the reservation and the limit of a plug that Firecracker ref
   });
 
   ctx.imps.push(imp);
-  ctx.guests.addGuest(imp.paths, { usedMib: 490, regionMib: 128 });
+  ctx.guests.addGuest(imp.handle, { usedMib: 490, regionMib: 128 });
 
   const controller = createMemoryController({
     ...ctx.deps,

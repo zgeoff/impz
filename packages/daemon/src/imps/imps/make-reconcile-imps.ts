@@ -5,8 +5,7 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { sendPing } from '../../vm/agent-client/send-agent-request';
-import { probeJailedFirecracker } from '../../vm/backends/firecracker/start-firecracker';
-import type { ImpPaths } from '../../vm/storage/build-imp-paths';
+import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { checkAdoptedMergeFlag } from './check-merge-flag';
 import { createVmReconciler } from './create-vm-reconciler';
 import { findImpHandle } from './find-imp-handle';
@@ -27,12 +26,12 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
   const ops = parts.ops;
   const reconciler = createVmReconciler(context, ops);
 
-  const setAdoptedMemoryLimit = async (imp: LockedImp, paths: ImpPaths): Promise<void> => {
-    if (imp.maxMemoryMib <= imp.memoryMib) {
+  const setAdoptedMemoryLimit = async (imp: LockedImp, handle: VmHandle): Promise<void> => {
+    if (imp.maxMemoryMib <= imp.memoryMib || context.vms.hotplug === null) {
       return;
     }
 
-    const pluggedMib = await context.vms.readGuestMemory(paths).then(
+    const pluggedMib = await context.vms.hotplug.readGuestMemory(handle).then(
       (memory) => Math.max(memory.pluggedMib, memory.requestedMib),
       () => imp.maxMemoryMib - imp.memoryMib,
     );
@@ -72,8 +71,10 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
 
     // The jail sweep kills every process of the uid, so the cgroups are empty
     // for their rmdir.
-    for (const impId of await context.vms.removeOrphanJails(impIds)) {
-      getImpdLogger('jail').info('removed the jail of imp {impId}: no imp has that id', { impId });
+    const adopted = await context.vms.adoptVms();
+
+    for (const vm of adopted) {
+      context.adoptedHandles.set(vm.impId, vm.handle);
     }
 
     for (const impId of context.cgroups.removeOrphans(impIds)) {
@@ -91,16 +92,23 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
               return;
             }
 
-            const imp = await reconciler.reconcileImp(found);
+            const imp = await reconciler.reconcileImp(
+              found,
+              adopted.find((vm) => vm.impId === found.id),
+            );
 
-            const paths = context.findPaths(imp.id);
+            const handle = findImpHandle(imp);
 
             // A loaded guest may answer late, and killing it would lose its memory.
             if (imp.state === 'running') {
-              const ready = await context.vms.probeAgentReady(paths);
-
+              const agentAnswered = handle === null ? false : await context.vms.probeAgent(handle);
+              const ready = agentAnswered;
               const note = ready ? '' : ' (the agent does not answer yet)';
-              const jailed = imp.pid !== null && probeJailedFirecracker(imp.pid) ? 'jailed ' : '';
+
+              const jailed =
+                imp.pid !== null && imp.jailUid !== null && context.config.jailerBin !== null
+                  ? 'jailed '
+                  : '';
 
               getImpdLogger('imps')
                 .with({ imp: imp.name })
@@ -111,11 +119,11 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
                 });
 
               if (imp.pid !== null) {
-                await setAdoptedMemoryLimit(imp, paths);
+                if (handle !== null) {
+                  await setAdoptedMemoryLimit(imp, handle);
+                }
 
                 context.cgroups.adopt(imp.id, imp.pid, imp.cpu, imp.memoryMib);
-
-                const handle = findImpHandle(imp);
 
                 if (handle !== null) {
                   await startCounting(context, imp, handle);
@@ -144,8 +152,10 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
             const error = 'impd stopped while the imp was being created';
 
             try {
-              if (imp.pid !== null && context.vms.probeVmAlive(imp.pid, paths)) {
-                await context.vms.stopVm(imp.pid, paths, false);
+              const isAlive = handle === null ? false : await context.vms.probeVm(handle);
+
+              if (imp.pid !== null && handle !== null && isAlive) {
+                await context.vms.stopVm(handle, { isGraceful: false });
               }
             } catch (stopError) {
               getImpdLogger('imps')
@@ -170,7 +180,7 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
       ),
     );
 
-    await reconciler.killUnknownVms(new Set(imps.map((imp) => imp.id)));
+    await reconciler.killUnknownVms(impIds, adopted);
   };
 }
 

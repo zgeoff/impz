@@ -1,16 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import { statSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
 import { GATEWAY_IP6 } from '../../host-net/net/derive-guest-ip6';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { HostLoad } from '../../platform/process/read-host-load';
-import type { ImpCgroup } from '../../vm/backends/firecracker/cpu-cgroups';
-import { TemplateRestoreError } from '../../vm/backends/firecracker/create-template-vm';
-import type { HugePages } from '../../vm/backends/firecracker/firecracker-client';
-import type { StartedVm } from '../../vm/backends/firecracker/vm-runner';
+import { TemplateRestoreError } from '../../vm/runtime';
+import type { HugePages } from '../../vm/runtime';
+import type { RunningVm } from '../../vm/runtime/vm-runtime';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
+import { buildPlacement } from './build-placement';
 import { formatHostStall } from './format-host-stall';
 import { formatTimings } from './format-timings';
 import type { ImpHost, ImpVms } from './imp-context';
@@ -23,7 +22,6 @@ interface ColdVmStart {
   readonly imp: LockedImp;
   readonly paths: ImpPaths;
   readonly address: SlotAddress;
-  readonly cgroup: ImpCgroup | null;
   readonly hugePages: HugePages;
 
   readonly hostSteps: Readonly<Record<string, number>>;
@@ -34,16 +32,17 @@ interface ColdVmStart {
 export async function startColdVm(
   context: ImpHost & ImpVms,
   start: Readonly<ColdVmStart>,
-): Promise<StartedVm> {
+): Promise<RunningVm> {
   const imp = start.imp;
   const paths = start.paths;
   const address = start.address;
-  const cgroup = start.cgroup;
   const hostSteps = start.hostSteps;
 
   // A template has no hot-plug region, so an elastic imp boots the kernel.
+  const vmTemplates = context.vms.templates;
+
   const template =
-    imp.maxMemoryMib > imp.memoryMib
+    imp.maxMemoryMib > imp.memoryMib || vmTemplates === null
       ? null
       : context.templates?.requestTemplate({
           vcpus: imp.vcpus,
@@ -68,22 +67,17 @@ export async function startColdVm(
 
   void Promise.allSettled([diskBytes]);
 
-  if (template !== null && template !== undefined) {
+  if (template !== null && template !== undefined && vmTemplates !== null) {
     const restoredBefore = context.templates?.countRestored(template) ?? 0;
 
     try {
-      const vm = await context.vms.loadTemplateVm({
-        firecrackerBin: context.config.firecrackerBin,
-        paths,
+      const vm = await vmTemplates.restore({
+        ...buildPlacement(imp),
         vmstate: template.vmstate,
         memFile: template.memFile,
         hugePages: template.hugePages,
         systemDrivePath: template.systemDrivePath,
         placeholderPath: template.placeholderPath,
-        jail: context.findJailUser(imp),
-        diskPath: resolve(paths.disk),
-        tap: address.tap,
-        cgroup,
         diskReady: diskBytes,
         claim: {
           id: imp.id,
@@ -132,23 +126,17 @@ export async function startColdVm(
 
   await diskBytes;
 
-  const vm = await context.vms.startVm({
+  const vm = await context.vms.bootVm({
+    ...buildPlacement(imp),
     arch: context.identity.arch,
-    firecrackerBin: context.config.firecrackerBin,
     kernelPath: context.config.kernelPath,
     systemDrivePath: context.identity.systemDrivePath,
-    paths,
-    address,
-    impId: imp.id,
     hostname: imp.name,
     vcpus: imp.vcpus,
-    memoryMib: imp.memoryMib,
     maxMemoryMib: imp.maxMemoryMib,
     hugePages: start.hugePages,
     dns: context.config.dns,
-    cgroup,
     isIdentityReset: imp.isIdentityResetPending,
-    jail: context.findJailUser(imp),
   });
 
   getImpdLogger('imps')

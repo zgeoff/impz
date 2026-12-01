@@ -1,4 +1,4 @@
-import type { VmRam } from '../../vm/backends/firecracker/read-vm-memory';
+import type { VmRam } from '../../vm/host/host-resources';
 
 interface MeasuredImp {
   readonly id: string;

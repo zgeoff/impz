@@ -3,7 +3,6 @@ import { awaitWithClock } from '@impz/shared/test-utils/await-with-clock';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { buildStubElasticGuest } from '../../test-utils/vm/build-stub-elastic-guest';
 import { buildStubGuestMemory } from '../../test-utils/vm/build-stub-guest-memory';
-import { buildImpPaths } from '../storage/build-imp-paths';
 import { getShrinkTargetMib, shrinkGuest } from './shrink-guest';
 
 test('#findShrinkTargetMib leaves the guest a step more available than its grow mark', () => {
@@ -43,11 +42,15 @@ test('#shrinkGuest waits until the guest gets to the target', async () => {
 
   const shrunk = await awaitWithClock(
     clock,
-    shrinkGuest(stub.vm, buildImpPaths('/data', 'dev'), {
-      timeLimitMs: 2000,
-      now: clock.now,
-      sleep: clock.sleep,
-    }),
+    shrinkGuest(
+      stub.vm,
+      { vmm: 'firecracker', vmId: 'v_dev' },
+      {
+        timeLimitMs: 2000,
+        now: clock.now,
+        sleep: clock.sleep,
+      },
+    ),
   );
 
   expect(shrunk.pluggedMib).toBe(496);
@@ -70,11 +73,15 @@ test('#shrinkGuest asks an unplug that stops partway back to what it reached', a
 
   const shrunk = await awaitWithClock(
     clock,
-    shrinkGuest(stub.vm, buildImpPaths('/data', 'dev'), {
-      timeLimitMs: 2000,
-      now: clock.now,
-      sleep: clock.sleep,
-    }),
+    shrinkGuest(
+      stub.vm,
+      { vmm: 'firecracker', vmId: 'v_dev' },
+      {
+        timeLimitMs: 2000,
+        now: clock.now,
+        sleep: clock.sleep,
+      },
+    ),
   );
 
   expect(shrunk.pluggedMib).toBe(768);
@@ -96,11 +103,15 @@ test('#shrinkGuest ends a slow unplug at the time limit with what the guest hold
 
   const shrunk = await awaitWithClock(
     clock,
-    shrinkGuest(stub.vm, buildImpPaths('/data', 'dev'), {
-      timeLimitMs: 2000,
-      now: clock.now,
-      sleep: clock.sleep,
-    }),
+    shrinkGuest(
+      stub.vm,
+      { vmm: 'firecracker', vmId: 'v_dev' },
+      {
+        timeLimitMs: 2000,
+        now: clock.now,
+        sleep: clock.sleep,
+      },
+    ),
   );
 
   expect(shrunk.pluggedMib).toBe(704);
@@ -118,9 +129,13 @@ test('#shrinkGuest asks nothing of a guest with nothing to spare', async () => {
     stepMib: 200,
   });
 
-  const shrunk = await shrinkGuest(stub.vm, buildImpPaths('/data', 'dev'), {
-    timeLimitMs: 2000,
-  });
+  const shrunk = await shrinkGuest(
+    stub.vm,
+    { vmm: 'firecracker', vmId: 'v_dev' },
+    {
+      timeLimitMs: 2000,
+    },
+  );
 
   expect(shrunk.pluggedMib).toBe(300);
   expect(stub.requests).toStrictEqual([]);
@@ -136,9 +151,13 @@ test('#shrinkGuest counts a plug under way at its request', async () => {
     stepMib: 200,
   });
 
-  const shrunk = await shrinkGuest(stub.vm, buildImpPaths('/data', 'dev'), {
-    timeLimitMs: 2000,
-  });
+  const shrunk = await shrinkGuest(
+    stub.vm,
+    { vmm: 'firecracker', vmId: 'v_dev' },
+    {
+      timeLimitMs: 2000,
+    },
+  );
 
   expect(shrunk.pluggedMib).toBe(556);
   expect(stub.requests).toStrictEqual([]);
@@ -147,9 +166,9 @@ test('#shrinkGuest counts a plug under way at its request', async () => {
 test('#shrinkGuest reports the most the guest held, when a plug moves after its first read', async () => {
   const clock = createFakeClock();
   const guests = buildStubGuestMemory();
-  const paths = buildImpPaths('/data', 'dev');
+  const handle = { vmm: 'firecracker', vmId: 'v_dev' } as const;
 
-  guests.addGuest(paths, {
+  guests.addGuest(handle, {
     pluggedMib: 64,
     requestedMib: 256,
     usedMib: 100,
@@ -159,7 +178,7 @@ test('#shrinkGuest reports the most the guest held, when a plug moves after its 
 
   const shrunk = await awaitWithClock(
     clock,
-    shrinkGuest(guests.vms, paths, {
+    shrinkGuest(guests.hotplug, handle, {
       timeLimitMs: 2000,
       now: clock.now,
       sleep: clock.sleep,

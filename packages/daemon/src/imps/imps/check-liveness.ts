@@ -3,9 +3,9 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import type { ImpStateChange } from '../../platform/db/update-imp-state';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { isImpVm } from '../../vm/backends/firecracker/start-firecracker';
 import { probeSnapshot, readLoadingMeta, readSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
+import { findImpHandle } from './find-imp-handle';
 import type { ImpHost, ImpMemory, ImpVms } from './imp-context';
 import { KERNEL_OOPS_TRIGGER } from './kernel-oops-watch';
 import { OOM_KILL_TRIGGER } from './start-oom-watch';
@@ -20,12 +20,11 @@ export async function checkLiveness(
   const lostSnapshot =
     imp.state === 'sleeping' && !probeSnapshot(paths) && readLoadingMeta(paths) === null;
 
-  // A recycled pid whose argv a jail forged is alive, but it is not this imp's VM.
+  const handle = findImpHandle(imp) ?? context.adoptedHandles.get(imp.id) ?? null;
+
   const lostVm =
     imp.state === 'running' &&
-    (imp.pid === null ||
-      !context.vms.probeVmAlive(imp.pid, paths) ||
-      !isImpVm(context.vms.readVmOwner(imp.pid), imp.id, imp.jailUid));
+    (imp.pid === null || handle === null || !(await context.vms.probeVm(handle)));
 
   if ((!lostSnapshot && !lostVm) || !canRepair) {
     return imp;
@@ -78,8 +77,8 @@ export async function checkLiveness(
     .with({ imp: imp.name })
     .info('{what}; marked it {state}{hold}', { what, state: repaired.state, hold });
 
-  if (lostVm) {
-    await context.vms.releaseVm(paths);
+  if (lostVm && handle !== null) {
+    await context.vms.stopVm(handle, { isGraceful: false });
   }
 
   if (repaired.state === 'stopped') {

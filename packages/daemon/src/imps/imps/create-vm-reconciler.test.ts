@@ -458,7 +458,12 @@ test('it kills a VM only /proc shows after a start cut before its pid file', asy
 test('it kills a VM on the socket of an imp with no record', async () => {
   const ctx = await setupTest();
 
-  const pid = ctx.fake.spawnOrphan({ paths: buildImpPaths(ctx.dataDir, 'gone') });
+  const gone = buildImpPaths(ctx.dataDir, 'gone');
+
+  mkdirSync(gone.runDir, { recursive: true });
+  writeFileSync(gone.disk, 'disk');
+
+  const pid = ctx.fake.spawnOrphan({ paths: gone });
 
   await ctx.restartImpd();
 
@@ -657,8 +662,13 @@ test('it does not kill a VM forged from another jail on the socket of an imp wit
 
   invariant(typeof attacker?.jailUid === 'number');
 
+  const gone = buildImpPaths(ctx.dataDir, 'gone');
+
+  mkdirSync(gone.runDir, { recursive: true });
+  writeFileSync(gone.disk, 'disk');
+
   const forged = ctx.fake.spawnOrphan({
-    paths: buildImpPaths(ctx.dataDir, 'gone'),
+    paths: gone,
     owner: { uid: attacker.jailUid, cgroup: `/imps/${evil.id}` },
   });
 
@@ -670,8 +680,13 @@ test('it does not kill a VM forged from another jail on the socket of an imp wit
 test('it kills a VM in the cgroup of an imp with no record', async () => {
   const ctx = await setupTest();
 
+  const gone = buildImpPaths(ctx.dataDir, 'gone');
+
+  mkdirSync(gone.runDir, { recursive: true });
+  writeFileSync(gone.disk, 'disk');
+
   const jailed = ctx.fake.spawnOrphan({
-    paths: buildImpPaths(ctx.dataDir, 'gone'),
+    paths: gone,
     owner: { uid: 900_123, cgroup: '/imps/gone' },
   });
 

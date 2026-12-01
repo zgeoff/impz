@@ -1,4 +1,4 @@
-import type { HugePages } from '../../vm/backends/firecracker/firecracker-client';
+import type { HugePages } from '../../vm/runtime';
 
 // A 2 MiB snapshot restores only through a page handler. With huge pages off,
 // the host may have no pool left, so the guest wakes on the host's pages.

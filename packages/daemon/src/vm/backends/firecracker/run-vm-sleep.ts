@@ -2,6 +2,7 @@ import { lstatSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { runCommand } from '../../../platform/process/run-command';
 import { writeToDisk } from '../../../platform/process/write-file-durably';
 import { createOwnedFile } from '../../files/write-regular-file';
+import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import type { ImpPaths, SnapshotPaths } from '../../storage/build-imp-paths';
 import type { ImpCgroup } from './cpu-cgroups';
 import { setupSnapshotFile } from './create-jails';
@@ -97,7 +98,7 @@ export async function runVmSleep(
   setMark('snapshot');
 
   if (!(await stopVmNow(pid, paths))) {
-    throw new Error(`firecracker ${String(pid)} survived SIGKILL`);
+    throw new VmSurvivedError(pid);
   }
 
   setMark('kill');

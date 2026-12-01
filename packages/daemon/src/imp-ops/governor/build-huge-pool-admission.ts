@@ -1,4 +1,4 @@
-import type { HugePagePool } from '../../vm/backends/firecracker/read-huge-page-pool';
+import type { HugePagePool } from '../../vm/host/host-resources';
 
 interface HugePageGuest {
   readonly hugePagesMib: number;

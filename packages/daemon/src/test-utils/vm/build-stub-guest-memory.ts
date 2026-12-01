@@ -1,5 +1,5 @@
 import type { GuestMemory } from '../../vm/backends/firecracker/vm-runner';
-import type { ImpPaths } from '../../vm/storage/build-imp-paths';
+import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 
 interface StubGuest {
   baseMib: number;
@@ -31,8 +31,8 @@ export function buildStubGuestMemory() {
 
   const lostReads = new Map<string, number>();
 
-  const readGuest = (paths: Pick<ImpPaths, 'directory'>): Promise<StubGuest> => {
-    const guest = guests.get(paths.directory);
+  const readGuest = (handle: VmHandle): Promise<StubGuest> => {
+    const guest = guests.get(handle.vmId);
 
     return guest === undefined ? Promise.reject(new Error('no such VM')) : Promise.resolve(guest);
   };
@@ -40,7 +40,7 @@ export function buildStubGuestMemory() {
   return {
     requests,
 
-    addGuest: (paths: Pick<ImpPaths, 'directory'>, guest: Partial<StubGuest> = {}): StubGuest => {
+    addGuest: (handle: VmHandle, guest: Partial<StubGuest> = {}): StubGuest => {
       const added: StubGuest = {
         baseMib: 512,
         pluggedMib: 0,
@@ -56,18 +56,18 @@ export function buildStubGuestMemory() {
         ...guest,
       };
 
-      guests.set(paths.directory, added);
+      guests.set(handle.vmId, added);
 
       return added;
     },
-    vms: {
-      readGuestMemory: async (paths: Pick<ImpPaths, 'directory'>): Promise<GuestMemory> => {
-        const guest = await readGuest(paths);
+    hotplug: {
+      readGuestMemory: async (handle: VmHandle): Promise<GuestMemory> => {
+        const guest = await readGuest(handle);
 
-        const lost = lostReads.get(paths.directory) ?? 0;
+        const lost = lostReads.get(handle.vmId) ?? 0;
 
         if (lost > 0) {
-          lostReads.set(paths.directory, lost - 1);
+          lostReads.set(handle.vmId, lost - 1);
           throw new Error('firecracker GET /hotplug/memory: no answer within 1000 ms');
         }
 
@@ -95,8 +95,8 @@ export function buildStubGuestMemory() {
 
       // Firecracker's PATCH /hotplug/memory takes whole blocks within the
       // region and answers 400 to anything else
-      requestPluggedMib: async (paths: Pick<ImpPaths, 'directory'>, mib: number): Promise<void> => {
-        const guest = await readGuest(paths);
+      requestPluggedMib: async (handle: VmHandle, mib: number): Promise<void> => {
+        const guest = await readGuest(handle);
 
         if (!Number.isInteger(mib / BLOCK_MIB) || mib < 0 || mib > guest.regionMib) {
           throw new Error(
@@ -107,7 +107,7 @@ export function buildStubGuestMemory() {
         guest.requestedMib = mib;
 
         requests.push(mib);
-        lostReads.set(paths.directory, guest.lostReadsAfterRequest);
+        lostReads.set(handle.vmId, guest.lostReadsAfterRequest);
 
         if (guest.isAnswerLost) {
           throw new Error('firecracker PATCH /hotplug/memory: no answer within 1000 ms');

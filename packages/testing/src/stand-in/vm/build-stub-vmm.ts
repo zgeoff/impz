@@ -655,6 +655,9 @@ export function buildStubVmm() {
         readonly state?: InstanceState;
         readonly pidFile?: boolean;
         readonly owner?: VmOwner;
+
+        // writes the group record that a VM impd started has
+        readonly vmId?: string;
       } | null = null,
     ): number => {
       const pid = startPid();
@@ -666,6 +669,10 @@ export function buildStubVmm() {
 
         if (orphan.pidFile ?? true) {
           pidFiles.set(orphan.paths.pidFile, pid);
+        }
+
+        if (orphan.vmId !== undefined) {
+          writeStubVmId(orphan.paths, pid, orphan.vmId);
         }
       }
 

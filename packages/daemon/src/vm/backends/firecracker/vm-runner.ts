@@ -12,6 +12,7 @@ import {
 import { waitForAgent } from '../../agent-client/wait-for-agent';
 import { buildVmId } from '../../imps-contract/vm-handle';
 import type { VmHandle } from '../../imps-contract/vm-handle';
+import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import type { ImpPaths, SnapshotPaths } from '../../storage/build-imp-paths';
 import { adoptGroup } from './adopt-group';
 import { buildBootArgs } from './build-boot-args';
@@ -256,7 +257,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     return exited;
   };
 
-  const stopVm = async (pid: number, paths: ImpPaths, graceful: boolean): Promise<void> => {
+  const stopVmProcess = async (pid: number, paths: ImpPaths, graceful: boolean): Promise<void> => {
     if (!probeProcessAlive(pid, paths.apiSocket, procRoot)) {
       await removeVmMounts(paths, pid);
 
@@ -282,8 +283,14 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     const killed = await stopVmNow(pid, paths);
 
     if (!killed) {
-      throw new Error(`firecracker ${String(pid)} survived SIGKILL`);
+      throw new VmSurvivedError(pid);
     }
+  };
+
+  const stopVm = async (pid: number, paths: ImpPaths, graceful: boolean): Promise<void> => {
+    await stopVmProcess(pid, paths, graceful);
+
+    stopUffdHandler(paths, procRoot);
   };
 
   return {

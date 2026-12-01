@@ -29,7 +29,7 @@ import { openAccept, openListener } from '../../vm/agent-client/open-listener';
 import type { GuestListener, ListenSpec } from '../../vm/agent-client/open-listener';
 import { toSeenSessions } from '../../vm/agent-client/seen-session';
 import { sendActivity, sendPing } from '../../vm/agent-client/send-agent-request';
-import type { MemoryWarm } from '../../vm/backends/firecracker/create-memory-warm';
+import type { MemoryWarm } from '../../vm/runtime';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { isDiskFullError } from '../../vm/storage/disk-full-error';
 import type { BootTemplates } from '../../vm/templates/boot-templates';

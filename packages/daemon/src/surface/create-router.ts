@@ -19,7 +19,7 @@ import type { NetworkService } from '../network/networks/network-service';
 import type { TailnetNamesStatus } from '../network/tailnet-names/tailnet-names';
 import type { ApiAudit } from '../platform/audit/api-audit';
 import type { DatabaseCopyFile } from '../platform/db/write-database-copy';
-import type { KsmHostStats } from '../vm/backends/firecracker/read-ksm-host-stats';
+import type { KsmHostStats } from '../vm/host/host-resources';
 import type { StorageGcService } from '../vm/storage/create-storage-gc';
 import type { DiskBudget } from '../vm/storage/disk-budget';
 import type { StorageBackend } from '../vm/storage/storage-backend';

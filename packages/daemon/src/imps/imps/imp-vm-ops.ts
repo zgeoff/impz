@@ -12,13 +12,13 @@ import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
 import { isAgentError } from '../../vm/agent-client/is-agent-error';
-import type { ImpCgroup } from '../../vm/backends/firecracker/cpu-cgroups';
 import { buildUffdDeviceError } from '../../vm/imps-contract/build-uffd-device-error';
 import { removeSnapshot } from '../../vm/sleep/snapshot-meta';
 import { writeVmIdentity } from '../../vm/sleep/vm-identity';
 import type { VmIdentity } from '../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { checkMergeFlag } from './check-merge-flag';
+import { findImpHandle } from './find-imp-handle';
 import type { ImpContext } from './imp-context';
 import { toLockedImp } from './imp-lock';
 import type { LockedImp } from './imp-lock';
@@ -40,11 +40,6 @@ const SLEEP_CONCURRENCY = 2;
 // A wake and a template restore each read their memory file in; past a few at
 // once they slow each other more than they gain.
 const RESTORE_CONCURRENCY = 4;
-
-// cgroup.kill stops every process a guest escape forks, faster than any /proc
-// scan, so a jailed VM never starts without its cgroup.
-const NO_JAIL_CGROUP =
-  'a jailed VM starts only in its own cgroup, and it has none: the cpu controller is not delegated to /sys/fs/cgroup/imps, or the setup of imps/<id> failed (see the log); set IMP_JAILER=false on a host without cgroup delegation';
 
 export interface ImpVmOps {
   readonly updateState: (imp: LockedImp, change: Readonly<ImpStateChange>) => Promise<LockedImp>;
@@ -84,12 +79,16 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
   // waits for a template slot, so the two pools stay apart.
   const wakeSlots = createSemaphore(RESTORE_CONCURRENCY);
   const templateSlots = createSemaphore(RESTORE_CONCURRENCY);
+  const templates = host.vms.templates;
 
   const context: ImpContext = {
     ...host,
     vms: {
       ...host.vms,
-      loadTemplateVm: (options) => templateSlots.run(() => host.vms.loadTemplateVm(options)),
+      templates:
+        templates === null
+          ? null
+          : { ...templates, restore: (plan) => templateSlots.run(() => templates.restore(plan)) },
     },
   };
 
@@ -125,16 +124,6 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
       vmId: null,
       error: message.split('\n')[0] ?? '',
     });
-  };
-
-  const setupVmCgroup = (imp: LockedImp): ImpCgroup | null => {
-    const cgroup = context.cgroups.setup(imp.id, imp.cpu, imp.memoryMib);
-
-    if (cgroup === null && context.findJailUser(imp) !== null) {
-      throw new Error(NO_JAIL_CGROUP);
-    }
-
-    return cgroup;
   };
 
   const startColdImpVm = async (
@@ -195,13 +184,11 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
       // The cgroup keeps a plugged size from before a sleep, which a fresh
       // guest that holds nothing plugged must not inherit.
       context.host.memoryLimit?.setGuestMib(imp.id, imp.memoryMib);
-      const cgroup = setupVmCgroup(imp);
 
       const vm = await startColdVm(context, {
         imp,
         paths,
         address,
-        cgroup,
         hugePages,
         hostSteps,
         loadBefore,
@@ -268,14 +255,20 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
   const startNewImpVm = (imp: LockedImp, diskReady: Promise<unknown>): Promise<LockedImp> =>
     startColdImpVm(imp, 'start', null, diskReady);
 
+  const stopImpGroup = async (imp: LockedImp, isGraceful: boolean): Promise<void> => {
+    const handle = findImpHandle(imp);
+
+    if (imp.pid !== null && handle !== null) {
+      await context.vms.stopVm(handle, { isGraceful });
+    }
+  };
+
   const stopImpVm = async (imp: LockedImp, graceful = true): Promise<LockedImp> => {
     const paths = context.findPaths(imp.id);
 
     await context.memoryWarm?.stop(imp.id, 'stopped');
 
-    if (imp.pid !== null) {
-      await context.vms.stopVm(imp.pid, paths, graceful);
-    }
+    await stopImpGroup(imp, graceful);
 
     await context.cgroups.remove(imp.id);
 
@@ -312,7 +305,13 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
 
   const growGuestDisk = async (imp: LockedImp): Promise<LockedImp> => {
     try {
-      await context.vms.growDrive(context.findPaths(imp.id), imp.diskBytes);
+      const handle = findImpHandle(imp);
+
+      if (handle === null) {
+        throw new Error(`${imp.name} has no VM to grow into its disk`);
+      }
+
+      await context.vms.growDisk(handle, imp.diskBytes);
     } catch (error) {
       const message = getErrorMessage(error);
 
@@ -342,7 +341,6 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     isStopping: () => isStopping,
     updateState,
     writeIdentity,
-    setupVmCgroup,
     startColdImpVm,
     growGuestDisk,
   });
@@ -365,18 +363,13 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     requireTransition(imp.state, 'running', 'start');
 
     await requireImpImageArch(context, imp);
-
-    if (imp.pid !== null) {
-      await context.vms.stopVm(imp.pid, context.findPaths(imp.id), false);
-    }
+    await stopImpGroup(imp, false);
 
     return startImpVm(imp, 'start');
   };
 
   const startFreshImpVm = async (imp: LockedImp, reason: string): Promise<LockedImp> => {
-    if (imp.pid !== null) {
-      await context.vms.stopVm(imp.pid, context.findPaths(imp.id), false);
-    }
+    await stopImpGroup(imp, false);
 
     context.admission.release(imp.id);
 

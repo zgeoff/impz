@@ -1,10 +1,10 @@
 import { getSpareTotalMib, toWholeBlocks } from '../backends/firecracker/resolve-max-memory-mib';
-import type { GuestMemory, VmRunner } from '../backends/firecracker/vm-runner';
+import type { GuestMemory } from '../backends/firecracker/vm-runner';
+import type { VmHandle } from '../imps-contract/vm-handle';
+import type { MemoryHotplug } from '../runtime/vm-runtime';
 
 const POLL_MS = 100;
 const STALL_MS = 500;
-
-type GuestMemoryVm = Pick<VmRunner, 'readGuestMemory' | 'requestPluggedMib'>;
 
 interface ShrinkOptions {
   readonly timeLimitMs: number;
@@ -26,15 +26,15 @@ export interface ShrinkResult {
 }
 
 export async function shrinkGuest(
-  vm: GuestMemoryVm,
-  paths: Parameters<GuestMemoryVm['readGuestMemory']>[0],
+  hotplug: MemoryHotplug,
+  handle: VmHandle,
   options: Readonly<ShrinkOptions>,
 ): Promise<ShrinkResult> {
   const sleep = options.sleep ?? Bun.sleep;
   const now = options.now ?? Date.now;
   const deadline = now() + options.timeLimitMs;
 
-  const before = await vm.readGuestMemory(paths);
+  const before = await hotplug.readGuestMemory(handle);
 
   const targetMib = getShrinkTargetMib(before);
 
@@ -46,7 +46,7 @@ export async function shrinkGuest(
     };
   }
 
-  await vm.requestPluggedMib(paths, targetMib);
+  await hotplug.requestPluggedMib(handle, targetMib);
 
   const moved = { pluggedMib: before.pluggedMib, at: now() };
   const reached = { mib: before.pluggedMib };
@@ -54,7 +54,7 @@ export async function shrinkGuest(
   for (;;) {
     await sleep(POLL_MS);
 
-    const seen = await vm.readGuestMemory(paths);
+    const seen = await hotplug.readGuestMemory(handle);
 
     reached.mib = Math.max(reached.mib, seen.pluggedMib);
 
@@ -68,7 +68,7 @@ export async function shrinkGuest(
     }
 
     if (now() - moved.at >= STALL_MS || now() >= deadline) {
-      await vm.requestPluggedMib(paths, seen.pluggedMib);
+      await hotplug.requestPluggedMib(handle, seen.pluggedMib);
 
       return { before, reachedMib: reached.mib, pluggedMib: seen.pluggedMib };
     }
