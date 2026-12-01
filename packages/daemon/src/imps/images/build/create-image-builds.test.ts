@@ -7,7 +7,6 @@ import { buildStubAnswerQueue } from '@impz/shared/test-utils/build-stub-answer-
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../../../config';
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { readHostGuestArch } from '../../../platform/arch/read-host-guest-arch';
 import {
   createImage,

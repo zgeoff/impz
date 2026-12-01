@@ -16,9 +16,7 @@ test('it holds the latest job under one queued group that every release run shar
 });
 
 test('it builds the arm64 assets on an arm64 runner, ahead of the assets job that adds them to the release', async () => {
-  const text = await Bun.file(
-    new URL('../../.github/workflows/release.yml', import.meta.url),
-  ).text();
+  const text = await Bun.file(new URL('.github/workflows/release.yml', import.meta.url)).text();
 
   const workflow: unknown = Bun.YAML.parse(text);
 
@@ -35,9 +33,7 @@ test('it builds the arm64 assets on an arm64 runner, ahead of the assets job tha
 });
 
 test('it builds and checks the base image on a runner of each architecture, then joins the checked digests into the index', async () => {
-  const text = await Bun.file(
-    new URL('../../.github/workflows/release.yml', import.meta.url),
-  ).text();
+  const text = await Bun.file(new URL('.github/workflows/release.yml', import.meta.url)).text();
 
   const workflow: unknown = Bun.YAML.parse(text);
 
@@ -62,9 +58,7 @@ test('it builds and checks the base image on a runner of each architecture, then
 // A step that runs `bun run --cwd .release-tools` resolves a relative path under .release-tools/,
 // while upload-artifact and download-artifact resolve it from the workspace.
 test('it passes a file or folder path to a release tools step from the workspace root', async () => {
-  const text = await Bun.file(
-    new URL('../../.github/workflows/release.yml', import.meta.url),
-  ).text();
+  const text = await Bun.file(new URL('.github/workflows/release.yml', import.meta.url)).text();
 
   const stepSchema = z.object({
     run: z.string().optional(),
@@ -88,9 +82,7 @@ test('it passes a file or folder path to a release tools step from the workspace
 });
 
 test('it uploads the digest file each base leg writes, and joins the folder the index job downloads', async () => {
-  const text = await Bun.file(
-    new URL('../../.github/workflows/release.yml', import.meta.url),
-  ).text();
+  const text = await Bun.file(new URL('.github/workflows/release.yml', import.meta.url)).text();
 
   const workflow: unknown = Bun.YAML.parse(text);
 
@@ -125,9 +117,7 @@ test('it uploads the digest file each base leg writes, and joins the folder the 
 });
 
 test('it attests the digest of the joined index, not of either image', async () => {
-  const text = await Bun.file(
-    new URL('../../.github/workflows/release.yml', import.meta.url),
-  ).text();
+  const text = await Bun.file(new URL('.github/workflows/release.yml', import.meta.url)).text();
 
   const workflow: unknown = Bun.YAML.parse(text);
 
@@ -142,9 +132,7 @@ test('it attests the digest of the joined index, not of either image', async () 
 });
 
 test('it runs each release step as one script that the release tools hold', async () => {
-  const text = await Bun.file(
-    new URL('../../.github/workflows/release.yml', import.meta.url),
-  ).text();
+  const text = await Bun.file(new URL('.github/workflows/release.yml', import.meta.url)).text();
 
   const workflow: unknown = Bun.YAML.parse(text);
 

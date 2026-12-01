@@ -66,6 +66,13 @@ with every imp, and the caller may have missed what changed while it was away.
 tool such as `tar` over `/exec` with acked stdin and stdout. Each takes a `connect` that opens the
 WebSocket, and `resolveImpdWebSocketUrl` gives the URL for an impd endpoint.
 
+`imp.createImage(name, context, options)` builds an image from a Docker build context in a builder
+imp, and `CreateImageOptions` types its options.
+
+`readWithoutIdleLimit(input, init)` calls `fetch` with Bun's idle limit lifted, for a call that may
+stay silent for more than 360 s. `NoIdleLimitInit` is the type of its `init`: `RequestInit` plus
+Bun's `decompress` option.
+
 ## Run commands
 
 `imp.run` runs a command to its exit and collects its output. Without `stdin`, stdin closes at once.
