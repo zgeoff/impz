@@ -56,8 +56,9 @@ build keeps `kernel/out/vmlinux`, from `config-base`, so every sleeping imp's me
   `VIRTIO_CONSOLE` and `HVC_DRIVER` for `vz`, and `SERIAL_AMBA_PL011` for the QEMU smoke boot. It
   uses 4 KiB pages.
 - It runs in a `linux/arm64` container, natively on an arm64 host and emulated on any other, which
-  is far slower. CI builds it natively on `ubuntu-24.04-arm`. The release doesn't build arm64 assets
-  yet.
+  is far slower. CI and the release build it natively on `ubuntu-24.04-arm`, and the release
+  publishes it as an asset, as
+  [Releasing](./releasing.md#what-a-release-publishes-for-each-architecture) says.
 - Build the arm64 system drive, and check that the kernel and drive rebuild to the same bytes:
 
   ```sh
