@@ -1,4 +1,3 @@
-import { readdirSync } from 'node:fs';
 import type { Config } from '../../config';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { CpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
@@ -7,8 +6,8 @@ import type { VmRunner } from '../../vm/backends/firecracker/vm-runner';
 import { createVmRuntime } from '../../vm/runtime/create-vm-runtime';
 import type { VmRuntimeDeps } from '../../vm/runtime/create-vm-runtime';
 import type { VmRuntime } from '../../vm/runtime/vm-runtime';
-import { buildImpsDir } from '../../vm/storage/build-imp-paths';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
+import { readImpIds } from '../../vm/storage/read-imp-ids';
 
 interface TestVmRuntimeOptions {
   readonly runner: VmRunner;
@@ -30,7 +29,7 @@ export function createTestVmRuntime(options: Readonly<TestVmRuntimeOptions>): Vm
     findPaths: options.findPaths,
     findAddress: (slot) =>
       deriveSlotAddress(slot, { subnet: config.subnet, portBase: config.portBase, prefix6: null }),
-    listImpIds: () => readdirSync(buildImpsDir(config.dataDir)),
+    listImpIds: () => readImpIds(config.dataDir),
     readImpRows: options.readImpRows ?? (() => Promise.resolve(new Map())),
   });
 }

@@ -43,6 +43,7 @@ interface Group {
   readonly record: GroupRecord;
   readonly paths: ImpPaths;
   readonly pid: number | null;
+  readonly startTicks: number | null;
 }
 
 export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
@@ -53,11 +54,21 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
     return record === null
       ? null
-      : { record, paths: deps.findPaths(record.impId), pid: record.vmm?.pid ?? null };
+      : {
+          record,
+          paths: deps.findPaths(record.impId),
+          pid: record.vmm?.pid ?? null,
+          startTicks: record.vmm?.startTicks ?? null,
+        };
   };
 
-  const probeOwned = (group: Group, pid: number): boolean =>
-    isImpVm(runner.readVmOwner(pid), group.record.impId, group.record.jailUid);
+  // A pid can come round again: the VM is the live process with the pid, the imp's owner and the
+  // start time that the record kept.
+  const probeGroupVm = (group: Group): boolean =>
+    group.pid !== null &&
+    runner.probeVmAlive(group.pid, group.paths) &&
+    runner.readVmStartTicks(group.pid) === group.startTicks &&
+    isImpVm(runner.readVmOwner(group.pid), group.record.impId, group.record.jailUid);
 
   const requireGroup = (handle: VmHandle): Group => {
     const group = findGroup(handle);
@@ -82,6 +93,21 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     }
 
     return cgroup;
+  };
+
+  // the cgroups that setupCgroup made ahead of a wake, which that wake takes
+  const preparedCgroups = new Map<string, ImpCgroup | null>();
+
+  const takeCgroup = (placement: VmPlacement): ImpCgroup | null => {
+    const prepared = preparedCgroups.get(placement.impId);
+
+    if (prepared === undefined) {
+      return setupCgroup(placement);
+    }
+
+    preparedCgroups.delete(placement.impId);
+
+    return prepared;
   };
 
   const readStateWithin = async (paths: ImpPaths): Promise<InstanceState | null> => {
@@ -170,7 +196,9 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       return null;
     }
 
-    for (const stray of sorted.filter((pid) => pid !== primary)) {
+    const strays = sorted.filter((pid) => pid !== primary);
+
+    for (const stray of strays) {
       await stopStray(label, stray, paths);
     }
 
@@ -184,6 +212,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       impId,
       phase,
       pid: primary,
+      hasStrays: strays.length > 0,
       finishWake: () => runner.finishWake(paths),
     };
 
@@ -248,8 +277,11 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
         jail: findJail(placement),
       });
     },
+    setupCgroup: (placement) => {
+      preparedCgroups.set(placement.impId, setupCgroup(placement));
+    },
     wakeVm: async (plan) => {
-      const cgroup = setupCgroup(plan);
+      const cgroup = takeCgroup(plan);
 
       return await runner.wakeVm({
         firecrackerBin: deps.firecrackerBin,
@@ -293,30 +325,28 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
       // a recycled pid that a jail forged is alive, but it is not this imp's VM, and its stop
       // would kill another jail's process
-      if (
-        group.pid !== null &&
-        runner.probeVmAlive(group.pid, group.paths) &&
-        probeOwned(group, group.pid)
-      ) {
-        await runner.stopVm(group.pid, group.paths, options.isGraceful);
-      } else {
-        await runner.releaseVm(group.paths);
-      }
+      await (group.pid !== null && probeGroupVm(group)
+        ? runner.stopVm(group.pid, group.paths, options.isGraceful)
+        : runner.releaseVm(group.paths));
 
       await runner.removeJail(group.paths);
+
+      // the record goes last, so a stop whose teardown failed finds its group again
+      deps.groups.remove(group.paths);
     },
     adoptVms: async () => {
       const impIds = deps.listImpIds();
 
-      for (const impId of await runner.removeOrphanJails(new Set(impIds))) {
+      const rows = await deps.readImpRows();
+
+      // a jail whose imp has no row is an orphan, whether or not the imp's directory remains
+      for (const impId of await runner.removeOrphanJails(new Set(rows.keys()))) {
         getImpdLogger('jail').info('removed the jail of imp {impId}: no imp has that id', {
           impId,
         });
       }
 
       const found = runner.listVms();
-
-      const rows = await deps.readImpRows();
 
       const adopted = await Promise.all(
         impIds.map((impId) => adoptImp(impId, rows.get(impId), found)),
@@ -327,12 +357,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     probeVm: (handle) => {
       const group = findGroup(handle);
 
-      return Promise.resolve(
-        group !== null &&
-          group.pid !== null &&
-          runner.probeVmAlive(group.pid, group.paths) &&
-          probeOwned(group, group.pid),
-      );
+      return Promise.resolve(group !== null && probeGroupVm(group));
     },
     probeAgent: (handle, deadlineMs) => {
       const group = findGroup(handle);

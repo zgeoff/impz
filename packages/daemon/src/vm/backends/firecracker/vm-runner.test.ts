@@ -760,7 +760,7 @@ test('#startVm returns a handle that names the VM in its group record', async ()
   });
 });
 
-test('#stopVm removes the group record of the VM it stops', async () => {
+test('#stopVm leaves the group record of the VM it stops for the caller to remove', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const groups = createGroupIndex(ctx.directoryPath);
@@ -783,8 +783,7 @@ test('#stopVm removes the group record of the VM it stops', async () => {
     false,
   );
 
-  expect(existsSync(paths.groupFile)).toBeFalse();
-  expect(groups.read('v_stopped')).toBeNull();
+  expect(readGroupRecord(paths)?.vmId).toBe('v_stopped');
 });
 
 test('#stopVm keeps the record and the jail of a running VM when the process it stops is another one', async () => {
@@ -849,7 +848,7 @@ test('#stopVm keeps the record and the jail of a running VM when the process it 
   });
 });
 
-test('#stopVm removes the record of a VM that is gone when the process it stops is another one', async () => {
+test('#stopVm releases the mounts of a VM that is gone and leaves its record, when the process it stops is another one', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const stub = buildStubJails();
@@ -872,7 +871,7 @@ test('#stopVm removes the record of a VM that is gone when the process it stops 
   }).stopVm(99, paths, false);
 
   expect({ exists: existsSync(paths.groupFile), notes: stub.notes }).toStrictEqual({
-    exists: false,
+    exists: true,
     notes: ['release vm'],
   });
 });
@@ -1112,6 +1111,33 @@ test('#wakeVm loads a 2M snapshot through its page handler on 2 MiB pages, with 
       served: 'guest pages',
     },
   ]);
+});
+
+test('#releaseVm stops the page handler of a VM whose process is already gone', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+  const handler = createStubUffdHandler(ctx.directoryPath);
+
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(paths.memFile, '');
+
+  const handlerPid = await startUffdHandler({
+    handlerBin: handler.path,
+    paths,
+    memFile: paths.memFile,
+    jail: null,
+    cgroup: null,
+  });
+
+  onTestFinished(() => {
+    stopPid(handlerPid);
+  });
+
+  await createVmRunner(buildStubJails().jails, { readFile: readFileSync }).releaseVm(paths);
+
+  await waitFor(() => {
+    expect(readHandlerState(paths).state).toBe('gone');
+  });
 });
 
 test('#wakeVm stops the page handler of a 2M wake that fails', async () => {

@@ -283,6 +283,32 @@ test('it adopts the VM a cut wake left of an imp with a priority name into the k
   expect(imp?.state).toBe('running');
 });
 
+test('it kills both VMs of a sleeping imp that a retried wake left, and drops the snapshot', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const paths = buildImpPaths(ctx.dataDir, created.id);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const first = ctx.fake.spawnOrphan({ paths });
+  const second = ctx.fake.spawnOrphan({ paths });
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({
+    first: ctx.fake.alive.has(first),
+    second: ctx.fake.alive.has(second),
+    state: imp?.state,
+    hasSnapshot: existsSync(paths.snapshotMeta),
+  }).toStrictEqual({ first: false, second: false, state: 'stopped', hasSnapshot: false });
+});
+
 test('it kills a VM a cut wake left before its load, and keeps the snapshot', async () => {
   const ctx = await setupTest();
 

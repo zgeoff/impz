@@ -394,6 +394,9 @@ export function buildStubVmm() {
         }),
       probeVmAlive: (pid) => withGeneration(() => alive.has(pid)),
 
+      // the stub's group records hold 0, which every live stub process shows
+      readVmStartTicks: (pid) => withGeneration(() => (alive.has(pid) ? 0 : null)),
+
       growDrive: (paths, diskBytes) =>
         runInGeneration(async () => {
           const outcome = await chooseOutcome('grow');

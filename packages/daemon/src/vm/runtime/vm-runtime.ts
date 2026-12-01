@@ -29,6 +29,9 @@ export interface AdoptedVm {
   // the pid column of the imps table holds it until the column goes
   readonly pid: number;
 
+  // the imp's socket had other processes of its own, which the adoption tried to stop
+  readonly hasStrays: boolean;
+
   // what a wake that impd did not finish reports once the guest answers
   readonly finishWake: () => Promise<FinishedWake>;
 }
@@ -105,6 +108,10 @@ export interface StopOptions {
 export interface VmRuntime {
   readonly traits: VmmTraits;
   readonly bootVm: (plan: BootPlan) => Promise<RunningVm>;
+
+  // makes the imp's cgroup ahead of a wake, so a wake that cannot have one is refused before it
+  // costs another imp its RAM; throws NoJailCgroupError when a jailed VM can have none
+  readonly setupCgroup: (placement: VmPlacement) => void;
   readonly wakeVm: (plan: WakePlan) => Promise<RunningVm>;
   readonly sleepVm: (
     handle: VmHandle,

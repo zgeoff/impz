@@ -20,6 +20,7 @@ import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs'
 import { buildStubMounts } from '../../../test-utils/vm/build-stub-mounts';
 import { buildStubUidProcesses } from '../../../test-utils/vm/build-stub-uid-processes';
 import { writeStubUffdStats } from '../../../test-utils/vm/write-stub-uffd-stats';
+import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import { buildImpPaths } from '../../storage/build-imp-paths';
 import {
   buildJailerCommand,
@@ -414,7 +415,7 @@ test('#prepare refuses a start while a process of the jail uid survives the kill
       paths: imp.paths,
       readOnlyFiles: [],
     }),
-  ).rejects.toThrowWithMessage(Error, 'jail i1: uid 900001 still runs processes');
+  ).rejects.toThrowWithMessage(VmSurvivedError, 'jail i1: uid 900001 still runs processes');
 
   expect(ctx.mounts.mounted).toStrictEqual([]);
 });
@@ -450,7 +451,7 @@ test('#remove refuses a jail whose killed VM never finishes its exit, and keeps 
   ctx.processes.exitSlowly(4242, Infinity);
 
   expect(ctx.jails.remove('i1')).rejects.toThrowWithMessage(
-    Error,
+    VmSurvivedError,
     'jail i1: uid 900001 still runs processes',
   );
 

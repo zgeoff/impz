@@ -19,6 +19,7 @@ import { parseMounts, readMounts as readHostMounts } from '../../../platform/pro
 import { listPids, readStatFields } from '../../../platform/process/read-stat-fields';
 import type { CommandRunner } from '../../../platform/process/run-command';
 import { writeRegularFile } from '../../files/write-regular-file';
+import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import { GROUP_RUN_FILE, UFFD_RUN_FILES } from '../../storage/build-imp-paths';
 import type { FirecrackerPaths, ImpPaths } from '../../storage/build-imp-paths';
 import { probeProcessOfUid, stopProcessOfUid } from './read-process-uid';
@@ -121,15 +122,19 @@ export function createJails(deps: Readonly<JailDeps>): Jails {
 
     for (let attempt = 1; ; attempt += 1) {
       const pids = listUidPids(uid);
+      const [survivor] = pids;
 
-      if (pids.length === 0) {
+      if (survivor === undefined) {
         return;
       }
 
       const tries = pids.every((pid) => isPidExiting(pid)) ? EXIT_TRIES : KILL_TRIES;
 
       if (attempt > tries) {
-        throw new Error(`jail ${impId}: uid ${String(uid)} still runs processes`);
+        throw new VmSurvivedError(
+          survivor,
+          `jail ${impId}: uid ${String(uid)} still runs processes`,
+        );
       }
 
       for (const pid of pids) {

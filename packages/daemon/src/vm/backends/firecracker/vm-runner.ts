@@ -1,7 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
 import { systemClock } from '@zgeoff/std';
-import { stopPid } from '../../../platform/process/read-stat-fields';
+import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
 import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
 import {
   sendGrow,
@@ -121,11 +121,15 @@ export interface VmRunner {
     target: SnapshotPaths,
   ) => Promise<Readonly<Record<string, number>>>;
   readonly wakeVm: (plan: WakePlan) => Promise<StartedVm>;
+
+  // stopVm and releaseVm leave the group record in place, for the caller to remove once nothing of
+  // the VM is left; releaseVm also stops the page handler
   readonly stopVm: (pid: number, paths: ImpPaths, graceful: boolean) => Promise<void>;
   readonly releaseVm: (paths: ImpPaths) => Promise<void>;
   readonly removeJail: (paths: ImpPaths) => Promise<void>;
   readonly removeOrphanJails: (impIds: ReadonlySet<string>) => Promise<string[]>;
   readonly probeVmAlive: (pid: number, paths: ImpPaths) => boolean;
+  readonly readVmStartTicks: (pid: number) => number | null;
   readonly probeAgentReady: (paths: ImpPaths, deadlineMs?: number) => Promise<boolean>;
   readonly readGuestUptimeMs: (paths: ImpPaths) => Promise<number | null>;
   readonly growDrive: (paths: ImpPaths, diskBytes: number) => Promise<void>;
@@ -186,10 +190,14 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
 
   const templates = { mergeWrapper, createClient, uffdHandlerBin, uffdWatch, groups };
 
-  // The VM's processes are gone or going: its record and its mounts go with them. A stray process
-  // on the imp's socket is no VM of the record, so its stop leaves a record whose VM still runs,
-  // and that VM keeps its mounts.
-  const removeVmMounts = (paths: ImpPaths, stoppedPid?: number): Promise<void> => {
+  // The record goes after the mounts, so a failed release leaves it for the retry. A stray process
+  // on the imp's socket is no VM of the record, and its stop leaves the mounts of the VM that the
+  // record names. A stop that the runtime asks for keeps the record for the runtime to remove.
+  const removeVmMounts = async (
+    paths: ImpPaths,
+    stoppedPid?: number,
+    isRecordKept = false,
+  ): Promise<void> => {
     const vmm = readGroupRecord(paths)?.vmm;
 
     const isOtherVmRunning =
@@ -200,12 +208,14 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
       probeProcessAlive(vmm.pid, paths.apiSocket, procRoot);
 
     if (isOtherVmRunning) {
-      return Promise.resolve();
+      return;
     }
 
-    groups.remove(paths);
+    await jails.release(paths.impId);
 
-    return jails.release(paths.impId);
+    if (!isRecordKept) {
+      groups.remove(paths);
+    }
   };
 
   const setupVmCommand = async (
@@ -245,13 +255,17 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     }
   };
 
-  const stopVmNow = async (pid: number, paths: ImpPaths): Promise<boolean> => {
+  const stopVmNow = async (
+    pid: number,
+    paths: ImpPaths,
+    isRecordKept = false,
+  ): Promise<boolean> => {
     stopPid(pid);
 
     const exited = await waitForExit(pid, paths.apiSocket, VM_DEADLINES.killMs, { procRoot });
 
     if (exited) {
-      await removeVmMounts(paths, pid);
+      await removeVmMounts(paths, pid, isRecordKept);
     }
 
     return exited;
@@ -259,7 +273,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
 
   const stopVmProcess = async (pid: number, paths: ImpPaths, graceful: boolean): Promise<void> => {
     if (!probeProcessAlive(pid, paths.apiSocket, procRoot)) {
-      await removeVmMounts(paths, pid);
+      await removeVmMounts(paths, pid, true);
 
       return;
     }
@@ -271,7 +285,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
         const exited = await waitForExit(pid, paths.apiSocket, SHUTDOWN_TIMEOUT_MS, { procRoot });
 
         if (exited) {
-          await removeVmMounts(paths, pid);
+          await removeVmMounts(paths, pid, true);
 
           return;
         }
@@ -280,7 +294,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
       }
     }
 
-    const killed = await stopVmNow(pid, paths);
+    const killed = await stopVmNow(pid, paths, true);
 
     if (!killed) {
       throw new VmSurvivedError(pid);
@@ -498,7 +512,11 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
       }
     },
     stopVm,
-    releaseVm: (paths) => removeVmMounts(paths),
+    releaseVm: async (paths) => {
+      await removeVmMounts(paths, undefined, true);
+
+      stopUffdHandler(paths, procRoot);
+    },
     removeJail: (paths) => jails.remove(paths.impId),
     removeOrphanJails: jails.removeOrphans,
     growDrive: async (paths, diskBytes) => {
@@ -516,6 +534,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
       await createClient(paths.apiSocket, GUEST_MEMORY_TIMEOUTS).patchHotplugMemory(mib);
     },
     probeVmAlive: (pid, paths) => probeProcessAlive(pid, paths.apiSocket, procRoot),
+    readVmStartTicks: (pid) => readStartTicks(pid, procRoot),
     probeAgentReady: async (paths, deadlineMs = 2000) => {
       try {
         await waitForAgent(paths.vsockSocket, { deadlineMs });

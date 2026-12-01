@@ -5,8 +5,9 @@ import { join } from 'node:path';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import { IMPD_USER } from '../../platform/process/impd-user';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
+import type { CpuCgroups } from '../backends/firecracker/cpu-cgroups';
 import { createGroupIndex } from '../backends/firecracker/create-group-index';
-import { writeGroupRecord } from '../backends/firecracker/group-record';
+import { readGroupRecord, writeGroupRecord } from '../backends/firecracker/group-record';
 import type { VmOwner } from '../backends/firecracker/start-firecracker';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
@@ -15,6 +16,7 @@ import { buildImpPaths, buildImpsDir } from '../storage/build-imp-paths';
 import type { ImpPaths } from '../storage/build-imp-paths';
 import { createVmRuntime } from './create-vm-runtime';
 import type { ImpRow } from './create-vm-runtime';
+import { NoJailCgroupError } from './no-jail-cgroup-error';
 
 interface SetupOptions {
   readonly runner: (
@@ -22,6 +24,7 @@ interface SetupOptions {
     ownedByImpd: VmOwner,
   ) => Partial<VmRunner>;
   readonly rows?: ReadonlyMap<string, ImpRow>;
+  readonly cgroups?: CpuCgroups;
 }
 
 function setupTest(options: Readonly<SetupOptions>) {
@@ -34,6 +37,7 @@ function setupTest(options: Readonly<SetupOptions>) {
     removeJail: () => Promise.reject(new Error('the runner call is not stubbed')),
     removeOrphanJails: () => Promise.resolve([]),
     probeVmAlive: () => true,
+    readVmStartTicks: () => 0,
     probeAgentReady: () => Promise.reject(new Error('the runner call is not stubbed')),
     readGuestUptimeMs: () => Promise.reject(new Error('the runner call is not stubbed')),
     growDrive: () => Promise.reject(new Error('the runner call is not stubbed')),
@@ -67,7 +71,7 @@ function setupTest(options: Readonly<SetupOptions>) {
       ...options.runner(findPaths, { uid: IMPD_USER.uid, cgroup: null }),
     },
     groups: createGroupIndex(dataDir),
-    cgroups: buildStubCpuCgroups().cgroups,
+    cgroups: options.cgroups ?? buildStubCpuCgroups().cgroups,
     firecrackerBin: 'firecracker',
     isJailed: true,
     findPaths,
@@ -222,6 +226,7 @@ test('#adoptVms returns the group of a VM whose imp row never committed', async 
         impId: 'lost',
         phase: 'running',
         pid: 10,
+        hasStrays: false,
         finishWake: expect.toBeFunction(),
       },
     ],
@@ -333,9 +338,148 @@ test('#adoptVms stops the VMs of the socket that the record does not name', asyn
 
   const vms = await ctx.runtime.adoptVms();
 
-  expect({ adopted: vms.map((vm) => vm.pid), stopped }).toStrictEqual({
-    adopted: [10],
-    stopped: [20],
+  expect({
+    adopted: vms.map((vm) => ({ pid: vm.pid, hasStrays: vm.hasStrays })),
+    stopped,
+  }).toStrictEqual({ adopted: [{ pid: 10, hasStrays: true }], stopped: [20] });
+});
+
+test('#adoptVms removes the jail of an imp that has no row, though its directory remains', async () => {
+  const swept: (readonly string[])[] = [];
+
+  const ctx = setupTest({
+    runner: () => ({
+      removeOrphanJails: (impIds) => {
+        swept.push([...impIds]);
+
+        return Promise.resolve([]);
+      },
+    }),
+    rows: new Map([['kept', { name: 'kept', jailUid: null }]]),
+  });
+
+  mkdirSync(ctx.findPaths('kept').runDir, { recursive: true });
+  mkdirSync(ctx.findPaths('leftover').runDir, { recursive: true });
+
+  await ctx.runtime.adoptVms();
+
+  expect(swept).toStrictEqual([['kept']]);
+});
+
+test('#stopVm keeps the group until the jail is gone, so a retry removes the jail again', async () => {
+  let removals = 0;
+
+  const ctx = setupTest({
+    runner: () => ({
+      releaseVm: () => Promise.resolve(),
+      removeJail: () => {
+        removals += 1;
+
+        return removals === 1 ? Promise.reject(new Error('jail busy')) : Promise.resolve();
+      },
+    }),
+  });
+
+  const handle = ctx.writeGroup('dev', 'v_one', null, null);
+
+  const [first] = await Promise.allSettled([ctx.runtime.stopVm(handle, { isGraceful: false })]);
+
+  await ctx.runtime.stopVm(handle, { isGraceful: false });
+
+  expect({ first: first.status, removals }).toStrictEqual({ first: 'rejected', removals: 2 });
+});
+
+test('#stopVm removes the group record once the jail is gone', async () => {
+  const ctx = setupTest({
+    runner: () => ({ releaseVm: () => Promise.resolve(), removeJail: () => Promise.resolve() }),
+  });
+
+  const handle = ctx.writeGroup('dev', 'v_one', null, null);
+
+  await ctx.runtime.stopVm(handle, { isGraceful: false });
+
+  expect(readGroupRecord(ctx.findPaths('dev'))).toBeNull();
+});
+
+test('#stopVm and #probeVm treat a process that took the pid of the VM as no VM', async () => {
+  const calls: string[] = [];
+
+  const ctx = setupTest({
+    runner: () => ({
+      readVmStartTicks: () => 777,
+      stopVm: () => {
+        calls.push('stop');
+
+        return Promise.resolve();
+      },
+      releaseVm: () => {
+        calls.push('release');
+
+        return Promise.resolve();
+      },
+      removeJail: () => Promise.resolve(),
+    }),
+  });
+
+  const handle = ctx.writeGroup('dev', 'v_one', 10, null);
+
+  const isAlive = await ctx.runtime.probeVm(handle);
+
+  await ctx.runtime.stopVm(handle, { isGraceful: false });
+
+  expect({ isAlive, calls }).toStrictEqual({ isAlive: false, calls: ['release'] });
+});
+
+test('#setupCgroup throws NoJailCgroupError when a jailed imp can have no cgroup', () => {
+  const ctx = setupTest({
+    runner: () => ({}),
+    cgroups: buildStubCpuCgroups({ isEnforced: false }).cgroups,
+  });
+
+  expect(() =>
+    ctx.runtime.setupCgroup({
+      impId: 'dev',
+      slot: 1,
+      cpu: { limit: null, weight: 100 },
+      memoryMib: 512,
+      jailUid: 900_001,
+    }),
+  ).toThrow(NoJailCgroupError);
+});
+
+test('#wakeVm takes the cgroup that #setupCgroup made, and makes none of its own', async () => {
+  const stub = buildStubCpuCgroups();
+  const procsPaths: (string | undefined)[] = [];
+
+  const ctx = setupTest({
+    runner: () => ({
+      wakeVm: (plan) => {
+        procsPaths.push(plan.cgroup?.procsPath);
+
+        return Promise.reject(new Error('stop here'));
+      },
+    }),
+    cgroups: stub.cgroups,
+  });
+
+  const placement = {
+    impId: 'dev',
+    slot: 1,
+    cpu: { limit: null, weight: 100 },
+    memoryMib: 512,
+    jailUid: null,
+  };
+
+  ctx.runtime.setupCgroup(placement);
+
+  const [woken] = await Promise.allSettled([
+    ctx.runtime.wakeVm({ ...placement, readOnlyFiles: [] }),
+  ]);
+
+  expect({ woken: woken.status, setups: stub.calls, procsPaths }).toStrictEqual({
+    woken: 'rejected',
+    setups: ['setup dev null/100'],
+    procsPaths: ['/sys/fs/cgroup/imps/dev/cgroup.procs'],
   });
 });
 

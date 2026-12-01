@@ -924,6 +924,7 @@ test('it stops the group of a VM that the runtime reports gone, and marks its im
       isRestoreStrict: false,
     },
     bootVm: () => Promise.reject(new Error('no boot')),
+    setupCgroup: () => {},
     wakeVm: () => Promise.reject(new Error('no wake')),
     sleepVm: () => Promise.reject(new Error('no sleep')),
     stopVm: (handle, options) => {

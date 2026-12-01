@@ -85,8 +85,8 @@ test('it applies new settings to a sleeping imp at its wake', async () => {
     `memory ${created.id} 2048`,
     `setup ${created.id} 0.5/100`,
     `setup ${created.id} 0.5/100`,
-    `memory ${created.id} 2048`,
     `setup ${created.id} null/300`,
+    `memory ${created.id} 2048`,
   ]);
 });
 
@@ -322,6 +322,50 @@ test('it leaves a jailed imp asleep, with its memory, when its cgroup cannot be 
   expect(imp?.state).toBe('sleeping');
   expect(probeSnapshot(buildImpPaths(ctx.dataDir, created.id))).toBeTrue();
   expect(ctx.fake.wakes).toBeEmpty();
+});
+
+test('it leaves the other imps running when a wake is refused for its cgroup', async () => {
+  const cgroupRoot = mkdtempSync(join(tmpdir(), 'imp-cgroups-'));
+
+  onTestFinished(() => {
+    rmSync(cgroupRoot, { recursive: true, force: true });
+  });
+
+  mkdirSync(join(cgroupRoot, 'imps'));
+  writeFileSync(join(cgroupRoot, 'imps', 'cgroup.subtree_control'), 'cpu');
+
+  const ctx = await setupTest({
+    cgroups: createCpuCgroups({ root: cgroupRoot }),
+    env: {
+      IMP_JAILER: 'true',
+      IMP_RAM_BUDGET_MIB: '1000',
+      IMP_DEFAULT_MEMORY_MIB: '256',
+      IMP_BOOT_RESERVE_PERCENT: '100',
+      IMP_WAKE_RESERVE_MIB: '900',
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.imps.createImp({ name: 'dev' });
+
+  await ctx.imps.sleepImp('dev');
+  await ctx.imps.createImp({ name: 'other', memoryMib: 720 });
+
+  const groupDir = join(cgroupRoot, 'imps', created.id);
+
+  rmSync(groupDir, { recursive: true, force: true });
+  writeFileSync(groupDir, '');
+
+  ctx.advance(30_000);
+
+  const [refused] = await Promise.allSettled([ctx.imps.wakeImp('dev')]);
+  const other = await readImpByName(ctx.db, 'other');
+
+  expect({ refused: refused.status, other: other?.state }).toStrictEqual({
+    refused: 'rejected',
+    other: 'running',
+  });
 });
 
 test('it wakes a jailed imp once its cgroup can be made again', async () => {

@@ -152,6 +152,22 @@ export function createVmReconciler(
       const owned = imp.state === 'sleeping' || imp.state === 'stopped' ? null : imp.pid;
       const orphan = vm !== undefined && vm.pid !== owned ? vm : undefined;
 
+      // Two VMs on one socket: neither is the sleeping imp's guest to trust, so both go, and the
+      // snapshot with them.
+      if (imp.state === 'sleeping' && orphan !== undefined && orphan.hasStrays) {
+        await stopOrphan(imp.name, orphan);
+
+        removeSnapshot(paths);
+
+        return ops.updateState(imp, {
+          reason: 'repaired',
+          state: 'stopped',
+          pid: null,
+          vmId: null,
+          nextBootCause: 'wake_fallback',
+        });
+      }
+
       if (imp.state === 'sleeping' && orphan !== undefined) {
         return wakeOrphan(imp, paths, orphan);
       }

@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import type { Config } from '../config';
 import { deriveSlotAddress } from '../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
@@ -33,7 +33,8 @@ import { createVmRuntime } from '../vm/runtime/create-vm-runtime';
 import type { MemoryHotplug } from '../vm/runtime/vm-runtime';
 import { readHostIdentity, readVmIdentity } from '../vm/sleep/vm-identity';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
-import { buildImpPaths, buildImpsDir } from '../vm/storage/build-imp-paths';
+import { buildImpPaths } from '../vm/storage/build-imp-paths';
+import { readImpIds } from '../vm/storage/read-imp-ids';
 import type { ImpdHost } from './create-impd-host';
 import type { ImpdStorage } from './create-impd-storage';
 import type { ImpBoundaries, ImpdDeps } from './impd-deps';
@@ -118,7 +119,7 @@ export function createImpdImps(
     isJailed: config.jailerBin !== null,
     findPaths: (impId) => deps.storage.resolveImpPaths(impId),
     findAddress: (slot) => deriveSlotAddress(slot, slotPlan),
-    listImpIds: () => readdirSync(buildImpsDir(config.dataDir)),
+    listImpIds: () => readImpIds(config.dataDir),
     readImpRows: async () => {
       const rows = await listImps(deps.db);
 

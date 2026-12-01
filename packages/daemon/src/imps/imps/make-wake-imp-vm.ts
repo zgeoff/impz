@@ -88,6 +88,9 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
       throw buildUffdDeviceError();
     }
 
+    // a wake that cannot have its cgroup is refused before admission can sleep other imps for it
+    context.vms.setupCgroup(buildPlacement(imp));
+
     try {
       await context.admission.admit({
         id: imp.id,
