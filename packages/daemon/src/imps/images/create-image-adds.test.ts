@@ -23,7 +23,7 @@ import { createStubOciFetch } from '../../test-utils/imps/create-stub-oci-fetch'
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import type { StubAnswer } from '../../test-utils/vm/build-stub-guest';
-import { buildImagePaths } from '../../vm/storage/build-imp-paths';
+import { buildImagePaths, toDigestHex } from '../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../vm/storage/count-tree-bytes';
 import { BUILDER_IMAGE, createBuilders } from './builders/create-builders';
 import { createImageService } from './image-service';
@@ -1716,7 +1716,11 @@ test('it leaves no row, rootfs, hold or builder when the client leaves an add wh
     IMP_BUILD_DISK_GIB: '4',
   });
 
-  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+  const builderImage = await createBuilderImage({
+    db: ctx.db,
+    dataDir: ctx.dataDir,
+    ref: config.build.image,
+  });
 
   const mkfs = createStubImageMkfs(ctx.dataDir);
 
@@ -1762,8 +1766,8 @@ test('it leaves no row, rootfs, hold or builder when the client leaves an add wh
   const status = await ctx.impd.diskBudget.readStatus();
   const imps = await listImps(ctx.db);
 
-  const built = readdirSync(join(ctx.dataDir, 'images')).filter((entry) =>
-    entry.startsWith('sha256:'),
+  const built = readdirSync(join(ctx.dataDir, 'images')).filter(
+    (entry) => entry !== toDigestHex(builderImage.digest) && /^[0-9a-f]{64}$/u.test(entry),
   );
 
   expect(box).toBe(undefined);
@@ -1781,7 +1785,11 @@ test('it leaves no new row and no rootfs when a template takes the name during a
     IMP_BUILD_DISK_GIB: '4',
   });
 
-  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+  const builderImage = await createBuilderImage({
+    db: ctx.db,
+    dataDir: ctx.dataDir,
+    ref: config.build.image,
+  });
 
   const exporting = Promise.withResolvers<null>();
   const aliased = Promise.withResolvers<null>();
@@ -1833,8 +1841,8 @@ test('it leaves no new row and no rootfs when a template takes the name during a
   const box = await readImageByName(ctx.db, 'box');
   const status = await ctx.impd.diskBudget.readStatus();
 
-  const built = readdirSync(join(ctx.dataDir, 'images')).filter((entry) =>
-    entry.startsWith('sha256:'),
+  const built = readdirSync(join(ctx.dataDir, 'images')).filter(
+    (entry) => entry !== toDigestHex(builderImage.digest) && /^[0-9a-f]{64}$/u.test(entry),
   );
 
   expect(box?.source).toBe('imp');
@@ -1851,7 +1859,11 @@ test('it leaves no new row and no rootfs when an alias takes the name during an 
     IMP_BUILD_DISK_GIB: '4',
   });
 
-  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+  const builderImage = await createBuilderImage({
+    db: ctx.db,
+    dataDir: ctx.dataDir,
+    ref: config.build.image,
+  });
 
   const exporting = Promise.withResolvers<null>();
   const aliased = Promise.withResolvers<null>();
@@ -1904,8 +1916,8 @@ test('it leaves no new row and no rootfs when an alias takes the name during an 
   const box = await readImageByName(ctx.db, 'box');
   const status = await ctx.impd.diskBudget.readStatus();
 
-  const built = readdirSync(join(ctx.dataDir, 'images')).filter((entry) =>
-    entry.startsWith('sha256:'),
+  const built = readdirSync(join(ctx.dataDir, 'images')).filter(
+    (entry) => entry !== toDigestHex(builderImage.digest) && /^[0-9a-f]{64}$/u.test(entry),
   );
 
   expect(box).toBeUndefined();
