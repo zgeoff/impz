@@ -1281,6 +1281,28 @@ test('#wakeVm names its group in the error when the jail cleanup of a failed wak
   expect(readGroupRecord(paths)?.vmId).toStartWith('v_');
 });
 
+test('#wakeVm names its group in the error when Firecracker exits early and the jail cleanup finds a survivor', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+  const stub = buildStubJails({ argv: ['/bin/false'] });
+
+  stub.refuseRelease(new VmSurvivedError(777, 'jail vm: uid 900000 still runs processes'));
+
+  const error = await createVmRunner(stub.jails, { readFile: readFileSync })
+    .wakeVm({
+      firecrackerBin: 'firecracker',
+      paths,
+      cgroup: null,
+      jail: { uid: 900_000, gid: 900_000 },
+      readOnlyFiles: [],
+    })
+    .catch((error_: unknown) => error_);
+
+  expect(error).toBeInstanceOf(VmSurvivedError);
+  expect(error).toMatchObject({ pid: 777, vmId: readGroupRecord(paths)?.vmId });
+  expect(readGroupRecord(paths)?.vmId).toStartWith('v_');
+});
+
 test('#wakeVm returns the counts the page handler of a 2M wake made by the time the guest answers', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');

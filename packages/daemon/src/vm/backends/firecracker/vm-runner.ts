@@ -12,6 +12,7 @@ import type { ImpPaths, SnapshotPaths } from '../../storage/build-imp-paths';
 import { adoptGroup } from './adopt-group';
 import { buildBootArgs } from './build-boot-args';
 import type { VmPlan } from './build-boot-args';
+import { buildGroupNamedFailure } from './build-group-named-failure';
 import type { ImpCgroup } from './cpu-cgroups';
 import { createGroupIndex } from './create-group-index';
 import type { GroupIndex } from './create-group-index';
@@ -250,9 +251,13 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
         group,
       });
     } catch (error) {
-      await removeVmMounts(paths);
+      // the release can find a survivor of its own, and it outranks the start's error
+      const failure = await removeVmMounts(paths).then(
+        () => error,
+        (releaseError: unknown) => releaseError,
+      );
 
-      throw error;
+      throw buildGroupNamedFailure(failure, group.handle.vmId);
     }
   };
 

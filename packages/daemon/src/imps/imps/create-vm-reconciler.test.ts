@@ -646,7 +646,7 @@ test('it kills a second VM on a running imp socket, and keeps the one on the rec
   });
 });
 
-test('it keeps the imp on its own VM, and logs why, when a second VM on its socket will not die', async () => {
+test('it sends the imp to error, with its own VM on the row, and logs why, when a second VM on its socket will not die', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -676,7 +676,7 @@ test('it keeps the imp on its own VM, and logs why, when a second VM on its sock
 
   expect(lines).toContainEqual(expect.stringMatching(warning));
   expect(ctx.fake.alive.has(second)).toBeTrue();
-  expect(imp).toMatchObject({ state: 'running', pid: running.pid });
+  expect(imp).toMatchObject({ state: 'error', pid: running.pid, vmId: running.vmId });
 });
 
 test('it kills a VM only /proc shows after a start cut before its pid file', async () => {
@@ -1095,6 +1095,37 @@ test('it keeps a paused VM paused, and the imp in error with its group, when a s
   invariant(typeof running?.pid === 'number');
 
   ctx.fake.spawnOrphan({ paths, state: 'Paused' });
+  ctx.fake.queue('stop', 'fail');
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({ guest: ctx.fake.readState(running.pid), imp }).toMatchObject({
+    guest: 'Paused',
+    imp: { state: 'error', pid: running.pid, vmId: readGroupRecord(paths)?.vmId },
+  });
+});
+
+test('it keeps a paused VM paused, and the imp in error with its group, when a second VM on its socket answers Running and will not die', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const paths = buildImpPaths(ctx.dataDir, created.id);
+  const sleeping = ctx.fake.hold('sleep');
+
+  void ctx.client.imps.sleep({ name: 'dev' });
+
+  await sleeping.reached;
+
+  const running = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof running?.pid === 'number');
+
+  ctx.fake.spawnOrphan({ paths, state: 'Running' });
   ctx.fake.queue('stop', 'fail');
 
   await ctx.restartImpd();

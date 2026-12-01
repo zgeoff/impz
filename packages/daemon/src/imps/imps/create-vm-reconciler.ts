@@ -200,14 +200,14 @@ export function createVmReconciler(
         return holdSurvivor(imp, orphan, 'impd could not stop a VM that no record owns');
       }
 
+      // a second VM on the socket answers for the guest too, so its phase says nothing of the
+      // guest's: while one lives, the imp goes to error with the group in its row
+      if (orphan === undefined && vm?.hasLiveStrays === true && imp.state === 'running') {
+        return holdSurvivor(imp, vm, "impd could not stop the VMs that share this imp's socket");
+      }
+
       // a cut sleep leaves its VM paused, and only an imp that runs lets a guest run
       if (orphan === undefined && vm?.phase === 'paused' && imp.state === 'running') {
-        // a second VM on the socket answers for the guest too, so a guest stays paused while one
-        // lives, and the imp goes to error with the group in its row
-        if (vm.hasLiveStrays) {
-          return holdSurvivor(imp, vm, "impd could not stop the VMs that share this imp's socket");
-        }
-
         await vm.resume();
       }
 
