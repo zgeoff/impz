@@ -1,5 +1,7 @@
 import { chmodSync, lchownSync, mkdirSync, rmSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
+import { buildPlacement } from '../../imps/imps/build-placement';
+import { findImpHandle } from '../../imps/imps/find-imp-handle';
 import type { ImpDisk, ImpHost, ImpVms } from '../../imps/imps/imp-context';
 import type { LockedImp } from '../../imps/imps/imp-lock';
 import type { ImpVmOps } from '../../imps/imps/imp-vm-ops';
@@ -17,9 +19,9 @@ export async function writeWatchdogSnapshot(
 ): Promise<void> {
   const paths = context.findPaths(imp.id);
   const slot = buildWatchdogSlot(paths.directory);
-  const pid = imp.pid;
+  const handle = findImpHandle(imp);
 
-  if (pid === null) {
+  if (imp.pid === null || handle === null) {
     return;
   }
 
@@ -29,9 +31,9 @@ export async function writeWatchdogSnapshot(
     // A jailed VM opens the files impd makes here, so it must pass through.
     mkdirSync(slot.snapshotDir, { recursive: true, mode: 0o711 });
 
-    const cgroup = context.cgroups.setup(imp.id, imp.cpu, imp.memoryMib);
-
-    await ops.withSleepSlot(() => context.vms.sleepVm(pid, paths, cgroup, slot));
+    await ops.withSleepSlot(() =>
+      context.vms.sleepVm(handle, { ...buildPlacement(imp), target: slot }),
+    );
 
     writeSnapshotMeta(slot, {
       ...buildSnapshotIdentity(readVmIdentity(paths), context.identity),

@@ -11,6 +11,7 @@ import { updateImpState } from '../../platform/db/update-imp-state';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
+import { readGroupRecord } from '../../vm/backends/firecracker/group-record';
 import {
   readLoadingMeta,
   readSnapshotMeta,
@@ -18,7 +19,6 @@ import {
   writeSnapshotMeta,
 } from '../../vm/sleep/snapshot-meta';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
-import { readGroupRecord } from '../../vm/vmm/group-record';
 
 function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();
@@ -283,6 +283,220 @@ test('it adopts the VM a cut wake left of an imp with a priority name into the k
   expect(imp?.state).toBe('running');
 });
 
+test('it kills both VMs of a sleeping imp that a retried wake left, and drops the snapshot', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const paths = buildImpPaths(ctx.dataDir, created.id);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const first = ctx.fake.spawnOrphan({ paths });
+  const second = ctx.fake.spawnOrphan({ paths });
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({
+    first: ctx.fake.alive.has(first),
+    second: ctx.fake.alive.has(second),
+    state: imp?.state,
+    hasSnapshot: existsSync(paths.snapshotMeta),
+  }).toStrictEqual({ first: false, second: false, state: 'stopped', hasSnapshot: false });
+});
+
+test('it sends a sleeping imp to error, and keeps the snapshot, when one of the two VMs a retried wake left will not die', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const paths = buildImpPaths(ctx.dataDir, created.id);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const first = ctx.fake.spawnOrphan({ paths });
+  const second = ctx.fake.spawnOrphan({ paths });
+
+  // the stray fails its stop at adoption, and again when the reconcile stops the group
+  ctx.fake.queue('stop', 'fail', 'fail');
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({
+    alive: [first, second].filter((pid) => ctx.fake.alive.has(pid)).length,
+    state: imp?.state,
+    hasSnapshot: existsSync(paths.snapshotMeta),
+  }).toStrictEqual({ alive: 1, state: 'error', hasSnapshot: true });
+});
+
+test('it keeps an imp whose stray will not die in error, with its snapshot, when a stop fails again', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const paths = buildImpPaths(ctx.dataDir, created.id);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const first = ctx.fake.spawnOrphan({ paths });
+  const second = ctx.fake.spawnOrphan({ paths });
+
+  ctx.fake.queue('stop', 'fail', 'fail');
+
+  await ctx.restartImpd();
+
+  ctx.fake.queue('stop', 'fail');
+
+  expect(ctx.client.imps.stop({ name: 'dev' })).rejects.toThrow();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({
+    alive: [first, second].filter((pid) => ctx.fake.alive.has(pid)).length,
+    state: imp?.state,
+    hasSnapshot: existsSync(paths.snapshotMeta),
+  }).toStrictEqual({ alive: 1, state: 'error', hasSnapshot: true });
+});
+
+test('it writes the surviving VM into the row of an imp in error after a second restart, so a stop kills it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const paths = buildImpPaths(ctx.dataDir, created.id);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const first = ctx.fake.spawnOrphan({ paths, vmId: 'v_first' });
+  const second = ctx.fake.spawnOrphan({ paths, vmId: 'v_second' });
+
+  ctx.fake.queue('stop', 'fail', 'fail');
+
+  await ctx.restartImpd();
+
+  // the row still names a VM that is long dead
+  await updateImpState(ctx.db, created.id, {
+    reason: 'failed',
+    state: 'error',
+    pid: 99_999,
+    vmId: 'v_dead',
+    error: 'could not stop',
+  });
+
+  ctx.fake.queue('stop', 'fail');
+
+  await ctx.restartImpd();
+
+  const survivor = [first, second].find((pid) => ctx.fake.alive.has(pid));
+
+  const held = await readImpByName(ctx.db, 'dev');
+
+  invariant(survivor !== undefined);
+
+  expect(held).toMatchObject({
+    state: 'error',
+    pid: survivor,
+    vmId: readGroupRecord(paths)?.vmId,
+  });
+
+  await ctx.client.imps.stop({ name: 'dev' });
+
+  const stopped = await readImpByName(ctx.db, 'dev');
+
+  expect({ isAlive: ctx.fake.alive.has(survivor), state: stopped?.state }).toStrictEqual({
+    isAlive: false,
+    state: 'stopped',
+  });
+});
+
+test('it keeps the VM of an imp in error paused, so no guest writes its disk', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const sleeping = ctx.fake.hold('sleep');
+
+  void ctx.client.imps.sleep({ name: 'dev' });
+
+  await sleeping.reached;
+
+  const running = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof running?.pid === 'number');
+
+  await updateImpState(ctx.db, running.id, {
+    reason: 'failed',
+    state: 'error',
+    pid: running.pid,
+    vmId: running.vmId,
+    error: 'impd could not stop it',
+  });
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({ guest: ctx.fake.readState(running.pid), state: imp?.state }).toStrictEqual({
+    guest: 'Paused',
+    state: 'error',
+  });
+});
+
+test('it sends a sleeping imp to error, with its snapshot, when a VM a cut wake left before its load will not die', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const paths = buildImpPaths(ctx.dataDir, created.id);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  setSnapshotLoading(paths);
+
+  const pid = ctx.fake.spawnOrphan({ paths, state: 'Not started', vmId: 'v_cut' });
+
+  ctx.fake.queue('stop', 'fail');
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({
+    isAlive: ctx.fake.alive.has(pid),
+    hasSnapshot: (readLoadingMeta(paths) ?? readSnapshotMeta(paths)) !== null,
+    imp: { state: imp?.state, pid: imp?.pid, vmId: imp?.vmId },
+  }).toStrictEqual({
+    isAlive: true,
+    hasSnapshot: true,
+    imp: { state: 'error', pid, vmId: 'v_cut' },
+  });
+});
+
+test('it kills a VM that only the process scan shows, when its imp has no row and no directory', async () => {
+  const ctx = await setupTest();
+
+  const pid = ctx.fake.spawnOrphan({ paths: buildImpPaths(ctx.dataDir, 'ghost') });
+
+  await ctx.restartImpd();
+
+  expect(ctx.fake.alive.has(pid)).toBeFalse();
+});
+
 test('it kills a VM a cut wake left before its load, and keeps the snapshot', async () => {
   const ctx = await setupTest();
 
@@ -338,6 +552,37 @@ test('it kills a VM a cut wake left whose agent does not answer, so the imp boot
   expect(imp?.state).toBe('stopped');
   expect(existsSync(paths.snapshotMeta)).toBeFalse();
   expect(broken).toBeEmpty();
+});
+
+test('it keeps the snapshot, and the imp in error, when the VM of a wake with no agent will not die', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const paths = buildImpPaths(ctx.dataDir, created.id);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const pid = ctx.fake.spawnOrphan({ paths, vmId: 'v_cut' });
+
+  ctx.fake.queue('agentReady', 'fail');
+  ctx.fake.queue('stop', 'fail');
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({
+    isAlive: ctx.fake.alive.has(pid),
+    hasSnapshot: existsSync(paths.snapshotMeta),
+    imp: { state: imp?.state, pid: imp?.pid, vmId: imp?.vmId },
+  }).toStrictEqual({
+    isAlive: true,
+    hasSnapshot: true,
+    imp: { state: 'error', pid, vmId: 'v_cut' },
+  });
 });
 
 test('it kills a VM a cut wake left with another agent than the snapshot recorded', async () => {
@@ -401,7 +646,7 @@ test('it kills a second VM on a running imp socket, and keeps the one on the rec
   });
 });
 
-test('it keeps the imp on its own VM, and logs why, when a second VM on its socket will not die', async () => {
+test('it sends the imp to error, with its own VM on the row, and logs why, when a second VM on its socket will not die', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -431,7 +676,7 @@ test('it keeps the imp on its own VM, and logs why, when a second VM on its sock
 
   expect(lines).toContainEqual(expect.stringMatching(warning));
   expect(ctx.fake.alive.has(second)).toBeTrue();
-  expect(imp).toMatchObject({ state: 'running', pid: running.pid });
+  expect(imp).toMatchObject({ state: 'error', pid: running.pid, vmId: running.vmId });
 });
 
 test('it kills a VM only /proc shows after a start cut before its pid file', async () => {
@@ -458,7 +703,12 @@ test('it kills a VM only /proc shows after a start cut before its pid file', asy
 test('it kills a VM on the socket of an imp with no record', async () => {
   const ctx = await setupTest();
 
-  const pid = ctx.fake.spawnOrphan({ paths: buildImpPaths(ctx.dataDir, 'gone') });
+  const gone = buildImpPaths(ctx.dataDir, 'gone');
+
+  mkdirSync(gone.runDir, { recursive: true });
+  writeFileSync(gone.disk, 'disk');
+
+  const pid = ctx.fake.spawnOrphan({ paths: gone });
 
   await ctx.restartImpd();
 
@@ -657,8 +907,13 @@ test('it does not kill a VM forged from another jail on the socket of an imp wit
 
   invariant(typeof attacker?.jailUid === 'number');
 
+  const gone = buildImpPaths(ctx.dataDir, 'gone');
+
+  mkdirSync(gone.runDir, { recursive: true });
+  writeFileSync(gone.disk, 'disk');
+
   const forged = ctx.fake.spawnOrphan({
-    paths: buildImpPaths(ctx.dataDir, 'gone'),
+    paths: gone,
     owner: { uid: attacker.jailUid, cgroup: `/imps/${evil.id}` },
   });
 
@@ -670,8 +925,13 @@ test('it does not kill a VM forged from another jail on the socket of an imp wit
 test('it kills a VM in the cgroup of an imp with no record', async () => {
   const ctx = await setupTest();
 
+  const gone = buildImpPaths(ctx.dataDir, 'gone');
+
+  mkdirSync(gone.runDir, { recursive: true });
+  writeFileSync(gone.disk, 'disk');
+
   const jailed = ctx.fake.spawnOrphan({
-    paths: buildImpPaths(ctx.dataDir, 'gone'),
+    paths: gone,
     owner: { uid: 900_123, cgroup: '/imps/gone' },
   });
 
@@ -783,4 +1043,97 @@ test('it keeps the imp running, and logs why, when the VM a cut sleep left pause
 
   expect(ctx.fake.readState(running.pid)).toBe('Paused');
   expect(imp).toMatchObject({ state: 'running', pid: running.pid });
+});
+
+test('it lists an imp whose lost VM will not stop as in error, with its handle, and lists the others', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.client.imps.create({ name: 'other' });
+
+  const paths = buildImpPaths(ctx.dataDir, created.id);
+
+  const running = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof running?.pid === 'number');
+
+  ctx.fake.alive.delete(running.pid);
+  ctx.fake.spawnOrphan({ paths });
+  ctx.fake.queue('stop', 'fail');
+
+  const listed = await ctx.client.imps.list();
+
+  expect(listed.map((imp) => ({ name: imp.name, state: imp.state }))).toIncludeSameMembers([
+    { name: 'dev', state: 'error' },
+    { name: 'other', state: 'running' },
+  ]);
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(imp).toMatchObject({ vmId: running.vmId });
+});
+
+test('it keeps a paused VM paused, and the imp in error with its group, when a second VM on its socket will not die', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const paths = buildImpPaths(ctx.dataDir, created.id);
+  const sleeping = ctx.fake.hold('sleep');
+
+  void ctx.client.imps.sleep({ name: 'dev' });
+
+  await sleeping.reached;
+
+  const running = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof running?.pid === 'number');
+
+  ctx.fake.spawnOrphan({ paths, state: 'Paused' });
+  ctx.fake.queue('stop', 'fail');
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({ guest: ctx.fake.readState(running.pid), imp }).toMatchObject({
+    guest: 'Paused',
+    imp: { state: 'error', pid: running.pid, vmId: readGroupRecord(paths)?.vmId },
+  });
+});
+
+test('it keeps a paused VM paused, and the imp in error with its group, when a second VM on its socket answers Running and will not die', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const paths = buildImpPaths(ctx.dataDir, created.id);
+  const sleeping = ctx.fake.hold('sleep');
+
+  void ctx.client.imps.sleep({ name: 'dev' });
+
+  await sleeping.reached;
+
+  const running = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof running?.pid === 'number');
+
+  ctx.fake.spawnOrphan({ paths, state: 'Running' });
+  ctx.fake.queue('stop', 'fail');
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({ guest: ctx.fake.readState(running.pid), imp }).toMatchObject({
+    guest: 'Paused',
+    imp: { state: 'error', pid: running.pid, vmId: readGroupRecord(paths)?.vmId },
+  });
 });

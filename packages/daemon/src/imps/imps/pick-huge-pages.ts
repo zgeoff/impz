@@ -1,4 +1,4 @@
-import type { HugePages } from '../../vm/vmm/firecracker-client';
+import type { HugePages } from '../../vm/runtime';
 import type { ImpsConfig } from '../imps-config';
 
 interface PageShape {

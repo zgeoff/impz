@@ -1,20 +1,24 @@
 import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { buildAgentOutdatedError } from '@impz/daemon/host/vm/agent-client/build-agent-outdated-error';
-import { buildFirecrackerHandle, buildVmId } from '@impz/daemon/host/vm/imps-contract/vm-handle';
-import { readLoadingMeta } from '@impz/daemon/host/vm/sleep/snapshot-meta';
-import type { FirecrackerPaths, ImpPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
-import type { JailUser } from '@impz/daemon/host/vm/vmm/create-jails';
-import { TemplateRestoreError } from '@impz/daemon/host/vm/vmm/create-template-vm';
+import type { JailUser } from '@impz/daemon/host/vm/backends/firecracker/create-jails';
+import { TemplateRestoreError } from '@impz/daemon/host/vm/backends/firecracker/create-template-vm';
 import type {
   TemplateBuildPlan,
   TemplateRestorePlan,
-} from '@impz/daemon/host/vm/vmm/create-template-vm';
-import type { InstanceState } from '@impz/daemon/host/vm/vmm/firecracker-client';
-import { readGroupRecord, writeGroupRecord } from '@impz/daemon/host/vm/vmm/group-record';
-import { isImpVm } from '@impz/daemon/host/vm/vmm/start-firecracker';
-import type { VmOwner } from '@impz/daemon/host/vm/vmm/start-firecracker';
-import type { UffdStats } from '@impz/daemon/host/vm/vmm/start-uffd-handler';
-import type { VmRunner } from '@impz/daemon/host/vm/vmm/vm-runner';
+} from '@impz/daemon/host/vm/backends/firecracker/create-template-vm';
+import type { InstanceState } from '@impz/daemon/host/vm/backends/firecracker/firecracker-client';
+import {
+  readGroupRecord,
+  writeGroupRecord,
+} from '@impz/daemon/host/vm/backends/firecracker/group-record';
+import { isImpVm } from '@impz/daemon/host/vm/backends/firecracker/start-firecracker';
+import type { VmOwner } from '@impz/daemon/host/vm/backends/firecracker/start-firecracker';
+import type { UffdStats } from '@impz/daemon/host/vm/backends/firecracker/start-uffd-handler';
+import type { VmRunner } from '@impz/daemon/host/vm/backends/firecracker/vm-runner';
+import { buildFirecrackerHandle, buildVmId } from '@impz/daemon/host/vm/imps-contract/vm-handle';
+import { VmSurvivedError } from '@impz/daemon/host/vm/imps-contract/vm-survived-error';
+import { readLoadingMeta } from '@impz/daemon/host/vm/sleep/snapshot-meta';
+import type { FirecrackerPaths, ImpPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 
 export const STUB_AGENT_VERSION = '0.1.0';
 const IMPD_OWNER: VmOwner = { uid: process.getuid?.() ?? 0, cgroup: null };
@@ -32,7 +36,10 @@ export type VmStep =
   | 'template'
   | 'restore'
   | 'parkedAgent'
-  | 'claim';
+  | 'claim'
+
+  // a failed wake whose VM then survives its kill, when it fails
+  | 'wakeKill';
 
 export type VmOutcome = 'ok' | 'fail' | 'die' | 'hang';
 
@@ -91,6 +98,7 @@ export function buildStubVmm() {
   const wakePlans: Parameters<VmRunner['wakeVm']>[0][] = [];
   const buildPlans: TemplateBuildPlan[] = [];
   const handlerWatches: { pid: number; impId: string }[] = [];
+  const removedJails: string[] = [];
   const wakeJails: { jail: JailUser | null; files: string[] }[] = [];
 
   const usedSnapshots = new Set<string>();
@@ -316,7 +324,20 @@ export function buildStubVmm() {
           }
 
           try {
-            const vm = await startFakeVm('wake', plan.paths);
+            const vm = await startFakeVm('wake', plan.paths).catch(async (error: unknown) => {
+              if ((await chooseOutcome('wakeKill')) === 'ok') {
+                throw error;
+              }
+
+              const survivor = startPid();
+              const survivorId = buildVmId();
+
+              pidFiles.set(plan.paths.pidFile, survivor);
+
+              writeStubVmId(plan.paths, survivor, survivorId);
+              setVm(survivor, plan.paths, 'Running');
+              throw new VmSurvivedError(survivor, undefined, survivorId);
+            });
 
             wakes.push(vm.pid);
 
@@ -365,7 +386,12 @@ export function buildStubVmm() {
           return {};
         }),
       releaseVm: () => runInGeneration(() => Promise.resolve()),
-      removeJail: () => runInGeneration(() => Promise.resolve()),
+      removeJail: (paths) =>
+        runInGeneration(() => {
+          removedJails.push(paths.impId);
+
+          return Promise.resolve();
+        }),
       removeOrphanJails: (impIds) =>
         runInGeneration(() => {
           sweeps.push('jails');
@@ -390,6 +416,9 @@ export function buildStubVmm() {
           stops.push({ pid, graceful });
         }),
       probeVmAlive: (pid) => withGeneration(() => alive.has(pid)),
+
+      // the stub's group records hold 0, which every live stub process shows
+      readVmStartTicks: (pid) => withGeneration(() => (alive.has(pid) ? 0 : null)),
 
       growDrive: (paths, diskBytes) =>
         runInGeneration(async () => {
@@ -576,6 +605,7 @@ export function buildStubVmm() {
     handlerWatches,
     restorePlans,
     wakeJails,
+    removedJails,
     sweeps,
     orphanJails,
 
@@ -652,6 +682,9 @@ export function buildStubVmm() {
         readonly state?: InstanceState;
         readonly pidFile?: boolean;
         readonly owner?: VmOwner;
+
+        // writes the group record that a VM impd started has
+        readonly vmId?: string;
       } | null = null,
     ): number => {
       const pid = startPid();
@@ -663,6 +696,10 @@ export function buildStubVmm() {
 
         if (orphan.pidFile ?? true) {
           pidFiles.set(orphan.paths.pidFile, pid);
+        }
+
+        if (orphan.vmId !== undefined) {
+          writeStubVmId(orphan.paths, pid, orphan.vmId);
         }
       }
 

@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import type { GuestArch } from '@impz/api';
+import type { HugePages } from '../backends/firecracker/firecracker-client';
+import { VM_DEVICES, pickBaseBootArgs } from '../backends/firecracker/setup-vm';
 import type { HostIdentity } from '../sleep/vm-identity';
-import type { HugePages } from '../vmm/firecracker-client';
-import { VM_DEVICES, pickBaseBootArgs } from '../vmm/setup-vm';
 
 export function buildTemplateBootArgs(arch: GuestArch): string {
   return [...pickBaseBootArgs(arch), 'imp.template=1'].join(' ');

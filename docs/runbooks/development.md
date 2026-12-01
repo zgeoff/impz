@@ -245,12 +245,12 @@ as CI does.
 
 `dev.sh down` keeps the image, so the next `up` starts at once. Once a worktree is gone, its image
 stays behind. `scripts/dev/dev.sh prune` removes the images whose checkout directory is gone and
-that no container uses, and the untagged images that rebuilds leave. It finds them by two labels:
-the checkout's path (`imp.worktree`) and the machine's `/etc/machine-id` (`imp.machine`), because
-Docker Desktop shares one daemon across WSL distros and devcontainers. Without a machine id, a build
-gets no `imp.machine` label, so prune never removes it, and prune itself stops with an error. For
-each checkout that is gone, prune removes only that checkout's own tag, keeps every live checkout's
-image, and never touches an image without the labels.
+that no container uses, and the untagged images that rebuilds leave, which keep the labels. It finds
+them by two labels: the checkout's path (`imp.worktree`) and the machine's `/etc/machine-id`
+(`imp.machine`), because Docker Desktop shares one daemon across WSL distros and devcontainers.
+Without a machine id, a build gets no `imp.machine` label, so prune never removes it, and prune
+itself stops with an error. For each checkout that is gone, prune removes only that checkout's own
+tag, keeps every live checkout's image, and never touches an image without the labels.
 
 An image built under an `IMP_HOST_IMAGE` override keeps that tag, and an image that `dev.sh` did not
 build, such as CI's `imp-host:dev`, carries no labels, so prune leaves both. Remove such an image by
@@ -281,11 +281,11 @@ same check before you push with `bun x buf breaking --against '.git#branch=main'
 After you change the page handler's stats file layout, `host/uffd-handler/stats-layout.json`, run
 `bun run gen:uffd-stats`. It writes the handler's field numbers to
 `host/uffd-handler/stats_layout.go` and impd's byte offsets to
-`packages/daemon/src/vm/vmm/uffd-stats-layout.ts`, and `bun test` fails while either committed file
-differs. Then rewrite `host/uffd-handler/testdata/stats.golden`, which no command writes. It holds
-the bytes that `TestHandlerStatsWriteTheLayoutImpdReads` writes, and the Go tests and impd's tests
-both compare against it. Make the bytes from that test's counts with the new layout, for example
-with `xxd -r -p`, then run both tests. Expect: both pass.
+`packages/daemon/src/vm/backends/firecracker/uffd-stats-layout.ts`, and `bun test` fails while
+either committed file differs. Then rewrite `host/uffd-handler/testdata/stats.golden`, which no
+command writes. It holds the bytes that `TestHandlerStatsWriteTheLayoutImpdReads` writes, and the Go
+tests and impd's tests both compare against it. Make the bytes from that test's counts with the new
+layout, for example with `xxd -r -p`, then run both tests. Expect: both pass.
 
 The property tests use fast-check. On a failure it prints the seed and the path of the shrunk case.
 Pass both to `fc.assert` as `{ seed, path, endOnFailure: true }` to replay the case.

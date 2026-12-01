@@ -28,10 +28,10 @@ import { createStubCloudflareApi } from '../test-utils/network/create-stub-cloud
 import { tryExecSocket, tryTunnelSocket } from '../test-utils/surface/try-exec-socket';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfsStorage } from '../test-utils/vm/build-stub-zfs-storage';
+import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import type { HostResources } from '../vm/host/host-resources';
 import { buildImagePaths } from '../vm/storage/build-imp-paths';
 import type { StorageBackend } from '../vm/storage/storage-backend';
-import type { CpuCgroups } from '../vm/vmm/cpu-cgroups';
 
 interface SetupOptions {
   readonly cgroups: CpuCgroups;

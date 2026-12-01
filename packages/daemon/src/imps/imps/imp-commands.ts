@@ -19,10 +19,11 @@ import {
 } from '../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { isRamBudgetError } from '../../vm/imps-contract/ram-budget-error';
+import { resolveMaxMemoryMib } from '../../vm/runtime';
 import { buildImagePaths } from '../../vm/storage/build-imp-paths';
-import { resolveMaxMemoryMib } from '../../vm/vmm/resolve-max-memory-mib';
 import { checkLiveness } from './check-liveness';
 import { createImpRecord } from './create-imp-record';
+import { findImpHandle } from './find-imp-handle';
 import { MIB, buildDiskTooSmallError, growDiskFile, readFileBytes } from './grow-disk-file';
 import type { ImpContext, ImpGuest, ImpHost, ImpVms } from './imp-context';
 import type { ImpLeases } from './imp-leases';
@@ -124,17 +125,18 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
   const leases = parts.leases;
 
   const removeLockedImp = async (imp: LockedImp): Promise<void> => {
-    const paths = context.findPaths(imp.id);
-
     await context.memoryWarm?.stop(imp.id, 'destroyed');
 
-    if (imp.pid !== null) {
-      await context.vms.stopVm(imp.pid, paths, false);
+    const handle = findImpHandle(imp);
+
+    if (handle !== null) {
+      await context.vms.stopVm(handle, { isGraceful: false });
     }
 
-    // A jail mount would keep a ZFS disk busy, so the jail goes before the disk.
+    // A jail mount would keep a ZFS disk busy, so the jail goes before the disk, whether or not the
+    // row held a VM: an earlier removal may have failed.
+    await context.vms.removeJail(imp.id);
     await context.cgroups.remove(imp.id);
-    await context.vms.removeJail(paths);
     await context.taps.removeTap(context.findAddress(imp.slot).tap);
     await context.egress.releaseSlot(imp.slot);
 

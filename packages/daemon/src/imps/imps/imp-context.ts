@@ -13,8 +13,12 @@ import type { StartTimer } from '../../platform/process/start-timer';
 import type { openTapStream } from '../../vm/agent-client/exec-stream';
 import type { HostResources } from '../../vm/host/host-resources';
 import type { RamAdmission } from '../../vm/imps-contract/ram-admission';
+import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { createPluggedSizes } from '../../vm/memory/plugged-sizes';
 import type { PluggedSizes } from '../../vm/memory/plugged-sizes';
+import { createMemoryWarm } from '../../vm/runtime';
+import type { CpuCgroups, JailUser, MemoryWarm } from '../../vm/runtime';
+import type { VmRuntime } from '../../vm/runtime/vm-runtime';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
@@ -26,11 +30,6 @@ import type { StorageGate } from '../../vm/storage/storage-gate';
 import { createBootTemplates } from '../../vm/templates/boot-templates';
 import type { BootTemplates } from '../../vm/templates/boot-templates';
 import { createMemoryLock } from '../../vm/templates/create-memory-lock';
-import type { CpuCgroups } from '../../vm/vmm/cpu-cgroups';
-import type { JailUser } from '../../vm/vmm/create-jails';
-import { createMemoryWarm } from '../../vm/vmm/create-memory-warm';
-import type { MemoryWarm } from '../../vm/vmm/create-memory-warm';
-import type { VmRunner } from '../../vm/vmm/vm-runner';
 import type { BrokerExecEnv } from '../exec/broker-exec-env';
 import type { ImpsConfig } from '../imps-config';
 import { buildActivityTracker } from './activity-tracker';
@@ -70,7 +69,7 @@ export interface ImpServiceDeps {
   readonly config: ImpsConfig;
   readonly db: ImpDatabase;
   readonly taps: TapDevices;
-  readonly vms: VmRunner;
+  readonly vms: VmRuntime;
   readonly storage: StorageBackend;
 
   readonly admission: RamAdmission;
@@ -141,12 +140,16 @@ export interface ImpClock {
 
 export interface ImpVms {
   readonly taps: TapDevices;
-  readonly vms: VmRunner;
+  readonly vms: VmRuntime;
   readonly storage: StorageBackend;
   readonly cgroups: CpuCgroups;
 
   readonly templates: BootTemplates | null;
   readonly findPaths: (impId: string) => ImpPaths;
+
+  // the VMs that the startup adoption found, by imp ID: a row that an older impd wrote has no VM ID
+  // until the adoption ends, so its liveness reads the handle here
+  readonly adoptedHandles: Map<string, VmHandle>;
   readonly findAddress: (slot: number) => SlotAddress;
 
   readonly findJailUser: (imp: Readonly<ImpRecord>) => JailUser | null;
@@ -229,6 +232,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     cgroups,
     templates:
       deps.templates === undefined ? createDefaultTemplates(deps, cgroups) : deps.templates,
+    adoptedHandles: new Map(),
     findPaths: (impId) => deps.storage.resolveImpPaths(impId),
     findAddress: (slot) => deriveSlotAddress(slot, slotPlan),
     findJailUser: (imp) =>
@@ -302,7 +306,7 @@ function createDefaultTemplates(
   deps: Readonly<ImpServiceDeps>,
   cgroups: CpuCgroups,
 ): BootTemplates | null {
-  if (!deps.config.bootTemplates) {
+  if (!deps.config.bootTemplates || deps.vms.templates === null) {
     return null;
   }
 
@@ -314,7 +318,7 @@ function createDefaultTemplates(
     minGuestUptimeMs: deps.config.sleepMinGuestUptimeMs,
     bootReservePercent: deps.config.bootReservePercent,
     ramBudgetMib: deps.config.ramBudgetMib,
-    buildVm: deps.vms.createTemplateVm,
+    buildVm: deps.vms.templates.create,
     lockMemory: createMemoryLock,
     taps: deps.taps,
     jail:

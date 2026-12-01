@@ -7,19 +7,22 @@ import { buildStoppingError } from '../../platform/errors/build-not-found-error'
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildUffdDeviceError } from '../../vm/imps-contract/build-uffd-device-error';
 import { isOrdinaryBudgetError } from '../../vm/imps-contract/ram-budget-error';
+import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
+import type { HugePages } from '../../vm/runtime';
+import { NoJailCgroupError } from '../../vm/runtime/no-jail-cgroup-error';
+import type { RunningVm } from '../../vm/runtime/vm-runtime';
 import {
   readColdBootReason,
   readSnapshotMeta,
   removeSnapshot,
   removeSnapshotMeta,
+  resetSnapshotLoading,
   setSnapshotLoading,
 } from '../../vm/sleep/snapshot-meta';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import type { VmIdentity } from '../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
-import type { ImpCgroup } from '../../vm/vmm/cpu-cgroups';
-import type { HugePages } from '../../vm/vmm/firecracker-client';
-import type { StartedVm } from '../../vm/vmm/vm-runner';
+import { buildPlacement } from './build-placement';
 import { checkMergeFlag } from './check-merge-flag';
 import { formatPageHandler } from './format-page-handler';
 import { formatTimings } from './format-timings';
@@ -39,7 +42,6 @@ interface WakeDeps {
   readonly isStopping: () => boolean;
   readonly updateState: (imp: LockedImp, change: Readonly<ImpStateChange>) => Promise<LockedImp>;
   readonly writeIdentity: (imp: LockedImp, paths: ImpPaths, identity: VmIdentity) => void;
-  readonly setupVmCgroup: (imp: LockedImp) => ImpCgroup | null;
   readonly startColdImpVm: (
     imp: LockedImp,
     cause: Extract<ColdBootCause, 'wake_fallback'>,
@@ -51,7 +53,6 @@ interface WakeDeps {
 export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<LockedImp> {
   const context = deps.context;
   const updateState = deps.updateState;
-  const setupVmCgroup = deps.setupVmCgroup;
   const startColdImpVm = deps.startColdImpVm;
   const growGuestDisk = deps.growGuestDisk;
 
@@ -88,7 +89,8 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
       throw buildUffdDeviceError();
     }
 
-    const cgroup = setupVmCgroup(imp);
+    // a wake that cannot have its cgroup is refused before admission can sleep other imps for it
+    context.vms.setupCgroup(buildPlacement(imp));
 
     try {
       await context.admission.admit({
@@ -123,9 +125,29 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
 
     setSnapshotLoading(paths);
 
-    const woken = await loadSnapshot(imp, paths, cgroup, {
+    const woken = await loadSnapshot(imp, {
       systemDrivePath: meta.systemDrivePath,
       hugePages,
+    }).catch(async (error: unknown) => {
+      context.admission.release(imp.id);
+
+      // a VM that will not die may hold the disk, so the imp goes to error with its snapshot, and
+      // its row names the survivor
+      if (error instanceof VmSurvivedError) {
+        await updateState(imp, {
+          reason: 'failed',
+          state: 'error',
+          pid: error.pid,
+          vmId: error.vmId,
+          error: `could not stop: ${error.message.split('\n')[0] ?? ''}`,
+        });
+
+        throw error;
+      }
+
+      // a wake that cannot start stays asleep with its snapshot
+      resetSnapshotLoading(paths);
+      throw error;
     });
 
     if (woken instanceof Error) {
@@ -135,7 +157,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     // The snapshot reopens the drive the VM booted from, so its agent answers
     // with the version it had then, and any other version is another VM.
     if (meta.agentVersion !== undefined && woken.agentVersion !== meta.agentVersion) {
-      await stopWrongVm(imp, paths, woken);
+      await stopWrongVm(imp, woken);
 
       const wrong = new Error(
         `the agent answered as ${woken.agentVersion}, not ${meta.agentVersion}`,
@@ -226,8 +248,6 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
 
   const loadSnapshot = async (
     imp: LockedImp,
-    paths: ImpPaths,
-    cgroup: ImpCgroup | null,
     snapshot: Readonly<{ systemDrivePath: string; hugePages: HugePages | null }>,
   ) => {
     const hasOomKill = startOomWatch(context.host.cgroups, imp.id);
@@ -238,14 +258,15 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
       await context.taps.setupTap(context.findAddress(imp.slot), context.findJailUser(imp));
 
       return await context.vms.wakeVm({
-        firecrackerBin: context.config.firecrackerBin,
-        paths,
-        cgroup,
-        jail: context.findJailUser(imp),
+        ...buildPlacement(imp),
         readOnlyFiles: [snapshot.systemDrivePath],
         ...(snapshot.hugePages !== null && { hugePages: snapshot.hugePages }),
       });
     } catch (error) {
+      if (error instanceof NoJailCgroupError || error instanceof VmSurvivedError) {
+        throw error;
+      }
+
       const failure = error instanceof Error ? error : new Error(getErrorMessage(error));
 
       return hasOomKill()
@@ -256,9 +277,9 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
 
   // A VM that will not stop still has the disk open, and a cold boot now would
   // put two VMs on one disk.
-  const stopWrongVm = async (imp: LockedImp, paths: ImpPaths, vm: StartedVm): Promise<void> => {
+  const stopWrongVm = async (imp: LockedImp, vm: RunningVm): Promise<void> => {
     try {
-      await context.vms.stopVm(vm.pid, paths, false);
+      await context.vms.stopVm(vm.handle, { isGraceful: false });
     } catch (error) {
       const message = getErrorMessage(error);
 
@@ -268,8 +289,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
 
       context.admission.release(imp.id);
 
-      removeSnapshot(paths);
-
+      // the snapshot stays: the guest ran, and the stop that clears the error removes it
       await updateState(imp, {
         reason: 'failed',
         state: 'error',

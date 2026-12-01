@@ -1,0 +1,97 @@
+import { expect, onTestFinished, test } from 'bun:test';
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { readImportZoneFailures } from './read-import-zone-failures';
+
+// a checkout that holds the repo's lint config, one file in the backend, and the files a test adds
+function setupTest() {
+  const repoRoot = join(import.meta.dir, '../../..');
+  const checkout = mkdtempSync(join(tmpdir(), 'imp-import-zones-'));
+
+  onTestFinished(() => {
+    rmSync(checkout, { recursive: true, force: true });
+  });
+
+  copyFileSync(join(repoRoot, '.oxlintrc.json'), join(checkout, '.oxlintrc.json'));
+  symlinkSync(join(repoRoot, 'node_modules'), join(checkout, 'node_modules'));
+
+  const writeSource = (path: string, text: string): void => {
+    mkdirSync(dirname(join(checkout, path)), { recursive: true });
+    writeFileSync(join(checkout, path), text);
+  };
+
+  writeSource(
+    'packages/daemon/src/vm/backends/firecracker/vm-runner.ts',
+    'export const vmRunner = 1;\n',
+  );
+
+  return { writeSource, readFailures: () => readImportZoneFailures(checkout, repoRoot) };
+}
+
+test('it fails an import of the firecracker backend from imps, and names VmRuntime', async () => {
+  const ctx = setupTest();
+
+  ctx.writeSource(
+    'packages/daemon/src/imps/imps/probeRunner.ts',
+    "import { vmRunner } from '../../vm/backends/firecracker/vm-runner';\n\nexport const probeRunner = vmRunner;\n",
+  );
+
+  const failures = await ctx.readFailures();
+
+  expect(failures).toStrictEqual([
+    expect.stringMatching(
+      /^packages\/daemon\/src\/imps\/imps\/probeRunner\.ts: daemon-vm-backends-sealed: .*run a VM through VmRuntime/v,
+    ),
+  ]);
+});
+
+test('it fails an import of the firecracker backend from the surface layer', async () => {
+  const ctx = setupTest();
+
+  ctx.writeSource(
+    'packages/daemon/src/surface/probeRunner.ts',
+    "import { vmRunner } from '../vm/backends/firecracker/vm-runner';\n\nexport const probeRunner = vmRunner;\n",
+  );
+
+  const failures = await ctx.readFailures();
+
+  expect(failures).toStrictEqual([
+    expect.stringMatching(
+      /^packages\/daemon\/src\/surface\/probeRunner\.ts: daemon-vm-backends-sealed/v,
+    ),
+  ]);
+});
+
+test('it fails an import of the firecracker backend from a top-level daemon file other than main', async () => {
+  const ctx = setupTest();
+
+  ctx.writeSource(
+    'packages/daemon/src/probeConfig.ts',
+    "import { vmRunner } from './vm/backends/firecracker/vm-runner';\n\nexport const probeConfig = vmRunner;\n",
+  );
+
+  const failures = await ctx.readFailures();
+
+  expect(failures).toStrictEqual([
+    expect.stringMatching(/^packages\/daemon\/src\/probeConfig\.ts: daemon-vm-backends-sealed/v),
+  ]);
+});
+
+test('it lets the composition root and the vm runtime import the firecracker backend', async () => {
+  const ctx = setupTest();
+
+  ctx.writeSource(
+    'packages/daemon/src/impd/probeRunner.ts',
+    "import { vmRunner } from '../vm/backends/firecracker/vm-runner';\n\nexport const probeRunner = vmRunner;\n",
+  );
+
+  ctx.writeSource(
+    'packages/daemon/src/vm/runtime/probeRunner.ts',
+    "import { vmRunner } from '../backends/firecracker/vm-runner';\n\nexport const probeRunner = vmRunner;\n",
+  );
+
+  const failures = await ctx.readFailures();
+
+  expect(failures).toStrictEqual([]);
+});

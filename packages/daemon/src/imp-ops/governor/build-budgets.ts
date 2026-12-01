@@ -1,4 +1,4 @@
-import type { HugePagePool } from '../../vm/vmm/read-huge-page-pool';
+import type { HugePagePool } from '../../vm/host/host-resources';
 
 export interface Budgets {
   readonly ramMib: number;

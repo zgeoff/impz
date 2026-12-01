@@ -113,6 +113,19 @@ test('it throws from each seal once told to refuse them, after noting it', () =>
   expect(stub.notes).toStrictEqual(['seal']);
 });
 
+test('it rejects each release once told to refuse them, after noting it', () => {
+  const stub = buildStubJails();
+
+  stub.refuseRelease(new Error('uid 900000 still runs processes'));
+
+  expect(stub.jails.release('i1')).rejects.toThrowWithMessage(
+    Error,
+    'uid 900000 still runs processes',
+  );
+
+  expect(stub.notes).toStrictEqual(['release i1']);
+});
+
 test('it notes each release, sweep and remove in order, and hands each note on', async () => {
   const handed: string[] = [];
 

@@ -5,11 +5,18 @@ import { join } from 'node:path';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import { readImpByName } from '../../platform/db/list-imps';
+import { createImp, readImpByName } from '../../platform/db/list-imps';
 import { updateImpState } from '../../platform/db/update-imp-state';
+import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
+import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
 import { writeTestSnapshot } from '../../test-utils/vm/write-test-snapshot';
+import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
+import type { VmRuntime } from '../../vm/runtime/vm-runtime';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
+import { checkLiveness } from './check-liveness';
+import { createImpContext } from './imp-context';
+import { NO_KERNEL_OOPS } from './kernel-oops-watch';
 
 async function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();
@@ -36,7 +43,53 @@ async function setupTest(options: TestImpdOptions = {}) {
     ...options,
   });
 
-  return Object.assign(harness, { taintPath, bootIdPath, kmsgPath, procRoot });
+  const createContext = (stopVm: VmRuntime['stopVm']) => {
+    const runtime: VmRuntime = {
+      traits: {
+        vmm: 'firecracker',
+        hasDiffMemory: true,
+        hasHugePages: true,
+        hasJail: true,
+        isRestoreStrict: false,
+      },
+      bootVm: () => Promise.reject(new Error('no boot')),
+      setupCgroup: () => {},
+      removeJail: () => Promise.resolve(),
+      wakeVm: () => Promise.reject(new Error('no wake')),
+      sleepVm: () => Promise.reject(new Error('no sleep')),
+      stopVm,
+      adoptVms: () => Promise.resolve([]),
+      probeVm: () => Promise.resolve(false),
+      probeAgent: () => Promise.resolve(false),
+      readGuestUptimeMs: () => Promise.resolve(null),
+      growDisk: () => Promise.resolve(),
+      hotplug: null,
+      templates: null,
+    };
+
+    return createImpContext({
+      config: harness.config,
+      db: harness.db,
+      taps: { setupTap: () => Promise.resolve(), removeTap: () => Promise.resolve() },
+      admission: { admit: () => Promise.resolve(), release: () => {} },
+      vms: runtime,
+      storage: harness.storage,
+      identity: harness.readIdentity(),
+      storageGate: harness.storageGate,
+      cgroups: buildStubCpuCgroups().cgroups,
+      host: buildStubHostResources(),
+      probeUffdDevice: () => false,
+      probeTransparentHugePages: () => true,
+      growFilesystem: () => Promise.resolve(false),
+      sleep: () => Promise.resolve(),
+      sleepTiming: { now: () => 0, sleep: () => Promise.resolve() },
+      kernelOops: NO_KERNEL_OOPS,
+      readNetBytes: () => null,
+      runCommand: () => Promise.resolve({ exitCode: 127, stdout: '', stderr: 'no command here' }),
+    });
+  };
+
+  return Object.assign(harness, { taintPath, bootIdPath, kmsgPath, procRoot, createContext });
 }
 
 test('it finds a VM that died after its sleep wrote the snapshot asleep, not stopped', async () => {
@@ -901,4 +954,53 @@ test('it logs at start that held imps stay held when it cannot read the taint fl
   expect(ctx.logs).toContain(
     'WARNING impd.imps cannot read the kernel taint flag; imps a kernel oops held stay held',
   );
+});
+
+test('it stops the group of a VM that the runtime reports gone, and marks its imp stopped', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const stops: unknown[] = [];
+
+  const context = ctx.createContext((handle, options) => {
+    stops.push({ handle, options });
+
+    return Promise.resolve();
+  });
+
+  const created = await createImp(ctx.db, buildMockNewImp({ name: 'gone', imageId: image.id }));
+
+  const running = await updateImpState(ctx.db, created.id, {
+    reason: 'booted',
+    state: 'running',
+    pid: 4242,
+    vmId: 'v_gone',
+  });
+
+  const repaired = await checkLiveness(context, running, true);
+
+  expect({ state: repaired.state, stops }).toStrictEqual({
+    state: 'stopped',
+    stops: [{ handle: { vmm: 'firecracker', vmId: 'v_gone' }, options: { isGraceful: false } }],
+  });
+});
+
+test('it sends an imp to error, keeping its handle, when a stray outlives the VM the row names', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const context = ctx.createContext(() => Promise.reject(new VmSurvivedError(4343)));
+
+  const created = await createImp(ctx.db, buildMockNewImp({ name: 'gone', imageId: image.id }));
+
+  const running = await updateImpState(ctx.db, created.id, {
+    reason: 'booted',
+    state: 'running',
+    pid: 4242,
+    vmId: 'v_gone',
+  });
+
+  const held = await checkLiveness(context, running, true);
+
+  expect(held).toMatchObject({ state: 'error', pid: 4242, vmId: 'v_gone' });
 });

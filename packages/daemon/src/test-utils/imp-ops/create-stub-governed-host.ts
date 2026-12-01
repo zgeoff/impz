@@ -3,9 +3,9 @@ import type { RamGovernor, RamGovernorDeps } from '../../imp-ops/governor/ram-go
 import { makeLockFreeSleep } from '../../imps/imps/lock-free-sleep';
 import type { SleepOutcome } from '../../imps/imps/lock-free-sleep';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
+import type { HugePagePool } from '../../vm/backends/firecracker/read-huge-page-pool';
+import type { VmRam } from '../../vm/backends/firecracker/read-vm-memory';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
-import type { HugePagePool } from '../../vm/vmm/read-huge-page-pool';
-import type { VmRam } from '../../vm/vmm/read-vm-memory';
 import { buildStubHostResources } from '../vm/build-stub-host-resources';
 
 interface HostImp {

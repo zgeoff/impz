@@ -8,7 +8,9 @@ import { toSeenSessions } from '../../vm/agent-client/seen-session';
 import type { SeenSession } from '../../vm/agent-client/seen-session';
 import { sendActivity } from '../../vm/agent-client/send-agent-request';
 import { sendServicesList } from '../../vm/agent-client/send-services-list';
+import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { shrinkGuest } from '../../vm/memory/shrink-guest';
+import { dropTouchedBlocks, keepTouchedBlocks } from '../../vm/runtime';
 import {
   buildSnapshotIdentity,
   removeSnapshot,
@@ -19,7 +21,7 @@ import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import type { VmIdentity } from '../../vm/sleep/vm-identity';
 import { waitForGuestAge } from '../../vm/sleep/wait-for-guest-age';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
-import { dropTouchedBlocks, keepTouchedBlocks } from '../../vm/vmm/keep-touched-blocks';
+import { buildPlacement } from './build-placement';
 import { findImpHandle } from './find-imp-handle';
 import { formatTimings } from './format-timings';
 import type { ImpContext } from './imp-context';
@@ -49,7 +51,7 @@ interface SleepDeps {
 interface SleepWithRoomOptions {
   readonly imp: LockedImp;
   readonly paths: ImpPaths;
-  readonly pid: number;
+  readonly handle: VmHandle;
   readonly reason: string;
   readonly waitedMs: number;
   readonly requestedAt: number;
@@ -71,13 +73,15 @@ export function makeSleepImpVm(
     return seen.map((session) => setDetached(session));
   };
 
-  const shrinkForSleep = async (imp: LockedImp, paths: ImpPaths): Promise<number | null> => {
-    if (imp.maxMemoryMib <= imp.memoryMib) {
+  const shrinkForSleep = async (imp: LockedImp, handle: VmHandle): Promise<number | null> => {
+    const hotplug = context.vms.hotplug;
+
+    if (imp.maxMemoryMib <= imp.memoryMib || hotplug === null) {
       return null;
     }
 
     try {
-      const shrunk = await shrinkGuest(context.vms, paths, {
+      const shrunk = await shrinkGuest(hotplug, handle, {
         timeLimitMs: SLEEP_SHRINK_LIMIT_MS,
         now: context.now,
         sleep: context.sleep,
@@ -93,17 +97,19 @@ export function makeSleepImpVm(
         .with({ imp: imp.name })
         .warning('no shrink before the sleep: {error}', { error: getErrorMessage(error) });
 
-      return readPluggedMib(imp, paths);
+      return readPluggedMib(imp, handle);
     }
   };
 
-  const readPluggedMib = async (imp: LockedImp, paths: ImpPaths): Promise<number> => {
-    if (imp.maxMemoryMib <= imp.memoryMib) {
+  const readPluggedMib = async (imp: LockedImp, handle: VmHandle): Promise<number> => {
+    const hotplug = context.vms.hotplug;
+
+    if (imp.maxMemoryMib <= imp.memoryMib || hotplug === null) {
       return 0;
     }
 
     try {
-      const memory = await context.vms.readGuestMemory(paths);
+      const memory = await hotplug.readGuestMemory(handle);
 
       return Math.max(memory.pluggedMib, memory.requestedMib);
     } catch {
@@ -132,11 +138,11 @@ export function makeSleepImpVm(
   const sleepWithRoom = async (options: SleepWithRoomOptions): Promise<LockedImp> => {
     const imp = options.imp;
     const paths = options.paths;
-    const pid = options.pid;
+    const handle = options.handle;
     const reason = options.reason;
     const waitedMs = options.waitedMs;
 
-    const pluggedMib = await shrinkForSleep(imp, paths);
+    const pluggedMib = await shrinkForSleep(imp, handle);
     const sleepRamMib = await readSleepRamMib(imp);
 
     const ramMib = sleepRamMib ?? 0;
@@ -160,10 +166,8 @@ export function makeSleepImpVm(
     const hasOomKill = startOomWatch(context.host.cgroups, imp.id);
 
     try {
-      const cgroup = context.cgroups.setup(imp.id, imp.cpu, imp.memoryMib);
-
       const timings = await deps.withSleepSlot(() =>
-        context.vms.sleepVm(pid, paths, cgroup, paths),
+        context.vms.sleepVm(handle, { ...buildPlacement(imp), target: paths }),
       );
 
       keepTouchedBlocks(paths);
@@ -215,7 +219,9 @@ export function makeSleepImpVm(
           },
         );
     } catch (error) {
-      if (context.vms.probeVmAlive(pid, paths)) {
+      const isAlive = await context.vms.probeVm(handle);
+
+      if (isAlive) {
         throw error;
       }
 
@@ -278,20 +284,20 @@ export function makeSleepImpVm(
 
     const requestedAt = context.sleepTiming.now();
     const paths = context.findPaths(imp.id);
-    const pid = imp.pid;
+    const handle = findImpHandle(imp);
 
-    if (pid === null) {
+    if (imp.pid === null || handle === null) {
       throw new Error(`${imp.name} is running without a firecracker pid`);
     }
 
     // The memory file is written in full before its holes are dug, so no wait
     // or pause starts unless the disk has room for all of it.
-    const memFileMib = imp.memoryMib + (await readPluggedMib(imp, paths));
+    const memFileMib = imp.memoryMib + (await readPluggedMib(imp, handle));
 
     const slept = await context.diskBudget.withRoom(memFileMib * 1024 * 1024, async () => {
       const waitedMs = youngGuest.wait
         ? await waitForGuestAge({
-            readUptimeMs: () => context.vms.readGuestUptimeMs(paths),
+            readUptimeMs: () => context.vms.readGuestUptimeMs(handle),
             minUptimeMs: context.config.sleepMinGuestUptimeMs,
             isWanted: youngGuest.isWanted,
             now: context.sleepTiming.now,
@@ -307,7 +313,7 @@ export function makeSleepImpVm(
         return imp;
       }
 
-      return sleepWithRoom({ imp, paths, pid, reason, waitedMs, requestedAt });
+      return sleepWithRoom({ imp, paths, handle, reason, waitedMs, requestedAt });
     });
 
     return slept;

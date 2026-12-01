@@ -3,9 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
+import { writeGroupRecord } from '../backends/firecracker/group-record';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import { buildImpPaths } from '../storage/build-imp-paths';
-import { writeGroupRecord } from '../vmm/group-record';
 import { createLinuxHostResources } from './create-linux-host-resources';
 
 function setupTest() {
