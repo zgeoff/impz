@@ -28,6 +28,7 @@ const STATE_RETRY_MS = 250;
 interface ImpRow {
   readonly name: string;
   readonly jailUid: number | null;
+  readonly legacyPid: number | null;
 }
 
 export interface VmRuntimeDeps {
@@ -41,7 +42,7 @@ export interface VmRuntimeDeps {
   readonly findAddress: (slot: number) => SlotAddress;
 
   // what the rows of the imps table add to a group record: the name that logs show in place of the
-  // ID, and the jail uid of a VM that an older impd started, whose record names none
+  // ID, and the jail uid and pid of a VM that an older impd started, whose record names neither
   readonly readImpRows: () => Promise<ReadonlyMap<string, ImpRow>>;
 }
 
@@ -248,7 +249,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       resume: () => resumeVm(label, primary, paths),
       hasStrays: strays.length > 0,
       hasLiveStrays,
-      isNamedByPidFile: filed === primary,
+      isNamedByLegacyRow: row?.legacyPid === primary,
       adoptCgroup: (placement) => {
         deps.cgroups.adopt(impId, primary, placement.cpu, placement.memoryMib);
       },

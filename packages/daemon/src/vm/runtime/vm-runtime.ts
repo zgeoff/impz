@@ -39,9 +39,8 @@ export interface AdoptedVm {
   // a stray of the imp's socket that the adoption could not stop is still running
   readonly hasLiveStrays: boolean;
 
-  // the VM is the one that the pid file in its run directory names, which is how a row that an
-  // older impd wrote with no VM ID names its VM
-  readonly isNamedByPidFile: boolean;
+  // the VM is the one that a row an older impd wrote, with a pid and no VM ID, names
+  readonly isNamedByLegacyRow: boolean;
 
   // places the VM in its imp's cgroup, for an imp whose row lets a guest run
   readonly adoptCgroup: (placement: Pick<VmPlacement, 'cpu' | 'memoryMib'>) => void;

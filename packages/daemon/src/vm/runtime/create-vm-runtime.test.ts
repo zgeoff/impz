@@ -258,7 +258,7 @@ test('#adoptVms returns the group of a VM whose imp row never committed', async 
         phase: 'running',
         hasStrays: false,
         hasLiveStrays: false,
-        isNamedByPidFile: false,
+        isNamedByLegacyRow: false,
         resume: expect.toBeFunction(),
         adoptCgroup: expect.toBeFunction(),
         wake: expect.toBeFunction(),
@@ -313,7 +313,7 @@ test('#adoptVms proves a VM that an older impd started by the jail uid of its ro
         return buildFirecrackerHandle('v_new');
       },
     }),
-    rows: new Map([['dev', { name: 'dev', jailUid: 900_001 }]]),
+    rows: new Map([['dev', { name: 'dev', jailUid: 900_001, legacyPid: null }]]),
   });
 
   mkdirSync(ctx.findPaths('dev').runDir, { recursive: true });
@@ -526,7 +526,7 @@ test('#adoptVms removes the jail of an imp that has no row, though its directory
         return Promise.resolve([]);
       },
     }),
-    rows: new Map([['kept', { name: 'kept', jailUid: null }]]),
+    rows: new Map([['kept', { name: 'kept', jailUid: null, legacyPid: null }]]),
   });
 
   mkdirSync(ctx.findPaths('kept').runDir, { recursive: true });

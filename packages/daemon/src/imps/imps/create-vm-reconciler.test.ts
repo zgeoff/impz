@@ -7,6 +7,7 @@ import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
 import { readImpEventsAfter } from '../../platform/db/read-imp-events-after';
+import { readLegacyVmPids } from '../../platform/db/read-legacy-vm-pids';
 import { runMigrations } from '../../platform/db/run-migrations';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
@@ -150,12 +151,10 @@ test('it writes the ID of a running imp that an older impd started into its row,
   const bootedPid = getStubPid(ctx.fake, booted);
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
-  const clearVmId = () =>
-    updateImpState(ctx.db, created.id, {
-      reason: 'repaired',
-      state: 'running',
-      vmId: null,
-    });
+  const clearVmId = async () => {
+    await seedPidReleaseImp(ctx.db, { id: created.id, pid: bootedPid });
+    await runMigrations(ctx.db);
+  };
 
   // an imp that an older impd booted has a pid in its row, and neither an ID nor a group record
   await clearVmId();
@@ -217,6 +216,56 @@ test('it adopts a running imp from a release with a pid column and no VM ID in t
   });
 });
 
+test('it adopts no VM for a row from a release with a pid column whose pid names another process', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+  const booted = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof booted?.vmId === 'string');
+
+  const bootedPid = getStubPid(ctx.fake, booted);
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+
+  await seedPidReleaseImp(ctx.db, { id: created.id, pid: bootedPid + 4242 });
+
+  rmSync(paths.groupFile);
+
+  await runMigrations(ctx.db);
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({
+    state: imp?.state,
+    vmId: imp?.vmId,
+    isBootedAlive: ctx.fake.alive.has(bootedPid),
+  }).toStrictEqual({ state: 'running', vmId: null, isBootedAlive: false });
+});
+
+test('it keeps no pid of an older release after the start that adopts its VMs', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+  const booted = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof booted?.vmId === 'string');
+
+  await seedPidReleaseImp(ctx.db, { id: created.id, pid: getStubPid(ctx.fake, booted) });
+  await runMigrations(ctx.db);
+
+  await ctx.restartImpd();
+
+  const legacyPids = await readLegacyVmPids(ctx.db);
+
+  expect(legacyPids).toStrictEqual(new Map());
+});
+
 test('it adds one adopted event for a running imp that an older impd started, at each start', async () => {
   const ctx = await setupTest();
 
@@ -227,11 +276,8 @@ test('it adds one adopted event for a running imp that an older impd started, at
 
   invariant(typeof booted?.vmId === 'string');
 
-  await updateImpState(ctx.db, created.id, {
-    reason: 'repaired',
-    state: 'running',
-    vmId: null,
-  });
+  await seedPidReleaseImp(ctx.db, { id: created.id, pid: getStubPid(ctx.fake, booted) });
+  await runMigrations(ctx.db);
 
   const countAdopted = async () => {
     const read = await readImpEventsAfter(ctx.db, { after: 0, limit: 10_000 });

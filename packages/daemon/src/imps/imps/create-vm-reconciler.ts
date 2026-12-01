@@ -252,11 +252,11 @@ export function createVmReconciler(
   };
 }
 
-// A VM that an older impd started has no ID in its row, and its pid file names it. A VM that file
-// does not name is none that the row's imp started. The row takes the ID of its group record in the
-// write that ends the startup adoption.
+// A row that an older impd wrote for a running VM has no VM ID. A VM that the row does not name is
+// none that the row's imp started. The row takes the ID of its group record in the write that ends
+// the startup adoption.
 function adoptLegacyVm(imp: LockedImp, adopted: AdoptedVm | undefined): LockedImp {
-  if (imp.state !== 'running' || imp.vmId !== null || adopted?.isNamedByPidFile !== true) {
+  if (imp.state !== 'running' || imp.vmId !== null || adopted?.isNamedByLegacyRow !== true) {
     return imp;
   }
 

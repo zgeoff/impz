@@ -17,6 +17,7 @@ import { createKernelOopsWatch } from '../imps/imps/kernel-oops-watch';
 import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
 import { countImpsByState, listImps } from '../platform/db/list-imps';
+import { readLegacyVmPids } from '../platform/db/read-legacy-vm-pids';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { runCommand } from '../platform/process/run-command';
 import { startImpTelemetry } from '../platform/telemetry/start-imp-telemetry';
@@ -121,8 +122,14 @@ export function createImpdImps(
     findAddress: (slot) => deriveSlotAddress(slot, slotPlan),
     readImpRows: async () => {
       const rows = await listImps(deps.db);
+      const legacyPids = await readLegacyVmPids(deps.db);
 
-      return new Map(rows.map((imp) => [imp.id, { name: imp.name, jailUid: imp.jailUid }]));
+      return new Map(
+        rows.map((imp) => [
+          imp.id,
+          { name: imp.name, jailUid: imp.jailUid, legacyPid: legacyPids.get(imp.id) ?? null },
+        ]),
+      );
     },
   });
 

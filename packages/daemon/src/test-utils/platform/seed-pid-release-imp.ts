@@ -7,6 +7,7 @@ export async function seedPidReleaseImp(
   db: QueryExecutorProvider,
   imp: Readonly<{ id: string; pid: number }>,
 ): Promise<void> {
+  await sql`DROP TABLE IF EXISTS imp_legacy_vms`.execute(db);
   await sql`ALTER TABLE imps ADD COLUMN pid INTEGER`.execute(db);
   await sql`UPDATE imps SET pid = ${imp.pid}, vm_id = NULL WHERE id = ${imp.id}`.execute(db);
   await sql`DELETE FROM kysely_migration WHERE name = '050_drop_imp_pid'`.execute(db);

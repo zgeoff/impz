@@ -2,6 +2,7 @@ import { getErrorMessage } from '@impz/shared';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import { removeLegacyVmPids } from '../../platform/db/remove-legacy-vm-pids';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { sendPing } from '../../vm/agent-client/send-agent-request';
@@ -177,6 +178,9 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
     );
 
     await reconciler.killUnknownVms(impIds, adopted);
+
+    // every row an older impd wrote now holds a VM ID or no VM, so a later start needs no pid
+    await removeLegacyVmPids(context.db);
   };
 }
 

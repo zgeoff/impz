@@ -137,6 +137,11 @@ export interface ImpLeases {
   until: number | null;
 }
 
+export interface ImpLegacyVms {
+  imp_id: string;
+  pid: number;
+}
+
 export interface Imps {
   awake_ms: Generated<number>;
   awake_since: number | null;
@@ -470,6 +475,7 @@ export interface DB {
   images: Images;
   imp_cold_boots: ImpColdBoots;
   imp_leases: ImpLeases;
+  imp_legacy_vms: ImpLegacyVms;
   imps: Imps;
   move_sends: MoveSends;
   move_tickets: MoveTickets;
