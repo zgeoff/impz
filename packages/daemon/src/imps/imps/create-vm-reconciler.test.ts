@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
@@ -18,6 +18,7 @@ import {
   writeSnapshotMeta,
 } from '../../vm/sleep/snapshot-meta';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
+import { readGroupRecord } from '../../vm/vmm/group-record';
 
 function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();
@@ -143,6 +144,8 @@ test('it writes the ID of a running imp that an older impd started into its row,
 
   invariant(typeof booted?.pid === 'number');
 
+  const paths = buildImpPaths(ctx.dataDir, created.id);
+
   const clearVmId = () =>
     updateImpState(ctx.db, created.id, {
       reason: 'repaired',
@@ -151,12 +154,18 @@ test('it writes the ID of a running imp that an older impd started into its row,
       vmId: null,
     });
 
-  // the row of an imp that an older impd booted holds a pid and no ID
+  // an imp that an older impd booted has a pid in its row, and neither an ID nor a group record
   await clearVmId();
+
+  rmSync(paths.groupFile);
+
+  expect(readGroupRecord(paths)).toBeNull();
 
   await ctx.restartImpd();
 
   const first = await readImpByName(ctx.db, 'dev');
+
+  const written = readGroupRecord(paths);
 
   // a row that holds no ID again leaves only the disk to say which ID the VM has
   await clearVmId();
@@ -168,6 +177,7 @@ test('it writes the ID of a running imp that an older impd started into its row,
   invariant(first?.vmId !== null && first?.vmId !== undefined);
 
   expect(ctx.fake.findPid(first.vmId)).toBe(booted.pid);
+  expect(written?.vmId).toBe(first.vmId);
   expect(second?.vmId).toBe(first.vmId);
 });
 
@@ -385,8 +395,8 @@ test('it kills a second VM on a running imp socket, and keeps the one on the rec
   expect(imp).toMatchObject({ state: 'running', pid: running.pid });
 
   // the record on the disk still names the imp's own VM, not the one that was stopped
-  expect(JSON.parse(readFileSync(paths.groupFile, 'utf8'))).toStrictEqual({
-    pid: running.pid,
+  expect(readGroupRecord(paths)).toMatchObject({
+    vmm: { pid: running.pid },
     vmId: running.vmId,
   });
 });

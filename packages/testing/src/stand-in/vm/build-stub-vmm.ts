@@ -1,9 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { buildAgentOutdatedError } from '@impz/daemon/host/vm/agent-client/build-agent-outdated-error';
 import { buildFirecrackerHandle, buildVmId } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import { readLoadingMeta } from '@impz/daemon/host/vm/sleep/snapshot-meta';
-import { GROUP_RUN_FILE } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import type { FirecrackerPaths, ImpPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import type { JailUser } from '@impz/daemon/host/vm/vmm/create-jails';
 import { TemplateRestoreError } from '@impz/daemon/host/vm/vmm/create-template-vm';
@@ -12,6 +10,7 @@ import type {
   TemplateRestorePlan,
 } from '@impz/daemon/host/vm/vmm/create-template-vm';
 import type { InstanceState } from '@impz/daemon/host/vm/vmm/firecracker-client';
+import { readGroupRecord, writeGroupRecord } from '@impz/daemon/host/vm/vmm/group-record';
 import { isImpVm } from '@impz/daemon/host/vm/vmm/start-firecracker';
 import type { VmOwner } from '@impz/daemon/host/vm/vmm/start-firecracker';
 import type { UffdStats } from '@impz/daemon/host/vm/vmm/start-uffd-handler';
@@ -201,17 +200,24 @@ export function buildStubVmm() {
     return new Promise<T>(() => {});
   };
 
-  const writeStubVmId = (paths: Readonly<FirecrackerPaths>, pid: number, vmId: string): void => {
-    mkdirSync(dirname(paths.apiSocket), { recursive: true });
-    writeFileSync(join(dirname(paths.apiSocket), GROUP_RUN_FILE), JSON.stringify({ pid, vmId }));
+  // the record has the format that production reads, so a restart finds the ID on the disk
+  const writeStubVmId = (paths: Readonly<ImpPaths>, pid: number, vmId: string): void => {
+    mkdirSync(paths.runDir, { recursive: true });
+
+    writeGroupRecord(paths, {
+      impId: paths.impId,
+      vmId,
+      jailUid: null,
+      vmm: { pid, startTicks: 0 },
+      jailer: null,
+      pageHandler: null,
+      apiSocket: paths.apiSocket,
+    });
 
     vmIds.set(pid, vmId);
   };
 
-  const startFakeVm = async (
-    step: 'boot' | 'wake' | 'restore',
-    paths: Readonly<FirecrackerPaths>,
-  ) => {
+  const startFakeVm = async (step: 'boot' | 'wake' | 'restore', paths: Readonly<ImpPaths>) => {
     const outcome = await chooseOutcome(step);
 
     if (outcome === 'fail') {
@@ -447,7 +453,8 @@ export function buildStubVmm() {
           }
 
           // the ID lives on the disk, as a real group record's does, so a restart finds it
-          const known = readStubVmId(paths, pid) ?? buildVmId();
+          const record = readGroupRecord(paths);
+          const known = record?.vmm?.pid === pid ? record.vmId : buildVmId();
 
           writeStubVmId(paths, pid, known);
 
@@ -676,26 +683,4 @@ export function buildStubVmm() {
     findPid: (vmId: string): number | null =>
       [...vmIds].find(([pid, id]) => id === vmId && alive.has(pid))?.[0] ?? null,
   };
-}
-
-function readStubVmId(paths: Readonly<FirecrackerPaths>, pid: number): string | null {
-  try {
-    const file = join(dirname(paths.apiSocket), GROUP_RUN_FILE);
-    const record: unknown = JSON.parse(readFileSync(file, 'utf8'));
-
-    if (
-      typeof record === 'object' &&
-      record !== null &&
-      'pid' in record &&
-      'vmId' in record &&
-      record.pid === pid &&
-      typeof record.vmId === 'string'
-    ) {
-      return record.vmId;
-    }
-  } catch {
-    return null;
-  }
-
-  return null;
 }

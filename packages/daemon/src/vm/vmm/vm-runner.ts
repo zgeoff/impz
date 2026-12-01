@@ -181,13 +181,23 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
   const templates = { mergeWrapper, createClient, uffdHandlerBin, uffdWatch, groups };
 
   // The VM's processes are gone or going: its record and its mounts go with them. A stray process
-  // on the imp's socket is no VM of the record, so its stop leaves a record that names another one.
+  // on the imp's socket is no VM of the record, so its stop leaves a record whose VM still runs,
+  // and that VM keeps its mounts.
   const removeVmMounts = (paths: ImpPaths, stoppedPid?: number): Promise<void> => {
     const vmm = readGroupRecord(paths)?.vmm;
 
-    if (stoppedPid === undefined || vmm === null || vmm === undefined || vmm.pid === stoppedPid) {
-      groups.remove(paths);
+    const isOtherVmRunning =
+      stoppedPid !== undefined &&
+      vmm !== null &&
+      vmm !== undefined &&
+      vmm.pid !== stoppedPid &&
+      probeProcessAlive(vmm.pid, paths.apiSocket, procRoot);
+
+    if (isOtherVmRunning) {
+      return Promise.resolve();
     }
+
+    groups.remove(paths);
 
     return jails.release(paths.impId);
   };

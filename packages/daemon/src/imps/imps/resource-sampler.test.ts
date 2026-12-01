@@ -409,3 +409,40 @@ test('#readVmUsage leaves a later boot alone when a look at an earlier boot fini
     netTxBytes: 0,
   });
 });
+
+test('#readVmUsage leaves a later boot alone when a look at an earlier boot starts after it started counting', async () => {
+  const ctx = setupTest();
+  const earlier = { impId: 'a', handle: buildFirecrackerHandle('v_10'), tap: 'imp0' };
+  const later = { impId: 'a', handle: buildFirecrackerHandle('v_11'), tap: 'imp0' };
+
+  ctx.state.now = 100;
+  ctx.state.cpu = { usageUsec: 1_000_000, throttledUsec: 0 };
+  ctx.state.threads = [4242];
+
+  await ctx.sampler.startCounting(later);
+
+  ctx.state.now = 200;
+  ctx.state.threads = [9999];
+
+  await ctx.sampler.readVmUsage(earlier);
+
+  ctx.state.now = 1100;
+  ctx.state.cpu = { usageUsec: 1_500_000, throttledUsec: 0 };
+  ctx.state.threads = [4242];
+
+  const delta = await ctx.sampler.readVmUsage(later);
+
+  expect({ delta, owners: ctx.sampler.listThreadOwners(4242) }).toStrictEqual({
+    delta: {
+      intervalMs: 1000,
+      cpuPercent: 50,
+      cpuUsec: 500_000,
+      throttledUsec: 0,
+      netRxBytes: 0,
+      netTxBytes: 0,
+    },
+    owners: ['a'],
+  });
+
+  expect(ctx.sampler.listThreadOwners(9999)).toStrictEqual([]);
+});

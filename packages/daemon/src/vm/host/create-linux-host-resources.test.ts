@@ -54,7 +54,15 @@ function setupTest() {
     });
   };
 
-  return { host, writeRecord };
+  const writeStartTicks = (startTicks: number) => {
+    const replacement = [...fields];
+
+    replacement[19] = String(startTicks);
+
+    writeFileSync(join(procRoot, '42', 'stat'), `42 (firecracker) ${replacement.join(' ')}`);
+  };
+
+  return { host, writeRecord, writeStartTicks, procRoot };
 }
 
 test('it reads the CPU ticks of the process that a handle names through its group record', async () => {
@@ -102,6 +110,22 @@ test('it reads nothing for a handle whose process has another start time than it
   const threads = await ctx.host.threads?.readThreadIds(handle);
 
   expect([ticks, threads]).toStrictEqual([null, []]);
+});
+
+test('it reads nothing when the pid comes round to another process while a KSM read is in flight', async () => {
+  const ctx = setupTest();
+
+  ctx.writeRecord();
+
+  writeFileSync(join(ctx.procRoot, '42', 'ksm_stat'), 'ksm_merge_any yes\n');
+
+  const checking = ctx.host.ksm?.checkGuestMerge?.(buildFirecrackerHandle('v_known'));
+
+  ctx.writeStartTicks(7);
+
+  const merge = await checking;
+
+  expect(merge).toBeNull();
 });
 
 test('it reads the CPU model from the proc root it was given', () => {

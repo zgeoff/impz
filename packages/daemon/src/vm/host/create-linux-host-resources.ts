@@ -65,8 +65,9 @@ export function createLinuxHostResources(
     return { pid: record.vmm.pid, apiSocket: record.apiSocket };
   };
 
-  // a VM with no record or no process gives the fallback
-  const readFromVm = <T>(
+  // a VM with no record or no process gives the fallback, and so does one whose process went while
+  // the read ran: a pid that came round again would have answered for its successor
+  const readFromVm = async <T>(
     handle: VmHandle,
     fallback: T,
     read: (vm: VmProcess) => T | Promise<T>,
@@ -74,32 +75,24 @@ export function createLinuxHostResources(
     const vm = readProcess(handle);
 
     if (vm === null) {
-      return Promise.resolve(fallback);
+      return fallback;
     }
 
-    return Promise.resolve(read(vm));
+    const value = await read(vm);
+
+    return readProcess(handle)?.pid === vm.pid ? value : fallback;
   };
 
   const readProfitMib = async (handle: VmHandle): Promise<number> => {
-    const vm = readProcess(handle);
-
-    if (vm === null) {
-      return 0;
-    }
-
-    const profitMib = await readKsmProfitMib(vm.pid, procRoot);
+    const profitMib = await readFromVm(handle, null, (vm) => readKsmProfitMib(vm.pid, procRoot));
 
     return profitMib ?? 0;
   };
 
   const readHugetlbMib = async (handle: VmHandle): Promise<number> => {
-    const vm = readProcess(handle);
-
-    if (vm === null) {
-      return 0;
-    }
-
-    const hugetlbMib = await readHugetlbMibAsync(vm.pid, vm.apiSocket, procRoot);
+    const hugetlbMib = await readFromVm(handle, null, (vm) =>
+      readHugetlbMibAsync(vm.pid, vm.apiSocket, procRoot),
+    );
 
     return hugetlbMib ?? 0;
   };

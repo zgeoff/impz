@@ -45,6 +45,7 @@
     "./host/vm/vmm/create-jails": "./src/vm/vmm/create-jails.ts",
     "./host/vm/vmm/create-template-vm": "./src/vm/vmm/create-template-vm.ts",
     "./host/vm/vmm/firecracker-client": "./src/vm/vmm/firecracker-client.ts",
+    "./host/vm/vmm/group-record": "./src/vm/vmm/group-record.ts",
     "./host/vm/vmm/read-huge-page-pool": "./src/vm/vmm/read-huge-page-pool.ts",
     "./host/vm/vmm/read-ksm-host-stats": "./src/vm/vmm/read-ksm-host-stats.ts",
     "./host/vm/vmm/read-vm-memory": "./src/vm/vmm/read-vm-memory.ts",

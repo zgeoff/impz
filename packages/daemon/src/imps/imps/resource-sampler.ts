@@ -70,9 +70,9 @@ export interface ResourceSampler {
 export function createResourceSampler(readers: SamplerReaders): ResourceSampler {
   const tracked = new Map<string, Tracked>();
 
-  // A look that began before startCounting for a later boot belongs to the earlier boot, and its
-  // numbers must not replace the later boot's.
-  const epochs = new Map<string, number>();
+  // The VM that startCounting last named for each imp. A look that holds an earlier boot's handle
+  // belongs to that boot, and its numbers must not replace the later boot's.
+  const counting = new Map<string, string>();
 
   const readCounters = async (vm: SampledVm): Promise<Counters> => {
     const stat = readers.host.cgroups?.readCpuStat(vm.impId) ?? null;
@@ -91,7 +91,6 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
     vm: SampledVm,
   ): Promise<{ entry: Tracked; delta: ResourceDelta | null }> => {
     const now = readers.now();
-    const epoch = epochs.get(vm.impId);
 
     const counters = await readCounters(vm);
     const memory = await readers.host.readVmMemory(vm.handle);
@@ -99,8 +98,10 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
 
     const threads = readThreads ?? [];
     const previous = tracked.get(vm.impId);
+    const countedVmId = counting.get(vm.impId);
+    const isEarlierBoot = countedVmId !== undefined && countedVmId !== vm.handle.vmId;
 
-    if (previous?.vmId !== vm.handle.vmId || epochs.get(vm.impId) !== epoch) {
+    if (previous?.vmId !== vm.handle.vmId || isEarlierBoot) {
       const entry = {
         vmId: vm.handle.vmId,
         since: now,
@@ -111,7 +112,7 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
         threadIds: new Set(threads),
       };
 
-      if (epochs.get(vm.impId) === epoch) {
+      if (!isEarlierBoot) {
         tracked.set(vm.impId, entry);
       }
 
@@ -170,7 +171,7 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
     readVmUsage,
     startCounting: async (vm) => {
       tracked.delete(vm.impId);
-      epochs.set(vm.impId, (epochs.get(vm.impId) ?? 0) + 1);
+      counting.set(vm.impId, vm.handle.vmId);
 
       await readVmUsage(vm);
     },
@@ -196,6 +197,12 @@ export function createResourceSampler(readers: SamplerReaders): ResourceSampler 
       for (const impId of tracked.keys()) {
         if (!impIds.has(impId)) {
           tracked.delete(impId);
+        }
+      }
+
+      for (const impId of counting.keys()) {
+        if (!impIds.has(impId)) {
+          counting.delete(impId);
         }
       }
     },
