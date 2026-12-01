@@ -139,10 +139,7 @@ test('it answers the image with the aliases that point at it', async () => {
   const ctx = await setupTest();
 
   const builder = buildStubImageBuilder({
-    exported: [
-      createFilesTar(ctx.workDir, { hello: 'built\n' }),
-      createFilesTar(ctx.workDir, { hello: 'built\n' }),
-    ],
+    exported: [createFilesTar(ctx.workDir, { hello: 'built\n' })],
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
