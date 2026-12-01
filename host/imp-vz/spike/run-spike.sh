@@ -49,19 +49,33 @@ cmdline+=" imp.id=spike imp.hostname=spike imp.ip=10.0.0.2/30 imp.gw=10.0.0.1 im
 {\"path\":\"$guest/imp-system-arm64.squashfs\",\"readOnly\":true}],\"mac\":\"06:00:0a:00:00:02\"}"
 "$spike" call "$run" PUT /actions '{"action":"start"}'
 "$spike" wait "$run" 90 > /dev/null || fail "check 1: the agent never answered"
-devices=$("$spike" exec "$run" 'echo "$(grep -c "^/dev/vda /user " /proc/mounts) $(cat /sys/class/net/eth0/address)"')
+# The guest's shell runs these scripts, so the host shell leaves them as they are.
+guest_devices=$(cat << 'GUEST'
+echo "$(grep -c "^/dev/vda /user " /proc/mounts) $(cat /sys/class/net/eth0/address)"
+GUEST
+)
+guest_counter=$(cat << 'GUEST'
+setsid sh -c 'i=0; while :; do i=$((i+1)); echo $i > /run/counter; sleep 1; done' < /dev/null > /dev/null 2>&1 &
+echo $! > /run/counter.pid
+GUEST
+)
+guest_state=$(cat << 'GUEST'
+echo "$(cat /run/counter.pid) $(cat /run/counter) $(cat /proc/sys/kernel/random/boot_id)"
+GUEST
+)
+
+devices=$("$spike" exec "$run" "$guest_devices")
 [ "$devices" = "1 06:00:0a:00:00:02" ] || fail "check 1: expected the user disk on /dev/vda and the MAC, got: $devices"
 echo "ok: check 1, a ${mem} MiB guest boots, with the user disk on /dev/vda and the configured MAC"
 
 # the counter runs in its own session, so the agent's exec leaves it running
-"$spike" exec "$run" 'setsid sh -c "i=0; while :; do i=\$((i+1)); echo \$i > /run/counter; sleep 1; done" \
-  < /dev/null > /dev/null 2>&1 & echo $! > /run/counter.pid'
+"$spike" exec "$run" "$guest_counter"
 if [ "$fill" -gt 0 ]; then
   # the user's container has the guest's memory limit; the agent's own cgroup has 32 MiB
   "$spike" exec-inner "$run" "dd if=/dev/urandom of=/dev/shm/fill bs=1M count=$fill 2> /dev/null"
 fi
 sleep 2
-before=$("$spike" exec "$run" 'echo "$(cat /run/counter.pid) $(cat /run/counter) $(cat /proc/sys/kernel/random/boot_id)"')
+before=$("$spike" exec "$run" "$guest_state")
 read -r pid count boot <<< "$before"
 
 mkdir "$run/mem"
