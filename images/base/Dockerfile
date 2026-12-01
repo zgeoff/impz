@@ -1,8 +1,10 @@
 # imp base image: Ubuntu 26.04 with the Docker engine, supervised by imp-agent.
 # The agent itself comes from the imp system drive, not from this image.
 # Pinned to the multi-arch index digest, so the published imp-base has a fixed
-# base. Bumping it is a dependency change: review it like one.
-FROM ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
+# base. Bumping it is a dependency change: review it like one. Pull it from
+# mirror.gcr.io, Google's cache of Docker Hub, because CI's unauthenticated
+# pulls from Docker Hub hit its rate limit; the digest pins the same bytes.
+FROM mirror.gcr.io/library/ubuntu:26.04@sha256:d66b366dac61b575bee2aef07e9c26e8070096fbe84a3d4d3eb0da069b5d76db
 
 # Docker's packages, at apt's exact versions. A bump is a reviewed dependency
 # change: update these versions, the licence tags they imply and the licence
