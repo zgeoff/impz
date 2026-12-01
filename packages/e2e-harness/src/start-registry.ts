@@ -5,6 +5,7 @@ import type { ImpClient } from '@impz/client';
 import { createTestCertificates } from '@impz/shared/test-utils/create-test-certificates';
 import * as z from 'zod';
 import { config } from './config';
+import { E2E_IMAGES } from './e2e-images';
 import { instance, runChecked, runCommand } from './instance';
 import { registerRemoval } from './register-removal';
 import type { RegistryPlan } from './registry-plan';
@@ -187,7 +188,7 @@ export async function startRegistry(
     'REGISTRY_HTTP_TLS_CERTIFICATE=/certs/cert.pem',
     '--env',
     'REGISTRY_HTTP_TLS_KEY=/certs/key.pem',
-    'registry:2',
+    E2E_IMAGES.registry,
   ]);
 
   stack.defer(async () => {
@@ -267,7 +268,7 @@ export function writeContext(
 }
 
 export async function readBusyboxDigest(): Promise<string> {
-  await runChecked(['docker', 'pull', '--quiet', 'busybox:1.37']);
+  await runChecked(['docker', 'pull', '--quiet', E2E_IMAGES.busybox]);
 
   const digests = await runChecked([
     'docker',
@@ -275,10 +276,10 @@ export async function readBusyboxDigest(): Promise<string> {
     'inspect',
     '--format',
     '{{json .RepoDigests}}',
-    'busybox:1.37',
+    E2E_IMAGES.busybox,
   ]);
 
-  return getRepoDigest(digests, 'busybox');
+  return getRepoDigest(digests, 'mirror.gcr.io/library/busybox');
 }
 
 export async function createPushedImage(

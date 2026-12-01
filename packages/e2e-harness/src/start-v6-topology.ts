@@ -1,3 +1,4 @@
+import { E2E_IMAGES } from './e2e-images';
 import { instance, runChecked, runCommand, runDevScript, runInContainer } from './instance';
 import { requireImp, runShellInImp } from './run-imp';
 
@@ -176,7 +177,7 @@ export async function startV6Topology(plan: Readonly<V6Plan>): Promise<void> {
     'NET_ADMIN',
     '--sysctl',
     'net.ipv6.conf.all.forwarding=1',
-    'busybox:1.37',
+    E2E_IMAGES.busybox,
     'sleep',
     'infinity',
   ]);
@@ -205,7 +206,7 @@ export async function startV6Topology(plan: Readonly<V6Plan>): Promise<void> {
     plan.server,
     '--cap-add',
     'NET_ADMIN',
-    'busybox:1.37',
+    E2E_IMAGES.busybox,
     'sh',
     '-c',
     buildServerScript(plan),

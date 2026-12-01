@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { buildReachScript } from '@impz/e2e-harness/build-reach-script';
 import { config } from '@impz/e2e-harness/config';
+import { E2E_IMAGES } from '@impz/e2e-harness/e2e-images';
 import { readThroughProxy } from '@impz/e2e-harness/read-through-proxy';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
@@ -41,7 +42,7 @@ test('it runs and builds images with docker inside an imp', async () => {
     name,
     [
       'mkdir -p /tmp/e2e-build && cd /tmp/e2e-build',
-      String.raw`printf "FROM busybox:1.37\nRUN echo built-\$((6 * 7)) > /built\nCMD [\"cat\", \"/built\"]\n" > Dockerfile`,
+      String.raw`printf "FROM ${E2E_IMAGES.busybox}\nRUN echo built-\$((6 * 7)) > /built\nCMD [\"cat\", \"/built\"]\n" > Dockerfile`,
       'docker build -q -t e2e-built . >/dev/null && docker run --rm e2e-built',
     ].join('\n'),
   );
@@ -104,7 +105,7 @@ test('it lets a container resolve names and reach the internet', async () => {
     'docker',
     'run',
     '--rm',
-    'alpine:3.20',
+    E2E_IMAGES.alpine,
     'sh',
     '-c',
     `nslookup example.com >/dev/null && ${buildReachScript('http://example.com/', 5)}`,
@@ -129,7 +130,7 @@ test('it serves a container port published on 8080 through the wake proxy, again
     timeoutMs: 90_000,
   });
 
-  await runInImp(name, 'docker', 'run', '-d', '--name', 'web', '-p', '8080:80', 'nginx:alpine');
+  await runInImp(name, 'docker', 'run', '-d', '--name', 'web', '-p', '8080:80', E2E_IMAGES.nginx);
 
   const page = await waitFor(`nginx in ${name} through the proxy`, async () => {
     const body = await readThroughProxy(name);
