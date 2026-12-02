@@ -96,7 +96,7 @@ Each step runs its effect outside the database. The runner then commits the step
 change the step returns for the program's own rows, and its event, in one transaction. A crash
 before that commit leaves the step's effect done or half done.
 
-Each fsync of a commit costs about 3.5 ms, so the runner puts these writes in one transaction:
+Each commit waits for an fsync, so the runner puts these writes in one transaction:
 
 - the operation's move to `running` and the start of its first step;
 - a step's success and the start of the next step;
@@ -111,14 +111,18 @@ step or ends the operation.
 When a step's success and the next step's start commit together, a crash never lands between them.
 The restart finds the next step `running`, with an effect that may never have run, and that step's
 restart rule decides what happens: `rerun` runs the effect, `fail` fails the operation, and
-`unknown` calls `resolve`, which must answer right for an effect that never ran. A `queued` step
-after a `succeeded` one remains when the success committed alone: a pending cancel, a step that
-returned a result or a write, a busy database at the shared commit, or a `resolve` that succeeded a
-step. The next pass or `recover` then starts the next step. The exception is a next step with the
-`fail` rule when an earlier step ran: the operation then fails before that step starts, and the
-undos run. At startup the program calls the runner's `recover`, which resumes each operation that
-had not ended, queued ones included. impd calls it once at startup, before its reconcile of imps, so
-an operation resumes before the reconcile reads the imps. For a step that was running, the runner
+`unknown` calls `resolve`, which must answer right for an effect that never ran.
+
+A `queued` step after a `succeeded` one remains when the success committed alone. A pending cancel
+then ends the operation `cancelled`, and a next step whose `start` threw ends it `failed`. After a
+step that returned a result or a write, a busy database at the shared commit, or a `resolve` that
+succeeded a step, the next pass or `recover` starts the next step. The exception is a next step with
+the `fail` rule when an earlier step ran: the operation then fails before that step starts, and the
+undos run.
+
+At startup the program calls the runner's `recover`, which resumes each operation that had not
+ended, queued ones included. impd calls it once at startup, before its reconcile of imps, so an
+operation resumes before the reconcile reads the imps. For a step that was running, the runner
 follows the restart rule of the step:
 
 | Rule      | Use it for a step that…                                                         | After a restart                                                                                                                                            |
