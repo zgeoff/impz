@@ -608,7 +608,7 @@ test('#buildStubVmm fails a jailed wake that leaves out the drive of the snapsho
     readOnlyFiles: [],
   });
 
-  await expect(waking).rejects.toThrowWithMessage(
+  expect(waking).rejects.toThrowWithMessage(
     StubVmError,
     'wake failed: the jail has no /images/old.squashfs',
   );
@@ -630,10 +630,7 @@ test('#buildStubVmm counts a load, and refuses to resume a woken VM that never l
 
   const resuming = ctx.runner.resume(launched.group, ctx.paths);
 
-  await expect(resuming).rejects.toThrowWithMessage(
-    StubVmError,
-    'resume failed: no memory was loaded',
-  );
+  expect(resuming).rejects.toThrowWithMessage(StubVmError, 'resume failed: no memory was loaded');
 
   await ctx.runner.loadMemory(launched.group, ctx.paths, {});
   await ctx.runner.resume(launched.group, ctx.paths);
