@@ -270,7 +270,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
         });
     }
 
-    return reset.isDiskGrowPending ? await setGrowPending(reset, false) : reset;
+    return reset.isDiskGrowPending ? setGrowPending(reset, false) : reset;
   };
 
   const writeColdBootFailure = async (imp: LockedImp, error: unknown): Promise<void> => {

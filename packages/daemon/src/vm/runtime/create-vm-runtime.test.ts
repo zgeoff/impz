@@ -2373,7 +2373,12 @@ test.each([
 );
 
 test('#wakeVm reports the memory gone when the fresh boot takes it', async () => {
-  const ctx = setupTest({ onFreshBoot: (findPaths) => rmSync(findPaths('vm').memFile) });
+  const ctx = setupTest({
+    onFreshBoot: (findPaths) => {
+      rmSync(findPaths('vm').memFile);
+    },
+  });
+
   const paths = ctx.createImpDir('vm');
 
   mkdirSync(paths.snapshotDir, { recursive: true });

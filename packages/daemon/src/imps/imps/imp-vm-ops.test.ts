@@ -379,7 +379,9 @@ test('it restores the memory on a retry after the budget refuses the cold boot o
 
   const refused = ctx.client.imps.wake({ name: 'a' });
 
-  await expect(refused).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+  expect(refused).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+
+  await refused.catch(() => null);
 
   const afterRefusal = await readImpByName(ctx.db, 'a');
 

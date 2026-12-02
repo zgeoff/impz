@@ -306,7 +306,9 @@ test('it keeps the imp asleep while a fresh guest boots after a load that never 
     return admit(request);
   });
 
-  onTestFinished(() => spy.mockRestore());
+  onTestFinished(() => {
+    spy.mockRestore();
+  });
 
   const loadGate = ctx.fake.hold('wake');
   const bootGate = ctx.fake.hold('boot');
