@@ -188,6 +188,37 @@ test('#buildStubVmm rejects a failed boot and leaves no VM', async () => {
   expect(ctx.runner.readPid(ctx.paths)).toBeNull();
 });
 
+test('#buildStubVmm records the plan of a boot that fails', async () => {
+  const ctx = await setupTest();
+
+  ctx.fake.queue('boot', 'fail');
+
+  const booting = ctx.runner.startVm({
+    arch: 'x86_64',
+    firecrackerBin: '/usr/bin/firecracker',
+    kernelPath: '/images/vmlinux',
+    systemDrivePath: '/images/system.ext4',
+    paths: ctx.paths,
+    address: deriveSlotAddress(1, { subnet: parseSubnet('10.100.0.0/16'), portBase: 20_000 }),
+    impId: 'imp-1',
+    hostname: 'alpha',
+    vcpus: 1,
+    memoryMib: 512,
+    maxMemoryMib: 512,
+    dns: ['1.1.1.1'],
+    cgroup: null,
+    isIdentityReset: false,
+    jail: null,
+  });
+
+  await expect(booting).toReject();
+
+  expect({ boots: ctx.fake.boots.length, plans: ctx.fake.bootPlans.length }).toStrictEqual({
+    boots: 1,
+    plans: 1,
+  });
+});
+
 test('#buildStubVmm rejects a failed boot with a fake error', async () => {
   const ctx = await setupTest();
 

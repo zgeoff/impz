@@ -1,4 +1,5 @@
 import type { Clock } from '@zgeoff/std';
+import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
 import { sendResumed } from '../../agent-client/send-agent-request';
@@ -14,6 +15,9 @@ interface GuestWaitDeps {
   readonly createClient: CreateFirecrackerClient;
   readonly clock: Pick<Clock, 'now' | 'sleep'>;
   readonly readFile: (path: string) => Buffer;
+
+  // the version each booting VM's API reported while it was configured, by API socket
+  readonly bootVersions: Map<string, string>;
 }
 
 // Waits until the agent of a booted or woken guest answers, and reads what it reports.
@@ -40,8 +44,14 @@ async function waitForBootedGuest(
 
   timer.setMark('agent');
 
+  const firecrackerVersion = deps.bootVersions.get(paths.apiSocket);
+
+  invariant(firecrackerVersion !== undefined, `VM ${paths.impId} was never configured to boot`);
+
+  deps.bootVersions.delete(paths.apiSocket);
+
   return {
-    firecrackerVersion: await deps.createClient(paths.apiSocket).readVersion(),
+    firecrackerVersion,
     agentVersion: ping.version,
     timings: timer.marks,
     guestSteps: Object.fromEntries(ping.bootSteps.map((bootStep) => [bootStep.name, bootStep.ms])),

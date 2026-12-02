@@ -151,6 +151,7 @@ export function buildStubVmm() {
   const bootPlans: StubBootPlan[] = [];
 
   const launchPlans = new Map<string, LaunchPlan>();
+  const recordedBoots = new Set<string>();
 
   const wakePlans: (LaunchPlan & { hugePages?: LoadPlan['hugePages'] })[] = [];
   const buildPlans: TemplateBuildPlan[] = [];
@@ -421,15 +422,17 @@ export function buildStubVmm() {
 
           invariant(launch !== undefined, `VM ${group.vmId} was never launched`);
 
-          boots.push({ hostname: config.hostname, isIdentityReset: config.isIdentityReset });
+          if (!recordedBoots.has(group.vmId)) {
+            boots.push({ hostname: config.hostname, isIdentityReset: config.isIdentityReset });
 
-          bootPlans.push({
-            ...config,
-            paths: launch.paths,
-            firecrackerBin: launch.firecrackerBin,
-            cgroup: launch.cgroup,
-            jail: launch.jail,
-          });
+            bootPlans.push({
+              ...config,
+              paths: launch.paths,
+              firecrackerBin: launch.firecrackerBin,
+              cgroup: launch.cgroup,
+              jail: launch.jail,
+            });
+          }
 
           resets.set(group.vmId, config.isIdentityReset);
 
@@ -754,6 +757,11 @@ export function buildStubVmm() {
 
     const startVm = async (plan: StubBootPlan): Promise<StubStartedVm> => {
       const handle = buildFirecrackerHandle(buildVmId());
+
+      // a boot that fails is still a boot that was tried
+      boots.push({ hostname: plan.hostname, isIdentityReset: plan.isIdentityReset });
+      bootPlans.push(plan);
+      recordedBoots.add(handle.vmId);
 
       const launched = await runner.launch({
         vmId: handle.vmId,

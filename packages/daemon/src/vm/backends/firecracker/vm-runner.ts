@@ -315,6 +315,8 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     groups.write(paths, { ...requireRecord(vmId), stage });
   };
 
+  const bootVersions = new Map<string, string>();
+
   const stopper = createVmStopper({ procRoot, removeVmMounts });
   const stopVmNow = stopper.stopVmNow;
   const stopVm = stopper.stopVm;
@@ -387,7 +389,9 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
       // a boot starts the guest only once the API answers GET /version too. Promise.all holds both
       // rejections: a version read left to fail on its own after the setup threw would end impd as
       // an unhandled one
-      await Promise.all([api.readVersion(), configure()]);
+      const [firecrackerVersion] = await Promise.all([api.readVersion(), configure()]);
+
+      bootVersions.set(paths.apiSocket, firecrackerVersion);
     },
     loadMemory: async (group, paths, plan) => {
       const isUffd = plan.hugePages === '2M';
@@ -432,7 +436,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
       setStage(group.vmId, paths, 'started');
     },
     waitForGuest: (_group, paths, expect) =>
-      waitForGuest({ createClient, clock, readFile }, paths, expect),
+      waitForGuest({ createClient, clock, readFile, bootVersions }, paths, expect),
     checkMemory: (paths) => {
       requireReadableMemory(paths, procRoot);
     },

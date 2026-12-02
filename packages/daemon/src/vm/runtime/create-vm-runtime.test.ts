@@ -1776,6 +1776,45 @@ test('it runs boot, wake and sleep as steps in a fixed order', async () => {
   ]);
 });
 
+test('#sleepVm times the pause from the end of a base preparation that reports no marks', async () => {
+  const stubRunner = buildStubVmm().startGeneration();
+
+  const ctx = setupTest({
+    runner: () => ({
+      ...stubRunner,
+      copyMemoryBase: async (paths, target) => {
+        const base = await stubRunner.copyMemoryBase(paths, target);
+
+        const endsAtMs = performance.now() + 60;
+
+        while (performance.now() < endsAtMs) {
+          // the work of a base preparation that marks nothing
+        }
+
+        return { ...base, timings: {} };
+      },
+    }),
+  });
+
+  const paths = ctx.createImpDir('vm');
+
+  const booted = await ctx.runtime.bootVm({
+    ...ctx.placement,
+    arch: 'x86_64',
+    kernelPath: '/data/system/vmlinux',
+    systemDrivePath: '/data/system/drives/system.squashfs',
+    hostname: 'dev',
+    vcpus: 1,
+    maxMemoryMib: 512,
+    dns: ['1.1.1.1'],
+    isIdentityReset: false,
+  });
+
+  const timings = await ctx.runtime.sleepVm(booted.handle, { ...ctx.placement, target: paths });
+
+  expect(timings['pause']).toBeGreaterThanOrEqual(50);
+});
+
 test('#sleepVm reports the marks of its work in the order it ran', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');

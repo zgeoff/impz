@@ -38,10 +38,12 @@ A step that fails ends the operation, and what the runtime does next depends on 
   left. A group with a survivor keeps its record, and the operation throws `VmSurvivedError`. A wake
   also applies the cgroup limit again.
 - A failed sleep stops before it changes anything when `checkMemory` refuses the VM. After that, a
-  failure in `copyMemoryBase`, `pause` or `writeMemory` resumes the VM and applies its cgroup limit
-  again, and stops the group when the resume fails too. A sleep that gets past `writeMemory` stops
-  the group, and only then does `commitMemory` put the snapshot in place of the old one and remove
-  the VM's sockets, so a VM that survives its stop keeps both.
+  failure in `copyMemoryBase`, `pause` or `writeMemory` resumes the VM and then applies its cgroup
+  limit again, and a limit that cannot be written only logs a warning. When the resume fails, the
+  runtime skips the limit, tries to stop the group and drops any error from that stop, so the sleep
+  throws the error that began the recovery. A sleep that gets past `writeMemory` stops the group,
+  and only then does `commitMemory` put the snapshot in place of the old one and remove the VM's
+  sockets, so a VM that survives its stop keeps both.
 
 An import zone in `.oxlintrc.json` fails an import of `VmSteps` from outside `vm/runtime`. A boot
 template restore still runs its own sequence in the backend.

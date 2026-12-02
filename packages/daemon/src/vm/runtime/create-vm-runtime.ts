@@ -452,7 +452,9 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       try {
         const base = await steps.copyMemoryBase(handle, plan.target);
 
-        timer.addMarks(base.timings);
+        if (Object.keys(base.timings).length > 0) {
+          timer.addMarks(base.timings);
+        }
 
         await steps.pause(handle);
 
