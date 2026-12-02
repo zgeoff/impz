@@ -64,13 +64,13 @@ those changes. Each time the program opens the file, it calls these, in order:
    mark.
 3. `writeNewLogID`.
 
-The program's own writes leave no mark. Another release's connection has no temporary trigger, so
-its writes leave one, and the program's next open gives the log a new ID. That release keeps the log
-ID it reads while it runs, so a release that serves events itself serves a stable ID. A migration
-that changes the described tables leaves a mark too, because the program's migrations run before
-step 1 adds the temporary trigger, and they append no events. `createOutsideWriteTriggers` adds its
-table and triggers without a migration, because an older release refuses a database with a migration
-it does not know. impd passes `imps` and `checkpoints`.
+The program's own writes, made on its connection after step 1, leave no mark. Another release's
+connection has no temporary trigger, so its writes leave one, and the program's next open gives the
+log a new ID. That release keeps the log ID it reads while it runs, so a release that serves events
+itself serves a stable ID. A migration that changes the described tables leaves a mark too, because
+the program's migrations run before step 1 adds the temporary trigger, and they append no events.
+`createOutsideWriteTriggers` adds its table and triggers without a migration, because an older
+release refuses a database with a migration it does not know. impd passes `imps` and `checkpoints`.
 
 ## Operations
 
@@ -95,15 +95,29 @@ Each step runs its effect outside the database. The runner then commits the step
 change the step returns for the program's own rows, and its event, in one transaction. A crash
 before that commit leaves the step's effect done or half done. A crash after one step's commit and
 before the next step starts leaves nothing in doubt. At startup the program calls the runner's
-`recover`, which resumes each operation that had not ended, queued ones included. An operation that
-stopped after a step's commit goes on with its next step. For a step that was running, the runner
-follows the restart rule of the step:
+`recover`, which resumes each operation that had not ended, queued ones included. impd calls it once
+at startup, before its reconcile of imps, so an operation resumes before the reconcile reads the
+imps. An operation that stopped after a step's commit goes on with its next step. For a step that
+was running, the runner follows the restart rule of the step:
 
-| Rule      | Use it for a step that…                                       | After a restart                                                                |
-| --------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `rerun`   | gives the same result when it runs twice                      | the step runs again, and the operation goes on                                 |
-| `fail`    | can't run twice                                               | the operation fails with the error code `interrupted`, and the undos run       |
-| `unknown` | has an effect nobody can check, such as a command inside a VM | the operation ends `unknown`; the runner never reruns the step or runs an undo |
+| Rule      | Use it for a step that…                                                 | After a restart                                                                                                                                            |
+| --------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rerun`   | gives the same result when it runs twice                                | the step runs again, and the operation goes on                                                                                                             |
+| `fail`    | can't run twice                                                         | the operation fails with the error code `interrupted`, and the undos run                                                                                   |
+| `unknown` | has an effect that can't run twice blind, such as a command inside a VM | with no `resolve`, the operation ends `unknown`; the runner never reruns the step or runs an undo. With `resolve`, the runner acts on its answer, as below |
+
+An `unknown` step may give `resolve`, which inspects the effect after a restart. The runner calls it
+with the operation's ID, target, params and the step's undo record. A step with another rule cannot
+give `resolve`, and `defineOperation` throws when it does. The runner acts on the answer:
+
+| Answer      | After a restart                                                                    |
+| ----------- | ---------------------------------------------------------------------------------- |
+| `rerun`     | the step runs again, and the operation goes on                                     |
+| `succeeded` | the step succeeds with no result, and the operation goes on with its next step     |
+| `fail`      | the step fails with the error code `interrupted`, and the undos run, as for `fail` |
+
+When `resolve` throws, the runner logs the error and the operation ends `unknown`, as for a step
+with no `resolve`.
 
 An operation that ends `unknown` needs a check from outside the runner, such as a reconciler of the
 program, to find what the step did.

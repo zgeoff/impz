@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { buildMockOperation } from '../test-utils/build-mock-operation';
 import { buildMockOperationStep } from '../test-utils/build-mock-operation-step';
-import { pickRecoveryMove } from './pick-recovery-move';
+import { pickRecoveryMove, pickResolutionMove } from './pick-recovery-move';
 
 test.each([
   { label: 'a queued operation', state: 'queued', ending: null, stepState: 'queued', rule: 'fail' },
@@ -61,4 +61,15 @@ test.each([
   );
 
   expect(move).toStrictEqual({ kind: row.kind, step: cut });
+});
+
+test.each([
+  { answer: 'rerun', kind: 'resume' },
+  { answer: 'succeeded', kind: 'succeed-step' },
+  { answer: 'fail', kind: 'fail-step' },
+] as const)('it picks $kind for the $answer answer', (row) => {
+  const cut = buildMockOperationStep({ name: 'cut', state: 'running' });
+  const move = pickResolutionMove(cut, row.answer);
+
+  expect(move.kind).toBe(row.kind);
 });

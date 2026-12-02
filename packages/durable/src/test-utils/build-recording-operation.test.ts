@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { readEventsAfter } from '../events/read-events-after';
 import { buildRecordingOperation } from './build-recording-operation';
+import type { ResolveCall } from './build-recording-operation';
 import { buildRecordingStep } from './build-recording-step';
 import { createTestDurableDatabase } from './create-test-durable-database';
 
@@ -214,3 +215,34 @@ test.each([
     });
   },
 );
+
+test('it records the context its resolve gets and answers as the step says', async () => {
+  const resolveCalls: ResolveCall[] = [];
+
+  const operation = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'cut', onRestart: 'unknown', resolve: 'rerun' })],
+    [],
+    resolveCalls,
+  );
+
+  const answer = await operation.steps[0]?.resolve?.({
+    operationId: 'op-1',
+    targetId: 'shelf-1',
+    params: { label: 'oak' },
+    undoRecord: { step: 'cut' },
+  });
+
+  expect({ answer, resolveCalls }).toStrictEqual({
+    answer: 'rerun',
+    resolveCalls: [
+      {
+        step: 'cut',
+        operationId: 'op-1',
+        targetId: 'shelf-1',
+        params: { label: 'oak' },
+        undoRecord: { step: 'cut' },
+      },
+    ],
+  });
+});

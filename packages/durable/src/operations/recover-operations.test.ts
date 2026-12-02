@@ -3,23 +3,29 @@ import { waitFor } from '@zgeoff/testing';
 import type { Kysely, Transaction } from 'kysely';
 import invariant from 'tiny-invariant';
 import type { DurableTables } from '../durable-tables';
+import { readEventsAfter } from '../events/read-events-after';
 import { buildRecordingOperation } from '../test-utils/build-recording-operation';
-import type { RecordingParams } from '../test-utils/build-recording-operation';
+import type { RecordingParams, ResolveCall } from '../test-utils/build-recording-operation';
 import { buildRecordingStep } from '../test-utils/build-recording-step';
 import { collectNetEffects } from '../test-utils/collect-net-effects';
 import { createTestDurableDatabase } from '../test-utils/create-test-durable-database';
 import { openTestDurableDatabase } from '../test-utils/open-test-durable-database';
 import { createChangeSignal } from './create-change-signal';
 import { createOperationRunner } from './create-operation-runner';
-import type { OperationDefinition } from './define-operation';
+import type { OperationDefinition, StepResolution } from './define-operation';
+import type { OperationState } from './move-operation';
+import type { StepState } from './move-step';
 import { queueOperation } from './queue-operation';
 import { readOperation } from './read-operation';
 
 async function setupTest() {
   const database = await createTestDurableDatabase();
 
+  const warnings: { message: string; properties: Readonly<Record<string, unknown>> }[] = [];
+
   return {
     db: database.db,
+    warnings,
     createRunner: (
       db: Kysely<DurableTables>,
       definitions: readonly OperationDefinition<RecordingParams>[],
@@ -30,10 +36,15 @@ async function setupTest() {
         definitions,
         changes: createChangeSignal(),
         now: () => 1_800_000_000_000,
-        log: { warning: () => {} },
+        log: {
+          warning: (message, properties) => {
+            warnings.push({ message, properties });
+          },
+        },
       }),
     reopen: () => openTestDurableDatabase(database.stack, database.path),
     readOperation: (db: Kysely<DurableTables>, id: string) => readOperation(db, id),
+    readEvents: (db: Kysely<DurableTables>) => readEventsAfter(db, { after: 0, limit: 100 }),
   };
 }
 
@@ -200,6 +211,223 @@ test('it ends the operation unknown and reruns nothing when a step with an unkno
       ],
     }),
   );
+});
+
+test.each<{
+  answer: StepResolution;
+  cutState: StepState;
+  effects: string[];
+  state: OperationState;
+  steps: StepState[];
+}>([
+  {
+    answer: 'rerun',
+    cutState: 'succeeded',
+    effects: ['measure', 'cut', 'cut', 'assemble'],
+    state: 'succeeded',
+    steps: ['succeeded', 'succeeded', 'succeeded'],
+  },
+  {
+    answer: 'succeeded',
+    cutState: 'succeeded',
+    effects: ['measure', 'cut', 'assemble'],
+    state: 'succeeded',
+    steps: ['succeeded', 'succeeded', 'succeeded'],
+  },
+  {
+    answer: 'fail',
+    cutState: 'failed',
+    effects: ['measure', 'cut', 'undo cut', 'undo measure'],
+    state: 'failed',
+    steps: ['succeeded', 'failed', 'queued'],
+  },
+])(
+  'it acts on the $answer answer for a running step that resolves after a restart',
+  async (row) => {
+    const ctx = await setupTest();
+
+    const effects: string[] = [];
+    const resolveCalls: ResolveCall[] = [];
+
+    const hung = buildRecordingOperation(
+      'shelf.build',
+      [
+        buildRecordingStep({ name: 'measure', undo: 'succeed' }),
+        buildRecordingStep({
+          name: 'cut',
+          run: 'hang',
+          onRestart: 'unknown',
+          writesUndo: true,
+          undo: 'succeed',
+        }),
+        buildRecordingStep({ name: 'assemble' }),
+      ],
+      effects,
+    );
+
+    const shelf = buildRecordingOperation(
+      'shelf.build',
+      [
+        buildRecordingStep({ name: 'measure', undo: 'succeed' }),
+        buildRecordingStep({
+          name: 'cut',
+          onRestart: 'unknown',
+          resolve: row.answer,
+          writesUndo: true,
+          undo: 'succeed',
+        }),
+        buildRecordingStep({ name: 'assemble' }),
+      ],
+      effects,
+      resolveCalls,
+    );
+
+    const started = await ctx.createRunner(ctx.db, [hung]).start(hung, {
+      params: { label: 'oak' },
+      principal: 'owner',
+      targetId: 'shelf-1',
+      parentId: null,
+      retryKey: null,
+    });
+
+    await waitFor(() => {
+      expect(effects).toContain('cut');
+    });
+
+    const db = ctx.reopen();
+
+    await ctx.createRunner(db, [shelf]).recover();
+
+    const operation = await ctx.readOperation(db, started.operationId);
+
+    expect(effects).toStrictEqual(row.effects);
+    expect(operation?.state).toBe(row.state);
+    expect(operation?.steps.map((step) => step.state)).toStrictEqual(row.steps);
+
+    expect(resolveCalls).toStrictEqual([
+      {
+        step: 'cut',
+        operationId: started.operationId,
+        targetId: 'shelf-1',
+        params: { label: 'oak' },
+        undoRecord: { step: 'cut', label: 'oak' },
+      },
+    ]);
+
+    const events = await ctx.readEvents(db);
+
+    const cutEvent = expect.objectContaining({
+      kind: 'operation.step',
+      operationId: started.operationId,
+      payload: expect.objectContaining({ step: 'cut', state: row.cutState }),
+    });
+
+    expect(events).toStrictEqual({ kind: 'events', events: expect.arrayContaining([cutEvent]) });
+    expect(operation?.result).toBeNull();
+  },
+);
+
+test('it records the interrupted code when a resolved step fails', async () => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+
+  const hung = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'cut', run: 'hang', onRestart: 'unknown' })],
+    effects,
+  );
+
+  const shelf = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'cut', onRestart: 'unknown', resolve: 'fail' })],
+    effects,
+  );
+
+  const started = await ctx.createRunner(ctx.db, [hung]).start(hung, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await waitFor(() => {
+    expect(effects).toContain('cut');
+  });
+
+  const db = ctx.reopen();
+
+  await ctx.createRunner(db, [shelf]).recover();
+
+  const operation = await ctx.readOperation(db, started.operationId);
+
+  expect(operation?.error).toStrictEqual({
+    code: 'interrupted',
+    message: 'the process stopped during step cut',
+  });
+});
+
+test('it leaves the operation unknown and logs when a step’s resolve throws', async () => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+
+  const hung = buildRecordingOperation(
+    'shelf.build',
+    [
+      buildRecordingStep({ name: 'cut', run: 'hang', onRestart: 'unknown' }),
+      buildRecordingStep({ name: 'assemble' }),
+    ],
+    effects,
+  );
+
+  const shelf = buildRecordingOperation(
+    'shelf.build',
+    [
+      buildRecordingStep({ name: 'cut', onRestart: 'unknown', resolve: 'throw' }),
+      buildRecordingStep({ name: 'assemble' }),
+    ],
+    effects,
+  );
+
+  const started = await ctx.createRunner(ctx.db, [hung]).start(hung, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await waitFor(() => {
+    expect(effects).toContain('cut');
+  });
+
+  const db = ctx.reopen();
+
+  await ctx.createRunner(db, [shelf]).recover();
+
+  const operation = await ctx.readOperation(db, started.operationId);
+
+  expect(effects).toStrictEqual(['cut']);
+
+  expect(operation).toStrictEqual(
+    expect.objectContaining({
+      state: 'unknown',
+      error: { code: 'unknown', message: 'the effect of step cut is unknown' },
+    }),
+  );
+
+  expect(ctx.warnings).toStrictEqual([
+    {
+      message: 'resolving step {step} of operation {operationId} failed: {error}',
+      properties: {
+        step: 'cut',
+        operationId: started.operationId,
+        error: 'the inspection of cut failed',
+      },
+    },
+  ]);
 });
 
 test('it runs the undo again when the process stopped before the undo’s commit', async () => {

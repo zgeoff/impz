@@ -11,6 +11,7 @@ export function buildRecordingStep(
     result: null,
     writesEvent: null,
     writeFails: false,
+    resolve: 'none',
     ...step,
   };
 }
