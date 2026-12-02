@@ -97,13 +97,13 @@ started at `at` less both.
 A `booted` event that ends a wake which could not use its memory also has `detail.fallback`:
 `{ reason, atMs, isMemoryKept }`. `reason.code` is one of five values:
 
-| Code           | Meaning                                                                                                 |
-| -------------- | ------------------------------------------------------------------------------------------------------- |
-| `none`         | The imp had no memory snapshot that impd could load.                                                    |
-| `incompatible` | The snapshot does not match this host. `part`, `was` and `now` name the difference.                     |
-| `no-room`      | The RAM governor refused the restore, and the cold boot fit. `detail` holds the refusal.                |
-| `load-failed`  | The load failed. `detail` holds the failure, and `isOomKill` says whether a memory limit killed the VM. |
-| `wrong-guest`  | An agent of another version answered after the load. `detail` names both versions.                      |
+| Code           | Meaning                                                                                                                                |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `none`         | The imp had no memory snapshot that impd could load.                                                                                   |
+| `incompatible` | The snapshot does not match this host. `part`, `was` and `now` name the difference; a CPU change is the part `cpuModel` or `cpuFlags`. |
+| `no-room`      | The RAM governor refused the restore, and the cold boot fit. `detail` holds the refusal.                                               |
+| `load-failed`  | The load failed. `detail` holds the failure, and `isOomKill` says whether a memory limit killed the VM.                                |
+| `wrong-guest`  | An agent of another version answered after the load. `detail` names both versions.                                                     |
 
 `impz ls --json` shows the same `fallback` on the imp until it next sleeps, beside `coldBootReason`,
 which keeps its text.

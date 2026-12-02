@@ -5,8 +5,10 @@ import type { TemplateBuildPlan } from '../backends/firecracker/create-template-
 import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { GuestMemory, StartedVm } from '../backends/firecracker/vm-runner';
 import type { AgentDial } from '../imps-contract/agent-dial';
+import type { MemoryIdentity, UnusableMemory } from '../imps-contract/types';
 import type { VmHandle, Vmm } from '../imps-contract/vm-handle';
 import type { SnapshotPaths } from '../storage/build-imp-paths';
+import type { WakeOutcome } from './types';
 
 // Facts about a hypervisor that no method sits behind. A feature with methods, such as hotplug, is
 // a null field of the runtime.
@@ -126,7 +128,16 @@ export interface VmRuntime {
   // makes the imp's cgroup ahead of a wake, so a wake that cannot have one is refused before it
   // costs another imp its RAM; throws NoJailCgroupError when a jailed VM can have none
   readonly setupCgroup: (placement: VmPlacement) => void;
-  readonly wakeVm: (plan: WakePlan) => Promise<RunningVm>;
+  readonly wakeVm: (plan: WakePlan) => Promise<WakeOutcome>;
+
+  // the host half of a memory's identity
+  readonly readHostIdentity: () => MemoryIdentity;
+
+  // why the host cannot load a memory, or null when it can
+  readonly findIncompatibility: (
+    memory: MemoryIdentity,
+    host: MemoryIdentity,
+  ) => UnusableMemory | null;
   readonly sleepVm: (
     handle: VmHandle,
     plan: SleepPlan,

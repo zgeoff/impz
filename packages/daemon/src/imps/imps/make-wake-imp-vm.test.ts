@@ -46,13 +46,27 @@ async function setupTest(options: Readonly<TestOptions> = {}) {
     return fallbacks.at(-1);
   };
 
+  // the detail of every event that ended a wake that restored its memory
+  const readWokeDetails = async () => {
+    const page = await harness.client.events.list({ after: 0, limit: 1000 });
+
+    return page.events.flatMap((event) =>
+      event.ev === 'ImpChanged' && event.reason === 'woke' ? [event.detail] : [],
+    );
+  };
+
   const readStatusFallback = async (name: string) => {
     const shown = await harness.client.imps.get({ name });
 
     return shown.fallback;
   };
 
-  return Object.assign(harness, { stubCgroups, readEventFallback, readStatusFallback });
+  return Object.assign(harness, {
+    stubCgroups,
+    readEventFallback,
+    readWokeDetails,
+    readStatusFallback,
+  });
 }
 
 test('it codes a wake with no snapshot as none, in the event and the status', async () => {
@@ -231,8 +245,10 @@ test('it leaves the fallback out of a wake that restored its memory', async () =
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.wake({ name: 'dev' });
 
+  const woke = await ctx.readWokeDetails();
   const shown = await ctx.readStatusFallback('dev');
 
+  expect(woke.map((detail) => detail?.fallback)).toStrictEqual([undefined]);
   expect(shown).toBeUndefined();
 });
 
@@ -248,7 +264,9 @@ test('it clears the fallback from the status once the imp sleeps and wakes again
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.wake({ name: 'dev' });
 
+  const woke = await ctx.readWokeDetails();
   const shown = await ctx.readStatusFallback('dev');
 
+  expect(woke.map((detail) => detail?.fallback)).toStrictEqual([undefined]);
   expect(shown).toBeUndefined();
 });

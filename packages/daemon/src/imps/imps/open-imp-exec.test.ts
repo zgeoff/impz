@@ -49,6 +49,10 @@ async function setupTest() {
     setupCgroup: () => {},
     removeJail: () => Promise.resolve(),
     wakeVm: () => Promise.reject(new Error('no wake')),
+    readHostIdentity: () => {
+      throw new Error('no host identity');
+    },
+    findIncompatibility: () => null,
     sleepVm: () => Promise.reject(new Error('no sleep')),
     stopVm: () => Promise.reject(new Error('no stop')),
     adoptVms: () => Promise.resolve([]),

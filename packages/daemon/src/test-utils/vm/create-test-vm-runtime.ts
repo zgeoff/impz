@@ -1,12 +1,14 @@
 import type { Config } from '../../config';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { CpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
+import { createFirecrackerBackend } from '../../vm/backends/firecracker/create-firecracker-backend';
 import { createGroupIndex } from '../../vm/backends/firecracker/create-group-index';
 import type { VmRunner } from '../../vm/backends/firecracker/vm-runner';
 import { createVmRuntime } from '../../vm/runtime/create-vm-runtime';
 import type { VmRuntimeDeps } from '../../vm/runtime/create-vm-runtime';
 import type { VmRuntime } from '../../vm/runtime/vm-runtime';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
+import { buildMockHostIdentity } from './build-mock-host-identity';
 
 interface TestVmRuntimeOptions {
   readonly runner: VmRunner;
@@ -22,6 +24,7 @@ export function createTestVmRuntime(options: Readonly<TestVmRuntimeOptions>): Vm
 
   return createVmRuntime({
     runner: options.runner,
+    backend: createFirecrackerBackend(buildMockHostIdentity()),
     groups: createGroupIndex(config.dataDir),
     cgroups: options.cgroups,
     firecrackerBin: config.firecrackerBin,

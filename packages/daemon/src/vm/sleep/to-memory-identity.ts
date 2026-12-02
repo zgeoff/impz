@@ -14,12 +14,12 @@ export function toMemoryIdentity(meta: Readonly<SnapshotIdentity>): MemoryIdenti
     formatVersion: meta.snapshotVersion,
     hostBuild: meta.hostKernel,
     cpuTemplate: 'none',
-    cpu: { model: meta.cpuModel ?? '', flags: meta.cpuFlags ?? '' },
+    cpu: { model: meta.cpuModel ?? null, flags: meta.cpuFlags ?? null },
     guestKernel: meta.guestKernel,
     systemDrive: meta.systemDrive,
-    systemDrivePath: meta.systemDrivePath ?? '',
+    systemDrivePath: meta.systemDrivePath ?? null,
     agentVersion: meta.agentVersion ?? 'unknown',
-    ipv6Prefix: meta.ipv6Prefix ?? '',
+    ipv6Prefix: meta.ipv6Prefix ?? null,
     pages: PAGES[meta.hugePages ?? 'None'],
   };
 }

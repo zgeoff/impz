@@ -178,3 +178,22 @@ test('#readColdBootReason boots cold the snapshot of a VM that had no identity',
 
   expect(readColdBootReason(identity, host)).toBe('the snapshot is from an older impd');
 });
+
+test.each([
+  [
+    'named like a flags change',
+    { cpuModel: 'flags abc' },
+    'the CPU changed (flags abc → Test CPU)',
+  ],
+  ['recorded as empty', { cpuModel: '' }, 'the CPU changed ( → Test CPU)'],
+  ['recorded as empty flags', { cpuFlags: '' }, 'the CPU flags changed'],
+])('#readColdBootReason boots cold a CPU %s', (_label, change, reason) => {
+  const ctx = setupTest();
+  const drive = join(ctx.directoryPath, 'drive.squashfs');
+
+  writeFileSync(drive, 'drive');
+
+  const host = buildMockHostIdentity({ systemDrivePath: drive, cpuModel: 'Test CPU' });
+
+  expect(readColdBootReason({ ...host, agentVersion: '0.1.0', ...change }, host)).toBe(reason);
+});

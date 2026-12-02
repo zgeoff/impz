@@ -10,11 +10,11 @@ import { buildUffdDeviceError } from '../../vm/imps-contract/build-uffd-device-e
 import { isOrdinaryBudgetError } from '../../vm/imps-contract/ram-budget-error';
 import type { UnusableMemory } from '../../vm/imps-contract/types';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
-import { createFirecrackerBackend, formatUnusableMemory } from '../../vm/runtime';
+import { formatUnusableMemory } from '../../vm/runtime';
 import type { HugePages } from '../../vm/runtime';
 import { NoJailCgroupError } from '../../vm/runtime/no-jail-cgroup-error';
+import type { WakeOutcome } from '../../vm/runtime/types';
 import type { RunningVm } from '../../vm/runtime/vm-runtime';
-import type { WakeOutcome } from '../../vm/runtime/wake-outcome';
 import {
   readSnapshotMeta,
   removeSnapshot,
@@ -62,7 +62,6 @@ type LoadResult =
 
 export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<LockedImp> {
   const context = deps.context;
-  const backend = createFirecrackerBackend(context.identity);
   const updateState = deps.updateState;
   const startColdImpVm = deps.startColdImpVm;
   const growGuestDisk = deps.growGuestDisk;
@@ -84,7 +83,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     const unusable: UnusableMemory | null =
       meta === null
         ? { code: 'none' }
-        : backend.findIncompatibility(toMemoryIdentity(meta), backend.readHostIdentity());
+        : context.vms.findIncompatibility(toMemoryIdentity(meta), context.vms.readHostIdentity());
 
     if (meta === null || unusable !== null) {
       const mismatch = formatUnusableMemory(unusable ?? { code: 'none' });
@@ -283,13 +282,15 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
       await context.egress.requireImp(imp.id);
       await context.taps.setupTap(context.findAddress(imp.slot), context.findJailUser(imp));
 
-      const vm = await context.vms.wakeVm({
+      const outcome = await context.vms.wakeVm({
         ...buildPlacement(imp),
         readOnlyFiles: [snapshot.systemDrivePath],
         ...(snapshot.hugePages !== null && { hugePages: snapshot.hugePages }),
       });
 
-      return { kind: 'restored', vm };
+      invariant(outcome.kind === 'restored', 'a wake with no fallback restored its memory');
+
+      return outcome;
     } catch (error) {
       if (error instanceof NoJailCgroupError || error instanceof VmSurvivedError) {
         throw error;

@@ -20,6 +20,7 @@ import { countImpsByState, listImps } from '../platform/db/list-imps';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { runCommand } from '../platform/process/run-command';
 import { startImpTelemetry } from '../platform/telemetry/start-imp-telemetry';
+import { createFirecrackerBackend } from '../vm/backends/firecracker/create-firecracker-backend';
 import { createGroupIndex } from '../vm/backends/firecracker/create-group-index';
 import { createJails } from '../vm/backends/firecracker/create-jails';
 import { probeTransparentHugePages } from '../vm/backends/firecracker/probe-transparent-huge-pages';
@@ -113,6 +114,7 @@ export function createImpdImps(
 
   const vms = createVmRuntime({
     runner,
+    backend: createFirecrackerBackend(identity),
     groups,
     cgroups,
     firecrackerBin: config.firecrackerBin,

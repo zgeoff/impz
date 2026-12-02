@@ -9,25 +9,29 @@ export interface MemoryIdentity {
   readonly hostBuild: string;
   readonly cpuTemplate: string;
 
-  // an empty model or flags string means the metadata never recorded it, and no check compares it
-  readonly cpu: { readonly model: string; readonly flags: string };
+  // null when the metadata never recorded it, and no check compares it
+  readonly cpu: { readonly model: string | null; readonly flags: string | null };
   readonly guestKernel: string;
   readonly systemDrive: string;
 
-  // empty when the metadata is from an older impd
-  readonly systemDrivePath: string;
+  // null when the metadata is from an older impd
+  readonly systemDrivePath: string | null;
   readonly agentVersion: string;
 
-  // empty when the host had no IPv6 prefix, or the metadata never recorded one
-  readonly ipv6Prefix: string;
+  // null when the host had no IPv6 prefix, or the metadata never recorded one
+  readonly ipv6Prefix: string | null;
   readonly pages: 'host' | 'huge' | 'transparent';
 }
+
+// The parts that a check compares. The CPU splits in two, so a reason says which of its halves
+// changed.
+export type IncompatiblePart = Exclude<keyof MemoryIdentity, 'cpu'> | 'cpuModel' | 'cpuFlags';
 
 export type UnusableMemory =
   | { readonly code: 'none' }
   | {
       readonly code: 'incompatible';
-      readonly part: keyof MemoryIdentity;
+      readonly part: IncompatiblePart;
       readonly was: string;
       readonly now: string;
     }

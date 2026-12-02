@@ -1,7 +1,7 @@
 import { expect, expectTypeOf, test } from 'bun:test';
 import type { Fallback as ApiFallback } from '@impz/api';
 import type { Fallback } from '../imps-contract/types';
-import type { WakeOutcome } from './wake-outcome';
+import type { WakeOutcome } from './types';
 
 test('it keeps the fallback of the vm layer and the api in step', () => {
   expectTypeOf<Fallback>().toExtend<ApiFallback>();

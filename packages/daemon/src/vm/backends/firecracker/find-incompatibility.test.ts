@@ -29,14 +29,23 @@ test.each([
   ['formatVersion', { formatVersion: 'v11.0.0' }, 'v11.0.0', 'v12.0.0'],
   ['hostBuild', { hostBuild: '6.11.0' }, '6.11.0', '6.12.0'],
   ['cpuTemplate', { cpuTemplate: 'T2' }, 'T2', 'none'],
-  ['cpu', { cpu: { model: 'Intel Xeon', flags: 'a'.repeat(64) } }, 'Intel Xeon', 'AMD EPYC'],
+  ['cpuModel', { cpu: { model: 'Intel Xeon', flags: 'a'.repeat(64) } }, 'Intel Xeon', 'AMD EPYC'],
+  ['cpuModel', { cpu: { model: '', flags: 'a'.repeat(64) } }, '', 'AMD EPYC'],
   [
-    'cpu',
+    'cpuFlags',
     { cpu: { model: 'AMD EPYC', flags: 'b'.repeat(64) } },
-    `flags ${'b'.repeat(12)}`,
-    `flags ${'a'.repeat(12)}`,
+    'b'.repeat(64),
+    'a'.repeat(64),
   ],
-  ['systemDrivePath', { systemDrivePath: '' }, '', '/data/system/drives/current.squashfs'],
+  ['cpuFlags', { cpu: { model: 'AMD EPYC', flags: '' } }, '', 'a'.repeat(64)],
+  [
+    'cpuFlags',
+    { cpu: { model: 'AMD EPYC', flags: `${'a'.repeat(12)}${'b'.repeat(52)}` } },
+    `${'a'.repeat(12)}${'b'.repeat(52)}`,
+    'a'.repeat(64),
+  ],
+  ['systemDrivePath', { systemDrivePath: null }, '', '/data/system/drives/current.squashfs'],
+  ['ipv6Prefix', { ipv6Prefix: '' }, '', 'fd12:3456:789a::/64'],
   ['ipv6Prefix', { ipv6Prefix: 'fd00:1::/64' }, 'fd00:1::/64', 'fd12:3456:789a::/64'],
 ] as const)('#findIncompatibility finds the %s changed', (part, change, was, now) => {
   const ctx = setupTest();
@@ -53,12 +62,24 @@ test('#findIncompatibility finds a prefix on a host with IPv6 off', () => {
   const ctx = setupTest();
 
   expect(
-    findIncompatibility(ctx.host, { ...ctx.host, ipv6Prefix: '' }, ctx.isPresent),
+    findIncompatibility(ctx.host, { ...ctx.host, ipv6Prefix: null }, ctx.isPresent),
   ).toStrictEqual({
     code: 'incompatible',
     part: 'ipv6Prefix',
     was: 'fd12:3456:789a::/64',
     now: 'off',
+  });
+});
+
+test('#findIncompatibility finds a model that is named like a flags change as a model change', () => {
+  const ctx = setupTest();
+  const memory = { ...ctx.host, cpu: { model: 'flags 123456789abc', flags: 'b'.repeat(64) } };
+
+  expect(findIncompatibility(memory, ctx.host, ctx.isPresent)).toStrictEqual({
+    code: 'incompatible',
+    part: 'cpuModel',
+    was: 'flags 123456789abc',
+    now: 'AMD EPYC',
   });
 });
 
@@ -80,8 +101,8 @@ test.each([
   ['another system drive that still exists', { systemDrive: 'o'.repeat(64) }],
   ['another agent version', { agentVersion: '0.0.1' }],
   ['another page mode', { pages: 'huge' }],
-  ['no recorded CPU', { cpu: { model: '', flags: '' } }],
-  ['no recorded IPv6 prefix', { ipv6Prefix: '' }],
+  ['no recorded CPU', { cpu: { model: null, flags: null } }],
+  ['no recorded IPv6 prefix', { ipv6Prefix: null }],
 ] as const)('#findIncompatibility finds nothing for %s', (_label, change) => {
   const ctx = setupTest();
 

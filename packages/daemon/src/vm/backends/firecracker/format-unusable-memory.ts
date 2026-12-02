@@ -32,8 +32,12 @@ export function formatUnusableMemory(memory: Readonly<UnusableMemory>): string {
     return 'the snapshot is from an older impd';
   }
 
-  if (memory.part === 'cpu') {
-    return memory.was.startsWith('flags ') ? 'the CPU flags changed' : `the CPU changed ${change}`;
+  if (memory.part === 'cpuModel') {
+    return `the CPU changed ${change}`;
+  }
+
+  if (memory.part === 'cpuFlags') {
+    return 'the CPU flags changed';
   }
 
   if (memory.part === 'ipv6Prefix') {
