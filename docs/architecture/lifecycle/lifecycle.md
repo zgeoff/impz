@@ -23,17 +23,28 @@ its jail, and it throws `VmSurvivedError` when a process outlives the kill.
 The runtime runs each lifecycle operation as the same steps in a fixed order, and no other code
 calls a step:
 
-| Operation | Steps, in order                                                       |
-| --------- | --------------------------------------------------------------------- |
-| `bootVm`  | `launch`, `configureBoot`, `resume` (which starts it), `waitForGuest` |
-| `wakeVm`  | `launch`, `loadMemory`, `resume`, `waitForGuest`                      |
-| `sleepVm` | `pause`, `writeMemory`, `stop`                                        |
+| Operation | Steps, in order                                                                 |
+| --------- | ------------------------------------------------------------------------------- |
+| `bootVm`  | `launch`, `configureBoot`, `resume` (which starts it), `waitForGuest`           |
+| `wakeVm`  | `launch`, `loadMemory`, `resume`, `waitForGuest`                                |
+| `sleepVm` | `checkMemory`, `copyMemoryBase`, `pause`, `writeMemory`, `stop`, `commitMemory` |
 
 `inspect` reads which phase a VM is in: `gone`, `launched`, `loaded`, `running`, `paused` or
-`unresponsive`. `resume` does nothing for a VM that already runs. The runtime lifts a wake's or a
-sleep's cgroup limit before the VM runs and applies it again after, and when a step fails it stops
-the VM's group before it throws. An import zone in `.oxlintrc.json` fails an import of `VmSteps`
-from outside `vm/runtime`. A boot template restore still runs its own sequence in the backend.
+`unresponsive`. `resume` does nothing for a VM that already runs.
+
+A step that fails ends the operation, and what the runtime does next depends on the operation:
+
+- A failed boot or wake stops the VM's group, and removes its record once nothing of the group is
+  left. A group with a survivor keeps its record, and the operation throws `VmSurvivedError`. A wake
+  also applies the cgroup limit again.
+- A failed sleep stops before it changes anything when `checkMemory` refuses the VM. After that, a
+  failure in `copyMemoryBase`, `pause` or `writeMemory` resumes the VM and applies its cgroup limit
+  again, and stops the group when the resume fails too. A sleep that gets past `writeMemory` stops
+  the group, and only then does `commitMemory` put the snapshot in place of the old one and remove
+  the VM's sockets, so a VM that survives its stop keeps both.
+
+An import zone in `.oxlintrc.json` fails an import of `VmSteps` from outside `vm/runtime`. A boot
+template restore still runs its own sequence in the backend.
 
 Code outside `vm/` reaches the guest agent through `VmRuntime.dialAgent`, which takes a handle and
 returns an `AgentDial` that opens a connection to a guest port. The Firecracker backend does the

@@ -1,16 +1,18 @@
-import type { BootConfig } from '../backends/firecracker/build-boot-args';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { JailUser } from '../backends/firecracker/create-jails';
 import { isImpVm } from '../backends/firecracker/start-firecracker';
 import type {
+  BootConfig,
   GuestExpectation,
   GuestReady,
   LoadPlan,
+  MemoryBase,
   StepTimings,
 } from '../backends/firecracker/types';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
 import type { VmHandle } from '../imps-contract/vm-handle';
+import { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import type { SnapshotPaths } from '../storage/build-imp-paths';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import { createGroupFinder } from './create-group-finder';
@@ -19,7 +21,7 @@ import { pickPhase } from './pick-phase';
 import { STATE_WAIT_MS, readStateWithin } from './read-state-within';
 import type { VmPhase } from './vm-runtime';
 
-export interface VmLaunchPlan {
+interface VmLaunchPlan {
   readonly vmId: string;
   readonly impId: string;
   readonly firecrackerBin: string;
@@ -47,8 +49,23 @@ export interface VmSteps {
   // starts a launched VM or resumes a loaded or paused one; does nothing for one that runs
   readonly resume: (handle: VmHandle) => Promise<void>;
   readonly waitForGuest: (handle: VmHandle, expect: GuestExpectation) => Promise<GuestReady>;
+
+  // refuses a VM whose page handler is gone, and changes nothing
+  readonly checkMemory: (handle: VmHandle) => Promise<void>;
+
+  // makes the files of the snapshot and copies its base into them, while the guest runs
+  readonly copyMemoryBase: (handle: VmHandle, target: SnapshotPaths) => Promise<MemoryBase>;
   readonly pause: (handle: VmHandle) => Promise<void>;
-  readonly writeMemory: (handle: VmHandle, target: SnapshotPaths) => Promise<StepTimings>;
+
+  // snapshots the paused VM into the files that copyMemoryBase made
+  readonly writeMemory: (
+    handle: VmHandle,
+    target: SnapshotPaths,
+    snapshotType: MemoryBase['snapshotType'],
+  ) => Promise<void>;
+
+  // puts the snapshot in place of the target, once stop has ended the VM
+  readonly commitMemory: (handle: VmHandle, target: SnapshotPaths) => Promise<StepTimings>;
 
   // stops every process of the group; leaves its jail and its record to the caller. Throws
   // VmSurvivedError when a process survives
@@ -101,6 +118,11 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
 
       const state = await readStateWithin(runner, group.paths, stateWaitMs);
 
+      // the process can exit while the read waits on it
+      if (state === null && !finder.probeGroupVm(group)) {
+        return 'gone';
+      }
+
       const phase = pickPhase(state);
 
       return phase === 'paused' && group.record.stage === 'loaded' ? 'loaded' : phase;
@@ -125,15 +147,32 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
 
       return runner.waitForGuest(group.record, group.paths, expect);
     },
+    checkMemory: (handle) => {
+      const group = requireGroup(handle);
+
+      runner.checkMemory(group.paths);
+
+      return Promise.resolve();
+    },
+    copyMemoryBase: (handle, target) => {
+      const group = requireGroup(handle);
+
+      return runner.copyMemoryBase(group.paths, target);
+    },
     pause: (handle) => {
       const group = requireGroup(handle);
 
       return runner.pause(group.record, group.paths);
     },
-    writeMemory: (handle, target) => {
+    writeMemory: (handle, target, snapshotType) => {
       const group = requireGroup(handle);
 
-      return runner.writeMemory(group.record, group.paths, target);
+      return runner.writeMemory(group.paths, target, snapshotType);
+    },
+    commitMemory: (handle, target) => {
+      const group = requireGroup(handle);
+
+      return runner.commitMemory(group.paths, target);
     },
     stop: async (handle, options) => {
       const group = finder.findGroup(handle);
@@ -161,8 +200,9 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
           : runner.releaseVm(group.paths)
       ).catch(collectFailure);
 
+      // a survivor outranks the other failures: the caller must not boot a second VM on its disk
       if (failures.length > 0) {
-        throw failures[0];
+        throw failures.find((failure) => failure instanceof VmSurvivedError) ?? failures[0];
       }
     },
   };

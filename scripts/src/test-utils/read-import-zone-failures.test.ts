@@ -195,6 +195,34 @@ test('it fails an import of the vm steps from imps, and names the lifecycle oper
   ]);
 });
 
+test.each([
+  {
+    file: 'packages/daemon/src/imps/imps/probeSteps.ts',
+    source:
+      "import type { VmSteps } from '../../vm/runtime/vm-steps';\n\nexport type ProbeSteps = VmSteps;\n",
+  },
+  {
+    file: 'packages/daemon/src/imps/imps/probeSteps.test.ts',
+    source:
+      "import { vmSteps } from '../../vm/runtime/vm-steps';\n\nexport const probeSteps = vmSteps;\n",
+  },
+  {
+    file: 'scripts/verify/probeSteps.ts',
+    source:
+      "import { vmSteps } from '../../packages/daemon/src/vm/runtime/vm-steps';\n\nexport const probeSteps = vmSteps;\n",
+  },
+])('it fails an import of the vm steps from $file', async (row) => {
+  const ctx = setupTest();
+
+  ctx.writeSource(row.file, row.source);
+
+  const failures = await ctx.readFailures();
+
+  expect(failures).toStrictEqual([
+    expect.stringContaining(`${row.file}: daemon-vm-steps-sealed: `),
+  ]);
+});
+
 test('it lets vm/runtime import the vm steps', async () => {
   const ctx = setupTest();
 

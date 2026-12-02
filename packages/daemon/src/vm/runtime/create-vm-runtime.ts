@@ -259,21 +259,11 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     const group = requireGroup(handle);
     const failure = runner.describeFailure(group.paths, error, 'boot');
 
-    // the disk stays open until the process is gone: a retry must not put a second VM on it
-    const stopped = await steps.stop(handle, { isGraceful: false }).then(
-      () => true,
-      (stopError: unknown) => {
-        if (stopError instanceof VmSurvivedError) {
-          return false;
-        }
+    // the disk stays open until the process is gone: a retry must not put a second VM on it, so a
+    // stop that fails, a survivor included, fails the boot with its own error and keeps the record
+    await steps.stop(handle, { isGraceful: false });
 
-        throw stopError;
-      },
-    );
-
-    if (stopped) {
-      deps.groups.remove(group.paths);
-    }
+    deps.groups.remove(group.paths);
 
     return new Error(`boot failed: ${failure.reason}\n${failure.logTail}`, { cause: error });
   };
@@ -399,11 +389,12 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
         timer.addMarks(launched);
       } catch (error) {
-        // a launch that spawned and then failed, such as a page handler that did not start, left a
-        // VM that the failure cleans up; one that never spawned left nothing
+        // a launch that spawned and then failed, such as a page handler that did not start, left
+        // processes that the failure cleans up, whether or not Firecracker still runs; one that
+        // never spawned left nothing
         const group = findGroup(handle);
 
-        if (group !== null && finder.probeGroupVm(group)) {
+        if (group !== null && group.pid !== null) {
           throw await failWake(handle, error, cgroup);
         }
 
@@ -450,19 +441,26 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
         throw new Error(`VM ${handle.vmId} has no firecracker process`);
       }
 
+      // a VM that cannot be read is refused before anything changes
+      await steps.checkMemory(handle);
+
       const timer = createMarks();
 
       cgroup?.liftLimit();
 
       // a pause that times out may still land: resume or kill either way
       try {
+        const base = await steps.copyMemoryBase(handle, plan.target);
+
+        timer.addMarks(base.timings);
+
         await steps.pause(handle);
 
         timer.setMark('pause');
 
-        const written = await steps.writeMemory(handle, plan.target);
+        await steps.writeMemory(handle, plan.target, base.snapshotType);
 
-        timer.addMarks(written);
+        timer.setMark('snapshot');
       } catch (error) {
         await recoverFromFailedSleep(handle, cgroup);
 
@@ -472,7 +470,15 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       await steps.stop(handle, { isGraceful: false });
 
       timer.setMark('kill');
-      deps.groups.remove(group.paths);
+
+      // the VM is gone, so its record goes whether or not the snapshot lands in place
+      try {
+        const committed = await steps.commitMemory(handle, plan.target);
+
+        timer.addMarks(committed);
+      } finally {
+        deps.groups.remove(group.paths);
+      }
 
       // a wake builds the jail again, and a failed removal must not fail a sleep that landed
       await runner.removeJail(group.paths).catch((error: unknown) => {

@@ -19,11 +19,14 @@ import {
   buildStubFirecrackerArgv,
   startStubFirecracker,
 } from '../../../test-utils/vm/start-stub-firecracker';
+import { startStubFirecrackerApi } from '../../../test-utils/vm/start-stub-firecracker-api';
 import { startStubParkedAgent } from '../../../test-utils/vm/start-stub-parked-agent';
 import { sendPing } from '../../agent-client/send-agent-request';
+import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import { createGroupIndex } from './create-group-index';
 import { createFirecrackerClient } from './firecracker-client';
 import { readGroupRecord, writeGroupRecord } from './group-record';
+import type { GroupRecord } from './group-record';
 import { probeProcessAlive } from './start-firecracker';
 import { readHandlerState, startUffdHandler } from './start-uffd-handler';
 import { createVmRunner } from './vm-runner';
@@ -589,4 +592,130 @@ test('#watchUffdHandler stops a VM whose page handler dies', async () => {
   process.kill(handlerPid, 'SIGKILL');
 
   expect(vm.exited).resolves.not.toBe(0);
+});
+
+test('#resume only reads the state of a group with no stage whose VM runs', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+
+  const api = startStubFirecrackerApi(paths.apiSocket, {
+    answers: { 'GET /': { status: 200, body: { state: 'Running' } } },
+  });
+
+  const record: GroupRecord = {
+    impId: 'vm',
+    vmId: 'v_resume',
+    jailUid: null,
+    vmm: { pid: 4242, startTicks: 0 },
+    jailer: null,
+    pageHandler: null,
+    apiSocket: paths.apiSocket,
+  };
+
+  writeGroupRecord(paths, record);
+
+  await createVmRunner(buildStubJails().jails, {
+    readFile: readFileSync,
+    groups: createGroupIndex(ctx.directoryPath),
+    createClient: (_, timeouts) => createFirecrackerClient(paths.apiSocket, timeouts),
+  }).resume(record, paths);
+
+  expect(api.calls.map((call) => `${call.method} ${call.path}`)).toStrictEqual(['GET /']);
+});
+
+test('#resume starts a launched VM', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+
+  const api = startStubFirecrackerApi(paths.apiSocket, {
+    answers: { 'GET /': { status: 200, body: { state: 'Not started' } } },
+  });
+
+  const record: GroupRecord = {
+    impId: 'vm',
+    vmId: 'v_resume',
+    jailUid: null,
+    vmm: { pid: 4242, startTicks: 0 },
+    jailer: null,
+    pageHandler: null,
+    apiSocket: paths.apiSocket,
+    stage: 'launched',
+  };
+
+  writeGroupRecord(paths, record);
+
+  await createVmRunner(buildStubJails().jails, {
+    readFile: readFileSync,
+    groups: createGroupIndex(ctx.directoryPath),
+    createClient: (_, timeouts) => createFirecrackerClient(paths.apiSocket, timeouts),
+  }).resume(record, paths);
+
+  expect(api.calls.map((call) => `${call.method} ${call.path}`)).toStrictEqual(['PUT /actions']);
+});
+
+test('#resume starts a group with no stage whose VM was never started', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+
+  const api = startStubFirecrackerApi(paths.apiSocket, {
+    answers: { 'GET /': { status: 200, body: { state: 'Not started' } } },
+  });
+
+  const record: GroupRecord = {
+    impId: 'vm',
+    vmId: 'v_resume',
+    jailUid: null,
+    vmm: { pid: 4242, startTicks: 0 },
+    jailer: null,
+    pageHandler: null,
+    apiSocket: paths.apiSocket,
+  };
+
+  writeGroupRecord(paths, record);
+
+  await createVmRunner(buildStubJails().jails, {
+    readFile: readFileSync,
+    groups: createGroupIndex(ctx.directoryPath),
+    createClient: (_, timeouts) => createFirecrackerClient(paths.apiSocket, timeouts),
+  }).resume(record, paths);
+
+  expect(api.calls.map((call) => `${call.method} ${call.path}`)).toStrictEqual([
+    'GET /',
+    'PUT /actions',
+  ]);
+});
+
+test('#releaseVm stops the page handler of a VM whose mounts fail to release, and names the survivor', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+  const handler = createStubUffdHandler(ctx.directoryPath);
+  const stub = buildStubJails();
+
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(paths.memFile, '');
+
+  stub.refuseRelease(new VmSurvivedError(777, 'jail vm: uid 900000 still runs processes'));
+
+  const handlerPid = await startUffdHandler({
+    handlerBin: handler.path,
+    paths,
+    memFile: paths.memFile,
+    jail: null,
+    cgroup: null,
+  });
+
+  onTestFinished(() => {
+    stopPid(handlerPid);
+  });
+
+  const released = createVmRunner(stub.jails, { readFile: readFileSync }).releaseVm(paths);
+
+  expect(released).rejects.toThrowWithMessage(
+    VmSurvivedError,
+    'jail vm: uid 900000 still runs processes',
+  );
+
+  await waitFor(() => {
+    expect(readHandlerState(paths).state).toBe('gone');
+  });
 });

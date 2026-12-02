@@ -85,6 +85,7 @@
       {
         "zones": {
           "packages": ["packages/**"],
+          "repo-scripts": ["scripts/**"],
           "shared": ["packages/shared/**"],
           "agent-protocol": ["packages/agent-protocol/**"],
           "client": ["packages/client/**"],
@@ -463,13 +464,8 @@
           },
           {
             "name": "daemon-vm-steps-sealed",
-            "from": ["packages"],
-            "ignore": [
-              "**/*.{test,e2e}.{ts,tsx}",
-              "**/{test-utils,smoke,mocks}/**",
-              "**/test-setup.ts",
-              "packages/daemon/src/vm/runtime/**"
-            ],
+            "from": ["packages", "repo-scripts"],
+            "ignore": ["packages/daemon/src/vm/runtime/**"],
             "to": ["daemon-vm-steps"],
             "allow": [],
             "reason": "run a VM through the lifecycle operations of VmRuntime (bootVm, wakeVm, sleepVm and stopVm), never through the steps they run in vm/runtime/vm-steps.ts: only vm/runtime calls them"

@@ -28,14 +28,14 @@ function setupTest() {
 
   // The runner reads the VM state from the stub API. The process checks answer for a VM that lives,
   // so a test can play a VM that is gone.
-  const createSteps = (isAlive: boolean) =>
+  const createSteps = (probeAlive: () => boolean) =>
     createVmSteps({
       runner: {
         ...createVmRunner(buildStubJails().jails, {
           readFile: readFileSync,
           createClient: (_, timeouts) => createFirecrackerClient(paths.apiSocket, timeouts),
         }),
-        probeVmAlive: () => isAlive,
+        probeVmAlive: probeAlive,
         readVmStartTicks: () => 0,
         readVmOwner: () => ({ uid: IMPD_USER.uid, cgroup: null }),
       },
@@ -74,7 +74,8 @@ function setupTest() {
 }
 
 test.each([
-  { phase: 'launched', state: 'Not started', stage: undefined },
+  { phase: 'launched', state: 'Not started', stage: 'launched' },
+  { phase: 'running', state: 'Running', stage: undefined },
   { phase: 'loaded', state: 'Paused', stage: 'loaded' },
   { phase: 'running', state: 'Running', stage: 'started' },
   { phase: 'paused', state: 'Paused', stage: 'paused' },
@@ -84,7 +85,7 @@ test.each([
 
   ctx.startApi(row.state);
 
-  const phase = await ctx.createSteps(true).inspect(handle);
+  const phase = await ctx.createSteps(() => true).inspect(handle);
 
   expect(phase).toBe(row.phase);
 });
@@ -95,7 +96,7 @@ test('#inspect returns unresponsive for a live VM whose API gives no state', asy
 
   ctx.startFailingApi();
 
-  const phase = await ctx.createSteps(true).inspect(handle);
+  const phase = await ctx.createSteps(() => true).inspect(handle);
 
   expect(phase).toBe('unresponsive');
 });
@@ -106,7 +107,20 @@ test('#inspect returns gone for a group whose process no longer lives', async ()
 
   ctx.startApi('Running');
 
-  const phase = await ctx.createSteps(false).inspect(handle);
+  const phase = await ctx.createSteps(() => false).inspect(handle);
+
+  expect(phase).toBe('gone');
+});
+
+test('#inspect returns gone for a VM whose process exits while the API gives no state', async () => {
+  const ctx = setupTest();
+  const handle = ctx.writeGroup('started');
+  const probes = [true, false];
+
+  ctx.startFailingApi();
+
+  // the first probe finds the process alive, and the one after the wait finds it gone
+  const phase = await ctx.createSteps(() => probes.shift() ?? false).inspect(handle);
 
   expect(phase).toBe('gone');
 });
@@ -114,7 +128,7 @@ test('#inspect returns gone for a group whose process no longer lives', async ()
 test('#inspect returns gone for a VM that no group names', async () => {
   const ctx = setupTest();
 
-  const phase = await ctx.createSteps(true).inspect(buildFirecrackerHandle('v_unknown'));
+  const phase = await ctx.createSteps(() => true).inspect(buildFirecrackerHandle('v_unknown'));
 
   expect(phase).toBe('gone');
 });

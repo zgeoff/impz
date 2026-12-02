@@ -70,8 +70,11 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
     loadMemory: () => Promise.reject(new Error('the runner call is not stubbed')),
     resume: () => Promise.reject(new Error('the runner call is not stubbed')),
     waitForGuest: () => Promise.reject(new Error('the runner call is not stubbed')),
+    checkMemory: () => {},
+    copyMemoryBase: () => Promise.reject(new Error('the runner call is not stubbed')),
     pause: () => Promise.reject(new Error('the runner call is not stubbed')),
     writeMemory: () => Promise.reject(new Error('the runner call is not stubbed')),
+    commitMemory: () => Promise.reject(new Error('the runner call is not stubbed')),
     describeFailure: () => ({ reason: 'stubbed', logTail: '' }),
     stopVm: () => Promise.reject(new Error('the runner call is not stubbed')),
     releaseVm: () => Promise.reject(new Error('the runner call is not stubbed')),
@@ -914,6 +917,7 @@ test('#sleepVm resumes a VM whose pause fails and leaves it running, its limit b
   expect(sleeping).rejects.toThrow('refused PATCH /vm');
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
+    'GET /machine-config',
     'PATCH /vm {"state":"Paused"}',
     'PATCH /vm {"state":"Resumed"}',
   ]);
@@ -964,8 +968,8 @@ test('#sleepVm writes only the pages a woken VM dirtied, over a copy of the memo
   );
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
-    'PATCH /vm {"state":"Paused"}',
     'GET /machine-config',
+    'PATCH /vm {"state":"Paused"}',
     `PUT /snapshot/create {"snapshot_type":"Diff","snapshot_path":"${paths.vmstate}.new","mem_file_path":"${paths.memFile}.new","sync_snapshot_files":true}`,
   ]);
 
@@ -994,8 +998,8 @@ test('#sleepVm writes a woken VM into another slot over a copy of the memory fil
   expect(readFileSync(slot.memFile, 'latin1')).toBe(`${'a'.repeat(4096)}${'B'.repeat(4096)}`);
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
-    'PATCH /vm {"state":"Paused"}',
     'GET /machine-config',
+    'PATCH /vm {"state":"Paused"}',
     `PUT /snapshot/create {"snapshot_type":"Diff","snapshot_path":"${slot.vmstate}.new","mem_file_path":"${slot.memFile}.new","sync_snapshot_files":true}`,
   ]);
 });
@@ -1019,8 +1023,8 @@ test('#sleepVm takes a full snapshot of a VM that does not track its dirty pages
     .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths });
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
-    'PATCH /vm {"state":"Paused"}',
     'GET /machine-config',
+    'PATCH /vm {"state":"Paused"}',
     `PUT /snapshot/create {"snapshot_type":"Full","snapshot_path":"${paths.vmstate}.new","mem_file_path":"${paths.memFile}.new","sync_snapshot_files":true}`,
   ]);
 
@@ -1045,8 +1049,8 @@ test('#sleepVm takes a full snapshot of a VM that does not track its dirty pages
   expect(readFileSync(paths.memFile, 'latin1')).toBe(`${'a'.repeat(4096)}${'B'.repeat(4096)}`);
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
-    'PATCH /vm {"state":"Paused"}',
     'GET /machine-config',
+    'PATCH /vm {"state":"Paused"}',
     `PUT /snapshot/create {"snapshot_type":"Full","snapshot_path":"${paths.vmstate}.new","mem_file_path":"${paths.memFile}.new","sync_snapshot_files":true}`,
   ]);
 });
@@ -1645,8 +1649,8 @@ test('#sleepVm writes the blocks a woken 2M VM holds over a copy of the file its
   );
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
-    'PATCH /vm {"state":"Paused"}',
     'GET /machine-config',
+    'PATCH /vm {"state":"Paused"}',
     `PUT /snapshot/create {"snapshot_type":"Diff","snapshot_path":"${paths.vmstate}.new","mem_file_path":"${paths.memFile}.new","sync_snapshot_files":true}`,
   ]);
 
@@ -1699,6 +1703,8 @@ test('#sleepVm refuses a 2M VM whose page handler is gone and leaves it running'
 
   expect(probeProcessAlive(vm.pid, paths.apiSocket)).toBeTrue();
   expect(existsSync(paths.memFile)).toBeFalse();
+  expect(ctx.limits).toStrictEqual([]);
+  expect(existsSync(ctx.logPath)).toBeFalse();
 });
 
 test('it runs boot, wake and sleep as steps in a fixed order', async () => {
@@ -1722,10 +1728,16 @@ test('it runs boot, wake and sleep as steps in a fixed order', async () => {
       loadMemory: record('loadMemory', stubRunner.loadMemory),
       resume: record('resume', stubRunner.resume),
       waitForGuest: record('waitForGuest', stubRunner.waitForGuest),
+      checkMemory: (paths) => {
+        calls.push('checkMemory');
+        stubRunner.checkMemory(paths);
+      },
+      copyMemoryBase: record('copyMemoryBase', stubRunner.copyMemoryBase),
       pause: record('pause', stubRunner.pause),
       writeMemory: record('writeMemory', stubRunner.writeMemory),
+      commitMemory: record('commitMemory', stubRunner.commitMemory),
       stopVm: record('stop', stubRunner.stopVm),
-      releaseVm: record('stop', stubRunner.releaseVm),
+      releaseVm: record('release', stubRunner.releaseVm),
     }),
   });
 
@@ -1751,14 +1763,220 @@ test('it runs boot, wake and sleep as steps in a fixed order', async () => {
     'configureBoot',
     'resume',
     'waitForGuest',
+    'checkMemory',
+    'copyMemoryBase',
     'pause',
     'writeMemory',
     'stop',
+    'commitMemory',
     'launch',
     'loadMemory',
     'resume',
     'waitForGuest',
   ]);
+});
+
+test('#sleepVm reports the marks of its work in the order it ran', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(paths.memFile, `${'a'.repeat(4096)}${'b'.repeat(4096)}`);
+
+  const vm = await startStubFirecracker({
+    apiSocket: paths.apiSocket,
+    logPath: ctx.logPath,
+    memory: { pages: 'aB', dirtyPages: [1], isTrackingDirtyPages: true },
+  });
+
+  const timings = await ctx
+    .createRuntime(buildStubJails().jails, {})
+    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths });
+
+  const marks = Object.keys(timings);
+
+  expect({ first: marks.slice(0, 4), last: marks.at(-1) }).toStrictEqual({
+    first: ['copyBase', 'pause', 'snapshot', 'kill'],
+    last: 'flush',
+  });
+});
+
+test('#sleepVm keeps the snapshot target and the sockets of a VM that survives its stop', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+  const slot = buildSnapshotPaths(join(paths.directory, 'watchdog'));
+  const stub = buildStubJails();
+
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(paths.memFile, `${'a'.repeat(4096)}${'b'.repeat(4096)}`);
+
+  stub.refuseRelease(new VmSurvivedError(777, 'jail vm: uid 900000 still runs processes'));
+
+  const vm = await startStubFirecracker({
+    apiSocket: paths.apiSocket,
+    logPath: ctx.logPath,
+    memory: { pages: 'aB', dirtyPages: [1], isTrackingDirtyPages: true },
+  });
+
+  const sleeping = ctx
+    .createRuntime(stub.jails, {})
+    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: slot });
+
+  await expect(sleeping).rejects.toBeInstanceOf(VmSurvivedError);
+
+  expect({
+    isApiSocketKept: existsSync(paths.apiSocket),
+    isTargetReplaced: existsSync(slot.memFile) || existsSync(slot.vmstate),
+    vmId: readGroupRecord(paths)?.vmId,
+  }).toStrictEqual({ isApiSocketKept: true, isTargetReplaced: false, vmId: `v_${String(vm.pid)}` });
+});
+
+test('#sleepVm stops the VM before the snapshot replaces the target, so a failed rename resumes nothing', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+  const slot = buildSnapshotPaths(join(paths.directory, 'watchdog'));
+
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(paths.memFile, `${'a'.repeat(4096)}${'b'.repeat(4096)}`);
+  mkdirSync(join(slot.memFile, 'blocker'), { recursive: true });
+
+  const vm = await startStubFirecracker({
+    apiSocket: paths.apiSocket,
+    logPath: ctx.logPath,
+    isLoggingBodies: true,
+    memory: { pages: 'aB', dirtyPages: [1], isTrackingDirtyPages: true },
+  });
+
+  const sleeping = ctx
+    .createRuntime(buildStubJails().jails, {})
+    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: slot });
+
+  await expect(sleeping).rejects.toThrow();
+
+  expect({
+    isRunning: probeProcessAlive(vm.pid, paths.apiSocket),
+    resumes: readFileSync(ctx.logPath, 'utf8')
+      .split('\n')
+      .filter((line) => line.includes('Resumed')),
+    record: readGroupRecord(paths),
+  }).toStrictEqual({ isRunning: false, resumes: [], record: null });
+});
+
+test('#bootVm fails a boot whose version read fails before it starts the guest', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+
+  const argv = buildStubFirecrackerArgv({
+    apiSocket: paths.apiSocket,
+    logPath: ctx.logPath,
+    failures: ['GET /version'],
+  });
+
+  const starting = ctx.createRuntime(buildStubJails({ argv }).jails, {}).bootVm({
+    ...ctx.placement,
+    arch: 'x86_64',
+    kernelPath: '/data/system/vmlinux',
+    systemDrivePath: '/data/system/drives/system.squashfs',
+    hostname: 'dev',
+    vcpus: 1,
+    memoryMib: 256,
+    maxMemoryMib: 256,
+    dns: ['1.1.1.1'],
+    isIdentityReset: false,
+  });
+
+  await expect(starting).rejects.toThrow('boot failed');
+
+  expect(readFileSync(ctx.logPath, 'utf8')).not.toInclude('PUT /actions');
+});
+
+test('#bootVm throws the VmSurvivedError that the cleanup of a failed boot finds', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+
+  const stub = buildStubJails({
+    argv: buildStubFirecrackerArgv({
+      apiSocket: paths.apiSocket,
+      logPath: ctx.logPath,
+      failures: ['GET /version'],
+    }),
+  });
+
+  stub.refuseRelease(new VmSurvivedError(777, 'jail vm: uid 900000 still runs processes'));
+
+  const starting = ctx.createRuntime(stub.jails, {}).bootVm({
+    ...ctx.placement,
+    arch: 'x86_64',
+    kernelPath: '/data/system/vmlinux',
+    systemDrivePath: '/data/system/drives/system.squashfs',
+    hostname: 'dev',
+    vcpus: 1,
+    memoryMib: 256,
+    maxMemoryMib: 256,
+    dns: ['1.1.1.1'],
+    isIdentityReset: false,
+  });
+
+  await expect(starting).rejects.toBeInstanceOf(VmSurvivedError);
+});
+
+test('#stopVm throws the survivor of the record when a stray fails to stop in another way', () => {
+  const ctx = setupTest({
+    runner: (findPaths, ownedByImpd) => ({
+      listVms: () => [
+        { pid: 10, apiSocket: findPaths('dev').apiSocket, owner: ownedByImpd },
+        { pid: 20, apiSocket: findPaths('dev').apiSocket, owner: ownedByImpd },
+      ],
+      stopVm: (pid) => {
+        const failure = pid === 20 ? new Error('stray stop failed') : new VmSurvivedError(pid);
+
+        return Promise.reject(failure);
+      },
+    }),
+  });
+
+  const handle = ctx.writeGroup('dev', 'v_one', 10, null);
+
+  expect(ctx.runtime.stopVm(handle, { isGraceful: false })).rejects.toThrowWithMessage(
+    VmSurvivedError,
+    'firecracker 10 survived SIGKILL',
+  );
+});
+
+test('#wakeVm releases the processes of a launch that fails after its Firecracker exited', async () => {
+  const calls: string[] = [];
+
+  const ctx = setupTest({
+    runner: (findPaths) => ({
+      launch: (plan) => {
+        const paths = findPaths('vm');
+
+        writeGroupRecord(paths, {
+          impId: 'vm',
+          vmId: plan.vmId,
+          jailUid: null,
+          vmm: { pid: 999_999, startTicks: 0 },
+          jailer: null,
+          pageHandler: null,
+          apiSocket: paths.apiSocket,
+        });
+
+        return Promise.reject(new Error('the page handler never answered'));
+      },
+      probeVmAlive: () => false,
+      releaseVm: () => {
+        calls.push('release');
+
+        return Promise.resolve();
+      },
+    }),
+  });
+
+  const waking = ctx.runtime.wakeVm({ ...ctx.placement, readOnlyFiles: [], hugePages: '2M' });
+
+  await expect(waking).rejects.toThrow('wake failed: stubbed');
+
+  expect(calls).toStrictEqual(['release']);
 });
 
 test('#wakeVm leaves no process and no group when its snapshot load fails', async () => {
