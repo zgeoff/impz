@@ -5,7 +5,11 @@ import * as z from 'zod';
 import { createVerifyRegistry } from './create-verify-registry.ts';
 
 async function setupTest() {
-  const gateSchema = z.object({ match: z.string(), skills: z.array(z.string()) });
+  const gateSchema = z.object({
+    match: z.string(),
+    skills: z.array(z.string()),
+  });
+
   const rootDir = join(import.meta.dir, '..', '..');
   const rulesPath = join(rootDir, '.claude', 'skill-gate.json');
 
@@ -44,7 +48,19 @@ test('it asks for the verify skill before an edit to each file that a feature or
 test.each([
   {
     path: 'packages/cli/src/commands/events-command.ts',
+    flagged: ['api-lifecycle', 'mcp-scope', 'mcp-reads', 'cli-create-exec'],
+  },
+  {
+    path: 'packages/cli/src/output/format-explain.ts',
     flagged: ['api-lifecycle', 'mcp-scope', 'mcp-reads', 'cli-create-exec', 'sleep-wake'],
+  },
+  {
+    path: 'packages/cli/src/commands/token-command.ts',
+    flagged: ['api-lifecycle', 'mcp-scope', 'mcp-reads', 'cli-create-exec'],
+  },
+  {
+    path: 'packages/daemon/src/imps/imps/boot-status.ts',
+    flagged: ['api-lifecycle', 'mcp-scope', 'mcp-reads', 'sleep-wake'],
   },
   {
     path: 'packages/daemon/src/surface/create-image-routes.ts',
@@ -56,7 +72,7 @@ test.each([
   },
   {
     path: 'packages/daemon/src/platform/events/read-event-page.ts',
-    flagged: ['mcp-reads'],
+    flagged: ['mcp-reads', 'sleep-wake'],
   },
   {
     path: 'packages/mcp/src/tools/imp-tools.ts',

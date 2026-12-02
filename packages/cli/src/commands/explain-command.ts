@@ -4,6 +4,7 @@ import { runAction } from '../cli/run-action';
 import { explainImp } from '../output/explain-imp';
 import { formatExplain } from '../output/format-explain';
 import { formatOutput } from '../output/format-output';
+import { readLastBoot } from './read-last-boot';
 
 export const explainCommand = defineCommand({
   name: 'explain',
@@ -12,9 +13,12 @@ export const explainCommand = defineCommand({
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       const imp = await client.imps.get({ name: ctx.values.name });
+      const lastBoot = await readLastBoot(client, imp.name);
+
+      const explanation = explainImp(imp, lastBoot);
 
       ctx.extensions.impz.io.print(
-        formatOutput(explainImp(imp), ctx.values.json, () => formatExplain(imp)),
+        formatOutput(explanation, ctx.values.json, () => formatExplain(explanation)),
       );
     }),
 });

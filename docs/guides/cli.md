@@ -49,11 +49,13 @@ tailnet identity. Commands that print imps, images, checkpoints or `info` take `
 `scripts/impz` runs the CLI from the repo.
 
 `impz explain <name>` shows how an imp's last boot went, one fact per line: its name and state, and
-whether the boot restored the imp's memory or was cold, with the reason. When a wake could not use
-the saved memory, it also shows the fallback: the reason's code (`none`, `incompatible`, `no-room`,
-`load-failed` or `wrong-guest`), its detail, when it happened, and whether the saved memory is still
-on disk. For a sleeping imp, the boot line says whether its next wake is cold. `--json` prints the
-same facts as one object, with the fallback as impd sends it.
+whether the last boot restored the imp's memory or was cold, with the reason. A sleeping imp still
+shows its last boot, and a `next boot` line when its next wake will be cold. When a wake could not
+use the saved memory, it also shows the fallback: the reason's code (`none`, `incompatible`,
+`no-room`, `load-failed` or `wrong-guest`), its detail, when it happened, and whether the saved
+memory is still on disk. impd reads the last boot from its event log, which it prunes after seven
+days, so an imp with no boot in the log shows `not in impd's event log`. `--json` prints the same
+facts as one object, with the fallback as impd sends it.
 
 Other commands exit 0, 1 when impd refuses the call, or 2 for a usage error (an unknown command or
 flag, a missing argument, a bad size, a relative `image build --on-host` path, an `IMP_URL` that is

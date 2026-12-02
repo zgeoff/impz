@@ -2,15 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  buildImagePaths,
-  buildMockNewImage,
-  createImage,
-  readVmIdentity,
-  writeVmIdentity,
-} from '@impz/daemon/test-utils';
-import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
-import invariant from 'tiny-invariant';
+import { buildImagePaths, buildMockNewImage, createImage } from '@impz/daemon/test-utils';
 import { writeHostConfig } from '../config/read-host-config';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 import { startImpdHost } from '../test-utils/start-impd-host';
@@ -37,24 +29,47 @@ async function setupTest() {
     { current: 'box', hosts: { box: { url: box.url, token: box.rootToken } } },
   );
 
-  const rewriteIdentity = (impID: string, change: Record<string, unknown>) => {
-    const paths = buildTestVmPaths(box.dataDir, impID);
-    const identity = readVmIdentity(paths);
+  const env = { HOME: directory, XDG_CONFIG_HOME: directory };
 
-    invariant(identity);
-    writeVmIdentity(paths, { ...identity, ...change });
+  // the host config a CLI run reads, with a token in place of the root one
+  const useToken = (token: string) => {
+    writeHostConfig(env, {
+      current: 'box',
+      hosts: { box: { url: box.url, token } },
+    });
   };
 
-  return { box, env: { HOME: directory, XDG_CONFIG_HOME: directory }, rewriteIdentity };
+  return { box, env, useToken };
 }
 
-test('it shows a restored imp’s last boot', async () => {
+test('it shows a new imp’s first boot as cold, not restored', async () => {
   const ctx = await setupTest();
-  const imp = await ctx.box.client.imps.create({ name: 'web' });
 
-  ctx.rewriteIdentity(imp.id, { bootReason: null, fallback: null });
+  await ctx.box.client.imps.create({ name: 'web' });
 
-  const shown = await runCLIInProcess({ args: ['explain', 'web'], env: ctx.env });
+  const shown = await runCLIInProcess({
+    args: ['explain', 'web'],
+    env: ctx.env,
+  });
+
+  expect(shown).toStrictEqual({
+    stdout: 'name        web\nstate       running\nlast boot   cold boot\n',
+    stderr: '',
+    code: 0,
+  });
+});
+
+test('it shows a woken imp’s last boot as restored from memory', async () => {
+  const ctx = await setupTest();
+
+  await ctx.box.client.imps.create({ name: 'web' });
+  await ctx.box.client.imps.sleep({ name: 'web' });
+  await ctx.box.client.imps.wake({ name: 'web' });
+
+  const shown = await runCLIInProcess({
+    args: ['explain', 'web'],
+    env: ctx.env,
+  });
 
   expect(shown).toStrictEqual({
     stdout: 'name        web\nstate       running\nlast boot   restored from memory\n',
@@ -63,33 +78,45 @@ test('it shows a restored imp’s last boot', async () => {
   });
 });
 
-test('it shows a fallback’s code, detail, time and whether the memory was kept', async () => {
+test('it shows the last boot of a sleeping imp', async () => {
   const ctx = await setupTest();
-  const imp = await ctx.box.client.imps.create({ name: 'web' });
 
-  ctx.rewriteIdentity(imp.id, {
-    bootReason: 'memory unusable',
-    fallback: {
-      reason: { code: 'load-failed', detail: 'killed while loading', isOomKill: true },
-      atMs: Date.UTC(2026, 0, 2, 3, 4, 5),
-      isMemoryKept: true,
-    },
+  await ctx.box.client.imps.create({ name: 'web' });
+  await ctx.box.client.imps.sleep({ name: 'web' });
+  await ctx.box.client.imps.wake({ name: 'web' });
+  await ctx.box.client.imps.sleep({ name: 'web' });
+
+  const shown = await runCLIInProcess({
+    args: ['explain', 'web'],
+    env: ctx.env,
   });
 
-  const shown = await runCLIInProcess({ args: ['explain', 'web'], env: ctx.env });
+  expect(shown).toStrictEqual({
+    stdout: 'name        web\nstate       sleeping\nlast boot   restored from memory\n',
+    stderr: '',
+    code: 0,
+  });
+});
+
+test('it shows a failed memory load as a fallback, with its detail and time', async () => {
+  const ctx = await setupTest();
+
+  await ctx.box.client.imps.create({ name: 'web' });
+  await ctx.box.client.imps.sleep({ name: 'web' });
+
+  ctx.box.fake.queue('load', 'fail');
+
+  await ctx.box.client.imps.wake({ name: 'web' });
+
+  const shown = await runCLIInProcess({
+    args: ['explain', 'web'],
+    env: ctx.env,
+  });
 
   expect(shown).toStrictEqual({
-    stdout: [
-      'name        web',
-      'state       running',
-      'last boot   cold boot: memory unusable',
-      'fallback    load-failed',
-      'detail      killed while loading',
-      'oom kill    yes',
-      'at          2026-01-02T03:04:05.000Z',
-      'memory kept yes',
-      '',
-    ].join('\n'),
+    stdout: expect.stringMatching(
+      /^name {8}web\nstate {7}running\nlast boot {3}cold boot: wake failed: load failed\nfallback {4}load-failed\ndetail {6}wake failed: load failed\noom kill {4}no\nat {10}\d{4}-\d\d-\d\dT[\d:.]+Z\nmemory kept no\n$/u,
+    ),
     stderr: '',
     code: 0,
   });
@@ -97,30 +124,75 @@ test('it shows a fallback’s code, detail, time and whether the memory was kept
 
 test('it prints --json with the fallback as the API sends it', async () => {
   const ctx = await setupTest();
-  const imp = await ctx.box.client.imps.create({ name: 'web' });
 
-  const fallback = {
-    reason: { code: 'no-room', detail: 'needs 512 MiB' },
-    atMs: 1_700_000_000_000,
-    isMemoryKept: false,
-  };
+  await ctx.box.client.imps.create({ name: 'web' });
+  await ctx.box.client.imps.sleep({ name: 'web' });
 
-  ctx.rewriteIdentity(imp.id, { bootReason: 'memory unusable', fallback });
+  ctx.box.fake.queue('load', 'fail');
 
-  const shown = await runCLIInProcess({ args: ['explain', 'web', '--json'], env: ctx.env });
+  await ctx.box.client.imps.wake({ name: 'web' });
 
-  expect(JSON.parse(shown.stdout)).toStrictEqual({
-    name: 'web',
-    state: 'running',
-    boot: { when: 'last', cause: 'cold', reason: 'memory unusable' },
-    fallback,
+  const shown = await runCLIInProcess({
+    args: ['explain', 'web', '--json'],
+    env: ctx.env,
+  });
+
+  expect({ ...shown, stdout: JSON.parse(shown.stdout) }).toStrictEqual({
+    stdout: {
+      name: 'web',
+      state: 'running',
+      lastBoot: { cause: 'cold', reason: 'wake failed: load failed' },
+      fallback: {
+        reason: {
+          code: 'load-failed',
+          detail: 'wake failed: load failed',
+          isOomKill: false,
+        },
+        atMs: expect.any(Number),
+        isMemoryKept: false,
+      },
+    },
+    stderr: '',
+    code: 0,
   });
 });
 
 test('it fails for an imp that does not exist', async () => {
   const ctx = await setupTest();
-  const shown = await runCLIInProcess({ args: ['explain', 'ghost'], env: ctx.env });
 
-  expect(shown.code).not.toBe(0);
-  expect(shown.stdout).toBe('');
+  const shown = await runCLIInProcess({
+    args: ['explain', 'ghost'],
+    env: ctx.env,
+  });
+
+  expect(shown).toStrictEqual({
+    stdout: '',
+    stderr: 'impz: NOT_FOUND: imp ghost not found\n',
+    code: 1,
+  });
+});
+
+test('it fails for an imp the token cannot see', async () => {
+  const ctx = await setupTest();
+
+  await ctx.box.client.imps.create({ name: 'web' });
+
+  const made = await ctx.box.client.tokens.create({
+    name: 'reader',
+    scope: 'read',
+    imps: ['other-*'],
+  });
+
+  ctx.useToken(made.secret);
+
+  const shown = await runCLIInProcess({
+    args: ['explain', 'web'],
+    env: ctx.env,
+  });
+
+  expect(shown).toStrictEqual({
+    stdout: '',
+    stderr: 'impz: FORBIDDEN: token reader may not touch imp web\n',
+    code: 1,
+  });
 });

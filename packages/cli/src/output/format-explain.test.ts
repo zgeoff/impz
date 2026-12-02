@@ -1,40 +1,123 @@
 import { expect, test } from 'bun:test';
 import type { Fallback } from '@impz/api';
-import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
+import type { Explanation } from './explain-imp';
 import { formatExplain } from './format-explain';
 
-test('#formatExplain says a running imp with no cold boot reason restored from memory', () => {
-  const { coldBootReason, fallback, ...imp } = buildMockImp({ name: 'web', state: 'running' });
+test('#formatExplain says a restored imp restored from memory', () => {
+  const explanation: Explanation = {
+    name: 'web',
+    state: 'running',
+    lastBoot: { cause: 'restored' },
+  };
 
-  expect(formatExplain(imp).split('\n')).toStrictEqual([
+  expect(formatExplain(explanation).split('\n')).toStrictEqual([
     'name        web',
     'state       running',
     'last boot   restored from memory',
   ]);
 });
 
-test('#formatExplain says a running imp with a cold boot reason booted cold', () => {
-  const { fallback, ...imp } = buildMockImp({
+test('#formatExplain says a cold boot with no reason booted cold', () => {
+  const explanation: Explanation = {
     name: 'web',
     state: 'running',
-    coldBootReason: 'no snapshot it can load',
-  });
+    lastBoot: { cause: 'cold' },
+  };
 
-  expect(formatExplain(imp).split('\n')).toStrictEqual([
+  expect(formatExplain(explanation).split('\n')).toStrictEqual([
     'name        web',
     'state       running',
-    'last boot   cold boot: no snapshot it can load',
+    'last boot   cold boot',
   ]);
 });
 
-test('#formatExplain says a sleeping imp with a cold boot reason wakes cold', () => {
-  const { fallback, ...imp } = buildMockImp({
+test('#formatExplain says a cold boot with a reason, and why', () => {
+  const explanation: Explanation = {
+    name: 'web',
+    state: 'running',
+    lastBoot: { cause: 'cold', reason: 'no snapshot it can load' },
+  };
+
+  expect(formatExplain(explanation).split('\n')).toContain(
+    'last boot   cold boot: no snapshot it can load',
+  );
+});
+
+test('#formatExplain says when the event log holds no boot of the imp', () => {
+  const explanation: Explanation = {
     name: 'web',
     state: 'sleeping',
-    coldBootReason: 'firecracker changed',
-  });
+    lastBoot: { cause: 'unknown' },
+  };
 
-  expect(formatExplain(imp).split('\n')).toContain('next boot   cold boot: firecracker changed');
+  expect(formatExplain(explanation).split('\n')).toContain("last boot   not in impd's event log");
+});
+
+test('#formatExplain keeps the last boot of a sleeping imp beside its next boot', () => {
+  const explanation: Explanation = {
+    name: 'web',
+    state: 'sleeping',
+    lastBoot: { cause: 'restored' },
+    nextBootReason: 'firecracker changed',
+  };
+
+  expect(formatExplain(explanation).split('\n')).toStrictEqual([
+    'name        web',
+    'state       sleeping',
+    'last boot   restored from memory',
+    'next boot   cold boot: firecracker changed',
+  ]);
+});
+
+test('#formatExplain keeps a reason with a newline on one line', () => {
+  const explanation: Explanation = {
+    name: 'web',
+    state: 'running',
+    lastBoot: { cause: 'cold', reason: 'first\nsecond' },
+  };
+
+  expect(formatExplain(explanation).split('\n')).toContain(
+    String.raw`last boot   cold boot: first\x0asecond`,
+  );
+});
+
+test('#formatExplain keeps a fallback detail with a newline on one line', () => {
+  const explanation: Explanation = {
+    name: 'web',
+    state: 'running',
+    lastBoot: { cause: 'cold' },
+    fallback: {
+      reason: { code: 'no-room', detail: 'needs\n512 MiB' },
+      atMs: 1_767_323_045_000,
+      isMemoryKept: true,
+    },
+  };
+
+  expect(formatExplain(explanation).split('\n').slice(3)).toStrictEqual([
+    'fallback    no-room',
+    String.raw`detail      needs\x0a512 MiB`,
+    'at          2026-01-02T03:04:05.000Z',
+    'memory kept yes',
+  ]);
+});
+
+test('#formatExplain prints a fallback time past the Date range as the number sent', () => {
+  const explanation: Explanation = {
+    name: 'web',
+    state: 'running',
+    lastBoot: { cause: 'cold' },
+    fallback: {
+      reason: { code: 'none' },
+      atMs: 8_640_000_000_000_001,
+      isMemoryKept: false,
+    },
+  };
+
+  expect(formatExplain(explanation).split('\n').slice(3)).toStrictEqual([
+    'fallback    none',
+    'at          8640000000000001',
+    'memory kept no',
+  ]);
 });
 
 test.each<[string, Fallback, string[]]>([
@@ -46,7 +129,12 @@ test.each<[string, Fallback, string[]]>([
   [
     'incompatible',
     {
-      reason: { code: 'incompatible', part: 'guestKernel', was: '6.1.1', now: '6.1.2' },
+      reason: {
+        code: 'incompatible',
+        part: 'guestKernel',
+        was: '6.1.1',
+        now: '6.1.2',
+      },
       atMs: 1_767_323_045_000,
       isMemoryKept: true,
     },
@@ -76,7 +164,11 @@ test.each<[string, Fallback, string[]]>([
   [
     'load-failed',
     {
-      reason: { code: 'load-failed', detail: 'killed while loading', isOomKill: true },
+      reason: {
+        code: 'load-failed',
+        detail: 'killed while loading',
+        isOomKill: true,
+      },
       atMs: 1_767_323_045_000,
       isMemoryKept: false,
     },
@@ -103,12 +195,12 @@ test.each<[string, Fallback, string[]]>([
     ],
   ],
 ])('#formatExplain shows a %s fallback', (_code, fallback, rows) => {
-  const imp = buildMockImp({
+  const explanation: Explanation = {
     name: 'web',
     state: 'running',
-    coldBootReason: 'memory unusable',
+    lastBoot: { cause: 'cold', reason: 'memory unusable' },
     fallback,
-  });
+  };
 
-  expect(formatExplain(imp).split('\n').slice(3)).toStrictEqual(rows);
+  expect(formatExplain(explanation).split('\n').slice(3)).toStrictEqual(rows);
 });
