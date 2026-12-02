@@ -13,6 +13,7 @@ import { readGroupRecord } from '../backends/firecracker/group-record';
 import type { GroupRecord } from '../backends/firecracker/group-record';
 import { isImpVm } from '../backends/firecracker/start-firecracker';
 import type { StartedVm, VmRunner } from '../backends/firecracker/vm-runner';
+import type { VmBackend } from '../backends/vm-backend';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import type { ImpPaths } from '../storage/build-imp-paths';
 import { readImpIds, readSocketImpId } from '../storage/read-imp-ids';
@@ -32,6 +33,7 @@ interface ImpRow {
 
 export interface VmRuntimeDeps {
   readonly runner: VmRunner;
+  readonly backend: VmBackend;
   readonly groups: GroupIndex;
   readonly cgroups: CpuCgroups;
   readonly firecrackerBin: string;
@@ -330,8 +332,10 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
         ...(plan.hugePages !== undefined && { hugePages: plan.hugePages }),
       });
 
-      return toRunningVm(started);
+      return { kind: 'restored', vm: toRunningVm(started) };
     },
+    readHostIdentity: deps.backend.readHostIdentity,
+    findIncompatibility: deps.backend.findIncompatibility,
     sleepVm: async (handle, plan) => {
       const group = requireGroup(handle);
       const cgroup = deps.cgroups.setup(plan.impId, plan.cpu, plan.memoryMib);

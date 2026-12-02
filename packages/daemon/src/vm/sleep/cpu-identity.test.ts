@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { findCpuChange, parseCpuInfo } from './cpu-identity';
+import { parseCpuInfo } from './cpu-identity';
 
 test('#parseCpuInfo reads the model of the first processor', () => {
   const cpu = parseCpuInfo(
@@ -44,44 +44,4 @@ test('#parseCpuInfo reads a CPU with neither model nor flags as unknown', () => 
     cpuModel: 'unknown',
     cpuFlags: 'unknown',
   });
-});
-
-test('#findCpuChange finds no change on the same CPU', () => {
-  expect(
-    findCpuChange(
-      { cpuModel: 'AMD EPYC', cpuFlags: 'a'.repeat(64) },
-      {
-        cpuModel: 'AMD EPYC',
-        cpuFlags: 'a'.repeat(64),
-      },
-    ),
-  ).toBeNull();
-});
-
-test('#findCpuChange lets a snapshot that recorded no CPU load', () => {
-  expect(findCpuChange({}, { cpuModel: 'AMD EPYC', cpuFlags: 'a'.repeat(64) })).toBeNull();
-});
-
-test('#findCpuChange names both models when the model changed', () => {
-  expect(
-    findCpuChange(
-      { cpuModel: 'Intel Xeon', cpuFlags: 'a'.repeat(64) },
-      {
-        cpuModel: 'AMD EPYC',
-        cpuFlags: 'a'.repeat(64),
-      },
-    ),
-  ).toBe('the CPU changed (Intel Xeon → AMD EPYC)');
-});
-
-test('#findCpuChange says the flags changed when only the flags changed', () => {
-  expect(
-    findCpuChange(
-      { cpuModel: 'AMD EPYC', cpuFlags: 'b'.repeat(64) },
-      {
-        cpuModel: 'AMD EPYC',
-        cpuFlags: 'a'.repeat(64),
-      },
-    ),
-  ).toBe('the CPU flags changed');
 });

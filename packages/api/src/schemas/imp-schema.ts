@@ -1,5 +1,6 @@
 import * as z from 'zod';
 import { PublicAuthSchema } from './exposure-schema';
+import { FallbackSchema } from './fallback-schema';
 import { LeaseSummarySchema } from './lease-schema';
 import { MoveStateSchema } from './move-status-schema';
 import { NameSchema } from './name-schema';
@@ -90,6 +91,8 @@ export const ImpSchema = z.object({
   sessions: z.int().nonnegative().optional(),
 
   coldBootReason: z.string().optional(),
+
+  fallback: FallbackSchema.optional(),
 
   agentSilentSince: z.date().optional(),
 

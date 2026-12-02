@@ -5,9 +5,11 @@ import { join } from 'node:path';
 import invariant from 'tiny-invariant';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import { IMPD_USER } from '../../platform/process/impd-user';
+import { buildMockHostIdentity } from '../../test-utils/vm/build-mock-host-identity';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import type { CpuCgroups } from '../backends/firecracker/cpu-cgroups';
+import { createFirecrackerBackend } from '../backends/firecracker/create-firecracker-backend';
 import { createGroupIndex } from '../backends/firecracker/create-group-index';
 import { readGroupRecord, writeGroupRecord } from '../backends/firecracker/group-record';
 import type { VmOwner } from '../backends/firecracker/start-firecracker';
@@ -73,6 +75,7 @@ function setupTest(options: Readonly<SetupOptions>) {
       ...defaultRunner,
       ...options.runner(findPaths, { uid: IMPD_USER.uid, cgroup: null }),
     },
+    backend: createFirecrackerBackend(buildMockHostIdentity()),
     groups: createGroupIndex(dataDir),
     cgroups: options.cgroups ?? buildStubCpuCgroups().cgroups,
     firecrackerBin: 'firecracker',

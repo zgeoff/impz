@@ -445,6 +445,7 @@ test('it keeps the disk to a woken VM with the wrong agent that will not stop', 
   const outcome = await waitForOutcome(waking, 10_000);
   const imp = await readImpByName(ctx.db, 'dev');
   const invariants = await readBrokenInvariants(ctx, true);
+  const events = await ctx.client.events.list({ after: 0, limit: 1000 });
 
   expect(outcome).toBe('failed');
 
@@ -463,6 +464,12 @@ test('it keeps the disk to a woken VM with the wrong agent that will not stop', 
   expect(imp).toMatchObject({ state: 'error' });
   expect([getStubPid(ctx.fake, imp ?? { vmId: null })]).toStrictEqual(ctx.fake.wakes);
   expect(invariants).toBeEmpty();
+
+  expect(
+    events.events.flatMap((event) =>
+      event.ev === 'ImpChanged' && event.reason === 'failed' ? [event.detail?.fallback] : [],
+    ),
+  ).toStrictEqual([undefined]);
 });
 
 test('it runs a boot whose vm.json cannot be written, and logs why', async () => {

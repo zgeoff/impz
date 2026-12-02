@@ -12,3 +12,5 @@ export {
 } from '../backends/firecracker/resolve-max-memory-mib';
 
 export type { UffdStats } from '../backends/firecracker/start-uffd-handler';
+export { readColdBootReason } from '../backends/firecracker/read-cold-boot-reason';
+export { formatUnusableMemory } from '../backends/firecracker/format-unusable-memory';

@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import type { ColdBootCause } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { removeNextBootCause, writeColdBoot } from '../../platform/db/list-cold-boots';
@@ -13,6 +14,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
 import { isAgentError } from '../../vm/agent-client/is-agent-error';
 import { buildUffdDeviceError } from '../../vm/imps-contract/build-uffd-device-error';
+import type { Fallback, UnusableMemory } from '../../vm/imps-contract/types';
 import { removeSnapshot } from '../../vm/sleep/snapshot-meta';
 import { writeVmIdentity } from '../../vm/sleep/vm-identity';
 import type { VmIdentity } from '../../vm/sleep/vm-identity';
@@ -129,8 +131,9 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     imp: LockedImp,
     cause: Exclude<ColdBootCause, 'recovery' | 'unknown'>,
     reason: string | null,
-    diskReady: Promise<unknown> = Promise.resolve(),
+    options: Readonly<{ diskReady?: Promise<unknown>; unusable?: UnusableMemory }> = {},
   ): Promise<LockedImp> => {
+    const diskReady = options.diskReady ?? Promise.resolve();
     const isWake = cause === 'wake_fallback';
 
     try {
@@ -172,6 +175,11 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
       // after admission, so a sleeping imp the budget turns away keeps it.
       removeSnapshot(paths);
 
+      const fallback: Fallback | null =
+        options.unusable === undefined
+          ? null
+          : { reason: options.unusable, atMs: Date.now(), isMemoryKept: existsSync(paths.memFile) };
+
       await context.egress.requireImp(imp.id);
       await context.taps.setupTap(address, context.findJailUser(imp));
 
@@ -201,6 +209,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
         ...context.identity,
         agentVersion: vm.agentVersion,
         bootReason: reason,
+        ...(fallback !== null && { fallback }),
         ...(vm.hugePages !== 'None' && { hugePages: vm.hugePages }),
       });
 
@@ -216,6 +225,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
           durationMs: countStepsMs(vm.timings),
           steps: vm.timings,
           ...(reason !== null && { coldBootReason: reason }),
+          ...(fallback !== null && { fallback }),
         },
         ...(isWake && { countsWake: true }),
         state: 'running',
@@ -251,7 +261,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
   const startImpVm: ImpVmOps['startImpVm'] = (imp, cause) => startColdImpVm(imp, cause, null);
 
   const startNewImpVm = (imp: LockedImp, diskReady: Promise<unknown>): Promise<LockedImp> =>
-    startColdImpVm(imp, 'start', null, diskReady);
+    startColdImpVm(imp, 'start', null, { diskReady });
 
   const stopImpGroup = async (imp: LockedImp, isGraceful: boolean): Promise<void> => {
     const handle = findImpHandle(imp);

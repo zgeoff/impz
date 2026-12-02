@@ -1,0 +1,272 @@
+import { expect, onTestFinished, test } from 'bun:test';
+import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { STUB_AGENT_VERSION } from '@impz/testing/stand-in/vm/build-stub-vmm';
+import { updateEnv } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
+import { readImpByName } from '../../platform/db/list-imps';
+import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
+import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import {
+  readSnapshotMeta,
+  setSnapshotLoading,
+  writeSnapshotMeta,
+} from '../../vm/sleep/snapshot-meta';
+
+interface TestOptions {
+  readonly isJailed?: boolean;
+  readonly hugePool?: { readonly totalMib: number; readonly freeMib: number };
+}
+
+async function setupTest(options: Readonly<TestOptions> = {}) {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const stubCgroups = buildStubCpuCgroups();
+  const isJailed = options.isJailed ?? false;
+  const hugePool = options.hugePool;
+
+  const harness = await startTestImpd(stack, {
+    env: { ...readImpEnv(), IMP_JAILER: String(isJailed) },
+    ...(isJailed && { cgroups: stubCgroups.cgroups }),
+    ...(hugePool !== undefined && { readHugePagePool: () => hugePool }),
+  });
+
+  await harness.createTestImage('ubuntu');
+
+  // the fallback of the last event that ended a boot
+  const readEventFallback = async () => {
+    const page = await harness.client.events.list({ after: 0, limit: 1000 });
+
+    const fallbacks = page.events.flatMap((event) =>
+      event.ev === 'ImpChanged' && event.reason === 'booted' ? [event.detail?.fallback] : [],
+    );
+
+    return fallbacks.at(-1);
+  };
+
+  // the detail of every event that ended a wake that restored its memory
+  const readWokeDetails = async () => {
+    const page = await harness.client.events.list({ after: 0, limit: 1000 });
+
+    return page.events.flatMap((event) =>
+      event.ev === 'ImpChanged' && event.reason === 'woke' ? [event.detail] : [],
+    );
+  };
+
+  const readStatusFallback = async (name: string) => {
+    const shown = await harness.client.imps.get({ name });
+
+    return shown.fallback;
+  };
+
+  return Object.assign(harness, {
+    stubCgroups,
+    readEventFallback,
+    readWokeDetails,
+    readStatusFallback,
+  });
+}
+
+test('it codes a wake with no snapshot as none, in the event and the status', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  // a cut wake leaves its meta under another name, so impd keeps the imp asleep
+  setSnapshotLoading(buildTestVmPaths(ctx.dataDir, created.id));
+
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const logged = await ctx.readEventFallback();
+  const shown = await ctx.readStatusFallback('dev');
+
+  const expected = {
+    reason: { code: 'none' },
+    atMs: expect.any(Number),
+    isMemoryKept: false,
+  } as const;
+
+  expect(logged).toStrictEqual(expected);
+  expect(shown).toStrictEqual(expected);
+});
+
+test('it codes a wake on a host with another Firecracker as incompatible, with the part, was and now', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.restartImpd({ ...ctx.readIdentity(), firecrackerVersion: 'v1.18.0' });
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const logged = await ctx.readEventFallback();
+  const shown = await ctx.readStatusFallback('dev');
+
+  const expected = {
+    reason: { code: 'incompatible', part: 'vmmVersion', was: 'v1.17.0', now: 'v1.18.0' },
+    atMs: expect.any(Number),
+    isMemoryKept: false,
+  } as const;
+
+  expect(logged).toStrictEqual(expected);
+  expect(shown).toStrictEqual(expected);
+});
+
+test('it codes a wake that admission refused as no-room, with the refusal as its detail', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+  updateEnv('IMP_RAM_BUDGET_MIB', '4096');
+
+  const ctx = await setupTest({ hugePool: { totalMib: 3968, freeMib: 3968 } });
+  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+  const meta = readSnapshotMeta(paths);
+
+  invariant(meta);
+
+  const { hugePages: _, ...onHostPages } = meta;
+
+  writeSnapshotMeta(paths, onHostPages);
+
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const logged = await ctx.readEventFallback();
+  const shown = await ctx.readStatusFallback('dev');
+
+  const expected = {
+    reason: {
+      code: 'no-room',
+      detail:
+        "the imp's memory, at its max (256 MiB), is larger than the RAM budget outside the huge page pool (128 MiB)",
+    },
+    atMs: expect.any(Number),
+    isMemoryKept: false,
+  } as const;
+
+  expect(logged).toStrictEqual(expected);
+  expect(shown).toStrictEqual(expected);
+});
+
+test('it codes a wake whose load failed as load-failed, with the failure and no OOM kill', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  ctx.fake.queue('wake', 'fail');
+
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const logged = await ctx.readEventFallback();
+  const shown = await ctx.readStatusFallback('dev');
+
+  const expected = {
+    reason: { code: 'load-failed', detail: 'wake failed: no agent', isOomKill: false },
+    atMs: expect.any(Number),
+    isMemoryKept: false,
+  } as const;
+
+  expect(logged).toStrictEqual(expected);
+  expect(shown).toStrictEqual(expected);
+});
+
+test('it codes a wake whose load the memory limit killed as load-failed with an OOM kill', async () => {
+  const ctx = await setupTest({ isJailed: true });
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const gate = ctx.fake.hold('wake');
+
+  ctx.fake.queue('wake', 'fail');
+
+  const waking = ctx.client.imps.wake({ name: 'dev' });
+
+  await gate.reached;
+
+  ctx.stubCgroups.oomKills.set(created.id, 1);
+  gate.release();
+
+  await waking;
+
+  const logged = await ctx.readEventFallback();
+
+  expect(logged).toStrictEqual({
+    reason: {
+      code: 'load-failed',
+      detail: 'wake failed: its memory limit killed firecracker',
+      isOomKill: true,
+    },
+    atMs: expect.any(Number),
+    isMemoryKept: false,
+  });
+});
+
+test('it codes a wake that lands on another agent as wrong-guest', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+  const meta = readSnapshotMeta(paths);
+
+  invariant(meta);
+  writeSnapshotMeta(paths, { ...meta, agentVersion: '0.0.1' });
+
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+  const logged = await ctx.readEventFallback();
+  const shown = await ctx.readStatusFallback('dev');
+
+  const expected = {
+    reason: {
+      code: 'wrong-guest',
+      detail: `the agent answered as ${STUB_AGENT_VERSION}, not 0.0.1`,
+    },
+    atMs: expect.any(Number),
+    isMemoryKept: false,
+  } as const;
+
+  expect(imp?.state).toBe('running');
+  expect(logged).toStrictEqual(expected);
+  expect(shown).toStrictEqual(expected);
+});
+
+test('it leaves the fallback out of a wake that restored its memory', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const woke = await ctx.readWokeDetails();
+  const shown = await ctx.readStatusFallback('dev');
+
+  expect(woke.map((detail) => detail?.fallback)).toStrictEqual([undefined]);
+  expect(shown).toBeUndefined();
+});
+
+test('it clears the fallback from the status once the imp sleeps and wakes again', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  ctx.fake.queue('wake', 'fail');
+
+  await ctx.client.imps.wake({ name: 'dev' });
+  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const woke = await ctx.readWokeDetails();
+  const shown = await ctx.readStatusFallback('dev');
+
+  expect(woke.map((detail) => detail?.fallback)).toStrictEqual([undefined]);
+  expect(shown).toBeUndefined();
+});
