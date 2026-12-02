@@ -156,6 +156,7 @@ export interface Imps {
   error: string | null;
   exposure: Generated<string>;
   firecracker_version: string | null;
+  guest_link: string | null;
   hold_until: number | null;
   http_port: Generated<number>;
   id: string;
@@ -417,6 +418,17 @@ export interface Session {
   userId: string;
 }
 
+export interface SlotLeases {
+  attachment: string;
+  imp_id: string;
+  lease_id: string;
+  link: string;
+  outside_ip: string;
+  outside_ip6: string | null;
+  slot: Generated<number>;
+  state: string;
+}
+
 export interface Tokens {
   created_at: number;
   grantable: Generated<string>;
@@ -495,6 +507,7 @@ export interface DB {
   secret_file_removals: SecretFileRemovals;
   secrets: Secrets;
   session: Session;
+  slot_leases: SlotLeases;
   token_ssh_keys: TokenSshKeys;
   tokens: Tokens;
   user: User;

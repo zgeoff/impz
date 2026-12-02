@@ -1,0 +1,50 @@
+import { listImps } from '../../platform/db/list-imps';
+import { listSlotLeases } from '../../platform/db/list-slot-leases';
+import type { ImpDatabase } from '../../platform/db/open-database';
+import { writeSlotLease } from '../../platform/db/write-slot-lease';
+import type { SlotAddress } from '../net/derive-slot-address';
+import { buildHostTapLink } from './build-host-tap-link';
+
+interface MissingLeaseDeps {
+  readonly db: ImpDatabase;
+  readonly findAddress: (slot: number) => SlotAddress;
+  readonly mintLeaseId: () => string;
+}
+
+// Gives each imp from before slot leases an open `host-tap` lease on the tap it uses, with its
+// link as it is today. The link needs the subnet plan, which a migration cannot read, so impd
+// runs this at start. Returns how many leases it wrote.
+export async function writeMissingLeases(deps: Readonly<MissingLeaseDeps>): Promise<number> {
+  const imps = await listImps(deps.db);
+  const leases = await listSlotLeases(deps.db);
+
+  const heldImps = new Set(leases.map((lease) => lease.impId));
+  const heldSlots = new Set(leases.map((lease) => lease.slot));
+
+  let written = 0;
+
+  for (const imp of imps) {
+    if (heldImps.has(imp.id) || heldSlots.has(imp.slot)) {
+      continue;
+    }
+
+    const address = deps.findAddress(imp.slot);
+
+    await deps.db.transaction().execute((trx) =>
+      writeSlotLease(trx, {
+        slot: imp.slot,
+        impId: imp.id,
+        leaseId: deps.mintLeaseId(),
+        state: 'open',
+        outsideIp: address.guestIp,
+        outsideIp6: address.guestIp6,
+        link: buildHostTapLink(address),
+        attachment: { kind: 'host-tap', tap: address.tap },
+      }),
+    );
+
+    written += 1;
+  }
+
+  return written;
+}
