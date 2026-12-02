@@ -64,13 +64,13 @@ those changes. Each time the program opens the file, it calls these, in order:
    mark.
 3. `writeNewLogID`.
 
-The program's own writes leave no mark. Another release's connection has no temporary trigger, so
-its writes leave one, and the program's next open gives the log a new ID. That release keeps the log
-ID it reads while it runs, so a release that serves events itself serves a stable ID. A migration
-that changes the described tables leaves a mark too, because the program's migrations run before
-step 1 adds the temporary trigger, and they append no events. `createOutsideWriteTriggers` adds its
-table and triggers without a migration, because an older release refuses a database with a migration
-it does not know. impd passes `imps` and `checkpoints`.
+The program's own writes, made on its connection after step 1, leave no mark. Another release's
+connection has no temporary trigger, so its writes leave one, and the program's next open gives the
+log a new ID. That release keeps the log ID it reads while it runs, so a release that serves events
+itself serves a stable ID. A migration that changes the described tables leaves a mark too, because
+the program's migrations run before step 1 adds the temporary trigger, and they append no events.
+`createOutsideWriteTriggers` adds its table and triggers without a migration, because an older
+release refuses a database with a migration it does not know. impd passes `imps` and `checkpoints`.
 
 ## Operations
 
