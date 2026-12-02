@@ -4,6 +4,7 @@ import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
 import type { MemoryProof } from '@impz/e2e-harness/memory-proof';
 import { checkMemoryKept, startMemoryProof } from '@impz/e2e-harness/memory-proof';
 import {
+  buildChaosParts,
   collectStrayVms,
   createParkMiller,
   findLostImps,
@@ -124,134 +125,147 @@ async function setupTest() {
   return { prefix: getSuitePrefix('chaos'), stack, client, killImpdDuringBoot };
 }
 
-test('it keeps every imp valid, with its disk and the memory no kill could take, through seeded rounds of kills, and leaves no stray VM or loop device', async () => {
-  const ctx = await setupTest();
+test.each(buildChaosParts(config.chaosRounds, config.chaosSeed))(
+  'it keeps every imp valid, with its disk and the memory no kill could take, through seeded rounds of kills, and leaves no stray VM or loop device, in part $part',
+  async (chaosPart) => {
+    const ctx = await setupTest();
 
-  const names = [`${ctx.prefix}a`, `${ctx.prefix}b`, `${ctx.prefix}c`];
-  const random = createParkMiller(config.chaosSeed);
+    const names = [
+      `${ctx.prefix}${String(chaosPart.part)}a`,
+      `${ctx.prefix}${String(chaosPart.part)}b`,
+      `${ctx.prefix}${String(chaosPart.part)}c`,
+    ];
 
-  const proofs = new Map<string, MemoryProof>();
-  const markers = new Map<string, string>();
+    const random = createParkMiller(chaosPart.seed);
 
-  console.log(`    chaos seed ${String(config.chaosSeed)} (E2E_CHAOS_SEED replays it)`);
-
-  for (const name of names) {
-    await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '512');
-
-    registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
-
-    await waitForExec(name);
-    await runShellInImp(name, `echo '${name} 0' > /root/chaos-marker && sync`);
-
-    markers.set(name, `${name} 0`);
-
-    // Only the rounds' own operations sleep them.
-    await holdImp(name);
-
-    const proof = await startMemoryProof(name);
-
-    proofs.set(name, proof);
-  }
-
-  const failed = new Set<string>();
-
-  for (let round = 1; round <= config.chaosRounds; round += 1) {
-    const live = names.filter((name) => !failed.has(name));
-
-    for (const name of live) {
-      const marker = `${name} ${String(config.chaosSeed)} ${String(round)}`;
-
-      // Synced, so the last write before a kill survives it.
-      await runShellInImp(name, `echo '${marker}' > /root/chaos-marker && sync`);
-
-      markers.set(name, marker);
-    }
-
-    const rows = await listImps();
-
-    const idsByName = new Map(rows.map((row) => [row.name, row.id]));
-
-    const plan = planChaosRound(random, names, failed);
-    const steps = plan.steps.map((step) => `${step.op} ${step.name}`).join(', ');
+    const proofs = new Map<string, MemoryProof>();
+    const markers = new Map<string, string>();
 
     console.log(
-      `    round ${String(round)}: ${steps}; ${plan.fault} after ${String(plan.delayMs)}ms`,
+      `    chaos seed ${String(config.chaosSeed)}, part ${String(chaosPart.part)} seeded ${String(chaosPart.seed)} (E2E_CHAOS_SEED replays it)`,
     );
 
-    let settledSteps = 0;
+    for (const name of names) {
+      await runImp('new', name, '--image', resolveImageName('e2e-bare'), '--memory', '512');
 
-    const running = Promise.allSettled(
-      plan.steps.map(async (step) => {
-        await runChaosStep(step);
+      registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
-        settledSteps += 1;
-      }),
-    );
+      await waitForExec(name);
+      await runShellInImp(name, `echo '${name} 0' > /root/chaos-marker && sync`);
 
-    // fault: the seeded offset of the round's fault
-    await Bun.sleep(plan.delayMs);
+      markers.set(name, `${name} 0`);
 
-    const inFlight = plan.steps.length - settledSteps;
+      // Only the rounds' own operations sleep them.
+      await holdImp(name);
 
-    const fault = await runChaosFault(plan.fault, names, idsByName, random);
+      const proof = await startMemoryProof(name);
 
-    await running;
-    await waitForImpd();
-
-    const lost = findLostImps(plan, fault.taken);
-
-    const settled = await readSettledImps(names);
-    const vms = await listContainerVms();
-
-    expect(inFlight).toBeGreaterThan(0);
-    expect(fault.killed).not.toBeEmpty();
-    expect(listImpVmCounts(settled, vms)).toStrictEqual(listExpectedImpVmCounts(settled, vms));
-    expect(collectStrayVms(settled, vms)).toStrictEqual([]);
-
-    const errored = settled.filter((row) => row.state === 'error' && names.includes(row.name));
-
-    for (const row of errored) {
-      console.log(`    ${row.name}: error after round ${String(round)}; left out from here`);
-      failed.add(row.name);
+      proofs.set(name, proof);
     }
 
-    for (const name of names.filter((candidate) => !failed.has(candidate))) {
-      const disk = await runInImp(name, 'cat', '/root/chaos-marker');
+    const failed = new Set<string>();
 
-      const proof = proofs.get(name);
+    for (let round = 1; round <= chaosPart.rounds; round += 1) {
+      const roundStartMs = Date.now();
+      const live = names.filter((name) => !failed.has(name));
 
-      invariant(proof);
+      for (const name of live) {
+        const marker = `${name} ${String(chaosPart.seed)} ${String(round)}`;
 
-      const isKept = await checkMemoryKept(proof);
+        // Synced, so the last write before a kill survives it.
+        await runShellInImp(name, `echo '${marker}' > /root/chaos-marker && sync`);
 
-      expect(`${name}: ${disk}`).toBe(`${name}: ${markers.get(name) ?? ''}`);
-
-      if (!isKept) {
-        expect(`${name} ${lost.has(name) ? 'may lose' : 'keeps'} its memory`).toBe(
-          `${name} may lose its memory`,
-        );
-
-        await holdImp(name);
-
-        const fresh = await startMemoryProof(name);
-
-        proofs.set(name, fresh);
+        markers.set(name, marker);
       }
+
+      const rows = await listImps();
+
+      const idsByName = new Map(rows.map((row) => [row.name, row.id]));
+
+      const plan = planChaosRound(random, names, failed);
+      const steps = plan.steps.map((step) => `${step.op} ${step.name}`).join(', ');
+
+      console.log(
+        `    round ${String(round)}: ${steps}; ${plan.fault} after ${String(plan.delayMs)}ms`,
+      );
+
+      let settledSteps = 0;
+
+      const running = Promise.allSettled(
+        plan.steps.map(async (step) => {
+          await runChaosStep(step);
+
+          settledSteps += 1;
+        }),
+      );
+
+      // fault: the seeded offset of the round's fault
+      await Bun.sleep(plan.delayMs);
+
+      const inFlight = plan.steps.length - settledSteps;
+
+      const fault = await runChaosFault(plan.fault, names, idsByName, random);
+
+      await running;
+      await waitForImpd();
+
+      const lost = findLostImps(plan, fault.taken);
+
+      const settled = await readSettledImps(names);
+      const vms = await listContainerVms();
+
+      expect(inFlight).toBeGreaterThan(0);
+      expect(fault.killed).not.toBeEmpty();
+      expect(listImpVmCounts(settled, vms)).toStrictEqual(listExpectedImpVmCounts(settled, vms));
+      expect(collectStrayVms(settled, vms)).toStrictEqual([]);
+
+      const errored = settled.filter((row) => row.state === 'error' && names.includes(row.name));
+
+      for (const row of errored) {
+        console.log(`    ${row.name}: error after round ${String(round)}; left out from here`);
+        failed.add(row.name);
+      }
+
+      for (const name of names.filter((candidate) => !failed.has(candidate))) {
+        const disk = await runInImp(name, 'cat', '/root/chaos-marker');
+
+        const proof = proofs.get(name);
+
+        invariant(proof);
+
+        const isKept = await checkMemoryKept(proof);
+
+        expect(`${name}: ${disk}`).toBe(`${name}: ${markers.get(name) ?? ''}`);
+
+        if (!isKept) {
+          expect(`${name} ${lost.has(name) ? 'may lose' : 'keeps'} its memory`).toBe(
+            `${name} may lose its memory`,
+          );
+
+          await holdImp(name);
+
+          const fresh = await startMemoryProof(name);
+
+          proofs.set(name, fresh);
+        }
+      }
+
+      console.log(`    round ${String(round)} took ${String(Date.now() - roundStartMs)}ms`);
     }
-  }
 
-  const devices = await readLoopDevices();
-  const containerId = await readContainerId();
-  const vms = await listContainerVms();
-  const after = await listImps();
+    const devices = await readLoopDevices();
+    const containerId = await readContainerId();
+    const vms = await listContainerVms();
+    const after = await listImps();
 
-  const awake = after.filter((row) => row.state === 'running').length;
-  const processes = readContainerProcesses(containerId);
+    const awake = after.filter((row) => row.state === 'running').length;
+    const processes = readContainerProcesses(containerId);
 
-  expect(devices.length).toBeLessThanOrEqual(1);
-  expect([...vms.values()].flat()).toHaveLength(awake);
-  expect(processes).not.toBeEmpty();
-});
+    expect(devices.length).toBeLessThanOrEqual(1);
+    expect([...vms.values()].flat()).toHaveLength(awake);
+    expect(processes).not.toBeEmpty();
+  },
+);
 
 test('it stops the group of a boot that impd died in, after its Firecracker started and before the imp row committed', async () => {
   const ctx = await setupTest();

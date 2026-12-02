@@ -40,6 +40,24 @@ export function createParkMiller(seed: number): () => number {
   };
 }
 
+export interface ChaosPart {
+  readonly part: number;
+  readonly seed: number;
+  readonly rounds: number;
+}
+
+// A round that kills the container restarts every imp, so more than 3 rounds and the imps' creation
+// can overrun a journey test's 60 s.
+const ROUNDS_PER_PART = 3;
+
+export function buildChaosParts(totalRounds: number, seed: number): readonly ChaosPart[] {
+  return Array.from({ length: Math.ceil(totalRounds / ROUNDS_PER_PART) }, (_, index) => ({
+    part: index + 1,
+    seed: seed + index,
+    rounds: Math.min(ROUNDS_PER_PART, totalRounds - index * ROUNDS_PER_PART),
+  }));
+}
+
 export function pickOne<T>(random: () => number, items: readonly T[]): T {
   const item = items[Math.floor(random() * items.length)];
 
