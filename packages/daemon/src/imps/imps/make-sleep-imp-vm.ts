@@ -31,7 +31,7 @@ import { formatTimings } from './format-timings';
 import type { ImpContext } from './imp-context';
 import { toLockedImp } from './imp-lock';
 import type { LockedImp } from './imp-lock';
-import { OOM_KILL_TRIGGER } from './start-oom-watch';
+import { OOM_KILL_TRIGGER } from './oom-kill-trigger';
 
 const SLEEP_SHRINK_LIMIT_MS = 2000;
 const SERVICES_FOR_SLEEP_MS = 1000;
