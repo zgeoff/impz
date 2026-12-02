@@ -81,6 +81,11 @@ async function setupTest() {
     );
 
     await runChaosFault('impd', [name], new Map([[name, started.id]]), () => 0);
+
+    // Nothing stops the Firecracker while impd is dead, so this read is what ran at the kill. The
+    // poll above can be a moment stale, as a Firecracker may exit before the kill lands.
+    const killed = await listContainerVms();
+
     await waitForImpd();
 
     const settled = await readSettledImps([name]);
@@ -106,7 +111,7 @@ async function setupTest() {
     }
 
     return {
-      pids: started.pids,
+      pids: killed.get(started.id) ?? [],
       states,
       vmsAfter: vms.get(started.id) ?? [],
       settledState: settled.find((row) => row.name === name)?.state,

@@ -28,6 +28,7 @@ import { makeWakeVm } from './make-wake-vm';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
 import { pickPhase } from './pick-phase';
 import { STATE_WAIT_MS, readStateWithin } from './read-state-within';
+import { removeDeadGroup } from './remove-dead-group';
 import { settleSleep } from './settle-sleep';
 import { SleepParamsSchema } from './sleep-params';
 import type { WakeDependencies } from './types';
@@ -170,15 +171,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
         return;
       }
 
-      // a wake builds the jail again, and a failed removal must not fail a sleep that landed
-      await runner.removeJail(group.paths).catch((error: unknown) => {
-        getImpdLogger('jail').warning('jail {impId}: {error}', {
-          impId: group.record.impId,
-          error: getErrorMessage(error),
-        });
-      });
-
-      deps.groups.remove(group.paths);
+      await removeDeadGroup({ runner, groups: deps.groups }, group.record.impId, group.paths);
     },
     setupCgroup: (placement) =>
       deps.cgroups.setup(placement.impId, placement.cpu, placement.memoryMib),
@@ -261,6 +254,11 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     const primary = pickPrimary(sorted, [recorded, filed]);
 
     if (primary === undefined) {
+      // no process serves the group, and no operation remains to clean it up
+      if (record !== null) {
+        await removeDeadGroup({ runner, groups: deps.groups }, impId, paths);
+      }
+
       return null;
     }
 

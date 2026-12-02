@@ -808,6 +808,42 @@ test('#adoptVms removes the jail of an imp that has no row, though its directory
   expect(swept).toStrictEqual([['kept']]);
 });
 
+test('#adoptVms removes the jail and the record of a group that no process serves', async () => {
+  const removed: string[] = [];
+
+  const ctx = setupTest({
+    runner: () => ({
+      removeJail: (paths) => {
+        removed.push(paths.impId);
+
+        return Promise.resolve();
+      },
+    }),
+  });
+
+  ctx.writeGroup('gone', 'v_gone', null, null);
+
+  const vms = await ctx.runtime.adoptVms();
+
+  expect({ vms, removed, record: readGroupRecord(ctx.findPaths('gone')) }).toStrictEqual({
+    vms: [],
+    removed: ['gone'],
+    record: null,
+  });
+});
+
+test('#adoptVms keeps the record of a group that no process serves while its jail stays', async () => {
+  const ctx = setupTest({
+    runner: () => ({ removeJail: () => Promise.reject(new Error('jail busy')) }),
+  });
+
+  ctx.writeGroup('gone', 'v_gone', null, null);
+
+  await ctx.runtime.adoptVms();
+
+  expect(readGroupRecord(ctx.findPaths('gone'))).not.toBeNull();
+});
+
 test('#stopVm keeps the group until the jail is gone, so a retry removes the jail again', async () => {
   let removals = 0;
 
