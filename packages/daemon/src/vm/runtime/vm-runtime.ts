@@ -5,7 +5,7 @@ import type { TemplateBuildPlan } from '../backends/firecracker/create-template-
 import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { GuestMemory, StartedVm } from '../backends/firecracker/vm-runner';
 import type { AgentDial } from '../imps-contract/agent-dial';
-import type { MemoryIdentity, UnusableMemory } from '../imps-contract/types';
+import type { Fallback, MemoryIdentity, UnusableMemory } from '../imps-contract/types';
 import type { VmHandle, Vmm } from '../imps-contract/vm-handle';
 import type { SnapshotPaths } from '../storage/build-imp-paths';
 import type { WakeOutcome } from './types';
@@ -111,6 +111,11 @@ export interface WakeRequest extends VmPlacement {
   // reaches the wake's caller.
   readonly admit: () => Promise<WakeAdmission>;
 
+  // boots the guest fresh once the wake has given up on its memory, and the runtime has settled what
+  // becomes of that memory; the caller holds the imp it boots, and a boot may start from a template,
+  // whose folders sit above this one
+  readonly bootFresh: (fallback: Fallback) => Promise<RunningVm>;
+
   // runs after admission and before the launch, to make the network ready; a throw is a failed load
   readonly connect: () => Promise<void>;
 
@@ -155,8 +160,8 @@ export interface VmRuntime {
   // costs another imp its RAM; throws NoJailCgroupError when a jailed VM can have none
   readonly setupCgroup: (placement: VmPlacement) => void;
 
-  // restores the memory, or decides what its failure becomes: under 'boot' a fresh boot through
-  // the fresh boot that the runtime was built with, under 'fail' an UnusableMemoryError. Throws VmSurvivedError when a process of the
+  // restores the memory, or decides what its failure becomes: under 'boot' the request's
+  // fresh boot, under 'fail' an UnusableMemoryError. Throws VmSurvivedError when a process of the
   // group survives, and no fallback follows it.
   readonly wakeVm: (request: WakeRequest) => Promise<WakeOutcome>;
 

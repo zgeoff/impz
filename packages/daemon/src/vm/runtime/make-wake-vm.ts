@@ -27,9 +27,6 @@ interface WakeDeps {
   readonly findGroup: (handle: VmHandle) => Group | null;
   readonly takeCgroup: (placement: VmPlacement) => ImpCgroup | null;
 
-  // boots the guest fresh once a wake has given up on its memory
-  readonly bootFresh: (impId: string, fallback: Fallback) => Promise<RunningVm>;
-
   // stops what a failed wake left and returns the error that the wake fails with
   readonly failWake: (
     handle: VmHandle,
@@ -98,7 +95,7 @@ async function runFallback(
     throw new UnusableMemoryError(fallback);
   }
 
-  const vm = await deps.bootFresh(request.impId, fallback);
+  const vm = await request.bootFresh(fallback);
 
   // the fresh boot may have taken the memory, so the outcome reads the disk again
   return {
@@ -197,7 +194,9 @@ async function runRestore(
     const group = deps.findGroup(handle);
 
     if (group !== null && group.pid !== null) {
-      throw await deps.failWake(handle, error, cgroup);
+      const failed = await deps.failWake(handle, error, cgroup);
+
+      throw keepSurvivor(error, failed);
     }
 
     cgroup?.applyLimit();
@@ -244,7 +243,7 @@ async function runRestore(
     const failed = await deps.failWake(handle, error, cgroup);
 
     if (!(error instanceof WrongGuestError)) {
-      throw failed;
+      throw keepSurvivor(error, failed);
     }
 
     if (failed instanceof Error && failed.cause === error) {
@@ -258,16 +257,24 @@ async function runRestore(
   }
 }
 
-const MAX_CAUSE_DEPTH = 8;
+// a failure that already names a survivor keeps it, however the cleanup after it ended
+function keepSurvivor(error: unknown, failed: unknown): unknown {
+  return findSurvivor(error) ?? failed;
+}
 
-function findSurvivor(error: unknown, depth = 0): VmSurvivedError | null {
-  if (error instanceof VmSurvivedError) {
-    return error;
+// the survivor that a failure names, through any chain of causes
+function findSurvivor(error: unknown): VmSurvivedError | null {
+  const seen = new Set<unknown>();
+
+  for (let link = error; link instanceof Error && !seen.has(link); link = link.cause) {
+    if (link instanceof VmSurvivedError) {
+      return link;
+    }
+
+    seen.add(link);
   }
 
-  return error instanceof Error && error.cause !== undefined && depth < MAX_CAUSE_DEPTH
-    ? findSurvivor(error.cause, depth + 1)
-    : null;
+  return null;
 }
 
 function buildLoadFailure(error: unknown, isOomKill: boolean): UnusableMemory {

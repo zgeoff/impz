@@ -159,14 +159,6 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
   const createRuntimeFor = (runner: VmRunner) =>
     createVmRuntime({
       runner,
-
-      // the fresh boot that a wake falls back to, which records the fallback it was given
-      bootFresh: (_impId, fallback) => {
-        freshBoots.push(fallback);
-        options.onFreshBoot?.(findPaths);
-
-        return Promise.resolve(freshVm);
-      },
       backend: createFirecrackerBackend(hostIdentity),
       groups,
       cgroups,
@@ -301,6 +293,14 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
     onUnusableMemory: 'fail',
     expectedAgentVersion: undefined,
     admit: () => Promise.resolve({ kind: 'admitted' }),
+
+    // the fresh boot that a wake falls back to, which records the fallback it was given
+    bootFresh: (fallback) => {
+      freshBoots.push(fallback);
+      options.onFreshBoot?.(findPaths);
+
+      return Promise.resolve(freshVm);
+    },
     connect: () => Promise.resolve(),
     probeOomKill: () => false,
     ...overrides,
@@ -2133,6 +2133,7 @@ test.each([
     reason: { code: 'none' },
     isMemoryKept: false,
     wakes: 0,
+    launches: 0,
     limits: ['lifted'],
   },
   {
@@ -2144,6 +2145,7 @@ test.each([
     reason: expect.objectContaining({ code: 'incompatible', part: 'vmmVersion' }),
     isMemoryKept: true,
     wakes: 0,
+    launches: 0,
     limits: ['lifted'],
   },
   {
@@ -2155,6 +2157,7 @@ test.each([
     reason: { code: 'no-room', detail: 'no room' },
     isMemoryKept: true,
     wakes: 0,
+    launches: 0,
     limits: ['lifted'],
   },
   {
@@ -2166,6 +2169,7 @@ test.each([
     reason: expect.objectContaining({ code: 'load-failed', isOomKill: false }),
     isMemoryKept: true,
     wakes: 0,
+    launches: 1,
     limits: ['lifted', 'lifted', 'applied'],
   },
   {
@@ -2177,6 +2181,7 @@ test.each([
     reason: expect.objectContaining({ code: 'wrong-guest' }),
     isMemoryKept: false,
     wakes: 1,
+    launches: 1,
     limits: ['lifted', 'lifted', 'applied', 'applied'],
   },
 ] as const)(
@@ -2209,9 +2214,11 @@ test.each([
     ]);
 
     expect({
+      launches: fake.wakePlans.length,
       wakes: fake.wakes.length,
       limits: ctx.limits,
     }).toStrictEqual({
+      launches: row.launches,
       wakes: row.wakes,
       limits: [...row.limits],
     });
@@ -2228,6 +2235,7 @@ test.each([
     reason: { code: 'none' },
     isMemoryKept: false,
     wakes: 0,
+    launches: 0,
   },
   {
     code: 'incompatible',
@@ -2238,6 +2246,7 @@ test.each([
     reason: expect.objectContaining({ code: 'incompatible', part: 'vmmVersion' }),
     isMemoryKept: true,
     wakes: 0,
+    launches: 0,
   },
   {
     code: 'no-room',
@@ -2248,6 +2257,7 @@ test.each([
     reason: { code: 'no-room', detail: 'no room' },
     isMemoryKept: true,
     wakes: 0,
+    launches: 0,
   },
   {
     code: 'load-failed',
@@ -2258,6 +2268,7 @@ test.each([
     reason: expect.objectContaining({ code: 'load-failed', isOomKill: false }),
     isMemoryKept: true,
     wakes: 0,
+    launches: 1,
   },
   {
     code: 'wrong-guest',
@@ -2268,6 +2279,7 @@ test.each([
     reason: expect.objectContaining({ code: 'wrong-guest' }),
     isMemoryKept: false,
     wakes: 1,
+    launches: 1,
   },
 ] as const)(
   '#wakeVm throws UnusableMemoryError with a $code reason under fail, and boots nothing',
@@ -2296,8 +2308,13 @@ test.each([
       fallback: { reason: row.reason, isMemoryKept: row.isMemoryKept },
     });
 
-    expect({ boots: ctx.freshBoots, wakes: fake.wakes.length }).toStrictEqual({
+    expect({
+      boots: ctx.freshBoots,
+      launches: fake.wakePlans.length,
+      wakes: fake.wakes.length,
+    }).toStrictEqual({
       boots: [],
+      launches: row.launches,
       wakes: row.wakes,
     });
   },
@@ -2394,6 +2411,37 @@ test('#wakeVm never boots fresh when the cleanup error of the failed wake wraps 
       cause: new VmSurvivedError(777, 'jail vm: uid 900000 still runs processes', 'v_survivor'),
     }),
   );
+
+  const error = await ctx
+    .createRuntime(stub.jails, {})
+    .wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }))
+    .catch((error_: unknown) => error_);
+
+  expect(error).toMatchObject({ name: 'VmSurvivedError', vmId: 'v_survivor' });
+  expect(ctx.freshBoots).toBeEmpty();
+});
+
+test('#wakeVm never boots fresh when a survivor sits nine causes deep in the cleanup error', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(paths.memFile, '');
+
+  const argv = buildStubFirecrackerArgv({
+    apiSocket: paths.apiSocket,
+    logPath: ctx.logPath,
+    failures: ['PATCH /vm'],
+  });
+
+  const stub = buildStubJails({ argv });
+
+  const wrapped = Array.from({ length: 9 }).reduce<Error>(
+    (cause) => new Error('release failed', { cause }),
+    new VmSurvivedError(777, 'jail vm: uid 900000 still runs processes', 'v_survivor'),
+  );
+
+  stub.refuseRelease(wrapped);
 
   const error = await ctx
     .createRuntime(stub.jails, {})

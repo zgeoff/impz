@@ -9,7 +9,6 @@ import { buildDeferredAdmission } from '../imp-ops/governor/build-deferred-admis
 import { createRamGovernor } from '../imp-ops/governor/ram-governor';
 import type { RamGovernor } from '../imp-ops/governor/ram-governor';
 import { createImpWatchdog } from '../imp-ops/watchdog/create-imp-watchdog';
-import { buildFreshBoots } from '../imps/imps/build-fresh-boots';
 import { findImpHandle } from '../imps/imps/find-imp-handle';
 import { growFilesystem } from '../imps/imps/grow-disk-file';
 import { createImpService } from '../imps/imps/imp-service';
@@ -113,10 +112,7 @@ export function createImpdImps(
     prefix6: parts.ipv6?.prefix ?? null,
   };
 
-  const freshBoots = buildFreshBoots();
-
   const vms = createVmRuntime({
-    bootFresh: freshBoots.boot,
     runner,
     backend: createFirecrackerBackend(identity),
     groups,
@@ -143,7 +139,6 @@ export function createImpdImps(
     db: deps.db,
     taps: deps.taps ?? createTapDevices(),
     vms,
-    freshBoots,
     storage: deps.storage,
     identity,
     ipv6: parts.ipv6,

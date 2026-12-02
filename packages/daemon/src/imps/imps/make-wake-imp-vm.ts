@@ -113,8 +113,6 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
       return deps.runFallbackBoot(current);
     };
 
-    const removeBootFresh = context.freshBoots.register(imp.id, bootFresh);
-
     const outcome = await context.vms
       .wakeVm({
         ...buildPlacement(imp),
@@ -122,6 +120,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
         ...(hugePages !== null && { hugePages }),
         memory: meta === null ? undefined : toMemoryIdentity(meta),
         onUnusableMemory: 'boot',
+        bootFresh,
         expectedAgentVersion: meta?.agentVersion,
         admit: async () => {
           invariant(meta !== null, 'a wake with no memory admits nothing');
@@ -204,8 +203,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
         }
 
         throw error;
-      })
-      .finally(removeBootFresh);
+      });
 
     if (outcome.kind === 'booted') {
       return deps.writeFallbackBootRecord(current, outcome.vm, {

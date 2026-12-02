@@ -35,8 +35,6 @@ import type { BrokerExecEnv } from '../exec/broker-exec-env';
 import type { ImpsConfig } from '../imps-config';
 import { buildActivityTracker } from './activity-tracker';
 import type { ActivityTracker } from './activity-tracker';
-import { buildFreshBoots } from './build-fresh-boots';
-import type { FreshBoots } from './build-fresh-boots';
 import { createMergeFlags } from './check-merge-flag';
 import type { MergeFlags } from './check-merge-flag';
 import { createInnerCache } from './inner-cache';
@@ -119,10 +117,6 @@ export interface ImpServiceDeps {
 
   readonly pluggedSizes?: PluggedSizes;
 
-  // the fresh boots that the VM runtime was built with, when a test or the composition root shares
-  // them with it
-  readonly freshBoots?: FreshBoots;
-
   readonly kernelOops: KernelOopsWatch;
 
   readonly readNetBytes: (tap: string) => GuestNetBytes | null;
@@ -148,7 +142,6 @@ export interface ImpClock {
 export interface ImpVms {
   readonly taps: TapDevices;
   readonly vms: VmRuntime;
-  readonly freshBoots: FreshBoots;
   readonly storage: StorageBackend;
   readonly cgroups: CpuCgroups;
 
@@ -236,7 +229,6 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
   const vms: ImpVms = {
     taps: deps.taps,
     vms: deps.vms,
-    freshBoots: deps.freshBoots ?? buildFreshBoots(),
     storage: deps.storage,
     cgroups,
     templates:

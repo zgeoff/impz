@@ -128,8 +128,8 @@ A wake that cannot use its memory boots the disk cold and records why, as a `fal
 | `wrong-guest`  | After the load, an agent of another version answered. `detail` names both versions.                                                                |
 
 The VM runtime decides every fallback: `wakeVm` checks the memory against the host, restores it, and
-when it cannot, calls the fresh boot that the composition root built it with. The caller says
-through `onUnusableMemory` whether that boot may run (`boot`) or the wake fails with an
+when it cannot, calls the fresh boot that the caller passed it. The caller says through
+`onUnusableMemory` whether that boot may run (`boot`) or the wake fails with an
 `UnusableMemoryError` (`fail`). Admission, the network setup and the writes to the imp's row stay
 with the caller.
 
