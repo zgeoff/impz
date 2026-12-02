@@ -128,8 +128,11 @@ moves the step from `queued` to `running`. Use it for a change that must stand o
 step's start, such as giving up the memory a step is about to replace: a crash never leaves the
 write without the `running` row, or the `running` row without the write. When `start` or its write
 throws, the transaction rolls back, the step stays `queued`, and the operation fails with that
-error. A step already `running` at a restart never runs `start` again, because its write is
-committed.
+error. A database error on that transaction, such as a busy database, is no step failure: the run
+stops, the step stays `queued`, and the next run calls `start` again. When the operation is
+cancelled while `start` is pending, the runner commits nothing and ends the operation cancelled with
+the step `queued`. A step already `running` at a restart never runs `start` again, because its write
+is committed.
 
 After a restart, a program finds the operations still open with `readOpenOperations`. It returns
 every operation that is queued or running, an operation that is undoing included, with its kind,

@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
+import { waitFor } from '@zgeoff/testing';
 import type { Transaction } from 'kysely';
 import type { DurableTables } from '../durable-tables';
+import { appendEvent } from '../events/append-event';
 import { readEventsAfter } from '../events/read-events-after';
 import { buildRecordingOperation } from '../test-utils/build-recording-operation';
 import type { RecordingParams } from '../test-utils/build-recording-operation';
@@ -8,6 +10,7 @@ import { buildRecordingStep } from '../test-utils/build-recording-step';
 import { createTestDurableDatabase } from '../test-utils/create-test-durable-database';
 import { createChangeSignal } from './create-change-signal';
 import { createOperationRunner } from './create-operation-runner';
+import { defineOperation } from './define-operation';
 import type { OperationDefinition } from './define-operation';
 import { queueOperation } from './queue-operation';
 import { readOperation } from './read-operation';
@@ -857,4 +860,142 @@ test('it leaves the step queued and fails the operation when a start throws', as
     state: 'failed',
     step: 'queued',
   });
+});
+
+test('it leaves the step queued and retries it when the step-start transaction hits a busy database', async () => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+  const fault = { armed: false };
+
+  const shelf = defineOperation({
+    kind: 'shelf.build',
+    parseParams: () => ({ label: 'oak' }),
+    steps: {
+      cut: {
+        onRestart: 'rerun',
+        start: () => {
+          effects.push('start');
+
+          fault.armed = effects.length === 1;
+
+          return Promise.resolve(undefined);
+        },
+        run: () => {
+          effects.push('cut');
+
+          return Promise.resolve(undefined);
+        },
+      },
+    },
+  });
+
+  const runner = createOperationRunner({
+    withTransaction: <T>(run: (trx: Transaction<DurableTables>) => Promise<T>): Promise<T> => {
+      if (fault.armed) {
+        fault.armed = false;
+
+        return Promise.reject(new Error('SQLITE_BUSY: database is locked'));
+      }
+
+      return ctx.db.transaction().execute(run);
+    },
+    definitions: [shelf],
+    changes: ctx.changes,
+    now: () => 1_800_000_000_000,
+    log: { warning: () => {} },
+  });
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await expect(runner.run(started.operationId)).toReject();
+
+  const stalled = await ctx.readOperation(started.operationId);
+
+  await runner.run(started.operationId);
+
+  const finished = await ctx.readOperation(started.operationId);
+
+  expect({
+    stalled: [stalled?.state, stalled?.steps[0]?.state],
+    finished: [finished?.state, finished?.steps[0]?.state],
+    effects,
+  }).toStrictEqual({
+    stalled: ['running', 'queued'],
+    finished: ['succeeded', 'succeeded'],
+    effects: ['start', 'start', 'cut'],
+  });
+});
+
+test('it commits no start write and runs no effect when the operation is cancelled during a start', async () => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+  const gate = Promise.withResolvers<void>();
+
+  const shelf = defineOperation({
+    kind: 'shelf.build',
+    parseParams: () => ({ label: 'oak' }),
+    steps: {
+      cut: {
+        onRestart: 'rerun',
+        start: async () => {
+          effects.push('start');
+
+          await gate.promise;
+
+          return async (trx) => {
+            await appendEvent(trx, {
+              at: 0,
+              kind: 'start.cut',
+              targetId: null,
+              operationId: null,
+              payload: null,
+            });
+          };
+        },
+        run: () => {
+          effects.push('cut');
+
+          return Promise.resolve(undefined);
+        },
+      },
+    },
+  });
+
+  const runner = ctx.createRunner([shelf]);
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await waitFor(() => {
+    expect(effects).toStrictEqual(['start']);
+  });
+
+  await runner.cancel(started.operationId);
+
+  gate.resolve();
+
+  await runner.run(started.operationId);
+
+  const operation = await ctx.readOperation(started.operationId);
+  const events = await ctx.readEvents();
+
+  expect({
+    effects,
+    state: operation?.state,
+    step: operation?.steps[0]?.state,
+    wrote: events.kind === 'events' && events.events.some((event) => event.kind === 'start.cut'),
+  }).toStrictEqual({ effects: ['start'], state: 'cancelled', step: 'queued', wrote: false });
 });

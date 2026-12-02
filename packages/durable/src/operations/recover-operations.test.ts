@@ -638,67 +638,86 @@ test('it never commits a start write without the step’s running row wherever t
 
   const outcomes: { reached: string; step: StepState | undefined; startWrites: number }[] = [];
 
-  for (let stopAt = 1; outcomes.at(-1)?.reached !== 'finished'; stopAt += 1) {
+  // the first transaction queues the operation. The process stops before transaction number
+  // stopAt begins, or inside it once its statements ran and before it commits.
+  const stops = ['before', 'inside'] as const;
+
+  for (let stopAt = 2; outcomes.at(-1)?.reached !== 'finished'; stopAt += 1) {
     invariant(stopAt < 100, 'the operation never ran to its end');
 
-    const database = await createTestDurableDatabase();
+    for (const stop of stops) {
+      const database = await createTestDurableDatabase();
 
-    const shelf = buildRecordingOperation(
-      'shelf.build',
-      [buildRecordingStep({ name: 'cut', start: 'write' })],
-      [],
-    );
+      const shelf = buildRecordingOperation(
+        'shelf.build',
+        [buildRecordingStep({ name: 'cut', start: 'write' })],
+        [],
+      );
 
-    const stopped = Promise.withResolvers<'stopped'>();
-    const calls = { count: 0 };
+      const stopped = Promise.withResolvers<'stopped'>();
+      const calls = { count: 0 };
 
-    const runner = createOperationRunner({
-      withTransaction: <T>(run: (trx: Transaction<DurableTables>) => Promise<T>): Promise<T> => {
-        calls.count += 1;
+      const runner = createOperationRunner({
+        withTransaction: async <T>(
+          run: (trx: Transaction<DurableTables>) => Promise<T>,
+        ): Promise<T> => {
+          calls.count += 1;
 
-        if (calls.count <= stopAt) {
-          return database.db.transaction().execute(run);
-        }
+          if (calls.count < stopAt || (calls.count === stopAt && stop === 'before')) {
+            return database.db.transaction().execute(run);
+          }
 
-        stopped.resolve('stopped');
+          if (calls.count === stopAt) {
+            await database.db
+              .transaction()
+              .execute(async (trx) => {
+                await run(trx);
 
-        return Promise.withResolvers<T>().promise;
-      },
-      definitions: [shelf],
-      changes: createChangeSignal(),
-      now: () => 1_800_000_000_000,
-      log: { warning: () => {} },
-    });
+                throw new Error('the process stopped before the commit');
+              })
+              .catch(() => {});
+          }
 
-    const started = await runner.start(shelf, {
-      params: { label: 'oak' },
-      principal: 'owner',
-      targetId: null,
-      parentId: null,
-      retryKey: null,
-    });
+          stopped.resolve('stopped');
 
-    const finished = (async () => {
-      await runner.run(started.operationId);
+          return Promise.withResolvers<T>().promise;
+        },
+        definitions: [shelf],
+        changes: createChangeSignal(),
+        now: () => 1_800_000_000_000,
+        log: { warning: () => {} },
+      });
 
-      return 'finished';
-    })();
+      const started = await runner.start(shelf, {
+        params: { label: 'oak' },
+        principal: 'owner',
+        targetId: null,
+        parentId: null,
+        retryKey: null,
+      });
 
-    const reached = await Promise.race([finished, stopped.promise]);
+      const finished = (async () => {
+        await runner.run(started.operationId);
 
-    const db = openTestDurableDatabase(database.stack, database.path);
+        return 'finished';
+      })();
 
-    const operation = await ctx.readOperation(db, started.operationId);
-    const events = await ctx.readEvents(db);
+      const reached = await Promise.race([finished, stopped.promise]);
 
-    outcomes.push({
-      reached,
-      step: operation?.steps[0]?.state,
-      startWrites:
-        events.kind === 'events'
-          ? events.events.filter((event) => event.kind === 'start.cut').length
-          : 0,
-    });
+      const db = openTestDurableDatabase(database.stack, database.path);
+
+      const operation = await ctx.readOperation(db, started.operationId);
+      const events = await ctx.readEvents(db);
+
+      outcomes.push({
+        reached,
+        step: operation?.steps[0]?.state,
+        startWrites:
+          events.kind === 'events'
+            ? events.events.filter((event) => event.kind === 'start.cut').length
+            : 0,
+      });
+    }
   }
 
   expect(outcomes).toSatisfyAll(

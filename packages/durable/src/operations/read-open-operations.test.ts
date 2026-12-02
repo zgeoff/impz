@@ -42,7 +42,13 @@ async function setupTest() {
       }),
     run: (id: string) =>
       database.db.transaction().execute(async (trx) => {
-        await moveOperation(trx, { id, from: 'queued', to: 'running', set: {} });
+        await moveOperation(trx, {
+          id,
+          from: 'queued',
+          to: 'running',
+          set: { current_step: 'measure' },
+        });
+
         await moveStep(trx, { operationId: id, position: 0, from: 'queued', to: 'running' });
       }),
     undo: (id: string) =>
@@ -84,6 +90,7 @@ test('it lists a queued, a running and an undoing operation, and leaves out an e
       targetId: operation.targetId,
       params: operation.params,
       state: operation.state,
+      currentStep: operation.currentStep,
       ending: operation.ending,
       steps: operation.steps.map((step) => [step.name, step.state, step.undoRecord]),
     })),
@@ -94,6 +101,7 @@ test('it lists a queued, a running and an undoing operation, and leaves out an e
       targetId: 'shelf-1',
       params: { label: 'oak' },
       state: 'queued',
+      currentStep: null,
       ending: null,
       steps: [
         ['measure', 'queued', null],
@@ -106,6 +114,7 @@ test('it lists a queued, a running and an undoing operation, and leaves out an e
       targetId: 'shelf-2',
       params: { label: 'oak' },
       state: 'running',
+      currentStep: 'measure',
       ending: null,
       steps: [
         ['measure', 'running', null],
@@ -118,6 +127,7 @@ test('it lists a queued, a running and an undoing operation, and leaves out an e
       targetId: 'shelf-3',
       params: { label: 'oak' },
       state: 'running',
+      currentStep: 'measure',
       ending: 'failed',
       steps: [
         ['measure', 'running', { label: 'oak' }],
