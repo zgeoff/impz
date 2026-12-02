@@ -10,6 +10,7 @@ import invariant from 'tiny-invariant';
 import { createImp, readImpByName } from '../../platform/db/list-imps';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -459,7 +460,8 @@ test('it keeps the disk to a woken VM with the wrong agent that will not stop', 
 
   expect(ctx.fake.alive.size).toBe(1);
   expect(ctx.fake.wakes).toHaveLength(1);
-  expect(imp).toMatchObject({ state: 'error', pid: ctx.fake.wakes[0] });
+  expect(imp).toMatchObject({ state: 'error' });
+  expect([getStubPid(ctx.fake, imp ?? { vmId: null })]).toStrictEqual(ctx.fake.wakes);
   expect(invariants).toBeEmpty();
 });
 

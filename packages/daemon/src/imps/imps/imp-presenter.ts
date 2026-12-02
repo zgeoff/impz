@@ -115,7 +115,7 @@ export function createImpPresenter(
 
     const handle = findImpHandle(imp);
 
-    if (imp.state === 'running' && imp.pid !== null && handle !== null) {
+    if (imp.state === 'running' && handle !== null) {
       const sample = await context.resources.readSample({
         impId: imp.id,
         handle,

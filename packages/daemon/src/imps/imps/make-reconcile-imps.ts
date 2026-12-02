@@ -6,8 +6,10 @@ import { updateImpState } from '../../platform/db/update-imp-state';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { sendPing } from '../../vm/agent-client/send-agent-request';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
+import { removeLegacyVmPids } from '../../vm/runtime/remove-legacy-vm-pids';
 import { checkAdoptedMergeFlag } from './check-merge-flag';
 import { createVmReconciler } from './create-vm-reconciler';
+import { dialImpAgent } from './dial-imp-agent';
 import { findImpHandle } from './find-imp-handle';
 import type { ImpClock, ImpGuest, ImpHost, ImpMemory, ImpVms } from './imp-context';
 import type { ImpLock, LockedImp } from './imp-lock';
@@ -92,10 +94,9 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
               return;
             }
 
-            const imp = await reconciler.reconcileImp(
-              found,
-              adopted.find((vm) => vm.impId === found.id),
-            );
+            const adoptedVm = adopted.find((vm) => vm.impId === found.id);
+
+            const imp = await reconciler.reconcileImp(found, adoptedVm);
 
             const handle = findImpHandle(imp);
 
@@ -106,7 +107,7 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
               const note = ready ? '' : ' (the agent does not answer yet)';
 
               const jailed =
-                imp.pid !== null && imp.jailUid !== null && context.config.jailerBin !== null
+                imp.vmId !== null && imp.jailUid !== null && context.config.jailerBin !== null
                   ? 'jailed '
                   : '';
 
@@ -118,17 +119,15 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
                   note,
                 });
 
-              if (imp.pid !== null) {
-                if (handle !== null) {
-                  await setAdoptedMemoryLimit(imp, handle);
+              if (handle !== null) {
+                await setAdoptedMemoryLimit(imp, handle);
+
+                if (adoptedVm?.handle.vmId === handle.vmId) {
+                  adoptedVm.adoptCgroup(imp);
                 }
 
-                context.cgroups.adopt(imp.id, imp.pid, imp.cpu, imp.memoryMib);
-
-                if (handle !== null) {
-                  await startCounting(context, imp, handle);
-                  await checkAdoptedMergeFlag(context, imp, handle);
-                }
+                await startCounting(context, imp, handle);
+                await checkAdoptedMergeFlag(context, imp, handle);
               }
 
               if (ready) {
@@ -138,7 +137,6 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
               await ops.updateState(imp, {
                 reason: 'adopted',
                 state: 'running',
-                pid: imp.pid,
                 vmId: imp.vmId,
               });
 
@@ -154,7 +152,7 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
             try {
               const isAlive = handle === null ? false : await context.vms.probeVm(handle);
 
-              if (imp.pid !== null && handle !== null && isAlive) {
+              if (handle !== null && isAlive) {
                 await context.vms.stopVm(handle, { isGraceful: false });
               }
             } catch (stopError) {
@@ -170,7 +168,6 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
             await ops.updateState(imp, {
               reason: 'failed',
               state: 'error',
-              pid: null,
               vmId: null,
               error,
             });
@@ -181,6 +178,9 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
     );
 
     await reconciler.killUnknownVms(impIds, adopted);
+
+    // every row an older impd wrote now holds a VM ID or no VM, so a later start needs no pid
+    await removeLegacyVmPids(context.db);
   };
 }
 
@@ -202,7 +202,7 @@ async function removeStaleOopsHolds(context: ImpHost, imps: readonly ImpRecord[]
 
 async function writeAdoptedBoot(context: ImpHost & ImpVms, imp: ImpRecord): Promise<void> {
   try {
-    const ping = await sendPing(context.findPaths(imp.id).vsockSocket);
+    const ping = await sendPing(dialImpAgent(context.vms, imp));
 
     if (ping.bootId !== undefined) {
       await writeUnknownBoot(context.db, imp.id, ping.bootId, new Date());

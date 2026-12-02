@@ -12,6 +12,7 @@ import {
 } from '@impz/agent-protocol';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import invariant from 'tiny-invariant';
+import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { startStubDialAgent } from '../../test-utils/vm/start-stub-dial-agent';
 import { openDialStream } from './dial-stream';
 
@@ -32,7 +33,10 @@ test('it asks the agent to dial the target', async () => {
     socket.end(encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true }));
   });
 
-  const stream = await openDialStream(ctx.vsockPath, { network: 'tcp', address: '127.0.0.1:8080' });
+  const stream = await openDialStream(dialStubAgent(ctx.vsockPath), {
+    network: 'tcp',
+    address: '127.0.0.1:8080',
+  });
 
   stream.close();
 
@@ -52,7 +56,10 @@ test('it relays both ways, with a half-close each way', async () => {
 
   await startStubDialAgent(ctx.vsockPath, (asked) => `got ${asked}`);
 
-  const stream = await openDialStream(ctx.vsockPath, { network: 'tcp', address: '127.0.0.1:8080' });
+  const stream = await openDialStream(dialStubAgent(ctx.vsockPath), {
+    network: 'tcp',
+    address: '127.0.0.1:8080',
+  });
 
   stream.write(new TextEncoder().encode('hello'));
 
@@ -80,7 +87,7 @@ test('it rejects with DIAL_FAILED when the agent cannot connect', async () => {
   });
 
   expect(
-    openDialStream(ctx.vsockPath, { network: 'tcp', address: '127.0.0.1:8080' }),
+    openDialStream(dialStubAgent(ctx.vsockPath), { network: 'tcp', address: '127.0.0.1:8080' }),
   ).rejects.toMatchObject({
     code: 'DIAL_FAILED',
     detail: 'dial tcp 127.0.0.1:8080: connection refused',
@@ -99,7 +106,7 @@ test('it rejects with AGENT_OUTDATED for an agent from before dial', async () =>
   });
 
   expect(
-    openDialStream(ctx.vsockPath, { network: 'tcp', address: '127.0.0.1:8080' }),
+    openDialStream(dialStubAgent(ctx.vsockPath), { network: 'tcp', address: '127.0.0.1:8080' }),
   ).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
 });
 
@@ -111,7 +118,7 @@ test('it rejects when the agent closes the connection before it answers', async 
   });
 
   expect(
-    openDialStream(ctx.vsockPath, { network: 'tcp', address: '127.0.0.1:8080' }),
+    openDialStream(dialStubAgent(ctx.vsockPath), { network: 'tcp', address: '127.0.0.1:8080' }),
   ).rejects.toThrowWithMessage(Error, 'agent closed the dial connection before it answered');
 });
 
@@ -123,7 +130,7 @@ test('it rejects when the agent sends output before it answers', async () => {
   });
 
   expect(
-    openDialStream(ctx.vsockPath, { network: 'tcp', address: '127.0.0.1:8080' }),
+    openDialStream(dialStubAgent(ctx.vsockPath), { network: 'tcp', address: '127.0.0.1:8080' }),
   ).rejects.toThrowWithMessage(Error, 'agent closed the dial connection before it answered');
 });
 
@@ -133,8 +140,8 @@ test('it rejects when the agent does not answer within the answer timeout', asyn
   await startStubAgent(ctx.vsockPath, () => {});
 
   expect(
-    openDialStream(ctx.vsockPath, { network: 'tcp', address: '127.0.0.1:8080' }, 1),
-  ).rejects.toThrowWithMessage(Error, `agent at ${ctx.vsockPath} sent no dial answer within 1 ms`);
+    openDialStream(dialStubAgent(ctx.vsockPath), { network: 'tcp', address: '127.0.0.1:8080' }, 1),
+  ).rejects.toThrowWithMessage(Error, 'the agent sent no dial answer within 1 ms');
 });
 
 test('it ends the events without an eof when the target resets', async () => {
@@ -145,7 +152,11 @@ test('it ends the events without an eof when the target resets', async () => {
     socket.end(encodeFrame(FRAME_TYPES.stdout, new TextEncoder().encode('partial')));
   });
 
-  const stream = await openDialStream(ctx.vsockPath, { network: 'tcp', address: '127.0.0.1:8080' });
+  const stream = await openDialStream(dialStubAgent(ctx.vsockPath), {
+    network: 'tcp',
+    address: '127.0.0.1:8080',
+  });
+
   const events = await Array.fromAsync(stream.events());
 
   expect(events).toStrictEqual([{ type: 'data', data: new TextEncoder().encode('partial') }]);

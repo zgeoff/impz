@@ -1,4 +1,4 @@
-import { mkdirSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import type { EgressPolicy, Imp, ImpKind } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
@@ -209,8 +209,6 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           if (input.slot !== undefined) {
             await context.taps.removeTap(context.findAddress(imp.slot).tap);
           }
-
-          mkdirSync(paths.runDir, { recursive: true });
         } catch (error) {
           await ops.writeFailure(imp, error);
 
@@ -468,7 +466,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           .with({ imp: imp.name })
           .info('disk grown to {diskMib} MiB', { diskMib: String(diskMib) });
 
-        if (grown.pid === null && grown.state !== 'sleeping') {
+        if (grown.vmId === null && grown.state !== 'sleeping') {
           await growStoppedFilesystem(context, imp.name, paths.disk);
         }
 

@@ -6,6 +6,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { readImpByName, updateImpActivity } from '../../platform/db/list-imps';
+import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { createCpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
 import { NoJailCgroupError } from '../../vm/runtime/no-jail-cgroup-error';
@@ -203,11 +204,11 @@ test('it ends the awake span of a VM found dead at its last activity', async () 
   const awake = await readImpByName(ctx.db, 'dev');
 
   invariant(awake?.awakeSince);
-  invariant(awake.pid !== null);
+  invariant(awake.vmId !== null);
 
   await updateImpActivity(ctx.db, created.id, new Date(awake.awakeSince.getTime() + 2000));
 
-  ctx.fake.alive.delete(awake.pid);
+  ctx.fake.alive.delete(getStubPid(ctx.fake, awake));
 
   const api = await ctx.client.imps.get({ name: 'dev' });
   const repaired = await readImpByName(ctx.db, 'dev');

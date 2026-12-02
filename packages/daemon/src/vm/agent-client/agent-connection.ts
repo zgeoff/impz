@@ -1,9 +1,8 @@
-import { createConnection } from 'node:net';
-import type { Socket } from 'node:net';
+import type { Duplex } from 'node:stream';
 import type { JsonValue } from '@bufbuild/protobuf';
 import { buildFrameDecoder, encodeFrame, encodeJsonFrame } from '@impz/agent-protocol';
 import type { AgentFrame, FrameType } from '@impz/agent-protocol';
-import { requireSocket } from '../files/write-regular-file';
+import type { AgentDial } from '../imps-contract/agent-dial';
 
 const AGENT_PORT = 1024;
 
@@ -32,62 +31,47 @@ export class AgentError extends Error {
   }
 }
 
-export function openAgentConnection(vsockPath: string, timeoutMs = 2000): Promise<AgentConnection> {
-  return new Promise((resolve, reject) => {
-    requireSocket(vsockPath);
+export async function openAgentConnection(
+  dial: AgentDial,
+  timeoutMs = 2000,
+): Promise<AgentConnection> {
+  const abort = new AbortController();
 
-    const socket = createConnection({ path: vsockPath });
+  const connecting = dial.connect(AGENT_PORT, abort.signal);
+  const timeout = Symbol('timeout');
+  let timer: ReturnType<typeof setTimeout> | undefined;
 
-    const timer = setTimeout(() => {
-      socket.destroy();
-
-      reject(new Error(`vsock handshake timed out after ${String(timeoutMs)} ms`));
+  const expiry = new Promise<typeof timeout>((resolve) => {
+    timer = setTimeout(() => {
+      resolve(timeout);
     }, timeoutMs);
-
-    let line = '';
-
-    const onData = (chunk: Uint8Array): void => {
-      const newline = chunk.indexOf(10);
-
-      if (newline === -1) {
-        line += new TextDecoder().decode(chunk);
-
-        return;
-      }
-
-      line += new TextDecoder().decode(chunk.subarray(0, newline));
-
-      socket.off('data', onData);
-
-      clearTimeout(timer);
-
-      if (!line.startsWith('OK ')) {
-        socket.destroy();
-
-        reject(new Error(`vsock handshake refused: ${JSON.stringify(line)}`));
-
-        return;
-      }
-
-      resolve(wrapConnection(socket, chunk.subarray(newline + 1)));
-    };
-
-    socket.on('data', onData);
-
-    socket.once('connect', () => {
-      socket.write(`CONNECT ${String(AGENT_PORT)}\n`);
-    });
-
-    socket.once('error', (error) => {
-      clearTimeout(timer);
-      reject(error);
-    });
-
-    socket.once('close', () => {
-      clearTimeout(timer);
-      reject(new Error('vsock closed during the handshake'));
-    });
   });
+
+  try {
+    const winner = await Promise.race([connecting, expiry]);
+
+    if (winner === timeout) {
+      abort.abort();
+
+      // a stream that connected as the caller gave up has no owner
+      void destroyLateStream(connecting);
+      throw new Error(`agent connection timed out after ${String(timeoutMs)} ms`);
+    }
+
+    return wrapConnection(winner);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function destroyLateStream(connecting: Promise<Duplex>): Promise<void> {
+  try {
+    const late = await connecting;
+
+    late.destroy();
+  } catch {
+    // the dial failed, so no stream is left to destroy
+  }
 }
 
 // A paused socket pushes back on the guest through vsock, so a reader that falls behind slows the
@@ -95,7 +79,7 @@ export function openAgentConnection(vsockPath: string, timeoutMs = 2000): Promis
 const PAUSE_FRAMES = 64;
 const RESUME_FRAMES = 16;
 
-function wrapConnection(socket: Socket, leftover: Uint8Array): AgentConnection {
+function wrapConnection(socket: Duplex): AgentConnection {
   const decoder = buildFrameDecoder();
   const frames: AgentFrame[] = [];
 
@@ -150,8 +134,10 @@ function wrapConnection(socket: Socket, leftover: Uint8Array): AgentConnection {
     resolveWaiter();
   });
 
-  if (leftover.byteLength > 0) {
-    handleData(leftover);
+  socket.resume();
+
+  if (socket.destroyed) {
+    state.ended = true;
   }
 
   const waitForData = (): Promise<void> =>

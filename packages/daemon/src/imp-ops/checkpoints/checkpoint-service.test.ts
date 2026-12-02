@@ -14,6 +14,7 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
@@ -278,7 +279,7 @@ test('it restores a running imp: kill, swap the disk, drop the snapshot, boot', 
   expect(readFileSync(paths.disk, 'utf8')).toBe('a=1');
   expect(existsSync(paths.snapshotDir)).toBe(false);
   expect(existsSync(`${paths.disk}.new`)).toBe(false);
-  expect(record?.pid).toBe(1002);
+  expect(getStubPid(ctx.fake, record ?? { vmId: null })).toBe(1002);
 });
 
 test('it restores a stopped imp and leaves it stopped', async () => {
@@ -642,7 +643,8 @@ test('it leaves a running imp running on its own disk when a restore’s clone f
 
   const record = await readImpByName(ctx.db, 'dev');
 
-  expect(record).toMatchObject({ state: 'running', pid: 1001 });
+  expect(record).toMatchObject({ state: 'running' });
+  expect(getStubPid(ctx.fake, record ?? { vmId: null })).toBe(1001);
   expect(ctx.fake.stops).toStrictEqual([]);
   expect(readFileSync(paths.disk, 'utf8')).toBe('changed');
 });
@@ -678,7 +680,7 @@ test('it leaves the imp stopped on its old disk when a restore’s swap fails af
   const record = await readImpByName(ctx.db, 'dev');
 
   expect(ctx.fake.stops).toStrictEqual([{ pid: 1001, graceful: false }]);
-  expect(record).toMatchObject({ state: 'stopped', pid: null });
+  expect(record).toMatchObject({ state: 'stopped', vmId: null });
   expect(existsSync(paths.snapshotDir)).toBe(false);
   expect(readFileSync(paths.disk, 'utf8')).toBe('changed');
 });

@@ -13,6 +13,7 @@ import {
 } from '@impz/agent-protocol';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import invariant from 'tiny-invariant';
+import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { startStubEchoExecAgent } from '../../test-utils/vm/start-stub-echo-exec-agent';
 import { AgentWaitError } from './agent-wait-error';
 import { openAttachStream, openExecStream, openTapStream } from './exec-stream';
@@ -34,7 +35,7 @@ test('#openExecStream asks the agent for an exec', async () => {
     socket.end(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 42 }));
   });
 
-  const stream = await openExecStream(ctx.vsockPath, { argv: ['cat'], tty: false });
+  const stream = await openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['cat'], tty: false });
 
   stream.close();
 
@@ -54,7 +55,7 @@ test('#openExecStream streams stdin in, then output and the exit out', async () 
     exit: { code: 3, signal: 0 },
   });
 
-  const stream = await openExecStream(ctx.vsockPath, { argv: ['cat'], tty: false });
+  const stream = await openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['cat'], tty: false });
 
   stream.writeStdin(new TextEncoder().encode('hi'));
   stream.closeStdin();
@@ -81,7 +82,9 @@ test('#openExecStream rejects with the agent error when the process cannot start
     );
   });
 
-  expect(openExecStream(ctx.vsockPath, { argv: ['nope'], tty: false })).rejects.toMatchObject({
+  expect(
+    openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['nope'], tty: false }),
+  ).rejects.toMatchObject({
     code: 'EXEC_FAILED',
     detail: 'start nope: no such file',
   });
@@ -98,11 +101,8 @@ test('#openExecStream rejects and closes its connection when STARTED never comes
   });
 
   expect(
-    openExecStream(ctx.vsockPath, { argv: ['sleep'], tty: false }, 1),
-  ).rejects.toThrowWithMessage(
-    AgentWaitError,
-    `agent at ${ctx.vsockPath} sent no exec start within 1 ms`,
-  );
+    openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['sleep'], tty: false }, 1),
+  ).rejects.toThrowWithMessage(AgentWaitError, 'the agent sent no exec start within 1 ms');
 
   await expect(closed.promise).toResolve();
 });
@@ -114,7 +114,9 @@ test('#openExecStream rejects when the agent closes the connection before the pr
     socket.end();
   });
 
-  expect(openExecStream(ctx.vsockPath, { argv: ['true'], tty: false })).rejects.toThrowWithMessage(
+  expect(
+    openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['true'], tty: false }),
+  ).rejects.toThrowWithMessage(
     Error,
     'agent closed the exec connection before the process started',
   );
@@ -127,10 +129,9 @@ test('#openExecStream rejects when the first frame from the agent is not STARTED
     socket.write(encodeFrame(FRAME_TYPES.stdout, new TextEncoder().encode('early')));
   });
 
-  expect(openExecStream(ctx.vsockPath, { argv: ['true'], tty: false })).rejects.toThrowWithMessage(
-    Error,
-    'agent exec: expected STARTED, got frame type 8',
-  );
+  expect(
+    openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['true'], tty: false }),
+  ).rejects.toThrowWithMessage(Error, 'agent exec: expected STARTED, got frame type 8');
 });
 
 test('#openExecStream rejects with AGENT_OUTDATED and closes the connection when an agent from before sessions starts a session exec plain', async () => {
@@ -146,7 +147,7 @@ test('#openExecStream rejects with AGENT_OUTDATED and closes the connection when
   });
 
   expect(
-    openExecStream(ctx.vsockPath, { argv: ['sh'], tty: true, session: 'main' }),
+    openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['sh'], tty: true, session: 'main' }),
   ).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
 
   await expect(closed.promise).toResolve();
@@ -159,7 +160,7 @@ test('#openExecStream opens a plain exec with no session', async () => {
     socket.end(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 42 }));
   });
 
-  const stream = await openExecStream(ctx.vsockPath, { argv: ['true'], tty: false });
+  const stream = await openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['true'], tty: false });
 
   stream.close();
 
@@ -177,7 +178,7 @@ test('#openExecStream sends the kill grace to the agent', async () => {
     );
   });
 
-  const stream = await openExecStream(ctx.vsockPath, {
+  const stream = await openExecStream(dialStubAgent(ctx.vsockPath), {
     argv: ['sleep', '9'],
     tty: false,
     killGraceMs: 2000,
@@ -206,7 +207,7 @@ test("#openExecStream arms the group kill when the agent's STARTED echoes the ki
     );
   });
 
-  const stream = await openExecStream(ctx.vsockPath, {
+  const stream = await openExecStream(dialStubAgent(ctx.vsockPath), {
     argv: ['sleep', '9'],
     tty: false,
     killGraceMs: 2000,
@@ -224,7 +225,7 @@ test('#openExecStream leaves the group kill off for an agent that does not echo 
     socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 42 }));
   });
 
-  const stream = await openExecStream(ctx.vsockPath, {
+  const stream = await openExecStream(dialStubAgent(ctx.vsockPath), {
     argv: ['sleep', '9'],
     tty: false,
     killGraceMs: 2000,
@@ -242,7 +243,7 @@ test('#openExecStream leaves the group kill off without a kill grace', async () 
     socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 42 }));
   });
 
-  const stream = await openExecStream(ctx.vsockPath, { argv: ['true'], tty: false });
+  const stream = await openExecStream(dialStubAgent(ctx.vsockPath), { argv: ['true'], tty: false });
 
   stream.close();
 
@@ -256,7 +257,7 @@ test('#openExecStream sends an outer exec as the exec.outer op', async () => {
     socket.end(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 42 }));
   });
 
-  const stream = await openExecStream(ctx.vsockPath, {
+  const stream = await openExecStream(dialStubAgent(ctx.vsockPath), {
     argv: ['ls', '/user'],
     tty: false,
     outer: true,
@@ -287,7 +288,11 @@ test('#openExecStream rejects an outer exec with AGENT_OUTDATED for an agent fro
   });
 
   expect(
-    openExecStream(ctx.vsockPath, { argv: ['ls', '/user'], tty: false, outer: true }),
+    openExecStream(dialStubAgent(ctx.vsockPath), {
+      argv: ['ls', '/user'],
+      tty: false,
+      outer: true,
+    }),
   ).rejects.toMatchObject({
     code: 'AGENT_OUTDATED',
     detail: "the imp's agent has no exec --agent yet; stop and start the imp to update it",
@@ -303,7 +308,11 @@ test('#openAttachStream asks the agent to attach to the session', async () => {
     );
   });
 
-  const stream = await openAttachStream(ctx.vsockPath, { session: 'main', cols: 80, rows: 24 });
+  const stream = await openAttachStream(dialStubAgent(ctx.vsockPath), {
+    session: 'main',
+    cols: 80,
+    rows: 24,
+  });
 
   stream.close();
 
@@ -331,7 +340,7 @@ test('#openAttachStream streams the replay, then detached', async () => {
     socket.end(encodeMessageFrame(FRAME_TYPES.detached, DetachedSchema, { reason: 'taken_over' }));
   });
 
-  const stream = await openAttachStream(ctx.vsockPath, { session: 'main' });
+  const stream = await openAttachStream(dialStubAgent(ctx.vsockPath), { session: 'main' });
   const events = await Array.fromAsync(stream.events());
 
   expect(events).toStrictEqual([
@@ -349,7 +358,7 @@ test('#openAttachStream replays as before for an agent from before output offset
     );
   });
 
-  const stream = await openAttachStream(ctx.vsockPath, { session: 'main' });
+  const stream = await openAttachStream(dialStubAgent(ctx.vsockPath), { session: 'main' });
 
   stream.close();
 
@@ -368,7 +377,7 @@ test('#openAttachStream sends a resume in the agent shape, without wake', async 
     );
   });
 
-  const stream = await openAttachStream(ctx.vsockPath, {
+  const stream = await openAttachStream(dialStubAgent(ctx.vsockPath), {
     session: 'main',
     resumeFrom: { executionGeneration: 'e'.repeat(32), offset: 4 },
     wake: false,
@@ -413,7 +422,7 @@ test("#openAttachStream places the session's output from STARTED", async () => {
     );
   });
 
-  const stream = await openAttachStream(ctx.vsockPath, {
+  const stream = await openAttachStream(dialStubAgent(ctx.vsockPath), {
     session: 'main',
     resumeFrom: { executionGeneration: 'e'.repeat(32), offset: 4 },
   });
@@ -456,14 +465,16 @@ test("#openAttachStream rejects with NO_SESSION carrying the agent's data in the
     );
   });
 
-  expect(openAttachStream(ctx.vsockPath, { session: 'main' })).rejects.toMatchObject({
-    code: 'NO_SESSION',
-    data: {
-      bootId: '11111111-1111-4111-8111-111111111111',
-      coldBoots: [],
-      previous: { executionGeneration: 'd'.repeat(32), end: 7, exitCode: 3 },
+  expect(openAttachStream(dialStubAgent(ctx.vsockPath), { session: 'main' })).rejects.toMatchObject(
+    {
+      code: 'NO_SESSION',
+      data: {
+        bootId: '11111111-1111-4111-8111-111111111111',
+        coldBoots: [],
+        previous: { executionGeneration: 'd'.repeat(32), end: 7, exitCode: 3 },
+      },
     },
-  });
+  );
 });
 
 test("#openAttachStream rejects with INVALID_RESUME carrying the agent's data in the API shape", async () => {
@@ -482,7 +493,7 @@ test("#openAttachStream rejects with INVALID_RESUME carrying the agent's data in
   });
 
   expect(
-    openAttachStream(ctx.vsockPath, {
+    openAttachStream(dialStubAgent(ctx.vsockPath), {
       session: 'main',
       resumeFrom: { executionGeneration: 'e'.repeat(32), offset: 99 },
     }),
@@ -500,10 +511,12 @@ test('#openAttachStream drops error data that does not parse', async () => {
     );
   });
 
-  expect(openAttachStream(ctx.vsockPath, { session: 'main' })).rejects.toMatchObject({
-    code: 'NO_SESSION',
-    data: undefined,
-  });
+  expect(openAttachStream(dialStubAgent(ctx.vsockPath), { session: 'main' })).rejects.toMatchObject(
+    {
+      code: 'NO_SESSION',
+      data: undefined,
+    },
+  );
 });
 
 test('#openAttachStream rejects with AGENT_OUTDATED for an agent from before sessions', async () => {
@@ -517,10 +530,12 @@ test('#openAttachStream rejects with AGENT_OUTDATED for an agent from before ses
     );
   });
 
-  expect(openAttachStream(ctx.vsockPath, { session: 'main' })).rejects.toMatchObject({
-    code: 'AGENT_OUTDATED',
-    detail: "the imp's agent has no sessions yet; stop and start the imp to update it",
-  });
+  expect(openAttachStream(dialStubAgent(ctx.vsockPath), { session: 'main' })).rejects.toMatchObject(
+    {
+      code: 'AGENT_OUTDATED',
+      detail: "the imp's agent has no sessions yet; stop and start the imp to update it",
+    },
+  );
 });
 
 test('#openTapStream asks the agent to tap the session from the resume point', async () => {
@@ -532,7 +547,7 @@ test('#openTapStream asks the agent to tap the session from the resume point', a
     );
   });
 
-  const stream = await openTapStream(ctx.vsockPath, 'main', {
+  const stream = await openTapStream(dialStubAgent(ctx.vsockPath), 'main', {
     executionGeneration: 'e'.repeat(32),
     offset: 9,
   });
@@ -572,7 +587,7 @@ test('#openTapStream reports the log as on when a logged STARTED says so', async
     );
   });
 
-  const stream = await openTapStream(ctx.vsockPath, 'main');
+  const stream = await openTapStream(dialStubAgent(ctx.vsockPath), 'main');
 
   stream.close();
 
@@ -601,7 +616,7 @@ test('#openTapStream rejects with AGENT_OUTDATED for an agent from before sessio
     );
   });
 
-  expect(openTapStream(ctx.vsockPath, 'main')).rejects.toMatchObject({
+  expect(openTapStream(dialStubAgent(ctx.vsockPath), 'main')).rejects.toMatchObject({
     code: 'AGENT_OUTDATED',
     detail: "the imp's agent has no session logs yet; stop and start the imp to update it",
   });
@@ -653,7 +668,7 @@ test.each([
     );
   });
 
-  expect(openTapStream(ctx.vsockPath, 'main')).rejects.toThrowWithMessage(
+  expect(openTapStream(dialStubAgent(ctx.vsockPath), 'main')).rejects.toThrowWithMessage(
     Error,
     'agent exec: STARTED names a session, generation or boot the agent never makes',
   );
@@ -703,7 +718,7 @@ test.each([
     );
   });
 
-  expect(openTapStream(ctx.vsockPath, 'main')).rejects.toThrowWithMessage(
+  expect(openTapStream(dialStubAgent(ctx.vsockPath), 'main')).rejects.toThrowWithMessage(
     Error,
     'agent exec: STARTED names a session, generation or boot the agent never makes',
   );
@@ -752,7 +767,7 @@ test.each([
     );
   });
 
-  expect(openTapStream(ctx.vsockPath, 'main')).rejects.toThrowWithMessage(
+  expect(openTapStream(dialStubAgent(ctx.vsockPath), 'main')).rejects.toThrowWithMessage(
     Error,
     'agent exec: STARTED names a session, generation or boot the agent never makes',
   );

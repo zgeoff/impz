@@ -22,6 +22,7 @@ import {
   sendServicesRemove,
   sendServicesRestart,
 } from '../../../vm/agent-client/send-services-list';
+import type { AgentDial } from '../../../vm/imps-contract/agent-dial';
 import { getSignalName } from '../../exec/get-signal-name';
 import type { ImpRuntime } from '../imp-runtime';
 import { createLogDecoders } from './create-log-decoders';
@@ -107,9 +108,9 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
       const opened = await runtime
         .openAgentStream(
           name,
-          async (vsockPath) => {
-            const services = await listServiceNames(vsockPath, request);
-            const streams = await openLogStreams(vsockPath, services, request, new Map());
+          async (dial) => {
+            const services = await listServiceNames(dial, request);
+            const streams = await openLogStreams(dial, services, request, new Map());
 
             return {
               streams,
@@ -129,9 +130,9 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
 
     const control = createFollowControl();
 
-    if (found.vsockPath !== null) {
-      const services = await listServiceNames(found.vsockPath, request).catch(handleAgentError(''));
-      const streams = await openLogStreams(found.vsockPath, services, request, new Map());
+    if (found.dial !== null) {
+      const services = await listServiceNames(found.dial, request).catch(handleAgentError(''));
+      const streams = await openLogStreams(found.dial, services, request, new Map());
 
       control.setStreams(streams);
     }
@@ -148,7 +149,7 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
     listServices: async (name) => {
       const found = await readRunningAgent(followContext, name);
 
-      if (found.vsockPath === null) {
+      if (found.dial === null) {
         const slept = parts.readSleptServices(found.imp);
 
         return {
@@ -157,7 +158,7 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
         };
       }
 
-      const listed = await sendServicesList(found.vsockPath).catch(handleAgentError(''));
+      const listed = await sendServicesList(found.dial).catch(handleAgentError(''));
 
       return { services: listed.services.map((service) => toApiService(service)), recorded: true };
     },
@@ -166,15 +167,15 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
       await runtime
         .sendToAgent(
           name,
-          async (vsockPath) => {
+          async (dial) => {
             if (!rights.canManage) {
-              const listed = await sendServicesList(vsockPath);
+              const listed = await sendServicesList(dial);
 
               requireExecRights(listed, def, rights.replace === true);
             }
 
             await sendServicesAdd(
-              vsockPath,
+              dial,
               {
                 name: def.name,
                 argv: [...def.argv],
@@ -195,14 +196,14 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
       await runtime
         .sendToAgent(
           name,
-          async (vsockPath) => {
+          async (dial) => {
             if (!rights.canManage) {
-              const listed = await sendServicesList(vsockPath);
+              const listed = await sendServicesList(dial);
 
               requireNotRoot(listed, service, 'remove');
             }
 
-            await sendServicesRemove(vsockPath, service);
+            await sendServicesRemove(dial, service);
           },
           'services',
         )
@@ -213,14 +214,14 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
       await runtime
         .sendToAgent(
           name,
-          async (vsockPath) => {
+          async (dial) => {
             if (!rights.canManage) {
-              const listed = await sendServicesList(vsockPath);
+              const listed = await sendServicesList(dial);
 
               requireNotRoot(listed, service, 'restart');
             }
 
-            await sendServicesRestart(vsockPath, service);
+            await sendServicesRestart(dial, service);
           },
           'services',
         )
@@ -240,20 +241,20 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
 }
 
 async function listServiceNames(
-  vsockPath: string,
+  dial: AgentDial,
   request: Readonly<ServiceLogsRequest>,
 ): Promise<string[]> {
   if (request.service !== undefined) {
     return [request.service];
   }
 
-  const listed = await sendServicesList(vsockPath);
+  const listed = await sendServicesList(dial);
 
   return listed.services.map((entry) => entry.name);
 }
 
 async function openLogStreams(
-  vsockPath: string,
+  dial: AgentDial,
   services: readonly string[],
   request: Readonly<ServiceLogsRequest>,
   cursors: ReadonlyMap<string, LogCursor>,
@@ -263,7 +264,7 @@ async function openLogStreams(
 
   try {
     for (const service of services) {
-      const stream = await openServiceLogStream(vsockPath, {
+      const stream = await openServiceLogStream(dial, {
         service,
         lines,
         follow: request.follow,
@@ -377,7 +378,7 @@ async function* readFollowedLogs(
         break;
       }
 
-      if (found.vsockPath === null) {
+      if (found.dial === null) {
         failures = 0;
 
         const changed = found.imp.state !== said && found.imp.state !== 'running';
@@ -395,8 +396,8 @@ async function* readFollowedLogs(
       }
 
       try {
-        const services = await listServiceNames(found.vsockPath, request);
-        const streams = await openLogStreams(found.vsockPath, services, request, cursors);
+        const services = await listServiceNames(found.dial, request);
+        const streams = await openLogStreams(found.dial, services, request, cursors);
 
         control.setStreams(streams);
 
@@ -454,14 +455,14 @@ const LIST_WAIT_MS = 10_000;
 async function readRunningAgent(
   context: Readonly<WaitContext>,
   name: string,
-): Promise<{ readonly imp: ImpRecord; readonly vsockPath: string | null }> {
+): Promise<{ readonly imp: ImpRecord; readonly dial: AgentDial | null }> {
   const runtime = context.runtime;
   const deadline = context.now() + LIST_WAIT_MS;
 
   for (;;) {
     const found = await runtime.readAgent(name);
 
-    if (found.vsockPath !== null || found.imp.state === 'sleeping') {
+    if (found.dial !== null || found.imp.state === 'sleeping') {
       return found;
     }
 

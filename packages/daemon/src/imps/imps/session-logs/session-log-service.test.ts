@@ -14,6 +14,7 @@ import { buildMockSessionOutput } from '../../../test-utils/imps/build-mock-sess
 import { buildStubGenerationLogGate } from '../../../test-utils/imps/build-stub-generation-log-gate';
 import { buildStubTapStream } from '../../../test-utils/imps/build-stub-tap-stream';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
+import { dialStubAgent } from '../../../test-utils/vm/dial-stub-agent';
 import { AgentError } from '../../../vm/agent-client/agent-connection';
 import type { ExecStream } from '../../../vm/agent-client/exec-stream';
 import { createGenerationLog, readGenerationMeta } from './generation-log';
@@ -53,7 +54,7 @@ test('it taps a logged session from the start of its ring', async () => {
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -109,7 +110,7 @@ test('it ends the log with the final end and exit code when its session exits', 
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -185,7 +186,7 @@ test('it reads the logged bytes from the offset asked for', async () => {
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -252,7 +253,7 @@ test('it rejects a read past the end of the log', async () => {
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -311,7 +312,7 @@ test('it rejects a read of a generation it holds no log of', async () => {
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -339,7 +340,7 @@ test('it taps a dropped tap again from the end of its log', async () => {
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -426,7 +427,7 @@ test('it leaves a hole for the bytes the ring lost before a tap again', async ()
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -528,7 +529,7 @@ test('it ends the log without a final end when its session is no longer listed',
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -598,7 +599,7 @@ test('it ends the log with the final end the agent kept when the session is gone
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -686,7 +687,7 @@ test('it ends the old log and logs the next generation from its first offset whe
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -790,7 +791,7 @@ test('it closes the tap and removes the log when a live log is deleted', async (
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -851,7 +852,7 @@ test('it never taps a deleted live log again', async () => {
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -918,7 +919,7 @@ test('it taps a deleted ended log no more while the agent still lists its sessio
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -1005,14 +1006,14 @@ test("it never deletes another session's log or another imp's logs", async () =>
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
   const neighbour: SessionLogImp = {
     id: 'imp-2',
     state: 'running',
-    vsockPath: '/nonexistent/vsock-2.sock',
+    dial: dialStubAgent('/nonexistent/vsock-2.sock'),
     sessionLogsDir: join(ctx.root, 'imp-2-session-logs'),
   };
 
@@ -1086,7 +1087,7 @@ test('it ends the live logs of a stopped imp when it sweeps', async () => {
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -1147,7 +1148,7 @@ test('it keeps an ended log until it is past its age when it sweeps', async () =
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'stopped',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -1201,7 +1202,7 @@ test('it removes an ended log past its age when it sweeps', async () => {
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'stopped',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -1253,14 +1254,14 @@ test('it never sweeps a live log, a young ended log, or the logs of an imp it wa
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
   const neighbour: SessionLogImp = {
     id: 'imp-2',
     state: 'stopped',
-    vsockPath: '/nonexistent/vsock-2.sock',
+    dial: dialStubAgent('/nonexistent/vsock-2.sock'),
     sessionLogsDir: join(ctx.root, 'imp-2-session-logs'),
   };
 
@@ -1338,7 +1339,7 @@ test.each([
     const imp: SessionLogImp = {
       id: 'imp-1',
       state: 'running',
-      vsockPath: '/nonexistent/vsock.sock',
+      dial: dialStubAgent('/nonexistent/vsock.sock'),
       sessionLogsDir: ctx.sessionLogsDir,
     };
 
@@ -1479,7 +1480,7 @@ test('it stops the log for a full disk and closes its tap', async () => {
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -1543,7 +1544,7 @@ test('it never taps a log that stopped for a full disk again', async () => {
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -1613,7 +1614,7 @@ test('it taps a live log on from its end after impd restarts', async () => {
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -1722,7 +1723,7 @@ test('it keeps the bytes from before an impd restart in the log it goes on with'
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -1871,7 +1872,7 @@ test.each([
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -1899,7 +1900,7 @@ test('it touches neither the disk nor the agent for a session with a hostile gen
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -1985,7 +1986,7 @@ test('it touches neither the disk nor the agent for a session with a hostile boo
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -2069,7 +2070,7 @@ test('it touches neither the disk nor the agent for a session with a hostile nam
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -2241,7 +2242,7 @@ test.each([
     const imp: SessionLogImp = {
       id: 'imp-1',
       state: 'running',
-      vsockPath: '/nonexistent/vsock.sock',
+      dial: dialStubAgent('/nonexistent/vsock.sock'),
       sessionLogsDir: ctx.sessionLogsDir,
     };
 
@@ -2342,7 +2343,7 @@ test('it lists no log for a meta on disk that names another generation', async (
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -2384,7 +2385,7 @@ test('it leaves a directory alone whose meta names another generation', async ()
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -2435,7 +2436,7 @@ test('it logs at most its cap of generations for a forged agent that lists many'
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -2501,7 +2502,7 @@ test('it says at most once a minute that an imp has its cap of live logs', async
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -2572,7 +2573,7 @@ test('it says again that an imp has its cap of live logs once a minute has passe
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -2641,7 +2642,7 @@ test('it keeps the imp under its limit while its logs roll past their first segm
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -2719,7 +2720,7 @@ test('it keeps the imp under its limit while a log grows within one segment', as
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -2817,7 +2818,7 @@ test('it stops the newest live log once only live logs keep the imp past its lim
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -2925,7 +2926,7 @@ test('it never taps a log that stopped at the imp limit again', async () => {
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -3039,7 +3040,7 @@ test('it leaves no directory behind for a log being made when the imp is destroy
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -3092,7 +3093,7 @@ test('it writes nothing for work from before a destroy once the imp is moved hom
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -3156,7 +3157,7 @@ test('it logs again for an imp moved home under its id after a destroy', async (
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -3232,7 +3233,7 @@ test.each([
     const imp: SessionLogImp = {
       id: 'imp-1',
       state: 'running',
-      vsockPath: '/nonexistent/vsock.sock',
+      dial: dialStubAgent('/nonexistent/vsock.sock'),
       sessionLogsDir: ctx.sessionLogsDir,
     };
 
@@ -3345,7 +3346,7 @@ test('it opens no second tap when a tap from before a destroy fails once the imp
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -3452,7 +3453,7 @@ test("it still ends the new life's log once its session is gone after a tap from
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -3552,7 +3553,7 @@ test("it frees no slot of the imp's next life for a log made across a destroy an
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -3662,7 +3663,7 @@ test("it stops no log of the imp's next life for a limit check held across a des
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -3786,7 +3787,7 @@ test("it removes none of the imp's next life's logs for a limit check from befor
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -3876,7 +3877,7 @@ test('it closes the tap of a next generation whose log cannot be made', async ()
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -3972,7 +3973,7 @@ test('it taps a next generation again at the next look once its log can be made'
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -4089,7 +4090,7 @@ test('it never taps a deleted live log again after impd restarts', async () => {
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 
@@ -4170,7 +4171,7 @@ test('it removes the tombstone of a deleted generation once the agent no longer 
   const imp: SessionLogImp = {
     id: 'imp-1',
     state: 'running',
-    vsockPath: '/nonexistent/vsock.sock',
+    dial: dialStubAgent('/nonexistent/vsock.sock'),
     sessionLogsDir: ctx.sessionLogsDir,
   };
 

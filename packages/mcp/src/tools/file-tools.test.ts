@@ -1,11 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
-import {
-  buildImpPaths,
-  buildStubExecGuest,
-  readImpByName,
-  startStubExecAgent,
-} from '@impz/daemon/test-utils';
+import { buildStubExecGuest, readImpByName, startStubExecAgent } from '@impz/daemon/test-utils';
+import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { buildImpGuard } from '../imp-guard';
@@ -55,7 +51,10 @@ test('it writes a file with the path as one argument of the write script', async
 
   invariant(record);
 
-  const agent = await startStubExecAgent(buildImpPaths(ctx.dataDir, record.id).vsockSocket, guest);
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
 
   ctx.stack.defer(() => {
     agent.close();
@@ -119,7 +118,10 @@ test('it reads a file with head, asking for one byte past maxBytes', async () =>
 
   invariant(record);
 
-  const agent = await startStubExecAgent(buildImpPaths(ctx.dataDir, record.id).vsockSocket, guest);
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
 
   ctx.stack.defer(() => {
     agent.close();
@@ -180,7 +182,10 @@ test('it writes bytes given as base64', async () => {
 
   invariant(record);
 
-  const agent = await startStubExecAgent(buildImpPaths(ctx.dataDir, record.id).vsockSocket, guest);
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
 
   ctx.stack.defer(() => {
     agent.close();
@@ -232,7 +237,10 @@ test('it refuses to read bytes that are not UTF-8 as utf8', async () => {
 
   invariant(record);
 
-  const agent = await startStubExecAgent(buildImpPaths(ctx.dataDir, record.id).vsockSocket, guest);
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
 
   ctx.stack.defer(() => {
     agent.close();
@@ -286,7 +294,10 @@ test('it reads bytes that are not UTF-8 as base64', async () => {
 
   invariant(record);
 
-  const agent = await startStubExecAgent(buildImpPaths(ctx.dataDir, record.id).vsockSocket, guest);
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
 
   ctx.stack.defer(() => {
     agent.close();
@@ -338,7 +349,10 @@ test('it refuses base64 content that does not decode, before anything runs', asy
 
   invariant(record);
 
-  const agent = await startStubExecAgent(buildImpPaths(ctx.dataDir, record.id).vsockSocket, guest);
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
 
   ctx.stack.defer(() => {
     agent.close();
@@ -389,7 +403,10 @@ test('it reads a file exactly maxBytes long', async () => {
 
   invariant(record);
 
-  const agent = await startStubExecAgent(buildImpPaths(ctx.dataDir, record.id).vsockSocket, guest);
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
 
   ctx.stack.defer(() => {
     agent.close();
@@ -438,7 +455,10 @@ test('it fails a file larger than maxBytes instead of cutting it', async () => {
 
   invariant(record);
 
-  const agent = await startStubExecAgent(buildImpPaths(ctx.dataDir, record.id).vsockSocket, guest);
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
 
   ctx.stack.defer(() => {
     agent.close();
@@ -492,7 +512,10 @@ test("it answers a read that fails in the guest with an isError result holding t
 
   invariant(record);
 
-  const agent = await startStubExecAgent(buildImpPaths(ctx.dataDir, record.id).vsockSocket, guest);
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
 
   ctx.stack.defer(() => {
     agent.close();
@@ -544,7 +567,10 @@ test("it answers a write that fails in the guest with an isError result holding 
 
   invariant(record);
 
-  const agent = await startStubExecAgent(buildImpPaths(ctx.dataDir, record.id).vsockSocket, guest);
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
 
   ctx.stack.defer(() => {
     agent.close();
@@ -599,7 +625,10 @@ test('it refuses a relative path before anything runs', async () => {
 
   invariant(record);
 
-  const agent = await startStubExecAgent(buildImpPaths(ctx.dataDir, record.id).vsockSocket, guest);
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
 
   ctx.stack.defer(() => {
     agent.close();
@@ -655,7 +684,10 @@ test.each([
 
   invariant(record);
 
-  const agent = await startStubExecAgent(buildImpPaths(ctx.dataDir, record.id).vsockSocket, guest);
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
 
   ctx.stack.defer(() => {
     agent.close();
@@ -709,7 +741,10 @@ test.each([
 
   invariant(record);
 
-  const agent = await startStubExecAgent(buildImpPaths(ctx.dataDir, record.id).vsockSocket, guest);
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
 
   ctx.stack.defer(() => {
     agent.close();

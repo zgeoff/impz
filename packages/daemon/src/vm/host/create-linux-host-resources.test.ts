@@ -3,9 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
+import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { writeGroupRecord } from '../backends/firecracker/group-record';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
-import { buildImpPaths } from '../storage/build-imp-paths';
 import { createLinuxHostResources } from './create-linux-host-resources';
 
 function setupTest() {
@@ -15,7 +15,7 @@ function setupTest() {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  const paths = buildImpPaths(directory, 'imp1');
+  const paths = buildTestVmPaths(directory, 'imp1');
   const procRoot = join(directory, 'proc');
 
   mkdirSync(paths.runDir, { recursive: true });

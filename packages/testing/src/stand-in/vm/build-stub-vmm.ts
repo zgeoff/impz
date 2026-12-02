@@ -18,7 +18,13 @@ import type { VmRunner } from '@impz/daemon/host/vm/backends/firecracker/vm-runn
 import { buildFirecrackerHandle, buildVmId } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '@impz/daemon/host/vm/imps-contract/vm-survived-error';
 import { readLoadingMeta } from '@impz/daemon/host/vm/sleep/snapshot-meta';
-import type { FirecrackerPaths, ImpPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
+import invariant from 'tiny-invariant';
+import { startStubAgent } from './start-stub-agent';
+import type { StubAgentHandler } from './start-stub-agent';
+
+// The paths of an imp's VM, as the runner is given them: the stub plays the runner, so it takes the
+// type from the runner's own signature and names no vm-only type of its own.
+type ImpVmPaths = Parameters<VmRunner['readPid']>[0];
 
 export const STUB_AGENT_VERSION = '0.1.0';
 const IMPD_OWNER: VmOwner = { uid: process.getuid?.() ?? 0, cgroup: null };
@@ -78,6 +84,7 @@ export function buildStubVmm() {
 
   const vms = new Map<number, { apiSocket: string; state: InstanceState; owner: VmOwner }>();
   const pidFiles = new Map<string, number>();
+  const vsockPaths = new Map<string, string>();
   const vmIds = new Map<number, string>();
 
   const wakes: number[] = [];
@@ -185,15 +192,16 @@ export function buildStubVmm() {
 
   const setVm = (
     pid: number,
-    paths: Readonly<FirecrackerPaths>,
+    paths: Readonly<ImpVmPaths>,
     state: InstanceState,
     owner: VmOwner = IMPD_OWNER,
   ): void => {
+    vsockPaths.set(paths.impId, paths.vsockSocket);
     alive.add(pid);
     vms.set(pid, { apiSocket: paths.apiSocket, state, owner });
   };
 
-  const findServing = (paths: Readonly<ImpPaths>) => {
+  const findServing = (paths: Readonly<ImpVmPaths>) => {
     const serving = [...vms].filter(
       ([pid, vm]) => alive.has(pid) && vm.apiSocket === paths.apiSocket,
     );
@@ -209,7 +217,7 @@ export function buildStubVmm() {
   };
 
   // the record has the format that production reads, so a restart finds the ID on the disk
-  const writeStubVmId = (paths: Readonly<ImpPaths>, pid: number, vmId: string): void => {
+  const writeStubVmId = (paths: Readonly<ImpVmPaths>, pid: number, vmId: string): void => {
     mkdirSync(paths.runDir, { recursive: true });
 
     writeGroupRecord(paths, {
@@ -225,7 +233,7 @@ export function buildStubVmm() {
     vmIds.set(pid, vmId);
   };
 
-  const startFakeVm = async (step: 'boot' | 'wake' | 'restore', paths: Readonly<ImpPaths>) => {
+  const startFakeVm = async (step: 'boot' | 'wake' | 'restore', paths: Readonly<ImpVmPaths>) => {
     const outcome = await chooseOutcome(step);
 
     if (outcome === 'fail') {
@@ -678,7 +686,7 @@ export function buildStubVmm() {
 
     spawnOrphan: (
       orphan: {
-        readonly paths: Readonly<ImpPaths>;
+        readonly paths: Readonly<ImpVmPaths>;
         readonly state?: InstanceState;
         readonly pidFile?: boolean;
         readonly owner?: VmOwner;
@@ -715,6 +723,26 @@ export function buildStubVmm() {
     },
 
     readState: (pid: number): InstanceState | undefined => vms.get(pid)?.state,
+
+    // the pid that a VM had, live or not
+    findStartedPid: (vmId: string): number | null =>
+      [...vmIds].find(([, id]) => id === vmId)?.[0] ?? null,
+
+    // where the agent of the latest VM of an imp listens
+    findVsockPath: (impId: string): string | null => vsockPaths.get(impId) ?? null,
+
+    // plays the guest agent of the latest VM of an imp, where that VM's agent listens
+    startGuestAgent: (
+      impId: string,
+      handler: StubAgentHandler,
+      stack: Readonly<AsyncDisposableStack>,
+    ) => {
+      const vsockPath = vsockPaths.get(impId);
+
+      invariant(vsockPath !== undefined, `imp ${impId} has no VM to host a guest`);
+
+      return startStubAgent(vsockPath, handler, { stack });
+    },
 
     // the pid of the live VM that a handle names
     findPid: (vmId: string): number | null =>

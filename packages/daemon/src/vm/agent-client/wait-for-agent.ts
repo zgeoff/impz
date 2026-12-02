@@ -2,6 +2,7 @@ import type { Ping } from '@impz/agent-protocol';
 import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
 import { systemClock } from '@zgeoff/std';
+import type { AgentDial } from '../imps-contract/agent-dial';
 import { sendPing } from './send-agent-request';
 
 export interface WaitOptions {
@@ -15,10 +16,7 @@ export interface WaitOptions {
 
 // During boot Firecracker's vsock socket may not exist yet, refuse the CONNECT, or close, so every
 // failure retries until the deadline.
-export async function waitForAgent(
-  vsockPath: string,
-  options: Readonly<WaitOptions>,
-): Promise<Ping> {
+export async function waitForAgent(dial: AgentDial, options: Readonly<WaitOptions>): Promise<Ping> {
   const clock = options.clock ?? systemClock;
   const deadline = clock.now() + options.deadlineMs;
   const maxDelay = options.maxDelayMs ?? 100;
@@ -29,7 +27,7 @@ export async function waitForAgent(
     const attemptMs = Math.min(options.attemptMs ?? 1000, deadline - clock.now());
 
     try {
-      const ping = await sendPing(vsockPath, Math.max(1, attemptMs));
+      const ping = await sendPing(dial, Math.max(1, attemptMs));
 
       const isParked = ping.stage === 'template';
 

@@ -9,12 +9,8 @@ import { requireTransition } from './require-transition';
 import { toImpRecord } from './to-imp-record';
 import { withImpTransaction } from './with-imp-transaction';
 
-// A VM's pid and its ID change together.
-type ImpVmChange =
-  | { readonly pid?: undefined; readonly vmId?: undefined }
-  | { readonly pid: number | null; readonly vmId: string | null };
-
-export type ImpStateChange = ImpVmChange & {
+export interface ImpStateChange {
+  readonly vmId?: string | null;
   readonly reason: ImpChangeReason;
   readonly detail?: ImpEventDetail;
   readonly state: ImpState;
@@ -30,7 +26,7 @@ export type ImpStateChange = ImpVmChange & {
   readonly awakeUntil?: Date;
 
   readonly nextBootCause?: Extract<ColdBootCause, 'recovery' | 'wake_fallback'>;
-};
+}
 
 interface ImpStateExpected {
   readonly state: ImpState;
@@ -70,8 +66,7 @@ export async function updateImpState(
     values.oops_boot_id = change.oopsBootId;
   }
 
-  if (change.pid !== undefined) {
-    values.pid = change.pid;
+  if (change.vmId !== undefined) {
     values.vm_id = change.vmId;
   }
 

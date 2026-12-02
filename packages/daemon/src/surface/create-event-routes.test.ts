@@ -13,6 +13,7 @@ import { listApiCalls } from '../platform/db/list-api-calls';
 import { readImpByName } from '../platform/db/list-imps';
 import { withImpTransaction } from '../platform/db/with-imp-transaction';
 import { buildSessionValue } from '../platform/http/session-cookie';
+import { getStubPid } from '../test-utils/imps/get-stub-pid';
 import { readInBackground } from '../test-utils/platform/read-in-background';
 import { readQueuedText } from '../test-utils/platform/read-queued-text';
 import { seedImpName } from '../test-utils/platform/seed-imp-name';
@@ -177,7 +178,7 @@ test('it sends a repaired event when a check finds an imp’s VM gone', async ()
 
   const dead = await readImpByName(ctx.db, 'dead');
 
-  invariant(typeof dead?.pid === 'number');
+  invariant(typeof dead?.vmId === 'string');
 
   const controller = new AbortController();
 
@@ -189,7 +190,7 @@ test('it sends a repaired event when a check finds an imp’s VM gone', async ()
 
   const stream = readInBackground(events);
 
-  ctx.fake.alive.delete(dead.pid);
+  ctx.fake.alive.delete(getStubPid(ctx.fake, dead));
 
   await ctx.client.imps.list();
 

@@ -61,7 +61,7 @@ of the newest event at the time of the snapshot. A reader skips a kind or a fiel
 | `ev`                | Fields                                                   | When                                                                                                                                                                  |
 | ------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ImpAdded`          | `reason` (`snapshot` or `created`), `imp`                | Each imp as the stream opens, then each new imp.                                                                                                                      |
-| `ImpChanged`        | `reason`, `imp`, `detail` for a timed change             | A change to an imp's record: its state, pid, leases or error.                                                                                                         |
+| `ImpChanged`        | `reason`, `imp`, `detail` for a timed change             | A change to an imp's record: its state, VM, leases or error.                                                                                                          |
 | `ImpRemoved`        | `imp`, as its record was last                            | `impz rm`: the VM, the disk and the checkpoints are gone.                                                                                                             |
 | `CheckpointAdded`   | `name` (the imp's), `checkpoint`                         | A checkpoint.                                                                                                                                                         |
 | `CheckpointRemoved` | `name`, `checkpoint`                                     | A checkpoint deleted.                                                                                                                                                 |
@@ -108,10 +108,10 @@ reader's imps, not its fields, so it carries no lease owners ([leases](./leases.
 - The stream marks its place in the log before it reads the snapshot, so no change falls between the
   two. A change under way may come in the snapshot and again after it; each event carries the whole
   imp, so a repeat is harmless.
-- A slow reader gets every event at its own pace, however far behind it falls. impd keeps 7 days of
-  events, at most 100,000. When a stream falls behind the oldest event impd keeps, a stream opened
-  with a cursor gets `Reset` and the whole snapshot again. A stream opened without one ends, and a
-  reconnect sends the snapshot.
+- A slow reader gets every event at its own pace, as long as it stays within the log. impd keeps 7
+  days of events, at most 100,000. When a stream falls behind the oldest event impd keeps, a stream
+  opened with a cursor gets `Reset` and the whole snapshot again. A stream opened without one ends,
+  and a reconnect sends the snapshot.
 - `impz events` reconnects by itself after impd ends the stream, impd restarts or the network drops:
   after 1 s, then twice as long each time, at most 15 s. It gives up after five ends in a row; a
   stream that lasted 10 s starts the count again. Each reconnect prints the snapshot again and a

@@ -65,14 +65,14 @@ test('it answers a wake with the wake time a test sets', async () => {
 
 test('it answers a wake with the imp put last under its name', async () => {
   const ssh = buildStubSshBackend();
-  const imp = buildMockImpRecord({ pid: 100 });
+  const imp = buildMockImpRecord({ vmId: 'v_100' });
 
   ssh.putImp(imp);
-  ssh.putImp({ ...imp, pid: 101 });
+  ssh.putImp({ ...imp, vmId: 'v_101' });
 
   const running = await ssh.backend.requireRunning(imp.name);
 
-  expect(running.imp.pid).toBe(101);
+  expect(running.imp.vmId).toBe('v_101');
 });
 
 test('it rejects a wake of an imp it does not hold as NOT_FOUND', () => {

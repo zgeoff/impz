@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { listImps } from '../../platform/db/list-imps';
+import { getStubPid } from './get-stub-pid';
 import { readBrokenInvariants } from './read-broken-invariants';
 
 test('#readBrokenInvariants finds nothing wrong with a running imp and its VM', async () => {
@@ -45,9 +46,9 @@ test('#readBrokenInvariants reports a running imp whose VM died once liveness ra
 
   const [imp] = await listImps(harness.db);
 
-  invariant(typeof imp?.pid === 'number');
+  invariant(typeof imp?.vmId === 'string');
 
-  harness.fake.alive.delete(imp.pid);
+  harness.fake.alive.delete(getStubPid(harness.fake, imp));
 
   const broken = await readBrokenInvariants(harness, true);
 

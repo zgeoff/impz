@@ -5,7 +5,7 @@ import { systemClock } from '@zgeoff/std';
 import { IMPD_USER } from '../../../platform/process/impd-user';
 import { listPids, readStatFields, stopPid } from '../../../platform/process/read-stat-fields';
 import { readRegularFile, setupLogFile, writeRegularFile } from '../../files/write-regular-file';
-import type { FirecrackerPaths } from '../../storage/build-imp-paths';
+import type { VmPaths } from '../../storage/vm-paths';
 import type { GroupLaunch } from './create-group-launch';
 import { readProcessCgroup, readProcessUid } from './read-process-uid';
 
@@ -68,7 +68,7 @@ export interface FirecrackerLaunch {
 
 export async function startFirecracker(
   command: readonly string[],
-  paths: Readonly<FirecrackerPaths>,
+  paths: Readonly<Pick<VmPaths, 'apiSocket' | 'vsockSocket' | 'logFile' | 'pidFile'>>,
   cgroupProcs: string | null = null,
   launch: Readonly<FirecrackerLaunch> = {},
 ) {

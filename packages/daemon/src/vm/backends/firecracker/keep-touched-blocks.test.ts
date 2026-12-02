@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
-import { buildImpPaths } from '../../storage/build-imp-paths';
+import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { dropTouchedBlocks, keepTouchedBlocks } from './keep-touched-blocks';
 
 function setupTest() {
@@ -13,7 +13,7 @@ function setupTest() {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  const paths = buildImpPaths(directory, 'imp-1');
+  const paths = buildTestVmPaths(directory, 'imp-1');
 
   mkdirSync(paths.runDir, { recursive: true });
   mkdirSync(paths.snapshotDir, { recursive: true });

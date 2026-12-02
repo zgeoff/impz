@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { openServiceLogStream } from './send-services-list';
 
 function setupTest() {
@@ -21,9 +22,10 @@ test('#openServiceLogStream names the guest and the log start when the agent nev
   await startStubAgent(ctx.vsockPath, () => {});
 
   expect(
-    openServiceLogStream(ctx.vsockPath, { service: 'web', lines: 10, follow: false }, 1),
-  ).rejects.toThrowWithMessage(
-    Error,
-    `agent at ${ctx.vsockPath} sent no services.logs start within 1 ms`,
-  );
+    openServiceLogStream(
+      dialStubAgent(ctx.vsockPath),
+      { service: 'web', lines: 10, follow: false },
+      1,
+    ),
+  ).rejects.toThrowWithMessage(Error, 'the agent sent no services.logs start within 1 ms');
 });

@@ -18,6 +18,7 @@ import {
   sendServicesRemove,
   sendServicesRestart,
 } from '../../vm/agent-client/send-services-list';
+import { dialStubAgent } from './dial-stub-agent';
 import { startStubServiceAgent } from './start-stub-service-agent';
 
 async function setupTest() {
@@ -32,9 +33,13 @@ test('it lists an added service with its definition, its pid and the image user'
   const ctx = await setupTest();
   const agent = await startStubServiceAgent(ctx.vsockPath, { knowsServices: true });
 
-  await sendServicesAdd(ctx.vsockPath, { name: 'web', argv: ['httpd'], env: ['A=1'] }, false);
+  await sendServicesAdd(
+    dialStubAgent(ctx.vsockPath),
+    { name: 'web', argv: ['httpd'], env: ['A=1'] },
+    false,
+  );
 
-  const listed = await sendServicesList(ctx.vsockPath);
+  const listed = await sendServicesList(dialStubAgent(ctx.vsockPath));
 
   expect(listed).toStrictEqual(
     create(ServicesListSchema, {
@@ -62,9 +67,14 @@ test('it lists a service that runs as root as root', async () => {
   const ctx = await setupTest();
 
   await startStubServiceAgent(ctx.vsockPath, { knowsServices: true });
-  await sendServicesAdd(ctx.vsockPath, { name: 'db', argv: ['postgres'], user: 'root' }, false);
 
-  const listed = await sendServicesList(ctx.vsockPath);
+  await sendServicesAdd(
+    dialStubAgent(ctx.vsockPath),
+    { name: 'db', argv: ['postgres'], user: 'root' },
+    false,
+  );
+
+  const listed = await sendServicesList(dialStubAgent(ctx.vsockPath));
 
   expect(listed.services).toMatchObject([{ name: 'db', root: true }]);
 });
@@ -73,10 +83,10 @@ test('it refuses an add of a name it has as SERVICE_EXISTS', async () => {
   const ctx = await setupTest();
 
   await startStubServiceAgent(ctx.vsockPath, { knowsServices: true });
-  await sendServicesAdd(ctx.vsockPath, { name: 'web', argv: ['httpd'] }, false);
+  await sendServicesAdd(dialStubAgent(ctx.vsockPath), { name: 'web', argv: ['httpd'] }, false);
 
   expect(
-    sendServicesAdd(ctx.vsockPath, { name: 'web', argv: ['httpd'] }, false),
+    sendServicesAdd(dialStubAgent(ctx.vsockPath), { name: 'web', argv: ['httpd'] }, false),
   ).rejects.toMatchObject({
     code: 'SERVICE_EXISTS',
     message: 'SERVICE_EXISTS: service web exists',
@@ -88,7 +98,7 @@ test('it refuses an op it does not know as UNKNOWN_OP', async () => {
 
   await startStubServiceAgent(ctx.vsockPath, { knowsServices: true });
 
-  expect(sendAgentRequest(ctx.vsockPath, { op: 'thaw' })).rejects.toMatchObject({
+  expect(sendAgentRequest(dialStubAgent(ctx.vsockPath), { op: 'thaw' })).rejects.toMatchObject({
     code: 'UNKNOWN_OP',
   });
 });
@@ -97,8 +107,8 @@ test('it replaces a service it has when the add replaces', async () => {
   const ctx = await setupTest();
   const agent = await startStubServiceAgent(ctx.vsockPath, { knowsServices: true });
 
-  await sendServicesAdd(ctx.vsockPath, { name: 'web', argv: ['httpd'] }, false);
-  await sendServicesAdd(ctx.vsockPath, { name: 'web', argv: ['httpd', '-v'] }, true);
+  await sendServicesAdd(dialStubAgent(ctx.vsockPath), { name: 'web', argv: ['httpd'] }, false);
+  await sendServicesAdd(dialStubAgent(ctx.vsockPath), { name: 'web', argv: ['httpd', '-v'] }, true);
 
   expect(agent.services.map((service) => service.def?.argv)).toStrictEqual([['httpd', '-v']]);
 });
@@ -109,7 +119,7 @@ test('it refuses an argv of bad as BAD_REQUEST', async () => {
   await startStubServiceAgent(ctx.vsockPath, { knowsServices: true });
 
   expect(
-    sendServicesAdd(ctx.vsockPath, { name: 'web', argv: ['bad'] }, false),
+    sendServicesAdd(dialStubAgent(ctx.vsockPath), { name: 'web', argv: ['bad'] }, false),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });
 
@@ -118,16 +128,18 @@ test('it refuses a remove of a service it lacks as NO_SERVICE', async () => {
 
   await startStubServiceAgent(ctx.vsockPath, { knowsServices: true });
 
-  expect(sendServicesRemove(ctx.vsockPath, 'web')).rejects.toMatchObject({ code: 'NO_SERVICE' });
+  expect(sendServicesRemove(dialStubAgent(ctx.vsockPath), 'web')).rejects.toMatchObject({
+    code: 'NO_SERVICE',
+  });
 });
 
 test('it removes the service a remove names', async () => {
   const ctx = await setupTest();
   const agent = await startStubServiceAgent(ctx.vsockPath, { knowsServices: true });
 
-  await sendServicesAdd(ctx.vsockPath, { name: 'web', argv: ['httpd'] }, false);
-  await sendServicesAdd(ctx.vsockPath, { name: 'db', argv: ['postgres'] }, false);
-  await sendServicesRemove(ctx.vsockPath, 'web');
+  await sendServicesAdd(dialStubAgent(ctx.vsockPath), { name: 'web', argv: ['httpd'] }, false);
+  await sendServicesAdd(dialStubAgent(ctx.vsockPath), { name: 'db', argv: ['postgres'] }, false);
+  await sendServicesRemove(dialStubAgent(ctx.vsockPath), 'web');
 
   expect(agent.services.map((service) => service.name)).toStrictEqual(['db']);
 });
@@ -136,11 +148,11 @@ test('it refuses a remove of a service that left only its log as NO_SERVICE', as
   const ctx = await setupTest();
   const agent = await startStubServiceAgent(ctx.vsockPath, { knowsServices: true });
 
-  await sendServicesAdd(ctx.vsockPath, { name: 'db', argv: ['postgres'] }, false);
+  await sendServicesAdd(dialStubAgent(ctx.vsockPath), { name: 'db', argv: ['postgres'] }, false);
 
   agent.writeLog('web', 'one\n');
 
-  expect(sendServicesRemove(ctx.vsockPath, 'web')).rejects.toMatchObject({
+  expect(sendServicesRemove(dialStubAgent(ctx.vsockPath), 'web')).rejects.toMatchObject({
     code: 'NO_SERVICE',
     message: 'NO_SERVICE: no service web',
   });
@@ -150,11 +162,11 @@ test('it keeps every service when it refuses a remove of a log alone', async () 
   const ctx = await setupTest();
   const agent = await startStubServiceAgent(ctx.vsockPath, { knowsServices: true });
 
-  await sendServicesAdd(ctx.vsockPath, { name: 'db', argv: ['postgres'] }, false);
+  await sendServicesAdd(dialStubAgent(ctx.vsockPath), { name: 'db', argv: ['postgres'] }, false);
 
   agent.writeLog('web', 'one\n');
 
-  await expect(sendServicesRemove(ctx.vsockPath, 'web')).toReject();
+  await expect(sendServicesRemove(dialStubAgent(ctx.vsockPath), 'web')).toReject();
 
   expect(agent.services.map((service) => service.name)).toStrictEqual(['db']);
 });
@@ -163,8 +175,8 @@ test('it restarts a service under a new pid', async () => {
   const ctx = await setupTest();
   const agent = await startStubServiceAgent(ctx.vsockPath, { knowsServices: true });
 
-  await sendServicesAdd(ctx.vsockPath, { name: 'web', argv: ['httpd'] }, false);
-  await sendServicesRestart(ctx.vsockPath, 'web');
+  await sendServicesAdd(dialStubAgent(ctx.vsockPath), { name: 'web', argv: ['httpd'] }, false);
+  await sendServicesRestart(dialStubAgent(ctx.vsockPath), 'web');
 
   expect(agent.services).toMatchObject([{ name: 'web', state: 'running', pid: 41 }]);
 });
@@ -183,7 +195,7 @@ test('it restarts a service without the last exit of its old process', async () 
     }),
   );
 
-  await sendServicesRestart(ctx.vsockPath, 'web');
+  await sendServicesRestart(dialStubAgent(ctx.vsockPath), 'web');
 
   expect(agent.services).toStrictEqual([
     create(ServiceStatusSchema, { name: 'web', state: 'running', pid: 40, restarts: 0 }),
@@ -196,7 +208,7 @@ test('it refuses a restart of a service that left only its log as NO_SERVICE', a
 
   agent.writeLog('web', 'one\n');
 
-  expect(sendServicesRestart(ctx.vsockPath, 'web')).rejects.toMatchObject({
+  expect(sendServicesRestart(dialStubAgent(ctx.vsockPath), 'web')).rejects.toMatchObject({
     code: 'NO_SERVICE',
     message: 'NO_SERVICE: no service web',
   });
@@ -206,10 +218,10 @@ test('it lists the services by name', async () => {
   const ctx = await setupTest();
 
   await startStubServiceAgent(ctx.vsockPath, { knowsServices: true });
-  await sendServicesAdd(ctx.vsockPath, { name: 'worker', argv: ['worker'] }, false);
-  await sendServicesAdd(ctx.vsockPath, { name: 'web', argv: ['httpd'] }, false);
+  await sendServicesAdd(dialStubAgent(ctx.vsockPath), { name: 'worker', argv: ['worker'] }, false);
+  await sendServicesAdd(dialStubAgent(ctx.vsockPath), { name: 'web', argv: ['httpd'] }, false);
 
-  const listed = await sendServicesList(ctx.vsockPath);
+  const listed = await sendServicesList(dialStubAgent(ctx.vsockPath));
 
   expect(listed.services.map((service) => service.name)).toStrictEqual(['web', 'worker']);
 });
@@ -218,8 +230,8 @@ test('it runs a replaced service under a new pid', async () => {
   const ctx = await setupTest();
   const agent = await startStubServiceAgent(ctx.vsockPath, { knowsServices: true });
 
-  await sendServicesAdd(ctx.vsockPath, { name: 'web', argv: ['httpd'] }, false);
-  await sendServicesAdd(ctx.vsockPath, { name: 'web', argv: ['httpd', '-v'] }, true);
+  await sendServicesAdd(dialStubAgent(ctx.vsockPath), { name: 'web', argv: ['httpd'] }, false);
+  await sendServicesAdd(dialStubAgent(ctx.vsockPath), { name: 'web', argv: ['httpd', '-v'] }, true);
 
   expect(agent.services).toMatchObject([{ name: 'web', pid: 41 }]);
 });
@@ -232,7 +244,7 @@ test('it lists without definitions or an image user as an agent from before the 
     create(ServiceStatusSchema, { name: 'dockerd', state: 'running', pid: 212, restarts: 0 }),
   );
 
-  const response = await sendAgentRequest(ctx.vsockPath, { op: 'services.list' });
+  const response = await sendAgentRequest(dialStubAgent(ctx.vsockPath), { op: 'services.list' });
 
   expect(response).toStrictEqual({
     services: [{ name: 'dockerd', state: 'running', pid: 212, restarts: 0 }],
@@ -245,7 +257,7 @@ test('it refuses an add with UNKNOWN_OP as an agent from before the services API
   await startStubServiceAgent(ctx.vsockPath, { knowsServices: false });
 
   expect(
-    sendServicesAdd(ctx.vsockPath, { name: 'web', argv: ['httpd'] }, false),
+    sendServicesAdd(dialStubAgent(ctx.vsockPath), { name: 'web', argv: ['httpd'] }, false),
   ).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
 });
 
@@ -255,7 +267,9 @@ test('it refuses a list as INTERNAL while the list fails', async () => {
 
   agent.failing.list = true;
 
-  expect(sendServicesList(ctx.vsockPath)).rejects.toMatchObject({ code: 'INTERNAL' });
+  expect(sendServicesList(dialStubAgent(ctx.vsockPath))).rejects.toMatchObject({
+    code: 'INTERNAL',
+  });
 });
 
 test('it sends a log from the cursor, then the cursor at its end, and ends', async () => {
@@ -264,7 +278,7 @@ test('it sends a log from the cursor, then the cursor at its end, and ends', asy
 
   agent.writeLog('web', 'one\ntwo\n');
 
-  const stream = await openServiceLogStream(ctx.vsockPath, {
+  const stream = await openServiceLogStream(dialStubAgent(ctx.vsockPath), {
     service: 'web',
     lines: 100,
     follow: false,
@@ -285,7 +299,7 @@ test('it sends the last lines a log call asks for without a cursor', async () =>
 
   agent.writeLog('web', 'one\ntwo\nthree\n');
 
-  const stream = await openServiceLogStream(ctx.vsockPath, {
+  const stream = await openServiceLogStream(dialStubAgent(ctx.vsockPath), {
     service: 'web',
     lines: 2,
     follow: false,
@@ -305,7 +319,7 @@ test('it counts a last line without a newline as a line', async () => {
 
   agent.writeLog('web', 'one\ntwo\nthr');
 
-  const stream = await openServiceLogStream(ctx.vsockPath, {
+  const stream = await openServiceLogStream(dialStubAgent(ctx.vsockPath), {
     service: 'web',
     lines: 2,
     follow: false,
@@ -325,7 +339,7 @@ test('it sends the whole log when it holds fewer lines than asked', async () => 
 
   agent.writeLog('web', 'one\ntwo\n');
 
-  const stream = await openServiceLogStream(ctx.vsockPath, {
+  const stream = await openServiceLogStream(dialStubAgent(ctx.vsockPath), {
     service: 'web',
     lines: 5,
     follow: false,
@@ -345,7 +359,7 @@ test('it sends nothing of a log for zero lines', async () => {
 
   agent.writeLog('web', 'one\ntwo\n');
 
-  const stream = await openServiceLogStream(ctx.vsockPath, {
+  const stream = await openServiceLogStream(dialStubAgent(ctx.vsockPath), {
     service: 'web',
     lines: 0,
     follow: false,
@@ -362,7 +376,7 @@ test('it sends the whole log from a cursor past its end, as after a truncate', a
 
   agent.writeLog('web', 'one\n');
 
-  const stream = await openServiceLogStream(ctx.vsockPath, {
+  const stream = await openServiceLogStream(dialStubAgent(ctx.vsockPath), {
     service: 'web',
     lines: 100,
     follow: false,
@@ -384,7 +398,11 @@ test('it refuses a log call for more than 100000 lines as BAD_REQUEST', async ()
   agent.writeLog('web', 'one\n');
 
   expect(
-    openServiceLogStream(ctx.vsockPath, { service: 'web', lines: 100_001, follow: false }),
+    openServiceLogStream(dialStubAgent(ctx.vsockPath), {
+      service: 'web',
+      lines: 100_001,
+      follow: false,
+    }),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });
 
@@ -394,7 +412,11 @@ test('it refuses a log call for a name with no service and no log as NO_SERVICE'
   await startStubServiceAgent(ctx.vsockPath, { knowsServices: true });
 
   expect(
-    openServiceLogStream(ctx.vsockPath, { service: 'web', lines: 100, follow: false }),
+    openServiceLogStream(dialStubAgent(ctx.vsockPath), {
+      service: 'web',
+      lines: 100,
+      follow: false,
+    }),
   ).rejects.toMatchObject({ code: 'NO_SERVICE' });
 });
 
@@ -402,13 +424,13 @@ test('it sends the log a removed service left', async () => {
   const ctx = await setupTest();
   const agent = await startStubServiceAgent(ctx.vsockPath, { knowsServices: true });
 
-  await sendServicesAdd(ctx.vsockPath, { name: 'web', argv: ['httpd'] }, false);
+  await sendServicesAdd(dialStubAgent(ctx.vsockPath), { name: 'web', argv: ['httpd'] }, false);
 
   agent.writeLog('web', 'one\n');
 
-  await sendServicesRemove(ctx.vsockPath, 'web');
+  await sendServicesRemove(dialStubAgent(ctx.vsockPath), 'web');
 
-  const stream = await openServiceLogStream(ctx.vsockPath, {
+  const stream = await openServiceLogStream(dialStubAgent(ctx.vsockPath), {
     service: 'web',
     lines: 100,
     follow: false,
@@ -426,7 +448,7 @@ test('it records each request as impd sends it', async () => {
   const ctx = await setupTest();
   const agent = await startStubServiceAgent(ctx.vsockPath, { knowsServices: true });
 
-  await sendServicesAdd(ctx.vsockPath, { name: 'web', argv: ['httpd', '-f'] }, true);
+  await sendServicesAdd(dialStubAgent(ctx.vsockPath), { name: 'web', argv: ['httpd', '-f'] }, true);
 
   expect(agent.requests).toStrictEqual([
     create(RequestSchema, {
@@ -443,7 +465,7 @@ test('it takes no request once closed', async () => {
 
   agent.close();
 
-  expect(sendServicesList(ctx.vsockPath)).rejects.toThrow();
+  expect(sendServicesList(dialStubAgent(ctx.vsockPath))).rejects.toThrow();
 });
 
 test('it sends what a write adds to an open follow', async () => {
@@ -452,7 +474,7 @@ test('it sends what a write adds to an open follow', async () => {
 
   agent.writeLog('web', 'one\n');
 
-  const stream = await openServiceLogStream(ctx.vsockPath, {
+  const stream = await openServiceLogStream(dialStubAgent(ctx.vsockPath), {
     service: 'web',
     lines: 100,
     follow: true,
@@ -485,7 +507,7 @@ test('it drops every follow as a VM going to sleep does', async () => {
 
   agent.writeLog('web', '');
 
-  const stream = await openServiceLogStream(ctx.vsockPath, {
+  const stream = await openServiceLogStream(dialStubAgent(ctx.vsockPath), {
     service: 'web',
     lines: 100,
     follow: true,
@@ -519,6 +541,10 @@ test('it refuses a log open as INTERNAL while the opens fail', async () => {
   agent.failing.logs = true;
 
   expect(
-    openServiceLogStream(ctx.vsockPath, { service: 'web', lines: 100, follow: false }),
+    openServiceLogStream(dialStubAgent(ctx.vsockPath), {
+      service: 'web',
+      lines: 100,
+      follow: false,
+    }),
   ).rejects.toMatchObject({ code: 'INTERNAL' });
 });

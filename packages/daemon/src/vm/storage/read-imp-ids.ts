@@ -1,5 +1,6 @@
 import { readdirSync } from 'node:fs';
 import { buildImpPaths, buildImpsDir } from './build-imp-paths';
+import { buildImpVmPaths } from './vm-paths';
 
 // A fresh host has no imps directory until its first imp, and then no imp has an ID.
 export function readImpIds(dataDir: string): string[] {
@@ -24,5 +25,7 @@ export function readSocketImpId(dataDir: string, apiSocket: string): string | nu
 
   const [id = ''] = apiSocket.slice(prefix.length).split('/');
 
-  return id !== '' && buildImpPaths(dataDir, id).apiSocket === apiSocket ? id : null;
+  return id !== '' && buildImpVmPaths(buildImpPaths(dataDir, id)).apiSocket === apiSocket
+    ? id
+    : null;
 }

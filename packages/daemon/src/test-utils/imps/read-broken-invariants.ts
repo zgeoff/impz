@@ -8,6 +8,7 @@ interface InvariantParts {
   readonly dataDir: string;
   readonly fake: {
     readonly alive: ReadonlySet<number>;
+    readonly findPid: (vmId: string) => number | null;
     readonly usedSnapshots: ReadonlySet<string>;
   };
 }
@@ -24,6 +25,8 @@ export async function readBrokenInvariants(
 
   const owned = new Set<number>();
 
+  const findOwnedPid = (vmId: string): number | null => ctx.fake.findPid(vmId);
+
   for (const imp of imps) {
     const where = `${imp.name} (${imp.state})`;
 
@@ -31,11 +34,15 @@ export async function readBrokenInvariants(
       broken.push(`${where}: still creating`);
     }
 
-    // an error record keeps the pid of a VM that would not stop, to retry
-    if (imp.state === 'error' && imp.pid !== null) {
-      owned.add(imp.pid);
-    } else if (imp.state !== 'running' && imp.pid !== null) {
-      broken.push(`${where}: keeps pid ${String(imp.pid)}`);
+    // an error record keeps the ID of a VM that would not stop, to retry
+    if (imp.state === 'error' && imp.vmId !== null) {
+      const pid = findOwnedPid(imp.vmId);
+
+      if (pid !== null) {
+        owned.add(pid);
+      }
+    } else if (imp.state !== 'running' && imp.vmId !== null) {
+      broken.push(`${where}: keeps VM ${imp.vmId}`);
     }
 
     const paths = buildImpPaths(ctx.dataDir, imp.id);
@@ -49,14 +56,16 @@ export async function readBrokenInvariants(
     }
 
     if (imp.state === 'running') {
-      if (imp.pid === null) {
-        broken.push(`${where}: no pid`);
-      } else if (livenessRan && !ctx.fake.alive.has(imp.pid)) {
+      const pid = imp.vmId === null ? null : findOwnedPid(imp.vmId);
+
+      if (imp.vmId === null) {
+        broken.push(`${where}: no VM`);
+      } else if (livenessRan && (pid === null || !ctx.fake.alive.has(pid))) {
         broken.push(`${where}: its VM is dead`);
-      } else if (owned.has(imp.pid)) {
-        broken.push(`${where}: shares pid ${String(imp.pid)}`);
-      } else {
-        owned.add(imp.pid);
+      } else if (pid !== null && owned.has(pid)) {
+        broken.push(`${where}: shares VM ${imp.vmId}`);
+      } else if (pid !== null) {
+        owned.add(pid);
       }
     }
   }

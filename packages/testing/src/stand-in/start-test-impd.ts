@@ -15,7 +15,6 @@ import {
   NO_KERNEL_OOPS,
   createKernelOopsWatch,
 } from '@impz/daemon/host/imps/imps/kernel-oops-watch';
-import type { InstallBundle } from '@impz/daemon/host/network/broker/guest/guest-trust';
 import type { OAuthFetch } from '@impz/daemon/host/network/broker/secrets/oauth-refresher';
 import { createImage } from '@impz/daemon/host/platform/db/create-image';
 import type { ImageRecord } from '@impz/daemon/host/platform/db/create-image';
@@ -71,7 +70,10 @@ export interface TestImpdOptions {
   readonly cloneDisk?: (source: string, target: string) => Promise<void>;
   readonly growFilesystem?: (disk: string) => Promise<boolean>;
   readonly onLog?: (message: string) => void;
-  readonly installBundle?: InstallBundle;
+
+  // runs when impd installs its CA bundle in a guest; the path is the socket where that guest's
+  // agent listens
+  readonly installBundle?: (vsockPath: string, input: string) => Promise<void>;
   readonly resolveTunnelTarget?: (host: string) => Promise<string>;
   readonly dialTunnel?: (address: string, port: number) => Socket;
   readonly oauthFetch?: OAuthFetch;
@@ -377,8 +379,8 @@ export async function startTestImpd(
           ? runner
           : {
               ...runner,
-              releaseVm: (paths: ImpPaths) => jails.release(paths.impId),
-              removeJail: (paths: ImpPaths) => jails.remove(paths.impId),
+              releaseVm: (paths: Pick<ImpPaths, 'impId'>) => jails.release(paths.impId),
+              removeJail: (paths: Pick<ImpPaths, 'impId'>) => jails.remove(paths.impId),
             },
       freezer: extra.freezer ?? NO_FREEZER,
       host: { ...buildHost(), ...extra.host },
@@ -402,13 +404,19 @@ export async function startTestImpd(
         },
       },
       broker: {
-        installBundle:
-          options.installBundle ??
-          ((vsockPath) => {
-            bundleInstalls.push(vsockPath);
+        installBundle: (_dial, input, imp) => {
+          const vsockPath = fake.findVsockPath(imp.id);
 
-            return Promise.resolve();
-          }),
+          invariant(vsockPath !== null, `no VM of imp ${imp.id} has a vsock socket`);
+
+          if (options.installBundle !== undefined) {
+            return options.installBundle(vsockPath, input);
+          }
+
+          bundleInstalls.push(vsockPath);
+
+          return Promise.resolve();
+        },
         resolveTunnelTarget:
           options.resolveTunnelTarget ??
           ((name) => Promise.reject(new TunnelRefusedError(`${name}: no network in tests`))),

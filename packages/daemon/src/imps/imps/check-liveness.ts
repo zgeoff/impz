@@ -25,8 +25,7 @@ export async function checkLiveness(
   const handle = findImpHandle(imp) ?? context.adoptedHandles.get(imp.id) ?? null;
 
   const lostVm =
-    imp.state === 'running' &&
-    (imp.pid === null || handle === null || !(await context.vms.probeVm(handle)));
+    imp.state === 'running' && (handle === null || !(await context.vms.probeVm(handle)));
 
   if ((!lostSnapshot && !lostVm) || !canRepair) {
     return imp;
@@ -60,7 +59,6 @@ export async function checkLiveness(
     change ?? {
       reason: 'repaired',
       state: 'stopped',
-      pid: null,
       vmId: null,
       awakeUntil: readLastSeenAlive(context, imp),
 
@@ -118,7 +116,6 @@ async function stopLostGroup(
       {
         reason: 'failed',
         state: 'error',
-        pid: imp.pid,
         vmId: handle.vmId,
         error: `could not stop its VM: ${getErrorMessage(error)}`,
       },
@@ -167,7 +164,6 @@ function readSleptChange(imp: ImpRecord, paths: ImpPaths): ImpStateChange | null
   return {
     reason: 'repaired',
     state: 'sleeping',
-    pid: null,
     vmId: null,
     sleptAt,
     awakeUntil: sleptAt,

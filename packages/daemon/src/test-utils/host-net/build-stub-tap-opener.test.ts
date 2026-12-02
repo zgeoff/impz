@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { buildMockSessionOutput } from '../imps/build-mock-session-output';
 import { buildStubTapStream } from '../imps/build-stub-tap-stream';
+import { dialStubAgent } from '../vm/dial-stub-agent';
 import { buildStubTapOpener } from './build-stub-tap-opener';
 
 test('it answers each tap with the next answer the test queued', async () => {
@@ -13,8 +14,8 @@ test('it answers each tap with the next answer the test queued', async () => {
     () => Promise.resolve(second.stream),
   );
 
-  const opened = await opener.openTap('/nonexistent/vsock.sock', 'main');
-  const reopened = await opener.openTap('/nonexistent/vsock.sock', 'main');
+  const opened = await opener.openTap(dialStubAgent('/nonexistent/vsock.sock'), 'main');
+  const reopened = await opener.openTap(dialStubAgent('/nonexistent/vsock.sock'), 'main');
 
   expect(opened).toBe(first.stream);
   expect(reopened).toBe(second.stream);
@@ -29,9 +30,9 @@ test('it records the session and resume point of each tap', async () => {
     () => Promise.resolve(tap.stream),
   );
 
-  await opener.openTap('/nonexistent/vsock.sock', 'main');
+  await opener.openTap(dialStubAgent('/nonexistent/vsock.sock'), 'main');
 
-  await opener.openTap('/nonexistent/vsock.sock', 'other', {
+  await opener.openTap(dialStubAgent('/nonexistent/vsock.sock'), 'other', {
     executionGeneration: 'a'.repeat(32),
     offset: 7,
   });
@@ -45,8 +46,7 @@ test('it records the session and resume point of each tap', async () => {
 test('it refuses a tap with nothing queued', () => {
   const opener = buildStubTapOpener();
 
-  expect(opener.openTap('/nonexistent/vsock.sock', 'main')).rejects.toThrowWithMessage(
-    Error,
-    'no tap queued',
-  );
+  expect(
+    opener.openTap(dialStubAgent('/nonexistent/vsock.sock'), 'main'),
+  ).rejects.toThrowWithMessage(Error, 'no tap queued');
 });

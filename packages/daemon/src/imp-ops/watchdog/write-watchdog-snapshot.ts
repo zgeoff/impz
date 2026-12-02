@@ -21,7 +21,7 @@ export async function writeWatchdogSnapshot(
   const slot = buildWatchdogSlot(paths.directory);
   const handle = findImpHandle(imp);
 
-  if (imp.pid === null || handle === null) {
+  if (handle === null) {
     return;
   }
 

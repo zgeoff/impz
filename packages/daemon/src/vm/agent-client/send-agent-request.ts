@@ -12,6 +12,7 @@ import {
 import type { Activity, AgentFrame, ErrorResponse, Ping } from '@impz/agent-protocol';
 import { requireWithin } from '../../platform/process/require-within';
 import type { StartTimer } from '../../platform/process/start-timer';
+import type { AgentDial } from '../imps-contract/agent-dial';
 import { AgentError, openAgentConnection } from './agent-connection';
 import type { AgentConnection } from './agent-connection';
 import { AgentWaitError } from './agent-wait-error';
@@ -49,18 +50,17 @@ export function sendRequestFrame(connection: AgentConnection, request: AgentRequ
 }
 
 export async function sendAgentRequest(
-  vsockPath: string,
+  dial: AgentDial,
   request: AgentRequest,
   timeoutMs = 5000,
 ): Promise<JsonValue> {
-  const connection = await openAgentConnection(vsockPath, timeoutMs);
+  const connection = await openAgentConnection(dial, timeoutMs);
 
   try {
     sendRequestFrame(connection, request);
 
     const frame = await readFrameWithin(connection, {
       call: `${request.op} response`,
-      vsockPath,
       timeoutMs,
     });
 
@@ -91,8 +91,8 @@ function isJsonObject(value: unknown): value is JsonObject {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export async function sendPing(vsockPath: string, timeoutMs = 2000): Promise<Ping> {
-  const response = await sendAgentRequest(vsockPath, { op: 'ping' }, timeoutMs);
+export async function sendPing(dial: AgentDial, timeoutMs = 2000): Promise<Ping> {
+  const response = await sendAgentRequest(dial, { op: 'ping' }, timeoutMs);
 
   return decodeAgentMessage(PingSchema, response);
 }
@@ -112,9 +112,9 @@ export interface Claim {
   readonly isIdentityReset: boolean;
 }
 
-export async function sendClaim(vsockPath: string, claim: Readonly<Claim>): Promise<void> {
+export async function sendClaim(dial: AgentDial, claim: Readonly<Claim>): Promise<void> {
   const response = await sendAgentRequest(
-    vsockPath,
+    dial,
     {
       op: 'claim',
       claim: {
@@ -138,58 +138,55 @@ export async function sendClaim(vsockPath: string, claim: Readonly<Claim>): Prom
   decodeAgentMessage(OKSchema, response);
 }
 
-export async function sendShutdown(vsockPath: string): Promise<void> {
-  const response = await sendAgentRequest(vsockPath, { op: 'shutdown' });
+export async function sendShutdown(dial: AgentDial): Promise<void> {
+  const response = await sendAgentRequest(dial, { op: 'shutdown' });
 
   decodeAgentMessage(OKSchema, response);
 }
 
-export async function sendActivity(vsockPath: string, timeoutMs = 1000): Promise<Activity> {
-  const response = await sendAgentRequest(vsockPath, { op: 'activity' }, timeoutMs);
+export async function sendActivity(dial: AgentDial, timeoutMs = 1000): Promise<Activity> {
+  const response = await sendAgentRequest(dial, { op: 'activity' }, timeoutMs);
 
   return parseAgentActivity(response);
 }
 
-export async function sendSessionKill(vsockPath: string, session: string): Promise<void> {
-  const response = await sendAgentRequest(vsockPath, { op: 'session.kill', session }).catch(
+export async function sendSessionKill(dial: AgentDial, session: string): Promise<void> {
+  const response = await sendAgentRequest(dial, { op: 'session.kill', session }).catch(
     handleUnknownOp('sessions'),
   );
 
   decodeAgentMessage(OKSchema, response);
 }
 
-export async function sendResumed(vsockPath: string, unixMs: number): Promise<void> {
-  const response = await sendAgentRequest(vsockPath, { op: 'resumed', unixMs });
+export async function sendResumed(dial: AgentDial, unixMs: number): Promise<void> {
+  const response = await sendAgentRequest(dial, { op: 'resumed', unixMs });
 
   decodeAgentMessage(OKSchema, response);
 }
 
-export async function sendFreeze(vsockPath: string, timeoutMs: number): Promise<void> {
+export async function sendFreeze(dial: AgentDial, timeoutMs: number): Promise<void> {
   // The agent's answer waits for sync to flush the guest page cache.
-  const response = await sendAgentRequest(vsockPath, { op: 'freeze', timeoutMs }, timeoutMs);
+  const response = await sendAgentRequest(dial, { op: 'freeze', timeoutMs }, timeoutMs);
 
   decodeAgentMessage(OKSchema, response);
 }
 
-export async function sendGrow(vsockPath: string, diskBytes: number): Promise<void> {
-  const response = await sendAgentRequest(
-    vsockPath,
-    { op: 'grow', diskBytes },
-    GROW_TIMEOUT_MS,
-  ).catch(handleUnknownOp('grow'));
+export async function sendGrow(dial: AgentDial, diskBytes: number): Promise<void> {
+  const response = await sendAgentRequest(dial, { op: 'grow', diskBytes }, GROW_TIMEOUT_MS).catch(
+    handleUnknownOp('grow'),
+  );
 
   decodeAgentMessage(OKSchema, response);
 }
 
-export async function sendThaw(vsockPath: string): Promise<void> {
-  const response = await sendAgentRequest(vsockPath, { op: 'thaw' });
+export async function sendThaw(dial: AgentDial): Promise<void> {
+  const response = await sendAgentRequest(dial, { op: 'thaw' });
 
   decodeAgentMessage(OKSchema, response);
 }
 
 interface FrameWait {
   readonly call: string;
-  readonly vsockPath: string;
   readonly timeoutMs: number;
   readonly startTimer?: StartTimer;
 }
@@ -201,10 +198,7 @@ export function readFrameWithin(
   return requireWithin(
     connection.next(),
     wait.timeoutMs,
-    () =>
-      new AgentWaitError(
-        `agent at ${wait.vsockPath} sent no ${wait.call} within ${String(wait.timeoutMs)} ms`,
-      ),
+    () => new AgentWaitError(`the agent sent no ${wait.call} within ${String(wait.timeoutMs)} ms`),
     wait.startTimer,
   );
 }

@@ -29,8 +29,10 @@ import { seedColdBootAt } from '../../test-utils/platform/seed-cold-boot-at';
 import { seedImpMemory } from '../../test-utils/platform/seed-imp-memory';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubExecReplies } from '../../test-utils/vm/build-stub-exec-replies';
+import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { readSnapshotMeta, writeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { VmIdentitySchema } from '../../vm/sleep/vm-identity';
+import { buildVmPaths } from '../../vm/storage/vm-paths';
 import { MOVE_FRAMES, readJsonPayload } from './move-frames';
 import { MOVE_PART_HEADER, MoveHeaderSchema } from './move-header';
 
@@ -659,7 +661,12 @@ test("it installs the target's broker CA once at the first wake after a warm mov
 });
 
 test('it keeps the broker CA install pending when the guest fails the push in the first wake after a warm move', async () => {
-  const ctx = await setupTest({ isShared: true, target: { installBundle: runBundleInstall } });
+  const ctx = await setupTest({
+    isShared: true,
+    target: {
+      installBundle: (vsockPath, input) => runBundleInstall(dialStubAgent(vsockPath), input),
+    },
+  });
 
   await createUbuntuImage(ctx.source);
 
@@ -671,7 +678,7 @@ test('it keeps the broker CA install pending when the guest fails the push in th
   await ctx.target.broker.addGrant('dev', 'gh');
 
   await startStubAgent(
-    ctx.target.storage.resolveImpPaths(created.id).vsockSocket,
+    buildVmPaths(ctx.target.storage.resolveImpPaths(created.id).directory).vsockSocket,
     buildStubExecReplies({
       started: [encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 })],
       exited: [encodeMessageFrame(FRAME_TYPES.exit, ExitSchema, { code: 2, signal: 0 })],
@@ -686,13 +693,20 @@ test('it keeps the broker CA install pending when the guest fails the push in th
 });
 
 test('it pushes the broker CA in the next wake after the guest failed the push in the first wake after a warm move', async () => {
-  const ctx = await setupTest({ isShared: true, target: { installBundle: runBundleInstall } });
+  const ctx = await setupTest({
+    isShared: true,
+    target: {
+      installBundle: (vsockPath, input) => runBundleInstall(dialStubAgent(vsockPath), input),
+    },
+  });
 
   await createUbuntuImage(ctx.source);
 
   const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
 
-  const vsockPath = ctx.target.storage.resolveImpPaths(created.id).vsockSocket;
+  const vsockPath = buildVmPaths(
+    ctx.target.storage.resolveImpPaths(created.id).directory,
+  ).vsockSocket;
 
   await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
   await ctx.runMove('dev');

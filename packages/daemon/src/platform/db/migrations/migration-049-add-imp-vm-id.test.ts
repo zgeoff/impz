@@ -8,7 +8,7 @@ import { createImp, readImpById } from '../list-imps';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
 import { updateImpState } from '../update-imp-state';
 
-test('it reads an imp stored before VM IDs with its pid and no vmId', async () => {
+test('it reads an imp stored before VM IDs with no vmId', async () => {
   const db = createUnmigratedDatabase();
 
   await runMigrationsTo(db, '048_add_image_arch');
@@ -27,7 +27,7 @@ test('it reads an imp stored before VM IDs with its pid and no vmId', async () =
 
   const read = await readImpById(db, 'imp-old');
 
-  expect(read).toMatchObject({ pid: 4242, vmId: null });
+  expect(read).toMatchObject({ state: 'running', vmId: null });
 });
 
 test('it stores the vmId that a state change writes', async () => {
@@ -41,11 +41,10 @@ test('it stores the vmId that a state change writes', async () => {
   await updateImpState(db, imp.id, {
     reason: 'booted',
     state: 'running',
-    pid: 4242,
     vmId: 'v_0123',
   });
 
   const read = await readImpById(db, imp.id);
 
-  expect(read).toMatchObject({ pid: 4242, vmId: 'v_0123' });
+  expect(read).toMatchObject({ vmId: 'v_0123' });
 });

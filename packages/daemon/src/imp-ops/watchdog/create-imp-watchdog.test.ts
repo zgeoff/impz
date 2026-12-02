@@ -6,6 +6,7 @@ import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { readImpByName } from '../../platform/db/list-imps';
+import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildImpPaths, buildWatchdogSlot } from '../../vm/storage/build-imp-paths';
 
@@ -33,7 +34,7 @@ test('it marks since when the agent is silent and keeps the imp running under re
 
   const created = await readImpByName(ctx.db, 'dev');
 
-  invariant(typeof created?.pid === 'number');
+  invariant(typeof created?.vmId === 'string');
 
   ctx.impd.imps.watchdog.observe(created, false);
   ctx.advance(11_000);
@@ -46,7 +47,7 @@ test('it marks since when the agent is silent and keeps the imp running under re
 
   expect(imp.state).toBe('running');
   expect(imp.agentSilentSince).toBeInstanceOf(Date);
-  expect(ctx.fake.alive.has(created.pid)).toBeTrue();
+  expect(ctx.fake.alive.has(getStubPid(ctx.fake, created))).toBeTrue();
 });
 
 test('it kills the VM and boots the imp cold under restart, saying why', async () => {
@@ -60,7 +61,7 @@ test('it kills the VM and boots the imp cold under restart, saying why', async (
 
   const created = await readImpByName(ctx.db, 'dev');
 
-  invariant(typeof created?.pid === 'number');
+  invariant(typeof created?.vmId === 'string');
 
   ctx.impd.imps.watchdog.observe(created, false);
   ctx.advance(11_000);
@@ -74,8 +75,8 @@ test('it kills the VM and boots the imp cold under restart, saying why', async (
 
   const imp = await ctx.client.imps.get({ name: 'dev' });
 
-  expect(ctx.fake.alive.has(created.pid)).toBeFalse();
-  expect(ctx.fake.stops).toStrictEqual([{ pid: created.pid, graceful: false }]);
+  expect(ctx.fake.alive.has(getStubPid(ctx.fake, created))).toBeFalse();
+  expect(ctx.fake.stops).toStrictEqual([{ pid: getStubPid(ctx.fake, created), graceful: false }]);
   expect(imp.state).toBe('running');
   expect(imp.coldBootReason).toBe('the watchdog restarted it: its agent stopped answering');
   expect(imp).not.toHaveProperty('agentSilentSince');
@@ -93,7 +94,7 @@ test('it logs why a restart failed under restart when the cold boot fails', asyn
 
   const created = await readImpByName(ctx.db, 'dev');
 
-  invariant(typeof created?.pid === 'number');
+  invariant(typeof created?.vmId === 'string');
 
   ctx.impd.imps.watchdog.observe(created, false);
   ctx.advance(11_000);
@@ -149,7 +150,7 @@ test('it writes the memory to the owner-only watchdog slot under snapshot, then 
 
   const created = await readImpByName(ctx.db, 'dev');
 
-  invariant(typeof created?.pid === 'number');
+  invariant(typeof created?.vmId === 'string');
 
   ctx.impd.imps.watchdog.observe(created, false);
   ctx.advance(11_000);
@@ -174,7 +175,7 @@ test('it writes the memory to the owner-only watchdog slot under snapshot, then 
   expect(statSync(slot.memFile).mode & 0o777).toBe(0o600);
   expect(statSync(slot.snapshotMeta).mode & 0o777).toBe(0o600);
   expect(imp?.state).toBe('running');
-  expect(ctx.fake.alive.has(created.pid)).toBeFalse();
+  expect(ctx.fake.alive.has(getStubPid(ctx.fake, created))).toBeFalse();
   expect(boots.map((boot) => boot.cause)).toStrictEqual(['watchdog', 'start']);
 });
 
@@ -215,7 +216,7 @@ test('it boots the imp cold with no slot under snapshot when the disk has no roo
 
   const created = await readImpByName(ctx.db, 'dev');
 
-  invariant(typeof created?.pid === 'number');
+  invariant(typeof created?.vmId === 'string');
 
   ctx.diskUsage.availableBytes = 4 * 1024 ** 3;
 
@@ -239,7 +240,7 @@ test('it boots the imp cold with no slot under snapshot when the disk has no roo
 
   expect(existsSync(slot.snapshotDir)).toBeFalse();
   expect(imp?.state).toBe('running');
-  expect(ctx.fake.alive.has(created.pid)).toBeFalse();
+  expect(ctx.fake.alive.has(getStubPid(ctx.fake, created))).toBeFalse();
 });
 
 test('it keeps the VM under restart when the agent answers again under the lock', async () => {
@@ -253,7 +254,7 @@ test('it keeps the VM under restart when the agent answers again under the lock'
 
   const created = await readImpByName(ctx.db, 'dev');
 
-  invariant(typeof created?.pid === 'number');
+  invariant(typeof created?.vmId === 'string');
 
   ctx.impd.imps.watchdog.observe(created, false);
   ctx.advance(11_000);
@@ -267,7 +268,7 @@ test('it keeps the VM under restart when the agent answers again under the lock'
 
   const boots = await listColdBoots(ctx.db, created.id);
 
-  expect(ctx.fake.alive.has(created.pid)).toBeTrue();
+  expect(ctx.fake.alive.has(getStubPid(ctx.fake, created))).toBeTrue();
   expect(boots.map((boot) => boot.cause)).toStrictEqual(['start']);
 
   expect(lines).toStrictEqual([
@@ -287,7 +288,7 @@ test('it leaves alone under restart a VM that a sleep and a wake replaced during
 
   const created = await readImpByName(ctx.db, 'dev');
 
-  invariant(typeof created?.pid === 'number');
+  invariant(typeof created?.vmId === 'string');
 
   const seen = { ...created, vmId: 'v_replaced' };
 
@@ -300,6 +301,6 @@ test('it leaves alone under restart a VM that a sleep and a wake replaced during
 
   const boots = await listColdBoots(ctx.db, created.id);
 
-  expect(ctx.fake.alive.has(created.pid)).toBeTrue();
+  expect(ctx.fake.alive.has(getStubPid(ctx.fake, created))).toBeTrue();
   expect(boots.map((boot) => boot.cause)).toStrictEqual(['start']);
 });

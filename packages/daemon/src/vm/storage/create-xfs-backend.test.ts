@@ -15,6 +15,7 @@ import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildStubFiemap } from '../../test-utils/vm/build-stub-fiemap';
 import { createXfsBackend } from './create-xfs-backend';
 import { readExtents } from './read-extents';
+import { buildVmPaths } from './vm-paths';
 
 async function setupTest(
   options: Readonly<{
@@ -143,7 +144,11 @@ test('#start keeps every imp and image a lost database leaves', async () => {
   writeFileSync(join(ctx.dataDir, 'images', 'half', 'config.json'), '{}');
   mkdirSync(ctx.backend.resolveImpPaths('sleeper').snapshotDir, { recursive: true });
   writeFileSync(ctx.backend.resolveImpPaths('sleeper').vmstate, 'vmstate');
-  mkdirSync(ctx.backend.resolveImpPaths('done').runDir, { recursive: true });
+
+  mkdirSync(buildVmPaths(ctx.backend.resolveImpPaths('done').directory).runDir, {
+    recursive: true,
+  });
+
   mkdirSync(join(ctx.dataDir, 'images', 'empty'), { recursive: true });
 
   const before = readdirSync(ctx.dataDir, { recursive: true, encoding: 'utf8' }).toSorted();
@@ -178,7 +183,11 @@ test('#start logs each orphan it keeps and each leftover it removes', async () =
   writeFileSync(join(ctx.dataDir, 'images', 'half', 'config.json'), '{}');
   mkdirSync(ctx.backend.resolveImpPaths('sleeper').snapshotDir, { recursive: true });
   writeFileSync(ctx.backend.resolveImpPaths('sleeper').vmstate, 'vmstate');
-  mkdirSync(ctx.backend.resolveImpPaths('done').runDir, { recursive: true });
+
+  mkdirSync(buildVmPaths(ctx.backend.resolveImpPaths('done').directory).runDir, {
+    recursive: true,
+  });
+
   mkdirSync(join(ctx.dataDir, 'images', 'empty'), { recursive: true });
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
@@ -230,7 +239,11 @@ test('#dropUnnamed removes what is provably nothing and keeps each orphan with i
   writeFileSync(join(ctx.dataDir, 'images', 'half', 'config.json'), '{}');
   mkdirSync(ctx.backend.resolveImpPaths('sleeper').snapshotDir, { recursive: true });
   writeFileSync(ctx.backend.resolveImpPaths('sleeper').vmstate, 'vmstate');
-  mkdirSync(ctx.backend.resolveImpPaths('done').runDir, { recursive: true });
+
+  mkdirSync(buildVmPaths(ctx.backend.resolveImpPaths('done').directory).runDir, {
+    recursive: true,
+  });
+
   mkdirSync(join(ctx.dataDir, 'images', 'empty'), { recursive: true });
 
   const before = readdirSync(ctx.dataDir, { recursive: true, encoding: 'utf8' }).toSorted();

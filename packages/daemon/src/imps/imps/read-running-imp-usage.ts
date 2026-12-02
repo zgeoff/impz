@@ -16,7 +16,7 @@ export async function readRunningImpUsage(
   for (const imp of imps) {
     const handle = findImpHandle(imp);
 
-    if (imp.state !== 'running' || imp.pid === null || handle === null) {
+    if (imp.state !== 'running' || handle === null) {
       continue;
     }
 

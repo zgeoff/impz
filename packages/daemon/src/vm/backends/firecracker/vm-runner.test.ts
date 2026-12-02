@@ -23,6 +23,7 @@ import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fie
 import { buildMockTemplateBuildPlan } from '../../../test-utils/vm/build-mock-template-build-plan';
 import { buildMockTemplateRestorePlan } from '../../../test-utils/vm/build-mock-template-restore-plan';
 import { buildStubJails } from '../../../test-utils/vm/build-stub-jails';
+import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { createStubKsmExec } from '../../../test-utils/vm/create-stub-ksm-exec';
 import { makeRecordingFirecrackerClient } from '../../../test-utils/vm/make-recording-firecracker-client';
 import {
@@ -34,7 +35,7 @@ import { startStubParkedAgent } from '../../../test-utils/vm/start-stub-parked-a
 import { writeStubUffdStats } from '../../../test-utils/vm/write-stub-uffd-stats';
 import { sendPing } from '../../agent-client/send-agent-request';
 import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
-import { buildImpPaths, buildSnapshotPaths } from '../../storage/build-imp-paths';
+import { buildSnapshotPaths } from '../../storage/build-imp-paths';
 import { createGroupIndex } from './create-group-index';
 import { buildJailerCommand } from './create-jails';
 import { createFirecrackerClient } from './firecracker-client';
@@ -51,7 +52,7 @@ function setupTest() {
   });
 
   const createImpDir = (impId: string) => {
-    const paths = buildImpPaths(directory, impId);
+    const paths = buildTestVmPaths(directory, impId);
 
     mkdirSync(paths.runDir, { recursive: true });
     writeFileSync(paths.disk, '');
@@ -339,7 +340,7 @@ test('#readGuestUptimeMs asks the agent with a 250 ms deadline', async () => {
   }).readGuestUptimeMs(paths);
 
   expect(uptime).toBe(1350);
-  expect(ping).toHaveBeenCalledWith(paths.vsockSocket, 250);
+  expect(ping).toHaveBeenCalledWith(expect.toBeObject(), 250);
 });
 
 test('#readGuestUptimeMs reads no uptime from an agent that does not answer by the deadline', async () => {

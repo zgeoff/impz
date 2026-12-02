@@ -10,23 +10,28 @@ boot and wake passes.
 ## The VM runtime
 
 Code outside `packages/daemon/src/vm/` boots, wakes, sleeps and stops a VM through `VmRuntime`, in
-`vm/runtime`, and holds a VM handle for each call. The Firecracker backend sits in
+`vm/runtime`, and holds only a `VmHandle` for each call. It holds no pid, API socket, vsock path or
+jail path, and it logs the VM ID and never a pid. The Firecracker backend sits in
 `vm/backends/firecracker`: the jailer, the page handler, the cgroups and Firecracker's API client.
 Only the composition root builds a backend, and an import zone in `.oxlintrc.json` fails an import
 of `vm/backends` from any other code outside `vm/`.
 
 The runtime maps a handle to the group record, resolves the imp's paths, jail, cgroup and binaries,
 and calls the backend. A stop through the runtime stops every process of the VM's group and removes
-its jail, and it throws `VmSurvivedError` when a process outlives the kill. Code outside `vm/` also
-still reads the imp row's `pid` column and the paths in `ImpPaths`, until a later change removes
-them.
+its jail, and it throws `VmSurvivedError` when a process outlives the kill.
+
+Code outside `vm/` reaches the guest agent through `VmRuntime.dialAgent`, which takes a handle and
+returns an `AgentDial` that opens a connection to a guest port. The Firecracker backend does the
+vsock handshake inside that call. `ImpPaths` holds the disk and snapshot paths. The sockets, run
+directory, group file and jail paths sit in `vm/storage/vm-paths.ts`, and an import zone fails an
+import of that file from outside `vm/`.
 
 ## States
 
 An imp is in one of five states. A transition table names the legal moves, and any other move fails
-with `INVALID_STATE`. The state write checks the table itself, and it takes only a record read under
-the imp's lock, so no command moves an imp past the table. A destroy works from every state and is
-no transition: it removes the imp.
+with `INVALID_STATE`. The state write checks the table itself, so no command moves an imp past the
+table. Every state write but one liveness repair takes a record read under the imp's lock. A destroy
+works from every state and is no transition: it removes the imp.
 
 ```mermaid
 stateDiagram-v2
@@ -188,15 +193,20 @@ takes a process as an imp's VM only when it runs as that imp's jail uid, as root
 or in that imp's cgroup. A jail can change none of those, so it cannot get another imp's VM killed
 or its snapshot dropped.
 
-Each VM has a handle, a VM ID that impd mints before the spawn and stores on the imp row beside the
-pid. Impd also writes a group record, `run/group.json` in the imp's directory, that names the VM's
-processes by pid and start time, so a pid that comes round again is not taken for the VM. A VM that
-an older impd started has a pid file and no record. Impd adopts it by the ownership check above and
-gives it a record and a new VM ID, which the imp row takes in the write that ends the adoption. A
-second restart reuses the ID in the record. Impd trusts a record only when it owns the file alone
-and the record names that imp and its socket, because the jail's uid owns the run directory. A
-template build gets a record too, while it runs. Stopping a stray process on an imp's socket leaves
-the record of the imp's own VM in place.
+Each VM has a handle, a VM ID that impd mints before the spawn and stores on the imp row. Impd also
+writes a group record, `run/group.json` in the imp's directory, that names the VM's processes by pid
+and start time, so a pid that comes round again is not taken for the VM.
+
+A VM that an older impd started has a pid file and no record, and its imp row holds its pid in place
+of a VM ID. The migration that drops the row's pid keeps that pid in a table only the VM runtime
+reads. At the next start, impd adopts the VM only when it passes the ownership check above and its
+pid matches the kept pid, then gives it a record and a new VM ID, which the imp row takes in the
+write that ends the adoption. Impd empties the table once the startup reconcile ends. A second
+restart reuses the ID in the record.
+
+Impd trusts a record only when it owns the file alone and the record names that imp and its socket,
+because the jail's uid owns the run directory. A template build gets a record too, while it runs.
+Stopping a stray process on an imp's socket leaves the record of the imp's own VM in place.
 
 impd finds every group before it settles any imp: the runtime lists each imp's run directory, so it
 finds a VM whose imp row never committed, and it stops any other process on that imp's socket. It
@@ -215,5 +225,5 @@ also resumes a paused VM. impd then settles each imp under its lock:
   longer exist.
 
 A VM that will not die never keeps impd from starting: impd logs it and goes on. Where it is a
-running or creating imp's own VM, the record keeps its pid, so the next start or destroy kills it
+running or creating imp's own VM, the record keeps its VM ID, so the next start or destroy kills it
 again. Sleeping imps stay asleep, and each wakes on its next request.

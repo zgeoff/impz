@@ -14,8 +14,8 @@ import { join } from 'node:path';
 import { createStubUffdHandler } from '@impz/testing/stand-in/vm/create-stub-uffd-handler';
 import { waitFor } from '@zgeoff/testing';
 import { stopPid } from '../../../platform/process/read-stat-fields';
+import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { writeStubUffdStats } from '../../../test-utils/vm/write-stub-uffd-stats';
-import { buildImpPaths } from '../../storage/build-imp-paths';
 import { probeProcessAlive } from './start-firecracker';
 import {
   buildServedFilePath,
@@ -35,7 +35,7 @@ function setupTest() {
   });
 
   const createImpDir = (impId: string) => {
-    const paths = buildImpPaths(directory, impId);
+    const paths = buildTestVmPaths(directory, impId);
 
     mkdirSync(paths.runDir, { recursive: true });
 

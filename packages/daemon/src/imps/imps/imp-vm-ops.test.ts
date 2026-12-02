@@ -13,10 +13,12 @@ import { updateImpState } from '../../platform/db/update-imp-state';
 import { stopPid } from '../../platform/process/read-stat-fields';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestImpdPool } from '../../test-utils/imps/create-test-impd-pool';
+import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { probeProcessRunning } from '../../test-utils/platform/probe-process-running';
 import { runWithStack } from '../../test-utils/platform/run-with-stack';
+import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { writeTestSnapshot } from '../../test-utils/vm/write-test-snapshot';
 import {
   removeUffdFiles,
@@ -24,8 +26,7 @@ import {
 } from '../../vm/backends/firecracker/start-uffd-handler';
 import { readLoadingMeta, readSnapshotMeta, writeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
-import { buildImpPaths } from '../../vm/storage/build-imp-paths';
-import type { ImpPaths } from '../../vm/storage/build-imp-paths';
+import type { ImpVmPaths } from '../../vm/storage/vm-paths';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -47,7 +48,7 @@ async function setupTest() {
   // the fake wake starts no page handler, so this starts the stub through
   // startUffdHandler, as a wake's start does, and the stub marks the blocks it
   // serves in the file impd hands it
-  const wakeOnAHandlerThatServes = async (paths: ImpPaths): Promise<void> => {
+  const wakeOnAHandlerThatServes = async (paths: ImpVmPaths): Promise<void> => {
     await harness.client.imps.wake({ name: 'dev' });
 
     removeUffdFiles(paths);
@@ -214,16 +215,16 @@ test('it leaves an imp in error with its snapshot, and boots nothing cold, when 
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  invariant(typeof imp?.pid === 'number');
+  invariant(typeof imp?.vmId === 'string');
 
-  const paths = buildImpPaths(ctx.dataDir, created.id);
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
   expect({
     state: imp.state,
-    isAlive: ctx.fake.alive.has(imp.pid),
+    isAlive: ctx.fake.alive.has(getStubPid(ctx.fake, imp)),
     boots: ctx.fake.boots.length,
     hasSnapshot: (readLoadingMeta(paths) ?? readSnapshotMeta(paths)) !== null,
-    holdsHandle: ctx.fake.findPid(imp.vmId ?? '') === imp.pid,
+    holdsHandle: ctx.fake.findPid(imp.vmId ?? '') === getStubPid(ctx.fake, imp),
   }).toStrictEqual({
     state: 'error',
     isAlive: true,
@@ -242,7 +243,7 @@ test('it keeps the snapshot, and sends the imp to error, when a wake lands on an
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const paths = buildImpPaths(ctx.dataDir, created.id);
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
   const meta = readSnapshotMeta(paths);
 
   invariant(meta);
@@ -275,9 +276,8 @@ test('it sends a running imp to error, keeping its handle, when its stop leaves 
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  expect({ state: imp?.state, pid: imp?.pid, vmId: imp?.vmId }).toStrictEqual({
+  expect({ state: imp?.state, vmId: imp?.vmId }).toStrictEqual({
     state: 'error',
-    pid: running?.pid,
     vmId: running?.vmId,
   });
 });
@@ -306,7 +306,7 @@ test('it drops the used snapshot when the budget refuses the cold boot after a f
 
   expect(waking).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
 
-  const paths = buildImpPaths(ctx.dataDir, first.id);
+  const paths = buildTestVmPaths(ctx.dataDir, first.id);
 
   const imp = await readImpByName(ctx.db, 'a');
   const broken = await readBrokenInvariants(ctx, false);
@@ -335,7 +335,7 @@ test('it keeps the snapshot when the budget refuses a cold boot before anything 
 
   ctx.advance(30_000);
 
-  const paths = buildImpPaths(ctx.dataDir, first.id);
+  const paths = buildTestVmPaths(ctx.dataDir, first.id);
 
   writeTestSnapshot(paths, Date.now(), { ...ctx.readIdentity(), firecrackerVersion: 'v0.1.0' });
 
@@ -360,7 +360,7 @@ test('it releases the reservation of a cold boot that fails after its admit', as
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const paths = buildImpPaths(ctx.dataDir, created.id);
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
   writeTestSnapshot(paths, Date.now(), { ...ctx.readIdentity(), firecrackerVersion: 'v0.1.0' });
 
@@ -411,7 +411,7 @@ test('it stops the imp when its snapshot is lost after the kill', async () => {
 
   expect(sleeping).rejects.toMatchObject({ code: 'INTERNAL_SERVER_ERROR' });
 
-  const paths = buildImpPaths(ctx.dataDir, created.id);
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
   const imp = await readImpByName(ctx.db, 'dev');
   const broken = await readBrokenInvariants(ctx, false);
@@ -447,7 +447,7 @@ test('it settles imps a restarted impd finds in every state', async () => {
   );
 
   const orphanPid = ctx.fake.spawnOrphan({
-    paths: buildImpPaths(ctx.dataDir, creatingLive.id),
+    paths: buildTestVmPaths(ctx.dataDir, creatingLive.id),
     vmId: 'v_orphan',
   });
 
@@ -459,14 +459,12 @@ test('it settles imps a restarted impd finds in every state', async () => {
   await updateImpState(ctx.db, creatingLive.id, {
     reason: 'failed',
     state: 'creating',
-    pid: orphanPid,
     vmId: 'v_orphan',
   });
 
   await updateImpState(ctx.db, creatingDead.id, {
     reason: 'failed',
     state: 'creating',
-    pid: 99_999,
     vmId: 'v_gone',
   });
 
@@ -484,25 +482,30 @@ test('it settles imps a restarted impd finds in every state', async () => {
   const deadOld = await readImpByName(ctx.db, 'dead-old-snapshot');
   const lostSnapshot = await readImpByName(ctx.db, 'asleep-lost-snapshot');
 
-  invariant(typeof dead?.pid === 'number');
-  invariant(typeof deadFresh?.pid === 'number');
-  invariant(typeof deadOld?.pid === 'number');
+  invariant(typeof dead?.vmId === 'string');
+  invariant(typeof deadFresh?.vmId === 'string');
+  invariant(typeof deadOld?.vmId === 'string');
   invariant(lostSnapshot);
 
-  ctx.fake.alive.delete(dead.pid);
-  ctx.fake.alive.delete(deadFresh.pid);
-  ctx.fake.alive.delete(deadOld.pid);
+  ctx.fake.alive.delete(getStubPid(ctx.fake, dead));
+  ctx.fake.alive.delete(getStubPid(ctx.fake, deadFresh));
+  ctx.fake.alive.delete(getStubPid(ctx.fake, deadOld));
 
   const lastActive = deadFresh.lastActiveAt.getTime();
 
   writeTestSnapshot(
-    buildImpPaths(ctx.dataDir, deadFresh.id),
+    buildTestVmPaths(ctx.dataDir, deadFresh.id),
     lastActive + 1000,
     ctx.readIdentity(),
   );
 
-  writeTestSnapshot(buildImpPaths(ctx.dataDir, deadOld.id), lastActive - 1000, ctx.readIdentity());
-  rmSync(buildImpPaths(ctx.dataDir, lostSnapshot.id).memFile);
+  writeTestSnapshot(
+    buildTestVmPaths(ctx.dataDir, deadOld.id),
+    lastActive - 1000,
+    ctx.readIdentity(),
+  );
+
+  rmSync(buildTestVmPaths(ctx.dataDir, lostSnapshot.id).memFile);
 
   const oldImps = ctx.imps;
 
@@ -545,14 +548,13 @@ test('it starts the next impd past a creating imp whose VM will not stop', async
   );
 
   const pid = ctx.fake.spawnOrphan({
-    paths: buildImpPaths(ctx.dataDir, creating.id),
+    paths: buildTestVmPaths(ctx.dataDir, creating.id),
     vmId: 'v_orphan',
   });
 
   await updateImpState(ctx.db, creating.id, {
     reason: 'failed',
     state: 'creating',
-    pid,
     vmId: 'v_orphan',
   });
 
@@ -563,7 +565,7 @@ test('it starts the next impd past a creating imp whose VM will not stop', async
   const broken = await readBrokenInvariants(ctx, true);
 
   expect(reconciled).toBe('done');
-  expect(stuck).toMatchObject({ state: 'error', pid });
+  expect(stuck).toMatchObject({ state: 'error', vmId: 'v_orphan' });
   expect(ctx.fake.alive.has(pid)).toBeTrue();
   expect(broken).toBeEmpty();
 });
@@ -581,14 +583,13 @@ test('it kills the VM of a creating imp that would not stop once a destroy lets 
   );
 
   const pid = ctx.fake.spawnOrphan({
-    paths: buildImpPaths(ctx.dataDir, creating.id),
+    paths: buildTestVmPaths(ctx.dataDir, creating.id),
     vmId: 'v_orphan',
   });
 
   await updateImpState(ctx.db, creating.id, {
     reason: 'failed',
     state: 'creating',
-    pid,
     vmId: 'v_orphan',
   });
 
@@ -747,7 +748,7 @@ test('it re-adopts the VM of a boot under way once impd restarting in place wait
 
   expect(vmsAtWaitEnd).toBe(1);
   expect(imp?.state).toBe('running');
-  expect(ctx.fake.alive.has(imp?.pid ?? 0)).toBeTrue();
+  expect(ctx.fake.alive.has(getStubPid(ctx.fake, imp ?? { vmId: null }))).toBeTrue();
   expect(broken).toBeEmpty();
 });
 
@@ -773,7 +774,7 @@ test('it leaves the next impd an error record when impd dies mid-create', async 
 
   expect(ctx.fake.alive.size).toBe(1);
   expect(Bun.peek.status(creating)).toBe('pending');
-  expect(imp).toMatchObject({ state: 'error', pid: null });
+  expect(imp).toMatchObject({ state: 'error', vmId: null });
 });
 
 test('it leaves consistent records after concurrent lifecycle calls on a few imps', async () => {
@@ -879,12 +880,12 @@ test('it leaves consistent records after concurrent lifecycle calls on a few imp
                   .with({ kind: 'crash' }, async (crash) => {
                     const imp = await readImpByName(ctx.db, crash.name);
 
-                    ctx.fake.alive.delete(imp?.pid ?? 0);
+                    ctx.fake.alive.delete(ctx.fake.findStartedPid(imp?.vmId ?? '') ?? 0);
                   })
                   .with({ kind: 'outdate' }, async (outdate) => {
                     const imp = await readImpByName(ctx.db, outdate.name);
 
-                    const paths = buildImpPaths(ctx.dataDir, imp?.id ?? '');
+                    const paths = buildTestVmPaths(ctx.dataDir, imp?.id ?? '');
                     const meta = readSnapshotMeta(paths);
 
                     if (meta !== null) {
@@ -1049,7 +1050,7 @@ test('it boots a fixed imp on 2 MiB pages with huge pages on, and records them',
   const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
 
   expect(ctx.fake.bootPlans.map((plan) => plan.hugePages)).toStrictEqual(['2M']);
-  expect(readVmIdentity(buildImpPaths(ctx.dataDir, created.id))?.hugePages).toBe('2M');
+  expect(readVmIdentity(buildTestVmPaths(ctx.dataDir, created.id))?.hugePages).toBe('2M');
 });
 
 test('it boots an imp on host pages with huge pages off, and records none', async () => {
@@ -1059,7 +1060,7 @@ test('it boots an imp on host pages with huge pages off, and records none', asyn
 
   const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
 
-  const identity = readVmIdentity(buildImpPaths(ctx.dataDir, created.id));
+  const identity = readVmIdentity(buildTestVmPaths(ctx.dataDir, created.id));
 
   invariant(identity);
 
@@ -1078,7 +1079,7 @@ test('it boots an elastic imp on transparent huge pages, records them, and asks 
   const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
 
   expect(ctx.fake.bootPlans.map((plan) => plan.hugePages)).toStrictEqual(['Transparent']);
-  expect(readVmIdentity(buildImpPaths(ctx.dataDir, created.id))?.hugePages).toBe('Transparent');
+  expect(readVmIdentity(buildTestVmPaths(ctx.dataDir, created.id))?.hugePages).toBe('Transparent');
 });
 
 test('it leaves the whole pool to the next imp while an elastic imp runs on transparent huge pages', async () => {
@@ -1117,7 +1118,7 @@ test('it boots an elastic imp on host pages when IMP_ELASTIC_TRANSPARENT_HUGE_PA
 
   const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
 
-  const identity = readVmIdentity(buildImpPaths(ctx.dataDir, created.id));
+  const identity = readVmIdentity(buildTestVmPaths(ctx.dataDir, created.id));
 
   invariant(identity);
 
@@ -1154,7 +1155,7 @@ test('it wakes an elastic imp from a transparent boot on host pages, and records
 
   const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 512 });
 
-  const paths = buildImpPaths(ctx.dataDir, created.id);
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -1388,7 +1389,7 @@ test('it keeps a 2M imp asleep with its snapshot on a host container with no use
   const after = await readImpByName(ctx.db, 'dev');
 
   expect(after?.state).toBe('sleeping');
-  expect(readSnapshotMeta(buildImpPaths(ctx.dataDir, created.id))).not.toBeNull();
+  expect(readSnapshotMeta(buildTestVmPaths(ctx.dataDir, created.id))).not.toBeNull();
   expect(ctx.fake.wakePlans).toBeEmpty();
   expect(ctx.fake.bootPlans).toHaveLength(1);
 });
@@ -1401,11 +1402,13 @@ test('it watches the page handler of each running imp a restarted impd adopts', 
 
   const running = await readImpByName(ctx.db, 'dev');
 
-  invariant(running !== undefined && running.pid !== null);
+  invariant(running !== undefined && running.vmId !== null);
 
   await ctx.restartImpd();
 
-  expect(ctx.fake.handlerWatches).toStrictEqual([{ pid: running.pid, impId: running.id }]);
+  expect(ctx.fake.handlerWatches).toStrictEqual([
+    { pid: getStubPid(ctx.fake, running), impId: running.id },
+  ]);
 });
 
 test('it wakes a 2M imp through its page handler with huge pages on', async () => {
@@ -1453,7 +1456,7 @@ test("it warms a 2M imp's memory file after its sleep when its data fills the ca
     );
   });
 
-  const memFile = buildImpPaths(ctx.dataDir, created.id).memFile;
+  const memFile = buildTestVmPaths(ctx.dataDir, created.id).memFile;
 
   expect(ctx.uffdHandler.readWarmRuns().map((run) => [run.mode, run.memFile])).toStrictEqual([
     ['--count-data', memFile],
@@ -1475,7 +1478,7 @@ test("it warms only the blocks a 2M imp's last wake served when its sleep kept a
 
   const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
 
-  const paths = buildImpPaths(ctx.dataDir, created.id);
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -1517,7 +1520,7 @@ test("it warms from the record a restarted impd finds beside a 2M imp's memory f
 
   const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
 
-  const paths = buildImpPaths(ctx.dataDir, created.id);
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -1555,7 +1558,7 @@ test("it drops a 2M imp's record when a later sleep replaces the memory file wit
 
   const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
 
-  const paths = buildImpPaths(ctx.dataDir, created.id);
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -1609,7 +1612,7 @@ test("it stops a 2M imp's running warm of recorded blocks when the imp wakes", a
 
   const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
 
-  const paths = buildImpPaths(ctx.dataDir, created.id);
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
@@ -1711,8 +1714,8 @@ test('it warms the memory file of no imp that slept on host pages', async () => 
 
   const warmedFiles = new Set(ctx.uffdHandler.readWarmRuns().map((run) => run.memFile));
 
-  expect(warmedFiles).toStrictEqual(new Set([buildImpPaths(ctx.dataDir, fixed.id).memFile]));
-  expect(warmedFiles).not.toContain(buildImpPaths(ctx.dataDir, elastic.id).memFile);
+  expect(warmedFiles).toStrictEqual(new Set([buildTestVmPaths(ctx.dataDir, fixed.id).memFile]));
+  expect(warmedFiles).not.toContain(buildTestVmPaths(ctx.dataDir, elastic.id).memFile);
 });
 
 test.each([
@@ -1807,7 +1810,7 @@ test('it wakes a 2M imp on host pages with huge pages off, and records none', as
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const paths = buildImpPaths(ctx.dataDir, created.id);
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
   const meta = readSnapshotMeta(paths);
 
   invariant(meta);
@@ -1842,7 +1845,7 @@ test('it boots a fixed imp cold on the pool when its 4 KiB wake does not fit the
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const paths = buildImpPaths(ctx.dataDir, created.id);
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
   const meta = readSnapshotMeta(paths);
 
   invariant(meta);
@@ -1894,7 +1897,7 @@ test.each([
 
     expect(ctx.fake.wakePlans).toBeEmpty();
     expect(ctx.fake.bootPlans).toHaveLength(1);
-    expect(existsSync(buildImpPaths(ctx.dataDir, created.id).snapshotMeta)).toBeTrue();
+    expect(existsSync(buildTestVmPaths(ctx.dataDir, created.id).snapshotMeta)).toBeTrue();
   },
 );
 
@@ -1919,7 +1922,7 @@ test('it keeps a fixed imp asleep with its snapshot when the pool is too short f
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const paths = buildImpPaths(ctx.dataDir, created.id);
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
   const meta = readSnapshotMeta(paths);
 
   invariant(meta);

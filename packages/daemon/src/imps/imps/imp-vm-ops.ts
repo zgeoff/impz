@@ -106,7 +106,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     }
 
     if (change.state === 'stopped' || change.state === 'error') {
-      void context.sessionLogs.endImp(findSessionLogImp(context.findPaths, updated));
+      void context.sessionLogs.endImp(findSessionLogImp(context, updated));
     }
 
     return updated;
@@ -120,7 +120,6 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     await updateState(imp, {
       reason: 'failed',
       state: 'error',
-      pid: null,
       vmId: null,
       error: message.split('\n')[0] ?? '',
     });
@@ -220,7 +219,6 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
         },
         ...(isWake && { countsWake: true }),
         state: 'running',
-        pid: vm.pid,
         vmId: vm.handle.vmId,
         error: null,
         sleptAt: null,
@@ -258,7 +256,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
   const stopImpGroup = async (imp: LockedImp, isGraceful: boolean): Promise<void> => {
     const handle = findImpHandle(imp);
 
-    if (imp.pid !== null && handle !== null) {
+    if (handle !== null) {
       await context.vms.stopVm(handle, { isGraceful });
     }
   };
@@ -276,7 +274,6 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
         await updateState(imp, {
           reason: 'failed',
           state: 'error',
-          pid: imp.pid,
           vmId: imp.vmId,
           error: `could not stop: ${getErrorMessage(error)}`,
         });
@@ -293,7 +290,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
 
     return imp.state === 'stopped'
       ? imp
-      : updateState(imp, { reason: 'stopped', state: 'stopped', pid: null, vmId: null });
+      : updateState(imp, { reason: 'stopped', state: 'stopped', vmId: null });
   };
 
   const sleepImpVm = makeSleepImpVm({
@@ -392,7 +389,6 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
       reason: 'stopped',
       detail: { trigger: reason },
       state: 'stopped',
-      pid: null,
       vmId: null,
     });
 

@@ -1,3 +1,4 @@
+import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
 import { match } from 'ts-pattern';
@@ -6,15 +7,19 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { CpuCgroups, ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { JailUser } from '../backends/firecracker/create-jails';
+import { createVsockDial } from '../backends/firecracker/create-vsock-dial';
 import type { InstanceState } from '../backends/firecracker/firecracker-client';
 import { readGroupRecord } from '../backends/firecracker/group-record';
 import type { GroupRecord } from '../backends/firecracker/group-record';
 import { isImpVm } from '../backends/firecracker/start-firecracker';
-import type { VmRunner } from '../backends/firecracker/vm-runner';
+import type { StartedVm, VmRunner } from '../backends/firecracker/vm-runner';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import type { ImpPaths } from '../storage/build-imp-paths';
+import { readImpIds, readSocketImpId } from '../storage/read-imp-ids';
+import { buildImpVmPaths } from '../storage/vm-paths';
+import type { ImpVmPaths } from '../storage/vm-paths';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
-import type { AdoptedVm, VmPhase, VmPlacement, VmRuntime } from './vm-runtime';
+import type { AdoptedVm, RunningVm, VmPhase, VmPlacement, VmRuntime } from './vm-runtime';
 
 // Firecracker answers nothing on GET / while it loads a large snapshot.
 const STATE_WAIT_MS = 10_000;
@@ -31,27 +36,38 @@ export interface VmRuntimeDeps {
   readonly cgroups: CpuCgroups;
   readonly firecrackerBin: string;
   readonly isJailed: boolean;
+  readonly dataDir: string;
   readonly findPaths: (impId: string) => ImpPaths;
   readonly findAddress: (slot: number) => SlotAddress;
-  readonly listImpIds: () => readonly string[];
-
-  // the imp whose run directory holds the API socket; null for any other path
-  readonly readSocketImpId: (apiSocket: string) => string | null;
 
   // what the rows of the imps table add to a group record: the name that logs show in place of the
-  // ID, and the jail uid of a VM that an older impd started, whose record names none
+  // ID, and the jail uid of a VM that an older impd started, whose record names neither
   readonly readImpRows: () => Promise<ReadonlyMap<string, ImpRow>>;
+
+  // the pid that an older impd kept in the row of each running imp, by imp ID, for the adoption to
+  // match against the VM it finds: only this runtime reads it
+  readonly readLegacyPids: () => Promise<ReadonlyMap<string, number>>;
 }
 
 interface Group {
   readonly record: GroupRecord;
-  readonly paths: ImpPaths;
+  readonly paths: ImpVmPaths;
   readonly pid: number | null;
   readonly startTicks: number | null;
 }
 
 export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
   const runner = deps.runner;
+  const findVmPaths = (impId: string): ImpVmPaths => buildImpVmPaths(deps.findPaths(impId));
+
+  // a VM's run directory exists before its first launch
+  const prepareLaunchPaths = (impId: string): ImpVmPaths => {
+    const paths = findVmPaths(impId);
+
+    mkdirSync(paths.runDir, { recursive: true });
+
+    return paths;
+  };
 
   const findGroup = (handle: VmHandle): Group | null => {
     const record = deps.groups.read(handle.vmId);
@@ -60,7 +76,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       ? null
       : {
           record,
-          paths: deps.findPaths(record.impId),
+          paths: findVmPaths(record.impId),
           pid: record.vmm?.pid ?? null,
           startTicks: record.vmm?.startTicks ?? null,
         };
@@ -114,7 +130,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     return prepared;
   };
 
-  const readStateWithin = async (paths: ImpPaths): Promise<InstanceState | null> => {
+  const readStateWithin = async (paths: ImpVmPaths): Promise<InstanceState | null> => {
     const deadline = Date.now() + STATE_WAIT_MS;
 
     for (;;) {
@@ -141,7 +157,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       )
       .map((vm) => vm.pid);
 
-  const stopStray = async (label: string, pid: number, paths: ImpPaths): Promise<boolean> => {
+  const stopStray = async (label: string, pid: number, paths: ImpVmPaths): Promise<boolean> => {
     try {
       // the handler belongs to the VM of the record, which this stop leaves
       await runner.stopVm(pid, paths, false, true);
@@ -165,7 +181,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
   const stopStrays = async (
     label: string,
     strays: readonly number[],
-    paths: ImpPaths,
+    paths: ImpVmPaths,
   ): Promise<boolean> => {
     const stopped: boolean[] = [];
 
@@ -181,10 +197,11 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
   const adoptImp = async (
     impId: string,
     row: ImpRow | undefined,
+    legacyPid: number | undefined,
     found: ReturnType<VmRunner['listVms']>,
   ) => {
     const label = row?.name ?? impId;
-    const paths = deps.findPaths(impId);
+    const paths = findVmPaths(impId);
     const record = readGroupRecord(paths);
     const jailUid = record?.jailUid ?? row?.jailUid ?? null;
 
@@ -234,10 +251,22 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       impId,
       phase: pickPhase(state),
       resume: () => resumeVm(label, primary, paths),
-      pid: primary,
       hasStrays: strays.length > 0,
       hasLiveStrays,
-      finishWake: () => runner.finishWake(paths),
+      isNamedByLegacyRow: legacyPid === primary,
+      adoptCgroup: (placement) => {
+        deps.cgroups.adopt(impId, primary, placement.cpu, placement.memoryMib);
+      },
+      wake: async (admit) => {
+        await admit();
+
+        // the guest runs only after admission has its RAM
+        if (adopted.phase === 'paused' && (await resumeVm(label, primary, paths)) !== 'running') {
+          throw new Error('it stays paused');
+        }
+
+        return runner.finishWake(paths);
+      },
     };
 
     return adopted;
@@ -245,7 +274,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
   // The reconciler resumes a paused VM only once the row of its imp says a guest may run: a cut
   // sleep or a cut wake leaves its seal landing before the guest runs.
-  const resumeVm = async (label: string, pid: number, paths: ImpPaths): Promise<VmPhase> => {
+  const resumeVm = async (label: string, pid: number, paths: ImpVmPaths): Promise<VmPhase> => {
     try {
       await runner.resumeVm(pid, paths);
 
@@ -269,35 +298,39 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       hasJail: true,
       isRestoreStrict: false,
     },
-    bootVm: (plan) => {
+    bootVm: async (plan) => {
       const { slot, cpu, memoryMib, jailUid, ...rest } = plan;
       const placement = { impId: plan.impId, slot, cpu, memoryMib, jailUid };
       const cgroup = setupCgroup(placement);
 
-      return runner.startVm({
+      const started = await runner.startVm({
         ...rest,
         memoryMib,
         firecrackerBin: deps.firecrackerBin,
-        paths: deps.findPaths(plan.impId),
+        paths: prepareLaunchPaths(plan.impId),
         address: deps.findAddress(slot),
         cgroup,
         jail: findJail(placement),
       });
+
+      return toRunningVm(started);
     },
     setupCgroup: (placement) => {
       preparedCgroups.set(placement.impId, setupCgroup(placement));
     },
-    wakeVm: (plan) => {
+    wakeVm: async (plan) => {
       const cgroup = takeCgroup(plan);
 
-      return runner.wakeVm({
+      const started = await runner.wakeVm({
         firecrackerBin: deps.firecrackerBin,
-        paths: deps.findPaths(plan.impId),
+        paths: prepareLaunchPaths(plan.impId),
         cgroup,
         jail: findJail(plan),
         readOnlyFiles: plan.readOnlyFiles,
         ...(plan.hugePages !== undefined && { hugePages: plan.hugePages }),
       });
+
+      return toRunningVm(started);
     },
     sleepVm: async (handle, plan) => {
       const group = requireGroup(handle);
@@ -319,7 +352,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
       return timings;
     },
-    removeJail: (impId) => runner.removeJail(deps.findPaths(impId)),
+    removeJail: (impId) => runner.removeJail(findVmPaths(impId)),
     stopVm: async (handle, options) => {
       const group = findGroup(handle);
 
@@ -360,10 +393,10 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       const found = runner.listVms();
 
       // a VM whose imp has no row and no directory still shows in the process scan
-      const impIds = new Set(deps.listImpIds());
+      const impIds = new Set(readImpIds(deps.dataDir));
 
       for (const vm of found) {
-        const impId = deps.readSocketImpId(vm.apiSocket);
+        const impId = readSocketImpId(deps.dataDir, vm.apiSocket);
 
         if (impId !== null && isImpVm(vm.owner, impId, null)) {
           impIds.add(impId);
@@ -371,6 +404,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       }
 
       const rows = await deps.readImpRows();
+      const legacyPids = await deps.readLegacyPids();
 
       // a jail whose imp has no row is an orphan, whether or not the imp's directory remains
       for (const impId of await runner.removeOrphanJails(new Set(rows.keys()))) {
@@ -380,11 +414,18 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       }
 
       const adopted = await Promise.all(
-        [...impIds].map((impId) => adoptImp(impId, rows.get(impId), found)),
+        [...impIds].map((impId) => adoptImp(impId, rows.get(impId), legacyPids.get(impId), found)),
       );
 
       return adopted.filter((vm) => vm !== null);
     },
+    dialAgent: (handle) => ({
+      connect: async (port, signal) => {
+        const stream = await createVsockDial(requireGroup(handle).paths).connect(port, signal);
+
+        return stream;
+      },
+    }),
     probeVm: (handle) => {
       const group = findGroup(handle);
 
@@ -409,11 +450,11 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     },
     templates: {
       create: (plan) => runner.createTemplateVm(plan),
-      restore: (plan) => {
+      restore: async (plan) => {
         const cgroup = setupCgroup(plan);
-        const paths = deps.findPaths(plan.impId);
+        const paths = prepareLaunchPaths(plan.impId);
 
-        return runner.loadTemplateVm({
+        const started = await runner.loadTemplateVm({
           firecrackerBin: deps.firecrackerBin,
           paths,
           vmstate: plan.vmstate,
@@ -428,6 +469,8 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
           diskReady: plan.diskReady,
           claim: plan.claim,
         });
+
+        return toRunningVm(started);
       },
     },
   };
@@ -445,4 +488,10 @@ function pickPhase(state: InstanceState | null): VmPhase {
     .with('Running', () => 'running' as const)
     .with('Paused', () => 'paused' as const)
     .exhaustive();
+}
+
+function toRunningVm(started: StartedVm): RunningVm {
+  const { pid: _pid, ...running } = started;
+
+  return running;
 }

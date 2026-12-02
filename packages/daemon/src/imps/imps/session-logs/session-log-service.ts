@@ -6,6 +6,7 @@ import { openTapStream } from '../../../vm/agent-client/exec-stream';
 import type { ExecStream } from '../../../vm/agent-client/exec-stream';
 import { isAgentError } from '../../../vm/agent-client/is-agent-error';
 import { isAgentLogIdentity } from '../../../vm/agent-client/is-agent-log-identity';
+import type { AgentDial } from '../../../vm/imps-contract/agent-dial';
 import { buildLogKey } from './build-log-key';
 import { createSessionLogState } from './create-session-log-state';
 import {
@@ -44,7 +45,7 @@ export interface SessionLogLimits {
 export interface SessionLogImp {
   readonly id: string;
   readonly state: string;
-  readonly vsockPath: string;
+  readonly dial: AgentDial;
   readonly sessionLogsDir: string;
 }
 
@@ -82,7 +83,7 @@ interface SessionLogDeps {
 
   readonly onLookDone?: () => void;
   readonly openTap?: (
-    vsockPath: string,
+    dial: AgentDial,
     session: string,
     resumeFrom?: ResumeFrom,
   ) => Promise<ExecStream>;
@@ -245,7 +246,7 @@ export function createSessionLogs(deps: SessionLogDeps): SessionLogService {
     let tap: ExecStream;
 
     try {
-      tap = await openTap(imp.vsockPath, entry.session, resumeFrom);
+      tap = await openTap(imp.dial, entry.session, resumeFrom);
     } catch (error) {
       if (ctx.isForgotten(imp.id, life)) {
         return;

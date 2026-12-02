@@ -1,10 +1,11 @@
 import { readdirSync } from 'node:fs';
 import { buildImpPaths, buildImpsDir } from '../../storage/build-imp-paths';
-import type { ImpPaths } from '../../storage/build-imp-paths';
+import { buildImpVmPaths } from '../../storage/vm-paths';
+import type { ImpVmPaths } from '../../storage/vm-paths';
 import { readGroupRecord, removeGroupRecord, writeGroupRecord } from './group-record';
 import type { GroupRecord } from './group-record';
 
-type GroupPaths = Pick<ImpPaths, 'groupFile' | 'groupTempFile'>;
+type GroupPaths = Pick<ImpVmPaths, 'groupFile' | 'groupTempFile'>;
 
 // The group records of the VMs on this host, found by the ID that a handle carries. A record that
 // impd wrote is cached, so a reader of every VM each tick reads no file. A miss reads the imps'
@@ -43,7 +44,7 @@ export function createGroupIndex(dataDir: string | null): GroupIndex {
     }
 
     for (const impId of listImpIds(dataDir)) {
-      const paths = buildImpPaths(dataDir, impId);
+      const paths = buildImpVmPaths(buildImpPaths(dataDir, impId));
       const record = readGroupRecord(paths);
 
       if (record !== null) {

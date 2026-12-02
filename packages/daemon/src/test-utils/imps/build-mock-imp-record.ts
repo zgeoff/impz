@@ -27,7 +27,6 @@ export function buildMockImpRecord(overrides: ImpRecordOverrides = {}): ImpRecor
     error: null,
     hasOopsHold: false,
     oopsBootId: null,
-    pid: faker.number.int({ min: 2, max: 4_194_304 }),
     vmId: `v_${faker.string.hexadecimal({ length: 32, casing: 'lower', prefix: '' })}`,
     firecrackerVersion: 'v1.17.0',
     httpPort: faker.internet.port(),

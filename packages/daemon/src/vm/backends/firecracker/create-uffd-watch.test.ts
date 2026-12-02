@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'bun:test';
 import invariant from 'tiny-invariant';
-import { buildImpPaths } from '../../storage/build-imp-paths';
+import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { createUffdWatch } from './create-uffd-watch';
 import type { HandlerState } from './start-uffd-handler';
 
@@ -14,7 +14,7 @@ function setupTest() {
 
 test('it stops a VM on the tick after its page handler dies', () => {
   const ctx = setupTest();
-  const paths = buildImpPaths('/data', 'vm');
+  const paths = buildTestVmPaths('/data', 'vm');
   const handler: { state: HandlerState } = { state: { state: 'alive', pid: 20 } };
 
   const watch = createUffdWatch({
@@ -44,7 +44,7 @@ test('it stops a VM at once whose page handler is already gone', () => {
     readHandlerState: () => ({ state: 'gone', pid: 20 }),
     stopPid: ctx.stopPid,
     startTimer: ctx.startTimer,
-  }).watch(10, buildImpPaths('/data', 'vm'));
+  }).watch(10, buildTestVmPaths('/data', 'vm'));
 
   expect(ctx.stopPid).toHaveBeenCalledExactlyOnceWith(10);
 });
@@ -57,7 +57,7 @@ test('it leaves a VM that has no page handler, and starts no timer', () => {
     readHandlerState: () => ({ state: 'none' }),
     stopPid: ctx.stopPid,
     startTimer: ctx.startTimer,
-  }).watch(10, buildImpPaths('/data', 'vm'));
+  }).watch(10, buildTestVmPaths('/data', 'vm'));
 
   expect(ctx.stopPid).not.toHaveBeenCalled();
   expect(ctx.startTimer).not.toHaveBeenCalled();
@@ -71,7 +71,7 @@ test('it keeps a VM whose page handler is alive', () => {
     readHandlerState: () => ({ state: 'alive', pid: 20 }),
     stopPid: ctx.stopPid,
     startTimer: ctx.startTimer,
-  }).watch(10, buildImpPaths('/data', 'vm'));
+  }).watch(10, buildTestVmPaths('/data', 'vm'));
 
   expect(ctx.stopPid).not.toHaveBeenCalled();
   expect(ctx.stopTimer).not.toHaveBeenCalled();
@@ -88,7 +88,7 @@ test('it stops its timer once the last watched VM is gone', () => {
     startTimer: ctx.startTimer,
   });
 
-  watch.watch(10, buildImpPaths('/data', 'vm'));
+  watch.watch(10, buildTestVmPaths('/data', 'vm'));
 
   vm.alive = false;
 
@@ -111,8 +111,8 @@ test('it starts one timer for every VM it watches', () => {
     startTimer: ctx.startTimer,
   });
 
-  watch.watch(10, buildImpPaths('/data', 'one'));
-  watch.watch(11, buildImpPaths('/data', 'two'));
+  watch.watch(10, buildTestVmPaths('/data', 'one'));
+  watch.watch(11, buildTestVmPaths('/data', 'two'));
 
   expect(ctx.startTimer).toHaveBeenCalledOnce();
 });

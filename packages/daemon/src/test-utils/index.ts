@@ -49,6 +49,8 @@ export { startStubExecAgent } from './vm/start-stub-exec-agent';
 export { startStubInnerAgent } from './vm/start-stub-inner-agent';
 export { startStubServiceAgent } from './vm/start-stub-service-agent';
 export { buildImagePaths, buildImpPaths } from '../vm/storage/build-imp-paths';
+export { buildTestVmPaths } from './vm/build-test-vm-paths';
+export { dialStubAgent } from './vm/dial-stub-agent';
 export { createImage, readImageByName, updateImagePin } from '../platform/db/create-image';
 export { createImp, readImpByName, updateImpMove } from '../platform/db/list-imps';
 export { MIGRATIONS } from '../platform/db/run-migrations';

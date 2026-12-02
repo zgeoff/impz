@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildImpPaths } from '../../storage/build-imp-paths';
+import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import {
   parseGroupRecord,
   readGroupRecord,
@@ -26,7 +26,7 @@ function setupTest() {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  const paths = buildImpPaths(directory, 'imp1');
+  const paths = buildTestVmPaths(directory, 'imp1');
 
   mkdirSync(paths.runDir, { recursive: true });
 

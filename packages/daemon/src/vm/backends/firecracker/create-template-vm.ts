@@ -11,8 +11,8 @@ import { waitForAgent } from '../../agent-client/wait-for-agent';
 import { createOwnedFile } from '../../files/write-regular-file';
 import { buildVmId } from '../../imps-contract/vm-handle';
 import { waitForGuestAge } from '../../sleep/wait-for-guest-age';
-import { GROUP_RUN_FILE } from '../../storage/build-imp-paths';
-import type { ImpPaths } from '../../storage/build-imp-paths';
+import { GROUP_RUN_FILE } from '../../storage/vm-paths';
+import type { ImpVmPaths } from '../../storage/vm-paths';
 import type { ImpCgroup } from './cpu-cgroups';
 import { createGroupIndex } from './create-group-index';
 import type { GroupIndex } from './create-group-index';
@@ -21,6 +21,7 @@ import type { GroupLaunch } from './create-group-launch';
 import { setupTemplateFile } from './create-jails';
 import type { JailUser, Jails, RunPaths } from './create-jails';
 import type { UffdWatch } from './create-uffd-watch';
+import { createVsockDial } from './create-vsock-dial';
 import { createFirecrackerClient } from './firecracker-client';
 import type { CreateFirecrackerClient, HugePages, LoadOptions } from './firecracker-client';
 import { readGroupRecord } from './group-record';
@@ -72,7 +73,7 @@ export interface TemplateBuildPlan {
 
 export interface TemplateRestorePlan {
   readonly firecrackerBin: string;
-  readonly paths: ImpPaths;
+  readonly paths: ImpVmPaths;
   readonly vmstate: string;
   readonly memFile: string;
   readonly hugePages: HugePages;
@@ -167,14 +168,14 @@ async function runBuildVm(
 
       await api.instanceStart();
 
-      await waitForAgent(plan.paths.vsockSocket, {
+      await waitForAgent(createVsockDial(plan.paths), {
         deadlineMs: VM_DEADLINES.agentMs,
         isParked: true,
       });
 
       await waitForGuestAge({
         readUptimeMs: async () => {
-          const ping = await sendPing(plan.paths.vsockSocket);
+          const ping = await sendPing(createVsockDial(plan.paths));
 
           return ping.uptimeMs ?? null;
         },
@@ -343,7 +344,7 @@ export async function loadTemplateVm(
 
     step.fault = 'agent';
 
-    await waitForAgent(plan.paths.vsockSocket, {
+    await waitForAgent(createVsockDial(plan.paths), {
       deadlineMs: options.parkedAgentMs ?? VM_DEADLINES.agentMs,
       attemptMs: 200,
       maxDelayMs: RESTORE_PING_DELAY_MS,
@@ -368,11 +369,11 @@ export async function loadTemplateVm(
 
     marks.setMark('patch');
 
-    await sendClaim(plan.paths.vsockSocket, { ...plan.claim, diskBytes, unixMs: Date.now() });
+    await sendClaim(createVsockDial(plan.paths), { ...plan.claim, diskBytes, unixMs: Date.now() });
 
     marks.setMark('claim');
 
-    const ping = await waitForAgent(plan.paths.vsockSocket, {
+    const ping = await waitForAgent(createVsockDial(plan.paths), {
       deadlineMs: CLAIMED_AGENT_DEADLINE_MS,
       maxDelayMs: RESTORE_PING_DELAY_MS,
       isParked: false,

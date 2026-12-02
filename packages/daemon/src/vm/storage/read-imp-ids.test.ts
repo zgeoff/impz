@@ -2,7 +2,8 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildImpPaths, buildImpsDir } from './build-imp-paths';
+import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { buildImpsDir } from './build-imp-paths';
 import { readImpIds, readSocketImpId } from './read-imp-ids';
 
 function setupTest() {
@@ -39,8 +40,8 @@ test('it throws when the imps path is a file', () => {
 });
 
 test.each([
-  ['the API socket of an imp', buildImpPaths('/data', 'dev').apiSocket, 'dev'],
-  ['another file of its run directory', buildImpPaths('/data', 'dev').vsockSocket, null],
+  ['the API socket of an imp', buildTestVmPaths('/data', 'dev').apiSocket, 'dev'],
+  ['another file of its run directory', buildTestVmPaths('/data', 'dev').vsockSocket, null],
   ['a socket outside the data dir', '/elsewhere/imps/dev/run/api.sock', null],
 ])('#readSocketImpId reads %s', (_label, socket, expected) => {
   expect(readSocketImpId('/data', socket)).toBe(expected);

@@ -4,6 +4,7 @@ import type { Claim } from '../agent-client/send-agent-request';
 import type { TemplateBuildPlan } from '../backends/firecracker/create-template-vm';
 import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { GuestMemory, StartedVm } from '../backends/firecracker/vm-runner';
+import type { AgentDial } from '../imps-contract/agent-dial';
 import type { VmHandle, Vmm } from '../imps-contract/vm-handle';
 import type { SnapshotPaths } from '../storage/build-imp-paths';
 
@@ -19,7 +20,7 @@ interface VmmTraits {
 
 export type VmPhase = 'gone' | 'launched' | 'loaded' | 'running' | 'paused' | 'unresponsive';
 
-export type RunningVm = StartedVm;
+export type RunningVm = Omit<StartedVm, 'pid'>;
 
 export interface AdoptedVm {
   readonly handle: VmHandle;
@@ -32,17 +33,21 @@ export interface AdoptedVm {
   // whose row lets a guest run
   readonly resume: () => Promise<VmPhase>;
 
-  // the pid column of the imps table holds it until the column goes
-  readonly pid: number;
-
   // the imp's socket had other processes of its own, which the adoption tried to stop
   readonly hasStrays: boolean;
 
   // a stray of the imp's socket that the adoption could not stop is still running
   readonly hasLiveStrays: boolean;
 
-  // what a wake that impd did not finish reports once the guest answers
-  readonly finishWake: () => Promise<FinishedWake>;
+  // the VM is the one that a row an older impd wrote, with a pid and no VM ID, names
+  readonly isNamedByLegacyRow: boolean;
+
+  // places the VM in its imp's cgroup, for an imp whose row lets a guest run
+  readonly adoptCgroup: (placement: Pick<VmPlacement, 'cpu' | 'memoryMib'>) => void;
+
+  // finishes a wake that impd did not: admit runs first and must admit the VM's RAM, then a paused
+  // VM resumes, and the call waits for the guest agent
+  readonly wake: (admit: () => Promise<void>) => Promise<FinishedWake>;
 }
 
 interface FinishedWake {
@@ -137,6 +142,7 @@ export interface VmRuntime {
   readonly adoptVms: () => Promise<readonly AdoptedVm[]>;
   readonly probeVm: (handle: VmHandle) => Promise<boolean>;
   readonly probeAgent: (handle: VmHandle, deadlineMs?: number) => Promise<boolean>;
+  readonly dialAgent: (handle: VmHandle) => AgentDial;
   readonly readGuestUptimeMs: (handle: VmHandle) => Promise<number | null>;
   readonly growDisk: (handle: VmHandle, bytes: number) => Promise<void>;
   readonly hotplug: MemoryHotplug | null;

@@ -30,11 +30,11 @@ import type { MemoryController } from '../vm/memory/memory-controller';
 import { NO_MEMORY_LIMIT } from '../vm/memory/memory-limit';
 import { createPluggedSizes } from '../vm/memory/plugged-sizes';
 import { createVmRuntime } from '../vm/runtime/create-vm-runtime';
+import { readLegacyVmPids } from '../vm/runtime/read-legacy-vm-pids';
 import type { MemoryHotplug } from '../vm/runtime/vm-runtime';
 import { readHostIdentity, readVmIdentity } from '../vm/sleep/vm-identity';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import { buildImpPaths } from '../vm/storage/build-imp-paths';
-import { readImpIds, readSocketImpId } from '../vm/storage/read-imp-ids';
 import type { ImpdHost } from './create-impd-host';
 import type { ImpdStorage } from './create-impd-storage';
 import type { ImpBoundaries, ImpdDeps } from './impd-deps';
@@ -117,15 +117,15 @@ export function createImpdImps(
     cgroups,
     firecrackerBin: config.firecrackerBin,
     isJailed: config.jailerBin !== null,
+    dataDir: config.dataDir,
     findPaths: (impId) => deps.storage.resolveImpPaths(impId),
     findAddress: (slot) => deriveSlotAddress(slot, slotPlan),
-    listImpIds: () => readImpIds(config.dataDir),
-    readSocketImpId: (apiSocket) => readSocketImpId(config.dataDir, apiSocket),
     readImpRows: async () => {
       const rows = await listImps(deps.db);
 
       return new Map(rows.map((imp) => [imp.id, { name: imp.name, jailUid: imp.jailUid }]));
     },
+    readLegacyPids: () => readLegacyVmPids(deps.db),
   });
 
   const boundaries = resolveImpBoundaries(deps.imps ?? {});

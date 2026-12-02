@@ -3,7 +3,8 @@ import { runCommand } from '../../../platform/process/run-command';
 import { writeToDisk } from '../../../platform/process/write-file-durably';
 import { createOwnedFile } from '../../files/write-regular-file';
 import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
-import type { ImpPaths, SnapshotPaths } from '../../storage/build-imp-paths';
+import type { SnapshotPaths } from '../../storage/build-imp-paths';
+import type { ImpVmPaths } from '../../storage/vm-paths';
 import type { ImpCgroup } from './cpu-cgroups';
 import { setupSnapshotFile } from './create-jails';
 import type { CreateFirecrackerClient } from './firecracker-client';
@@ -16,12 +17,12 @@ export interface VmSleepDeps {
   readonly procRoot: string;
 
   // the VM is gone when this resolves true
-  readonly stopVmNow: (pid: number, paths: ImpPaths) => Promise<boolean>;
+  readonly stopVmNow: (pid: number, paths: ImpVmPaths) => Promise<boolean>;
 }
 
 export interface VmSleepPlan {
   readonly pid: number;
-  readonly paths: ImpPaths;
+  readonly paths: ImpVmPaths;
   readonly cgroup: ImpCgroup | null;
   readonly target: SnapshotPaths;
 }

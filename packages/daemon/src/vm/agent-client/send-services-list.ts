@@ -8,6 +8,7 @@ import {
   decodeMessageFrame,
 } from '@impz/agent-protocol';
 import type { LogCursor, ServiceDefSchema, ServicesList } from '@impz/agent-protocol';
+import type { AgentDial } from '../imps-contract/agent-dial';
 import { openAgentConnection } from './agent-connection';
 import type { AgentConnection } from './agent-connection';
 import { handleUnknownOp } from './build-agent-outdated-error';
@@ -23,11 +24,8 @@ import {
 const STOP_TIMEOUT_MS = 15_000;
 const LOGS_START_TIMEOUT_MS = 5000;
 
-export async function sendServicesList(
-  vsockPath: string,
-  timeoutMs?: number,
-): Promise<ServicesList> {
-  const response = await sendAgentRequest(vsockPath, { op: 'services.list' }, timeoutMs);
+export async function sendServicesList(dial: AgentDial, timeoutMs?: number): Promise<ServicesList> {
+  const response = await sendAgentRequest(dial, { op: 'services.list' }, timeoutMs);
 
   return decodeAgentMessage(ServicesListSchema, response);
 }
@@ -35,12 +33,12 @@ export async function sendServicesList(
 type ServiceDefInit = MessageInitShape<typeof ServiceDefSchema>;
 
 export async function sendServicesAdd(
-  vsockPath: string,
+  dial: AgentDial,
   def: ServiceDefInit,
   replace: boolean,
 ): Promise<void> {
   const response = await sendAgentRequest(
-    vsockPath,
+    dial,
     { op: 'services.add', def, ...(replace && { replace }) },
     STOP_TIMEOUT_MS,
   ).catch(handleUnknownOp('services'));
@@ -48,9 +46,9 @@ export async function sendServicesAdd(
   decodeAgentMessage(OKSchema, response);
 }
 
-export async function sendServicesRemove(vsockPath: string, service: string): Promise<void> {
+export async function sendServicesRemove(dial: AgentDial, service: string): Promise<void> {
   const response = await sendAgentRequest(
-    vsockPath,
+    dial,
     { op: 'services.remove', service },
     STOP_TIMEOUT_MS,
   ).catch(handleUnknownOp('services'));
@@ -58,9 +56,9 @@ export async function sendServicesRemove(vsockPath: string, service: string): Pr
   decodeAgentMessage(OKSchema, response);
 }
 
-export async function sendServicesRestart(vsockPath: string, service: string): Promise<void> {
+export async function sendServicesRestart(dial: AgentDial, service: string): Promise<void> {
   const response = await sendAgentRequest(
-    vsockPath,
+    dial,
     { op: 'services.restart', service },
     STOP_TIMEOUT_MS,
   ).catch(handleUnknownOp('services'));
@@ -85,11 +83,11 @@ export interface ServiceLogStream {
 }
 
 export async function openServiceLogStream(
-  vsockPath: string,
+  dial: AgentDial,
   request: Readonly<ServiceLogRequest>,
   startTimeoutMs = LOGS_START_TIMEOUT_MS,
 ): Promise<ServiceLogStream> {
-  const connection = await openAgentConnection(vsockPath);
+  const connection = await openAgentConnection(dial);
 
   try {
     sendRequestFrame(connection, {
@@ -102,7 +100,6 @@ export async function openServiceLogStream(
 
     const first = await readFrameWithin(connection, {
       call: 'services.logs start',
-      vsockPath,
       timeoutMs: startTimeoutMs,
     });
 

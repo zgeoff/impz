@@ -8,7 +8,8 @@ import { waitForAgent } from '../../agent-client/wait-for-agent';
 import { buildVmId } from '../../imps-contract/vm-handle';
 import type { VmHandle } from '../../imps-contract/vm-handle';
 import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
-import type { ImpPaths, SnapshotPaths } from '../../storage/build-imp-paths';
+import type { SnapshotPaths } from '../../storage/build-imp-paths';
+import type { ImpVmPaths } from '../../storage/vm-paths';
 import { adoptGroup } from './adopt-group';
 import { buildBootArgs } from './build-boot-args';
 import type { VmPlan } from './build-boot-args';
@@ -23,6 +24,7 @@ import { createTemplateVm, loadTemplateVm } from './create-template-vm';
 import type { TemplateBuildPlan, TemplateRestorePlan } from './create-template-vm';
 import { createUffdWatch } from './create-uffd-watch';
 import { createVmStopper } from './create-vm-stopper';
+import { createVsockDial } from './create-vsock-dial';
 import { createFirecrackerClient } from './firecracker-client';
 import type {
   CreateFirecrackerClient,
@@ -91,7 +93,7 @@ export interface StartedVm {
 
 interface WakePlan {
   readonly firecrackerBin: string;
-  readonly paths: ImpPaths;
+  readonly paths: ImpVmPaths;
   readonly cgroup: ImpCgroup | null;
   readonly jail: JailUser | null;
   readonly readOnlyFiles: readonly string[];
@@ -112,7 +114,7 @@ export interface VmRunner {
   readonly startVm: (plan: VmPlan) => Promise<StartedVm>;
   readonly sleepVm: (
     pid: number,
-    paths: ImpPaths,
+    paths: ImpVmPaths,
     cgroup: ImpCgroup | null,
     target: SnapshotPaths,
   ) => Promise<Readonly<Record<string, number>>>;
@@ -123,35 +125,35 @@ export interface VmRunner {
   // isStray leaves the page handler alone: it serves the VM that the record names
   readonly stopVm: (
     pid: number,
-    paths: ImpPaths,
+    paths: ImpVmPaths,
     graceful: boolean,
     isStray?: boolean,
   ) => Promise<void>;
-  readonly releaseVm: (paths: ImpPaths) => Promise<void>;
-  readonly removeJail: (paths: ImpPaths) => Promise<void>;
+  readonly releaseVm: (paths: ImpVmPaths) => Promise<void>;
+  readonly removeJail: (paths: ImpVmPaths) => Promise<void>;
   readonly removeOrphanJails: (impIds: ReadonlySet<string>) => Promise<string[]>;
-  readonly probeVmAlive: (pid: number, paths: ImpPaths) => boolean;
+  readonly probeVmAlive: (pid: number, paths: ImpVmPaths) => boolean;
   readonly readVmStartTicks: (pid: number) => number | null;
-  readonly probeAgentReady: (paths: ImpPaths, deadlineMs?: number) => Promise<boolean>;
-  readonly readGuestUptimeMs: (paths: ImpPaths) => Promise<number | null>;
-  readonly growDrive: (paths: ImpPaths, diskBytes: number) => Promise<void>;
-  readonly readVmState: (paths: ImpPaths) => Promise<InstanceState | null>;
-  readonly resumeVm: (pid: number, paths: ImpPaths) => Promise<void>;
-  readonly readPid: (paths: ImpPaths) => number | null;
+  readonly probeAgentReady: (paths: ImpVmPaths, deadlineMs?: number) => Promise<boolean>;
+  readonly readGuestUptimeMs: (paths: ImpVmPaths) => Promise<number | null>;
+  readonly growDrive: (paths: ImpVmPaths, diskBytes: number) => Promise<void>;
+  readonly readVmState: (paths: ImpVmPaths) => Promise<InstanceState | null>;
+  readonly resumeVm: (pid: number, paths: ImpVmPaths) => Promise<void>;
+  readonly readPid: (paths: ImpVmPaths) => number | null;
   readonly listVms: () => readonly FoundVm[];
   readonly readVmOwner: (pid: number) => VmOwner;
-  readonly finishWake: (paths: ImpPaths) => Promise<FinishedWake>;
+  readonly finishWake: (paths: ImpVmPaths) => Promise<FinishedWake>;
   readonly createTemplateVm: (plan: TemplateBuildPlan) => Promise<void>;
   readonly loadTemplateVm: (plan: TemplateRestorePlan) => Promise<StartedVm>;
-  readonly readGuestMemory: (paths: ImpPaths) => Promise<GuestMemory>;
-  readonly requestPluggedMib: (paths: ImpPaths, mib: number) => Promise<void>;
+  readonly readGuestMemory: (paths: ImpVmPaths) => Promise<GuestMemory>;
+  readonly requestPluggedMib: (paths: ImpVmPaths, mib: number) => Promise<void>;
 
   // the handle of a VM that an older impd started, which gets a group record when it has none; null
   // when no process of the imp's own serves the socket
-  readonly adoptVm: (paths: ImpPaths, pid: number, jailUid: number | null) => VmHandle | null;
+  readonly adoptVm: (paths: ImpVmPaths, pid: number, jailUid: number | null) => VmHandle | null;
 
   // a VM that impd did not start in this run, such as one it adopts
-  readonly watchUffdHandler: (pid: number, paths: ImpPaths) => void;
+  readonly watchUffdHandler: (pid: number, paths: ImpVmPaths) => void;
 }
 
 export interface VmRunnerOptions {
@@ -196,7 +198,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
   // on the imp's socket is no VM of the record, and its stop leaves the mounts of the VM that the
   // record names. A stop that the runtime asks for keeps the record for the runtime to remove.
   const removeVmMounts = async (
-    paths: ImpPaths,
+    paths: ImpVmPaths,
     stoppedPid?: number,
     isRecordKept = false,
   ): Promise<void> => {
@@ -222,7 +224,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
 
   const setupVmCommand = async (
     bin: string,
-    paths: ImpPaths,
+    paths: ImpVmPaths,
     jail: JailUser | null,
     readOnlyFiles: readonly string[],
   ): Promise<readonly string[]> => {
@@ -237,7 +239,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
 
   const startVmProcess = async (
     command: () => Promise<readonly string[]>,
-    paths: ImpPaths,
+    paths: ImpVmPaths,
     cgroup: ImpCgroup | null,
     group: GroupLaunch,
   ): Promise<number> => {
@@ -327,7 +329,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
 
         setMark('instanceStart');
 
-        const ping = await waitForAgent(plan.paths.vsockSocket, {
+        const ping = await waitForAgent(createVsockDial(plan.paths), {
           deadlineMs: VM_DEADLINES.agentMs,
         });
 
@@ -432,7 +434,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
         setMark('load');
 
         // a ping sent while the guest resumes can hang: retry it soon
-        const ping = await waitForAgent(plan.paths.vsockSocket, {
+        const ping = await waitForAgent(createVsockDial(plan.paths), {
           deadlineMs: WAKE_AGENT_DEADLINE_MS,
           attemptMs: 200,
           clock,
@@ -440,7 +442,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
 
         setMark('agent');
 
-        await sendResumed(plan.paths.vsockSocket, Date.now());
+        await sendResumed(createVsockDial(plan.paths), Date.now());
 
         const firecrackerVersion = await api.readVersion();
 
@@ -511,7 +513,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     removeOrphanJails: jails.removeOrphans,
     growDrive: async (paths, diskBytes) => {
       await createClient(paths.apiSocket).patchDrive(VM_DEVICES.drives.rootfs, paths.disk);
-      await sendGrow(paths.vsockSocket, diskBytes);
+      await sendGrow(createVsockDial(paths), diskBytes);
     },
     readGuestMemory: async (paths) => {
       const api = createClient(paths.apiSocket, GUEST_MEMORY_TIMEOUTS);
@@ -527,7 +529,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     readVmStartTicks: (pid) => readStartTicks(pid, procRoot),
     probeAgentReady: async (paths, deadlineMs = 2000) => {
       try {
-        await waitForAgent(paths.vsockSocket, { deadlineMs });
+        await waitForAgent(createVsockDial(paths), { deadlineMs });
 
         return true;
       } catch {
@@ -536,7 +538,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     },
     readGuestUptimeMs: async (paths) => {
       try {
-        const answer = await sendUptimePing(paths.vsockSocket, UPTIME_PING_TIMEOUT_MS);
+        const answer = await sendUptimePing(createVsockDial(paths), UPTIME_PING_TIMEOUT_MS);
 
         return answer.uptimeMs ?? null;
       } catch {
@@ -568,13 +570,13 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     listVms: () => listFirecrackers(procRoot),
     readVmOwner: (pid) => readVmOwner(pid, procRoot),
     finishWake: async (paths) => {
-      const ping = await waitForAgent(paths.vsockSocket, {
+      const ping = await waitForAgent(createVsockDial(paths), {
         deadlineMs: WAKE_AGENT_DEADLINE_MS,
         attemptMs: 200,
         clock,
       });
 
-      await sendResumed(paths.vsockSocket, Date.now());
+      await sendResumed(createVsockDial(paths), Date.now());
 
       const firecrackerVersion = await createClient(paths.apiSocket).readVersion();
 

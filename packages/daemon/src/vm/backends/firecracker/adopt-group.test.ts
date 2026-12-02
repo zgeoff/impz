@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildImpPaths } from '../../storage/build-imp-paths';
+import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { adoptGroup } from './adopt-group';
 import { createGroupIndex } from './create-group-index';
 import { readGroupRecord } from './group-record';
@@ -14,7 +14,7 @@ function setupTest() {
     rmSync(directory, { recursive: true, force: true });
   });
 
-  const paths = buildImpPaths(directory, 'imp1');
+  const paths = buildTestVmPaths(directory, 'imp1');
   const procRoot = join(directory, 'proc');
 
   mkdirSync(paths.runDir, { recursive: true });

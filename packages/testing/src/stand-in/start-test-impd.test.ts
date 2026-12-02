@@ -6,6 +6,7 @@ import { basename, join } from 'node:path';
 import { createImpClient } from '@impz/client';
 import { IMPD_STARTUP_STEPS } from '@impz/daemon/host/impd/impd-startup-steps';
 import { listImps } from '@impz/daemon/host/platform/db/list-imps';
+import { getStubPid } from '@impz/daemon/test-utils/imps/get-stub-pid';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { formatRunPrefix } from './platform/format-run-prefix';
@@ -37,10 +38,10 @@ test('it boots imps on the stub VMM', async () => {
 
   const [imp] = await listImps(ctx.db);
 
-  invariant(typeof imp?.pid === 'number');
+  invariant(typeof imp?.vmId === 'string');
 
   expect(imp.state).toBe('running');
-  expect(ctx.fake.alive.has(imp.pid)).toBeTrue();
+  expect(ctx.fake.alive.has(getStubPid(ctx.fake, imp))).toBeTrue();
 });
 
 test('it serves the API to its root client', async () => {
@@ -141,7 +142,7 @@ test('it re-adopts a running VM in the impd that restartImpd starts', async () =
 
   invariant(before);
 
-  expect(after).toMatchObject({ state: 'running', pid: before.pid });
+  expect(after).toMatchObject({ state: 'running', vmId: before.vmId });
 });
 
 test('it serves the impd that restartImpd starts on the port of the one it replaced', async () => {
