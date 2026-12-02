@@ -82,9 +82,12 @@ async function setupTest() {
 
     await runChaosFault('impd', [name], new Map([[name, started.id]]), () => 0);
 
-    // Nothing stops the Firecracker while impd is dead, so this read is what ran at the kill. The
-    // poll above can be a moment stale, as a Firecracker may exit before the kill lands.
+    // A Firecracker that the poll saw and that still runs after the kill ran at the kill. One that
+    // exited before the kill drops out, and a process that a restarted impd launched has a pid the
+    // poll never saw.
     const killed = await listContainerVms();
+
+    const liveAtKill = (killed.get(started.id) ?? []).filter((pid) => started.pids.includes(pid));
 
     await waitForImpd();
 
@@ -111,7 +114,7 @@ async function setupTest() {
     }
 
     return {
-      pids: killed.get(started.id) ?? [],
+      pids: liveAtKill,
       states,
       vmsAfter: vms.get(started.id) ?? [],
       settledState: settled.find((row) => row.name === name)?.state,
