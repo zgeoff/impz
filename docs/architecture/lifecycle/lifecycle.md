@@ -25,7 +25,7 @@ calls a step:
 
 | Operation | Steps, in order                                                                 |
 | --------- | ------------------------------------------------------------------------------- |
-| `bootVm`  | `launch`, `configureBoot`, `resume` (which starts it), `waitForGuest`           |
+| `bootVm`  | `launch`, `configureBoot`, `resume` (starts the VM), `waitForGuest`             |
 | `wakeVm`  | `launch`, `loadMemory`, `resume`, `waitForGuest`                                |
 | `sleepVm` | `checkMemory`, `copyMemoryBase`, `pause`, `writeMemory`, `stop`, `commitMemory` |
 
@@ -45,8 +45,9 @@ A step that fails ends the operation, and what the runtime does next depends on 
   and only then does `commitMemory` put the snapshot in place of the old one and remove the VM's
   sockets, so a VM that survives its stop keeps both.
 
-An import zone in `.oxlintrc.json` fails an import of `VmSteps` from outside `vm/runtime`. A boot
-template restore still runs its own sequence in the backend.
+An import zone in `.oxlintrc.json` fails an import of `VmSteps` from outside `vm/runtime`. The one
+exception to the step table is a boot template restore, which still runs its own sequence in the
+backend.
 
 Code outside `vm/` reaches the guest agent through `VmRuntime.dialAgent`, which takes a handle and
 returns an `AgentDial` that opens a connection to a guest port. The Firecracker backend does the
