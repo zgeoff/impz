@@ -39,8 +39,9 @@ so applying an event a second time must do a reader no harm.
 
 The first migration gives each database a random log ID. A reader keeps the log ID beside its
 sequence number, and drops the sequence number when the log ID it reads differs. The program gives
-the log a new ID after a restore, and after another program's write to the tables its events
-describe, so that its readers start again from the program's own rows.
+the log a new ID after a restore, and after a write that no event describes to the tables its events
+describe, such as another program's write or a migration, so that its readers start again from the
+program's own rows.
 
 A program copies its database file for a backup, such as impd's database copy, and an operator may
 later restore that copy in place of the file. A plain copy keeps the log ID of the original, so the
@@ -164,18 +165,19 @@ operations that ended before the retention cutoff, in the same transaction as it
 
 A step may give a `start` function that returns a write on the program's own rows. The runner calls
 `start` just before the step first runs, and commits the write in the same transaction that moves
-the step from `queued` to `running`, which also commits the previous step's success or the
-operation's start. The write commits at most once, but `start` itself runs again when the program
-stops after `start` returns and before that transaction commits, so make `start` safe to call twice.
-Use it for a change that must stand or fall with the step's start, such as giving up the memory a
-step is about to replace: a crash never leaves the write without the `running` row, or the `running`
-row without the write. When `start` throws, the runner commits no start: the previous step's success
-or the operation's start commits alone, the step stays `queued`, and the operation fails with that
-error. When the write throws, the transaction rolls back, and the runner does the same. A database
-error on that transaction, such as a busy database, does not fail the step: the run stops, the step
-stays `queued`, and the next run calls `start` again. When the operation is cancelled while `start`
-is pending, the runner commits nothing and ends the operation cancelled with the step `queued`. A
-step already `running` at a restart never runs `start` again, because its write is committed.
+the step from `queued` to `running`. That transaction also commits the previous step's success or
+the operation's start, except in the cases above where the success commits alone. The write commits
+at most once, but `start` itself runs again when the program stops after `start` returns and before
+that transaction commits, so make `start` safe to call twice. Use it for a change that must stand or
+fall with the step's start, such as giving up the memory a step is about to replace: a crash never
+leaves the write without the `running` row, or the `running` row without the write. When `start`
+throws, the runner commits no start: the previous step's success or the operation's start commits
+alone, the step stays `queued`, and the operation fails with that error. When the write throws, the
+transaction rolls back, and the runner does the same. A database error on that transaction, such as
+a busy database, does not fail the step: the run stops, the step stays `queued`, and the next run
+calls `start` again. When the operation is cancelled while `start` is pending, the runner commits no
+start, and ends the operation cancelled with the step `queued`. A step already `running` at a
+restart never runs `start` again, because its write is committed.
 
 After a restart, a program finds the operations still open with `readOpenOperations`. It returns
 every operation that is queued or running, an operation that is undoing included, with its kind,
@@ -257,7 +259,7 @@ The program adds the package's migrations to its own migrator. The migration nam
 | -------------------------- | ----------------------------------------------------------------------- |
 | `events`                   | one row per event, with its sequence number                             |
 | `event_log`                | one row: the log ID and the prune mark                                  |
-| `event_log_outside_writes` | one row, or none: the mark of another program's write                   |
+| `event_log_outside_writes` | one row, or none: the mark of a write that no event describes           |
 | `operations`               | one row per operation: its state, its params, its retry key and its end |
 | `operation_steps`          | one row per step: its state, its undo record and when it was undone     |
 | `reconcilers`              | one row per reconciler: its last saved outcome and summary              |
