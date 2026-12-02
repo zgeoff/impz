@@ -1,6 +1,6 @@
 import type { Fallback } from '@impz/api';
 import { match } from 'ts-pattern';
-import type { Explanation } from './explain-imp';
+import type { Explanation } from './build-explanation';
 
 const LABEL_WIDTH = 12;
 

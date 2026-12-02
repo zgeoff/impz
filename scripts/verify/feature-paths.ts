@@ -75,7 +75,7 @@ export const featurePaths = {
 
     // `impz explain` after the wake, and the daemon code that records the boots it reads
     'packages/cli/src/commands/{explain-command,read-last-boot}.ts',
-    'packages/cli/src/output/{explain-imp,format-explain,pick-last-boot}.ts',
+    'packages/cli/src/output/{build-explanation,format-explain,pick-last-boot}.ts',
     'packages/daemon/src/imps/imps/{boot-status,imp-vm-ops,make-wake-imp-vm}.ts',
     'packages/daemon/src/platform/events/read-event-page.ts',
   ],

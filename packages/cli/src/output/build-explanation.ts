@@ -11,7 +11,7 @@ export interface Explanation {
   readonly nextBootReason?: string;
 }
 
-export function explainImp(imp: Imp, lastBoot: LastBoot): Explanation {
+export function buildExplanation(imp: Imp, lastBoot: LastBoot): Explanation {
   const { fallback, ...boot } = lastBoot;
 
   return {

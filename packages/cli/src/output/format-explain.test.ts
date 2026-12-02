@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { Fallback } from '@impz/api';
-import type { Explanation } from './explain-imp';
+import type { Explanation } from './build-explanation';
 import { formatExplain } from './format-explain';
 
 test('#formatExplain says a restored imp restored from memory', () => {
@@ -38,9 +38,11 @@ test('#formatExplain says a cold boot with a reason, and why', () => {
     lastBoot: { cause: 'cold', reason: 'no snapshot it can load' },
   };
 
-  expect(formatExplain(explanation).split('\n')).toContain(
+  expect(formatExplain(explanation).split('\n')).toStrictEqual([
+    'name        web',
+    'state       running',
     'last boot   cold boot: no snapshot it can load',
-  );
+  ]);
 });
 
 test('#formatExplain says when the event log holds no boot of the imp', () => {
@@ -50,7 +52,11 @@ test('#formatExplain says when the event log holds no boot of the imp', () => {
     lastBoot: { cause: 'unknown' },
   };
 
-  expect(formatExplain(explanation).split('\n')).toContain("last boot   not in impd's event log");
+  expect(formatExplain(explanation).split('\n')).toStrictEqual([
+    'name        web',
+    'state       sleeping',
+    "last boot   not in impd's event log",
+  ]);
 });
 
 test('#formatExplain keeps the last boot of a sleeping imp beside its next boot', () => {
@@ -76,9 +82,11 @@ test('#formatExplain keeps a reason with a newline on one line', () => {
     lastBoot: { cause: 'cold', reason: 'first\nsecond' },
   };
 
-  expect(formatExplain(explanation).split('\n')).toContain(
+  expect(formatExplain(explanation).split('\n')).toStrictEqual([
+    'name        web',
+    'state       running',
     String.raw`last boot   cold boot: first\x0asecond`,
-  );
+  ]);
 });
 
 test('#formatExplain keeps a fallback detail with a newline on one line', () => {
@@ -93,7 +101,10 @@ test('#formatExplain keeps a fallback detail with a newline on one line', () => 
     },
   };
 
-  expect(formatExplain(explanation).split('\n').slice(3)).toStrictEqual([
+  expect(formatExplain(explanation).split('\n')).toStrictEqual([
+    'name        web',
+    'state       running',
+    'last boot   cold boot',
     'fallback    no-room',
     String.raw`detail      needs\x0a512 MiB`,
     'at          2026-01-02T03:04:05.000Z',
@@ -113,11 +124,10 @@ test('#formatExplain keeps a fallback detail with a Unicode line separator on on
     },
   };
 
-  expect(
-    formatExplain(explanation)
-      .split(/\r\n|[\n\r\u2028\u2029\u0085]/u)
-      .slice(3),
-  ).toStrictEqual([
+  expect(formatExplain(explanation).split(/\r\n|[\n\r\u2028\u2029\u0085]/u)).toStrictEqual([
+    'name        web',
+    'state       running',
+    'last boot   cold boot',
     'fallback    no-room',
     String.raw`detail      first\u2028second\u2029third`,
     'at          2026-01-02T03:04:05.000Z',
@@ -137,7 +147,10 @@ test('#formatExplain prints a fallback time past the Date range as the number se
     },
   };
 
-  expect(formatExplain(explanation).split('\n').slice(3)).toStrictEqual([
+  expect(formatExplain(explanation).split('\n')).toStrictEqual([
+    'name        web',
+    'state       running',
+    'last boot   cold boot',
     'fallback    none',
     'at          8640000000000001',
     'memory kept no',
@@ -226,5 +239,10 @@ test.each<[string, Fallback, string[]]>([
     fallback,
   };
 
-  expect(formatExplain(explanation).split('\n').slice(3)).toStrictEqual(rows);
+  expect(formatExplain(explanation).split('\n')).toStrictEqual([
+    'name        web',
+    'state       running',
+    'last boot   cold boot: memory unusable',
+    ...rows,
+  ]);
 });

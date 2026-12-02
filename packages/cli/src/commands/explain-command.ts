@@ -1,7 +1,7 @@
 import { jsonArg, nameArg } from '../args/name-arg';
 import { defineCommand } from '../cli/define-command';
 import { runAction } from '../cli/run-action';
-import { explainImp } from '../output/explain-imp';
+import { buildExplanation } from '../output/build-explanation';
 import { formatExplain } from '../output/format-explain';
 import { formatOutput } from '../output/format-output';
 import { readLastBoot } from './read-last-boot';
@@ -15,7 +15,7 @@ export const explainCommand = defineCommand({
       const imp = await client.imps.get({ name: ctx.values.name });
       const lastBoot = await readLastBoot(client, imp.name);
 
-      const explanation = explainImp(imp, lastBoot);
+      const explanation = buildExplanation(imp, lastBoot);
 
       ctx.extensions.impz.io.print(
         formatOutput(explanation, ctx.values.json, () => formatExplain(explanation)),

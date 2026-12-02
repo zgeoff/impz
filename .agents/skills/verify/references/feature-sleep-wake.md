@@ -5,12 +5,13 @@ Run this journey on the `local-kvm` target. Before it, run `bun verify use --tar
 The journey checks that a sleeping imp wakes when you run a command in it, and keeps the file
 written before the sleep.
 
-The journey types `impz explain` into `shell`, the terminal program the registry declares: a bash
+After the wake, type `impz explain` into `shell`, the terminal program the registry declares: a bash
 shell whose `impz` is this checkout's CLI, signed in to the run's impd.
 
-The journey's imp is `wv-sleep`. When a step fails, run `bun verify terminal stop` and then the last
-step, `destroy-imp`, so the next run starts with no `wv-sleep`. `destroy-imp` exits 0 when the imp
-is already gone, so you may also run it before `create-imp` to clear a leftover.
+The journey's imp is `wv-sleep`. When a step fails, run the last step, `destroy-imp`, so the next
+run starts with no `wv-sleep`. When the step failed after `terminal start`, run
+`bun verify terminal stop` first. `destroy-imp` exits 0 when the imp is already gone, so you may
+also run it before `create-imp` to clear a leftover.
 
 ## Journey
 
