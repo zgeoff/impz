@@ -23,14 +23,14 @@ is the only thing a crash has to get right.
    files.
 4. It waits for one of the host's sleep slots. A snapshot pushes the whole memory file through the
    host's page cache, and a few at a time keep a burst of sleeps from flooding it.
-5. It pauses the VM and has Firecracker write a snapshot into new files: a full snapshot for a VM
+5. It pauses the VM, then has Firecracker write a snapshot into new files: a full snapshot for a VM
    that booted, and a diff snapshot for a woken one ([woken VMs](#the-sleep-of-a-woken-vm)). A
    failure here deletes the new files and resumes the VM, and the imp stays awake.
-6. It kills Firecracker. The VM is paused and its state is on disk, so nothing needs a clean
-   shutdown.
-7. It renames the new files over the old ones, digs holes in the memory file where the guest's pages
-   are zero, flushes the files and their directory, and writes `meta.json`, flushed and renamed into
-   place. Last, it sets the imp's row to `sleeping`, a separate write that a crash can still miss
+6. It renames the new files over the old ones, digs holes in the memory file where the guest's pages
+   are zero, and flushes the files and their directory.
+7. It kills Firecracker. The VM is paused and its state is on disk, so nothing needs a clean
+   shutdown. Last, impd writes `meta.json`, flushed and renamed into place, and sets the imp's row
+   to `sleeping`, a separate write that a crash can still miss
    ([recovery](./lifecycle.md#recovery-after-a-restart)).
 
 impd never writes into a memory file a VM has mapped. A woken VM maps its memory file privately and
@@ -47,13 +47,13 @@ read per page, so its sleep takes as long as the whole memory takes to read. The
 snapshot with KVM's dirty page log on, and KVM spends guest CPU time recording each page the guest
 writes.
 
-Before the pause, impd copies the old memory file into the new one, with holes kept as holes and
+After the pause, impd copies the old memory file into the new one, with holes kept as holes and
 blocks shared where the filesystem clones them. The VM never writes into the file it maps, so the
-copy is whole while the guest runs. Firecracker then writes the dirty pages over the copy, and the
-new file holds the full memory, as a full snapshot would. A VM that tracks no dirty pages, such as
-one that booted cold or restored a template, takes a full snapshot. A guest on huge pages tracks no
-dirty pages and takes a diff all the same ([huge pages](./huge-pages.md#sleep)). A copy that fails
-also leads to a full snapshot, which writes every page over what the copy left.
+copy is whole. Firecracker then writes the dirty pages over the copy, and the new file holds the
+full memory, as a full snapshot would. A VM that tracks no dirty pages, such as one that booted cold
+or restored a template, takes a full snapshot. A guest on huge pages tracks no dirty pages and takes
+a diff all the same ([huge pages](./huge-pages.md#sleep)). A copy that fails also leads to a full
+snapshot, which writes every page over what the copy left.
 
 A diff snapshot that fails can fail after Firecracker cleared its dirty page log, and a later diff
 would then miss the pages that log held. So when any snapshot fails, impd removes the memory file
