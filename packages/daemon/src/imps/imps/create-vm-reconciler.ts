@@ -21,8 +21,9 @@ import type { ImpVmOps } from './imp-vm-ops';
 export interface VmReconciler {
   readonly reconcileImp: (imp: LockedImp, adopted: AdoptedVm | undefined) => Promise<LockedImp>;
 
+  // stops every group whose VM ID is not in held
   readonly killUnknownVms: (
-    ids: ReadonlySet<string>,
+    held: ReadonlySet<string>,
     adopted: readonly AdoptedVm[],
   ) => Promise<void>;
 }
@@ -242,9 +243,9 @@ export function createVmReconciler(
       return imp;
     },
 
-    killUnknownVms: async (ids, adopted) => {
+    killUnknownVms: async (held, adopted) => {
       for (const vm of adopted) {
-        if (!ids.has(vm.impId)) {
+        if (!held.has(vm.handle.vmId)) {
           await stopOrphan(vm.impId, vm);
         }
       }

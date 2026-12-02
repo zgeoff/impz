@@ -1,4 +1,7 @@
 import { readFileSync } from 'node:fs';
+import { readOperation } from '@impz/durable';
+import type { OperationRunner } from '@impz/durable';
+import invariant from 'tiny-invariant';
 import type { Config } from '../config';
 import { deriveSlotAddress } from '../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
@@ -17,6 +20,7 @@ import { createKernelOopsWatch } from '../imps/imps/kernel-oops-watch';
 import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
 import { countImpsByState, listImps } from '../platform/db/list-imps';
+import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { runCommand } from '../platform/process/run-command';
 import { startImpTelemetry } from '../platform/telemetry/start-imp-telemetry';
@@ -39,6 +43,7 @@ import { buildImpPaths } from '../vm/storage/build-imp-paths';
 import type { ImpdHost } from './create-impd-host';
 import type { ImpdStorage } from './create-impd-storage';
 import type { ImpBoundaries, ImpdDeps } from './impd-deps';
+import { createImpdOperations } from './register-reconcilers';
 
 export interface GovernedParts {
   readonly storage: ImpdStorage;
@@ -57,6 +62,9 @@ const NO_HOTPLUG: MemoryHotplug = {
 
 export interface GovernedImps {
   readonly imps: Imps;
+
+  // the runner of the operations that the VM runtime defines
+  readonly operations: OperationRunner<ImpTransaction>;
   readonly governor: RamGovernor;
   readonly memory: MemoryController;
   readonly identity: HostIdentity;
@@ -112,7 +120,20 @@ export function createImpdImps(
     prefix6: parts.ipv6?.prefix ?? null,
   };
 
+  const now = deps.now ?? Date.now;
+  const operationsHolder: { runner: OperationRunner<ImpTransaction> | null } = { runner: null };
+
   const vms = createVmRuntime({
+    operations: {
+      createRunner: (definitions) => {
+        const created = createImpdOperations({ db: deps.db, now, definitions });
+
+        operationsHolder.runner = created;
+
+        return created;
+      },
+      readOperation: (id) => readOperation(deps.db, id),
+    },
     runner,
     backend: createFirecrackerBackend(identity),
     groups,
@@ -265,7 +286,11 @@ export function createImpdImps(
     },
   });
 
-  return { imps, governor, memory, identity };
+  const operations = operationsHolder.runner;
+
+  invariant(operations !== null, 'the VM runtime builds the operation runner');
+
+  return { imps, operations, governor, memory, identity };
 }
 
 function resolveImpBoundaries(boundaries: Readonly<ImpBoundaries>) {

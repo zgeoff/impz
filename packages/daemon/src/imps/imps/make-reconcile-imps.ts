@@ -6,6 +6,7 @@ import { updateImpState } from '../../platform/db/update-imp-state';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { sendPing } from '../../vm/agent-client/send-agent-request';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
+import { readHeldVmIds } from '../../vm/runtime/read-held-vm-ids';
 import { removeLegacyVmPids } from '../../vm/runtime/remove-legacy-vm-pids';
 import { checkAdoptedMergeFlag } from './check-merge-flag';
 import { createVmReconciler } from './create-vm-reconciler';
@@ -177,7 +178,17 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
       ),
     );
 
-    await reconciler.killUnknownVms(impIds, adopted);
+    // The rows hold the VM IDs that the pass above wrote, and the open operations hold the VMs they
+    // launched, undo included. No template build, template restore or adopted wake is live yet.
+    const rows = await listImps(context.db);
+    const heldByOperations = await readHeldVmIds(context.db);
+
+    const held = new Set([
+      ...rows.flatMap((row) => (row.vmId === null ? [] : [row.vmId])),
+      ...heldByOperations,
+    ]);
+
+    await reconciler.killUnknownVms(held, adopted);
 
     // every row an older impd wrote now holds a VM ID or no VM, so a later start needs no pid
     await removeLegacyVmPids(context.db);

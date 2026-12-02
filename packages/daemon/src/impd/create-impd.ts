@@ -45,7 +45,7 @@ import { createWriteWork } from './create-write-work';
 import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
 import type { ImpdStartupStep, RunImpdStartupStep } from './impd-startup-steps';
 import { loadImpdAccess } from './load-impd-access';
-import { createImpdOperations, registerReconcilers } from './register-reconcilers';
+import { registerReconcilers } from './register-reconcilers';
 import { startImpdListeners } from './start-impd-listeners';
 import { startImpdTickers } from './start-impd-tickers';
 import { stopImpd } from './stop-impd';
@@ -221,7 +221,7 @@ async function startImpdParts(
 
   plan.dbWrites = dbWrites;
 
-  const operations = createImpdOperations({ db, now });
+  const operations = governed.operations;
 
   // an operation a restart cut resumes first, so the reconcile reads the imps it left
   await runStep('reconcile', async () => {

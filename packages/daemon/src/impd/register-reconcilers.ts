@@ -1,5 +1,10 @@
 import { createOperationRunner, createReconcilerRunner } from '@impz/durable';
-import type { OperationRunner, ReconcilerRunner } from '@impz/durable';
+import type {
+  JsonValue,
+  OperationDefinition,
+  OperationRunner,
+  ReconcilerRunner,
+} from '@impz/durable';
 import { createEventLogPruner } from '../platform/db/create-event-log-pruner';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
@@ -11,16 +16,20 @@ interface OperationDeps {
   readonly now: () => number;
 }
 
+interface OperationRunnerDeps extends OperationDeps {
+  readonly definitions: readonly OperationDefinition<JsonValue, ImpTransaction>[];
+}
+
 interface ReconcilerDeps extends OperationDeps {
   readonly operations: OperationRunner<ImpTransaction>;
   readonly startTimer: StartTimer;
 }
 
 // the one operation runner impd shares: startup recovery and the reconcilers both use it
-export function createImpdOperations(deps: OperationDeps): OperationRunner<ImpTransaction> {
+export function createImpdOperations(deps: OperationRunnerDeps): OperationRunner<ImpTransaction> {
   return createOperationRunner({
     withTransaction: (run) => deps.db.transaction().execute(run),
-    definitions: [],
+    definitions: deps.definitions,
     changes: deps.db.log.changes,
     now: deps.now,
     log: getImpdLogger('events'),
