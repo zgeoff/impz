@@ -96,6 +96,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
           detail: { trigger: reason },
           state: 'stopped',
           vmId: null,
+          nextBootCause: 'wake_fallback',
         });
       }
 

@@ -228,6 +228,16 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
         resolve: async (ctx) => {
           const handle = buildFirecrackerHandle(ctx.params.vmId);
 
+          // The launch ends by writing the stage of the group, after the page handler started. A
+          // group without one was cut before that, and a load through it would find no handler.
+          const group = deps.findGroup(handle);
+
+          if (group !== null && group.record.stage === undefined) {
+            await stopGroup(handle, null);
+
+            return 'rerun' as const;
+          }
+
           const phase = await deps.steps.inspect(handle);
 
           return match(phase)
@@ -259,8 +269,9 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
             const params = ctx.params;
             const handle = buildFirecrackerHandle(params.vmId);
 
-            // a rerun may find the VM gone, which a launch under the same ID replaces
-            if (ctx.undoRecord !== null && (await deps.steps.inspect(handle)) === 'gone') {
+            // A rerun may find the VM gone, which a launch under the same ID replaces. A kill before
+            // this step wrote its record leaves no sign of a rerun, so the VM decides.
+            if ((await deps.steps.inspect(handle)) === 'gone') {
               await launchVm(ctx.operationId, params);
             }
 

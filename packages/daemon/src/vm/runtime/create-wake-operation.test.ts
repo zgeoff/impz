@@ -1,21 +1,31 @@
 import { expect, test } from 'bun:test';
+import invariant from 'tiny-invariant';
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
 import { buildStubWakeDependencies } from '../../test-utils/vm/build-stub-wake-dependencies';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
+import type { GroupRecord } from '../backends/firecracker/group-record';
 import { createWakeOperation } from './create-wake-operation';
 import type { VmPhase } from './vm-runtime';
 import type { VmSteps } from './vm-steps';
 
-function setupTest(phase: VmPhase) {
+function setupTest(phase: VmPhase, stage: NonNullable<GroupRecord['stage']> | 'none' = 'launched') {
   const calls: string[] = [];
   const paths = buildTestVmPaths('/data', 'imp-1');
 
   const steps: VmSteps = {
-    launch: () => Promise.reject(new Error('the step call is not stubbed')),
+    launch: () => {
+      calls.push('launch');
+
+      return Promise.resolve({});
+    },
     inspect: () => Promise.resolve(phase),
     configureBoot: () => Promise.reject(new Error('the step call is not stubbed')),
-    loadMemory: () => Promise.reject(new Error('the step call is not stubbed')),
+    loadMemory: () => {
+      calls.push('load');
+
+      return Promise.resolve();
+    },
     resume: () => Promise.reject(new Error('the step call is not stubbed')),
     waitForGuest: () => Promise.reject(new Error('the step call is not stubbed')),
     checkMemory: () => Promise.reject(new Error('the step call is not stubbed')),
@@ -53,6 +63,7 @@ function setupTest(phase: VmPhase) {
         jailer: null,
         pageHandler: null,
         apiSocket: paths.apiSocket,
+        ...(stage !== 'none' && { stage }),
       },
       paths,
       pid: 4242,
@@ -83,7 +94,22 @@ function setupTest(phase: VmPhase) {
     });
   };
 
-  return { calls, resolve, operation };
+  const run = (stepName: string, undoRecord: unknown) => {
+    const step = operation.definition.steps.find((candidate) => candidate.name === stepName);
+
+    invariant(step, `step ${stepName} is missing`);
+
+    return step.run({
+      operationId: 'op-1',
+      targetId: 'imp-1',
+      params: buildMockWakeParams(),
+      signal: new AbortController().signal,
+      undoRecord,
+      writeUndo: () => Promise.resolve(),
+    });
+  };
+
+  return { calls, resolve, run, operation };
 }
 
 test.each([
@@ -144,4 +170,31 @@ test('it gives only the launch step an undo', () => {
     .map((step) => step.name);
 
   expect(withUndo).toStrictEqual(['launch']);
+});
+
+test('it reruns the launch of a wake whose group was cut before its page handler started', async () => {
+  const ctx = setupTest('launched', 'none');
+
+  const resolution = await ctx.resolve('launch');
+
+  expect({ resolution, calls: ctx.calls }).toStrictEqual({
+    resolution: 'rerun',
+    calls: ['stop v_wake', 'remove record'],
+  });
+});
+
+test('it launches again in a load that finds its VM gone, though no record of the step exists', async () => {
+  const ctx = setupTest('gone');
+
+  await ctx.run('loadMemory', null);
+
+  expect(ctx.calls).toStrictEqual(['launch', 'load']);
+});
+
+test('it does not launch in a load that finds its VM launched', async () => {
+  const ctx = setupTest('launched');
+
+  await ctx.run('loadMemory', null);
+
+  expect(ctx.calls).toStrictEqual(['load']);
 });

@@ -650,7 +650,43 @@ test('#resume starts a launched VM', async () => {
     createClient: (_, timeouts) => createFirecrackerClient(paths.apiSocket, timeouts),
   }).resume(record, paths);
 
-  expect(api.calls.map((call) => `${call.method} ${call.path}`)).toStrictEqual(['PUT /actions']);
+  expect(api.calls.map((call) => `${call.method} ${call.path}`)).toStrictEqual([
+    'GET /',
+    'PUT /actions',
+  ]);
+});
+
+test('#resume resumes a launched group whose load landed before its stage did', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+
+  const api = startStubFirecrackerApi(paths.apiSocket, {
+    answers: { 'GET /': { status: 200, body: { state: 'Paused' } } },
+  });
+
+  const record: GroupRecord = {
+    impId: 'vm',
+    vmId: 'v_resume',
+    jailUid: null,
+    vmm: { pid: 4242, startTicks: 0 },
+    jailer: null,
+    pageHandler: null,
+    apiSocket: paths.apiSocket,
+    stage: 'launched',
+  };
+
+  writeGroupRecord(paths, record);
+
+  await createVmRunner(buildStubJails().jails, {
+    readFile: readFileSync,
+    groups: createGroupIndex(ctx.directoryPath),
+    createClient: (_, timeouts) => createFirecrackerClient(paths.apiSocket, timeouts),
+  }).resume(record, paths);
+
+  expect(api.calls.map((call) => `${call.method} ${call.path}`)).toStrictEqual([
+    'GET /',
+    'PATCH /vm',
+  ]);
 });
 
 test('#resume starts a group with no stage whose VM was never started', async () => {

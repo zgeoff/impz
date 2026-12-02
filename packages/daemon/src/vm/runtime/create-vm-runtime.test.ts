@@ -1462,6 +1462,7 @@ test('#wakeVm loads the snapshot with dirty page tracking, so the next sleep tak
   expect(waking).rejects.toThrow('refused PATCH /vm');
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
+    'GET /',
     `PUT /snapshot/load {"snapshot_path":"${paths.vmstate}","mem_backend":{"backend_type":"File","backend_path":"${paths.memFile}"},"resume_vm":false,"track_dirty_pages":true}`,
     'PATCH /vm {"state":"Resumed"}',
   ]);
@@ -1512,6 +1513,7 @@ test('#wakeVm removes the userfaultfd node of the jail after the load and before
   expect(waking).rejects.toThrow('refused PATCH /vm');
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n').slice(1)).toStrictEqual([
+    'GET /',
     'PUT /snapshot/load',
     'remove uffd device vm',
     'seal',
@@ -1544,6 +1546,7 @@ test('#wakeVm loads a 2M snapshot through its page handler on 2 MiB pages, with 
   expect(waking).rejects.toThrow('refused PATCH /vm');
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
+    'GET /',
     `PUT /snapshot/load {"snapshot_path":"${paths.vmstate}","mem_backend":{"backend_type":"Uffd","backend_path":"${paths.uffdSocket}"},"resume_vm":false,"huge_pages":"2M"}`,
     'PATCH /vm {"state":"Resumed"}',
   ]);
@@ -1710,6 +1713,7 @@ test('#wakeVm loads a 2M snapshot on host pages with dirty page tracking when it
   expect(waking).rejects.toThrow('refused PATCH /vm');
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
+    'GET /',
     `PUT /snapshot/load {"snapshot_path":"${paths.vmstate}","mem_backend":{"backend_type":"File","backend_path":"${paths.memFile}"},"resume_vm":false,"track_dirty_pages":true,"huge_pages":"None"}`,
     'PATCH /vm {"state":"Resumed"}',
   ]);

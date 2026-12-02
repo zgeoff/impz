@@ -1014,6 +1014,7 @@ test.each(['before-commit', 'after-commit'] as const)(
       state: string;
       vms: number;
       isSpentMemoryKept: boolean;
+      loads: number;
       cutResume: boolean;
     }[] = [];
 
@@ -1081,6 +1082,7 @@ test.each(['before-commit', 'after-commit'] as const)(
         state: imp.state,
         vms: ctx.fake.alive.size,
         isSpentMemoryKept: imp.state === 'sleeping' && meta !== null && meta.createdAt === spentAt,
+        loads: ctx.fake.loads.length,
         cutResume: resume?.state === 'running',
       });
     }
@@ -1092,6 +1094,9 @@ test.each(['before-commit', 'after-commit'] as const)(
     expect(outcomes).toSatisfyAll(
       (outcome: (typeof outcomes)[number]) => !outcome.isSpentMemoryKept,
     );
+
+    // a restart resumes a loaded VM, and never loads the same memory a second time
+    expect(outcomes).toSatisfyAll((outcome: (typeof outcomes)[number]) => outcome.loads <= 1);
 
     expect(outcomes.filter((outcome) => outcome.cutResume)).toSatisfyAll(
       (outcome: (typeof outcomes)[number]) => outcome.state === 'running',

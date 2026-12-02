@@ -19,11 +19,13 @@ import { toLockedImp } from './imp-lock';
 import type { LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
 
-// The VM IDs that boot operations launched. Held ones belong to an operation that is still open,
-// an undo included, and the reconcile leaves them to it. Booted ones belong to a boot in any state.
+// The VM IDs that operations launched. Held ones belong to an operation that is still open, an undo
+// included, and the reconcile leaves them to it. Booted ones belong to a boot in any state. Wakes
+// belong to a wake that is still open: recovery ran it to its end, so its undo could not stop the VM.
 interface OperationVms {
   readonly held: ReadonlySet<string>;
   readonly booted: ReadonlySet<string>;
+  readonly wakes: ReadonlySet<string>;
 }
 
 export interface VmReconciler {
@@ -115,7 +117,26 @@ export function createVmReconciler(
       return imp;
     }
 
-    const meta = loading ?? readSnapshotMeta(paths);
+    // An older impd marked this load, so its guest may have run from the memory and written the
+    // disk. The memory is spent, and the VM goes with it.
+    if (loading !== null) {
+      context.admission.release(imp.id);
+
+      if (!(await stopOrphan(imp.name, vm))) {
+        return holdSurvivor(imp, vm, 'could not stop a VM a wake left');
+      }
+
+      removeSnapshot(paths);
+
+      return ops.updateState(imp, {
+        reason: 'repaired',
+        state: 'stopped',
+        vmId: null,
+        nextBootCause: 'wake_fallback',
+      });
+    }
+
+    const meta = readSnapshotMeta(paths);
 
     try {
       if (vm.phase === 'unresponsive') {
@@ -195,6 +216,12 @@ export function createVmReconciler(
 
       // an operation that is undoing owns this VM, and the sweep after the settle agrees
       if (vm !== undefined && vm.handle.vmId !== owned && operationVms.held.has(vm.handle.vmId)) {
+        // A wake that is open after recovery could not stop its VM, which may hold the disk: the
+        // row names the survivor, as it does for a wake that failed in this process.
+        if (imp.state === 'sleeping' && operationVms.wakes.has(vm.handle.vmId)) {
+          return holdSurvivor(imp, vm, 'could not stop a VM a wake left');
+        }
+
         return imp;
       }
 
@@ -273,6 +300,9 @@ export function createVmReconciler(
         getImpdLogger('imps')
           .with({ imp: imp.name })
           .info('a wake was cut and its VM is gone; it boots cold next');
+
+        // a recovered wake that was admitted for its RAM and then failed holds that admission
+        context.admission.release(imp.id);
 
         removeSnapshot(paths);
 
