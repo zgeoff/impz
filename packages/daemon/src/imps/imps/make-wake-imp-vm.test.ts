@@ -107,7 +107,7 @@ test('it codes a wake on a host with another Firecracker as incompatible, with t
   const expected = {
     reason: { code: 'incompatible', part: 'vmmVersion', was: 'v1.17.0', now: 'v1.18.0' },
     atMs: expect.any(Number),
-    isMemoryKept: false,
+    isMemoryKept: true,
   } as const;
 
   expect(logged).toStrictEqual(expected);
@@ -144,7 +144,7 @@ test('it codes a wake that admission refused as no-room, with the refusal as its
         "the imp's memory, at its max (256 MiB), is larger than the RAM budget outside the huge page pool (128 MiB)",
     },
     atMs: expect.any(Number),
-    isMemoryKept: false,
+    isMemoryKept: true,
   } as const;
 
   expect(logged).toStrictEqual(expected);
@@ -167,7 +167,7 @@ test('it codes a wake whose load failed as load-failed, with the failure and no 
   const expected = {
     reason: { code: 'load-failed', detail: 'wake failed: no agent', isOomKill: false },
     atMs: expect.any(Number),
-    isMemoryKept: false,
+    isMemoryKept: true,
   } as const;
 
   expect(logged).toStrictEqual(expected);
@@ -198,11 +198,11 @@ test('it codes a wake whose load the memory limit killed as load-failed with an 
   expect(logged).toStrictEqual({
     reason: {
       code: 'load-failed',
-      detail: 'wake failed: its memory limit killed firecracker',
+      detail: 'wake failed: no agent',
       isOomKill: true,
     },
     atMs: expect.any(Number),
-    isMemoryKept: false,
+    isMemoryKept: true,
   });
 });
 

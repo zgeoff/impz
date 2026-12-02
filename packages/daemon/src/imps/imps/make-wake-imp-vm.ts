@@ -1,4 +1,3 @@
-import type { ColdBootCause } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
@@ -8,16 +7,12 @@ import { buildStoppingError } from '../../platform/errors/build-not-found-error'
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildUffdDeviceError } from '../../vm/imps-contract/build-uffd-device-error';
 import { isOrdinaryBudgetError } from '../../vm/imps-contract/ram-budget-error';
-import type { UnusableMemory } from '../../vm/imps-contract/types';
+import type { Fallback } from '../../vm/imps-contract/types';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import { formatUnusableMemory } from '../../vm/runtime';
-import type { HugePages } from '../../vm/runtime';
-import { NoJailCgroupError } from '../../vm/runtime/no-jail-cgroup-error';
-import type { WakeOutcome } from '../../vm/runtime/types';
 import type { RunningVm } from '../../vm/runtime/vm-runtime';
 import {
   readSnapshotMeta,
-  removeSnapshot,
   removeSnapshotMeta,
   resetSnapshotLoading,
   setSnapshotLoading,
@@ -47,23 +42,18 @@ interface WakeDeps {
   readonly isStopping: () => boolean;
   readonly updateState: (imp: LockedImp, change: Readonly<ImpStateChange>) => Promise<LockedImp>;
   readonly writeIdentity: (imp: LockedImp, paths: ImpPaths, identity: VmIdentity) => void;
-  readonly startColdImpVm: (
+  readonly bootFallbackVm: (imp: LockedImp) => Promise<RunningVm>;
+  readonly recordFallbackBoot: (
     imp: LockedImp,
-    cause: Extract<ColdBootCause, 'wake_fallback'>,
-    reason: string | null,
-    options: Readonly<{ unusable: UnusableMemory }>,
+    vm: RunningVm,
+    boot: Readonly<{ reason: string; fallback: Fallback }>,
   ) => Promise<LockedImp>;
   readonly growGuestDisk: (imp: LockedImp) => Promise<LockedImp>;
 }
 
-type LoadResult =
-  | Extract<WakeOutcome, { kind: 'restored' }>
-  | { readonly kind: 'failed'; readonly failure: Error; readonly isOomKill: boolean };
-
 export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<LockedImp> {
   const context = deps.context;
   const updateState = deps.updateState;
-  const startColdImpVm = deps.startColdImpVm;
   const growGuestDisk = deps.growGuestDisk;
 
   const wakeImpVm = async (imp: LockedImp): Promise<LockedImp> => {
@@ -79,119 +69,155 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
 
     const paths = context.findPaths(imp.id);
     const meta = readSnapshotMeta(paths);
+    const hugePages = pickWakeHugePages(meta?.hugePages, context.config.hugePages !== null);
+    let oomWatch: (() => boolean) | null = null;
+    let isLoadingSet = false;
 
-    const unusable: UnusableMemory | null =
-      meta === null
-        ? { code: 'none' }
-        : context.vms.findIncompatibility(toMemoryIdentity(meta), context.vms.readHostIdentity());
-
-    if (meta === null || unusable !== null) {
-      const mismatch = formatUnusableMemory(unusable ?? { code: 'none' });
-
-      getImpdLogger('imps')
-        .with({ imp: imp.name })
-        .info('cold boot instead of a wake: {mismatch}', { mismatch });
-
-      return startColdImpVm(imp, 'wake_fallback', mismatch, {
-        unusable: unusable ?? { code: 'none' },
-      });
-    }
-
-    invariant(meta.systemDrivePath !== undefined, 'an incompatible memory names no drive');
-
-    const hugePages = pickWakeHugePages(meta.hugePages, context.config.hugePages !== null);
-
-    if (hugePages === '2M' && !context.probeUffdDevice()) {
-      throw buildUffdDeviceError();
-    }
-
-    // a wake that cannot have its cgroup is refused before admission can sleep other imps for it
-    context.vms.setupCgroup(buildPlacement(imp));
-
-    try {
-      await context.admission.admit({
-        id: imp.id,
-        name: imp.name,
-        reserveMib: Math.max(meta.ramMib, context.config.wakeReserveMib),
-        memoryMib: imp.maxMemoryMib,
-        hugePagesMib: hugePages === '2M' ? imp.memoryMib : 0,
-      });
-    } catch (error) {
-      if (!isOrdinaryBudgetError(error) || !canBootOnPool(imp)) {
-        throw error;
-      }
-
-      const reason = `${getErrorMessage(error)}, so it boots on the huge page pool`;
-
-      getImpdLogger('imps')
-        .with({ imp: imp.name })
-        .info('cold boot instead of a wake: {reason}', { reason });
-
-      return startColdImpVm(imp, 'wake_fallback', reason, {
-        unusable: { code: 'no-room', detail: getErrorMessage(error) },
-      });
-    }
-
-    // The load restores what the guest held plugged, so the host limit allows it first.
-    context.host.memoryLimit?.setGuestMib(imp.id, imp.memoryMib + (meta.pluggedMib ?? 0));
-
-    if (meta.pluggedMib !== undefined) {
-      context.pluggedSizes.write(imp.id, meta.pluggedMib);
-    }
-
+    // the imp as its last state change left it, for the boot that follows a fallback
+    let current = imp;
+    let isBooting = false;
     const started = performance.now();
 
-    setSnapshotLoading(paths);
+    const outcome = await context.vms
+      .wakeVm({
+        ...buildPlacement(imp),
+        readOnlyFiles: meta?.systemDrivePath === undefined ? [] : [meta.systemDrivePath],
+        ...(hugePages !== null && { hugePages }),
+        memory: meta === null ? undefined : toMemoryIdentity(meta),
+        onUnusableMemory: 'boot',
+        expectedAgentVersion: meta?.agentVersion,
+        admit: async () => {
+          invariant(meta !== null, 'a wake with no memory admits nothing');
 
-    const loaded = await loadSnapshot(imp, {
-      systemDrivePath: meta.systemDrivePath,
-      hugePages,
-    }).catch(async (error: unknown) => {
-      context.admission.release(imp.id);
+          if (hugePages === '2M' && !context.probeUffdDevice()) {
+            throw buildUffdDeviceError();
+          }
 
-      // a VM that will not die may hold the disk, so the imp goes to error with its snapshot, and
-      // its row names the survivor
-      if (error instanceof VmSurvivedError) {
-        await updateState(imp, {
-          reason: 'failed',
-          state: 'error',
-          vmId: error.vmId,
-          error: `could not stop: ${error.message.split('\n')[0] ?? ''}`,
-        });
+          // a wake that cannot have its cgroup is refused before admission can sleep other imps for it
+          context.vms.setupCgroup(buildPlacement(imp));
+
+          try {
+            await context.admission.admit({
+              id: imp.id,
+              name: imp.name,
+              reserveMib: Math.max(meta.ramMib, context.config.wakeReserveMib),
+              memoryMib: imp.maxMemoryMib,
+              hugePagesMib: hugePages === '2M' ? imp.memoryMib : 0,
+            });
+          } catch (error) {
+            if (!isOrdinaryBudgetError(error) || !canBootOnPool(imp)) {
+              throw error;
+            }
+
+            return { kind: 'no-room', detail: getErrorMessage(error) };
+          }
+
+          // The load restores what the guest held plugged, so the host limit allows it first.
+          context.host.memoryLimit?.setGuestMib(imp.id, imp.memoryMib + (meta.pluggedMib ?? 0));
+
+          if (meta.pluggedMib !== undefined) {
+            context.pluggedSizes.write(imp.id, meta.pluggedMib);
+          }
+
+          setSnapshotLoading(paths);
+
+          isLoadingSet = true;
+
+          return { kind: 'admitted' };
+        },
+        connect: async () => {
+          oomWatch = startOomWatch(context.host.cgroups, imp.id);
+
+          // A container restart takes the taps with it.
+          await context.egress.requireImp(imp.id);
+          await context.taps.setupTap(context.findAddress(imp.slot), context.findJailUser(imp));
+        },
+        isOomKill: () => oomWatch?.() ?? false,
+        boot: async (fallback) => {
+          const reason = formatFallbackReason(fallback);
+
+          // the load may have run the guest, whose VM is gone and whose RAM is free
+          if (fallback.reason.code === 'load-failed' || fallback.reason.code === 'wrong-guest') {
+            getImpdLogger('imps')
+              .with({ imp: imp.name })
+              .warning('{reason}; booting cold', { reason });
+
+            context.admission.release(imp.id);
+
+            current = await updateState(imp, {
+              reason: 'stopped',
+              detail: { trigger: reason },
+              state: 'stopped',
+              vmId: null,
+            });
+          }
+
+          if (fallback.reason.code !== 'load-failed' && fallback.reason.code !== 'wrong-guest') {
+            getImpdLogger('imps')
+              .with({ imp: imp.name })
+              .info('cold boot instead of a wake: {reason}', { reason });
+          }
+
+          // memory that no guest resumed from is the imp's again if the boot is refused
+          if (fallback.isMemoryKept && isLoadingSet) {
+            resetSnapshotLoading(paths);
+
+            isLoadingSet = false;
+          }
+
+          isBooting = true;
+
+          return deps.bootFallbackVm(current);
+        },
+      })
+      .catch(async (error: unknown) => {
+        // the boot reports its own failures
+        if (isBooting) {
+          throw error;
+        }
+
+        context.admission.release(imp.id);
+
+        // a VM that will not die may hold the disk, so the imp goes to error with its snapshot, and
+        // its row names the survivor
+        if (error instanceof VmSurvivedError) {
+          const message = error.message.split('\n')[0] ?? '';
+
+          getImpdLogger('imps')
+            .with({ imp: imp.name })
+            .warning('could not stop the woken VM: {message}', { message });
+
+          await updateState(imp, {
+            reason: 'failed',
+            state: 'error',
+            vmId: error.vmId,
+            error: `could not stop: ${error.message.split('\n')[0] ?? ''}`,
+          });
+
+          throw error;
+        }
+
+        // a wake that cannot start stays asleep with its snapshot
+        if (isLoadingSet) {
+          resetSnapshotLoading(paths);
+        }
 
         throw error;
+      });
+
+    if (outcome.kind === 'booted') {
+      // the boot wrote the disk, so no later wake loads the kept memory
+      if (outcome.fallback.isMemoryKept) {
+        removeSnapshotMeta(paths);
       }
 
-      // a wake that cannot start stays asleep with its snapshot
-      resetSnapshotLoading(paths);
-      throw error;
-    });
-
-    if (loaded.kind === 'failed') {
-      return startAfterFailedWake(imp, paths, loaded.failure, {
-        code: 'load-failed',
-        detail: loaded.failure.message.split('\n')[0] ?? '',
-        isOomKill: loaded.isOomKill,
+      return deps.recordFallbackBoot(current, outcome.vm, {
+        reason: formatFallbackReason(outcome.fallback),
+        fallback: outcome.fallback,
       });
     }
 
-    const woken = loaded.vm;
-
-    // The snapshot reopens the drive the VM booted from, so its agent answers
-    // with the version it had then, and any other version is another VM.
-    if (meta.agentVersion !== undefined && woken.agentVersion !== meta.agentVersion) {
-      await stopWrongVm(imp, woken);
-
-      const wrong = new Error(
-        `the agent answered as ${woken.agentVersion}, not ${meta.agentVersion}`,
-      );
-
-      return startAfterFailedWake(imp, paths, wrong, {
-        code: 'wrong-guest',
-        detail: wrong.message,
-      });
-    }
-
+    const woken = outcome.vm;
     const wakeMs = Math.round(performance.now() - started);
 
     getImpdLogger('imps')
@@ -271,97 +297,22 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     }
   };
 
-  const loadSnapshot = async (
-    imp: LockedImp,
-    snapshot: Readonly<{ systemDrivePath: string; hugePages: HugePages | null }>,
-  ): Promise<LoadResult> => {
-    const hasOomKill = startOomWatch(context.host.cgroups, imp.id);
-
-    try {
-      // A container restart takes the taps with it.
-      await context.egress.requireImp(imp.id);
-      await context.taps.setupTap(context.findAddress(imp.slot), context.findJailUser(imp));
-
-      const outcome = await context.vms.wakeVm({
-        ...buildPlacement(imp),
-        readOnlyFiles: [snapshot.systemDrivePath],
-        ...(snapshot.hugePages !== null && { hugePages: snapshot.hugePages }),
-      });
-
-      invariant(outcome.kind === 'restored', 'a wake with no fallback restored its memory');
-
-      return outcome;
-    } catch (error) {
-      if (error instanceof NoJailCgroupError || error instanceof VmSurvivedError) {
-        throw error;
-      }
-
-      const failure = error instanceof Error ? error : new Error(getErrorMessage(error));
-      const isOomKill = hasOomKill();
-
-      return {
-        kind: 'failed',
-        isOomKill,
-        failure: isOomKill
-          ? new Error(`wake failed: ${OOM_KILL_TRIGGER}\n${failure.message}`, { cause: failure })
-          : failure,
-      };
-    }
-  };
-
-  // A VM that will not stop still has the disk open, and a cold boot now would
-  // put two VMs on one disk.
-  const stopWrongVm = async (imp: LockedImp, vm: RunningVm): Promise<void> => {
-    try {
-      await context.vms.stopVm(vm.handle, { isGraceful: false });
-    } catch (error) {
-      const message = getErrorMessage(error);
-
-      getImpdLogger('imps')
-        .with({ imp: imp.name })
-        .warning('could not stop the woken VM: {message}', { message });
-
-      context.admission.release(imp.id);
-
-      // the snapshot stays: the guest ran, and the stop that clears the error removes it
-      await updateState(imp, {
-        reason: 'failed',
-        state: 'error',
-        vmId: vm.handle.vmId,
-        error: `could not stop: ${message}`,
-      });
-
-      throw error;
-    }
-  };
-
-  const startAfterFailedWake = async (
-    imp: LockedImp,
-    paths: ImpPaths,
-    error: Readonly<Error>,
-    unusable: UnusableMemory,
-  ): Promise<LockedImp> => {
-    const failure = error.message.split('\n')[0] ?? '';
-
-    getImpdLogger('imps').with({ imp: imp.name }).warning('{failure}; booting cold', { failure });
-
-    context.admission.release(imp.id);
-
-    // The load may have run the guest, which can write its disk, so the
-    // snapshot no longer matches it even if the cold boot is turned away.
-    removeSnapshot(paths);
-
-    const stopped = await updateState(imp, {
-      reason: 'stopped',
-      detail: { trigger: failure },
-      state: 'stopped',
-      vmId: null,
-    });
-
-    return startColdImpVm(stopped, 'wake_fallback', failure, { unusable });
-  };
-
   return wakeImpVm;
+}
+
+// the sentence that the event and the imp's status give for a wake that booted fresh
+function formatFallbackReason(fallback: Readonly<Fallback>): string {
+  const reason = fallback.reason;
+
+  if (reason.code === 'no-room') {
+    return `${reason.detail}, so it boots on the huge page pool`;
+  }
+
+  if (reason.code === 'load-failed' && reason.isOomKill) {
+    return `wake failed: ${OOM_KILL_TRIGGER}`;
+  }
+
+  return formatUnusableMemory(reason);
 }
 
 function logTrustFailure(imp: LockedImp, error: string): void {

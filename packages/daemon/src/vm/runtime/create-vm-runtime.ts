@@ -20,6 +20,7 @@ import { readImpIds, readSocketImpId } from '../storage/read-imp-ids';
 import { buildImpVmPaths } from '../storage/vm-paths';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import { createGroupFinder } from './create-group-finder';
+import { makeWakeVm } from './make-wake-vm';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
 import { pickPhase } from './pick-phase';
 import { STATE_WAIT_MS, readStateWithin } from './read-state-within';
@@ -367,70 +368,16 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     setupCgroup: (placement) => {
       preparedCgroups.set(placement.impId, setupCgroup(placement));
     },
-    wakeVm: async (plan) => {
-      const cgroup = takeCgroup(plan);
-      const timer = createMarks();
-      const handle = buildFirecrackerHandle(buildVmId());
-      const isUffd = plan.hugePages === '2M';
-
-      cgroup?.liftLimit();
-
-      try {
-        const launched = await steps.launch({
-          vmId: handle.vmId,
-          impId: plan.impId,
-          firecrackerBin: deps.firecrackerBin,
-          cgroup,
-          jail: findJail(plan),
-          readOnlyFiles: plan.readOnlyFiles,
-          hasPageHandler: isUffd,
-          purpose: 'wake',
-        });
-
-        timer.addMarks(launched);
-      } catch (error) {
-        // a launch that spawned and then failed, such as a page handler that did not start, left
-        // processes that the failure cleans up, whether or not Firecracker still runs; one that
-        // never spawned left nothing
-        const group = findGroup(handle);
-
-        if (group !== null && group.pid !== null) {
-          throw await failWake(handle, error, cgroup);
-        }
-
-        cgroup?.applyLimit();
-        throw error;
-      }
-
-      try {
-        const load = plan.hugePages === undefined ? {} : { hugePages: plan.hugePages };
-
-        await steps.loadMemory(handle, load);
-        await steps.resume(handle);
-
-        cgroup?.applyLimit();
-        timer.setMark('load');
-
-        const guest = await steps.waitForGuest(handle, { kind: 'wake', hasPageHandler: isUffd });
-
-        timer.addMarks(guest.timings);
-
-        return {
-          kind: 'restored',
-          vm: {
-            handle,
-            hugePages: plan.hugePages ?? 'None',
-            firecrackerVersion: guest.firecrackerVersion,
-            agentVersion: guest.agentVersion,
-            timings: timer.marks,
-            bootId: guest.bootId,
-            ...(guest.pageHandler !== undefined && { pageHandler: guest.pageHandler }),
-          },
-        };
-      } catch (error) {
-        throw await failWake(handle, error, cgroup);
-      }
-    },
+    wakeVm: makeWakeVm({
+      steps,
+      backend: deps.backend,
+      findPaths: deps.findPaths,
+      firecrackerBin: deps.firecrackerBin,
+      findJail,
+      findGroup,
+      takeCgroup,
+      failWake,
+    }),
     readHostIdentity: deps.backend.readHostIdentity,
     findIncompatibility: deps.backend.findIncompatibility,
     sleepVm: async (handle, plan) => {
