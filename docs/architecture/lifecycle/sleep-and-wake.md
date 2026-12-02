@@ -101,7 +101,7 @@ through dependencies that the composition root gives the runtime, keyed by the i
 that a restart cut runs without the closures of the process that queued it. A wake that a restart
 cut never boots cold: it finishes, or it fails and the imp's next wake boots cold.
 
-[Durable work](../durable-work.md#operations) explains the restart rules. A restart treats the steps
+[Durable work](../durable-work.md#operations) defines the restart rules. A restart treats the steps
 of a wake as follows:
 
 | Step           | Rule      | After a restart                                                                                                                                                        |
@@ -137,8 +137,9 @@ counted the marker.
 A restart settles a sleeping imp in this order. Each open operation runs to its end first. The
 reconcile then removes the snapshot and sets the imp `stopped` when the imp's `spent_memory_at`
 equals the snapshot's `createdAt`. It does the same for a `meta.json.loading` that an older impd
-left, with one exception: when the marker's VM only launched, the marker goes back to `meta.json`
-and the snapshot stays. That VM is no guest's, so impd stops it.
+left, with one exception: when the older impd's wake only launched the marker's VM, the marker goes
+back to `meta.json`, the snapshot stays and the imp stays `sleeping`. That VM is no guest's, so impd
+stops it.
 
 ## Snapshot identity
 
