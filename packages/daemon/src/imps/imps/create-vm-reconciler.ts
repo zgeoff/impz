@@ -18,8 +18,19 @@ import { toLockedImp } from './imp-lock';
 import type { LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
 
+// The VM IDs that boot operations launched. Held ones belong to an operation that is still open,
+// an undo included, and the reconcile leaves them to it. Booted ones belong to a boot in any state.
+export interface OperationVms {
+  readonly held: ReadonlySet<string>;
+  readonly booted: ReadonlySet<string>;
+}
+
 export interface VmReconciler {
-  readonly reconcileImp: (imp: LockedImp, adopted: AdoptedVm | undefined) => Promise<LockedImp>;
+  readonly reconcileImp: (
+    imp: LockedImp,
+    adopted: AdoptedVm | undefined,
+    operationVms: OperationVms,
+  ) => Promise<LockedImp>;
 
   // stops every group whose VM ID is not in held
   readonly killUnknownVms: (
@@ -173,13 +184,19 @@ export function createVmReconciler(
   };
 
   return {
-    reconcileImp: async (found, vm) => {
+    reconcileImp: async (found, vm, operationVms) => {
       const paths = context.findPaths(found.id);
       const imp = adoptLegacyVm(found, vm);
 
       removePartialFiles(paths);
 
       const owned = imp.state === 'sleeping' || imp.state === 'stopped' ? null : imp.vmId;
+
+      // an operation that is undoing owns this VM, and the sweep after the settle agrees
+      if (vm !== undefined && vm.handle.vmId !== owned && operationVms.held.has(vm.handle.vmId)) {
+        return imp;
+      }
+
       const orphan = vm !== undefined && vm.handle.vmId !== owned ? vm : undefined;
 
       // Two VMs on one socket: neither is the sleeping imp's guest to trust, so both go, and the
@@ -193,6 +210,27 @@ export function createVmReconciler(
             orphan,
             "impd could not stop the VMs that share this imp's socket",
           );
+        }
+
+        removeSnapshot(paths);
+
+        return ops.updateState(imp, {
+          reason: 'repaired',
+          state: 'stopped',
+          vmId: null,
+          nextBootCause: 'wake_fallback',
+        });
+      }
+
+      // A boot launched this VM, and it holds no memory of the sleeping imp: a boot that succeeded
+      // before its row committed is no guest that a wake left.
+      if (
+        imp.state === 'sleeping' &&
+        orphan !== undefined &&
+        operationVms.booted.has(orphan.handle.vmId)
+      ) {
+        if (!(await stopOrphan(imp.name, orphan))) {
+          return holdSurvivor(imp, orphan, 'could not stop a VM that a cold boot left');
         }
 
         removeSnapshot(paths);

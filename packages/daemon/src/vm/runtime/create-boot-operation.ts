@@ -12,13 +12,11 @@ import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import type { ImpVmPaths } from '../storage/vm-paths';
-import { BootParamsSchema } from './boot-params';
+import { BOOT_KIND, BootParamsSchema } from './boot-params';
 import type { BootParams } from './boot-params';
 import type { Group } from './create-group-finder';
 import type { VmPlacement } from './vm-runtime';
 import type { VmSteps } from './vm-steps';
-
-const BOOT_KIND = 'vm.boot';
 
 export interface BootOperationDeps {
   readonly steps: VmSteps;

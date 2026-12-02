@@ -1,6 +1,9 @@
 import { GuestArchSchema } from '@impz/api';
 import * as z from 'zod';
 
+// the kind of the durable operation that boots a VM
+export const BOOT_KIND = 'vm.boot';
+
 // What a boot's steps need to rebuild the launch plan after a restart. Every field is JSON: the
 // steps make the cgroup and the jail from it, and no live object sits here.
 export const BootParamsSchema = z.object({

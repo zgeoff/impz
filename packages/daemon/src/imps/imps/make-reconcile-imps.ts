@@ -6,6 +6,7 @@ import { updateImpState } from '../../platform/db/update-imp-state';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { sendPing } from '../../vm/agent-client/send-agent-request';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
+import { readBootedVmIds } from '../../vm/runtime/read-booted-vm-ids';
 import { readHeldVmIds } from '../../vm/runtime/read-held-vm-ids';
 import { removeLegacyVmPids } from '../../vm/runtime/remove-legacy-vm-pids';
 import { checkAdoptedMergeFlag } from './check-merge-flag';
@@ -72,6 +73,11 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
 
     const impIds = new Set(imps.map((imp) => imp.id));
 
+    // recovery has run every open operation as far as it goes, so these VMs belong to operations
+    // that an undo has not finished
+    const heldByOperations = await readHeldVmIds(context.db);
+    const bootedByOperations = await readBootedVmIds(context.db);
+
     // The jail sweep kills every process of the uid, so the cgroups are empty
     // for their rmdir.
     const adopted = await context.vms.adoptVms();
@@ -97,7 +103,10 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
 
             const adoptedVm = adopted.find((vm) => vm.impId === found.id);
 
-            const imp = await reconciler.reconcileImp(found, adoptedVm);
+            const imp = await reconciler.reconcileImp(found, adoptedVm, {
+              held: heldByOperations,
+              booted: bootedByOperations,
+            });
 
             const handle = findImpHandle(imp);
 
@@ -181,7 +190,6 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
     // The rows hold the VM IDs that the pass above wrote, and the open operations hold the VMs they
     // launched, undo included. No template build, template restore or adopted wake is live yet.
     const rows = await listImps(context.db);
-    const heldByOperations = await readHeldVmIds(context.db);
 
     const held = new Set([
       ...rows.flatMap((row) => (row.vmId === null ? [] : [row.vmId])),

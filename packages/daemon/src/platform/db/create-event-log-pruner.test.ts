@@ -90,7 +90,7 @@ test('it removes the operations that ended over 30 days ago', async () => {
 
   expect(result).toStrictEqual({
     outcome: 'changed',
-    summary: 'removed 1 event(s) and 1 operation(s)',
+    summary: 'removed 5 event(s) and 1 operation(s)',
   });
 
   const read = await ctx.readOperation(operationId);

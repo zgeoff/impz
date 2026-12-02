@@ -31,7 +31,7 @@ async function setupTest() {
 test.each([
   ['queued', { state: 'queued', ending: null }, true],
   ['undoing', { state: 'running', ending: 'failed' }, true],
-  ['ended', { state: 'failed', ending: null }, false],
+  ['ended', { state: 'failed', ending: 'failed' }, false],
 ] as const)('it seeds an operation %s', async (state, expected, isOpen) => {
   const ctx = await setupTest();
   const id = await ctx.seed(state);

@@ -56,6 +56,7 @@ import type { VmRuntimeDeps } from './create-vm-runtime';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
 import type { WakeRequest } from './types';
 import { UnusableMemoryError } from './unusable-memory-error';
+import type { VmOperations } from './vm-operations';
 import type { RunningVm } from './vm-runtime';
 
 interface SetupOptions {
@@ -69,6 +70,7 @@ interface SetupOptions {
   readonly rows?: Awaited<ReturnType<VmRuntimeDeps['readImpRows']>>;
   readonly legacyPids?: ReadonlyMap<string, number>;
   readonly cgroups?: CpuCgroups;
+  readonly operations?: VmOperations;
 }
 
 function setupTest(options: Readonly<SetupOptions> = {}) {
@@ -177,7 +179,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
       readImpRows: () => Promise.resolve(options.rows ?? new Map()),
       readLegacyPids: () => Promise.resolve(options.legacyPids ?? new Map()),
       stateWaitMs: 300,
-      operations: createTestVmOperations(),
+      operations: options.operations ?? createTestVmOperations(),
     });
 
   const runtime = createRuntimeFor({
@@ -2547,8 +2549,32 @@ test('#wakeVm fails as a survivor of its own VM, and boots nothing fresh, when t
 test('#bootVm configures the VM only after the disk that its caller is still making exists', async () => {
   const calls: string[] = [];
   const disk = { isReady: false, ready: Promise.withResolvers<void>() };
+  const base = createTestVmOperations();
+  const queued: string[] = [];
+
+  // the test reads the boot operation to see which step it is on
+  const operations: VmOperations = {
+    ...base,
+    createRunner: (definitions) => {
+      const runner = base.createRunner(definitions);
+
+      return {
+        ...runner,
+        start: async (definition, input) => {
+          const outcome = await runner.start(definition, input);
+
+          if (outcome.kind === 'queued') {
+            queued.push(outcome.operationId);
+          }
+
+          return outcome;
+        },
+      };
+    },
+  };
 
   const ctx = setupTest({
+    operations,
     runner: () => ({
       launch: (plan) => {
         const record = {
@@ -2566,13 +2592,6 @@ test('#bootVm configures the VM only after the disk that its caller is still mak
 
         calls.push('launch');
 
-        // the disk is made while the VM launches
-        queueMicrotask(() => {
-          disk.isReady = true;
-
-          disk.ready.resolve();
-        });
-
         return Promise.resolve({ group: record, timings: {} });
       },
       configureBoot: () => {
@@ -2588,7 +2607,7 @@ test('#bootVm configures the VM only after the disk that its caller is still mak
     }),
   });
 
-  await ctx.runtime.bootVm({
+  const booting = ctx.runtime.bootVm({
     ...ctx.placement,
     arch: 'x86_64',
     kernelPath: '/data/system/vmlinux',
@@ -2601,7 +2620,27 @@ test('#bootVm configures the VM only after the disk that its caller is still mak
     diskReady: disk.ready.promise,
   });
 
-  expect(calls).toStrictEqual(['launch', 'configure after disk']);
+  // the boot is on its configure step while the disk is still being made
+  await waitFor(async () => {
+    const operation = await operations.readOperation(queued[0] ?? '');
+
+    expect(operation?.currentStep).toBe('configureBoot');
+  });
+
+  await setImmediatePromise();
+
+  const callsWhileDiskPends = [...calls];
+
+  disk.isReady = true;
+
+  disk.ready.resolve();
+
+  await booting;
+
+  expect({ callsWhileDiskPends, calls }).toStrictEqual({
+    callsWhileDiskPends: ['launch'],
+    calls: ['launch', 'configure after disk'],
+  });
 });
 
 test('#bootVm fails a boot whose disk fails with the disk error, and stops the VM', async () => {

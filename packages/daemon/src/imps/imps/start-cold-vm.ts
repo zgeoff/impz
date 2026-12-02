@@ -146,6 +146,11 @@ export async function startColdVm(
       diskReady: diskBytes,
     })
     .catch(async (error: unknown) => {
+      // a VM that will not die may hold the disk, and the row must name it for the next stop
+      if (error instanceof VmSurvivedError) {
+        throw error;
+      }
+
       // the disk's own error, as the boot reports it when the disk is what failed
       if (disk.isFailed) {
         await diskBytes;

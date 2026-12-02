@@ -538,6 +538,27 @@ test('it ends the restored VM when the grow after the clone fails, and keeps the
   expect(ctx.fake.restores.map((restore) => restore.hostname)).toStrictEqual(['fifth']);
 });
 
+test('it keeps the handle of a booting VM that will not stop when the disk grow failed too', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.disk.setCloneEmpty(true);
+  ctx.fake.queue('stop', 'fail');
+
+  const creating = ctx.client.imps.create({ name: 'stuck', vcpus: 1, memoryMib: 256 });
+
+  await Promise.allSettled([creating]);
+
+  const stuck = await readImpByName(ctx.db, 'stuck');
+
+  expect({ state: stuck?.state, vmId: stuck?.vmId, alive: ctx.fake.alive.size }).toStrictEqual({
+    state: 'error',
+    vmId: expect.any(String),
+    alive: 1,
+  });
+});
+
 test('it claims the identity reset an imp owes with a restore, and clears it once done', async () => {
   const ctx = await setupTest();
 

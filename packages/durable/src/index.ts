@@ -58,6 +58,7 @@ export { queueOperation } from './operations/queue-operation';
 export type { OperationInput, QueueOutcome } from './operations/queue-operation';
 export { readOpenOperations } from './operations/read-open-operations';
 export type { OpenOperationFilter } from './operations/read-open-operations';
+export { readOperationsOfKind } from './operations/read-operations-of-kind';
 export { readOperation } from './operations/read-operation';
 export type { Operation, OperationError, OperationStep } from './operations/read-operation';
 export { waitForChange } from './operations/wait-for-change';

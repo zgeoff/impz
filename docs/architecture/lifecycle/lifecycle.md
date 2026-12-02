@@ -49,10 +49,11 @@ of a boot as follows:
 | `configureBoot`, `resume`, `waitForGuest` | `fail`    | the boot fails                                                                            |
 
 A failed boot undoes `launch`, which stops the VM's group and removes its record. A cold boot holds
-no memory worth keeping, so no restart resumes a boot that got past `launch`. A boot whose VM was
-`gone` runs its remaining steps after the restart, and the reconcile then stops that VM, because no
-imp row holds it. A caller that creates the imp's disk while the VM launches hands the boot a
-pending disk, which `configureBoot` waits for. After a restart nothing is pending.
+no memory worth keeping, so no restart resumes a boot that got past `launch`, whether it cut a step
+or fell between two steps. A boot whose VM was `gone` runs its remaining steps after the restart,
+and the reconcile then stops that VM, because no imp row holds it. A caller that creates the imp's
+disk while the VM launches hands the boot a pending disk, which `configureBoot` waits for. After a
+restart nothing is pending.
 
 A step that fails ends the operation, and what the runtime does next depends on the operation:
 
@@ -271,7 +272,11 @@ on that imp's socket. It also resumes a paused VM. impd then settles each imp un
 - A running imp with no live VM is marked `stopped`, and its next use boots cold. The exception is
   an imp whose snapshot is newer than the last activity on its row: impd died between the snapshot's
   commit and the row's update, so the imp is marked `sleeping` and keeps its memory.
-- A wake cut short is settled from its snapshot's state ([wake](./sleep-and-wake.md#wake)).
+- A wake cut short is settled from its snapshot's state ([wake](./sleep-and-wake.md#wake)). A VM
+  that a boot launched is no wake's guest: beside a sleeping imp, impd stops it, and the imp goes to
+  `stopped`.
+- A VM that an open operation holds in its params stays, whatever its imp's row says. The
+  operation's undo owns it.
 - A `creating` imp goes to `error`, and its VM is killed.
 - Half-written snapshot and identity files go, and so do the jails and cgroups of imps that no
   longer exist.

@@ -50,6 +50,27 @@ test('it picks resume for a running step of a kind with no restart rule', () => 
 });
 
 test.each([
+  { rule: 'fail', kind: 'fail-between-steps' },
+  { rule: 'rerun', kind: 'resume' },
+  { rule: 'unknown', kind: 'resume' },
+] as const)(
+  'it picks $kind for a queued step with the $rule rule after a step that succeeded',
+  (row) => {
+    const queued = buildMockOperationStep({ name: 'cut', state: 'queued', position: 1 });
+
+    const move = pickRecoveryMove(
+      buildMockOperation({
+        state: 'running',
+        steps: [buildMockOperationStep({ name: 'measure', state: 'succeeded' }), queued],
+      }),
+      new Map([['cut', row.rule]]),
+    );
+
+    expect(move.kind).toBe(row.kind);
+  },
+);
+
+test.each([
   { rule: 'fail', kind: 'fail-step' },
   { rule: 'unknown', kind: 'unknown-step' },
 ] as const)('it picks $kind for a running step with the $rule rule', (row) => {
