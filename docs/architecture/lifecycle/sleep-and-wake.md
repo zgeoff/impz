@@ -25,7 +25,8 @@ is the only thing a crash has to get right.
    host's page cache, and a few at a time keep a burst of sleeps from flooding it.
 5. It pauses the VM and has Firecracker write a snapshot into new files: a full snapshot for a VM
    that booted, and a diff snapshot for a woken one ([woken VMs](#the-sleep-of-a-woken-vm)). A
-   failure here deletes the new files and resumes the VM, and the imp stays awake.
+   failure here deletes the new files and resumes the VM, and the imp stays awake, except in the
+   cases that [the operation](#the-sleep-as-an-operation) lists.
 6. It kills Firecracker. The VM is paused and its state is on disk, so nothing needs a clean
    shutdown.
 7. It renames the new files over the old ones, digs holes in the memory file where the guest's pages
@@ -137,11 +138,11 @@ that file. The next sleep has no file to copy and takes a full snapshot.
 6. In the transaction that ends that step, impd sets the imp's row to `running` with the new VM ID.
    The lifecycle then deletes `meta.json`.
 
-If the load, the jail's seal or the agent fails, impd kills the new VM, drops the snapshot and boots
-the disk cold. The guest may have run and written its disk, so the snapshot no longer matches it.
-The disk is always the truth, and a lost memory is the cost. When the failure came before the resume
-and the budget turns the cold boot away, the imp stays asleep with its snapshot, since no guest ran
-from it.
+If the load, the jail's seal or the agent fails, impd kills the new VM and boots the disk cold. When
+the failure came after the resume started, impd drops the snapshot: the guest may have run and
+written its disk, so the snapshot no longer matches it. The disk is always the truth, and a lost
+memory is the cost. When the failure came before the resume, no guest ran from the snapshot, so it
+stays, and when the budget turns the cold boot away, the imp stays asleep with it.
 
 ### The wake as an operation
 
