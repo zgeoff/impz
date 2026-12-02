@@ -316,6 +316,10 @@ and reads `images.buildStream`.
   a stored value to a destination that the operator didn't pair with that value.
 - **impd exposes generations.** Without `generation` and `staleGrantable`, neither a plan nor a
   refresh could see the `grantable` entries that a rebind leaves behind.
+- **An apply in CI holds a host-wide `manage` token.** The owner accepts that a leaked token is a
+  full impd admin, because impd's token model can't narrow it. Give the apply its own named token,
+  so the owner can revoke it alone, and reach impd only on its HTTPS port. A narrower token waits on
+  the [identity](./identity.md) design's grants.
 - **The provider lives in the impz repo as `packages/pulumi`, and publishes as `@impz/pulumi`.** It
   ships with the impd release whose API it calls.
 
@@ -339,13 +343,6 @@ and reads `images.buildStream`.
 
 ## Open questions
 
-- **What token does an apply use, and where does it run?** The owner settles it, from a security
-  design of its own. The provider needs a token for every imp with scope `manage`. Such a token can
-  also mint more tokens, exec into every imp and destroy imps, and impd's token model can't narrow
-  it. A CI job that holds one is a full impd admin. The option on the table is an allowlist of
-  procedures on a token, enforced on every entry point, with a short-lived token that impd issues
-  after it checks the CI job's OIDC identity. Until the owner settles it, an operator runs the apply
-  on the host, over loopback, and no CI job holds such a token.
 - **Does the plugin run on Bun, or as a bundled Node program?** Settle it with a spike. Pulumi's
   TypeScript provider guide requires Node 20 or later and `google-protobuf` 3.21.4. Until the spike,
   the plan is a Node bundle.
