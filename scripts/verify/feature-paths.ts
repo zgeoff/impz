@@ -69,7 +69,7 @@ export const featurePaths = {
     }),
   ),
   'cli-create-exec': [...vm, 'packages/cli/**', 'packages/daemon/src/imps/exec/**'],
-  'sleep-wake': [...vm, 'packages/daemon/src/imps/exec/**'],
+  'sleep-wake': [...vm, 'packages/cli/**', 'packages/daemon/src/imps/exec/**'],
   'checkpoint-restore-fork': [...vm, 'packages/daemon/src/imp-ops/checkpoints/**'],
 } as const satisfies Record<string, readonly string[]>;
 

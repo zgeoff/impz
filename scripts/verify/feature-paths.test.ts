@@ -44,7 +44,7 @@ test('it asks for the verify skill before an edit to each file that a feature or
 test.each([
   {
     path: 'packages/cli/src/commands/events-command.ts',
-    flagged: ['api-lifecycle', 'mcp-scope', 'mcp-reads', 'cli-create-exec'],
+    flagged: ['api-lifecycle', 'mcp-scope', 'mcp-reads', 'cli-create-exec', 'sleep-wake'],
   },
   {
     path: 'packages/daemon/src/surface/create-image-routes.ts',
