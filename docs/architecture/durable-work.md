@@ -124,16 +124,17 @@ An operation that ends `unknown` needs a check from outside the runner, such as 
 program, to find what the step did.
 
 A step may give a `start` function that returns a write on the program's own rows. The runner calls
-`start` once, just before the step first runs, and commits the write in the same transaction that
-moves the step from `queued` to `running`. Use it for a change that must stand or fall with the
-step's start, such as giving up the memory a step is about to replace: a crash never leaves the
-write without the `running` row, or the `running` row without the write. When `start` or its write
-throws, the transaction rolls back, the step stays `queued`, and the operation fails with that
-error. A database error on that transaction, such as a busy database, does not fail the step: the
-run stops, the step stays `queued`, and the next run calls `start` again. When the operation is
-cancelled while `start` is pending, the runner commits nothing and ends the operation cancelled with
-the step `queued`. A step already `running` at a restart never runs `start` again, because its write
-is committed.
+`start` just before the step first runs, and commits the write in the same transaction that moves
+the step from `queued` to `running`. The write commits at most once, but `start` itself runs again
+when the program stops after `start` returns and before that transaction commits, so make `start`
+safe to call twice. Use it for a change that must stand or fall with the step's start, such as
+giving up the memory a step is about to replace: a crash never leaves the write without the
+`running` row, or the `running` row without the write. When `start` or its write throws, the
+transaction rolls back, the step stays `queued`, and the operation fails with that error. A database
+error on that transaction, such as a busy database, does not fail the step: the run stops, the step
+stays `queued`, and the next run calls `start` again. When the operation is cancelled while `start`
+is pending, the runner commits nothing and ends the operation cancelled with the step `queued`. A
+step already `running` at a restart never runs `start` again, because its write is committed.
 
 After a restart, a program finds the operations still open with `readOpenOperations`. It returns
 every operation that is queued or running, an operation that is undoing included, with its kind,
