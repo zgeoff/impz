@@ -104,8 +104,9 @@ Each fsync of a commit costs about 3.5 ms, so the runner puts these writes in on
 
 Every other write is a commit of its own: an undo record, an undo's completion, a failure, a cancel
 and the commits of `recover`. An undo record commits before the effect that it describes, so that an
-undo finds it after a cut. When a cancel is pending, the step's success commits alone, and the next
-pass cancels the operation.
+undo finds it after a cut. When a cancel is pending, or the step returned a result or a write that
+the next `start` could read, the step's success commits alone, and the next pass starts the next
+step or ends the operation.
 
 A crash therefore never lands between a step's success and the start of the next step. The restart
 finds the next step `running`, with an effect that may never have run, and that step's restart rule
