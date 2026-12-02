@@ -94,13 +94,29 @@ stateDiagram-v2
 
 Each step runs its effect outside the database. The runner then commits the step's success, any
 change the step returns for the program's own rows, and its event, in one transaction. A crash
-before that commit leaves the step's effect done or half done. A crash after one step's commit and
-before the next step starts leaves nothing in doubt, and the operation goes on with its next step.
-The exception is a next step with the `fail` rule when an earlier step ran: the operation then fails
-before that step starts, and the undos run. At startup the program calls the runner's `recover`,
-which resumes each operation that had not ended, queued ones included. impd calls it once at
-startup, before its reconcile of imps, so an operation resumes before the reconcile reads the imps.
-For a step that was running, the runner follows the restart rule of the step:
+before that commit leaves the step's effect done or half done.
+
+Each fsync of a commit costs about 3.5 ms, so the runner puts these writes in one transaction:
+
+- the operation's move to `running` and the start of its first step;
+- a step's success and the start of the next step;
+- the last step's success and the operation's end.
+
+Every other write is a commit of its own: an undo record, an undo's completion, a failure, a cancel
+and the commits of `recover`. An undo record commits before the effect that it describes, so that an
+undo finds it after a cut. When a cancel is pending, the step's success commits alone, and the next
+pass cancels the operation.
+
+A crash therefore never lands between a step's success and the start of the next step. The restart
+finds the next step `running`, with an effect that may never have run, and that step's restart rule
+decides what happens: `rerun` runs the effect, `fail` fails the operation, and `unknown` calls
+`resolve`, which must answer right for an effect that never ran. A `queued` step after a `succeeded`
+one remains only after a `resolve` that succeeded a step. The exception is a next step with the
+`fail` rule when an earlier step ran: the operation then fails before that step starts, and the
+undos run. At startup the program calls the runner's `recover`, which resumes each operation that
+had not ended, queued ones included. impd calls it once at startup, before its reconcile of imps, so
+an operation resumes before the reconcile reads the imps. For a step that was running, the runner
+follows the restart rule of the step:
 
 | Rule      | Use it for a step that…                                                         | After a restart                                                                                                                                            |
 | --------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -141,12 +157,14 @@ operations that ended before the retention cutoff, in the same transaction as it
 
 A step may give a `start` function that returns a write on the program's own rows. The runner calls
 `start` just before the step first runs, and commits the write in the same transaction that moves
-the step from `queued` to `running`. The write commits at most once, but `start` itself runs again
-when the program stops after `start` returns and before that transaction commits, so make `start`
-safe to call twice. Use it for a change that must stand or fall with the step's start, such as
-giving up the memory a step is about to replace: a crash never leaves the write without the
-`running` row, or the `running` row without the write. When `start` or its write throws, the
-transaction rolls back, the step stays `queued`, and the operation fails with that error. A database
+the step from `queued` to `running`, which also commits the previous step's success or the
+operation's start. The write commits at most once, but `start` itself runs again when the program
+stops after `start` returns and before that transaction commits, so make `start` safe to call twice.
+Use it for a change that must stand or fall with the step's start, such as giving up the memory a
+step is about to replace: a crash never leaves the write without the `running` row, or the `running`
+row without the write. When `start` throws, the runner commits no start: the previous step's success
+or the operation's start commits alone, the step stays `queued`, and the operation fails with that
+error. When the write throws, the transaction rolls back, and the runner does the same. A database
 error on that transaction, such as a busy database, does not fail the step: the run stops, the step
 stays `queued`, and the next run calls `start` again. When the operation is cancelled while `start`
 is pending, the runner commits nothing and ends the operation cancelled with the step `queued`. A
