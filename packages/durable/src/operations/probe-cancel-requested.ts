@@ -1,6 +1,6 @@
 import type { DurableQueries } from '../durable-tables';
 
-export async function readCancelRequested(db: DurableQueries, id: string): Promise<boolean> {
+export async function probeCancelRequested(db: DurableQueries, id: string): Promise<boolean> {
   const row = await db
     .selectFrom('operations')
     .select('cancel_requested')

@@ -1,6 +1,6 @@
 import type { DurableTransaction } from '../durable-tables';
 import type { PreparedStepStart } from './prepare-step-start';
-import { readCancelRequested } from './read-cancel-requested';
+import { probeCancelRequested } from './probe-cancel-requested';
 import type { Operation, OperationStep } from './read-operation';
 import { writeOperationStart } from './write-operation-start';
 import { writeStepStart } from './write-step-start';
@@ -23,7 +23,7 @@ export async function writeOperationFirstStep<TTrx extends DurableTransaction>(
 ): Promise<void> {
   await writeOperationStart(trx, { operation: input.operation, now: input.now });
 
-  const isCancelStored = await readCancelRequested(trx, input.operation.id);
+  const isCancelStored = await probeCancelRequested(trx, input.operation.id);
 
   if (
     input.first === undefined ||

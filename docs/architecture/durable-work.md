@@ -108,11 +108,13 @@ undo finds it after a cut. When a cancel is pending, or the step returned a resu
 the next `start` could read, the step's success commits alone, and the next pass starts the next
 step or ends the operation.
 
-A crash therefore never lands between a step's success and the start of the next step. The restart
-finds the next step `running`, with an effect that may never have run, and that step's restart rule
-decides what happens: `rerun` runs the effect, `fail` fails the operation, and `unknown` calls
-`resolve`, which must answer right for an effect that never ran. A `queued` step after a `succeeded`
-one remains only after a `resolve` that succeeded a step. The exception is a next step with the
+When a step's success and the next step's start commit together, a crash never lands between them.
+The restart finds the next step `running`, with an effect that may never have run, and that step's
+restart rule decides what happens: `rerun` runs the effect, `fail` fails the operation, and
+`unknown` calls `resolve`, which must answer right for an effect that never ran. A `queued` step
+after a `succeeded` one remains when the success committed alone: a pending cancel, a step that
+returned a result or a write, a busy database at the shared commit, or a `resolve` that succeeded a
+step. The next pass or `recover` then starts the next step. The exception is a next step with the
 `fail` rule when an earlier step ran: the operation then fails before that step starts, and the
 undos run. At startup the program calls the runner's `recover`, which resumes each operation that
 had not ended, queued ones included. impd calls it once at startup, before its reconcile of imps, so

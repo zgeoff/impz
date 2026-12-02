@@ -12,9 +12,9 @@ import { moveOperation } from './move-operation';
 import { pickNextMove } from './pick-next-move';
 import type { NextMove } from './pick-next-move';
 import { prepareStepStart } from './prepare-step-start';
+import { probeCancelRequested } from './probe-cancel-requested';
 import { queueOperation } from './queue-operation';
 import type { OperationInput, QueueOutcome } from './queue-operation';
-import { readCancelRequested } from './read-cancel-requested';
 import { readOperation } from './read-operation';
 import type { Operation, OperationError, OperationStep } from './read-operation';
 import { recoverOperations } from './recover-operations';
@@ -334,7 +334,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     const next = finished.next;
 
     const isCancelStored = await deps.withTransaction((trx) =>
-      readCancelRequested(trx, operation.id),
+      probeCancelRequested(trx, operation.id),
     );
 
     const canMerge =

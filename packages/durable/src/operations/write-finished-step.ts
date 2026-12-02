@@ -2,7 +2,7 @@ import type { DurableTransaction } from '../durable-tables';
 import type { StepWrite } from './build-step-writes';
 import type { StepOutput } from './define-operation';
 import type { PreparedStepStart } from './prepare-step-start';
-import { readCancelRequested } from './read-cancel-requested';
+import { probeCancelRequested } from './probe-cancel-requested';
 import type { Operation, OperationStep } from './read-operation';
 import { writeOperationEnd } from './write-operation-end';
 import type { WriteFailure } from './write-step-start';
@@ -42,7 +42,7 @@ export async function writeFinishedStep<TTrx extends DurableTransaction>(
 
   input.progress.hasEnded = true;
 
-  const isCancelStored = await readCancelRequested(trx, input.operation.id);
+  const isCancelStored = await probeCancelRequested(trx, input.operation.id);
 
   if (input.isAborted || isCancelStored) {
     return;
