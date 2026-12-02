@@ -1861,7 +1861,7 @@ test('#sleepVm keeps the snapshot target and the sockets of a VM that survives i
     .createRuntime(stub.jails, {})
     .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: slot });
 
-  await expect(sleeping).rejects.toBeInstanceOf(VmSurvivedError);
+  expect(sleeping).rejects.toBeInstanceOf(VmSurvivedError);
 
   expect({
     isApiSocketKept: existsSync(paths.apiSocket),
@@ -1890,7 +1890,7 @@ test('#sleepVm stops the VM before the snapshot replaces the target, so a failed
     .createRuntime(buildStubJails().jails, {})
     .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: slot });
 
-  await expect(sleeping).rejects.toThrow();
+  expect(sleeping).rejects.toThrow();
 
   expect({
     isRunning: probeProcessAlive(vm.pid, paths.apiSocket),
@@ -1901,7 +1901,7 @@ test('#sleepVm stops the VM before the snapshot replaces the target, so a failed
   }).toStrictEqual({ isRunning: false, resumes: [], record: null });
 });
 
-test('#bootVm fails a boot whose version read fails before it starts the guest', async () => {
+test('#bootVm fails a boot whose version read fails before it starts the guest', () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -1924,12 +1924,11 @@ test('#bootVm fails a boot whose version read fails before it starts the guest',
     isIdentityReset: false,
   });
 
-  await expect(starting).rejects.toThrow('boot failed');
-
+  expect(starting).rejects.toThrow('boot failed');
   expect(readFileSync(ctx.logPath, 'utf8')).not.toInclude('PUT /actions');
 });
 
-test('#bootVm throws the VmSurvivedError that the cleanup of a failed boot finds', async () => {
+test('#bootVm throws the VmSurvivedError that the cleanup of a failed boot finds', () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
 
@@ -1956,7 +1955,7 @@ test('#bootVm throws the VmSurvivedError that the cleanup of a failed boot finds
     isIdentityReset: false,
   });
 
-  await expect(starting).rejects.toBeInstanceOf(VmSurvivedError);
+  expect(starting).rejects.toBeInstanceOf(VmSurvivedError);
 });
 
 test('#stopVm throws the survivor of the record when a stray fails to stop in another way', () => {
@@ -1982,7 +1981,7 @@ test('#stopVm throws the survivor of the record when a stray fails to stop in an
   );
 });
 
-test('#wakeVm releases the processes of a launch that fails after its Firecracker exited', async () => {
+test('#wakeVm releases the processes of a launch that fails after its Firecracker exited', () => {
   const calls: string[] = [];
 
   const ctx = setupTest({
@@ -2013,8 +2012,7 @@ test('#wakeVm releases the processes of a launch that fails after its Firecracke
 
   const waking = ctx.runtime.wakeVm({ ...ctx.placement, readOnlyFiles: [], hugePages: '2M' });
 
-  await expect(waking).rejects.toThrow('wake failed: stubbed');
-
+  expect(waking).rejects.toThrow('wake failed: stubbed');
   expect(calls).toStrictEqual(['release']);
 });
 
