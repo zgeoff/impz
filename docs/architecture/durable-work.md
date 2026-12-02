@@ -126,10 +126,14 @@ An operation that ends `unknown` needs a check from outside the runner, such as 
 program, to find what the step did.
 
 impd defines its operations in the VM runtime, which shares each definition object with the runner,
-because the runner refuses to start an operation it was not built with. One of them is the boot of a
-VM ([the VM runtime](./lifecycle/lifecycle.md#the-vm-runtime)). impd's event log reader skips the
-events of operations, because they are no imp events. The pruner reconciler removes the operations
-that ended before the retention cutoff, in the same transaction as its event prune.
+because the runner refuses to start an operation it was not built with. Two of them are the boot and
+the wake of a VM ([the VM runtime](./lifecycle/lifecycle.md#the-vm-runtime)). A wake uses both
+transaction hooks of a step: its `resume` step's `start` marks the sleep memory as spent, and the
+write of its `waitForGuest` step sets the imp's row to `running`, so a restart never leaves a guest
+that neither a row nor an open operation holds
+([the wake](./lifecycle/sleep-and-wake.md#the-wake-as-an-operation)). impd's event log reader skips
+the events of operations, because they are no imp events. The pruner reconciler removes the
+operations that ended before the retention cutoff, in the same transaction as its event prune.
 
 A step may give a `start` function that returns a write on the program's own rows. The runner calls
 `start` just before the step first runs, and commits the write in the same transaction that moves
