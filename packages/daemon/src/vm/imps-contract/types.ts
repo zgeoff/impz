@@ -23,9 +23,7 @@ export interface MemoryIdentity {
   readonly pages: 'host' | 'huge' | 'transparent';
 }
 
-// The parts that a check compares. The CPU splits in two, so a reason says which of its halves
-// changed.
-export type IncompatiblePart = Exclude<keyof MemoryIdentity, 'cpu'> | 'cpuModel' | 'cpuFlags';
+export type IncompatiblePart = keyof MemoryIdentity;
 
 export type UnusableMemory =
   | { readonly code: 'none' }

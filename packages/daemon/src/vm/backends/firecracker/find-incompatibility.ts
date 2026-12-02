@@ -28,11 +28,16 @@ export function findIncompatibility(
 
   // a CPU that the metadata never recorded counts as unchanged
   if (memory.cpu.model !== null && memory.cpu.model !== host.cpu.model) {
-    return buildIncompatible('cpuModel', memory.cpu.model, host.cpu.model ?? '');
+    return buildIncompatible('cpu', memory.cpu.model, host.cpu.model ?? '');
   }
 
+  // the model is the same, so the flags hashes tell the two CPUs apart
   if (memory.cpu.flags !== null && memory.cpu.flags !== host.cpu.flags) {
-    return buildIncompatible('cpuFlags', memory.cpu.flags, host.cpu.flags ?? '');
+    return buildIncompatible(
+      'cpu',
+      formatCpuFlags(memory.cpu.model, memory.cpu.flags),
+      formatCpuFlags(host.cpu.model, host.cpu.flags ?? ''),
+    );
   }
 
   // A guest woken with an address in another prefix would keep sending from it.
@@ -53,4 +58,10 @@ function buildIncompatible(
   now: string,
 ): Extract<UnusableMemory, { code: 'incompatible' }> {
   return { code: 'incompatible', part, was, now };
+}
+
+const FLAGS_HASH_SHOWN = 12;
+
+function formatCpuFlags(model: string | null, flags: string): string {
+  return `${model ?? ''} flags ${flags.slice(0, FLAGS_HASH_SHOWN)}`.trim();
 }

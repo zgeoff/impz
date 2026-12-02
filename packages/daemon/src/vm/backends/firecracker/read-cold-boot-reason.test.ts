@@ -53,7 +53,11 @@ test.each([
   ],
   ['hostKernel', { hostKernel: '6.1.0' }, 'hostKernel changed (6.1.0 → 6.6.87)'],
   ['cpuModel', { cpuModel: 'Other CPU' }, 'the CPU changed (Other CPU → Test CPU)'],
-  ['cpuFlags', { cpuFlags: 'other-flags' }, 'the CPU flags changed'],
+  [
+    'cpuFlags',
+    { cpuFlags: 'other-flags' },
+    'the CPU changed (Test CPU flags other-flags → Test CPU flags test-flags)',
+  ],
 ])('#readColdBootReason boots cold when the %s changed', (_key, change, reason) => {
   const ctx = setupTest();
   const drive = join(ctx.directoryPath, 'drive.squashfs');
@@ -186,14 +190,22 @@ test.each([
     'the CPU changed (flags abc → Test CPU)',
   ],
   ['recorded as empty', { cpuModel: '' }, 'the CPU changed ( → Test CPU)'],
-  ['recorded as empty flags', { cpuFlags: '' }, 'the CPU flags changed'],
+  [
+    'recorded as empty flags',
+    { cpuFlags: '' },
+    'the CPU changed (Test CPU flags → Test CPU flags test-flags)',
+  ],
 ])('#readColdBootReason boots cold a CPU %s', (_label, change, reason) => {
   const ctx = setupTest();
   const drive = join(ctx.directoryPath, 'drive.squashfs');
 
   writeFileSync(drive, 'drive');
 
-  const host = buildMockHostIdentity({ systemDrivePath: drive, cpuModel: 'Test CPU' });
+  const host = buildMockHostIdentity({
+    systemDrivePath: drive,
+    cpuModel: 'Test CPU',
+    cpuFlags: 'test-flags',
+  });
 
   expect(readColdBootReason({ ...host, agentVersion: '0.1.0', ...change }, host)).toBe(reason);
 });

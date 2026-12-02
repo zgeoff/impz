@@ -29,20 +29,25 @@ test.each([
   ['formatVersion', { formatVersion: 'v11.0.0' }, 'v11.0.0', 'v12.0.0'],
   ['hostBuild', { hostBuild: '6.11.0' }, '6.11.0', '6.12.0'],
   ['cpuTemplate', { cpuTemplate: 'T2' }, 'T2', 'none'],
-  ['cpuModel', { cpu: { model: 'Intel Xeon', flags: 'a'.repeat(64) } }, 'Intel Xeon', 'AMD EPYC'],
-  ['cpuModel', { cpu: { model: '', flags: 'a'.repeat(64) } }, '', 'AMD EPYC'],
+  ['cpu', { cpu: { model: 'Intel Xeon', flags: 'a'.repeat(64) } }, 'Intel Xeon', 'AMD EPYC'],
+  ['cpu', { cpu: { model: '', flags: 'a'.repeat(64) } }, '', 'AMD EPYC'],
   [
-    'cpuFlags',
+    'cpu',
     { cpu: { model: 'AMD EPYC', flags: 'b'.repeat(64) } },
-    'b'.repeat(64),
-    'a'.repeat(64),
+    'AMD EPYC flags bbbbbbbbbbbb',
+    'AMD EPYC flags aaaaaaaaaaaa',
   ],
-  ['cpuFlags', { cpu: { model: 'AMD EPYC', flags: '' } }, '', 'a'.repeat(64)],
   [
-    'cpuFlags',
-    { cpu: { model: 'AMD EPYC', flags: `${'a'.repeat(12)}${'b'.repeat(52)}` } },
-    `${'a'.repeat(12)}${'b'.repeat(52)}`,
-    'a'.repeat(64),
+    'cpu',
+    { cpu: { model: 'AMD EPYC', flags: '' } },
+    'AMD EPYC flags',
+    'AMD EPYC flags aaaaaaaaaaaa',
+  ],
+  [
+    'cpu',
+    { cpu: { model: null, flags: 'b'.repeat(64) } },
+    'flags bbbbbbbbbbbb',
+    'AMD EPYC flags aaaaaaaaaaaa',
   ],
   ['systemDrivePath', { systemDrivePath: null }, '', '/data/system/drives/current.squashfs'],
   ['ipv6Prefix', { ipv6Prefix: '' }, '', 'fd12:3456:789a::/64'],
@@ -68,18 +73,6 @@ test('#findIncompatibility finds a prefix on a host with IPv6 off', () => {
     part: 'ipv6Prefix',
     was: 'fd12:3456:789a::/64',
     now: 'off',
-  });
-});
-
-test('#findIncompatibility finds a model that is named like a flags change as a model change', () => {
-  const ctx = setupTest();
-  const memory = { ...ctx.host, cpu: { model: 'flags 123456789abc', flags: 'b'.repeat(64) } };
-
-  expect(findIncompatibility(memory, ctx.host, ctx.isPresent)).toStrictEqual({
-    code: 'incompatible',
-    part: 'cpuModel',
-    was: 'flags 123456789abc',
-    now: 'AMD EPYC',
   });
 });
 

@@ -119,13 +119,13 @@ a woken imp runs its old agent and kernel until its next cold boot.
 
 A wake that cannot use its memory boots the disk cold and records why, as a `fallback` with a code:
 
-| Code           | What happened                                                                                                                                          |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `none`         | The imp had no snapshot that impd could load.                                                                                                          |
-| `incompatible` | The snapshot does not match this host. `part` names what differs, with its old `was` and new `now`; a CPU change is the part `cpuModel` or `cpuFlags`. |
-| `no-room`      | The governor refused the RAM of the restore, and the cold boot fits the huge page pool. `detail` says why.                                             |
-| `load-failed`  | Firecracker could not load the snapshot or resume the guest. `detail` says why, and `isOomKill` is true when the imp's memory limit killed the VM.     |
-| `wrong-guest`  | After the load, an agent of another version answered. `detail` names both versions.                                                                    |
+| Code           | What happened                                                                                                                                      |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `none`         | The imp had no snapshot that impd could load.                                                                                                      |
+| `incompatible` | The snapshot does not match this host. `part` names what differs, with its old `was` and new `now`; a CPU change is the part `cpu`.                |
+| `no-room`      | The governor refused the RAM of the restore, and the cold boot fits the huge page pool. `detail` says why.                                         |
+| `load-failed`  | Firecracker could not load the snapshot or resume the guest. `detail` says why, and `isOomKill` is true when the imp's memory limit killed the VM. |
+| `wrong-guest`  | After the load, an agent of another version answered. `detail` names both versions.                                                                |
 
 The fallback also holds `atMs`, the time of the fallback, and `isMemoryKept`, which says whether the
 sleep memory is still on disk once the cold boot has run. A cold boot removes the snapshot, so it is
