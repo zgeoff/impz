@@ -5,6 +5,7 @@ import type { JsonValue } from '../json-value';
 import { defineOperation } from '../operations/define-operation';
 import type {
   OperationDefinition,
+  ResolveContext,
   RestartRule,
   StepContext,
   StepDefinition,
@@ -29,15 +30,22 @@ export interface RecordingParams {
   readonly [key: string]: JsonValue;
 }
 
+export interface ResolveCall extends ResolveContext<RecordingParams> {
+  readonly step: string;
+}
+
 export function buildRecordingOperation(
   kind: string,
   steps: readonly RecordingStep[],
   effects: string[],
+  resolveCalls: ResolveCall[] = [],
 ): OperationDefinition<RecordingParams> {
   return defineOperation<RecordingParams>({
     kind,
     parseParams: parseRecordingParams,
-    steps: Object.fromEntries(steps.map((step) => [step.name, buildStep(step, effects)])),
+    steps: Object.fromEntries(
+      steps.map((step) => [step.name, buildStep(step, effects, resolveCalls)]),
+    ),
   });
 }
 
@@ -57,6 +65,7 @@ function parseRecordingParams(value: unknown): RecordingParams {
 function buildStep(
   step: RecordingStep,
   effects: string[],
+  resolveCalls: ResolveCall[],
 ): StepDefinition<RecordingParams, DurableQueries> {
   const undoPart = buildUndo(step, effects);
   const run = (ctx: StepContext<RecordingParams>) => runRecordingStep(step, ctx, effects);
@@ -69,7 +78,7 @@ function buildStep(
     onRestart: 'unknown',
     run,
     ...undoPart,
-    ...buildResolve(step),
+    ...buildResolve(step, resolveCalls),
   };
 }
 
@@ -149,7 +158,10 @@ function makeEventWrite(
 
 function buildResolve(
   step: RecordingStep,
-): { readonly resolve: () => Promise<StepResolution> } | Record<string, never> {
+  resolveCalls: ResolveCall[],
+):
+  | { readonly resolve: (ctx: ResolveContext<RecordingParams>) => Promise<StepResolution> }
+  | Record<string, never> {
   const answer = step.resolve;
 
   if (answer === 'none') {
@@ -157,9 +169,12 @@ function buildResolve(
   }
 
   return {
-    resolve: () =>
-      answer === 'throw'
+    resolve: (ctx) => {
+      resolveCalls.push({ ...ctx, step: step.name });
+
+      return answer === 'throw'
         ? Promise.reject(new Error(`the inspection of ${step.name} failed`))
-        : Promise.resolve(answer),
+        : Promise.resolve(answer);
+    },
   };
 }
