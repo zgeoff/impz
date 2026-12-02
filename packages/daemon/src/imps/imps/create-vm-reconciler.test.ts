@@ -19,7 +19,7 @@ import { seedPidReleaseImp } from '../../test-utils/platform/seed-pid-release-im
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
-import { readGroupRecord } from '../../vm/backends/firecracker/group-record';
+import { readGroupRecord, writeGroupRecord } from '../../vm/backends/firecracker/group-record';
 import { readLegacyVmPids } from '../../vm/runtime/read-legacy-vm-pids';
 import { WAKE_KIND } from '../../vm/runtime/wake-params';
 import {
@@ -36,6 +36,40 @@ function setupTest(options: TestImpdOptions = {}) {
 
   return startTestImpd(stack, options);
 }
+
+test('it keeps the snapshot of a sleeping imp whose group record a cut sleep left behind', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  // the kill came after the sleep's commit and before its record went
+  mkdirSync(paths.runDir, { recursive: true });
+
+  writeGroupRecord(paths, {
+    impId: created.id,
+    vmId: 'v_gone',
+    jailUid: null,
+    vmm: { pid: 2_000_000_000, startTicks: 1 },
+    jailer: null,
+    pageHandler: null,
+    apiSocket: paths.apiSocket,
+  });
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({ state: imp?.state, isMetaWhole: readSnapshotMeta(paths) !== null }).toStrictEqual({
+    state: 'sleeping',
+    isMetaWhole: true,
+  });
+});
 
 test('it drops meta.json on a good wake, so a VM that dies later does not count as asleep', async () => {
   const ctx = await setupTest();

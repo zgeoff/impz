@@ -27,8 +27,10 @@ import {
   runImp,
   runInImp,
   runShellInImp,
+  startImp,
 } from '@impz/e2e-harness/run-imp';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
+import { waitFor } from '@impz/e2e-harness/wait-for';
 import { holdImp, waitForExec } from '@impz/e2e-harness/wait-for-exec';
 import invariant from 'tiny-invariant';
 
@@ -169,4 +171,74 @@ test('it keeps every imp valid, with its disk and the memory no kill could take,
   expect(devices.length).toBeLessThanOrEqual(1);
   expect([...vms.values()].flat()).toHaveLength(awake);
   expect(processes).not.toBeEmpty();
+});
+
+test('it stops the group of a boot that impd died in, after its Firecracker started and before the imp row committed', async () => {
+  const ctx = await setupTest();
+
+  const name = `${ctx.prefix}boot`;
+
+  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
+
+  const controller = new AbortController();
+
+  onTestFinished(() => {
+    controller.abort();
+  });
+
+  const states: string[] = [];
+
+  const events = await ctx.client.events.stream(undefined, { signal: controller.signal });
+
+  void (async () => {
+    try {
+      for await (const event of events) {
+        if (event.ev === 'ImpChanged' && event.imp.name === name) {
+          states.push(event.imp.state);
+        }
+      }
+    } catch {
+      // the feed ends when impd dies
+    }
+  })();
+
+  const booting = await startImp(['new', name, '--image', resolveImageName('e2e-bare')]);
+
+  onTestFinished(() => {
+    booting.kill();
+  });
+
+  const readStartedBoot = async (): Promise<{ id: string; pids: number[] }> => {
+    const rows = await listImps();
+
+    const row = rows.find((candidate) => candidate.name === name);
+
+    const vms = await listContainerVms();
+
+    const pids = vms.get(row?.id ?? '') ?? [];
+
+    if (row === undefined || pids.length === 0) {
+      throw new Error('no Firecracker of the imp runs yet');
+    }
+
+    return { id: row.id, pids };
+  };
+
+  const started = await waitFor('the boot to start its Firecracker', readStartedBoot, {
+    intervalMs: 10,
+    timeoutMs: 40_000,
+  });
+
+  const statesAtKill = [...states];
+
+  await runChaosFault('impd', [name], new Map([[name, started.id]]), () => 0);
+  await waitForImpd();
+
+  const settled = await readSettledImps([name]);
+  const vms = await listContainerVms();
+
+  expect(started.pids).not.toBeEmpty();
+  expect(statesAtKill).not.toContain('running');
+  expect(vms.get(started.id) ?? []).toStrictEqual([]);
+  expect(settled.find((row) => row.name === name)?.state).not.toBe('running');
 });
