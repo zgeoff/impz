@@ -32,10 +32,12 @@ function formatCause(boot: Explanation['lastBoot']): string {
 
 // a free-text value stays on its own line
 function escapeText(value: string): string {
-  return value.replaceAll(/\p{Cc}/gu, (char) => {
+  return value.replaceAll(/[\p{Cc}\p{Zl}\p{Zp}]/gu, (char) => {
     const code = char.codePointAt(0) ?? 0;
 
-    return `\\x${code.toString(16).padStart(2, '0')}`;
+    return code <= 0xff
+      ? `\\x${code.toString(16).padStart(2, '0')}`
+      : `\\u${code.toString(16).padStart(4, '0')}`;
   });
 }
 

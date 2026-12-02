@@ -101,6 +101,30 @@ test('#formatExplain keeps a fallback detail with a newline on one line', () => 
   ]);
 });
 
+test('#formatExplain keeps a fallback detail with a Unicode line separator on one line', () => {
+  const explanation: Explanation = {
+    name: 'web',
+    state: 'running',
+    lastBoot: { cause: 'cold' },
+    fallback: {
+      reason: { code: 'no-room', detail: 'first\u2028second\u2029third' },
+      atMs: 1_767_323_045_000,
+      isMemoryKept: true,
+    },
+  };
+
+  expect(
+    formatExplain(explanation)
+      .split(/\r\n|[\n\r\u2028\u2029\u0085]/u)
+      .slice(3),
+  ).toStrictEqual([
+    'fallback    no-room',
+    String.raw`detail      first\u2028second\u2029third`,
+    'at          2026-01-02T03:04:05.000Z',
+    'memory kept yes',
+  ]);
+});
+
 test('#formatExplain prints a fallback time past the Date range as the number sent', () => {
   const explanation: Explanation = {
     name: 'web',
