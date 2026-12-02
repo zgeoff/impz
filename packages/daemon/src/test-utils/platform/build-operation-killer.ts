@@ -89,8 +89,9 @@ export function buildOperationKiller(options: Readonly<OperationKillerOptions>) 
           }
 
           const value: unknown = Reflect.get(target, property, target);
+          const bound: unknown = typeof value === 'function' ? value.bind(target) : value;
 
-          return typeof value === 'function' ? value.bind(target) : value;
+          return bound;
         },
       });
     },

@@ -45,7 +45,7 @@ export interface BootOperation {
   // the survivor that a failed undo found, and the error that a step threw, which only this process
   // knows: a boot that a restart cut has neither, and its row says what happened
   readonly findSurvivor: (operationId: string) => VmSurvivedError | undefined;
-  readonly findFailure: (operationId: string) => unknown;
+  readonly findFailure: (operationId: string) => Error | undefined;
   readonly removeRecords: (operationId: string) => void;
 }
 
@@ -54,13 +54,15 @@ export interface BootOperation {
 export function createBootOperation(deps: Readonly<BootOperationDeps>): BootOperation {
   const timers = new Map<string, ReturnType<typeof createMarks>>();
   const survivors = new Map<string, VmSurvivedError>();
-  const failures = new Map<string, unknown>();
+  const failures = new Map<string, Error>();
 
   const keepFailure = async <T>(operationId: string, run: () => Promise<T>): Promise<T> => {
     try {
       return await run();
     } catch (error) {
-      failures.set(operationId, error);
+      const failure = error instanceof Error ? error : new Error(String(error));
+
+      failures.set(operationId, failure);
       throw error;
     }
   };
