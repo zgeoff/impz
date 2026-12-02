@@ -20,6 +20,7 @@ export interface RecordingStep {
   readonly undo: 'none' | 'succeed' | 'fail' | 'hang';
   readonly writesUndo: boolean;
   readonly result: JsonValue | null;
+  readonly start: 'none' | 'write' | 'write-fails' | 'throw';
   readonly writesEvent: string | null;
   readonly writeFails: boolean;
   readonly resolve: 'none' | 'throw' | StepResolution;
@@ -69,14 +70,16 @@ function buildStep(
 ): StepDefinition<RecordingParams, DurableQueries> {
   const undoPart = buildUndo(step, effects);
   const run = (ctx: StepContext<RecordingParams>) => runRecordingStep(step, ctx, effects);
+  const startPart = buildStart(step, effects);
 
   if (step.onRestart !== 'unknown') {
-    return { onRestart: step.onRestart, run, ...undoPart };
+    return { onRestart: step.onRestart, run, ...startPart, ...undoPart };
   }
 
   return {
     onRestart: 'unknown',
     run,
+    ...startPart,
     ...undoPart,
     ...buildResolve(step, resolveCalls),
   };
@@ -153,6 +156,39 @@ function makeEventWrite(
     if (step.writeFails) {
       throw new Error(`the write of ${step.name} failed`);
     }
+  };
+}
+
+function buildStart(
+  step: RecordingStep,
+  effects: string[],
+): Pick<StepDefinition<RecordingParams, DurableQueries>, 'start'> {
+  if (step.start === 'none') {
+    return {};
+  }
+
+  return {
+    start: (ctx) => {
+      effects.push(`start ${step.name}`);
+
+      if (step.start === 'throw') {
+        return Promise.reject(new Error(`the start of ${step.name} failed`));
+      }
+
+      return Promise.resolve(async (trx) => {
+        await appendEvent(trx, {
+          at: 0,
+          kind: `start.${step.name}`,
+          targetId: ctx.targetId,
+          operationId: ctx.operationId,
+          payload: { label: ctx.params.label },
+        });
+
+        if (step.start === 'write-fails') {
+          throw new Error(`the start write of ${step.name} failed`);
+        }
+      });
+    },
   };
 }
 

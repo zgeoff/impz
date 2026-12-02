@@ -224,30 +224,27 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     signal: AbortSignal,
   ): Promise<void> => {
     if (step.state === 'queued') {
-      await commit(async (trx) => {
-        await moveStep(trx, {
-          operationId: operation.id,
-          position: step.position,
-          from: 'queued',
-          to: 'running',
-          set: { started_at: deps.now() },
-        });
+      const started = await startStep(operation, runnable, step, signal);
 
-        await moveOperation(trx, {
-          id: operation.id,
-          from: 'running',
-          to: 'running',
-          set: { current_step: step.name },
-        });
+      if (started.kind === 'cancelled') {
+        // the cancel request is stored, so the next pass ends the operation with the step queued
+        return;
+      }
 
-        await appendOperationEvent(trx, operation, {
-          kind: 'operation.step',
-          at: deps.now(),
-          state: 'running',
-          step: step.name,
-          error: null,
-        });
-      });
+      if (started.kind === 'failed') {
+        await commitStepWrites(
+          operation,
+          step,
+          undefined,
+          buildStepWrites({
+            kind: 'start-failed',
+            cause: started.error,
+            isAborted: signal.aborted,
+          }),
+        );
+
+        return;
+      }
     }
 
     const ran = await runEffect(operation, runnable, step, signal);
@@ -281,6 +278,80 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
         undefined,
         buildStepWrites({ kind: 'commit-failed', cause: error, isAborted: signal.aborted }),
       );
+    }
+  };
+
+  // only an error from the start or its write fails the step: a busy database propagates and
+  // leaves the step queued for the next run
+  const startStep = async (
+    operation: Operation,
+    runnable: RunnableStep<TTrx>,
+    step: OperationStep,
+    signal: AbortSignal,
+  ): Promise<
+    | { readonly kind: 'started' }
+    | { readonly kind: 'cancelled' }
+    | { readonly kind: 'failed'; readonly error: unknown }
+  > => {
+    let write: ((trx: TTrx) => Promise<void>) | undefined = undefined;
+
+    try {
+      write = await runnable.start?.({
+        operationId: operation.id,
+        targetId: operation.targetId,
+        params: operation.params,
+      });
+    } catch (error) {
+      return { kind: 'failed', error };
+    }
+
+    if (signal.aborted) {
+      return { kind: 'cancelled' };
+    }
+
+    const writeFailure: { error?: unknown; hasFailed: boolean } = { hasFailed: false };
+
+    try {
+      await commit(async (trx) => {
+        await moveStep(trx, {
+          operationId: operation.id,
+          position: step.position,
+          from: 'queued',
+          to: 'running',
+          set: { started_at: deps.now() },
+        });
+
+        await moveOperation(trx, {
+          id: operation.id,
+          from: 'running',
+          to: 'running',
+          set: { current_step: step.name },
+        });
+
+        await appendOperationEvent(trx, operation, {
+          kind: 'operation.step',
+          at: deps.now(),
+          state: 'running',
+          step: step.name,
+          error: null,
+        });
+
+        try {
+          await write?.(trx);
+        } catch (error) {
+          writeFailure.error = error;
+          writeFailure.hasFailed = true;
+          throw error;
+        }
+      });
+
+      return { kind: 'started' };
+    } catch (error) {
+      if (writeFailure.hasFailed) {
+        return { kind: 'failed', error: writeFailure.error };
+      }
+
+      throw error;
     }
   };
 

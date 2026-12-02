@@ -11,6 +11,7 @@ test('it builds a step that reruns, succeeds and has no undo', () => {
     undo: 'none',
     writesUndo: false,
     result: null,
+    start: 'none',
     writesEvent: null,
     writeFails: false,
     resolve: 'none',

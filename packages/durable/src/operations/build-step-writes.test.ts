@@ -4,6 +4,22 @@ import type { StepOutcome, StepWrite } from './build-step-writes';
 
 test.each([
   {
+    label: 'a start that throws',
+    outcome: { kind: 'start-failed', cause: new Error('the jig is missing'), isAborted: false },
+    writes: [
+      {
+        kind: 'set-ending',
+        ending: 'failed',
+        error: { code: 'step_failed', message: 'the jig is missing' },
+      },
+      {
+        kind: 'append-event',
+        state: 'failed',
+        error: { code: 'step_failed', message: 'the jig is missing' },
+      },
+    ],
+  },
+  {
     label: 'an effect that ran with no write and no result',
     outcome: { kind: 'effect-ran', hasWrite: false, result: undefined },
     writes: [

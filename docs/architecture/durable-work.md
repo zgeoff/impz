@@ -13,13 +13,14 @@ keeps it free of imp code.
 
 ## One transaction for a change and its record
 
-The package never opens a transaction of its own. A function that makes several writes, such as a
-prune, takes only a transaction, so the type check fails a call on a plain connection. A function
-that makes one write, such as an event append, also accepts a plain connection, so the type check
-misses a call outside the transaction. The program must pass it the transaction of the change the
-event describes. The change and its event then commit together, or neither commits. A program that
-commits a change in one transaction and its event in another can lose the event in a crash, and a
-reader then never learns of the change.
+The package's event and prune functions never open a transaction of their own. Only the operation
+runner opens one, for its own commits. A function that makes several writes, such as a prune, takes
+only a transaction, so the type check fails a call on a plain connection. A function that makes one
+write, such as an event append, also accepts a plain connection, so the type check misses a call
+outside the transaction. The program must pass it the transaction of the change the event describes.
+The change and its event then commit together, or neither commits. A program that commits a change
+in one transaction and its event in another can lose the event in a crash, and a reader then never
+learns of the change.
 
 ## The event log
 
@@ -121,6 +122,24 @@ with no `resolve`.
 
 An operation that ends `unknown` needs a check from outside the runner, such as a reconciler of the
 program, to find what the step did.
+
+A step may give a `start` function that returns a write on the program's own rows. The runner calls
+`start` just before the step first runs, and commits the write in the same transaction that moves
+the step from `queued` to `running`. The write commits at most once, but `start` itself runs again
+when the program stops after `start` returns and before that transaction commits, so make `start`
+safe to call twice. Use it for a change that must stand or fall with the step's start, such as
+giving up the memory a step is about to replace: a crash never leaves the write without the
+`running` row, or the `running` row without the write. When `start` or its write throws, the
+transaction rolls back, the step stays `queued`, and the operation fails with that error. A database
+error on that transaction, such as a busy database, does not fail the step: the run stops, the step
+stays `queued`, and the next run calls `start` again. When the operation is cancelled while `start`
+is pending, the runner commits nothing and ends the operation cancelled with the step `queued`. A
+step already `running` at a restart never runs `start` again, because its write is committed.
+
+After a restart, a program finds the operations still open with `readOpenOperations`. It returns
+every operation that is queued or running, an operation that is undoing included, with its kind,
+target, params, current step, the state of each step and each step's undo record. Pass a kind to
+list one kind. Read it in the program's reconcile to find what a stopped operation still holds.
 
 A step may write an undo record before its effect, such as the name of the file it is about to
 create. The undo then finds what to remove even when the process stopped halfway through the step. A

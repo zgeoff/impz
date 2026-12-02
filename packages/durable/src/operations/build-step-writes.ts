@@ -5,6 +5,7 @@ import type { OperationEnding } from './move-operation';
 import type { OperationError } from './read-operation';
 
 export type StepOutcome =
+  | { readonly kind: 'start-failed'; readonly cause: unknown; readonly isAborted: boolean }
   | { readonly kind: 'effect-failed'; readonly cause: unknown; readonly isAborted: boolean }
   | {
       readonly kind: 'effect-ran';
@@ -41,6 +42,18 @@ export function buildStepWrites(outcome: StepOutcome): StepWrite[] {
       ...(ran.result === undefined ? [] : [{ kind: 'save-result', result: ran.result } as const]),
       { kind: 'append-event', state: 'succeeded', error: null },
     ])
+    .with({ kind: 'start-failed' }, (failed): StepWrite[] => {
+      // the step never started, so it stays queued and only the operation ends
+      const error = {
+        code: failed.isAborted ? 'cancelled' : 'step_failed',
+        message: getErrorMessage(failed.cause),
+      };
+
+      return [
+        { kind: 'set-ending', ending: failed.isAborted ? 'cancelled' : 'failed', error },
+        { kind: 'append-event', state: 'failed', error },
+      ];
+    })
     .with({ kind: 'effect-failed' }, { kind: 'commit-failed' }, (failed): StepWrite[] => {
       const error = {
         code: failed.isAborted ? 'cancelled' : 'step_failed',

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
-import type { Kysely, Transaction } from 'kysely';
+import type { Kysely, KyselyPlugin, Transaction } from 'kysely';
 import invariant from 'tiny-invariant';
 import type { DurableTables } from '../durable-tables';
 import { readEventsAfter } from '../events/read-events-after';
@@ -583,4 +583,180 @@ test('it ends every operation succeeded or fully undone wherever the process sto
   );
 
   expect(outcomes.map((outcome) => outcome.state)).toIncludeAllMembers(['succeeded', 'failed']);
+});
+
+test('it runs the effect of a running step again after a restart, but not its start', async () => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+
+  const hung = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'cut', start: 'write', run: 'hang' })],
+    effects,
+  );
+
+  const shelf = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'cut', start: 'write' })],
+    effects,
+  );
+
+  const started = await ctx.createRunner(ctx.db, [hung]).start(hung, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await waitFor(() => {
+    expect(effects).toContain('cut');
+  });
+
+  const db = ctx.reopen();
+
+  await ctx.createRunner(db, [shelf]).recover();
+
+  const operation = await ctx.readOperation(db, started.operationId);
+  const events = await ctx.readEvents(db);
+
+  expect({
+    effects,
+    state: operation?.state,
+    startWrites:
+      events.kind === 'events' ? events.events.filter((event) => event.kind === 'start.cut') : [],
+  }).toStrictEqual({
+    effects: ['start cut', 'cut', 'cut'],
+    state: 'succeeded',
+    startWrites: [expect.objectContaining({ kind: 'start.cut' })],
+  });
+});
+
+test('it never commits a start write without the step’s running row wherever the process stops', async () => {
+  const ctx = await setupTest();
+
+  const outcomes: {
+    reached: string;
+    stoppedBeforeStatement: number;
+    step: StepState | undefined;
+    startWrites: number;
+  }[] = [];
+
+  // the first transaction queues the operation. The process stops before transaction number
+  // stopAt begins (statement -1), before one of its statements runs, or once they all ran and
+  // before it commits.
+  for (let stopAt = 2; outcomes.at(-1)?.reached !== 'finished'; stopAt += 1) {
+    invariant(stopAt < 100, 'the operation never ran to its end');
+
+    for (let statement = -1; ; statement += 1) {
+      invariant(statement < 100, 'the transaction never ran to its end');
+
+      const database = await createTestDurableDatabase();
+
+      const shelf = buildRecordingOperation(
+        'shelf.build',
+        [buildRecordingStep({ name: 'cut', start: 'write' })],
+        [],
+      );
+
+      const stopped = Promise.withResolvers<'stopped'>();
+      const calls = { count: 0, statements: 0, hasStopped: false };
+
+      const stopBeforeStatement: KyselyPlugin = {
+        transformQuery: (args) => {
+          if (calls.statements === statement) {
+            calls.hasStopped = true;
+            throw new Error('the process stopped before a statement');
+          }
+
+          calls.statements += 1;
+
+          return args.node;
+        },
+        transformResult: (args) => Promise.resolve(args.result),
+      };
+
+      const runner = createOperationRunner({
+        withTransaction: async <T>(
+          run: (trx: Transaction<DurableTables>) => Promise<T>,
+        ): Promise<T> => {
+          calls.count += 1;
+
+          if (calls.count < stopAt || (calls.count === stopAt && statement === -1)) {
+            return database.db.transaction().execute(run);
+          }
+
+          if (calls.count === stopAt) {
+            await database.db
+              .transaction()
+              .execute(async (trx) => {
+                await run(trx.withPlugin(stopBeforeStatement));
+
+                throw new Error('the process stopped before the commit');
+              })
+              .catch(() => {});
+          }
+
+          stopped.resolve('stopped');
+
+          return Promise.withResolvers<T>().promise;
+        },
+        definitions: [shelf],
+        changes: createChangeSignal(),
+        now: () => 1_800_000_000_000,
+        log: { warning: () => {} },
+      });
+
+      const started = await runner.start(shelf, {
+        params: { label: 'oak' },
+        principal: 'owner',
+        targetId: null,
+        parentId: null,
+        retryKey: null,
+      });
+
+      const finished = (async () => {
+        await runner.run(started.operationId);
+
+        return 'finished';
+      })();
+
+      const reached = await Promise.race([finished, stopped.promise]);
+
+      const db = openTestDurableDatabase(database.stack, database.path);
+
+      const operation = await ctx.readOperation(db, started.operationId);
+      const events = await ctx.readEvents(db);
+
+      outcomes.push({
+        reached,
+        stoppedBeforeStatement: calls.hasStopped ? statement : -1,
+        step: operation?.steps[0]?.state,
+        startWrites:
+          events.kind === 'events'
+            ? events.events.filter((event) => event.kind === 'start.cut').length
+            : 0,
+      });
+
+      if (reached === 'finished' || (statement >= 0 && !calls.hasStopped)) {
+        break;
+      }
+    }
+  }
+
+  expect(outcomes).toSatisfyAll(
+    (outcome: (typeof outcomes)[number]) =>
+      (outcome.step === 'queued') === (outcome.startWrites === 0),
+  );
+
+  expect(outcomes.map((outcome) => outcome.step)).toIncludeAllMembers(['queued', 'running']);
+
+  // the transaction that starts the step has the step's update, the operation's update, an event
+  // and the program's write: a stop before the program's write is among the cases
+  const startStops = outcomes.filter(
+    (outcome) => outcome.stoppedBeforeStatement >= 3 && outcome.step === 'queued',
+  );
+
+  expect(startStops).not.toBeEmpty();
 });
