@@ -61,6 +61,14 @@ export { EgressModeSchema, EgressPolicySchema } from './schemas/egress-policy-sc
 export type { EgressMode, EgressPolicy } from './schemas/egress-policy-schema';
 
 export {
+  FallbackSchema,
+  MemoryIdentityPartSchema,
+  UnusableMemorySchema,
+} from './schemas/fallback-schema';
+
+export type { Fallback, UnusableMemory } from './schemas/fallback-schema';
+
+export {
   AGENT_EXEC_FIELDS,
   EVENT_VERSION,
   EventCursorSchema,

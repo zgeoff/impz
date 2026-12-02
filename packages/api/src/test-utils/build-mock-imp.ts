@@ -1,7 +1,12 @@
 import { faker } from '@faker-js/faker';
+import type { Fallback } from '../schemas/fallback-schema';
 import type { Imp } from '../schemas/imp-schema';
 
-type Nested<T> = T extends Date | readonly unknown[] | null ? T : T extends object ? Partial<T> : T;
+type Nested<T> = T extends Date | Fallback | readonly unknown[] | null
+  ? T
+  : T extends object
+    ? Partial<T>
+    : T;
 
 type ImpOverrides = { readonly [K in keyof Imp]?: Nested<Exclude<Imp[K], undefined>> };
 

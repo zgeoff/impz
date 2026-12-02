@@ -10,11 +10,8 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import { listNetworkMembers } from '../../platform/db/list-networks';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { ImpdError } from '../../platform/errors/impd-error';
-import {
-  readColdBootReason,
-  readSnapshotMeta,
-  writeSnapshotMeta,
-} from '../../vm/sleep/snapshot-meta';
+import { readColdBootReason } from '../../vm/runtime';
+import { readSnapshotMeta, writeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import type { SnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { readVmIdentity, writeVmIdentity } from '../../vm/sleep/vm-identity';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';

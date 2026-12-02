@@ -188,8 +188,8 @@ export function makeSleepImpVm(
         ...(services !== null && { services }),
       });
 
-      if (booted !== null && booted.bootReason !== null) {
-        writeIdentity(imp, paths, { ...booted, bootReason: null });
+      if (booted !== null && (booted.bootReason !== null || (booted.fallback ?? null) !== null)) {
+        writeIdentity(imp, paths, { ...booted, bootReason: null, fallback: null });
       }
 
       const sleepMs = Math.round(context.sleepTiming.now() - started);

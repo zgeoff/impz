@@ -1,6 +1,7 @@
 import * as z from 'zod';
 import { ApiActorSchema } from './api-call-schema';
 import { CheckpointSchema } from './checkpoint-schema';
+import { FallbackSchema } from './fallback-schema';
 import { ImpSchema } from './imp-schema';
 import { NameSchema } from './name-schema';
 
@@ -39,6 +40,9 @@ export const ImpEventDetailSchema = z
 
     trigger: z.string().optional(),
     coldBootReason: z.string().optional(),
+
+    // why a wake that fell back to a fresh boot could not use its memory
+    fallback: FallbackSchema.optional(),
 
     steps: z.record(z.string(), z.int()).readonly().optional(),
 

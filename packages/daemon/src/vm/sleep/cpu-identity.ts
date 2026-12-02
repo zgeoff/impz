@@ -43,18 +43,3 @@ export function readCpuIdentity(path = '/proc/cpuinfo'): CpuIdentity {
     return { cpuModel: UNKNOWN_CPU, cpuFlags: UNKNOWN_CPU };
   }
 }
-
-export function findCpuChange(
-  snapshot: Readonly<{ cpuModel?: string | undefined; cpuFlags?: string | undefined }>,
-  host: Readonly<CpuIdentity>,
-): string | null {
-  if (snapshot.cpuModel !== undefined && snapshot.cpuModel !== host.cpuModel) {
-    return `the CPU changed (${snapshot.cpuModel} → ${host.cpuModel})`;
-  }
-
-  if (snapshot.cpuFlags !== undefined && snapshot.cpuFlags !== host.cpuFlags) {
-    return 'the CPU flags changed';
-  }
-
-  return null;
-}

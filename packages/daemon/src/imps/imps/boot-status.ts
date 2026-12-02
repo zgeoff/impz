@@ -1,12 +1,15 @@
 import type { OutdatedPart, SystemInfo } from '@impz/api';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { readColdBootReason, readSnapshotMeta } from '../../vm/sleep/snapshot-meta';
+import type { Fallback } from '../../vm/imps-contract/types';
+import { readColdBootReason } from '../../vm/runtime';
+import { readSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { collectOutdatedParts, readVmIdentity } from '../../vm/sleep/vm-identity';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 
 export interface BootStatus {
   readonly coldBootReason?: string;
+  readonly fallback?: Fallback;
   readonly outdated?: readonly OutdatedPart[];
 }
 
@@ -39,7 +42,10 @@ export function readBootStatus(
     return { outdated: ['impd'] };
   }
 
-  const status = vm.bootReason === null ? {} : { coldBootReason: vm.bootReason };
+  const status: BootStatus = {
+    ...(vm.bootReason !== null && { coldBootReason: vm.bootReason }),
+    ...(vm.fallback !== undefined && vm.fallback !== null && { fallback: vm.fallback }),
+  };
 
   return withOutdated(status, collectOutdatedParts(vm, host));
 }

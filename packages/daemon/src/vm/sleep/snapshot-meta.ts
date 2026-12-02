@@ -10,7 +10,6 @@ import { hasAgentNameForms } from '../agent-client/has-agent-name-forms';
 import type { SeenSession } from '../agent-client/seen-session';
 import { readRegularFile } from '../files/write-regular-file';
 import type { ImpPaths } from '../storage/build-imp-paths';
-import { findCpuChange } from './cpu-identity';
 import type { HostIdentity, VmIdentity } from './vm-identity';
 
 // A Firecracker memory snapshot holds the guest kernel and the page cache of the system drive it
@@ -194,50 +193,6 @@ export function readSnapshotMeta(paths: Readonly<ImpPaths>): SnapshotMeta | null
 
 export function probeSnapshot(paths: Readonly<ImpPaths>): boolean {
   return readSnapshotMeta(paths) !== null;
-}
-
-export function readColdBootReason(
-  meta: Readonly<SnapshotIdentity>,
-  host: Readonly<HostIdentity>,
-): string | null {
-  // A snapshot holds the memory and the CPU state of one architecture's guest.
-  const metaArch = meta.arch ?? 'x86_64';
-
-  if (metaArch !== host.arch) {
-    return `the guest architecture changed (${metaArch} → ${host.arch})`;
-  }
-
-  // The guest kernel does not count, because the snapshot holds it in memory.
-  const keys = ['firecrackerVersion', 'snapshotVersion', 'hostKernel'] as const;
-
-  for (const key of keys) {
-    if (meta[key] !== host[key]) {
-      return `${key} changed (${meta[key]} → ${host[key]})`;
-    }
-  }
-
-  if (meta.systemDrivePath === undefined) {
-    return 'the snapshot is from an older impd';
-  }
-
-  const cpuChange = findCpuChange(meta, host);
-
-  if (cpuChange !== null) {
-    return cpuChange;
-  }
-
-  // A guest woken with an address in another prefix would keep sending from it.
-  const hostPrefix = host.ipv6Prefix ?? null;
-
-  if (typeof meta.ipv6Prefix === 'string' && meta.ipv6Prefix !== hostPrefix) {
-    return `the IPv6 prefix changed (${meta.ipv6Prefix} → ${hostPrefix ?? 'off'})`;
-  }
-
-  if (!existsSync(meta.systemDrivePath)) {
-    return `its agent drive ${meta.systemDrive.slice(0, 12)} is gone`;
-  }
-
-  return null;
 }
 
 export function removeSnapshot(paths: Readonly<ImpPaths>): void {
