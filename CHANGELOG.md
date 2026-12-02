@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.5.0](https://github.com/zgeoff/impz/compare/v8.4.0...v8.5.0) (2026-12-02)
+
+
+### Features
+
+* **daemon:** run a vm wake as a durable operation ([#1246](https://github.com/zgeoff/impz/issues/1246)) ([129923b](https://github.com/zgeoff/impz/commit/129923bb8475e87da4761322225ca9af98fd3f2e))
+
 ## [8.4.0](https://github.com/zgeoff/impz/compare/v8.3.0...v8.4.0) (2026-12-02)
 
 ### Features
