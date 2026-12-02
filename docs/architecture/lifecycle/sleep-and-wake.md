@@ -96,11 +96,12 @@ Firecracker starts drops a snapshot no guest ran.
 A snapshot loads only on the software and hardware it was made on. A cold boot records what its VM
 booted with, `vm.json`: the Firecracker version and snapshot format, the host kernel, the hashes of
 the guest kernel and the system drive, the drive's path, the guest architecture, the CPU model and a
-hash of its flags, and the agent's protocol version. Each sleep copies that into `meta.json`. A wake
-boots cold when the Firecracker version, the snapshot format, the host kernel or the CPU changed.
-The CPU matters because the guest kernel picked its code paths from the CPU's flags at boot, and a
-snapshot loaded on a CPU without one of them faults later, not at the load. That covers a cloud host
-whose CPU changes at a reboot, and a move to another machine.
+hash of its flags, the host's IPv6 prefix, and the agent's protocol version. Each sleep copies that
+into `meta.json`. A wake boots cold when the Firecracker version, the snapshot format, the host
+kernel, the CPU or the IPv6 prefix changed. The CPU matters because the guest kernel picked its code
+paths from the CPU's flags at boot, and a snapshot loaded on a CPU without one of them faults later,
+not at the load. That covers a cloud host whose CPU changes at a reboot, and a move to another
+machine.
 
 A `vm.json` or `meta.json` from before guest architectures reads as `x86_64`, so every sleeping imp
 on an x86_64 host still restores. A snapshot of another architecture than the host's boots cold,
@@ -113,6 +114,27 @@ into the jail, not the drive the host boots now, so after an agent upgrade the l
 older drive, as an unjailed wake does in place. After the load the agent must answer with the
 protocol version the snapshot recorded, or the VM is not the one that slept, and impd boots cold. So
 a woken imp runs its old agent and kernel until its next cold boot.
+
+## Wake fallbacks
+
+A wake that cannot use its memory boots the disk cold and records why, as a `fallback` with a code:
+
+| Code           | What happened                                                                                                                                      |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `none`         | The imp had no snapshot that impd could load.                                                                                                      |
+| `incompatible` | The snapshot does not match this host. `part` names what differs, with its old `was` and new `now`.                                                |
+| `no-room`      | The governor refused the RAM of the restore, and the cold boot fits the huge page pool. `detail` says why.                                         |
+| `load-failed`  | Firecracker could not load the snapshot or resume the guest. `detail` says why, and `isOomKill` is true when the imp's memory limit killed the VM. |
+| `wrong-guest`  | After the load, an agent of another version answered. `detail` names both versions.                                                                |
+
+The fallback also holds `atMs`, the time of the fallback, and `isMemoryKept`, which says whether the
+sleep memory is still on disk once the cold boot has run. A cold boot removes the snapshot, so it is
+`false` for every fallback.
+
+impd writes the fallback into the `booted` event that ends the wake
+([events](../../guides/events.md#events)), and into the imp's status as `fallback`, beside
+`coldBootReason`, until the imp next sleeps. A VM that will not stop is not a fallback: the imp goes
+to `error` with its snapshot, as above.
 
 ## What survives a sleep
 
