@@ -93,7 +93,7 @@ export interface JoinedStep {
   readonly step_undone_at: number | null;
 }
 
-export function toOperation(row: OperationsTable, steps: readonly JoinedStep[]): Operation {
+function toOperation(row: OperationsTable, steps: readonly JoinedStep[]): Operation {
   return {
     id: row.id,
     kind: row.kind,
