@@ -100,11 +100,11 @@ at startup, before its reconcile of imps, so an operation resumes before the rec
 imps. An operation that stopped after a step's commit goes on with its next step. For a step that
 was running, the runner follows the restart rule of the step:
 
-| Rule      | Use it for a step that…                                       | After a restart                                                                                                                                            |
-| --------- | ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `rerun`   | gives the same result when it runs twice                      | the step runs again, and the operation goes on                                                                                                             |
-| `fail`    | can't run twice                                               | the operation fails with the error code `interrupted`, and the undos run                                                                                   |
-| `unknown` | has an effect nobody can check, such as a command inside a VM | with no `resolve`, the operation ends `unknown`; the runner never reruns the step or runs an undo. With `resolve`, the runner acts on its answer, as below |
+| Rule      | Use it for a step that…                                                 | After a restart                                                                                                                                            |
+| --------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rerun`   | gives the same result when it runs twice                                | the step runs again, and the operation goes on                                                                                                             |
+| `fail`    | can't run twice                                                         | the operation fails with the error code `interrupted`, and the undos run                                                                                   |
+| `unknown` | has an effect that can't run twice blind, such as a command inside a VM | with no `resolve`, the operation ends `unknown`; the runner never reruns the step or runs an undo. With `resolve`, the runner acts on its answer, as below |
 
 An `unknown` step may give `resolve`, which inspects the effect after a restart. The runner calls it
 with the operation's ID, target, params and the step's undo record. A step with another rule cannot
