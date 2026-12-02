@@ -90,7 +90,7 @@ interface BootPlan extends VmPlacement {
 }
 
 // What a sleep that puts the imp to sleep commits in the transaction that marks it asleep
-export interface SleepCommit {
+interface SleepCommit {
   // what asked for the sleep, for the event
   readonly trigger: string;
 

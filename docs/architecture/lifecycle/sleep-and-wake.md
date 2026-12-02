@@ -30,14 +30,58 @@ is the only thing a crash has to get right.
    shutdown.
 7. It renames the new files over the old ones, digs holes in the memory file where the guest's pages
    are zero, flushes the files and their directory, and writes `meta.json`, flushed and renamed into
-   place. Last, it sets the imp's row to `sleeping`, a separate write that a crash can still miss
-   ([recovery](./lifecycle.md#recovery-after-a-restart)).
+   place. In the transaction that ends this step, it sets the imp's row to `sleeping`. Last, it
+   removes the VM's group record and its jail ([the operation](#the-sleep-as-an-operation)).
 
 impd never writes into a memory file a VM has mapped. A woken VM maps its memory file privately and
 faults pages in from it, so the next sleep always writes new files and renames them over.
 
 The tap stays across a sleep, because the snapshot names it, and a container restart, which removes
 every tap, makes it again before the next wake.
+
+### The sleep as an operation
+
+`sleepVm` queues the `vm.sleep` operation with the imp's ID as its target and joins its run. The
+params are JSON: the VM ID, the placement, the snapshot paths, the size the guest holds plugged, and
+what the imps layer read before the sleep for `meta.json` and the `slept` event, such as the
+sessions, the services, the RAM size and the boot identity. A sleep that only writes a snapshot,
+such as the watchdog's, has none of that and commits no row. Each step makes the cgroup again from
+the params and reaches admission and the cgroup's kill count through the same dependencies as a
+wake, so a sleep that a restart cut finishes without the process that queued it.
+
+[Durable work](../durable-work.md#operations) defines the restart rules. A restart treats the steps
+of a sleep as follows:
+
+| Step             | Rule    | After a restart                                                                                               |
+| ---------------- | ------- | ------------------------------------------------------------------------------------------------------------- |
+| `checkMemory`    | `rerun` | the step runs again, and changes nothing                                                                      |
+| `copyMemoryBase` | `rerun` | the step writes the new files again, and gives the cgroup limit back when it fails                            |
+| `pause`          | `rerun` | the step pauses again, and skips a VM that is paused already                                                  |
+| `writeMemory`    | `fail`  | the sleep fails and rolls back                                                                                |
+| `stop`           | `rerun` | the step runs again, and a stop of a gone VM does nothing                                                     |
+| `commitMemory`   | `rerun` | the step moves the files that are still new, finds the others moved, and writes `meta.json` and the row again |
+
+A sleep that a restart cut in any step but `writeMemory` finishes as `sleeping` once impd starts,
+before the reconcile runs. A sleep cut in `writeMemory`, or between `pause` and `writeMemory`, rolls
+back. The undo of `writeMemory` removes the partial memory files and the file the VM woke from. The
+undo of `pause` resumes the VM once admission has its RAM, and admission may not sleep other imps
+for it. The imp stays `running`. Three cases leave the VM paused or stopped:
+
+- When the imp's row is not `running` with that VM, the undo leaves the VM paused, so no guest
+  writes the disk.
+- When admission has no room, the undo leaves the VM paused and succeeds. The startup reconcile
+  resumes it once admission has room.
+- When the resume fails, the undo stops the VM. A VM that neither resumes nor stops is a
+  `VmSurvivedError`, and the imp goes to `error` with its VM ID.
+
+A sleep that fails after `stop` removes the partial memory, sets the imp to `stopped` and shows an
+OOM kill in the row's error. The kill count that `copyMemoryBase` saved in its undo record, read
+before the lift of the limit, is what a later count of the imp's cgroup is compared with.
+
+The imps layer keeps what sits around the operation: the wait for a young guest, the sleep slot, the
+release of admission, the list of the blocks the page handler served, the memory warm-up and the log
+line. A sleep that recovery finished skips the list, the warm-up and the log line, so its next wake
+on huge pages reads cold.
 
 ### The sleep of a woken VM
 
