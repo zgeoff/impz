@@ -127,17 +127,17 @@ A wake that cannot use its memory boots the disk cold and records why, as a `fal
 | `load-failed`  | Firecracker could not load the snapshot or resume the guest. `detail` says why, and `isOomKill` is true when the imp's memory limit killed the VM. |
 | `wrong-guest`  | After the load, an agent of another version answered. `detail` names both versions.                                                                |
 
-The VM runtime decides every fallback: `wakeVm` checks the memory against the host, restores it, and
-when it cannot, calls the fresh boot that the caller passed it. The caller says through
-`onUnusableMemory` whether that boot may run (`boot`) or the wake fails with an
-`UnusableMemoryError` (`fail`). Admission, the network setup and the writes to the imp's row stay
-with the caller.
+The VM runtime decides every fallback. `wakeVm` checks the memory against the host and restores it.
+When it can't, it calls the fresh boot that the caller passed in, or throws an `UnusableMemoryError`
+when the caller set `onUnusableMemory` to `fail`. The caller keeps admission, the network setup and
+the writes to the imp's row.
 
 The fallback also holds `atMs`, the time of the fallback, and `isMemoryKept`, which says whether the
-sleep memory is still on disk once the cold boot has run. The memory stays when the failure came
-before the VM resumed, since no guest has run from it. Once `resume` has started, the guest may have
-written the disk, so the runtime removes the memory. impd removes a kept memory before the fresh
-guest launches, so no later wake loads it, and a boot that admission refuses leaves it in place.
+sleep memory is still on disk once the fallback ends. A fresh boot writes the disk, so impd removes
+the memory once admission lets the boot run, and `isMemoryKept` is `false` in every `booted` event.
+The memory stays only when no guest resumed from it and no fresh boot ran: after an
+`UnusableMemoryError`, or when admission refuses the fresh boot. Once `resume` has started, the
+guest may have written the disk, so impd removes the memory whatever happens next.
 
 impd writes the fallback into the `booted` event that ends the wake
 ([events](../../guides/events.md#events)), and into the imp's status as `fallback`, beside
