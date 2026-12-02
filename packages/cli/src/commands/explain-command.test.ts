@@ -137,7 +137,9 @@ test('it prints --json with the fallback as the API sends it', async () => {
     env: ctx.env,
   });
 
-  expect({ ...shown, stdout: JSON.parse(shown.stdout) }).toStrictEqual({
+  const stdout: unknown = JSON.parse(shown.stdout);
+
+  expect({ ...shown, stdout }).toStrictEqual({
     stdout: {
       name: 'web',
       state: 'running',
