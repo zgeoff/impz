@@ -124,6 +124,20 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
   const presenter = parts.presenter;
   const leases = parts.leases;
 
+  // The lease's drains clear the slot's per-slot state. An imp that never booted holds no lease,
+  // and only the egress state of its slot is left to clear.
+  const releaseImpSlot = async (imp: Pick<LockedImp, 'id' | 'slot'>): Promise<void> => {
+    const lease = await context.guestNetwork.readImpLease(imp.id);
+
+    if (lease === null) {
+      await context.egress.releaseSlot(imp.slot);
+
+      return;
+    }
+
+    await context.guestNetwork.releaseSlot(lease);
+  };
+
   const removeLockedImp = async (imp: LockedImp): Promise<void> => {
     await context.memoryWarm?.stop(imp.id, 'destroyed');
 
@@ -137,8 +151,8 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
     // row held a VM: an earlier removal may have failed.
     await context.vms.removeJail(imp.id);
     await context.cgroups.remove(imp.id);
-    await context.taps.removeTap(context.findAddress(imp.slot).tap);
-    await context.egress.releaseSlot(imp.slot);
+
+    await releaseImpSlot(imp);
 
     const checkpoints = await listCheckpoints(context.db, imp.id);
 
@@ -204,10 +218,10 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           // The slot's firewall is in place before anything can bring its tap up.
           await context.egress.addSlot(imp.slot);
 
-          // A warm move's guest knows its gateway by the slot's MAC, and a tap
-          // that a failed destroy left in the slot may have another MAC.
+          // A warm move's guest knows its gateway by the slot's MAC, and a tap that a failed
+          // destroy left in the slot may have another MAC. A lease would have kept the slot taken.
           if (input.slot !== undefined) {
-            await context.taps.removeTap(context.findAddress(imp.slot).tap);
+            await context.guestNetwork.removeStrayTap(imp.slot);
           }
         } catch (error) {
           await ops.writeFailure(imp, error);
@@ -314,6 +328,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           if (isRamBudgetError(error)) {
             context.priorityNames.delete(imp.id);
 
+            await releaseImpSlot(imp);
             await removeImpFiles(context, imp.id, []);
             await removeImp(context.db, imp.id);
           }

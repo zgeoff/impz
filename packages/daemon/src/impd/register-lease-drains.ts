@@ -1,0 +1,41 @@
+import type { HostTapGuestNetwork } from '../host-net/leases/create-host-tap-guest-network';
+import type { BrokerService } from '../network/broker/broker-service';
+import type { EgressService } from '../network/egress/egress-service';
+import type { WakeProxy } from '../network/proxy/wake-proxy';
+
+interface LeaseDrainParts {
+  readonly network: Pick<HostTapGuestNetwork, 'registerDrain'>;
+  readonly egress: Pick<EgressService, 'releaseSlot' | 'flushFlows'>;
+  readonly broker: Pick<BrokerService, 'forgetImp'>;
+  readonly proxyHolder: { readonly proxy: Pick<WakeProxy, 'closeSlot'> | null };
+}
+
+// Each service that keeps state for a guest drains it before the slot is reused. The imps layer
+// cannot import the network layer, so the drains register here.
+export function registerLeaseDrains(parts: Readonly<LeaseDrainParts>): void {
+  parts.network.registerDrain({
+    name: 'egress',
+    drain: (lease) => parts.egress.releaseSlot(lease.slot),
+  });
+
+  parts.network.registerDrain({
+    name: 'conntrack',
+    drain: (lease) => parts.egress.flushFlows(lease.outsideIp),
+  });
+
+  parts.network.registerDrain({
+    name: 'broker',
+    drain: (lease) => {
+      parts.broker.forgetImp(lease.impId);
+
+      return Promise.resolve();
+    },
+  });
+
+  parts.network.registerDrain({
+    name: 'wake-proxy',
+    drain: async (lease) => {
+      await parts.proxyHolder.proxy?.closeSlot(lease.slot);
+    },
+  });
+}

@@ -88,6 +88,7 @@ export interface GuestTrust {
   readonly observe: (imp: Readonly<TrustedImp & { readonly state: string }>) => void;
 
   readonly forgetExcept: (impIds: ReadonlySet<string>) => void;
+  readonly forget: (impId: string) => void;
 }
 
 interface Boot {
@@ -172,6 +173,9 @@ export function createGuestTrust(input: string, install: InstallBundle): GuestTr
       }
 
       readBoot(imp);
+    },
+    forget: (impId) => {
+      removeImp(impId);
     },
     forgetExcept: (impIds) => {
       for (const id of boots.keys()) {

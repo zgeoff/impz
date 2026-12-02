@@ -85,7 +85,11 @@ export interface EgressService {
 
   readonly addSlot: (slot: number) => Promise<void>;
 
+  // closes the slot's rules and clears its address sets; idempotent
   readonly releaseSlot: (slot: number) => Promise<void>;
+
+  // closes every connection tracked from the guest address
+  readonly flushFlows: (guestIp: string) => Promise<void>;
 
   readonly changeNetworks: <T>(change: NetworkChange<T>) => Promise<T>;
   readonly readPolicy: (name: string) => Promise<EgressPolicy>;
@@ -507,9 +511,12 @@ export function createEgressService(deps: EgressDeps): EgressService {
     releaseSlot: (slot) =>
       mutex.runExclusive('policy', async () => {
         state.released.add(slot);
+        sets.clear(slot);
 
         await applyTable();
       }),
+
+    flushFlows: flushConnections,
 
     changeNetworks,
 

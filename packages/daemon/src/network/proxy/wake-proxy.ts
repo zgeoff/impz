@@ -107,6 +107,9 @@ interface UpstreamOptions {
 export interface WakeProxy {
   readonly syncListeners: () => Promise<void>;
 
+  // stops the listener on the slot's port and its open connections; idempotent
+  readonly closeSlot: (slot: number) => Promise<void>;
+
   readonly port: number;
 
   readonly readImpPort: (impId: string) => number | null;
@@ -493,8 +496,20 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
       }
     });
 
+  const closeSlot = (slot: number): Promise<void> =>
+    syncSlot.run(async () => {
+      for (const [id, listener] of listeners) {
+        if (listener.slot === slot) {
+          await listener.server.stop(true);
+
+          listeners.delete(id);
+        }
+      }
+    });
+
   return {
     syncListeners: runListenerSync,
+    closeSlot,
     port: main.port ?? ports.proxy,
     readImpPort: (impId) => listeners.get(impId)?.server.port ?? null,
     startListener,

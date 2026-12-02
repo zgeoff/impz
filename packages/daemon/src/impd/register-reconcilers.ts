@@ -5,6 +5,8 @@ import type {
   OperationRunner,
   ReconcilerRunner,
 } from '@impz/durable';
+import type { HostTapGuestNetwork } from '../host-net/leases/create-host-tap-guest-network';
+import { createLeaseReleaser } from '../host-net/leases/create-lease-releaser';
 import { createEventLogPruner } from '../platform/db/create-event-log-pruner';
 import type { ImpDatabase } from '../platform/db/open-database';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
@@ -21,6 +23,7 @@ interface OperationRunnerDeps extends OperationDeps {
 }
 
 interface ReconcilerDeps extends OperationDeps {
+  readonly network: Pick<HostTapGuestNetwork, 'listRetiringLeases' | 'releaseSlot'>;
   readonly operations: OperationRunner<ImpTransaction>;
   readonly startTimer: StartTimer;
 }
@@ -44,7 +47,7 @@ export function registerReconcilers(deps: ReconcilerDeps): ReconcilerRunner {
     deps.db.transaction().execute(run);
 
   return createReconcilerRunner({
-    reconcilers: [createEventLogPruner(deps.db, deps.now)],
+    reconcilers: [createEventLogPruner(deps.db, deps.now), createLeaseReleaser(deps.network)],
     withTransaction,
     startOperation: deps.operations.start,
     log,

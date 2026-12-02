@@ -82,6 +82,9 @@ export type ImpService = ImpCommands &
     readonly countSessions: (imp: ImpRecord) => number | undefined;
     readonly readBootStatus: (imp: ImpRecord) => BootStatus;
 
+    // the network services register a drain of their own on it
+    readonly guestNetwork: ImpVms['guestNetwork'];
+
     readonly isUnmergeable: (id: string) => boolean;
 
     readonly events: ImpEventLog;
@@ -142,6 +145,7 @@ export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImp
     ...createFileApi({ runtime }),
     countSessions: (imp) => countSessions(context, imp),
     readBootStatus: (imp) => readBootStatus(imp, context.findPaths(imp.id), context.identity),
+    guestNetwork: context.guestNetwork,
     isUnmergeable: (id) => context.mergeFlags.isLost(id),
     lockImp: lock.withImp,
     lockImpId: (id, action) => lock.withImpId(id, action, { isMove: true }),

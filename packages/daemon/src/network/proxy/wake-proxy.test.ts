@@ -1511,9 +1511,7 @@ test('it warns again about a slot that could not listen once a new imp holds it'
   ctx.stack.defer(() => proxy.stop());
 
   await proxy.syncListeners();
-
-  await removeImp(ctx.db, first.id);
-
+  await ctx.impd.imps.destroyImp('first');
   await proxy.syncListeners();
   await ctx.impd.imps.createImp({ name: 'second' });
   await proxy.syncListeners();

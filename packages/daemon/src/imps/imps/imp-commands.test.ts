@@ -1,9 +1,13 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { updateImage } from '../../platform/db/create-image';
 import { readImpByName } from '../../platform/db/list-imps';
+import { listSlotLeases } from '../../platform/db/list-slot-leases';
+import { buildStubLeaseDrain } from '../../test-utils/host-net/build-stub-lease-drain';
 
 function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -157,4 +161,82 @@ test('it wakes an imp whose image row has since taken a new digest and another a
   const woken = await ctx.imps.wakeImp('dev');
 
   expect(woken.state).toBe('running');
+});
+
+test('it holds the slot of a booted imp with an open host-tap lease on the tap it booted with', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.imps.createImp({ name: 'dev' });
+  const leases = await listSlotLeases(ctx.db);
+
+  expect(leases).toMatchObject([
+    {
+      slot: created.slot,
+      impId: created.id,
+      state: 'open',
+      attachment: { kind: 'host-tap', tap: `imp${String(created.slot)}` },
+    },
+  ]);
+});
+
+test('it keeps the lease of an imp through a sleep and a wake, and writes no second one', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dev' });
+
+  const before = await listSlotLeases(ctx.db);
+
+  await ctx.imps.sleepImp('dev');
+  await ctx.imps.wakeImp('dev');
+
+  const after = await listSlotLeases(ctx.db);
+
+  expect(after).toStrictEqual(before);
+});
+
+test('it runs each drain once when it destroys an imp, and frees the slot', async () => {
+  const ctx = await setupTest();
+
+  const egress = buildStubLeaseDrain('test-egress');
+  const broker = buildStubLeaseDrain('test-broker');
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dev' });
+
+  ctx.imps.guestNetwork.registerDrain(egress);
+  ctx.imps.guestNetwork.registerDrain(broker);
+
+  await ctx.imps.destroyImp('dev');
+
+  const leases = await listSlotLeases(ctx.db);
+
+  expect([egress.calls, broker.calls, leases]).toStrictEqual([1, 1, []]);
+});
+
+test('it leaves no lease behind when the huge page pool refuses a create', async () => {
+  updateEnv('IMP_HUGE_PAGES', '2M');
+
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const ctx = await startTestImpd(stack, {
+    env: readImpEnv(),
+    readHugePagePool: () => ({ totalMib: 4096, freeMib: 128 }),
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const refused = ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+
+  expect(refused).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+
+  await refused.catch(() => {});
+
+  const leases = await listSlotLeases(ctx.db);
+
+  expect([leases, ctx.taps]).toStrictEqual([[], []]);
 });
