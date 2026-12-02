@@ -297,19 +297,31 @@ test('it keeps the imp asleep while a fresh guest boots after a load that never 
 
   ctx.fake.queue('wake', 'fail');
 
-  const gate = ctx.fake.hold('boot');
+  const loadGate = ctx.fake.hold('wake');
+  const bootGate = ctx.fake.hold('boot');
   const waking = ctx.client.imps.wake({ name: 'dev' });
 
-  await gate.reached;
+  await loadGate.reached;
+
+  const hasSnapshotBeforeLoad = existsSync(paths.snapshotDir);
+
+  loadGate.release();
+
+  await bootGate.reached;
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  expect({ state: imp?.state, hasSnapshot: existsSync(paths.snapshotDir) }).toStrictEqual({
+  expect({
+    hasSnapshotBeforeLoad,
+    state: imp?.state,
+    hasSnapshot: existsSync(paths.snapshotDir),
+  }).toStrictEqual({
+    hasSnapshotBeforeLoad: true,
     state: 'sleeping',
     hasSnapshot: false,
   });
 
-  gate.release();
+  bootGate.release();
 
   await waking;
 });

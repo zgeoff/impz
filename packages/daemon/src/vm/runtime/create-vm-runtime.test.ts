@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { setImmediate as setImmediatePromise } from 'node:timers/promises';
 import { FRAME_TYPES, PingSchema, encodeMessageFrame } from '@impz/agent-protocol';
 import { buildAdvancingClock } from '@impz/shared/test-utils/build-advancing-clock';
-import { buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
+import { STUB_AGENT_VERSION, buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { createStubUffdHandler } from '@impz/testing/stand-in/vm/create-stub-uffd-handler';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
@@ -143,7 +143,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
     },
   };
 
-  const hostIdentity = buildMockHostIdentity();
+  const hostIdentity = buildMockHostIdentity({ firecrackerVersion: 'v1.20.0' });
   const freshBoots: Fallback[] = [];
 
   const freshVm: RunningVm = {
@@ -2143,7 +2143,7 @@ test.each([
     admission: { kind: 'admitted' },
     wake: 'ok',
     agentVersion: undefined,
-    reason: expect.objectContaining({ code: 'incompatible', part: 'vmmVersion' }),
+    reason: { code: 'incompatible', part: 'vmmVersion', was: 'v0.0.1', now: 'v1.20.0' },
     isMemoryKept: true,
     wakes: 0,
     launches: 0,
@@ -2167,7 +2167,7 @@ test.each([
     admission: { kind: 'admitted' },
     wake: 'fail',
     agentVersion: undefined,
-    reason: expect.objectContaining({ code: 'load-failed', isOomKill: false }),
+    reason: { code: 'load-failed', detail: 'wake failed: no agent', isOomKill: false },
     isMemoryKept: true,
     wakes: 0,
     launches: 1,
@@ -2179,7 +2179,10 @@ test.each([
     admission: { kind: 'admitted' },
     wake: 'ok',
     agentVersion: '0.0.0',
-    reason: expect.objectContaining({ code: 'wrong-guest' }),
+    reason: {
+      code: 'wrong-guest',
+      detail: `the agent answered as ${STUB_AGENT_VERSION}, not 0.0.0`,
+    },
     isMemoryKept: false,
     wakes: 1,
     launches: 1,
@@ -2244,7 +2247,7 @@ test.each([
     admission: { kind: 'admitted' },
     wake: 'ok',
     agentVersion: undefined,
-    reason: expect.objectContaining({ code: 'incompatible', part: 'vmmVersion' }),
+    reason: { code: 'incompatible', part: 'vmmVersion', was: 'v0.0.1', now: 'v1.20.0' },
     isMemoryKept: true,
     wakes: 0,
     launches: 0,
@@ -2266,7 +2269,7 @@ test.each([
     admission: { kind: 'admitted' },
     wake: 'fail',
     agentVersion: undefined,
-    reason: expect.objectContaining({ code: 'load-failed', isOomKill: false }),
+    reason: { code: 'load-failed', detail: 'wake failed: no agent', isOomKill: false },
     isMemoryKept: true,
     wakes: 0,
     launches: 1,
@@ -2277,7 +2280,10 @@ test.each([
     admission: { kind: 'admitted' },
     wake: 'ok',
     agentVersion: '0.0.0',
-    reason: expect.objectContaining({ code: 'wrong-guest' }),
+    reason: {
+      code: 'wrong-guest',
+      detail: `the agent answered as ${STUB_AGENT_VERSION}, not 0.0.0`,
+    },
     isMemoryKept: false,
     wakes: 1,
     launches: 1,
@@ -2322,8 +2328,17 @@ test.each([
 );
 
 test.each([
-  { failure: 'PUT /snapshot/load', isMemoryKept: true },
-  { failure: 'PATCH /vm', isMemoryKept: false },
+  {
+    failure: 'PUT /snapshot/load',
+    detail:
+      'wake failed: firecracker PUT /snapshot/load: 400 {"fault_message":"refused PUT /snapshot/load"}',
+    isMemoryKept: true,
+  },
+  {
+    failure: 'PATCH /vm',
+    detail: 'wake failed: firecracker PATCH /vm: 400 {"fault_message":"refused PATCH /vm"}',
+    isMemoryKept: false,
+  },
 ] as const)(
   '#wakeVm reports the memory kept $isMemoryKept when the load fails at $failure',
   async (row) => {
@@ -2347,7 +2362,7 @@ test.each([
       kind: 'booted',
       vm: ctx.freshVm,
       fallback: {
-        reason: { code: 'load-failed', detail: expect.any(String), isOomKill: false },
+        reason: { code: 'load-failed', detail: row.detail, isOomKill: false },
         atMs: expect.any(Number),
         isMemoryKept: row.isMemoryKept,
       },
@@ -2372,7 +2387,7 @@ test('#wakeVm reports the memory gone when the fresh boot takes it', async () =>
     kind: 'booted',
     vm: ctx.freshVm,
     fallback: {
-      reason: expect.objectContaining({ code: 'incompatible', part: 'vmmVersion' }),
+      reason: { code: 'incompatible', part: 'vmmVersion', was: 'v0.0.1', now: 'v1.20.0' },
       atMs: expect.any(Number),
       isMemoryKept: false,
     },

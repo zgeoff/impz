@@ -354,6 +354,60 @@ test('it keeps the snapshot when the budget refuses a cold boot before anything 
   expect(broken).toBeEmpty();
 });
 
+test('it restores the memory on a retry after the budget refuses the cold boot of a load that never resumed', async () => {
+  updateEnv('IMP_RAM_BUDGET_MIB', '900');
+  updateEnv('IMP_DEFAULT_MEMORY_MIB', '512');
+  updateEnv('IMP_BOOT_RESERVE_PERCENT', '100');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const first = await ctx.client.imps.create({ name: 'a' });
+
+  await ctx.client.imps.sleep({ name: 'a' });
+  await ctx.client.imps.create({ name: 'b' });
+  await ctx.client.imps.create({ name: 'c' });
+  await ctx.client.imps.hold({ name: 'b', seconds: 600 });
+  await ctx.client.imps.hold({ name: 'c', seconds: 600 });
+
+  ctx.advance(30_000);
+
+  const paths = buildTestVmPaths(ctx.dataDir, first.id);
+
+  ctx.fake.queue('wake', 'fail');
+
+  const refused = ctx.client.imps.wake({ name: 'a' });
+
+  await expect(refused).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+
+  const afterRefusal = await readImpByName(ctx.db, 'a');
+
+  const hasMemory = existsSync(paths.memFile);
+
+  const retried = await ctx.client.imps.wake({ name: 'a' });
+  const afterRetry = await readImpByName(ctx.db, 'a');
+  const status = await ctx.client.imps.get({ name: 'a' });
+  const broken = await readBrokenInvariants(ctx, true);
+
+  expect({ refused: afterRefusal?.state, hasMemory }).toStrictEqual({
+    refused: 'sleeping',
+    hasMemory: true,
+  });
+
+  expect({
+    state: retried.state,
+    stored: afterRetry?.state,
+    fallback: status.fallback,
+  }).toStrictEqual({
+    state: 'running',
+    stored: 'running',
+    fallback: undefined,
+  });
+
+  expect(broken).toBeEmpty();
+});
+
 test('it releases the reservation of a cold boot that fails after its admit', async () => {
   const ctx = await setupTest();
 
