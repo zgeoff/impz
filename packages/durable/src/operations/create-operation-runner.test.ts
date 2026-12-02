@@ -47,9 +47,14 @@ async function setupTest() {
         },
       }),
 
-    // counts the transactions that write, split by whether they committed or rolled back
+    // counts the transactions that write, split by whether they committed or rolled back, and
+    // lists the operation and step states each write commit left behind
     createCountingRunner: (definitions: readonly OperationDefinition<RecordingParams>[]) => {
-      const commits = { committed: 0, rolledBack: 0 };
+      const commits: { committed: number; rolledBack: number; states: string[] } = {
+        committed: 0,
+        rolledBack: 0,
+        states: [],
+      };
 
       const runner = createOperationRunner({
         withTransaction: <T>(run: (trx: Transaction<DurableTables>) => Promise<T>): Promise<T> =>
@@ -62,6 +67,14 @@ async function setupTest() {
 
               if (JSON.stringify(after.rows) !== JSON.stringify(before.rows)) {
                 commits.committed += 1;
+
+                const row = await trx.selectFrom('operations').select('id').executeTakeFirst();
+
+                const operation = row === undefined ? null : await readOperation(trx, row.id);
+
+                commits.states.push(
+                  `${operation?.state}: ${operation?.steps.map((step) => step.state).join(', ')}`,
+                );
               }
 
               return result;
@@ -1066,10 +1079,40 @@ test('it makes 8 write commits for a four-step operation with two undo records',
 
   const operation = await ctx.readOperation(started.operationId);
 
-  expect({ commits: counted.commits, state: operation?.state }).toStrictEqual({
-    commits: { committed: 8, rolledBack: 0 },
-    state: 'succeeded',
+  expect({
+    committed: counted.commits.committed,
+    rolledBack: counted.commits.rolledBack,
+    state: operation?.state,
+  }).toStrictEqual({ committed: 8, rolledBack: 0, state: 'succeeded' });
+});
+
+test('it ends one step and starts the next in one commit', async () => {
+  const ctx = await setupTest();
+
+  const shelf = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'measure' }), buildRecordingStep({ name: 'cut' })],
+    [],
+  );
+
+  const counted = ctx.createCountingRunner([shelf]);
+
+  const started = await counted.runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
   });
+
+  await counted.runner.run(started.operationId);
+
+  expect(counted.commits.states).toStrictEqual([
+    'queued: queued, queued',
+    'running: running, queued',
+    'running: succeeded, running',
+    'succeeded: succeeded, succeeded',
+  ]);
 });
 
 test('it commits the finished step alone and fails the operation when the next start throws', async () => {
@@ -1103,7 +1146,17 @@ test('it commits the finished step alone and fails the operation when the next s
     steps: operation?.steps.map((step) => step.state),
     error: operation?.error?.code,
   }).toStrictEqual({
-    commits: { committed: 5, rolledBack: 0 },
+    commits: {
+      committed: 5,
+      rolledBack: 0,
+      states: [
+        'queued: queued, queued',
+        'running: running, queued',
+        'running: succeeded, queued',
+        'running: succeeded, queued',
+        'failed: succeeded, queued',
+      ],
+    },
     state: 'failed',
     steps: ['succeeded', 'queued'],
     error: 'step_failed',
@@ -1143,13 +1196,23 @@ test('it rolls the merged commit back and commits the finished step alone when t
     state: operation?.state,
     steps: operation?.steps.map((step) => step.state),
   }).toStrictEqual({
-    commits: { committed: 5, rolledBack: 1 },
+    commits: {
+      committed: 5,
+      rolledBack: 1,
+      states: [
+        'queued: queued, queued',
+        'running: running, queued',
+        'running: succeeded, queued',
+        'running: succeeded, queued',
+        'failed: succeeded, queued',
+      ],
+    },
     state: 'failed',
     steps: ['succeeded', 'queued'],
   });
 });
 
-test('it keeps the finished step succeeded and the operation running when a database error stops the next start', async () => {
+test('it keeps the finished step succeeded and retries the next start when a database error stops it', async () => {
   const ctx = await setupTest();
 
   const shelf = buildRecordingOperation(
@@ -1176,12 +1239,20 @@ test('it keeps the finished step succeeded and the operation running when a data
 
   await expect(runner.run(started.operationId)).toReject();
 
-  const operation = await ctx.readOperation(started.operationId);
+  const stalled = await ctx.readOperation(started.operationId);
+
+  await sql`drop trigger reject_second_step_start`.execute(ctx.db);
+  await runner.run(started.operationId);
+
+  const finished = await ctx.readOperation(started.operationId);
 
   expect({
-    state: operation?.state,
-    steps: operation?.steps.map((step) => step.state),
-  }).toStrictEqual({ state: 'running', steps: ['succeeded', 'queued'] });
+    stalled: [stalled?.state, stalled?.steps.map((step) => step.state)],
+    finished: [finished?.state, finished?.steps.map((step) => step.state)],
+  }).toStrictEqual({
+    stalled: ['running', ['succeeded', 'queued']],
+    finished: ['succeeded', ['succeeded', 'succeeded']],
+  });
 });
 
 test('it starts the next step after the finished step’s result is committed', async () => {
@@ -1317,7 +1388,7 @@ test('it changes nothing when the definition lost the first step the operation w
   }).toStrictEqual({ state: 'queued', steps: ['queued', 'queued'], wrote: false });
 });
 
-test('it runs no effect when the definition lost the next step the operation was queued with', async () => {
+test('it changes nothing when the definition lost the second step the operation was queued with', async () => {
   const ctx = await setupTest();
 
   const effects: string[] = [];
@@ -1351,8 +1422,9 @@ test('it runs no effect when the definition lost the next step the operation was
 
   const operation = await ctx.readOperation(queued.operationId);
 
-  expect({ effects, steps: operation?.steps.map((step) => step.state) }).toStrictEqual({
-    effects: [],
-    steps: ['running', 'queued'],
-  });
+  expect({
+    effects,
+    state: operation?.state,
+    steps: operation?.steps.map((step) => step.state),
+  }).toStrictEqual({ effects: [], state: 'queued', steps: ['queued', 'queued'] });
 });

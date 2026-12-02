@@ -215,13 +215,11 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
   ): Promise<void> => {
     const [first] = operation.steps;
 
-    // checked before anything commits, so a definition that lost the step leaves the operation queued
-    const firstRunnable = first === undefined ? undefined : getRunnableStep(definition, first);
+    // checked before anything commits, so a definition that lost a step leaves the operation queued
+    const [firstRunnable] = operation.steps.map((step) => getRunnableStep(definition, step));
 
     const prepared =
-      first === undefined || firstRunnable === undefined
-        ? undefined
-        : await prepareStepStart(operation, firstRunnable);
+      firstRunnable === undefined ? undefined : await prepareStepStart(operation, firstRunnable);
 
     const writeFailure: WriteFailure = { hasFailed: false };
 
