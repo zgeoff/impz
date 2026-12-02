@@ -10,6 +10,7 @@ import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { SnapshotType } from '../backends/firecracker/firecracker-client';
 import { createMarks } from '../backends/firecracker/setup-vm';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
+import type { VmHandle } from '../imps-contract/vm-handle';
 import { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import { SnapshotMetaSchema, writeSnapshotMeta } from '../sleep/snapshot-meta';
 import type { ImpVmPaths } from '../storage/vm-paths';
@@ -28,6 +29,10 @@ export interface SleepOperationDeps {
   // impd's clock, which stamps the event that the last step's write appends
   readonly now: () => number;
   readonly wake: WakeDependencies;
+
+  // takes the dead group's record and its jail away once the commit has landed; a group that is
+  // already gone is left alone
+  readonly removeGroup: (handle: VmHandle) => Promise<void>;
 
   // each step makes the cgroup again from the params, so a sleep that a restart cut can lift and
   // restore the limit without the objects of the process that queued it
@@ -106,10 +111,11 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
       return prepared;
     }
 
-    const cgroup = deps.setupCgroup(toPlacement(params));
-
-    // the new setup sized the memory limit to the guest without what it held plugged
+    // the limit allows what the guest held plugged before the setup writes it, so no write sizes it
+    // to the base RAM of a guest that holds more
     await deps.wake.limitGuestMemory(params.impId, params.pluggedMib ?? undefined);
+
+    const cgroup = deps.setupCgroup(toPlacement(params));
 
     cgroups.set(operationId, cgroup);
 
@@ -122,11 +128,43 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
     return kept.success ? kept.data.oomKills : (deps.wake.readOomKills(impId) ?? 0);
   };
 
+  // A sleep that a restart cut and recovery undid has no caller to report a kill by the memory
+  // limit, so the undo ends the imp with it. A sleep of this process reports it to its caller.
+  const stopKilledImp = async (
+    operationId: string,
+    params: SleepParams,
+    record: unknown,
+  ): Promise<void> => {
+    const before = OomRecordSchema.safeParse(record);
+    const kills = deps.wake.readOomKills(params.impId);
+
+    if (
+      live.has(params.impId) ||
+      params.commit === null ||
+      !before.success ||
+      kills === null ||
+      kills <= before.data.oomKills
+    ) {
+      return;
+    }
+
+    getImpdLogger('imps')
+      .with({ imp: params.impId, operation: operationId })
+      .warning('its memory limit killed the VM during a sleep that a restart cut');
+
+    await deps.wake.stopOomKilledImp(params.impId, params.vmId);
+  };
+
   const stopVm = async (operationId: string, params: SleepParams): Promise<void> => {
     const handle = buildFirecrackerHandle(params.vmId);
 
     try {
       await deps.steps.stop(handle, { isGraceful: false });
+
+      // a retry that stops the VM ends the survivor that an earlier stop left, and its failure
+      if (survivors.delete(operationId)) {
+        failures.delete(operationId);
+      }
     } catch (error) {
       const survivor = findSurvivor(error);
 
@@ -195,6 +233,8 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
           const phase = await deps.steps.inspect(buildFirecrackerHandle(ctx.params.vmId));
 
           if (phase === 'gone') {
+            await stopKilledImp(ctx.operationId, ctx.params, ctx.undoRecord);
+
             return;
           }
 
@@ -299,21 +339,26 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
         },
       },
 
-      // rerun: a stop of a gone VM does nothing
+      // Rerun: a stop of a gone VM does nothing. Its undo record comes first, so a stop that fails
+      // halfway is undone by stopping again: the teardown has begun, so the guest never resumes,
+      // and a VM that will not stop is a survivor with the pause still on it.
       stop: {
         onRestart: 'rerun',
         run: (ctx) =>
           keepFailure(ctx.operationId, async () => {
+            await ctx.writeUndo({});
+
             await stopVm(ctx.operationId, ctx.params);
 
             readTimer(ctx.operationId).setMark('kill');
 
             return {};
           }),
+        undo: (ctx) => stopVm(ctx.operationId, ctx.params),
       },
 
       // Rerun: it moves the .new files in place and finds them moved on a rerun. The meta lands
-      // before the row that vouches for it, and the group record and the jail go after the commit.
+      // before the row that vouches for it.
       commitMemory: {
         onRestart: 'rerun',
         run: (ctx) =>
@@ -370,6 +415,18 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
               },
             };
           }),
+      },
+
+      // Rerun: a group that is gone is left alone. It follows the commit, so a restart that cuts
+      // the sleep between the two finishes the removal, and the record of a dead group never
+      // outlives a sleeping imp.
+      removeGroup: {
+        onRestart: 'rerun',
+        run: async (ctx) => {
+          await deps.removeGroup(buildFirecrackerHandle(ctx.params.vmId));
+
+          return {};
+        },
       },
     },
   });

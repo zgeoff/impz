@@ -1195,7 +1195,10 @@ test.each(['before-commit', 'after-commit'] as const)(
     expect(outcomes).toSatisfyAll((outcome: (typeof outcomes)[number]) =>
       outcome.state === 'running'
         ? outcome.vms === 1 && outcome.groups === 1
-        : outcome.state === 'sleeping' && outcome.vms === 0 && outcome.isMetaWhole,
+        : outcome.state === 'sleeping' &&
+          outcome.vms === 0 &&
+          outcome.isMetaWhole &&
+          outcome.groups === 0,
     );
 
     // a sleep cut in its memory write rolls back, and one cut in any other step finishes
@@ -1216,6 +1219,7 @@ test.each(['before-commit', 'after-commit'] as const)(
       'writeMemory',
       'stop',
       'commitMemory',
+      'removeGroup',
     ]);
 
     expect(outcomes.map((outcome) => outcome.state)).toIncludeAllMembers(['running', 'sleeping']);

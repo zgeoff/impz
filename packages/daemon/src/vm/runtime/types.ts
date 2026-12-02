@@ -64,6 +64,10 @@ export interface WakeDependencies {
   // resumes only for: an imp in error keeps its VM paused, so no guest writes the disk
   readonly probeRunningVm: (impId: string, vmId: string) => Promise<boolean>;
 
+  // ends the imp as stopped with the out-of-memory error, for a sleep that a restart cut and that
+  // found its VM killed by the memory limit; the imp's row must still name the VM
+  readonly stopOomKilledImp: (impId: string, vmId: string) => Promise<void>;
+
   // the createdAt of the memory that a guest of the imp resumed from, or null
   readonly readSpentMemoryAt: (impId: string) => Promise<number | null>;
 }

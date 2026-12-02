@@ -139,6 +139,7 @@ export function createImpdImps(
       admitImp: (impId, options) => requireWake().admitImp(impId, options),
       limitGuestMemory: (impId, pluggedMib) => requireWake().limitGuestMemory(impId, pluggedMib),
       probeRunningVm: (impId, vmId) => requireWake().probeRunningVm(impId, vmId),
+      stopOomKilledImp: (impId, vmId) => requireWake().stopOomKilledImp(impId, vmId),
       readOomKills: (impId) => requireWake().readOomKills(impId),
       readSpentMemoryAt: (impId) => requireWake().readSpentMemoryAt(impId),
     },

@@ -1970,6 +1970,7 @@ test('#sleepVm keeps the snapshot target and the sockets of a VM that survives i
   const vm = await startStubFirecracker({
     apiSocket: paths.apiSocket,
     logPath: ctx.logPath,
+    isLoggingBodies: true,
     memory: { pages: 'aB', dirtyPages: [1], isTrackingDirtyPages: true },
   });
 
@@ -1977,13 +1978,24 @@ test('#sleepVm keeps the snapshot target and the sockets of a VM that survives i
     .createRuntime(stub.jails, {})
     .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: slot });
 
-  expect(sleeping).rejects.toBeInstanceOf(VmSurvivedError);
+  const failure = await sleeping.catch((error: unknown) => error);
+
+  expect(failure).toBeInstanceOf(VmSurvivedError);
+  expect(failure).toMatchObject({ vmId: `v_${String(vm.pid)}` });
 
   expect({
     isApiSocketKept: existsSync(paths.apiSocket),
     isTargetReplaced: existsSync(slot.memFile) || existsSync(slot.vmstate),
     vmId: readGroupRecord(paths)?.vmId,
-  }).toStrictEqual({ isApiSocketKept: true, isTargetReplaced: false, vmId: `v_${String(vm.pid)}` });
+    resumes: readFileSync(ctx.logPath, 'utf8')
+      .split('\n')
+      .filter((line) => line.includes('Resumed')),
+  }).toStrictEqual({
+    isApiSocketKept: true,
+    isTargetReplaced: false,
+    vmId: `v_${String(vm.pid)}`,
+    resumes: [],
+  });
 });
 
 test('#sleepVm stops the VM before the snapshot replaces the target, so a failed rename resumes nothing', async () => {

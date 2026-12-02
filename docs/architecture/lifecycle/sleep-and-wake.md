@@ -30,8 +30,9 @@ is the only thing a crash has to get right.
    shutdown.
 7. It renames the new files over the old ones, digs holes in the memory file where the guest's pages
    are zero, flushes the files and their directory, and writes `meta.json`, flushed and renamed into
-   place. In the transaction that ends this step, it sets the imp's row to `sleeping`. Last, it
-   removes the VM's group record and its jail ([the operation](#the-sleep-as-an-operation)).
+   place. In the transaction that ends this step, it sets the imp's row to `sleeping`. Last, the
+   `removeGroup` step removes the VM's group record and its jail
+   ([the operation](#the-sleep-as-an-operation)).
 
 impd never writes into a memory file a VM has mapped. A woken VM maps its memory file privately and
 faults pages in from it, so the next sleep always writes new files and renames them over.
@@ -60,6 +61,7 @@ of a sleep as follows:
 | `writeMemory`    | `fail`  | the sleep fails and rolls back                                                                                |
 | `stop`           | `rerun` | the step runs again, and a stop of a gone VM does nothing                                                     |
 | `commitMemory`   | `rerun` | the step moves the files that are still new, finds the others moved, and writes `meta.json` and the row again |
+| `removeGroup`    | `rerun` | the step removes the group's record and its jail, and leaves a group that is gone alone                       |
 
 A sleep that a restart cut in any step but `writeMemory` finishes as `sleeping` once impd starts,
 before the reconcile runs. A sleep cut in `writeMemory`, or between `pause` and `writeMemory`, rolls
@@ -72,11 +74,17 @@ for it. The imp stays `running`. Three cases leave the VM paused or stopped:
 - When admission has no room, the undo leaves the VM paused and succeeds. The startup reconcile
   resumes it once admission has room.
 - When the resume fails, the undo stops the VM. A VM that neither resumes nor stops is a
-  `VmSurvivedError`, and the imp goes to `error` with its VM ID.
+  `VmSurvivedError`, and the imp goes to `error` with its VM ID. When that happens in a recovery,
+  the sleep stays open, and the startup reconcile sets the imp to `error` with the VM ID.
+
+A `stop` that fails has begun the teardown, so its undo stops the VM again and never resumes the
+guest. A VM that will not stop leaves the pause on it, and the imp goes to `error` with its VM ID.
 
 A sleep that fails after `stop` removes the partial memory, sets the imp to `stopped` and shows an
 OOM kill in the row's error. The kill count that `copyMemoryBase` saved in its undo record, read
-before the lift of the limit, is what a later count of the imp's cgroup is compared with.
+before the lift of the limit, is what a later count of the imp's cgroup is compared with. A sleep
+that a restart cut and whose VM the limit killed has no caller to report it, so the undo of
+`copyMemoryBase` sets the imp to `stopped` with that error.
 
 The imps layer keeps what sits around the operation: the wait for a young guest, the sleep slot, the
 release of admission, the list of the blocks the page handler served, the memory warm-up and the log

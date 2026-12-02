@@ -200,6 +200,108 @@ test('it stops the VM of a rolled back sleep when it will not resume', async () 
   expect(ctx.fake.alive.has(getStubPid(ctx.fake, running))).toBeFalse();
 });
 
+test('it puts the imp in error with its VM ID when a rolled back sleep can neither resume nor stop its VM', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const sleeping = ctx.fake.hold('sleep');
+
+  void ctx.client.imps.sleep({ name: 'dev' });
+
+  await sleeping.reached;
+
+  const running = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof running?.vmId === 'string');
+
+  ctx.fake.queue('guestResume', 'fail');
+  ctx.fake.queue('stop', 'fail');
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(imp).toMatchObject({ state: 'error', vmId: running.vmId });
+});
+
+test('it never limits the memory of a guest below its plugged memory while it finishes a cut sleep', async () => {
+  const stub = buildStubCpuCgroups();
+
+  const ctx = await setupTest({ cgroups: stub.cgroups });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev', memoryMib: 256, maxMemoryMib: 1024 });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+
+  ctx.fake.guestMemory.set(paths.directory, {
+    baseMib: 256,
+    pluggedMib: 512,
+    requestedMib: 512,
+    usedMib: 100,
+    unplugFloorMib: 0,
+  });
+
+  // the shrink fails, so the sleep keeps what the guest holds plugged
+  ctx.fake.queue('plug', 'fail');
+
+  const sleeping = ctx.fake.hold('sleep');
+
+  void ctx.client.imps.sleep({ name: 'dev' });
+
+  await sleeping.reached;
+
+  // a new process keeps no guest sizes in memory
+  stub.forgetProcessState();
+
+  stub.memoryMaxWrites.length = 0;
+
+  await ctx.restartImpd();
+
+  const writes = stub.memoryMaxWrites.filter((write) => write.impId === created.id);
+
+  expect(writes).not.toBeEmpty();
+  expect(writes).toSatisfyAll((write: (typeof writes)[number]) => write.guestMib >= 768);
+});
+
+test('it stops the imp with its out-of-memory error when the memory limit killed the VM in a sleep that impd died in', async () => {
+  const stub = buildStubCpuCgroups();
+
+  const ctx = await setupTest({ cgroups: stub.cgroups });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const sleeping = ctx.fake.hold('sleep');
+
+  void ctx.client.imps.sleep({ name: 'dev' });
+
+  await sleeping.reached;
+
+  const running = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof running?.vmId === 'string');
+
+  // the kill came during the memory write, which impd's death left unfinished
+  stub.oomKills.set(created.id, 1);
+  stub.forgetProcessState();
+  ctx.fake.alive.delete(getStubPid(ctx.fake, running));
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(imp).toMatchObject({
+    state: 'stopped',
+    vmId: null,
+    error: 'its memory limit killed firecracker',
+  });
+});
+
 test('it writes the ID of a running imp that an older impd started into its row, and finds the same ID on the disk at the next start', async () => {
   const ctx = await setupTest();
 

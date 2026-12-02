@@ -163,6 +163,23 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     findVmPaths,
     now: deps.operations.now,
     wake: deps.wake,
+    removeGroup: async (handle) => {
+      const group = findGroup(handle);
+
+      if (group === null) {
+        return;
+      }
+
+      // a wake builds the jail again, and a failed removal must not fail a sleep that landed
+      await runner.removeJail(group.paths).catch((error: unknown) => {
+        getImpdLogger('jail').warning('jail {impId}: {error}', {
+          impId: group.record.impId,
+          error: getErrorMessage(error),
+        });
+      });
+
+      deps.groups.remove(group.paths);
+    },
     setupCgroup: (placement) =>
       deps.cgroups.setup(placement.impId, placement.cpu, placement.memoryMib),
   });
@@ -449,7 +466,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
             {
               operations: deps.operations,
               groups: deps.groups,
-              runner,
               sleep,
               wake: deps.wake,
             },

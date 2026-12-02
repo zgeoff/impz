@@ -8,6 +8,7 @@ import { sendPing } from '../../vm/agent-client/send-agent-request';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { readBootedVmIds } from '../../vm/runtime/read-booted-vm-ids';
 import { readHeldVmIds } from '../../vm/runtime/read-held-vm-ids';
+import { readOpenSleeps } from '../../vm/runtime/read-open-sleeps';
 import { readOpenWakes } from '../../vm/runtime/read-open-wakes';
 import { removeLegacyVmPids } from '../../vm/runtime/remove-legacy-vm-pids';
 import { checkAdoptedMergeFlag } from './check-merge-flag';
@@ -82,6 +83,10 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
 
     const wakesByOperations = new Set(openWakes.map((wake) => wake.vmId));
 
+    const openSleeps = await readOpenSleeps(context.db);
+
+    const sleepsByOperations = new Set(openSleeps.map((sleep) => sleep.vmId));
+
     // The jail sweep kills every process of the uid, so the cgroups are empty
     // for their rmdir.
     const adopted = await context.vms.adoptVms();
@@ -111,6 +116,7 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
               held: heldByOperations,
               booted: bootedByOperations,
               wakes: wakesByOperations,
+              sleeps: sleepsByOperations,
             });
 
             const handle = findImpHandle(imp);
