@@ -36,7 +36,11 @@ async function setupTest() {
         definitions,
         changes: createChangeSignal(),
         now: () => 1_800_000_000_000,
-        log: { warning: (message, properties) => warnings.push({ message, properties }) },
+        log: {
+          warning: (message, properties) => {
+            warnings.push({ message, properties });
+          },
+        },
       }),
     reopen: () => openTestDurableDatabase(database.stack, database.path),
     readOperation: (db: Kysely<DurableTables>, id: string) => readOperation(db, id),
