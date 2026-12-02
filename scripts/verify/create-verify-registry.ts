@@ -251,7 +251,7 @@ export function createVerifyRegistry(): Wringer {
       {
         name: 'sleep-wake',
         summary:
-          'Write a file in an imp, sleep it, wake it with an exec, and read the file back, on a real VM',
+          'Write a file in an imp, sleep it, wake it with an exec, read the file back, and explain the boot, on a real VM',
         paths: featurePaths['sleep-wake'],
       },
       {
