@@ -7,11 +7,14 @@ import { deriveSlotAddress, parseSubnet } from '@impz/daemon/host/host-net/net/d
 import { AgentError } from '@impz/daemon/host/vm/agent-client/agent-connection';
 import { TemplateRestoreError } from '@impz/daemon/host/vm/backends/firecracker/create-template-vm';
 import type { TemplateRestorePlan } from '@impz/daemon/host/vm/backends/firecracker/create-template-vm';
+import { readGroupRecord } from '@impz/daemon/host/vm/backends/firecracker/group-record';
+import { buildFirecrackerHandle, buildVmId } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import { setSnapshotLoading, writeSnapshotMeta } from '@impz/daemon/host/vm/sleep/snapshot-meta';
 import { buildSnapshotPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import { buildMockHostIdentity } from '@impz/daemon/test-utils/vm/build-mock-host-identity';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { waitFor } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
 import { STUB_AGENT_VERSION, StubVmError, buildStubBootId, buildStubVmm } from './build-stub-vmm';
 
 async function setupTest() {
@@ -23,13 +26,94 @@ async function setupTest() {
   const fake = buildStubVmm();
   const runner = fake.startGeneration();
 
-  return { directoryPath: directory, paths, fake, runner };
+  const startVm = async (
+    plan: Parameters<typeof runner.configureBoot>[2] &
+      Pick<Parameters<typeof runner.launch>[0], 'paths' | 'firecrackerBin' | 'cgroup' | 'jail'>,
+  ) => {
+    const handle = buildFirecrackerHandle(buildVmId());
+
+    const launched = await runner.launch({
+      vmId: handle.vmId,
+      paths: plan.paths,
+      firecrackerBin: plan.firecrackerBin,
+      cgroup: plan.cgroup,
+      jail: plan.jail,
+      readOnlyFiles: [plan.kernelPath, plan.systemDrivePath],
+      hasPageHandler: false,
+      purpose: 'boot',
+    });
+
+    const group = launched.group;
+
+    await runner.configureBoot(group, plan.paths, plan);
+    await runner.resume(group, plan.paths);
+
+    const ready = await runner.waitForGuest(group, plan.paths, { kind: 'boot' });
+
+    return { pid: group.vmm?.pid ?? 0, handle, hugePages: plan.hugePages ?? 'None', ...ready };
+  };
+
+  const wakeVm = async (
+    plan: Pick<
+      Parameters<typeof runner.launch>[0],
+      'paths' | 'firecrackerBin' | 'cgroup' | 'jail' | 'readOnlyFiles'
+    > &
+      Parameters<typeof runner.loadMemory>[2],
+  ) => {
+    const handle = buildFirecrackerHandle(buildVmId());
+
+    const launched = await runner.launch({
+      vmId: handle.vmId,
+      paths: plan.paths,
+      firecrackerBin: plan.firecrackerBin,
+      cgroup: plan.cgroup,
+      jail: plan.jail,
+      readOnlyFiles: plan.readOnlyFiles,
+      hasPageHandler: plan.hugePages === '2M',
+      purpose: 'wake',
+    });
+
+    const group = launched.group;
+    const load = plan.hugePages === undefined ? {} : { hugePages: plan.hugePages };
+
+    await runner.loadMemory(group, plan.paths, load);
+    await runner.resume(group, plan.paths);
+
+    const ready = await runner.waitForGuest(group, plan.paths, {
+      kind: 'wake',
+      hasPageHandler: plan.hugePages === '2M',
+    });
+
+    return { pid: group.vmm?.pid ?? 0, handle, hugePages: plan.hugePages ?? 'None', ...ready };
+  };
+
+  const sleepVm = async (pid: number, target: Parameters<typeof runner.writeMemory>[2]) => {
+    const group = readGroupRecord(paths);
+
+    invariant(group !== null && group.vmm?.pid === pid, `no group of VM ${String(pid)}`);
+
+    try {
+      await runner.pause(group, paths);
+
+      const timings = await runner.writeMemory(group, paths, target);
+
+      await runner.stopVm(pid, paths, false);
+
+      return timings;
+    } catch (error) {
+      await runner.resume(group, paths);
+
+      throw error;
+    }
+  };
+
+  return { directoryPath: directory, paths, fake, runner, startVm, wakeVm, sleepVm };
 }
 
 test('#STUB_AGENT_VERSION is the agent version a boot reports by default', async () => {
   const ctx = await setupTest();
 
-  const vm = await ctx.runner.startVm({
+  const vm = await ctx.startVm({
     arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
@@ -71,7 +155,7 @@ test('#buildStubBootId builds different ids for different pids', () => {
 test('#buildStubVmm starts a running VM with a boot id from its pid on a boot', async () => {
   const ctx = await setupTest();
 
-  const vm = await ctx.runner.startVm({
+  const vm = await ctx.startVm({
     arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
@@ -111,7 +195,7 @@ test('#buildStubVmm reports the agent version a test sets on a boot', async () =
 
   ctx.fake.agent.version = '0.5.0';
 
-  const vm = await ctx.runner.startVm({
+  const vm = await ctx.startVm({
     arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
@@ -137,7 +221,7 @@ test('#buildStubVmm rejects a failed boot and leaves no VM', async () => {
 
   ctx.fake.queue('boot', 'fail');
 
-  const booting = ctx.runner.startVm({
+  const booting = ctx.startVm({
     arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
@@ -167,7 +251,7 @@ test('#buildStubVmm rejects a failed boot with a fake error', async () => {
 
   ctx.fake.queue('boot', 'fail');
 
-  const booting = ctx.runner.startVm({
+  const booting = ctx.startVm({
     arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
@@ -193,7 +277,7 @@ test('#buildStubVmm returns the pid of a VM that is already gone when a boot die
 
   ctx.fake.queue('boot', 'die');
 
-  const vm = await ctx.runner.startVm({
+  const vm = await ctx.startVm({
     arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
@@ -221,7 +305,7 @@ test('#buildStubVmm reports the identity reset result on a boot that asks for on
 
   ctx.fake.setIdentityReset('failed');
 
-  const vm = await ctx.runner.startVm({
+  const vm = await ctx.startVm({
     arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
@@ -245,7 +329,7 @@ test('#buildStubVmm reports the identity reset result on a boot that asks for on
 test('#buildStubVmm reports an ok identity reset by default', async () => {
   const ctx = await setupTest();
 
-  const vm = await ctx.runner.startVm({
+  const vm = await ctx.startVm({
     arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
@@ -271,7 +355,7 @@ test('#buildStubVmm reports an absent identity reset for an agent that leaves it
 
   ctx.fake.setIdentityReset(undefined);
 
-  const vm = await ctx.runner.startVm({
+  const vm = await ctx.startVm({
     arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
@@ -307,7 +391,7 @@ test('#buildStubVmm leaves the boot id out once guests stop reporting one', asyn
 
   ctx.fake.setGuestBootId(false);
 
-  const vm = await ctx.runner.startVm({
+  const vm = await ctx.startVm({
     arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
@@ -333,7 +417,7 @@ test('#buildStubVmm reports the boot steps a test sets on a boot', async () => {
 
   ctx.fake.setGuestBootSteps({ world: 8, mount: 30, ready: 1 });
 
-  const vm = await ctx.runner.startVm({
+  const vm = await ctx.startVm({
     arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
@@ -357,7 +441,7 @@ test('#buildStubVmm reports the boot steps a test sets on a boot', async () => {
 test('#buildStubVmm keeps the boot id of the socket last boot on a wake', async () => {
   const ctx = await setupTest();
 
-  const booted = await ctx.runner.startVm({
+  const booted = await ctx.startVm({
     arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',
@@ -375,9 +459,9 @@ test('#buildStubVmm keeps the boot id of the socket last boot on a wake', async 
     jail: null,
   });
 
-  await ctx.runner.sleepVm(booted.pid, ctx.paths, null, ctx.paths);
+  await ctx.sleepVm(booted.pid, ctx.paths);
 
-  const woken = await ctx.runner.wakeVm({
+  const woken = await ctx.wakeVm({
     firecrackerBin: '/usr/bin/firecracker',
     paths: ctx.paths,
     cgroup: null,
@@ -401,7 +485,7 @@ test('#buildStubVmm returns the page handler counts it was given from a 2M wake'
 
   ctx.fake.setPageHandlerStats({ faults: 57, blocks: 40, serveMs: 96 });
 
-  const vm = await ctx.runner.wakeVm({
+  const vm = await ctx.wakeVm({
     firecrackerBin: '/usr/bin/firecracker',
     paths: ctx.paths,
     cgroup: null,
@@ -418,7 +502,7 @@ test('#buildStubVmm returns no page handler counts from a wake on host pages', a
 
   ctx.fake.setPageHandlerStats({ faults: 57, blocks: 40, serveMs: 96 });
 
-  const vm = await ctx.runner.wakeVm({
+  const vm = await ctx.wakeVm({
     firecrackerBin: '/usr/bin/firecracker',
     paths: ctx.paths,
     cgroup: null,
@@ -432,7 +516,7 @@ test('#buildStubVmm returns no page handler counts from a wake on host pages', a
 test('#buildStubVmm starts a running VM and marks its snapshot used on a wake', async () => {
   const ctx = await setupTest();
 
-  const vm = await ctx.runner.wakeVm({
+  const vm = await ctx.wakeVm({
     firecrackerBin: '/usr/bin/firecracker',
     paths: ctx.paths,
     cgroup: null,
@@ -451,7 +535,7 @@ test('#buildStubVmm marks the snapshot used and leaves no VM when a wake fails',
   ctx.fake.queue('wake', 'fail');
 
   await expect(
-    ctx.runner.wakeVm({
+    ctx.wakeVm({
       firecrackerBin: '/usr/bin/firecracker',
       paths: ctx.paths,
       cgroup: null,
@@ -470,7 +554,7 @@ test('#buildStubVmm returns the pid of a VM that is already gone when a wake die
 
   ctx.fake.queue('wake', 'die');
 
-  const vm = await ctx.runner.wakeVm({
+  const vm = await ctx.wakeVm({
     firecrackerBin: '/usr/bin/firecracker',
     paths: ctx.paths,
     cgroup: null,
@@ -488,7 +572,7 @@ test('#buildStubVmm records the jail user and the snapshot files present when a 
   writeFileSync(ctx.paths.disk, 'disk');
   writeFileSync(ctx.paths.vmstate, 'vmstate');
 
-  await ctx.runner.wakeVm({
+  await ctx.wakeVm({
     firecrackerBin: '/usr/bin/firecracker',
     paths: ctx.paths,
     cgroup: null,
@@ -515,7 +599,7 @@ test('#buildStubVmm fails a jailed wake whose jail lacks the drive the snapshot 
 
   setSnapshotLoading(ctx.paths);
 
-  const waking = ctx.runner.wakeVm({
+  const waking = ctx.wakeVm({
     firecrackerBin: '/usr/bin/firecracker',
     paths: ctx.paths,
     cgroup: null,
@@ -543,7 +627,7 @@ test('#buildStubVmm wakes a jailed VM whose jail binds the drive the snapshot na
 
   setSnapshotLoading(ctx.paths);
 
-  const vm = await ctx.runner.wakeVm({
+  const vm = await ctx.wakeVm({
     firecrackerBin: '/usr/bin/firecracker',
     paths: ctx.paths,
     cgroup: null,
@@ -568,7 +652,7 @@ test('#buildStubVmm wakes an unjailed VM whatever drive the snapshot names', asy
 
   setSnapshotLoading(ctx.paths);
 
-  const vm = await ctx.runner.wakeVm({
+  const vm = await ctx.wakeVm({
     firecrackerBin: '/usr/bin/firecracker',
     paths: ctx.paths,
     cgroup: null,
@@ -582,7 +666,7 @@ test('#buildStubVmm wakes an unjailed VM whatever drive the snapshot names', asy
 test('#buildStubVmm pauses the VM while its snapshot is taken', async () => {
   const ctx = await setupTest();
 
-  const pid = ctx.fake.spawnOrphan({ paths: ctx.paths });
+  const pid = ctx.fake.spawnOrphan({ paths: ctx.paths, vmId: 'v_sleeper' });
   const seen: { state: string | undefined; isAlive: boolean }[] = [];
 
   ctx.fake.setPace(() => {
@@ -591,7 +675,7 @@ test('#buildStubVmm pauses the VM while its snapshot is taken', async () => {
     return Promise.resolve();
   });
 
-  await ctx.runner.sleepVm(pid, ctx.paths, null, ctx.paths);
+  await ctx.sleepVm(pid, ctx.paths);
 
   expect(seen).toStrictEqual([{ state: 'Paused', isAlive: true }]);
 });
@@ -599,7 +683,7 @@ test('#buildStubVmm pauses the VM while its snapshot is taken', async () => {
 test('#buildStubVmm writes the snapshot by rename and frees the VM on a sleep', async () => {
   const ctx = await setupTest();
 
-  const vm = await ctx.runner.wakeVm({
+  const vm = await ctx.wakeVm({
     firecrackerBin: '/usr/bin/firecracker',
     paths: ctx.paths,
     cgroup: null,
@@ -607,7 +691,7 @@ test('#buildStubVmm writes the snapshot by rename and frees the VM on a sleep', 
     readOnlyFiles: ['/images/system.ext4'],
   });
 
-  const result = await ctx.runner.sleepVm(vm.pid, ctx.paths, null, ctx.paths);
+  const result = await ctx.sleepVm(vm.pid, ctx.paths);
 
   expect(result).toStrictEqual({});
   expect(readdirSync(ctx.paths.snapshotDir)).toIncludeSameMembers(['vmstate', 'mem']);
@@ -621,10 +705,10 @@ test('#buildStubVmm writes the snapshot by rename and frees the VM on a sleep', 
 test('#buildStubVmm writes the snapshot into the target a sleep names', async () => {
   const ctx = await setupTest();
 
-  const pid = ctx.fake.spawnOrphan({ paths: ctx.paths });
+  const pid = ctx.fake.spawnOrphan({ paths: ctx.paths, vmId: 'v_sleeper' });
   const target = buildSnapshotPaths(join(ctx.directoryPath, 'watchdog'));
 
-  await ctx.runner.sleepVm(pid, ctx.paths, null, target);
+  await ctx.sleepVm(pid, target);
 
   expect(readdirSync(target.snapshotDir)).toIncludeSameMembers(['vmstate', 'mem']);
   expect(existsSync(ctx.paths.snapshotDir)).toBeFalse();
@@ -633,11 +717,11 @@ test('#buildStubVmm writes the snapshot into the target a sleep names', async ()
 test('#buildStubVmm resumes the VM and writes no snapshot when a sleep fails', async () => {
   const ctx = await setupTest();
 
-  const pid = ctx.fake.spawnOrphan({ paths: ctx.paths });
+  const pid = ctx.fake.spawnOrphan({ paths: ctx.paths, vmId: 'v_sleeper' });
 
   ctx.fake.queue('sleep', 'fail');
 
-  await expect(ctx.runner.sleepVm(pid, ctx.paths, null, ctx.paths)).toReject();
+  await expect(ctx.sleepVm(pid, ctx.paths)).toReject();
 
   expect(ctx.fake.readState(pid)).toBe('Running');
   expect(ctx.runner.probeVmAlive(pid, ctx.paths)).toBeTrue();
@@ -647,24 +731,21 @@ test('#buildStubVmm resumes the VM and writes no snapshot when a sleep fails', a
 test('#buildStubVmm rejects a failed sleep with a fake error', async () => {
   const ctx = await setupTest();
 
-  const pid = ctx.fake.spawnOrphan({ paths: ctx.paths });
+  const pid = ctx.fake.spawnOrphan({ paths: ctx.paths, vmId: 'v_sleeper' });
 
   ctx.fake.queue('sleep', 'fail');
 
-  expect(ctx.runner.sleepVm(pid, ctx.paths, null, ctx.paths)).rejects.toThrowWithMessage(
-    StubVmError,
-    'snapshot failed',
-  );
+  expect(ctx.sleepVm(pid, ctx.paths)).rejects.toThrowWithMessage(StubVmError, 'snapshot failed');
 });
 
 test('#buildStubVmm kills the VM and writes no snapshot when a sleep dies', async () => {
   const ctx = await setupTest();
 
-  const pid = ctx.fake.spawnOrphan({ paths: ctx.paths });
+  const pid = ctx.fake.spawnOrphan({ paths: ctx.paths, vmId: 'v_sleeper' });
 
   ctx.fake.queue('sleep', 'die');
 
-  await expect(ctx.runner.sleepVm(pid, ctx.paths, null, ctx.paths)).toReject();
+  await expect(ctx.sleepVm(pid, ctx.paths)).toReject();
 
   expect(ctx.runner.probeVmAlive(pid, ctx.paths)).toBeFalse();
   expect(existsSync(ctx.paths.snapshotDir)).toBeFalse();
@@ -770,7 +851,7 @@ test('#buildStubVmm reports the agent not ready when the step fails', async () =
 test('#buildStubVmm finishes a wake with the agent version and the socket boot id', async () => {
   const ctx = await setupTest();
 
-  const booted = await ctx.runner.startVm({
+  const booted = await ctx.startVm({
     arch: 'x86_64',
     firecrackerBin: '/usr/bin/firecracker',
     kernelPath: '/images/vmlinux',

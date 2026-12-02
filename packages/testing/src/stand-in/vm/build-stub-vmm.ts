@@ -11,6 +11,7 @@ import {
   readGroupRecord,
   writeGroupRecord,
 } from '@impz/daemon/host/vm/backends/firecracker/group-record';
+import type { GroupRecord } from '@impz/daemon/host/vm/backends/firecracker/group-record';
 import { isImpVm } from '@impz/daemon/host/vm/backends/firecracker/start-firecracker';
 import type { VmOwner } from '@impz/daemon/host/vm/backends/firecracker/start-firecracker';
 import type { UffdStats } from '@impz/daemon/host/vm/backends/firecracker/start-uffd-handler';
@@ -18,6 +19,7 @@ import type { VmRunner } from '@impz/daemon/host/vm/backends/firecracker/vm-runn
 import { buildFirecrackerHandle, buildVmId } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '@impz/daemon/host/vm/imps-contract/vm-survived-error';
 import { readLoadingMeta } from '@impz/daemon/host/vm/sleep/snapshot-meta';
+import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { startStubAgent } from './start-stub-agent';
 import type { StubAgentHandler } from './start-stub-agent';
@@ -86,6 +88,11 @@ export function buildStubVmm() {
   const pidFiles = new Map<string, number>();
   const vsockPaths = new Map<string, string>();
   const vmIds = new Map<number, string>();
+  const survivors = new Set<number>();
+  const written = new Set<number>();
+  const loadFailures = new Map<string, string>();
+  const resets = new Map<string, boolean>();
+  const wakePlanByVm = new Map<string, number>();
 
   const wakes: number[] = [];
 
@@ -101,8 +108,12 @@ export function buildStubVmm() {
   const orphanJails = new Set<string>();
 
   const restorePlans: TemplateRestorePlan[] = [];
-  const bootPlans: Parameters<VmRunner['startVm']>[0][] = [];
-  const wakePlans: Parameters<VmRunner['wakeVm']>[0][] = [];
+  const bootPlans: Parameters<VmRunner['configureBoot']>[2][] = [];
+
+  const wakePlans: (Parameters<VmRunner['launch']>[0] & {
+    hugePages?: Parameters<VmRunner['loadMemory']>[2]['hugePages'];
+  })[] = [];
+
   const buildPlans: TemplateBuildPlan[] = [];
   const handlerWatches: { pid: number; impId: string }[] = [];
   const removedJails: string[] = [];
@@ -233,7 +244,11 @@ export function buildStubVmm() {
     vmIds.set(pid, vmId);
   };
 
-  const startFakeVm = async (step: 'boot' | 'wake' | 'restore', paths: Readonly<ImpVmPaths>) => {
+  const startFakeVm = async (
+    step: 'boot' | 'wake' | 'restore',
+    paths: Readonly<ImpVmPaths>,
+    vmId: string = buildVmId(),
+  ) => {
     const outcome = await chooseOutcome(step);
 
     if (outcome === 'fail') {
@@ -241,7 +256,6 @@ export function buildStubVmm() {
     }
 
     const pid = startPid();
-    const vmId = buildVmId();
 
     pidFiles.set(paths.pidFile, pid);
 
@@ -293,93 +307,145 @@ export function buildStubVmm() {
     };
 
     const runner: VmRunner = {
-      startVm: (plan) =>
+      launch: (plan) =>
         runInGeneration(async () => {
-          boots.push({ hostname: plan.hostname, isIdentityReset: plan.isIdentityReset });
-          bootPlans.push(plan);
+          const paths = plan.paths;
 
-          const started = await startFakeVm('boot', plan.paths);
+          if (plan.purpose === 'boot') {
+            await startFakeVm('boot', paths, plan.vmId);
 
-          const bootId = guest.hasBootId ? buildStubBootId(started.pid) : undefined;
-
-          const vm = {
-            ...started,
-            hugePages: plan.hugePages ?? 'None',
-            bootId,
-            guestSteps: guest.bootSteps,
-          };
-
-          if (bootId !== undefined) {
-            bootIds.set(plan.paths.apiSocket, bootId);
+            return { group: requireStubGroup(paths), timings: {} };
           }
 
-          return plan.isIdentityReset ? { ...vm, identityReset: guest.identityReset } : vm;
-        }),
-      wakeVm: (plan) =>
-        runInGeneration(async () => {
-          const files = [plan.paths.disk, plan.paths.vmstate, plan.paths.memFile];
+          const files = [paths.disk, paths.vmstate, paths.memFile];
 
           wakeJails.push({ jail: plan.jail, files: files.filter((file) => existsSync(file)) });
           wakePlans.push(plan);
+          wakePlanByVm.set(plan.vmId, wakePlans.length - 1);
 
           // A jailed Firecracker sees only what its jail binds, and the load
           // reopens the drive the snapshot names: without it the load fails
           // before the guest runs.
-          const drive = readLoadingMeta(plan.paths)?.systemDrivePath;
+          const drive = readLoadingMeta(paths)?.systemDrivePath;
 
           if (plan.jail !== null && drive !== undefined && !plan.readOnlyFiles.includes(drive)) {
             throw new StubVmError(`wake failed: the jail has no ${drive}`);
           }
 
           try {
-            const vm = await startFakeVm('wake', plan.paths).catch(async (error: unknown) => {
-              if ((await chooseOutcome('wakeKill')) === 'ok') {
-                throw error;
-              }
+            const started = await startFakeVm('wake', paths, plan.vmId).catch(
+              async (error: unknown) => {
+                if ((await chooseOutcome('wakeKill')) === 'ok') {
+                  throw error;
+                }
 
-              const survivor = startPid();
-              const survivorId = buildVmId();
+                // the VM that failed to load survives its kill, which the failed wake finds out
+                const survivor = startPid();
 
-              pidFiles.set(plan.paths.pidFile, survivor);
+                pidFiles.set(paths.pidFile, survivor);
 
-              writeStubVmId(plan.paths, survivor, survivorId);
-              setVm(survivor, plan.paths, 'Running');
-              throw new VmSurvivedError(survivor, undefined, survivorId);
-            });
+                writeStubVmId(paths, survivor, plan.vmId);
+                setVm(survivor, paths, 'Running');
 
-            wakes.push(vm.pid);
+                survivors.add(survivor);
+                loadFailures.set(plan.vmId, 'no agent');
 
-            return {
-              ...vm,
-              hugePages: plan.hugePages ?? 'None',
-              bootId: bootIds.get(plan.paths.apiSocket),
-              ...(plan.hugePages === '2M' && { pageHandler: guest.pageHandler }),
-            };
+                return { pid: survivor };
+              },
+            );
+
+            wakes.push(started.pid);
+
+            return { group: requireStubGroup(paths), timings: {} };
           } finally {
-            usedSnapshots.add(plan.paths.snapshotDir);
+            usedSnapshots.add(paths.snapshotDir);
           }
         }),
-      sleepVm: (pid, _paths, _cgroup, target) =>
-        runInGeneration(async () => {
-          const vm = vms.get(pid);
+      configureBoot: (group, _paths, config) =>
+        runInGeneration(() => {
+          boots.push({ hostname: config.hostname, isIdentityReset: config.isIdentityReset });
+          bootPlans.push(config);
+          resets.set(group.vmId, config.isIdentityReset);
+
+          return Promise.resolve();
+        }),
+      loadMemory: (group, _paths, plan) =>
+        runInGeneration(() => {
+          const wakePlan = wakePlans[wakePlanByVm.get(group.vmId) ?? -1];
+
+          if (wakePlan !== undefined && plan.hugePages !== undefined) {
+            wakePlan.hugePages = plan.hugePages;
+          }
+
+          const failure = loadFailures.get(group.vmId);
+
+          if (failure !== undefined) {
+            throw new StubVmError(failure);
+          }
+
+          return Promise.resolve();
+        }),
+      resume: (_group, paths) =>
+        runInGeneration(() => {
+          const vm = findServing(paths);
+
+          if (vm !== undefined) {
+            vm.state = 'Running';
+          }
+
+          return Promise.resolve();
+        }),
+      waitForGuest: (group, paths, expect) =>
+        runInGeneration(() => {
+          const pid = readGroupPid(group);
+
+          if (expect.kind === 'wake') {
+            return Promise.resolve({
+              firecrackerVersion: 'v1.17.0',
+              agentVersion: agent.version,
+              timings: {},
+              bootId: bootIds.get(paths.apiSocket),
+              ...(expect.hasPageHandler && { pageHandler: guest.pageHandler }),
+            });
+          }
+
+          const bootId = guest.hasBootId ? buildStubBootId(pid) : undefined;
+
+          if (bootId !== undefined) {
+            bootIds.set(paths.apiSocket, bootId);
+          }
+
+          return Promise.resolve({
+            firecrackerVersion: 'v1.17.0',
+            agentVersion: agent.version,
+            timings: {},
+            bootId,
+            guestSteps: guest.bootSteps,
+            ...(resets.get(group.vmId) === true && { identityReset: guest.identityReset }),
+          });
+        }),
+      pause: (group) =>
+        runInGeneration(() => {
+          const vm = vms.get(readGroupPid(group));
 
           if (vm !== undefined) {
             vm.state = 'Paused';
           }
 
+          return Promise.resolve();
+        }),
+      writeMemory: (group, _paths, target) =>
+        runInGeneration(async () => {
+          const pid = readGroupPid(group);
+
           const outcome = await chooseOutcome('sleep');
 
           if (outcome === 'fail') {
-            if (vm !== undefined) {
-              vm.state = 'Running';
-            }
-
             throw new StubVmError('snapshot failed');
           }
 
-          alive.delete(pid);
-
           if (outcome === 'die') {
+            alive.delete(pid);
             throw new StubVmError('snapshot files lost after the kill');
           }
 
@@ -390,9 +456,12 @@ export function buildStubVmm() {
           renameSync(`${target.memFile}.new`, target.memFile);
 
           usedSnapshots.delete(target.snapshotDir);
+          written.add(pid);
+          alive.delete(pid);
 
           return {};
         }),
+      describeFailure: (_paths, error) => ({ reason: getErrorMessage(error), logTail: 'log tail' }),
       releaseVm: () => runInGeneration(() => Promise.resolve()),
       removeJail: (paths) =>
         runInGeneration(() => {
@@ -414,7 +483,18 @@ export function buildStubVmm() {
         }),
       stopVm: (pid, _paths, graceful) =>
         runInGeneration(async () => {
+          // the stop that a sleep ends with is no stop of the VM's own
+          if (written.delete(pid)) {
+            alive.delete(pid);
+
+            return;
+          }
+
           const outcome = await chooseOutcome('stop');
+
+          if (survivors.has(pid) && alive.has(pid)) {
+            throw new VmSurvivedError(pid);
+          }
 
           if (outcome !== 'ok' && alive.has(pid)) {
             throw new StubVmError(`firecracker ${String(pid)} survived SIGKILL`);
@@ -748,4 +828,18 @@ export function buildStubVmm() {
     findPid: (vmId: string): number | null =>
       [...vmIds].find(([pid, id]) => id === vmId && alive.has(pid))?.[0] ?? null,
   };
+}
+
+function requireStubGroup(paths: Readonly<ImpVmPaths>): GroupRecord {
+  const record = readGroupRecord(paths);
+
+  invariant(record !== null, `imp ${paths.impId} has no group record`);
+
+  return record;
+}
+
+function readGroupPid(group: Readonly<GroupRecord>): number {
+  invariant(group.vmm !== null, 'the group has no VMM');
+
+  return group.vmm.pid;
 }

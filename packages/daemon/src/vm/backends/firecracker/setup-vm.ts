@@ -12,7 +12,14 @@ export function createMarks() {
     last = now;
   };
 
-  return { marks, setMark };
+  // takes the marks that another timer made, as the last mark of this one
+  const addMarks = (added: Readonly<Record<string, number>>): void => {
+    Object.assign(marks, added);
+
+    last = performance.now();
+  };
+
+  return { marks, setMark, addMarks };
 }
 
 interface VmConfig {

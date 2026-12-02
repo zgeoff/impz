@@ -2,81 +2,69 @@ import { lstatSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { runCommand } from '../../../platform/process/run-command';
 import { writeToDisk } from '../../../platform/process/write-file-durably';
 import { createOwnedFile } from '../../files/write-regular-file';
-import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import type { SnapshotPaths } from '../../storage/build-imp-paths';
 import type { ImpVmPaths } from '../../storage/vm-paths';
-import type { ImpCgroup } from './cpu-cgroups';
 import { setupSnapshotFile } from './create-jails';
 import type { CreateFirecrackerClient } from './firecracker-client';
 import { createMarks } from './setup-vm';
 import { buildServedFilePath, readHandlerState } from './start-uffd-handler';
 import { writeSnapshotBase } from './write-snapshot-base';
 
-export interface VmSleepDeps {
+export interface VmMemoryDeps {
   readonly createClient: CreateFirecrackerClient;
   readonly procRoot: string;
-
-  // the VM is gone when this resolves true
-  readonly stopVmNow: (pid: number, paths: ImpVmPaths) => Promise<boolean>;
 }
 
-export interface VmSleepPlan {
-  readonly pid: number;
+export interface VmMemoryPlan {
   readonly paths: ImpVmPaths;
-  readonly cgroup: ImpCgroup | null;
   readonly target: SnapshotPaths;
 }
 
-export async function runVmSleep(
-  deps: Readonly<VmSleepDeps>,
-  plan: Readonly<VmSleepPlan>,
+// with no handler, the snapshot's untouched pages would read as zeros
+export function requireReadableMemory(paths: ImpVmPaths, procRoot: string): void {
+  if (readHandlerState(paths, procRoot).state === 'gone') {
+    throw new Error('its page handler is gone, so its memory cannot be read');
+  }
+}
+
+// Writes the memory of a paused VM into the target, which the VM's own mapping never touches. A
+// failed snapshot leaves the target as it was.
+export async function writeVmMemory(
+  deps: Readonly<VmMemoryDeps>,
+  plan: Readonly<VmMemoryPlan>,
 ): Promise<Readonly<Record<string, number>>> {
-  const createClient = deps.createClient;
-  const procRoot = deps.procRoot;
-  const stopVmNow = deps.stopVmNow;
-  const pid = plan.pid;
   const paths = plan.paths;
-  const cgroup = plan.cgroup;
   const target = plan.target;
   const timer = createMarks();
   const setMark = timer.setMark;
-  const api = createClient(paths.apiSocket);
+  const api = deps.createClient(paths.apiSocket);
   const files = { snapshotPath: `${target.vmstate}.new`, memFilePath: `${target.memFile}.new` };
   const owner = lstatSync(paths.disk);
-  const handler = readHandlerState(paths, procRoot);
 
-  // with no handler, the snapshot's untouched pages would read as zeros
-  if (handler.state === 'gone') {
-    throw new Error('its page handler is gone, so its memory cannot be read');
-  }
+  requireReadableMemory(paths, deps.procRoot);
+
+  const handler = readHandlerState(paths, deps.procRoot);
 
   mkdirSync(target.snapshotDir, { recursive: true });
   createOwnedFile(files.snapshotPath, owner);
   createOwnedFile(files.memFilePath, owner);
-  cgroup?.liftLimit();
 
-  const base = await writeSnapshotBase(
-    api,
-    {
-      memFile: paths.memFile,
-      servedFile: handler.state === 'alive' ? buildServedFilePath(handler.pid, procRoot) : null,
-    },
-    files.memFilePath,
-  );
-
-  if (base.step !== null) {
-    setMark(base.step);
-  }
-
-  const type = base.type;
-
-  // a pause that times out may still land: resume or kill either way
   try {
-    await api.pause();
+    const base = await writeSnapshotBase(
+      api,
+      {
+        memFile: paths.memFile,
+        servedFile:
+          handler.state === 'alive' ? buildServedFilePath(handler.pid, deps.procRoot) : null,
+      },
+      files.memFilePath,
+    );
 
-    setMark('pause');
+    if (base.step !== null) {
+      setMark(base.step);
+    }
 
-    await api.createSnapshot(files, type);
+    await api.createSnapshot(files, base.type);
   } catch (error) {
     rmSync(files.snapshotPath, { force: true });
     rmSync(files.memFilePath, { force: true });
@@ -84,25 +72,10 @@ export async function runVmSleep(
     // a snapshot that failed late may have cleared the dirty page log: with
     // no file to copy, the next sleep takes a Full; the VM keeps its mapping
     rmSync(paths.memFile, { force: true });
-
-    try {
-      await api.resume();
-
-      cgroup?.applyLimit();
-    } catch {
-      await stopVmNow(pid, paths);
-    }
-
     throw error;
   }
 
   setMark('snapshot');
-
-  if (!(await stopVmNow(pid, paths))) {
-    throw new VmSurvivedError(pid);
-  }
-
-  setMark('kill');
 
   for (const file of [files.snapshotPath, files.memFilePath]) {
     setupSnapshotFile(file, owner.gid);

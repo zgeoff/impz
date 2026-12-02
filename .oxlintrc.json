@@ -36,7 +36,8 @@
             "key": "ms",
             "files": [
               "packages/daemon/src/test-utils/vm/start-stub-parked-agent.{test.,}ts",
-              "packages/daemon/src/vm/backends/firecracker/vm-runner.test.ts"
+              "packages/daemon/src/vm/backends/firecracker/vm-runner.test.ts",
+              "packages/daemon/src/vm/runtime/create-vm-runtime.test.ts"
             ]
           },
           // the key of the manifest that stored backups hold
@@ -133,6 +134,8 @@
           "daemon-vm-sleep": ["packages/daemon/src/vm/sleep/**"],
           "daemon-vm-backends": ["packages/daemon/src/vm/backends/**"],
           "daemon-vm-runtime": ["packages/daemon/src/vm/runtime/**"],
+          // the steps that boot, wake and sleep run, which only the lifecycle operations call
+          "daemon-vm-steps": ["packages/daemon/src/vm/runtime/vm-steps.ts"],
           "daemon-vm-memory": ["packages/daemon/src/vm/memory/**"],
           "daemon-vm-host": ["packages/daemon/src/vm/host/**"],
           "daemon-vm-watchdog": ["packages/daemon/src/vm/watchdog/**"],
@@ -457,6 +460,19 @@
             "to": ["daemon-vm-paths"],
             "allow": [],
             "reason": "reach a VM through VmRuntime and its guest agent through dialAgent, never through the paths of its sockets and files in vm/storage/vm-paths.ts: only vm/ holds them"
+          },
+          {
+            "name": "daemon-vm-steps-sealed",
+            "from": ["packages"],
+            "ignore": [
+              "**/*.{test,e2e}.{ts,tsx}",
+              "**/{test-utils,smoke,mocks}/**",
+              "**/test-setup.ts",
+              "packages/daemon/src/vm/runtime/**"
+            ],
+            "to": ["daemon-vm-steps"],
+            "allow": [],
+            "reason": "run a VM through the lifecycle operations of VmRuntime (bootVm, wakeVm, sleepVm and stopVm), never through the steps they run in vm/runtime/vm-steps.ts: only vm/runtime calls them"
           },
           {
             "name": "daemon-vm-backends-sealed",

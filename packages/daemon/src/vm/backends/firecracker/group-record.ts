@@ -23,6 +23,10 @@ const GroupRecordSchema = z.object({
   jailer: z.object({ id: z.string() }).nullable(),
   pageHandler: GroupProcessSchema.nullable(),
   apiSocket: z.string(),
+
+  // how far the VM got along its steps: a record without it is a launched VM, or one that an older
+  // impd started
+  stage: z.enum(['loaded', 'started', 'paused']).optional(),
 });
 
 export type GroupRecord = z.infer<typeof GroupRecordSchema>;
