@@ -123,6 +123,12 @@ with no `resolve`.
 An operation that ends `unknown` needs a check from outside the runner, such as a reconciler of the
 program, to find what the step did.
 
+impd defines its operations in the VM runtime, which shares each definition object with the runner,
+because the runner refuses to start an operation it was not built with. One of them is the boot of a
+VM ([the VM runtime](./lifecycle/lifecycle.md#the-vm-runtime)). impd's event log reader skips the
+events of operations, because they are no imp events. The pruner reconciler removes the operations
+that ended over 30 days ago in the same transaction as its event prune.
+
 A step may give a `start` function that returns a write on the program's own rows. The runner calls
 `start` just before the step first runs, and commits the write in the same transaction that moves
 the step from `queued` to `running`. The write commits at most once, but `start` itself runs again
