@@ -36,6 +36,7 @@ import { NO_MEMORY_LIMIT } from '../vm/memory/memory-limit';
 import { createPluggedSizes } from '../vm/memory/plugged-sizes';
 import { createVmRuntime } from '../vm/runtime/create-vm-runtime';
 import { readLegacyVmPids } from '../vm/runtime/read-legacy-vm-pids';
+import type { WakeDependencies } from '../vm/runtime/types';
 import type { MemoryHotplug } from '../vm/runtime/vm-runtime';
 import { readHostIdentity, readVmIdentity } from '../vm/sleep/vm-identity';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
@@ -123,8 +124,25 @@ export function createImpdImps(
   const now = deps.now ?? Date.now;
   const operationsHolder: { runner: OperationRunner<ImpTransaction> | null } = { runner: null };
 
+  // the steps of a wake ask the imp service, which is built from the runtime
+  const wakeHolder: { dependencies: WakeDependencies | null } = { dependencies: null };
+
+  const requireWake = (): WakeDependencies => {
+    invariant(wakeHolder.dependencies, 'a wake ran before the imp service was built');
+
+    return wakeHolder.dependencies;
+  };
+
   const vms = createVmRuntime({
+    wake: {
+      prepareNetwork: (impId, slot, jailUid) => requireWake().prepareNetwork(impId, slot, jailUid),
+      admitImp: (impId, options) => requireWake().admitImp(impId, options),
+      limitGuestMemory: (impId) => requireWake().limitGuestMemory(impId),
+      readOomKills: (impId) => requireWake().readOomKills(impId),
+      readSpentMemoryAt: (impId) => requireWake().readSpentMemoryAt(impId),
+    },
     operations: {
+      now,
       createRunner: (definitions) => {
         const created = createImpdOperations({ db: deps.db, now, definitions });
 
@@ -184,6 +202,9 @@ export function createImpdImps(
   };
 
   const imps = createImpService(serviceDeps, createImpWatchdog);
+
+  wakeHolder.dependencies = imps.wakeDependencies;
+
   const isBusy = (id: string) => imps.isImpBusy(id) || imps.tracker.count(id) > 0;
 
   const memory = createMemoryController({

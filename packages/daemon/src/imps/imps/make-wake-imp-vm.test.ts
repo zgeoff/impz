@@ -380,6 +380,36 @@ test('it writes a stopped event for a wake that landed on another agent', async 
   expect(stopped).toHaveLength(1);
 });
 
+test('it marks the next cold boot of an imp as a wake fallback when a wake fails after its resume', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+  const meta = readSnapshotMeta(paths);
+
+  invariant(meta);
+  writeSnapshotMeta(paths, { ...meta, agentVersion: '0.0.1' });
+
+  const bootGate = ctx.fake.hold('boot');
+  const waking = ctx.client.imps.wake({ name: 'dev' });
+
+  await bootGate.reached;
+
+  const row = await ctx.db
+    .selectFrom('imps')
+    .select(['state', 'next_boot_cause'])
+    .where('id', '=', created.id)
+    .executeTakeFirstOrThrow();
+
+  expect(row).toStrictEqual({ state: 'stopped', next_boot_cause: 'wake_fallback' });
+
+  bootGate.release();
+
+  await waking;
+});
+
 test('it records the survivor of a fallback boot in the row of the imp', async () => {
   const setups = [
     () => Promise.resolve(),

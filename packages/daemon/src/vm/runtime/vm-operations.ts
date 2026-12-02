@@ -8,4 +8,7 @@ export interface VmOperations {
     definitions: readonly OperationDefinition<JsonValue, ImpTransaction>[],
   ) => OperationRunner<ImpTransaction>;
   readonly readOperation: (id: string) => Promise<Operation | null>;
+
+  // impd's clock, which stamps the events that a step's write appends
+  readonly now: () => number;
 }

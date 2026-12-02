@@ -9,6 +9,7 @@ import type { VmRuntimeDeps } from '../../vm/runtime/create-vm-runtime';
 import type { VmRuntime } from '../../vm/runtime/vm-runtime';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { buildMockHostIdentity } from './build-mock-host-identity';
+import { buildStubWakeDependencies } from './build-stub-wake-dependencies';
 import { createTestVmOperations } from './create-test-vm-operations';
 
 interface TestVmRuntimeOptions {
@@ -18,6 +19,7 @@ interface TestVmRuntimeOptions {
   readonly findPaths: (impId: string) => ImpPaths;
   readonly readImpRows?: VmRuntimeDeps['readImpRows'];
   readonly readLegacyPids?: VmRuntimeDeps['readLegacyPids'];
+  readonly wake?: VmRuntimeDeps['wake'];
 }
 
 export function createTestVmRuntime(options: Readonly<TestVmRuntimeOptions>): VmRuntime {
@@ -37,5 +39,6 @@ export function createTestVmRuntime(options: Readonly<TestVmRuntimeOptions>): Vm
     readImpRows: options.readImpRows ?? (() => Promise.resolve(new Map())),
     readLegacyPids: options.readLegacyPids ?? (() => Promise.resolve(new Map())),
     operations: createTestVmOperations(),
+    wake: options.wake ?? buildStubWakeDependencies(),
   });
 }

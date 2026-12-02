@@ -75,6 +75,9 @@ export function buildOperationKiller(options: Readonly<OperationKillerOptions>) 
   return {
     // resolves when the process has died
     stopped: stopped.promise,
+
+    // how many transactions that write an operation or its steps have committed or died so far
+    countWrites: () => state.writes,
     wrap: (db: ImpDatabase): ImpDatabase => {
       if (state.hasStopped) {
         return db;

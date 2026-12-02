@@ -9,11 +9,15 @@ import { createImp, readImpByName } from '../../platform/db/list-imps';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
+import { seedOperation } from '../../test-utils/platform/seed-operation';
+import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
 import { writeTestSnapshot } from '../../test-utils/vm/write-test-snapshot';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import type { VmRuntime } from '../../vm/runtime/vm-runtime';
+import { WAKE_KIND } from '../../vm/runtime/wake-params';
+import { removeSnapshot } from '../../vm/sleep/snapshot-meta';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { checkLiveness } from './check-liveness';
 import { createImpContext } from './imp-context';
@@ -95,7 +99,27 @@ async function setupTest(options: TestImpdOptions = {}) {
     });
   };
 
-  return Object.assign(harness, { taintPath, bootIdPath, kmsgPath, procRoot, createContext });
+  // an imp that sleeps and then loses its memory files
+  const createSleepingImpWithoutMemory = async () => {
+    await harness.createTestImage('ubuntu');
+
+    const created = await harness.client.imps.create({ name: 'dev' });
+
+    await harness.client.imps.sleep({ name: 'dev' });
+
+    removeSnapshot(buildImpPaths(harness.dataDir, created.id));
+
+    return created;
+  };
+
+  return Object.assign(harness, {
+    taintPath,
+    bootIdPath,
+    kmsgPath,
+    procRoot,
+    createContext,
+    createSleepingImpWithoutMemory,
+  });
 }
 
 test('it finds a VM that died after its sleep wrote the snapshot asleep, not stopped', async () => {
@@ -1022,4 +1046,31 @@ test('it sends an imp to error, keeping its handle, when a stray outlives the VM
   const held = await checkLiveness(context, running, true);
 
   expect(held).toMatchObject({ state: 'error', vmId: 'v_gone' });
+});
+
+test('it finds a sleeping imp whose memory is gone stopped', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createSleepingImpWithoutMemory();
+
+  const found = await ctx.imps.readImp('dev');
+
+  expect(found.state).toBe('stopped');
+});
+
+test('it leaves a sleeping imp whose memory an open wake holds asleep', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.createSleepingImpWithoutMemory();
+
+  await seedOperation(ctx.db, {
+    kind: WAKE_KIND,
+    params: buildMockWakeParams({ impId: created.id }),
+    targetId: created.id,
+    state: 'queued',
+    nowMs: ctx.now(),
+  });
+
+  const found = await ctx.imps.readImp('dev');
+
+  expect(found.state).toBe('sleeping');
 });

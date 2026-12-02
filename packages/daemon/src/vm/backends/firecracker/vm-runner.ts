@@ -418,8 +418,13 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
       const record = requireRecord(group.vmId);
       const api = createClient(paths.apiSocket);
 
-      // a record without a stage is one that an older impd started: Firecracker says how far it got
-      const state = record.stage === undefined ? await api.readInstanceState() : null;
+      // A record without a stage is one that an older impd started, and a launched one may have
+      // loaded before its stage said so: Firecracker says how far it got.
+      const state =
+        record.stage === undefined || record.stage === 'launched'
+          ? await api.readInstanceState()
+          : null;
+
       const action = pickResumeAction(record.stage, state);
 
       if (action.call === null) {

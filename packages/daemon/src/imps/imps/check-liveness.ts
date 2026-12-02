@@ -5,6 +5,7 @@ import { updateImpState } from '../../platform/db/update-imp-state';
 import type { ImpStateChange } from '../../platform/db/update-imp-state';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
+import { probeOpenWake } from '../../vm/runtime/read-open-wakes';
 import { probeSnapshot, readLoadingMeta, readSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { findImpHandle } from './find-imp-handle';
@@ -19,8 +20,12 @@ export async function checkLiveness(
 ): Promise<ImpRecord> {
   const paths = context.findPaths(imp.id);
 
+  // a wake that is open holds the memory it restores, as the marker of an older impd's wake did
   const lostSnapshot =
-    imp.state === 'sleeping' && !probeSnapshot(paths) && readLoadingMeta(paths) === null;
+    imp.state === 'sleeping' &&
+    !probeSnapshot(paths) &&
+    readLoadingMeta(paths) === null &&
+    !(await probeOpenWake(context.db, imp.id));
 
   const handle = findImpHandle(imp) ?? context.adoptedHandles.get(imp.id) ?? null;
 

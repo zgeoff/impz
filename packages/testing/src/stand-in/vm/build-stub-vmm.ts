@@ -19,7 +19,7 @@ import type { VmRunner } from '@impz/daemon/host/vm/backends/firecracker/vm-runn
 import type { VmHandle } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import { buildFirecrackerHandle, buildVmId } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '@impz/daemon/host/vm/imps-contract/vm-survived-error';
-import { readLoadingMeta } from '@impz/daemon/host/vm/sleep/snapshot-meta';
+import { readLoadingMeta, readSnapshotMeta } from '@impz/daemon/host/vm/sleep/snapshot-meta';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
@@ -167,6 +167,12 @@ export function buildStubVmm() {
 
   const usedSnapshots = new Set<string>();
 
+  // the snapshot directory of every load that landed, so a test sees a memory that loads twice
+  const loads: string[] = [];
+
+  // the VMs that a wake launched, whose resume lets a guest run from the snapshot
+  const wokenVmIds = new Set<string>();
+
   const counter = { nextPid: 1000, generation: 0 };
 
   const guest: {
@@ -283,7 +289,12 @@ export function buildStubVmm() {
   };
 
   // the record has the format that production reads, so a restart finds the ID on the disk
-  const writeStubVmId = (paths: Readonly<ImpVmPaths>, pid: number, vmId: string): void => {
+  const writeStubVmId = (
+    paths: Readonly<ImpVmPaths>,
+    pid: number,
+    vmId: string,
+    stage?: NonNullable<GroupRecord['stage']>,
+  ): void => {
     mkdirSync(paths.runDir, { recursive: true });
 
     writeGroupRecord(paths, {
@@ -294,11 +305,13 @@ export function buildStubVmm() {
       jailer: null,
       pageHandler: null,
       apiSocket: paths.apiSocket,
+      ...(stage !== undefined && { stage }),
     });
 
     vmIds.set(pid, vmId);
   };
 
+  // A woken VM waits for its load, then for its resume, while a booted one runs from its launch.
   const startFakeVm = async (
     step: 'boot' | 'wake' | 'restore',
     paths: Readonly<ImpVmPaths>,
@@ -314,10 +327,13 @@ export function buildStubVmm() {
 
     pidFiles.set(paths.pidFile, pid);
 
-    writeStubVmId(paths, pid, vmId);
+    const launchedStage = step === 'wake' ? 'launched' : undefined;
+    const launchedState = step === 'wake' ? 'Not started' : 'Running';
+
+    writeStubVmId(paths, pid, vmId, launchedStage);
 
     if (outcome === 'ok') {
-      setVm(pid, paths, 'Running');
+      setVm(pid, paths, launchedState);
     }
 
     return {
@@ -346,38 +362,36 @@ export function buildStubVmm() {
     // A jailed Firecracker sees only what its jail binds, and the load
     // reopens the drive the snapshot names: without it the load fails
     // before the guest runs.
-    const drive = readLoadingMeta(paths)?.systemDrivePath;
+    const drive = (readLoadingMeta(paths) ?? readSnapshotMeta(paths))?.systemDrivePath;
 
     if (plan.jail !== null && drive !== undefined && !plan.readOnlyFiles.includes(drive)) {
       throw new StubVmError(`wake failed: the jail has no ${drive}`);
     }
 
-    try {
-      const started = await startFakeVm('wake', paths, plan.vmId).catch(async (error: unknown) => {
-        if ((await chooseOutcome('wakeKill')) === 'ok') {
-          throw error;
-        }
+    wokenVmIds.add(plan.vmId);
 
-        // the VM that failed to load survives its kill, which the failed wake finds out
-        const survivor = startPid();
+    const started = await startFakeVm('wake', paths, plan.vmId).catch(async (error: unknown) => {
+      if ((await chooseOutcome('wakeKill')) === 'ok') {
+        throw error;
+      }
 
-        pidFiles.set(paths.pidFile, survivor);
+      // the VM that failed to load survives its kill, which the failed wake finds out
+      const survivor = startPid();
 
-        writeStubVmId(paths, survivor, plan.vmId);
-        setVm(survivor, paths, 'Running');
+      pidFiles.set(paths.pidFile, survivor);
 
-        survivors.add(survivor);
-        loadFailures.set(plan.vmId, 'no agent');
+      writeStubVmId(paths, survivor, plan.vmId);
+      setVm(survivor, paths, 'Running');
 
-        return { pid: survivor };
-      });
+      survivors.add(survivor);
+      loadFailures.set(plan.vmId, 'no agent');
 
-      wakes.push(started.pid);
+      return { pid: survivor };
+    });
 
-      return { group: requireStubGroup(paths), timings: {} };
-    } finally {
-      usedSnapshots.add(paths.snapshotDir);
-    }
+    wakes.push(started.pid);
+
+    return { group: requireStubGroup(paths), timings: {} };
   };
 
   const buildRunner = (generation: number): StubVmRunner => {
@@ -444,7 +458,7 @@ export function buildStubVmm() {
 
           return Promise.resolve();
         }),
-      loadMemory: (group, _paths, plan) =>
+      loadMemory: (group, paths, plan) =>
         runInGeneration(async () => {
           const wakePlan = wakePlans[wakePlanByVm.get(group.vmId) ?? -1];
 
@@ -461,13 +475,36 @@ export function buildStubVmm() {
           if ((await chooseOutcome('load')) !== 'ok') {
             throw new StubVmError('load failed');
           }
-        }),
-      resume: (_group, paths) =>
-        runInGeneration(() => {
+
           const vm = findServing(paths);
 
           if (vm !== undefined) {
+            vm.state = 'Paused';
+          }
+
+          loads.push(paths.snapshotDir);
+
+          setStubStage(paths, 'loaded');
+        }),
+      resume: (group, paths) =>
+        runInGeneration(() => {
+          const vm = findServing(paths);
+
+          if (wokenVmIds.has(group.vmId)) {
+            // a guest cannot run from a memory that no load put in the VM
+            if (vm?.state === 'Not started') {
+              throw new StubVmError('resume failed: no memory was loaded');
+            }
+
+            usedSnapshots.add(paths.snapshotDir);
+          }
+
+          if (vm !== undefined) {
             vm.state = 'Running';
+          }
+
+          if (wokenVmIds.has(group.vmId)) {
+            setStubStage(paths, 'started');
           }
 
           return Promise.resolve();
@@ -874,6 +911,7 @@ export function buildStubVmm() {
     alive,
     agent,
     usedSnapshots,
+    loads,
     wakes,
     stops,
     grows,
@@ -1029,6 +1067,11 @@ function requireStubGroup(paths: Readonly<ImpVmPaths>): GroupRecord {
   invariant(record !== null, `imp ${paths.impId} has no group record`);
 
   return record;
+}
+
+// the stage that production writes as a VM moves through its wake
+function setStubStage(paths: Readonly<ImpVmPaths>, stage: NonNullable<GroupRecord['stage']>): void {
+  writeGroupRecord(paths, { ...requireStubGroup(paths), stage });
 }
 
 function readGroupPid(group: Readonly<GroupRecord>): number {

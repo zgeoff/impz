@@ -502,7 +502,7 @@ test('#buildStubVmm starts a running VM and marks its snapshot used on a wake', 
   expect([...ctx.fake.usedSnapshots]).toStrictEqual([ctx.paths.snapshotDir]);
 });
 
-test('#buildStubVmm marks the snapshot used and leaves no VM when a wake fails', async () => {
+test('#buildStubVmm leaves the snapshot unused and no VM when a wake fails before its resume', async () => {
   const ctx = await setupTest();
 
   ctx.fake.queue('wake', 'fail');
@@ -517,7 +517,7 @@ test('#buildStubVmm marks the snapshot used and leaves no VM when a wake fails',
     }),
   ).toReject();
 
-  expect([...ctx.fake.usedSnapshots]).toStrictEqual([ctx.paths.snapshotDir]);
+  expect(ctx.fake.usedSnapshots).toBeEmpty();
   expect(ctx.fake.alive).toBeEmpty();
   expect(ctx.fake.wakes).toStrictEqual([]);
 });
@@ -584,6 +584,58 @@ test('#buildStubVmm fails a jailed wake whose jail lacks the drive the snapshot 
     StubVmError,
     'wake failed: the jail has no /images/old.squashfs',
   );
+});
+
+test('#buildStubVmm fails a jailed wake that leaves out the drive of the snapshot, which a durable wake keeps as meta.json', async () => {
+  const ctx = await setupTest();
+
+  mkdirSync(ctx.paths.snapshotDir, { recursive: true });
+  writeFileSync(ctx.paths.vmstate, 'vmstate');
+  writeFileSync(ctx.paths.memFile, 'mem');
+
+  writeSnapshotMeta(ctx.paths, {
+    ...buildMockHostIdentity({ systemDrivePath: '/images/old.squashfs' }),
+    createdAt: Date.now(),
+    memoryMib: 512,
+    ramMib: 512,
+  });
+
+  const waking = ctx.runner.wakeVm({
+    firecrackerBin: '/usr/bin/firecracker',
+    paths: ctx.paths,
+    cgroup: null,
+    jail: { uid: 30_001, gid: 30_001 },
+    readOnlyFiles: [],
+  });
+
+  expect(waking).rejects.toThrowWithMessage(
+    StubVmError,
+    'wake failed: the jail has no /images/old.squashfs',
+  );
+});
+
+test('#buildStubVmm counts a load, and refuses to resume a woken VM that never loaded', async () => {
+  const ctx = await setupTest();
+
+  const launched = await ctx.runner.launch({
+    vmId: 'v_woken',
+    paths: ctx.paths,
+    firecrackerBin: '/usr/bin/firecracker',
+    cgroup: null,
+    jail: null,
+    readOnlyFiles: [],
+    hasPageHandler: false,
+    purpose: 'wake',
+  });
+
+  const resuming = ctx.runner.resume(launched.group, ctx.paths);
+
+  expect(resuming).rejects.toThrowWithMessage(StubVmError, 'resume failed: no memory was loaded');
+
+  await ctx.runner.loadMemory(launched.group, ctx.paths, {});
+  await ctx.runner.resume(launched.group, ctx.paths);
+
+  expect(ctx.fake.loads).toStrictEqual([ctx.paths.snapshotDir]);
 });
 
 test('#buildStubVmm wakes a jailed VM whose jail binds the drive the snapshot names', async () => {

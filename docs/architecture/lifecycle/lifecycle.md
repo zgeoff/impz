@@ -274,9 +274,10 @@ a paused VM. impd then settles each imp under its lock:
 - A running imp with no live VM is marked `stopped`, and its next use boots cold. The exception is
   an imp whose snapshot is newer than the last activity on its row: impd died between the snapshot's
   commit and the row's update, so the imp is marked `sleeping` and keeps its memory.
-- A wake cut short is settled from its snapshot's state ([wake](./sleep-and-wake.md#wake)). A VM
-  that a boot launched is no wake's guest: beside a sleeping imp, impd stops it, and the imp goes to
-  `stopped`.
+- A wake that a restart cut has run to its end already ([wake](./sleep-and-wake.md#wake)). A wake of
+  an older impd is settled from its snapshot's state, which may keep the snapshot and leave the imp
+  `sleeping` ([spent memory](./sleep-and-wake.md#spent-memory)). A VM that a boot operation launched
+  beside a sleeping imp is no wake's guest: impd stops it, and the imp goes to `stopped`.
 - A VM that an open operation holds in its params stays, whatever its imp's row says. The
   operation's undo owns it.
 - A `creating` imp goes to `error`, and its VM is killed.

@@ -64,22 +64,26 @@ that file. The next sleep has no file to copy and takes a full snapshot.
 
 1. impd reads `meta.json` and checks the snapshot against this host
    ([snapshot identity](#snapshot-identity)). With no snapshot, or one this host cannot load, the
-   wake boots the disk cold instead.
+   wake boots the disk cold instead. It does the same for a snapshot that a guest already resumed
+   from ([spent memory](#spent-memory)).
 2. It sets up the imp's cgroup and asks the governor for room: the larger of what the VM owned at
    its sleep and a floor for a fresh wake. A wake the budget turns away keeps the imp asleep with
    its snapshot. When the imp can boot on the huge page pool instead, it boots cold there, as the
    `no-room` fallback.
-3. It renames `meta.json` to `meta.json.loading`. From here the guest may run and write its disk, so
-   after a crash this snapshot must never load again.
-4. It makes the tap if it is gone, starts Firecracker in the jail, and loads the snapshot as the
-   first API call, paused. It seals the jail, so no guest code runs while the VM can still change
-   its files ([isolation](../isolation.md#the-jailer)), and resumes the VM.
-5. It pings the agent until the agent answers, and sends it the host's clock. Without that, the
-   guest clock stays behind by the time asleep: the guest's clocksource keeps counting from where
-   the snapshot stopped. The wait's deadline covers a guest on huge pages whose memory file is cold
-   ([the warm after a sleep](./huge-pages.md#the-warm-after-a-sleep)): its handler reads each block
-   from disk before the guest can answer.
-6. It sets the state to `running` and deletes `meta.json.loading`.
+3. It queues the wake as a durable operation of kind `vm.wake` ([below](#the-wake-as-an-operation)).
+   The operation makes the tap if it is gone, starts Firecracker in the jail, and loads the snapshot
+   as the first API call, paused.
+4. The operation's `resume` step starts. In the transaction that marks the step started, impd
+   records the snapshot as spent. From here the guest may run and write its disk. The step asks the
+   governor for room again, seals the jail, so no guest code runs while the VM can still change its
+   files ([isolation](../isolation.md#the-jailer)), and resumes the VM.
+5. The `waitForGuest` step pings the agent until the agent answers, and sends it the host's clock.
+   Without that, the guest clock stays behind by the time asleep: the guest's clocksource keeps
+   counting from where the snapshot stopped. The wait's deadline covers a guest on huge pages whose
+   memory file is cold ([the warm after a sleep](./huge-pages.md#the-warm-after-a-sleep)): its
+   handler reads each block from disk before the guest can answer.
+6. In the transaction that ends that step, impd sets the imp's row to `running` with the new VM ID.
+   The lifecycle then deletes `meta.json`.
 
 If the load, the jail's seal or the agent fails, impd kills the new VM, drops the snapshot and boots
 the disk cold. The guest may have run and written its disk, so the snapshot no longer matches it.
@@ -87,12 +91,55 @@ The disk is always the truth, and a lost memory is the cost. When the failure ca
 and the budget turns the cold boot away, the imp stays asleep with its snapshot, since no guest ran
 from it.
 
-A crash during a wake leaves `meta.json.loading`, and the next impd settles it. It asks each
-Firecracker it finds over its API whether the VM started; a VM that never loaded is killed and the
-record goes back to `meta.json`, so the snapshot stays. A VM that loaded gets the rest of the wake,
-and is killed with its snapshot dropped if any step fails. With no VM left, the snapshot is dropped
-and the imp boots cold. One window loses memory it need not: impd dying after the rename and before
-Firecracker starts drops a snapshot no guest ran.
+### The wake as an operation
+
+`wakeVm` queues the `vm.wake` operation with the imp's ID as its target and joins its run. The
+params are JSON: the VM ID, the placement, the read-only files, the huge page choice, the
+`createdAt` of the snapshot and the agent version the snapshot recorded. Each step makes the cgroup
+and the jail again from them. A step reaches the network, admission and the cgroup's kill count
+through dependencies that the composition root gives the runtime, keyed by the imp's ID, so a wake
+that a restart cut runs without the closures of the process that queued it. A wake that a restart
+cut never boots cold: it finishes, or it fails and the imp's next wake boots cold.
+
+[Durable work](../durable-work.md#operations) defines the restart rules. A restart treats the steps
+of a wake as follows:
+
+| Step           | Rule      | After a restart                                                                                                                                                        |
+| -------------- | --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `launch`       | `unknown` | `inspect` decides: a VM that is `gone` launches again, a launched, loaded or paused VM counts as launched, and an unresponsive VM is stopped, then launches again      |
+| `loadMemory`   | `unknown` | `gone` launches again under the same VM ID and loads, `launched` loads, `loaded` or `paused` counts as loaded, and an unresponsive VM is stopped and handled as `gone` |
+| `resume`       | `unknown` | `loaded` or `paused` resumes again, `running` counts as resumed, and `gone` or `unresponsive` fails the wake                                                           |
+| `waitForGuest` | `rerun`   | the step runs again, and its write sets the row to `running`                                                                                                           |
+
+A failed wake undoes `launch`, which stops the VM's group and removes its record. What the imp keeps
+depends on whether `resume` started:
+
+- When `resume` never started, the memory stays and the imp stays `sleeping`.
+- When `resume` started, impd removes the memory and the imp goes to `stopped`, with a next boot
+  that records the cause `wake_fallback`. A live wake does this through its fallback boot. After a
+  restart, the reconcile does it ([spent memory](#spent-memory)).
+
+A VM that will not stop is never a fallback. The operation stays open, the live wake throws
+`VmSurvivedError`, and the imp goes to `error` with the VM ID of the group.
+
+### Spent memory
+
+The `resume` step's start write sets `spent_memory_at` on the imp's row to the `createdAt` of the
+snapshot it restores. A wake treats its memory as spent when the two are equal, so a later sleep,
+which writes a snapshot with another `createdAt`, never has to clear the column. Spent memory never
+restores: the wake removes it and falls back as `load-failed`, with a detail that says a guest
+already resumed from it. The fallback's `isMemoryKept` is true only when `resume` never started.
+
+The wake never writes `meta.json.loading`. The row, the spent stamp and the operation's open state
+replace it. The liveness check and the sweep of unused system drives count an open wake where they
+counted the marker.
+
+A restart settles a sleeping imp in this order. Each open operation runs to its end first. The
+reconcile then removes the snapshot and sets the imp `stopped` when the imp's `spent_memory_at`
+equals the snapshot's `createdAt`. It does the same for a `meta.json.loading` that an older impd
+left, with one exception: when the older impd's wake only launched the marker's VM, the marker goes
+back to `meta.json`, the snapshot stays and the imp stays `sleeping`. That VM is no guest's, so impd
+stops it.
 
 ## Snapshot identity
 
@@ -132,8 +179,8 @@ A wake that cannot use its memory boots the disk cold and records why, as a `fal
 
 The VM runtime decides every fallback. `wakeVm` checks the memory against the host and restores it.
 When it can't, it calls the fresh boot that the caller passed in, or throws an `UnusableMemoryError`
-when the caller set `onUnusableMemory` to `fail`. The caller keeps admission, the network setup and
-the writes to the imp's row.
+when the caller set `onUnusableMemory` to `fail`. The caller keeps the first admission and the fresh
+boot. The wake's own steps set up the network and write the imp's row.
 
 The fallback also holds `atMs`, the time of the fallback, and `isMemoryKept`, which says whether the
 sleep memory is still on disk once the fallback ends. A fresh boot writes the disk, so impd removes

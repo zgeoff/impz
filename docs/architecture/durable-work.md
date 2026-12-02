@@ -95,13 +95,12 @@ stateDiagram-v2
 Each step runs its effect outside the database. The runner then commits the step's success, any
 change the step returns for the program's own rows, and its event, in one transaction. A crash
 before that commit leaves the step's effect done or half done. A crash after one step's commit and
-before the next step starts leaves nothing in doubt, and the operation goes on with that step,
-unless the step has the `fail` rule and an earlier step ran: then the operation fails before the
-step starts, and the undos run. At startup the program calls the runner's `recover`, which resumes
-each operation that had not ended, queued ones included. impd calls it once at startup, before its
-reconcile of imps, so an operation resumes before the reconcile reads the imps. An operation that
-stopped after a step's commit goes on with its next step. For a step that was running, the runner
-follows the restart rule of the step:
+before the next step starts leaves nothing in doubt, and the operation goes on with its next step.
+The exception is a next step with the `fail` rule when an earlier step ran: the operation then fails
+before that step starts, and the undos run. At startup the program calls the runner's `recover`,
+which resumes each operation that had not ended, queued ones included. impd calls it once at
+startup, before its reconcile of imps, so an operation resumes before the reconcile reads the imps.
+For a step that was running, the runner follows the restart rule of the step:
 
 | Rule      | Use it for a step that…                                                         | After a restart                                                                                                                                            |
 | --------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -126,10 +125,14 @@ An operation that ends `unknown` needs a check from outside the runner, such as 
 program, to find what the step did.
 
 impd defines its operations in the VM runtime, which shares each definition object with the runner,
-because the runner refuses to start an operation it was not built with. One of them is the boot of a
-VM ([the VM runtime](./lifecycle/lifecycle.md#the-vm-runtime)). impd's event log reader skips the
-events of operations, because they are no imp events. The pruner reconciler removes the operations
-that ended before the retention cutoff, in the same transaction as its event prune.
+because the runner refuses to start an operation it was not built with. Two of them are the boot and
+the wake of a VM ([the VM runtime](./lifecycle/lifecycle.md#the-vm-runtime)). A wake uses both
+transaction hooks of a step: its `resume` step's `start` marks the sleep memory as spent, and the
+write of its `waitForGuest` step sets the imp's row to `running`, so a restart never leaves a guest
+that neither a row nor an open operation holds
+([the wake](./lifecycle/sleep-and-wake.md#the-wake-as-an-operation)). impd's event log reader skips
+the events of operations, because they are no imp events. The pruner reconciler removes the
+operations that ended before the retention cutoff, in the same transaction as its event prune.
 
 A step may give a `start` function that returns a write on the program's own rows. The runner calls
 `start` just before the step first runs, and commits the write in the same transaction that moves

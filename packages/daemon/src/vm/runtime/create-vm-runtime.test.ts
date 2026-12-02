@@ -25,6 +25,7 @@ import { readStartTicks, stopPid } from '../../platform/process/read-stat-fields
 import { buildMockHostIdentity } from '../../test-utils/vm/build-mock-host-identity';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubJails } from '../../test-utils/vm/build-stub-jails';
+import { buildStubWakeDependencies } from '../../test-utils/vm/build-stub-wake-dependencies';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { createStubKsmExec } from '../../test-utils/vm/create-stub-ksm-exec';
 import { createTestVmOperations } from '../../test-utils/vm/create-test-vm-operations';
@@ -54,10 +55,10 @@ import type { ImpVmPaths } from '../storage/vm-paths';
 import { createVmRuntime } from './create-vm-runtime';
 import type { VmRuntimeDeps } from './create-vm-runtime';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
-import type { WakeRequest } from './types';
+import type { WakeDependencies, WakeRequest } from './types';
 import { UnusableMemoryError } from './unusable-memory-error';
 import type { VmOperations } from './vm-operations';
-import type { RunningVm } from './vm-runtime';
+import type { RunningVm, VmRuntime } from './vm-runtime';
 
 interface SetupOptions {
   readonly runner?: (
@@ -71,6 +72,7 @@ interface SetupOptions {
   readonly legacyPids?: ReadonlyMap<string, number>;
   readonly cgroups?: CpuCgroups;
   readonly operations?: VmOperations;
+  readonly wake?: Partial<WakeDependencies>;
 }
 
 function setupTest(options: Readonly<SetupOptions> = {}) {
@@ -160,27 +162,48 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
     bootId: undefined,
   };
 
+  const testOperations = createTestVmOperations();
+
+  const seededImps = new Set<string>();
+
+  // a wake commits its imp's row, so the imp that it names exists and sleeps
+  const withSleepingImp = (inner: VmRuntime): VmRuntime => ({
+    ...inner,
+    wakeVm: async (request) => {
+      if (options.operations === undefined && !seededImps.has(request.impId)) {
+        seededImps.add(request.impId);
+
+        await testOperations.seedSleepingImp(request.impId);
+      }
+
+      return inner.wakeVm(request);
+    },
+  });
+
   const createRuntimeFor = (runner: VmRunner) =>
-    createVmRuntime({
-      runner,
-      backend: createFirecrackerBackend(hostIdentity),
-      groups,
-      cgroups,
-      firecrackerBin: 'firecracker',
-      isJailed: true,
-      dataDir,
-      findPaths,
-      findAddress: (slot) =>
-        deriveSlotAddress(slot, {
-          subnet: { network: 0x0a_42_00_00, prefixLength: 16 },
-          portBase: 20_000,
-          prefix6: null,
-        }),
-      readImpRows: () => Promise.resolve(options.rows ?? new Map()),
-      readLegacyPids: () => Promise.resolve(options.legacyPids ?? new Map()),
-      stateWaitMs: 300,
-      operations: options.operations ?? createTestVmOperations(),
-    });
+    withSleepingImp(
+      createVmRuntime({
+        runner,
+        backend: createFirecrackerBackend(hostIdentity),
+        groups,
+        cgroups,
+        firecrackerBin: 'firecracker',
+        isJailed: true,
+        dataDir,
+        findPaths,
+        findAddress: (slot) =>
+          deriveSlotAddress(slot, {
+            subnet: { network: 0x0a_42_00_00, prefixLength: 16 },
+            portBase: 20_000,
+            prefix6: null,
+          }),
+        readImpRows: () => Promise.resolve(options.rows ?? new Map()),
+        readLegacyPids: () => Promise.resolve(options.legacyPids ?? new Map()),
+        stateWaitMs: 300,
+        operations: options.operations ?? testOperations,
+        wake: buildStubWakeDependencies(options.wake),
+      }),
+    );
 
   const runtime = createRuntimeFor({
     ...defaultRunner,
@@ -295,6 +318,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
     ...placement,
     readOnlyFiles: [],
     memory,
+    memoryCreatedAt: 1000,
     onUnusableMemory: 'fail',
     expectedAgentVersion: undefined,
     admit: () => Promise.resolve({ kind: 'admitted' }),
@@ -306,8 +330,6 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
 
       return Promise.resolve(freshVm);
     },
-    connect: () => Promise.resolve(),
-    probeOomKill: () => false,
     ...overrides,
   });
 
@@ -1440,6 +1462,7 @@ test('#wakeVm loads the snapshot with dirty page tracking, so the next sleep tak
   expect(waking).rejects.toThrow('refused PATCH /vm');
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
+    'GET /',
     `PUT /snapshot/load {"snapshot_path":"${paths.vmstate}","mem_backend":{"backend_type":"File","backend_path":"${paths.memFile}"},"resume_vm":false,"track_dirty_pages":true}`,
     'PATCH /vm {"state":"Resumed"}',
   ]);
@@ -1490,6 +1513,7 @@ test('#wakeVm removes the userfaultfd node of the jail after the load and before
   expect(waking).rejects.toThrow('refused PATCH /vm');
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n').slice(1)).toStrictEqual([
+    'GET /',
     'PUT /snapshot/load',
     'remove uffd device vm',
     'seal',
@@ -1522,6 +1546,7 @@ test('#wakeVm loads a 2M snapshot through its page handler on 2 MiB pages, with 
   expect(waking).rejects.toThrow('refused PATCH /vm');
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
+    'GET /',
     `PUT /snapshot/load {"snapshot_path":"${paths.vmstate}","mem_backend":{"backend_type":"Uffd","backend_path":"${paths.uffdSocket}"},"resume_vm":false,"huge_pages":"2M"}`,
     'PATCH /vm {"state":"Resumed"}',
   ]);
@@ -1688,6 +1713,7 @@ test('#wakeVm loads a 2M snapshot on host pages with dirty page tracking when it
   expect(waking).rejects.toThrow('refused PATCH /vm');
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
+    'GET /',
     `PUT /snapshot/load {"snapshot_path":"${paths.vmstate}","mem_backend":{"backend_type":"File","backend_path":"${paths.memFile}"},"resume_vm":false,"track_dirty_pages":true,"huge_pages":"None"}`,
     'PATCH /vm {"state":"Resumed"}',
   ]);
@@ -2456,7 +2482,7 @@ test('#wakeVm never boots fresh when the cleanup error of the failed wake wraps 
     .wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }))
     .catch((error_: unknown) => error_);
 
-  expect(error).toMatchObject({ name: 'VmSurvivedError', vmId: 'v_survivor' });
+  expect(error).toMatchObject({ name: 'VmSurvivedError', pid: 777 });
   expect(ctx.freshBoots).toBeEmpty();
 });
 
@@ -2487,7 +2513,7 @@ test('#wakeVm never boots fresh when a survivor sits nine causes deep in the cle
     .wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }))
     .catch((error_: unknown) => error_);
 
-  expect(error).toMatchObject({ name: 'VmSurvivedError', vmId: 'v_survivor' });
+  expect(error).toMatchObject({ name: 'VmSurvivedError', pid: 777 });
   expect(ctx.freshBoots).toBeEmpty();
 });
 
@@ -2517,18 +2543,12 @@ test('#wakeVm fails as a survivor, and boots nothing fresh, when the stop of the
   expect(ctx.freshBoots).toBeEmpty();
 });
 
-test('#wakeVm fails as a survivor of its own VM, and boots nothing fresh, when the cleanup of the failed wake rejects', async () => {
+test('#wakeVm boots fresh when the log of a failed wake cannot be read, since its undo stopped the VM', async () => {
   const stubRunner = buildStubVmm().startGeneration();
-  const launched: string[] = [];
 
   const ctx = setupTest({
     runner: () => ({
       ...stubRunner,
-      launch: (plan) => {
-        launched.push(plan.vmId);
-
-        return stubRunner.launch(plan);
-      },
       loadMemory: () => Promise.reject(new Error('the snapshot load was refused')),
       describeFailure: () => {
         throw new Error('the failure log cannot be read');
@@ -2538,12 +2558,12 @@ test('#wakeVm fails as a survivor of its own VM, and boots nothing fresh, when t
 
   ctx.createImpDir('vm');
 
-  const error = await ctx.runtime
-    .wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }))
-    .catch((error_: unknown) => error_);
+  const outcome = await ctx.runtime.wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }));
 
-  expect(error).toMatchObject({ name: 'VmSurvivedError', vmId: launched[0] });
-  expect(ctx.freshBoots).toBeEmpty();
+  expect(outcome).toMatchObject({
+    kind: 'booted',
+    fallback: { reason: { code: 'load-failed', detail: 'the failure log cannot be read' } },
+  });
 });
 
 test('#bootVm configures the VM only after the disk that its caller is still making exists', async () => {
@@ -2690,4 +2710,65 @@ test('#bootVm fails a boot whose disk fails with the disk error, and stops the V
   expect(booting).rejects.toThrow('the disk is full');
   expect(stopped).toStrictEqual(['vm']);
   expect(readGroupRecord(ctx.findPaths('vm'))).toBeNull();
+});
+
+test('#wakeVm boots fresh with no launch, and removes the memory, when a guest already resumed from it', async () => {
+  const fake = buildStubVmm();
+
+  const ctx = setupTest({
+    runner: () => fake.startGeneration(),
+    wake: { readSpentMemoryAt: () => Promise.resolve(1000) },
+  });
+
+  const paths = await ctx.sleepVm();
+  const outcome = await ctx.runtime.wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }));
+
+  expect(outcome).toStrictEqual({
+    kind: 'booted',
+    vm: ctx.freshVm,
+    fallback: {
+      reason: {
+        code: 'load-failed',
+        detail: 'a guest already resumed from this memory',
+        isOomKill: false,
+      },
+      atMs: expect.any(Number),
+      isMemoryKept: false,
+    },
+  });
+
+  expect({
+    launches: fake.wakePlans.length,
+    isMemoryOnDisk: existsSync(paths.memFile),
+  }).toStrictEqual({ launches: 0, isMemoryOnDisk: false });
+});
+
+test('#wakeVm restores a memory that a later sleep wrote, whatever memory the imp spent before', async () => {
+  const fake = buildStubVmm();
+
+  const ctx = setupTest({
+    runner: () => fake.startGeneration(),
+    wake: { readSpentMemoryAt: () => Promise.resolve(999) },
+  });
+
+  await ctx.sleepVm();
+
+  const outcome = await ctx.runtime.wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }));
+
+  expect(outcome.kind).toBe('restored');
+});
+
+test('#wakeVm commits the imp as running in the step that sees its guest answer, and marks the memory spent when the resume starts', async () => {
+  const fake = buildStubVmm();
+  const operations = createTestVmOperations();
+  const ctx = setupTest({ runner: () => fake.startGeneration(), operations });
+
+  await ctx.sleepVm();
+  await operations.seedSleepingImp('vm');
+  await ctx.runtime.wakeVm(ctx.buildWake());
+
+  const imp = await operations.readImp('vm');
+  const spentAt = await operations.readSpentMemoryAt('vm');
+
+  expect({ state: imp?.state, spentAt }).toStrictEqual({ state: 'running', spentAt: 1000 });
 });

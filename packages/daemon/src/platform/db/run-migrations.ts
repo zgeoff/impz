@@ -53,6 +53,7 @@ import { MIGRATION_047_ADD_IMAGE_ALIASES } from './migrations/migration-047-add-
 import { MIGRATION_048_ADD_IMAGE_ARCH } from './migrations/migration-048-add-image-arch';
 import { MIGRATION_049_ADD_IMP_VM_ID } from './migrations/migration-049-add-imp-vm-id';
 import { MIGRATION_050_DROP_IMP_PID } from './migrations/migration-050-drop-imp-pid';
+import { MIGRATION_051_ADD_IMP_SPENT_MEMORY } from './migrations/migration-051-add-imp-spent-memory';
 import { readNames } from './read-names';
 
 export const MIGRATIONS: Record<string, Migration> = {
@@ -106,6 +107,7 @@ export const MIGRATIONS: Record<string, Migration> = {
   '048_add_image_arch': MIGRATION_048_ADD_IMAGE_ARCH,
   '049_add_imp_vm_id': MIGRATION_049_ADD_IMP_VM_ID,
   '050_drop_imp_pid': MIGRATION_050_DROP_IMP_PID,
+  '051_add_imp_spent_memory': MIGRATION_051_ADD_IMP_SPENT_MEMORY,
 };
 
 // the durable package numbers its migrations apart from impd's, so they keep a table of their own:
