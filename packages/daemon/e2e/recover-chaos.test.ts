@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
+import { readImpdPid } from '@impz/e2e-harness/instance';
 import type { MemoryProof } from '@impz/e2e-harness/memory-proof';
 import { checkMemoryKept, startMemoryProof } from '@impz/e2e-harness/memory-proof';
 import {
@@ -18,6 +19,7 @@ import {
   readSettledImps,
   runChaosFault,
   runChaosStep,
+  runImpdKillOnNewVm,
   waitForImpd,
 } from '@impz/e2e-harness/plan-chaos-round';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
@@ -31,7 +33,6 @@ import {
   startImp,
 } from '@impz/e2e-harness/run-imp';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
-import { waitFor } from '@impz/e2e-harness/wait-for';
 import { holdImp, waitForExec } from '@impz/e2e-harness/wait-for-exec';
 import invariant from 'tiny-invariant';
 
@@ -55,37 +56,31 @@ async function setupTest() {
     registerRemoval(stack, config.keep, () => removeImpIfPresent(client, name));
 
     const start = await client.events.list({});
+    const impdPid = await readImpdPid();
+
+    invariant(impdPid !== null, 'no impd runs');
+
+    const known = await listContainerVms();
+
+    const killing = runImpdKillOnNewVm(impdPid, known);
+
     const booting = await startImp(['new', name, '--image', resolveImageName('e2e-bare')]);
 
     onTestFinished(() => {
       booting.kill();
     });
 
-    const started = await waitFor(
-      'the boot to start its Firecracker',
-      async () => {
-        const rows = await listImps();
+    const newVms = await killing;
 
-        const row = rows.find((candidate) => candidate.name === name);
+    const [id] = newVms.keys();
 
-        const vms = await listContainerVms();
+    invariant(id !== undefined, 'the kill reported no Firecracker');
 
-        const pids = vms.get(row?.id ?? '') ?? [];
+    const started = { id, pids: newVms.get(id) ?? [] };
 
-        if (row === undefined || pids.length === 0) {
-          throw new Error('no Firecracker of the imp runs yet');
-        }
-
-        return { id: row.id, pids };
-      },
-      { intervalMs: 10, timeoutMs: 40_000 },
-    );
-
-    await runChaosFault('impd', [name], new Map([[name, started.id]]), () => 0);
-
-    // A Firecracker that the poll saw and that still runs after the kill ran at the kill. One that
-    // exited before the kill drops out, and a process that a restarted impd launched has a pid the
-    // poll never saw.
+    // A Firecracker that the kill loop saw and that still runs after the kill ran at the kill. One
+    // that exited before the kill drops out, and a process that a restarted impd launched has a pid
+    // the loop never saw.
     const killed = await listContainerVms();
 
     const liveAtKill = (killed.get(started.id) ?? []).filter((pid) => started.pids.includes(pid));

@@ -185,6 +185,44 @@ export async function listContainerVms(): Promise<Map<string, number[]>> {
   return parseFirecrackerVms(result.stdout);
 }
 
+// A boot commits its imp row a few hundred milliseconds after its Firecracker starts, less than two
+// container execs take, so the wait and the kill run in one loop inside the container.
+const KILL_SCRIPT = `
+while :; do
+  pgrep -a firecracker > /tmp/chaos-vms
+  while read -r pid rest; do
+    case " $KNOWN " in
+      *" $pid "*) ;;
+      *) kill -9 "$IMPD"; echo "$pid $rest"; exit 0 ;;
+    esac
+  done < /tmp/chaos-vms
+done
+`;
+
+export async function runImpdKillOnNewVm(
+  impdPid: string,
+  known: ReadonlyMap<string, readonly number[]>,
+): Promise<Map<string, number[]>> {
+  const knownPids = [...known.values()].flat().join(' ');
+
+  const result = await runInContainer([
+    'env',
+    `KNOWN=${knownPids}`,
+    `IMPD=${impdPid}`,
+    'timeout',
+    '40',
+    'sh',
+    '-c',
+    KILL_SCRIPT,
+  ]);
+
+  if (result.exitCode !== 0) {
+    throw new Error(`no new Firecracker started in 40 s: exit ${String(result.exitCode)}`);
+  }
+
+  return parseFirecrackerVms(result.stdout);
+}
+
 export function readContainerProcesses(containerId: string): number[] {
   const pids: number[] = [];
 
