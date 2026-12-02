@@ -212,12 +212,15 @@ test.each(buildChaosParts(config.chaosRounds, config.chaosSeed))(
       const lost = findLostImps(plan, fault.taken);
 
       const settled = await readSettledImps(names);
+
+      // Every imp's row, so an imp that E2E_KEEP left from an earlier part owns its VM.
+      const everyImp = await listImps();
       const vms = await listContainerVms();
 
       expect(inFlight).toBeGreaterThan(0);
       expect(fault.killed).not.toBeEmpty();
       expect(listImpVmCounts(settled, vms)).toStrictEqual(listExpectedImpVmCounts(settled, vms));
-      expect(collectStrayVms(settled, vms)).toStrictEqual([]);
+      expect(collectStrayVms(everyImp, vms)).toStrictEqual([]);
 
       const errored = settled.filter((row) => row.state === 'error' && names.includes(row.name));
 
