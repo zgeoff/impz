@@ -35,8 +35,8 @@ export function findIncompatibility(
   if (memory.cpu.flags !== null && memory.cpu.flags !== host.cpu.flags) {
     return buildIncompatible(
       'cpu',
-      formatCpuFlags(memory.cpu.model, memory.cpu.flags),
-      formatCpuFlags(host.cpu.model, host.cpu.flags ?? ''),
+      formatCpuFlags(memory.cpu.model, memory.cpu.flags, host.cpu.flags ?? ''),
+      formatCpuFlags(host.cpu.model, host.cpu.flags ?? '', memory.cpu.flags),
     );
   }
 
@@ -62,6 +62,9 @@ function buildIncompatible(
 
 const FLAGS_HASH_SHOWN = 12;
 
-function formatCpuFlags(model: string | null, flags: string): string {
-  return `${model ?? ''} flags ${flags.slice(0, FLAGS_HASH_SHOWN)}`.trim();
+// Shows the whole hash when the short ones match, so the two texts always differ.
+function formatCpuFlags(model: string | null, flags: string, other: string): string {
+  const isShortEnough = flags.slice(0, FLAGS_HASH_SHOWN) !== other.slice(0, FLAGS_HASH_SHOWN);
+
+  return `${model ?? ''} flags ${isShortEnough ? flags.slice(0, FLAGS_HASH_SHOWN) : flags}`.trim();
 }

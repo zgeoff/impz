@@ -49,6 +49,12 @@ test.each([
     'flags bbbbbbbbbbbb',
     'AMD EPYC flags aaaaaaaaaaaa',
   ],
+  [
+    'cpu',
+    { cpu: { model: 'AMD EPYC', flags: `${'a'.repeat(12)}${'b'.repeat(52)}` } },
+    `AMD EPYC flags ${'a'.repeat(12)}${'b'.repeat(52)}`,
+    `AMD EPYC flags ${'a'.repeat(64)}`,
+  ],
   ['systemDrivePath', { systemDrivePath: null }, '', '/data/system/drives/current.squashfs'],
   ['ipv6Prefix', { ipv6Prefix: '' }, '', 'fd12:3456:789a::/64'],
   ['ipv6Prefix', { ipv6Prefix: 'fd00:1::/64' }, 'fd00:1::/64', 'fd12:3456:789a::/64'],
