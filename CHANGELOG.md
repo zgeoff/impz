@@ -2,10 +2,11 @@
 
 ## [8.3.0](https://github.com/zgeoff/impz/compare/v8.2.0...v8.3.0) (2026-12-02)
 
-
 ### Features
 
-* **durable:** write at a step's start and read open operations ([#1241](https://github.com/zgeoff/impz/issues/1241)) ([0301f9e](https://github.com/zgeoff/impz/commit/0301f9e2aa8c011df0f1914ba79f2b0cf2bf2d99))
+- **durable:** write at a step's start and read open operations
+  ([#1241](https://github.com/zgeoff/impz/issues/1241))
+  ([0301f9e](https://github.com/zgeoff/impz/commit/0301f9e2aa8c011df0f1914ba79f2b0cf2bf2d99))
 
 ## [8.2.0](https://github.com/zgeoff/impz/compare/v8.1.0...v8.2.0) (2026-12-02)
 
