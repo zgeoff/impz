@@ -20,7 +20,7 @@ import type { ImpVmOps } from './imp-vm-ops';
 
 // The VM IDs that boot operations launched. Held ones belong to an operation that is still open,
 // an undo included, and the reconcile leaves them to it. Booted ones belong to a boot in any state.
-export interface OperationVms {
+interface OperationVms {
   readonly held: ReadonlySet<string>;
   readonly booted: ReadonlySet<string>;
 }
