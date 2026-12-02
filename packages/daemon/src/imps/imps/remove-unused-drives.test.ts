@@ -14,10 +14,14 @@ import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { seedOperation } from '../../test-utils/platform/seed-operation';
+import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
+import { WAKE_KIND } from '../../vm/runtime/wake-params';
 import { readSnapshotMeta, writeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildImpPaths, buildSystemDrivePath } from '../../vm/storage/build-imp-paths';
+import { removeUnusedDrives } from './remove-unused-drives';
 
 async function setupTest(options: Pick<TestImpdOptions, 'cgroups'> = {}) {
   const stack = new AsyncDisposableStack();
@@ -449,8 +453,16 @@ test('it keeps the disk to a woken VM with the wrong agent that will not stop', 
 
   expect(outcome).toBe('failed');
 
+  const survivedPid = String(ctx.fake.wakes[0]);
+
+  const undoWarning = new RegExp(
+    `WARNING impd.events imp=dev the undo of step launch of operation .+ failed: firecracker ${survivedPid} survived SIGKILL`,
+    'u',
+  );
+
   expect(lines).toStrictEqual([
-    `WARNING impd.imps imp=dev could not stop the woken VM: firecracker ${String(ctx.fake.wakes[0])} survived SIGKILL`,
+    expect.stringMatching(undoWarning),
+    `WARNING impd.imps imp=dev could not stop the woken VM: firecracker ${survivedPid} survived SIGKILL`,
   ]);
 
   expect(waking).rejects.toMatchObject({
@@ -655,4 +667,44 @@ test('it says a running imp on an older firecracker boots cold after its sleep',
   const asleep = await client.imps.get({ name: 'dev' });
 
   expect(asleep.coldBootReason).toBe('firecrackerVersion changed (v1.17.0 → v1.18.0)');
+});
+
+test('it keeps the drive that an open wake restores from, though no snapshot names it', async () => {
+  const ctx = await setupTest();
+
+  const drive = 'd3'.repeat(32);
+
+  ctx.createSystemDrive(drive);
+
+  await seedOperation(ctx.db, {
+    kind: WAKE_KIND,
+    params: buildMockWakeParams({ readOnlyFiles: [buildSystemDrivePath(ctx.dataDir, drive)] }),
+    targetId: 'imp-1',
+    state: 'queued',
+    nowMs: ctx.now(),
+  });
+
+  const removed = await removeUnusedDrives(ctx.db, {
+    dataDir: ctx.dataDir,
+    findPaths: (impId) => buildImpPaths(ctx.dataDir, impId),
+    currentDrivePath: buildSystemDrivePath(ctx.dataDir, ctx.oldDrive),
+  });
+
+  expect(removed).toStrictEqual([]);
+});
+
+test('it removes a drive that no snapshot and no open wake names', async () => {
+  const ctx = await setupTest();
+
+  const drive = 'd3'.repeat(32);
+
+  ctx.createSystemDrive(drive);
+
+  const removed = await removeUnusedDrives(ctx.db, {
+    dataDir: ctx.dataDir,
+    findPaths: (impId) => buildImpPaths(ctx.dataDir, impId),
+    currentDrivePath: buildSystemDrivePath(ctx.dataDir, ctx.oldDrive),
+  });
+
+  expect(removed).toStrictEqual([`${drive}.squashfs`]);
 });

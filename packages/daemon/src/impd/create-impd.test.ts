@@ -3,7 +3,12 @@ import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BUILD_CONTEXT_PATH, BuildContextUploadSchema } from '@impz/api';
-import { defineOperation, queueOperation, readEventsAfter } from '@impz/durable';
+import {
+  defineOperation,
+  queueOperation,
+  readEventsAfter,
+  readOperationsOfKind,
+} from '@impz/durable';
 import { buildStubRepeat } from '@impz/mcp/test-utils/build-stub-repeat';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { readNoTailscale } from '@impz/testing/stand-in/network/read-no-tailscale';
@@ -21,6 +26,7 @@ import { createImp, listImps, readImpByName } from '../platform/db/list-imps';
 import { openDatabase } from '../platform/db/open-database';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
+import { readSpentMemoryAt } from '../platform/db/read-spent-memory-at';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { buildStubImageBuilder } from '../test-utils/imps/build-stub-image-builder';
@@ -34,7 +40,13 @@ import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubHostResources } from '../test-utils/vm/build-stub-host-resources';
 import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
-import { buildSystemDrivePath, buildSystemDrivesDir } from '../vm/storage/build-imp-paths';
+import { WAKE_KIND } from '../vm/runtime/wake-params';
+import { readSnapshotMeta } from '../vm/sleep/snapshot-meta';
+import {
+  buildImpPaths,
+  buildSystemDrivePath,
+  buildSystemDrivesDir,
+} from '../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../vm/storage/create-xfs-backend';
 import { createImpd } from './create-impd';
 import type { ImpdBoundaries } from './impd-deps';
@@ -991,5 +1003,100 @@ test.each(['before-commit', 'after-commit'] as const)(
     );
 
     expect(outcomes.map((outcome) => outcome.state)).toIncludeAllMembers(['error']);
+  },
+);
+
+test.each(['before-commit', 'after-commit'] as const)(
+  'it leaves every imp one VM or none, restores no memory that a guest resumed from, and finishes a wake cut in its resume, wherever impd dies %s',
+  async (moment) => {
+    const outcomes: {
+      stopAt: number;
+      state: string;
+      vms: number;
+      isSpentMemoryKept: boolean;
+      cutResume: boolean;
+    }[] = [];
+
+    // the writes of the operations that create and sleep the imp, which the death skips
+    await using baselineStack = new AsyncDisposableStack();
+
+    const baseline = buildOperationKiller({ stopAt: Number.MAX_SAFE_INTEGER, moment });
+
+    const baselineCtx = await startTestImpd(baselineStack, {
+      env: readImpEnv(),
+      frozenClockMs: Date.UTC(2026, 0, 1),
+      wrapDatabase: baseline.wrap,
+    });
+
+    await baselineCtx.createTestImage('ubuntu');
+    await baselineCtx.client.imps.create({ name: 'dev' });
+    await baselineCtx.client.imps.sleep({ name: 'dev' });
+
+    const setupWrites = baseline.countWrites();
+
+    for (let stopAt = setupWrites + 1; ; stopAt += 1) {
+      invariant(stopAt < setupWrites + 40, 'the wake never ran to its end');
+
+      await using stack = new AsyncDisposableStack();
+
+      const killer = buildOperationKiller({ stopAt, moment });
+
+      const ctx = await startTestImpd(stack, {
+        env: readImpEnv(),
+        frozenClockMs: Date.UTC(2026, 0, 1),
+        wrapDatabase: killer.wrap,
+      });
+
+      await ctx.createTestImage('ubuntu');
+      await ctx.client.imps.create({ name: 'dev' });
+      await ctx.client.imps.sleep({ name: 'dev' });
+
+      const waking = ctx.client.imps.wake({ name: 'dev' });
+
+      const ended = await Promise.race([
+        waking.then(() => 'woke'),
+        killer.stopped.then(() => 'killed'),
+      ]);
+
+      if (ended === 'woke') {
+        break;
+      }
+
+      const [wake] = await readOperationsOfKind(ctx.db, WAKE_KIND);
+
+      const resume = wake?.steps.find((step) => step.name === 'resume');
+
+      await ctx.restartImpd();
+
+      const imp = await readImpByName(ctx.db, 'dev');
+
+      invariant(imp);
+
+      const meta = readSnapshotMeta(buildImpPaths(ctx.dataDir, imp.id));
+
+      const spentAt = await readSpentMemoryAt(ctx.db, imp.id);
+
+      outcomes.push({
+        stopAt,
+        state: imp.state,
+        vms: ctx.fake.alive.size,
+        isSpentMemoryKept: imp.state === 'sleeping' && meta !== null && meta.createdAt === spentAt,
+        cutResume: resume?.state === 'running',
+      });
+    }
+
+    expect(outcomes).toSatisfyAll((outcome: (typeof outcomes)[number]) =>
+      outcome.state === 'running' ? outcome.vms === 1 : outcome.vms === 0,
+    );
+
+    expect(outcomes).toSatisfyAll(
+      (outcome: (typeof outcomes)[number]) => !outcome.isSpentMemoryKept,
+    );
+
+    expect(outcomes.filter((outcome) => outcome.cutResume)).toSatisfyAll(
+      (outcome: (typeof outcomes)[number]) => outcome.state === 'running',
+    );
+
+    expect(outcomes.map((outcome) => outcome.cutResume)).toContain(true);
   },
 );

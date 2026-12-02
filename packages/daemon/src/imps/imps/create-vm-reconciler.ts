@@ -2,6 +2,7 @@ import { rmSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import { updateImpActivity } from '../../platform/db/list-imps';
+import { readSpentMemoryAt } from '../../platform/db/read-spent-memory-at';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { AdoptedVm } from '../../vm/runtime/vm-runtime';
 import {
@@ -263,7 +264,12 @@ export function createVmReconciler(
         await resumeAdmitted(imp, vm);
       }
 
-      if (imp.state === 'sleeping' && readLoadingMeta(paths) !== null) {
+      // an older impd marked a load that its guest may have run from, and a durable wake marks the
+      // memory as spent when its resume starts: either way the guest may have written the disk
+      const isAsleep = imp.state === 'sleeping';
+      const isSpent = isAsleep ? await probeSpentMemory(context, imp, paths) : false;
+
+      if (isAsleep && (readLoadingMeta(paths) !== null || isSpent)) {
         getImpdLogger('imps')
           .with({ imp: imp.name })
           .info('a wake was cut and its VM is gone; it boots cold next');
@@ -318,4 +324,21 @@ function removePartialFiles(paths: ImpPaths): void {
   ]) {
     rmSync(`${path}.new`, { force: true });
   }
+}
+
+// whether a guest resumed from the memory that the imp sleeps on
+async function probeSpentMemory(
+  context: ImpHost,
+  imp: LockedImp,
+  paths: ImpPaths,
+): Promise<boolean> {
+  const meta = readSnapshotMeta(paths);
+
+  if (meta === null) {
+    return false;
+  }
+
+  const spentAt = await readSpentMemoryAt(context.db, imp.id);
+
+  return spentAt === meta.createdAt;
 }

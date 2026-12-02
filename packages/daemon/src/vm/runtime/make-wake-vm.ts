@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs';
+import type { OperationRunner } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
+import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
-import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
-import type { JailUser } from '../backends/firecracker/create-jails';
-import { createMarks } from '../backends/firecracker/setup-vm';
+import * as z from 'zod';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { VmBackend } from '../backends/vm-backend';
 import type { Fallback, UnusableMemory } from '../imps-contract/types';
 import { buildFirecrackerHandle, buildVmId } from '../imps-contract/vm-handle';
@@ -12,36 +13,39 @@ import { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import { removeSnapshot } from '../sleep/snapshot-meta';
 import type { ImpPaths } from '../storage/build-imp-paths';
 import type { Group } from './create-group-finder';
+import { WrongGuestError } from './create-wake-operation';
+import type { WakeOperation } from './create-wake-operation';
+import { findSurvivor } from './find-survivor';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
-import type { WakeOutcome, WakeRequest } from './types';
+import type { WakeDependencies, WakeOutcome, WakeRequest } from './types';
 import { UnusableMemoryError } from './unusable-memory-error';
-import type { RunningVm, VmPlacement, VmRuntime } from './vm-runtime';
-import type { VmSteps } from './vm-steps';
+import type { VmOperations } from './vm-operations';
+import type { RunningVm, VmRuntime } from './vm-runtime';
+import { WakeResultSchema } from './wake-params';
+import type { WakeParams } from './wake-params';
 
 interface WakeDeps {
-  readonly steps: VmSteps;
   readonly backend: VmBackend;
-  readonly firecrackerBin: string;
   readonly findPaths: (impId: string) => ImpPaths;
-  readonly findJail: (placement: VmPlacement) => JailUser | null;
   readonly findGroup: (handle: VmHandle) => Group | null;
-  readonly takeCgroup: (placement: VmPlacement) => ImpCgroup | null;
-
-  // stops what a failed wake left and returns the error that the wake fails with
-  readonly failWake: (
-    handle: VmHandle,
-    error: unknown,
-    cgroup: ImpCgroup | null,
-  ) => Promise<unknown>;
+  readonly wake: WakeDependencies;
+  readonly operation: WakeOperation;
+  readonly operations: OperationRunner<ImpTransaction>;
+  readonly readOperation: VmOperations['readOperation'];
 }
 
 export function makeWakeVm(deps: Readonly<WakeDeps>): VmRuntime['wakeVm'] {
-  return (request) => {
-    const start = pickWakeStart(readUnusableMemory(deps, request));
+  return async (request) => {
+    const spentAt = await deps.wake.readSpentMemoryAt(request.impId);
+
+    const start = pickWakeStart(
+      readUnusableMemory(deps, request),
+      request.memoryCreatedAt !== undefined && spentAt === request.memoryCreatedAt,
+    );
 
     return match(start)
       .with({ kind: 'give-up' }, (giveUp) =>
-        runFallback(deps, request, giveUp.reason, { isResumeStarted: false }),
+        runFallback(deps, request, giveUp.reason, { isResumeStarted: giveUp.isSpent }),
       )
       .with({ kind: 'admit' }, () => runAdmittedWake(deps, request))
       .exhaustive();
@@ -50,11 +54,26 @@ export function makeWakeVm(deps: Readonly<WakeDeps>): VmRuntime['wakeVm'] {
 
 // where a wake starts: with the memory given up on, or with a request for the RAM to restore it
 type WakeStart =
-  | { readonly kind: 'give-up'; readonly reason: UnusableMemory }
+  | { readonly kind: 'give-up'; readonly reason: UnusableMemory; readonly isSpent: boolean }
   | { readonly kind: 'admit' };
 
-function pickWakeStart(unusable: UnusableMemory | null): WakeStart {
-  return unusable === null ? { kind: 'admit' } : { kind: 'give-up', reason: unusable };
+// Memory that a guest resumed from never restores again, whatever else is wrong with it.
+function pickWakeStart(unusable: UnusableMemory | null, isSpent: boolean): WakeStart {
+  if (isSpent) {
+    return {
+      kind: 'give-up',
+      reason: {
+        code: 'load-failed',
+        detail: 'a guest already resumed from this memory',
+        isOomKill: false,
+      },
+      isSpent: true,
+    };
+  }
+
+  return unusable === null
+    ? { kind: 'admit' }
+    : { kind: 'give-up', reason: unusable, isSpent: false };
 }
 
 function readUnusableMemory(deps: Readonly<WakeDeps>, request: WakeRequest): UnusableMemory | null {
@@ -124,7 +143,11 @@ async function runAdmittedWake(
         { isResumeStarted: false },
       ),
     )
-    .with({ kind: 'admitted' }, () => runRestoreOrFallback(deps, request))
+    .with({ kind: 'admitted' }, () => {
+      deps.operation.markAdmitted(request.impId);
+
+      return runRestoreOrFallback(deps, request);
+    })
     .exhaustive();
 }
 
@@ -132,184 +155,111 @@ async function runRestoreOrFallback(
   deps: Readonly<WakeDeps>,
   request: WakeRequest,
 ): Promise<WakeOutcome> {
-  const progress: WakeProgress = { isResumeStarted: false };
+  invariant(request.memoryCreatedAt !== undefined, 'a wake that restores has a memory');
+
+  const params: WakeParams = {
+    vmId: buildVmId(),
+    impId: request.impId,
+    slot: request.slot,
+    cpu: { limit: request.cpu.limit, weight: request.cpu.weight },
+    memoryMib: request.memoryMib,
+    jailUid: request.jailUid,
+    readOnlyFiles: [...request.readOnlyFiles],
+    hugePages: request.hugePages ?? null,
+    memoryCreatedAt: request.memoryCreatedAt,
+    expectedAgentVersion: request.expectedAgentVersion ?? null,
+  };
+
+  const queued = await deps.operations.start(deps.operation.definition, {
+    params,
+    principal: 'impd',
+    targetId: request.impId,
+    parentId: null,
+    retryKey: null,
+  });
 
   try {
-    return { kind: 'restored', vm: await runRestore(deps, request, progress) };
-  } catch (error) {
-    // a VM that will not die may hold the disk, so no fresh guest boots beside it, and the error
-    // that names it reaches the caller whatever wraps it
-    const survivor = findSurvivor(error);
+    await deps.operations.run(queued.operationId);
 
-    if (survivor !== null) {
-      throw survivor;
-    }
-
-    // a wake without a cgroup is refused as it was asked, and boots nothing fresh
-    if (error instanceof NoJailCgroupError) {
-      throw error;
-    }
-
-    return runFallback(deps, request, buildLoadFailure(error, request.probeOomKill()), progress);
+    return await settleWake(deps, request, queued.operationId, params);
+  } finally {
+    deps.operation.removeRecords(queued.operationId);
+    deps.operation.forgetAdmitted(request.impId);
   }
 }
 
-// the agent of a woken guest that is not the one of the sleep memory
-class WrongGuestError extends Error {
-  override name = 'WrongGuestError';
-}
+const OomRecordSchema = z.object({ oomKills: z.number() });
 
-async function runRestore(
+// what the finished operation says: the VM, or the fallback that its failure makes
+async function settleWake(
   deps: Readonly<WakeDeps>,
   request: WakeRequest,
-  progress: WakeProgress,
-): Promise<RunningVm> {
-  const timer = createMarks();
-  const handle = buildFirecrackerHandle(buildVmId());
-  const isUffd = request.hugePages === '2M';
+  operationId: string,
+  params: WakeParams,
+): Promise<WakeOutcome> {
+  const operation = await deps.readOperation(operationId);
 
-  await request.connect();
+  invariant(operation !== null, `the wake operation ${operationId} has no row`);
 
-  const cgroup = deps.takeCgroup(request);
+  if (operation.state === 'succeeded') {
+    const guest = WakeResultSchema.parse(operation.result);
+    const run = deps.operation.readRun(operationId);
 
-  cgroup?.liftLimit();
+    return {
+      kind: 'restored',
+      vm: {
+        handle: buildFirecrackerHandle(params.vmId),
+        hugePages: params.hugePages ?? 'None',
+        firecrackerVersion: guest.firecrackerVersion,
+        agentVersion: guest.agentVersion,
+        timings: run.timings,
+        bootId: guest.bootId ?? undefined,
+        ...(run.pageHandler !== undefined && { pageHandler: run.pageHandler }),
+      } satisfies RunningVm,
+    };
+  }
 
-  try {
-    const launched = await deps.steps.launch({
-      vmId: handle.vmId,
-      impId: request.impId,
-      firecrackerBin: deps.firecrackerBin,
-      cgroup,
-      jail: deps.findJail(request),
-      readOnlyFiles: request.readOnlyFiles,
-      hasPageHandler: isUffd,
-      purpose: 'wake',
-    });
+  const message = operation.error?.message ?? `the wake ended ${operation.state}`;
 
-    timer.addMarks(launched);
-  } catch (error) {
-    // a launch that spawned and then failed, such as a page handler that did not start, left
-    // processes that the failure cleans up, whether or not Firecracker still runs; one that never
-    // spawned left nothing
-    const group = deps.findGroup(handle);
+  // a VM that will not die may hold the disk, so no fresh guest boots beside it, and the error that
+  // names it reaches the caller whatever wraps it: an undo that failed to stop it leaves the
+  // operation open
+  if (operation.state === 'running') {
+    const pid = deps.findGroup(buildFirecrackerHandle(params.vmId))?.pid ?? 0;
 
-    if (group !== null && group.pid !== null) {
-      const failed = await runFailWake(deps, handle, error, cgroup);
+    throw (
+      deps.operation.findSurvivor(operationId) ?? new VmSurvivedError(pid, message, params.vmId)
+    );
+  }
 
-      throw keepSurvivor(error, failed);
-    }
+  const error = deps.operation.findFailure(operationId) ?? new Error(message);
+  const survivor = findSurvivor(error);
 
-    cgroup?.applyLimit();
+  if (survivor !== null) {
+    throw survivor;
+  }
+
+  // a wake without a cgroup is refused as it was asked, and boots nothing fresh
+  if (error instanceof NoJailCgroupError) {
     throw error;
   }
 
-  try {
-    const load = request.hugePages === undefined ? {} : { hugePages: request.hugePages };
+  const resume = operation.steps.find((step) => step.name === 'resume');
+  const kills = deps.wake.readOomKills(params.impId);
 
-    await deps.steps.loadMemory(handle, load);
+  // the launch and the load each counted the kills before they began, and the first count is the
+  // one that a kill since the wake began shows against
+  const counted = operation.steps.flatMap((step) => {
+    const record = OomRecordSchema.safeParse(step.undoRecord);
 
-    progress.isResumeStarted = true;
+    return record.success ? [record.data.oomKills] : [];
+  });
 
-    await deps.steps.resume(handle);
+  const isOomKill = kills !== null && counted.length > 0 && kills > Math.min(...counted);
 
-    cgroup?.applyLimit();
-    timer.setMark('load');
-
-    const guest = await deps.steps.waitForGuest(handle, { kind: 'wake', hasPageHandler: isUffd });
-
-    timer.addMarks(guest.timings);
-
-    // The memory reopens the drive the VM booted from, so its agent answers with the version it
-    // had then, and any other version is another guest.
-    if (
-      request.expectedAgentVersion !== undefined &&
-      guest.agentVersion !== request.expectedAgentVersion
-    ) {
-      throw new WrongGuestError(
-        `the agent answered as ${guest.agentVersion}, not ${request.expectedAgentVersion}`,
-      );
-    }
-
-    return {
-      handle,
-      hugePages: request.hugePages ?? 'None',
-      firecrackerVersion: guest.firecrackerVersion,
-      agentVersion: guest.agentVersion,
-      timings: timer.marks,
-      bootId: guest.bootId,
-      ...(guest.pageHandler !== undefined && { pageHandler: guest.pageHandler }),
-    };
-  } catch (error) {
-    const failed = await runFailWake(deps, handle, error, cgroup);
-
-    if (!(error instanceof WrongGuestError)) {
-      throw keepSurvivor(error, failed);
-    }
-
-    if (isCleanFailure(failed, error)) {
-      throw error;
-    }
-
-    // a wrong guest that will not stop may hold the disk, so its failure is no fallback
-    throw failed instanceof VmSurvivedError
-      ? failed
-      : new VmSurvivedError(deps.findGroup(handle)?.pid ?? 0, getErrorMessage(failed), handle.vmId);
-  }
-}
-
-// A cleanup that rejects never proved the group stopped, so the wake fails as a survivor and boots
-// nothing fresh beside it.
-async function runFailWake(
-  deps: Readonly<WakeDeps>,
-  handle: VmHandle,
-  error: unknown,
-  cgroup: ImpCgroup | null,
-): Promise<unknown> {
-  try {
-    const failed = await deps.failWake(handle, error, cgroup);
-
-    // a clean-up that ends its own way, with the wake's error as no cause, is a stop that failed
-    // and left the group's record, so the group is not proved gone
-    if (isCleanFailure(failed, error) || findSurvivor(failed) !== null) {
-      return failed;
-    }
-
-    return new VmSurvivedError(
-      deps.findGroup(handle)?.pid ?? 0,
-      getErrorMessage(failed),
-      handle.vmId,
-    );
-  } catch (error_) {
-    return new VmSurvivedError(
-      deps.findGroup(handle)?.pid ?? 0,
-      `wake failed: ${getErrorMessage(error)}; its clean-up failed: ${getErrorMessage(error_)}`,
-      handle.vmId,
-    );
-  }
-}
-
-function isCleanFailure(failed: unknown, error: unknown): boolean {
-  return failed instanceof Error && failed.cause === error;
-}
-
-// the survivor that a failure names, through any chain of causes
-function findSurvivor(error: unknown): VmSurvivedError | null {
-  const seen = new Set<unknown>();
-
-  for (let link = error; link instanceof Error && !seen.has(link); link = link.cause) {
-    if (link instanceof VmSurvivedError) {
-      return link;
-    }
-
-    seen.add(link);
-  }
-
-  return null;
-}
-
-// a failure that already names a survivor keeps it, however the cleanup after it ended
-function keepSurvivor(error: unknown, failed: unknown): unknown {
-  return findSurvivor(error) ?? failed;
+  return runFallback(deps, request, buildLoadFailure(error, isOomKill), {
+    isResumeStarted: resume !== undefined && resume.state !== 'queued',
+  });
 }
 
 function buildLoadFailure(error: unknown, isOomKill: boolean): UnusableMemory {

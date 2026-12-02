@@ -8,6 +8,7 @@ import type { ImpDatabase } from './open-database';
 import { requireTransition } from './require-transition';
 import { toImpRecord } from './to-imp-record';
 import { withImpTransaction } from './with-imp-transaction';
+import type { ImpTransaction } from './with-imp-transaction';
 
 export interface ImpStateChange {
   readonly vmId?: string | null;
@@ -26,6 +27,15 @@ export interface ImpStateChange {
   readonly awakeUntil?: Date;
 
   readonly nextBootCause?: Extract<ColdBootCause, 'recovery' | 'wake_fallback'>;
+}
+
+interface ImpStateWrite {
+  readonly id: string;
+
+  // impd's clock as the transaction starts, the time of its events
+  readonly at: number;
+  readonly change: Readonly<ImpStateChange>;
+  readonly expected?: Readonly<ImpStateExpected> | undefined;
 }
 
 interface ImpStateExpected {
@@ -52,6 +62,31 @@ export async function updateImpState(
   change: Readonly<ImpStateChange>,
   expected?: Readonly<ImpStateExpected>,
 ): Promise<ImpRecord | undefined> {
+  const changed = await withImpTransaction(db, (trx, at) =>
+    writeImpStateChange(trx, { id, at, change, expected }),
+  );
+
+  if (changed !== null) {
+    return changed;
+  }
+
+  if (expected === undefined) {
+    throw buildNotFoundError('imp', id);
+  }
+
+  return undefined;
+}
+
+// The change inside a transaction that the caller runs and commits, as a durable step's write does.
+// Returns null when the imp is gone or does not match what the caller expected.
+export async function writeImpStateChange(
+  trx: ImpTransaction,
+  write: Readonly<ImpStateWrite>,
+): Promise<ImpRecord | null> {
+  const id = write.id;
+  const at = write.at;
+  const change = write.change;
+  const expected = write.expected;
   const values: Updateable<DB['imps']> = { state: change.state };
 
   if (change.error !== undefined) {
@@ -78,51 +113,39 @@ export async function updateImpState(
     values.firecracker_version = change.firecrackerVersion;
   }
 
-  const changed = await withImpTransaction(db, async (trx, at) => {
-    const current = await trx
-      .selectFrom('imps')
-      .select(['state', 'vm_id'])
-      .where('id', '=', id)
-      .executeTakeFirst();
+  const current = await trx
+    .selectFrom('imps')
+    .select(['state', 'vm_id'])
+    .where('id', '=', id)
+    .executeTakeFirst();
 
-    if (current === undefined) {
-      return null;
-    }
-
-    if (
-      expected !== undefined &&
-      (current.state !== expected.state || current.vm_id !== expected.vmId)
-    ) {
-      return null;
-    }
-
-    if (change.state !== current.state) {
-      requireTransition(current.state, change.state, `move to ${change.state}`);
-    }
-
-    const row = await trx
-      .updateTable('imps')
-      .set((eb) => ({
-        ...values,
-        ...buildAwakeValues(eb, change),
-        ...buildBootCauseValues(change),
-      }))
-      .where('id', '=', id)
-      .returningAll()
-      .executeTakeFirstOrThrow();
-
-    return appendImpChange(trx, at, toImpRecord(row), change);
-  });
-
-  if (changed !== null) {
-    return changed;
+  if (current === undefined) {
+    return null;
   }
 
-  if (expected === undefined) {
-    throw buildNotFoundError('imp', id);
+  if (
+    expected !== undefined &&
+    (current.state !== expected.state || current.vm_id !== expected.vmId)
+  ) {
+    return null;
   }
 
-  return undefined;
+  if (change.state !== current.state) {
+    requireTransition(current.state, change.state, `move to ${change.state}`);
+  }
+
+  const row = await trx
+    .updateTable('imps')
+    .set((eb) => ({
+      ...values,
+      ...buildAwakeValues(eb, change),
+      ...buildBootCauseValues(change),
+    }))
+    .where('id', '=', id)
+    .returningAll()
+    .executeTakeFirstOrThrow();
+
+  return appendImpChange(trx, at, toImpRecord(row), change);
 }
 
 function buildAwakeValues(eb: ExpressionBuilder<DB, 'imps'>, change: Readonly<ImpStateChange>) {

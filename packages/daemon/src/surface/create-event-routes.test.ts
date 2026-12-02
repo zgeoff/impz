@@ -533,7 +533,12 @@ test('it sends a stream that resumes across an impd restart every event it misse
   await ctx.restartImpd();
   await ctx.client.imps.wake({ name: 'dev' });
 
-  const head = await ctx.readHead();
+  // the log also holds the events of the durable operations, which no stream or list carries
+  const missed = await ctx.client.events.list({
+    after: seen.after,
+    logId: seen.logId,
+    limit: 1000,
+  });
 
   const controller = new AbortController();
 
@@ -548,17 +553,15 @@ test('it sends a stream that resumes across an impd restart every event it misse
 
   const read = readInBackground(stream);
 
-  const missed = await waitFor(() => {
-    expect(read.items).toHaveLength(head - seen.after);
+  const received = await waitFor(() => {
+    expect(read.items).toHaveLength(missed.events.length);
 
     return read.items;
   });
 
   controller.abort();
 
-  expect(missed.map((event) => event.seq)).toStrictEqual(
-    Array.from({ length: head - seen.after }, (_unused, index) => seen.after + 1 + index),
-  );
+  expect(received.map((event) => event.seq)).toStrictEqual(missed.events.map((event) => event.seq));
 });
 
 test('it lists the snapshot at the head for a reader with no cursor', async () => {

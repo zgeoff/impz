@@ -1,7 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
-import { removeTrustPending, updateImpActivity } from '../../platform/db/list-imps';
+import { readImpById, removeTrustPending, updateImpActivity } from '../../platform/db/list-imps';
 import type { ImpStateChange } from '../../platform/db/update-imp-state';
 import { buildStoppingError } from '../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -11,12 +11,7 @@ import type { Fallback } from '../../vm/imps-contract/types';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import { formatUnusableMemory } from '../../vm/runtime';
 import type { RunningVm } from '../../vm/runtime/vm-runtime';
-import {
-  readSnapshotMeta,
-  removeSnapshotMeta,
-  resetSnapshotLoading,
-  setSnapshotLoading,
-} from '../../vm/sleep/snapshot-meta';
+import { readSnapshotMeta, removeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { toMemoryIdentity } from '../../vm/sleep/to-memory-identity';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import type { VmIdentity } from '../../vm/sleep/vm-identity';
@@ -34,7 +29,7 @@ import { pickWakeHugePages } from './pick-wake-huge-pages';
 import { startCounting } from './read-running-imp-usage';
 import { requireImpImageArch } from './require-imp-image-arch';
 import { requireNoOopsHold } from './require-no-oops-hold';
-import { OOM_KILL_TRIGGER, startOomWatch } from './start-oom-watch';
+import { OOM_KILL_TRIGGER } from './start-oom-watch';
 
 interface WakeDeps {
   readonly context: ImpContext;
@@ -70,8 +65,6 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     const paths = context.findPaths(imp.id);
     const meta = readSnapshotMeta(paths);
     const hugePages = pickWakeHugePages(meta?.hugePages, context.config.hugePages !== null);
-    let oomWatch: (() => boolean) | null = null;
-    let isLoadingSet = false;
 
     // the imp as its last state change left it, for the boot that follows a fallback
     let current = imp;
@@ -106,13 +99,6 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
         });
       }
 
-      // memory that no guest resumed from is the imp's again if the boot is refused
-      if (fallback.isMemoryKept && isLoadingSet) {
-        resetSnapshotLoading(paths);
-
-        isLoadingSet = false;
-      }
-
       isBooting = true;
 
       return deps.runFallbackBoot(current);
@@ -124,6 +110,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
         readOnlyFiles: meta?.systemDrivePath === undefined ? [] : [meta.systemDrivePath],
         ...(hugePages !== null && { hugePages }),
         memory: meta === null ? undefined : toMemoryIdentity(meta),
+        memoryCreatedAt: meta?.createdAt,
         onUnusableMemory: 'boot',
         bootFresh,
         expectedAgentVersion: meta?.agentVersion,
@@ -153,27 +140,8 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
             return { kind: 'no-room', detail: getErrorMessage(error) };
           }
 
-          // The load restores what the guest held plugged, so the host limit allows it first.
-          context.host.memoryLimit?.setGuestMib(imp.id, imp.memoryMib + (meta.pluggedMib ?? 0));
-
-          if (meta.pluggedMib !== undefined) {
-            context.pluggedSizes.write(imp.id, meta.pluggedMib);
-          }
-
-          setSnapshotLoading(paths);
-
-          isLoadingSet = true;
-
           return { kind: 'admitted' };
         },
-        connect: async () => {
-          oomWatch = startOomWatch(context.host.cgroups, imp.id);
-
-          // A container restart takes the taps with it.
-          await context.egress.requireImp(imp.id);
-          await context.taps.setupTap(context.findAddress(imp.slot), context.findJailUser(imp));
-        },
-        probeOomKill: () => oomWatch?.() ?? false,
       })
       .catch(async (error: unknown) => {
         // the boot reports its own failures
@@ -203,10 +171,6 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
         }
 
         // a wake that cannot start stays asleep with its snapshot
-        if (isLoadingSet) {
-          resetSnapshotLoading(paths);
-        }
-
         throw error;
       });
 
@@ -241,15 +205,12 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
       await writeUnknownBoot(context.db, imp.id, woken.bootId, new Date());
     }
 
-    const running = await updateState(imp, {
-      reason: 'woke',
-      detail: { durationMs: wakeMs, steps: woken.timings },
-      state: 'running',
-      vmId: woken.handle.vmId,
-      error: null,
-      sleptAt: null,
-      firecrackerVersion: woken.firecrackerVersion,
-    });
+    // the wake committed the row as running, in the step that saw the guest answer
+    const record = await readImpById(context.db, imp.id);
+
+    invariant(record !== undefined, `imp ${imp.id} vanished while its wake ran`);
+
+    const running = toLockedImp(imp, record);
 
     removeSnapshotMeta(paths);
 

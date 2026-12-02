@@ -24,10 +24,12 @@ import { BootResultSchema } from './boot-params';
 import type { BootParams } from './boot-params';
 import { createBootOperation } from './create-boot-operation';
 import { createGroupFinder } from './create-group-finder';
+import { createWakeOperation } from './create-wake-operation';
 import { makeWakeVm } from './make-wake-vm';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
 import { pickPhase } from './pick-phase';
 import { STATE_WAIT_MS, readStateWithin } from './read-state-within';
+import type { WakeDependencies } from './types';
 import type { VmOperations } from './vm-operations';
 import type { AdoptedVm, RunningVm, VmPhase, VmPlacement, VmRuntime } from './vm-runtime';
 import { createVmSteps } from './vm-steps';
@@ -59,8 +61,11 @@ export interface VmRuntimeDeps {
   // how long a VM that does not answer counts as loading, before its phase is unresponsive
   readonly stateWaitMs?: number;
 
-  // the durable work that a boot runs as
+  // the durable work that a boot and a wake run as
   readonly operations: VmOperations;
+
+  // what a wake's steps ask of impd
+  readonly wake: WakeDependencies;
 }
 
 export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
@@ -136,7 +141,23 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     awaitDisk: (impId) => pendingDisks.get(impId) ?? Promise.resolve(),
   });
 
-  const operations = deps.operations.createRunner([boot.definition]);
+  const wake = createWakeOperation({
+    steps,
+    groups: deps.groups,
+    firecrackerBin: deps.firecrackerBin,
+    findVmPaths,
+    findGroup,
+    describeFailure: runner.describeFailure,
+    wake: deps.wake,
+    now: deps.operations.now,
+    setupCgroup: takeCgroup,
+    applyCgroupLimit: (placement) => {
+      deps.cgroups.setup(placement.impId, placement.cpu, placement.memoryMib)?.applyLimit();
+    },
+    findJail,
+  });
+
+  const operations = deps.operations.createRunner([boot.definition, wake.definition]);
 
   const stopStray = async (label: string, pid: number, paths: ImpVmPaths): Promise<boolean> => {
     try {
@@ -283,43 +304,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     }
   };
 
-  const failWake = async (
-    handle: VmHandle,
-    error: unknown,
-    cgroup: ImpCgroup | null,
-  ): Promise<unknown> => {
-    const group = requireGroup(handle);
-    const failure = runner.describeFailure(group.paths, error, 'wake');
-    const failures: unknown[] = [];
-
-    // the record stays until nothing of the group is left, since it names what a later stop tries
-    await steps.stop(handle, { isGraceful: false }).catch((stopError: unknown) => {
-      failures.push(stopError);
-    });
-
-    cgroup?.applyLimit();
-
-    // a VM that will not die may hold the disk, so the wake does not fail into a cold boot, and
-    // the error carries the group's ID whichever process survived
-    const survivor = failures.find((caught) => caught instanceof VmSurvivedError);
-
-    if (survivor !== undefined) {
-      return new VmSurvivedError(
-        survivor.pid,
-        `wake failed: ${failure.reason}; ${survivor.message}`,
-        handle.vmId,
-      );
-    }
-
-    if (failures.length > 0) {
-      return failures[0];
-    }
-
-    deps.groups.remove(group.paths);
-
-    return new Error(`wake failed: ${failure.reason}\n${failure.logTail}`, { cause: error });
-  };
-
   // what the finished operation says: the VM, or the error of the step that ended the boot
   const readBootOutcome = async (operationId: string, params: BootParams): Promise<RunningVm> => {
     const operation = await deps.operations.readOperation(operationId);
@@ -416,14 +400,13 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       preparedCgroups.set(placement.impId, setupCgroup(placement));
     },
     wakeVm: makeWakeVm({
-      steps,
       backend: deps.backend,
       findPaths: deps.findPaths,
-      firecrackerBin: deps.firecrackerBin,
-      findJail,
       findGroup,
-      takeCgroup,
-      failWake,
+      wake: deps.wake,
+      operation: wake,
+      operations,
+      readOperation: deps.operations.readOperation,
     }),
     readHostIdentity: deps.backend.readHostIdentity,
     findIncompatibility: deps.backend.findIncompatibility,

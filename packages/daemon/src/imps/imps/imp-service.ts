@@ -4,12 +4,14 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import type { ResourceDelta } from '../../platform/telemetry/resource-delta';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
+import type { WakeDependencies } from '../../vm/runtime/types';
 import { readSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import type { AgentWatchdog } from '../../vm/watchdog/agent-watchdog';
 import { createFileApi } from '../files/file-api';
 import type { FileApi } from '../files/file-api';
 import { readBootStatus } from './boot-status';
 import type { BootStatus } from './boot-status';
+import { createWakeDependencies } from './create-wake-dependencies';
 import { dialImpAgent } from './dial-imp-agent';
 import type { ImpCommands } from './imp-commands';
 import { createImpCommands } from './imp-commands';
@@ -90,6 +92,9 @@ export type ImpService = ImpCommands &
     readonly readCpuHost: () => { readonly hostCpus: number; readonly limitsEnforced: boolean };
 
     readonly readRebootReason: () => string | null;
+
+    // what the steps of a wake ask of impd, which the VM runtime takes when it is built
+    readonly wakeDependencies: WakeDependencies;
   };
 
 export type Imps = ImpService &
@@ -159,6 +164,7 @@ export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImp
       limitsEnforced: context.host.cgroups?.isEnforced ?? false,
     }),
     readRebootReason: () => (context.kernelOops.isOopsed() ? KERNEL_OOPS_REASON : null),
+    wakeDependencies: createWakeDependencies(context),
     subscribeResources: (listener) => {
       resourceListeners.add(listener);
 

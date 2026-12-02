@@ -65,3 +65,13 @@ test('it hands an impd that starts after the death the plain database', async ()
 
   expect(ctx.wrapAgain()).toBeTrue();
 });
+
+test('it counts the transactions that write an operation', async () => {
+  const ctx = await setupTest('after-commit');
+
+  void ctx.queueTidy();
+
+  await ctx.killer.stopped;
+
+  expect(ctx.killer.countWrites()).toBe(1);
+});

@@ -9,6 +9,7 @@ import { readImpByName } from '../../platform/db/list-imps';
 import { readImpEventsAfter } from '../../platform/db/read-imp-events-after';
 import { runMigrations } from '../../platform/db/run-migrations';
 import { updateImpState } from '../../platform/db/update-imp-state';
+import { writeSpentMemory } from '../../platform/db/write-spent-memory';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -18,6 +19,7 @@ import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups'
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { readGroupRecord } from '../../vm/backends/firecracker/group-record';
 import { readLegacyVmPids } from '../../vm/runtime/read-legacy-vm-pids';
+import { WAKE_KIND } from '../../vm/runtime/wake-params';
 import {
   readLoadingMeta,
   readSnapshotMeta,
@@ -809,7 +811,37 @@ test('it never kills a VM on a socket outside the data dir', async () => {
   expect(ctx.fake.alive.has(foreign)).toBeTrue();
 });
 
-test('it leaves the imp stopped, never on the old snapshot, after a wake cut during its load with no VM left', async () => {
+test('it leaves the imp stopped, never on the old snapshot, after a wake of an older impd cut during its load with no VM left', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  setSnapshotLoading(paths);
+
+  const lines = captureImpdLogs();
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+  const broken = await readBrokenInvariants(ctx, true);
+
+  expect(lines).toContain(
+    'INFO impd.imps imp=dev a wake was cut and its VM is gone; it boots cold next',
+  );
+
+  expect(imp?.state).toBe('stopped');
+  expect(existsSync(paths.vmstate)).toBeFalse();
+  expect(readLoadingMeta(paths)).toBeNull();
+  expect(broken).toBeEmpty();
+});
+
+test('it finishes a wake that a restart cut during its launch, and marks no memory as spent', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -828,21 +860,20 @@ test('it leaves the imp stopped, never on the old snapshot, after a wake cut dur
 
   const metaMidLoad = readSnapshotMeta(paths);
   const loadingMidLoad = readLoadingMeta(paths);
-  const lines = captureImpdLogs();
 
-  await ctx.restartImpd();
+  // the restart runs the cut wake to its end, which waits on the hold the new process meets again
+  const restarting = ctx.restartImpd();
+
+  waking.release();
+
+  await restarting;
 
   const imp = await readImpByName(ctx.db, 'dev');
   const broken = await readBrokenInvariants(ctx, true);
 
-  expect(lines).toContain(
-    'INFO impd.imps imp=dev a wake was cut and its VM is gone; it boots cold next',
-  );
-
-  expect(metaMidLoad).toBeNull();
-  expect(loadingMidLoad).not.toBeNull();
-  expect(imp?.state).toBe('stopped');
-  expect(existsSync(paths.vmstate)).toBeFalse();
+  expect(metaMidLoad).not.toBeNull();
+  expect(loadingMidLoad).toBeNull();
+  expect(imp?.state).toBe('running');
   expect(broken).toBeEmpty();
 });
 
@@ -1411,5 +1442,83 @@ test('it stops the VM that a boot left beside a sleeping imp, and leaves the imp
     isAlive: false,
     state: 'stopped',
     vmId: null,
+  });
+});
+
+test.each(['queued', 'undoing'] as const)(
+  'it keeps a VM whose ID a %s wake holds in its params',
+  async (state) => {
+    const ctx = await setupTest();
+
+    const pid = ctx.fake.spawnOrphan({
+      paths: buildTestVmPaths(ctx.dataDir, 'ghost'),
+      vmId: 'v_woken',
+    });
+
+    await seedOperation(ctx.db, {
+      kind: WAKE_KIND,
+      params: { vmId: 'v_woken' },
+      targetId: 'ghost',
+      state,
+      nowMs: ctx.now(),
+    });
+
+    await ctx.imps.reconcileImps();
+
+    expect(ctx.fake.alive.has(pid)).toBeTrue();
+  },
+);
+
+test('it leaves the imp stopped, and removes its memory, when a guest resumed from that memory', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const meta = readSnapshotMeta(paths);
+
+  invariant(meta);
+
+  await writeSpentMemory(ctx.db, created.id, meta.createdAt);
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({ state: imp?.state, isMemoryOnDisk: existsSync(paths.vmstate) }).toStrictEqual({
+    state: 'stopped',
+    isMemoryOnDisk: false,
+  });
+});
+
+test('it keeps a sleeping imp and its memory when the spent stamp names an older memory', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const meta = readSnapshotMeta(paths);
+
+  invariant(meta);
+
+  await writeSpentMemory(ctx.db, created.id, meta.createdAt - 1);
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({ state: imp?.state, isMemoryOnDisk: existsSync(paths.vmstate) }).toStrictEqual({
+    state: 'sleeping',
+    isMemoryOnDisk: true,
   });
 });

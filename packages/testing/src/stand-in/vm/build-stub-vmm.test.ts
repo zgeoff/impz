@@ -502,7 +502,7 @@ test('#buildStubVmm starts a running VM and marks its snapshot used on a wake', 
   expect([...ctx.fake.usedSnapshots]).toStrictEqual([ctx.paths.snapshotDir]);
 });
 
-test('#buildStubVmm marks the snapshot used and leaves no VM when a wake fails', async () => {
+test('#buildStubVmm leaves the snapshot unused and no VM when a wake fails before its resume', async () => {
   const ctx = await setupTest();
 
   ctx.fake.queue('wake', 'fail');
@@ -517,7 +517,7 @@ test('#buildStubVmm marks the snapshot used and leaves no VM when a wake fails',
     }),
   ).toReject();
 
-  expect([...ctx.fake.usedSnapshots]).toStrictEqual([ctx.paths.snapshotDir]);
+  expect(ctx.fake.usedSnapshots).toBeEmpty();
   expect(ctx.fake.alive).toBeEmpty();
   expect(ctx.fake.wakes).toStrictEqual([]);
 });

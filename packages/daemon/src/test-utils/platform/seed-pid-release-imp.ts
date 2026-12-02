@@ -2,7 +2,8 @@ import { sql } from 'kysely';
 import type { QueryExecutorProvider } from 'kysely';
 
 // Puts an imp's row back as a release that kept the VM's pid in the row wrote it: the pid column
-// holds the pid, the VM ID is empty, and migration 050, which drops the column, has not run.
+// holds the pid, the VM ID is empty, and migration 050, which drops the column, has not run, nor
+// has any migration after it.
 export async function seedPidReleaseImp(
   db: QueryExecutorProvider,
   imp: Readonly<{ id: string; pid: number }>,
@@ -10,5 +11,6 @@ export async function seedPidReleaseImp(
   await sql`DROP TABLE IF EXISTS imp_legacy_vms`.execute(db);
   await sql`ALTER TABLE imps ADD COLUMN pid INTEGER`.execute(db);
   await sql`UPDATE imps SET pid = ${imp.pid}, vm_id = NULL WHERE id = ${imp.id}`.execute(db);
-  await sql`DELETE FROM kysely_migration WHERE name = '050_drop_imp_pid'`.execute(db);
+  await sql`ALTER TABLE imps DROP COLUMN spent_memory_at`.execute(db);
+  await sql`DELETE FROM kysely_migration WHERE name >= '050_drop_imp_pid'`.execute(db);
 }

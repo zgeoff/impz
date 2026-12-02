@@ -7,7 +7,7 @@ import { createTestDatabase } from '../../test-utils/platform/create-test-databa
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { createImage } from './create-image';
 import { createImp, readImpById } from './list-imps';
-import { updateImpState } from './update-imp-state';
+import { updateImpState, writeImpStateChange } from './update-imp-state';
 
 test('#updateImpState sets the state and the fields the change names', async () => {
   const ctx = await createTestDatabase();
@@ -359,4 +359,47 @@ test('#updateImpState refuses a compare-and-set move the lifecycle table does no
       { state: 'stopped', vmId: null },
     ),
   ).rejects.toMatchObject({ code: 'INVALID_STATE' });
+});
+
+test('#writeImpStateChange writes inside the transaction of the caller, and returns null for an imp that is not as expected', async () => {
+  const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage());
+  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running', vmId: 'v_first' });
+
+  const written = await ctx.db.transaction().execute((trx) =>
+    writeImpStateChange(trx, {
+      id: imp.id,
+      at: 1_800_000_000_000,
+      change: { reason: 'slept', state: 'sleeping', vmId: null },
+      expected: { state: 'sleeping', vmId: null },
+    }),
+  );
+
+  const read = await readImpById(ctx.db, imp.id);
+
+  expect({ written, state: read?.state }).toStrictEqual({ written: null, state: 'running' });
+});
+
+test('#writeImpStateChange appends the event of the change in the same transaction', async () => {
+  const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage());
+  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running', vmId: 'v_first' });
+  await updateImpState(ctx.db, imp.id, { reason: 'slept', state: 'sleeping', vmId: null });
+
+  await ctx.db.transaction().execute((trx) =>
+    writeImpStateChange(trx, {
+      id: imp.id,
+      at: 1_800_000_000_000,
+      change: { reason: 'woke', state: 'running', vmId: 'v_second' },
+      expected: { state: 'sleeping', vmId: null },
+    }),
+  );
+
+  const events = await readLoggedEvents(ctx.db, 0);
+
+  expect(events.at(-1)).toMatchObject({ ev: 'ImpChanged', reason: 'woke' });
 });

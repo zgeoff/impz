@@ -167,6 +167,9 @@ export function buildStubVmm() {
 
   const usedSnapshots = new Set<string>();
 
+  // the VMs that a wake launched, whose resume lets a guest run from the snapshot
+  const wokenVmIds = new Set<string>();
+
   const counter = { nextPid: 1000, generation: 0 };
 
   const guest: {
@@ -352,32 +355,30 @@ export function buildStubVmm() {
       throw new StubVmError(`wake failed: the jail has no ${drive}`);
     }
 
-    try {
-      const started = await startFakeVm('wake', paths, plan.vmId).catch(async (error: unknown) => {
-        if ((await chooseOutcome('wakeKill')) === 'ok') {
-          throw error;
-        }
+    wokenVmIds.add(plan.vmId);
 
-        // the VM that failed to load survives its kill, which the failed wake finds out
-        const survivor = startPid();
+    const started = await startFakeVm('wake', paths, plan.vmId).catch(async (error: unknown) => {
+      if ((await chooseOutcome('wakeKill')) === 'ok') {
+        throw error;
+      }
 
-        pidFiles.set(paths.pidFile, survivor);
+      // the VM that failed to load survives its kill, which the failed wake finds out
+      const survivor = startPid();
 
-        writeStubVmId(paths, survivor, plan.vmId);
-        setVm(survivor, paths, 'Running');
+      pidFiles.set(paths.pidFile, survivor);
 
-        survivors.add(survivor);
-        loadFailures.set(plan.vmId, 'no agent');
+      writeStubVmId(paths, survivor, plan.vmId);
+      setVm(survivor, paths, 'Running');
 
-        return { pid: survivor };
-      });
+      survivors.add(survivor);
+      loadFailures.set(plan.vmId, 'no agent');
 
-      wakes.push(started.pid);
+      return { pid: survivor };
+    });
 
-      return { group: requireStubGroup(paths), timings: {} };
-    } finally {
-      usedSnapshots.add(paths.snapshotDir);
-    }
+    wakes.push(started.pid);
+
+    return { group: requireStubGroup(paths), timings: {} };
   };
 
   const buildRunner = (generation: number): StubVmRunner => {
@@ -462,9 +463,13 @@ export function buildStubVmm() {
             throw new StubVmError('load failed');
           }
         }),
-      resume: (_group, paths) =>
+      resume: (group, paths) =>
         runInGeneration(() => {
           const vm = findServing(paths);
+
+          if (wokenVmIds.has(group.vmId)) {
+            usedSnapshots.add(paths.snapshotDir);
+          }
 
           if (vm !== undefined) {
             vm.state = 'Running';
