@@ -53,8 +53,9 @@ import type { ImpVmPaths } from '../storage/vm-paths';
 import { createVmRuntime } from './create-vm-runtime';
 import type { VmRuntimeDeps } from './create-vm-runtime';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
+import type { WakeRequest } from './types';
 import { UnusableMemoryError } from './unusable-memory-error';
-import type { RunningVm, WakeRequest } from './vm-runtime';
+import type { RunningVm } from './vm-runtime';
 
 interface SetupOptions {
   readonly runner?: (

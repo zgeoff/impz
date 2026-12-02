@@ -5,10 +5,10 @@ import type { TemplateBuildPlan } from '../backends/firecracker/create-template-
 import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { GuestMemory, StartedVm } from '../backends/firecracker/vm-runner';
 import type { AgentDial } from '../imps-contract/agent-dial';
-import type { Fallback, MemoryIdentity, UnusableMemory } from '../imps-contract/types';
+import type { MemoryIdentity, UnusableMemory } from '../imps-contract/types';
 import type { VmHandle, Vmm } from '../imps-contract/vm-handle';
 import type { SnapshotPaths } from '../storage/build-imp-paths';
-import type { WakeOutcome } from './types';
+import type { WakeOutcome, WakeRequest } from './types';
 
 // Facts about a hypervisor that no method sits behind. A feature with methods, such as hotplug, is
 // a null field of the runtime.
@@ -84,45 +84,6 @@ interface BootPlan extends VmPlacement {
   readonly isIdentityReset: boolean;
 }
 
-// What admission says to a wake that asks for its RAM.
-export type WakeAdmission =
-  | { readonly kind: 'admitted' }
-  | { readonly kind: 'no-room'; readonly detail: string };
-
-// A wake of one imp's sleep memory. The runtime decides every fallback: the callbacks hold what
-// only the caller can do, at the point in the wake that each names.
-export interface WakeRequest extends VmPlacement {
-  readonly readOnlyFiles: readonly string[];
-
-  // 2M restores through a page handler, None restores a 2 MiB snapshot on the host's pages, and a
-  // request without it restores on the page size the snapshot recorded
-  readonly hugePages?: HugePages;
-
-  // the memory to restore; undefined has nothing to restore, so the wake is a fallback with code
-  // 'none'
-  readonly memory: MemoryIdentity | undefined;
-  readonly onUnusableMemory: 'boot' | 'fail';
-
-  // the version the agent of the restored guest must answer with; another one is another guest
-  readonly expectedAgentVersion: string | undefined;
-
-  // runs once the memory is compatible, before anything launches: it makes the imp's cgroup and
-  // asks for the RAM. A refusal that the caller reports as no-room is a fallback; one it throws
-  // reaches the wake's caller.
-  readonly admit: () => Promise<WakeAdmission>;
-
-  // boots the guest fresh once the wake has given up on its memory, and the runtime has settled what
-  // becomes of that memory; the caller holds the imp it boots, and a boot may start from a template,
-  // whose folders sit above this one
-  readonly bootFresh: (fallback: Fallback) => Promise<RunningVm>;
-
-  // runs after admission and before the launch, to make the network ready; a throw is a failed load
-  readonly connect: () => Promise<void>;
-
-  // whether the memory limit killed the VM since the caller began watching; it reads the cgroup
-  readonly probeOomKill: () => boolean;
-}
-
 interface SleepPlan extends VmPlacement {
   readonly target: SnapshotPaths;
 }
@@ -160,9 +121,9 @@ export interface VmRuntime {
   // costs another imp its RAM; throws NoJailCgroupError when a jailed VM can have none
   readonly setupCgroup: (placement: VmPlacement) => void;
 
-  // restores the memory, or decides what its failure becomes: under 'boot' the request's
-  // fresh boot, under 'fail' an UnusableMemoryError. Throws VmSurvivedError when a process of the
-  // group survives, and no fallback follows it.
+  // restores the memory, or decides what its failure becomes: a fresh boot when the request allows
+  // one, otherwise a failure that says the memory is unusable. A wake fails without a fallback when
+  // a process of the failed wake survives.
   readonly wakeVm: (request: WakeRequest) => Promise<WakeOutcome>;
 
   // the host half of a memory's identity

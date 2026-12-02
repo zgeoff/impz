@@ -13,9 +13,9 @@ import { removeSnapshot } from '../sleep/snapshot-meta';
 import type { ImpPaths } from '../storage/build-imp-paths';
 import type { Group } from './create-group-finder';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
-import type { WakeOutcome } from './types';
+import type { WakeOutcome, WakeRequest } from './types';
 import { UnusableMemoryError } from './unusable-memory-error';
-import type { RunningVm, VmPlacement, VmRuntime, WakeRequest } from './vm-runtime';
+import type { RunningVm, VmPlacement, VmRuntime } from './vm-runtime';
 import type { VmSteps } from './vm-steps';
 
 interface WakeDeps {
