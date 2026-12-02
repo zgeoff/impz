@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.2.0](https://github.com/zgeoff/impz/compare/v8.1.0...v8.2.0) (2026-12-02)
+
+### Features
+
+- **daemon:** code each wake fallback by why its memory was unusable
+  ([#1236](https://github.com/zgeoff/impz/issues/1236))
+  ([b772244](https://github.com/zgeoff/impz/commit/b7722441ca845f694473441a8b6dac3aec33b1bf))
+
 ## [8.1.0](https://github.com/zgeoff/impz/compare/v8.0.0...v8.1.0) (2026-12-02)
 
 ### Features
