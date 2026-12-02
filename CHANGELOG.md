@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.1.0](https://github.com/zgeoff/impz/compare/v8.0.0...v8.1.0) (2026-12-02)
+
+### Features
+
+- **durable:** resolve an unknown step after a restart
+  ([#1233](https://github.com/zgeoff/impz/issues/1233))
+  ([84324f6](https://github.com/zgeoff/impz/commit/84324f613ce9c15df1b6d92395abe5bba18fc3b0))
+
 ## [8.0.0](https://github.com/zgeoff/impz/compare/v7.16.1...v8.0.0) (2026-12-01)
 
 ### ⚠ BREAKING CHANGES
