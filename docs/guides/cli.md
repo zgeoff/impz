@@ -48,14 +48,17 @@ imp's disk and checkpoints out of every backup ([backups](./backups.md)).
 tailnet identity. Commands that print imps, images, checkpoints or `info` take `--json`.
 `scripts/impz` runs the CLI from the repo.
 
-`impz explain <name>` shows how an imp's last boot went, one fact per line: its name and state, and
-whether the last boot restored the imp's memory or was cold, with the reason. A sleeping imp still
-shows its last boot, and a `next boot` line when its next wake will be cold. When a wake could not
-use the saved memory, it also shows the fallback: the reason's code (`none`, `incompatible`,
-`no-room`, `load-failed` or `wrong-guest`), its detail, when it happened, and whether the saved
-memory is still on disk. impd reads the last boot from its event log, which it prunes after seven
-days, so an imp with no boot in the log shows `not in impd's event log`. `--json` prints the same
-facts as one object, with the fallback as impd sends it.
+To find out why an imp's last boot was cold or restored, run `impz explain <name>`. It shows how the
+boot went, one fact per line: the imp's name and state, and whether the last boot restored the imp's
+memory or was cold, with the reason. A sleeping imp still shows its last boot, and a `next boot`
+line when its next wake will be cold. When a wake could not use the saved memory, it also shows the
+fallback: the reason's code (`none`, `incompatible`, `no-room`, `load-failed` or `wrong-guest`), its
+detail, when it happened, and whether the saved memory is still on disk. impd reads the last boot
+from its event log, which it prunes after seven days, so an imp with no boot in the log shows
+`not in impd's event log`. `--json` prints the same facts as one object, with the fallback as impd
+sends it. Read [`format-explain.ts`](../../packages/cli/src/output/format-explain.ts) for the exact
+lines and [`fallback-schema.ts`](../../packages/api/src/schemas/fallback-schema.ts) for the fallback
+codes.
 
 Other commands exit 0, 1 when impd refuses the call, or 2 for a usage error (an unknown command or
 flag, a missing argument, a bad size, a relative `image build --on-host` path, an `IMP_URL` that is
