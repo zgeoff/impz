@@ -129,7 +129,7 @@ impd defines its operations in the VM runtime, which shares each definition obje
 because the runner refuses to start an operation it was not built with. One of them is the boot of a
 VM ([the VM runtime](./lifecycle/lifecycle.md#the-vm-runtime)). impd's event log reader skips the
 events of operations, because they are no imp events. The pruner reconciler removes the operations
-that ended over 30 days ago in the same transaction as its event prune.
+that ended before the retention cutoff, in the same transaction as its event prune.
 
 A step may give a `start` function that returns a write on the program's own rows. The runner calls
 `start` just before the step first runs, and commits the write in the same transaction that moves
