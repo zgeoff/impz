@@ -15,6 +15,7 @@ interface TestVmRuntimeOptions {
   readonly config: Pick<Config, 'dataDir' | 'firecrackerBin' | 'jailerBin' | 'subnet' | 'portBase'>;
   readonly cgroups: CpuCgroups;
   readonly findPaths: (impId: string) => ImpPaths;
+  readonly bootFresh?: VmRuntimeDeps['bootFresh'];
   readonly readImpRows?: VmRuntimeDeps['readImpRows'];
   readonly readLegacyPids?: VmRuntimeDeps['readLegacyPids'];
 }
@@ -24,6 +25,7 @@ export function createTestVmRuntime(options: Readonly<TestVmRuntimeOptions>): Vm
 
   return createVmRuntime({
     runner: options.runner,
+    bootFresh: options.bootFresh ?? (() => Promise.reject(new Error('no fresh boot is wired'))),
     backend: createFirecrackerBackend(buildMockHostIdentity()),
     groups: createGroupIndex(config.dataDir),
     cgroups: options.cgroups,

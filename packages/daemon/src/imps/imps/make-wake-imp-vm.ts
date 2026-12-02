@@ -42,8 +42,8 @@ interface WakeDeps {
   readonly isStopping: () => boolean;
   readonly updateState: (imp: LockedImp, change: Readonly<ImpStateChange>) => Promise<LockedImp>;
   readonly writeIdentity: (imp: LockedImp, paths: ImpPaths, identity: VmIdentity) => void;
-  readonly bootFallbackVm: (imp: LockedImp) => Promise<RunningVm>;
-  readonly recordFallbackBoot: (
+  readonly runFallbackBoot: (imp: LockedImp) => Promise<RunningVm>;
+  readonly writeFallbackBootRecord: (
     imp: LockedImp,
     vm: RunningVm,
     boot: Readonly<{ reason: string; fallback: Fallback }>,
@@ -77,6 +77,43 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     let current = imp;
     let isBooting = false;
     const started = performance.now();
+
+    const bootFresh = async (fallback: Fallback): Promise<RunningVm> => {
+      const reason = formatFallbackReason(fallback);
+
+      // the load may have run the guest, whose VM is gone and whose RAM is free
+      if (fallback.reason.code === 'load-failed' || fallback.reason.code === 'wrong-guest') {
+        getImpdLogger('imps').with({ imp: imp.name }).warning('{reason}; booting cold', { reason });
+
+        context.admission.release(imp.id);
+
+        current = await updateState(imp, {
+          reason: 'stopped',
+          detail: { trigger: reason },
+          state: 'stopped',
+          vmId: null,
+        });
+      }
+
+      if (fallback.reason.code !== 'load-failed' && fallback.reason.code !== 'wrong-guest') {
+        getImpdLogger('imps')
+          .with({ imp: imp.name })
+          .info('cold boot instead of a wake: {reason}', { reason });
+      }
+
+      // memory that no guest resumed from is the imp's again if the boot is refused
+      if (fallback.isMemoryKept && isLoadingSet) {
+        resetSnapshotLoading(paths);
+
+        isLoadingSet = false;
+      }
+
+      isBooting = true;
+
+      return deps.runFallbackBoot(current);
+    };
+
+    const removeBootFresh = context.freshBoots.register(imp.id, bootFresh);
 
     const outcome = await context.vms
       .wakeVm({
@@ -132,43 +169,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
           await context.egress.requireImp(imp.id);
           await context.taps.setupTap(context.findAddress(imp.slot), context.findJailUser(imp));
         },
-        isOomKill: () => oomWatch?.() ?? false,
-        boot: async (fallback) => {
-          const reason = formatFallbackReason(fallback);
-
-          // the load may have run the guest, whose VM is gone and whose RAM is free
-          if (fallback.reason.code === 'load-failed' || fallback.reason.code === 'wrong-guest') {
-            getImpdLogger('imps')
-              .with({ imp: imp.name })
-              .warning('{reason}; booting cold', { reason });
-
-            context.admission.release(imp.id);
-
-            current = await updateState(imp, {
-              reason: 'stopped',
-              detail: { trigger: reason },
-              state: 'stopped',
-              vmId: null,
-            });
-          }
-
-          if (fallback.reason.code !== 'load-failed' && fallback.reason.code !== 'wrong-guest') {
-            getImpdLogger('imps')
-              .with({ imp: imp.name })
-              .info('cold boot instead of a wake: {reason}', { reason });
-          }
-
-          // memory that no guest resumed from is the imp's again if the boot is refused
-          if (fallback.isMemoryKept && isLoadingSet) {
-            resetSnapshotLoading(paths);
-
-            isLoadingSet = false;
-          }
-
-          isBooting = true;
-
-          return deps.bootFallbackVm(current);
-        },
+        probeOomKill: () => oomWatch?.() ?? false,
       })
       .catch(async (error: unknown) => {
         // the boot reports its own failures
@@ -203,15 +204,11 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
         }
 
         throw error;
-      });
+      })
+      .finally(removeBootFresh);
 
     if (outcome.kind === 'booted') {
-      // the boot wrote the disk, so no later wake loads the kept memory
-      if (outcome.fallback.isMemoryKept) {
-        removeSnapshotMeta(paths);
-      }
-
-      return deps.recordFallbackBoot(current, outcome.vm, {
+      return deps.writeFallbackBootRecord(current, outcome.vm, {
         reason: formatFallbackReason(outcome.fallback),
         fallback: outcome.fallback,
       });

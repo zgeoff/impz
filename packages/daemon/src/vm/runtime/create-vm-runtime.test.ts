@@ -61,6 +61,9 @@ interface SetupOptions {
     findPaths: (impId: string) => ImpVmPaths,
     ownedByImpd: VmOwner,
   ) => Partial<VmRunner>;
+
+  // what a wake's fresh boot does to the disk before it returns
+  readonly onFreshBoot?: (findPaths: (impId: string) => ImpVmPaths) => void;
   readonly rows?: Awaited<ReturnType<VmRuntimeDeps['readImpRows']>>;
   readonly legacyPids?: ReadonlyMap<string, number>;
   readonly cgroups?: CpuCgroups;
@@ -140,10 +143,30 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
   };
 
   const hostIdentity = buildMockHostIdentity();
+  const freshBoots: Fallback[] = [];
+
+  const freshVm: RunningVm = {
+    handle: buildFirecrackerHandle('v_fresh'),
+    hugePages: 'None',
+    firecrackerVersion: 'v1',
+    agentVersion: '0.1.0',
+    timings: {},
+    guestSteps: {},
+    identityReset: 'ok',
+    bootId: undefined,
+  };
 
   const createRuntimeFor = (runner: VmRunner) =>
     createVmRuntime({
       runner,
+
+      // the fresh boot that a wake falls back to, which records the fallback it was given
+      bootFresh: (_impId, fallback) => {
+        freshBoots.push(fallback);
+        options.onFreshBoot?.(findPaths);
+
+        return Promise.resolve(freshVm);
+      },
       backend: createFirecrackerBackend(hostIdentity),
       groups,
       cgroups,
@@ -241,23 +264,12 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
   };
 
   const memory = { ...hostMemory, systemDrivePath: drivePath };
-  const freshBoots: Fallback[] = [];
 
-  // a fresh boot that a wake falls back to, which records the fallback it was given
-  const bootFresh = (fallback: Fallback) => {
-    freshBoots.push(fallback);
-
-    return Promise.resolve<RunningVm>({
-      handle: buildFirecrackerHandle('v_fresh'),
-      hugePages: 'None',
-      firecrackerVersion: 'v1',
-      agentVersion: '0.1.0',
-      timings: {},
-      guestSteps: {},
-      identityReset: 'ok',
-      bootId: undefined,
-    });
-  };
+  const memories = {
+    none: undefined,
+    compatible: memory,
+    incompatible: { ...memory, vmmVersion: 'v0.0.1' },
+  } as const;
 
   // a stub VM that boots and sleeps, so a wake has a memory on disk
   const sleepVm = async () => {
@@ -290,17 +302,16 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
     expectedAgentVersion: undefined,
     admit: () => Promise.resolve({ kind: 'admitted' }),
     connect: () => Promise.resolve(),
-    isOomKill: () => false,
-    boot: () => Promise.reject(new Error('no fresh boot')),
+    probeOomKill: () => false,
     ...overrides,
   });
 
   return {
     runtime,
     buildWake,
-    memory,
+    memories,
     freshBoots,
-    bootFresh,
+    freshVm,
     sleepVm,
     hostIdentity,
     writeGroup,
@@ -2113,148 +2124,233 @@ test('#wakeVm leaves no process and no group when its snapshot load fails', asyn
 });
 
 test.each([
-  { code: 'none', isMemoryKept: false, isMemoryMissing: true },
-  { code: 'incompatible', isMemoryKept: true, vmmVersion: 'v0.0.1' },
-  { code: 'no-room', isMemoryKept: true, isRoomRefused: true },
-  { code: 'load-failed', isMemoryKept: true, isLoadFailing: true },
-  { code: 'wrong-guest', isMemoryKept: false, agentVersion: '0.0.0' },
-])(
-  '#wakeVm boots fresh with a $code fallback, and keeps the memory only if no guest resumed from it',
+  {
+    code: 'none',
+    memory: 'none',
+    admission: { kind: 'admitted' },
+    wake: 'ok',
+    agentVersion: undefined,
+    reason: { code: 'none' },
+    isMemoryKept: false,
+    wakes: 0,
+    limits: ['lifted'],
+  },
+  {
+    code: 'incompatible',
+    memory: 'incompatible',
+    admission: { kind: 'admitted' },
+    wake: 'ok',
+    agentVersion: undefined,
+    reason: expect.objectContaining({ code: 'incompatible', part: 'vmmVersion' }),
+    isMemoryKept: true,
+    wakes: 0,
+    limits: ['lifted'],
+  },
+  {
+    code: 'no-room',
+    memory: 'compatible',
+    admission: { kind: 'no-room', detail: 'no room' },
+    wake: 'ok',
+    agentVersion: undefined,
+    reason: { code: 'no-room', detail: 'no room' },
+    isMemoryKept: true,
+    wakes: 0,
+    limits: ['lifted'],
+  },
+  {
+    code: 'load-failed',
+    memory: 'compatible',
+    admission: { kind: 'admitted' },
+    wake: 'fail',
+    agentVersion: undefined,
+    reason: expect.objectContaining({ code: 'load-failed', isOomKill: false }),
+    isMemoryKept: true,
+    wakes: 0,
+    limits: ['lifted', 'lifted', 'applied'],
+  },
+  {
+    code: 'wrong-guest',
+    memory: 'compatible',
+    admission: { kind: 'admitted' },
+    wake: 'ok',
+    agentVersion: '0.0.0',
+    reason: expect.objectContaining({ code: 'wrong-guest' }),
+    isMemoryKept: false,
+    wakes: 1,
+    limits: ['lifted', 'lifted', 'applied', 'applied'],
+  },
+] as const)(
+  '#wakeVm boots fresh under boot with a $code fallback, and launches a restore only when it must',
   async (row) => {
     const fake = buildStubVmm();
-    const stubRunner = fake.startGeneration();
-    const ctx = setupTest({ runner: () => stubRunner });
+    const ctx = setupTest({ runner: () => fake.startGeneration() });
 
-    const paths = await ctx.sleepVm();
+    await ctx.sleepVm();
 
-    if (row.isLoadFailing === true) {
-      fake.queue('wake', 'fail');
-    }
+    fake.queue('wake', row.wake);
 
     const outcome = await ctx.runtime.wakeVm(
       ctx.buildWake({
         onUnusableMemory: 'boot',
-        boot: ctx.bootFresh,
-        memory:
-          row.isMemoryMissing === true
-            ? undefined
-            : { ...ctx.memory, vmmVersion: row.vmmVersion ?? ctx.memory.vmmVersion },
+        memory: ctx.memories[row.memory],
+        admit: () => Promise.resolve(row.admission),
         expectedAgentVersion: row.agentVersion,
-        ...(row.isRoomRefused === true && {
-          admit: () => Promise.resolve({ kind: 'no-room' as const, detail: 'no room' }),
-        }),
       }),
     );
 
-    expect({
-      kind: outcome.kind,
-      fallbacks: ctx.freshBoots.map((fallback) => ({
-        code: fallback.reason.code,
-        isMemoryKept: fallback.isMemoryKept,
-      })),
-      hasMemory: existsSync(paths.memFile),
-    }).toStrictEqual({
+    expect(outcome).toStrictEqual({
       kind: 'booted',
-      fallbacks: [{ code: row.code, isMemoryKept: row.isMemoryKept }],
-      hasMemory: row.isMemoryKept,
+      vm: ctx.freshVm,
+      fallback: { reason: row.reason, atMs: expect.any(Number), isMemoryKept: row.isMemoryKept },
+    });
+
+    expect(ctx.freshBoots).toStrictEqual([
+      { reason: row.reason, atMs: expect.any(Number), isMemoryKept: row.isMemoryKept },
+    ]);
+
+    expect({
+      wakes: fake.wakes.length,
+      limits: ctx.limits,
+    }).toStrictEqual({
+      wakes: row.wakes,
+      limits: [...row.limits],
     });
   },
 );
 
 test.each([
-  { code: 'none', isMemoryMissing: true },
-  { code: 'incompatible', vmmVersion: 'v0.0.1' },
-  { code: 'no-room', isRoomRefused: true },
-  { code: 'load-failed', isLoadFailing: true },
-  { code: 'wrong-guest', agentVersion: '0.0.0' },
-])(
+  {
+    code: 'none',
+    memory: 'none',
+    admission: { kind: 'admitted' },
+    wake: 'ok',
+    agentVersion: undefined,
+    reason: { code: 'none' },
+    isMemoryKept: false,
+    wakes: 0,
+  },
+  {
+    code: 'incompatible',
+    memory: 'incompatible',
+    admission: { kind: 'admitted' },
+    wake: 'ok',
+    agentVersion: undefined,
+    reason: expect.objectContaining({ code: 'incompatible', part: 'vmmVersion' }),
+    isMemoryKept: true,
+    wakes: 0,
+  },
+  {
+    code: 'no-room',
+    memory: 'compatible',
+    admission: { kind: 'no-room', detail: 'no room' },
+    wake: 'ok',
+    agentVersion: undefined,
+    reason: { code: 'no-room', detail: 'no room' },
+    isMemoryKept: true,
+    wakes: 0,
+  },
+  {
+    code: 'load-failed',
+    memory: 'compatible',
+    admission: { kind: 'admitted' },
+    wake: 'fail',
+    agentVersion: undefined,
+    reason: expect.objectContaining({ code: 'load-failed', isOomKill: false }),
+    isMemoryKept: true,
+    wakes: 0,
+  },
+  {
+    code: 'wrong-guest',
+    memory: 'compatible',
+    admission: { kind: 'admitted' },
+    wake: 'ok',
+    agentVersion: '0.0.0',
+    reason: expect.objectContaining({ code: 'wrong-guest' }),
+    isMemoryKept: false,
+    wakes: 1,
+  },
+] as const)(
   '#wakeVm throws UnusableMemoryError with a $code reason under fail, and boots nothing',
   async (row) => {
     const fake = buildStubVmm();
-    const stubRunner = fake.startGeneration();
-    const ctx = setupTest({ runner: () => stubRunner });
+    const ctx = setupTest({ runner: () => fake.startGeneration() });
 
     await ctx.sleepVm();
 
-    if (row.isLoadFailing === true) {
-      fake.queue('wake', 'fail');
-    }
+    fake.queue('wake', row.wake);
 
     const error = await ctx.runtime
       .wakeVm(
         ctx.buildWake({
           onUnusableMemory: 'fail',
-          boot: ctx.bootFresh,
-          memory:
-            row.isMemoryMissing === true
-              ? undefined
-              : { ...ctx.memory, vmmVersion: row.vmmVersion ?? ctx.memory.vmmVersion },
+          memory: ctx.memories[row.memory],
+          admit: () => Promise.resolve(row.admission),
           expectedAgentVersion: row.agentVersion,
-          ...(row.isRoomRefused === true && {
-            admit: () => Promise.resolve({ kind: 'no-room' as const, detail: 'no room' }),
-          }),
         }),
       )
       .catch((error_: unknown) => error_);
 
     expect(error).toBeInstanceOf(UnusableMemoryError);
-    expect(error).toMatchObject({ unusable: { code: row.code } });
-    expect(ctx.freshBoots).toBeEmpty();
+
+    expect(error).toMatchObject({
+      fallback: { reason: row.reason, isMemoryKept: row.isMemoryKept },
+    });
+
+    expect({ boots: ctx.freshBoots, wakes: fake.wakes.length }).toStrictEqual({
+      boots: [],
+      wakes: row.wakes,
+    });
   },
 );
 
-test('#wakeVm reports a memory kept when the load failed before resume started, and not after', async () => {
-  const ctx = setupTest();
-  const paths = ctx.createImpDir('vm');
-  const boots: Fallback[] = [];
+test.each([
+  { failure: 'PUT /snapshot/load', isMemoryKept: true },
+  { failure: 'PATCH /vm', isMemoryKept: false },
+] as const)(
+  '#wakeVm reports the memory kept $isMemoryKept when the load fails at $failure',
+  async (row) => {
+    const ctx = setupTest();
+    const paths = ctx.createImpDir('vm');
 
-  mkdirSync(paths.snapshotDir, { recursive: true });
-  writeFileSync(paths.memFile, '');
-
-  const kept = async (failure: string) => {
+    mkdirSync(paths.snapshotDir, { recursive: true });
     writeFileSync(paths.memFile, '');
 
     const argv = buildStubFirecrackerArgv({
       apiSocket: paths.apiSocket,
       logPath: ctx.logPath,
-      failures: [failure],
+      failures: [row.failure],
     });
 
     const outcome = await ctx
       .createRuntime(buildStubJails({ argv }).jails, {})
-      .wakeVm(
-        ctx.buildWake({
-          onUnusableMemory: 'boot',
-          boot: (fallback) => {
-            boots.push(fallback);
+      .wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }));
 
-            return Promise.reject(new Error('fresh boot refused'));
-          },
-        }),
-      )
-      .catch((error: unknown) => error);
+    expect(outcome).toMatchObject({
+      kind: 'booted',
+      fallback: { reason: { code: 'load-failed' }, isMemoryKept: row.isMemoryKept },
+    });
 
-    return { outcome, hasMemory: existsSync(paths.memFile) };
-  };
+    expect(existsSync(paths.memFile)).toBe(row.isMemoryKept);
+  },
+);
 
-  const beforeResume = await kept('PUT /snapshot/load');
-  const afterResume = await kept('PATCH /vm');
+test('#wakeVm reports the memory gone when the fresh boot takes it', async () => {
+  const ctx = setupTest({ onFreshBoot: (findPaths) => rmSync(findPaths('vm').memFile) });
+  const paths = ctx.createImpDir('vm');
 
-  expect({
-    isKept: boots.map((fallback) => fallback.isMemoryKept),
-    codes: boots.map((fallback) => fallback.reason.code),
-    memory: [beforeResume.hasMemory, afterResume.hasMemory],
-  }).toStrictEqual({
-    isKept: [true, false],
-    codes: ['load-failed', 'load-failed'],
-    memory: [true, false],
-  });
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(paths.memFile, '');
+
+  const outcome = await ctx.runtime.wakeVm(
+    ctx.buildWake({ onUnusableMemory: 'boot', memory: ctx.memories.incompatible }),
+  );
+
+  expect(outcome).toMatchObject({ kind: 'booted', fallback: { isMemoryKept: false } });
 });
 
 test('#wakeVm never boots fresh when a process of the failed wake survives', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
-  const boots: Fallback[] = [];
 
   mkdirSync(paths.snapshotDir, { recursive: true });
   writeFileSync(paths.memFile, '');
@@ -2271,18 +2367,39 @@ test('#wakeVm never boots fresh when a process of the failed wake survives', asy
 
   const error = await ctx
     .createRuntime(stub.jails, {})
-    .wakeVm(
-      ctx.buildWake({
-        onUnusableMemory: 'boot',
-        boot: (fallback) => {
-          boots.push(fallback);
-
-          return Promise.reject(new Error('fresh boot'));
-        },
-      }),
-    )
+    .wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }))
     .catch((error_: unknown) => error_);
 
   expect(error).toBeInstanceOf(VmSurvivedError);
-  expect(boots).toBeEmpty();
+  expect(ctx.freshBoots).toBeEmpty();
+});
+
+test('#wakeVm never boots fresh when the cleanup error of the failed wake wraps a survivor', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(paths.memFile, '');
+
+  const argv = buildStubFirecrackerArgv({
+    apiSocket: paths.apiSocket,
+    logPath: ctx.logPath,
+    failures: ['PATCH /vm'],
+  });
+
+  const stub = buildStubJails({ argv });
+
+  stub.refuseRelease(
+    new Error('release failed', {
+      cause: new VmSurvivedError(777, 'jail vm: uid 900000 still runs processes', 'v_survivor'),
+    }),
+  );
+
+  const error = await ctx
+    .createRuntime(stub.jails, {})
+    .wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }))
+    .catch((error_: unknown) => error_);
+
+  expect(error).toMatchObject({ name: 'VmSurvivedError', vmId: 'v_survivor' });
+  expect(ctx.freshBoots).toBeEmpty();
 });

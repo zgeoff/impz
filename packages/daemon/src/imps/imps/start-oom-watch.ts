@@ -13,6 +13,7 @@ export function startOomWatch(
   }
 
   const before = cgroups.readOomKills(impId) ?? 0;
+  const probeOomKill = (): boolean => (cgroups.readOomKills(impId) ?? 0) > before;
 
-  return () => (cgroups.readOomKills(impId) ?? 0) > before;
+  return probeOomKill;
 }

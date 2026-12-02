@@ -12,6 +12,7 @@ import { createMarks } from '../backends/firecracker/setup-vm';
 import { isImpVm } from '../backends/firecracker/start-firecracker';
 import type { StartedVm, VmRunner } from '../backends/firecracker/vm-runner';
 import type { VmBackend } from '../backends/vm-backend';
+import type { Fallback } from '../imps-contract/types';
 import { buildFirecrackerHandle, buildVmId } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import { VmSurvivedError } from '../imps-contract/vm-survived-error';
@@ -50,6 +51,11 @@ export interface VmRuntimeDeps {
   // the pid that an older impd kept in the row of each running imp, by imp ID, for the adoption to
   // match against the VM it finds: only this runtime reads it
   readonly readLegacyPids: () => Promise<ReadonlyMap<string, number>>;
+
+  // boots the guest fresh when a wake gives up on its memory, once the runtime has settled what
+  // becomes of that memory: the composition root passes it, because a boot may start from a
+  // template, and the template folders sit above this one
+  readonly bootFresh: (impId: string, fallback: Fallback) => Promise<RunningVm>;
 
   // how long a VM that does not answer counts as loading, before its phase is unresponsive
   readonly stateWaitMs?: number;
@@ -376,6 +382,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       findJail,
       findGroup,
       takeCgroup,
+      bootFresh: deps.bootFresh,
       failWake,
     }),
     readHostIdentity: deps.backend.readHostIdentity,

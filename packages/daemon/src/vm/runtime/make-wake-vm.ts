@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
+import { match } from 'ts-pattern';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { JailUser } from '../backends/firecracker/create-jails';
 import { createMarks } from '../backends/firecracker/setup-vm';
@@ -26,6 +27,9 @@ interface WakeDeps {
   readonly findGroup: (handle: VmHandle) => Group | null;
   readonly takeCgroup: (placement: VmPlacement) => ImpCgroup | null;
 
+  // boots the guest fresh once a wake has given up on its memory
+  readonly bootFresh: (impId: string, fallback: Fallback) => Promise<RunningVm>;
+
   // stops what a failed wake left and returns the error that the wake fails with
   readonly failWake: (
     handle: VmHandle,
@@ -34,9 +38,34 @@ interface WakeDeps {
   ) => Promise<unknown>;
 }
 
-// the agent of a woken guest that is not the one of the sleep memory
-class WrongGuestError extends Error {
-  override name = 'WrongGuestError';
+export function makeWakeVm(deps: Readonly<WakeDeps>): VmRuntime['wakeVm'] {
+  return (request) => {
+    const start = pickWakeStart(readUnusableMemory(deps, request));
+
+    return match(start)
+      .with({ kind: 'give-up' }, (giveUp) =>
+        runFallback(deps, request, giveUp.reason, { isResumeStarted: false }),
+      )
+      .with({ kind: 'admit' }, () => runAdmittedWake(deps, request))
+      .exhaustive();
+  };
+}
+
+// where a wake starts: with the memory given up on, or with a request for the RAM to restore it
+type WakeStart =
+  | { readonly kind: 'give-up'; readonly reason: UnusableMemory }
+  | { readonly kind: 'admit' };
+
+function pickWakeStart(unusable: UnusableMemory | null): WakeStart {
+  return unusable === null ? { kind: 'admit' } : { kind: 'give-up', reason: unusable };
+}
+
+function readUnusableMemory(deps: Readonly<WakeDeps>, request: WakeRequest): UnusableMemory | null {
+  if (request.memory === undefined) {
+    return { code: 'none' };
+  }
+
+  return deps.backend.findIncompatibility(request.memory, deps.backend.readHostIdentity());
 }
 
 // whether the load reached resume, after which the guest may have written its disk
@@ -44,53 +73,10 @@ interface WakeProgress {
   isResumeStarted: boolean;
 }
 
-export function makeWakeVm(deps: Readonly<WakeDeps>): VmRuntime['wakeVm'] {
-  return async (request) => {
-    const unusable =
-      request.memory === undefined ? { code: 'none' as const } : readUnusable(deps, request.memory);
-
-    if (unusable !== null) {
-      return settleWake(deps, request, unusable, { isResumeStarted: false });
-    }
-
-    const admission = await request.admit();
-
-    if (admission.kind === 'no-room') {
-      return settleWake(
-        deps,
-        request,
-        { code: 'no-room', detail: admission.detail },
-        { isResumeStarted: false },
-      );
-    }
-
-    const progress: WakeProgress = { isResumeStarted: false };
-
-    try {
-      return { kind: 'restored', vm: await restoreMemory(deps, request, progress) };
-    } catch (error) {
-      // a VM that will not die may hold the disk, and a wake without a cgroup is refused as it was
-      // asked: neither boots fresh
-      if (error instanceof NoJailCgroupError || error instanceof VmSurvivedError) {
-        throw error;
-      }
-
-      return settleWake(deps, request, buildLoadFailure(error, request.isOomKill()), progress);
-    }
-  };
-}
-
-function readUnusable(
-  deps: Readonly<WakeDeps>,
-  memory: NonNullable<WakeRequest['memory']>,
-): UnusableMemory | null {
-  return deps.backend.findIncompatibility(memory, deps.backend.readHostIdentity());
-}
-
 // What the sleep memory becomes once its restore is given up. Memory that no guest resumed from
 // stays on disk, and the caller decides when its record goes. Memory that a guest resumed from goes,
 // for that guest may have written the disk.
-async function settleWake(
+async function runFallback(
   deps: Readonly<WakeDeps>,
   request: WakeRequest,
   reason: UnusableMemory,
@@ -105,17 +91,78 @@ async function settleWake(
   const fallback: Fallback = {
     reason,
     atMs: Date.now(),
-    isMemoryKept: !progress.isResumeStarted && existsSync(paths.memFile),
+    isMemoryKept: probeMemoryKept(paths, progress),
   };
 
   if (request.onUnusableMemory === 'fail') {
     throw new UnusableMemoryError(fallback);
   }
 
-  return { kind: 'booted', vm: await request.boot(fallback), fallback };
+  const vm = await deps.bootFresh(request.impId, fallback);
+
+  // the fresh boot may have taken the memory, so the outcome reads the disk again
+  return {
+    kind: 'booted',
+    vm,
+    fallback: { ...fallback, isMemoryKept: probeMemoryKept(paths, progress) },
+  };
 }
 
-async function restoreMemory(
+function probeMemoryKept(paths: ImpPaths, progress: Readonly<WakeProgress>): boolean {
+  return !progress.isResumeStarted && existsSync(paths.memFile);
+}
+
+async function runAdmittedWake(
+  deps: Readonly<WakeDeps>,
+  request: WakeRequest,
+): Promise<WakeOutcome> {
+  const admission = await request.admit();
+
+  return match(admission)
+    .with({ kind: 'no-room' }, (refusal) =>
+      runFallback(
+        deps,
+        request,
+        { code: 'no-room', detail: refusal.detail },
+        { isResumeStarted: false },
+      ),
+    )
+    .with({ kind: 'admitted' }, () => runRestoreOrFallback(deps, request))
+    .exhaustive();
+}
+
+async function runRestoreOrFallback(
+  deps: Readonly<WakeDeps>,
+  request: WakeRequest,
+): Promise<WakeOutcome> {
+  const progress: WakeProgress = { isResumeStarted: false };
+
+  try {
+    return { kind: 'restored', vm: await runRestore(deps, request, progress) };
+  } catch (error) {
+    // a VM that will not die may hold the disk, so no fresh guest boots beside it, and the error
+    // that names it reaches the caller whatever wraps it
+    const survivor = findSurvivor(error);
+
+    if (survivor !== null) {
+      throw survivor;
+    }
+
+    // a wake without a cgroup is refused as it was asked, and boots nothing fresh
+    if (error instanceof NoJailCgroupError) {
+      throw error;
+    }
+
+    return runFallback(deps, request, buildLoadFailure(error, request.probeOomKill()), progress);
+  }
+}
+
+// the agent of a woken guest that is not the one of the sleep memory
+class WrongGuestError extends Error {
+  override name = 'WrongGuestError';
+}
+
+async function runRestore(
   deps: Readonly<WakeDeps>,
   request: WakeRequest,
   progress: WakeProgress,
@@ -209,6 +256,18 @@ async function restoreMemory(
       ? failed
       : new VmSurvivedError(deps.findGroup(handle)?.pid ?? 0, getErrorMessage(failed), handle.vmId);
   }
+}
+
+const MAX_CAUSE_DEPTH = 8;
+
+function findSurvivor(error: unknown, depth = 0): VmSurvivedError | null {
+  if (error instanceof VmSurvivedError) {
+    return error;
+  }
+
+  return error instanceof Error && error.cause !== undefined && depth < MAX_CAUSE_DEPTH
+    ? findSurvivor(error.cause, depth + 1)
+    : null;
 }
 
 function buildLoadFailure(error: unknown, isOomKill: boolean): UnusableMemory {

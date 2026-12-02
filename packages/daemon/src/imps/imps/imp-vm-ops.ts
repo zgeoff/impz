@@ -15,6 +15,7 @@ import { createSemaphore } from '../../platform/process/semaphore';
 import { isAgentError } from '../../vm/agent-client/is-agent-error';
 import { buildUffdDeviceError } from '../../vm/imps-contract/build-uffd-device-error';
 import type { Fallback } from '../../vm/imps-contract/types';
+import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import type { HugePages } from '../../vm/runtime';
 import type { RunningVm } from '../../vm/runtime/vm-runtime';
 import { removeSnapshot } from '../../vm/sleep/snapshot-meta';
@@ -129,7 +130,11 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     return updated;
   };
 
-  const writeFailure = async (imp: LockedImp, error: unknown): Promise<void> => {
+  const writeFailure = async (
+    imp: LockedImp,
+    error: unknown,
+    vmId: string | null = null,
+  ): Promise<void> => {
     const message = getErrorMessage(error);
 
     getImpdLogger('imps').with({ imp: imp.name }).info('{message}', { message });
@@ -137,13 +142,13 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     await updateState(imp, {
       reason: 'failed',
       state: 'error',
-      vmId: null,
+      vmId,
       error: message.split('\n')[0] ?? '',
     });
   };
 
   // gates a cold boot and asks for its RAM, and takes nothing back when it is refused
-  const admitColdBoot = async (imp: LockedImp): Promise<AdmittedColdBoot> => {
+  const runColdBootAdmission = async (imp: LockedImp): Promise<AdmittedColdBoot> => {
     try {
       if (isStopping) {
         throw buildStoppingError();
@@ -178,7 +183,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     return { paths, address, hugePages, admitStarted };
   };
 
-  const bootAdmittedVm = async (
+  const runAdmittedBoot = async (
     imp: LockedImp,
     admitted: Readonly<AdmittedColdBoot>,
     diskReady: Promise<unknown>,
@@ -209,7 +214,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     });
   };
 
-  const recordColdBoot = async (
+  const writeColdBootRecord = async (
     imp: LockedImp,
     vm: RunningVm,
     boot: Readonly<ColdBootRecord>,
@@ -268,10 +273,13 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     return reset.isDiskGrowPending ? await setGrowPending(reset, false) : reset;
   };
 
-  const failColdBoot = async (imp: LockedImp, error: unknown): Promise<void> => {
+  const writeColdBootFailure = async (imp: LockedImp, error: unknown): Promise<void> => {
     context.admission.release(imp.id);
 
-    await writeFailure(imp, error);
+    // a VM that will not die may hold the disk, so the row names the survivor for the next stop
+    const survivorVmId = error instanceof VmSurvivedError ? error.vmId : null;
+
+    await writeFailure(imp, error, survivorVmId);
   };
 
   const startColdImpVm = async (
@@ -280,45 +288,50 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     reason: string | null,
     options: Readonly<{ diskReady?: Promise<unknown> }> = {},
   ): Promise<LockedImp> => {
-    const admitted = await admitColdBoot(imp);
+    const admitted = await runColdBootAdmission(imp);
 
     try {
       // A memory snapshot loads only with the disk it was taken with. It goes
       // after admission, so a sleeping imp the budget turns away keeps it.
       removeSnapshot(admitted.paths);
 
-      const vm = await bootAdmittedVm(imp, admitted, options.diskReady ?? Promise.resolve());
+      const vm = await runAdmittedBoot(imp, admitted, options.diskReady ?? Promise.resolve());
 
-      return await recordColdBoot(imp, vm, { cause, reason, fallback: null });
+      return await writeColdBootRecord(imp, vm, { cause, reason, fallback: null });
     } catch (error) {
-      await failColdBoot(imp, error);
+      await writeColdBootFailure(imp, error);
 
       throw error;
     }
   };
 
-  // the boot of a wake whose runtime gave up on its memory, which has settled the memory's files
-  const bootFallbackVm = async (imp: LockedImp): Promise<RunningVm> => {
-    const admitted = await admitColdBoot(imp);
+  // the boot of a wake whose runtime gave up on its memory
+  const runFallbackBoot = async (imp: LockedImp): Promise<RunningVm> => {
+    const admitted = await runColdBootAdmission(imp);
 
     try {
-      return await bootAdmittedVm(imp, admitted, Promise.resolve());
+      // The fresh guest writes the disk, so the memory goes before it launches, and a stop that
+      // ends it can never leave a memory that a later wake loads. A boot that admission refused
+      // never gets here, so its imp keeps the memory.
+      removeSnapshot(admitted.paths);
+
+      return await runAdmittedBoot(imp, admitted, Promise.resolve());
     } catch (error) {
-      await failColdBoot(imp, error);
+      await writeColdBootFailure(imp, error);
 
       throw error;
     }
   };
 
-  const recordFallbackBoot = async (
+  const writeFallbackBootRecord = async (
     imp: LockedImp,
     vm: RunningVm,
     boot: Readonly<Omit<ColdBootRecord, 'cause'>>,
   ): Promise<LockedImp> => {
     try {
-      return await recordColdBoot(imp, vm, { ...boot, cause: 'wake_fallback' });
+      return await writeColdBootRecord(imp, vm, { ...boot, cause: 'wake_fallback' });
     } catch (error) {
-      await failColdBoot(imp, error);
+      await writeColdBootFailure(imp, error);
 
       throw error;
     }
@@ -429,8 +442,8 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     isStopping: () => isStopping,
     updateState,
     writeIdentity,
-    bootFallbackVm,
-    recordFallbackBoot,
+    runFallbackBoot,
+    writeFallbackBootRecord,
     growGuestDisk,
   });
 

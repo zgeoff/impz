@@ -5,7 +5,7 @@ import type { TemplateBuildPlan } from '../backends/firecracker/create-template-
 import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { GuestMemory, StartedVm } from '../backends/firecracker/vm-runner';
 import type { AgentDial } from '../imps-contract/agent-dial';
-import type { Fallback, MemoryIdentity, UnusableMemory } from '../imps-contract/types';
+import type { MemoryIdentity, UnusableMemory } from '../imps-contract/types';
 import type { VmHandle, Vmm } from '../imps-contract/vm-handle';
 import type { SnapshotPaths } from '../storage/build-imp-paths';
 import type { WakeOutcome } from './types';
@@ -114,12 +114,8 @@ export interface WakeRequest extends VmPlacement {
   // runs after admission and before the launch, to make the network ready; a throw is a failed load
   readonly connect: () => Promise<void>;
 
-  // whether the memory limit killed the VM since the caller began watching
-  readonly isOomKill: () => boolean;
-
-  // boots the guest fresh, once the runtime has settled what the sleep memory becomes; the runtime
-  // never calls it under 'fail'
-  readonly boot: (fallback: Fallback) => Promise<RunningVm>;
+  // whether the memory limit killed the VM since the caller began watching; it reads the cgroup
+  readonly probeOomKill: () => boolean;
 }
 
 interface SleepPlan extends VmPlacement {
@@ -160,7 +156,7 @@ export interface VmRuntime {
   readonly setupCgroup: (placement: VmPlacement) => void;
 
   // restores the memory, or decides what its failure becomes: under 'boot' a fresh boot through
-  // request.boot, under 'fail' an UnusableMemoryError. Throws VmSurvivedError when a process of the
+  // the fresh boot that the runtime was built with, under 'fail' an UnusableMemoryError. Throws VmSurvivedError when a process of the
   // group survives, and no fallback follows it.
   readonly wakeVm: (request: WakeRequest) => Promise<WakeOutcome>;
 
