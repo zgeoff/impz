@@ -13,6 +13,12 @@ export interface StepContext<TParams> {
   readonly writeUndo: (record: JsonValue) => Promise<void>;
 }
 
+export interface StartContext<TParams> {
+  readonly operationId: string;
+  readonly targetId: string | null;
+  readonly params: TParams;
+}
+
 export interface UndoContext<TParams> {
   readonly operationId: string;
   readonly targetId: string | null;
@@ -35,6 +41,9 @@ export interface StepOutput<TTrx> {
 }
 
 interface StepBase<TParams, TTrx> {
+  readonly start?: (
+    ctx: StartContext<TParams>,
+  ) => Promise<((trx: TTrx) => Promise<void>) | undefined>;
   readonly run: (ctx: StepContext<TParams>) => Promise<StepOutput<TTrx> | undefined>;
   readonly undo?: (ctx: UndoContext<TParams>) => Promise<void>;
 }
@@ -56,6 +65,9 @@ export type StepDefinition<TParams, TTrx> =
 export interface RunnableStep<TTrx> {
   readonly name: string;
   readonly onRestart: RestartRule;
+  readonly start:
+    | ((ctx: StartContext<unknown>) => Promise<((trx: TTrx) => Promise<void>) | undefined>)
+    | null;
   readonly run: (ctx: StepContext<unknown>) => Promise<StepOutput<TTrx> | undefined>;
   readonly undo: ((ctx: UndoContext<unknown>) => Promise<void>) | null;
   readonly resolve: ((ctx: ResolveContext<unknown>) => Promise<StepResolution>) | null;
@@ -90,6 +102,7 @@ function toRunnableStep<TParams extends JsonValue, TTrx>(
   step: StepDefinition<TParams, TTrx>,
   parseParams: (value: unknown) => TParams,
 ): RunnableStep<TTrx> {
+  const begin = step.start;
   const undo = step.undo;
   const resolve = step.resolve;
 
@@ -101,6 +114,7 @@ function toRunnableStep<TParams extends JsonValue, TTrx>(
   return {
     name,
     onRestart: step.onRestart,
+    start: begin === undefined ? null : (ctx) => begin({ ...ctx, params: parseParams(ctx.params) }),
     run: (ctx) => step.run({ ...ctx, params: parseParams(ctx.params) }),
     undo: undo === undefined ? null : (ctx) => undo({ ...ctx, params: parseParams(ctx.params) }),
     resolve:

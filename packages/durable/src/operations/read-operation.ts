@@ -43,7 +43,15 @@ export interface Operation {
 export async function readOperation(db: DurableQueries, id: string): Promise<Operation | null> {
   // one statement reads the operation and its steps from one snapshot, so a commit on another
   // connection can't land between them
-  const rows = await db
+  const rows = await selectOperationRows(db).where('operations.id', '=', id).execute();
+
+  const [first] = rows;
+
+  return first === undefined ? null : toOperation(first, rows);
+}
+
+export function selectOperationRows(db: DurableQueries) {
+  return db
     .selectFrom('operations')
     .innerJoin('operation_steps', 'operation_steps.operation_id', 'operations.id')
     .selectAll('operations')
@@ -58,16 +66,12 @@ export async function readOperation(db: DurableQueries, id: string): Promise<Ope
       'operation_steps.undo_record as step_undo_record',
       'operation_steps.undone_at as step_undone_at',
     ])
-    .where('operations.id', '=', id)
-    .orderBy('operation_steps.position')
-    .execute();
-
-  const [first] = rows;
-
-  return first === undefined ? null : toOperation(first, rows);
+    .orderBy('operations.created_at')
+    .orderBy('operations.id')
+    .orderBy('operation_steps.position');
 }
 
-interface JoinedStep {
+export interface JoinedStep {
   readonly step_position: number;
   readonly step_name: string;
   readonly step_state: OperationStepsTable['state'];
@@ -79,7 +83,7 @@ interface JoinedStep {
   readonly step_undone_at: number | null;
 }
 
-function toOperation(row: OperationsTable, steps: readonly JoinedStep[]): Operation {
+export function toOperation(row: OperationsTable, steps: readonly JoinedStep[]): Operation {
   return {
     id: row.id,
     kind: row.kind,

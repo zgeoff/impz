@@ -224,30 +224,22 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     signal: AbortSignal,
   ): Promise<void> => {
     if (step.state === 'queued') {
-      await commit(async (trx) => {
-        await moveStep(trx, {
-          operationId: operation.id,
-          position: step.position,
-          from: 'queued',
-          to: 'running',
-          set: { started_at: deps.now() },
-        });
+      const started = await startStep(operation, runnable, step);
 
-        await moveOperation(trx, {
-          id: operation.id,
-          from: 'running',
-          to: 'running',
-          set: { current_step: step.name },
-        });
+      if (started.kind === 'failed') {
+        await commitStepWrites(
+          operation,
+          step,
+          undefined,
+          buildStepWrites({
+            kind: 'start-failed',
+            cause: started.error,
+            isAborted: signal.aborted,
+          }),
+        );
 
-        await appendOperationEvent(trx, operation, {
-          kind: 'operation.step',
-          at: deps.now(),
-          state: 'running',
-          step: step.name,
-          error: null,
-        });
-      });
+        return;
+      }
     }
 
     const ran = await runEffect(operation, runnable, step, signal);
@@ -281,6 +273,55 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
         undefined,
         buildStepWrites({ kind: 'commit-failed', cause: error, isAborted: signal.aborted }),
       );
+    }
+  };
+
+  // the program's start write commits with the step's move to running, so the two stand or fall
+  // together; a step that is already running was started before, so its start never runs again
+  const startStep = async (
+    operation: Operation,
+    runnable: RunnableStep<TTrx>,
+    step: OperationStep,
+  ): Promise<
+    { readonly kind: 'started' } | { readonly kind: 'failed'; readonly error: unknown }
+  > => {
+    try {
+      const write = await runnable.start?.({
+        operationId: operation.id,
+        targetId: operation.targetId,
+        params: operation.params,
+      });
+
+      await commit(async (trx) => {
+        await moveStep(trx, {
+          operationId: operation.id,
+          position: step.position,
+          from: 'queued',
+          to: 'running',
+          set: { started_at: deps.now() },
+        });
+
+        await moveOperation(trx, {
+          id: operation.id,
+          from: 'running',
+          to: 'running',
+          set: { current_step: step.name },
+        });
+
+        await appendOperationEvent(trx, operation, {
+          kind: 'operation.step',
+          at: deps.now(),
+          state: 'running',
+          step: step.name,
+          error: null,
+        });
+
+        await write?.(trx);
+      });
+
+      return { kind: 'started' };
+    } catch (error) {
+      return { kind: 'failed', error };
     }
   };
 

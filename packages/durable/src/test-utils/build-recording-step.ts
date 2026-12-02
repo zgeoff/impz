@@ -9,6 +9,7 @@ export function buildRecordingStep(
     undo: 'none',
     writesUndo: false,
     result: null,
+    start: 'none',
     writesEvent: null,
     writeFails: false,
     resolve: 'none',

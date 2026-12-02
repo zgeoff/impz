@@ -584,3 +584,127 @@ test('it ends every operation succeeded or fully undone wherever the process sto
 
   expect(outcomes.map((outcome) => outcome.state)).toIncludeAllMembers(['succeeded', 'failed']);
 });
+
+test('it runs the effect of a running step again after a restart, but not its start', async () => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+
+  const hung = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'cut', start: 'write', run: 'hang' })],
+    effects,
+  );
+
+  const shelf = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'cut', start: 'write' })],
+    effects,
+  );
+
+  const started = await ctx.createRunner(ctx.db, [hung]).start(hung, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await waitFor(() => {
+    expect(effects).toContain('cut');
+  });
+
+  const db = ctx.reopen();
+
+  await ctx.createRunner(db, [shelf]).recover();
+
+  const operation = await ctx.readOperation(db, started.operationId);
+  const events = await ctx.readEvents(db);
+
+  expect({
+    effects,
+    state: operation?.state,
+    startWrites:
+      events.kind === 'events' ? events.events.filter((event) => event.kind === 'start.cut') : [],
+  }).toStrictEqual({
+    effects: ['start cut', 'cut', 'cut'],
+    state: 'succeeded',
+    startWrites: [expect.objectContaining({ kind: 'start.cut' })],
+  });
+});
+
+test('it never commits a start write without the step’s running row wherever the process stops', async () => {
+  const ctx = await setupTest();
+
+  const outcomes: { reached: string; step: StepState | undefined; startWrites: number }[] = [];
+
+  for (let stopAt = 1; outcomes.at(-1)?.reached !== 'finished'; stopAt += 1) {
+    invariant(stopAt < 100, 'the operation never ran to its end');
+
+    const database = await createTestDurableDatabase();
+
+    const shelf = buildRecordingOperation(
+      'shelf.build',
+      [buildRecordingStep({ name: 'cut', start: 'write' })],
+      [],
+    );
+
+    const stopped = Promise.withResolvers<'stopped'>();
+    const calls = { count: 0 };
+
+    const runner = createOperationRunner({
+      withTransaction: <T>(run: (trx: Transaction<DurableTables>) => Promise<T>): Promise<T> => {
+        calls.count += 1;
+
+        if (calls.count <= stopAt) {
+          return database.db.transaction().execute(run);
+        }
+
+        stopped.resolve('stopped');
+
+        return Promise.withResolvers<T>().promise;
+      },
+      definitions: [shelf],
+      changes: createChangeSignal(),
+      now: () => 1_800_000_000_000,
+      log: { warning: () => {} },
+    });
+
+    const started = await runner.start(shelf, {
+      params: { label: 'oak' },
+      principal: 'owner',
+      targetId: null,
+      parentId: null,
+      retryKey: null,
+    });
+
+    const finished = (async () => {
+      await runner.run(started.operationId);
+
+      return 'finished';
+    })();
+
+    const reached = await Promise.race([finished, stopped.promise]);
+
+    const db = openTestDurableDatabase(database.stack, database.path);
+
+    const operation = await ctx.readOperation(db, started.operationId);
+    const events = await ctx.readEvents(db);
+
+    outcomes.push({
+      reached,
+      step: operation?.steps[0]?.state,
+      startWrites:
+        events.kind === 'events'
+          ? events.events.filter((event) => event.kind === 'start.cut').length
+          : 0,
+    });
+  }
+
+  expect(outcomes).toSatisfyAll(
+    (outcome: (typeof outcomes)[number]) =>
+      (outcome.step === 'queued') === (outcome.startWrites === 0),
+  );
+
+  expect(outcomes.map((outcome) => outcome.step)).toIncludeAllMembers(['queued', 'running']);
+});

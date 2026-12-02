@@ -750,3 +750,111 @@ test('it runs an operation once when two callers run it at the same time', async
 
   expect(effects).toStrictEqual(['cut']);
 });
+
+test('it commits a start write with the step’s move to running', async () => {
+  const ctx = await setupTest();
+
+  const shelf = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'cut', start: 'write' })],
+    [],
+  );
+
+  const runner = ctx.createRunner([shelf]);
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: 'shelf-1',
+    parentId: null,
+    retryKey: null,
+  });
+
+  await runner.run(started.operationId);
+
+  const events = await ctx.readEvents();
+
+  const kinds = events.kind === 'events' ? events.events.map((event) => event.kind) : [];
+
+  expect(kinds).toStrictEqual([
+    'operation.queued',
+    'operation.started',
+    'operation.step',
+    'start.cut',
+    'operation.step',
+    'operation.ended',
+  ]);
+});
+
+test('it leaves the step queued and fails the operation when a start write throws', async () => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+
+  const shelf = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'cut', start: 'write-fails' })],
+    effects,
+  );
+
+  const runner = ctx.createRunner([shelf]);
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await runner.run(started.operationId);
+
+  const events = await ctx.readEvents();
+  const operation = await ctx.readOperation(started.operationId);
+
+  expect({
+    effects,
+    state: operation?.state,
+    error: operation?.error,
+    step: operation?.steps[0]?.state,
+    wrote: events.kind === 'events' && events.events.some((event) => event.kind === 'start.cut'),
+  }).toStrictEqual({
+    effects: ['start cut'],
+    state: 'failed',
+    error: { code: 'step_failed', message: 'the start write of cut failed' },
+    step: 'queued',
+    wrote: false,
+  });
+});
+
+test('it leaves the step queued and fails the operation when a start throws', async () => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+
+  const shelf = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'cut', start: 'throw' })],
+    effects,
+  );
+
+  const runner = ctx.createRunner([shelf]);
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await runner.run(started.operationId);
+
+  const operation = await ctx.readOperation(started.operationId);
+
+  expect({ effects, state: operation?.state, step: operation?.steps[0]?.state }).toStrictEqual({
+    effects: ['start cut'],
+    state: 'failed',
+    step: 'queued',
+  });
+});
