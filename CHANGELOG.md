@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.6.0](https://github.com/zgeoff/impz/compare/v8.5.0...v8.6.0) (2026-12-02)
+
+
+### Features
+
+* **daemon:** run a vm sleep as a durable operation ([#1248](https://github.com/zgeoff/impz/issues/1248)) ([121d4ab](https://github.com/zgeoff/impz/commit/121d4ab231d33f118298262c06e99022173be3b2))
+
+
+### Performance Improvements
+
+* **durable:** end a step and start the next in one commit ([#1250](https://github.com/zgeoff/impz/issues/1250)) ([3775c05](https://github.com/zgeoff/impz/commit/3775c0585ebd070eebf89a191f9ce7cc65fabe64))
+
 ## [8.5.0](https://github.com/zgeoff/impz/compare/v8.4.0...v8.5.0) (2026-12-02)
 
 ### Features
