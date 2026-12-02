@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -297,6 +297,17 @@ test('it keeps the imp asleep while a fresh guest boots after a load that never 
 
   ctx.fake.queue('wake', 'fail');
 
+  const admit = ctx.governor.admit.bind(ctx.governor);
+  const hasMemoryAtAdmission: boolean[] = [];
+
+  const spy = spyOn(ctx.governor, 'admit').mockImplementation((request) => {
+    hasMemoryAtAdmission.push(existsSync(paths.memFile));
+
+    return admit(request);
+  });
+
+  onTestFinished(() => spy.mockRestore());
+
   const loadGate = ctx.fake.hold('wake');
   const bootGate = ctx.fake.hold('boot');
   const waking = ctx.client.imps.wake({ name: 'dev' });
@@ -313,10 +324,12 @@ test('it keeps the imp asleep while a fresh guest boots after a load that never 
 
   expect({
     hasSnapshotBeforeLoad,
+    hasMemoryAtAdmission,
     state: imp?.state,
     hasSnapshot: existsSync(paths.snapshotDir),
   }).toStrictEqual({
     hasSnapshotBeforeLoad: true,
+    hasMemoryAtAdmission: [true, true],
     state: 'sleeping',
     hasSnapshot: false,
   });

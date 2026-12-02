@@ -79,6 +79,9 @@ export type VmStep =
   | 'agentReady'
   | 'grow'
   | 'vmState'
+
+  // the load of a wake's sleep memory, which fails before the guest resumes
+  | 'load'
   | 'resume'
   | 'plug'
   | 'template'
@@ -442,7 +445,7 @@ export function buildStubVmm() {
           return Promise.resolve();
         }),
       loadMemory: (group, _paths, plan) =>
-        runInGeneration(() => {
+        runInGeneration(async () => {
           const wakePlan = wakePlans[wakePlanByVm.get(group.vmId) ?? -1];
 
           if (wakePlan !== undefined && plan.hugePages !== undefined) {
@@ -455,7 +458,9 @@ export function buildStubVmm() {
             throw new StubVmError(failure);
           }
 
-          return Promise.resolve();
+          if ((await chooseOutcome('load')) !== 'ok') {
+            throw new StubVmError('load failed');
+          }
         }),
       resume: (_group, paths) =>
         runInGeneration(() => {

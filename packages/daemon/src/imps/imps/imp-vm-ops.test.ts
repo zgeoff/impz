@@ -375,7 +375,7 @@ test('it restores the memory on a retry after the budget refuses the cold boot o
 
   const paths = buildTestVmPaths(ctx.dataDir, first.id);
 
-  ctx.fake.queue('wake', 'fail');
+  ctx.fake.queue('load', 'fail');
 
   const refused = ctx.client.imps.wake({ name: 'a' });
 
