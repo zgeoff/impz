@@ -2,10 +2,11 @@
 
 ## [8.4.0](https://github.com/zgeoff/impz/compare/v8.3.0...v8.4.0) (2026-12-02)
 
-
 ### Features
 
-* **daemon:** run a vm boot as a durable operation ([#1243](https://github.com/zgeoff/impz/issues/1243)) ([6bff08f](https://github.com/zgeoff/impz/commit/6bff08fca5d60f096033190b5a54d9ad2b2161f4))
+- **daemon:** run a vm boot as a durable operation
+  ([#1243](https://github.com/zgeoff/impz/issues/1243))
+  ([6bff08f](https://github.com/zgeoff/impz/commit/6bff08fca5d60f096033190b5a54d9ad2b2161f4))
 
 ## [8.3.0](https://github.com/zgeoff/impz/compare/v8.2.0...v8.3.0) (2026-12-02)
 
