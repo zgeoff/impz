@@ -13,8 +13,8 @@ through `@impz/client`, and generates its schema from the Zod schemas in imp's A
 - impd serves its control API over oRPC's RPC protocol, and `@impz/client` is imp's published client
   for it. A provider on that client needs no second API on impd.
 - The provider takes its types, its input checks and its error codes from the same contract that
-  impd and the CLI use, so a change to that contract fails the provider's type check. Its own
-  inputs, such as a build's local context and the import rules, still need tests of their own.
+  impd and the CLI use, so a change to a type in that contract fails the provider's type check. Its
+  own inputs, such as a build's local context and the import rules, still need tests of their own.
 - A native provider supports `pulumi import` and `refresh`, and its schema can generate an SDK for
   any language that Pulumi supports.
 

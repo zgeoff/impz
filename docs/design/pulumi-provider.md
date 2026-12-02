@@ -12,7 +12,7 @@ native Pulumi provider written in TypeScript, and it calls impd only through `@i
 The provider manages 8 resources and 1 data source: Token, Secret, Grant, Network, NetworkMember,
 Image, ImageAlias, Template and `getIdentityJwks`. A rebind of a secret deletes its grants and
 leaves each token's `grantable` entry for it at the old generation, so impd's API exposes secret
-generations, and gains 2 small inputs.
+generations, and gains 4 small inputs.
 
 ## Shape
 
@@ -59,7 +59,7 @@ const dispatcher = new impz.Token(
 // dispatcher.secret → Output<string | undefined>, marked secret
 
 const trust = impz.getIdentityJwksOutput({}, { provider: host });
-// trust.document → { issuer: 'examplehost', keys: [{ kty: 'EC', crv: 'P-256', alg: 'ES256', use: 'sig', kid: 'k1', x: '…', y: '…' }], retire: [] }
+// trust.document → { issuer: 'examplehost', keys: [{ kty: 'EC', crv: 'P-256', alg: 'ES256', use: 'sig', kid: 'k1', x: 'f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU', y: 'x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0' }], retire: [] }
 ```
 
 ### impd's API changes
@@ -86,6 +86,13 @@ const TokenSchema = z.object({
 type GrantAdd = {
   // …existing fields
   filter?: GrantFilter | null; // null clears the filter; absent keeps it, as now
+  generation?: string; // refuses with CONFLICT when the secret's generation differs
+};
+
+// tokens.update input
+type TokenUpdate = {
+  // …existing fields
+  generations?: Record<string, string>; // per secret name; refuses with CONFLICT when one differs
 };
 
 // images.alias input
@@ -159,7 +166,7 @@ interface ImageArgs {
 }
 interface ImageOutputs extends ImageArgs {
   digest: string;
-  contextDigest?: string; // sha256 over each file's path, mode and content, in path order
+  contextDigest?: string; // sha256 over each entry's path, type, mode, and content or link target, in path order
 }
 
 interface ImageAliasArgs {
@@ -182,19 +189,19 @@ function getIdentityJwks(): Promise<{ document: IdentityTrustDocument }>; // @im
 
 Each resource calls these procedures, and only these.
 
-| Resource      | Create                                    | Update                                  | Delete            | Read             |
-| ------------- | ----------------------------------------- | --------------------------------------- | ----------------- | ---------------- |
-| Token         | `tokens.create`, with `sshKeys`           | `tokens.update`, `addKey`, `removeKey`  | `tokens.delete`   | `tokens.list`    |
-| Secret        | `secrets.add`                             | `secrets.add` with `replace`            | `secrets.delete`  | `secrets.list`   |
-| Grant         | `grants.add`                              | `grants.add`                            | `grants.delete`   | `grants.details` |
-| Network       | `networks.create`                         | none                                    | `networks.delete` | `networks.list`  |
-| NetworkMember | `networks.join`                           | none                                    | `networks.leave`  | `networks.list`  |
-| Image         | `images.addStream` or a build, then `pin` | `images.addStream` or a build, `pin`    | `images.delete`   | `images.list`    |
-| ImageAlias    | `images.alias` with `create: true`        | `images.alias`                          | `images.unalias`  | `images.list`    |
-| Template      | `images.addStream` with `{ imp, name }`   | `images.addStream` with `{ imp, name }` | `images.delete`   | `images.list`    |
+| Resource      | Create                                    | Update                                        | Delete            | Read             |
+| ------------- | ----------------------------------------- | --------------------------------------------- | ----------------- | ---------------- |
+| Token         | `tokens.create`, with `sshKeys`           | `tokens.update`, `addKey`, `removeKey`        | `tokens.delete`   | `tokens.list`    |
+| Secret        | `secrets.add`                             | `secrets.add` with `replace`                  | `secrets.delete`  | `secrets.list`   |
+| Grant         | `grants.add`                              | `grants.add`                                  | `grants.delete`   | `grants.details` |
+| Network       | `networks.create`                         | none                                          | `networks.delete` | `networks.list`  |
+| NetworkMember | `networks.join`                           | none                                          | `networks.leave`  | `networks.list`  |
+| Image         | `images.addStream` or a build, then `pin` | `images.addStream` or a build, `pin`, `unpin` | `images.delete`   | `images.list`    |
+| ImageAlias    | `images.alias` with `create: true`        | `images.alias`                                | `images.unalias`  | `images.list`    |
+| Template      | `images.addStream` with `{ imp, name }`   | `images.addStream` with `{ imp, name }`       | `images.delete`   | `images.list`    |
 
-A build is `@impz/client`'s `runImageBuild`, which uploads the context and reads
-`images.buildStream`.
+A build is the `createImage` method of `@impz/client`'s `createImpClient`, which uploads the context
+and reads `images.buildStream`.
 
 ## Constraints
 
@@ -215,18 +222,20 @@ A build is `@impz/client`'s `runImageBuild`, which uploads the context and reads
 - The provider never writes impd's token, a token's secret or a secret's value to a log, a
   diagnostic or an error.
 - When `read` gets `NOT_FOUND` for the resource or for its imp, it reports the resource as gone.
-- When `delete` gets `NOT_FOUND` for the resource, it succeeds.
+- When `delete` gets `NOT_FOUND` for the resource or for its imp, it succeeds.
 - When impd refuses any other call, the provider fails the operation with impd's error code and
   message, and never retries it.
-- During a preview, the provider calls no procedure that writes. An input that is unknown in a
-  preview, such as a `ref` generation that a rebind will change, makes `diff` report an update.
+- During a preview, the provider calls no procedure that writes.
+- `check` passes an unknown input through unchanged, and `diff` reports an update for it.
+- A Secret's preview of a rebind returns `ref.generation` as unknown, so each Grant and Token that
+  holds the `ref` shows an update in the plan.
 
 ### Import
 
 - A resource that `pulumi import` adopts takes its inputs from `read`. An input that impd never
   returns is absent in state, and the first `up` after the import sends the program's value.
-- A Secret's `value` is absent after an import. The first `up` sends the program's `value` with
-  `replace: true`.
+- A Secret's `value` is absent after an import, and `check` accepts that absence only in the state
+  that `read` returned. The first `up` sends the program's `value` with `replace: true`.
 - A Token's `sshKeys` are absent after an import, and `sshKeyFingerprints` holds impd's
   fingerprints. The first `up` compares the program's keys by fingerprint, and adds or removes only
   the keys that differ.
@@ -239,9 +248,8 @@ A build is `@impz/client`'s `runImageBuild`, which uploads the context and reads
 - A change of a `grantable` entry's generation, or a name in `staleGrantable` on read, makes the
   provider send `tokens.update` with the program's names. impd records each secret's current
   generation. When one of the names has no secret, impd refuses the update, and the update fails.
-- After `tokens.update`, the provider records each generation from `tokens.list`. When
-  `staleGrantable` isn't empty, the update fails, because another writer rebound a secret during the
-  update.
+- `tokens.update` sends `generations` with each `ref` generation that the program holds, so impd
+  refuses the update when another writer rebound a secret since the plan.
 - When `grantable` drops a name, impd deletes that secret's grants on every imp the token covers. A
   refresh then finds each Grant resource that held one gone.
 - The provider compares `imps`, `grantable` and `sshKeys` as sets. An absent `grantable` and an
@@ -257,8 +265,9 @@ A build is `@impz/client`'s `runImageBuild`, which uploads the context and reads
   `replace: true` and `rebind: true`. impd keeps the secret's name, deletes its grants and gives it
   a new generation, so `ref` changes. Every Grant and Token that holds the `ref` updates in the same
   apply.
-- A rebind of an oauth secret fails in `check` unless `value` changes too, because impd trades the
-  refresh token it holds, and the program's older one may be spent.
+- A rebind fails in `check` unless `value` changes too, when the binding moves between static and
+  oauth, or the secret is oauth. A value only means what its binding pairs it with, and impd trades
+  the refresh token it holds, so the program's older one may be spent.
 - The provider expands a preset with `SECRET_PRESETS` before it compares a binding with impd's,
   because `secrets.list` returns the expanded rules.
 - An oauth secret's create or update succeeds in every state that impd reports, and sets `status` to
@@ -277,6 +286,8 @@ A build is `@impz/client`'s `runImageBuild`, which uploads the context and reads
   that exists takes the program's filter.
 - A Grant whose `secret` generation changed calls `grants.add`, because the rebind deleted the old
   grant.
+- `grants.add` sends the `ref` generation as `generation`, so impd refuses the grant when another
+  writer rebound the secret since the plan.
 - A change of a Template's `imp` or `triggers` takes a fresh copy of the imp's disk under the same
   name, which impd allows in place. `read` returns the template's `digest`, so a refresh finds a
   copy that someone else took.
@@ -290,6 +301,8 @@ A build is `@impz/client`'s `runImageBuild`, which uploads the context and reads
 - An image pull or build succeeds when its stream yields the `image` event. When the stream throws,
   or ends without that event, the operation fails with the error.
 - An ImageAlias create fails with impd's `CONFLICT` when the alias exists.
+- A change of an Image's `name` fails while an alias or an imp uses the old image, because impd
+  refuses the delete that the replace needs. Move the alias first, in its own apply.
 
 ## Decisions
 
@@ -313,7 +326,6 @@ A build is `@impz/client`'s `runImageBuild`, which uploads the context and reads
 - The layout of `packages/pulumi`, and how its tests start impd, from the stand-ins in
   `@impz/testing`.
 - How the provider canonicalises a binding before it compares two.
-- The order of the work: the API changes can land in their own PR first.
 - The wording of each diagnostic.
 
 ## Out of scope
