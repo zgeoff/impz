@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
 import { buildImpPaths } from '../storage/build-imp-paths';
-import { readSnapshotMeta } from './snapshot-meta';
+import { readSnapshotMeta, writeSnapshotMeta } from './snapshot-meta';
 import type { SnapshotIdentity } from './snapshot-meta';
 import { toMemoryIdentity } from './to-memory-identity';
 
@@ -31,16 +31,7 @@ function setupTest() {
 
   // a file as the impd before the memory identity wrote it, with none of the later fields
   const writeFileBeforeChange = () => {
-    writeFileSync(
-      paths.snapshotMeta,
-      JSON.stringify({
-        firecrackerVersion: 'v1.17.0',
-        snapshotVersion: 'v12.0.0',
-        hostKernel: '6.12.0',
-        guestKernel: 'kernel-hash',
-        systemDrive: 'drive-hash',
-      }),
-    );
+    writeSnapshotMeta(paths, { ...beforeChange, createdAt: 1, memoryMib: 512, ramMib: 256 });
   };
 
   return { beforeChange, paths, writeFileBeforeChange };
