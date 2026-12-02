@@ -49,11 +49,12 @@ of a boot as follows:
 | `configureBoot`, `resume`, `waitForGuest` | `fail`    | the boot fails                                                                            |
 
 A failed boot undoes `launch`, which stops the VM's group and removes its record. A cold boot holds
-no memory worth keeping, so no restart resumes a boot that got past `launch`, whether it cut a step
-or fell between two steps. A boot whose VM was `gone` runs its remaining steps after the restart,
-and the reconcile then stops that VM, because no imp row holds it. A caller that creates the imp's
-disk while the VM launches hands the boot a pending disk, which `configureBoot` waits for. After a
-restart nothing is pending.
+no memory worth keeping, so a restart that cuts a boot after `launch` has committed fails it,
+whether it cut a step or fell between two steps. A restart that cuts `launch` itself finds the VM
+`gone`, so the boot launches again and runs every step to the end before the reconcile starts. No
+imp row holds the VM of that boot, because the caller that queued it died with the old process, and
+the reconcile stops it. A caller that creates the imp's disk while the VM launches hands the boot a
+pending disk, which `configureBoot` waits for. After a restart nothing is pending.
 
 A step that fails ends the operation, and what the runtime does next depends on the operation:
 
@@ -260,10 +261,11 @@ Impd trusts a record only when it owns the file alone and the record names that 
 because the jail's uid owns the run directory. A template build gets a record too, while it runs.
 Stopping a stray process on an imp's socket leaves the record of the imp's own VM in place.
 
-impd resumes every operation that a restart cut before it settles any imp, so a cut boot has failed
-and stopped its VM when the reconcile starts. impd then finds every group: the runtime lists each
-imp's run directory, so it finds a VM whose imp row never committed, and it stops any other process
-on that imp's socket. It also resumes a paused VM. impd then settles each imp under its lock:
+impd resumes every operation that a restart cut before it settles any imp, and waits for each to
+end. A cut boot has then either failed and stopped its VM, or run to the end with a VM that no imp
+row holds. impd then finds every group: the runtime lists each imp's run directory, so it finds a VM
+whose imp row never committed, and it stops any other process on that imp's socket. It also resumes
+a paused VM. impd then settles each imp under its lock:
 
 - A VM that has no record and that the ownership check above does not match to an imp is killed: a
   second VM on one imp's socket, a VM on a stopped imp's socket, or a VM of an imp with no row.
