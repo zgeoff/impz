@@ -53,11 +53,16 @@ export interface WakeDependencies {
   // stays admitted. A refusal throws.
   readonly admitImp: (impId: string, options: AdmitImpOptions) => Promise<void>;
 
-  // lets the memory limit of the imp's cgroup hold what the guest held plugged
-  readonly limitGuestMemory: (impId: string) => Promise<void>;
+  // lets the memory limit of the imp's cgroup hold what the guest held plugged: the given size, or
+  // the one in the imp's snapshot meta when none is given
+  readonly limitGuestMemory: (impId: string, pluggedMib?: number) => Promise<void>;
 
   // the count of processes that the memory limit of the imp's cgroup killed, or null when unread
   readonly readOomKills: (impId: string) => number | null;
+
+  // whether the imp's row says that this VM is the guest of a running imp, which a sleep's undo
+  // resumes only for: an imp in error keeps its VM paused, so no guest writes the disk
+  readonly probeRunningVm: (impId: string, vmId: string) => Promise<boolean>;
 
   // the createdAt of the memory that a guest of the imp resumed from, or null
   readonly readSpentMemoryAt: (impId: string) => Promise<number | null>;

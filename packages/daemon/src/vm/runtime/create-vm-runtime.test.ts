@@ -1030,7 +1030,9 @@ test('#sleepVm resumes a VM whose pause fails and leaves it running, its limit b
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
     'GET /machine-config',
     'PATCH /vm {"state":"Paused"}',
+    'GET /',
     'PATCH /vm {"state":"Resumed"}',
+    'GET /',
   ]);
 
   expect(ctx.limits).toStrictEqual(['lifted', 'applied']);

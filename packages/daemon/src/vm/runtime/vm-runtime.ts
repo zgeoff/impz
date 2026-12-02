@@ -7,6 +7,7 @@ import type { GuestMemory, StartedVm } from '../backends/firecracker/vm-runner';
 import type { AgentDial } from '../imps-contract/agent-dial';
 import type { MemoryIdentity, UnusableMemory } from '../imps-contract/types';
 import type { VmHandle, Vmm } from '../imps-contract/vm-handle';
+import type { SnapshotMetaJson } from '../sleep/snapshot-meta';
 import type { SnapshotPaths } from '../storage/build-imp-paths';
 import type { WakeOutcome, WakeRequest } from './types';
 
@@ -88,8 +89,26 @@ interface BootPlan extends VmPlacement {
   readonly diskReady?: Promise<unknown>;
 }
 
+// What a sleep that puts the imp to sleep commits in the transaction that marks it asleep
+export interface SleepCommit {
+  // what asked for the sleep, for the event
+  readonly trigger: string;
+
+  // how long the imps layer prepared the sleep, for the event
+  readonly prepareMs: number;
+
+  // the snapshot meta as JSON, which the sleep stamps with its createdAt and writes
+  readonly meta: Omit<SnapshotMetaJson, 'createdAt'>;
+}
+
 interface SleepPlan extends VmPlacement {
   readonly target: SnapshotPaths;
+
+  // what the guest holds plugged, which the memory limit of its cgroup allows
+  readonly pluggedMib?: number;
+
+  // without it the sleep only writes the snapshot, and the caller settles the imp's row
+  readonly commit?: SleepCommit;
 }
 
 interface TemplateRestorePlan extends VmPlacement {

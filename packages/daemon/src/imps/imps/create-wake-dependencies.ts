@@ -43,17 +43,24 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
         maySleepImps: options.maySleepImps,
       });
     },
-    limitGuestMemory: async (impId) => {
+    limitGuestMemory: async (impId, pluggedMib) => {
       const imp = await requireImp(impId);
 
       const meta = readSnapshotMeta(context.findPaths(impId));
 
       // The load restores what the guest held plugged, so the host limit allows it first.
-      context.host.memoryLimit?.setGuestMib(impId, imp.memoryMib + (meta?.pluggedMib ?? 0));
+      const plugged = pluggedMib ?? meta?.pluggedMib;
 
-      if (meta?.pluggedMib !== undefined) {
-        context.pluggedSizes.write(impId, meta.pluggedMib);
+      context.host.memoryLimit?.setGuestMib(impId, imp.memoryMib + (plugged ?? 0));
+
+      if (plugged !== undefined) {
+        context.pluggedSizes.write(impId, plugged);
       }
+    },
+    probeRunningVm: async (impId, vmId) => {
+      const imp = await readImpById(context.db, impId);
+
+      return imp?.state === 'running' && imp.vmId === vmId;
     },
     readOomKills: (impId) => context.host.cgroups?.readOomKills(impId) ?? null,
     readSpentMemoryAt: (impId) => readSpentMemoryAt(context.db, impId),

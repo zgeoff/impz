@@ -4,6 +4,7 @@ import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import { updateImpActivity } from '../../platform/db/list-imps';
 import { readSpentMemoryAt } from '../../platform/db/read-spent-memory-at';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { snapshotTypeFile } from '../../vm/runtime/snapshot-type-file';
 import type { AdoptedVm } from '../../vm/runtime/vm-runtime';
 import {
   readLoadingMeta,
@@ -353,6 +354,10 @@ function removePartialFiles(paths: ImpPaths): void {
     slot.snapshotMeta,
   ]) {
     rmSync(`${path}.new`, { force: true });
+  }
+
+  for (const directory of [paths.snapshotDir, slot.snapshotDir]) {
+    rmSync(snapshotTypeFile.buildPath({ snapshotDir: directory }), { force: true });
   }
 }
 

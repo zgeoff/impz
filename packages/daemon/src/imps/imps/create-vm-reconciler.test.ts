@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
-import { updateEnv, waitFor } from '@zgeoff/testing';
+import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
 import { readImpEventsAfter } from '../../platform/db/read-imp-events-after';
@@ -13,6 +13,7 @@ import { writeSpentMemory } from '../../platform/db/write-spent-memory';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { seedNoOperations } from '../../test-utils/platform/seed-no-operations';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { seedPidReleaseImp } from '../../test-utils/platform/seed-pid-release-imp';
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
@@ -35,44 +36,6 @@ function setupTest(options: TestImpdOptions = {}) {
 
   return startTestImpd(stack, options);
 }
-
-test('it leaves the imp stopped when impd died after a sleep renamed its files, before meta.json', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const created = await ctx.client.imps.create({ name: 'dev' });
-
-  const paths = buildTestVmPaths(ctx.dataDir, created.id);
-
-  await ctx.client.imps.sleep({ name: 'dev' });
-  await ctx.client.imps.wake({ name: 'dev' });
-
-  const committing = ctx.fake.hold('commit');
-
-  void ctx.client.imps.sleep({ name: 'dev' });
-
-  await committing.reached;
-
-  await ctx.restartImpd();
-
-  committing.release();
-
-  await waitFor(() => {
-    expect(ctx.fake.alive.size).toBe(0);
-    expect(existsSync(`${paths.memFile}.new`)).toBeFalse();
-  });
-
-  await ctx.imps.reconcileImps();
-
-  const imp = await readImpByName(ctx.db, 'dev');
-  const broken = await readBrokenInvariants(ctx, true);
-
-  expect(existsSync(paths.vmstate)).toBeTrue();
-  expect(existsSync(paths.snapshotMeta)).toBeFalse();
-  expect(imp?.state).toBe('stopped');
-  expect(broken).toBeEmpty();
-});
 
 test('it drops meta.json on a good wake, so a VM that dies later does not count as asleep', async () => {
   const ctx = await setupTest();
@@ -102,7 +65,7 @@ test('it drops meta.json on a good wake, so a VM that dies later does not count 
   expect(read.state).toBe('stopped');
 });
 
-test('it resumes a VM a cut sleep left paused, and removes the half-written files', async () => {
+test('it resumes a VM that an older impd’s cut sleep left paused, and removes the half-written files', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -117,6 +80,9 @@ test('it resumes a VM a cut sleep left paused, and removes the half-written file
   await sleeping.reached;
 
   const running = await readImpByName(ctx.db, 'dev');
+
+  // an older impd's sleep left no operation
+  await seedNoOperations(ctx.db);
 
   invariant(typeof running?.vmId === 'string');
   mkdirSync(paths.snapshotDir, { recursive: true });
@@ -141,6 +107,63 @@ test('it resumes a VM a cut sleep left paused, and removes the half-written file
   expect(imp).toMatchObject({ state: 'running', vmId: running.vmId });
   expect(existsSync(`${paths.vmstate}.new`)).toBeFalse();
   expect(existsSync(`${paths.memFile}.new`)).toBeFalse();
+});
+
+test('it rolls back a sleep that impd died in the memory write, which resumes its VM and removes the half-written files', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+  const sleeping = ctx.fake.hold('sleep');
+
+  void ctx.client.imps.sleep({ name: 'dev' });
+
+  await sleeping.reached;
+
+  const running = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof running?.vmId === 'string');
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(`${paths.vmstate}.new`, 'partial');
+  writeFileSync(`${paths.memFile}.new`, 'partial');
+
+  const paused = ctx.fake.readState(getStubPid(ctx.fake, running));
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(paused).toBe('Paused');
+  expect(ctx.fake.readState(getStubPid(ctx.fake, running))).toBe('Running');
+  expect(imp).toMatchObject({ state: 'running', vmId: running.vmId });
+  expect(existsSync(`${paths.vmstate}.new`)).toBeFalse();
+  expect(existsSync(`${paths.memFile}.new`)).toBeFalse();
+});
+
+test('it stops the VM of a rolled back sleep when it will not resume', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const sleeping = ctx.fake.hold('sleep');
+
+  void ctx.client.imps.sleep({ name: 'dev' });
+
+  await sleeping.reached;
+
+  const running = await readImpByName(ctx.db, 'dev');
+
+  invariant(typeof running?.vmId === 'string');
+
+  ctx.fake.queue('guestResume', 'fail');
+
+  await ctx.restartImpd();
+
+  expect(ctx.fake.alive.has(getStubPid(ctx.fake, running))).toBeFalse();
 });
 
 test('it writes the ID of a running imp that an older impd started into its row, and finds the same ID on the disk at the next start', async () => {
@@ -1152,7 +1175,7 @@ test('it removes the jail of an imp with no record, and logs it', async () => {
   expect(lines).toContain('INFO impd.jail removed the jail of imp gone: no imp has that id');
 });
 
-test('it keeps the imp running, and logs why, when the VM a cut sleep left paused will not resume', async () => {
+test('it keeps the imp running, and logs why, when the VM that an older impd’s cut sleep left paused will not resume', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -1165,6 +1188,9 @@ test('it keeps the imp running, and logs why, when the VM a cut sleep left pause
   await sleeping.reached;
 
   const running = await readImpByName(ctx.db, 'dev');
+
+  // an older impd's sleep left no operation
+  await seedNoOperations(ctx.db);
 
   invariant(typeof running?.vmId === 'string');
 
