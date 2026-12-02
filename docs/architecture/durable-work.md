@@ -95,17 +95,19 @@ stateDiagram-v2
 Each step runs its effect outside the database. The runner then commits the step's success, any
 change the step returns for the program's own rows, and its event, in one transaction. A crash
 before that commit leaves the step's effect done or half done. A crash after one step's commit and
-before the next step starts leaves nothing in doubt. At startup the program calls the runner's
-`recover`, which resumes each operation that had not ended, queued ones included. impd calls it once
-at startup, before its reconcile of imps, so an operation resumes before the reconcile reads the
-imps. An operation that stopped after a step's commit goes on with its next step. For a step that
-was running, the runner follows the restart rule of the step:
+before the next step starts leaves nothing in doubt, and the operation goes on with that step,
+unless the step has the `fail` rule and an earlier step ran: then the operation fails before the
+step starts, and the undos run. At startup the program calls the runner's `recover`, which resumes
+each operation that had not ended, queued ones included. impd calls it once at startup, before its
+reconcile of imps, so an operation resumes before the reconcile reads the imps. An operation that
+stopped after a step's commit goes on with its next step. For a step that was running, the runner
+follows the restart rule of the step:
 
-| Rule      | Use it for a step that…                                                 | After a restart                                                                                                                                            |
-| --------- | ----------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `rerun`   | gives the same result when it runs twice                                | the step runs again, and the operation goes on                                                                                                             |
-| `fail`    | can't run twice                                                         | the operation fails with the error code `interrupted`, and the undos run                                                                                   |
-| `unknown` | has an effect that can't run twice blind, such as a command inside a VM | with no `resolve`, the operation ends `unknown`; the runner never reruns the step or runs an undo. With `resolve`, the runner acts on its answer, as below |
+| Rule      | Use it for a step that…                                                         | After a restart                                                                                                                                            |
+| --------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rerun`   | gives the same result when it runs twice                                        | the step runs again, and the operation goes on                                                                                                             |
+| `fail`    | can't run twice, or can't run in a process that did not run the steps before it | the operation fails with the error code `interrupted`, and the undos run                                                                                   |
+| `unknown` | has an effect that can't run twice blind, such as a command inside a VM         | with no `resolve`, the operation ends `unknown`; the runner never reruns the step or runs an undo. With `resolve`, the runner acts on its answer, as below |
 
 An `unknown` step may give `resolve`, which inspects the effect after a restart. The runner calls it
 with the operation's ID, target, params and the step's undo record. A step with another rule cannot
@@ -123,6 +125,12 @@ with no `resolve`.
 An operation that ends `unknown` needs a check from outside the runner, such as a reconciler of the
 program, to find what the step did.
 
+impd defines its operations in the VM runtime, which shares each definition object with the runner,
+because the runner refuses to start an operation it was not built with. One of them is the boot of a
+VM ([the VM runtime](./lifecycle/lifecycle.md#the-vm-runtime)). impd's event log reader skips the
+events of operations, because they are no imp events. The pruner reconciler removes the operations
+that ended before the retention cutoff, in the same transaction as its event prune.
+
 A step may give a `start` function that returns a write on the program's own rows. The runner calls
 `start` just before the step first runs, and commits the write in the same transaction that moves
 the step from `queued` to `running`. The write commits at most once, but `start` itself runs again
@@ -139,7 +147,9 @@ step already `running` at a restart never runs `start` again, because its write 
 After a restart, a program finds the operations still open with `readOpenOperations`. It returns
 every operation that is queued or running, an operation that is undoing included, with its kind,
 target, params, current step, the state of each step and each step's undo record. Pass a kind to
-list one kind. Read it in the program's reconcile to find what a stopped operation still holds.
+list the open operations of one kind. `readOperationsOfKind` lists the operations of a kind in any
+state, the ended ones included, until the pruner removes them. Read it in the program's reconcile to
+find what a stopped operation still holds.
 
 A step may write an undo record before its effect, such as the name of the file it is about to
 create. The undo then finds what to remove even when the process stopped halfway through the step. A

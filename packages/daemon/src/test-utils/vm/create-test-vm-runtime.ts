@@ -9,6 +9,7 @@ import type { VmRuntimeDeps } from '../../vm/runtime/create-vm-runtime';
 import type { VmRuntime } from '../../vm/runtime/vm-runtime';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { buildMockHostIdentity } from './build-mock-host-identity';
+import { createTestVmOperations } from './create-test-vm-operations';
 
 interface TestVmRuntimeOptions {
   readonly runner: VmRunner;
@@ -35,5 +36,6 @@ export function createTestVmRuntime(options: Readonly<TestVmRuntimeOptions>): Vm
       deriveSlotAddress(slot, { subnet: config.subnet, portBase: config.portBase, prefix6: null }),
     readImpRows: options.readImpRows ?? (() => Promise.resolve(new Map())),
     readLegacyPids: options.readLegacyPids ?? (() => Promise.resolve(new Map())),
+    operations: createTestVmOperations(),
   });
 }

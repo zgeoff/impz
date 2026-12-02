@@ -106,6 +106,11 @@ async function writeRecoveryMove<TTrx extends DurableTransaction>(
     .with({ kind: 'fail-step' }, (found) =>
       deps.withTransaction((trx) => writeInterruptedStep(trx, operation, found.step, deps.now())),
     )
+    .with({ kind: 'fail-between-steps' }, (found) =>
+      deps.withTransaction((trx) =>
+        writeInterruptedBetweenSteps(trx, operation, found.step, deps.now()),
+      ),
+    )
     .with({ kind: 'unknown-step' }, (found) =>
       deps.withTransaction((trx) => writeUnknownStep(trx, operation, found.step, deps.now())),
     )
@@ -155,6 +160,34 @@ async function writeInterruptedStep(
     to: 'failed',
     set: { ended_at: at, error_code: error.code, error_message: error.message },
   });
+
+  await moveOperation(trx, {
+    id: operation.id,
+    from: 'running',
+    to: 'running',
+    set: { ending: 'failed', error_code: error.code, error_message: error.message },
+  });
+
+  await appendOperationEvent(trx, operation, {
+    kind: 'operation.step',
+    at,
+    state: 'failed',
+    step: step.name,
+    error,
+  });
+}
+
+// the step never started, so it stays queued and only the operation ends
+async function writeInterruptedBetweenSteps(
+  trx: DurableTransaction,
+  operation: Operation,
+  step: OperationStep,
+  at: number,
+): Promise<void> {
+  const error: OperationError = {
+    code: 'interrupted',
+    message: `the process stopped before step ${step.name}`,
+  };
 
   await moveOperation(trx, {
     id: operation.id,

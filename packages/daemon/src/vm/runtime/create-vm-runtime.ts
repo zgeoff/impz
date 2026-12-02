@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
+import invariant from 'tiny-invariant';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { CpuCgroups, ImpCgroup } from '../backends/firecracker/cpu-cgroups';
@@ -19,11 +20,15 @@ import type { ImpPaths } from '../storage/build-imp-paths';
 import { readImpIds, readSocketImpId } from '../storage/read-imp-ids';
 import { buildImpVmPaths } from '../storage/vm-paths';
 import type { ImpVmPaths } from '../storage/vm-paths';
+import { BootResultSchema } from './boot-params';
+import type { BootParams } from './boot-params';
+import { createBootOperation } from './create-boot-operation';
 import { createGroupFinder } from './create-group-finder';
 import { makeWakeVm } from './make-wake-vm';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
 import { pickPhase } from './pick-phase';
 import { STATE_WAIT_MS, readStateWithin } from './read-state-within';
+import type { VmOperations } from './vm-operations';
 import type { AdoptedVm, RunningVm, VmPhase, VmPlacement, VmRuntime } from './vm-runtime';
 import { createVmSteps } from './vm-steps';
 
@@ -53,6 +58,9 @@ export interface VmRuntimeDeps {
 
   // how long a VM that does not answer counts as loading, before its phase is unresponsive
   readonly stateWaitMs?: number;
+
+  // the durable work that a boot runs as
+  readonly operations: VmOperations;
 }
 
 export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
@@ -110,6 +118,25 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
     return prepared;
   };
+
+  // the disks that a live boot's caller is still creating, by imp ID. Nothing is pending after a
+  // restart, which a boot cut by one fails anyway.
+  const pendingDisks = new Map<string, Promise<unknown>>();
+
+  const boot = createBootOperation({
+    steps,
+    groups: deps.groups,
+    firecrackerBin: deps.firecrackerBin,
+    findVmPaths,
+    findGroup,
+    findAddress: deps.findAddress,
+    describeFailure: runner.describeFailure,
+    setupCgroup: takeCgroup,
+    findJail,
+    awaitDisk: (impId) => pendingDisks.get(impId) ?? Promise.resolve(),
+  });
+
+  const operations = deps.operations.createRunner([boot.definition]);
 
   const stopStray = async (label: string, pid: number, paths: ImpVmPaths): Promise<boolean> => {
     try {
@@ -256,19 +283,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     }
   };
 
-  const failBoot = async (handle: VmHandle, error: unknown): Promise<Error> => {
-    const group = requireGroup(handle);
-    const failure = runner.describeFailure(group.paths, error, 'boot');
-
-    // the disk stays open until the process is gone: a retry must not put a second VM on it, so a
-    // stop that fails, a survivor included, fails the boot with its own error and keeps the record
-    await steps.stop(handle, { isGraceful: false });
-
-    deps.groups.remove(group.paths);
-
-    return new Error(`boot failed: ${failure.reason}\n${failure.logTail}`, { cause: error });
-  };
-
   const failWake = async (
     handle: VmHandle,
     error: unknown,
@@ -306,6 +320,40 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     return new Error(`wake failed: ${failure.reason}\n${failure.logTail}`, { cause: error });
   };
 
+  // what the finished operation says: the VM, or the error of the step that ended the boot
+  const readBootOutcome = async (operationId: string, params: BootParams): Promise<RunningVm> => {
+    const operation = await deps.operations.readOperation(operationId);
+
+    invariant(operation !== null, `the boot operation ${operationId} has no row`);
+
+    if (operation.state === 'succeeded') {
+      const guest = BootResultSchema.parse(operation.result);
+
+      return {
+        handle: buildFirecrackerHandle(params.vmId),
+        hugePages: params.hugePages ?? 'None',
+        firecrackerVersion: guest.firecrackerVersion,
+        agentVersion: guest.agentVersion,
+        timings: boot.readTimings(operationId),
+        guestSteps: guest.guestSteps ?? undefined,
+        identityReset: guest.identityReset ?? undefined,
+        bootId: guest.bootId ?? undefined,
+      };
+    }
+
+    const message = operation.error?.message ?? `the boot ended ${operation.state}`;
+
+    // an undo that failed to stop the VM leaves the operation open: the group may hold the disk
+    if (operation.state === 'running') {
+      const survivor = boot.findSurvivor(operationId);
+      const pid = findGroup(buildFirecrackerHandle(params.vmId))?.pid ?? 0;
+
+      throw survivor ?? new VmSurvivedError(pid, message, params.vmId);
+    }
+
+    throw boot.findFailure(operationId) ?? new Error(message);
+  };
+
   return {
     traits: {
       vmm: 'firecracker',
@@ -315,54 +363,53 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       isRestoreStrict: false,
     },
     bootVm: async (plan) => {
-      const { slot, cpu, memoryMib, jailUid, ...rest } = plan;
-      const placement = { impId: plan.impId, slot, cpu, memoryMib, jailUid };
-      const cgroup = setupCgroup(placement);
-      const timer = createMarks();
-      const handle = buildFirecrackerHandle(buildVmId());
+      // a jailed VM that can have no cgroup is refused before an operation is queued, and the
+      // launch step takes the cgroup that this made
+      preparedCgroups.set(plan.impId, setupCgroup(plan));
 
-      const launched = await steps.launch({
-        vmId: handle.vmId,
+      const params: BootParams = {
+        vmId: buildVmId(),
         impId: plan.impId,
-        firecrackerBin: deps.firecrackerBin,
-        cgroup,
-        jail: findJail(placement),
+        slot: plan.slot,
+        cpu: { limit: plan.cpu.limit, weight: plan.cpu.weight },
+        memoryMib: plan.memoryMib,
+        jailUid: plan.jailUid,
         readOnlyFiles: [plan.kernelPath, plan.systemDrivePath],
-        hasPageHandler: false,
         purpose: 'boot',
-      });
+        arch: plan.arch,
+        kernelPath: plan.kernelPath,
+        systemDrivePath: plan.systemDrivePath,
+        hostname: plan.hostname,
+        vcpus: plan.vcpus,
+        maxMemoryMib: plan.maxMemoryMib,
+        hugePages: plan.hugePages ?? null,
+        dns: [...plan.dns],
+        isIdentityReset: plan.isIdentityReset,
+      };
 
-      timer.addMarks(launched);
+      if (plan.diskReady !== undefined) {
+        pendingDisks.set(plan.impId, plan.diskReady);
+      }
 
       try {
-        await steps.configureBoot(handle, {
-          ...rest,
-          memoryMib,
-          address: deps.findAddress(slot),
+        const queued = await operations.start(boot.definition, {
+          params,
+          principal: 'impd',
+          targetId: plan.impId,
+          parentId: null,
+          retryKey: null,
         });
 
-        timer.setMark('configure');
+        try {
+          await operations.run(queued.operationId);
 
-        await steps.resume(handle);
-
-        timer.setMark('instanceStart');
-
-        const guest = await steps.waitForGuest(handle, { kind: 'boot' });
-
-        timer.addMarks(guest.timings);
-
-        return {
-          handle,
-          hugePages: plan.hugePages ?? 'None',
-          firecrackerVersion: guest.firecrackerVersion,
-          agentVersion: guest.agentVersion,
-          timings: timer.marks,
-          guestSteps: guest.guestSteps,
-          identityReset: guest.identityReset,
-          bootId: guest.bootId,
-        };
-      } catch (error) {
-        throw await failBoot(handle, error);
+          return await readBootOutcome(queued.operationId, params);
+        } finally {
+          boot.removeRecords(queued.operationId);
+        }
+      } finally {
+        pendingDisks.delete(plan.impId);
+        preparedCgroups.delete(plan.impId);
       }
     },
     setupCgroup: (placement) => {

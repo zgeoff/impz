@@ -71,6 +71,16 @@ export function selectOperationRows(db: DurableQueries) {
     .orderBy('operation_steps.position');
 }
 
+export function toOperations(rows: readonly (OperationsTable & JoinedStep)[]): Operation[] {
+  const grouped = Map.groupBy(rows, (row) => row.id);
+
+  return [...grouped.values()].flatMap((group) => {
+    const [first] = group;
+
+    return first === undefined ? [] : [toOperation(first, group)];
+  });
+}
+
 export interface JoinedStep {
   readonly step_position: number;
   readonly step_name: string;
@@ -83,7 +93,7 @@ export interface JoinedStep {
   readonly step_undone_at: number | null;
 }
 
-export function toOperation(row: OperationsTable, steps: readonly JoinedStep[]): Operation {
+function toOperation(row: OperationsTable, steps: readonly JoinedStep[]): Operation {
   return {
     id: row.id,
     kind: row.kind,

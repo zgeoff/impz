@@ -811,7 +811,7 @@ test('it re-adopts the VM of a boot under way once impd restarting in place wait
   expect(broken).toBeEmpty();
 });
 
-test('it leaves the next impd an error record when impd dies mid-create', async () => {
+test('it leaves the next impd an error record and no VM when impd dies mid-create', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -821,9 +821,12 @@ test('it leaves the next impd an error record when impd dies mid-create', async 
 
   await bootGate.reached;
 
-  await ctx.restartImpd();
+  // the new impd resumes the boot that the old one began, once the hold lets it
+  const restarted = ctx.restartImpd();
 
   bootGate.release();
+
+  await restarted;
 
   await waitFor(() => {
     expect(ctx.fake.countParkedCalls()).toBe(1);
@@ -831,7 +834,7 @@ test('it leaves the next impd an error record when impd dies mid-create', async 
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  expect(ctx.fake.alive.size).toBe(1);
+  expect(ctx.fake.alive.size).toBe(0);
   expect(Bun.peek.status(creating)).toBe('pending');
   expect(imp).toMatchObject({ state: 'error', vmId: null });
 });

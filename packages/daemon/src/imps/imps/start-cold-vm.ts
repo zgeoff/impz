@@ -130,20 +130,34 @@ export async function startColdVm(
     }
   }
 
-  await diskBytes;
+  // the boot launches while the disk is made, and its configure step waits for the disk
+  const vm = await context.vms
+    .bootVm({
+      ...buildPlacement(imp),
+      arch: context.identity.arch,
+      kernelPath: context.config.kernelPath,
+      systemDrivePath: context.identity.systemDrivePath,
+      hostname: imp.name,
+      vcpus: imp.vcpus,
+      maxMemoryMib: imp.maxMemoryMib,
+      hugePages: start.hugePages,
+      dns: context.config.dns,
+      isIdentityReset: imp.isIdentityResetPending,
+      diskReady: diskBytes,
+    })
+    .catch(async (error: unknown) => {
+      // a VM that will not die may hold the disk, and the row must name it for the next stop
+      if (error instanceof VmSurvivedError) {
+        throw error;
+      }
 
-  const vm = await context.vms.bootVm({
-    ...buildPlacement(imp),
-    arch: context.identity.arch,
-    kernelPath: context.config.kernelPath,
-    systemDrivePath: context.identity.systemDrivePath,
-    hostname: imp.name,
-    vcpus: imp.vcpus,
-    maxMemoryMib: imp.maxMemoryMib,
-    hugePages: start.hugePages,
-    dns: context.config.dns,
-    isIdentityReset: imp.isIdentityResetPending,
-  });
+      // the disk's own error, as the boot reports it when the disk is what failed
+      if (disk.isFailed) {
+        await diskBytes;
+      }
+
+      throw error;
+    });
 
   getImpdLogger('imps')
     .with({ imp: imp.name })

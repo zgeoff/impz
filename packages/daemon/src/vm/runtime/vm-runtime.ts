@@ -82,6 +82,10 @@ interface BootPlan extends VmPlacement {
   readonly hugePages?: HugePages;
   readonly dns: readonly string[];
   readonly isIdentityReset: boolean;
+
+  // resolves once the imp's disk exists, for a caller that creates it while the VM launches; a boot
+  // without it takes the disk as it is
+  readonly diskReady?: Promise<unknown>;
 }
 
 interface SleepPlan extends VmPlacement {

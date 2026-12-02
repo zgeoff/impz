@@ -12,6 +12,7 @@ import { updateImpState } from '../../platform/db/update-imp-state';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { seedPidReleaseImp } from '../../test-utils/platform/seed-pid-release-imp';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
@@ -1292,5 +1293,123 @@ test('it keeps a paused VM paused, and the imp in error with its group, when a s
   expect({ guest: ctx.fake.readState(getStubPid(ctx.fake, running)), imp }).toMatchObject({
     guest: 'Paused',
     imp: { state: 'error', vmId: readGroupRecord(paths)?.vmId },
+  });
+});
+
+test('it stops a VM whose ID no imp row and no open operation holds', async () => {
+  const ctx = await setupTest();
+
+  const pid = ctx.fake.spawnOrphan({
+    paths: buildTestVmPaths(ctx.dataDir, 'ghost'),
+    vmId: 'v_unheld',
+  });
+
+  await ctx.imps.reconcileImps();
+
+  expect(ctx.fake.alive.has(pid)).toBeFalse();
+});
+
+test.each(['queued', 'undoing'] as const)(
+  'it keeps a VM whose ID a %s operation holds in its params',
+  async (state) => {
+    const ctx = await setupTest();
+
+    const pid = ctx.fake.spawnOrphan({
+      paths: buildTestVmPaths(ctx.dataDir, 'ghost'),
+      vmId: 'v_held',
+    });
+
+    await seedOperation(ctx.db, {
+      kind: 'vm.boot',
+      params: { vmId: 'v_held' },
+      targetId: 'ghost',
+      state,
+      nowMs: ctx.now(),
+    });
+
+    await ctx.imps.reconcileImps();
+
+    expect(ctx.fake.alive.has(pid)).toBeTrue();
+  },
+);
+
+test('it stops a VM whose operation has ended', async () => {
+  const ctx = await setupTest();
+
+  const pid = ctx.fake.spawnOrphan({
+    paths: buildTestVmPaths(ctx.dataDir, 'ghost'),
+    vmId: 'v_ended',
+  });
+
+  await seedOperation(ctx.db, {
+    kind: 'vm.boot',
+    params: { vmId: 'v_ended' },
+    targetId: 'ghost',
+    state: 'ended',
+    nowMs: ctx.now(),
+  });
+
+  await ctx.imps.reconcileImps();
+
+  expect(ctx.fake.alive.has(pid)).toBeFalse();
+});
+
+test('it keeps a VM that an undoing operation holds, though its imp row names no VM', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.client.imps.stop({ name: 'dev' });
+
+  const pid = ctx.fake.spawnOrphan({
+    paths: buildTestVmPaths(ctx.dataDir, created.id),
+    vmId: 'v_held',
+  });
+
+  await seedOperation(ctx.db, {
+    kind: 'vm.boot',
+    params: { vmId: 'v_held' },
+    targetId: created.id,
+    state: 'undoing',
+    nowMs: ctx.now(),
+  });
+
+  await ctx.imps.reconcileImps();
+
+  expect(ctx.fake.alive.has(pid)).toBeTrue();
+});
+
+test('it stops the VM that a boot left beside a sleeping imp, and leaves the imp stopped', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  // the boot finished, and impd stopped before the row named its VM
+  const pid = ctx.fake.spawnOrphan({ paths, vmId: 'v_cold' });
+
+  await seedOperation(ctx.db, {
+    kind: 'vm.boot',
+    params: { vmId: 'v_cold' },
+    targetId: created.id,
+    state: 'ended',
+    nowMs: ctx.now(),
+  });
+
+  await ctx.restartImpd();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({ isAlive: ctx.fake.alive.has(pid), state: imp?.state, vmId: imp?.vmId }).toStrictEqual({
+    isAlive: false,
+    state: 'stopped',
+    vmId: null,
   });
 });

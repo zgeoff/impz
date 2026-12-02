@@ -27,6 +27,7 @@ import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups'
 import { buildStubJails } from '../../test-utils/vm/build-stub-jails';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { createStubKsmExec } from '../../test-utils/vm/create-stub-ksm-exec';
+import { createTestVmOperations } from '../../test-utils/vm/create-test-vm-operations';
 import {
   buildStubFirecrackerArgv,
   startStubFirecracker,
@@ -55,6 +56,7 @@ import type { VmRuntimeDeps } from './create-vm-runtime';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
 import type { WakeRequest } from './types';
 import { UnusableMemoryError } from './unusable-memory-error';
+import type { VmOperations } from './vm-operations';
 import type { RunningVm } from './vm-runtime';
 
 interface SetupOptions {
@@ -68,6 +70,7 @@ interface SetupOptions {
   readonly rows?: Awaited<ReturnType<VmRuntimeDeps['readImpRows']>>;
   readonly legacyPids?: ReadonlyMap<string, number>;
   readonly cgroups?: CpuCgroups;
+  readonly operations?: VmOperations;
 }
 
 function setupTest(options: Readonly<SetupOptions> = {}) {
@@ -176,6 +179,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
       readImpRows: () => Promise.resolve(options.rows ?? new Map()),
       readLegacyPids: () => Promise.resolve(options.legacyPids ?? new Map()),
       stateWaitMs: 300,
+      operations: options.operations ?? createTestVmOperations(),
     });
 
   const runtime = createRuntimeFor({
@@ -2040,6 +2044,7 @@ test('#bootVm throws the VmSurvivedError that the cleanup of a failed boot finds
   });
 
   expect(starting).rejects.toBeInstanceOf(VmSurvivedError);
+  expect(starting).rejects.toMatchObject({ vmId: expect.stringMatching(/^v_/u) });
 });
 
 test('#stopVm throws the survivor of the record when a stray fails to stop in another way', () => {
@@ -2539,4 +2544,150 @@ test('#wakeVm fails as a survivor of its own VM, and boots nothing fresh, when t
 
   expect(error).toMatchObject({ name: 'VmSurvivedError', vmId: launched[0] });
   expect(ctx.freshBoots).toBeEmpty();
+});
+
+test('#bootVm configures the VM only after the disk that its caller is still making exists', async () => {
+  const calls: string[] = [];
+  const disk = { isReady: false, ready: Promise.withResolvers<void>() };
+  const base = createTestVmOperations();
+  const queued: string[] = [];
+
+  // the test reads the boot operation to see which step it is on
+  const operations: VmOperations = {
+    ...base,
+    createRunner: (definitions) => {
+      const runner = base.createRunner(definitions);
+
+      return {
+        ...runner,
+        start: async (definition, input) => {
+          const outcome = await runner.start(definition, input);
+
+          if (outcome.kind === 'queued') {
+            queued.push(outcome.operationId);
+          }
+
+          return outcome;
+        },
+      };
+    },
+  };
+
+  const ctx = setupTest({
+    operations,
+    runner: () => ({
+      launch: (plan) => {
+        const record = {
+          impId: plan.paths.impId,
+          vmId: plan.vmId,
+          jailUid: null,
+          vmm: null,
+          jailer: null,
+          pageHandler: null,
+          apiSocket: plan.paths.apiSocket,
+        };
+
+        mkdirSync(plan.paths.runDir, { recursive: true });
+        writeGroupRecord(plan.paths, record);
+
+        calls.push('launch');
+
+        return Promise.resolve({ group: record, timings: {} });
+      },
+      configureBoot: () => {
+        const call = disk.isReady ? 'configure after disk' : 'configure before disk';
+
+        calls.push(call);
+
+        return Promise.resolve();
+      },
+      resume: () => Promise.resolve(),
+      waitForGuest: () =>
+        Promise.resolve({ firecrackerVersion: 'v1', agentVersion: '0.1.0', timings: {} }),
+    }),
+  });
+
+  const booting = ctx.runtime.bootVm({
+    ...ctx.placement,
+    arch: 'x86_64',
+    kernelPath: '/data/system/vmlinux',
+    systemDrivePath: '/data/system/drives/system.squashfs',
+    hostname: 'dev',
+    vcpus: 1,
+    maxMemoryMib: 512,
+    dns: ['1.1.1.1'],
+    isIdentityReset: false,
+    diskReady: disk.ready.promise,
+  });
+
+  // the boot is on its configure step while the disk is still being made
+  await waitFor(async () => {
+    const operation = await operations.readOperation(queued[0] ?? '');
+
+    expect(operation?.currentStep).toBe('configureBoot');
+  });
+
+  await setImmediatePromise();
+
+  const callsWhileDiskPends = [...calls];
+
+  disk.isReady = true;
+
+  disk.ready.resolve();
+
+  await booting;
+
+  expect({ callsWhileDiskPends, calls }).toStrictEqual({
+    callsWhileDiskPends: ['launch'],
+    calls: ['launch', 'configure after disk'],
+  });
+});
+
+test('#bootVm fails a boot whose disk fails with the disk error, and stops the VM', async () => {
+  const stopped: string[] = [];
+
+  const ctx = setupTest({
+    runner: () => ({
+      launch: (plan) => {
+        const record = {
+          impId: plan.paths.impId,
+          vmId: plan.vmId,
+          jailUid: null,
+          vmm: null,
+          jailer: null,
+          pageHandler: null,
+          apiSocket: plan.paths.apiSocket,
+        };
+
+        mkdirSync(plan.paths.runDir, { recursive: true });
+        writeGroupRecord(plan.paths, record);
+
+        return Promise.resolve({ group: record, timings: {} });
+      },
+      releaseVm: (paths) => {
+        stopped.push(paths.impId);
+
+        return Promise.resolve();
+      },
+    }),
+  });
+
+  const booting = ctx.runtime.bootVm({
+    ...ctx.placement,
+    arch: 'x86_64',
+    kernelPath: '/data/system/vmlinux',
+    systemDrivePath: '/data/system/drives/system.squashfs',
+    hostname: 'dev',
+    vcpus: 1,
+    maxMemoryMib: 512,
+    dns: ['1.1.1.1'],
+    isIdentityReset: false,
+    diskReady: Promise.reject(new Error('the disk is full')),
+  });
+
+  await Promise.allSettled([booting]);
+
+  expect(booting).rejects.toThrow('the disk is full');
+  expect(stopped).toStrictEqual(['vm']);
+  expect(readGroupRecord(ctx.findPaths('vm'))).toBeNull();
 });

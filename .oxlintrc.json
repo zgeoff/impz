@@ -16,7 +16,9 @@
           "saveDiscoveryState",
           // Node's EventEmitter method, which the stand-ins for process and
           // stdin implement
-          "on"
+          "on",
+          // Kysely's TransactionBuilder, which a stand-in for a dying process replaces
+          "execute"
         ]
       }
     ],

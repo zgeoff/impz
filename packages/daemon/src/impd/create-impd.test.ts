@@ -17,7 +17,7 @@ import invariant from 'tiny-invariant';
 import { loadConfig } from '../config';
 import { DEFAULT_BUILD_IMAGE } from '../imps/docker-contract/default-build-image';
 import { createImage } from '../platform/db/create-image';
-import { createImp, listImps } from '../platform/db/list-imps';
+import { createImp, listImps, readImpByName } from '../platform/db/list-imps';
 import { openDatabase } from '../platform/db/open-database';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
@@ -28,6 +28,7 @@ import { createFilesTar } from '../test-utils/imps/create-files-tar';
 import { createStubOciFetch } from '../test-utils/imps/create-stub-oci-fetch';
 import { getStubPid } from '../test-utils/imps/get-stub-pid';
 import { startBuilderImpd } from '../test-utils/imps/start-builder-impd';
+import { buildOperationKiller } from '../test-utils/platform/build-operation-killer';
 import { buildQueryGate } from '../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
@@ -946,3 +947,49 @@ test('it recovers an open operation before the startup reconcile of imps', async
 
   expect(after.events.map((event) => event.kind)).toStrictEqual(['operation.ended', 'ImpChanged']);
 });
+
+test.each(['before-commit', 'after-commit'] as const)(
+  'it leaves every imp one VM or none, and no VM for a boot that never committed, wherever impd dies %s',
+  async (moment) => {
+    const outcomes: { stopAt: number; state: string; vms: number }[] = [];
+
+    for (let stopAt = 1; ; stopAt += 1) {
+      invariant(stopAt < 40, 'the boot never ran to its end');
+
+      await using stack = new AsyncDisposableStack();
+
+      const killer = buildOperationKiller({ stopAt, moment });
+
+      const ctx = await startTestImpd(stack, {
+        env: readImpEnv(),
+        frozenClockMs: Date.UTC(2026, 0, 1),
+        wrapDatabase: killer.wrap,
+      });
+
+      await ctx.createTestImage('ubuntu');
+
+      const creating = ctx.client.imps.create({ name: 'dev' });
+
+      const ended = await Promise.race([
+        creating.then(() => 'created'),
+        killer.stopped.then(() => 'killed'),
+      ]);
+
+      if (ended === 'created') {
+        break;
+      }
+
+      await ctx.restartImpd();
+
+      const imp = await readImpByName(ctx.db, 'dev');
+
+      outcomes.push({ stopAt, state: imp?.state ?? 'missing', vms: ctx.fake.alive.size });
+    }
+
+    expect(outcomes).toSatisfyAll((outcome: (typeof outcomes)[number]) =>
+      outcome.state === 'running' ? outcome.vms === 1 : outcome.vms === 0,
+    );
+
+    expect(outcomes.map((outcome) => outcome.state)).toIncludeAllMembers(['error']);
+  },
+);

@@ -1,5 +1,5 @@
 import type { DurableQueries } from '../durable-tables';
-import { selectOperationRows, toOperation } from './read-operation';
+import { selectOperationRows, toOperations } from './read-operation';
 import type { Operation } from './read-operation';
 
 export interface OpenOperationFilter {
@@ -18,11 +18,5 @@ export async function readOpenOperations(
     filter.kind === undefined ? base : base.where('operations.kind', '=', filter.kind)
   ).execute();
 
-  const grouped = Map.groupBy(rows, (row) => row.id);
-
-  return [...grouped.values()].flatMap((group) => {
-    const [first] = group;
-
-    return first === undefined ? [] : [toOperation(first, group)];
-  });
+  return toOperations(rows);
 }

@@ -154,6 +154,67 @@ test('it fails the operation and undoes the steps up to one that fails on a rest
   );
 });
 
+test('it fails the operation and undoes the steps when the process stopped before a step that fails on a restart', async () => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+
+  const hung = buildRecordingOperation(
+    'shelf.build',
+    [
+      buildRecordingStep({ name: 'measure', undo: 'succeed' }),
+      buildRecordingStep({ name: 'cut', run: 'hang', onRestart: 'fail' }),
+    ],
+    effects,
+  );
+
+  const shelf = buildRecordingOperation(
+    'shelf.build',
+    [
+      buildRecordingStep({ name: 'measure', undo: 'succeed' }),
+      buildRecordingStep({ name: 'cut', onRestart: 'fail' }),
+    ],
+    effects,
+  );
+
+  const started = await ctx.createRunner(ctx.db, [hung]).start(hung, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await waitFor(() => {
+    expect(effects).toContain('cut');
+  });
+
+  // the stopped process committed measure and had not yet started cut
+  await ctx.db
+    .updateTable('operation_steps')
+    .set({ state: 'queued', started_at: null })
+    .where('operation_id', '=', started.operationId)
+    .where('name', '=', 'cut')
+    .execute();
+
+  effects.length = 0;
+
+  const db = ctx.reopen();
+
+  await ctx.createRunner(db, [shelf]).recover();
+
+  const operation = await ctx.readOperation(db, started.operationId);
+
+  expect(effects).toStrictEqual(['undo measure']);
+
+  expect(operation).toStrictEqual(
+    expect.objectContaining({
+      state: 'failed',
+      error: { code: 'interrupted', message: 'the process stopped before step cut' },
+    }),
+  );
+});
+
 test('it ends the operation unknown and reruns nothing when a step with an unknown effect was running', async () => {
   const ctx = await setupTest();
 

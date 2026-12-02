@@ -32,11 +32,35 @@ calls a step:
 `inspect` reads which phase a VM is in: `gone`, `launched`, `loaded`, `running`, `paused` or
 `unresponsive`. `resume` does nothing for a VM that already runs.
 
+`bootVm` runs as a durable operation of kind `vm.boot`, with the imp's ID as its target. Its params
+are JSON: the VM ID, which `bootVm` mints when it queues the operation, and what the steps need to
+rebuild the launch plan, such as the slot, the CPU and memory settings, the jail uid and the files
+the jail binds. Each step makes the cgroup and the jail again from the params, so a boot that a
+restart cut needs no object from the process that began it. `bootVm` joins the operation's run and
+returns the VM that the last step's result describes, or throws the error of the step that failed.
+The host steps' timings stay in impd's memory.
+
+[Durable work](../durable-work.md#operations) explains the restart rules. A restart treats the steps
+of a boot as follows:
+
+| Step                                      | Rule      | After a restart                                                                           |
+| ----------------------------------------- | --------- | ----------------------------------------------------------------------------------------- |
+| `launch`                                  | `unknown` | `inspect` decides: a VM that is `gone` launches again, and any other phase fails the boot |
+| `configureBoot`, `resume`, `waitForGuest` | `fail`    | the boot fails                                                                            |
+
+A failed boot undoes `launch`, which stops the VM's group and removes its record. A cold boot holds
+no memory worth keeping, so a restart that cuts a boot after `launch` has committed fails it,
+whether it cut a step or fell between two steps. A restart that cuts `launch` itself finds the VM
+`gone`, so the boot launches again and runs every step to the end before the reconcile starts. No
+imp row holds the VM of that boot, because the caller that queued it died with the old process, and
+the reconcile stops it. A caller that creates the imp's disk while the VM launches hands the boot a
+pending disk, which `configureBoot` waits for. After a restart nothing is pending.
+
 A step that fails ends the operation, and what the runtime does next depends on the operation:
 
 - A failed boot or wake stops the VM's group, and removes its record once nothing of the group is
-  left. A group with a survivor keeps its record, and the operation throws `VmSurvivedError`. A wake
-  also applies the cgroup limit again.
+  left. A group with a survivor keeps its record, and the operation throws `VmSurvivedError` with
+  the VM ID of the group. A wake also applies the cgroup limit again.
 - A failed sleep stops before it changes anything when `checkMemory` refuses the VM. After that, a
   failure in `copyMemoryBase`, `pause` or `writeMemory` resumes the VM and then applies its cgroup
   limit again, and a limit that cannot be written only logs a warning. When the resume fails, the
@@ -237,9 +261,11 @@ Impd trusts a record only when it owns the file alone and the record names that 
 because the jail's uid owns the run directory. A template build gets a record too, while it runs.
 Stopping a stray process on an imp's socket leaves the record of the imp's own VM in place.
 
-impd finds every group before it settles any imp: the runtime lists each imp's run directory, so it
-finds a VM whose imp row never committed, and it stops any other process on that imp's socket. It
-also resumes a paused VM. impd then settles each imp under its lock:
+impd resumes every operation that a restart cut before it settles any imp, and waits for each to
+end. A cut boot has then either failed and stopped its VM, or run to the end with a VM that no imp
+row holds. impd then finds every group: the runtime lists each imp's run directory, so it finds a VM
+whose imp row never committed, and it stops any other process on that imp's socket. It also resumes
+a paused VM. impd then settles each imp under its lock:
 
 - A VM that has no record and that the ownership check above does not match to an imp is killed: a
   second VM on one imp's socket, a VM on a stopped imp's socket, or a VM of an imp with no row.
@@ -248,10 +274,20 @@ also resumes a paused VM. impd then settles each imp under its lock:
 - A running imp with no live VM is marked `stopped`, and its next use boots cold. The exception is
   an imp whose snapshot is newer than the last activity on its row: impd died between the snapshot's
   commit and the row's update, so the imp is marked `sleeping` and keeps its memory.
-- A wake cut short is settled from its snapshot's state ([wake](./sleep-and-wake.md#wake)).
+- A wake cut short is settled from its snapshot's state ([wake](./sleep-and-wake.md#wake)). A VM
+  that a boot launched is no wake's guest: beside a sleeping imp, impd stops it, and the imp goes to
+  `stopped`.
+- A VM that an open operation holds in its params stays, whatever its imp's row says. The
+  operation's undo owns it.
 - A `creating` imp goes to `error`, and its VM is killed.
 - Half-written snapshot and identity files go, and so do the jails and cgroups of imps that no
   longer exist.
+
+After it settles the imps, impd stops every group whose VM ID no imp row holds and no open operation
+holds in its params. An operation that is undoing is open, so impd never stops a group that an undo
+still owns. A crash after a boot succeeds and before the imp's row names its VM leaves such a group,
+and this stop removes it. The template build, the template restore and the wake of an adopted VM
+cannot be live at that point, because impd has only just started and only the settle starts a wake.
 
 A VM that will not die never keeps impd from starting: impd logs it and goes on. Where it is a
 running or creating imp's own VM, the record keeps its VM ID, so the next start or destroy kills it
