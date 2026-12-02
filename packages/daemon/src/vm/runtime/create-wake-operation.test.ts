@@ -198,3 +198,22 @@ test('it does not launch in a load that finds its VM launched', async () => {
 
   expect(ctx.calls).toStrictEqual(['load']);
 });
+
+test('it reruns the load of a wake whose relaunch was cut before its page handler started', async () => {
+  const ctx = setupTest('launched', 'none');
+
+  const resolution = await ctx.resolve('loadMemory');
+
+  expect({ resolution, calls: ctx.calls }).toStrictEqual({
+    resolution: 'rerun',
+    calls: ['stop v_wake', 'remove record'],
+  });
+});
+
+test('it launches again in a load that finds a group cut before its page handler started', async () => {
+  const ctx = setupTest('launched', 'none');
+
+  await ctx.run('loadMemory', null);
+
+  expect(ctx.calls).toStrictEqual(['stop v_wake', 'remove record', 'launch', 'load']);
+});

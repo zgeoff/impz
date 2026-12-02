@@ -1015,6 +1015,7 @@ test.each(['before-commit', 'after-commit'] as const)(
       vms: number;
       isSpentMemoryKept: boolean;
       loads: number;
+      resumed: number;
       cutResume: boolean;
     }[] = [];
 
@@ -1083,6 +1084,7 @@ test.each(['before-commit', 'after-commit'] as const)(
         vms: ctx.fake.alive.size,
         isSpentMemoryKept: imp.state === 'sleeping' && meta !== null && meta.createdAt === spentAt,
         loads: ctx.fake.loads.length,
+        resumed: ctx.fake.usedSnapshots.size,
         cutResume: resume?.state === 'running',
       });
     }
@@ -1097,6 +1099,11 @@ test.each(['before-commit', 'after-commit'] as const)(
 
     // a restart resumes a loaded VM, and never loads the same memory a second time
     expect(outcomes).toSatisfyAll((outcome: (typeof outcomes)[number]) => outcome.loads <= 1);
+
+    // a running imp has a guest that resumed, so a recovery that skips the resume call fails here
+    expect(outcomes.filter((outcome) => outcome.state === 'running')).toSatisfyAll(
+      (outcome: (typeof outcomes)[number]) => outcome.resumed === 1,
+    );
 
     expect(outcomes.filter((outcome) => outcome.cutResume)).toSatisfyAll(
       (outcome: (typeof outcomes)[number]) => outcome.state === 'running',

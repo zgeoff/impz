@@ -207,6 +207,20 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
     deps.groups.remove(group.paths);
   };
 
+  // The launch ends by writing the stage of the group, after the page handler started. A group
+  // without one was cut before that, and a load through it would find no handler.
+  const stopUnfinishedLaunch = async (handle: VmHandle): Promise<boolean> => {
+    const group = deps.findGroup(handle);
+
+    if (group === null || group.record.stage !== undefined) {
+      return false;
+    }
+
+    await stopGroup(handle, null);
+
+    return true;
+  };
+
   const definition = defineOperation<WakeParams, ImpTransaction>({
     kind: WAKE_KIND,
     parseParams: (value) => WakeParamsSchema.parse(value),
@@ -228,13 +242,9 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
         resolve: async (ctx) => {
           const handle = buildFirecrackerHandle(ctx.params.vmId);
 
-          // The launch ends by writing the stage of the group, after the page handler started. A
-          // group without one was cut before that, and a load through it would find no handler.
-          const group = deps.findGroup(handle);
+          const isUnfinished = await stopUnfinishedLaunch(handle);
 
-          if (group !== null && group.record.stage === undefined) {
-            await stopGroup(handle, null);
-
+          if (isUnfinished) {
             return 'rerun' as const;
           }
 
@@ -269,9 +279,13 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
             const params = ctx.params;
             const handle = buildFirecrackerHandle(params.vmId);
 
-            // A rerun may find the VM gone, which a launch under the same ID replaces. A kill before
-            // this step wrote its record leaves no sign of a rerun, so the VM decides.
-            if ((await deps.steps.inspect(handle)) === 'gone') {
+            // A rerun may find the VM gone, which a launch under the same ID replaces, or a relaunch
+            // that a kill cut before its page handler started. A kill before this step wrote its
+            // record leaves no sign of a rerun, so the VM decides.
+            const isUnfinished = await stopUnfinishedLaunch(handle);
+            const phase = await deps.steps.inspect(handle);
+
+            if (isUnfinished || phase === 'gone') {
               await launchVm(ctx.operationId, params);
             }
 
@@ -286,6 +300,12 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
           }),
         resolve: async (ctx) => {
           const handle = buildFirecrackerHandle(ctx.params.vmId);
+
+          const isUnfinished = await stopUnfinishedLaunch(handle);
+
+          if (isUnfinished) {
+            return 'rerun' as const;
+          }
 
           const phase = await deps.steps.inspect(handle);
 
