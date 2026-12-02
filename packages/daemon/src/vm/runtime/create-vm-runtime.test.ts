@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { setImmediate as setImmediatePromise } from 'node:timers/promises';
 import { FRAME_TYPES, PingSchema, encodeMessageFrame } from '@impz/agent-protocol';
 import { buildAdvancingClock } from '@impz/shared/test-utils/build-advancing-clock';
-import { buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
+import { STUB_AGENT_VERSION, buildStubVmm } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { createStubUffdHandler } from '@impz/testing/stand-in/vm/create-stub-uffd-handler';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
@@ -45,6 +45,7 @@ import type { VmOwner } from '../backends/firecracker/start-firecracker';
 import { readHandlerState, startUffdHandler } from '../backends/firecracker/start-uffd-handler';
 import { createVmRunner } from '../backends/firecracker/vm-runner';
 import type { VmRunner, VmRunnerOptions } from '../backends/firecracker/vm-runner';
+import type { Fallback } from '../imps-contract/types';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import { buildImpsDir, buildSnapshotPaths } from '../storage/build-imp-paths';
@@ -52,12 +53,18 @@ import type { ImpVmPaths } from '../storage/vm-paths';
 import { createVmRuntime } from './create-vm-runtime';
 import type { VmRuntimeDeps } from './create-vm-runtime';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
+import type { WakeRequest } from './types';
+import { UnusableMemoryError } from './unusable-memory-error';
+import type { RunningVm } from './vm-runtime';
 
 interface SetupOptions {
   readonly runner?: (
     findPaths: (impId: string) => ImpVmPaths,
     ownedByImpd: VmOwner,
   ) => Partial<VmRunner>;
+
+  // what a wake's fresh boot does to the disk before it returns
+  readonly onFreshBoot?: (findPaths: (impId: string) => ImpVmPaths) => void;
   readonly rows?: Awaited<ReturnType<VmRuntimeDeps['readImpRows']>>;
   readonly legacyPids?: ReadonlyMap<string, number>;
   readonly cgroups?: CpuCgroups;
@@ -136,10 +143,24 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
     },
   };
 
+  const hostIdentity = buildMockHostIdentity({ firecrackerVersion: 'v1.20.0' });
+  const freshBoots: Fallback[] = [];
+
+  const freshVm: RunningVm = {
+    handle: buildFirecrackerHandle('v_fresh'),
+    hugePages: 'None',
+    firecrackerVersion: 'v1',
+    agentVersion: '0.1.0',
+    timings: {},
+    guestSteps: {},
+    identityReset: 'ok',
+    bootId: undefined,
+  };
+
   const createRuntimeFor = (runner: VmRunner) =>
     createVmRuntime({
       runner,
-      backend: createFirecrackerBackend(buildMockHostIdentity()),
+      backend: createFirecrackerBackend(hostIdentity),
       groups,
       cgroups,
       firecrackerBin: 'firecracker',
@@ -220,8 +241,80 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
     return buildFirecrackerHandle(record.vmId);
   };
 
+  // the drive that a memory reopens, which is present
+  const drivePath = join(dataDir, 'system.squashfs');
+
+  writeFileSync(drivePath, '');
+
+  const hostMemory = createFirecrackerBackend(hostIdentity).readHostIdentity();
+
+  const placement = {
+    impId: 'vm',
+    slot: 3,
+    cpu: { limit: null, weight: 100 },
+    memoryMib: 512,
+    jailUid: 900_000,
+  };
+
+  const memory = { ...hostMemory, systemDrivePath: drivePath };
+
+  const memories = {
+    none: undefined,
+    compatible: memory,
+    incompatible: { ...memory, vmmVersion: 'v0.0.1' },
+  } as const;
+
+  // a stub VM that boots and sleeps, so a wake has a memory on disk
+  const sleepVm = async () => {
+    const paths = createImpDir('vm');
+
+    const booted = await runtime.bootVm({
+      ...placement,
+      arch: 'x86_64',
+      kernelPath: '/data/system/vmlinux',
+      systemDrivePath: '/data/system/drives/system.squashfs',
+      hostname: 'dev',
+      vcpus: 1,
+      maxMemoryMib: 512,
+      dns: ['1.1.1.1'],
+      isIdentityReset: false,
+    });
+
+    await runtime.sleepVm(booted.handle, { ...placement, target: paths });
+
+    return paths;
+  };
+
+  // a wake of a memory that the host can load, which fails in place of booting fresh unless a test
+  // says otherwise
+  const buildWake = (overrides: Partial<WakeRequest> = {}): WakeRequest => ({
+    ...placement,
+    readOnlyFiles: [],
+    memory,
+    onUnusableMemory: 'fail',
+    expectedAgentVersion: undefined,
+    admit: () => Promise.resolve({ kind: 'admitted' }),
+
+    // the fresh boot that a wake falls back to, which records the fallback it was given
+    bootFresh: (fallback) => {
+      freshBoots.push(fallback);
+      options.onFreshBoot?.(findPaths);
+
+      return Promise.resolve(freshVm);
+    },
+    connect: () => Promise.resolve(),
+    probeOomKill: () => false,
+    ...overrides,
+  });
+
   return {
     runtime,
+    buildWake,
+    memories,
+    freshBoots,
+    freshVm,
+    sleepVm,
+    hostIdentity,
     writeGroup,
     writeLiveGroup,
     createRuntime,
@@ -231,13 +324,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
     groups,
     directoryPath: dataDir,
     logPath: join(dataDir, 'calls.log'),
-    placement: {
-      impId: 'vm',
-      slot: 3,
-      cpu: { limit: null, weight: 100 },
-      memoryMib: 512,
-      jailUid: 900_000,
-    },
+    placement,
     ownedByImpd: { uid: IMPD_USER.uid, cgroup: null },
   };
 }
@@ -801,9 +888,7 @@ test('#wakeVm takes the cgroup that #setupCgroup made, and makes none of its own
 
   ctx.runtime.setupCgroup(placement);
 
-  const [woken] = await Promise.allSettled([
-    ctx.runtime.wakeVm({ ...placement, readOnlyFiles: [] }),
-  ]);
+  const [woken] = await Promise.allSettled([ctx.runtime.wakeVm(ctx.buildWake({ ...placement }))]);
 
   expect({ woken: woken.status, setups: stub.calls, procsPaths }).toStrictEqual({
     woken: 'rejected',
@@ -1296,9 +1381,10 @@ test('#wakeVm releases the mounts of a jail prepare that fails partway, and rest
 
   stub.refusePrepare(new Error('mount --rbind: no space'));
 
-  expect(
-    ctx.createRuntime(stub.jails, {}).wakeVm({ ...ctx.placement, readOnlyFiles: [] }),
-  ).rejects.toThrowWithMessage(Error, 'mount --rbind: no space');
+  expect(ctx.createRuntime(stub.jails, {}).wakeVm(ctx.buildWake())).rejects.toThrowWithMessage(
+    Error,
+    'mount --rbind: no space',
+  );
 
   expect(ctx.limits).toStrictEqual([
     'lifted',
@@ -1328,7 +1414,7 @@ test('#wakeVm starts a jailed VM through the merge wrapper, which runs the jaile
         readFile: readFileSync,
         mergeWrapper: wrapper.path,
       })
-      .wakeVm({ ...ctx.placement, readOnlyFiles: [] }),
+      .wakeVm(ctx.buildWake()),
   ).rejects.toThrow('did not open its API socket');
 
   expect(wrapper.readArgv()).toStrictEqual([...command]);
@@ -1345,9 +1431,7 @@ test('#wakeVm loads the snapshot with dirty page tracking, so the next sleep tak
     failures: ['PATCH /vm'],
   });
 
-  const waking = ctx
-    .createRuntime(buildStubJails({ argv }).jails, {})
-    .wakeVm({ ...ctx.placement, readOnlyFiles: [] });
+  const waking = ctx.createRuntime(buildStubJails({ argv }).jails, {}).wakeVm(ctx.buildWake());
 
   expect(waking).rejects.toThrow('refused PATCH /vm');
 
@@ -1367,7 +1451,7 @@ test('#wakeVm waits 15 s for the agent of a resumed guest before it fails the wa
     .createRuntime(buildStubJails({ argv }).jails, {
       clock: buildAdvancingClock(clock),
     })
-    .wakeVm({ ...ctx.placement, readOnlyFiles: [] });
+    .wakeVm(ctx.buildWake());
 
   expect(waking).rejects.toThrow(
     /^wake failed: agent did not answer within 15000 ms \(last error: /u,
@@ -1397,7 +1481,7 @@ test('#wakeVm removes the userfaultfd node of the jail after the load and before
     .createRuntime(stub.jails, {
       uffdHandlerBin: handler.path,
     })
-    .wakeVm({ ...ctx.placement, readOnlyFiles: [], hugePages: '2M' });
+    .wakeVm(ctx.buildWake({ hugePages: '2M' }));
 
   expect(waking).rejects.toThrow('refused PATCH /vm');
 
@@ -1429,7 +1513,7 @@ test('#wakeVm loads a 2M snapshot through its page handler on 2 MiB pages, with 
     .createRuntime(buildStubJails({ argv }).jails, {
       uffdHandlerBin: handler.path,
     })
-    .wakeVm({ ...ctx.placement, readOnlyFiles: [], hugePages: '2M' });
+    .wakeVm(ctx.buildWake({ hugePages: '2M' }));
 
   expect(waking).rejects.toThrow('refused PATCH /vm');
 
@@ -1464,7 +1548,7 @@ test('#wakeVm stops the page handler of a 2M wake that fails', async () => {
     .createRuntime(buildStubJails({ argv }).jails, {
       uffdHandlerBin: handler.path,
     })
-    .wakeVm({ ...ctx.placement, readOnlyFiles: [], hugePages: '2M' });
+    .wakeVm(ctx.buildWake({ hugePages: '2M' }));
 
   expect(waking).rejects.toThrow('refused PATCH /vm');
 
@@ -1492,7 +1576,7 @@ test('#wakeVm names its group in the error when the jail cleanup of a failed wak
 
   const error = await ctx
     .createRuntime(stub.jails, {})
-    .wakeVm({ ...ctx.placement, readOnlyFiles: [] })
+    .wakeVm(ctx.buildWake())
     .catch((error_: unknown) => error_);
 
   expect(error).toBeInstanceOf(VmSurvivedError);
@@ -1509,7 +1593,7 @@ test('#wakeVm names its group in the error when Firecracker exits early and the 
 
   const error = await ctx
     .createRuntime(stub.jails, {})
-    .wakeVm({ ...ctx.placement, readOnlyFiles: [] })
+    .wakeVm(ctx.buildWake())
     .catch((error_: unknown) => error_);
 
   expect(error).toBeInstanceOf(VmSurvivedError);
@@ -1531,7 +1615,7 @@ test('#wakeVm returns the counts the page handler of a 2M wake made by the time 
     .createRuntime(buildStubJails({ argv }).jails, {
       uffdHandlerBin: handler.path,
     })
-    .wakeVm({ ...ctx.placement, readOnlyFiles: [], hugePages: '2M' });
+    .wakeVm(ctx.buildWake({ hugePages: '2M' }));
 
   await waitFor(() => {
     expect(existsSync(paths.uffdPidFile)).toBeTrue();
@@ -1576,7 +1660,7 @@ test('#wakeVm refuses a 2M snapshot with no page handler before it loads', () =>
 
   const waking = ctx
     .createRuntime(buildStubJails({ argv }).jails, {})
-    .wakeVm({ ...ctx.placement, readOnlyFiles: [], hugePages: '2M' });
+    .wakeVm(ctx.buildWake({ hugePages: '2M' }));
 
   expect(waking).rejects.toThrow('IMP_HUGE_PAGES is off');
   expect(existsSync(ctx.logPath)).toBeFalse();
@@ -1595,7 +1679,7 @@ test('#wakeVm loads a 2M snapshot on host pages with dirty page tracking when it
 
   const waking = ctx
     .createRuntime(buildStubJails({ argv }).jails, {})
-    .wakeVm({ ...ctx.placement, readOnlyFiles: [], hugePages: 'None' });
+    .wakeVm(ctx.buildWake({ hugePages: 'None' }));
 
   expect(waking).rejects.toThrow('refused PATCH /vm');
 
@@ -1756,7 +1840,7 @@ test('it runs boot, wake and sleep as steps in a fixed order', async () => {
   });
 
   await ctx.runtime.sleepVm(booted.handle, { ...ctx.placement, target: paths });
-  await ctx.runtime.wakeVm({ ...ctx.placement, readOnlyFiles: [] });
+  await ctx.runtime.wakeVm(ctx.buildWake());
 
   expect(calls).toStrictEqual([
     'launch',
@@ -2010,7 +2094,7 @@ test('#wakeVm releases the processes of a launch that fails after its Firecracke
     }),
   });
 
-  const waking = ctx.runtime.wakeVm({ ...ctx.placement, readOnlyFiles: [], hugePages: '2M' });
+  const waking = ctx.runtime.wakeVm(ctx.buildWake({ hugePages: '2M' }));
 
   expect(waking).rejects.toThrow('wake failed: stubbed');
   expect(calls).toStrictEqual(['release']);
@@ -2028,7 +2112,7 @@ test('#wakeVm leaves no process and no group when its snapshot load fails', asyn
 
   const error = await ctx
     .createRuntime(buildStubJails({ argv }).jails, {})
-    .wakeVm({ ...ctx.placement, readOnlyFiles: [] })
+    .wakeVm(ctx.buildWake())
     .catch((error_: unknown) => error_);
 
   const pid = Number(readFileSync(paths.pidFile, 'utf8'));
@@ -2038,4 +2122,421 @@ test('#wakeVm leaves no process and no group when its snapshot load fails', asyn
   expect(probeProcessAlive(pid, paths.apiSocket)).toBeFalse();
   expect(readGroupRecord(paths)).toBeNull();
   expect(ctx.limits).toStrictEqual(['lifted', 'applied']);
+});
+
+test.each([
+  {
+    code: 'none',
+    memory: 'none',
+    admission: { kind: 'admitted' },
+    wake: 'ok',
+    agentVersion: undefined,
+    reason: { code: 'none' },
+    isMemoryKept: false,
+    wakes: 0,
+    launches: 0,
+    limits: ['lifted'],
+  },
+  {
+    code: 'incompatible',
+    memory: 'incompatible',
+    admission: { kind: 'admitted' },
+    wake: 'ok',
+    agentVersion: undefined,
+    reason: { code: 'incompatible', part: 'vmmVersion', was: 'v0.0.1', now: 'v1.20.0' },
+    isMemoryKept: true,
+    wakes: 0,
+    launches: 0,
+    limits: ['lifted'],
+  },
+  {
+    code: 'no-room',
+    memory: 'compatible',
+    admission: { kind: 'no-room', detail: 'no room' },
+    wake: 'ok',
+    agentVersion: undefined,
+    reason: { code: 'no-room', detail: 'no room' },
+    isMemoryKept: true,
+    wakes: 0,
+    launches: 0,
+    limits: ['lifted'],
+  },
+  {
+    code: 'load-failed',
+    memory: 'compatible',
+    admission: { kind: 'admitted' },
+    wake: 'fail',
+    agentVersion: undefined,
+    reason: { code: 'load-failed', detail: 'wake failed: no agent', isOomKill: false },
+    isMemoryKept: true,
+    wakes: 0,
+    launches: 1,
+    limits: ['lifted', 'lifted', 'applied'],
+  },
+  {
+    code: 'wrong-guest',
+    memory: 'compatible',
+    admission: { kind: 'admitted' },
+    wake: 'ok',
+    agentVersion: '0.0.0',
+    reason: {
+      code: 'wrong-guest',
+      detail: `the agent answered as ${STUB_AGENT_VERSION}, not 0.0.0`,
+    },
+    isMemoryKept: false,
+    wakes: 1,
+    launches: 1,
+    limits: ['lifted', 'lifted', 'applied', 'applied'],
+  },
+] as const)(
+  '#wakeVm boots fresh under boot with a $code fallback, and launches a restore only when it must',
+  async (row) => {
+    const fake = buildStubVmm();
+    const ctx = setupTest({ runner: () => fake.startGeneration() });
+
+    await ctx.sleepVm();
+
+    fake.queue('wake', row.wake);
+
+    const outcome = await ctx.runtime.wakeVm(
+      ctx.buildWake({
+        onUnusableMemory: 'boot',
+        memory: ctx.memories[row.memory],
+        admit: () => Promise.resolve(row.admission),
+        expectedAgentVersion: row.agentVersion,
+      }),
+    );
+
+    expect(outcome).toStrictEqual({
+      kind: 'booted',
+      vm: ctx.freshVm,
+      fallback: { reason: row.reason, atMs: expect.any(Number), isMemoryKept: row.isMemoryKept },
+    });
+
+    expect(ctx.freshBoots).toStrictEqual([
+      { reason: row.reason, atMs: expect.any(Number), isMemoryKept: row.isMemoryKept },
+    ]);
+
+    expect({
+      launches: fake.wakePlans.length,
+      wakes: fake.wakes.length,
+      limits: ctx.limits,
+    }).toStrictEqual({
+      launches: row.launches,
+      wakes: row.wakes,
+      limits: [...row.limits],
+    });
+  },
+);
+
+test.each([
+  {
+    code: 'none',
+    memory: 'none',
+    admission: { kind: 'admitted' },
+    wake: 'ok',
+    agentVersion: undefined,
+    reason: { code: 'none' },
+    isMemoryKept: false,
+    wakes: 0,
+    launches: 0,
+  },
+  {
+    code: 'incompatible',
+    memory: 'incompatible',
+    admission: { kind: 'admitted' },
+    wake: 'ok',
+    agentVersion: undefined,
+    reason: { code: 'incompatible', part: 'vmmVersion', was: 'v0.0.1', now: 'v1.20.0' },
+    isMemoryKept: true,
+    wakes: 0,
+    launches: 0,
+  },
+  {
+    code: 'no-room',
+    memory: 'compatible',
+    admission: { kind: 'no-room', detail: 'no room' },
+    wake: 'ok',
+    agentVersion: undefined,
+    reason: { code: 'no-room', detail: 'no room' },
+    isMemoryKept: true,
+    wakes: 0,
+    launches: 0,
+  },
+  {
+    code: 'load-failed',
+    memory: 'compatible',
+    admission: { kind: 'admitted' },
+    wake: 'fail',
+    agentVersion: undefined,
+    reason: { code: 'load-failed', detail: 'wake failed: no agent', isOomKill: false },
+    isMemoryKept: true,
+    wakes: 0,
+    launches: 1,
+  },
+  {
+    code: 'wrong-guest',
+    memory: 'compatible',
+    admission: { kind: 'admitted' },
+    wake: 'ok',
+    agentVersion: '0.0.0',
+    reason: {
+      code: 'wrong-guest',
+      detail: `the agent answered as ${STUB_AGENT_VERSION}, not 0.0.0`,
+    },
+    isMemoryKept: false,
+    wakes: 1,
+    launches: 1,
+  },
+] as const)(
+  '#wakeVm throws UnusableMemoryError with a $code reason under fail, and boots nothing',
+  async (row) => {
+    const fake = buildStubVmm();
+    const ctx = setupTest({ runner: () => fake.startGeneration() });
+
+    await ctx.sleepVm();
+
+    fake.queue('wake', row.wake);
+
+    const error = await ctx.runtime
+      .wakeVm(
+        ctx.buildWake({
+          onUnusableMemory: 'fail',
+          memory: ctx.memories[row.memory],
+          admit: () => Promise.resolve(row.admission),
+          expectedAgentVersion: row.agentVersion,
+        }),
+      )
+      .catch((error_: unknown) => error_);
+
+    expect(error).toBeInstanceOf(UnusableMemoryError);
+
+    expect(error).toMatchObject({
+      fallback: { reason: row.reason, isMemoryKept: row.isMemoryKept },
+    });
+
+    expect({
+      boots: ctx.freshBoots,
+      launches: fake.wakePlans.length,
+      wakes: fake.wakes.length,
+    }).toStrictEqual({
+      boots: [],
+      launches: row.launches,
+      wakes: row.wakes,
+    });
+  },
+);
+
+test.each([
+  {
+    failure: 'PUT /snapshot/load',
+    detail:
+      'wake failed: firecracker PUT /snapshot/load: 400 {"fault_message":"refused PUT /snapshot/load"}',
+    isMemoryKept: true,
+  },
+  {
+    failure: 'PATCH /vm',
+    detail: 'wake failed: firecracker PATCH /vm: 400 {"fault_message":"refused PATCH /vm"}',
+    isMemoryKept: false,
+  },
+] as const)(
+  '#wakeVm reports the memory kept $isMemoryKept when the load fails at $failure',
+  async (row) => {
+    const ctx = setupTest();
+    const paths = ctx.createImpDir('vm');
+
+    mkdirSync(paths.snapshotDir, { recursive: true });
+    writeFileSync(paths.memFile, '');
+
+    const argv = buildStubFirecrackerArgv({
+      apiSocket: paths.apiSocket,
+      logPath: ctx.logPath,
+      failures: [row.failure],
+    });
+
+    const outcome = await ctx
+      .createRuntime(buildStubJails({ argv }).jails, {})
+      .wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }));
+
+    expect(outcome).toStrictEqual({
+      kind: 'booted',
+      vm: ctx.freshVm,
+      fallback: {
+        reason: { code: 'load-failed', detail: row.detail, isOomKill: false },
+        atMs: expect.any(Number),
+        isMemoryKept: row.isMemoryKept,
+      },
+    });
+
+    expect(existsSync(paths.memFile)).toBe(row.isMemoryKept);
+  },
+);
+
+test('#wakeVm reports the memory gone when the fresh boot takes it', async () => {
+  const ctx = setupTest({
+    onFreshBoot: (findPaths) => {
+      rmSync(findPaths('vm').memFile);
+    },
+  });
+
+  const paths = ctx.createImpDir('vm');
+
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(paths.memFile, '');
+
+  const outcome = await ctx.runtime.wakeVm(
+    ctx.buildWake({ onUnusableMemory: 'boot', memory: ctx.memories.incompatible }),
+  );
+
+  expect(outcome).toStrictEqual({
+    kind: 'booted',
+    vm: ctx.freshVm,
+    fallback: {
+      reason: { code: 'incompatible', part: 'vmmVersion', was: 'v0.0.1', now: 'v1.20.0' },
+      atMs: expect.any(Number),
+      isMemoryKept: false,
+    },
+  });
+});
+
+test('#wakeVm never boots fresh when a process of the failed wake survives', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(paths.memFile, '');
+
+  const argv = buildStubFirecrackerArgv({
+    apiSocket: paths.apiSocket,
+    logPath: ctx.logPath,
+    failures: ['PATCH /vm'],
+  });
+
+  const stub = buildStubJails({ argv });
+
+  stub.refuseRelease(new VmSurvivedError(777, 'jail vm: uid 900000 still runs processes'));
+
+  const error = await ctx
+    .createRuntime(stub.jails, {})
+    .wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }))
+    .catch((error_: unknown) => error_);
+
+  expect(error).toBeInstanceOf(VmSurvivedError);
+  expect(ctx.freshBoots).toBeEmpty();
+});
+
+test('#wakeVm never boots fresh when the cleanup error of the failed wake wraps a survivor', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(paths.memFile, '');
+
+  const argv = buildStubFirecrackerArgv({
+    apiSocket: paths.apiSocket,
+    logPath: ctx.logPath,
+    failures: ['PATCH /vm'],
+  });
+
+  const stub = buildStubJails({ argv });
+
+  stub.refuseRelease(
+    new Error('release failed', {
+      cause: new VmSurvivedError(777, 'jail vm: uid 900000 still runs processes', 'v_survivor'),
+    }),
+  );
+
+  const error = await ctx
+    .createRuntime(stub.jails, {})
+    .wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }))
+    .catch((error_: unknown) => error_);
+
+  expect(error).toMatchObject({ name: 'VmSurvivedError', vmId: 'v_survivor' });
+  expect(ctx.freshBoots).toBeEmpty();
+});
+
+test('#wakeVm never boots fresh when a survivor sits nine causes deep in the cleanup error', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(paths.memFile, '');
+
+  const argv = buildStubFirecrackerArgv({
+    apiSocket: paths.apiSocket,
+    logPath: ctx.logPath,
+    failures: ['PATCH /vm'],
+  });
+
+  const stub = buildStubJails({ argv });
+
+  const wrapped = Array.from({ length: 9 }).reduce<Error>(
+    (cause) => new Error('release failed', { cause }),
+    new VmSurvivedError(777, 'jail vm: uid 900000 still runs processes', 'v_survivor'),
+  );
+
+  stub.refuseRelease(wrapped);
+
+  const error = await ctx
+    .createRuntime(stub.jails, {})
+    .wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }))
+    .catch((error_: unknown) => error_);
+
+  expect(error).toMatchObject({ name: 'VmSurvivedError', vmId: 'v_survivor' });
+  expect(ctx.freshBoots).toBeEmpty();
+});
+
+test('#wakeVm fails as a survivor, and boots nothing fresh, when the stop of the failed wake fails', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(paths.memFile, '');
+
+  const argv = buildStubFirecrackerArgv({
+    apiSocket: paths.apiSocket,
+    logPath: ctx.logPath,
+    failures: ['PATCH /vm'],
+  });
+
+  const stub = buildStubJails({ argv });
+
+  stub.refuseRelease(new Error('release failed'));
+
+  const error = await ctx
+    .createRuntime(stub.jails, {})
+    .wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }))
+    .catch((error_: unknown) => error_);
+
+  expect(error).toBeInstanceOf(VmSurvivedError);
+  expect(ctx.freshBoots).toBeEmpty();
+});
+
+test('#wakeVm fails as a survivor of its own VM, and boots nothing fresh, when the cleanup of the failed wake rejects', async () => {
+  const stubRunner = buildStubVmm().startGeneration();
+  const launched: string[] = [];
+
+  const ctx = setupTest({
+    runner: () => ({
+      ...stubRunner,
+      launch: (plan) => {
+        launched.push(plan.vmId);
+
+        return stubRunner.launch(plan);
+      },
+      loadMemory: () => Promise.reject(new Error('the snapshot load was refused')),
+      describeFailure: () => {
+        throw new Error('the failure log cannot be read');
+      },
+    }),
+  });
+
+  ctx.createImpDir('vm');
+
+  const error = await ctx.runtime
+    .wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }))
+    .catch((error_: unknown) => error_);
+
+  expect(error).toMatchObject({ name: 'VmSurvivedError', vmId: launched[0] });
+  expect(ctx.freshBoots).toBeEmpty();
 });

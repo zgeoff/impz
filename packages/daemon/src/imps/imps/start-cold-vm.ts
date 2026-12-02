@@ -5,6 +5,7 @@ import { GATEWAY_IP6 } from '../../host-net/net/derive-guest-ip6';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { HostLoad } from '../../platform/process/read-host-load';
+import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import { TemplateRestoreError } from '../../vm/runtime';
 import type { HugePages } from '../../vm/runtime';
 import type { RunningVm } from '../../vm/runtime/vm-runtime';
@@ -107,6 +108,11 @@ export async function startColdVm(
 
       return vm;
     } catch (error) {
+      // a VM that will not die may hold the disk, so no kernel boots beside it
+      if (error instanceof VmSurvivedError) {
+        throw error;
+      }
+
       if (disk.isFailed) {
         await diskBytes;
       }

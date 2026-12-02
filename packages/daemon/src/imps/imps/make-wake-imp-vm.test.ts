@@ -1,12 +1,15 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, onTestFinished, spyOn, test } from 'bun:test';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { STUB_AGENT_VERSION } from '@impz/testing/stand-in/vm/build-stub-vmm';
 import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import type { TapDevices } from '../../host-net/net/tap-devices';
 import { readImpByName } from '../../platform/db/list-imps';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import {
   readSnapshotMeta,
   setSnapshotLoading,
@@ -14,6 +17,7 @@ import {
 } from '../../vm/sleep/snapshot-meta';
 
 interface TestOptions {
+  readonly taps?: TapDevices;
   readonly isJailed?: boolean;
   readonly hugePool?: { readonly totalMib: number; readonly freeMib: number };
 }
@@ -31,6 +35,7 @@ async function setupTest(options: Readonly<TestOptions> = {}) {
     env: { ...readImpEnv(), IMP_JAILER: String(isJailed) },
     ...(isJailed && { cgroups: stubCgroups.cgroups }),
     ...(hugePool !== undefined && { readHugePagePool: () => hugePool }),
+    ...(options.taps !== undefined && { boundaries: { taps: options.taps } }),
   });
 
   await harness.createTestImage('ubuntu');
@@ -55,6 +60,13 @@ async function setupTest(options: Readonly<TestOptions> = {}) {
     );
   };
 
+  // the events that stopped the imp, as a wake that ran its guest leaves it
+  const readStoppedEvents = async () => {
+    const page = await harness.client.events.list({ after: 0, limit: 1000 });
+
+    return page.events.filter((event) => event.ev === 'ImpChanged' && event.reason === 'stopped');
+  };
+
   const readStatusFallback = async (name: string) => {
     const shown = await harness.client.imps.get({ name });
 
@@ -65,6 +77,7 @@ async function setupTest(options: Readonly<TestOptions> = {}) {
     stubCgroups,
     readEventFallback,
     readWokeDetails,
+    readStoppedEvents,
     readStatusFallback,
   });
 }
@@ -198,7 +211,7 @@ test('it codes a wake whose load the memory limit killed as load-failed with an 
   expect(logged).toStrictEqual({
     reason: {
       code: 'load-failed',
-      detail: 'wake failed: its memory limit killed firecracker',
+      detail: 'wake failed: no agent',
       isOomKill: true,
     },
     atMs: expect.any(Number),
@@ -269,4 +282,129 @@ test('it clears the fallback from the status once the imp sleeps and wakes again
 
   expect(woke.map((detail) => detail?.fallback)).toStrictEqual([undefined]);
   expect(shown).toBeUndefined();
+});
+
+test('it keeps the imp asleep while a fresh guest boots after a load that never resumed', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(paths.memFile, '');
+
+  ctx.fake.queue('wake', 'fail');
+
+  const admit = ctx.governor.admit.bind(ctx.governor);
+  const hasMemoryAtAdmission: boolean[] = [];
+
+  const spy = spyOn(ctx.governor, 'admit').mockImplementation((request) => {
+    hasMemoryAtAdmission.push(existsSync(paths.memFile));
+
+    return admit(request);
+  });
+
+  onTestFinished(() => {
+    spy.mockRestore();
+  });
+
+  const loadGate = ctx.fake.hold('wake');
+  const bootGate = ctx.fake.hold('boot');
+  const waking = ctx.client.imps.wake({ name: 'dev' });
+
+  await loadGate.reached;
+
+  const hasSnapshotBeforeLoad = existsSync(paths.snapshotDir);
+
+  loadGate.release();
+
+  await bootGate.reached;
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({
+    hasSnapshotBeforeLoad,
+    hasMemoryAtAdmission,
+    state: imp?.state,
+    hasSnapshot: existsSync(paths.snapshotDir),
+  }).toStrictEqual({
+    hasSnapshotBeforeLoad: true,
+    hasMemoryAtAdmission: [true, true],
+    state: 'sleeping',
+    hasSnapshot: false,
+  });
+
+  bootGate.release();
+
+  await waking;
+});
+
+test('it writes no stopped event for a load that never resumed', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(paths.memFile, '');
+
+  ctx.fake.queue('wake', 'fail');
+
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const stopped = await ctx.readStoppedEvents();
+
+  expect(stopped).toStrictEqual([]);
+});
+
+test('it writes a stopped event for a wake that landed on another agent', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+  const meta = readSnapshotMeta(paths);
+
+  invariant(meta);
+  writeSnapshotMeta(paths, { ...meta, agentVersion: '0.0.1' });
+
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const stopped = await ctx.readStoppedEvents();
+
+  expect(stopped).toHaveLength(1);
+});
+
+test('it records the survivor of a fallback boot in the row of the imp', async () => {
+  const setups = [
+    () => Promise.resolve(),
+    () => Promise.reject(new VmSurvivedError(777, 'still runs', 'v_survivor')),
+  ];
+
+  const ctx = await setupTest({
+    taps: {
+      setupTap: () => setups.shift()?.() ?? Promise.resolve(),
+      removeTap: () => Promise.resolve(),
+    },
+  });
+
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.restartImpd({ ...ctx.readIdentity(), firecrackerVersion: 'v1.18.0' });
+
+  const waking = ctx.client.imps.wake({ name: 'dev' });
+
+  await Promise.allSettled([waking]);
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({ state: imp?.state, vmId: imp?.vmId }).toStrictEqual({
+    state: 'error',
+    vmId: 'v_survivor',
+  });
 });

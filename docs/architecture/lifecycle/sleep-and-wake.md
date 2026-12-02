@@ -67,7 +67,8 @@ that file. The next sleep has no file to copy and takes a full snapshot.
    wake boots the disk cold instead.
 2. It sets up the imp's cgroup and asks the governor for room: the larger of what the VM owned at
    its sleep and a floor for a fresh wake. A wake the budget turns away keeps the imp asleep with
-   its snapshot.
+   its snapshot. When the imp can boot on the huge page pool instead, it boots cold there, as the
+   `no-room` fallback.
 3. It renames `meta.json` to `meta.json.loading`. From here the guest may run and write its disk, so
    after a crash this snapshot must never load again.
 4. It makes the tap if it is gone, starts Firecracker in the jail, and loads the snapshot as the
@@ -82,7 +83,9 @@ that file. The next sleep has no file to copy and takes a full snapshot.
 
 If the load, the jail's seal or the agent fails, impd kills the new VM, drops the snapshot and boots
 the disk cold. The guest may have run and written its disk, so the snapshot no longer matches it.
-The disk is always the truth, and a lost memory is the cost.
+The disk is always the truth, and a lost memory is the cost. When the failure came before the resume
+and the budget turns the cold boot away, the imp stays asleep with its snapshot, since no guest ran
+from it.
 
 A crash during a wake leaves `meta.json.loading`, and the next impd settles it. It asks each
 Firecracker it finds over its API whether the VM started; a VM that never loaded is killed and the
@@ -127,14 +130,23 @@ A wake that cannot use its memory boots the disk cold and records why, as a `fal
 | `load-failed`  | Firecracker could not load the snapshot or resume the guest. `detail` says why, and `isOomKill` is true when the imp's memory limit killed the VM. |
 | `wrong-guest`  | After the load, an agent of another version answered. `detail` names both versions.                                                                |
 
+The VM runtime decides every fallback. `wakeVm` checks the memory against the host and restores it.
+When it can't, it calls the fresh boot that the caller passed in, or throws an `UnusableMemoryError`
+when the caller set `onUnusableMemory` to `fail`. The caller keeps admission, the network setup and
+the writes to the imp's row.
+
 The fallback also holds `atMs`, the time of the fallback, and `isMemoryKept`, which says whether the
-sleep memory is still on disk once the cold boot has run. A cold boot removes the snapshot, so it is
-`false` for every fallback.
+sleep memory is still on disk once the fallback ends. A fresh boot writes the disk, so impd removes
+the memory once admission lets the boot run, and `isMemoryKept` is `false` in every `booted` event.
+The memory stays only when no guest resumed from it and no fresh boot ran: after an
+`UnusableMemoryError`, or when admission refuses the fresh boot. Once `resume` has started, the
+guest may have written the disk, so impd removes the memory whatever happens next.
 
 impd writes the fallback into the `booted` event that ends the wake
 ([events](../../guides/events.md#events)), and into the imp's status as `fallback`, beside
-`coldBootReason`, until the imp next sleeps. A VM that will not stop is not a fallback: the imp goes
-to `error` with its snapshot, as above.
+`coldBootReason`, until the imp next sleeps. A VM that will not stop is never a fallback, because it
+may still hold the disk. The imp goes to `error` with its snapshot, and its row names the VM that
+survived.
 
 ## What survives a sleep
 

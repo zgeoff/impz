@@ -8,7 +8,7 @@ import type { AgentDial } from '../imps-contract/agent-dial';
 import type { MemoryIdentity, UnusableMemory } from '../imps-contract/types';
 import type { VmHandle, Vmm } from '../imps-contract/vm-handle';
 import type { SnapshotPaths } from '../storage/build-imp-paths';
-import type { WakeOutcome } from './types';
+import type { WakeOutcome, WakeRequest } from './types';
 
 // Facts about a hypervisor that no method sits behind. A feature with methods, such as hotplug, is
 // a null field of the runtime.
@@ -84,14 +84,6 @@ interface BootPlan extends VmPlacement {
   readonly isIdentityReset: boolean;
 }
 
-interface WakePlan extends VmPlacement {
-  readonly readOnlyFiles: readonly string[];
-
-  // 2M restores through a page handler, None restores a 2 MiB snapshot on the host's pages, and a
-  // plan without it restores on the page size the snapshot recorded
-  readonly hugePages?: HugePages;
-}
-
 interface SleepPlan extends VmPlacement {
   readonly target: SnapshotPaths;
 }
@@ -128,7 +120,11 @@ export interface VmRuntime {
   // makes the imp's cgroup ahead of a wake, so a wake that cannot have one is refused before it
   // costs another imp its RAM; throws NoJailCgroupError when a jailed VM can have none
   readonly setupCgroup: (placement: VmPlacement) => void;
-  readonly wakeVm: (plan: WakePlan) => Promise<WakeOutcome>;
+
+  // restores the memory, or decides what its failure becomes: a fresh boot when the request allows
+  // one, otherwise a failure that says the memory is unusable. A wake fails without a fallback when
+  // a process of the failed wake survives.
+  readonly wakeVm: (request: WakeRequest) => Promise<WakeOutcome>;
 
   // the host half of a memory's identity
   readonly readHostIdentity: () => MemoryIdentity;

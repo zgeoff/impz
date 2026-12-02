@@ -79,6 +79,9 @@ export type VmStep =
   | 'agentReady'
   | 'grow'
   | 'vmState'
+
+  // the load of a wake's sleep memory, which fails before the guest resumes
+  | 'load'
   | 'resume'
   | 'plug'
   | 'template'
@@ -87,7 +90,10 @@ export type VmStep =
   | 'claim'
 
   // a failed wake whose VM then survives its kill, when it fails
-  | 'wakeKill';
+  | 'wakeKill'
+
+  // a failed restore whose VM then survives its kill, when it fails
+  | 'restoreKill';
 
 export type VmOutcome = 'ok' | 'fail' | 'die' | 'hang';
 
@@ -439,7 +445,7 @@ export function buildStubVmm() {
           return Promise.resolve();
         }),
       loadMemory: (group, _paths, plan) =>
-        runInGeneration(() => {
+        runInGeneration(async () => {
           const wakePlan = wakePlans[wakePlanByVm.get(group.vmId) ?? -1];
 
           if (wakePlan !== undefined && plan.hugePages !== undefined) {
@@ -452,7 +458,9 @@ export function buildStubVmm() {
             throw new StubVmError(failure);
           }
 
-          return Promise.resolve();
+          if ((await chooseOutcome('load')) !== 'ok') {
+            throw new StubVmError('load failed');
+          }
         }),
       resume: (_group, paths) =>
         runInGeneration(() => {
@@ -710,6 +718,16 @@ export function buildStubVmm() {
           });
 
           if ((await chooseOutcome('claim')) !== 'ok') {
+            if ((await chooseOutcome('restoreKill')) !== 'ok') {
+              survivors.add(vm.pid);
+
+              throw new VmSurvivedError(
+                vm.pid,
+                'the restored VM survived its kill',
+                vm.handle.vmId,
+              );
+            }
+
             alive.delete(vm.pid);
             throw new TemplateRestoreError('claim failed', null, null);
           }

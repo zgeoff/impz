@@ -1,6 +1,6 @@
-import { existsSync } from 'node:fs';
 import type { ColdBootCause } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import { removeNextBootCause, writeColdBoot } from '../../platform/db/list-cold-boots';
 import { removeIdentityReset, updateImpActivity, updateImpDisk } from '../../platform/db/list-imps';
 import { requireTransition } from '../../platform/db/require-transition';
@@ -14,7 +14,10 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
 import { isAgentError } from '../../vm/agent-client/is-agent-error';
 import { buildUffdDeviceError } from '../../vm/imps-contract/build-uffd-device-error';
-import type { Fallback, UnusableMemory } from '../../vm/imps-contract/types';
+import type { Fallback } from '../../vm/imps-contract/types';
+import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
+import type { HugePages } from '../../vm/runtime';
+import type { RunningVm } from '../../vm/runtime/vm-runtime';
 import { removeSnapshot } from '../../vm/sleep/snapshot-meta';
 import { writeVmIdentity } from '../../vm/sleep/vm-identity';
 import type { VmIdentity } from '../../vm/sleep/vm-identity';
@@ -42,6 +45,19 @@ const SLEEP_CONCURRENCY = 2;
 // A wake and a template restore each read their memory file in; past a few at
 // once they slow each other more than they gain.
 const RESTORE_CONCURRENCY = 4;
+
+interface AdmittedColdBoot {
+  readonly paths: ImpPaths;
+  readonly address: SlotAddress;
+  readonly hugePages: HugePages;
+  readonly admitStarted: number;
+}
+
+interface ColdBootRecord {
+  readonly cause: Exclude<ColdBootCause, 'recovery' | 'unknown'>;
+  readonly reason: string | null;
+  readonly fallback: Fallback | null;
+}
 
 export interface ImpVmOps {
   readonly updateState: (imp: LockedImp, change: Readonly<ImpStateChange>) => Promise<LockedImp>;
@@ -114,7 +130,11 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     return updated;
   };
 
-  const writeFailure = async (imp: LockedImp, error: unknown): Promise<void> => {
+  const writeFailure = async (
+    imp: LockedImp,
+    error: unknown,
+    vmId: string | null = null,
+  ): Promise<void> => {
     const message = getErrorMessage(error);
 
     getImpdLogger('imps').with({ imp: imp.name }).info('{message}', { message });
@@ -122,20 +142,13 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     await updateState(imp, {
       reason: 'failed',
       state: 'error',
-      vmId: null,
+      vmId,
       error: message.split('\n')[0] ?? '',
     });
   };
 
-  const startColdImpVm = async (
-    imp: LockedImp,
-    cause: Exclude<ColdBootCause, 'recovery' | 'unknown'>,
-    reason: string | null,
-    options: Readonly<{ diskReady?: Promise<unknown>; unusable?: UnusableMemory }> = {},
-  ): Promise<LockedImp> => {
-    const diskReady = options.diskReady ?? Promise.resolve();
-    const isWake = cause === 'wake_fallback';
-
+  // gates a cold boot and asks for its RAM, and takes nothing back when it is refused
+  const runColdBootAdmission = async (imp: LockedImp): Promise<AdmittedColdBoot> => {
     try {
       if (isStopping) {
         throw buildStoppingError();
@@ -167,92 +180,158 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
       hugePagesMib: hugePages === '2M' ? imp.memoryMib : 0,
     });
 
+    return { paths, address, hugePages, admitStarted };
+  };
+
+  const runAdmittedBoot = async (
+    imp: LockedImp,
+    admitted: Readonly<AdmittedColdBoot>,
+    diskReady: Promise<unknown>,
+  ): Promise<RunningVm> => {
     const setupStarted = performance.now();
     const loadBefore = context.host.hostLoad?.read() ?? null;
+
+    await context.egress.requireImp(imp.id);
+    await context.taps.setupTap(admitted.address, context.findJailUser(imp));
+
+    const hostSteps = {
+      admit: Math.round(setupStarted - admitted.admitStarted),
+      setup: Math.round(performance.now() - setupStarted),
+    };
+
+    // The cgroup keeps a plugged size from before a sleep, which a fresh
+    // guest that holds nothing plugged must not inherit.
+    context.host.memoryLimit?.setGuestMib(imp.id, imp.memoryMib);
+
+    return startColdVm(context, {
+      imp,
+      paths: admitted.paths,
+      address: admitted.address,
+      hugePages: admitted.hugePages,
+      hostSteps,
+      loadBefore,
+      diskReady,
+    });
+  };
+
+  const writeColdBootRecord = async (
+    imp: LockedImp,
+    vm: RunningVm,
+    boot: Readonly<ColdBootRecord>,
+  ): Promise<LockedImp> => {
+    const cause = boot.cause;
+    const reason = boot.reason;
+    const fallback = boot.fallback;
+    const paths = context.findPaths(imp.id);
+
+    await startCounting(context, imp, vm.handle);
+    await checkMergeFlag(context, imp, vm.handle);
+
+    writeIdentity(imp, paths, {
+      ...context.identity,
+      agentVersion: vm.agentVersion,
+      bootReason: reason,
+      ...(fallback !== null && { fallback }),
+      ...(vm.hugePages !== 'None' && { hugePages: vm.hugePages }),
+    });
+
+    await updateImpActivity(context.db, imp.id, new Date());
+
+    await (vm.bootId === undefined
+      ? removeNextBootCause(context.db, imp.id)
+      : writeColdBoot(context.db, imp.id, { bootId: vm.bootId, cause, at: new Date() }));
+
+    const running = await updateState(imp, {
+      reason: 'booted',
+      detail: {
+        durationMs: countStepsMs(vm.timings),
+        steps: vm.timings,
+        ...(reason !== null && { coldBootReason: reason }),
+        ...(fallback !== null && { fallback }),
+      },
+      ...(fallback !== null && { countsWake: true }),
+      state: 'running',
+      vmId: vm.handle.vmId,
+      error: null,
+      sleptAt: null,
+      firecrackerVersion: vm.firecrackerVersion,
+    });
+
+    const reset =
+      running.isIdentityResetPending && vm.identityReset === 'ok'
+        ? await removeLockedIdentityReset(running)
+        : running;
+
+    if (reset.isIdentityResetPending) {
+      getImpdLogger('imps')
+        .with({ imp: imp.name })
+        .info('the identity reset did not finish ({identityReset}); the next boot tries again', {
+          identityReset: vm.identityReset ?? 'no report',
+        });
+    }
+
+    return reset.isDiskGrowPending ? setGrowPending(reset, false) : reset;
+  };
+
+  const writeColdBootFailure = async (imp: LockedImp, error: unknown): Promise<void> => {
+    context.admission.release(imp.id);
+
+    // a VM that will not die may hold the disk, so the row names the survivor for the next stop
+    const survivorVmId = error instanceof VmSurvivedError ? error.vmId : null;
+
+    await writeFailure(imp, error, survivorVmId);
+  };
+
+  const startColdImpVm = async (
+    imp: LockedImp,
+    cause: Exclude<ColdBootCause, 'recovery' | 'unknown' | 'wake_fallback'>,
+    reason: string | null,
+    options: Readonly<{ diskReady?: Promise<unknown> }> = {},
+  ): Promise<LockedImp> => {
+    const admitted = await runColdBootAdmission(imp);
 
     try {
       // A memory snapshot loads only with the disk it was taken with. It goes
       // after admission, so a sleeping imp the budget turns away keeps it.
-      removeSnapshot(paths);
+      removeSnapshot(admitted.paths);
 
-      const fallback: Fallback | null =
-        options.unusable === undefined
-          ? null
-          : { reason: options.unusable, atMs: Date.now(), isMemoryKept: existsSync(paths.memFile) };
+      const vm = await runAdmittedBoot(imp, admitted, options.diskReady ?? Promise.resolve());
 
-      await context.egress.requireImp(imp.id);
-      await context.taps.setupTap(address, context.findJailUser(imp));
-
-      const hostSteps = {
-        admit: Math.round(setupStarted - admitStarted),
-        setup: Math.round(performance.now() - setupStarted),
-      };
-
-      // The cgroup keeps a plugged size from before a sleep, which a fresh
-      // guest that holds nothing plugged must not inherit.
-      context.host.memoryLimit?.setGuestMib(imp.id, imp.memoryMib);
-
-      const vm = await startColdVm(context, {
-        imp,
-        paths,
-        address,
-        hugePages,
-        hostSteps,
-        loadBefore,
-        diskReady,
-      });
-
-      await startCounting(context, imp, vm.handle);
-      await checkMergeFlag(context, imp, vm.handle);
-
-      writeIdentity(imp, paths, {
-        ...context.identity,
-        agentVersion: vm.agentVersion,
-        bootReason: reason,
-        ...(fallback !== null && { fallback }),
-        ...(vm.hugePages !== 'None' && { hugePages: vm.hugePages }),
-      });
-
-      await updateImpActivity(context.db, imp.id, new Date());
-
-      await (vm.bootId === undefined
-        ? removeNextBootCause(context.db, imp.id)
-        : writeColdBoot(context.db, imp.id, { bootId: vm.bootId, cause, at: new Date() }));
-
-      const running = await updateState(imp, {
-        reason: 'booted',
-        detail: {
-          durationMs: countStepsMs(vm.timings),
-          steps: vm.timings,
-          ...(reason !== null && { coldBootReason: reason }),
-          ...(fallback !== null && { fallback }),
-        },
-        ...(isWake && { countsWake: true }),
-        state: 'running',
-        vmId: vm.handle.vmId,
-        error: null,
-        sleptAt: null,
-        firecrackerVersion: vm.firecrackerVersion,
-      });
-
-      const reset =
-        running.isIdentityResetPending && vm.identityReset === 'ok'
-          ? await removeLockedIdentityReset(running)
-          : running;
-
-      if (reset.isIdentityResetPending) {
-        getImpdLogger('imps')
-          .with({ imp: imp.name })
-          .info('the identity reset did not finish ({identityReset}); the next boot tries again', {
-            identityReset: vm.identityReset ?? 'no report',
-          });
-      }
-
-      return reset.isDiskGrowPending ? await setGrowPending(reset, false) : reset;
+      return await writeColdBootRecord(imp, vm, { cause, reason, fallback: null });
     } catch (error) {
-      context.admission.release(imp.id);
+      await writeColdBootFailure(imp, error);
 
-      await writeFailure(imp, error);
+      throw error;
+    }
+  };
+
+  // the boot of a wake whose runtime gave up on its memory
+  const runFallbackBoot = async (imp: LockedImp): Promise<RunningVm> => {
+    const admitted = await runColdBootAdmission(imp);
+
+    try {
+      // The fresh guest writes the disk, so the memory goes before it launches, and a stop that
+      // ends it can never leave a memory that a later wake loads. A boot that admission refused
+      // never gets here, so its imp keeps the memory.
+      removeSnapshot(admitted.paths);
+
+      return await runAdmittedBoot(imp, admitted, Promise.resolve());
+    } catch (error) {
+      await writeColdBootFailure(imp, error);
+
+      throw error;
+    }
+  };
+
+  const writeFallbackBootRecord = async (
+    imp: LockedImp,
+    vm: RunningVm,
+    boot: Readonly<Omit<ColdBootRecord, 'cause'>>,
+  ): Promise<LockedImp> => {
+    try {
+      return await writeColdBootRecord(imp, vm, { ...boot, cause: 'wake_fallback' });
+    } catch (error) {
+      await writeColdBootFailure(imp, error);
 
       throw error;
     }
@@ -363,7 +442,8 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     isStopping: () => isStopping,
     updateState,
     writeIdentity,
-    startColdImpVm,
+    runFallbackBoot,
+    writeFallbackBootRecord,
     growGuestDisk,
   });
 

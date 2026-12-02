@@ -282,7 +282,7 @@ test('it sends a running imp to error, keeping its handle, when its stop leaves 
   });
 });
 
-test('it drops the used snapshot when the budget refuses the cold boot after a failed wake', async () => {
+test('it drops the used snapshot when the budget refuses the cold boot after a wake that resumed', async () => {
   updateEnv('IMP_RAM_BUDGET_MIB', '900');
   updateEnv('IMP_DEFAULT_MEMORY_MIB', '512');
   updateEnv('IMP_BOOT_RESERVE_PERCENT', '100');
@@ -299,14 +299,17 @@ test('it drops the used snapshot when the budget refuses the cold boot after a f
   await ctx.client.imps.hold({ name: 'b', seconds: 600 });
   await ctx.client.imps.hold({ name: 'c', seconds: 600 });
 
+  const paths = buildTestVmPaths(ctx.dataDir, first.id);
+  const meta = readSnapshotMeta(paths);
+
+  invariant(meta);
+  writeSnapshotMeta(paths, { ...meta, agentVersion: '0.0.1' });
+
   ctx.advance(30_000);
-  ctx.fake.queue('wake', 'fail');
 
   const waking = ctx.client.imps.wake({ name: 'a' });
 
   expect(waking).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
-
-  const paths = buildTestVmPaths(ctx.dataDir, first.id);
 
   const imp = await readImpByName(ctx.db, 'a');
   const broken = await readBrokenInvariants(ctx, false);
@@ -348,6 +351,62 @@ test('it keeps the snapshot when the budget refuses a cold boot before anything 
 
   expect(imp?.state).toBe('sleeping');
   expect(existsSync(paths.snapshotMeta)).toBeTrue();
+  expect(broken).toBeEmpty();
+});
+
+test('it restores the memory on a retry after the budget refuses the cold boot of a load that never resumed', async () => {
+  updateEnv('IMP_RAM_BUDGET_MIB', '900');
+  updateEnv('IMP_DEFAULT_MEMORY_MIB', '512');
+  updateEnv('IMP_BOOT_RESERVE_PERCENT', '100');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const first = await ctx.client.imps.create({ name: 'a' });
+
+  await ctx.client.imps.sleep({ name: 'a' });
+  await ctx.client.imps.create({ name: 'b' });
+  await ctx.client.imps.create({ name: 'c' });
+  await ctx.client.imps.hold({ name: 'b', seconds: 600 });
+  await ctx.client.imps.hold({ name: 'c', seconds: 600 });
+
+  ctx.advance(30_000);
+
+  const paths = buildTestVmPaths(ctx.dataDir, first.id);
+
+  ctx.fake.queue('load', 'fail');
+
+  const refused = ctx.client.imps.wake({ name: 'a' });
+
+  expect(refused).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+
+  await refused.catch(() => null);
+
+  const afterRefusal = await readImpByName(ctx.db, 'a');
+
+  const hasMemory = existsSync(paths.memFile);
+
+  const retried = await ctx.client.imps.wake({ name: 'a' });
+  const afterRetry = await readImpByName(ctx.db, 'a');
+  const status = await ctx.client.imps.get({ name: 'a' });
+  const broken = await readBrokenInvariants(ctx, true);
+
+  expect({ refused: afterRefusal?.state, hasMemory }).toStrictEqual({
+    refused: 'sleeping',
+    hasMemory: true,
+  });
+
+  expect({
+    state: retried.state,
+    stored: afterRetry?.state,
+    fallback: status.fallback,
+  }).toStrictEqual({
+    state: 'running',
+    stored: 'running',
+    fallback: undefined,
+  });
+
   expect(broken).toBeEmpty();
 });
 

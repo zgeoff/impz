@@ -165,7 +165,7 @@ export function makeSleepImpVm(
     removeSnapshotMeta(paths);
     dropTouchedBlocks(paths);
 
-    const hasOomKill = startOomWatch(context.host.cgroups, imp.id);
+    const probeOomKill = startOomWatch(context.host.cgroups, imp.id);
 
     try {
       const timings = await deps.withSleepSlot(() =>
@@ -228,7 +228,7 @@ export function makeSleepImpVm(
       }
 
       // A snapshot's page cache counts against the cgroup's memory limit.
-      const isOomKill = hasOomKill();
+      const isOomKill = probeOomKill();
       const message = getErrorMessage(error);
       const failure = isOomKill ? `${OOM_KILL_TRIGGER} (${message})` : message;
 
