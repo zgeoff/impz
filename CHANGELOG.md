@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.7.0](https://github.com/zgeoff/impz/compare/v8.6.0...v8.7.0) (2026-12-02)
+
+### Features
+
+- **cli:** explain an imp's last boot with impz explain
+  ([#1251](https://github.com/zgeoff/impz/issues/1251))
+  ([adafbc4](https://github.com/zgeoff/impz/commit/adafbc4732d98d6dd00db75b38dce13fa3916b04))
+
 ## [8.6.0](https://github.com/zgeoff/impz/compare/v8.5.0...v8.6.0) (2026-12-02)
 
 ### Features
