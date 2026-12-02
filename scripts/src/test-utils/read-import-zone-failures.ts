@@ -13,7 +13,7 @@ export async function readImportZoneFailures(
 ): Promise<string[]> {
   const oxlint = join(repoRoot, 'node_modules/.bin/oxlint');
 
-  const result = await $`${oxlint} -c .oxlintrc.json -f json packages`
+  const result = await $`${oxlint} -c .oxlintrc.json -f json packages scripts`
     .cwd(checkout)
     .nothrow()
     .quiet();

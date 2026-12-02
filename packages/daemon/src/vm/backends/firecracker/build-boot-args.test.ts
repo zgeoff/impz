@@ -3,7 +3,6 @@ import { readAgentFixture } from '@impz/shared/test-utils/read-agent-fixture';
 import * as z from 'zod';
 import { parsePrefix64 } from '../../../host-net/net/derive-guest-ip6';
 import { deriveSlotAddress, parseSubnet } from '../../../host-net/net/derive-slot-address';
-import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { buildBootArgs } from './build-boot-args';
 
 test('#buildBootArgs builds the kernel cmdline with the slot addressing', () => {
@@ -12,10 +11,8 @@ test('#buildBootArgs builds the kernel cmdline with the slot addressing', () => 
   expect(
     buildBootArgs({
       arch: 'x86_64',
-      firecrackerBin: 'firecracker',
       kernelPath: '/k',
       systemDrivePath: '/s',
-      paths: buildTestVmPaths('/var/lib/imp', 'id'),
       address,
       impId: 'id',
       hostname: 'dev',
@@ -23,9 +20,7 @@ test('#buildBootArgs builds the kernel cmdline with the slot addressing', () => 
       memoryMib: 1024,
       maxMemoryMib: 1024,
       dns: ['1.1.1.1', '8.8.8.8'],
-      cgroup: null,
       isIdentityReset: false,
-      jail: null,
     }),
   ).toBe(
     'console=ttyS0 quiet loglevel=5 reboot=k panic=1 pci=off i8042.noaux i8042.nomux i8042.nopnp i8042.dumbkbd root=/dev/vdb rootfstype=squashfs ro init=/imp-agent imp.id=id imp.hostname=dev imp.ip=10.66.0.14/30 imp.gw=10.66.0.13 imp.dns=1.1.1.1,8.8.8.8',
@@ -37,10 +32,8 @@ test('#buildBootArgs quiets the kernel console but keeps warnings on ttyS0', () 
 
   const tokens = buildBootArgs({
     arch: 'x86_64',
-    firecrackerBin: 'firecracker',
     kernelPath: '/k',
     systemDrivePath: '/s',
-    paths: buildTestVmPaths('/var/lib/imp', 'id'),
     address,
     impId: 'id',
     hostname: 'dev',
@@ -48,9 +41,7 @@ test('#buildBootArgs quiets the kernel console but keeps warnings on ttyS0', () 
     memoryMib: 1024,
     maxMemoryMib: 1024,
     dns: ['1.1.1.1'],
-    cgroup: null,
     isIdentityReset: false,
-    jail: null,
   }).split(' ');
 
   expect(tokens).toContain('quiet');
@@ -64,10 +55,8 @@ test('#buildBootArgs asks for no identity reset on a later boot', () => {
   expect(
     buildBootArgs({
       arch: 'x86_64',
-      firecrackerBin: 'firecracker',
       kernelPath: '/k',
       systemDrivePath: '/s',
-      paths: buildTestVmPaths('/var/lib/imp', 'id'),
       address,
       impId: 'id',
       hostname: 'dev',
@@ -75,9 +64,7 @@ test('#buildBootArgs asks for no identity reset on a later boot', () => {
       memoryMib: 1024,
       maxMemoryMib: 1024,
       dns: ['1.1.1.1'],
-      cgroup: null,
       isIdentityReset: false,
-      jail: null,
     }),
   ).not.toInclude('imp.reset_identity');
 });
@@ -88,10 +75,8 @@ test('#buildBootArgs asks for an identity reset on the first boot of a template 
   expect(
     buildBootArgs({
       arch: 'x86_64',
-      firecrackerBin: 'firecracker',
       kernelPath: '/k',
       systemDrivePath: '/s',
-      paths: buildTestVmPaths('/var/lib/imp', 'id'),
       address,
       impId: 'id',
       hostname: 'dev',
@@ -99,9 +84,7 @@ test('#buildBootArgs asks for an identity reset on the first boot of a template 
       memoryMib: 1024,
       maxMemoryMib: 1024,
       dns: ['1.1.1.1'],
-      cgroup: null,
       isIdentityReset: true,
-      jail: null,
     }),
   ).toEndWith(' imp.dns=1.1.1.1 imp.reset_identity=1');
 });
@@ -114,10 +97,8 @@ test('#buildBootArgs builds the cmdline the agent reads whole (agent/internal/co
   expect(
     buildBootArgs({
       arch: 'x86_64',
-      firecrackerBin: 'firecracker',
       kernelPath: '/k',
       systemDrivePath: '/s',
-      paths: buildTestVmPaths('/var/lib/imp', 'imp_01hx'),
       address,
       impId: 'imp_01hx',
       hostname: 'web',
@@ -125,9 +106,7 @@ test('#buildBootArgs builds the cmdline the agent reads whole (agent/internal/co
       memoryMib: 1024,
       maxMemoryMib: 4096,
       dns: ['10.66.0.13', '1.1.1.1'],
-      cgroup: null,
       isIdentityReset: true,
-      jail: null,
     }),
   ).toBe(
     z.object({ boot_args: z.string() }).parse(readAgentFixture('host/cmdline.json')).boot_args,
@@ -142,10 +121,8 @@ test('#buildBootArgs names the /128 and the gateway fe80::1 with IPv6', () => {
   expect(
     buildBootArgs({
       arch: 'x86_64',
-      firecrackerBin: 'firecracker',
       kernelPath: '/k',
       systemDrivePath: '/s',
-      paths: buildTestVmPaths('/var/lib/imp', 'id'),
       address,
       impId: 'id',
       hostname: 'dev',
@@ -153,9 +130,7 @@ test('#buildBootArgs names the /128 and the gateway fe80::1 with IPv6', () => {
       memoryMib: 1024,
       maxMemoryMib: 1024,
       dns: ['1.1.1.1'],
-      cgroup: null,
       isIdentityReset: false,
-      jail: null,
     }),
   ).toEndWith(
     ' imp.ip=10.66.0.14/30 imp.gw=10.66.0.13 imp.ip6=fd12:3456:789a::a42:e/128 imp.gw6=fe80::1 imp.dns=1.1.1.1',
@@ -168,10 +143,8 @@ test('#buildBootArgs onlines hot-plugged memory movable for an elastic imp', () 
   expect(
     buildBootArgs({
       arch: 'x86_64',
-      firecrackerBin: 'firecracker',
       kernelPath: '/k',
       systemDrivePath: '/s',
-      paths: buildTestVmPaths('/var/lib/imp', 'id'),
       address,
       impId: 'id',
       hostname: 'dev',
@@ -179,9 +152,7 @@ test('#buildBootArgs onlines hot-plugged memory movable for an elastic imp', () 
       memoryMib: 256,
       maxMemoryMib: 1024,
       dns: ['1.1.1.1'],
-      cgroup: null,
       isIdentityReset: false,
-      jail: null,
     }),
   ).toEndWith(' imp.dns=1.1.1.1 memhp_default_state=online_movable');
 });
@@ -192,10 +163,8 @@ test('#buildBootArgs leaves hot-plugged memory alone for an imp that does not gr
   expect(
     buildBootArgs({
       arch: 'x86_64',
-      firecrackerBin: 'firecracker',
       kernelPath: '/k',
       systemDrivePath: '/s',
-      paths: buildTestVmPaths('/var/lib/imp', 'id'),
       address,
       impId: 'id',
       hostname: 'dev',
@@ -203,9 +172,7 @@ test('#buildBootArgs leaves hot-plugged memory alone for an imp that does not gr
       memoryMib: 256,
       maxMemoryMib: 256,
       dns: ['1.1.1.1'],
-      cgroup: null,
       isIdentityReset: false,
-      jail: null,
     }),
   ).not.toInclude('memhp_default_state');
 });
@@ -216,10 +183,8 @@ test('#buildBootArgs leaves out pci=off and the i8042 options for an arm64 guest
   expect(
     buildBootArgs({
       arch: 'arm64',
-      firecrackerBin: 'firecracker',
       kernelPath: '/k',
       systemDrivePath: '/s',
-      paths: buildTestVmPaths('/var/lib/imp', 'id'),
       address,
       impId: 'id',
       hostname: 'dev',
@@ -227,9 +192,7 @@ test('#buildBootArgs leaves out pci=off and the i8042 options for an arm64 guest
       memoryMib: 1024,
       maxMemoryMib: 1024,
       dns: ['1.1.1.1', '8.8.8.8'],
-      cgroup: null,
       isIdentityReset: false,
-      jail: null,
     }),
   ).toBe(
     'console=ttyS0 quiet loglevel=5 reboot=k panic=1 root=/dev/vdb rootfstype=squashfs ro init=/imp-agent imp.id=id imp.hostname=dev imp.ip=10.66.0.14/30 imp.gw=10.66.0.13 imp.dns=1.1.1.1,8.8.8.8',

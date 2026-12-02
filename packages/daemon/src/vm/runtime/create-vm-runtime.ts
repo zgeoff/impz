@@ -1,30 +1,30 @@
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
-import { match } from 'ts-pattern';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { CpuCgroups, ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { JailUser } from '../backends/firecracker/create-jails';
 import { createVsockDial } from '../backends/firecracker/create-vsock-dial';
-import type { InstanceState } from '../backends/firecracker/firecracker-client';
 import { readGroupRecord } from '../backends/firecracker/group-record';
-import type { GroupRecord } from '../backends/firecracker/group-record';
+import { createMarks } from '../backends/firecracker/setup-vm';
 import { isImpVm } from '../backends/firecracker/start-firecracker';
 import type { StartedVm, VmRunner } from '../backends/firecracker/vm-runner';
 import type { VmBackend } from '../backends/vm-backend';
+import { buildFirecrackerHandle, buildVmId } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
+import { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import type { ImpPaths } from '../storage/build-imp-paths';
 import { readImpIds, readSocketImpId } from '../storage/read-imp-ids';
 import { buildImpVmPaths } from '../storage/vm-paths';
 import type { ImpVmPaths } from '../storage/vm-paths';
+import { createGroupFinder } from './create-group-finder';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
+import { pickPhase } from './pick-phase';
+import { STATE_WAIT_MS, readStateWithin } from './read-state-within';
 import type { AdoptedVm, RunningVm, VmPhase, VmPlacement, VmRuntime } from './vm-runtime';
-
-// Firecracker answers nothing on GET / while it loads a large snapshot.
-const STATE_WAIT_MS = 10_000;
-const STATE_RETRY_MS = 250;
+import { createVmSteps } from './vm-steps';
 
 interface ImpRow {
   readonly name: string;
@@ -49,13 +49,9 @@ export interface VmRuntimeDeps {
   // the pid that an older impd kept in the row of each running imp, by imp ID, for the adoption to
   // match against the VM it finds: only this runtime reads it
   readonly readLegacyPids: () => Promise<ReadonlyMap<string, number>>;
-}
 
-interface Group {
-  readonly record: GroupRecord;
-  readonly paths: ImpVmPaths;
-  readonly pid: number | null;
-  readonly startTicks: number | null;
+  // how long a VM that does not answer counts as loading, before its phase is unresponsive
+  readonly stateWaitMs?: number;
 }
 
 export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
@@ -71,36 +67,18 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     return paths;
   };
 
-  const findGroup = (handle: VmHandle): Group | null => {
-    const record = deps.groups.read(handle.vmId);
+  const finder = createGroupFinder({ runner, groups: deps.groups, findVmPaths });
+  const findGroup = finder.findGroup;
+  const requireGroup = finder.requireGroup;
+  const stateWaitMs = deps.stateWaitMs ?? STATE_WAIT_MS;
 
-    return record === null
-      ? null
-      : {
-          record,
-          paths: findVmPaths(record.impId),
-          pid: record.vmm?.pid ?? null,
-          startTicks: record.vmm?.startTicks ?? null,
-        };
-  };
-
-  // A pid can come round again: the VM is the live process with the pid, the imp's owner and the
-  // start time that the record kept.
-  const probeGroupVm = (group: Group): boolean =>
-    group.pid !== null &&
-    runner.probeVmAlive(group.pid, group.paths) &&
-    runner.readVmStartTicks(group.pid) === group.startTicks &&
-    isImpVm(runner.readVmOwner(group.pid), group.record.impId, group.record.jailUid);
-
-  const requireGroup = (handle: VmHandle): Group => {
-    const group = findGroup(handle);
-
-    if (group === null) {
-      throw new Error(`no VM ${handle.vmId} is known`);
-    }
-
-    return group;
-  };
+  const steps = createVmSteps({
+    runner,
+    groups: deps.groups,
+    findVmPaths,
+    prepareLaunchPaths,
+    stateWaitMs,
+  });
 
   const findJail = (placement: VmPlacement): JailUser | null =>
     deps.isJailed && placement.jailUid !== null
@@ -131,33 +109,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
     return prepared;
   };
-
-  const readStateWithin = async (paths: ImpVmPaths): Promise<InstanceState | null> => {
-    const deadline = Date.now() + STATE_WAIT_MS;
-
-    for (;;) {
-      const state = await runner.readVmState(paths);
-
-      if (state !== null || Date.now() >= deadline) {
-        return state;
-      }
-
-      await Bun.sleep(STATE_RETRY_MS);
-    }
-  };
-
-  // The processes of the imp's own socket that its record does not name. A stop of one leaves the
-  // mounts of the VM that the record names.
-  const listStrays = (group: Group): number[] =>
-    runner
-      .listVms()
-      .filter(
-        (vm) =>
-          vm.apiSocket === group.paths.apiSocket &&
-          vm.pid !== group.pid &&
-          isImpVm(vm.owner, group.record.impId, group.record.jailUid),
-      )
-      .map((vm) => vm.pid);
 
   const stopStray = async (label: string, pid: number, paths: ImpVmPaths): Promise<boolean> => {
     try {
@@ -246,7 +197,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
     runner.watchUffdHandler(primary, paths);
 
-    const state = await readStateWithin(paths);
+    const state = await readStateWithin(runner, paths, stateWaitMs);
 
     const adopted: AdoptedVm = {
       handle,
@@ -292,6 +243,68 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     }
   };
 
+  // A pause that landed, or a snapshot that failed, leaves the VM paused: it resumes with its limit
+  // back, or dies when it cannot.
+  const recoverFromFailedSleep = async (handle: VmHandle, cgroup: ImpCgroup | null) => {
+    try {
+      await steps.resume(handle);
+
+      cgroup?.applyLimit();
+    } catch {
+      await steps.stop(handle, { isGraceful: false }).catch(() => {});
+    }
+  };
+
+  const failBoot = async (handle: VmHandle, error: unknown): Promise<Error> => {
+    const group = requireGroup(handle);
+    const failure = runner.describeFailure(group.paths, error, 'boot');
+
+    // the disk stays open until the process is gone: a retry must not put a second VM on it, so a
+    // stop that fails, a survivor included, fails the boot with its own error and keeps the record
+    await steps.stop(handle, { isGraceful: false });
+
+    deps.groups.remove(group.paths);
+
+    return new Error(`boot failed: ${failure.reason}\n${failure.logTail}`, { cause: error });
+  };
+
+  const failWake = async (
+    handle: VmHandle,
+    error: unknown,
+    cgroup: ImpCgroup | null,
+  ): Promise<unknown> => {
+    const group = requireGroup(handle);
+    const failure = runner.describeFailure(group.paths, error, 'wake');
+    const failures: unknown[] = [];
+
+    // the record stays until nothing of the group is left, since it names what a later stop tries
+    await steps.stop(handle, { isGraceful: false }).catch((stopError: unknown) => {
+      failures.push(stopError);
+    });
+
+    cgroup?.applyLimit();
+
+    // a VM that will not die may hold the disk, so the wake does not fail into a cold boot, and
+    // the error carries the group's ID whichever process survived
+    const survivor = failures.find((caught) => caught instanceof VmSurvivedError);
+
+    if (survivor !== undefined) {
+      return new VmSurvivedError(
+        survivor.pid,
+        `wake failed: ${failure.reason}; ${survivor.message}`,
+        handle.vmId,
+      );
+    }
+
+    if (failures.length > 0) {
+      return failures[0];
+    }
+
+    deps.groups.remove(group.paths);
+
+    return new Error(`wake failed: ${failure.reason}\n${failure.logTail}`, { cause: error });
+  };
+
   return {
     traits: {
       vmm: 'firecracker',
@@ -304,35 +317,119 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       const { slot, cpu, memoryMib, jailUid, ...rest } = plan;
       const placement = { impId: plan.impId, slot, cpu, memoryMib, jailUid };
       const cgroup = setupCgroup(placement);
+      const timer = createMarks();
+      const handle = buildFirecrackerHandle(buildVmId());
 
-      const started = await runner.startVm({
-        ...rest,
-        memoryMib,
+      const launched = await steps.launch({
+        vmId: handle.vmId,
+        impId: plan.impId,
         firecrackerBin: deps.firecrackerBin,
-        paths: prepareLaunchPaths(plan.impId),
-        address: deps.findAddress(slot),
         cgroup,
         jail: findJail(placement),
+        readOnlyFiles: [plan.kernelPath, plan.systemDrivePath],
+        hasPageHandler: false,
+        purpose: 'boot',
       });
 
-      return toRunningVm(started);
+      timer.addMarks(launched);
+
+      try {
+        await steps.configureBoot(handle, {
+          ...rest,
+          memoryMib,
+          address: deps.findAddress(slot),
+        });
+
+        timer.setMark('configure');
+
+        await steps.resume(handle);
+
+        timer.setMark('instanceStart');
+
+        const guest = await steps.waitForGuest(handle, { kind: 'boot' });
+
+        timer.addMarks(guest.timings);
+
+        return {
+          handle,
+          hugePages: plan.hugePages ?? 'None',
+          firecrackerVersion: guest.firecrackerVersion,
+          agentVersion: guest.agentVersion,
+          timings: timer.marks,
+          guestSteps: guest.guestSteps,
+          identityReset: guest.identityReset,
+          bootId: guest.bootId,
+        };
+      } catch (error) {
+        throw await failBoot(handle, error);
+      }
     },
     setupCgroup: (placement) => {
       preparedCgroups.set(placement.impId, setupCgroup(placement));
     },
     wakeVm: async (plan) => {
       const cgroup = takeCgroup(plan);
+      const timer = createMarks();
+      const handle = buildFirecrackerHandle(buildVmId());
+      const isUffd = plan.hugePages === '2M';
 
-      const started = await runner.wakeVm({
-        firecrackerBin: deps.firecrackerBin,
-        paths: prepareLaunchPaths(plan.impId),
-        cgroup,
-        jail: findJail(plan),
-        readOnlyFiles: plan.readOnlyFiles,
-        ...(plan.hugePages !== undefined && { hugePages: plan.hugePages }),
-      });
+      cgroup?.liftLimit();
 
-      return { kind: 'restored', vm: toRunningVm(started) };
+      try {
+        const launched = await steps.launch({
+          vmId: handle.vmId,
+          impId: plan.impId,
+          firecrackerBin: deps.firecrackerBin,
+          cgroup,
+          jail: findJail(plan),
+          readOnlyFiles: plan.readOnlyFiles,
+          hasPageHandler: isUffd,
+          purpose: 'wake',
+        });
+
+        timer.addMarks(launched);
+      } catch (error) {
+        // a launch that spawned and then failed, such as a page handler that did not start, left
+        // processes that the failure cleans up, whether or not Firecracker still runs; one that
+        // never spawned left nothing
+        const group = findGroup(handle);
+
+        if (group !== null && group.pid !== null) {
+          throw await failWake(handle, error, cgroup);
+        }
+
+        cgroup?.applyLimit();
+        throw error;
+      }
+
+      try {
+        const load = plan.hugePages === undefined ? {} : { hugePages: plan.hugePages };
+
+        await steps.loadMemory(handle, load);
+        await steps.resume(handle);
+
+        cgroup?.applyLimit();
+        timer.setMark('load');
+
+        const guest = await steps.waitForGuest(handle, { kind: 'wake', hasPageHandler: isUffd });
+
+        timer.addMarks(guest.timings);
+
+        return {
+          kind: 'restored',
+          vm: {
+            handle,
+            hugePages: plan.hugePages ?? 'None',
+            firecrackerVersion: guest.firecrackerVersion,
+            agentVersion: guest.agentVersion,
+            timings: timer.marks,
+            bootId: guest.bootId,
+            ...(guest.pageHandler !== undefined && { pageHandler: guest.pageHandler }),
+          },
+        };
+      } catch (error) {
+        throw await failWake(handle, error, cgroup);
+      }
     },
     readHostIdentity: deps.backend.readHostIdentity,
     findIncompatibility: deps.backend.findIncompatibility,
@@ -344,7 +441,46 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
         throw new Error(`VM ${handle.vmId} has no firecracker process`);
       }
 
-      const timings = await runner.sleepVm(group.pid, group.paths, cgroup, plan.target);
+      // a VM that cannot be read is refused before anything changes
+      await steps.checkMemory(handle);
+
+      const timer = createMarks();
+
+      cgroup?.liftLimit();
+
+      // a pause that times out may still land: resume or kill either way
+      try {
+        const base = await steps.copyMemoryBase(handle, plan.target);
+
+        if (Object.keys(base.timings).length > 0) {
+          timer.addMarks(base.timings);
+        }
+
+        await steps.pause(handle);
+
+        timer.setMark('pause');
+
+        await steps.writeMemory(handle, plan.target, base.snapshotType);
+
+        timer.setMark('snapshot');
+      } catch (error) {
+        await recoverFromFailedSleep(handle, cgroup);
+
+        throw error;
+      }
+
+      await steps.stop(handle, { isGraceful: false });
+
+      timer.setMark('kill');
+
+      // the VM is gone, so its record goes whether or not the snapshot lands in place
+      try {
+        const committed = await steps.commitMemory(handle, plan.target);
+
+        timer.addMarks(committed);
+      } finally {
+        deps.groups.remove(group.paths);
+      }
 
       // a wake builds the jail again, and a failed removal must not fail a sleep that landed
       await runner.removeJail(group.paths).catch((error: unknown) => {
@@ -354,7 +490,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
         });
       });
 
-      return timings;
+      return timer.marks;
     },
     removeJail: (impId) => runner.removeJail(findVmPaths(impId)),
     stopVm: async (handle, options) => {
@@ -364,30 +500,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
         return;
       }
 
-      const failures: unknown[] = [];
-
-      const collectFailure = (error: unknown): void => {
-        failures.push(error);
-      };
-
-      // every process gets its stop, so one survivor leaves no other process of the group running
-      for (const stray of listStrays(group)) {
-        await runner.stopVm(stray, group.paths, options.isGraceful, true).catch(collectFailure);
-      }
-
-      // a recycled pid that a jail forged is alive, but it is not this imp's VM, and its stop
-      // would kill another jail's process
-      await (
-        group.pid !== null && probeGroupVm(group)
-          ? runner.stopVm(group.pid, group.paths, options.isGraceful)
-          : runner.releaseVm(group.paths)
-      ).catch(collectFailure);
-
-      // the jail and the record stay while a process survives, so the next stop finds the group
-      if (failures.length > 0) {
-        throw failures[0];
-      }
-
+      await steps.stop(handle, options);
       await runner.removeJail(group.paths);
 
       // the record goes last, so a stop whose teardown failed finds its group again
@@ -433,7 +546,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     probeVm: (handle) => {
       const group = findGroup(handle);
 
-      return Promise.resolve(group !== null && probeGroupVm(group));
+      return Promise.resolve(group !== null && finder.probeGroupVm(group));
     },
     probeAgent: (handle, deadlineMs) => {
       const group = findGroup(handle);
@@ -483,15 +596,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 // the process that the record names, then the one the pid file names, then the oldest
 function pickPrimary(pids: readonly number[], named: readonly (number | null | undefined)[]) {
   return named.find((pid) => pid !== null && pid !== undefined && pids.includes(pid)) ?? pids[0];
-}
-
-function pickPhase(state: InstanceState | null): VmPhase {
-  return match(state)
-    .with(null, () => 'unresponsive' as const)
-    .with('Not started', () => 'launched' as const)
-    .with('Running', () => 'running' as const)
-    .with('Paused', () => 'paused' as const)
-    .exhaustive();
 }
 
 function toRunningVm(started: StartedVm): RunningVm {

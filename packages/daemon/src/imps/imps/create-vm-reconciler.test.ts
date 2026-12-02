@@ -44,18 +44,19 @@ test('it leaves the imp stopped when impd died after a sleep renamed its files, 
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.wake({ name: 'dev' });
 
-  const sleeping = ctx.fake.hold('sleep');
+  const committing = ctx.fake.hold('commit');
 
   void ctx.client.imps.sleep({ name: 'dev' });
 
-  await sleeping.reached;
+  await committing.reached;
 
   await ctx.restartImpd();
 
-  sleeping.release();
+  committing.release();
 
   await waitFor(() => {
     expect(ctx.fake.alive.size).toBe(0);
+    expect(existsSync(`${paths.memFile}.new`)).toBeFalse();
   });
 
   await ctx.imps.reconcileImps();

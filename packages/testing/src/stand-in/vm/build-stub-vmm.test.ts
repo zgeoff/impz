@@ -50,6 +50,32 @@ test('#STUB_AGENT_VERSION is the agent version a boot reports by default', async
   expect(vm.agentVersion).toBe(STUB_AGENT_VERSION);
 });
 
+test('#bootPlans keeps the plan that a boot was given, with its paths, binary, cgroup and jail', async () => {
+  const ctx = await setupTest();
+
+  const plan = {
+    arch: 'x86_64',
+    firecrackerBin: '/usr/bin/firecracker',
+    kernelPath: '/images/vmlinux',
+    systemDrivePath: '/images/system.ext4',
+    paths: ctx.paths,
+    address: deriveSlotAddress(1, { subnet: parseSubnet('10.100.0.0/16'), portBase: 20_000 }),
+    impId: 'imp-1',
+    hostname: 'alpha',
+    vcpus: 1,
+    memoryMib: 512,
+    maxMemoryMib: 512,
+    dns: ['1.1.1.1'],
+    cgroup: null,
+    isIdentityReset: false,
+    jail: { uid: 900_000, gid: 900_000 },
+  } as const;
+
+  await ctx.runner.startVm(plan);
+
+  expect(ctx.fake.bootPlans).toStrictEqual([plan]);
+});
+
 test('#StubVmError names itself so a test can tell it from a real bug', () => {
   expect(new StubVmError('boom')).toMatchObject({ name: 'StubVmError', message: 'boom' });
 });
@@ -160,6 +186,37 @@ test('#buildStubVmm rejects a failed boot and leaves no VM', async () => {
   expect(ctx.fake.alive).toBeEmpty();
   expect(ctx.runner.listVms()).toStrictEqual([]);
   expect(ctx.runner.readPid(ctx.paths)).toBeNull();
+});
+
+test('#buildStubVmm records the plan of a boot that fails', async () => {
+  const ctx = await setupTest();
+
+  ctx.fake.queue('boot', 'fail');
+
+  const booting = ctx.runner.startVm({
+    arch: 'x86_64',
+    firecrackerBin: '/usr/bin/firecracker',
+    kernelPath: '/images/vmlinux',
+    systemDrivePath: '/images/system.ext4',
+    paths: ctx.paths,
+    address: deriveSlotAddress(1, { subnet: parseSubnet('10.100.0.0/16'), portBase: 20_000 }),
+    impId: 'imp-1',
+    hostname: 'alpha',
+    vcpus: 1,
+    memoryMib: 512,
+    maxMemoryMib: 512,
+    dns: ['1.1.1.1'],
+    cgroup: null,
+    isIdentityReset: false,
+    jail: null,
+  });
+
+  await expect(booting).toReject();
+
+  expect({ boots: ctx.fake.boots.length, plans: ctx.fake.bootPlans.length }).toStrictEqual({
+    boots: 1,
+    plans: 1,
+  });
 });
 
 test('#buildStubVmm rejects a failed boot with a fake error', async () => {
@@ -582,7 +639,7 @@ test('#buildStubVmm wakes an unjailed VM whatever drive the snapshot names', asy
 test('#buildStubVmm pauses the VM while its snapshot is taken', async () => {
   const ctx = await setupTest();
 
-  const pid = ctx.fake.spawnOrphan({ paths: ctx.paths });
+  const pid = ctx.fake.spawnOrphan({ paths: ctx.paths, vmId: 'v_sleeper' });
   const seen: { state: string | undefined; isAlive: boolean }[] = [];
 
   ctx.fake.setPace(() => {
@@ -621,7 +678,7 @@ test('#buildStubVmm writes the snapshot by rename and frees the VM on a sleep', 
 test('#buildStubVmm writes the snapshot into the target a sleep names', async () => {
   const ctx = await setupTest();
 
-  const pid = ctx.fake.spawnOrphan({ paths: ctx.paths });
+  const pid = ctx.fake.spawnOrphan({ paths: ctx.paths, vmId: 'v_sleeper' });
   const target = buildSnapshotPaths(join(ctx.directoryPath, 'watchdog'));
 
   await ctx.runner.sleepVm(pid, ctx.paths, null, target);
@@ -633,7 +690,7 @@ test('#buildStubVmm writes the snapshot into the target a sleep names', async ()
 test('#buildStubVmm resumes the VM and writes no snapshot when a sleep fails', async () => {
   const ctx = await setupTest();
 
-  const pid = ctx.fake.spawnOrphan({ paths: ctx.paths });
+  const pid = ctx.fake.spawnOrphan({ paths: ctx.paths, vmId: 'v_sleeper' });
 
   ctx.fake.queue('sleep', 'fail');
 
@@ -647,7 +704,7 @@ test('#buildStubVmm resumes the VM and writes no snapshot when a sleep fails', a
 test('#buildStubVmm rejects a failed sleep with a fake error', async () => {
   const ctx = await setupTest();
 
-  const pid = ctx.fake.spawnOrphan({ paths: ctx.paths });
+  const pid = ctx.fake.spawnOrphan({ paths: ctx.paths, vmId: 'v_sleeper' });
 
   ctx.fake.queue('sleep', 'fail');
 
@@ -660,7 +717,7 @@ test('#buildStubVmm rejects a failed sleep with a fake error', async () => {
 test('#buildStubVmm kills the VM and writes no snapshot when a sleep dies', async () => {
   const ctx = await setupTest();
 
-  const pid = ctx.fake.spawnOrphan({ paths: ctx.paths });
+  const pid = ctx.fake.spawnOrphan({ paths: ctx.paths, vmId: 'v_sleeper' });
 
   ctx.fake.queue('sleep', 'die');
 

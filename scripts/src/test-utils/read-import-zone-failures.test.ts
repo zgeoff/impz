@@ -26,6 +26,8 @@ function setupTest() {
     'export const vmRunner = 1;\n',
   );
 
+  writeSource('packages/daemon/src/vm/runtime/vm-steps.ts', 'export const vmSteps = 1;\n');
+
   return { writeSource, readFailures: () => readImportZoneFailures(checkout, repoRoot) };
 }
 
@@ -174,4 +176,62 @@ test('it lets the stub VMM of @impz/testing import the vm paths', async () => {
   const failures = await ctx.readFailures();
 
   expect(failures).not.toContainEqual(expect.stringContaining('daemon-vm-paths-sealed'));
+});
+
+test('it fails an import of the vm steps from imps, and names the lifecycle operations', async () => {
+  const ctx = setupTest();
+
+  ctx.writeSource(
+    'packages/daemon/src/imps/imps/probeSteps.ts',
+    "import { vmSteps } from '../../vm/runtime/vm-steps';\n\nexport const probeSteps = vmSteps;\n",
+  );
+
+  const failures = await ctx.readFailures();
+
+  expect(failures).toStrictEqual([
+    expect.stringMatching(
+      /^packages\/daemon\/src\/imps\/imps\/probeSteps\.ts: daemon-vm-steps-sealed: .*bootVm, wakeVm, sleepVm and stopVm/v,
+    ),
+  ]);
+});
+
+test.each([
+  {
+    file: 'packages/daemon/src/imps/imps/probeSteps.ts',
+    source:
+      "import type { VmSteps } from '../../vm/runtime/vm-steps';\n\nexport type ProbeSteps = VmSteps;\n",
+  },
+  {
+    file: 'packages/daemon/src/imps/imps/probeSteps.test.ts',
+    source:
+      "import { vmSteps } from '../../vm/runtime/vm-steps';\n\nexport const probeSteps = vmSteps;\n",
+  },
+  {
+    file: 'scripts/verify/probeSteps.ts',
+    source:
+      "import { vmSteps } from '../../packages/daemon/src/vm/runtime/vm-steps';\n\nexport const probeSteps = vmSteps;\n",
+  },
+])('it fails an import of the vm steps from $file', async (row) => {
+  const ctx = setupTest();
+
+  ctx.writeSource(row.file, row.source);
+
+  const failures = await ctx.readFailures();
+
+  expect(failures).toStrictEqual([
+    expect.stringContaining(`${row.file}: daemon-vm-steps-sealed: `),
+  ]);
+});
+
+test('it lets vm/runtime import the vm steps', async () => {
+  const ctx = setupTest();
+
+  ctx.writeSource(
+    'packages/daemon/src/vm/runtime/probeSteps.ts',
+    "import { vmSteps } from './vm-steps';\n\nexport const probeSteps = vmSteps;\n",
+  );
+
+  const failures = await ctx.readFailures();
+
+  expect(failures).toStrictEqual([]);
 });

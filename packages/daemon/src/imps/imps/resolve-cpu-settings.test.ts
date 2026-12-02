@@ -86,8 +86,11 @@ test('it applies new settings to a sleeping imp at its wake', async () => {
     `memory ${created.id} 2048`,
     `setup ${created.id} 0.5/100`,
     `setup ${created.id} 0.5/100`,
+    `lift ${created.id}`,
     `setup ${created.id} null/300`,
     `memory ${created.id} 2048`,
+    `lift ${created.id}`,
+    `limit ${created.id}`,
   ]);
 });
 

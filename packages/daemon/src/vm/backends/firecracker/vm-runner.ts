@@ -5,15 +5,15 @@ import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fie
 import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
 import { sendGrow, sendPing, sendResumed } from '../../agent-client/send-agent-request';
 import { waitForAgent } from '../../agent-client/wait-for-agent';
-import { buildVmId } from '../../imps-contract/vm-handle';
 import type { VmHandle } from '../../imps-contract/vm-handle';
 import { VmSurvivedError } from '../../imps-contract/vm-survived-error';
 import type { SnapshotPaths } from '../../storage/build-imp-paths';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import { adoptGroup } from './adopt-group';
 import { buildBootArgs } from './build-boot-args';
-import type { VmPlan } from './build-boot-args';
 import { buildGroupNamedFailure } from './build-group-named-failure';
+import { commitVmMemory } from './commit-vm-memory';
+import { copyMemoryBase } from './copy-memory-base';
 import type { ImpCgroup } from './cpu-cgroups';
 import { createGroupIndex } from './create-group-index';
 import type { GroupIndex } from './create-group-index';
@@ -34,8 +34,10 @@ import type {
   LoadOptions,
 } from './firecracker-client';
 import { readGroupRecord } from './group-record';
+import type { GroupRecord } from './group-record';
+import { pickResumeAction } from './pick-resume-action';
+import { requireReadableMemory } from './require-readable-memory';
 import { BLOCK_MIB, SLOT_MIB, getRegionMib } from './resolve-max-memory-mib';
-import { runVmSleep } from './run-vm-sleep';
 import { VM_DEVICES, createMarks, setupVm } from './setup-vm';
 import type { FoundVm, VmOwner } from './start-firecracker';
 import {
@@ -46,18 +48,28 @@ import {
   readPidFile,
   readVmOwner,
   startFirecracker,
-  waitForExit,
 } from './start-firecracker';
 import {
   explainUffdFailure,
   readHandlerState,
-  readUffdStats,
   removeUffdFiles,
   requireHandlerBin,
   startUffdHandler,
   stopUffdHandler,
 } from './start-uffd-handler';
 import type { UffdStats } from './start-uffd-handler';
+import type {
+  BootConfig,
+  GuestExpectation,
+  GuestReady,
+  LaunchPlan,
+  LoadPlan,
+  MemoryBase,
+  ProcessGroup,
+  StepTimings,
+} from './types';
+import { waitForGuest } from './wait-for-guest';
+import { writeVmMemory } from './write-vm-memory';
 
 const UFFD_WATCH_INTERVAL_MS = 100;
 
@@ -91,19 +103,6 @@ export interface StartedVm {
   readonly pageHandler?: UffdStats | undefined;
 }
 
-interface WakePlan {
-  readonly firecrackerBin: string;
-  readonly paths: ImpVmPaths;
-  readonly cgroup: ImpCgroup | null;
-  readonly jail: JailUser | null;
-  readonly readOnlyFiles: readonly string[];
-
-  // 2M restores through a page handler, None restores a 2 MiB snapshot on the
-  // host's pages, and a plan without it restores on the page size the snapshot
-  // recorded
-  readonly hugePages?: HugePages;
-}
-
 interface FinishedWake {
   readonly agentVersion: string;
   readonly firecrackerVersion: string;
@@ -111,14 +110,49 @@ interface FinishedWake {
 }
 
 export interface VmRunner {
-  readonly startVm: (plan: VmPlan) => Promise<StartedVm>;
-  readonly sleepVm: (
-    pid: number,
+  // The steps of a VM's lifecycle. Each takes the group that launch returned and the VM's paths.
+  readonly launch: (
+    plan: LaunchPlan,
+  ) => Promise<{ readonly group: ProcessGroup; readonly timings: StepTimings }>;
+  readonly configureBoot: (
+    group: ProcessGroup,
     paths: ImpVmPaths,
-    cgroup: ImpCgroup | null,
+    config: BootConfig,
+  ) => Promise<void>;
+  readonly loadMemory: (group: ProcessGroup, paths: ImpVmPaths, plan: LoadPlan) => Promise<void>;
+
+  // seals the jail, then starts a launched VM or resumes a loaded or paused one; does nothing for
+  // one that runs
+  readonly resume: (group: ProcessGroup, paths: ImpVmPaths) => Promise<void>;
+  readonly waitForGuest: (
+    group: ProcessGroup,
+    paths: ImpVmPaths,
+    expect: GuestExpectation,
+  ) => Promise<GuestReady>;
+
+  // refuses a VM whose page handler is gone, and changes nothing
+  readonly checkMemory: (paths: ImpVmPaths) => void;
+
+  // makes the files of the snapshot and copies its base into them, while the guest runs
+  readonly copyMemoryBase: (paths: ImpVmPaths, target: SnapshotPaths) => Promise<MemoryBase>;
+  readonly pause: (group: ProcessGroup, paths: ImpVmPaths) => Promise<void>;
+
+  // snapshots a paused VM into the files that copyMemoryBase made
+  readonly writeMemory: (
+    paths: ImpVmPaths,
     target: SnapshotPaths,
-  ) => Promise<Readonly<Record<string, number>>>;
-  readonly wakeVm: (plan: WakePlan) => Promise<StartedVm>;
+    snapshotType: MemoryBase['snapshotType'],
+  ) => Promise<void>;
+
+  // puts the snapshot in place of the target, once the VM is stopped
+  readonly commitMemory: (paths: ImpVmPaths, target: SnapshotPaths) => Promise<StepTimings>;
+
+  // why a boot or a wake failed, read before the stop removes what explains it
+  readonly describeFailure: (
+    paths: ImpVmPaths,
+    error: unknown,
+    kind: 'boot' | 'wake',
+  ) => { readonly reason: string; readonly logTail: string };
 
   // stopVm and releaseVm leave the group record in place, for the caller to remove once nothing of
   // the VM is left; releaseVm also stops the page handler
@@ -263,23 +297,40 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     }
   };
 
+  const requireRecord = (vmId: string): GroupRecord => {
+    const record = groups.read(vmId);
+
+    if (record === null) {
+      throw new Error(`no group ${vmId} is known`);
+    }
+
+    return record;
+  };
+
+  const setStage = (
+    vmId: string,
+    paths: ImpVmPaths,
+    stage: NonNullable<GroupRecord['stage']>,
+  ): void => {
+    groups.write(paths, { ...requireRecord(vmId), stage });
+  };
+
+  const bootVersions = new Map<string, string>();
+
   const stopper = createVmStopper({ procRoot, removeVmMounts });
   const stopVmNow = stopper.stopVmNow;
   const stopVm = stopper.stopVm;
 
   return {
-    startVm: async (plan) => {
+    launch: async (plan) => {
       const timer = createMarks();
       const setMark = timer.setMark;
 
       const readArgv = () =>
-        setupVmCommand(plan.firecrackerBin, plan.paths, plan.jail, [
-          plan.kernelPath,
-          plan.systemDrivePath,
-        ]);
+        setupVmCommand(plan.firecrackerBin, plan.paths, plan.jail, plan.readOnlyFiles);
 
       const group = createGroupLaunch(groups, plan.paths, {
-        vmId: buildVmId(),
+        vmId: plan.vmId,
         jailUid: plan.jail?.uid ?? null,
         isJailed: plan.jail !== null,
       });
@@ -288,226 +339,143 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
 
       setMark('spawn');
 
-      try {
-        const api = createClient(plan.paths.apiSocket);
-
-        const configure = async (): Promise<void> => {
-          await setupVm(api, {
-            kernelPath: plan.kernelPath,
-            bootArgs: buildBootArgs(plan),
-            vcpus: plan.vcpus,
-            memoryMib: plan.memoryMib,
-            hugePages: plan.hugePages ?? 'None',
-            diskPath: plan.paths.disk,
-            systemDrivePath: plan.systemDrivePath,
-            vsockPath: plan.paths.vsockSocket,
-            tap: plan.address.tap,
-            guestMac: plan.address.guestMac,
-          });
-
-          const regionMib = getRegionMib(plan.memoryMib, plan.maxMemoryMib);
-
-          if (regionMib > 0) {
-            await api.putHotplugMemory({
-              totalSizeMib: regionMib,
-              slotSizeMib: SLOT_MIB,
-              blockSizeMib: BLOCK_MIB,
-            });
-          }
-        };
-
-        // Promise.all holds both rejections: a version read left to fail on
-        // its own after the setup threw would end impd as an unhandled one
-        const [firecrackerVersion] = await Promise.all([api.readVersion(), configure()]);
-
-        setMark('configure');
-
-        jails.removeUffdDevice(plan.paths.impId);
-        jails.seal(plan.paths, pid);
-
-        await api.instanceStart();
-
-        setMark('instanceStart');
-
-        const ping = await waitForAgent(createVsockDial(plan.paths), {
-          deadlineMs: VM_DEADLINES.agentMs,
+      if (plan.hasPageHandler) {
+        const handlerPid = await startUffdHandler({
+          handlerBin: requireHandlerBin(uffdHandlerBin),
+          paths: plan.paths,
+          memFile: plan.paths.memFile,
+          jail: plan.jail,
+          cgroup: plan.cgroup,
         });
 
-        setMark('agent');
+        group.setPageHandler(handlerPid);
+        uffdWatch.watch(pid, plan.paths);
 
-        return {
-          pid,
-          handle: group.handle,
-          hugePages: plan.hugePages ?? 'None',
-          firecrackerVersion,
-          agentVersion: ping.version,
-          timings: timer.marks,
-          guestSteps: Object.fromEntries(
-            ping.bootSteps.map((bootStep) => [bootStep.name, bootStep.ms]),
-          ),
-          identityReset: ping.identityReset,
-          bootId: ping.bootId,
-        };
-      } catch (error) {
-        await stopVmNow(pid, plan.paths);
-
-        // the disk stays open until the process is gone: a retry must not
-        // put a second VM on it
-        await waitForExit(pid, plan.paths.apiSocket, VM_DEADLINES.killMs, { procRoot });
-
-        const reason = getErrorMessage(error);
-
-        throw new Error(`boot failed: ${reason}\n${readLogTail(plan.paths.logFile)}`, {
-          cause: error,
-        });
+        setMark('handler');
       }
+
+      setStage(plan.vmId, plan.paths, 'launched');
+
+      return { group: requireRecord(plan.vmId), timings: timer.marks };
     },
-    sleepVm: (pid, paths, cgroup, target) =>
-      runVmSleep({ createClient, procRoot, stopVmNow }, { pid, paths, cgroup, target }),
-    wakeVm: async (plan) => {
-      const timer = createMarks();
-      const setMark = timer.setMark;
+    configureBoot: async (_group, paths, config) => {
+      const api = createClient(paths.apiSocket);
 
-      plan.cgroup?.liftLimit();
+      const configure = async (): Promise<void> => {
+        await setupVm(api, {
+          kernelPath: config.kernelPath,
+          bootArgs: buildBootArgs(config),
+          vcpus: config.vcpus,
+          memoryMib: config.memoryMib,
+          hugePages: config.hugePages ?? 'None',
+          diskPath: paths.disk,
+          systemDrivePath: config.systemDrivePath,
+          vsockPath: paths.vsockSocket,
+          tap: config.address.tap,
+          guestMac: config.address.guestMac,
+        });
 
-      // a stale vsock socket fails Firecracker's snapshot load, and the spawn
-      // removes it
-      const readArgv = () =>
-        setupVmCommand(plan.firecrackerBin, plan.paths, plan.jail, plan.readOnlyFiles);
+        const regionMib = getRegionMib(config.memoryMib, config.maxMemoryMib);
 
-      const group = createGroupLaunch(groups, plan.paths, {
-        vmId: buildVmId(),
-        jailUid: plan.jail?.uid ?? null,
-        isJailed: plan.jail !== null,
+        if (regionMib > 0) {
+          await api.putHotplugMemory({
+            totalSizeMib: regionMib,
+            slotSizeMib: SLOT_MIB,
+            blockSizeMib: BLOCK_MIB,
+          });
+        }
+      };
+
+      // a boot starts the guest only once the API answers GET /version too. Promise.all holds both
+      // rejections: a version read left to fail on its own after the setup threw would end impd as
+      // an unhandled one
+      const [firecrackerVersion] = await Promise.all([api.readVersion(), configure()]);
+
+      bootVersions.set(paths.apiSocket, firecrackerVersion);
+    },
+    loadMemory: async (group, paths, plan) => {
+      const isUffd = plan.hugePages === '2M';
+
+      // the load binds the vsock socket, so the jail's seal waits for the load
+      // and lands before the guest runs; KVM's dirty log maps a 2 MiB guest
+      // in 4 KiB pages, which takes away what its huge pages gain
+      const loadOptions: LoadOptions = isUffd
+        ? { resumeVm: false, uffdSocket: paths.uffdSocket, hugePages: '2M' }
+        : {
+            resumeVm: false,
+            isTrackingDirtyPages: true,
+            ...(plan.hugePages === 'None' && { hugePages: 'None' }),
+          };
+
+      await createClient(paths.apiSocket).loadSnapshot(
+        { snapshotPath: paths.vmstate, memFilePath: paths.memFile },
+        loadOptions,
+      );
+
+      setStage(group.vmId, paths, 'loaded');
+    },
+    resume: async (group, paths) => {
+      const record = requireRecord(group.vmId);
+      const api = createClient(paths.apiSocket);
+
+      // a record without a stage is one that an older impd started: Firecracker says how far it got
+      const state = record.stage === undefined ? await api.readInstanceState() : null;
+      const action = pickResumeAction(record.stage, state);
+
+      if (action.call === null) {
+        return;
+      }
+
+      if (action.isSealNeeded) {
+        jails.removeUffdDevice(paths.impId);
+        jails.seal(paths, requireVmmPid(record));
+      }
+
+      await (action.call === 'start' ? api.instanceStart() : api.resume());
+
+      setStage(group.vmId, paths, 'started');
+    },
+    waitForGuest: (_group, paths, expect) =>
+      waitForGuest({ createClient, clock, readFile, bootVersions }, paths, expect),
+    checkMemory: (paths) => {
+      requireReadableMemory(paths, procRoot);
+    },
+    copyMemoryBase: (paths, target) =>
+      copyMemoryBase({ createClient, procRoot }, { paths, target }),
+    pause: async (group, paths) => {
+      // a pause that times out may still land, so the stage says paused before the call
+      setStage(group.vmId, paths, 'paused');
+
+      await createClient(paths.apiSocket).pause();
+    },
+    writeMemory: (paths, target, snapshotType) =>
+      writeVmMemory(createClient, { paths, target, snapshotType }),
+    commitMemory: (paths, target) => commitVmMemory(paths, target),
+    describeFailure: (paths, error, kind) =>
+      kind === 'boot'
+        ? { reason: getErrorMessage(error), logTail: readLogTail(paths.logFile) }
+        : {
+            reason: explainUffdFailure(paths, procRoot, getErrorMessage(error)),
+            logTail: readLogTail(paths.logFile, 5),
+          },
+    stopVm,
+    releaseVm: async (paths) => {
+      const failures: unknown[] = [];
+
+      // the handler gets its stop whether or not the mounts release
+      await removeVmMounts(paths, undefined, true).catch((error: unknown) => {
+        failures.push(error);
       });
 
-      const pid = await startVmProcess(readArgv, plan.paths, plan.cgroup, group).catch(
+      await stopUffdHandler(paths, procRoot, readGroupRecord(paths)?.pageHandler).catch(
         (error: unknown) => {
-          plan.cgroup?.applyLimit();
-          throw error;
+          failures.push(error);
         },
       );
 
-      setMark('spawn');
-
-      try {
-        const api = createClient(plan.paths.apiSocket);
-        const isUffd = plan.hugePages === '2M';
-
-        if (isUffd) {
-          const handlerPid = await startUffdHandler({
-            handlerBin: requireHandlerBin(uffdHandlerBin),
-            paths: plan.paths,
-            memFile: plan.paths.memFile,
-            jail: plan.jail,
-            cgroup: plan.cgroup,
-          });
-
-          group.setPageHandler(handlerPid);
-          uffdWatch.watch(pid, plan.paths);
-
-          setMark('handler');
-        }
-
-        // the load binds the vsock socket, so the jail's seal waits for the load
-        // and lands before the guest runs; KVM's dirty log maps a 2 MiB guest
-        // in 4 KiB pages, which takes away what its huge pages gain
-        const loadOptions: LoadOptions = isUffd
-          ? { resumeVm: false, uffdSocket: plan.paths.uffdSocket, hugePages: '2M' }
-          : {
-              resumeVm: false,
-              isTrackingDirtyPages: true,
-              ...(plan.hugePages === 'None' && { hugePages: 'None' }),
-            };
-
-        await api.loadSnapshot(
-          { snapshotPath: plan.paths.vmstate, memFilePath: plan.paths.memFile },
-          loadOptions,
-        );
-
-        jails.removeUffdDevice(plan.paths.impId);
-        jails.seal(plan.paths, pid);
-
-        await api.resume();
-
-        plan.cgroup?.applyLimit();
-        setMark('load');
-
-        // a ping sent while the guest resumes can hang: retry it soon
-        const ping = await waitForAgent(createVsockDial(plan.paths), {
-          deadlineMs: WAKE_AGENT_DEADLINE_MS,
-          attemptMs: 200,
-          clock,
-        });
-
-        setMark('agent');
-
-        await sendResumed(createVsockDial(plan.paths), Date.now());
-
-        const firecrackerVersion = await api.readVersion();
-
-        setMark('resumed');
-
-        return {
-          pid,
-          handle: group.handle,
-          hugePages: plan.hugePages ?? 'None',
-          firecrackerVersion,
-          agentVersion: ping.version,
-          timings: timer.marks,
-          bootId: ping.bootId,
-          ...(isUffd && { pageHandler: readUffdStats(plan.paths, readFile) }),
-        };
-      } catch (error) {
-        const reason = explainUffdFailure(plan.paths, procRoot, getErrorMessage(error));
-        const failures: unknown[] = [];
-
-        // the record stays until nothing of the group is left, since it names what a later stop tries
-        const exited = await stopVmNow(pid, plan.paths, true).catch((stopError: unknown) => {
-          failures.push(stopError);
-
-          return true;
-        });
-
-        if (!exited) {
-          failures.push(new VmSurvivedError(pid));
-        }
-
-        await stopUffdHandler(plan.paths, procRoot, readGroupRecord(plan.paths)?.pageHandler).catch(
-          (stopError: unknown) => {
-            failures.push(stopError);
-          },
-        );
-
-        plan.cgroup?.applyLimit();
-
-        // a VM that will not die may hold the disk, so the wake does not fail into a cold boot, and
-        // the error carries the group's ID whichever process survived
-        const survivor = failures.find((failure) => failure instanceof VmSurvivedError);
-
-        if (survivor !== undefined) {
-          throw new VmSurvivedError(
-            survivor.pid,
-            `wake failed: ${reason}; ${survivor.message}`,
-            group.handle.vmId,
-          );
-        }
-
-        if (failures.length > 0) {
-          throw failures[0];
-        }
-
-        groups.remove(plan.paths);
-
-        throw new Error(`wake failed: ${reason}\n${readLogTail(plan.paths.logFile, 5)}`, {
-          cause: error,
-        });
+      if (failures.length > 0) {
+        throw failures.find((failure) => failure instanceof VmSurvivedError) ?? failures[0];
       }
-    },
-    stopVm,
-    releaseVm: async (paths) => {
-      await removeVmMounts(paths, undefined, true);
-      await stopUffdHandler(paths, procRoot, readGroupRecord(paths)?.pageHandler);
     },
     removeJail: (paths) => jails.remove(paths.impId),
     removeOrphanJails: jails.removeOrphans,
@@ -587,4 +555,12 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     adoptVm: (paths, pid, jailUid) => adoptGroup(groups, paths, { pid, jailUid }, procRoot),
     watchUffdHandler: uffdWatch.watch,
   };
+}
+
+function requireVmmPid(record: GroupRecord): number {
+  if (record.vmm === null) {
+    throw new Error(`group ${record.vmId} has no firecracker process`);
+  }
+
+  return record.vmm.pid;
 }

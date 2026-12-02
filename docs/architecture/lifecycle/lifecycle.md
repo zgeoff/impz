@@ -20,6 +20,35 @@ The runtime maps a handle to the group record, resolves the imp's paths, jail, c
 and calls the backend. A stop through the runtime stops every process of the VM's group and removes
 its jail, and it throws `VmSurvivedError` when a process outlives the kill.
 
+The runtime runs each lifecycle operation as the same steps in a fixed order, and no other code
+calls a step:
+
+| Operation | Steps, in order                                                                 |
+| --------- | ------------------------------------------------------------------------------- |
+| `bootVm`  | `launch`, `configureBoot`, `resume` (starts the VM), `waitForGuest`             |
+| `wakeVm`  | `launch`, `loadMemory`, `resume`, `waitForGuest`                                |
+| `sleepVm` | `checkMemory`, `copyMemoryBase`, `pause`, `writeMemory`, `stop`, `commitMemory` |
+
+`inspect` reads which phase a VM is in: `gone`, `launched`, `loaded`, `running`, `paused` or
+`unresponsive`. `resume` does nothing for a VM that already runs.
+
+A step that fails ends the operation, and what the runtime does next depends on the operation:
+
+- A failed boot or wake stops the VM's group, and removes its record once nothing of the group is
+  left. A group with a survivor keeps its record, and the operation throws `VmSurvivedError`. A wake
+  also applies the cgroup limit again.
+- A failed sleep stops before it changes anything when `checkMemory` refuses the VM. After that, a
+  failure in `copyMemoryBase`, `pause` or `writeMemory` resumes the VM and then applies its cgroup
+  limit again, and a limit that cannot be written only logs a warning. When the resume fails, the
+  runtime skips the limit, tries to stop the group and drops any error from that stop, so the sleep
+  throws the error that began the recovery. A sleep that gets past `writeMemory` stops the group,
+  and only then does `commitMemory` put the snapshot in place of the old one and remove the VM's
+  sockets, so a VM that survives its stop keeps both.
+
+An import zone in `.oxlintrc.json` fails an import of `VmSteps` from outside `vm/runtime`. The one
+exception to the step table is a boot template restore, which still runs its own sequence in the
+backend.
+
 Code outside `vm/` reaches the guest agent through `VmRuntime.dialAgent`, which takes a handle and
 returns an `AgentDial` that opens a connection to a guest port. The Firecracker backend does the
 vsock handshake inside that call. `ImpPaths` holds the disk and snapshot paths. The sockets, run
