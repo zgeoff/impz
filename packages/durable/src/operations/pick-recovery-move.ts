@@ -30,7 +30,7 @@ export function pickRecoveryMove(
     .exhaustive();
 }
 
-// A restart that cut an operation after a step's commit and before the next step started leaves
+// A restart that cut an operation after a recovery commit and before the next step started leaves
 // nothing in doubt, but a `fail` step can't run in a process that did not run the steps before it.
 function pickBetweenStepsMove(
   operation: Operation,

@@ -40,6 +40,24 @@ export function createParkMiller(seed: number): () => number {
   };
 }
 
+export interface ChaosPart {
+  readonly part: number;
+  readonly seed: number;
+  readonly rounds: number;
+}
+
+// A round that kills the container restarts every imp, so more than 3 rounds and the imps' creation
+// can overrun a journey test's 60 s.
+const ROUNDS_PER_PART = 3;
+
+export function buildChaosParts(totalRounds: number, seed: number): readonly ChaosPart[] {
+  return Array.from({ length: Math.ceil(totalRounds / ROUNDS_PER_PART) }, (_, index) => ({
+    part: index + 1,
+    seed: seed + index,
+    rounds: Math.min(ROUNDS_PER_PART, totalRounds - index * ROUNDS_PER_PART),
+  }));
+}
+
 export function pickOne<T>(random: () => number, items: readonly T[]): T {
   const item = items[Math.floor(random() * items.length)];
 
@@ -163,6 +181,44 @@ export function parseFirecrackerVms(stdout: string): Map<string, number[]> {
 
 export async function listContainerVms(): Promise<Map<string, number[]>> {
   const result = await runInContainer(['pgrep', '-a', 'firecracker']);
+
+  return parseFirecrackerVms(result.stdout);
+}
+
+// A boot commits its imp row a few hundred milliseconds after its Firecracker starts, less than two
+// container execs take, so the wait and the kill run in one loop inside the container.
+const KILL_SCRIPT = `
+while :; do
+  pgrep -a firecracker > /tmp/chaos-vms
+  while read -r pid rest; do
+    case " $KNOWN " in
+      *" $pid "*) ;;
+      *) kill -9 "$IMPD"; echo "$pid $rest"; exit 0 ;;
+    esac
+  done < /tmp/chaos-vms
+done
+`;
+
+export async function runImpdKillOnNewVm(
+  impdPid: string,
+  known: ReadonlyMap<string, readonly number[]>,
+): Promise<Map<string, number[]>> {
+  const knownPids = [...known.values()].flat().join(' ');
+
+  const result = await runInContainer([
+    'env',
+    `KNOWN=${knownPids}`,
+    `IMPD=${impdPid}`,
+    'timeout',
+    '40',
+    'sh',
+    '-c',
+    KILL_SCRIPT,
+  ]);
+
+  if (result.exitCode !== 0) {
+    throw new Error(`no new Firecracker started in 40 s: exit ${String(result.exitCode)}`);
+  }
 
   return parseFirecrackerVms(result.stdout);
 }

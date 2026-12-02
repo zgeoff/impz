@@ -3,24 +3,32 @@ import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import type { DurableTransaction } from '../durable-tables';
 import type { JsonValue } from '../json-value';
-import { appendOperationEvent } from './append-operation-event';
+import { buildFinishedWrites } from './build-finished-writes';
 import { buildStepWrites } from './build-step-writes';
 import type { StepWrite } from './build-step-writes';
 import type { ChangeSignal } from './create-change-signal';
 import type { OperationDefinition, RunnableStep, StepOutput } from './define-operation';
 import { moveOperation } from './move-operation';
-import { moveStep } from './move-step';
 import { pickNextMove } from './pick-next-move';
 import type { NextMove } from './pick-next-move';
+import { prepareStepStart } from './prepare-step-start';
+import { probeCancelRequested } from './probe-cancel-requested';
 import { queueOperation } from './queue-operation';
 import type { OperationInput, QueueOutcome } from './queue-operation';
 import { readOperation } from './read-operation';
 import type { Operation, OperationError, OperationStep } from './read-operation';
 import { recoverOperations } from './recover-operations';
 import { writeCancelRequest } from './write-cancel-request';
-import { writeStepEffectDone } from './write-step-effect-done';
+import { writeFinishedStep } from './write-finished-step';
+import type { FinishedStepProgress } from './write-finished-step';
+import { writeOperationEnd } from './write-operation-end';
+import { writeOperationFirstStep } from './write-operation-first-step';
+import { writeOperationStart } from './write-operation-start';
+import { writeStepStart } from './write-step-start';
+import type { WriteFailure } from './write-step-start';
 import { writeStepUndo } from './write-step-undo';
 import { writeStepUndone } from './write-step-undone';
+import { writeStepWrites } from './write-step-writes';
 
 export interface DurableLog {
   readonly warning: (message: string, properties: Readonly<Record<string, unknown>>) => void;
@@ -47,6 +55,17 @@ export interface OperationRunner<TTrx extends DurableTransaction> {
 interface ActiveRun {
   readonly promise: Promise<void>;
   readonly controller: AbortController;
+}
+
+interface NextStep<TTrx> {
+  readonly step: OperationStep;
+  readonly runnable: RunnableStep<TTrx>;
+}
+
+interface FinishedStep<TTrx> {
+  readonly step: OperationStep;
+  readonly output: StepOutput<TTrx> | undefined;
+  readonly next: NextStep<TTrx> | undefined;
 }
 
 export function createOperationRunner<TTrx extends DurableTransaction>(
@@ -143,22 +162,11 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       message: `no operation of kind ${operation.kind} is defined`,
     };
 
-    await commit(async (trx) => {
-      await moveOperation(trx, {
-        id: operation.id,
-        from: operation.state,
-        to: 'failed',
-        set: { ended_at: deps.now(), error_code: error.code, error_message: error.message },
-      });
+    const from = operation.state;
 
-      await appendOperationEvent(trx, operation, {
-        kind: 'operation.ended',
-        at: deps.now(),
-        state: 'failed',
-        step: null,
-        error,
-      });
-    });
+    await commit((trx) =>
+      writeOperationEnd(trx, { operation, from, to: 'failed', error, now: deps.now() }),
+    );
   };
 
   const applyMove = (
@@ -174,24 +182,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
           message: 'the operation was cancelled before it started',
         }),
       )
-      .with({ kind: 'start' }, () =>
-        commit(async (trx) => {
-          await moveOperation(trx, {
-            id: operation.id,
-            from: 'queued',
-            to: 'running',
-            set: { started_at: deps.now() },
-          });
-
-          await appendOperationEvent(trx, operation, {
-            kind: 'operation.started',
-            at: deps.now(),
-            state: 'running',
-            step: null,
-            error: null,
-          });
-        }),
-      )
+      .with({ kind: 'start' }, () => startOperation(operation, definition, signal))
       .with({ kind: 'begin-cancel' }, () =>
         commit((trx) =>
           moveOperation(trx, {
@@ -206,9 +197,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
           }),
         ),
       )
-      .with({ kind: 'run-step' }, (found) =>
-        runStep(operation, getRunnableStep(definition, found.step), found.step, signal),
-      )
+      .with({ kind: 'run-step' }, (found) => runStep(operation, definition, found.step, signal))
       .with({ kind: 'undo-step' }, (found) =>
         undoStep(operation, getRunnableStep(definition, found.step), found.step),
       )
@@ -217,12 +206,83 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       )
       .exhaustive();
 
+  // The operation's move to running shares a commit with its first step's start, so a restart
+  // never finds a running operation whose first step is still queued.
+  const startOperation = async (
+    operation: Operation,
+    definition: OperationDefinition<JsonValue, TTrx>,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const [first] = operation.steps;
+
+    // checked before anything commits, so a definition that lost a step leaves the operation queued
+    const [firstRunnable] = operation.steps.map((step) => getRunnableStep(definition, step));
+
+    const prepared =
+      firstRunnable === undefined ? undefined : await prepareStepStart(operation, firstRunnable);
+
+    const writeFailure: WriteFailure = { hasFailed: false };
+
+    try {
+      await commit((trx) =>
+        writeOperationFirstStep(trx, {
+          operation,
+          first,
+          prepared,
+          isAborted: signal.aborted,
+          failure: writeFailure,
+          now: deps.now(),
+        }),
+      );
+    } catch (error) {
+      if (!writeFailure.hasFailed) {
+        throw error;
+      }
+
+      // the start write rolled back the operation's start with it: start it alone
+      await commit((trx) => writeOperationStart(trx, { operation, now: deps.now() }));
+      await failStart(operation, first, writeFailure.error, signal);
+
+      return;
+    }
+
+    if (first !== undefined && prepared?.kind === 'failed') {
+      await failStart(operation, first, prepared.error, signal);
+    }
+  };
+
+  // the step never started, so it stays queued and only the operation ends
+  const failStart = (
+    operation: Operation,
+    step: OperationStep | undefined,
+    cause: unknown,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    invariant(step !== undefined, `operation ${operation.id} failed to start a step it lacks`);
+
+    return commitStepWrites(
+      operation,
+      step,
+      undefined,
+      buildStepWrites({ kind: 'start-failed', cause, isAborted: signal.aborted }),
+    );
+  };
+
   const runStep = async (
     operation: Operation,
-    runnable: RunnableStep<TTrx>,
+    definition: OperationDefinition<JsonValue, TTrx>,
     step: OperationStep,
     signal: AbortSignal,
   ): Promise<void> => {
+    const runnable = getRunnableStep(definition, step);
+    const nextStep = operation.steps[step.position + 1];
+
+    // checked before the effect runs, so a definition that lost the next step stops here
+    const next =
+      nextStep === undefined
+        ? undefined
+        : { step: nextStep, runnable: getRunnableStep(definition, nextStep) };
+
     if (step.state === 'queued') {
       const started = await startStep(operation, runnable, step, signal);
 
@@ -260,21 +320,103 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
       return;
     }
 
+    await finishStep(operation, { step, output: ran.output, next }, signal);
+  };
+
+  // A step's success commits with the next step's start, or the operation's end after the last
+  // step. It commits alone when a cancel is pending or the step left a result or a write that the
+  // next start could read.
+  const finishStep = async (
+    operation: Operation,
+    finished: FinishedStep<TTrx>,
+    signal: AbortSignal,
+  ): Promise<void> => {
+    const next = finished.next;
+
+    const isCancelStored = await deps.withTransaction((trx) =>
+      probeCancelRequested(trx, operation.id),
+    );
+
+    const canMerge =
+      finished.output?.write === undefined &&
+      finished.output?.result === undefined &&
+      !signal.aborted &&
+      !isCancelStored;
+
+    if (!canMerge) {
+      await commitFinishedStep(operation, finished, signal);
+
+      return;
+    }
+
+    const prepared =
+      next === undefined ? undefined : await prepareStepStart(operation, next.runnable);
+
+    const failure: WriteFailure = { hasFailed: false };
+    const progress: FinishedStepProgress = { hasEnded: false };
+
+    try {
+      await commit((trx) =>
+        writeFinishedStep(trx, {
+          operation,
+          step: finished.step,
+          output: finished.output,
+          writes: buildFinishedWrites(finished.output),
+          next: next?.step,
+          prepared,
+          isAborted: signal.aborted,
+          progress,
+          failure,
+          now: deps.now(),
+        }),
+      );
+    } catch (error) {
+      if (!progress.hasEnded) {
+        await commitStepWrites(
+          operation,
+          finished.step,
+          undefined,
+          buildStepWrites({ kind: 'commit-failed', cause: error, isAborted: signal.aborted }),
+        );
+
+        return;
+      }
+
+      // the later write rolled back this step's end with it: commit the end alone
+      await commitFinishedStep(operation, finished, signal);
+
+      if (!failure.hasFailed) {
+        // a database error stops the run and leaves the next step queued for the next one
+        throw error;
+      }
+
+      await failStart(operation, next?.step, failure.error, signal);
+
+      return;
+    }
+
+    // the step's end committed with no start: the next step stays queued and the operation fails
+    if (next !== undefined && prepared?.kind === 'failed') {
+      await failStart(operation, next.step, prepared.error, signal);
+    }
+  };
+
+  const commitFinishedStep = async (
+    operation: Operation,
+    finished: FinishedStep<TTrx>,
+    signal: AbortSignal,
+  ): Promise<void> => {
     try {
       await commitStepWrites(
         operation,
-        step,
-        ran.output,
-        buildStepWrites({
-          kind: 'effect-ran',
-          hasWrite: ran.output?.write !== undefined,
-          result: ran.output?.result,
-        }),
+        finished.step,
+        finished.output,
+        buildFinishedWrites(finished.output),
       );
     } catch (error) {
       await commitStepWrites(
         operation,
-        step,
+        finished.step,
         undefined,
         buildStepWrites({ kind: 'commit-failed', cause: error, isAborted: signal.aborted }),
       );
@@ -293,57 +435,28 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     | { readonly kind: 'cancelled' }
     | { readonly kind: 'failed'; readonly error: unknown }
   > => {
-    let write: ((trx: TTrx) => Promise<void>) | undefined = undefined;
+    const prepared = await prepareStepStart(operation, runnable);
 
-    try {
-      write = await runnable.start?.({
-        operationId: operation.id,
-        targetId: operation.targetId,
-        params: operation.params,
-      });
-    } catch (error) {
-      return { kind: 'failed', error };
+    if (prepared.kind === 'failed') {
+      return prepared;
     }
 
     if (signal.aborted) {
       return { kind: 'cancelled' };
     }
 
-    const writeFailure: { error?: unknown; hasFailed: boolean } = { hasFailed: false };
+    const writeFailure: WriteFailure = { hasFailed: false };
 
     try {
-      await commit(async (trx) => {
-        await moveStep(trx, {
-          operationId: operation.id,
-          position: step.position,
-          from: 'queued',
-          to: 'running',
-          set: { started_at: deps.now() },
-        });
-
-        await moveOperation(trx, {
-          id: operation.id,
-          from: 'running',
-          to: 'running',
-          set: { current_step: step.name },
-        });
-
-        await appendOperationEvent(trx, operation, {
-          kind: 'operation.step',
-          at: deps.now(),
-          state: 'running',
-          step: step.name,
-          error: null,
-        });
-
-        try {
-          await write?.(trx);
-        } catch (error) {
-          writeFailure.error = error;
-          writeFailure.hasFailed = true;
-          throw error;
-        }
-      });
+      await commit((trx) =>
+        writeStepStart(trx, {
+          operation,
+          step,
+          write: prepared.write,
+          failure: writeFailure,
+          now: deps.now(),
+        }),
+      );
 
       return { kind: 'started' };
     } catch (error) {
@@ -389,61 +502,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     output: StepOutput<TTrx> | undefined,
     writes: readonly StepWrite[],
   ): Promise<void> =>
-    commit(async (trx) => {
-      for (const write of writes) {
-        await match(write)
-          .with({ kind: 'mark-effect-done' }, () =>
-            writeStepEffectDone(trx, { operationId: operation.id, position: step.position }),
-          )
-          .with({ kind: 'end-step' }, (end) =>
-            moveStep(trx, {
-              operationId: operation.id,
-              position: step.position,
-              from: 'running',
-              to: end.state,
-              set: {
-                ended_at: deps.now(),
-                ...(end.error === null
-                  ? {}
-                  : { error_code: end.error.code, error_message: end.error.message }),
-              },
-            }),
-          )
-          .with({ kind: 'run-step-write' }, async () => {
-            await output?.write?.(trx);
-          })
-          .with({ kind: 'save-result' }, (save) =>
-            moveOperation(trx, {
-              id: operation.id,
-              from: 'running',
-              to: 'running',
-              set: { result: JSON.stringify(save.result) },
-            }),
-          )
-          .with({ kind: 'set-ending' }, (set) =>
-            moveOperation(trx, {
-              id: operation.id,
-              from: 'running',
-              to: 'running',
-              set: {
-                ending: set.ending,
-                error_code: set.error.code,
-                error_message: set.error.message,
-              },
-            }),
-          )
-          .with({ kind: 'append-event' }, (event) =>
-            appendOperationEvent(trx, operation, {
-              kind: 'operation.step',
-              at: deps.now(),
-              state: event.state,
-              step: step.name,
-              error: event.error,
-            }),
-          )
-          .exhaustive();
-      }
-    });
+    commit((trx) => writeStepWrites(trx, { operation, step, output, writes, now: deps.now() }));
 
   const undoStep = async (
     operation: Operation,
@@ -480,27 +539,7 @@ export function createOperationRunner<TTrx extends DurableTransaction>(
     to: 'succeeded' | 'failed' | 'cancelled',
     error: OperationError | null,
   ): Promise<void> =>
-    commit(async (trx) => {
-      await moveOperation(trx, {
-        id: operation.id,
-        from,
-        to,
-        set: {
-          ended_at: deps.now(),
-          current_step: to === 'succeeded' ? null : operation.currentStep,
-          error_code: error?.code ?? null,
-          error_message: error?.message ?? null,
-        },
-      });
-
-      await appendOperationEvent(trx, operation, {
-        kind: 'operation.ended',
-        at: deps.now(),
-        state: to,
-        step: null,
-        error,
-      });
-    });
+    commit((trx) => writeOperationEnd(trx, { operation, from, to, error, now: deps.now() }));
 
   return {
     start: async (definition, input) => {

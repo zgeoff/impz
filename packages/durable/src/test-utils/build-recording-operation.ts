@@ -50,7 +50,7 @@ export function buildRecordingOperation(
   });
 }
 
-function parseRecordingParams(value: unknown): RecordingParams {
+export function parseRecordingParams(value: unknown): RecordingParams {
   if (
     typeof value === 'object' &&
     value !== null &&

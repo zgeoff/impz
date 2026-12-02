@@ -1,10 +1,14 @@
 import { expect, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
+import { sql } from 'kysely';
 import type { Transaction } from 'kysely';
 import type { DurableTables } from '../durable-tables';
 import { appendEvent } from '../events/append-event';
 import { readEventsAfter } from '../events/read-events-after';
-import { buildRecordingOperation } from '../test-utils/build-recording-operation';
+import {
+  buildRecordingOperation,
+  parseRecordingParams,
+} from '../test-utils/build-recording-operation';
 import type { RecordingParams } from '../test-utils/build-recording-operation';
 import { buildRecordingStep } from '../test-utils/build-recording-step';
 import { createTestDurableDatabase } from '../test-utils/create-test-durable-database';
@@ -15,6 +19,7 @@ import type { OperationDefinition } from './define-operation';
 import { queueOperation } from './queue-operation';
 import { readOperation } from './read-operation';
 import { waitForChange } from './wait-for-change';
+import { writeCancelRequest } from './write-cancel-request';
 
 async function setupTest() {
   const database = await createTestDurableDatabase();
@@ -41,6 +46,51 @@ async function setupTest() {
           },
         },
       }),
+
+    // counts the transactions that write, split by whether they committed or rolled back, and
+    // lists the operation and step states each write commit left behind
+    createCountingRunner: (definitions: readonly OperationDefinition<RecordingParams>[]) => {
+      const commits: { committed: number; rolledBack: number; states: string[] } = {
+        committed: 0,
+        rolledBack: 0,
+        states: [],
+      };
+
+      const runner = createOperationRunner({
+        withTransaction: <T>(run: (trx: Transaction<DurableTables>) => Promise<T>): Promise<T> =>
+          database.db.transaction().execute(async (trx) => {
+            const before = await sql`select total_changes() as changes`.execute(trx);
+
+            try {
+              const result = await run(trx);
+              const after = await sql`select total_changes() as changes`.execute(trx);
+
+              if (JSON.stringify(after.rows) !== JSON.stringify(before.rows)) {
+                commits.committed += 1;
+
+                const row = await trx.selectFrom('operations').select('id').executeTakeFirst();
+
+                const operation = row === undefined ? null : await readOperation(trx, row.id);
+
+                commits.states.push(
+                  `${operation?.state}: ${operation?.steps.map((step) => step.state).join(', ')}`,
+                );
+              }
+
+              return result;
+            } catch (error) {
+              commits.rolledBack += 1;
+              throw error;
+            }
+          }),
+        definitions,
+        changes,
+        now: () => 1_800_000_000_000,
+        log: { warning: () => {} },
+      });
+
+      return { runner, commits };
+    },
     readOperation: (id: string) => readOperation(database.db, id),
     readEvents: () => readEventsAfter(database.db, { after: 0, limit: 50 }),
   };
@@ -862,7 +912,7 @@ test('it leaves the step queued and fails the operation when a start throws', as
   });
 });
 
-test('it leaves the step queued and retries it when the step-start transaction hits a busy database', async () => {
+test('it leaves the step queued and retries it when the transaction that starts the operation and its first step hits a busy database', async () => {
   const ctx = await setupTest();
 
   const effects: string[] = [];
@@ -927,7 +977,7 @@ test('it leaves the step queued and retries it when the step-start transaction h
     finished: [finished?.state, finished?.steps[0]?.state],
     effects,
   }).toStrictEqual({
-    stalled: ['running', 'queued'],
+    stalled: ['queued', 'queued'],
     finished: ['succeeded', 'succeeded'],
     effects: ['start', 'start', 'cut'],
   });
@@ -998,4 +1048,383 @@ test('it commits no start write and runs no effect when the operation is cancell
     step: operation?.steps[0]?.state,
     wrote: events.kind === 'events' && events.events.some((event) => event.kind === 'start.cut'),
   }).toStrictEqual({ effects: ['start'], state: 'cancelled', step: 'queued', wrote: false });
+});
+
+test('it makes 8 write commits for a four-step operation with two undo records', async () => {
+  const ctx = await setupTest();
+
+  const shelf = buildRecordingOperation(
+    'shelf.build',
+    [
+      buildRecordingStep({ name: 'measure', writesUndo: true }),
+      buildRecordingStep({ name: 'cut' }),
+      buildRecordingStep({ name: 'sand', writesUndo: true }),
+      buildRecordingStep({ name: 'varnish' }),
+    ],
+    [],
+  );
+
+  const counted = ctx.createCountingRunner([shelf]);
+  const runner = counted.runner;
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await runner.run(started.operationId);
+
+  const operation = await ctx.readOperation(started.operationId);
+
+  expect({
+    committed: counted.commits.committed,
+    rolledBack: counted.commits.rolledBack,
+    state: operation?.state,
+  }).toStrictEqual({ committed: 8, rolledBack: 0, state: 'succeeded' });
+});
+
+test('it ends one step and starts the next in one commit', async () => {
+  const ctx = await setupTest();
+
+  const shelf = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'measure' }), buildRecordingStep({ name: 'cut' })],
+    [],
+  );
+
+  const counted = ctx.createCountingRunner([shelf]);
+
+  const started = await counted.runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await counted.runner.run(started.operationId);
+
+  expect(counted.commits.states).toStrictEqual([
+    'queued: queued, queued',
+    'running: running, queued',
+    'running: succeeded, running',
+    'succeeded: succeeded, succeeded',
+  ]);
+});
+
+test('it commits the finished step alone and fails the operation when the next start throws', async () => {
+  const ctx = await setupTest();
+
+  const shelf = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'measure' }), buildRecordingStep({ name: 'cut', start: 'throw' })],
+    [],
+  );
+
+  const counted = ctx.createCountingRunner([shelf]);
+  const runner = counted.runner;
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await runner.run(started.operationId);
+
+  const operation = await ctx.readOperation(started.operationId);
+
+  // the queueing, the operation and first step start, the first step end, the failure and the end
+  expect({
+    commits: counted.commits,
+    state: operation?.state,
+    steps: operation?.steps.map((step) => step.state),
+    error: operation?.error?.code,
+  }).toStrictEqual({
+    commits: {
+      committed: 5,
+      rolledBack: 0,
+      states: [
+        'queued: queued, queued',
+        'running: running, queued',
+        'running: succeeded, queued',
+        'running: succeeded, queued',
+        'failed: succeeded, queued',
+      ],
+    },
+    state: 'failed',
+    steps: ['succeeded', 'queued'],
+    error: 'step_failed',
+  });
+});
+
+test('it rolls the merged commit back and commits the finished step alone when the next start write throws', async () => {
+  const ctx = await setupTest();
+
+  const shelf = buildRecordingOperation(
+    'shelf.build',
+    [
+      buildRecordingStep({ name: 'measure' }),
+      buildRecordingStep({ name: 'cut', start: 'write-fails' }),
+    ],
+    [],
+  );
+
+  const counted = ctx.createCountingRunner([shelf]);
+  const runner = counted.runner;
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await runner.run(started.operationId);
+
+  const operation = await ctx.readOperation(started.operationId);
+
+  // the queueing, the operation and first step start, the first step end alone, the failure and the end
+  expect({
+    commits: counted.commits,
+    state: operation?.state,
+    steps: operation?.steps.map((step) => step.state),
+  }).toStrictEqual({
+    commits: {
+      committed: 5,
+      rolledBack: 1,
+      states: [
+        'queued: queued, queued',
+        'running: running, queued',
+        'running: succeeded, queued',
+        'running: succeeded, queued',
+        'failed: succeeded, queued',
+      ],
+    },
+    state: 'failed',
+    steps: ['succeeded', 'queued'],
+  });
+});
+
+test('it keeps the finished step succeeded and retries the next start when a database error stops it', async () => {
+  const ctx = await setupTest();
+
+  const shelf = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'measure' }), buildRecordingStep({ name: 'cut' })],
+    [],
+  );
+
+  const runner = ctx.createRunner([shelf]);
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await sql`
+    create trigger reject_second_step_start before update on operation_steps
+    when new.position = 1 and new.state = 'running'
+    begin select raise(abort, 'the database refused the start'); end
+  `.execute(ctx.db);
+
+  await expect(runner.run(started.operationId)).toReject();
+
+  const stalled = await ctx.readOperation(started.operationId);
+
+  await sql`drop trigger reject_second_step_start`.execute(ctx.db);
+  await runner.run(started.operationId);
+
+  const finished = await ctx.readOperation(started.operationId);
+
+  expect({
+    stalled: [stalled?.state, stalled?.steps.map((step) => step.state)],
+    finished: [finished?.state, finished?.steps.map((step) => step.state)],
+  }).toStrictEqual({
+    stalled: ['running', ['succeeded', 'queued']],
+    finished: ['succeeded', ['succeeded', 'succeeded']],
+  });
+});
+
+test('it starts the next step after the finished step’s result is committed', async () => {
+  const ctx = await setupTest();
+
+  const seen: unknown[] = [];
+
+  const shelf = defineOperation<RecordingParams>({
+    kind: 'shelf.build',
+    parseParams: parseRecordingParams,
+    steps: {
+      measure: { onRestart: 'rerun', run: () => Promise.resolve({ result: { length: 12 } }) },
+      cut: {
+        onRestart: 'rerun',
+        start: async (start) => {
+          const operation = await readOperation(ctx.db, start.operationId);
+
+          seen.push(operation?.result);
+
+          return () => Promise.resolve();
+        },
+        run: () => Promise.resolve(undefined),
+      },
+    },
+  });
+
+  const runner = ctx.createRunner([shelf]);
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await runner.run(started.operationId);
+
+  expect(seen).toStrictEqual([{ length: 12 }]);
+});
+
+test('it calls no start when a cancel was recorded during the previous step', async () => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+
+  const shelf = defineOperation<RecordingParams>({
+    kind: 'shelf.build',
+    parseParams: parseRecordingParams,
+    steps: {
+      measure: {
+        onRestart: 'rerun',
+        run: async (step) => {
+          await writeCancelRequest(ctx.db, step.operationId);
+
+          return {};
+        },
+      },
+      cut: {
+        onRestart: 'rerun',
+        start: () => {
+          effects.push('start cut');
+
+          return Promise.resolve(undefined);
+        },
+        run: () => Promise.resolve(undefined),
+      },
+    },
+  });
+
+  const runner = ctx.createRunner([shelf]);
+
+  const started = await runner.start(shelf, {
+    params: { label: 'oak' },
+    principal: 'owner',
+    targetId: null,
+    parentId: null,
+    retryKey: null,
+  });
+
+  await runner.run(started.operationId);
+
+  const operation = await ctx.readOperation(started.operationId);
+
+  expect({
+    effects,
+    state: operation?.state,
+    steps: operation?.steps.map((step) => step.state),
+  }).toStrictEqual({
+    effects: [],
+    state: 'cancelled',
+    steps: ['succeeded', 'queued'],
+  });
+});
+
+test('it changes nothing when the definition lost the first step the operation was queued with', async () => {
+  const ctx = await setupTest();
+
+  const queuedAs = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'measure' }), buildRecordingStep({ name: 'cut' })],
+    [],
+  );
+
+  const current = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'cut', start: 'write' })],
+    [],
+  );
+
+  const queued = await ctx.db.transaction().execute((trx) =>
+    queueOperation(trx, queuedAs, {
+      params: { label: 'oak' },
+      principal: 'owner',
+      targetId: null,
+      parentId: null,
+      retryKey: null,
+      now: 1_800_000_000_000,
+    }),
+  );
+
+  const runner = ctx.createRunner([current]);
+
+  await expect(runner.run(queued.operationId)).toReject();
+
+  const operation = await ctx.readOperation(queued.operationId);
+  const events = await ctx.readEvents();
+
+  expect({
+    state: operation?.state,
+    steps: operation?.steps.map((step) => step.state),
+    wrote: events.kind === 'events' && events.events.some((event) => event.kind === 'start.cut'),
+  }).toStrictEqual({ state: 'queued', steps: ['queued', 'queued'], wrote: false });
+});
+
+test('it changes nothing when the definition lost the second step the operation was queued with', async () => {
+  const ctx = await setupTest();
+
+  const effects: string[] = [];
+
+  const queuedAs = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'measure' }), buildRecordingStep({ name: 'cut' })],
+    [],
+  );
+
+  const current = buildRecordingOperation(
+    'shelf.build',
+    [buildRecordingStep({ name: 'measure' }), buildRecordingStep({ name: 'sand' })],
+    effects,
+  );
+
+  const queued = await ctx.db.transaction().execute((trx) =>
+    queueOperation(trx, queuedAs, {
+      params: { label: 'oak' },
+      principal: 'owner',
+      targetId: null,
+      parentId: null,
+      retryKey: null,
+      now: 1_800_000_000_000,
+    }),
+  );
+
+  const runner = ctx.createRunner([current]);
+
+  await expect(runner.run(queued.operationId)).toReject();
+
+  const operation = await ctx.readOperation(queued.operationId);
+
+  expect({
+    effects,
+    state: operation?.state,
+    steps: operation?.steps.map((step) => step.state),
+  }).toStrictEqual({ effects: [], state: 'queued', steps: ['queued', 'queued'] });
 });

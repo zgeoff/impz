@@ -163,7 +163,7 @@ a run:
 | `E2E_SCALE_FILL_MIB`    | 256     | tmpfs each scale imp fills                               |
 | `E2E_MAX_NEW_MS`        | 3000    | limit for `impz new` plus the first exec                 |
 | `E2E_MAX_CHECKPOINT_MS` | 500     | limit for a checkpoint of a running imp, as impd logs it |
-| `E2E_CHAOS_ROUNDS`      | 8       | fault rounds of the chaos suite                          |
+| `E2E_CHAOS_ROUNDS`      | 8       | fault rounds of the chaos suite, 3 to a test             |
 | `E2E_CHAOS_SEED`        | random  | seed of the chaos suite; the log shows it                |
 
 The scale suite needs the budget plus 2 GiB of free host memory, and free disk on the data volume
