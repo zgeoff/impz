@@ -39,10 +39,12 @@ export { defineOperation } from './operations/define-operation';
 
 export type {
   OperationDefinition,
+  ResolveContext,
   RestartRule,
   StepContext,
   StepDefinition,
   StepOutput,
+  StepResolution,
   UndoContext,
 } from './operations/define-operation';
 

@@ -3,6 +3,7 @@ import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BUILD_CONTEXT_PATH, BuildContextUploadSchema } from '@impz/api';
+import { defineOperation, queueOperation, readEventsAfter } from '@impz/durable';
 import { buildStubRepeat } from '@impz/mcp/test-utils/build-stub-repeat';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { readNoTailscale } from '@impz/testing/stand-in/network/read-no-tailscale';
@@ -900,4 +901,48 @@ test('it prunes an event older than 7 days once the hourly prune comes round', a
   });
 
   expect(kind).toBe('reset');
+});
+
+test('it recovers an open operation before the startup reconcile of imps', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const [dev] = await listImps(ctx.db);
+
+  invariant(dev !== undefined);
+
+  const shelf = defineOperation({
+    kind: 'shelf.build',
+    parseParams: () => ({ label: 'oak' }),
+    steps: { cut: { onRestart: 'rerun', run: () => Promise.resolve({}) } },
+  });
+
+  await ctx.db.transaction().execute((trx) =>
+    queueOperation(trx, shelf, {
+      params: { label: 'oak' },
+      principal: 'owner',
+      targetId: null,
+      parentId: null,
+      retryKey: null,
+      now: Date.UTC(2026, 0, 1),
+    }),
+  );
+
+  const before = await readEventsAfter(ctx.db, { after: 0, limit: 1000 });
+
+  invariant(before.kind === 'events');
+
+  const head = before.events.at(-1)?.seq ?? 0;
+
+  ctx.fake.alive.delete(getStubPid(ctx.fake, dev));
+
+  await ctx.restartImpd();
+
+  const after = await readEventsAfter(ctx.db, { after: head, limit: 1000 });
+
+  invariant(after.kind === 'events');
+
+  expect(after.events.map((event) => event.kind)).toStrictEqual(['operation.ended', 'ImpChanged']);
 });

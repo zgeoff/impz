@@ -1,5 +1,6 @@
-import { expect, test } from 'bun:test';
+import { expect, expectTypeOf, test } from 'bun:test';
 import { defineOperation } from './define-operation';
+import type { StepDefinition } from './define-operation';
 
 test('it keeps the steps in the order the definition lists them', () => {
   const shelf = defineOperation({
@@ -55,4 +56,51 @@ test('it gives a step with no undo a null undo', () => {
   });
 
   expect(shelf.steps[0]?.undo).toBeNull();
+});
+
+test('it keeps the resolve of an unknown step', () => {
+  const shelf = defineOperation({
+    kind: 'shelf.build',
+    parseParams: () => ({ label: 'oak' }),
+    steps: {
+      cut: {
+        onRestart: 'unknown',
+        run: () => Promise.resolve({}),
+        resolve: () => Promise.resolve('rerun'),
+      },
+      measure: { onRestart: 'unknown', run: () => Promise.resolve({}) },
+    },
+  });
+
+  expect(shelf.steps.map((step) => step.resolve === null)).toStrictEqual([false, true]);
+});
+
+test.each(['rerun', 'fail'] as const)('it refuses a resolve on a step with the %s rule', (rule) => {
+  // defineProperty adds the field the type forbids, and keeps the type of the step it was given
+  const cut = Object.defineProperty(
+    { onRestart: rule, run: () => Promise.resolve({}) },
+    'resolve',
+    {
+      value: () => Promise.resolve('rerun'),
+      enumerable: true,
+    },
+  );
+
+  expect(() =>
+    defineOperation({
+      kind: 'shelf.build',
+      parseParams: () => ({ label: 'oak' }),
+      steps: { cut },
+    }),
+  ).toThrow(/only an unknown step resolves/u);
+});
+
+test('it types resolve only on a step with the unknown rule', () => {
+  type Step = StepDefinition<{ label: string }, unknown>;
+
+  expectTypeOf<Extract<Step, { onRestart: 'unknown' }>['resolve']>().not.toBeNever();
+
+  expectTypeOf<
+    Extract<Step, { onRestart: 'rerun' | 'fail' }>['resolve']
+  >().toEqualTypeOf<undefined>();
 });

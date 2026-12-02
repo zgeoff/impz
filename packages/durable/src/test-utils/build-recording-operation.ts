@@ -9,6 +9,7 @@ import type {
   StepContext,
   StepDefinition,
   StepOutput,
+  StepResolution,
 } from '../operations/define-operation';
 
 export interface RecordingStep {
@@ -20,6 +21,7 @@ export interface RecordingStep {
   readonly result: JsonValue | null;
   readonly writesEvent: string | null;
   readonly writeFails: boolean;
+  readonly resolve: 'none' | 'throw' | StepResolution;
 }
 
 export interface RecordingParams {
@@ -56,24 +58,41 @@ function buildStep(
   step: RecordingStep,
   effects: string[],
 ): StepDefinition<RecordingParams, DurableQueries> {
+  const undoPart = buildUndo(step, effects);
+  const run = (ctx: StepContext<RecordingParams>) => runRecordingStep(step, ctx, effects);
+
+  if (step.onRestart !== 'unknown') {
+    return { onRestart: step.onRestart, run, ...undoPart };
+  }
+
   return {
-    onRestart: step.onRestart,
-    run: (ctx) => runRecordingStep(step, ctx, effects),
-    ...(step.undo === 'none'
-      ? {}
-      : {
-          undo: async () => {
-            if (step.undo === 'fail') {
-              throw new Error(`the undo of ${step.name} failed`);
-            }
+    onRestart: 'unknown',
+    run,
+    ...undoPart,
+    ...buildResolve(step),
+  };
+}
 
-            effects.push(`undo ${step.name}`);
+function buildUndo(
+  step: RecordingStep,
+  effects: string[],
+): Pick<StepDefinition<RecordingParams, DurableQueries>, 'undo'> {
+  if (step.undo === 'none') {
+    return {};
+  }
 
-            if (step.undo === 'hang') {
-              await Promise.withResolvers<void>().promise;
-            }
-          },
-        }),
+  return {
+    undo: async () => {
+      if (step.undo === 'fail') {
+        throw new Error(`the undo of ${step.name} failed`);
+      }
+
+      effects.push(`undo ${step.name}`);
+
+      if (step.undo === 'hang') {
+        await Promise.withResolvers<void>().promise;
+      }
+    },
   };
 }
 
@@ -125,5 +144,22 @@ function makeEventWrite(
     if (step.writeFails) {
       throw new Error(`the write of ${step.name} failed`);
     }
+  };
+}
+
+function buildResolve(
+  step: RecordingStep,
+): { readonly resolve: () => Promise<StepResolution> } | Record<string, never> {
+  const answer = step.resolve;
+
+  if (answer === 'none') {
+    return {};
+  }
+
+  return {
+    resolve: () =>
+      answer === 'throw'
+        ? Promise.reject(new Error(`the inspection of ${step.name} failed`))
+        : Promise.resolve(answer),
   };
 }

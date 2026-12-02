@@ -1,12 +1,14 @@
+import { getErrorMessage } from '@impz/shared';
 import { match } from 'ts-pattern';
 import type { DurableTransaction } from '../durable-tables';
 import type { JsonValue } from '../json-value';
 import { appendOperationEvent } from './append-operation-event';
 import type { ChangeSignal } from './create-change-signal';
-import type { OperationDefinition } from './define-operation';
+import type { DurableLog } from './create-operation-runner';
+import type { OperationDefinition, RunnableStep } from './define-operation';
 import { moveOperation } from './move-operation';
 import { moveStep } from './move-step';
-import { pickRecoveryMove } from './pick-recovery-move';
+import { pickRecoveryMove, pickResolutionMove } from './pick-recovery-move';
 import type { RecoveryMove } from './pick-recovery-move';
 import { readOperation } from './read-operation';
 import type { Operation, OperationError, OperationStep } from './read-operation';
@@ -16,6 +18,7 @@ interface RecoveryDeps<TTrx extends DurableTransaction> {
   readonly definitions: ReadonlyMap<string, OperationDefinition<JsonValue, TTrx>>;
   readonly changes: ChangeSignal;
   readonly now: () => number;
+  readonly log: DurableLog;
 }
 
 export async function recoverOperations<TTrx extends DurableTransaction>(
@@ -40,11 +43,54 @@ export async function recoverOperations<TTrx extends DurableTransaction>(
 
       const restartRules = new Map(steps.map((step) => [step.name, step.onRestart]));
 
-      await writeRecoveryMove(deps, operation, pickRecoveryMove(operation, restartRules));
+      const move = await resolveMove(
+        deps,
+        operation,
+        steps,
+        pickRecoveryMove(operation, restartRules),
+      );
+
+      await writeRecoveryMove(deps, operation, move);
     }
   }
 
   await Promise.all(open.map((row) => run(row.id)));
+}
+
+async function resolveMove<TTrx extends DurableTransaction>(
+  deps: RecoveryDeps<TTrx>,
+  operation: Operation,
+  steps: readonly RunnableStep<TTrx>[],
+  move: RecoveryMove,
+): Promise<RecoveryMove> {
+  if (move.kind !== 'unknown-step') {
+    return move;
+  }
+
+  const resolve = steps.find((step) => step.name === move.step.name)?.resolve;
+
+  if (resolve === null || resolve === undefined) {
+    return move;
+  }
+
+  try {
+    const resolution = await resolve({
+      operationId: operation.id,
+      targetId: operation.targetId,
+      params: operation.params,
+      undoRecord: move.step.undoRecord,
+    });
+
+    return pickResolutionMove(move.step, resolution);
+  } catch (error) {
+    deps.log.warning('resolving step {step} of operation {operationId} failed: {error}', {
+      step: move.step.name,
+      operationId: operation.id,
+      error: getErrorMessage(error),
+    });
+
+    return move;
+  }
 }
 
 async function writeRecoveryMove<TTrx extends DurableTransaction>(
@@ -54,6 +100,9 @@ async function writeRecoveryMove<TTrx extends DurableTransaction>(
 ): Promise<void> {
   await match(move)
     .with({ kind: 'resume' }, () => Promise.resolve())
+    .with({ kind: 'succeed-step' }, (found) =>
+      deps.withTransaction((trx) => writeSucceededStep(trx, operation, found.step, deps.now())),
+    )
     .with({ kind: 'fail-step' }, (found) =>
       deps.withTransaction((trx) => writeInterruptedStep(trx, operation, found.step, deps.now())),
     )
@@ -63,6 +112,29 @@ async function writeRecoveryMove<TTrx extends DurableTransaction>(
     .exhaustive();
 
   deps.changes.notify();
+}
+
+async function writeSucceededStep(
+  trx: DurableTransaction,
+  operation: Operation,
+  step: OperationStep,
+  at: number,
+): Promise<void> {
+  await moveStep(trx, {
+    operationId: operation.id,
+    position: step.position,
+    from: 'running',
+    to: 'succeeded',
+    set: { ended_at: at },
+  });
+
+  await appendOperationEvent(trx, operation, {
+    kind: 'operation.step',
+    at,
+    state: 'succeeded',
+    step: step.name,
+    error: null,
+  });
 }
 
 async function writeInterruptedStep(

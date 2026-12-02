@@ -13,6 +13,7 @@ test('it builds a step that reruns, succeeds and has no undo', () => {
     result: null,
     writesEvent: null,
     writeFails: false,
+    resolve: 'none',
   });
 });
 

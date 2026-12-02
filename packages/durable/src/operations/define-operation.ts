@@ -20,22 +20,45 @@ export interface UndoContext<TParams> {
   readonly undoRecord: unknown;
 }
 
+export interface ResolveContext<TParams> {
+  readonly operationId: string;
+  readonly targetId: string | null;
+  readonly params: TParams;
+  readonly undoRecord: unknown;
+}
+
+export type StepResolution = 'rerun' | 'succeeded' | 'fail';
+
 export interface StepOutput<TTrx> {
   readonly result?: JsonValue;
   readonly write?: (trx: TTrx) => Promise<void>;
 }
 
-export interface StepDefinition<TParams, TTrx> {
-  readonly onRestart: RestartRule;
+interface StepBase<TParams, TTrx> {
   readonly run: (ctx: StepContext<TParams>) => Promise<StepOutput<TTrx> | undefined>;
   readonly undo?: (ctx: UndoContext<TParams>) => Promise<void>;
 }
+
+interface KnownRestartStep<TParams, TTrx> extends StepBase<TParams, TTrx> {
+  readonly onRestart: 'rerun' | 'fail';
+  readonly resolve?: never;
+}
+
+interface UnknownRestartStep<TParams, TTrx> extends StepBase<TParams, TTrx> {
+  readonly onRestart: 'unknown';
+  readonly resolve?: (ctx: ResolveContext<TParams>) => Promise<StepResolution>;
+}
+
+export type StepDefinition<TParams, TTrx> =
+  | KnownRestartStep<TParams, TTrx>
+  | UnknownRestartStep<TParams, TTrx>;
 
 export interface RunnableStep<TTrx> {
   readonly name: string;
   readonly onRestart: RestartRule;
   readonly run: (ctx: StepContext<unknown>) => Promise<StepOutput<TTrx> | undefined>;
   readonly undo: ((ctx: UndoContext<unknown>) => Promise<void>) | null;
+  readonly resolve: ((ctx: ResolveContext<unknown>) => Promise<StepResolution>) | null;
 }
 
 export interface OperationDefinition<TParams extends JsonValue, TTrx = DurableQueries> {
@@ -68,11 +91,19 @@ function toRunnableStep<TParams extends JsonValue, TTrx>(
   parseParams: (value: unknown) => TParams,
 ): RunnableStep<TTrx> {
   const undo = step.undo;
+  const resolve = step.resolve;
+
+  invariant(
+    resolve === undefined || step.onRestart === 'unknown',
+    `step ${name} gives resolve with the ${step.onRestart} rule: only an unknown step resolves`,
+  );
 
   return {
     name,
     onRestart: step.onRestart,
     run: (ctx) => step.run({ ...ctx, params: parseParams(ctx.params) }),
     undo: undo === undefined ? null : (ctx) => undo({ ...ctx, params: parseParams(ctx.params) }),
+    resolve:
+      resolve === undefined ? null : (ctx) => resolve({ ...ctx, params: parseParams(ctx.params) }),
   };
 }
