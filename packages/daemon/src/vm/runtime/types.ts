@@ -7,7 +7,7 @@ export type WakeOutcome =
   | { readonly kind: 'booted'; readonly vm: RunningVm; readonly fallback: Fallback };
 
 // What admission says to a wake that asks for its RAM.
-export type WakeAdmission =
+type WakeAdmission =
   | { readonly kind: 'admitted' }
   | { readonly kind: 'no-room'; readonly detail: string };
 

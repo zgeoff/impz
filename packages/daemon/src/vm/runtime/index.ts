@@ -14,5 +14,3 @@ export {
 export type { UffdStats } from '../backends/firecracker/start-uffd-handler';
 export { readColdBootReason } from '../backends/firecracker/read-cold-boot-reason';
 export { formatUnusableMemory } from '../backends/firecracker/format-unusable-memory';
-export { UnusableMemoryError } from './unusable-memory-error';
-export type { WakeAdmission, WakeRequest } from './types';
