@@ -194,7 +194,7 @@ async function runRestore(
     const group = deps.findGroup(handle);
 
     if (group !== null && group.pid !== null) {
-      const failed = await deps.failWake(handle, error, cgroup);
+      const failed = await runFailWake(deps, handle, error, cgroup);
 
       throw keepSurvivor(error, failed);
     }
@@ -240,7 +240,7 @@ async function runRestore(
       ...(guest.pageHandler !== undefined && { pageHandler: guest.pageHandler }),
     };
   } catch (error) {
-    const failed = await deps.failWake(handle, error, cgroup);
+    const failed = await runFailWake(deps, handle, error, cgroup);
 
     if (!(error instanceof WrongGuestError)) {
       throw keepSurvivor(error, failed);
@@ -254,6 +254,25 @@ async function runRestore(
     throw failed instanceof VmSurvivedError
       ? failed
       : new VmSurvivedError(deps.findGroup(handle)?.pid ?? 0, getErrorMessage(failed), handle.vmId);
+  }
+}
+
+// A cleanup that rejects never proved the group stopped, so the wake fails as a survivor and boots
+// nothing fresh beside it.
+async function runFailWake(
+  deps: Readonly<WakeDeps>,
+  handle: VmHandle,
+  error: unknown,
+  cgroup: ImpCgroup | null,
+): Promise<unknown> {
+  try {
+    return await deps.failWake(handle, error, cgroup);
+  } catch (error_) {
+    return new VmSurvivedError(
+      deps.findGroup(handle)?.pid ?? 0,
+      `wake failed: ${getErrorMessage(error)}; its clean-up failed: ${getErrorMessage(error_)}`,
+      handle.vmId,
+    );
   }
 }
 

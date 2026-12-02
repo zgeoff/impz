@@ -2451,3 +2451,32 @@ test('#wakeVm never boots fresh when a survivor sits nine causes deep in the cle
   expect(error).toMatchObject({ name: 'VmSurvivedError', vmId: 'v_survivor' });
   expect(ctx.freshBoots).toBeEmpty();
 });
+
+test('#wakeVm fails as a survivor of its own VM, and boots nothing fresh, when the cleanup of the failed wake rejects', async () => {
+  const stubRunner = buildStubVmm().startGeneration();
+  const launched: string[] = [];
+
+  const ctx = setupTest({
+    runner: () => ({
+      ...stubRunner,
+      launch: (plan) => {
+        launched.push(plan.vmId);
+
+        return stubRunner.launch(plan);
+      },
+      loadMemory: () => Promise.reject(new Error('the snapshot load was refused')),
+      describeFailure: () => {
+        throw new Error('the failure log cannot be read');
+      },
+    }),
+  });
+
+  ctx.createImpDir('vm');
+
+  const error = await ctx.runtime
+    .wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }))
+    .catch((error_: unknown) => error_);
+
+  expect(error).toMatchObject({ name: 'VmSurvivedError', vmId: launched[0] });
+  expect(ctx.freshBoots).toBeEmpty();
+});
