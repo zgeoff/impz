@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { STUB_AGENT_VERSION } from '@impz/testing/stand-in/vm/build-stub-vmm';
@@ -60,6 +60,13 @@ async function setupTest(options: Readonly<TestOptions> = {}) {
     );
   };
 
+  // the events that stopped the imp, as a wake that ran its guest leaves it
+  const readStoppedEvents = async () => {
+    const page = await harness.client.events.list({ after: 0, limit: 1000 });
+
+    return page.events.filter((event) => event.ev === 'ImpChanged' && event.reason === 'stopped');
+  };
+
   const readStatusFallback = async (name: string) => {
     const shown = await harness.client.imps.get({ name });
 
@@ -70,6 +77,7 @@ async function setupTest(options: Readonly<TestOptions> = {}) {
     stubCgroups,
     readEventFallback,
     readWokeDetails,
+    readStoppedEvents,
     readStatusFallback,
   });
 }
@@ -276,25 +284,73 @@ test('it clears the fallback from the status once the imp sleeps and wakes again
   expect(shown).toBeUndefined();
 });
 
-test('it removes the snapshot before the fresh guest of a fallback launches', async () => {
+test('it keeps the imp asleep while a fresh guest boots after a load that never resumed', async () => {
   const ctx = await setupTest();
   const created = await ctx.client.imps.create({ name: 'dev' });
 
   await ctx.client.imps.sleep({ name: 'dev' });
-  await ctx.restartImpd({ ...ctx.readIdentity(), firecrackerVersion: 'v1.18.0' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(paths.memFile, '');
+
+  ctx.fake.queue('wake', 'fail');
 
   const gate = ctx.fake.hold('boot');
   const waking = ctx.client.imps.wake({ name: 'dev' });
 
   await gate.reached;
 
-  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+  const imp = await readImpByName(ctx.db, 'dev');
 
-  expect(existsSync(paths.snapshotDir)).toBeFalse();
+  expect({ state: imp?.state, hasSnapshot: existsSync(paths.snapshotDir) }).toStrictEqual({
+    state: 'sleeping',
+    hasSnapshot: false,
+  });
 
   gate.release();
 
   await waking;
+});
+
+test('it writes no stopped event for a load that never resumed', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(paths.memFile, '');
+
+  ctx.fake.queue('wake', 'fail');
+
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const stopped = await ctx.readStoppedEvents();
+
+  expect(stopped).toStrictEqual([]);
+});
+
+test('it writes a stopped event for a wake that landed on another agent', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+  const meta = readSnapshotMeta(paths);
+
+  invariant(meta);
+  writeSnapshotMeta(paths, { ...meta, agentVersion: '0.0.1' });
+
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const stopped = await ctx.readStoppedEvents();
+
+  expect(stopped).toHaveLength(1);
 });
 
 test('it records the survivor of a fallback boot in the row of the imp', async () => {

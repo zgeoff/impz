@@ -87,7 +87,10 @@ export type VmStep =
   | 'claim'
 
   // a failed wake whose VM then survives its kill, when it fails
-  | 'wakeKill';
+  | 'wakeKill'
+
+  // a failed restore whose VM then survives its kill, when it fails
+  | 'restoreKill';
 
 export type VmOutcome = 'ok' | 'fail' | 'die' | 'hang';
 
@@ -710,6 +713,16 @@ export function buildStubVmm() {
           });
 
           if ((await chooseOutcome('claim')) !== 'ok') {
+            if ((await chooseOutcome('restoreKill')) !== 'ok') {
+              survivors.add(vm.pid);
+
+              throw new VmSurvivedError(
+                vm.pid,
+                'the restored VM survived its kill',
+                vm.handle.vmId,
+              );
+            }
+
             alive.delete(vm.pid);
             throw new TemplateRestoreError('claim failed', null, null);
           }

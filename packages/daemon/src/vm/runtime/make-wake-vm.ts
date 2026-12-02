@@ -246,7 +246,7 @@ async function runRestore(
       throw keepSurvivor(error, failed);
     }
 
-    if (failed instanceof Error && failed.cause === error) {
+    if (isCleanFailure(failed, error)) {
       throw error;
     }
 
@@ -266,7 +266,19 @@ async function runFailWake(
   cgroup: ImpCgroup | null,
 ): Promise<unknown> {
   try {
-    return await deps.failWake(handle, error, cgroup);
+    const failed = await deps.failWake(handle, error, cgroup);
+
+    // a clean-up that ends its own way, with the wake's error as no cause, is a stop that failed
+    // and left the group's record, so the group is not proved gone
+    if (isCleanFailure(failed, error) || findSurvivor(failed) !== null) {
+      return failed;
+    }
+
+    return new VmSurvivedError(
+      deps.findGroup(handle)?.pid ?? 0,
+      getErrorMessage(failed),
+      handle.vmId,
+    );
   } catch (error_) {
     return new VmSurvivedError(
       deps.findGroup(handle)?.pid ?? 0,
@@ -276,9 +288,8 @@ async function runFailWake(
   }
 }
 
-// a failure that already names a survivor keeps it, however the cleanup after it ended
-function keepSurvivor(error: unknown, failed: unknown): unknown {
-  return findSurvivor(error) ?? failed;
+function isCleanFailure(failed: unknown, error: unknown): boolean {
+  return failed instanceof Error && failed.cause === error;
 }
 
 // the survivor that a failure names, through any chain of causes
@@ -294,6 +305,11 @@ function findSurvivor(error: unknown): VmSurvivedError | null {
   }
 
   return null;
+}
+
+// a failure that already names a survivor keeps it, however the cleanup after it ended
+function keepSurvivor(error: unknown, failed: unknown): unknown {
+  return findSurvivor(error) ?? failed;
 }
 
 function buildLoadFailure(error: unknown, isOomKill: boolean): UnusableMemory {

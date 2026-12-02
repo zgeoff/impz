@@ -278,6 +278,28 @@ test('it removes a template whose restore fails in it, and boots the kernel', as
   expect(readdirSync(join(ctx.dataDir, 'templates'))).not.toContain(key);
 });
 
+test('it boots no kernel beside a restored VM that survives its kill', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+  await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
+
+  ctx.fake.queue('claim', 'fail');
+  ctx.fake.queue('restoreKill', 'fail');
+
+  const creating = ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  await Promise.allSettled([creating]);
+
+  const second = await readImpByName(ctx.db, 'second');
+
+  expect({
+    state: second?.state,
+    boots: ctx.fake.boots.map((boot) => boot.hostname),
+  }).toStrictEqual({ state: 'error', boots: ['first'] });
+});
+
 test('it counts the template a build left ready in the host info', async () => {
   const ctx = await setupTest();
 

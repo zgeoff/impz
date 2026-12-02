@@ -81,24 +81,29 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     const bootFresh = async (fallback: Fallback): Promise<RunningVm> => {
       const reason = formatFallbackReason(fallback);
 
-      // the load may have run the guest, whose VM is gone and whose RAM is free
-      if (fallback.reason.code === 'load-failed' || fallback.reason.code === 'wrong-guest') {
+      const isLoadFailure =
+        fallback.reason.code === 'load-failed' || fallback.reason.code === 'wrong-guest';
+
+      if (isLoadFailure) {
         getImpdLogger('imps').with({ imp: imp.name }).warning('{reason}; booting cold', { reason });
 
         context.admission.release(imp.id);
+      } else {
+        getImpdLogger('imps')
+          .with({ imp: imp.name })
+          .info('cold boot instead of a wake: {reason}', { reason });
+      }
 
+      // A load that reached resume ran the guest, whose VM is gone, so the imp is stopped. A load
+      // that never reached it leaves the imp asleep with its memory, for a boot that admission
+      // refuses.
+      if (isLoadFailure && !fallback.isMemoryKept) {
         current = await updateState(imp, {
           reason: 'stopped',
           detail: { trigger: reason },
           state: 'stopped',
           vmId: null,
         });
-      }
-
-      if (fallback.reason.code !== 'load-failed' && fallback.reason.code !== 'wrong-guest') {
-        getImpdLogger('imps')
-          .with({ imp: imp.name })
-          .info('cold boot instead of a wake: {reason}', { reason });
       }
 
       // memory that no guest resumed from is the imp's again if the boot is refused

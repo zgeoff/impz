@@ -2343,9 +2343,14 @@ test.each([
       .createRuntime(buildStubJails({ argv }).jails, {})
       .wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }));
 
-    expect(outcome).toMatchObject({
+    expect(outcome).toStrictEqual({
       kind: 'booted',
-      fallback: { reason: { code: 'load-failed' }, isMemoryKept: row.isMemoryKept },
+      vm: ctx.freshVm,
+      fallback: {
+        reason: { code: 'load-failed', detail: expect.any(String), isOomKill: false },
+        atMs: expect.any(Number),
+        isMemoryKept: row.isMemoryKept,
+      },
     });
 
     expect(existsSync(paths.memFile)).toBe(row.isMemoryKept);
@@ -2363,7 +2368,15 @@ test('#wakeVm reports the memory gone when the fresh boot takes it', async () =>
     ctx.buildWake({ onUnusableMemory: 'boot', memory: ctx.memories.incompatible }),
   );
 
-  expect(outcome).toMatchObject({ kind: 'booted', fallback: { isMemoryKept: false } });
+  expect(outcome).toStrictEqual({
+    kind: 'booted',
+    vm: ctx.freshVm,
+    fallback: {
+      reason: expect.objectContaining({ code: 'incompatible', part: 'vmmVersion' }),
+      atMs: expect.any(Number),
+      isMemoryKept: false,
+    },
+  });
 });
 
 test('#wakeVm never boots fresh when a process of the failed wake survives', async () => {
@@ -2450,6 +2463,32 @@ test('#wakeVm never boots fresh when a survivor sits nine causes deep in the cle
     .catch((error_: unknown) => error_);
 
   expect(error).toMatchObject({ name: 'VmSurvivedError', vmId: 'v_survivor' });
+  expect(ctx.freshBoots).toBeEmpty();
+});
+
+test('#wakeVm fails as a survivor, and boots nothing fresh, when the stop of the failed wake fails', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(paths.memFile, '');
+
+  const argv = buildStubFirecrackerArgv({
+    apiSocket: paths.apiSocket,
+    logPath: ctx.logPath,
+    failures: ['PATCH /vm'],
+  });
+
+  const stub = buildStubJails({ argv });
+
+  stub.refuseRelease(new Error('release failed'));
+
+  const error = await ctx
+    .createRuntime(stub.jails, {})
+    .wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }))
+    .catch((error_: unknown) => error_);
+
+  expect(error).toBeInstanceOf(VmSurvivedError);
   expect(ctx.freshBoots).toBeEmpty();
 });
 
