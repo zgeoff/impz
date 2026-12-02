@@ -652,7 +652,7 @@ test('#remove unmounts a jail and deletes its dir', async () => {
   expect(existsSync(join(ctx.dataDir, 'jail', 'firecracker', 'i1'))).toBeFalse();
 });
 
-test('#remove never deletes a jail that still has mounts', async () => {
+test('#remove rejects a jail that still has mounts after its unmount', async () => {
   const ctx = setupTest();
   const imp = ctx.createImpDir('i1');
 
@@ -662,7 +662,20 @@ test('#remove never deletes a jail that still has mounts', async () => {
 
   ctx.mounts.keepAfterUmount(imp.root);
 
-  await ctx.jails.remove('i1');
+  expect(ctx.jails.remove('i1')).rejects.toThrow(/still has \d+ mounts/u);
+});
+
+test('#remove keeps the dir of a jail that still has mounts after its unmount', async () => {
+  const ctx = setupTest();
+  const imp = ctx.createImpDir('i1');
+
+  writeFileSync(imp.paths.disk, '');
+
+  await ctx.jails.prepare({ impId: 'i1', user: ctx.user, paths: imp.paths, readOnlyFiles: [] });
+
+  ctx.mounts.keepAfterUmount(imp.root);
+
+  await ctx.jails.remove('i1').catch(() => {});
 
   expect(existsSync(imp.root)).toBeTrue();
 });

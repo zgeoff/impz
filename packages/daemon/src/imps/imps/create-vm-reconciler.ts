@@ -4,6 +4,7 @@ import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import { updateImpActivity } from '../../platform/db/list-imps';
 import { readSpentMemoryAt } from '../../platform/db/read-spent-memory-at';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { snapshotTypeFile } from '../../vm/runtime/snapshot-type-file';
 import type { AdoptedVm } from '../../vm/runtime/vm-runtime';
 import {
   readLoadingMeta,
@@ -20,12 +21,13 @@ import type { LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
 
 // The VM IDs that operations launched. Held ones belong to an operation that is still open, an undo
-// included, and the reconcile leaves them to it. Booted ones belong to a boot in any state. Wakes
-// belong to a wake that is still open: recovery ran it to its end, so its undo could not stop the VM.
+// included. Booted ones belong to a boot in any state. Wakes and sleeps belong to one that is still
+// open after recovery, so its undo could not stop the VM.
 interface OperationVms {
   readonly held: ReadonlySet<string>;
   readonly booted: ReadonlySet<string>;
   readonly wakes: ReadonlySet<string>;
+  readonly sleeps: ReadonlySet<string>;
 }
 
 export interface VmReconciler {
@@ -214,6 +216,17 @@ export function createVmReconciler(
 
       const owned = imp.state === 'sleeping' || imp.state === 'stopped' ? null : imp.vmId;
 
+      // A sleep that is open after recovery could neither resume nor stop its VM, which may hold the
+      // disk: the row keeps the VM ID in error, and a later stop finds it.
+      if (
+        vm !== undefined &&
+        imp.state === 'running' &&
+        vm.handle.vmId === owned &&
+        operationVms.sleeps.has(vm.handle.vmId)
+      ) {
+        return holdSurvivor(imp, vm, 'could not stop a VM a sleep left');
+      }
+
       // an operation that is undoing owns this VM, and the sweep after the settle agrees
       if (vm !== undefined && vm.handle.vmId !== owned && operationVms.held.has(vm.handle.vmId)) {
         // A wake that is open after recovery could not stop its VM, which may hold the disk: the
@@ -353,6 +366,10 @@ function removePartialFiles(paths: ImpPaths): void {
     slot.snapshotMeta,
   ]) {
     rmSync(`${path}.new`, { force: true });
+  }
+
+  for (const directory of [paths.snapshotDir, slot.snapshotDir]) {
+    rmSync(snapshotTypeFile.buildPath({ snapshotDir: directory }), { force: true });
   }
 }
 

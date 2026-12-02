@@ -76,6 +76,9 @@ export type VmStep =
   // the snapshot of a sleep taking the place of the old one, after its VM is stopped
   | 'commit'
   | 'stop'
+
+  // the resume of a VM that a sleep paused or a wake loaded
+  | 'guestResume'
   | 'agentReady'
   | 'grow'
   | 'vmState'
@@ -487,7 +490,11 @@ export function buildStubVmm() {
           setStubStage(paths, 'loaded');
         }),
       resume: (group, paths) =>
-        runInGeneration(() => {
+        runInGeneration(async () => {
+          if ((await chooseOutcome('guestResume')) !== 'ok') {
+            throw new StubVmError('resume failed');
+          }
+
           const vm = findServing(paths);
 
           if (wokenVmIds.has(group.vmId)) {
@@ -506,8 +513,6 @@ export function buildStubVmm() {
           if (wokenVmIds.has(group.vmId)) {
             setStubStage(paths, 'started');
           }
-
-          return Promise.resolve();
         }),
       waitForGuest: (group, paths, expect) =>
         runInGeneration(() =>
@@ -582,8 +587,12 @@ export function buildStubVmm() {
         runInGeneration(async () => {
           await readHold('commit');
 
-          renameSync(`${target.vmstate}.new`, target.vmstate);
-          renameSync(`${target.memFile}.new`, target.memFile);
+          // a rerun after a restart finds the files moved
+          for (const file of [target.vmstate, target.memFile]) {
+            if (existsSync(`${file}.new`)) {
+              renameSync(`${file}.new`, file);
+            }
+          }
 
           usedSnapshots.delete(target.snapshotDir);
 

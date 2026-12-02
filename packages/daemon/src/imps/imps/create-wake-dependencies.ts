@@ -1,8 +1,10 @@
 import { readImpById } from '../../platform/db/list-imps';
 import { readSpentMemoryAt } from '../../platform/db/read-spent-memory-at';
+import { updateImpState } from '../../platform/db/update-imp-state';
 import type { WakeDependencies } from '../../vm/runtime/types';
-import { readSnapshotMeta } from '../../vm/sleep/snapshot-meta';
+import { readSnapshotMeta, removeSnapshot } from '../../vm/sleep/snapshot-meta';
 import type { ImpContext } from './imp-context';
+import { OOM_KILL_TRIGGER } from './oom-kill-trigger';
 
 // What a wake's steps ask of impd, by imp ID: the durable wake runs them for a wake that this
 // process queued and for one that a restart cut.
@@ -43,17 +45,42 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
         maySleepImps: options.maySleepImps,
       });
     },
-    limitGuestMemory: async (impId) => {
+    limitGuestMemory: async (impId, pluggedMib) => {
       const imp = await requireImp(impId);
 
       const meta = readSnapshotMeta(context.findPaths(impId));
 
       // The load restores what the guest held plugged, so the host limit allows it first.
-      context.host.memoryLimit?.setGuestMib(impId, imp.memoryMib + (meta?.pluggedMib ?? 0));
+      const plugged = pluggedMib ?? meta?.pluggedMib;
 
-      if (meta?.pluggedMib !== undefined) {
-        context.pluggedSizes.write(impId, meta.pluggedMib);
+      context.host.memoryLimit?.setGuestMib(impId, imp.memoryMib + (plugged ?? 0));
+
+      if (plugged !== undefined) {
+        context.pluggedSizes.write(impId, plugged);
       }
+    },
+    probeRunningVm: async (impId, vmId) => {
+      const imp = await readImpById(context.db, impId);
+
+      return imp?.state === 'running' && imp.vmId === vmId;
+    },
+    stopOomKilledImp: async (impId, vmId) => {
+      removeSnapshot(context.findPaths(impId));
+
+      context.admission.release(impId);
+
+      await updateImpState(
+        context.db,
+        impId,
+        {
+          reason: 'stopped',
+          detail: { trigger: OOM_KILL_TRIGGER },
+          state: 'stopped',
+          vmId: null,
+          error: OOM_KILL_TRIGGER,
+        },
+        { state: 'running', vmId },
+      );
     },
     readOomKills: (impId) => context.host.cgroups?.readOomKills(impId) ?? null,
     readSpentMemoryAt: (impId) => readSpentMemoryAt(context.db, impId),

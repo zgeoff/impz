@@ -9,12 +9,10 @@ import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { JailUser } from '../backends/firecracker/create-jails';
 import { createVsockDial } from '../backends/firecracker/create-vsock-dial';
 import { readGroupRecord } from '../backends/firecracker/group-record';
-import { createMarks } from '../backends/firecracker/setup-vm';
 import { isImpVm } from '../backends/firecracker/start-firecracker';
 import type { StartedVm, VmRunner } from '../backends/firecracker/vm-runner';
 import type { VmBackend } from '../backends/vm-backend';
 import { buildFirecrackerHandle, buildVmId } from '../imps-contract/vm-handle';
-import type { VmHandle } from '../imps-contract/vm-handle';
 import { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import type { ImpPaths } from '../storage/build-imp-paths';
 import { readImpIds, readSocketImpId } from '../storage/read-imp-ids';
@@ -24,11 +22,15 @@ import { BootResultSchema } from './boot-params';
 import type { BootParams } from './boot-params';
 import { createBootOperation } from './create-boot-operation';
 import { createGroupFinder } from './create-group-finder';
+import { createSleepOperation } from './create-sleep-operation';
 import { createWakeOperation } from './create-wake-operation';
 import { makeWakeVm } from './make-wake-vm';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
 import { pickPhase } from './pick-phase';
 import { STATE_WAIT_MS, readStateWithin } from './read-state-within';
+import { removeDeadGroup } from './remove-dead-group';
+import { settleSleep } from './settle-sleep';
+import { SleepParamsSchema } from './sleep-params';
 import type { WakeDependencies } from './types';
 import type { VmOperations } from './vm-operations';
 import type { AdoptedVm, RunningVm, VmPhase, VmPlacement, VmRuntime } from './vm-runtime';
@@ -157,7 +159,29 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     findJail,
   });
 
-  const operations = deps.operations.createRunner([boot.definition, wake.definition]);
+  const sleep = createSleepOperation({
+    steps,
+    findVmPaths,
+    now: deps.operations.now,
+    wake: deps.wake,
+    removeGroup: async (handle) => {
+      const group = findGroup(handle);
+
+      if (group === null) {
+        return;
+      }
+
+      await removeDeadGroup({ runner, groups: deps.groups }, group.record.impId, group.paths);
+    },
+    setupCgroup: (placement) =>
+      deps.cgroups.setup(placement.impId, placement.cpu, placement.memoryMib),
+  });
+
+  const operations = deps.operations.createRunner([
+    boot.definition,
+    wake.definition,
+    sleep.definition,
+  ]);
 
   const stopStray = async (label: string, pid: number, paths: ImpVmPaths): Promise<boolean> => {
     try {
@@ -230,6 +254,11 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     const primary = pickPrimary(sorted, [recorded, filed]);
 
     if (primary === undefined) {
+      // no process serves the group, and no operation remains to clean it up
+      if (record !== null) {
+        await removeDeadGroup({ runner, groups: deps.groups }, impId, paths);
+      }
+
       return null;
     }
 
@@ -289,18 +318,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
         .warning('could not resume its paused VM: {error}', { error: getErrorMessage(error) });
 
       return 'paused';
-    }
-  };
-
-  // A pause that landed, or a snapshot that failed, leaves the VM paused: it resumes with its limit
-  // back, or dies when it cannot.
-  const recoverFromFailedSleep = async (handle: VmHandle, cgroup: ImpCgroup | null) => {
-    try {
-      await steps.resume(handle);
-
-      cgroup?.applyLimit();
-    } catch {
-      await steps.stop(handle, { isGraceful: false }).catch(() => {});
     }
   };
 
@@ -412,62 +429,52 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     findIncompatibility: deps.backend.findIncompatibility,
     sleepVm: async (handle, plan) => {
       const group = requireGroup(handle);
-      const cgroup = deps.cgroups.setup(plan.impId, plan.cpu, plan.memoryMib);
 
       if (group.pid === null) {
         throw new Error(`VM ${handle.vmId} has no firecracker process`);
       }
 
-      // a VM that cannot be read is refused before anything changes
-      await steps.checkMemory(handle);
-
-      const timer = createMarks();
-
-      cgroup?.liftLimit();
-
-      // a pause that times out may still land: resume or kill either way
-      try {
-        const base = await steps.copyMemoryBase(handle, plan.target);
-
-        if (Object.keys(base.timings).length > 0) {
-          timer.addMarks(base.timings);
-        }
-
-        await steps.pause(handle);
-
-        timer.setMark('pause');
-
-        await steps.writeMemory(handle, plan.target, base.snapshotType);
-
-        timer.setMark('snapshot');
-      } catch (error) {
-        await recoverFromFailedSleep(handle, cgroup);
-
-        throw error;
-      }
-
-      await steps.stop(handle, { isGraceful: false });
-
-      timer.setMark('kill');
-
-      // the VM is gone, so its record goes whether or not the snapshot lands in place
-      try {
-        const committed = await steps.commitMemory(handle, plan.target);
-
-        timer.addMarks(committed);
-      } finally {
-        deps.groups.remove(group.paths);
-      }
-
-      // a wake builds the jail again, and a failed removal must not fail a sleep that landed
-      await runner.removeJail(group.paths).catch((error: unknown) => {
-        getImpdLogger('jail').warning('jail {impId}: {error}', {
-          impId: plan.impId,
-          error: getErrorMessage(error),
-        });
+      const params = SleepParamsSchema.parse({
+        vmId: handle.vmId,
+        impId: plan.impId,
+        slot: plan.slot,
+        cpu: { limit: plan.cpu.limit, weight: plan.cpu.weight },
+        memoryMib: plan.memoryMib,
+        jailUid: plan.jailUid,
+        target: plan.target,
+        pluggedMib: plan.pluggedMib ?? null,
+        commit: plan.commit ?? null,
       });
 
-      return timer.marks;
+      sleep.markLive(plan.impId, deps.cgroups.setup(plan.impId, plan.cpu, plan.memoryMib));
+
+      try {
+        const queued = await operations.start(sleep.definition, {
+          params,
+          principal: 'impd',
+          targetId: plan.impId,
+          parentId: null,
+          retryKey: null,
+        });
+
+        try {
+          await operations.run(queued.operationId);
+
+          return await settleSleep(
+            {
+              operations: deps.operations,
+              groups: deps.groups,
+              sleep,
+              wake: deps.wake,
+            },
+            { operationId: queued.operationId, handle, group },
+          );
+        } finally {
+          sleep.removeRecords(queued.operationId);
+        }
+      } finally {
+        sleep.forgetLive(plan.impId);
+      }
     },
     removeJail: (impId) => runner.removeJail(findVmPaths(impId)),
     stopVm: async (handle, options) => {

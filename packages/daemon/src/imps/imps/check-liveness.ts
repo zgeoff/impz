@@ -11,7 +11,7 @@ import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { findImpHandle } from './find-imp-handle';
 import type { ImpHost, ImpMemory, ImpVms } from './imp-context';
 import { KERNEL_OOPS_TRIGGER } from './kernel-oops-watch';
-import { OOM_KILL_TRIGGER } from './start-oom-watch';
+import { OOM_KILL_TRIGGER } from './oom-kill-trigger';
 
 export async function checkLiveness(
   context: ImpHost & ImpVms & ImpMemory,

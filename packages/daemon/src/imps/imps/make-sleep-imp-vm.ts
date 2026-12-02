@@ -1,6 +1,7 @@
 import { statSync } from 'node:fs';
-import type { ImpEventDetail } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import invariant from 'tiny-invariant';
+import { readImpById } from '../../platform/db/list-imps';
 import { requireTransition } from '../../platform/db/require-transition';
 import type { ImpStateChange } from '../../platform/db/update-imp-state';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -8,14 +9,16 @@ import { toSeenSessions } from '../../vm/agent-client/seen-session';
 import type { SeenSession } from '../../vm/agent-client/seen-session';
 import { sendActivity } from '../../vm/agent-client/send-agent-request';
 import { sendServicesList } from '../../vm/agent-client/send-services-list';
+import { SleepOomKillError } from '../../vm/imps-contract/sleep-oom-kill-error';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
+import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import { shrinkGuest } from '../../vm/memory/shrink-guest';
 import { dropTouchedBlocks, keepTouchedBlocks } from '../../vm/runtime';
 import {
   buildSnapshotIdentity,
+  encodeSnapshotMeta,
   removeSnapshot,
   removeSnapshotMeta,
-  writeSnapshotMeta,
 } from '../../vm/sleep/snapshot-meta';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import type { VmIdentity } from '../../vm/sleep/vm-identity';
@@ -26,8 +29,9 @@ import { dialImpAgent } from './dial-imp-agent';
 import { findImpHandle } from './find-imp-handle';
 import { formatTimings } from './format-timings';
 import type { ImpContext } from './imp-context';
+import { toLockedImp } from './imp-lock';
 import type { LockedImp } from './imp-lock';
-import { OOM_KILL_TRIGGER, startOomWatch } from './start-oom-watch';
+import { OOM_KILL_TRIGGER } from './oom-kill-trigger';
 
 const SLEEP_SHRINK_LIMIT_MS = 2000;
 const SERVICES_FOR_SLEEP_MS = 1000;
@@ -157,70 +161,56 @@ export function makeSleepImpVm(
 
     const started = context.sleepTiming.now();
 
-    const slept: { detail: ImpEventDetail; isOnHugePages: boolean } = {
-      detail: { trigger: reason },
-      isOnHugePages: false,
-    };
-
     removeSnapshotMeta(paths);
     dropTouchedBlocks(paths);
 
-    const probeOomKill = startOomWatch(context.host.cgroups, imp.id);
+    const booted = readVmIdentity(paths);
+    const isOnHugePages = booted?.hugePages === '2M';
+
+    const timestamped = encodeSnapshotMeta({
+      ...buildSnapshotIdentity(booted, context.identity),
+      createdAt: 0,
+      memoryMib: imp.memoryMib,
+      ramMib,
+      ...(pluggedMib !== null && pluggedMib > 0 && { pluggedMib }),
+      sessions,
+      ...(services !== null && { services }),
+    });
+
+    const { createdAt: _createdAt, ...meta } = timestamped;
+    let timings: Readonly<Record<string, number>>;
 
     try {
-      const timings = await deps.withSleepSlot(() =>
-        context.vms.sleepVm(handle, { ...buildPlacement(imp), target: paths }),
+      // A sleep that a restart cut and recover() finished never reaches the lines below: it keeps no
+      // touched-block list, starts no memory warm-up and logs nothing, so its next wake on huge
+      // pages reads cold.
+      timings = await deps.withSleepSlot(() =>
+        context.vms.sleepVm(handle, {
+          ...buildPlacement(imp),
+          target: paths,
+          ...(pluggedMib !== null && { pluggedMib }),
+          commit: { trigger: reason, prepareMs: Math.round(started - options.requestedAt), meta },
+        }),
       );
+    } catch (error) {
+      // a VM that neither resumed nor stopped may hold the disk, so the imp goes to error with it
+      if (error instanceof VmSurvivedError) {
+        const message = error.message.split('\n')[0] ?? '';
 
-      keepTouchedBlocks(paths);
+        getImpdLogger('imps')
+          .with({ imp: imp.name })
+          .warning('could not stop the VM after a failed sleep: {message}', { message });
 
-      const booted = readVmIdentity(paths);
+        await updateState(imp, {
+          reason: 'failed',
+          state: 'error',
+          vmId: error.vmId,
+          error: `could not stop: ${message}`,
+        });
 
-      slept.isOnHugePages = booted?.hugePages === '2M';
-
-      writeSnapshotMeta(paths, {
-        ...buildSnapshotIdentity(booted, context.identity),
-        createdAt: Date.now(),
-        memoryMib: imp.memoryMib,
-        ramMib,
-        ...(pluggedMib !== null && pluggedMib > 0 && { pluggedMib }),
-        sessions,
-        ...(services !== null && { services }),
-      });
-
-      if (booted !== null && (booted.bootReason !== null || (booted.fallback ?? null) !== null)) {
-        writeIdentity(imp, paths, { ...booted, bootReason: null, fallback: null });
+        throw error;
       }
 
-      const sleepMs = Math.round(context.sleepTiming.now() - started);
-      const waited = waitedMs > 0 ? `, waited ${String(waitedMs)}ms for a young guest` : '';
-      const memFileMib = readDiskMib(paths.memFile);
-
-      slept.detail = {
-        trigger: reason,
-        durationMs: sleepMs,
-        prepareMs: Math.round(started - options.requestedAt),
-        steps: timings,
-        memFileMib,
-      };
-
-      const plugged = pluggedMib === null ? '' : `, ${String(pluggedMib)} MiB plugged`;
-
-      getImpdLogger('imps')
-        .with({ imp: imp.name })
-        .info(
-          'asleep in {sleepMs}ms ({reason}){waited}, ram {ramMib} MiB{plugged}, mem file {memFile} MiB on disk, {timings}',
-          {
-            sleepMs: String(sleepMs),
-            reason,
-            waited,
-            ramMib: String(ramMib),
-            plugged,
-            memFile: String(memFileMib),
-            timings: formatTimings(timings),
-          },
-        );
-    } catch (error) {
       const isAlive = await context.vms.probeVm(handle);
 
       if (isAlive) {
@@ -228,7 +218,7 @@ export function makeSleepImpVm(
       }
 
       // A snapshot's page cache counts against the cgroup's memory limit.
-      const isOomKill = probeOomKill();
+      const isOomKill = error instanceof SleepOomKillError;
       const message = getErrorMessage(error);
       const failure = isOomKill ? `${OOM_KILL_TRIGGER} (${message})` : message;
 
@@ -251,19 +241,47 @@ export function makeSleepImpVm(
       throw isOomKill ? new Error(`sleep failed: ${OOM_KILL_TRIGGER}`, { cause: error }) : error;
     }
 
+    keepTouchedBlocks(paths);
+
+    if (booted !== null && (booted.bootReason !== null || (booted.fallback ?? null) !== null)) {
+      writeIdentity(imp, paths, { ...booted, bootReason: null, fallback: null });
+    }
+
+    const sleepMs = Math.round(context.sleepTiming.now() - started);
+    const waited = waitedMs > 0 ? `, waited ${String(waitedMs)}ms for a young guest` : '';
+    const memFileMib = readDiskMib(paths.memFile);
+    const plugged = pluggedMib === null ? '' : `, ${String(pluggedMib)} MiB plugged`;
+
+    getImpdLogger('imps')
+      .with({ imp: imp.name })
+      .info(
+        'asleep in {sleepMs}ms ({reason}){waited}, ram {ramMib} MiB{plugged}, mem file {memFile} MiB on disk, {timings}',
+        {
+          sleepMs: String(sleepMs),
+          reason,
+          waited,
+          ramMib: String(ramMib),
+          plugged,
+          memFile: String(memFileMib),
+          timings: formatTimings(timings),
+        },
+      );
+
     context.admission.release(imp.id);
 
-    const sleeping = await updateState(imp, {
-      reason: 'slept',
-      detail: slept.detail,
-      state: 'sleeping',
-      vmId: null,
-      sleptAt: new Date(),
-    });
+    // the sleep committed the row as sleeping, in the step that moved the memory in place
+    const record = await readImpById(context.db, imp.id);
+
+    invariant(record !== undefined, `imp ${imp.id} vanished while it slept`);
+
+    const sleeping = toLockedImp(imp, record);
+
+    context.sessions.forget(imp.id);
+    context.inners.forget(imp.id);
 
     // On ZFS a sleep leaves the new file out of the page cache, so the next
     // wake's handler would read each block cold.
-    if (slept.isOnHugePages) {
+    if (isOnHugePages) {
       context.memoryWarm?.start({
         impID: imp.id,
         name: imp.name,

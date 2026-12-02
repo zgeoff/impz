@@ -175,9 +175,15 @@ export function createJails(deps: Readonly<JailDeps>): Jails {
   const remove = async (impId: string): Promise<void> => {
     await removeMounts(impId);
 
-    if (listMountsUnder(readMounts(), getRoot(impId)).length === 0) {
-      rmSync(getJailDir(impId), { recursive: true, force: true });
+    // a mount left in the jail can keep the imp's disk busy, so its caller must keep what names
+    // the jail and try again
+    const left = listMountsUnder(readMounts(), getRoot(impId));
+
+    if (left.length > 0) {
+      throw new Error(`jail ${impId} still has ${String(left.length)} mounts after its unmount`);
     }
+
+    rmSync(getJailDir(impId), { recursive: true, force: true });
   };
 
   // `=recursive` sets nosuid and nodev on every submount and keeps their other

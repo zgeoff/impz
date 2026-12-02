@@ -808,6 +808,42 @@ test('#adoptVms removes the jail of an imp that has no row, though its directory
   expect(swept).toStrictEqual([['kept']]);
 });
 
+test('#adoptVms removes the jail and the record of a group that no process serves', async () => {
+  const removed: string[] = [];
+
+  const ctx = setupTest({
+    runner: () => ({
+      removeJail: (paths) => {
+        removed.push(paths.impId);
+
+        return Promise.resolve();
+      },
+    }),
+  });
+
+  ctx.writeGroup('gone', 'v_gone', null, null);
+
+  const vms = await ctx.runtime.adoptVms();
+
+  expect({ vms, removed, record: readGroupRecord(ctx.findPaths('gone')) }).toStrictEqual({
+    vms: [],
+    removed: ['gone'],
+    record: null,
+  });
+});
+
+test('#adoptVms keeps the record of a group that no process serves while its jail stays', async () => {
+  const ctx = setupTest({
+    runner: () => ({ removeJail: () => Promise.reject(new Error('jail busy')) }),
+  });
+
+  ctx.writeGroup('gone', 'v_gone', null, null);
+
+  await ctx.runtime.adoptVms();
+
+  expect(readGroupRecord(ctx.findPaths('gone'))).not.toBeNull();
+});
+
 test('#stopVm keeps the group until the jail is gone, so a retry removes the jail again', async () => {
   let removals = 0;
 
@@ -1030,7 +1066,9 @@ test('#sleepVm resumes a VM whose pause fails and leaves it running, its limit b
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
     'GET /machine-config',
     'PATCH /vm {"state":"Paused"}',
+    'GET /',
     'PATCH /vm {"state":"Resumed"}',
+    'GET /',
   ]);
 
   expect(ctx.limits).toStrictEqual(['lifted', 'applied']);
@@ -1968,6 +2006,7 @@ test('#sleepVm keeps the snapshot target and the sockets of a VM that survives i
   const vm = await startStubFirecracker({
     apiSocket: paths.apiSocket,
     logPath: ctx.logPath,
+    isLoggingBodies: true,
     memory: { pages: 'aB', dirtyPages: [1], isTrackingDirtyPages: true },
   });
 
@@ -1975,13 +2014,24 @@ test('#sleepVm keeps the snapshot target and the sockets of a VM that survives i
     .createRuntime(stub.jails, {})
     .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: slot });
 
-  expect(sleeping).rejects.toBeInstanceOf(VmSurvivedError);
+  const failure = await sleeping.catch((error: unknown) => error);
+
+  expect(failure).toBeInstanceOf(VmSurvivedError);
+  expect(failure).toMatchObject({ vmId: `v_${String(vm.pid)}` });
 
   expect({
     isApiSocketKept: existsSync(paths.apiSocket),
     isTargetReplaced: existsSync(slot.memFile) || existsSync(slot.vmstate),
     vmId: readGroupRecord(paths)?.vmId,
-  }).toStrictEqual({ isApiSocketKept: true, isTargetReplaced: false, vmId: `v_${String(vm.pid)}` });
+    resumes: readFileSync(ctx.logPath, 'utf8')
+      .split('\n')
+      .filter((line) => line.includes('Resumed')),
+  }).toStrictEqual({
+    isApiSocketKept: true,
+    isTargetReplaced: false,
+    vmId: `v_${String(vm.pid)}`,
+    resumes: [],
+  });
 });
 
 test('#sleepVm stops the VM before the snapshot replaces the target, so a failed rename resumes nothing', async () => {

@@ -23,11 +23,11 @@ its jail, and it throws `VmSurvivedError` when a process outlives the kill.
 The runtime runs each lifecycle operation as the same steps in a fixed order, and no other code
 calls a step:
 
-| Operation | Steps, in order                                                                 |
-| --------- | ------------------------------------------------------------------------------- |
-| `bootVm`  | `launch`, `configureBoot`, `resume` (starts the VM), `waitForGuest`             |
-| `wakeVm`  | `launch`, `loadMemory`, `resume`, `waitForGuest`                                |
-| `sleepVm` | `checkMemory`, `copyMemoryBase`, `pause`, `writeMemory`, `stop`, `commitMemory` |
+| Operation | Steps, in order                                                                                |
+| --------- | ---------------------------------------------------------------------------------------------- |
+| `bootVm`  | `launch`, `configureBoot`, `resume` (starts the VM), `waitForGuest`                            |
+| `wakeVm`  | `launch`, `loadMemory`, `resume`, `waitForGuest`                                               |
+| `sleepVm` | `checkMemory`, `copyMemoryBase`, `pause`, `writeMemory`, `stop`, `commitMemory`, `removeGroup` |
 
 `inspect` reads which phase a VM is in: `gone`, `launched`, `loaded`, `running`, `paused` or
 `unresponsive`. `resume` does nothing for a VM that already runs.
@@ -61,13 +61,16 @@ A step that fails ends the operation, and what the runtime does next depends on 
 - A failed boot or wake stops the VM's group, and removes its record once nothing of the group is
   left. A group with a survivor keeps its record, and the operation throws `VmSurvivedError` with
   the VM ID of the group. A wake also applies the cgroup limit again.
-- A failed sleep stops before it changes anything when `checkMemory` refuses the VM. After that, a
-  failure in `copyMemoryBase`, `pause` or `writeMemory` resumes the VM and then applies its cgroup
-  limit again, and a limit that cannot be written only logs a warning. When the resume fails, the
-  runtime skips the limit, tries to stop the group and drops any error from that stop, so the sleep
-  throws the error that began the recovery. A sleep that gets past `writeMemory` stops the group,
-  and only then does `commitMemory` put the snapshot in place of the old one and remove the VM's
-  sockets, so a VM that survives its stop keeps both.
+- A failed sleep ends in one of four ways, by how far it got. `checkMemory` changes nothing, so a VM
+  it refuses keeps running. A failed `stop` has begun the teardown, so its undo stops the VM again
+  and never resumes the guest. A failure in `copyMemoryBase`, `pause` or `writeMemory` undoes the
+  steps back to the start: the undo of `writeMemory` drops the partial memory files, the undo of
+  `pause` resumes the VM, and the undo of `copyMemoryBase` applies the cgroup limit again. A failed
+  limit write only logs a warning. When the resume fails, the undo stops the group, and a group that
+  survives is a `VmSurvivedError` that sends the imp to `error` with its VM ID. A failure after
+  `stop` leaves no VM to resume: the imp goes to `stopped`, and an OOM kill that the failure shows
+  is in the row's error
+  ([the sleep as an operation](./sleep-and-wake.md#the-sleep-as-an-operation)).
 
 An import zone in `.oxlintrc.json` fails an import of `VmSteps` from outside `vm/runtime`. The one
 exception to the step table is a boot template restore, which still runs its own sequence in the
@@ -113,8 +116,8 @@ nothing behind. A warm move's commit takes its received copy from `stopped` to `
 memory it brought. The table opens that edge to the commit alone, so a sleep refuses a stopped imp.
 `running` means a VM is up and its agent answered. `sleeping` means the VM is gone and a committed
 memory snapshot is on disk. `stopped` means there is neither, and the next use boots the disk cold.
-`error` holds an imp whose create or boot failed in a way impd could not undo, and a start or a stop
-leaves it.
+`error` holds an imp whose create or boot failed in a way impd could not undo, or whose VM would not
+stop, and a start or a stop leaves it.
 
 Anything that needs a VM wakes a sleeping imp and boots a stopped one: an exec, a console, a proxied
 request, an SSH login, a tunnel, a service change, a checkpoint and a lease. A stop frees the imp's
@@ -262,15 +265,22 @@ because the jail's uid owns the run directory. A template build gets a record to
 Stopping a stray process on an imp's socket leaves the record of the imp's own VM in place.
 
 impd resumes every operation that a restart cut before it settles any imp, and waits for each to
-end. A cut boot has then either failed and stopped its VM, or run to the end with a VM that no imp
-row holds. impd then finds every group: the runtime lists each imp's run directory, so it finds a VM
-whose imp row never committed, and it stops any other process on that imp's socket. It also resumes
-a paused VM. impd then settles each imp under its lock:
+end. One operation stays open: an undo that finds a VM that will not stop leaves its operation open,
+and the settle below sets that imp to `error` with the VM ID. A cut boot has then either failed and
+stopped its VM, or run to the end with a VM that no imp row holds. impd then finds every group: the
+runtime lists each imp's run directory, so it finds a VM whose imp row never committed, and it stops
+any other process on that imp's socket. impd then settles each imp under its lock:
 
 - A VM that has no record and that the ownership check above does not match to an imp is killed: a
   second VM on one imp's socket, a VM on a stopped imp's socket, or a VM of an imp with no row.
-- A running imp with a live VM is adopted as it is. One whose sleep was cut short left its VM
-  paused, and impd resumes it.
+- A running imp with a live VM is adopted as it is. A paused VM of a running imp is one that an
+  older impd's cut sleep left, or one whose rolled back sleep found no room for its RAM: impd
+  resumes it once admission has room.
+- A group that a cut boot left runs no guest of any imp. A boot that recovery ran to its end holds a
+  VM that no imp row names, and impd stops it with the rest of the strays above. A group that a boot
+  left beside a sleeping imp goes to `stopped`, with its snapshot removed. A group record beside a
+  sleeping imp with no live process, which a sleep killed between its commit and the record's
+  removal leaves, adopts nothing, so the imp keeps its snapshot.
 - A running imp with no live VM is marked `stopped`, and its next use boots cold. The exception is
   an imp whose snapshot is newer than the last activity on its row: impd died between the snapshot's
   commit and the row's update, so the imp is marked `sleeping` and keeps its memory.

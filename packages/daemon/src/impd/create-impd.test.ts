@@ -40,6 +40,8 @@ import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubHostResources } from '../test-utils/vm/build-stub-host-resources';
 import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
+import { readGroupRecord } from '../vm/backends/firecracker/group-record';
+import { SLEEP_KIND } from '../vm/runtime/sleep-params';
 import { WAKE_KIND } from '../vm/runtime/wake-params';
 import { readSnapshotMeta } from '../vm/sleep/snapshot-meta';
 import {
@@ -48,6 +50,7 @@ import {
   buildSystemDrivesDir,
 } from '../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../vm/storage/create-xfs-backend';
+import { buildImpVmPaths } from '../vm/storage/vm-paths';
 import { createImpd } from './create-impd';
 import type { ImpdBoundaries } from './impd-deps';
 
@@ -1110,5 +1113,115 @@ test.each(['before-commit', 'after-commit'] as const)(
     );
 
     expect(outcomes.map((outcome) => outcome.cutResume)).toContain(true);
+  },
+);
+
+test.each(['before-commit', 'after-commit'] as const)(
+  'it leaves every imp running with its VM or asleep with whole memory, and rolls back only a sleep cut in its memory write, wherever impd dies %s',
+  async (moment) => {
+    const outcomes: {
+      stopAt: number;
+      state: string;
+      vms: number;
+      isMetaWhole: boolean;
+      groups: number;
+      cutStep: string | undefined;
+    }[] = [];
+
+    await using baselineStack = new AsyncDisposableStack();
+
+    const baseline = buildOperationKiller({ stopAt: Number.MAX_SAFE_INTEGER, moment });
+
+    const baselineCtx = await startTestImpd(baselineStack, {
+      env: readImpEnv(),
+      frozenClockMs: Date.UTC(2026, 0, 1),
+      wrapDatabase: baseline.wrap,
+    });
+
+    await baselineCtx.createTestImage('ubuntu');
+    await baselineCtx.client.imps.create({ name: 'dev' });
+
+    const setupWrites = baseline.countWrites();
+
+    for (let stopAt = setupWrites + 1; ; stopAt += 1) {
+      invariant(stopAt < setupWrites + 60, 'the sleep never ran to its end');
+
+      await using stack = new AsyncDisposableStack();
+
+      const killer = buildOperationKiller({ stopAt, moment });
+
+      const ctx = await startTestImpd(stack, {
+        env: readImpEnv(),
+        frozenClockMs: Date.UTC(2026, 0, 1),
+        wrapDatabase: killer.wrap,
+      });
+
+      await ctx.createTestImage('ubuntu');
+      await ctx.client.imps.create({ name: 'dev' });
+
+      const sleeping = ctx.client.imps.sleep({ name: 'dev' });
+
+      const ended = await Promise.race([
+        sleeping.then(() => 'slept'),
+        killer.stopped.then(() => 'killed'),
+      ]);
+
+      if (ended === 'slept') {
+        break;
+      }
+
+      const [sleep] = await readOperationsOfKind(ctx.db, SLEEP_KIND);
+
+      const cut = sleep?.steps.find((step) => step.state === 'running' || step.state === 'queued');
+
+      await ctx.restartImpd();
+
+      const imp = await readImpByName(ctx.db, 'dev');
+
+      invariant(imp);
+
+      const paths = buildImpPaths(ctx.dataDir, imp.id);
+
+      outcomes.push({
+        stopAt,
+        state: imp.state,
+        vms: ctx.fake.alive.size,
+        isMetaWhole: readSnapshotMeta(paths) !== null,
+        groups: readGroupRecord(buildImpVmPaths(paths)) === null ? 0 : 1,
+        cutStep: cut?.state === 'running' ? cut.name : undefined,
+      });
+    }
+
+    expect(outcomes).toSatisfyAll((outcome: (typeof outcomes)[number]) =>
+      outcome.state === 'running'
+        ? outcome.vms === 1 && outcome.groups === 1
+        : outcome.state === 'sleeping' &&
+          outcome.vms === 0 &&
+          outcome.isMetaWhole &&
+          outcome.groups === 0,
+    );
+
+    // a sleep cut in its memory write rolls back, and one cut in any other step finishes
+    expect(outcomes.filter((outcome) => outcome.cutStep === 'writeMemory')).toSatisfyAll(
+      (outcome: (typeof outcomes)[number]) => outcome.state === 'running',
+    );
+
+    expect(
+      outcomes.filter(
+        (outcome) => outcome.cutStep !== undefined && outcome.cutStep !== 'writeMemory',
+      ),
+    ).toSatisfyAll((outcome: (typeof outcomes)[number]) => outcome.state === 'sleeping');
+
+    expect(outcomes.map((outcome) => outcome.cutStep)).toIncludeAllMembers([
+      'checkMemory',
+      'copyMemoryBase',
+      'pause',
+      'writeMemory',
+      'stop',
+      'commitMemory',
+      'removeGroup',
+    ]);
+
+    expect(outcomes.map((outcome) => outcome.state)).toIncludeAllMembers(['running', 'sleeping']);
   },
 );

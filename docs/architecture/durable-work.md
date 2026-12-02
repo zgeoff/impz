@@ -125,13 +125,18 @@ An operation that ends `unknown` needs a check from outside the runner, such as 
 program, to find what the step did.
 
 impd defines its operations in the VM runtime, which shares each definition object with the runner,
-because the runner refuses to start an operation it was not built with. Two of them are the boot and
-the wake of a VM ([the VM runtime](./lifecycle/lifecycle.md#the-vm-runtime)). A wake uses both
-transaction hooks of a step: its `resume` step's `start` marks the sleep memory as spent, and the
-write of its `waitForGuest` step sets the imp's row to `running`, so a restart never leaves a guest
-that neither a row nor an open operation holds
-([the wake](./lifecycle/sleep-and-wake.md#the-wake-as-an-operation)). impd's event log reader skips
-the events of operations, because they are no imp events. The pruner reconciler removes the
+because the runner refuses to start an operation it was not built with. Three of them are the boot,
+the wake and the sleep of a VM ([the VM runtime](./lifecycle/lifecycle.md#the-vm-runtime)). A wake
+uses both transaction hooks of a step: its `resume` step's `start` marks the sleep memory as spent,
+and the write of its `waitForGuest` step sets the imp's row to `running`, so a restart never leaves
+a guest that neither a row nor an open operation holds
+([the wake](./lifecycle/sleep-and-wake.md#the-wake-as-an-operation)). An imp's sleep marks the imp
+`sleeping` in the write of its `commitMemory` step, which puts the snapshot in place, so no restart
+leaves an imp that sleeps with no snapshot, or a snapshot with an imp that still runs; a sleep that
+only writes a snapshot, such as the watchdog's, commits no row; its steps use the `rerun` rule where
+a step can run again and the `fail` rule for the memory write
+([the sleep](./lifecycle/sleep-and-wake.md#the-sleep-as-an-operation)). impd's event log reader
+skips the events of operations, because they are no imp events. The pruner reconciler removes the
 operations that ended before the retention cutoff, in the same transaction as its event prune.
 
 A step may give a `start` function that returns a write on the program's own rows. The runner calls
