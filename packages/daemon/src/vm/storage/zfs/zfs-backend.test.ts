@@ -3245,6 +3245,7 @@ test.skipIf(readZfsTestPool() === null)(
 
     expect(left.trim().split('\n')).toIncludeSameMembers([
       pool.root,
+      `${pool.root}/artifacts`,
       `${pool.root}/disks`,
       `${pool.root}/images`,
       `${pool.root}/images/real`,
@@ -3372,6 +3373,7 @@ test.skipIf(readZfsTestPool() === null)(
 
     expect(left.trim().split('\n')).toIncludeSameMembers([
       pool.root,
+      `${pool.root}/artifacts`,
       `${pool.root}/disks`,
       `${pool.root}/images`,
       `${pool.root}/images/real`,
