@@ -52,7 +52,10 @@ export interface Artifacts {
   origin_imp_id: string | null;
   parent_id: string | null;
   parts: string;
+  seal_deferred: Generated<number>;
   seal_error: string | null;
+  seal_failures: Generated<number>;
+  seal_retry_at: number | null;
   size_bytes: number;
   source_digest: string | null;
   state: "ready" | "removing";
