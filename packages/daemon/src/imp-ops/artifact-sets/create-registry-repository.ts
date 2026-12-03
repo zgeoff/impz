@@ -176,7 +176,7 @@ function requireOk(command: string, finished: Readonly<Finished>): void {
 
 // An OCI tag takes letters, digits, `.`, `-` and `_`, up to 128 characters. Any other character,
 // and `_`, becomes `_` and the hex of its UTF-8 bytes, so two names never share a tag.
-export function toRegistryTag(name: string): string {
+function toRegistryTag(name: string): string {
   const tag = [...name]
     .map((char) =>
       /^[A-Za-z0-9.\-]$/v.test(char)

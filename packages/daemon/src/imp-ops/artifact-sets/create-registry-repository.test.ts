@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createRegistryRepository, toRegistryTag } from './create-registry-repository';
+import { createRegistryRepository } from './create-registry-repository';
 import type { OciIndex } from './types';
 
 function setupTest() {
@@ -113,10 +113,30 @@ test.each([
   ['a name that is already a tag', 'set-1.a', 'set-1.a'],
   ['a slash', 'move/ticket-1', 'move_2fticket-1'],
   ['an underscore', 'a_b', 'a_5fb'],
-])('#toRegistryTag turns %s into a tag', (_name, name, tag) => {
-  expect(toRegistryTag(name)).toBe(tag);
+])('it writes the index of %s under an OCI tag', async (_name, name, tag) => {
+  const ctx = setupTest();
+
+  const index: OciIndex = {
+    schemaVersion: 2,
+    mediaType: 'application/vnd.oci.image.index.v1+json',
+    manifests: [],
+    annotations: {},
+  };
+
+  await ctx.repository.putIndex(name, index);
+
+  expect(ctx.readCalls()).toStrictEqual([`index-put registry.example/impz/artifacts ${tag}`]);
 });
 
-test('#toRegistryTag refuses a name that cannot be a tag', () => {
-  expect(() => toRegistryTag('-set')).toThrow('cannot name a registry tag');
+test('it refuses an index name that cannot be a tag', async () => {
+  const ctx = setupTest();
+
+  const writing = ctx.repository.putIndex('-set', {
+    schemaVersion: 2,
+    mediaType: 'application/vnd.oci.image.index.v1+json',
+    manifests: [],
+    annotations: {},
+  });
+
+  await expect(writing).rejects.toThrow('cannot name a registry tag');
 });

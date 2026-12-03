@@ -70,10 +70,6 @@ interface FetchOperationDeps {
   readonly rememberFailure: (requestId: string, error: unknown) => void;
 }
 
-export function toFetchStageKey(operationId: string, artifactId: string): string {
-  return `fetch-${operationId}-${artifactId}`;
-}
-
 export function createFetchOperation(
   deps: Readonly<FetchOperationDeps>,
 ): OperationDefinition<FetchParams, ImpTransaction> {
@@ -444,4 +440,8 @@ export function createFetchOperation(
       },
     },
   });
+}
+
+function toFetchStageKey(operationId: string, artifactId: string): string {
+  return `fetch-${operationId}-${artifactId}`;
 }

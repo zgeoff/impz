@@ -1,11 +1,5 @@
 import type { Artifact, ArtifactHolder } from '../../vm/storage/artifacts/types';
 
-export interface OciDescriptor {
-  readonly mediaType: string;
-  readonly digest: string;
-  readonly size: number;
-}
-
 export interface OciIndex {
   readonly schemaVersion: 2;
   readonly mediaType: 'application/vnd.oci.image.index.v1+json';
@@ -41,7 +35,7 @@ export interface ArtifactRepository {
   readonly readIndex: (name: string) => Promise<OciIndex | undefined>;
 }
 
-export interface PublishRequest {
+interface PublishRequest {
   // the index's tag, such as `move/<ticketId>`
   readonly name: string;
   readonly repository: ArtifactRepository;
@@ -52,13 +46,13 @@ export interface PublishRequest {
 }
 
 // the index's tag and digest, and the artifacts it names
-export interface SetDescriptor {
+interface SetDescriptor {
   readonly name: string;
   readonly digest: string;
   readonly artifacts: readonly { readonly id: string; readonly digest: string }[];
 }
 
-export interface FetchRequest {
+interface FetchRequest {
   readonly name: string;
   readonly repository: ArtifactRepository;
 
