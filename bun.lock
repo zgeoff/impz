@@ -404,12 +404,12 @@
     "@types/react-dom": "19.3.0",
     "@types/ssh2": "1.15.6",
     "@vitejs/plugin-react": "6.3.0",
-    "@wringer/core": "0.4.1",
-    "@wringer/gunshi": "0.3.10",
-    "@wringer/http": "0.1.9",
-    "@wringer/mcp": "0.1.6",
-    "@wringer/stream": "0.1.8",
-    "@wringer/terminal": "0.1.5",
+    "@wringer/core": "0.5.0",
+    "@wringer/gunshi": "0.5.0",
+    "@wringer/http": "0.1.14",
+    "@wringer/mcp": "0.1.11",
+    "@wringer/stream": "0.1.13",
+    "@wringer/terminal": "0.1.10",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
     "@zgeoff/agent-hooks": "0.3.11",
@@ -1128,17 +1128,17 @@
 
     "@vitejs/plugin-react": ["@vitejs/plugin-react@6.3.0", "", { "dependencies": { "@rolldown/pluginutils": "^1.0.1" }, "peerDependencies": { "@rolldown/plugin-babel": "^0.1.7 || ^0.2.0 || ^0.3.0", "babel-plugin-react-compiler": "^1.0.0", "oxc-transform-react": ">=0.152.0 <0.157.0", "vite": "^8.0.0" }, "optionalPeers": ["@rolldown/plugin-babel", "babel-plugin-react-compiler", "oxc-transform-react"] }, "sha512-H9E955aVvD2F4zNHCw4eIZbIfF6xKldlh7MNu+hSU7xwQzh65lI/N+CJWqmfhi0PEjDXIt/H7T7J/4wU63KJiw=="],
 
-    "@wringer/core": ["@wringer/core@0.4.1", "", { "dependencies": { "@zgeoff/std": "0.4.5", "ts-pattern": "5.9.2", "xstate": "5.33.3" }, "peerDependencies": { "zod": "^4.0.0" } }, "sha512-00JH8Es3p920wLRSU9ljfScZB+5zu5RiCgTfqBBgKHJnoLBSv1iDr9AOuUi3vByx+ZTFo1IhVxU8rk61UED1nA=="],
+    "@wringer/core": ["@wringer/core@0.5.0", "", { "dependencies": { "@zgeoff/std": "0.8.1", "oxc-parser": "0.160.0", "oxc-resolver": "11.24.2", "ts-pattern": "5.9.2", "xstate": "5.33.3" }, "peerDependencies": { "zod": "^4.0.0" } }, "sha512-vk8vZgltpycC2Tg3gbNf7cN15t2yoQKvpacfVsClUY/euYFHJKuKqkczN0hK2WXMJythF3g8KdoM9wqY4dG8Bg=="],
 
-    "@wringer/gunshi": ["@wringer/gunshi@0.3.10", "", { "dependencies": { "gunshi": "0.37.3", "tiny-invariant": "1.3.3", "ts-pattern": "5.9.2" }, "peerDependencies": { "@wringer/core": "0.4.1", "zod": "^4.0.0" }, "bin": { "wringer-gunshi": "src/wringer-gunshi.ts" } }, "sha512-FBboeyGr9AZ8D6xDVK0lCmOM9N34La3gMSBZUAlLBRLYdYJJLwUJaNpRjk4Ej6oJBnbAj4nIat8SwjZJTQrJnw=="],
+    "@wringer/gunshi": ["@wringer/gunshi@0.5.0", "", { "dependencies": { "gunshi": "0.37.3", "tiny-invariant": "1.3.3", "ts-pattern": "5.9.2", "unbash": "6.0.5" }, "peerDependencies": { "@wringer/core": "0.5.0", "zod": "^4.0.0" }, "bin": { "wringer-gunshi": "src/wringer-gunshi.ts" } }, "sha512-fbZPI7/sFrFvGm5hHLuNEUYWE8DZSqDyzJunk+Jeh//tx3bbAk1ZIYD27kwyKUUgRQKBffmaXeHiInN+PC2boA=="],
 
-    "@wringer/http": ["@wringer/http@0.1.9", "", { "peerDependencies": { "@wringer/core": "0.4.1", "zod": "^4.0.0" } }, "sha512-bRRVPzZMsD9RdfAc0PL+hI662HdeBa6lhmXHBRykZdKQxQ6vSdwugXUraQn3+hGUvLr1sZWuH0gWHvE2mp0RMg=="],
+    "@wringer/http": ["@wringer/http@0.1.14", "", { "peerDependencies": { "@wringer/core": "0.5.0", "zod": "^4.0.0" } }, "sha512-KJxiB3hoVtjvIkwV7mqlDcGoncsPlF5yfCFwUlMFtw8BO4kF4UlrtNOfUKH3O2PhNmAY8vqggYrM4f5Krepy6Q=="],
 
-    "@wringer/mcp": ["@wringer/mcp@0.1.6", "", { "dependencies": { "@modelcontextprotocol/client": "2.4.0" }, "peerDependencies": { "@wringer/core": "0.4.1", "zod": "^4.0.0" } }, "sha512-WzeODaifXjqo2PiWHIjnY6jh3ULcnn+JHTBRZqxZSTtgXuG1b7heO9WuQ+yHOCoag7w8cDBPXx961QM7h70dKQ=="],
+    "@wringer/mcp": ["@wringer/mcp@0.1.11", "", { "dependencies": { "@modelcontextprotocol/client": "2.4.0" }, "peerDependencies": { "@wringer/core": "0.5.0", "zod": "^4.0.0" } }, "sha512-iFVYikp13fR+fi96Khw+Tjl8uEJzhuj5kgzSUkCYp3wWRqbuGE8YuJivmyyeqczPORhFoeaKoaNIcdI4AKGHtA=="],
 
-    "@wringer/stream": ["@wringer/stream@0.1.8", "", { "dependencies": { "xstate": "5.33.3" }, "peerDependencies": { "@wringer/core": "0.4.1", "zod": "^4.0.0" } }, "sha512-IUu8knC4M2N587fN5/SyO0wVqNLZXqO7JL6s7BBtnr2fK1meha+XnkhWihsd1QKL/gvuJlSCmeUq0PaEGzpxkA=="],
+    "@wringer/stream": ["@wringer/stream@0.1.13", "", { "dependencies": { "xstate": "5.33.3" }, "peerDependencies": { "@wringer/core": "0.5.0", "zod": "^4.0.0" } }, "sha512-8zfsaeuj5LvOfB812nDhGT7d4xi6S0nfLu2QhH6ugmjjrS8x65LVJ1ZrV7LVs7qkgWwS3JoHnpbyeaRay1176A=="],
 
-    "@wringer/terminal": ["@wringer/terminal@0.1.5", "", { "peerDependencies": { "@wringer/core": "0.4.1", "zod": "^4.0.0" } }, "sha512-+QHuG+V/nZC+W8hKJQlUumTrIsCHCeiZDPpxOv7EZhTq0oPqZyxr97ERcAOn3zaVEBD/RTgvkvnzi2oHlQkBLw=="],
+    "@wringer/terminal": ["@wringer/terminal@0.1.10", "", { "peerDependencies": { "@wringer/core": "0.5.0", "zod": "^4.0.0" } }, "sha512-dfOGOtu6o/3eIrTfc6fn+tJBxks8mnLMAhTZ5GyauU9oIFwm3p8tKgHKDN+prQpgR51Y+6YgE6ItMM46Xc2qcQ=="],
 
     "@xterm/addon-fit": ["@xterm/addon-fit@0.11.0", "", {}, "sha512-jYcgT6xtVYhnhgxh3QgYDnnNMYTcf8ElbxxFzX0IZo+vabQqSPAjC3c1wJrKB5E19VwQei89QCiZZP86DCPF7g=="],
 
@@ -2110,9 +2110,9 @@
 
     "@testing-library/jest-dom/dom-accessibility-api": ["dom-accessibility-api@0.6.3", "", {}, "sha512-7ZgogeTnjuHbo+ct10G9Ffp0mif17idi0IyWNVA/wcwcm7NPOD/WEHVP3n7n3MhXqxoIYm8d6MuZohYWIZ4T3w=="],
 
-    "@wringer/core/@zgeoff/std": ["@zgeoff/std@0.4.5", "", {}, "sha512-Z2rD5v0OVXRZTa3Jh2I8zmx9znzvnAa/bC5Ai0NidPh+pfJGfDLmQIVZhshbGXPu/S/9SFdP/chDw+N5Pk/lzg=="],
-
     "@wringer/gunshi/gunshi": ["gunshi@0.37.3", "", {}, "sha512-uwm23bguqDcleEetknuQnF5okLcgmQPM3iv4aWVHTPDbiSs9shh02F079NCY0mWkrIRjHqNhgmzW6k0FCXhy1g=="],
+
+    "@wringer/gunshi/unbash": ["unbash@6.0.5", "", {}, "sha512-5P8o+nYRueKpHxmemofYqZRZCSWAi+Tqy31MQS8l/sT54Z+Axn55N9CnWPo19BxxJD4wYYf6RqlcURhWkrFXew=="],
 
     "@zgeoff/format-codemod/oxc-parser": ["oxc-parser@0.159.0", "", { "dependencies": { "@oxc-project/types": "^0.159.0" }, "optionalDependencies": { "@oxc-parser/binding-android-arm-eabi": "0.159.0", "@oxc-parser/binding-android-arm64": "0.159.0", "@oxc-parser/binding-darwin-arm64": "0.159.0", "@oxc-parser/binding-darwin-x64": "0.159.0", "@oxc-parser/binding-freebsd-x64": "0.159.0", "@oxc-parser/binding-linux-arm-gnueabihf": "0.159.0", "@oxc-parser/binding-linux-arm-musleabihf": "0.159.0", "@oxc-parser/binding-linux-arm64-gnu": "0.159.0", "@oxc-parser/binding-linux-arm64-musl": "0.159.0", "@oxc-parser/binding-linux-ppc64-gnu": "0.159.0", "@oxc-parser/binding-linux-riscv64-gnu": "0.159.0", "@oxc-parser/binding-linux-riscv64-musl": "0.159.0", "@oxc-parser/binding-linux-s390x-gnu": "0.159.0", "@oxc-parser/binding-linux-x64-gnu": "0.159.0", "@oxc-parser/binding-linux-x64-musl": "0.159.0", "@oxc-parser/binding-openharmony-arm64": "0.159.0", "@oxc-parser/binding-win32-arm64-msvc": "0.159.0", "@oxc-parser/binding-win32-ia32-msvc": "0.159.0", "@oxc-parser/binding-win32-x64-msvc": "0.159.0" } }, "sha512-Z1OaHU1EeTtobDHlYOAijfCTZr13PpWs/ZvwbJHaz5zOHfV6fLSmYZwB6klE8cggz51syi8HmLikHju0orJr4g=="],
 
