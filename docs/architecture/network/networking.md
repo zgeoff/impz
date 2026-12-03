@@ -21,22 +21,30 @@ that exists keeps its MAC, which its guest knows.
 
 A lease in the `slot_leases` table records which imp holds a slot, so it outlives an impd restart
 while the VMs keep running. Each imp holds one lease, from its first boot until its destroy, a move
-out or a failed create ends it. Today every lease is a `host-tap` lease on the slot's tap, in the
-`open` state, and holds the guest's link: its address, gateway, MACs and IPv6 pair. impd writes the
-lease for an imp that predates leases when it starts, and stores the same link in the imp's row. A
-sleep and a wake leave the lease as it is, and a wake of an imp that holds one writes nothing.
+out or a failed create ends it. A lease is a `host-tap` lease on the slot's tap, or with
+[`IMP_GUEST_NETNS`](../../guides/configuration.md) a `netns` lease on a namespace
+([a guest's namespace](#a-guests-namespace)). It starts `open` and holds the guest's link: its
+address, gateway, MACs and IPv6 pair. impd writes the lease for an imp that predates leases when it
+starts, and stores the same link in the imp's row. A sleep and a wake leave the lease as it is, and
+a wake of an imp that holds one writes nothing.
 
 A slot is taken while any lease holds it, in any state, so impd never gives it to another imp before
 its release has finished. To release a lease, impd:
 
 1. Marks it `retiring` in one write. From then on no lookup returns it.
-2. Removes the tap, so no packet can carry the slot's address.
+2. Removes the tap, or the namespace and its veth, so no packet can carry the slot's address.
 3. Runs every drain. Each one clears the state a service keeps for the guest: the egress rules and
    address sets, the tracked connections of the guest's IPv4 and IPv6 addresses, the broker's trust
-   and proxy state, and the wake proxy's listener. A drain that fails, or runs past its time limit
+   and proxy state, the wake proxy's listener, and the resolver's queued queries. A drain that
+   fails, or runs past its time limit
    ([`create-host-tap-guest-network.ts`](../../../packages/daemon/src/host-net/leases/create-host-tap-guest-network.ts)),
    fails the release.
 4. Deletes the row.
+
+The resolver's drain refuses every query from the lease's address, cuts the connections from it,
+then sends the resolver one datagram and opens one connection over loopback. It returns once the
+resolver has read both, which every query queued before them precedes, and has finished the queries
+it was serving. The setup script lets loopback through its drop of the resolver's port for this.
 
 A release that fails leaves its lease `retiring` and its slot unusable. impd resumes every such
 release when it starts, before it accepts work, and a reconciler retries one that still fails on a
@@ -52,6 +60,46 @@ holds open.
 impd passes the guest its address, gateway and DNS servers on the kernel command line, and the agent
 brings the network up from them. An imp whose policy routes its DNS to impd has its queries
 redirected whatever server the guest asks ([egress](./egress.md#the-resolver)).
+
+## A guest's namespace
+
+With `IMP_GUEST_NETNS=true`, impd builds a network namespace for each guest when it creates the
+slot's lease, and removes it when it releases the lease. A sleep and a wake leave it. A container
+restart removes every namespace, so impd rebuilds each lease's namespace when it starts, before it
+resumes any wake.
+
+The namespace holds the guest's `tap0`, one nftables table, and one end of a veth. The host's end is
+named `imp<slot>`, as the host tap was, so the host's firewall rules and egress sets still match.
+The veth carries only link-local addresses: `169.254.0.1` on the host's end and `169.254.0.2` in the
+namespace. The host routes the slot's outside address through `imp<slot>`. Firecracker joins the
+namespace: the jailer takes `--netns`, and without the jailer `ksm-exec` or `nsenter` calls `setns`
+before it starts Firecracker. The NIC attaches to `tap0`, and a restore renames the NIC to `tap0`
+whatever tap the snapshot names.
+
+`tap0` answers on the guest's gateway address with the gateway MAC of the lease's link. A packet
+from the guest crosses the namespace's table in this order:
+
+1. The table drops a frame from `tap0` whose source is not the link's address, except IPv6 neighbour
+   discovery from `::` and the link-local address.
+2. It forwards the guest's packets to the gateway's broker and resolver ports to the same ports on
+   `169.254.0.1`, and drops every other packet to the gateway. The broker and the resolver see the
+   connection from the guest's outside address, and the broker finds the slot from that address.
+3. It translates the link's address to the outside address one to one, and the IPv6 pair the same
+   way. A lease from before namespaces has the same address for both, so the translation changes
+   nothing. DNS to the servers in `IMP_DNS` goes out untouched, and the host redirects it to the
+   resolver.
+4. The packet leaves by the veth, and the host's rules treat it as they treated a packet from the
+   tap.
+
+An imp that ran before namespaces keeps its `host-tap` lease while it runs. Its next wake, or its
+next cold boot if it is stopped, moves the lease to a namespace with the imp's stored link. The move
+changes the lease's attachment and keeps its row. It runs no drain, because a drain would clear the
+egress rules, the broker's trust and the wake proxy's listener of an imp that keeps its slot and
+address. The host carries host taps and veths side by side while any `host-tap` lease exists. impd
+refuses to start with `IMP_GUEST_NETNS=false` while a lease holds a namespace.
+
+The template build's guest runs in a namespace of its own with no lease and no veth. It keeps its
+link-local address.
 
 ## The base firewall
 
