@@ -20,7 +20,9 @@
           // Kysely's TransactionBuilder, which a stand-in for a dying process replaces
           "execute",
           // the Provider interface of @pulumi/pulumi's provider host
-          "delete"
+          "delete",
+          // the ArtifactSets contract: a set is published to a repository and fetched from it
+          "fetchSet"
         ]
       }
     ],
@@ -28,7 +30,8 @@
       "error",
       {
         // p-retry's option, which decides whether a failed attempt retries
-        "exemptNames": ["shouldRetry"]
+        // the ArtifactRepository contract, whose hasBlob asks the repository over the network
+        "exemptNames": ["shouldRetry", "hasBlob"]
       }
     ],
     "zgeoff/no-abbreviated-names": [

@@ -9,6 +9,9 @@ import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import { readGuestNetBytes } from '../host-net/net/read-guest-net-bytes';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import { createTapDevices } from '../host-net/net/tap-devices';
+import { createArtifactSets } from '../imp-ops/artifact-sets/create-artifact-sets';
+import { createRegistryRepository } from '../imp-ops/artifact-sets/create-registry-repository';
+import type { ArtifactSets } from '../imp-ops/artifact-sets/types';
 import { buildDeferredAdmission } from '../imp-ops/governor/build-deferred-admission';
 import { createRamGovernor } from '../imp-ops/governor/ram-governor';
 import type { RamGovernor } from '../imp-ops/governor/ram-governor';
@@ -47,6 +50,7 @@ import { createArtifactOperation } from '../vm/storage/artifacts/create-artifact
 import { createArtifactSealer } from '../vm/storage/artifacts/create-artifact-sealer';
 import type { ArtifactSealer } from '../vm/storage/artifacts/create-artifact-sealer';
 import { createArtifactService } from '../vm/storage/artifacts/create-artifact-service';
+import { runPartHashes } from '../vm/storage/artifacts/run-part-hashes';
 import type { ArtifactService } from '../vm/storage/artifacts/types';
 import { buildImpPaths } from '../vm/storage/build-imp-paths';
 import { writeDiskPart } from '../vm/storage/write-disk-part';
@@ -81,6 +85,7 @@ export interface GovernedImps {
   readonly governor: RamGovernor;
   readonly artifacts: ArtifactService;
   readonly artifactSealer: ArtifactSealer;
+  readonly artifactSets: ArtifactSets;
   readonly memory: MemoryController;
   readonly identity: HostIdentity;
 }
@@ -171,6 +176,26 @@ export function createImpdImps(
     triggerSeal: parts.triggerSeal,
   });
 
+  // Unset, impd builds no registry repository, so nothing can reach one.
+  const registry =
+    config.artifactRegistry === null
+      ? undefined
+      : createRegistryRepository({ repository: config.artifactRegistry });
+
+  const artifactSets = createArtifactSets({
+    db: deps.db,
+    storage: deps.storage,
+    now,
+    hashParts: runPartHashes,
+    findRunner: () => {
+      invariant(operationsHolder.runner, 'the VM runtime builds the operation runner');
+
+      return operationsHolder.runner;
+    },
+    findArtifacts: () => artifacts,
+    repositories: registry === undefined ? {} : { registry },
+  });
+
   // the steps of a wake ask the imp service, which is built from the runtime
   const wakeHolder: { dependencies: WakeDependencies | null } = { dependencies: null };
 
@@ -196,7 +221,7 @@ export function createImpdImps(
         const created = createImpdOperations({
           db: deps.db,
           now,
-          definitions: [...definitions, artifactCreate.definition],
+          definitions: [...definitions, artifactCreate.definition, ...artifactSets.definitions],
         });
 
         operationsHolder.runner = created;
@@ -376,7 +401,7 @@ export function createImpdImps(
 
   invariant(operations !== null, 'the VM runtime builds the operation runner');
 
-  return { imps, operations, governor, artifacts, artifactSealer, memory, identity };
+  return { imps, operations, governor, artifacts, artifactSealer, artifactSets, memory, identity };
 }
 
 function resolveImpBoundaries(boundaries: Readonly<ImpBoundaries>) {

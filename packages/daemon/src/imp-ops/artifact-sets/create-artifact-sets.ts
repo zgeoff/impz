@@ -1,0 +1,169 @@
+import { readOperation } from '@impz/durable';
+import type { OperationDefinition, OperationRunner } from '@impz/durable';
+import * as z from 'zod';
+import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import { isArtifactHolder } from '../../vm/storage/artifacts/is-artifact-holder';
+import { readArtifact } from '../../vm/storage/artifacts/read-artifact';
+import type { RunPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
+import type { ArtifactService } from '../../vm/storage/artifacts/types';
+import type { StorageBackend } from '../../vm/storage/storage-backend';
+import { ArtifactSetError } from './artifact-set-error';
+import { createFetchOperation } from './create-fetch-operation';
+import type { FetchParams } from './create-fetch-operation';
+import { createPublishOperation } from './create-publish-operation';
+import type { PublishParams } from './create-publish-operation';
+import { SetDescriptorSchema } from './set-descriptor-schema';
+import type { ArtifactRepository, ArtifactSets } from './types';
+
+const FetchResultSchema = z.object({ ids: z.array(z.string()) });
+
+export interface ArtifactSetsDeps {
+  readonly db: ImpDatabase;
+  readonly storage: Pick<
+    StorageBackend,
+    'openPart' | 'writeArtifactTree' | 'renameArtifact' | 'removeArtifact'
+  >;
+  readonly now: () => number;
+  readonly hashParts: RunPartHashes;
+
+  // The runner and the artifact service are built with the VM runtime, so the sets reach them
+  // late.
+  readonly findRunner: () => OperationRunner<ImpTransaction>;
+  readonly findArtifacts: () => Pick<ArtifactService, 'waitForSeals'>;
+
+  // The repositories that impd has, by kind. A set's request carries its repository, and an
+  // operation that a restart resumes finds it here.
+  readonly repositories: Readonly<Partial<Record<'peer' | 'registry', ArtifactRepository>>>;
+}
+
+interface ArtifactSetsStack extends ArtifactSets {
+  // the operation definitions that the runner of impd needs to run, and to resume, a set
+  readonly definitions: readonly [
+    OperationDefinition<PublishParams, ImpTransaction>,
+    OperationDefinition<FetchParams, ImpTransaction>,
+  ];
+}
+
+export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSetsStack {
+  const live = new Map<string, ArtifactRepository>();
+  const failures = new Map<string, unknown>();
+
+  const resolveRepository = (requestId: string, kind: 'peer' | 'registry'): ArtifactRepository => {
+    const repository = live.get(requestId) ?? deps.repositories[kind];
+
+    if (repository === undefined) {
+      throw new ArtifactSetError('REPOSITORY_MISSING', `impd has no ${kind} repository`);
+    }
+
+    return repository;
+  };
+
+  const rememberFailure = (requestId: string, error: unknown): void => {
+    failures.set(requestId, error);
+  };
+
+  const publish = createPublishOperation({
+    db: deps.db,
+    storage: deps.storage,
+    artifacts: deps.findArtifacts,
+    hashParts: deps.hashParts,
+    resolveRepository,
+    rememberFailure,
+  });
+
+  const fetch = createFetchOperation({
+    db: deps.db,
+    storage: deps.storage,
+    artifacts: deps.findArtifacts,
+    now: deps.now,
+    resolveRepository,
+    rememberFailure,
+  });
+
+  // Runs one operation to its end and returns its result, or throws what its step threw.
+  const runToEnd = async <TParams extends PublishParams | FetchParams>(
+    definition: OperationDefinition<TParams, ImpTransaction>,
+    params: TParams,
+    repository: ArtifactRepository,
+  ): Promise<unknown> => {
+    live.set(params.requestId, repository);
+
+    try {
+      const runner = deps.findRunner();
+
+      const queued = await runner.start(definition, {
+        params,
+        principal: 'impd',
+        targetId: null,
+        parentId: null,
+        retryKey: null,
+      });
+
+      await runner.run(queued.operationId);
+
+      const operation = await readOperation(deps.db, queued.operationId);
+
+      if (operation?.state === 'succeeded') {
+        return operation.result;
+      }
+
+      const failure = failures.get(params.requestId);
+
+      if (failure !== undefined) {
+        throw failure;
+      }
+
+      throw new Error(
+        `set ${params.name} did not finish: ${operation?.error?.message ?? 'the operation did not end'}`,
+      );
+    } finally {
+      live.delete(params.requestId);
+      failures.delete(params.requestId);
+    }
+  };
+
+  return {
+    definitions: [publish, fetch],
+
+    publishSet: async (request) => {
+      const result = await runToEnd(
+        publish,
+        {
+          requestId: Bun.randomUUIDv7(),
+          name: request.name,
+          repositoryKind: request.repository.kind,
+          artifactIds: [...request.artifactIds],
+          annotations: { ...request.annotations },
+        },
+        request.repository,
+      );
+
+      return SetDescriptorSchema.parse(result);
+    },
+
+    fetchSet: async (request) => {
+      if (!isArtifactHolder(request.holder)) {
+        throw new ArtifactSetError('HOLD_REFUSED', `${request.holder} is not a holder`);
+      }
+
+      const result = await runToEnd(
+        fetch,
+        {
+          requestId: Bun.randomUUIDv7(),
+          name: request.name,
+          repositoryKind: request.repository.kind,
+          holder: request.holder,
+          tags: request.tags,
+        },
+        request.repository,
+      );
+
+      const fetched = FetchResultSchema.parse(result);
+
+      const artifacts = await Promise.all(fetched.ids.map((id) => readArtifact(deps.db, id)));
+
+      return artifacts.flatMap((artifact) => (artifact === undefined ? [] : [artifact]));
+    },
+  };
+}

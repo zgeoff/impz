@@ -14,6 +14,10 @@ export interface ImpOpsConfig extends IdentityConfig {
   readonly backup: BackupConfig | null;
   readonly moves: MovesConfig;
 
+  // The OCI repository that artifact sets go to and come from, such as
+  // `registry.example/impz/artifacts`. null builds no registry repository.
+  readonly artifactRegistry: string | null;
+
   // null with namespaces off
   readonly guestNetns: { readonly instance: string } | null;
 }

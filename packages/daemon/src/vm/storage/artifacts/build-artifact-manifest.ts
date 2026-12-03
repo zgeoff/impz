@@ -16,14 +16,18 @@ export interface ArtifactManifestInput {
 }
 
 export interface ArtifactManifest {
+  // the config blob's canonical JSON, and its digest, which the manifest names
+  readonly config: string;
+  readonly configDigest: string;
+
   readonly manifest: string;
 
   // `sha256:` and the hex digest of the manifest's bytes
   readonly digest: string;
 }
 
-const MANIFEST_MEDIA_TYPE = 'application/vnd.oci.image.manifest.v1+json';
-const CONFIG_MEDIA_TYPE = 'application/vnd.impz.artifact.config.v1+json';
+export const MANIFEST_MEDIA_TYPE = 'application/vnd.oci.image.manifest.v1+json';
+export const CONFIG_MEDIA_TYPE = 'application/vnd.impz.artifact.config.v1+json';
 
 // An OCI image manifest with no ID, no time and no retention, so the same bytes get the same
 // digest on any host. Every JSON document is in canonical form (RFC 8785).
@@ -35,13 +39,15 @@ export function buildArtifactManifest(input: Readonly<ArtifactManifestInput>): A
     meta: input.meta,
   });
 
+  const configDigest = toSha256Digest(config);
+
   const manifest = toCanonicalJson({
     schemaVersion: 2,
     mediaType: MANIFEST_MEDIA_TYPE,
     artifactType: `application/vnd.impz.${input.kind}.v1`,
     config: {
       mediaType: CONFIG_MEDIA_TYPE,
-      digest: toSha256Digest(config),
+      digest: configDigest,
       size: Buffer.byteLength(config),
     },
     layers: input.parts.map((part) => ({
@@ -51,7 +57,7 @@ export function buildArtifactManifest(input: Readonly<ArtifactManifestInput>): A
     })),
   });
 
-  return { manifest, digest: toSha256Digest(manifest) };
+  return { config, configDigest, manifest, digest: toSha256Digest(manifest) };
 }
 
 function toSha256Digest(text: string): string {
