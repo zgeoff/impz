@@ -12,6 +12,10 @@ test.each([
     line: 'iifname "tap0" ip6 saddr != fd12:3456:789a::a42:2 drop',
   },
   {
+    name: 'drops a router advertisement or redirect from the tap, whatever its source',
+    line: 'iifname "tap0" icmpv6 type { nd-router-advert, nd-redirect } drop',
+  },
+  {
     name: 'lets neighbour discovery from :: and link-local through',
     line: 'iifname "tap0" ip6 saddr { ::, fe80::/10 } icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert, mld-listener-report, mld2-listener-report } accept',
   },

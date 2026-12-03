@@ -51,11 +51,12 @@ export function buildNetnsRuleset(input: Readonly<NetnsRulesetInput>): string {
     `delete table ${NAMESPACE_TABLE}`,
     `table ${NAMESPACE_TABLE} {`,
 
-    // before connection tracking and routing: a frame whose source is not the guest's own never
-    // goes further. Neighbour discovery and multicast listener reports come from `::` and the
-    // link-local address.
+    // before connection tracking and routing: a frame whose source is not the guest's own, and a
+    // router advertisement or redirect from any source, never goes further. Neighbour discovery
+    // and multicast listener reports come from `::` and the link-local address.
     '  chain guard {',
     '    type filter hook prerouting priority raw; policy accept;',
+    `    iifname "${GUEST_TAP}" icmpv6 type { nd-router-advert, nd-redirect } drop`,
     `    iifname "${GUEST_TAP}" ip saddr != ${ip} drop`,
     `    iifname "${GUEST_TAP}" ip6 saddr { ::, fe80::/10 } icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert, mld-listener-report, mld2-listener-report } accept`,
     hasIpv6

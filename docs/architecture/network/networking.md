@@ -93,7 +93,9 @@ full table when it opens. `tap0` answers on the guest's gateway address with the
 lease's link. A packet from the guest crosses the namespace's table in this order:
 
 1. The table drops a frame from `tap0` whose source is not the link's address, except IPv6 neighbour
-   discovery from `::` and the link-local address.
+   discovery from `::` and the link-local address. It drops every router advertisement and redirect
+   from `tap0`, whatever its source: while the guest's link-local address is still tentative, the
+   guest sends them from its own address.
 2. It forwards the guest's packets to the gateway's broker and resolver ports, and its TCP packets
    to the ports in `IMP_HOST_TCP_PORTS`, to the same ports on `169.254.0.1`, and drops every other
    packet to the gateway. The broker and the resolver see the connection from the guest's outside
