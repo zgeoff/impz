@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { runChecked } from '../../platform/process/run-command';
+import { $ } from 'bun';
 import { buildTarArchive } from './build-tar-archive';
 
 test('#buildTarArchive writes a tar that GNU tar lists with each entry owner, mode and size', async () => {
@@ -28,7 +28,7 @@ test('#buildTarArchive writes a tar that GNU tar lists with each entry owner, mo
     ]),
   );
 
-  const listing = await runChecked(['tar', '-tvv', '--numeric-owner', '-f', path]);
+  const listing = await $`tar -tvv --numeric-owner -f ${path}`.text();
 
   expect(listing.split('\n').map((line) => line.split(/\s+/v).slice(0, 3).join(' '))).toStrictEqual(
     ['drwxr-xr-x 0/0 0', '-rwsr-x--- 1000/1001 6', ''],
@@ -49,7 +49,7 @@ test('#buildTarArchive writes a symlink target longer than 100 bytes that GNU ta
     ]),
   );
 
-  const listing = await runChecked(['tar', '-tvv', '--numeric-owner', '-f', path]);
+  const listing = await $`tar -tvv --numeric-owner -f ${path}`.text();
 
   expect(listing.trim().endsWith(`far -> ${'a'.repeat(300)}`)).toBeTrue();
 });

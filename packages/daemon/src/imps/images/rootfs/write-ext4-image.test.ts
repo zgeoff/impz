@@ -3,9 +3,9 @@ import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'nod
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { buildTarArchive } from '@impz/shared/test-utils/build-tar-archive';
 import { updateEnv } from '@zgeoff/testing';
 import { runChecked } from '../../../platform/process/run-command';
-import { buildTarArchive } from '../../../test-utils/imps/build-tar-archive';
 import { writeExt4Image } from './write-ext4-image';
 
 async function setupTest() {

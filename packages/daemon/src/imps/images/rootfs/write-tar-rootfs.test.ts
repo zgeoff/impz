@@ -3,10 +3,10 @@ import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'no
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { buildTarArchive } from '@impz/shared/test-utils/build-tar-archive';
+import type { TarArchiveEntry } from '@impz/shared/test-utils/build-tar-archive';
 import { updateEnv } from '@zgeoff/testing';
 import { runChecked } from '../../../platform/process/run-command';
-import { buildTarArchive } from '../../../test-utils/imps/build-tar-archive';
-import type { TarArchiveEntry } from '../../../test-utils/imps/build-tar-archive';
 import { ImageLimitError } from '../build/image-limit-error';
 import { writeTarRootfs } from './write-tar-rootfs';
 
