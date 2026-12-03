@@ -13,4 +13,7 @@ export interface ImpOpsConfig extends IdentityConfig {
   readonly idleCpuPercent: number;
   readonly backup: BackupConfig | null;
   readonly moves: MovesConfig;
+
+  // null with namespaces off
+  readonly guestNetns: { readonly instance: string } | null;
 }

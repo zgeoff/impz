@@ -1,6 +1,7 @@
-import { buildHostTapLink } from '../../host-net/leases/build-host-tap-link';
+import { pickWakeLink } from '../../host-net/leases/pick-wake-link';
 import { shouldSetUpSlot } from '../../host-net/leases/should-set-up-slot';
 import { readImpById } from '../../platform/db/list-imps';
+import { readGuestLink } from '../../platform/db/read-guest-link';
 import { readSpentMemoryAt } from '../../platform/db/read-spent-memory-at';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import type { WakeDependencies } from '../../vm/runtime/types';
@@ -32,10 +33,12 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
         return;
       }
 
+      const storedLink = await readGuestLink(context.db, impId);
+
       await context.guestNetwork.setupSlot({
         slot,
         impId,
-        link: buildHostTapLink(context.findAddress(slot)),
+        link: pickWakeLink(lease, storedLink, context.findAddress(slot)),
         state: 'open',
       });
     },

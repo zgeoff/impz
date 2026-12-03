@@ -35,6 +35,7 @@ test('it runs every suite in run order when no suite is named', () => {
     'ipv6',
     'networks',
     'cpu',
+    'guest-link',
     'templates',
     'boot-templates',
     'inner',
@@ -91,6 +92,7 @@ test('it expands a set and drops a suite the set already holds', () => {
     'tokens',
     'egress',
     'cpu',
+    'guest-link',
     'templates',
     'boot-templates',
     'inner',
@@ -129,7 +131,7 @@ test.each([
   ],
   ['2', ['sleep', 'reverse', 'jail', 'huge-pages']],
   ['3', ['mcp', 'mcp-oauth', 'proxy', 'identity', 'tokens', 'inner', 'memory', 'ksm']],
-  ['4', ['tailscale', 'egress', 'cpu', 'moves-tailnet']],
+  ['4', ['tailscale', 'egress', 'cpu', 'guest-link', 'moves-tailnet']],
 ])('it runs fast group %s with --group', (group, suites) => {
   expect(parseArgs(['--group', group]).suites).toStrictEqual(suites);
 });

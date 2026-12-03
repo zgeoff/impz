@@ -230,6 +230,7 @@ test('#SUITE_SETS builds the fast set from the groups, in run order', () => {
     'tokens',
     'egress',
     'cpu',
+    'guest-link',
     'templates',
     'boot-templates',
     'inner',

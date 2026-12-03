@@ -1,0 +1,25 @@
+import type { BootParams } from './boot-params';
+import type { BootPlan } from './vm-runtime';
+
+export function buildBootParams(plan: Readonly<BootPlan>, vmId: string): BootParams {
+  return {
+    vmId,
+    impId: plan.impId,
+    slot: plan.slot,
+    cpu: { limit: plan.cpu.limit, weight: plan.cpu.weight },
+    memoryMib: plan.memoryMib,
+    jailUid: plan.jailUid,
+    readOnlyFiles: [plan.kernelPath, plan.systemDrivePath],
+    purpose: 'boot',
+    arch: plan.arch,
+    kernelPath: plan.kernelPath,
+    systemDrivePath: plan.systemDrivePath,
+    hostname: plan.hostname,
+    vcpus: plan.vcpus,
+    maxMemoryMib: plan.maxMemoryMib,
+    hugePages: plan.hugePages ?? null,
+    dns: [...plan.dns],
+    isIdentityReset: plan.isIdentityReset,
+    link: plan.link,
+  };
+}

@@ -164,6 +164,10 @@ export interface BrokerDeps {
   // whether the lease of a slot is open; with namespaces on, the broker front refuses a guest
   // whose lease is not
   readonly isLeaseOpen?: (slot: number) => boolean;
+
+  // the gateway address that a slot's guest knows, or null when no lease holds it; with namespaces
+  // on it is the inside link's, which the namespace maps to the broker
+  readonly findGateway?: (slot: number) => string | null;
 }
 
 const FORK_SKIP_CAUSES: Readonly<Record<GrantNotCopied['reason'], string>> = {
@@ -419,10 +423,9 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
         return { kind: 'untrusted', detail: outcome.detail };
       }
 
-      const gateway = deriveSlotAddress(imp.slot, {
-        subnet: config.subnet,
-        portBase: config.portBase,
-      }).hostIp;
+      const gateway =
+        deps.findGateway?.(imp.slot) ??
+        deriveSlotAddress(imp.slot, { subnet: config.subnet, portBase: config.portBase }).hostIp;
 
       const env = buildBrokerEnv({
         proxyUrl: `http://${gateway}:${String(proxy.getPort())}`,

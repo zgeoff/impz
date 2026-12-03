@@ -1,5 +1,6 @@
 import { GuestArchSchema } from '@impz/api';
 import * as z from 'zod';
+import { GuestLinkSchema } from '../../platform/db/guest-link-schema';
 
 // the kind of the durable operation that boots a VM
 export const BOOT_KIND = 'vm.boot';
@@ -24,6 +25,9 @@ export const BootParamsSchema = z.object({
   hugePages: z.enum(['None', '2M', 'Transparent']).nullable(),
   dns: z.array(z.string()),
   isIdentityReset: z.boolean(),
+
+  // a boot stored before the link carries none, and its guest is on its slot's host tap link
+  link: GuestLinkSchema.nullable().default(null),
 });
 
 export type BootParams = z.infer<typeof BootParamsSchema>;

@@ -609,6 +609,58 @@ test('it gives a granted imp the broker variables once the CA is in its boot', a
   });
 });
 
+test('it points a granted imp at the gateway that its lease holds', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
+  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  invariant(imp);
+
+  const broker = await createBroker({
+    config: ctx.config,
+    db: ctx.db,
+    timer: ctx.tickers.timer,
+    resolveUpstream: resolvePublicUpstream,
+    reach: createReachPolicy({
+      subnet: ctx.config.subnet,
+      deny: [],
+      ipv6: null,
+      now: Date.now,
+      ...buildStubHostRoutes().deps,
+    }),
+    installBundle: () => Promise.resolve(),
+    findGateway: () => '10.0.0.1',
+  });
+
+  ctx.stack.defer(() => broker.stop());
+
+  const port = await broker.listen(0);
+  const env = await broker.readExecEnv(imp, buildStubDial('reachable'));
+
+  expect(env).toStrictEqual({
+    kind: 'ready',
+    env: [
+      `HTTPS_PROXY=http://10.0.0.1:${String(port)}`,
+      `https_proxy=http://10.0.0.1:${String(port)}`,
+      'NO_PROXY=localhost,127.0.0.1,::1',
+      'no_proxy=localhost,127.0.0.1,::1',
+      'NODE_USE_ENV_PROXY=1',
+      'SSL_CERT_FILE=/etc/imp/broker-ca.pem',
+      'NODE_EXTRA_CA_CERTS=/etc/imp/broker-ca.pem',
+      'GIT_SSL_CAINFO=/etc/imp/broker-ca.pem',
+      'REQUESTS_CA_BUNDLE=/etc/imp/broker-ca.pem',
+      'CURL_CA_BUNDLE=/etc/imp/broker-ca.pem',
+      'GH_TOKEN=imp-broker-placeholder',
+      'GITHUB_TOKEN=imp-broker-placeholder',
+    ],
+  });
+});
+
 test.each([
   [
     { preset: 'github' },

@@ -1,5 +1,6 @@
 import type { ImpQueries } from './open-database';
 import type { SlotLease } from './slot-lease';
+import { writeGuestLink } from './write-guest-link';
 
 // Writes the lease row and the imp's stored link together; run it in a transaction.
 export async function writeSlotLease(db: ImpQueries, lease: Readonly<SlotLease>): Promise<void> {
@@ -17,9 +18,5 @@ export async function writeSlotLease(db: ImpQueries, lease: Readonly<SlotLease>)
     })
     .execute();
 
-  await db
-    .updateTable('imps')
-    .set({ guest_link: JSON.stringify(lease.link) })
-    .where('id', '=', lease.impId)
-    .execute();
+  await writeGuestLink(db, lease.impId, lease.link);
 }

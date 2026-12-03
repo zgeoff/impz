@@ -1,7 +1,7 @@
 import type { ColdBootCause } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import { buildHostTapLink } from '../../host-net/leases/build-host-tap-link';
-import { shouldSetUpSlot } from '../../host-net/leases/should-set-up-slot';
+import { pickColdBootLink } from '../../host-net/leases/pick-cold-boot-link';
+import { pickColdBootSetup } from '../../host-net/leases/pick-cold-boot-setup';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import { removeNextBootCause, writeColdBoot } from '../../platform/db/list-cold-boots';
 import { removeIdentityReset, updateImpActivity, updateImpDisk } from '../../platform/db/list-imps';
@@ -195,13 +195,24 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
 
     await context.egress.requireImp(imp.id);
 
+    const isNetnsOn = context.config.guestNetns !== null;
+    const link = pickColdBootLink(isNetnsOn, admitted.address.guestIp6 !== null, admitted.address);
+
     const lease = await context.guestNetwork.readImpLease(imp.id);
 
-    if (shouldSetUpSlot(context.config.guestNetns !== null, lease)) {
+    const setup = pickColdBootSetup(isNetnsOn, lease, link);
+
+    if (setup === 'replace' && lease !== null) {
+      // The drains clear the slot's egress rules, so the slot's firewall goes up again.
+      await context.guestNetwork.releaseSlot(lease);
+      await context.egress.addSlot(imp.slot);
+    }
+
+    if (setup !== 'keep') {
       await context.guestNetwork.setupSlot({
         slot: imp.slot,
         impId: imp.id,
-        link: buildHostTapLink(admitted.address),
+        link,
         state: 'open',
       });
     }
@@ -218,7 +229,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     return startColdVm(context, {
       imp,
       paths: admitted.paths,
-      address: admitted.address,
+      link,
       hugePages: admitted.hugePages,
       hostSteps,
       loadBefore,

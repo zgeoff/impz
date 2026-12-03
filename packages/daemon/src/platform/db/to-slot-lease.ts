@@ -1,16 +1,8 @@
 import type { Selectable } from 'kysely';
 import * as z from 'zod';
 import type { DB } from './db';
+import { GuestLinkSchema } from './guest-link-schema';
 import type { SlotLease } from './slot-lease';
-
-const GuestLinkSchema = z.strictObject({
-  ip: z.string(),
-  gateway: z.string(),
-  mac: z.string(),
-  gatewayMac: z.string(),
-  ip6: z.string().nullable(),
-  gateway6: z.string().nullable(),
-});
 
 const AttachmentSchema = z.discriminatedUnion('kind', [
   z.strictObject({

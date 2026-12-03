@@ -374,7 +374,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
           systemDrivePath: config.systemDrivePath,
           vsockPath: paths.vsockSocket,
           tap: config.tap ?? config.address.tap,
-          guestMac: config.address.guestMac,
+          guestMac: config.link.mac,
         });
 
         const regionMib = getRegionMib(config.memoryMib, config.maxMemoryMib);

@@ -22,6 +22,7 @@ import invariant from 'tiny-invariant';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import { IMPD_USER } from '../../platform/process/impd-user';
 import { readStartTicks, stopPid } from '../../platform/process/read-stat-fields';
+import { buildMockGuestLink } from '../../test-utils/vm/build-mock-guest-link';
 import { buildMockHostIdentity } from '../../test-utils/vm/build-mock-host-identity';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubJails } from '../../test-utils/vm/build-stub-jails';
@@ -307,6 +308,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
       maxMemoryMib: 512,
       dns: ['1.1.1.1'],
       isIdentityReset: false,
+      link: buildMockGuestLink(),
     });
 
     await runtime.sleepVm(booted.handle, { ...placement, target: paths });
@@ -1290,6 +1292,7 @@ test('#bootVm returns the steps the guest reports for its boot', async () => {
     maxMemoryMib: 256,
     dns: ['1.1.1.1'],
     isIdentityReset: false,
+    link: buildMockGuestLink(),
   });
 
   await waitFor(() => {
@@ -1363,6 +1366,7 @@ test('#bootVm fails a boot whose Firecracker API refuses every call, and leaves 
     maxMemoryMib: 256,
     dns: ['1.1.1.1'],
     isIdentityReset: false,
+    link: buildMockGuestLink(),
   });
 
   const failure = await starting.then(
@@ -1400,6 +1404,7 @@ test('#bootVm returns a handle that names the VM in its group record', async () 
       maxMemoryMib: 256,
       dns: ['1.1.1.1'],
       isIdentityReset: false,
+      link: buildMockGuestLink(),
     });
 
   await waitFor(() => {
@@ -1907,6 +1912,7 @@ test('it runs boot, wake and sleep as steps in a fixed order', async () => {
     maxMemoryMib: 512,
     dns: ['1.1.1.1'],
     isIdentityReset: false,
+    link: buildMockGuestLink(),
   });
 
   await ctx.runtime.sleepVm(booted.handle, { ...ctx.placement, target: paths });
@@ -1962,6 +1968,7 @@ test('#sleepVm times the pause from the end of a base preparation that reports n
     maxMemoryMib: 512,
     dns: ['1.1.1.1'],
     isIdentityReset: false,
+    link: buildMockGuestLink(),
   });
 
   const timings = await ctx.runtime.sleepVm(booted.handle, { ...ctx.placement, target: paths });
@@ -2088,6 +2095,7 @@ test('#bootVm fails a boot whose version read fails before it starts the guest',
     maxMemoryMib: 256,
     dns: ['1.1.1.1'],
     isIdentityReset: false,
+    link: buildMockGuestLink(),
   });
 
   expect(starting).rejects.toThrow('boot failed');
@@ -2119,6 +2127,7 @@ test('#bootVm throws the VmSurvivedError that the cleanup of a failed boot finds
     maxMemoryMib: 256,
     dns: ['1.1.1.1'],
     isIdentityReset: false,
+    link: buildMockGuestLink(),
   });
 
   expect(starting).rejects.toBeInstanceOf(VmSurvivedError);
@@ -2689,6 +2698,7 @@ test('#bootVm configures the VM only after the disk that its caller is still mak
     maxMemoryMib: 512,
     dns: ['1.1.1.1'],
     isIdentityReset: false,
+    link: buildMockGuestLink(),
     diskReady: disk.ready.promise,
   });
 
@@ -2754,6 +2764,7 @@ test('#bootVm fails a boot whose disk fails with the disk error, and stops the V
     maxMemoryMib: 512,
     dns: ['1.1.1.1'],
     isIdentityReset: false,
+    link: buildMockGuestLink(),
     diskReady: Promise.reject(new Error('the disk is full')),
   });
 

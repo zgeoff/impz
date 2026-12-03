@@ -9,6 +9,7 @@ import { TemplateRestoreError } from '@impz/daemon/host/vm/backends/firecracker/
 import type { TemplateRestorePlan } from '@impz/daemon/host/vm/backends/firecracker/create-template-vm';
 import { setSnapshotLoading, writeSnapshotMeta } from '@impz/daemon/host/vm/sleep/snapshot-meta';
 import { buildSnapshotPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
+import { buildMockGuestLink } from '@impz/daemon/test-utils/vm/build-mock-guest-link';
 import { buildMockHostIdentity } from '@impz/daemon/test-utils/vm/build-mock-host-identity';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { waitFor } from '@zgeoff/testing';
@@ -44,6 +45,7 @@ test('#STUB_AGENT_VERSION is the agent version a boot reports by default', async
     dns: ['1.1.1.1'],
     cgroup: null,
     isIdentityReset: false,
+    link: buildMockGuestLink(),
     jail: null,
   });
 
@@ -68,6 +70,7 @@ test('#bootPlans keeps the plan that a boot was given, with its paths, binary, c
     dns: ['1.1.1.1'],
     cgroup: null,
     isIdentityReset: false,
+    link: buildMockGuestLink(),
     jail: { uid: 900_000, gid: 900_000 },
   } as const;
 
@@ -112,6 +115,7 @@ test('#buildStubVmm starts a running VM with a boot id from its pid on a boot', 
     dns: ['1.1.1.1'],
     cgroup: null,
     isIdentityReset: false,
+    link: buildMockGuestLink(),
     jail: null,
   });
 
@@ -152,6 +156,7 @@ test('#buildStubVmm reports the agent version a test sets on a boot', async () =
     dns: ['1.1.1.1'],
     cgroup: null,
     isIdentityReset: false,
+    link: buildMockGuestLink(),
     jail: null,
   });
 
@@ -178,6 +183,7 @@ test('#buildStubVmm rejects a failed boot and leaves no VM', async () => {
     dns: ['1.1.1.1'],
     cgroup: null,
     isIdentityReset: false,
+    link: buildMockGuestLink(),
     jail: null,
   });
 
@@ -208,6 +214,7 @@ test('#buildStubVmm records the plan of a boot that fails', async () => {
     dns: ['1.1.1.1'],
     cgroup: null,
     isIdentityReset: false,
+    link: buildMockGuestLink(),
     jail: null,
   });
 
@@ -239,6 +246,7 @@ test('#buildStubVmm rejects a failed boot with a fake error', async () => {
     dns: ['1.1.1.1'],
     cgroup: null,
     isIdentityReset: false,
+    link: buildMockGuestLink(),
     jail: null,
   });
 
@@ -265,6 +273,7 @@ test('#buildStubVmm returns the pid of a VM that is already gone when a boot die
     dns: ['1.1.1.1'],
     cgroup: null,
     isIdentityReset: false,
+    link: buildMockGuestLink(),
     jail: null,
   });
 
@@ -293,6 +302,7 @@ test('#buildStubVmm reports the identity reset result on a boot that asks for on
     dns: ['1.1.1.1'],
     cgroup: null,
     isIdentityReset: true,
+    link: buildMockGuestLink(),
     jail: null,
   });
 
@@ -317,6 +327,7 @@ test('#buildStubVmm reports an ok identity reset by default', async () => {
     dns: ['1.1.1.1'],
     cgroup: null,
     isIdentityReset: true,
+    link: buildMockGuestLink(),
     jail: null,
   });
 
@@ -343,6 +354,7 @@ test('#buildStubVmm reports an absent identity reset for an agent that leaves it
     dns: ['1.1.1.1'],
     cgroup: null,
     isIdentityReset: true,
+    link: buildMockGuestLink(),
     jail: null,
   });
 
@@ -379,6 +391,7 @@ test('#buildStubVmm leaves the boot id out once guests stop reporting one', asyn
     dns: ['1.1.1.1'],
     cgroup: null,
     isIdentityReset: false,
+    link: buildMockGuestLink(),
     jail: null,
   });
 
@@ -405,6 +418,7 @@ test('#buildStubVmm reports the boot steps a test sets on a boot', async () => {
     dns: ['1.1.1.1'],
     cgroup: null,
     isIdentityReset: false,
+    link: buildMockGuestLink(),
     jail: null,
   });
 
@@ -429,6 +443,7 @@ test('#buildStubVmm keeps the boot id of the socket last boot on a wake', async 
     dns: ['1.1.1.1'],
     cgroup: null,
     isIdentityReset: false,
+    link: buildMockGuestLink(),
     jail: null,
   });
 
@@ -894,6 +909,7 @@ test('#buildStubVmm finishes a wake with the agent version and the socket boot i
     dns: ['1.1.1.1'],
     cgroup: null,
     isIdentityReset: false,
+    link: buildMockGuestLink(),
     jail: null,
   });
 

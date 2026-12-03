@@ -18,6 +18,7 @@ import { listColdBoots, writeUnknownBoot } from '../../platform/db/list-cold-boo
 import { JAIL_UIDS, readImpByName, updateImpDisk } from '../../platform/db/list-imps';
 import { writeMember, writeNetwork } from '../../platform/db/list-networks';
 import { probeSlotFree } from '../../platform/db/probe-slot-free';
+import { readGuestLink } from '../../platform/db/read-guest-link';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import type { MoveHostsOptions } from '../../test-utils/imp-ops/create-move-hosts';
 import {
@@ -39,7 +40,7 @@ import { MOVE_PART_HEADER, MoveHeaderSchema } from './move-header';
 function setupTest(
   config: Pick<
     MoveHostsOptions,
-    'hook' | 'isShared' | 'partBytes' | 'readTapMac' | 'source' | 'target'
+    'hook' | 'isShared' | 'partBytes' | 'readTapMac' | 'readNetnsTapMac' | 'source' | 'target'
   > = {},
 ) {
   return setupMoveHosts(config);
@@ -1189,4 +1190,108 @@ test('it clamps a carried boot whose time is ahead of the target to its now', as
 
   expect(carried.bootId).toBe(boot.bootId);
   expect(Date.parse(carried.at)).toBeLessThanOrEqual(ctx.target.now());
+});
+
+test('it refuses a warm move of a namespace imp whose tap holds another MAC than its gateway MAC', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    source: { env: { IMP_GUEST_NETNS: 'true' } },
+    readNetnsTapMac: () => Promise.resolve('02:aa:bb:cc:dd:ee'),
+  });
+
+  await createUbuntuImage(ctx.source);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+
+  const facts = await ctx.targetApp.client.moves.facts();
+
+  expect(ctx.sourceApp.client.moves.prepare({ name: 'dev', target: facts })).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+    message: expect.toInclude('not the gateway MAC 06:00:0a:00:00:01'),
+  });
+});
+
+test('it refuses a warm move of a namespace imp whose namespace has no tap', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    source: { env: { IMP_GUEST_NETNS: 'true' } },
+    readNetnsTapMac: () => Promise.resolve(null),
+  });
+
+  await createUbuntuImage(ctx.source);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+
+  const facts = await ctx.targetApp.client.moves.facts();
+
+  expect(ctx.sourceApp.client.moves.prepare({ name: 'dev', target: facts })).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+    message: expect.toInclude('its namespace has no tap tap0'),
+  });
+});
+
+test('it reads the namespace tap, not the host tap, of a namespace imp', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    source: { env: { IMP_GUEST_NETNS: 'true' } },
+    target: { env: { IMP_GUEST_NETNS: 'true' } },
+    readTapMac: () => null,
+  });
+
+  await createUbuntuImage(ctx.source);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+
+  const status = await ctx.runMove('dev');
+
+  expect(status).toMatchObject({ isDone: true, error: null });
+});
+
+test('it hands the inside link of a warm-moved namespace imp to the target, which wakes it on that link', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    source: { env: { IMP_GUEST_NETNS: 'true' } },
+    target: { env: { IMP_GUEST_NETNS: 'true' } },
+  });
+
+  await createUbuntuImage(ctx.source);
+
+  const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+  await ctx.runMove('dev');
+
+  const stored = await readGuestLink(ctx.target.db, created.id);
+
+  expect(stored).toStrictEqual({
+    ip: '10.0.0.2/30',
+    gateway: '10.0.0.1',
+    mac: '06:00:0a:00:00:02',
+    gatewayMac: '06:00:0a:00:00:01',
+    ip6: null,
+    gateway6: null,
+  });
+});
+
+test('it refuses a warm move of a guest on the fixed link to a target with no namespaces', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    source: { env: { IMP_GUEST_NETNS: 'true' } },
+  });
+
+  await createUbuntuImage(ctx.source);
+
+  const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+
+  const status = await ctx.runMove('dev');
+  const landed = await readImpByName(ctx.target.db, 'dev');
+
+  expect(status.error).toInclude('needs network namespaces');
+  expect(landed).toBeUndefined();
+  expect(created.name).toBe('dev');
 });
