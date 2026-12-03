@@ -51,15 +51,16 @@ export async function updateToken(
     }),
   );
 
-  for (const [fingerprint, key] of wanted) {
-    if (!old.sshKeyFingerprints.includes(fingerprint)) {
-      await callImpd('tokens.addKey', () => client.tokens.addKey({ name: id, key }));
-    }
-  }
-
+  // remove first: impd refuses an added key while the token holds the most it may
   for (const fingerprint of old.sshKeyFingerprints) {
     if (!wanted.has(fingerprint)) {
       await callImpd('tokens.removeKey', () => client.tokens.removeKey({ name: id, fingerprint }));
+    }
+  }
+
+  for (const [fingerprint, key] of wanted) {
+    if (!old.sshKeyFingerprints.includes(fingerprint)) {
+      await callImpd('tokens.addKey', () => client.tokens.addKey({ name: id, key }));
     }
   }
 

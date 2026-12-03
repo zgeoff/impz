@@ -4,6 +4,7 @@ import { UNKNOWN, buildSecretValue } from '../values';
 import type { Props } from '../values';
 import { buildSecretAdd } from './build-secret-add';
 import { buildSecretOuts } from './build-secret-outs';
+import { requireSecretValue } from './require-secret-value';
 import { SecretInputsSchema } from './secret-inputs-schema';
 
 export async function createSecret(
@@ -11,6 +12,8 @@ export async function createSecret(
   props: Props,
   isPreview: boolean,
 ): Promise<{ readonly id: string; readonly outs: Props }> {
+  requireSecretValue(props);
+
   if (isPreview) {
     const name = props['name'];
 

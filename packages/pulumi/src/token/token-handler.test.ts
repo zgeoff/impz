@@ -1,4 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import * as z from 'zod';
+import { buildSSHKey } from '../test-utils/build-ssh-key';
 import { buildUrn } from '../test-utils/build-urn';
 import { SSH_KEY_FIXTURES } from '../test-utils/ssh-key-fixtures';
 import { startTestProvider } from '../test-utils/start-test-provider';
@@ -552,4 +554,57 @@ test('it takes a program that names a secret with no generation as the state hol
   );
 
   expect(diff.changes).toBe(false);
+});
+
+test('it reads a token without listing the secrets when the state holds each reference', async () => {
+  const ctx = await setupTest();
+
+  const first = await ctx.impd.client.secrets.add({
+    name: 'relay-key',
+    value: 'dummy-one',
+    preset: 'github',
+  });
+
+  const created = await ctx.provider.create(buildUrn('Token', 'dispatcher'), {
+    name: 'dispatcher',
+    scope: 'manage',
+    imps: ['disp-*'],
+    grantable: [{ name: 'relay-key', generation: first.generation }],
+  });
+
+  const before = ctx.impd.calls.length;
+
+  await ctx.provider.read('dispatcher', buildUrn('Token', 'dispatcher'), created.outs);
+
+  expect(ctx.impd.calls.slice(before).map((call) => call.procedure)).toStrictEqual(['tokens/list']);
+});
+
+test('it rotates one SSH key of a token that holds the most keys', async () => {
+  const ctx = await setupTest();
+
+  const keys = Array.from({ length: 16 }, (_, index) => buildSSHKey(index + 1));
+
+  const created = await ctx.provider.create(buildUrn('Token', 'dispatcher'), {
+    name: 'dispatcher',
+    scope: 'read',
+    sshKeys: keys,
+  });
+
+  const updated = await ctx.provider.update(
+    'dispatcher',
+    buildUrn('Token', 'dispatcher'),
+    created.outs,
+    { name: 'dispatcher', scope: 'read', sshKeys: [...keys.slice(1), buildSSHKey(17)] },
+  );
+
+  const tokens = await ctx.impd.client.tokens.list();
+
+  const held = tokens.find((token) => token.name === 'dispatcher');
+  const fingerprints = held?.sshKeys.map((key) => key.fingerprint).toSorted();
+  const [dropped = '', ...kept] = z.array(z.string()).parse(created.outs['sshKeyFingerprints']);
+
+  expect(fingerprints).toHaveLength(16);
+  expect(fingerprints).toIncludeAllMembers(kept);
+  expect(fingerprints).not.toContain(dropped);
+  expect(updated.outs?.['sshKeyFingerprints']).toIncludeAllMembers(kept);
 });

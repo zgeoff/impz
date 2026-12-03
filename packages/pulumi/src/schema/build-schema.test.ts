@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import pulumiPackage from '@pulumi/pulumi/package.json' with { type: 'json' };
 import * as z from 'zod';
 import packageJson from '../../package.json' with { type: 'json' };
 import { RESOURCE_NAMES, buildSchema } from './build-schema';
@@ -53,4 +54,28 @@ test('it gives the schema, the package and the SDK one version', async () => {
     packageJson.version,
     packageJson.version,
   ]);
+});
+
+test('it pins the Pulumi SDK in the schema and in the SDK manifest to the catalog version', async () => {
+  const sdkText = await Bun.file(new URL('../../sdk/package.json', import.meta.url)).text();
+
+  const sdkShape = z.object({ dependencies: z.record(z.string(), z.string()) });
+  const sdk = sdkShape.parse(JSON.parse(sdkText));
+  const dependenciesShape = z.record(z.string(), z.string());
+
+  const schemaShape = z.object({
+    language: z.object({ nodejs: z.object({ dependencies: dependenciesShape }) }),
+  });
+
+  const schema = schemaShape.parse(buildSchema(packageJson.version));
+  const pinned = { '@pulumi/pulumi': pulumiPackage.version };
+
+  expect(schema.language.nodejs.dependencies).toStrictEqual(pinned);
+  expect(sdk.dependencies).toStrictEqual(pinned);
+});
+
+test('it holds no version range in the SDK manifest', async () => {
+  const text = await Bun.file(new URL('../../sdk/package.json', import.meta.url)).text();
+
+  expect(text).not.toMatch(/"[\^~]/u);
 });

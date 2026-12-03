@@ -2,10 +2,10 @@ diff --git a/node_modules/@pulumi/pulumi/.bun-tag-325264f81db5993e b/.bun-tag-32
 new file mode 100644
 index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
 diff --git a/provider/provider.d.ts b/provider/provider.d.ts
-index 2efef5f429a3377a6ddd7c3338292c75fc0e33c4..7f76d20d38423339f722f2075266f705245e2b03 100644
+index 2efef5f429a3377a6ddd7c3338292c75fc0e33c4..c49cbb2b7c3e927a7f0743b7a55fefda6ca3bcbd 100644
 --- a/provider/provider.d.ts
 +++ b/provider/provider.d.ts
-@@ -158,6 +158,21 @@ export interface Provider {
+@@ -158,6 +158,31 @@ export interface Provider {
       * @returns A promise that resolves to the JSON-encoded schema string.
       */
      getSchema?: () => Promise<string>;
@@ -19,6 +19,16 @@ index 2efef5f429a3377a6ddd7c3338292c75fc0e33c4..7f76d20d38423339f722f2075266f705
 +     */
 +    configure?: (inputs: any) => Promise<void>;
 +    /**
++     * Patched in: compares the provider's old and new config. A property in `replaces` makes the
++     * engine replace every resource made through the provider.
++     *
++     * @param olds
++     *  The provider's old config properties.
++     * @param news
++     *  The provider's new config properties.
++     */
++    diffConfig?: (olds: any, news: any) => Promise<DiffResult>;
++    /**
 +     * Patched in: true when create and update answer a preview themselves, from the preview flag
 +     * they get as a last argument, and return the outputs they expect with unknown values for what
 +     * only a real call tells. The engine then asks them for a preview.
@@ -27,7 +37,7 @@ index 2efef5f429a3377a6ddd7c3338292c75fc0e33c4..7f76d20d38423339f722f2075266f705
      /**
       * Validates that the given property bag is valid for a resource of the
       * given type.
-@@ -187,7 +202,7 @@ export interface Provider {
+@@ -187,7 +212,7 @@ export interface Provider {
       * @param inputs
       *  The properties to set during creation.
       */
@@ -36,7 +46,7 @@ index 2efef5f429a3377a6ddd7c3338292c75fc0e33c4..7f76d20d38423339f722f2075266f705
      /**
       * Reads the current live state associated with a resource. Enough state
       * must be included in the inputs to uniquely identify the resource; this is
-@@ -204,7 +219,7 @@ export interface Provider {
+@@ -204,7 +229,7 @@ export interface Provider {
       * @param news
       *  The new values of properties to update.
       */
@@ -46,12 +56,47 @@ index 2efef5f429a3377a6ddd7c3338292c75fc0e33c4..7f76d20d38423339f722f2075266f705
       * Tears down an existing resource with the given ID.  If it fails, the
       * resource is assumed to still exist.
 diff --git a/provider/server.js b/provider/server.js
-index fdbf45b3b5d5655ba3932f10a225c5e94e58c02c..301745f408feb8ffa4b9b41023ec09f22040d327 100644
+index fdbf45b3b5d5655ba3932f10a225c5e94e58c02c..4357af1a870fd5c087edbbad060e83f676506831 100644
 --- a/provider/server.js
 +++ b/provider/server.js
-@@ -117,12 +117,28 @@ class Server {
-             details: "Not yet implemented: DiffConfig",
+@@ -111,18 +111,58 @@ class Server {
+             details: "Not yet implemented: CheckConfig",
          }, undefined);
+     }
+-    diffConfig(call, callback) {
+-        callback({
+-            code: grpc.status.UNIMPLEMENTED,
+-            details: "Not yet implemented: DiffConfig",
+-        }, undefined);
++    // patched: the stock host leaves DiffConfig unimplemented, so the engine never learns that a
++    // change of the provider's config, such as the host it talks to, replaces the resources made
++    // through it. This one hands the old and new config to the provider's optional diffConfig.
++    async diffConfig(call, callback) {
++        try {
++            if (!this.provider.diffConfig) {
++                callback({
++                    code: grpc.status.UNIMPLEMENTED,
++                    details: "Not yet implemented: DiffConfig",
++                }, undefined);
++                return;
++            }
++            const req = call.request;
++            const olds = req.getOlds() ? req.getOlds().toJavaScript() : {};
++            const news = req.getNews() ? req.getNews().toJavaScript() : {};
++            const result = await this.provider.diffConfig(olds, news);
++            const resp = new provproto.DiffResponse();
++            resp.setChanges(result.changes === true
++                ? provproto.DiffResponse.DiffChanges.DIFF_SOME
++                : provproto.DiffResponse.DiffChanges.DIFF_NONE);
++            if (result.replaces && result.replaces.length !== 0) {
++                resp.setReplacesList(result.replaces);
++            }
++            callback(undefined, resp);
++        }
++        catch (e) {
++            const response = grpcResponseFromError(e);
++            callback(response, null, response.metadata);
++        }
      }
 -    configure(call, callback) {
 -        const resp = new provproto.ConfigureResponse();
@@ -84,7 +129,7 @@ index fdbf45b3b5d5655ba3932f10a225c5e94e58c02c..301745f408feb8ffa4b9b41023ec09f2
      }
      async parameterize(call, callback) {
          let res = null;
-@@ -226,7 +242,7 @@ class Server {
+@@ -226,7 +266,7 @@ class Server {
              }
              const resp = new provproto.CreateResponse();
              const props = req.getProperties().toJavaScript();
@@ -93,7 +138,7 @@ index fdbf45b3b5d5655ba3932f10a225c5e94e58c02c..301745f408feb8ffa4b9b41023ec09f2
              resp.setId(result.id);
              resp.setProperties(structproto.Struct.fromJavaScript(result.outs));
              callback(undefined, resp);
-@@ -274,7 +290,7 @@ class Server {
+@@ -274,7 +314,7 @@ class Server {
              const news = req.getNews().toJavaScript();
              let result = {};
              if (this.provider.update) {

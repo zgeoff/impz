@@ -1,4 +1,5 @@
 import { BrokerRuleSchema, OAuthConfigSchema, ScopeSchema, SecretPresetSchema } from '@impz/api';
+import pulumiPackage from '@pulumi/pulumi/package.json' with { type: 'json' };
 
 // the resources of the package, by the name that the SDK files take
 export const RESOURCE_NAMES = ['Grant', 'Secret', 'Token'] as const;
@@ -58,7 +59,9 @@ export function buildSchema(version: string): Record<string, unknown> {
       nodejs: {
         packageName: '@impz/pulumi',
         respectSchemaVersion: true,
-        dependencies: { '@pulumi/pulumi': '^3.0.0' },
+
+        // the catalog's exact version, which the patch of this repo applies to
+        dependencies: { '@pulumi/pulumi': pulumiPackage.version },
       },
     },
     config: { variables: providerInputs },

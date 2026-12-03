@@ -4,9 +4,10 @@ import { grantHandler } from '../grant/grant-handler';
 import { secretHandler } from '../secret/secret-handler';
 import { tokenHandler } from '../token/token-handler';
 import type { ResourceHandler } from '../types';
-import { parseProps } from '../values';
+import { buildMarkedProps, collectSecretKeys, parseProps } from '../values';
 import { configureImpd } from './configure-impd';
 import type { ImpzEnv } from './configure-impd';
+import { diffConfig } from './diff-config';
 import { parseResourceType } from './parse-resource-type';
 
 interface ImpzProviderOptions {
@@ -17,7 +18,10 @@ interface ImpzProviderOptions {
 
 export type ImpzProvider = Provider &
   Required<
-    Pick<Provider, 'configure' | 'check' | 'diff' | 'create' | 'read' | 'update' | 'delete'>
+    Pick<
+      Provider,
+      'configure' | 'diffConfig' | 'check' | 'diff' | 'create' | 'read' | 'update' | 'delete'
+    >
   >;
 
 export function createImpzProvider(options: Readonly<ImpzProviderOptions>): ImpzProvider {
@@ -40,10 +44,15 @@ export function createImpzProvider(options: Readonly<ImpzProviderOptions>): Impz
       configured.client = await configureImpd(inputs, options.env);
     },
 
+    diffConfig: (olds, news) => Promise.resolve(diffConfig(olds, news)),
+
     check: (urn, olds, news) => {
       const outcome = pickHandler(urn).check(parseProps(olds), parseProps(news));
 
-      return Promise.resolve({ inputs: outcome.inputs, failures: [...outcome.failures] });
+      return Promise.resolve({
+        inputs: buildMarkedProps(outcome.inputs, collectSecretKeys(news)),
+        failures: [...outcome.failures],
+      });
     },
 
     diff: (_id, urn, olds, news) => {
@@ -56,22 +65,38 @@ export function createImpzProvider(options: Readonly<ImpzProviderOptions>): Impz
       });
     },
 
-    create: (urn, inputs, isPreview = false) =>
-      pickHandler(urn).create(getClient(), parseProps(inputs), isPreview),
+    create: async (urn, inputs, isPreview = false) => {
+      const created = await pickHandler(urn).create(getClient(), parseProps(inputs), isPreview);
+
+      return { id: created.id, outs: buildMarkedProps(created.outs, collectSecretKeys(inputs)) };
+    },
 
     read: async (id, urn, props) => {
       const state = await pickHandler(urn).read(getClient(), id, parseProps(props));
 
-      return state === null ? { id: '', props: {} } : state;
+      if (state === null) {
+        return { id: '', props: {} };
+      }
+
+      const secretKeys = collectSecretKeys(props);
+
+      return {
+        id: state.id,
+        inputs: buildMarkedProps(state.inputs, secretKeys),
+        props: buildMarkedProps(state.props, secretKeys),
+      };
     },
 
-    update: (id, urn, olds, news, isPreview = false) =>
-      pickHandler(urn).update(getClient(), {
+    update: async (id, urn, olds, news, isPreview = false) => {
+      const updated = await pickHandler(urn).update(getClient(), {
         id,
         olds: parseProps(olds),
         news: parseProps(news),
         isPreview,
-      }),
+      });
+
+      return { outs: buildMarkedProps(updated.outs, collectSecretKeys(news)) };
+    },
 
     delete: (id, urn, props) => pickHandler(urn).remove(getClient(), id, parseProps(props)),
   };

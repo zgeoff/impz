@@ -226,8 +226,8 @@ and reads `images.buildStream`.
   diagnostic or an error.
 - When `read` gets `NOT_FOUND` for the resource or for its imp, it reports the resource as gone.
 - When `delete` gets `NOT_FOUND` for the resource or for its imp, it succeeds.
-- When impd refuses any other call, the provider fails the operation with impd's error code and
-  message, and never retries it.
+- When impd refuses any other call, the provider fails the operation with the procedure and impd's
+  error code, never impd's text, which can echo the request, and never retries it.
 - During a preview, the provider calls no procedure that writes.
 - `check` passes an unknown input through unchanged, and `diff` reports an update for it.
 - A Secret's preview of a rebind returns `ref.generation` as unknown, so each Grant and Token that

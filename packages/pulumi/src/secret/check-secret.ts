@@ -1,14 +1,19 @@
+import type * as z from 'zod';
 import type { CheckOutcome } from '../types';
 import { buildSecretValue, collectFailures, splitUnknown } from '../values';
 import type { CheckFailure, Props } from '../values';
 import { buildCanonicalBinding, isRebind } from './canonical-binding';
 import { SecretInputsSchema } from './secret-inputs-schema';
 
+// a Secret that read returned has no value: impd never reveals one, so check accepts the absence
+// and create and update refuse it
+const CheckInputsSchema = SecretInputsSchema.partial({ value: true });
+
 export function checkSecret(olds: Props, news: Props): CheckOutcome {
   const split = splitUnknown(news);
   const known = split.known;
   const unknownKeys = split.unknownKeys;
-  const parsed = SecretInputsSchema.safeParse(known);
+  const parsed = CheckInputsSchema.safeParse(known);
 
   const failures = parsed.success
     ? collectRebindFailures(olds, parsed.data, unknownKeys)
@@ -28,7 +33,7 @@ export function checkSecret(olds: Props, news: Props): CheckOutcome {
 // older program set may be spent. The rebind needs a new value.
 function collectRebindFailures(
   olds: Props,
-  next: ReturnType<typeof SecretInputsSchema.parse>,
+  next: z.infer<typeof CheckInputsSchema>,
   unknownKeys: ReadonlySet<string>,
 ): CheckFailure[] {
   const old = SecretInputsSchema.pick({ binding: true }).safeParse(olds);

@@ -3,8 +3,8 @@ export class ImpdCallError extends Error {
 
   readonly code: string;
 
-  constructor(procedure: string, code: string, message: string) {
-    super(`impd refused ${procedure} with ${code}: ${message}`);
+  constructor(procedure: string, code: string) {
+    super(`impd call failed: ${procedure} with ${code}`);
 
     this.code = code;
   }

@@ -3,15 +3,8 @@
     "version": "8.8.0",
     "repository": "https://github.com/zgeoff/impz",
     "license": "MIT",
-    "scripts": {
-        "build": "tsc"
-    },
     "dependencies": {
-        "@pulumi/pulumi": "^3.0.0"
-    },
-    "devDependencies": {
-        "@types/node": "^20",
-        "typescript": "^4.7.0"
+        "@pulumi/pulumi": "3.278.0"
     },
     "pulumi": {
         "resource": true,

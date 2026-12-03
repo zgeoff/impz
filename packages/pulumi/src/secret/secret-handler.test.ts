@@ -560,3 +560,111 @@ test('it keeps the secret value out of a check failure', async () => {
   expect(checked.failures?.length).toBeGreaterThan(0);
   expect(JSON.stringify(checked.failures)).not.toContain('dummy-leaked-value');
 });
+
+test('it passes check on the state that read returned for an adopted secret, which has no value', async () => {
+  const ctx = await setupTest();
+
+  await ctx.impd.client.secrets.add({
+    name: 'relay-key',
+    value: 'dummy-relay-value',
+    preset: 'github',
+  });
+
+  const read = await ctx.provider.read('relay-key', buildUrn('Secret', 'relay-key'), {});
+  const checked = await ctx.provider.check(buildUrn('Secret', 'relay-key'), {}, read.inputs ?? {});
+
+  expect(checked.failures).toStrictEqual([]);
+});
+
+test('it refuses a create with no value', async () => {
+  const ctx = await setupTest();
+
+  expect(
+    ctx.provider.create(buildUrn('Secret', 'relay-key'), {
+      name: 'relay-key',
+      binding: { preset: 'github' },
+    }),
+  ).rejects.toThrow('needs its value');
+});
+
+test('it writes the value of the program on the first update after an import', async () => {
+  const ctx = await setupTest();
+
+  await ctx.impd.client.secrets.add({
+    name: 'relay-key',
+    value: 'dummy-relay-value',
+    preset: 'github',
+  });
+
+  const read = await ctx.provider.read('relay-key', buildUrn('Secret', 'relay-key'), {});
+
+  const inputs = buildSecretInputs('dummy-relay-value', { preset: 'github' });
+
+  const diff = await ctx.provider.diff(
+    'relay-key',
+    buildUrn('Secret', 'relay-key'),
+    read.props,
+    inputs,
+  );
+
+  await ctx.provider.update('relay-key', buildUrn('Secret', 'relay-key'), read.props, inputs);
+
+  const call = ctx.impd.calls.findLast((entry) => entry.procedure === 'secrets/add');
+
+  expect(diff.changes).toBe(true);
+  expect(call?.input).toMatchObject({ value: 'dummy-relay-value', replace: true });
+});
+
+test('it reports a change for an oauth secret that needs a login', async () => {
+  const ctx = await setupTest();
+
+  network.use(
+    http.post(BINDING_FIXTURES.oauth.tokenUrl, () =>
+      HttpResponse.json({ error: 'invalid_grant' }, { status: 400 }),
+    ),
+  );
+
+  const inputs = buildSecretInputs('dummy-refresh', {
+    kind: 'oauth',
+    rules: BINDING_FIXTURES.staticRules,
+    oauth: BINDING_FIXTURES.oauth,
+  });
+
+  const created = await ctx.provider.create(buildUrn('Secret', 'relay-key'), inputs);
+
+  const diff = await ctx.provider.diff(
+    'relay-key',
+    buildUrn('Secret', 'relay-key'),
+    created.outs,
+    inputs,
+  );
+
+  expect(diff.changes).toBe(true);
+});
+
+test('it reports no change for an oauth secret that is ready', async () => {
+  const ctx = await setupTest();
+
+  network.use(
+    http.post(BINDING_FIXTURES.oauth.tokenUrl, () =>
+      HttpResponse.json({ access_token: 'dummy-access', expires_in: 3600 }),
+    ),
+  );
+
+  const inputs = buildSecretInputs('dummy-refresh', {
+    kind: 'oauth',
+    rules: BINDING_FIXTURES.staticRules,
+    oauth: BINDING_FIXTURES.oauth,
+  });
+
+  const created = await ctx.provider.create(buildUrn('Secret', 'relay-key'), inputs);
+
+  const diff = await ctx.provider.diff(
+    'relay-key',
+    buildUrn('Secret', 'relay-key'),
+    created.outs,
+    inputs,
+  );
+
+  expect(diff.changes).toBe(false);
+});

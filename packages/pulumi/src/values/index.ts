@@ -1,5 +1,7 @@
 export { UNKNOWN } from './constants';
+export { buildMarkedProps } from './build-marked-props';
 export { buildSecretValue } from './build-secret-value';
+export { collectSecretKeys } from './collect-secret-keys';
 export { collectFailures } from './collect-failures';
 export type { CheckFailure } from './collect-failures';
 export { hasUnknown } from './has-unknown';

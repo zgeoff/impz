@@ -6,6 +6,7 @@ import type { Props } from '../values';
 import { buildSecretAdd } from './build-secret-add';
 import { buildSecretOuts } from './build-secret-outs';
 import { buildCanonicalBinding, isRebind } from './canonical-binding';
+import { requireSecretValue } from './require-secret-value';
 import { SecretInputsSchema } from './secret-inputs-schema';
 import { SecretStateSchema } from './secret-state-schema';
 
@@ -14,6 +15,9 @@ export async function updateSecret(
   change: ResourceChange,
 ): Promise<{ readonly outs: Props }> {
   const news = change.news;
+
+  requireSecretValue(news);
+
   const old = SecretStateSchema.parse(change.olds);
 
   if (change.isPreview) {

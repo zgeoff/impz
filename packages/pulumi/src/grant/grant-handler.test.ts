@@ -335,3 +335,20 @@ test('it calls no procedure in a preview of a create or an update', async () => 
 
   expect(ctx.impd.calls.length).toBe(before);
 });
+
+test('it reads a grant without listing the secrets when the state holds its reference', async () => {
+  const ctx = await setupTest();
+
+  const created = await ctx.provider.create(buildUrn('Grant', 'worker-relay'), {
+    imp: 'worker',
+    secret: { name: 'relay-key', generation: ctx.generation },
+  });
+
+  const before = ctx.impd.calls.length;
+
+  await ctx.provider.read('worker/relay-key', buildUrn('Grant', 'worker-relay'), created.outs);
+
+  expect(ctx.impd.calls.slice(before).map((call) => call.procedure)).toStrictEqual([
+    'grants/details',
+  ]);
+});

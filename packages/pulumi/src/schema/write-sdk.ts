@@ -2,6 +2,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { $ } from 'bun';
+import * as z from 'zod';
 import { RESOURCE_NAMES } from './build-schema';
 import { buildSdkIndex } from './build-sdk-index';
 
@@ -24,7 +25,22 @@ try {
     await rm(join(sdkDir, junk), { recursive: true, force: true });
   }
 
+  await writeManifest(join(sdkDir, 'package.json'));
+
   await Bun.write(join(sdkDir, 'index.ts'), buildSdkIndex(RESOURCE_NAMES));
 } finally {
   await rm(workDir, { recursive: true, force: true });
+}
+
+// The generator adds a build script and caret ranges for TypeScript and Node's types, which Bun
+// has no use for. The SDK ships as source, so only the dependency from the schema stays.
+async function writeManifest(path: string): Promise<void> {
+  const text = await Bun.file(path).json();
+
+  const manifest = z.record(z.string(), z.unknown()).parse(text);
+
+  delete manifest['scripts'];
+  delete manifest['devDependencies'];
+
+  await Bun.write(path, `${JSON.stringify(manifest, null, 4)}\n`);
 }

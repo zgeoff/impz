@@ -6,19 +6,44 @@ TypeScript plugin that runs on Bun, and the package holds its generated TypeScri
 
 ## Install
 
-The plugin is the launcher `bin/pulumi-resource-impz`, which runs `src/main.ts` with Bun. Point the
-program's `Pulumi.yaml` at the folder that holds it, and run the program on Bun:
+The package is private, so a program runs the plugin and the SDK from a checkout of this repo. You
+need the `pulumi` CLI and `bun`.
 
-```yaml
-name: relay
-runtime: bun
-plugins:
-  providers:
-    - name: impz
-      path: node_modules/@impz/pulumi/bin
-```
+1. Check out the repo and install its dependencies, which applies the patch that the plugin needs:
 
-The program imports the SDK from `@impz/pulumi`.
+   ```sh
+   git clone https://github.com/zgeoff/impz
+   cd impz && bun install && cd ..
+   ```
+
+2. Make the program's folder, and add the Pulumi SDK at the version that the repo pins:
+
+   ```sh
+   mkdir relay && cd relay
+   bun add @pulumi/pulumi@3.278.0
+   ```
+
+3. Link the package's SDK into the folder, from the checkout's path:
+
+   ```sh
+   mkdir -p node_modules/@impz
+   ln -s ../../../impz/packages/pulumi node_modules/@impz/pulumi
+   ```
+
+4. Write a `Pulumi.yaml` that runs the program on Bun and points at the plugin's folder in the
+   checkout:
+
+   ```yaml
+   name: relay
+   runtime: bun
+   plugins:
+     providers:
+       - name: impz
+         path: ../impz/packages/pulumi/bin
+   ```
+
+The plugin is the launcher `bin/pulumi-resource-impz`, which runs `src/main.ts` with Bun. The
+program imports the SDK from `@impz/pulumi`.
 
 ## Configure
 
@@ -64,6 +89,8 @@ Pulumi's provider host ignores provider config. A patch of `@pulumi/pulumi` in t
   resources that use `relay.ref` add them again in the same `up`.
 - A rebind of an oauth secret, or a move between static and oauth, fails in the preview unless
   `value` changes too.
+- Point the provider's `url` at another impd to replace every resource made through it: the new impd
+  gets the resources, and the old one loses them. A change of `token` alone replaces nothing.
 - `pulumi refresh` shows a changed or deleted resource, and a `Grant` whose imp is gone.
 - `pulumi destroy` succeeds when a resource is already gone.
 

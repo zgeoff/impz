@@ -15,7 +15,7 @@
       "packageName": "@impz/pulumi",
       "respectSchemaVersion": true,
       "dependencies": {
-        "@pulumi/pulumi": "^3.0.0"
+        "@pulumi/pulumi": "3.278.0"
       }
     }
   },

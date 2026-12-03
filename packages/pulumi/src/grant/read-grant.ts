@@ -32,14 +32,12 @@ export async function readGrant(
   const prior = GrantInputsSchema.partial().parse(props);
   const priorSecret = prior.secret === undefined ? null : toSecretRef(prior.secret);
 
-  const secrets = await callImpd('secrets.list', () => client.secrets.list());
-
-  const current = secrets.find((candidate) => candidate.name === found.secret);
-
+  // only a grant that state holds no reference for needs impd's current generation, as after an
+  // import
   const secret =
     priorSecret?.name === found.secret
       ? priorSecret
-      : { name: found.secret, generation: current?.generation ?? null };
+      : { name: found.secret, generation: await readGeneration(client, found.secret) };
 
   const inputs: Props = {
     imp: parsedID.imp,
@@ -48,4 +46,10 @@ export async function readGrant(
   };
 
   return { id, inputs, props: inputs };
+}
+
+async function readGeneration(client: ImpClient, name: string): Promise<string | null> {
+  const secrets = await callImpd('secrets.list', () => client.secrets.list());
+
+  return secrets.find((candidate) => candidate.name === name)?.generation ?? null;
 }

@@ -22,8 +22,16 @@ export async function readToken(
 
   const prior = TokenStateSchema.partial().parse(props);
   const fingerprints = found.sshKeys.map((key) => key.fingerprint);
+  const priorRefs = (prior.grantable ?? []).map((ref) => toSecretRef(ref));
+  const staleNames = found.staleGrantable ?? [];
 
-  const secrets = await callImpd('secrets.list', () => client.secrets.list());
+  // only a secret that state holds no reference to needs impd's current generation, as after an
+  // import
+  const isListNeeded = found.grantable.some(
+    (name) => !staleNames.includes(name) && !priorRefs.some((ref) => ref.name === name),
+  );
+
+  const secrets = isListNeeded ? await callImpd('secrets.list', () => client.secrets.list()) : [];
 
   const generations = new Map(
     secrets.flatMap((secret) =>
@@ -31,12 +39,7 @@ export async function readToken(
     ),
   );
 
-  const grantable = mergeGrantable(
-    (prior.grantable ?? []).map((ref) => toSecretRef(ref)),
-    found.grantable,
-    found.staleGrantable ?? [],
-    generations,
-  );
+  const grantable = mergeGrantable(priorRefs, found.grantable, staleNames, generations);
 
   const priorKeys = (prior.sshKeys ?? []).filter((key) =>
     fingerprints.includes(buildKeyFingerprint(key) ?? ''),

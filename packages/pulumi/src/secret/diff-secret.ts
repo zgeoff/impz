@@ -15,8 +15,10 @@ export function diffSecret(olds: Props, news: Props): ResourceDiff {
   const replaces = isKnown('name') && next.name !== old.name ? ['name'] : [];
 
   // impd never returns a value, so the value in state is the only one to compare with
+  // an oauth secret that needs a login shows an update, which sends the value again
   const isChanged =
     unknownKeys.size > 0 ||
+    old.status === 'needs_login' ||
     replaces.length > 0 ||
     (isKnown('value') && next.value !== old.value) ||
     (isKnown('binding') &&
