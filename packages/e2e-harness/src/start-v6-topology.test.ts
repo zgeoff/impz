@@ -7,7 +7,6 @@ import {
   buildV6Plan,
   parseGlobalAddress,
   parseRaCounts,
-  parseRsAccepts,
   parseSlotNetns,
   parseUlaNetwork,
 } from './start-v6-topology';
@@ -86,59 +85,71 @@ test('#parseGlobalAddress throws on no global address', () => {
   );
 });
 
-test('#parseRsAccepts reads the packets the taps’ RS ACCEPT rule counted', () => {
-  const listing = [
-    'Chain INPUT (policy ACCEPT 0 packets, 0 bytes)',
-    '    pkts      bytes target     prot opt in     out     source               destination',
-    '       0        0 ACCEPT     ipv6-icmp --  imp+   *       ::/0                 ::/0                 ipv6-icmptype 136 HL match HL == 255',
-    '       3      168 ACCEPT     ipv6-icmp --  imp+   *       ::/0                 ::/0                 ipv6-icmptype 133 HL match HL == 255',
-    '       0        0 DROP       all  --  imp+   *       ::/0                 ::/0',
-  ].join('\n');
-
-  expect(parseRsAccepts(listing)).toBe(3);
-});
-
 test('#buildRaCounterTable names the table with the run’s prefix', () => {
   expect(buildRaCounterTable('e2e-v6-')).toBe('e2e-v6-ra');
 });
 
-test('#buildRaCounterRuleset counts the tap’s advertisements and solicitations on ingress', () => {
-  expect(buildRaCounterRuleset('e2e-v6-ra', 'imp3')).toBe(
+test('#buildRaCounterRuleset counts the tap’s adverts and solicits on ingress, and accepted solicits on input', () => {
+  expect(buildRaCounterRuleset('e2e-v6-ra', 'tap0')).toBe(
     [
       'table netdev e2e-v6-ra {',
       '  chain ingress {',
-      '    type filter hook ingress device "imp3" priority 0;',
+      '    type filter hook ingress device "tap0" priority 0;',
       '    icmpv6 type nd-router-advert counter',
       '    icmpv6 type nd-router-solicit counter',
+      '  }',
+      '}',
+      'table inet e2e-v6-ra {',
+      '  chain input {',
+      '    type filter hook input priority filter + 10; policy accept;',
+      '    iifname "tap0" icmpv6 type nd-router-solicit counter',
       '  }',
       '}',
     ].join('\n'),
   );
 });
 
-test('#parseRaCounts reads both counters of the table nft lists', () => {
-  const listing = [
+test('#parseRaCounts reads the ingress counters and the input counter of the tables nft lists', () => {
+  const ingress = [
     'table netdev e2e-v6-ra {',
     '\tchain ingress {',
-    '\t\ttype filter hook ingress device "imp3" priority filter; policy accept;',
+    '\t\ttype filter hook ingress device "tap0" priority filter; policy accept;',
     '\t\ticmpv6 type nd-router-advert counter packets 3 bytes 264',
-    '\t\ticmpv6 type nd-router-solicit counter packets 1 bytes 56',
+    '\t\ticmpv6 type nd-router-solicit counter packets 2 bytes 112',
     '\t}',
     '}',
   ].join('\n');
 
-  expect(parseRaCounts(listing)).toStrictEqual({ adverts: 3, solicits: 1 });
+  const input = [
+    'table inet e2e-v6-ra {',
+    '\tchain input {',
+    '\t\ttype filter hook input priority filter + 10; policy accept;',
+    '\t\tiifname "tap0" icmpv6 type nd-router-solicit counter packets 1 bytes 56',
+    '\t}',
+    '}',
+  ].join('\n');
+
+  expect(parseRaCounts({ ingress, input })).toStrictEqual({
+    adverts: 3,
+    solicits: 2,
+    acceptedSolicits: 1,
+  });
 });
 
-test('#parseRaCounts throws on a listing without the counters', () => {
-  expect(() => parseRaCounts('')).toThrowWithMessage(Error, 'no nd-router-advert counter in ""');
+test('#parseRaCounts throws on an ingress listing without the counters', () => {
+  expect(() =>
+    parseRaCounts({ ingress: '', input: 'nd-router-solicit counter packets 0 bytes 0' }),
+  ).toThrowWithMessage(Error, 'no nd-router-advert counter in ""');
 });
 
-test('#parseRsAccepts throws when the RS rule is missing', () => {
-  expect(() => parseRsAccepts('Chain INPUT (policy ACCEPT 0 packets, 0 bytes)')).toThrowWithMessage(
-    Error,
-    'no RS ACCEPT rule for the taps in INPUT',
-  );
+test('#parseRaCounts throws on an input listing without the solicit counter', () => {
+  expect(() =>
+    parseRaCounts({
+      ingress:
+        'nd-router-advert counter packets 0 bytes 0\nnd-router-solicit counter packets 0 bytes 0',
+      input: '',
+    }),
+  ).toThrowWithMessage(Error, 'no nd-router-solicit counter in ""');
 });
 
 test('#parseSlotNetns finds the namespace of a slot and not the template build’s', () => {

@@ -61,23 +61,12 @@ export function parseGlobalAddress(addresses: string): string {
   return address;
 }
 
-export function parseRsAccepts(listing: string): number {
-  const line = listing
-    .split('\n')
-    .find((row) => row.includes('ACCEPT') && row.includes('imp+') && row.includes('icmptype 133'));
-
-  if (line === undefined) {
-    throw new Error('no RS ACCEPT rule for the taps in INPUT');
-  }
-
-  return Number(line.trim().split(/\s+/v)[0]);
-}
-
 export function buildRaCounterTable(prefix: string): string {
   return `${prefix}ra`;
 }
 
-// The netdev ingress hook counts before any inet hook can drop the packets.
+// The netdev ingress hook counts before any inet hook can drop the packets. The input hook, after
+// the namespace's own chains, counts the solicitations that the namespace accepted.
 export function buildRaCounterRuleset(table: string, tap: string): string {
   return [
     `table netdev ${table} {`,
@@ -87,28 +76,34 @@ export function buildRaCounterRuleset(table: string, tap: string): string {
     '    icmpv6 type nd-router-solicit counter',
     '  }',
     '}',
+    `table inet ${table} {`,
+    '  chain input {',
+    '    type filter hook input priority filter + 10; policy accept;',
+    `    iifname "${tap}" icmpv6 type nd-router-solicit counter`,
+    '  }',
+    '}',
   ].join('\n');
 }
 
 export interface RaCounts {
   readonly adverts: number;
   readonly solicits: number;
+
+  // the solicitations that reached the namespace's input past its own chains
+  readonly acceptedSolicits: number;
 }
 
-export function parseRaCounts(listing: string): RaCounts {
-  const getCount = (type: string) => {
-    const match = new RegExp(String.raw`${type} counter packets (?<n>\d+)`, 'v').exec(listing);
+export interface RaCounterListings {
+  readonly ingress: string;
+  readonly input: string;
+}
 
-    const count = match?.groups?.['n'];
-
-    if (count === undefined) {
-      throw new Error(`no ${type} counter in ${JSON.stringify(listing)}`);
-    }
-
-    return Number(count);
+export function parseRaCounts(listings: Readonly<RaCounterListings>): RaCounts {
+  return {
+    adverts: parseCounter(listings.ingress, 'nd-router-advert'),
+    solicits: parseCounter(listings.ingress, 'nd-router-solicit'),
+    acceptedSolicits: parseCounter(listings.input, 'nd-router-solicit'),
   };
-
-  return { adverts: getCount('nd-router-advert'), solicits: getCount('nd-router-solicit') };
 }
 
 export function parseSlotNetns(listing: string, slot: number): string | undefined {
@@ -278,12 +273,6 @@ export async function readSlotIpv6(name: string, network: string): Promise<strin
   return buildGuestIpv6(network, row.ip);
 }
 
-export async function readRsAccepts(): Promise<number> {
-  const result = await runInContainer(['ip6tables', '-w', '-vnxL', 'INPUT']);
-
-  return parseRsAccepts(result.stdout);
-}
-
 // The guest's namespace, which holds its tap0 and drops a router advertisement before the veth.
 export async function readImpNetns(name: string): Promise<string> {
   const row = await requireImp(name);
@@ -326,16 +315,24 @@ export async function startRaCounter(table: string, tap: string, netns: string):
 
 export async function stopRaCounter(table: string, netns: string): Promise<void> {
   await runInContainer(buildNetnsNft(netns, ['delete', 'table', 'netdev', table]));
+  await runInContainer(buildNetnsNft(netns, ['delete', 'table', 'inet', table]));
 }
 
 export async function readRaCounts(table: string, netns: string): Promise<RaCounts> {
-  const result = await runInContainer(buildNetnsNft(netns, ['list', 'table', 'netdev', table]));
+  return parseRaCounts({
+    ingress: await readCounterTable(netns, 'netdev', table),
+    input: await readCounterTable(netns, 'inet', table),
+  });
+}
+
+async function readCounterTable(netns: string, family: string, table: string): Promise<string> {
+  const result = await runInContainer(buildNetnsNft(netns, ['list', 'table', family, table]));
 
   if (result.exitCode !== 0) {
-    throw new Error(`nft list table netdev ${table}: ${result.stderr.trim()}`);
+    throw new Error(`nft list table ${family} ${table}: ${result.stderr.trim()}`);
   }
 
-  return parseRaCounts(result.stdout);
+  return result.stdout;
 }
 
 export async function readHostRouting(): Promise<string> {
@@ -346,4 +343,35 @@ export async function readHostRouting(): Promise<string> {
   ]);
 
   return result.stdout;
+}
+
+// What a guest's advertisement could change in its own namespace: the routes and addresses there.
+export async function readNetnsRouting(netns: string): Promise<string> {
+  const result = await runInContainer([
+    'ip',
+    'netns',
+    'exec',
+    netns,
+    'sh',
+    '-c',
+    'ip -6 route && ip -6 addr show scope global',
+  ]);
+
+  if (result.exitCode !== 0) {
+    throw new Error(`the routes of ${netns}: ${result.stderr.trim()}`);
+  }
+
+  return result.stdout;
+}
+
+function parseCounter(listing: string, type: string): number {
+  const match = new RegExp(String.raw`${type} counter packets (?<n>\d+)`, 'v').exec(listing);
+
+  const count = match?.groups?.['n'];
+
+  if (count === undefined) {
+    throw new Error(`no ${type} counter in ${JSON.stringify(listing)}`);
+  }
+
+  return Number(count);
 }

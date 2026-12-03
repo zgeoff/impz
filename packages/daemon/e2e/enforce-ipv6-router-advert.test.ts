@@ -10,8 +10,8 @@ import {
   buildV6Plan,
   readHostRouting,
   readImpNetns,
+  readNetnsRouting,
   readRaCounts,
-  readRsAccepts,
   startRaCounter,
   startV6Instance,
   startV6Topology,
@@ -57,7 +57,8 @@ test('it ignores a guest’s router advertisement, and still accepts its router 
   await waitForExec(rogue);
 
   // The guest's namespace drops its RA, so a counter on the ingress of tap0
-  // inside it proves it arrived.
+  // inside it proves it arrived. A solicitation ends at the namespace, the
+  // guest's router, so a counter on its input proves the namespace took it.
   const tap = 'tap0';
 
   const netns = await readImpNetns(rogue);
@@ -69,6 +70,7 @@ test('it ignores a guest’s router advertisement, and still accepts its router 
   ctx.stack.defer(() => stopRaCounter(table, netns));
 
   const routingBefore = await readHostRouting();
+  const netnsRoutingBefore = await readNetnsRouting(netns);
 
   await runShellInImp(rogue, 'ra-send eth0 2001:db8:66::/64');
 
@@ -83,7 +85,7 @@ test('it ignores a guest’s router advertisement, and still accepts its router 
   });
 
   const routingAfter = await readHostRouting();
-  const acceptsBefore = await readRsAccepts();
+  const netnsRoutingAfter = await readNetnsRouting(netns);
 
   // The guest solicits only while it takes RAs, and the toggle drops its IPv6,
   // so the control comes last.
@@ -92,22 +94,25 @@ test('it ignores a guest’s router advertisement, and still accepts its router 
     'cd /proc/sys/net/ipv6/conf/eth0 && echo 1 > accept_ra && echo 3 > router_solicitations && echo 1 > disable_ipv6 && echo 0 > disable_ipv6',
   );
 
-  const solicited = await waitFor('a solicitation to reach the host', async () => {
+  const solicited = await waitFor('the namespace to accept a solicitation', async () => {
     const counts = await readRaCounts(table, netns);
-    const accepts = await readRsAccepts();
 
-    if (!(counts.solicits > arrived.solicits && accepts > acceptsBefore)) {
+    if (
+      !(counts.solicits > arrived.solicits && counts.acceptedSolicits > arrived.acceptedSolicits)
+    ) {
       throw new Error(
-        `${String(counts.solicits)} solicitations on ${tap}, ${String(accepts)} accepted, ${String(acceptsBefore)} before`,
+        `${String(counts.solicits)} solicitations on ${tap}, ${String(counts.acceptedSolicits)} accepted, ${String(arrived.acceptedSolicits)} before`,
       );
     }
 
-    return { counts, accepts };
+    return counts;
   });
 
   expect(arrived.adverts).toBeGreaterThan(0);
   expect(routingAfter).toBe(routingBefore);
-  expect(routingAfter).not.toContain('2001:db8:66');
-  expect(solicited.counts.solicits).toBeGreaterThan(arrived.solicits);
-  expect(solicited.accepts).toBeGreaterThan(acceptsBefore);
+  expect(routingAfter).not.toContain('2001:db8:66::');
+  expect(netnsRoutingAfter).toBe(netnsRoutingBefore);
+  expect(netnsRoutingAfter).not.toContain('2001:db8:66::');
+  expect(solicited.solicits).toBeGreaterThan(arrived.solicits);
+  expect(solicited.acceptedSolicits).toBeGreaterThan(arrived.acceptedSolicits);
 });
