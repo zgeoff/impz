@@ -40,7 +40,9 @@ async function setupTest() {
       .where('id', '=', 'imp-old')
       .executeTakeFirstOrThrow();
 
-    return imp.guest_link === null ? null : JSON.parse(imp.guest_link);
+    const link: unknown = imp.guest_link === null ? null : JSON.parse(imp.guest_link);
+
+    return link;
   };
 
   return { db: impd.db, readGuestLink };
