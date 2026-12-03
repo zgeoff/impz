@@ -1,0 +1,168 @@
+import { resolve } from 'node:path';
+import type { ImpClient } from '@impz/client';
+import { listContextEntries } from '@impz/local-tar';
+import { callImpd } from '../impd/call-impd';
+import { removeImage } from '../impd/remove-image';
+import type { CheckOutcome, ResourceDiff, ResourceHandler, ResourceState } from '../types';
+import { UNKNOWN, collectFailures, splitUnknown } from '../values';
+import type { Props } from '../values';
+import { ImageInputsSchema } from './image-inputs-schema';
+import { ImageStateSchema } from './image-state-schema';
+import { probeSourceChanged } from './probe-source-changed';
+import { putImage } from './put-image';
+import type { ImageChange } from './types';
+
+export const imageHandler: ResourceHandler = {
+  check: checkImage,
+  diff: diffImage,
+  create: createImage,
+  read: readImage,
+  update: updateImage,
+  remove: (client, id) => removeImage(client, id),
+};
+
+async function checkImage(_olds: Props, news: Props): Promise<CheckOutcome> {
+  const split = splitUnknown(news);
+  const parsed = ImageInputsSchema.safeParse(split.known);
+
+  if (!parsed.success) {
+    return { inputs: news, failures: collectFailures(parsed.error, split.unknownKeys) };
+  }
+
+  const source = parsed.data.source;
+
+  if ('ref' in source) {
+    return { inputs: news, failures: [] };
+  }
+
+  const dockerfile = source.build.dockerfile ?? 'Dockerfile';
+
+  const problem = await listContextEntries(resolve(source.build.context), dockerfile).then(
+    () => null,
+    (error: unknown) => (error instanceof Error ? error.message : 'the context cannot be read'),
+  );
+
+  return {
+    inputs: news,
+    failures: problem === null ? [] : [{ property: 'source.build.context', reason: problem }],
+  };
+}
+
+async function diffImage(olds: Props, news: Props): Promise<ResourceDiff> {
+  const split = splitUnknown(news);
+  const old = ImageStateSchema.parse(olds);
+  const next = ImageInputsSchema.partial().parse(split.known);
+  const isRenamed = !split.unknownKeys.has('name') && next.name !== old.name;
+  const isSourceKnown = !split.unknownKeys.has('source') && next.source !== undefined;
+  const probed = next.source === undefined ? false : await probeSourceChanged(old, next.source);
+  const isSourceChanged = isSourceKnown && probed;
+
+  const isPinChanged =
+    !split.unknownKeys.has('pinned') && (next.pinned ?? false) !== (old.pinned ?? false);
+
+  return {
+    changes: split.unknownKeys.size > 0 || isRenamed || isSourceChanged || isPinChanged,
+    replaces: isRenamed ? ['name'] : [],
+  };
+}
+
+async function createImage(
+  client: ImpClient,
+  props: Props,
+  isPreview: boolean,
+): Promise<{ readonly id: string; readonly outs: Props }> {
+  if (isPreview) {
+    const name = props['name'];
+
+    return { id: typeof name === 'string' ? name : UNKNOWN, outs: buildPreviewOuts(props) };
+  }
+
+  const inputs = ImageInputsSchema.parse(props);
+
+  const put = await putImage(client, inputs);
+
+  return { id: inputs.name, outs: buildOuts(props, put.image.digest, put.contextDigest) };
+}
+
+function buildPreviewOuts(props: Props): Props {
+  const source = ImageInputsSchema.shape.source.safeParse(props['source']);
+  const isBuild = source.success && 'build' in source.data;
+
+  return { ...props, digest: UNKNOWN, ...(isBuild && { contextDigest: UNKNOWN }) };
+}
+
+function buildOuts(props: Props, digest: string, contextDigest: string | null): Props {
+  return { ...props, digest, ...(contextDigest !== null && { contextDigest }) };
+}
+
+async function readImage(
+  client: ImpClient,
+  id: string,
+  props: Props,
+): Promise<ResourceState | null> {
+  const images = await callImpd('images.list', () => client.images.list());
+
+  const found = images.find((image) => image.name === id);
+
+  if (found === undefined) {
+    return null;
+  }
+
+  const prior = ImageStateSchema.partial().safeParse(props).data ?? {};
+  const isBuilt = found.source !== 'oci' || found.digest.startsWith('imp-build-');
+
+  // impd keeps no record of a build's context, so a build's inputs stay as state holds them
+  if (prior.source === undefined && isBuilt) {
+    throw new Error(
+      `image ${id} was not added from an OCI ref, so it cannot be imported: impd keeps no record of a build's context`,
+    );
+  }
+
+  const priorBuild = prior.source !== undefined && 'build' in prior.source ? prior.source : null;
+  const source = priorBuild ?? { ref: found.ref };
+  const isPinKept = prior.pinned !== undefined || found.pinned;
+
+  const inputs: Props = {
+    name: found.name,
+    source,
+    ...(isPinKept && { pinned: found.pinned }),
+  };
+
+  return {
+    id,
+    inputs,
+    props: {
+      ...inputs,
+      digest: found.digest,
+      ...(prior.contextDigest !== undefined && { contextDigest: prior.contextDigest }),
+    },
+  };
+}
+
+async function updateImage(
+  client: ImpClient,
+  change: ImageChange,
+): Promise<{ readonly outs: Props }> {
+  if (change.isPreview) {
+    return { outs: buildPreviewOuts(change.news) };
+  }
+
+  const old = ImageStateSchema.parse(change.olds);
+  const inputs = ImageInputsSchema.parse(change.news);
+
+  const isSourceChanged = await probeSourceChanged(old, inputs.source);
+
+  if (isSourceChanged) {
+    const put = await putImage(client, inputs);
+
+    return { outs: buildOuts(change.news, put.image.digest, put.contextDigest) };
+  }
+
+  // only the pin changed
+  const pinned =
+    inputs.pinned === true
+      ? await callImpd('images.pin', () => client.images.pin({ name: inputs.name }))
+      : await callImpd('images.unpin', () => client.images.unpin({ name: inputs.name }));
+
+  return { outs: buildOuts(change.news, pinned.digest, old.contextDigest ?? null) };
+}

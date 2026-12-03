@@ -26,6 +26,34 @@ export interface GrantFilterArgs {
 }
 
 /**
+ * A local folder that the provider uploads as a tar, and its Dockerfile.
+ */
+export interface ImageBuildArgs {
+    /**
+     * The folder, as an absolute path or one from the provider's working directory.
+     */
+    context: pulumi.Input<string>;
+    /**
+     * The Dockerfile's path in the context.
+     */
+    dockerfile?: pulumi.Input<string | undefined>;
+}
+
+/**
+ * An image that impd builds from a local folder.
+ */
+export interface ImageBuildSourceArgs {
+    build: pulumi.Input<inputs.ImageBuildArgs>;
+}
+
+/**
+ * An image that impd pulls from an OCI ref. Pin the ref by digest.
+ */
+export interface ImageRefSourceArgs {
+    ref: pulumi.Input<string>;
+}
+
+/**
  * A secret that holds a refresh token. Set `kind` to `oauth`.
  */
 export interface OAuthBindingArgs {

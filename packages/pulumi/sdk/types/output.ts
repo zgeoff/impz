@@ -26,6 +26,64 @@ export interface GrantFilter {
 }
 
 /**
+ * One of impd's public identity keys, as a JWK.
+ */
+export interface IdentityJwk {
+    alg: string;
+    crv: string;
+    kid: string;
+    kty: string;
+    use: string;
+    x: string;
+    y: string;
+}
+
+/**
+ * A key that impd stops signing with, and the second when it does.
+ */
+export interface IdentityRetireEntry {
+    at: number;
+    kid: string;
+}
+
+/**
+ * impd's identity trust document: a JWK set that binds its keys to one issuer.
+ */
+export interface IdentityTrustDocument {
+    issuer: string;
+    keys: outputs.IdentityJwk[];
+    retire: outputs.IdentityRetireEntry[];
+}
+
+/**
+ * A local folder that the provider uploads as a tar, and its Dockerfile.
+ */
+export interface ImageBuild {
+    /**
+     * The folder, as an absolute path or one from the provider's working directory.
+     */
+    context: string;
+    /**
+     * The Dockerfile's path in the context.
+     */
+    dockerfile?: string;
+}
+
+/**
+ * An image that impd builds from a local folder.
+ */
+export interface ImageBuildSource {
+    build: outputs.ImageBuild;
+}
+
+/**
+ * An image that impd pulls from an OCI ref. Pin the ref by digest.
+ */
+export interface ImageRefSource {
+    ref: string;
+}
+
+/**
  * A secret that holds a refresh token. Set `kind` to `oauth`.
  */
 export interface OAuthBinding {

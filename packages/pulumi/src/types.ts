@@ -32,8 +32,8 @@ export interface ResourceChange {
 // One resource type's behaviour. It reads plain values, with Pulumi's wrappers stripped and an
 // unknown value as UNKNOWN, and marks each secret it returns with buildSecretValue.
 export interface ResourceHandler {
-  readonly check: (olds: Props, news: Props) => CheckOutcome;
-  readonly diff: (olds: Props, news: Props) => ResourceDiff;
+  readonly check: (olds: Props, news: Props) => CheckOutcome | Promise<CheckOutcome>;
+  readonly diff: (olds: Props, news: Props) => ResourceDiff | Promise<ResourceDiff>;
   readonly create: (
     client: ImpClient,
     inputs: Props,

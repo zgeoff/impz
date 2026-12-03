@@ -14,10 +14,12 @@
   "dependencies": {
     "@impz/api": "workspace:*",
     "@impz/client": "workspace:*",
+    "@impz/local-tar": "workspace:*",
     "@pulumi/pulumi": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@impz/daemon": "workspace:*",
     "@impz/shared": "workspace:*",
     "@impz/testing": "workspace:*",
     "@zgeoff/testing": "catalog:",
