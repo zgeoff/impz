@@ -14,7 +14,7 @@ import { parseStoredTag } from './parse-stored-tag';
 import { readArtifact } from './read-artifact';
 import { removeOperationHolder } from './remove-operation-holder';
 import { toStageKey } from './to-stage-key';
-import type { ArtifactCreateParams, HoldArtifactResult } from './types';
+import type { ArtifactCreateParams, ArtifactRefusal, HoldArtifactResult } from './types';
 import { writeHolder } from './write-holder';
 import { writeTag } from './write-tag';
 
@@ -37,6 +37,9 @@ interface ArtifactOperation {
   // other create of a disk may capture.
   readonly markLive: (artifactId: string) => void;
   readonly forgetLive: (artifactId: string) => void;
+
+  // Hands over, once, the refusal that the artifact's last failed write hit.
+  readonly takeRefusal: (artifactId: string) => ArtifactRefusal | null;
 }
 
 const SLOW_CAPTURE_MS = 1000;
@@ -45,6 +48,14 @@ const CaptureResultSchema = z.object({ sizeBytes: z.number() });
 // Capture cannot rerun after a restart: a rerun would capture a later disk with no freeze held.
 export function createArtifactOperation(deps: Readonly<ArtifactOperationDeps>): ArtifactOperation {
   const live = new Set<string>();
+  const refusals = new Map<string, ArtifactRefusal>();
+
+  const requireHeld = (artifactId: string, result: HoldArtifactResult): void => {
+    if (result.kind === 'refused') {
+      refusals.set(artifactId, result.refusal);
+      throw new Error(`the hold was refused: ${result.refusal.code}`);
+    }
+  };
 
   const dropFiles = async (operationId: string, params: ArtifactCreateParams): Promise<void> => {
     await deps.storage.removeArtifact(toStageKey(operationId));
@@ -100,7 +111,7 @@ export function createArtifactOperation(deps: Readonly<ArtifactOperationDeps>): 
               writeHolder(trx, parentId, buildOperationHolder(ctx.operationId)),
             );
 
-            requireHeld(held);
+            requireHeld(params.artifactId, held);
           }
 
           const startedAtMs = performance.now();
@@ -166,7 +177,7 @@ export function createArtifactOperation(deps: Readonly<ArtifactOperationDeps>): 
                 buildOperationHolder(ctx.operationId),
               );
 
-              requireHeld(ownHold);
+              requireHeld(params.artifactId, ownHold);
 
               if (params.parentId !== null) {
                 const parentHold = await writeHolder(
@@ -175,19 +186,19 @@ export function createArtifactOperation(deps: Readonly<ArtifactOperationDeps>): 
                   `artifact:${params.artifactId}`,
                 );
 
-                requireHeld(parentHold);
+                requireHeld(params.artifactId, parentHold);
               }
 
               if (params.tag !== null) {
                 const tagHold = await writeTag(trx, params.artifactId, parseStoredTag(params.tag));
 
-                requireHeld(tagHold);
+                requireHeld(params.artifactId, tagHold);
               }
 
               if (params.holder !== null) {
                 const callerHold = await writeHolder(trx, params.artifactId, params.holder);
 
-                requireHeld(callerHold);
+                requireHeld(params.artifactId, callerHold);
               }
             },
           };
@@ -217,11 +228,12 @@ export function createArtifactOperation(deps: Readonly<ArtifactOperationDeps>): 
     forgetLive: (artifactId) => {
       live.delete(artifactId);
     },
-  };
-}
+    takeRefusal: (artifactId) => {
+      const refusal = refusals.get(artifactId) ?? null;
 
-function requireHeld(result: HoldArtifactResult): void {
-  if (result.kind === 'refused') {
-    throw new Error(`the hold was refused: ${result.refusal.code}`);
-  }
+      refusals.delete(artifactId);
+
+      return refusal;
+    },
+  };
 }

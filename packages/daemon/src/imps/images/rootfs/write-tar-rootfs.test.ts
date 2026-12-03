@@ -50,7 +50,7 @@ test('it writes an ext4 image that holds the files of the tar', async () => {
   expect(content).toBe('imp-a\n');
 });
 
-test('it leaves only the image in the staged directory and no work directory beside it', async () => {
+test('it leaves only the image in the staged directory', async () => {
   const ctx = await setupTest();
   const tar = await ctx.createTar({ 'etc/hostname': 'imp-a\n' });
 
@@ -62,7 +62,7 @@ test('it leaves only the image in the staged directory and no work directory bes
   }).toStrictEqual({ staged: ['rootfs.ext4'], siblings: ['new-op1'] });
 });
 
-test('it rejects a file that is not a tar and leaves no work directory', async () => {
+test('it rejects a file that is not a tar and leaves no unpacked tree', async () => {
   const ctx = await setupTest();
 
   const notTar = join(ctx.directory, 'not.tar');
@@ -72,5 +72,5 @@ test('it rejects a file that is not a tar and leaves no work directory', async (
   await expect(writeTarRootfs(notTar, ctx.staged)).rejects.toThrow();
 
   expect(existsSync(join(ctx.staged, 'rootfs.ext4'))).toBe(false);
-  expect(readdirSync(join(ctx.directory, 'artifacts'))).toStrictEqual(['new-op1']);
+  expect(readdirSync(ctx.staged)).toStrictEqual([]);
 });

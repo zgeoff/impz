@@ -106,6 +106,7 @@ export async function createTestArtifacts(
       createOperation: operation.definition,
       markLive: operation.markLive,
       forgetLive: operation.forgetLive,
+      takeRefusal: operation.takeRefusal,
     });
 
     return {

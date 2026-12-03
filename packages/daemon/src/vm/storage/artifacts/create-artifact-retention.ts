@@ -44,6 +44,18 @@ export function createArtifactRetention(
             ),
           ),
         )
+
+        // a child row names its parent, so the parent stays until the child's row is gone
+        .where((eb) =>
+          eb.not(
+            eb.exists(
+              eb
+                .selectFrom('artifacts as child')
+                .select('child.id')
+                .whereRef('child.parent_id', '=', 'artifacts.id'),
+            ),
+          ),
+        )
         .executeTakeFirst();
 
       return Number(marked.numUpdatedRows);
@@ -53,6 +65,16 @@ export function createArtifactRetention(
     if (marked > 0) {
       logger.info('marked {count} artifact(s) for removal', { count: marked });
     }
+  };
+
+  const probeChild = async (id: string): Promise<boolean> => {
+    const child = await deps.db
+      .selectFrom('artifacts')
+      .select('id')
+      .where('parent_id', '=', id)
+      .executeTakeFirst();
+
+    return child !== undefined;
   };
 
   const removeRow = (row: Readonly<{ id: string; parent_id: string | null }>): Promise<void> =>
@@ -89,6 +111,12 @@ export function createArtifactRetention(
 
       for (const row of removing) {
         try {
+          const isParent = await probeChild(row.id);
+
+          if (isParent) {
+            continue;
+          }
+
           await deps.storage.removeArtifact(row.storage_key);
 
           await removeRow(row);

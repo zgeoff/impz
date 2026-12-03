@@ -53,6 +53,11 @@ expected refusal as a value, and throws only what a caller cannot plan for.
   tag. An image name and an imp's `sleep` tag move to the new artifact in the same transaction. A
   checkpoint label never moves. The `sleep` tag is reserved: only a `sleep` artifact can take it,
   and any other kind is refused with `ARTIFACT_TAG_RESERVED`, whether the tag is free or taken.
+- A holder is a known kind and a name, such as `pin:owner`. A holder with no name is refused with
+  `ARTIFACT_HOLDER_INVALID`, by `createArtifact` and `holdArtifact` alike.
+- A hold that the create's own commit refuses, such as a tag that another artifact took during the
+  capture, comes back from `createArtifact` as `refused`, even when the other artifact has let the
+  tag go since.
 - `holdArtifact` takes an optional transaction. It returns `refused` with `ARTIFACT_REMOVING` for a
   `removing` row and `ARTIFACT_MISSING` for no row, so nothing starts to use files that are going.
   It applies the tag rules above to a tag hold.
@@ -66,12 +71,14 @@ expected refusal as a value, and throws only what a caller cannot plan for.
 The operation has three steps.
 
 1. Capture stages the files under a name that carries the operation's ID: `new-<operationId>`. A
-   `tar` source unpacks a root filesystem tar and builds `rootfs.ext4` from it, as an image build
-   does. An `imp-disk` source copies the disk through the backend while the caller holds the guest's
-   freeze. A restart in this step cannot rerun it, because a rerun would capture a later disk with
-   no freeze held. The step fails and its undo drops the staged files. For the same reason, an
-   `imp-disk` capture starts only for a create that a caller in this process waits on: a create that
-   a restart left queued fails when recovery picks it up, and captures nothing.
+   `tar` source unpacks a root filesystem tar into a `.build` folder inside the staged folder,
+   builds `rootfs.ext4` from it and removes the folder, so removing a stage that a restart cut
+   removes the unpacked tree too. An `imp-disk` source copies the disk through the backend while the
+   caller holds the guest's freeze. A restart in this step cannot rerun it, because a rerun would
+   capture a later disk with no freeze held. The step fails and its undo drops the staged files. For
+   the same reason, an `imp-disk` capture starts only for a create that a caller in this process
+   waits on: a create that a restart left queued fails when recovery picks it up, and captures
+   nothing.
 2. Commit renames the staged files to the storage key, then writes the row, its tag or holder and
    its parent's hold in one transaction that also ends the step. A restart that finds this step
    running therefore finds no row. The step runs again, and its rename finds the files already
@@ -103,5 +110,6 @@ On XFS a removal deletes the directory. On ZFS it unmounts the dataset and destr
 while the destroy fails, so the files that remain are never reported gone.
 
 A child holds its parent as `artifact:<childId>`. The child drops that hold when its row goes, which
-is after its own files are gone, so a parent never loses files a child still needs. The parent is
-marked on the pass after.
+is after its own files are gone, so a parent never loses files a child still needs. Retention never
+marks a parent while a child row names it, even when someone releases the child's hold on it
+directly, and it leaves the files of a `removing` parent alone until the child row is gone.

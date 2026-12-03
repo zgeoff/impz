@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { readdirSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -41,12 +42,14 @@ import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubHostResources } from '../test-utils/vm/build-stub-host-resources';
 import { readArtifactHolders } from '../test-utils/vm/read-artifact-holders';
+import { readArtifacts } from '../test-utils/vm/read-artifacts';
 import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import { readGroupRecord } from '../vm/backends/firecracker/group-record';
 import { SLEEP_KIND } from '../vm/runtime/sleep-params';
 import { WAKE_KIND } from '../vm/runtime/wake-params';
 import { readSnapshotMeta } from '../vm/sleep/snapshot-meta';
 import {
+  buildArtifactsDir,
   buildImpPaths,
   buildSystemDrivePath,
   buildSystemDrivesDir,
@@ -260,6 +263,40 @@ test('it drops the holder of an operation that is not running when it boots, and
   const holders = await readArtifactHolders(ctx.db, artifact.id);
 
   expect(holders).toStrictEqual(['pin:owner']);
+});
+
+test('it removes the row and the files of an unheld artifact once the retention interval passes', async () => {
+  const ctx = await setupTest();
+
+  const tarPath = join(ctx.dataDir, 'root.tar');
+  const treeDir = join(ctx.dataDir, 'root-tree');
+
+  await mkdir(treeDir, { recursive: true });
+  await writeFile(join(treeDir, 'hello'), 'hi');
+  await runChecked(['tar', '-cf', tarPath, '-C', treeDir, '.']);
+
+  const created = await ctx.artifacts.createArtifact({
+    kind: 'template',
+    origin: null,
+    source: { kind: 'tar', path: tarPath },
+  });
+
+  invariant(created.kind === 'created');
+
+  const storedBefore = readdirSync(buildArtifactsDir(ctx.dataDir));
+
+  ctx.advance(30_001);
+
+  await waitFor(async () => {
+    const rows = await readArtifacts(ctx.db);
+
+    expect(rows).toStrictEqual([]);
+  });
+
+  expect({ storedBefore, storedAfter: readdirSync(buildArtifactsDir(ctx.dataDir)) }).toStrictEqual({
+    storedBefore: [created.artifact.storageKey],
+    storedAfter: [],
+  });
 });
 
 test('it leaves no process exit listener behind once it stops', async () => {

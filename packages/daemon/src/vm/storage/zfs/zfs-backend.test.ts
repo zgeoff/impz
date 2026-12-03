@@ -566,31 +566,42 @@ test('#removeArtifact removes the dataset on a retry after a failed destroy', as
   ).toStrictEqual([]);
 });
 
-test.each([
-  {
-    call: 'writeArtifactTree',
-    run: (backend: ReturnType<typeof createZfsBackend>) =>
-      backend.writeArtifactTree('../x', () => Promise.resolve()),
-  },
-  {
-    call: 'captureArtifactDisk',
-    run: (backend: ReturnType<typeof createZfsBackend>) => backend.captureArtifactDisk('../x', 'a'),
-  },
-  {
-    call: 'renameArtifact',
-    run: (backend: ReturnType<typeof createZfsBackend>) =>
-      backend.renameArtifact('new-op1', '../x'),
-  },
-  {
-    call: 'removeArtifact',
-    run: (backend: ReturnType<typeof createZfsBackend>) => backend.removeArtifact('../x'),
-  },
-])('it refuses a key outside the artifacts dataset for $call', async (row) => {
+test('#writeArtifactTree refuses a key outside the artifacts dataset', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
 
-  await expect(row.run(ctx.backend)).rejects.toThrow(/is not a storage key/u);
+  await expect(ctx.backend.writeArtifactTree('../x', () => Promise.resolve())).rejects.toThrow(
+    /is not a storage key/u,
+  );
+});
+
+test('#captureArtifactDisk refuses a key outside the artifacts dataset', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+
+  await expect(ctx.backend.captureArtifactDisk('../x', 'a')).rejects.toThrow(
+    /is not a storage key/u,
+  );
+});
+
+test('#renameArtifact refuses a key outside the artifacts dataset', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+
+  await expect(ctx.backend.renameArtifact('new-op1', '../x')).rejects.toThrow(
+    /is not a storage key/u,
+  );
+});
+
+test('#removeArtifact refuses a key outside the artifacts dataset', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+
+  await expect(ctx.backend.removeArtifact('../x')).rejects.toThrow(/is not a storage key/u);
 });
 
 test('it keeps the hold on the parent while the destroy of the child fails and the child stays removing', async () => {
@@ -661,9 +672,19 @@ test.skipIf(readZfsTestPool() === null)(
     });
 
     await pool.backend.renameArtifact('new-op1', 'img-one');
+
+    const dataset = `${pool.root}/artifacts/img-one`;
+
+    const before = await runCommand(['zfs', 'list', '-H', '-o', 'name', '-r', pool.root]);
+
     await pool.backend.removeArtifact('img-one');
 
-    expect(existsSync(join(pool.dataDir, 'artifacts', 'img-one', 'rootfs.ext4'))).toBe(false);
+    const after = await runCommand(['zfs', 'list', '-H', '-o', 'name', '-r', pool.root]);
+
+    expect({
+      listedBefore: before.stdout.includes(dataset),
+      listedAfter: after.stdout.includes(dataset),
+    }).toStrictEqual({ listedBefore: true, listedAfter: false });
   },
 );
 

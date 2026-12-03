@@ -1157,25 +1157,28 @@ test.each([{ key: '../victim' }, { key: '..' }, { key: 'a/b' }, { key: '/etc' },
   },
 );
 
-test.each([
-  {
-    call: 'writeArtifactTree',
-    run: (backend: ReturnType<typeof createXfsBackend>) =>
-      backend.writeArtifactTree('../x', () => Promise.resolve()),
-  },
-  {
-    call: 'captureArtifactDisk',
-    run: (backend: ReturnType<typeof createXfsBackend>) => backend.captureArtifactDisk('../x', 'a'),
-  },
-  {
-    call: 'renameArtifact',
-    run: (backend: ReturnType<typeof createXfsBackend>) =>
-      backend.renameArtifact('new-op1', '../x'),
-  },
-])('it refuses a key outside the artifacts folder for $call', async (row) => {
+test('#writeArtifactTree refuses a key outside the artifacts folder', async () => {
   const ctx = await setupTest();
 
-  await expect(row.run(ctx.backend)).rejects.toThrow(/is not a storage key/u);
+  await expect(ctx.backend.writeArtifactTree('../x', () => Promise.resolve())).rejects.toThrow(
+    /is not a storage key/u,
+  );
+});
+
+test('#captureArtifactDisk refuses a key outside the artifacts folder', async () => {
+  const ctx = await setupTest();
+
+  await expect(ctx.backend.captureArtifactDisk('../x', 'a')).rejects.toThrow(
+    /is not a storage key/u,
+  );
+});
+
+test('#renameArtifact refuses a key outside the artifacts folder', async () => {
+  const ctx = await setupTest();
+
+  await expect(ctx.backend.renameArtifact('new-op1', '../x')).rejects.toThrow(
+    /is not a storage key/u,
+  );
 });
 
 test('#start keeps the artifact files that no image row names', async () => {

@@ -227,3 +227,44 @@ test('it removes a parent on the pass after its child is gone', async () => {
     keys: ctx.readStoredKeys(),
   }).toStrictEqual({ holdersAfterChild: [], artifacts: [], keys: [] });
 });
+
+test('it keeps the files and the row of a parent while its child row exists', async () => {
+  const ctx = await setupTest();
+
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const parentResult = await ctx.artifacts.createArtifact({
+    kind: 'sleep',
+    origin: { impId: 'imp-a' },
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+    holder: 'pin:owner',
+  });
+
+  const parent = ctx.requireCreated(parentResult);
+
+  const childResult = await ctx.artifacts.createArtifact({
+    kind: 'sleep',
+    origin: { impId: 'imp-a' },
+    parentId: parent.id,
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+    holder: 'pin:child-owner',
+  });
+
+  const child = ctx.requireCreated(childResult);
+
+  await ctx.artifacts.releaseArtifact(parent.id, { holder: 'pin:owner' });
+  await ctx.artifacts.releaseArtifact(parent.id, { holder: `artifact:${child.id}` });
+
+  const outcome = await ctx.retention.reconcile(ctx.reconcilerContext);
+  const rows = await readArtifacts(ctx.db);
+
+  expect({
+    outcome: outcome.outcome,
+    ids: rows.map((artifact) => artifact.id).toSorted(),
+    keys: ctx.readStoredKeys(),
+  }).toStrictEqual({
+    outcome: 'unchanged',
+    ids: [parent.id, child.id].toSorted(),
+    keys: [parent.id, child.id].toSorted(),
+  });
+});

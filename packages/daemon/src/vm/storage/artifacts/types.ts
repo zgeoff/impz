@@ -54,7 +54,8 @@ export type ArtifactRefusal =
       readonly tag: StoredTag;
       readonly artifactId: string;
     }
-  | { readonly code: 'ARTIFACT_TAG_RESERVED'; readonly tag: StoredTag };
+  | { readonly code: 'ARTIFACT_TAG_RESERVED'; readonly tag: StoredTag }
+  | { readonly code: 'ARTIFACT_HOLDER_INVALID'; readonly holder: string };
 
 export type TagWrite =
   | { readonly kind: 'insert' }

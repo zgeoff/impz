@@ -6,6 +6,7 @@ import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { ArtifactCreateParamsSchema } from './artifact-create-params-schema';
 import { buildArtifactID } from './build-artifact-id';
+import { isArtifactHolder } from './is-artifact-holder';
 import { pickTagWrite } from './pick-tag-write';
 import { readArtifact } from './read-artifact';
 import { readTaggedArtifact } from './read-tagged-artifact';
@@ -29,6 +30,9 @@ export interface ArtifactServiceDeps {
   readonly createOperation: OperationDefinition<ArtifactCreateParams, ImpTransaction>;
   readonly markLive: (artifactId: string) => void;
   readonly forgetLive: (artifactId: string) => void;
+
+  // the refusal that the operation's failed write hit, if any
+  readonly takeRefusal: (artifactId: string) => ArtifactRefusal | null;
 }
 
 export function createArtifactService(deps: Readonly<ArtifactServiceDeps>): ArtifactService {
@@ -60,7 +64,9 @@ export function createArtifactService(deps: Readonly<ArtifactServiceDeps>): Arti
   };
 
   const createArtifact: ArtifactService['createArtifact'] = async (request) => {
-    const earlyRefusal = await readTagRefusal(request);
+    const tagRefusal = await readTagRefusal(request);
+
+    const earlyRefusal = tagRefusal ?? pickHolderRefusal(request);
 
     if (earlyRefusal !== null) {
       logger.info('refused to create a {kind} artifact: {code}', {
@@ -106,8 +112,9 @@ export function createArtifactService(deps: Readonly<ArtifactServiceDeps>): Arti
         return await readCreated(artifactId, queued.operationId);
       }
 
-      // a tag that another artifact took while the operation ran fails its commit
-      const lateRefusal = await readTagRefusal(request);
+      // a hold that the operation's own write refused, such as a tag that another artifact took
+      // while the capture ran
+      const lateRefusal = deps.takeRefusal(artifactId);
 
       if (lateRefusal !== null) {
         logger.info('refused to create artifact {artifactId}: {code}', {
@@ -176,4 +183,10 @@ export function createArtifactService(deps: Readonly<ArtifactServiceDeps>): Arti
 
     readTagged: (tag, trx) => readTaggedArtifact(trx ?? deps.db, tag),
   };
+}
+
+function pickHolderRefusal(request: Readonly<CreateArtifactRequest>): ArtifactRefusal | null {
+  return request.holder === undefined || isArtifactHolder(request.holder)
+    ? null
+    : { code: 'ARTIFACT_HOLDER_INVALID', holder: request.holder };
 }

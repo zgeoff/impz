@@ -3,6 +3,7 @@ import { chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
 import invariant from 'tiny-invariant';
+import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holders';
 import { readArtifacts } from '../../../test-utils/vm/read-artifacts';
@@ -232,6 +233,80 @@ test('#createArtifact refuses a tag that another artifact took while it ran, and
     keys: ctx.readStoredKeys(),
   }).toStrictEqual({ ids: [first.id], keys: [first.id] });
 });
+
+test('#createArtifact still refuses a taken tag after the other artifact released it during cleanup', async () => {
+  const ctx = await setupTest();
+
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const tag = { scope: { imp: 'imp-a' }, name: 'before-upgrade' };
+
+  const firstResult = await ctx.artifacts.createArtifact({
+    kind: 'checkpoint',
+    origin: { impId: 'imp-a' },
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+    holder: 'imp:imp-a',
+  });
+
+  const first = ctx.requireCreated(firstResult);
+
+  const racing = ctx.createStack({
+    storage: {
+      ...ctx.storage,
+      captureArtifactDisk: async (key, impId) => {
+        const bytes = await ctx.storage.captureArtifactDisk(key, impId);
+
+        await ctx.artifacts.holdArtifact(first.id, { tag });
+
+        return bytes;
+      },
+      removeArtifact: async (key) => {
+        await ctx.artifacts.releaseArtifact(first.id, { tag });
+        await ctx.storage.removeArtifact(key);
+      },
+    },
+  });
+
+  const second = await racing.artifacts.createArtifact({
+    kind: 'checkpoint',
+    origin: { impId: 'imp-a' },
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+    tag,
+  });
+
+  expect(second).toStrictEqual({
+    kind: 'refused',
+    refusal: {
+      code: 'ARTIFACT_TAG_TAKEN',
+      tag: { scope: 'imp:imp-a', name: 'before-upgrade' },
+      artifactId: first.id,
+    },
+  });
+});
+
+test.each([{ holder: 'pin:' as const }, { holder: 'imp:' as const }])(
+  '#createArtifact refuses the empty holder $holder and creates nothing',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.seed.impDisk('imp-a', 'disk of a');
+
+    const result = await ctx.artifacts.createArtifact({
+      kind: 'template',
+      origin: null,
+      source: { kind: 'imp-disk', impId: 'imp-a' },
+      holder: row.holder,
+    });
+
+    expect({ result, keys: ctx.readStoredKeys() }).toStrictEqual({
+      result: {
+        kind: 'refused',
+        refusal: { code: 'ARTIFACT_HOLDER_INVALID', holder: row.holder },
+      },
+      keys: [],
+    });
+  },
+);
 
 test('#createArtifact moves an image name to the new artifact', async () => {
   const ctx = await setupTest();
@@ -544,6 +619,92 @@ test('#holdArtifact refuses a checkpoint that takes the sleep tag, and the tag s
   const tagged = await ctx.artifacts.readTagged(tag);
 
   expect(tagged).toStrictEqual(sleep);
+});
+
+test('#holdArtifact refuses a holder with no name', async () => {
+  const ctx = await setupTest();
+
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const createdResult = await ctx.artifacts.createArtifact({
+    kind: 'template',
+    origin: null,
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+    holder: 'pin:owner',
+  });
+
+  const created = ctx.requireCreated(createdResult);
+
+  const held = await ctx.artifacts.holdArtifact(created.id, { holder: 'pin:' });
+
+  expect(held).toStrictEqual({
+    kind: 'refused',
+    refusal: { code: 'ARTIFACT_HOLDER_INVALID', holder: 'pin:' },
+  });
+});
+
+test('#holdArtifact uses the transaction it is given, as #readTagged and #releaseArtifact do', async () => {
+  const ctx = await setupTest();
+
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const tag = { scope: 'images' as const, name: 'ubuntu' };
+
+  const createdResult = await ctx.artifacts.createArtifact({
+    kind: 'image',
+    origin: null,
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+    holder: 'pin:owner',
+  });
+
+  const created = ctx.requireCreated(createdResult);
+
+  const inside = await withImpTransaction(ctx.db, async (trx) => {
+    const held = await ctx.artifacts.holdArtifact(created.id, { tag }, trx);
+    const tagged = await ctx.artifacts.readTagged(tag, trx);
+
+    await ctx.artifacts.releaseArtifact(created.id, { holder: 'pin:owner' }, trx);
+
+    return { held, tagged };
+  });
+
+  expect({
+    inside,
+    holders: await readArtifactHolders(ctx.db, created.id),
+    tagged: await ctx.artifacts.readTagged(tag),
+  }).toStrictEqual({
+    inside: { held: { kind: 'held' }, tagged: created },
+    holders: [],
+    tagged: created,
+  });
+});
+
+test('#holdArtifact and #releaseArtifact leave nothing behind when their transaction rolls back', async () => {
+  const ctx = await setupTest();
+
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const createdResult = await ctx.artifacts.createArtifact({
+    kind: 'template',
+    origin: null,
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+    holder: 'pin:owner',
+  });
+
+  const created = ctx.requireCreated(createdResult);
+
+  const rolledBack = withImpTransaction(ctx.db, async (trx) => {
+    await ctx.artifacts.holdArtifact(created.id, { holder: 'imp:imp-a' }, trx);
+    await ctx.artifacts.releaseArtifact(created.id, { holder: 'pin:owner' }, trx);
+
+    throw new Error('roll back');
+  });
+
+  await expect(rolledBack).rejects.toThrow('roll back');
+
+  const holders = await readArtifactHolders(ctx.db, created.id);
+
+  expect(holders).toStrictEqual(['pin:owner']);
 });
 
 test('#releaseArtifact drops a hold and keeps the files', async () => {
