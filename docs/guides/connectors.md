@@ -85,6 +85,10 @@ impz grant box claude --methods POST --paths /v1/messages
 impz grants box --filters
 ```
 
+`grants.add` on a grant that exists keeps its filter when the call leaves `filter` out, and replaces
+it when the call gives one. `filter: null` clears the filter, so the grant covers the whole host
+again.
+
 A path pattern matches whole segments of the request's path, never part of one:
 
 - A plain segment matches only itself, so `/v1/messages` matches neither `/v1/messages/` nor
@@ -136,6 +140,11 @@ in host order, so the same rules in another order are the same binding.
   longer covers it.
 
 Each grant records the secret's generation, and the broker uses a grant only while the two match.
+`secrets.list` shows each secret's `generation`: a rebind changes it, and a rotation keeps it.
+
+`grants.add` takes the `generation` you last read. When the secret's generation differs, it fails
+with `CONFLICT` and grants nothing, so a rebind made since you read the secret never gets a grant
+you meant for the old one. A call without `generation` grants whatever the secret is now.
 
 A preset's hosts become the secret's rules when you add it. If a later impd changes the hosts of a
 preset such as `github`, a plain `--replace` with that preset fails with `binding_changed`; add

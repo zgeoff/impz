@@ -234,9 +234,10 @@ impz image alias agent agent-77b01de
 impz image unalias agent
 ```
 
-The second command moves the alias. Only imps made afterwards get the newer image: an imp keeps the
-image it was made from and reports that image's own name. `impz image ls` shows the aliases of each
-image in the ALIASES column. `IMP_DEFAULT_IMAGE` may name an alias.
+The second command moves the alias. The API's `images.alias` with `create: true` fails with
+`CONFLICT`, and moves nothing, when the alias exists. Only imps made afterwards get the newer image:
+an imp keeps the image it was made from and reports that image's own name. `impz image ls` shows the
+aliases of each image in the ALIASES column. `IMP_DEFAULT_IMAGE` may name an alias.
 
 - An alias points at an image name, never at another alias, and one image may hold several aliases.
 - An alias and an image never share a name. `impz image alias` refuses the name of an image, and an
