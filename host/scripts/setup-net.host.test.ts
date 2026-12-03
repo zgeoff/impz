@@ -180,6 +180,8 @@ iptables -t raw -S PREROUTING | grep imp-egress-dns
       stdout: [
         '-A INPUT -i imp+ -p tcp -m tcp --dport 7053 -m comment --comment imp-egress-dns -j ACCEPT',
         '-A INPUT -i imp+ -p udp -m udp --dport 7053 -m comment --comment imp-egress-dns -j ACCEPT',
+        '-A PREROUTING -i lo -p tcp -m tcp --dport 7053 -m comment --comment imp-egress-dns-lo -j ACCEPT',
+        '-A PREROUTING -i lo -p udp -m udp --dport 7053 -m comment --comment imp-egress-dns-lo -j ACCEPT',
         '-A PREROUTING ! -i imp+ -p udp -m udp --dport 7053 -m addrtype --dst-type LOCAL -m comment --comment imp-egress-dns -j DROP',
         '-A PREROUTING ! -i imp+ -p tcp -m tcp --dport 7053 -m addrtype --dst-type LOCAL -m comment --comment imp-egress-dns -j DROP',
         '',
