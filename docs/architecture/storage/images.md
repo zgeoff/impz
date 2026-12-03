@@ -16,9 +16,10 @@ image, see the [images guide](../../guides/images.md).
    `/etc/imp/image.json`, where the agent reads it as the default for every exec and service.
 4. It writes the tar into a sparse ext4 file with `mke2fs -d`, with room to spare. ext4 keeps the
    owners, modes and file capabilities the tar's headers hold, and impd unpacks no tree and needs no
-   privilege to set them. impd puts the file in place under the image's ID: a hidden directory
-   renamed into place on XFS, or a staging dataset with a base snapshot renamed into place on ZFS. A
-   crash during a build leaves only a staging name, which the next start removes.
+   privilege to set them. impd puts the file in place in `images/<image ID>/`, where the image ID is
+   the hex of the image's digest: a hidden directory renamed into place on XFS, or a staging dataset
+   with a base snapshot renamed into place on ZFS. A crash during a build leaves only a staging
+   name, which the next start removes.
 
 Two names for the same image ID share one file. Each imp records the digest of the file its disk was
 cloned from, so an add that points a name at a new digest leaves the lineage of the older imps as it

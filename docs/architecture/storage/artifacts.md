@@ -6,7 +6,7 @@ that say why it stays. impd removes an artifact only when no tag and no holder n
 
 No code in impd calls `ArtifactService` yet, so the artifact tables stay empty. The kinds name what
 a later change will move onto them. Until then an image is a row of the `images` table, with its
-names in `image_aliases`, and its files sit in `images/<digest>/`. A checkpoint is a row of the
+names in `image_aliases`, and its files sit in `images/<image ID>/`. A checkpoint is a row of the
 `checkpoints` table, and its files sit under the imp's own directory on XFS or in a snapshot of the
 imp's disk on ZFS ([images](./images.md), [storage](./storage.md)). The
 [design](../../design/artifacts.md) holds the full contracts.
