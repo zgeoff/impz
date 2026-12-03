@@ -1,5 +1,6 @@
 import { defineOperation } from '@impz/durable';
 import type { OperationDefinition } from '@impz/durable';
+import { buildHostTapLink } from '../../host-net/leases/build-host-tap-link';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
@@ -260,6 +261,6 @@ function buildBootConfig(params: BootParams, address: SlotAddress, tap: string):
     ...(params.hugePages !== null && { hugePages: params.hugePages }),
     dns: params.dns,
     isIdentityReset: params.isIdentityReset,
-    link: params.link,
+    link: params.link ?? buildHostTapLink(address),
   };
 }
