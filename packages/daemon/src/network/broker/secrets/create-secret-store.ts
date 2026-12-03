@@ -61,6 +61,7 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
       env: secret.env,
       imps,
       createdAt: secret.createdAt,
+      generation: secret.generation,
     };
 
     if (secret.kind !== 'oauth' || secret.oauth === null) {

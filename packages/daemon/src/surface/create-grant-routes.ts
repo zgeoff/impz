@@ -11,7 +11,7 @@ export function createGrantRoutes(os: RpcImplementer, deps: RouterDeps) {
         input.name,
         input.secret,
         findGrantAuthority(context.context.caller, input.secret),
-        input.filter,
+        { filter: input.filter, generation: input.generation },
       );
 
       return {};

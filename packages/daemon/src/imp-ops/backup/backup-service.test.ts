@@ -1694,7 +1694,11 @@ test('#runBackup records a filtered grant apart from the grants of the whole hos
   await ctx.imps.createImp({ name: 'dev' });
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
   await ctx.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_value' });
-  await ctx.broker.addGrant('dev', 'gh', null, { methods: ['GET'], paths: ['/repos/**'] });
+
+  await ctx.broker.addGrant('dev', 'gh', null, {
+    filter: { methods: ['GET'], paths: ['/repos/**'] },
+  });
+
   await ctx.broker.addGrant('dev', 'npm');
 
   const run = await backups.runBackup();
@@ -1721,7 +1725,7 @@ test('#restoreBackup restores a filtered grant with its filter', async () => {
   await ctx.imps.createImp({ name: 'dev' });
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
   await ctx.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_value' });
-  await ctx.broker.addGrant('dev', 'gh', null, { methods: ['GET'] });
+  await ctx.broker.addGrant('dev', 'gh', null, { filter: { methods: ['GET'] } });
   await ctx.broker.addGrant('dev', 'npm');
   await backups.runBackup();
   await backups.restoreBackup({ name: 'dev', as: 'back' });

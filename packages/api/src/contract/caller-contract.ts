@@ -254,7 +254,9 @@ export const callerContract = {
     // sets an alias, or moves it when it exists; host-wide, as a delete is
     alias: base
       .meta(ACCESS.manageHost)
-      .input(z.object({ alias: NameSchema, image: NameSchema }))
+
+      // create: true fails with CONFLICT when the alias exists
+      .input(z.object({ alias: NameSchema, image: NameSchema, create: z.boolean().optional() }))
       .output(ImageSchema),
     unalias: base
       .meta(ACCESS.manageHost)
@@ -394,7 +396,12 @@ export const callerContract = {
         z.object({
           name: NameSchema,
           secret: SecretNameSchema,
-          filter: GrantFilterSchema.optional(),
+
+          // null clears the grant's filter; left out keeps it
+          filter: GrantFilterSchema.nullable().optional(),
+
+          // fails with CONFLICT when the secret's generation differs
+          generation: z.string().optional(),
         }),
       )
       .output(EmptySchema),

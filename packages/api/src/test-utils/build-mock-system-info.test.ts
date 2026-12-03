@@ -76,6 +76,7 @@ test('it builds a default system info', () => {
       buildContextUpload: true,
       destroyIdCheck: true,
       eventCursor: true,
+      secretGenerations: true,
       secretIdentity: true,
     },
   });
@@ -166,6 +167,7 @@ test('it applies overrides on top of the defaults', () => {
       buildContextUpload: true,
       destroyIdCheck: true,
       eventCursor: true,
+      secretGenerations: true,
       secretIdentity: true,
     },
   });

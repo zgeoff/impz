@@ -8,6 +8,7 @@ export function buildMockToken(overrides: Partial<Token> = {}): Token {
     imps: null,
     sshKeys: [],
     grantable: [],
+    staleGrantable: [],
     imageRefPrefix: null,
     createdAt: faker.date.past(),
     ...overrides,

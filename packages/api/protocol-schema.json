@@ -10278,6 +10278,9 @@
           "image": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "create": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -11750,6 +11753,9 @@
             "type": "string",
             "format": "date-time"
           },
+          "generation": {
+            "type": "string"
+          },
           "oauth": {
             "type": "object",
             "properties": {
@@ -11937,6 +11943,9 @@
             "createdAt": {
               "type": "string",
               "format": "date-time"
+            },
+            "generation": {
+              "type": "string"
             },
             "oauth": {
               "type": "object",
@@ -12128,6 +12137,9 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "generation": {
+            "type": "string"
           },
           "oauth": {
             "type": "object",
@@ -12479,30 +12491,40 @@
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
           },
           "filter": {
-            "type": "object",
-            "properties": {
-              "methods": {
-                "readOnly": true,
-                "minItems": 1,
-                "maxItems": 16,
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "pattern": "^[A-Z]{1,16}$"
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "methods": {
+                    "readOnly": true,
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Z]{1,16}$"
+                    }
+                  },
+                  "paths": {
+                    "readOnly": true,
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^(?:\\/(?:\\*|[A-Za-z0-9._~!$&'()+,;=:@-]*))*(?:\\/\\*\\*)?$"
+                    }
+                  }
                 }
               },
-              "paths": {
-                "readOnly": true,
-                "minItems": 1,
-                "maxItems": 64,
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "maxLength": 512,
-                  "pattern": "^(?:\\/(?:\\*|[A-Za-z0-9._~!$&'()+,;=:@-]*))*(?:\\/\\*\\*)?$"
-                }
+              {
+                "type": "null"
               }
-            }
+            ]
+          },
+          "generation": {
+            "type": "string"
           }
         },
         "required": [
@@ -17977,6 +17999,9 @@
               },
               "eventCursor": {
                 "type": "boolean"
+              },
+              "secretGenerations": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -18184,6 +18209,9 @@
                 "type": "boolean"
               },
               "eventCursor": {
+                "type": "boolean"
+              },
+              "secretGenerations": {
                 "type": "boolean"
               }
             },
@@ -18972,6 +19000,14 @@
                 "pattern": "^[a-z][a-z0-9-]{0,30}$"
               }
             },
+            "staleGrantable": {
+              "readOnly": true,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,30}$"
+              }
+            },
             "imageRefPrefix": {
               "default": null,
               "anyOf": [
@@ -19125,6 +19161,14 @@
                   "pattern": "^[a-z][a-z0-9-]{0,30}$"
                 }
               },
+              "staleGrantable": {
+                "readOnly": true,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,30}$"
+                }
+              },
               "imageRefPrefix": {
                 "default": null,
                 "anyOf": [
@@ -19193,6 +19237,16 @@
                 "type": "null"
               }
             ]
+          },
+          "generations": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -19255,6 +19309,14 @@
           },
           "grantable": {
             "default": [],
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            }
+          },
+          "staleGrantable": {
             "readOnly": true,
             "type": "array",
             "items": {

@@ -85,6 +85,10 @@ impz grant box claude --methods POST --paths /v1/messages
 impz grants box --filters
 ```
 
+`grants.add` on a grant that exists keeps its filter when the call leaves `filter` out, and replaces
+it when the call gives one. `filter: null` clears the filter, so the grant covers the whole host
+again.
+
 A path pattern matches whole segments of the request's path, never part of one:
 
 - A plain segment matches only itself, so `/v1/messages` matches neither `/v1/messages/` nor
@@ -110,11 +114,11 @@ the broker never sends it upstream. The refusal is in `impz audit --kind refused
 `outside-filter`. The broker reads the filter with the grant on each request, so a changed filter
 applies from the next request.
 
-`impz grant` with a filter replaces the grant's filter, and without one it keeps the filter the
-grant has, so a client that knows no filters cannot widen a grant by granting it again. To widen a
-filtered grant to the whole host, revoke it and grant it again. A fork copies each grant with its
-filter, and a move and a backup carry it. A filtered grant travels apart from the others, so an impd
-from before filters drops it on a move or a restore rather than grant the whole host.
+A client that knows no filters cannot widen a grant by granting it again, because leaving `filter`
+out keeps the grant's filter. To widen a filtered grant to the whole host, send `filter: null`. A
+fork copies each grant with its filter, and a move and a backup carry it. A filtered grant travels
+apart from the others, so an impd from before filters drops it on a move or a restore rather than
+grant the whole host.
 
 Filters need an impd with `features.grantFilters`. An older impd drops the filter unread and grants
 the whole host, so a client checks `system.info()` before it sends one. `impz grant` does that check
@@ -136,6 +140,11 @@ in host order, so the same rules in another order are the same binding.
   longer covers it.
 
 Each grant records the secret's generation, and the broker uses a grant only while the two match.
+`secrets.list` shows each secret's `generation`: a rebind changes it, and a rotation keeps it.
+
+`grants.add` takes the `generation` you last read. When the secret's generation differs, it fails
+with `CONFLICT` and grants nothing, so a rebind made since you read the secret never gets a grant
+you meant for the old one. A call without `generation` grants whatever the secret is now.
 
 A preset's hosts become the secret's rules when you add it. If a later impd changes the hosts of a
 preset such as `github`, a plain `--replace` with that preset fails with `binding_changed`; add

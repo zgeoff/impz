@@ -4,7 +4,6 @@ import type {
   AuditEntry,
   EgressMode,
   Grant,
-  GrantFilter,
   GrantNotCopied,
   IdentityTrustDocument,
   RefusedRequest,
@@ -26,7 +25,11 @@ import {
   readSecret,
   removeCheckedGrant,
 } from '../../platform/db/create-checked-grant';
-import type { GrantAuthority, GrantClash } from '../../platform/db/create-checked-grant';
+import type {
+  GrantAuthority,
+  GrantClash,
+  GrantOptions,
+} from '../../platform/db/create-checked-grant';
 import { createForkGrants } from '../../platform/db/create-fork-grants';
 import type { ForkAuthority } from '../../platform/db/create-fork-grants';
 import { listImps, readImpByName } from '../../platform/db/list-imps';
@@ -86,7 +89,7 @@ export interface BrokerService {
     impName: string,
     secretName: string,
     authority?: Readonly<GrantAuthority> | null,
-    filter?: GrantFilter,
+    options?: Readonly<GrantOptions>,
   ) => Promise<void>;
   readonly removeGrant: (
     impName: string,
@@ -283,7 +286,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       return secret?.generation ?? null;
     },
 
-    addGrant: async (impName, secretName, authority, filter) => {
+    addGrant: async (impName, secretName, authority, options) => {
       const imp = await requireImp(impName);
 
       if (imp.moveState === 'sending' || imp.moveState === 'moved') {
@@ -294,7 +297,8 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
         impId: imp.id,
         secretName,
         authority: authority ?? null,
-        filter,
+        filter: options?.filter,
+        generation: options?.generation,
       });
 
       if (outcome.kind === 'granted') {
@@ -304,6 +308,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       throw match(outcome)
         .with({ kind: 'no-secret' }, () => buildNotFoundError('secret', secretName))
         .with({ kind: 'no-token' }, () => buildTokenGoneError())
+        .with({ kind: 'generation-changed' }, () => buildGenerationChangedError(secretName))
         .with({ kind: 'not-grantable' }, () => buildStaleError(secretName))
         .with({ kind: 'clash' }, (refused) => buildClashError(impName, secretName, refused.clash))
         .exhaustive();
@@ -468,6 +473,14 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
 
 function buildTokenGoneError() {
   return new ImpdError('UNAUTHORIZED', { message: 'the token behind this call was removed' });
+}
+
+function buildGenerationChangedError(secretName: string) {
+  return buildConflictError(
+    'secret',
+    secretName,
+    `secret ${secretName} was rebound or deleted since its generation was read`,
+  );
 }
 
 function buildStaleError(secretName: string) {

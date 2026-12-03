@@ -278,6 +278,7 @@ test('it gives a token an image ref prefix with an update and keeps its grantabl
     imps: ['tansy-*'],
     sshKeys: [],
     grantable: ['gh'],
+    staleGrantable: [],
     imageRefPrefix: 'ghcr.io/zgeoff/tansy-',
     createdAt: expect.toBeValidDate(),
   });

@@ -187,6 +187,41 @@ test('#images.alias answers CONFLICT for the name of an image', async () => {
   });
 });
 
+test('#images.alias with create refuses an alias that exists and moves nothing', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+  await ctx.createTestImage('base-2');
+  await ctx.client.images.alias({ alias: 'stable', image: 'base-1' });
+
+  const [refused] = await Promise.allSettled([
+    ctx.client.images.alias({ alias: 'stable', image: 'base-2', create: true }),
+  ]);
+
+  expect(refused).toMatchObject({ status: 'rejected', reason: { code: 'CONFLICT' } });
+
+  const images = await ctx.client.images.list();
+
+  expect(images.map((image) => [image.name, image.aliases])).toStrictEqual([
+    ['base-1', ['stable']],
+    ['base-2', []],
+  ]);
+});
+
+test('#images.alias with create sets an alias that is new', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+
+  const image = await ctx.client.images.alias({
+    alias: 'stable',
+    image: 'base-1',
+    create: true,
+  });
+
+  expect(image.aliases).toStrictEqual(['stable']);
+});
+
 test('#images.alias answers NOT_FOUND for an image that does not exist', async () => {
   const ctx = await setupTest();
 

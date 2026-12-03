@@ -26,7 +26,7 @@ export async function restoreGrants(
 
   for (const grant of grants) {
     try {
-      await deps.grants.addGrant(impName, grant.secret, null, grant.filter);
+      await deps.grants.addGrant(impName, grant.secret, null, { filter: grant.filter });
     } catch (error) {
       skipped.push({ secret: grant.secret, reason: getErrorMessage(error) });
     }

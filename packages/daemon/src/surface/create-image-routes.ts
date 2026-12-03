@@ -163,7 +163,11 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
       return readApiImage(image);
     }),
     alias: os.images.alias.handler(async (context) => {
-      const image = await deps.images.updateImageAlias(context.input.alias, context.input.image);
+      const image = await deps.images.updateImageAlias(
+        context.input.alias,
+        context.input.image,
+        context.input.create,
+      );
 
       return readApiImage(image);
     }),

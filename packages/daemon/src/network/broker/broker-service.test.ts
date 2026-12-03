@@ -94,6 +94,7 @@ test('it answers an added secret with its hosts and no value', async () => {
     env: ['GH_TOKEN', 'GITHUB_TOKEN'],
     imps: [],
     createdAt: expect.any(Date),
+    generation: expect.any(String),
     droppedGrants: 0,
   });
 });
@@ -139,6 +140,7 @@ test('it lists a secret with the imps it is granted to', async () => {
       env: ['GH_TOKEN', 'GITHUB_TOKEN'],
       imps: ['dev'],
       createdAt: expect.any(Date),
+      generation: expect.any(String),
     },
   ]);
 });
@@ -481,6 +483,31 @@ test('it replaces a grant’s filter with the one a new grant call gives', async
   const grants = await ctx.client.grants.details({ name: 'dev' });
 
   expect(grants).toStrictEqual([{ secret: 'gh', filter: { paths: ['/user'] } }]);
+});
+
+test('it clears a grant’s filter when the grant is made again with a null filter', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.client.secrets.add({
+    name: 'gh',
+    kind: 'github',
+    value: 'ghp_SECRETVALUE0123456789',
+  });
+
+  await ctx.client.grants.add({
+    name: 'dev',
+    secret: 'gh',
+    filter: { methods: ['GET'] },
+  });
+
+  await ctx.client.grants.add({ name: 'dev', secret: 'gh', filter: null });
+
+  const grants = await ctx.client.grants.details({ name: 'dev' });
+
+  expect(grants).toStrictEqual([{ secret: 'gh', filter: null }]);
 });
 
 test('it refuses a grant whose filter names neither methods nor paths', async () => {
