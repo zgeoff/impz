@@ -134,7 +134,7 @@ serve() {
   setsid bash -c 'cd "$1" && exec python3 -m http.server "$2" --bind 127.0.0.1' _ "$dir" "$PORT" \
     > "$WORK/http.log" 2>&1 &
   HTTP_PID=$!
-  for i in $(seq 50); do
+  for _ in $(seq 50); do
     if ! kill -0 "$HTTP_PID" 2> /dev/null; then
       die "the file server exited, so port $PORT is taken or the server failed: $(tail -n 3 "$WORK/http.log")"
     fi
