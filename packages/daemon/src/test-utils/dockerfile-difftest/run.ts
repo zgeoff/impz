@@ -267,7 +267,7 @@ function runGo(binary: string, dockerfiles: readonly string[]): GoResult[] {
 }
 
 function compileGo(): string {
-  // the Go module stays in scripts/dockerfile-difftest, where ci.yml reads its go.mod and go.sum
+  // the Go module stays in scripts/dockerfile-difftest, where pr.yml reads its go.mod and go.sum
   const repoRoot = join(import.meta.dir, '..', '..', '..', '..', '..');
   const directory = join(repoRoot, 'scripts', 'dockerfile-difftest');
   const outDir = join(repoRoot, '.cache', 'dockerfile-difftest');

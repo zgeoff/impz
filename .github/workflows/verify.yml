@@ -1,7 +1,7 @@
 # Runs the `verify / gate` check: it fails a pull request that changes a
 # feature's paths with no fresh verdict for that feature in the pull request's
 # body, or that changes a path no feature maps and no ignore glob matches. A
-# workflow of its own, because the checks in ci.yml have no `edited` trigger,
+# workflow of its own, because the checks in pr.yml have no `edited` trigger,
 # and a body edit there would rerun every check.
 name: verify
 

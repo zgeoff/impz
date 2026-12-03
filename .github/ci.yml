@@ -1,0 +1,92 @@
+# The repo's CI settings: the package scripts every PR and every main run must pass, how they run,
+# and when each slow test in main.yml runs.
+#
+# `scripts` lists the Bun-only parts of `check:static` in package.json, which `chex links` and the
+# other shared checks leave out. The shared checks run on their own: shell, actionlint, the
+# workflow lint, the docs checks (`check:docs`), the audit and the dependency gates.
+scripts:
+  - deadcode
+  - format:check
+  - lint:full
+  - lint:docs
+  - lint:images
+  - lint:formula
+  - check:test-layout
+  - verify:lint
+  - typecheck
+  - ci:check-embedded-shell
+  - ci:check-bun-pin
+
+# The checks job runs the scripts above, about 5 minutes on a warm cache; a hung script must fail
+# the run, not burn runner hours.
+timeout-minutes: 20
+
+# One entry per job of main.yml that is not a gate, the release or a release job.
+slow-tests:
+  # The jobs that pull request runs too. The main run repeats them on the merged tree.
+  unit: always
+  lanes: always
+  go: always
+  eval: always
+
+  # Builds the guest kernel, the system drive and the host image once, for every VM test.
+  host-image: always
+
+  # The VM and ZFS tests read what these paths hold, and nothing else.
+  e2e: &vm-tests
+    run-when-changed:
+      - agent/**
+      - deploy/**
+      - host/**
+      - images/**
+      - kernel/**
+      - packages/**
+      - patches/**
+      - proto/**
+      - scripts/**
+      - .bun-version
+      - .dockerignore
+      - bun.lock
+      - bunfig.toml
+      - package.json
+      - tsconfig.base.json
+      - tsconfig.json
+      - .github/actions/**
+      - .github/workflows/main.yml
+  zfs: *vm-tests
+  podman: *vm-tests
+
+  # The arm64 guest has the VM tests' paths.
+  arm64-guest: *vm-tests
+
+  # The NixOS module's VM test.
+  nix-vm:
+    run-when-changed:
+      - flake.nix
+      - flake.lock
+      - package.json
+      - deploy/**
+      - host/scripts/tailscale-up.sh
+      - host/scripts/load-env-file.sh
+      - scripts/ci/check-kvm.sh
+      - scripts/ci/set-up-runner.ts
+      - .github/workflows/main.yml
+
+  # deploy/bootstrap.sh on three distros, on XFS and on a ZFS pool.
+  bootstrap:
+    run-when-changed:
+      - deploy/**
+      - scripts/test-bootstrap.*
+      - packages/e2e-harness/src/bootstrap/**
+      - packages/e2e-harness/src/read-pool-properties.ts
+      - .bun-version
+      - scripts/ci/check-kvm.sh
+      - scripts/ci/set-up-runner.ts
+      - .github/workflows/main.yml
+
+  # Builds the CLI and the client package that the release ships, so every passed run has them.
+  release-build: always
+
+  # The images suite builds images in builder imps and pulls from registries, which fails for
+  # reasons that no change of ours causes, so it runs once a day.
+  e2e-images: daily

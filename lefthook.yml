@@ -70,12 +70,7 @@ pre-push:
       run: bun run lint:docs
     - name: lint:images
       run: bun run lint:images
-    - name: lint:workflows
-      run: bun run lint:workflows
-    # needs shellcheck on PATH, the version CI pins (0.11.0)
-    - name: lint:shell
-      run: bun run lint:shell
-    # the shell that production code holds as text; needs shellcheck too
+    # the shell that production code holds as text; needs shellcheck on PATH
     - name: lint:embedded-shell
       run: bun run --silent ci:check-embedded-shell
     # needs ruby on PATH, so it runs only on a branch that changes the formula
