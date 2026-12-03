@@ -113,6 +113,25 @@ test.skipIf(isPulumiMissing)(
 );
 
 test.skipIf(isPulumiMissing)(
+  'it shows an alias that was moved to another image outside pulumi on refresh',
+  async () => {
+    const ctx = await setupTest();
+
+    await ctx.impd.seedImage('next');
+    await ctx.writeBody(`new impz.ImageAlias('stable', { alias: 'stable', image: 'base' }, opts);`);
+    await ctx.project.run(['up', '--yes', '--skip-preview']);
+    await ctx.impd.client.images.alias({ alias: 'stable', image: 'next' });
+
+    const refresh = await ctx.project.run(['refresh', '--yes', '--skip-preview']);
+    const preview = await ctx.project.run(['preview', '--diff']);
+
+    expect(refresh.exitCode).toBe(0);
+    expect(refresh.stdout).toContain('ImageAlias');
+    expect(preview.stdout).toContain('~ impz:index:ImageAlias');
+  },
+);
+
+test.skipIf(isPulumiMissing)(
   'it copies the disk of an imp into a template, and copies again only when the triggers change',
   async () => {
     const ctx = await setupTest();
