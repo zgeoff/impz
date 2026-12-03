@@ -40,9 +40,9 @@ pre-commit:
         - 'packages/agent-protocol/src/gen/**'
       run: node_modules/.bin/format-codemod --quiet {staged_files}
       stage_fixed: true
-    # the style scripts/ci/shellcheck.sh checks, from .editorconfig; needs shfmt on PATH, the
+    # the style the shared shell check enforces, from .editorconfig; needs shfmt on PATH, the
     # version CI pins (3.14.1). Scripts without a .sh name (scripts/impz) are left to
-    # that check. repo-sync owns the scripts under
+    # lint:shell-extensionless. repo-sync owns the scripts under
     # .agents/skills/, so the hook leaves them as zgeoff/tools formats them.
     - name: shfmt
       glob: '*.sh'

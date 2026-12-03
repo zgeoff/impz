@@ -331,7 +331,7 @@ A pull request runs these jobs. The `pr` job calls the shared `pr-gate.yml` and 
 | Job      | What it runs                                                                                                                                                                                                                                                                                                   |
 | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `checks` | The shared checks of `zgeoff/tools`: shell, actionlint, the workflow lint, the docs checks, the audit, the dependency gates, the commit lint and a secret scan. Then the scripts `.github/ci.yml` lists, with a read-only token.                                                                               |
-| `unit`   | `bun run test` in one job, then the dashboard's tests and build.                                                                                                                                                                                                                                               |
+| `unit`   | `bun run test` in one job, then the dashboard's tests and build, then `check:test-layout`.                                                                                                                                                                                                                     |
 | `lanes`  | The small-filesystem tests and the `test:pebble`, `test:headscale`, `test:docker` and `test:pulumi` lanes. Every image they pull stays on the runner.                                                                                                                                                          |
 | `go`     | In `agent/`, `host/ksm-exec`, `host/oci-fetch` and `host/uffd-handler`: `gofmt`, `go vet`, golangci-lint, govulncheck, deadcode, the tests; the agent's again as root with the `root` tag. Also the Dockerfile parser's difftest, the generated protocol code and the protocol's wire format against the base. |
 | `eval`   | `nix fmt -- --check .` and the NixOS module's eval check.                                                                                                                                                                                                                                                      |
@@ -343,10 +343,13 @@ too. `verify.yml` reports `verify / gate`. The required checks are `pr / checks`
 `breaking-change / breaking-change` and `verify / gate`.
 
 The `checks` job runs these package scripts, from `.github/ci.yml`: `deadcode`, `format:check`,
-`lint:full`, `lint:docs`, `lint:images`, `lint:formula`, `verify:lint`, `typecheck`,
-`ci:check-embedded-shell` and `ci:check-bun-pin`. The shared checks run the docs checks, so
-`check:static` lists `check:docs` and `check:test-layout` for a local run, and `.github/ci.yml` does
-not. `ci:check-bun-pin` checks for one Bun version across the repo and the host image.
+`lint:full`, `lint:docs`, `lint:images`, `lint:formula`, `lint:shell-extensionless`, `verify:lint`,
+`typecheck`, `ci:check-embedded-shell` and `ci:check-bun-pin`. The shared checks run the docs
+checks, so `check:static` lists `check:docs` for a local run, and `.github/ci.yml` does not. The
+shared shell check scans the tracked `.sh` files, so `lint:shell-extensionless` checks each tracked
+shell script with no `.sh` name, such as `scripts/impz`, found by its shebang. `chex ci-plan`
+refuses `check:test-layout` in `.github/ci.yml`, so the `unit` job runs it as a step.
+`ci:check-bun-pin` checks for one Bun version across the repo and the host image.
 
 Through `check:docs`, the shared checks run the docs checks of `@zgeoff/chex`. `bun run lint:docs`
 runs `scripts/ci/check-doc-citations.ts`, which fails on a `docs/` path or anchor cited outside
@@ -360,18 +363,19 @@ On a push to `main`, `main.yml` runs `pick-tests`, which reads `slow-tests` in `
 the files changed since the last passed run, then `checks`, then these jobs. Each one needs
 `pick-tests` and `checks`, so a failed fast check skips them:
 
-| Job                           | When it runs                                  | What it runs                                                                                                                        |
-| ----------------------------- | --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `unit`, `lanes`, `go`, `eval` | always                                        | The same jobs as in `pr.yml`.                                                                                                       |
-| `host-image`                  | always                                        | The guest kernel, the system drive and the dev host image, stored as the `e2e-inputs-<sha>` artifact (below).                       |
-| `e2e`                         | when the VM tests' paths change               | The `fast` end-to-end set on real microVMs, in four groups on four runners (below).                                                 |
-| `zfs`                         | when the VM tests' paths change               | Real imps on a ZFS pool in three shards, and `scripts/test-zfs.sh` in one (below).                                                  |
-| `podman`                      | when the VM tests' paths change               | `scripts/run-podman-proof.sh`: the proof that an imp host runs with no Docker engine (below).                                       |
-| `arm64-guest`                 | when the VM tests' paths change               | The arm64 guest built on an arm64 runner, then the base image check and the Image booted under QEMU (below).                        |
-| `nix-vm`                      | when the NixOS module's paths change          | The NixOS VM test, which needs KVM ([NixOS](../guides/nixos.md#test-it)).                                                           |
-| `bootstrap`                   | when `deploy/` or the test change             | `scripts/test-bootstrap.sh --stub --zfs` ([Bootstrap a server](../guides/install.md#test-it)).                                      |
-| `release-build`               | always                                        | The CLI for every platform, stored as `cli-<sha>`; the client package packed, checked and smoked, stored as `client-package-<sha>`. |
-| `e2e-images`                  | on the daily run, or when a dispatch names it | The images suite, which sits outside `FAST_GROUPS`.                                                                                 |
+| Job                           | When it runs                         | What it runs                                                                                                                        |
+| ----------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `unit`, `lanes`, `go`, `eval` | always                               | The same jobs as in `pr.yml`.                                                                                                       |
+| `host-image`                  | always                               | The guest kernel, the system drive and the dev host image, stored as the `e2e-inputs-<sha>` artifact (below).                       |
+| `e2e`                         | when the VM tests' paths change      | The `fast` end-to-end set on real microVMs, in four groups on four runners (below).                                                 |
+| `zfs`                         | when the VM tests' paths change      | Real imps on a ZFS pool in three shards, and `scripts/test-zfs.sh` in one (below).                                                  |
+| `podman`                      | when the VM tests' paths change      | `scripts/run-podman-proof.sh`: the proof that an imp host runs with no Docker engine (below).                                       |
+| `arm64-guest`                 | when the VM tests' paths change      | The arm64 guest built on an arm64 runner, then the base image check and two boots of the Image under QEMU (below).                  |
+| `nix-vm`                      | when the NixOS module's paths change | The NixOS VM test, which needs KVM ([NixOS](../guides/nixos.md#test-it)).                                                           |
+| `bootstrap`                   | when `deploy/` or the test change    | `scripts/test-bootstrap.sh --stub --zfs` ([Bootstrap a server](../guides/install.md#test-it)).                                      |
+| `release-build`               | always                               | The CLI for every platform, stored as `cli-<sha>`; the client package packed, checked and smoked, stored as `client-package-<sha>`. |
+| `cli-smoke`                   | always                               | Each of the CLI's four binaries, run with `--version` on a runner of its own platform.                                              |
+| `e2e-images`                  | on the daily run                     | The images suite, which sits outside `FAST_GROUPS`.                                                                                 |
 
 A dispatch runs the same jobs on a branch. Run one slow test on a branch by hand, and name
 `host-image` too when the test is a VM test, because those read what `host-image` stores:
@@ -395,6 +399,27 @@ to it. Version 1.2.2 fixes GHSA-68fv-2mgg-jv7q, which reaches the dashboard thro
 postcss.
 
 On `main`, the `release` job makes releases ([releasing](./releasing.md)).
+
+### The image mirror
+
+The slow tests, the host image build and the headscale lane pull no image from Docker Hub, whose
+anonymous pull limit failed seven main runs. Each image they pull comes from
+`ghcr.io/zgeoff/impz-mirror/<docker hub path>:<tag>@sha256:<digest>`, the same digest as on Docker
+Hub. `ci:check-mirrored-images`, one of the `checks` job's scripts, fails on a reference in
+`host/Dockerfile`, `images/base/Dockerfile`, the e2e fixtures, `e2e-images.ts`,
+`headscale-images.ts` or `set-up-runner.ts` that names another registry or no digest.
+
+When you add or bump a mirrored reference, copy the image into the mirror from your branch:
+
+```bash
+gh workflow run mirror-images.yml --ref <branch>
+```
+
+The workflow runs `scripts/ci/mirror-images.ts`, which copies each image the mirror lacks from
+Docker Hub and fails when the mirror then lacks the pinned digest. The first run creates a package
+as private: make it public in its package settings, so a runner pulls it with no login. Renovate
+looks each mirrored image up on Docker Hub, so it bumps a reference, and the mirror fills when you
+run the workflow on its branch.
 
 ### The e2e job
 
@@ -465,31 +490,27 @@ does a hand edit to `bootstrap.sh`. The NixOS module reads the arguments file it
 `.github/workflows/breaking-change.yml` fails a pull request that changes the protocol schema or the
 CLI's `--json` schema without marking the change as breaking
 ([Breaking changes](./releasing.md#breaking-changes)). It calls the shared workflow, which runs
-`bun run contract:dump` at the head and at the base, and fails when the outputs differ and the PR
-title has no `!` before its colon. It runs again when the title or body changes, and its job is a
+`cat` over both schema files at the head and at the base, and fails when the outputs differ and the
+PR title has no `!` before its colon. It runs again when the title or body changes, and its job is a
 required check.
 
 The `e2e-images` job runs the images suite, which sits outside `FAST_GROUPS`, on a KVM runner with
-the e2e groups' inputs. It runs on the daily run only. Run it on a branch by hand, then download its
-`e2e-images-results` artifact:
-
-```bash
-gh workflow run main.yml --ref <branch> -f tests='host-image e2e-images'
-```
+the e2e groups' inputs. It runs on the daily run only, and a dispatch skips it even when it names
+the job. To run the suite on a branch, use `scripts/test-e2e.sh --only images` on a KVM host.
 
 The `arm64-guest` job runs on `ubuntu-24.04-arm`. It builds the arm64 kernel, agent, busybox and
 system drive natively (`scripts/ci/build-arm64-guest.sh`, with the GitHub cache scope
 `system-files-arm64`) with a 45-minute limit on that step. It then builds and checks the arm64 base
-image, builds the user disk from it, and boots the Image under QEMU's `virt` machine with no
-acceleration (`scripts/ci/smoke-boot-arm64.sh`). When the runner's user can open `/dev/vhost-vsock`,
-directly or through passwordless `sudo`, the boot sends the agent the shutdown request and requires
-QEMU to exit with status 0. Without that access, the boot never sends the shutdown request, and
-requires the console to show the user disk mount and QEMU to exit with status 0 by itself, after the
-agent ends the guest. The job summary shows which of the two ran. Either way, a kernel panic on the
-console fails the boot. The `system-files-arm64` job of `reproducible.yml`, which you start by hand,
-runs `scripts/release/check-reproducible.sh arm64` and compares three builds of the kernel and
-drive. To build and boot the arm64 guest by hand, see
-[Guest kernel](./kernel.md#boot-the-arm64-guest).
+image, builds the user disk from it, and boots the Image twice under QEMU's `virt` machine with no
+acceleration (`scripts/ci/smoke-boot-arm64.sh`), the second time from the user disk that the first
+boot used. When the runner's user can open `/dev/vhost-vsock`, directly or through passwordless
+`sudo`, the boot sends the agent the shutdown request and requires QEMU to exit with status 0.
+Without that access, the boot never sends the shutdown request, and requires the console to show the
+user disk mount and QEMU to exit with status 0 by itself, after the agent ends the guest. The job
+summary shows which of the two ran. Either way, a kernel panic on the console fails the boot. The
+`system-files-arm64` job of `reproducible.yml`, which you start by hand, runs
+`scripts/release/check-reproducible.sh arm64` and compares three builds of the kernel and drive. To
+build and boot the arm64 guest by hand, see [Guest kernel](./kernel.md#boot-the-arm64-guest).
 
 `.github/workflows/reproducible.yml` runs `scripts/release/check-reproducible.sh` for x86_64 (the
 guest kernel and the system drive rebuild to the same bytes). It takes two cold kernel builds, so it

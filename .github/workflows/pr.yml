@@ -74,6 +74,10 @@ jobs:
       - name: Build Dashboard
         run: bun run build:dashboard
 
+      # the shared checks leave out chex test-layout, and ci.yml cannot list it
+      - name: Check the test layout
+        run: bun run check:test-layout
+
   # The lane tests that run Docker, and the small-filesystem lane. Every image
   # they pull or build stays on the runner.
   lanes:

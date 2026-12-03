@@ -1,9 +1,11 @@
 # The repo's CI settings: the package scripts every PR and every main run must pass, how they run,
 # and when each slow test in main.yml runs.
 #
-# `scripts` lists the Bun-only parts of `check:static` in package.json, which `chex links` and the
-# other shared checks leave out. The shared checks run on their own: shell, actionlint, the
-# workflow lint, the docs checks (`check:docs`), the audit and the dependency gates.
+# `scripts` lists the Bun-only parts of `check:static` in package.json, which the shared checks
+# leave out, and the shell scripts with no .sh name, which the shared shell check skips. The shared
+# checks run on their own: shell, actionlint, the workflow lint, the docs checks (`check:docs`), the
+# audit and the dependency gates. `chex ci-plan` refuses `check:test-layout` here, so the `unit` job
+# of pr.yml and main.yml runs it.
 scripts:
   - deadcode
   - format:check
@@ -11,10 +13,12 @@ scripts:
   - lint:docs
   - lint:images
   - lint:formula
+  - lint:shell-extensionless
   - verify:lint
   - typecheck
   - ci:check-embedded-shell
   - ci:check-bun-pin
+  - ci:check-mirrored-images
 
 # The checks job runs the scripts above, about 5 minutes on a warm cache; a hung script must fail
 # the run, not burn runner hours.
@@ -77,8 +81,17 @@ slow-tests:
       - deploy/**
       - scripts/test-bootstrap.*
       - packages/e2e-harness/src/bootstrap/**
+      - packages/e2e-harness/src/e2e-images.ts
       - packages/e2e-harness/src/read-pool-properties.ts
+      - packages/daemon/src/platform/process/read-text.ts
+      - scripts/lib/parse-zfs-pool-properties.ts
+      - scripts/lib/plain-word.ts
+      - scripts/lib/run-bun-shell.ts
+      - scripts/lib/write-stderr.ts
+      - scripts/lib/write-stdout-line.ts
+      - scripts/lib/write-text.ts
       - .bun-version
+      - bun.lock
       - scripts/ci/check-kvm.sh
       - scripts/ci/set-up-runner.ts
       - .github/workflows/main.yml
@@ -86,6 +99,9 @@ slow-tests:
   # Builds the CLI and the client package that the release ships, so every passed run has them.
   release-build: always
 
+  # Runs each of the CLI's four binaries on its own platform, since the release attaches them all.
+  cli-smoke: always
+
   # The images suite builds images in builder imps and pulls from registries, which fails for
-  # reasons that no change of ours causes, so it runs once a day.
+  # reasons that no change of ours causes, so it runs on the daily schedule only, never on a dispatch.
   e2e-images: daily

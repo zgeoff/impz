@@ -9,16 +9,29 @@ or was skipped, its `release` job opens or updates the release PR, which bumps e
 changelog and the lock file. The job calls the shared release-please workflow of `zgeoff/tools` at
 the commit that repo-sync pins. It merges the release PR once every check on the PR passes, and a
 draft release PR or one labelled `autorelease: hold` stays open. The run that merges the release PR
-tags `vX.Y.Z`. In the same run, the `publish` job attaches the CLI binaries that the run's
-`release-build` job built, after it checks their SHA-256, and publishes `@impz/client` to npm when
-npm lacks that version. Neither job builds anything.
+tags `vX.Y.Z`. That merge commit is a later commit than the one the run tested, so its own run, the
+one that its push starts, tests the tagged tree.
+
+In that run, the `publish` job attaches the CLI binaries that the run's `release-build` job built,
+with their `SHA256SUMS` and an attestation, after it checks their SHA-256, and publishes
+`@impz/client` to npm when npm lacks that version. A version older than the one that `latest` names
+goes out under `previous`. The `cli-smoke` job ran each binary on its own platform first, and
+neither release job builds anything. The `publish` job attaches to the newest release only when that
+release tags the commit under test, so the run that merged the release PR attaches nothing, and a
+rerun of the merge commit's run attaches what an earlier attempt left out. It leaves a release alone
+once it holds `SHA256SUMS`. When a newer push replaced the merge commit's run, which
+[the main run](./development.md#ci) allows, the release keeps no CLI build: run the release workflow
+for its tag.
 
 The release workflow, `release.yml`, no longer starts by itself. Run it by hand for a tag, as
 [Republish](#republish) says, to build the guest kernel, the system drive, the host image, the base
 image, `@impz/testing`, `@impz/pulumi` and the Homebrew formula, smoke-test each, and publish and
-attest them. Every artifact carries the tag's version without the `v`, so a client, an impd and a
-NixOS flake pinned to one tag agree. The workflows' own comments cover each job; this runbook holds
-the steps they do not do.
+attest them. Its `publish` and `npm-publish` jobs run in the `release` environment, which admits
+`main` alone. It never publishes `@impz/client`. Before it attaches anything, it fails when a CLI
+binary that it rebuilt differs from the one the release holds, so it never replaces the build that
+the main run tested and attested. Every artifact carries the tag's version without the `v`, so a
+client, an impd and a NixOS flake pinned to one tag agree. The workflows' own comments cover each
+job; this runbook holds the steps they do not do.
 
 ## What a release publishes for each architecture
 
@@ -96,11 +109,11 @@ The CLI's `--json` output that other programs read has its own schema, one JSON 
 in `packages/cli/json-output-schema.json`, which the same command writes.
 [JSON output](../guides/cli.md#json-output) covers what a reader can rely on.
 
-The check is the shared `breaking-change.yml` of `zgeoff/tools`, which `bun run contract:dump`
-feeds. That script prints both schema files. The workflow prints them at the pull request's head and
-at its base commit, and fails when the two differ and the PR title has no `!` before its colon. It
-does not tell a change that breaks a client from one that only adds a field, so any change to either
-schema needs the mark in the title, even a change that only adds an optional field.
+The check is the shared `breaking-change.yml` of `zgeoff/tools`, which runs `cat` over both schema
+files. The workflow prints them at the pull request's head and at its base commit, and fails when
+the two differ and the PR title has no `!` before its colon. It does not tell a change that breaks a
+client from one that only adds a field, so any change to either schema needs the mark in the title,
+even a change that only adds an optional field.
 
 To mark a change, put a `!` after the type, as in `feat(#412)!: drop imps.get`, or add a
 `BREAKING CHANGE: <what breaks>` footer to a commit message. The repository squash-merges, and the
@@ -132,12 +145,13 @@ body replaces the message release-please reads. Editing the title runs the check
    npm publish "$tarball" --access public
    ```
 
-   Then add the trusted publisher on npmjs.com (workflow `release.yml`), and set the Actions
-   variable `NPM_PUBLISH_ENABLED` to `true`. From then on each release publishes with OIDC, and no
-   npm token lives in CI.
+   Then add the trusted publisher on npmjs.com (workflow `main.yml`, environment `release`). From
+   then on the `publish` job of `main.yml` publishes each release with OIDC, and no npm token lives
+   in CI. It publishes whenever npm lacks the version, so the `NPM_PUBLISH_ENABLED` variable that an
+   earlier workflow read does nothing and can be deleted.
 
-   Take the same steps for `@impz/testing`, with its own variable. Its check installs the client
-   tarball of the same release beside it:
+   Take the same steps for `@impz/testing`, with its own variable and the workflow `release.yml`.
+   Its check installs the client tarball of the same release beside it:
 
    ```sh
    client=$(scripts/release/pack-client.sh)
@@ -146,9 +160,8 @@ body replaces the message release-please reads. Editing the title runs the check
    npm publish "$tarball" --access public
    ```
 
-   Then add its trusted publisher on npmjs.com (workflow `release.yml`), and set the Actions
-   variable `NPM_TESTING_PUBLISH_ENABLED` to `true`. It works only while `NPM_PUBLISH_ENABLED` is
-   `true`.
+   Then add its trusted publisher on npmjs.com (workflow `release.yml`, environment `release`), and
+   set the Actions variable `NPM_TESTING_PUBLISH_ENABLED` to `true`.
 
    `@impz/pulumi` takes the same steps, with three differences. Its check installs the tarball into
    an empty Bun project and imports the SDK, and needs no client tarball. Publish a placeholder
@@ -162,13 +175,12 @@ body replaces the message release-please reads. Editing the title runs the check
    npm publish "$tarball" --access public
    ```
 
-   Then add its trusted publisher on npmjs.com (workflow `release.yml`) with permission to publish
-   directly: a trusted publisher made without `--allow-publish` allows only `npm stage publish`, and
-   the release's `npm publish` fails with `ENEEDAUTH`. An unused trusted publisher expires after 2
-   days, so add it only when the first release that publishes the package is less than 2 days away.
-   Set the Actions variable `NPM_PULUMI_PUBLISH_ENABLED` to `true` at the same time. Each of the two
-   variables works only while `NPM_PUBLISH_ENABLED` is `true`, because one job packs all three
-   packages. After that release publishes, check the provenance badge on the package's npm page.
+   Then add its trusted publisher on npmjs.com (workflow `release.yml`, environment `release`) with
+   permission to publish directly: a trusted publisher made without `--allow-publish` allows only
+   `npm stage publish`, and the release's `npm publish` fails with `ENEEDAUTH`. An unused trusted
+   publisher expires after 2 days, so add it only when the first release that publishes the package
+   is less than 2 days away. Set the Actions variable `NPM_PULUMI_PUBLISH_ENABLED` to `true` at the
+   same time. After that release publishes, check the provenance badge on the package's npm page.
 
 ## Dry run
 

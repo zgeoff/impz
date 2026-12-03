@@ -22,5 +22,5 @@ jobs:
   breaking-change:
     uses: zgeoff/tools/.github/workflows/breaking-change.yml@7664a868fab07d6d559da05822d89b360bfe2acf # main
     with:
-      compare: bun run --silent contract:dump
+      compare: cat packages/api/protocol-schema.json packages/cli/json-output-schema.json
       against: base

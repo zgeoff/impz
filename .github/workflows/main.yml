@@ -103,6 +103,10 @@ jobs:
       - name: Build Dashboard
         run: bun run build:dashboard
 
+      # the shared checks leave out chex test-layout, and ci.yml cannot list it
+      - name: Check the test layout
+        run: bun run check:test-layout
+
   # The lane tests that run Docker, and the small-filesystem lane. Every image
   # they pull or build stays on the runner.
   lanes:
@@ -286,8 +290,7 @@ jobs:
     needs: [pick-tests, checks]
     if: ${{ fromJSON(needs.pick-tests.outputs.runs)['host-image'] }}
     runs-on: ubuntu-24.04
-    # a cache miss rebuilds the guest kernel, about 10 minutes on 4 cores
-    timeout-minutes: 25
+    timeout-minutes: 20
     env:
       IMP_HOST_IMAGE: imp-host:dev
     steps:
@@ -586,8 +589,7 @@ jobs:
     needs: [pick-tests, checks, host-image]
     if: ${{ fromJSON(needs.pick-tests.outputs.runs)['podman'] }}
     runs-on: ubuntu-24.04
-    # impd builds its default image before the first imp
-    timeout-minutes: 30
+    timeout-minutes: 20
     env:
       E2E_RAM_BUDGET_MIB: 4096
       IMP_DEFAULT_MEMORY_MIB: 1024
@@ -663,7 +665,7 @@ jobs:
     needs: [pick-tests, checks]
     if: ${{ fromJSON(needs.pick-tests.outputs.runs)['nix-vm'] }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -700,7 +702,7 @@ jobs:
     needs: [pick-tests, checks]
     if: ${{ fromJSON(needs.pick-tests.outputs.runs)['bootstrap'] }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -728,9 +730,10 @@ jobs:
         run: scripts/test-bootstrap.sh --stub --zfs
 
   # The arm64 guest, built natively on an arm64 runner: the kernel, the agent, busybox and the
-  # system drive (docs/design/macos/arm64-guest.md). Then two boot tests: the base image and the
-  # user disk built from it, and the Image booted under QEMU's virt machine with no acceleration.
-  # The boot also probes /dev/vhost-vsock and writes the result to the job summary. The build step
+  # system drive (docs/design/macos/arm64-guest.md). Then the base image's checks in Docker, the
+  # user disk built from it, and two boots of the Image under QEMU's virt machine with no
+  # acceleration, the second from the disk that the first used. Each boot probes
+  # /dev/vhost-vsock and writes the result to the job summary. The build step
   # keeps the 45 minutes that a cache miss needs on 4 cores. The reproducibility check runs by
   # hand, in reproducible.yml.
   arm64-guest:
@@ -795,8 +798,16 @@ jobs:
           bun run --silent ci:smoke-boot-arm64 .cache/arm64/Image-arm64 .cache/arm64/user.ext4
           .cache/arm64/imp-system-arm64.squashfs
 
-  # Compiles the CLI for every platform, as a release does, runs the linux-x64 one, and stores the
-  # binaries under the commit's SHA for the publish job. Packs @impz/client as the release
+      # the disk that the first boot wrote to, as a sleeping imp's disk is when it wakes
+      - name: Boot the guest again from the same user disk
+        env:
+          SMOKE_BOOT_TIMEOUT_S: 300
+        run: >-
+          bun run --silent ci:smoke-boot-arm64 .cache/arm64/Image-arm64 .cache/arm64/user.ext4
+          .cache/arm64/imp-system-arm64.squashfs
+
+  # Compiles the CLI for every platform, as a release does, and stores the binaries under the
+  # commit's SHA for the cli-smoke and publish jobs. Packs @impz/client as the release
   # publishes it, with no credential, then installs the tarball into an empty project on the
   # oldest Node it supports, and smokes it against impd's app under Node, Bun and a compiled Bun
   # binary. Then packs @impz/testing the same way and runs its smoke under bun test, and packs
@@ -827,9 +838,6 @@ jobs:
 
       - name: Build the CLI
         run: bun run build:cli
-
-      - name: Run the CLI
-        run: dist/impz-linux-x64 --version
 
       # the digests that the publish job checks before it attaches a binary
       - name: Write the CLI's digests
@@ -878,14 +886,54 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # Runs each CLI binary that release-build stored on a runner of its own platform, since the
+  # binaries are cross-compiled and the publish job attaches all four. Name release-build beside it
+  # in a dispatch.
+  cli-smoke:
+    name: cli-smoke (${{ matrix.target }})
+    needs: [pick-tests, checks, release-build]
+    if: ${{ fromJSON(needs.pick-tests.outputs.runs)['cli-smoke'] }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      # every platform reports, so one failure does not hide another's
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            target: linux-x64
+          - runner: ubuntu-24.04-arm
+            target: linux-arm64
+          - runner: macos-15
+            target: darwin-arm64
+          - runner: macos-15-intel
+            target: darwin-x64
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - name: Download the CLI build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-${{ github.sha }}
+          path: dist
+
+      # an artifact keeps no execute bit
+      - name: Make the binary executable
+        run: chmod +x "dist/impz-$TARGET"
+
+      - name: Run the CLI
+        run: dist/impz-"$TARGET" --version
+
   # The images suite (scripts/test-e2e.sh --only images) on a KVM runner: its journeys build
   # images in builder imps and pull from registries, so the fast set's groups leave it out.
   e2e-images:
     name: e2e (images)
     needs: [pick-tests, checks, host-image]
-    if: ${{ fromJSON(needs.pick-tests.outputs.runs)['e2e-images'] }}
+    if:
+      ${{ github.event_name == 'schedule' && fromJSON(needs.pick-tests.outputs.runs)['e2e-images']
+      }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 20
     env:
       # the e2e groups' sizes for a 4-core, 16 GB runner
       E2E_RAM_BUDGET_MIB: 4096
@@ -977,6 +1025,7 @@ jobs:
       - bootstrap
       - arm64-guest
       - release-build
+      - cli-smoke
       - e2e-images
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && !contains(needs.*.result, 'failure') &&
@@ -1004,11 +1053,15 @@ jobs:
     secrets:
       app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
-  # Attaches the CLI build that release-build stored, once release-please tagged a release in this
-  # run, and publishes the client package that release-build packed, when npm lacks its version. It
-  # installs nothing and runs no package code while it holds the OIDC token: it checks each
-  # SHA-256, then runs `npm publish <tarball> --ignore-scripts`. A failed publish fails the run, and
-  # the next passed push run tries again.
+  # Attaches the CLI build that release-build stored, with its SHA256SUMS and an attestation, to
+  # the newest release when that release tags this run's commit, and publishes the client package
+  # that release-build packed, when npm lacks its version. The release job tags the release PR's
+  # merge commit, a later commit than the one its run tested, so the run of that merge commit
+  # attaches its own build, and a rerun attaches what an earlier attempt left out. When a newer
+  # push replaced the merge commit's run, the release keeps no CLI build until the release
+  # workflow runs for its tag. The job installs nothing and runs no package code while it holds the
+  # OIDC token: it checks each SHA-256, then runs `npm publish <tarball> --ignore-scripts`. A
+  # failed publish fails the run, and the next passed push run tries again.
   publish:
     needs: [release]
     if: >-
@@ -1024,6 +1077,7 @@ jobs:
     permissions:
       contents: write
       id-token: write
+      attestations: write
     steps:
       # the step scripts only, at the commit the run tested
       - name: Checkout
@@ -1058,12 +1112,20 @@ jobs:
           path: ${{ runner.temp }}/client
 
       - name: Attach the CLI build to the release
-        if: needs.release.outputs.releases_created == 'true'
+        id: attach
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.release.outputs.tag }}
+          REPOSITORY: ${{ github.repository }}
+          SHA: ${{ github.sha }}
           CLI_DIR: ${{ runner.temp }}/cli
         run: bun scripts/release/attach-cli-build.ts
+
+      # install.sh checks the provenance of the binary it installs
+      - name: Attest the CLI build
+        if: steps.attach.outputs.tagged == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/cli/SHA256SUMS
 
       - name: Publish the client package npm lacks
         env:
