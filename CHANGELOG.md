@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.11.0](https://github.com/zgeoff/impz/compare/v8.10.0...v8.11.0) (2026-12-03)
+
+### Features
+
+- **pulumi:** manage impd's tokens, secrets and grants from pulumi
+  ([#1266](https://github.com/zgeoff/impz/issues/1266))
+  ([e1b3e47](https://github.com/zgeoff/impz/commit/e1b3e471cec19bb32f6dadd04a4ceb75459777f7))
+
 ## [8.10.0](https://github.com/zgeoff/impz/compare/v8.9.0...v8.10.0) (2026-12-03)
 
 ### Features
