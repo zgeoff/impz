@@ -111,7 +111,8 @@ const WarmSchema = z
 
 export const MoveHeaderSchema = z
   .object({
-    version: z.literal(1),
+    // 2 when the warm part carries a link that a target from before it would drop
+    version: z.literal([1, 2]),
     imp: ImpSchema,
     image: z.object({
       name: z.string(),

@@ -365,8 +365,39 @@ test.each([
   ]);
 });
 
+test('it accepts the version 2 of a header that carries a fixed link', () => {
+  const result = MoveHeaderSchema.safeParse({
+    version: 2,
+    imp: {
+      id: '0199a000-0000-7000-8000-000000000001',
+      name: 'dev',
+      vcpus: 1,
+      memoryMib: 256,
+      httpPort: 8080,
+      diskBytes: 1024,
+      cpu: { limit: null, weight: 100 },
+      egress: { mode: 'open', allow: [] },
+      grants: [],
+      isIdentityResetPending: false,
+    },
+    image: {
+      name: 'ubuntu',
+      ref: 'ubuntu:latest',
+      digest: 'sha256:ubuntu',
+      sizeBytes: 6,
+      source: 'oci',
+      sourceImp: null,
+      isIncluded: false,
+    },
+    checkpoints: [],
+    streams: null,
+  });
+
+  expect(result.data?.version).toBe(2);
+});
+
 test.each([
-  ['a version other than 1', { version: 2 }, ['version'], 'invalid_value'],
+  ['a version other than 1 or 2', { version: 3 }, ['version'], 'invalid_value'],
   [
     'a stream with a negative dataset',
     { streams: [{ checkpoint: null, dataset: -1, base: null }] },
