@@ -150,6 +150,26 @@ test('#setupSlot builds the namespace again only when it is missing', async () =
   ]);
 });
 
+test('#setupSlot leaves no lease behind when the build of a new lease fails, so a retry builds it', async () => {
+  const ctx = await setupTest();
+
+  ctx.failBuilds.count = 1;
+
+  const claim = { slot: 7, impId: 'imp-a', link: ctx.slotLink(7), state: 'open' as const };
+
+  await ctx.network.setupSlot(claim).catch(() => {});
+
+  const rowsAfterFailure = await listSlotLeases(ctx.db);
+
+  await ctx.network.setupSlot(claim);
+
+  expect([
+    rowsAfterFailure,
+    ctx.present.has('imp-dev1-7'),
+    ctx.network.findLease({ slot: 7 }),
+  ]).toStrictEqual([[], true, expect.objectContaining({ slot: 7, state: 'open' })]);
+});
+
 test('#setupSlot refuses a slot that the lease of another imp holds', async () => {
   const ctx = await setupTest();
 

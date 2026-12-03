@@ -133,6 +133,32 @@ export function createHostTapGuestNetwork(
     await removeSlotLease(deps.db, lease.leaseId);
   };
 
+  // A lease that this call wrote has no devices yet, so when its setup fails the lease goes: a
+  // retry must not find it open and skip the setup.
+  const runSetup = async (lease: SlotLease, isNew: boolean): Promise<SlotLease> => {
+    try {
+      return await driver.setup(lease);
+    } catch (error) {
+      if (isNew) {
+        openLeases.delete(lease.leaseId);
+
+        try {
+          await runRelease(lease);
+        } catch (releaseError) {
+          getImpdLogger('imps').warning(
+            'slot {slot} kept its lease after a failed setup: {error}',
+            {
+              slot: String(lease.slot),
+              error: getErrorMessage(releaseError),
+            },
+          );
+        }
+      }
+
+      throw error;
+    }
+  };
+
   return {
     registerDrain: (drain) => {
       drains.push(drain);
@@ -194,7 +220,7 @@ export function createHostTapGuestNetwork(
           openLeases.set(written.lease.leaseId, written.lease);
         }
 
-        const ready = await driver.setup(written.lease);
+        const ready = await runSetup(written.lease, written.isNew);
 
         if (ready.state === 'open') {
           openLeases.set(ready.leaseId, ready);
