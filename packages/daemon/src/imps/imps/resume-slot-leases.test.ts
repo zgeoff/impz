@@ -70,3 +70,17 @@ test('it gives an imp from before slot leases its lease and link at start', asyn
     JSON.parse(row.guest_link ?? 'null'),
   ]).toStrictEqual([[[created.id, 'open']], lease?.link]);
 });
+
+test('it refuses to start with namespaces off while a lease holds a namespace', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dev' });
+
+  await runSql(
+    ctx.db,
+    `UPDATE slot_leases SET attachment = '{"kind":"netns","netns":"imp-dev-0","tap":"tap0","hostIf":"imp0"}'`,
+  );
+
+  await expect(ctx.restartImpd()).rejects.toThrow(/IMP_GUEST_NETNS/v);
+});

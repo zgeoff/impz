@@ -73,6 +73,7 @@ error.
 | `IMP_SUBNET`                         | `10.66.0.0/16`                            | The pool for guest /30s. The last per-imp port, `IMP_PORT_BASE` plus the slot count minus 1, must not pass 65535. It must not overlap `100.64.0.0/10`.                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `IMP_SUBNET6`                        | `auto`                                    | IPv6: `auto`, a /64 or `off` ([IPv6](../architecture/network/networking.md#ipv6)). `auto` needs IPv6 on the container's network ([IPv6](./install.md#ipv6)).                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `IMP_FIRECRACKER_BIN`                | `firecracker`                             | The Firecracker binary.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `IMP_GUEST_NETNS`                    | `false`                                   | Run each guest in a network namespace of its own, with the namespace's firewall between the guest and the host ([a guest's namespace](../architecture/network/networking.md#a-guests-namespace)). impd refuses to start with it `false` while a guest still holds a namespace.                                                                                                                                                                                                                                                                                                |
 | `IMP_JAILER`                         | `true`                                    | Run each VM under Firecracker's jailer: a chroot, its own uid, seccomp. Needs cgroup delegation ([the jailer](../architecture/isolation.md#the-jailer)).                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `IMP_JAILER_BIN`                     | `jailer`                                  | The jailer binary.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `IMP_KERNEL`                         | none                                      | The guest kernel to copy into `<data>/system/vmlinux` on start. The release image sets its own.                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
@@ -324,20 +325,20 @@ impd tuning passes through an allowlist. When set on your machine, `dev.sh` pass
 `IMP_BUILD_CONTEXT_MAX_MIB`, `IMP_BUILD_MEMORY_MIB`, `IMP_BUILD_MAX_MEMORY_MIB`, `IMP_BROKER_PORT`,
 `IMP_HOST_TCP_PORTS`, `IMP_KSM`, `IMP_KSM_HEADROOM_PERCENT`, `IMP_HUGE_PAGES`,
 `IMP_ELASTIC_TRANSPARENT_HUGE_PAGES`, `IMP_WARM_CAP_MIB`, `IMP_SSH_AUTHORIZED_KEYS`,
-`IMP_STORAGE_BACKEND`, `IMP_ZFS_ROOT`, `IMP_ZFS_ALLOW_UIOMOVE_BUG`, `IMP_SUBNET6`, `IMP_JAILER`,
-`IMP_JAILER_BIN`, `IMP_PEER_URL`, `IMP_MOVE_TEST_CIDR`, `IMP_BUILD_TEST_REGISTRY` and
-`IMP_HOST_ADDRESSES` to impd, the `IMP_BACKUP_*` variables, and the HTTPS settings except the token:
-`IMP_DOMAIN`, `IMP_API_HOST`, `IMP_DNS_PROVIDER`, `IMP_DNS_API_URL`, `IMP_ACME_DIRECTORY`,
-`IMP_ACME_EMAIL`, `IMP_HTTPS_PORT`, `IMP_HTTP_PORT`, `IMP_PUBLIC_IP`, `IMP_PUBLIC_HTTPS_PORT`,
-`IMP_PUBLIC_HTTP_PORT`, and `IMP_ACME_CA_FILE` and `IMP_BUILD_TEST_REGISTRY_CA` as paths under the
-repo. `IMP_E2E=1` lets impd use the `challtestsrv` DNS provider. With `IMP_BUILD_TEST_REGISTRY` set,
-the container resolves the registry's name to the address your machine resolves it to. With
-`IMP_TAILNET_NAMES=1`, `dev.sh` writes the OAuth client from 1Password into the data directory and
-sets `IMP_TAILNET_OAUTH_FILE`. `IMP_DEV_NETWORK` puts the container on that Docker network.
-`IMP_DEV_BACKUP_ENV_FILE` names a Docker env file with the repository's `AWS_*` keys, so the keys in
-your own shell never reach the container. Other impd variables keep their defaults in the dev
-container. A ZFS dev instance needs the zfs module on the machine; `scripts/zfs-host-test.sh` runs
-one on a throwaway pool.
+`IMP_STORAGE_BACKEND`, `IMP_ZFS_ROOT`, `IMP_ZFS_ALLOW_UIOMOVE_BUG`, `IMP_SUBNET6`,
+`IMP_GUEST_NETNS`, `IMP_JAILER`, `IMP_JAILER_BIN`, `IMP_PEER_URL`, `IMP_MOVE_TEST_CIDR`,
+`IMP_BUILD_TEST_REGISTRY` and `IMP_HOST_ADDRESSES` to impd, the `IMP_BACKUP_*` variables, and the
+HTTPS settings except the token: `IMP_DOMAIN`, `IMP_API_HOST`, `IMP_DNS_PROVIDER`,
+`IMP_DNS_API_URL`, `IMP_ACME_DIRECTORY`, `IMP_ACME_EMAIL`, `IMP_HTTPS_PORT`, `IMP_HTTP_PORT`,
+`IMP_PUBLIC_IP`, `IMP_PUBLIC_HTTPS_PORT`, `IMP_PUBLIC_HTTP_PORT`, and `IMP_ACME_CA_FILE` and
+`IMP_BUILD_TEST_REGISTRY_CA` as paths under the repo. `IMP_E2E=1` lets impd use the `challtestsrv`
+DNS provider. With `IMP_BUILD_TEST_REGISTRY` set, the container resolves the registry's name to the
+address your machine resolves it to. With `IMP_TAILNET_NAMES=1`, `dev.sh` writes the OAuth client
+from 1Password into the data directory and sets `IMP_TAILNET_OAUTH_FILE`. `IMP_DEV_NETWORK` puts the
+container on that Docker network. `IMP_DEV_BACKUP_ENV_FILE` names a Docker env file with the
+repository's `AWS_*` keys, so the keys in your own shell never reach the container. Other impd
+variables keep their defaults in the dev container. A ZFS dev instance needs the zfs module on the
+machine; `scripts/zfs-host-test.sh` runs one on a throwaway pool.
 
 ## CLI
 

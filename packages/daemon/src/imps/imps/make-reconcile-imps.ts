@@ -19,7 +19,6 @@ import type { ImpClock, ImpGuest, ImpHost, ImpMemory, ImpVms } from './imp-conte
 import type { ImpLock, LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
 import { startCounting } from './read-running-imp-usage';
-import { resumeSlotLeases } from './resume-slot-leases';
 
 interface ReconcileParts {
   readonly context: ImpHost & ImpClock & ImpVms & ImpMemory & ImpGuest;
@@ -60,8 +59,6 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
         'cannot read the kernel taint flag; imps a kernel oops held stay held',
       );
     }
-
-    await resumeSlotLeases(context);
 
     const imps = await listImps(context.db);
 
@@ -214,9 +211,6 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
 
     // every row an older impd wrote now holds a VM ID or no VM, so a later start needs no pid
     await removeLegacyVmPids(context.db);
-
-    // a container restart took the taps of the imps that run
-    await context.guestNetwork.ensureSlots();
   };
 }
 

@@ -226,8 +226,10 @@ async function startImpdParts(
 
   const operations = governed.operations;
 
-  // an operation a restart cut resumes first, so the reconcile reads the imps it left
+  // the leases and their namespaces come first, as an operation that a restart cut can resume a
+  // wake, and the wake needs its guest's namespace; the reconcile then reads the imps it left
   await runStep('reconcile', async () => {
+    await imps.restoreNetwork();
     await operations.recover();
     await imps.reconcileImps();
   });

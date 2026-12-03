@@ -1,3 +1,4 @@
+import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { IdentityIssuerSchema, ImpPatternSchema } from '@impz/api';
 import * as z from 'zod';
@@ -140,6 +141,7 @@ const EnvSchema = z.object({
   IMP_SUBNET: z.cidrv4().default('10.66.0.0/16'),
   IMP_SUBNET6: z.string().default('auto'),
   IMP_FIRECRACKER_BIN: z.string().default('firecracker'),
+  IMP_GUEST_NETNS: z.enum(['true', 'false']).default('false'),
   IMP_JAILER: z.enum(['true', 'false']).default('true'),
   IMP_JAILER_BIN: z.string().default('jailer'),
   IMP_KERNEL: z.string().optional(),
@@ -213,6 +215,15 @@ function parseCidrList(value: string): string[] {
 
       return cidr;
     });
+}
+
+// the container's hostname is its dev instance's name, so two instances' namespaces read apart
+function readNetnsInstance(): string {
+  return (
+    hostname()
+      .replaceAll(/[^a-zA-Z0-9]+/gv, '-')
+      .replaceAll(/^-+|-+$/gv, '') || 'imp'
+  );
 }
 
 function splitList(value: string): string[] {
@@ -395,6 +406,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
     dns: parsed.IMP_DNS,
     subnet,
     ipv6: parseIpv6Setting(parsed.IMP_SUBNET6),
+    guestNetns: parsed.IMP_GUEST_NETNS === 'true' ? { instance: readNetnsInstance() } : null,
     guestArch: readHostGuestArch(),
     firecrackerBin: parsed.IMP_FIRECRACKER_BIN,
     jailerBin: parsed.IMP_JAILER === 'true' ? parsed.IMP_JAILER_BIN : null,

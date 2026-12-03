@@ -1,11 +1,21 @@
+import { pickNetnsRefusal } from '../../host-net/leases/pick-netns-refusal';
 import { releaseRetiringLeases } from '../../host-net/leases/release-retiring-leases';
+import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import type { ImpVms } from './imp-context';
+import type { ImpHost, ImpVms } from './imp-context';
 
-// Runs before impd accepts work: every imp holds a lease, and each release that a restart cut
-// resumes.
-export async function resumeSlotLeases(context: ImpVms): Promise<void> {
+// Runs before impd resumes any operation or accepts work: every imp holds a lease, each release
+// that a restart cut resumes, and every lease has the devices that its guest needs.
+export async function resumeSlotLeases(context: ImpHost & ImpVms): Promise<void> {
   const logger = getImpdLogger('imps');
+
+  const held = await listSlotLeases(context.db);
+
+  const refusal = pickNetnsRefusal(context.config.guestNetns !== null, held);
+
+  if (refusal !== null) {
+    throw new Error(refusal);
+  }
 
   const written = await context.guestNetwork.writeMissingLeases();
 
@@ -22,4 +32,7 @@ export async function resumeSlotLeases(context: ImpVms): Promise<void> {
       failure,
     });
   }
+
+  // a container restart took the devices of the imps that run, and every namespace
+  await context.guestNetwork.ensureSlots();
 }

@@ -55,6 +55,7 @@ test('it fills every setting from its default when the env is empty', () => {
     dns: ['1.1.1.1', '8.8.8.8'],
     subnet: { network: 0x0a_42_00_00, prefixLength: 16 },
     ipv6: { kind: 'auto' },
+    guestNetns: null,
     guestArch: expect.toBeOneOf(['x86_64', 'arm64']),
     firecrackerBin: 'firecracker',
     jailerBin: 'jailer',
@@ -345,6 +346,20 @@ test.each([
 
 test('it runs Firecracker without the jailer when IMP_JAILER is false', () => {
   expect(loadConfig({ IMP_JAILER: 'false' }).jailerBin).toBeNull();
+});
+
+test('it runs guests in no network namespace by default', () => {
+  expect(loadConfig({}).guestNetns).toBeNull();
+});
+
+test('it names the network namespaces after the host when IMP_GUEST_NETNS is true', () => {
+  expect(loadConfig({ IMP_GUEST_NETNS: 'true' }).guestNetns).toStrictEqual({
+    instance: expect.stringMatching(/^[a-zA-Z0-9\-]+$/v),
+  });
+});
+
+test('it refuses an IMP_GUEST_NETNS that is not true or false', () => {
+  expect(() => loadConfig({ IMP_GUEST_NETNS: 'yes' })).toThrow(/IMP_GUEST_NETNS/v);
 });
 
 test('it runs the jailer from IMP_JAILER_BIN', () => {
