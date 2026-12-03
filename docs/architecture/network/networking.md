@@ -23,10 +23,12 @@ A lease in the `slot_leases` table records which imp holds a slot, so it outlive
 while the VMs keep running. Each imp holds one lease, from its first boot until its destroy, a move
 out or a failed create ends it. A lease is a `host-tap` lease on the slot's tap, or with
 [`IMP_GUEST_NETNS`](../../guides/configuration.md) a `netns` lease on a namespace
-([a guest's namespace](#a-guests-namespace)). It starts `open` and holds the guest's link: its
-address, gateway, MACs and IPv6 pair. impd writes the lease for an imp that predates leases when it
-starts, and stores the same link in the imp's row. A sleep and a wake leave the lease as it is, and
-a wake of an imp that holds one writes nothing.
+([a guest's namespace](#a-guests-namespace)). It holds the guest's link: its address, gateway, MACs
+and IPv6 pair. It starts `open`, or `claiming` for a restore that takes a new identity, and `open`
+once that restore has finished. impd writes the lease for an imp that predates leases when it
+starts, and stores the same link in the imp's row. A sleep and a wake leave the lease as it is. The
+one exception is the move from a host tap to a namespace
+([a guest's namespace](#a-guests-namespace)), at the imp's next wake or cold boot.
 
 A slot is taken while any lease holds it, in any state, so impd never gives it to another imp before
 its release has finished. To release a lease, impd:
@@ -69,11 +71,11 @@ redirected whatever server the guest asks ([egress](./egress.md#the-resolver)).
 ## A guest's namespace
 
 With `IMP_GUEST_NETNS=true`, impd builds a network namespace for each guest when it creates the
-slot's lease, and removes it when it releases the lease. A sleep and a wake leave it, and a wake or
-a cold boot sets the slot up only for a lease that moves from a host tap. A container restart
-removes every namespace, so impd rebuilds each lease's namespace when it starts, before it resumes
-any wake. A namespace counts as built when the host's route to its outside address stands, which is
-the last step of a build, so a build that a crash cut is built again.
+slot's lease, and removes it when it releases the lease. A sleep and a wake leave it. A wake or a
+cold boot sets the slot up only for a lease that moves from a host tap. A container restart removes
+every namespace, so impd rebuilds each lease's namespace when it starts, before it resumes any wake.
+A namespace counts as built when the host's route to its outside address stands, which is the last
+step of a build, so a build that a crash cut is built again.
 
 The namespace holds the guest's `tap0`, one nftables table, and one end of a veth. The host's end is
 named `imp<slot>`, as the host tap was, so the host's firewall rules and egress sets still match.
