@@ -287,6 +287,7 @@
         "@impz/shared": "workspace:*",
         "@impz/testing": "workspace:*",
         "@zgeoff/testing": "catalog:",
+        "msw": "catalog:",
         "tiny-invariant": "catalog:",
       },
     },

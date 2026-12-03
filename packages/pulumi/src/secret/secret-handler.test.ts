@@ -531,3 +531,32 @@ test('it creates an oauth secret that impd cannot refresh, and sets its needs_lo
 
   expect(created.outs['status']).toBe('needs_login');
 });
+
+test('it keeps the secret value and the token out of the error when impd refuses a create', async () => {
+  const ctx = await setupTest();
+
+  const inputs = buildSecretInputs('dummy-leaked-value', { preset: 'github' });
+
+  await ctx.provider.create(buildUrn('Secret', 'relay-key'), inputs);
+
+  const error = await ctx.provider
+    .create(buildUrn('Secret', 'relay-key'), inputs)
+    .catch((error_: unknown) => error_);
+
+  expect(error).toBeInstanceOf(Error);
+  expect(String(error)).not.toContain('dummy-leaked-value');
+  expect(String(error)).not.toContain(ctx.token);
+});
+
+test('it keeps the secret value out of a check failure', async () => {
+  const ctx = await setupTest();
+
+  const checked = await ctx.provider.check(
+    buildUrn('Secret', 'relay-key'),
+    {},
+    buildSecretInputs('dummy-leaked-value', { kind: 'bogus' }),
+  );
+
+  expect(checked.failures?.length).toBeGreaterThan(0);
+  expect(JSON.stringify(checked.failures)).not.toContain('dummy-leaked-value');
+});

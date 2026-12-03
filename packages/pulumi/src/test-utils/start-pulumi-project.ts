@@ -52,6 +52,7 @@ export async function startPulumiProject(program: string): Promise<PulumiProject
     `name: impz-test\nruntime: bun\nplugins:\n  providers:\n    - name: impz\n      path: ${join(PACKAGE_DIR, 'bin')}\n`,
   );
 
+  await writeFile(join(projectDir, 'package.json'), '{"name":"impz-test"}');
   await writeFile(join(projectDir, 'index.ts'), program);
 
   const run: PulumiProject['run'] = async (args, env = {}) => {

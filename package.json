@@ -123,6 +123,7 @@
     "test:host": "rig host",
     "test:headscale": "rig headscale",
     "test:pebble": "rig pebble",
+    "test:pulumi": "cd packages/pulumi && bun test e2e --timeout 60000",
     "test:docker": "rig docker",
     "test:small-fs": "rig small-fs",
     "test:dashboard": "bun run --cwd packages/dashboard test",

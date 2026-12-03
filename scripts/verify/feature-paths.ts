@@ -227,9 +227,10 @@ export const ignoredPaths = [
   'release-please-config.json',
 
   // 4. Code that no journey runs: the dashboard, the shipped guest images (the journeys boot the
-  //    tiny fixture), the deployment and its Nix module, the installer, the bench scripts, and the
-  //    ssh2 patch, which only impd's SSH server loads.
+  //    tiny fixture), the deployment and its Nix module, the installer, the bench scripts, the
+  //    ssh2 patch, which only impd's SSH server loads, and the Pulumi provider.
   'packages/dashboard/**',
+  'packages/pulumi/**',
   'packages/daemon/bench/**',
   'images/**',
   'deploy/**',
