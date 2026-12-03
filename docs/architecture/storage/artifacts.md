@@ -21,8 +21,8 @@ Three tables in impd's database hold the artifacts.
 
 - `artifacts` has one row per artifact: its kind, the imp it came from, the parent it was made from,
   its storage key, its state, its parts and its size. `state` is `ready` or `removing`. `digest` is
-  empty until the seal writes it, except on a row that a [fetch](#fetching) wrote, and the storage
-  key is unique. Four more columns belong to the [seal](#sealing): `seal_error`, `seal_failures`,
+  empty until the seal writes it, except on a row that a [fetch](#fetching) wrote. The storage key
+  is unique. Four more columns belong to the [seal](#sealing): `seal_error`, `seal_failures`,
   `seal_retry_at` and `seal_deferred`.
 - `artifact_tags` maps a scope and a name to one artifact. The scope is `images`, `boot`, or
   `imp:<id>` for the labels of one imp, so a scope and a name name one artifact at a time.
@@ -57,8 +57,8 @@ the files.
 
 ## The service
 
-`ArtifactService` is the one way to create, hold, release and find an artifact, except that a
-[fetch](#fetching) commits the rows of a set in one transaction of its own. The service returns an
+Create, hold, release and find an artifact through `ArtifactService`. Only a [fetch](#fetching)
+skips it, and commits the rows of a set in one transaction of its own. The service returns an
 expected refusal as a value, and throws only what a caller cannot plan for.
 
 - `createArtifact` returns `created` with the artifact, or `refused`. It takes no transaction: it
@@ -79,7 +79,7 @@ expected refusal as a value, and throws only what a caller cannot plan for.
   It applies the tag rules above to a tag hold.
 - `releaseArtifact` takes an optional transaction. It is idempotent and never removes files. Only
   retention removes the files of an artifact that has a row. A fetch whose commit fails removes the
-  files it moved, which no row names after the rollback.
+  files it moved, because no row names them after the rollback.
 - `readTagged` returns the `ready` artifact that a tag names.
 
 ## Creating an artifact
@@ -202,10 +202,10 @@ keeps retrying after the third failure, so a later wait can succeed once the cau
 ## Sets
 
 A set is a group of artifacts that impd publishes to a repository, and fetches from one, as one OCI
-image index. Nothing in impd calls `ArtifactSets` yet, and its only repository is `registry`, which
+image index. Nothing in impd calls `ArtifactSets` yet. Its only repository is `registry`, which
 exists when `IMP_ARTIFACT_REGISTRY` is set (see [configuration](../../guides/configuration.md)). A
-request names the repository by its kind, and impd resolves that kind to the repository that its
-setting configures, so no caller reaches another one. The code is in
+caller names a repository by its kind, and impd resolves the kind to the repository that its setting
+configures, so a caller can reach no other repository. The code is in
 `packages/daemon/src/imp-ops/artifact-sets/`, above `ArtifactService`.
 
 ### Publishing
@@ -232,33 +232,34 @@ Every step reruns after a restart.
 
 - `stage` reads the index, and checks each manifest and config against its digest. It refuses a set
   whose artifact names a parent digest that is neither in the set nor stored on this host. It seals
-  each ID that already exists here and refuses the set when that digest differs; when it is equal,
-  the artifact stays as it is. A fetched artifact's files sit at its ID, so it refuses an ID that
-  has the form of a migrated key, such as an image's digest. It also refuses an artifact whose
-  config names no disk or names a part twice. Before it writes a byte, it asks the disk budget for
-  room for every part that it will stage, so a fetch that would eat into the host's reserve fails
-  first. It then streams every other part into a staged folder,
-  `fetch-<operation ID>-<artifact ID>`, and hashes the bytes as they arrive. A mismatch refuses the
-  fetch.
-- `commit` writes the rows, the tags and the holders in one transaction, and moves each staged
-  folder to the artifact's ID inside it, right after the row's insert. The database lets one writer
-  in at a time, so a row that is absent stays absent while the transaction runs. A fetch that finds
-  the row of an artifact that another fetch committed first, with the same digest, adds its holders
-  and leaves the files at the ID alone. A commit that fails removes the files that it moved. The
-  rows have their digest set and `seal_deferred` 0, so the seal never rehashes them. Each artifact
-  gets the caller's holder, and `keep` also writes the index's tags. A tag that names another
-  artifact here refuses the fetch, whatever its scope: the fetch never moves an image tag or a sleep
-  tag.
+  each artifact whose ID is already stored here, and refuses the set when the stored digest differs
+  from the set's. When the digests match, it leaves the stored artifact as it is. A fetched
+  artifact's files sit at its ID, so it refuses an ID that has the form of a migrated key, such as
+  an image's digest. It also refuses an artifact whose config names no disk or names a part twice.
+  It asks the disk budget for room for every part that it will stage, so a fetch that would eat into
+  the host's reserve fails before it writes a byte. It then streams each part of an artifact not
+  stored here into a staged folder, `fetch-<operation ID>-<artifact ID>`, hashes the bytes as they
+  arrive, and refuses the fetch on a mismatch.
+- `commit` writes the rows, the tags and the holders in one transaction, and, inside that
+  transaction, moves each staged folder to the artifact's ID right after it inserts the row. The
+  database lets one writer in at a time, so a row that is absent stays absent while the transaction
+  runs. A fetch that finds the row of an artifact that another fetch committed first, with the same
+  digest, adds its holders and leaves the files at the ID alone. A commit that fails removes the
+  files that it moved. The rows have their digest set and `seal_deferred` 0, so the seal never
+  rehashes them. Each artifact gets the caller's holder, and `keep` also writes the index's tags. A
+  tag that names another artifact here refuses the fetch, whatever its scope: the fetch never moves
+  an image tag or a sleep tag.
 - A fetch that fails or is cut leaves no row. The undo of `stage` removes every staged folder whose
   key starts with `fetch-<operation ID>-`, and never the files at an ID. The `release` step does the
-  same, so an ID that a rerun found stored here leaves nothing behind. At startup, before the runner
-  resumes anything, impd also removes each staged folder of a fetch whose operation is not queued or
-  running, so a crash before the undo record leaves nothing behind either.
+  same, so a rerun that finds an ID already stored here leaves no staged folder behind. At startup,
+  before the runner resumes anything, impd also removes each staged folder of a fetch whose
+  operation is not queued or running, so a crash before the undo record leaves nothing behind
+  either.
 
 A host stores only a `disk` part today, so a fetch refuses a set whose artifact has another part.
 
-Every call that a set makes to a repository takes the operation's abort signal, so an abort or a
-cancel ends the `oci-fetch` process in place of waiting on a registry that has stalled.
+Every call that `ArtifactSets` makes to a repository takes the operation's abort signal, so an abort
+or a cancel ends the `oci-fetch` process even when the registry has stalled.
 
 ### The registry repository
 
@@ -273,6 +274,6 @@ request to plain HTTP on another host. It ends a command that moves no byte for 
 the Go duration in `OCI_FETCH_IDLE_TIMEOUT`, and when it receives SIGTERM.
 
 `packages/daemon/bench/measure-artifact-upload.ts` pushes a real memory file and a real disk, each
-at least 2 GiB, through `blob-put` to a local `registry:2` container. Give the files with `--mem`
-and `--disk`. The script exits 1 when a file is missing or smaller, when a push fails, or when the
-registry does not hold a pushed blob.
+at least the size the script requires, through `blob-put` to a local `registry:2` container. Give
+the files with `--mem` and `--disk`. The script exits 1 when a file is missing or smaller, when a
+push fails, or when the registry does not hold a pushed blob.
