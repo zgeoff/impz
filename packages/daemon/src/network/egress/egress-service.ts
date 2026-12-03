@@ -455,6 +455,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
             deps.config.subnet,
             { slot, ...query },
           ),
+        readOccupant: (slot) => state.slots.get(slot)?.entry.impId ?? null,
         checkName,
         writeAnswers,
         forward,

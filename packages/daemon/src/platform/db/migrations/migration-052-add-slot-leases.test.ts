@@ -1,31 +1,40 @@
-import { expect, test } from 'bun:test';
+import { Database } from 'bun:sqlite';
+import { expect, onTestFinished, test } from 'bun:test';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { sql } from 'kysely';
-import { createHostTapGuestNetwork } from '../../../host-net/leases/create-host-tap-guest-network';
-import { deriveSlotAddress, parseSubnet } from '../../../host-net/net/derive-slot-address';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { listSlotLeases } from '../list-slot-leases';
+import { openDatabase } from '../open-database';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
 import { writeSlotLease } from '../write-slot-lease';
 
 async function setupTest() {
-  const db = createUnmigratedDatabase();
+  const old = createUnmigratedDatabase();
 
-  await runMigrationsTo(db, '051_add_imp_spent_memory');
+  await runMigrationsTo(old, '051_add_imp_spent_memory');
 
   await sql`
     INSERT INTO images (id, name, ref, digest, size_bytes, created_at)
     VALUES ('img-old', 'old', 'ubuntu:24.04', 'sha256:aaaa', 1024, 1)
-  `.execute(db);
+  `.execute(old);
 
   await sql`
     INSERT INTO imps (id, name, image_id, image_digest, state, vcpus, memory_mib, slot, ip, created_at, last_active_at)
     VALUES ('imp-old', 'old', 'img-old', 'sha256:aaaa', 'sleeping', 1, 256, 1, '10.66.0.6', 1, 1)
-  `.execute(db);
+  `.execute(old);
 
-  await runMigrations(db);
+  const bytes = old.sqlite.serialize();
+
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const impd = await startTestImpd(stack, {
+    openDatabase: (now) => openDatabase(Database.deserialize(bytes), now),
+  });
 
   const readGuestLink = async () => {
-    const imp = await db
+    const imp = await impd.db
       .selectFrom('imps')
       .select('guest_link')
       .where('id', '=', 'imp-old')
@@ -34,36 +43,11 @@ async function setupTest() {
     return imp.guest_link === null ? null : JSON.parse(imp.guest_link);
   };
 
-  const network = createHostTapGuestNetwork({
-    db,
-    taps: {
-      setupTap: () => Promise.resolve(),
-      removeTap: () => Promise.resolve(),
-      readMac: () => null,
-    },
-    findAddress: (slot) =>
-      deriveSlotAddress(slot, { subnet: parseSubnet('10.66.0.0/16'), portBase: 20_000 }),
-    isJailed: false,
-    startTimer: () => () => {},
-    mintLeaseId: () => 'lease-old',
-  });
-
-  return { db, network, readGuestLink };
+  return { db: impd.db, readGuestLink };
 }
 
-test('it keeps an imp stored before slot leases with no link and no lease, for impd to backfill at start', async () => {
+test('it gives an imp stored before slot leases its host-tap lease and link when impd starts on the migrated database', async () => {
   const ctx = await setupTest();
-  const leases = await listSlotLeases(ctx.db);
-  const link = await ctx.readGuestLink();
-
-  expect([leases, link]).toStrictEqual([[], null]);
-});
-
-test('it gives an imp stored before slot leases its host-tap lease and link when impd backfills at start', async () => {
-  const ctx = await setupTest();
-
-  await ctx.network.writeMissingLeases();
-
   const leases = await listSlotLeases(ctx.db);
   const link = await ctx.readGuestLink();
 

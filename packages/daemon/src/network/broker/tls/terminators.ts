@@ -171,6 +171,10 @@ export function createTerminators(deps: TerminatorDeps): Terminators {
         }
       }
 
+      // A dropped pair's connections are closed above, so its stop ends once its requests do, and
+      // the prune waits for that: a lease drain that runs after it must find the server gone.
+      const stopping: Promise<void>[] = [];
+
       for (const [id, pending] of entries) {
         const entry = await readSettled(pending);
 
@@ -178,13 +182,15 @@ export function createTerminators(deps: TerminatorDeps): Terminators {
           entries.delete(id);
 
           if (entry !== null) {
-            void retire(entry);
+            stopping.push(retire(entry));
           }
         } else if (deps.isLeafDue(entry.leaf)) {
           entries.delete(id);
           void retire(entry);
         }
       }
+
+      await Promise.all(stopping);
     },
     stop: async () => {
       const all = await Promise.all([...entries.values()].map((pending) => readSettled(pending)));

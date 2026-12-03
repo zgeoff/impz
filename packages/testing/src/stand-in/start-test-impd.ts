@@ -104,6 +104,10 @@ export interface TestImpdOptions {
   readonly jails?: Jails;
   readonly rootToken?: string;
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
+
+  // opens the database in place of a copy of the migrated template, such as an older one that
+  // opening migrates
+  readonly openDatabase?: (now: () => number) => Promise<ImpDatabase>;
   readonly boundaries?: Partial<ImpdBoundaries>;
 }
 
@@ -150,7 +154,7 @@ export async function startTestImpd(
 
   const readClock = () => (clock.frozenAt ?? Date.now()) + clock.offsetMs;
 
-  const db = await openMigratedCopy(readClock);
+  const db = await (options.openDatabase ?? openMigratedCopy)(readClock);
 
   stack.defer(async () => {
     await db.destroy();
