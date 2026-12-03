@@ -251,7 +251,7 @@ func TestACommandLineTheCommandsDoNotAcceptExitsWithAUsageError(t *testing.T) {
 			code := runMain(tc.args, &stdout, &stderr)
 
 			assert.Equal(t, code, 2)
-			assert.Equal(t, stderr.String(), "oci-fetch: "+tc.reason+"\nusage: oci-fetch config REF\n       oci-fetch export REF\n")
+			assert.Equal(t, stderr.String(), "oci-fetch: "+tc.reason+"\nusage: oci-fetch config REF\n       oci-fetch export REF\n"+registryUsage)
 			assert.Equal(t, stdout.String(), "")
 		})
 	}
@@ -719,3 +719,9 @@ func TestExportKeepsAnOpaqueDirectorysOwnChildrenAndHidesTheLowerOnes(t *testing
 		"sys":     "",
 	})
 }
+
+const registryUsage = "       oci-fetch blob-has REPOSITORY DIGEST MEDIA-TYPE\n" +
+	"       oci-fetch blob-put REPOSITORY DIGEST SIZE MEDIA-TYPE < BYTES\n" +
+	"       oci-fetch blob-get REPOSITORY DIGEST MEDIA-TYPE > BYTES\n" +
+	"       oci-fetch index-put REPOSITORY NAME < INDEX\n" +
+	"       oci-fetch index-get REPOSITORY NAME > INDEX\n"
