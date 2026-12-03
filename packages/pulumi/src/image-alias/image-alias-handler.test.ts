@@ -81,6 +81,7 @@ test('it reads the image that an alias points at, and reports a removed alias as
   const gone = await ctx.provider.read('stable', ctx.urn, created.outs);
 
   expect(moved.props).toStrictEqual({ alias: 'stable', image: 'next' });
+  expect(moved.inputs).toStrictEqual({ alias: 'stable', image: 'next' });
   expect(gone.id).toBe('');
 });
 
@@ -98,6 +99,7 @@ test('it reports an alias that was moved outside pulumi as a change to the image
   });
 
   expect(read.props).toStrictEqual({ alias: 'stable', image: 'next' });
+  expect(read.inputs).toStrictEqual({ alias: 'stable', image: 'next' });
   expect(diff).toStrictEqual({ changes: true, replaces: [], deleteBeforeReplace: true });
 });
 
