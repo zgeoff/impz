@@ -8,25 +8,23 @@ each resource's contract and how a release delivers the plugin.
 
 ## Install
 
-No release publishes the package or the plugin yet, so run both from a checkout of this repo, with
-the `pulumi` CLI and `bun` installed:
+You need the `pulumi` CLI and `bun`. In a Bun program, add the package at the version of the impd
+release you run against:
 
 ```sh
-git clone https://github.com/zgeoff/impz && (cd impz && bun install)
-mkdir relay && cd relay && bun add @pulumi/pulumi@3.278.0
-mkdir -p node_modules/@impz && ln -s ../../../impz/packages/pulumi node_modules/@impz/pulumi
+bun add @impz/pulumi@<version> @pulumi/pulumi@3.278.0
 ```
 
-Point the program's `Pulumi.yaml` at the plugin in the checkout:
+Set `runtime: bun` in `Pulumi.yaml`. Pulumi downloads the plugin from the GitHub release tagged
+`v<version>` the first time the program runs, so the program needs no `plugins` entry or local path.
+To install the plugin ahead of time, for example on a CI machine:
 
-```yaml
-name: relay
-runtime: bun
-plugins:
-  providers:
-    - name: impz
-      path: ../impz/packages/pulumi/bin
+```sh
+pulumi plugin install resource impz <version> --server github://api.github.com/zgeoff/impz
 ```
+
+Each release attaches `pulumi-resource-impz-v<version>-<os>-<arch>.tar.gz` for linux and darwin on
+amd64 and arm64. The executable inside needs no Bun on the machine.
 
 ## Configure
 

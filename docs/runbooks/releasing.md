@@ -38,6 +38,19 @@ single-architecture image until the first release publishes an index, and a foll
 repins it. Until then, an arm64 host refuses its builder image, with a message that names both
 architectures. Delete old staging tags, like the `dryrun-` tags, in the package settings.
 
+## The Pulumi plugin
+
+Every release from the one that added `packages/pulumi` attaches four plugin tarballs, named
+`pulumi-resource-impz-v<version>-<os>-<arch>.tar.gz`, for linux and darwin on amd64 and arm64. The
+`assets` job builds them with `scripts/release/build-pulumi-plugin.sh`, which compiles the plugin
+with `bun build --compile`, and checks them with `scripts/release/check-pulumi-plugin.sh`. That
+check fails the release unless each tarball holds the executable alone at its root, and the one for
+the runner's own os and arch starts. They are in `SHA256SUMS` and the assets' attestation. Pulumi
+finds them through the `pluginDownloadURL` in the SDK, `github://api.github.com/zgeoff/impz`, which
+reads the release tagged `v<version>`, so the plugin of an impd release needs no publish of its own.
+The `client` job in `ci.yml` builds and checks the tarballs on each pull request, and packs
+`@impz/pulumi` the way the release does, without publishing.
+
 ## Release changes that open no release PR
 
 A `refactor:`, `docs:`, `test:` or `chore:` commit opens no release PR, so it reaches no host until
@@ -150,6 +163,19 @@ These steps are done for `zgeoff/impz`. They are here for a new repository, or t
 
    Then add its trusted publisher on npmjs.com (workflow `release.yml`), and set the Actions
    variable `NPM_TESTING_PUBLISH_ENABLED` to `true`.
+
+   `@impz/pulumi` takes the same steps, with its own variable. Its check installs the tarball into
+   an empty Bun project and imports the SDK, and needs no client tarball:
+
+   ```sh
+   tarball=$(scripts/release/pack-pulumi.sh)
+   scripts/release/check-pulumi-package.sh "$tarball"
+   npm publish "$tarball" --access public
+   ```
+
+   Then add its trusted publisher on npmjs.com (workflow `release.yml`), and set the Actions
+   variable `NPM_PULUMI_PUBLISH_ENABLED` to `true`. Each of the two variables works only while
+   `NPM_PUBLISH_ENABLED` is `true`, because one job packs all three packages.
 
 ## Dry run
 
