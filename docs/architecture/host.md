@@ -42,13 +42,13 @@ directory when it can, and joins with a key only when it has none.
 
 The container runs without `--privileged`. Its arguments drop every capability and add back the few
 impd uses: the mounts for storage, cgroups and the jailer; the network for taps, routes and the
-firewall; device nodes for the jail; the uid switches for the jailer; the file ownership and
-capability writes that unpacking an image needs; and the bind of impd's tailnet ports below 1024.
-Each one was kept because a run without it failed, and the end-to-end harness fails when a dev
-instance's list differs. `/proc/sys` is read-only, so the forwarding and tap sysctls come from the
-container's arguments and the scripts only check them. AppArmor is unconfined, because the engine's
-default profile denies `mount`. The seccomp profile is Docker's default, which Podman reads
-unchanged, with one rule added, `pivot_root`, which the jailer needs.
+firewall; device nodes for the jail; the uid switches for the jailer; the file ownership changes for
+the jailer's directories; and the bind of impd's tailnet ports below 1024. Each one was kept because
+a run without it failed, and the end-to-end harness fails when a dev instance's list differs.
+`/proc/sys` is read-only, so the forwarding and tap sysctls come from the container's arguments and
+the scripts only check them. AppArmor is unconfined, because the engine's default profile denies
+`mount`. The seccomp profile is Docker's default, which Podman reads unchanged, with one rule added,
+`pivot_root`, which the jailer needs.
 
 The container gets the userfaultfd device only when the owner turns
 [huge pages](./lifecycle/huge-pages.md#the-device) on and the host kernel has the device. The device
@@ -72,10 +72,12 @@ Dropping `--privileged` stops accidents: the container sees only its devices, lo
 cannot write the host's sysctls or cgroups by mistake. A real boundary needs the container to run
 without the mount capability, which the jailer's mounts need.
 
-The capability to write file capabilities, which images with `ping` or a privileged server need,
-lets root in the container stamp any capability on a file it can write. Such files stay inert,
-because the installers mount the data directory `nosuid`, which ignores setuid bits and file
-capabilities alike, and an image is unpacked in a directory no host user can reach.
+The container has neither the capability to write file capabilities nor the one that keeps setuid
+bits across a write. impd never unpacks an image as root: it writes each image's tar into an ext4
+file with `mke2fs -d`, which takes owners, modes and file capabilities from the tar's headers, so an
+image with `ping` or a privileged server needs no privilege to add. The host image carries
+libarchive, which `mke2fs -d` needs to read a tar, and impd refuses to start when `mke2fs -d` cannot
+read one.
 
 ## The Docker socket
 
