@@ -56,11 +56,13 @@ egress policy ([egress](../network/egress.md#public)), which impd destroys when 
 at start if a stop cut it short. A `RUN` step, a pull and the build frontend's fetch then reach the
 internet only, never the host, impd, other imps, the tailnet or private networks. The governor and
 the disk budget admit a builder as any imp, and a refusal fails the build rather than fall back to
-the host. impd streams the builder's export out of the guest into the same staged tar every add
-uses. impd keeps that tar in the image's staging directory or dataset, so the start that removes a
-leftover stage removes its tar too. impd computes the image's digest itself, so no engine on the
-host reads what the build made. impd owns each builder: it refuses every call on a builder except a
-removal, never puts one to sleep in the background, and leaves builders out of backups.
+the host. impd owns each builder: it refuses every call on a builder except a removal, never puts
+one to sleep in the background, and leaves builders out of backups.
+
+impd streams the builder's export out of the guest into the same staged tar every add uses. It keeps
+that tar in the image's staging directory or dataset, so the start that removes a leftover stage
+removes its tar too. impd computes the image's digest itself, so no engine on the host reads what
+the build made.
 
 impd fetches the builder image itself, with no Docker engine. oci-fetch, a Go program in imp-host,
 reads the image set in `IMP_BUILD_IMAGE` from its registry, picks the host's platform from a
@@ -79,32 +81,31 @@ builder isolates the build.
 
 ## Image aliases
 
-An alias is a second name that points at one image row, kept in its own table beside the images. A
-name that an imp create, a restore or a checkpoint fork gives resolves in this order: an image of
-that name, then an alias of that name, else not found. Only an image name can be an alias's target,
-never another alias, so a lookup follows one step. impd resolves a name once per request and passes
-the image record on, because a name resolved twice could name two images when an alias moves in
-between. An imp therefore keeps the image it was created from, and a moved alias changes only the
-imps made after it.
+An alias is a second name for an image name. Both are tags in the `images` scope
+([artifacts](./artifacts.md#the-tables)): an alias tag names its target name and sits on the same
+artifact. A re-add moves the name and each of its aliases to the new artifact together. A name that
+an imp create, a restore or a checkpoint fork gives resolves in this order: an image of that name,
+then an alias of that name, else not found. Only an image name can be an alias's target, never
+another alias, so a lookup follows one step. impd resolves a name once per request and passes the
+image record on, because a name resolved twice could name two images when an alias moves in between.
+An imp therefore keeps the image it was created from, and a moved alias changes only the imps made
+after it.
 
 Alias names and image names never overlap, because a client must not get a different image for one
-name depending on which table answers. Every write that creates an image row checks the alias table
-in the same transaction as the insert, so an alias set during a long build makes the build fail
-instead of shadowing the new image. An alias set checks the image table in the same statement as its
-write.
+name. A scope and a name make one tag, so the database refuses a second tag of the same name, and a
+build that finishes under a name an alias took during the build fails instead of shadowing it.
 
 An alias keeps its image from removal:
 
-- Eviction never picks an image that an alias points at, however old or idle it is. The statement
-  that removes an unused image also checks the alias table, so an alias set between eviction's pick
-  and its delete keeps the image.
-- `images.delete` refuses an aliased image and names each alias. The alias table's foreign key to
-  the image has no cascade, so a delete that races an alias set fails on the key and gets the same
-  answer.
+- Eviction never picks an image whose name an alias points at, however old or idle it is. Eviction
+  reads the image again in the transaction that drops its names, so an alias set between the pick
+  and the drop keeps the image.
+- `images.delete` refuses an aliased image and names each alias. It checks the aliases in the
+  transaction that drops the name.
 
-Resolving an alias reads the target and records its use in one statement, so an eviction either sees
-the use and keeps the image, or removed the image first and the lookup finds nothing. Setting or
-moving an alias leaves the target's last use alone. An alias belongs to one host: a move or a
+Resolving an alias reads the target and records its use in one transaction, so an eviction either
+sees the use and keeps the image, or dropped the image first and the lookup finds nothing. Setting
+or moving an alias leaves the target's last use alone. An alias belongs to one host: a move or a
 restore carries the image and no alias, and an import treats an alias name as a taken name.
 
 ## Template images
