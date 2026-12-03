@@ -1,0 +1,94 @@
+# @impz/pulumi
+
+A Pulumi provider for the host-wide state of [impd](https://github.com/zgeoff/impz). It manages
+three resources: a `Token`, a `Secret` and a `Grant` of a secret to an imp. The provider is a
+TypeScript plugin that runs on Bun, and the package holds its generated TypeScript SDK.
+
+## Install
+
+The plugin is the launcher `bin/pulumi-resource-impz`, which runs `src/main.ts` with Bun. Point the
+program's `Pulumi.yaml` at the folder that holds it, and run the program on Bun:
+
+```yaml
+name: relay
+runtime: bun
+plugins:
+  providers:
+    - name: impz
+      path: node_modules/@impz/pulumi/bin
+```
+
+The program imports the SDK from `@impz/pulumi`.
+
+## Configure
+
+Create an explicit provider with impd's URL and a token, and pass it to each resource:
+
+```ts
+import * as impz from '@impz/pulumi';
+import * as pulumi from '@pulumi/pulumi';
+
+const host = new impz.Provider('host', {
+  url: 'https://impd.example.com',
+  token: pulumi.secret(process.env['IMPD_ADMIN_TOKEN'] ?? ''),
+});
+const opts = { provider: host };
+
+const relay = new impz.Secret(
+  'relay',
+  {
+    name: 'relay-key',
+    value: pulumi.secret(process.env['RELAY_VALUE'] ?? ''),
+    binding: { preset: 'github' },
+  },
+  opts,
+);
+
+new impz.Grant('worker-relay', { imp: 'worker', secret: relay.ref }, opts);
+```
+
+A value that the provider's config leaves out comes from the environment: `IMP_URL` for `url` and
+`IMP_TOKEN` for `token`. With both set, a program needs no explicit provider.
+
+At configure, the provider refuses an impd that lacks the `secretGenerations` feature, and a token
+whose `imps` is not `null`, because a token for some imps sees only some of impd's state.
+
+Pulumi's provider host ignores provider config. A patch of `@pulumi/pulumi` in this repo's
+`patches/` folder makes it pass the config to the plugin, so run the plugin from this package.
+
+## Behaviour to know
+
+- `Token.secret` is a Pulumi secret. A `Secret`'s `value` is one too: write it with `pulumi.secret`.
+- Rotate a secret by changing its `value`. impd keeps its grants.
+- Change a secret's binding to rebind it. impd drops the grants, and the `Grant` and `Token`
+  resources that use `relay.ref` add them again in the same `up`.
+- A rebind of an oauth secret, or a move between static and oauth, fails in the preview unless
+  `value` changes too.
+- `pulumi refresh` shows a changed or deleted resource, and a `Grant` whose imp is gone.
+- `pulumi destroy` succeeds when a resource is already gone.
+
+## Import
+
+Adopt a resource that already exists by giving it an `import` option with its ID:
+
+| Resource | ID                |
+| -------- | ----------------- |
+| `Token`  | the token's name  |
+| `Secret` | the secret's name |
+| `Grant`  | `<imp>/<secret>`  |
+
+```ts
+new impz.Grant(
+  'worker-relay',
+  { imp: 'worker', secret: 'relay-key' },
+  { ...opts, import: 'worker/relay-key' },
+);
+```
+
+impd never returns a secret's value, so the first `up` after an import writes the `value` of the
+program. Every later `up` changes only what differs.
+
+## Regenerate the SDK
+
+`bun run gen` writes `schema.json` and `sdk/` from the resource definitions in `src/schema/`. It
+needs the `pulumi` CLI.
