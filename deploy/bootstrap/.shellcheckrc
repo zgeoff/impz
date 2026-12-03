@@ -1,0 +1,4 @@
+# Each file here is one part of deploy/bootstrap.sh, and uses variables that
+# other parts set. Checked alone, shellcheck reports them as never set
+# (SC2154). The joined deploy/bootstrap.sh, one folder up, keeps that check.
+disable=SC2154
