@@ -159,19 +159,57 @@ host_cli() {
   fi
 }
 
+# public_container_ports [ENV_FILE]: the container port of each -p or
+# --publish word in the last IMP_PUBLIC_PORTS of ENV_FILE (default $ENV_FILE),
+# one per line. The unit splits the value into words the same way.
+public_container_ports() {
+  local words word value="" want=""
+  words=$(trim_lines "${1:-$ENV_FILE}" | sed -n 's/^IMP_PUBLIC_PORTS=//p' | tail -n 1)
+  set -f
+  # shellcheck disable=SC2086 # split into words, as systemd does for the unit
+  for word in $words; do
+    if [ -n "$want" ]; then
+      value=$word
+      want=
+    else
+      case $word in
+        -p | --publish) want=1 && continue ;;
+        -p=* | --publish=*) value=${word#*=} ;;
+        *) continue ;;
+      esac
+    fi
+    value=${value%/*}
+    echo "${value##*:}"
+  done
+  set +f
+}
+
+# unexpected_ports PUBLISHED [ENV_FILE]: the lines of PUBLISHED, the output of
+# podman port, that neither bind loopback nor publish a container port of
+# IMP_PUBLIC_PORTS
+unexpected_ports() {
+  local public line
+  public=$(public_container_ports "${2:-}")
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    case $line in *' -> 127.0.0.1:'*) continue ;; esac
+    grep -qxF "${line%%/*}" <<< "$public" || echo "$line"
+  done <<< "$1"
+}
+
 health() {
   phase health
   local name=bootstrap-check
   wait_for "impd to answer" 120 host_cli info
   host_cli info
 
-  # Nothing may be published past loopback; the tailnet reaches impd through
-  # the container's own tailscaled.
-  local published
+  # Nothing may be published past loopback except the ports of
+  # IMP_PUBLIC_PORTS; the tailnet reaches impd through the container's own
+  # tailscaled.
+  local published unexpected
   published=$(podman port imp-host)
-  if grep -vE ' -> 127\.0\.0\.1:' <<< "$published" | grep -q .; then
-    die "imp-host publishes a port beyond loopback: $published"
-  fi
+  unexpected=$(unexpected_ports "$published")
+  [ -z "$unexpected" ] || die "imp-host publishes a port beyond loopback: $unexpected"
 
   check_storage_live
   [ "$ipv6" != on ] || check_ipv6_live

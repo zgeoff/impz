@@ -274,12 +274,11 @@ its next start. Put a new key in `/etc/imp/imp-host.env` before you roll back th
 The `inet imp_host` table filters input only, for IPv4 and IPv6 alike: loopback, established
 connections, ICMP and ICMPv6 (neighbour discovery and router adverts), the DHCP and DHCPv6 clients,
 and SSH. Every other port is closed on both. `imp-host` publishes its ports on `127.0.0.1`, apart
-from the ports in `IMP_PUBLIC_PORTS`. The health phase checks that no port is published past
-loopback, and it counts the public ports too, so it fails on a host with public imps. Podman's
-netavark keeps the forwarding rules, and a reload replaces this table alone. The SSH ports are those
-`sshd -T`, `ssh.socket` and the live `sshd` listeners report, plus `--ssh-port`. The script refuses
-the run when the current SSH session's port is not among them, and warns when `sshd` allows password
-logins.
+from the ports in `IMP_PUBLIC_PORTS`. The health phase fails when `imp-host` publishes any other
+port past loopback; it reads `IMP_PUBLIC_PORTS` from the env file. Podman's netavark keeps the
+forwarding rules, and a reload replaces this table alone. The SSH ports are those `sshd -T`,
+`ssh.socket` and the live `sshd` listeners report, plus `--ssh-port`. The script refuses the run
+when the current SSH session's port is not among them, and warns when `sshd` allows password logins.
 
 On a host whose platform owns the firewall, run with `--host-firewall none`. The script then adds no
 host rules and leaves `ufw` and `firewalld` alone, and the env file records
