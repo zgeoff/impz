@@ -16,6 +16,7 @@ import { canDeleteLease } from './can-delete-lease';
 import type { DrainOutcome } from './can-delete-lease';
 import { pickSetupAction } from './pick-setup-action';
 import type { GuestNetwork, LeaseDrain } from './types';
+import { writeMissingLeases } from './write-missing-leases';
 
 const DRAIN_TIMEOUT_MS = 10_000;
 
@@ -41,6 +42,9 @@ export interface HostTapGuestNetwork extends GuestNetwork {
   // retiring.
   readonly readImpLease: (impId: string) => Promise<SlotLease | null>;
 
+  // Gives each imp from before slot leases a lease on its tap, and returns how many it wrote.
+  readonly writeMissingLeases: () => Promise<number>;
+
   // The leases whose release is not finished, for impd's start and its reconciler.
   readonly listRetiringLeases: () => Promise<SlotLease[]>;
 }
@@ -50,6 +54,15 @@ export function createHostTapGuestNetwork(
   deps: Readonly<HostTapGuestNetworkDeps>,
 ): HostTapGuestNetwork {
   const drains: LeaseDrain[] = [];
+
+  // One attempt at a time runs a lease's release, and one run of a drain at a time, so a retry
+  // never frees a slot while an earlier attempt still works on it.
+  const releases = new Map<string, Promise<void>>();
+  const runningDrains = new Map<string, Promise<DrainOutcome>>();
+
+  // the open leases, loaded at impd's start and kept by each call that changes one
+  const openLeases = new Map<string, SlotLease>();
+
   const drainTimeoutMs = deps.drainTimeoutMs ?? DRAIN_TIMEOUT_MS;
 
   const readOwner = async (impId: string) => {
@@ -75,17 +88,54 @@ export function createHostTapGuestNetwork(
       timedOut.resolve({ name: drain.name, status: 'timed-out' });
     }, drainTimeoutMs);
 
-    const outcome = await Promise.race([finishDrain(drain, lease), timedOut.promise]);
+    const outcome = await Promise.race([startDrain(drain, lease), timedOut.promise]);
 
     stopTimer();
 
     return outcome;
   };
 
+  const startDrain = (drain: LeaseDrain, lease: SlotLease): Promise<DrainOutcome> =>
+    runOnce(runningDrains, `${lease.leaseId}/${drain.name}`, () => finishDrain(drain, lease));
+
+  const runRelease = async (lease: SlotLease): Promise<void> => {
+    const isHeld = await writeLeaseState(deps.db, lease.leaseId, 'retiring');
+
+    if (!isHeld) {
+      return;
+    }
+
+    if (lease.attachment.kind !== 'host-tap') {
+      throw new Error(`the host-tap network cannot release a ${lease.attachment.kind} lease`);
+    }
+
+    await deps.taps.removeTap(lease.attachment.tap);
+
+    const outcomes = await Promise.all(drains.map((drain) => runDrain(drain, lease)));
+
+    if (!canDeleteLease(outcomes)) {
+      const failed = outcomes
+        .filter((outcome) => outcome.status !== 'done')
+        .map((outcome) => `${outcome.name} ${outcome.status}`);
+
+      throw new Error(`slot ${String(lease.slot)} stays retiring: drain ${failed.join(', ')}`);
+    }
+
+    await removeSlotLease(deps.db, lease.leaseId);
+  };
+
   return {
     registerDrain: (drain) => {
       drains.push(drain);
     },
+
+    writeMissingLeases: () =>
+      writeMissingLeases({
+        db: deps.db,
+        findAddress: deps.findAddress,
+        mintLeaseId: deps.mintLeaseId,
+        readTapMac: deps.taps.readMac,
+      }),
 
     removeStrayTap: (slot) => deps.taps.removeTap(deps.findAddress(slot).tap),
 
@@ -130,13 +180,27 @@ export function createHostTapGuestNetwork(
         return { lease, isNew: true };
       });
 
+      if (written.lease.state === 'open') {
+        openLeases.set(written.lease.leaseId, written.lease);
+      }
+
       await setupTap(written.lease);
 
       return written.lease;
     },
 
     ensureSlots: async () => {
-      for (const lease of await listSlotLeases(deps.db)) {
+      const leases = await listSlotLeases(deps.db);
+
+      openLeases.clear();
+
+      for (const lease of leases) {
+        if (lease.state === 'open') {
+          openLeases.set(lease.leaseId, lease);
+        }
+      }
+
+      for (const lease of leases) {
         const imp = await readImpById(deps.db, lease.impId);
 
         if (lease.state === 'open' && imp?.state === 'running') {
@@ -145,30 +209,11 @@ export function createHostTapGuestNetwork(
       }
     },
 
-    releaseSlot: async (lease) => {
-      const isHeld = await writeLeaseState(deps.db, lease.leaseId, 'retiring');
+    releaseSlot: (lease) => {
+      // from here on, findLease does not return it
+      openLeases.delete(lease.leaseId);
 
-      if (!isHeld) {
-        return;
-      }
-
-      if (lease.attachment.kind !== 'host-tap') {
-        throw new Error(`the host-tap network cannot release a ${lease.attachment.kind} lease`);
-      }
-
-      await deps.taps.removeTap(lease.attachment.tap);
-
-      const outcomes = await Promise.all(drains.map((drain) => runDrain(drain, lease)));
-
-      if (!canDeleteLease(outcomes)) {
-        const failed = outcomes
-          .filter((outcome) => outcome.status !== 'done')
-          .map((outcome) => `${outcome.name} ${outcome.status}`);
-
-        throw new Error(`slot ${String(lease.slot)} stays retiring: drain ${failed.join(', ')}`);
-      }
-
-      await removeSlotLease(deps.db, lease.leaseId);
+      return runOnce(releases, lease.leaseId, () => runRelease(lease));
     },
 
     openLease: async (lease) => {
@@ -178,12 +223,26 @@ export function createHostTapGuestNetwork(
         .where('lease_id', '=', lease.leaseId)
         .where('state', '=', 'claiming')
         .execute();
+
+      const opened = await readSlotLease(deps.db, { leaseId: lease.leaseId });
+
+      if (opened?.state === 'open') {
+        openLeases.set(opened.leaseId, opened);
+      }
     },
 
-    findLease: async (by) => {
-      const lease = await readSlotLease(deps.db, by);
+    findLease: (by) => {
+      for (const lease of openLeases.values()) {
+        if (
+          ('slot' in by && lease.slot === by.slot) ||
+          ('outsideIp' in by && lease.outsideIp === by.outsideIp) ||
+          ('leaseId' in by && lease.leaseId === by.leaseId)
+        ) {
+          return lease;
+        }
+      }
 
-      return lease?.state === 'open' ? lease : null;
+      return null;
     },
 
     dialGuest: (lease, port) =>
@@ -199,6 +258,32 @@ export function createHostTapGuestNetwork(
         socket.once('error', reject);
       }),
   };
+}
+
+// A caller that comes while a run of the key is in flight gets that run, and a later caller starts
+// a new one.
+function runOnce<T>(
+  running: Map<string, Promise<T>>,
+  key: string,
+  start: () => Promise<T>,
+): Promise<T> {
+  const current = running.get(key);
+
+  if (current !== undefined) {
+    return current;
+  }
+
+  const started = (async () => {
+    try {
+      return await start();
+    } finally {
+      running.delete(key);
+    }
+  })();
+
+  running.set(key, started);
+
+  return started;
 }
 
 async function finishDrain(drain: LeaseDrain, lease: SlotLease): Promise<DrainOutcome> {

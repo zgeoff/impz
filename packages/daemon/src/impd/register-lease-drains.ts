@@ -20,16 +20,18 @@ export function registerLeaseDrains(parts: Readonly<LeaseDrainParts>): void {
 
   parts.network.registerDrain({
     name: 'conntrack',
-    drain: (lease) => parts.egress.flushFlows(lease.outsideIp),
+    drain: async (lease) => {
+      await parts.egress.flushFlows(lease.outsideIp);
+
+      if (lease.outsideIp6 !== null) {
+        await parts.egress.flushFlows(lease.outsideIp6);
+      }
+    },
   });
 
   parts.network.registerDrain({
     name: 'broker',
-    drain: (lease) => {
-      parts.broker.forgetImp(lease.impId);
-
-      return Promise.resolve();
-    },
+    drain: (lease) => parts.broker.forgetImp(lease.impId),
   });
 
   parts.network.registerDrain({

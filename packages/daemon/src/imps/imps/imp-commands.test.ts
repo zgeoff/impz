@@ -1,20 +1,23 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { updateEnv } from '@zgeoff/testing';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { updateImage } from '../../platform/db/create-image';
 import { readImpByName } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { buildStubLeaseDrain } from '../../test-utils/host-net/build-stub-lease-drain';
+import { seedSlotLease } from '../../test-utils/platform/seed-slot-lease';
+import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
+import { buildImpOverBudgetError } from '../../vm/imps-contract/ram-budget-error';
 
-function setupTest() {
+function setupTest(boundaries: TestImpdOptions['boundaries'] = {}) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  return startTestImpd(stack);
+  return startTestImpd(stack, { boundaries });
 }
 
 test('it logs the create of an imp named like an area under the imps area, with the imp', async () => {
@@ -216,16 +219,19 @@ test('it runs each drain once when it destroys an imp, and frees the slot', asyn
   expect([egress.calls, broker.calls, leases]).toStrictEqual([1, 1, []]);
 });
 
-test('it leaves no lease behind when the huge page pool refuses a create', async () => {
-  updateEnv('IMP_HUGE_PAGES', '2M');
-
-  const stack = new AsyncDisposableStack();
-
-  onTestFinished(() => stack.disposeAsync());
-
-  const ctx = await startTestImpd(stack, {
-    env: readImpEnv(),
-    readHugePagePool: () => ({ totalMib: 4096, freeMib: 128 }),
+test('it removes the tap and the lease of an imp when a refusal comes after its tap was set up', async () => {
+  const ctx = await setupTest({
+    host: {
+      memoryLimit: {
+        setGuestMib: () => {
+          throw buildImpOverBudgetError('ordinary', {
+            budgetMib: 128,
+            usedMib: 0,
+            requestedMib: 256,
+          });
+        },
+      },
+    },
   });
 
   await ctx.createTestImage('ubuntu');
@@ -238,5 +244,69 @@ test('it leaves no lease behind when the huge page pool refuses a create', async
 
   const leases = await listSlotLeases(ctx.db);
 
-  expect([leases, ctx.taps]).toStrictEqual([[], []]);
+  expect([leases, ctx.taps, ctx.removedTaps]).toStrictEqual([[], ['imp0'], ['imp0']]);
+});
+
+test('it runs the egress, conntrack, broker and wake proxy drains when it releases a lease', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
+
+  const agentStack = new AsyncDisposableStack();
+
+  onTestFinished(() => agentStack.disposeAsync());
+
+  await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    stack: agentStack,
+  });
+
+  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.broker.addGrant('dev', 'gh');
+
+  const first = await ctx.imps.openExec('dev', { argv: ['true'], tty: false, require: ['broker'] });
+
+  first.close();
+
+  const [lease] = await listSlotLeases(ctx.db);
+
+  invariant(lease !== undefined, 'the imp holds a lease');
+  invariant(ctx.impd.proxy.readImpPort(imp.id) !== null, 'the imp has a wake proxy listener');
+
+  await ctx.imps.guestNetwork.releaseSlot(lease);
+
+  const second = await ctx.imps.openExec('dev', {
+    argv: ['true'],
+    tty: false,
+    require: ['broker'],
+  });
+
+  second.close();
+
+  const lastTable = ctx.nftScripts.findLast((script) => script.startsWith('table'));
+
+  expect([
+    ctx.flushed,
+    lastTable?.includes('slot0'),
+    ctx.bundleInstalls,
+    ctx.impd.proxy.readImpPort(imp.id),
+  ]).toStrictEqual([[lease.outsideIp], false, [expect.any(String), expect.any(String)], null]);
+});
+
+test('it finishes the unfinished release of a slot before an explicit-slot create takes it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await seedSlotLease(ctx, { slot: 0, state: 'retiring' });
+
+  const created = await ctx.imps.createImp({ name: 'moved', slot: 0 });
+  const leases = await listSlotLeases(ctx.db);
+
+  expect([created.slot, ctx.removedTaps, leases.map((lease) => lease.impId)]).toStrictEqual([
+    0,
+    ['imp0', 'imp0'],
+    [created.id],
+  ]);
 });

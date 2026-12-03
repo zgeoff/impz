@@ -351,6 +351,12 @@ export function createEgressService(deps: EgressDeps): EgressService {
       try {
         const answers = await resolveExact(name);
 
+        // The lookup took time, and the slot may have a new occupant by now, whose policy would
+        // admit these answers.
+        if (state.slots.get(slot)?.entry.impId !== view.entry.impId) {
+          return;
+        }
+
         await writeAnswers(slot, [name], answers);
       } catch (error) {
         getImpdLogger('egress')

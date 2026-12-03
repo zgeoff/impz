@@ -9,11 +9,14 @@ interface MissingLeaseDeps {
   readonly db: ImpDatabase;
   readonly findAddress: (slot: number) => SlotAddress;
   readonly mintLeaseId: () => string;
+
+  // the MAC of a tap that exists, or null
+  readonly readTapMac: (tap: string) => string | null;
 }
 
-// Gives each imp from before slot leases an open `host-tap` lease on the tap it uses, with its
-// link as it is today. The link needs the subnet plan, which a migration cannot read, so impd
-// runs this at start. Returns how many leases it wrote.
+// Gives each imp from before slot leases an open `host-tap` lease on the tap it uses. A tap that
+// exists keeps its own MAC, which its guest knows as the gateway's, so the link carries that one.
+// The link needs the subnet plan, which a migration cannot read. Returns how many it wrote.
 export async function writeMissingLeases(deps: Readonly<MissingLeaseDeps>): Promise<number> {
   const imps = await listImps(deps.db);
   const leases = await listSlotLeases(deps.db);
@@ -28,7 +31,8 @@ export async function writeMissingLeases(deps: Readonly<MissingLeaseDeps>): Prom
       continue;
     }
 
-    const address = deps.findAddress(imp.slot);
+    const derived = deps.findAddress(imp.slot);
+    const address = { ...derived, hostMac: deps.readTapMac(derived.tap) ?? derived.hostMac };
 
     await deps.db.transaction().execute((trx) =>
       writeSlotLease(trx, {

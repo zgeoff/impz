@@ -38,9 +38,13 @@ async function setupTest() {
     }),
   );
 
-  const writeLeases = (prefix6: string | null) =>
+  const writeLeases = (
+    prefix6: string | null,
+    readTapMac: (tap: string) => string | null = () => null,
+  ) =>
     writeMissingLeases({
       db: database.db,
+      readTapMac,
       findAddress: (slot) =>
         deriveSlotAddress(slot, {
           subnet: parseSubnet('10.66.0.0/16'),
@@ -119,5 +123,18 @@ test('it writes nothing for an imp that already holds a lease', async () => {
   expect([written, leases.map((lease) => lease.leaseId)]).toStrictEqual([
     0,
     ['lease-1', 'lease-2'],
+  ]);
+});
+
+test('it stores the MAC of a tap that exists as the gateway MAC, as its guest knows it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.writeLeases(null, (tap) => (tap === 'imp1' ? '02:aa:bb:cc:dd:ee' : null));
+
+  const leases = await listSlotLeases(ctx.db);
+
+  expect(leases.map((lease) => lease.link.gatewayMac)).toStrictEqual([
+    '02:aa:bb:cc:dd:ee',
+    '06:01:0a:42:00:11',
   ]);
 });

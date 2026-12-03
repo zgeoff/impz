@@ -26,7 +26,8 @@ export interface GuestNetwork {
   // idempotent for the same impId; fails when the slot holds a lease of another imp
   readonly setupSlot: (claim: SlotClaim) => Promise<SlotLease>;
 
-  // at impd start: recreates the missing host tap of each lease whose imp runs
+  // at impd start: loads the open leases that findLease returns, and recreates the missing host
+  // tap of each lease whose imp runs
   readonly ensureSlots: () => Promise<void>;
 
   // idempotent; resumes after a restart
@@ -36,6 +37,6 @@ export interface GuestNetwork {
   // 'open' leases only
   readonly findLease: (
     by: { readonly slot: number } | { readonly outsideIp: string } | { readonly leaseId: string },
-  ) => Promise<SlotLease | null>;
+  ) => SlotLease | null;
   readonly dialGuest: (lease: SlotLease, port: number) => Promise<Duplex>;
 }

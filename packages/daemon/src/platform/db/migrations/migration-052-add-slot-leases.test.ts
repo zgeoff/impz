@@ -1,11 +1,13 @@
 import { expect, test } from 'bun:test';
 import { sql } from 'kysely';
+import { createHostTapGuestNetwork } from '../../../host-net/leases/create-host-tap-guest-network';
+import { deriveSlotAddress, parseSubnet } from '../../../host-net/net/derive-slot-address';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { listSlotLeases } from '../list-slot-leases';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
 import { writeSlotLease } from '../write-slot-lease';
 
-test('it keeps an imp stored before slot leases with no link and no lease, for impd to backfill at start', async () => {
+async function setupTest() {
   const db = createUnmigratedDatabase();
 
   await runMigrationsTo(db, '051_add_imp_spent_memory');
@@ -22,15 +24,62 @@ test('it keeps an imp stored before slot leases with no link and no lease, for i
 
   await runMigrations(db);
 
-  const leases = await listSlotLeases(db);
+  const readGuestLink = async () => {
+    const imp = await db
+      .selectFrom('imps')
+      .select('guest_link')
+      .where('id', '=', 'imp-old')
+      .executeTakeFirstOrThrow();
 
-  const imp = await db
-    .selectFrom('imps')
-    .select('guest_link')
-    .where('id', '=', 'imp-old')
-    .executeTakeFirstOrThrow();
+    return imp.guest_link === null ? null : JSON.parse(imp.guest_link);
+  };
 
-  expect([leases, imp.guest_link]).toStrictEqual([[], null]);
+  const network = createHostTapGuestNetwork({
+    db,
+    taps: {
+      setupTap: () => Promise.resolve(),
+      removeTap: () => Promise.resolve(),
+      readMac: () => null,
+    },
+    findAddress: (slot) =>
+      deriveSlotAddress(slot, { subnet: parseSubnet('10.66.0.0/16'), portBase: 20_000 }),
+    isJailed: false,
+    startTimer: () => () => {},
+    mintLeaseId: () => 'lease-old',
+  });
+
+  return { db, network, readGuestLink };
+}
+
+test('it keeps an imp stored before slot leases with no link and no lease, for impd to backfill at start', async () => {
+  const ctx = await setupTest();
+  const leases = await listSlotLeases(ctx.db);
+  const link = await ctx.readGuestLink();
+
+  expect([leases, link]).toStrictEqual([[], null]);
+});
+
+test('it gives an imp stored before slot leases its host-tap lease and link when impd backfills at start', async () => {
+  const ctx = await setupTest();
+
+  await ctx.network.writeMissingLeases();
+
+  const leases = await listSlotLeases(ctx.db);
+  const link = await ctx.readGuestLink();
+
+  expect([leases.map((lease) => [lease.impId, lease.state, lease.attachment]), link]).toStrictEqual(
+    [
+      [['imp-old', 'open', { kind: 'host-tap', tap: 'imp1' }]],
+      {
+        ip: '10.66.0.6/30',
+        gateway: '10.66.0.5',
+        mac: '06:00:0a:42:00:06',
+        gatewayMac: '06:01:0a:42:00:05',
+        ip6: null,
+        gateway6: null,
+      },
+    ],
+  );
 });
 
 test.each([

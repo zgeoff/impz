@@ -26,11 +26,7 @@
       "error",
       {
         // p-retry's option, which decides whether a failed attempt retries
-        "exemptNames": [
-          "shouldRetry",
-          // the GuestNetwork interface's lease lookup, which reads the slot_leases table
-          "findLease"
-        ]
+        "exemptNames": ["shouldRetry"]
       }
     ],
     "zgeoff/no-abbreviated-names": [

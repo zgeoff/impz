@@ -90,9 +90,9 @@ export function createTerminators(deps: TerminatorDeps): Terminators {
     },
   });
 
-  // A server whose leaf a new one replaced stops taking connections at once,
-  // but Bun's stop waits for each open one, and an open WebSocket can stay
-  // for hours, so a prune does not wait for it.
+  // A server that a prune dropped or whose leaf a new one replaced stops taking connections at
+  // once, but Bun's stop waits for each open one, and an open WebSocket can stay for hours, so a
+  // prune does not wait for it.
   const retired = new Set<Entry>();
 
   const retire = async (entry: Entry): Promise<void> => {
@@ -171,8 +171,6 @@ export function createTerminators(deps: TerminatorDeps): Terminators {
         }
       }
 
-      const stopping: Promise<void>[] = [];
-
       for (const [id, pending] of entries) {
         const entry = await readSettled(pending);
 
@@ -180,15 +178,13 @@ export function createTerminators(deps: TerminatorDeps): Terminators {
           entries.delete(id);
 
           if (entry !== null) {
-            stopping.push(entry.stop(false));
+            void retire(entry);
           }
         } else if (deps.isLeafDue(entry.leaf)) {
           entries.delete(id);
           void retire(entry);
         }
       }
-
-      await Promise.all(stopping);
     },
     stop: async () => {
       const all = await Promise.all([...entries.values()].map((pending) => readSettled(pending)));

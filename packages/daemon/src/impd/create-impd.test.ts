@@ -502,7 +502,11 @@ test('it closes the database it opened itself when it stops', async () => {
     readTailscale: readNoTailscale,
     cgroups: buildStubCpuCgroups().cgroups,
     vms: vmm.startGeneration(),
-    taps: { setupTap: () => Promise.resolve(), removeTap: () => Promise.resolve() },
+    taps: {
+      setupTap: () => Promise.resolve(),
+      removeTap: () => Promise.resolve(),
+      readMac: () => null,
+    },
     broker: {
       installBundle: () => Promise.resolve(),
       resolveTunnelTarget: () => Promise.reject(new Error('no network in tests')),
@@ -613,7 +617,11 @@ test('it sets a lease end from the wall clock when no clock is given', async () 
     readTailscale: readNoTailscale,
     cgroups: buildStubCpuCgroups().cgroups,
     vms: vmm.startGeneration(),
-    taps: { setupTap: () => Promise.resolve(), removeTap: () => Promise.resolve() },
+    taps: {
+      setupTap: () => Promise.resolve(),
+      removeTap: () => Promise.resolve(),
+      readMac: () => null,
+    },
     broker: {
       installBundle: () => Promise.resolve(),
       resolveTunnelTarget: () => Promise.reject(new Error('no network in tests')),
@@ -756,7 +764,11 @@ test('it answers /health without a token, not ready before the default image is 
     readTailscale: readNoTailscale,
     cgroups: buildStubCpuCgroups().cgroups,
     vms: vmm.startGeneration(),
-    taps: { setupTap: () => Promise.resolve(), removeTap: () => Promise.resolve() },
+    taps: {
+      setupTap: () => Promise.resolve(),
+      removeTap: () => Promise.resolve(),
+      readMac: () => null,
+    },
     broker: {
       installBundle: () => Promise.resolve(),
       resolveTunnelTarget: () => Promise.reject(new Error('no network in tests')),

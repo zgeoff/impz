@@ -120,7 +120,7 @@ export interface BrokerService {
   readonly applyGrants: () => Promise<void>;
 
   // forgets the imp's trust and drops its proxy state, whatever its grants say; idempotent
-  readonly forgetImp: (impId: string) => void;
+  readonly forgetImp: (impId: string) => Promise<void>;
 
   readonly isGranted: (impId: string, host: string) => Promise<boolean>;
 
@@ -253,22 +253,12 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     }
   };
 
-  const pruneImpProxy = async (impId: string): Promise<void> => {
-    try {
-      await proxy.prune((key) => key.impId !== impId);
-    } catch (error) {
-      getImpdLogger('broker').warning('could not prune the proxy of an imp: {error}', {
-        error: getErrorMessage(error),
-      });
-    }
-  };
-
-  // The prune closes the imp's connections before it first waits; what it then waits on is each
-  // server's open request, which a held upstream answer can keep for minutes, so a release does
-  // not wait for it.
-  const forgetImp = (impId: string): void => {
+  // Resolves once the proxy has closed the imp's connections and its servers take no more, so a
+  // lease's release waits for that; a request that an upstream still holds open ends on its own.
+  const forgetImp = async (impId: string): Promise<void> => {
     trust.forget(impId);
-    void pruneImpProxy(impId);
+
+    await proxy.prune((key) => key.impId !== impId);
   };
 
   const secrets = createSecretStore({

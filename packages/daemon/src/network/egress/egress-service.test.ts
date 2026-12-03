@@ -56,6 +56,7 @@ async function setupTest(options: Readonly<SetupOptions> = {}) {
           return Promise.resolve();
         },
         removeTap: () => Promise.resolve(),
+        readMac: () => null,
       },
 
       ...(options.egress !== undefined && { egress: options.egress }),
@@ -497,6 +498,45 @@ test("it resolves a box's exact names when the box is created, and admits their 
   await waitFor(() => {
     expect(ctx.nft.scripts.at(-1)).toBe('add element inet imp_egress allow0 { 140.82.112.3 }\n');
   });
+});
+
+test("it drops the answer of an old box's lookup that returns after a new box holds its slot", async () => {
+  const lookup = Promise.withResolvers<{ address: string; ttlS: number }[]>();
+  let lookups = 0;
+
+  const ctx = await setupTest({
+    egress: {
+      resolveExact: () => {
+        lookups += 1;
+
+        return lookups === 1 ? lookup.promise : Promise.resolve([]);
+      },
+    },
+  });
+
+  await ctx.createTestImage('base');
+
+  const old = await ctx.impd.imps.createImp({
+    name: 'old',
+    policy: { mode: 'box', allow: ['github.com'] },
+  });
+
+  await ctx.impd.imps.destroyImp('old');
+
+  const replacement = await ctx.impd.imps.createImp({
+    name: 'replacement',
+    policy: { mode: 'box', allow: ['npmjs.org'] },
+  });
+
+  invariant(replacement.slot === old.slot, 'the new box takes the old slot');
+
+  lookup.resolve([{ address: '140.82.112.3', ttlS: 60 }]);
+
+  await new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+
+  expect(ctx.nft.scripts.join('')).not.toContain('140.82.112.3');
 });
 
 test("it logs an exact name of a box's list that does not resolve", async () => {

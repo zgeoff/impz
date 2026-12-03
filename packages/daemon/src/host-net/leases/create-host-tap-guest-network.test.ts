@@ -29,28 +29,31 @@ async function setupTest() {
 
       return Promise.resolve();
     },
+    readMac: () => null,
   };
 
-  const network = createHostTapGuestNetwork({
-    db: database.db,
-    taps,
-    findAddress: (slot) => deriveSlotAddress(slot, plan),
-    isJailed: false,
-    startTimer: (fire) => {
-      timers.push(fire);
+  const startNetwork = () =>
+    createHostTapGuestNetwork({
+      db: database.db,
+      taps,
+      findAddress: (slot) => deriveSlotAddress(slot, plan),
+      isJailed: false,
+      startTimer: (fire) => {
+        timers.push(fire);
 
-      return () => {};
-    },
-    mintLeaseId: () => {
-      leaseCount += 1;
+        return () => {};
+      },
+      mintLeaseId: () => {
+        leaseCount += 1;
 
-      return `lease-${String(leaseCount)}`;
-    },
-  });
+        return `lease-${String(leaseCount)}`;
+      },
+    });
 
   return {
     db: database.db,
-    network,
+    network: startNetwork(),
+    startNetwork,
     setups,
     removals,
     timers,
@@ -124,7 +127,7 @@ test('#findLease skips a lease that is retiring', async () => {
 
   await ctx.network.releaseSlot(lease).catch(() => {});
 
-  const found = await ctx.network.findLease({ slot: 1 });
+  const found = ctx.network.findLease({ slot: 1 });
 
   expect(found).toBeNull();
 });
@@ -139,9 +142,9 @@ test('#findLease returns an open lease by slot, address and lease ID', async () 
     state: 'open',
   });
 
-  const bySlot = await ctx.network.findLease({ slot: 1 });
-  const byAddress = await ctx.network.findLease({ outsideIp: '10.66.0.6' });
-  const byLeaseID = await ctx.network.findLease({ leaseId: 'lease-1' });
+  const bySlot = ctx.network.findLease({ slot: 1 });
+  const byAddress = ctx.network.findLease({ outsideIp: '10.66.0.6' });
+  const byLeaseID = ctx.network.findLease({ leaseId: 'lease-1' });
 
   expect([bySlot, byAddress, byLeaseID]).toStrictEqual([lease, lease, lease]);
 });
@@ -158,7 +161,7 @@ test('#openLease opens a claiming lease', async () => {
 
   await ctx.network.openLease(lease);
 
-  const found = await ctx.network.findLease({ slot: 1 });
+  const found = ctx.network.findLease({ slot: 1 });
 
   expect(found).toStrictEqual({ ...lease, state: 'open' });
 });
@@ -284,4 +287,102 @@ test('#listRetiringLeases lists only the leases whose release is not finished', 
   const retiring = await ctx.network.listRetiringLeases();
 
   expect(retiring).toStrictEqual([{ ...stuck, state: 'retiring' }]);
+});
+
+test('#releaseSlot joins the attempt in flight when a retry comes, and frees the slot only when its drain finishes', async () => {
+  const ctx = await setupTest();
+
+  const held = Promise.withResolvers<void>();
+  const broker = buildStubLeaseDrain('broker', () => held.promise);
+
+  const lease = await ctx.network.setupSlot({
+    slot: 1,
+    impId: 'imp-a',
+    link: ctx.slotLink(1),
+    state: 'open',
+  });
+
+  ctx.network.registerDrain(broker);
+
+  const first = ctx.network.releaseSlot(lease);
+
+  await waitFor(() => {
+    expect(broker.calls).toBe(1);
+  });
+
+  const retry = ctx.network.releaseSlot(lease);
+
+  const takenWhileHeld = await listTakenSlots(ctx.db, 0);
+
+  held.resolve();
+
+  await Promise.all([first, retry]);
+
+  const rows = await listSlotLeases(ctx.db);
+
+  expect([takenWhileHeld, broker.calls, ctx.removals, rows]).toStrictEqual([
+    new Set([1]),
+    1,
+    ['imp1'],
+    [],
+  ]);
+});
+
+test('#releaseSlot makes a retry wait for a drain that ran over its limit, so the slot is not freed while the drain still works', async () => {
+  const ctx = await setupTest();
+
+  const slow = Promise.withResolvers<void>();
+  const conntrack = buildStubLeaseDrain('conntrack', () => slow.promise);
+
+  const lease = await ctx.network.setupSlot({
+    slot: 1,
+    impId: 'imp-a',
+    link: ctx.slotLink(1),
+    state: 'open',
+  });
+
+  ctx.network.registerDrain(conntrack);
+
+  const first = ctx.network.releaseSlot(lease);
+
+  await waitFor(() => {
+    expect(ctx.timers).toHaveLength(1);
+  });
+
+  ctx.timers[0]?.();
+
+  await first.catch(() => {});
+
+  const retry = ctx.network.releaseSlot(lease);
+
+  await waitFor(() => {
+    expect(ctx.timers).toHaveLength(2);
+  });
+
+  const takenWhileSlow = await listTakenSlots(ctx.db, 0);
+
+  slow.resolve();
+
+  await retry;
+
+  const rows = await listSlotLeases(ctx.db);
+
+  expect([takenWhileSlow, conntrack.calls, rows]).toStrictEqual([new Set([1]), 1, []]);
+});
+
+test('#ensureSlots loads the open leases that #findLease returns after a restart', async () => {
+  const ctx = await setupTest();
+
+  const lease = await ctx.network.setupSlot({
+    slot: 1,
+    impId: 'imp-a',
+    link: ctx.slotLink(1),
+    state: 'open',
+  });
+
+  const restarted = ctx.startNetwork();
+
+  await restarted.ensureSlots();
+
+  expect(restarted.findLease({ slot: 1 })).toStrictEqual(lease);
 });

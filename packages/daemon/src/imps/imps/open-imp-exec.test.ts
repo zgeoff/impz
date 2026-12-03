@@ -72,7 +72,11 @@ async function setupTest() {
   const context = createImpContext({
     config: harness.config,
     db: harness.db,
-    taps: { setupTap: () => Promise.resolve(), removeTap: () => Promise.resolve() },
+    taps: {
+      setupTap: () => Promise.resolve(),
+      removeTap: () => Promise.resolve(),
+      readMac: () => null,
+    },
     admission: { admit: () => Promise.resolve(), release: () => {} },
     vms: runtime,
     storage: harness.storage,

@@ -32,14 +32,19 @@ its release has finished. To release a lease, impd:
 1. Marks it `retiring` in one write. From then on no lookup returns it.
 2. Removes the tap, so no packet can carry the slot's address.
 3. Runs every drain. Each one clears the state a service keeps for the guest: the egress rules and
-   address sets, the tracked connections, the broker's trust and proxy state, and the wake proxy's
-   listener. A drain that fails, or takes more than 10 s, fails the release.
+   address sets, the tracked connections of the guest's IPv4 and IPv6 addresses, the broker's trust
+   and proxy state, and the wake proxy's listener. A drain that fails, or takes more than 10 s,
+   fails the release.
 4. Deletes the row.
 
 A release that fails leaves its lease `retiring` and its slot unusable. impd resumes every such
 release when it starts, before it accepts work, and a reconciler retries one that still fails each
-30 s, so the slot is reused only after a release has succeeded. The broker's drain closes the imp's
-connections but does not wait for a request that an upstream still holds open.
+30 s, so the slot is reused only after a release has succeeded. Only one release of a lease runs at
+a time: a retry that comes while one is in flight, or while a drain that ran over its limit still
+works, waits for it. A create that names a slot whose release is unfinished finishes that release
+first, and fails if it fails. The broker's drain waits until the proxy has closed the imp's
+connections and its servers take no more, and does not wait for a request that an upstream still
+holds open.
 
 impd passes the guest its address, gateway and DNS servers on the kernel command line, and the agent
 brings the network up from them. An imp whose policy routes its DNS to impd has its queries

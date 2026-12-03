@@ -200,6 +200,18 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           image,
         );
 
+      // A release that a failed drain left unfinished holds the slot. Finish it through the
+      // release path, so the drains run before the slot is reused; a failure refuses the create.
+      if (input.slot !== undefined) {
+        const retiring = await context.guestNetwork.listRetiringLeases();
+
+        const unfinished = retiring.find((lease) => lease.slot === input.slot);
+
+        if (unfinished !== undefined) {
+          await context.guestNetwork.releaseSlot(unfinished);
+        }
+      }
+
       await context.diskBudget.requireRoom(0);
 
       return lock.withNewImp(id, writeRecord, async (imp) => {

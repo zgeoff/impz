@@ -1,7 +1,9 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
+import { removeSlotLease } from '../../platform/db/remove-slot-lease';
 import { writeLeaseState } from '../../platform/db/write-lease-state';
+import { runSql } from '../../test-utils/platform/run-sql';
 
 function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -40,4 +42,31 @@ test('it recreates the tap of a running imp at start, as a container restart too
   await ctx.restartImpd();
 
   expect(ctx.taps).toStrictEqual([`imp${String(created.slot)}`]);
+});
+
+test('it gives an imp from before slot leases its lease and link at start', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.imps.createImp({ name: 'dev' });
+  const [lease] = await listSlotLeases(ctx.db);
+
+  await removeSlotLease(ctx.db, lease?.leaseId ?? '');
+  await runSql(ctx.db, "UPDATE imps SET guest_link = NULL WHERE name = 'dev'");
+
+  await ctx.restartImpd();
+
+  const leases = await listSlotLeases(ctx.db);
+
+  const row = await ctx.db
+    .selectFrom('imps')
+    .select('guest_link')
+    .where('id', '=', created.id)
+    .executeTakeFirstOrThrow();
+
+  expect([
+    leases.map((held) => [held.impId, held.state]),
+    JSON.parse(row.guest_link ?? 'null'),
+  ]).toStrictEqual([[[created.id, 'open']], lease?.link]);
 });

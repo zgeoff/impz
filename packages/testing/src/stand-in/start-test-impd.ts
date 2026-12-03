@@ -402,6 +402,7 @@ export async function startTestImpd(
 
           return Promise.resolve();
         },
+        readMac: () => null,
       },
       broker: {
         installBundle: (_dial, input, imp) => {
