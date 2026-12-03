@@ -6,7 +6,7 @@
     "@zgeoff/agent-hooks"
   ],
   // a POSIX tool the tests run through Bun's shell
-  "ignoreBinaries": ["mkfifo"],
+  "ignoreBinaries": ["mkfifo", "sha256sum"],
   // the Bun plugin takes its test files from a `bun test` script, and rig runs the root's tests
   "bun": { "entry": ["**/*.test.{ts,tsx}"] },
   // knip reads each piece of a Bun shell template between two interpolations as a command line of

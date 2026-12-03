@@ -3,7 +3,11 @@
   "target": "branch",
   "enforcement": "active",
   "bypass_actors": [
-    { "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request" }
+    {
+      "actor_id": 5,
+      "actor_type": "RepositoryRole",
+      "bypass_mode": "pull_request"
+    }
   ],
   "conditions": {
     "ref_name": {
@@ -12,8 +16,12 @@
     }
   },
   "rules": [
-    { "type": "deletion" },
-    { "type": "non_fast_forward" },
+    {
+      "type": "deletion"
+    },
+    {
+      "type": "non_fast_forward"
+    },
     {
       "type": "pull_request",
       "parameters": {
@@ -33,20 +41,15 @@
         "do_not_enforce_on_create": false,
         "strict_required_status_checks_policy": false,
         "required_status_checks": [
-          { "context": "gitleaks" },
-          { "context": "checks" },
-          { "context": "go" },
-          { "context": "shellcheck" },
-          { "context": "cli" },
-          { "context": "client" },
-          { "context": "e2e" },
-          { "context": "zfs" },
-          { "context": "arm64" },
-          { "context": "breaking-change" },
-          { "context": "eval" },
-          { "context": "vm" },
-          { "context": "bootstrap" },
-          { "context": "verify / gate" }
+          {
+            "context": "pr / checks"
+          },
+          {
+            "context": "breaking-change / breaking-change"
+          },
+          {
+            "context": "verify / gate"
+          }
         ]
       }
     }

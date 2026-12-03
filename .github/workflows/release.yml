@@ -6,7 +6,8 @@ name: Release
 # the GitHub release, the Homebrew formula to the tap, and @impz/client to npm,
 # the last two once they are turned on.
 #
-# - Started by ci.yml's start-release job with the tag that the release job created.
+# - Run by hand with the tag that main.yml's release job created, for what main.yml does not
+#   build: the images, the kernels, the Homebrew formula and the npm packages besides @impz/client.
 # - Run by hand with a tag to republish an existing release. Every step is
 #   safe to repeat: assets upload with --clobber, and `latest` moves only
 #   when the tag is the newest release. The base job never pushes over an

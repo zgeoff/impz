@@ -355,7 +355,6 @@
       },
       "devDependencies": {
         "@impz/e2e-harness": "workspace:*",
-        "msw": "catalog:",
       },
     },
   },

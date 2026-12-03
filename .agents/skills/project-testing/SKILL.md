@@ -52,29 +52,30 @@ dashboard package's own tests instead. End each file name of a lane with its suf
 the images before the first test.
 
 Run a command only on a host that has everything in its Needs column. Otherwise, push your branch,
-and read the result of the row's CI job: `eval` and `vm` are in
-[`nix.yml`](../../../.github/workflows/nix.yml), the others in
-[`ci.yml`](../../../.github/workflows/ci.yml).
+and read the result of the row's CI job: `unit`, `lanes`, `go` and `eval` are in
+[`pr.yml`](../../../.github/workflows/pr.yml) and [`main.yml`](../../../.github/workflows/main.yml),
+and the others in `main.yml` alone. Run a `main.yml` job on your branch with
+`gh workflow run main.yml --ref <branch> -f tests='host-image <job>'`.
 
-| Tests                   | Command                                                                                | Needs                                                           | CI job         |
-| ----------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------- | -------------- |
-| Unit                    | `bun run test <path>`; `bun run test` for all                                          | bash, git, jq, tar, truncate, e2fsprogs 1.47.1+ with libarchive | `checks-unit`  |
-| Dashboard components    | `bun run test:dashboard`                                                               | bash, tar                                                       | `checks-lanes` |
-| Agent Go                | `scripts/test-go.sh`                                                                   | Go from `agent/go.mod`                                          | `go`           |
-| ksm-exec                | `cd host/ksm-exec && go test -race ./...`                                              | Linux 6.7 or later with KSM; the exec tests skip elsewhere      | `go`           |
-| Agent Go, root-only     | `cd agent && sudo -E env "PATH=$PATH" go test -tags root -race ./...`                  | root, a writable cgroup2                                        | `go`           |
-| uffd-handler, root-only | `cd host/uffd-handler && sudo -E env "PATH=$PATH" go test -tags root -race ./...`      | root                                                            | `go`           |
-| Host networking lane    | `sudo env "PATH=$PATH" IMP_HOST_TESTS=required bun run test:host`                      | root, `nft`, `iptables`, `ip6tables`, `ip`, `ping`, `sysctl`    | `e2e-group`    |
-| ACME issuer lane        | `bun run test:pebble`                                                                  | Docker                                                          | `checks-lanes` |
-| Headscale join lane     | `bun run test:headscale`                                                               | Docker, and the network for the client's packages               | `checks-lanes` |
-| Docker build lane       | `bun run test:docker`                                                                  | Docker with buildx                                              | `checks-lanes` |
-| Small filesystem lane   | `IMP_TEST_SMALL_FS=<dir> bun run test:small-fs`                                        | a 4 GiB loop-mounted XFS at `<dir>`; a tiny tmpfs fails         | `checks-lanes` |
-| VM end to end lane      | `scripts/test-e2e.sh [--only <suites> \| --group <1-4>] [--clean \| --reuse] [--keep]` | KVM, Docker; `--help` lists the suites and their needs          | `e2e-group`    |
-| One end-to-end journey  | `bun test --config=packages/daemon/e2e/bunfig.toml ./packages/daemon/e2e/<file>`       | the dev instance a `test-e2e.sh --only <suite>` run left up     | none           |
-| NixOS module evaluation | `nix build -L --no-link .#checks.x86_64-linux.eval`                                    | Nix with flakes                                                 | `eval`         |
-| NixOS VMs               | `nix build -L --no-link .#checks.x86_64-linux.vm`                                      | Nix with the `kvm` and `nixos-test` system features             | `vm`           |
-| ZFS on a real pool      | `sudo env "PATH=$PATH" scripts/test-zfs.sh`                                            | root, the zfs module, `zpool`                                   | `zfs-shard`    |
-| ZFS lane, host with VMs | `scripts/zfs-host-test.sh`, with `IMP_ZFS_SHARD=<n>/<count>` for one shard             | sudo, Docker, KVM, the zfs module                               | `zfs-shard`    |
+| Tests                   | Command                                                                                | Needs                                                           | CI job   |
+| ----------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------- | -------- |
+| Unit                    | `bun run test <path>`; `bun run test` for all                                          | bash, git, jq, tar, truncate, e2fsprogs 1.47.1+ with libarchive | `unit`   |
+| Dashboard components    | `bun run test:dashboard`                                                               | bash, tar                                                       | `unit`   |
+| Agent Go                | `scripts/test-go.sh`                                                                   | Go from `agent/go.mod`                                          | `go`     |
+| ksm-exec                | `cd host/ksm-exec && go test -race ./...`                                              | Linux 6.7 or later with KSM; the exec tests skip elsewhere      | `go`     |
+| Agent Go, root-only     | `cd agent && sudo -E env "PATH=$PATH" go test -tags root -race ./...`                  | root, a writable cgroup2                                        | `go`     |
+| uffd-handler, root-only | `cd host/uffd-handler && sudo -E env "PATH=$PATH" go test -tags root -race ./...`      | root                                                            | `go`     |
+| Host networking lane    | `sudo env "PATH=$PATH" IMP_HOST_TESTS=required bun run test:host`                      | root, `nft`, `iptables`, `ip6tables`, `ip`, `ping`, `sysctl`    | `e2e`    |
+| ACME issuer lane        | `bun run test:pebble`                                                                  | Docker                                                          | `lanes`  |
+| Headscale join lane     | `bun run test:headscale`                                                               | Docker, and the network for the client's packages               | `lanes`  |
+| Docker build lane       | `bun run test:docker`                                                                  | Docker with buildx                                              | `lanes`  |
+| Small filesystem lane   | `IMP_TEST_SMALL_FS=<dir> bun run test:small-fs`                                        | a 4 GiB loop-mounted XFS at `<dir>`; a tiny tmpfs fails         | `lanes`  |
+| VM end to end lane      | `scripts/test-e2e.sh [--only <suites> \| --group <1-4>] [--clean \| --reuse] [--keep]` | KVM, Docker; `--help` lists the suites and their needs          | `e2e`    |
+| One end-to-end journey  | `bun test --config=packages/daemon/e2e/bunfig.toml ./packages/daemon/e2e/<file>`       | the dev instance a `test-e2e.sh --only <suite>` run left up     | none     |
+| NixOS module evaluation | `nix build -L --no-link .#checks.x86_64-linux.eval`                                    | Nix with flakes                                                 | `eval`   |
+| NixOS VMs               | `nix build -L --no-link .#checks.x86_64-linux.vm`                                      | Nix with the `kvm` and `nixos-test` system features             | `nix-vm` |
+| ZFS on a real pool      | `sudo env "PATH=$PATH" scripts/test-zfs.sh`                                            | root, the zfs module, `zpool`                                   | `zfs`    |
+| ZFS lane, host with VMs | `scripts/zfs-host-test.sh`, with `IMP_ZFS_SHARD=<n>/<count>` for one shard             | sudo, Docker, KVM, the zfs module                               | `zfs`    |
 
 ## Where a test lives
 

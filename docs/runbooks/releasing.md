@@ -4,16 +4,21 @@ When you look after impz's releases and a step falls outside what the workflows 
 for your case, such as a release that fails to tag or a breaking change, and follow its steps.
 
 Releases come from `main` through [release-please](https://github.com/googleapis/release-please) and
-two workflows. A `feat:` or `fix:` commit on `main` makes the `release` job in CI open or update the
-release PR, which bumps every version, the changelog and the lock file. The `release` job calls the
-shared release-please workflow of `zgeoff/tools` at the commit that repo-sync pins. The job merges
-the release PR once every check on the PR passes, and a draft release PR or one labelled
-`autorelease: hold` stays open. The run that merges the release PR tags `vX.Y.Z`, and CI then starts
-the release workflow for the tag, which builds the CLI, the guest kernel, the system drive, the host
-image, the base image, the npm packages and the Homebrew formula, smoke-tests each, and publishes
-and attests them. Every artifact carries the tag's version without the `v`, so a client, an impd and
-a NixOS flake pinned to one tag agree. The workflows' own comments cover each job; this runbook
-holds the steps they do not do.
+two workflows. `main.yml` runs on every merge to `main`, and after every test job of that run passed
+or was skipped, its `release` job opens or updates the release PR, which bumps every version, the
+changelog and the lock file. The job calls the shared release-please workflow of `zgeoff/tools` at
+the commit that repo-sync pins. It merges the release PR once every check on the PR passes, and a
+draft release PR or one labelled `autorelease: hold` stays open. The run that merges the release PR
+tags `vX.Y.Z`. In the same run, the `publish` job attaches the CLI binaries that the run's
+`release-build` job built, after it checks their SHA-256, and publishes `@impz/client` to npm when
+npm lacks that version. Neither job builds anything.
+
+The release workflow, `release.yml`, no longer starts by itself. Run it by hand for a tag, as
+[Republish](#republish) says, to build the guest kernel, the system drive, the host image, the base
+image, `@impz/testing`, `@impz/pulumi` and the Homebrew formula, smoke-test each, and publish and
+attest them. Every artifact carries the tag's version without the `v`, so a client, an impd and a
+NixOS flake pinned to one tag agree. The workflows' own comments cover each job; this runbook holds
+the steps they do not do.
 
 ## What a release publishes for each architecture
 
@@ -51,7 +56,7 @@ check fails the release unless each tarball holds the executable alone at its ro
 the runner's own os and arch starts. They are in `SHA256SUMS` and the assets' attestation. Pulumi
 finds them through the `pluginDownloadURL` in the SDK, `github://api.github.com/zgeoff/impz`, which
 reads the release tagged `v<version>`, so the plugin of an impd release needs no publish of its own.
-The `client` job in `ci.yml` builds and checks the tarballs on each pull request, and packs
+The `release-build` job in `main.yml` builds and checks the tarballs on each main run, and packs
 `@impz/pulumi` the way the release does, without publishing. The release publishes `@impz/pulumi` to
 npm too, behind `NPM_PULUMI_PUBLISH_ENABLED`;
 [Set up a repository for releases](#set-up-a-repository-for-releases) has the steps.
@@ -81,51 +86,26 @@ fails on every later run until you recover:
 
 A client accepts any impd of its own major version, so a change that breaks the protocol between
 them must ship as a new major. release-please bumps the major only for a commit marked as breaking,
-and the breaking-change workflow fails a pull request whose protocol change breaks a client and
-carries no mark.
+and the breaking-change workflow fails a pull request that changes the protocol and carries no mark.
 
 The protocol lives in `packages/api/protocol-schema.json`: every oRPC procedure's input and output,
 the messages of the `/exec` and `/tunnel` streams and of the `/images/build-context` upload, the
 error codes with their data, and the wire constants, each as JSON Schema that zod derives from the
 contract. `bun run render:protocol` writes the file, and `bun test` fails until it matches the code.
-The check compares the file at the pull request's merge base with the file at its head, by these
-rules:
+The CLI's `--json` output that other programs read has its own schema, one JSON Schema per command,
+in `packages/cli/json-output-schema.json`, which the same command writes.
+[JSON output](../guides/cli.md#json-output) covers what a reader can rely on.
 
-- What a client sends must still pass: impd must accept every input it accepted before. A new
-  required field, a tighter bound, a dropped enum value, or a field impd no longer reads breaks a
-  client. An input that a call may leave out carries `"x-optional": true`, and the check reads that
-  key apart from the schema. A procedure with no input schema renders as `{}`, and a typed client of
-  it sends no input, so it may gain an input marked optional. An input that loses the mark breaks a
-  client.
-- What impd sends must still make sense to an older client. A field that may now be missing, a
-  changed type, a looser bound, or a variant of a tagged union that impd stops sending breaks a
-  client. A new field, a new value of an enum, and a new variant of a tagged union do not, because a
-  client passes over what it does not know. The union's tag is its discriminator: the property each
-  variant fixes to its own value, such as `type`. Clients from the release that added `Position`
-  onward pass over an unknown event kind. An older client fails on one, so impd sends a new kind to
-  it only behind an input it could not have sent, such as the event stream's cursor.
-- A removed procedure, message, error code or constant, a changed error status, and a procedure that
-  changes between one answer and an event stream all break a client.
-
-The check compares the protocol because the outcome to protect is a client that can still talk to
-impd. A diff of the client's TypeScript declarations would flag a renamed export that breaks no
-request, and it would miss a tighter bound, which a TypeScript type does not show. The check cannot
-see a zod refinement, or what a transform in an output returns, because JSON Schema cannot express
-either.
-
-The same check guards the `--json` output that other programs read from the CLI, which
-`packages/cli/json-output-schema.json` holds as JSON Schema per command. `bun run render:protocol`
-writes that file too. The check reads it by the rule for what impd sends, because a reader of the
-output reads what impd answered, with one rule more: dropping an optional field breaks the output,
-because a script reads a field by its name. [JSON output](../guides/cli.md#json-output) covers what
-a reader can rely on.
+The check is the shared `breaking-change.yml` of `zgeoff/tools`, which `bun run contract:dump`
+feeds. That script prints both schema files. The workflow prints them at the pull request's head and
+at its base commit, and fails when the two differ and the PR title has no `!` before its colon. It
+does not tell a change that breaks a client from one that only adds a field, so any change to either
+schema needs the mark in the title, even a change that only adds an optional field.
 
 To mark a change, put a `!` after the type, as in `feat(#412)!: drop imps.get`, or add a
-`BREAKING CHANGE: <what breaks>` footer to a commit message. The repository squash-merges. For a
-pull request with one commit, GitHub takes the squash commit's subject from that commit, so put the
-`!` in the commit's subject. For a pull request with several commits, put it in the PR title. A
-`BEGIN_COMMIT_OVERRIDE` block in the PR body replaces the message release-please reads. Editing the
-title or the body runs the check again.
+`BREAKING CHANGE: <what breaks>` footer to a commit message. The repository squash-merges, and the
+check reads the PR title, so put the `!` in the PR title. A `BEGIN_COMMIT_OVERRIDE` block in the PR
+body replaces the message release-please reads. Editing the title runs the check again.
 
 ## Set up a repository for releases
 

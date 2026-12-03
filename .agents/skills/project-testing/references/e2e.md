@@ -119,13 +119,13 @@ The `acceptance` set is every suite. The `fast` set is the subset that CI runs, 
 one per CI job, each with its own instance.
 
 - `FAST_GROUPS` in [`suites.ts`](../../../../packages/e2e-harness/src/suites.ts) holds the groups.
-- The `e2e-group` matrix in [`ci.yml`](../../../../.github/workflows/ci.yml) runs one job per group.
+- The `e2e` matrix in [`main.yml`](../../../../.github/workflows/main.yml) runs one job per group.
 - [`suites.test.ts`](../../../../packages/e2e-harness/src/suites.test.ts) lists each set's suites,
   and checks that each suite sits in one group at most, that the groups make up the `fast` set, and
-  that `ci.yml` runs each group.
+  that `main.yml` runs each group.
 
 When CI should run a new suite, add it to a group in `suites.ts`, and to the `fast` set's list in
-`suites.test.ts`. Change `ci.yml` only when the number of groups changes. A suite outside every
+`suites.test.ts`. Change `main.yml` only when the number of groups changes. A suite outside every
 group runs only in `acceptance`.
 
 ## Timing limits
@@ -148,7 +148,7 @@ ways:
   removes a stale directory only when that file's process is gone.
 - The `boot-templates` suite drops the machine's caches and sets `primarycache` on the ZFS root only
   when `E2E_OWNS_ZFS_HOST=1`. Set that variable only where the run has the machine and the ZFS root
-  to itself. The `zfs-shard` job in `ci.yml` sets it.
+  to itself. The `zfs` job in `main.yml` sets it.
 - A tailnet journey joins as `tag:imp-e2e`, never `tag:imp`, so a test node cannot reach a live
   impd. When the run's suites need Headscale, as
   [`pick-run-tailnet.ts`](../../../../packages/e2e-harness/src/pick-run-tailnet.ts) decides, the run

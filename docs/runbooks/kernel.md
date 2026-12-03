@@ -70,10 +70,10 @@ build keeps `kernel/out/vmlinux`, from `config-base`, so every sleeping imp's me
 
 ## Boot the arm64 guest
 
-The `arm64-build` and `arm64-boot` CI jobs build the arm64 kernel, agent, busybox, system drive and
-base image, and boot the Image under QEMU's `virt` machine with no acceleration. To repeat it on an
-arm64 Linux host, install Ubuntu's `qemu-system-arm` package (it holds `qemu-system-aarch64`),
-`docker`, `socat` and `sudo`, and run `bun install` in the checkout:
+The `arm64-guest` job of `main.yml` builds the arm64 kernel, agent, busybox, system drive and base
+image, and boot the Image under QEMU's `virt` machine with no acceleration. To repeat it on an arm64
+Linux host, install Ubuntu's `qemu-system-arm` package (it holds `qemu-system-aarch64`), `docker`,
+`socat` and `sudo`, and run `bun install` in the checkout:
 
 ```sh
 GUEST_ARCH=arm64 kernel/build.sh

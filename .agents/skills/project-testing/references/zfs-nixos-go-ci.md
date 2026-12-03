@@ -109,21 +109,24 @@ ZFS suites and the named VM suites.
 
 Find the check that runs a test this host cannot:
 
-| Tests                              | Workflow                                           | Check                                                                        |
-| ---------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------- |
-| End-to-end suites, host networking | [`ci.yml`](../../../../.github/workflows/ci.yml)   | `e2e`, from the `e2e-group` jobs; only group 2 runs the host networking lane |
-| ZFS suites and `test-zfs.sh`       | `ci.yml`                                           | `zfs`, from the `zfs-shard` jobs; only shard 1 runs `test-zfs.sh`            |
-| Agent Go, root-only included       | `ci.yml`                                           | `go`                                                                         |
-| NixOS module evaluation and VMs    | [`nix.yml`](../../../../.github/workflows/nix.yml) | `eval` and `vm`                                                              |
+| Tests                              | Workflow                                             | Check                                             |
+| ---------------------------------- | ---------------------------------------------------- | ------------------------------------------------- |
+| End-to-end suites, host networking | [`main.yml`](../../../../.github/workflows/main.yml) | `e2e`; only group 2 runs the host networking lane |
+| ZFS suites and `test-zfs.sh`       | `main.yml`                                           | `zfs`; only shard 1 runs `test-zfs.sh`            |
+| Agent Go, root-only included       | [`pr.yml`](../../../../.github/workflows/pr.yml)     | `go`                                              |
+| NixOS module evaluation            | `pr.yml`                                             | `eval`                                            |
+| NixOS VMs                          | `main.yml`                                           | `nix-vm`                                          |
 
-- The `e2e` and `zfs` checks pass only when every job of their matrix passes, so open the failed
-  job's log, not the summary check's.
-- When you change the end-to-end groups in `ci.yml`, change
+- The slow checks run in `main.yml`, which no pull request runs. Run one on your branch with
+  `gh workflow run main.yml --ref <branch> -f tests='host-image e2e'`, and name `host-image` beside
+  any VM test.
+- Open the failed matrix job's log, not the summary.
+- When you change the end-to-end groups in `main.yml`, change
   [`suites.test.ts`](../../../../packages/e2e-harness/src/suites.test.ts) too. It fails when the
   groups in the two files differ.
 - When you add or slow a ZFS-lane suite, update its `seconds` in
   [`suites.ts`](../../../../packages/e2e-harness/src/suites.ts), counting the build of any image
   only it needs. CI splits the lane into shards, longest first, by that figure.
-- Expect a `zfs-shard` job to also run, on the ZFS backend, the VM suites that its matrix row lists
-  in `suites`, which the job passes as `IMP_ZFS_E2E_SUITES`. Those suites' journey files keep the
-  `e2e` limit.
+- Expect a `zfs` job to also run, on the ZFS backend, the VM suites that its matrix row lists in
+  `suites`, which the job passes as `IMP_ZFS_E2E_SUITES`. Those suites' journey files keep the `e2e`
+  limit.
