@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.16.1](https://github.com/zgeoff/impz/compare/v8.16.0...v8.16.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **pulumi:** ship the sdk as javascript with declaration files ([#1283](https://github.com/zgeoff/impz/issues/1283)) ([98ee2aa](https://github.com/zgeoff/impz/commit/98ee2aa0fc4a935f79f943c87ceed116cdd2a973))
+
 ## [8.16.0](https://github.com/zgeoff/impz/compare/v8.15.0...v8.16.0) (2026-12-03)
 
 ### Features
