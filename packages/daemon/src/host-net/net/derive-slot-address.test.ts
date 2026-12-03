@@ -154,6 +154,8 @@ test.each([
   ['10.66.0.2', '10.66.0.1', 0],
   ['10.66.1.6', '10.66.1.5', 65],
   ['::ffff:10.66.0.6', '::ffff:10.66.0.5', 1],
+  ['10.66.0.6', '169.254.0.1', 1],
+  ['::ffff:10.66.1.6', '::ffff:169.254.0.1', 65],
 ])('#findPeerSlot maps peer %s on gateway %s to slot %d', (peer, local, slot) => {
   expect(findPeerSlot(peer, local, parseSubnet('10.66.0.0/16'))).toBe(slot);
 });
@@ -164,6 +166,9 @@ test.each([
   ['10.67.0.2', '10.67.0.1', 'a pair outside the subnet'],
   ['172.17.0.1', '172.17.0.2', 'a pair off the imp network'],
   ['example.com', '10.66.0.1', 'a peer that is not an address'],
+  ['10.67.0.2', '169.254.0.1', 'a peer outside the subnet at the namespace gateway'],
+  ['172.17.0.1', '169.254.0.1', 'a peer off the imp network at the namespace gateway'],
+  ['10.66.0.6', '169.254.0.2', 'the namespace end of the veth'],
 ])('#findPeerSlot maps peer %s on %s to no slot: %s', (peer, local) => {
   expect(findPeerSlot(peer, local, parseSubnet('10.66.0.0/16'))).toBeNull();
 });

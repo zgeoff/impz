@@ -34,6 +34,7 @@ import { setupSystemFiles } from '../vm/storage/setup-system-files';
 import { writeImageFiles } from '../vm/storage/write-image-files';
 import { createImpdApp } from './create-impd-app';
 import { createImpdFirewall } from './create-impd-firewall';
+import type { LeaseView } from './create-impd-firewall';
 import { createImpdHost } from './create-impd-host';
 import { createImpdImps } from './create-impd-imps';
 import { createImpdMoves } from './create-impd-moves';
@@ -167,8 +168,11 @@ async function startImpdParts(
 
   const secretFiles = createSecretFiles(config.dataDir);
 
+  // the guest network exists once the imps do, and the firewall's services read leases from it
+  const leaseView: LeaseView = { network: null };
+
   const firewall = await runStep('firewall', () =>
-    createImpdFirewall(config, deps, secretFiles, plan),
+    createImpdFirewall(config, deps, { secretFiles, plan, leaseView }),
   );
 
   const broker = firewall.broker;
@@ -197,8 +201,15 @@ async function startImpdParts(
   const identity = governed.identity;
 
   plan.imps = imps;
+  leaseView.network = imps.guestNetwork;
 
-  registerLeaseDrains({ network: imps.guestNetwork, egress, broker, proxyHolder });
+  registerLeaseDrains({
+    network: imps.guestNetwork,
+    egress,
+    broker,
+    proxyHolder,
+    isNetnsOn: config.guestNetns !== null,
+  });
 
   const writeWork = createWriteWork();
 
@@ -226,8 +237,10 @@ async function startImpdParts(
 
   const operations = governed.operations;
 
-  // an operation a restart cut resumes first, so the reconcile reads the imps it left
+  // the leases and their namespaces come first, as an operation that a restart cut can resume a
+  // wake, and the wake needs its guest's namespace; the reconcile then reads the imps it left
   await runStep('reconcile', async () => {
+    await imps.restoreNetwork();
     await operations.recover();
     await imps.reconcileImps();
   });

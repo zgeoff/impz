@@ -7,7 +7,7 @@ export interface GuestLink {
   readonly gateway6: string | null;
 }
 
-type NetAttachment =
+export type NetAttachment =
   | {
       readonly kind: 'netns';
       readonly netns: string;

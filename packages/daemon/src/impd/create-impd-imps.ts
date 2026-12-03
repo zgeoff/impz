@@ -3,6 +3,7 @@ import { readOperation } from '@impz/durable';
 import type { OperationRunner } from '@impz/durable';
 import invariant from 'tiny-invariant';
 import type { Config } from '../config';
+import { pickGuestNic } from '../host-net/leases/pick-guest-nic';
 import { deriveSlotAddress } from '../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import { readGuestNetBytes } from '../host-net/net/read-guest-net-bytes';
@@ -20,6 +21,7 @@ import { createKernelOopsWatch } from '../imps/imps/kernel-oops-watch';
 import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
 import { countImpsByState, listImps } from '../platform/db/list-imps';
+import { readSlotLease } from '../platform/db/read-slot-lease';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { runCommand } from '../platform/process/run-command';
@@ -163,6 +165,11 @@ export function createImpdImps(
     dataDir: config.dataDir,
     findPaths: (impId) => deps.storage.resolveImpPaths(impId),
     findAddress: (slot) => deriveSlotAddress(slot, slotPlan),
+    readNic: async (slot) => {
+      const lease = await readSlotLease(deps.db, { slot });
+
+      return pickGuestNic(lease, deriveSlotAddress(slot, slotPlan).tap);
+    },
     readImpRows: async () => {
       const rows = await listImps(deps.db);
 
@@ -179,6 +186,12 @@ export function createImpdImps(
     config,
     db: deps.db,
     taps: deps.taps ?? createTapDevices(),
+    ...(deps.netns !== undefined && { netns: deps.netns }),
+    gatewayPorts: {
+      broker: config.brokerPort,
+      resolver: config.egressDnsPort,
+      hostTcp: config.hostTcpPorts,
+    },
     vms,
     storage: deps.storage,
     identity,

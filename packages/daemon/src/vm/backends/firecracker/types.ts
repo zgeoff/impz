@@ -10,6 +10,12 @@ import type { UffdStats } from './start-uffd-handler';
 // The backend's record of a VM's processes. It never leaves vm/.
 export type ProcessGroup = GroupRecord;
 
+// What the NIC of a guest attaches to: a tap on the host, or the tap of a network namespace.
+export interface GuestNic {
+  readonly tap: string;
+  readonly netns: string | null;
+}
+
 export type StepTimings = Readonly<Record<string, number>>;
 
 export interface LaunchPlan {
@@ -25,6 +31,9 @@ export interface LaunchPlan {
   // a restore of 2 MiB pages through a page handler
   readonly hasPageHandler: boolean;
   readonly purpose: 'boot' | 'wake';
+
+  // the guest's network namespace; none when its tap is on the host
+  readonly netns?: string | null;
 }
 
 // What a boot configures in a launched VM.
@@ -33,6 +42,10 @@ export interface BootConfig {
   readonly kernelPath: string;
   readonly systemDrivePath: string;
   readonly address: SlotAddress;
+
+  // the tap that the guest's NIC attaches to, in the namespace when the lease has one; the
+  // address's own when left out
+  readonly tap?: string;
   readonly impId: string;
   readonly hostname: string;
   readonly vcpus: number;
@@ -49,6 +62,10 @@ export interface LoadPlan {
   // 2M restores through a page handler, None restores a 2 MiB snapshot on the host's pages, and a
   // plan without it restores on the page size the snapshot recorded
   readonly hugePages?: HugePages;
+
+  // the tap that the NIC of the saved guest moves to, which a snapshot of a host tap needs in a
+  // namespace
+  readonly tap?: string;
 }
 
 export type GuestExpectation =

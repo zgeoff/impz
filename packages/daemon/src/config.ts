@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { IdentityIssuerSchema, ImpPatternSchema } from '@impz/api';
 import * as z from 'zod';
 import { buildRangeMatcher } from './host-net/net/build-range-matcher';
+import { checkNetnsSettings } from './host-net/net/check-netns-settings';
 import { formatCidr6 } from './host-net/net/derive-guest-ip6';
 import {
   countSlots,
@@ -10,6 +11,7 @@ import {
   parseSubnet,
 } from './host-net/net/derive-slot-address';
 import { parseIpv6Setting } from './host-net/net/ipv6-plan';
+import { readNetnsInstance } from './host-net/net/read-netns-instance';
 import { parseTailnetRules } from './identity/auth/parse-tailnet-rules';
 import { PublicMcpEnvSchema, parsePublicMcpConfig } from './identity/oauth/public-mcp-config';
 import { loadBackupConfig } from './imp-ops/backup/backup-config';
@@ -140,6 +142,7 @@ const EnvSchema = z.object({
   IMP_SUBNET: z.cidrv4().default('10.66.0.0/16'),
   IMP_SUBNET6: z.string().default('auto'),
   IMP_FIRECRACKER_BIN: z.string().default('firecracker'),
+  IMP_GUEST_NETNS: z.enum(['true', 'false']).default('false'),
   IMP_JAILER: z.enum(['true', 'false']).default('true'),
   IMP_JAILER_BIN: z.string().default('jailer'),
   IMP_KERNEL: z.string().optional(),
@@ -190,6 +193,7 @@ export const NetworkEnvSchema = EnvSchema.pick({
   IMP_BROKER_PORT: true,
   IMP_EGRESS_DNS_PORT: true,
   IMP_HOST_TCP_PORTS: true,
+  IMP_GUEST_NETNS: true,
 }).superRefine(refineHostTcpPorts);
 
 export interface Config extends SurfaceConfig {
@@ -274,6 +278,10 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
 
   if (isTailnetOverlap(subnet)) {
     throw new Error(`IMP_SUBNET ${parsed.IMP_SUBNET} overlaps Tailscale's 100.64.0.0/10`);
+  }
+
+  if (parsed.IMP_GUEST_NETNS === 'true') {
+    checkNetnsSettings(parsed, subnet);
   }
 
   for (const [name, port] of [
@@ -395,6 +403,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
     dns: parsed.IMP_DNS,
     subnet,
     ipv6: parseIpv6Setting(parsed.IMP_SUBNET6),
+    guestNetns: parsed.IMP_GUEST_NETNS === 'true' ? { instance: readNetnsInstance() } : null,
     guestArch: readHostGuestArch(),
     firecrackerBin: parsed.IMP_FIRECRACKER_BIN,
     jailerBin: parsed.IMP_JAILER === 'true' ? parsed.IMP_JAILER_BIN : null,

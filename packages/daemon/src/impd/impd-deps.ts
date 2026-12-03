@@ -1,4 +1,5 @@
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
+import type { NetnsDevices } from '../host-net/net/netns-devices';
 import type { ReachBoundaries } from '../host-net/net/reach-policy';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import type { TapDevices } from '../host-net/net/tap-devices';
@@ -78,6 +79,9 @@ export interface ImpdDeps {
   readonly vms?: VmRunner;
   readonly runCommand?: CommandRunner;
   readonly taps?: TapDevices;
+
+  // the devices of a guest's namespace, when IMP_GUEST_NETNS is true
+  readonly netns?: NetnsDevices;
   readonly broker?: BrokerBoundaries;
   readonly egress?: EgressBoundaries;
   readonly reach?: Partial<ReachBoundaries>;

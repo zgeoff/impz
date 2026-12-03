@@ -45,6 +45,7 @@ import { makeReconcileImps } from './make-reconcile-imps';
 import type { YoungGuestWait } from './make-sleep-imp-vm';
 import { openImpExec } from './open-imp-exec';
 import { requireFeature } from './require-feature';
+import { restoreNetworkEarly } from './resume-slot-leases';
 import { findSessionLogImp } from './session-logs/find-session-log-imp';
 import { withColdBoots } from './with-cold-boots';
 
@@ -112,6 +113,10 @@ export interface ImpRuntime {
   // impd restarts in place on SIGHUP and leaves VMs running, so a wake or boot
   // under way must finish first, or its Firecracker has no record.
   readonly waitForLifecycle: () => Promise<void>;
+
+  // with namespaces on, gives every imp its lease and every lease its devices, before any
+  // operation resumes; with them off, only checks that no lease holds a namespace
+  readonly restoreNetwork: () => Promise<void>;
 
   readonly reconcileImps: () => Promise<void>;
   readonly isImpBusy: (id: string) => boolean;
@@ -489,6 +494,8 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
 
       await context.sessionLogs.sweep(imps.map((imp) => findSessionLogImp(context, imp)));
     },
+
+    restoreNetwork: () => restoreNetworkEarly(context),
 
     reconcileImps: makeReconcileImps(parts),
 

@@ -135,19 +135,41 @@ rule raw PREROUTING -i imp+ -m rpfilter --invert -j DROP
 # INPUT later) can accept it. Both rules carry a comment, so a start with
 # another IMP_BROKER_PORT removes the old ones. The ACCEPT goes first in
 # INPUT: `rule` appends, which would put it under the DROP above.
+# impd's lease drain opens a connection to the broker over loopback, to know it
+# has accepted every connection that queued before (docs/architecture/network/
+# networking.md). An ACCEPT in raw PREROUTING for lo goes first, ahead of the
+# drop. It is tagged on its own, so a start with another IMP_BROKER_PORT
+# removes the old one.
 broker_port=$IMP_BROKER_PORT
 broker_tag=(-m comment --comment imp-broker)
+broker_lo_tag=(-m comment --comment imp-broker-lo)
 # The kept rule per chain: anything else tagged is stale, including the
 # INPUT DROP an older setup-net.sh added.
 for where in "filter INPUT ACCEPT" "raw PREROUTING DROP"; do
   read -r table chain target <<< "$where"
-  stale=$(iptables -t "$table" -S "$chain" | grep -- '--comment imp-broker' |
+  stale=$(iptables -t "$table" -S "$chain" | grep -E -- '--comment imp-broker( |$)' |
     grep -v -- "--dport $broker_port .*-j $target\$" || true)
   while read -r spec; do
     # shellcheck disable=SC2086 # the saved rule is split back into its words
     [ -z "$spec" ] || iptables -t "$table" ${spec/#-A/-D}
   done <<< "$stale"
 done
+# Only with IMP_GUEST_NETNS=true, which impd --network-env exports: the drain
+# runs only then, and a start with it off removes the rule.
+lo_keep_port=NONE
+if [ "${IMP_GUEST_NETNS:-false}" = true ]; then
+  lo_keep_port=$broker_port
+fi
+stale=$(iptables -t raw -S PREROUTING | grep -- '--comment imp-broker-lo' |
+  grep -v -- "--dport $lo_keep_port .*-j ACCEPT\$" || true)
+while read -r spec; do
+  # shellcheck disable=SC2086 # the saved rule is split back into its words
+  [ -z "$spec" ] || iptables -t raw ${spec/#-A/-D}
+done <<< "$stale"
+if [ "$lo_keep_port" != NONE ]; then
+  iptables -t raw -C PREROUTING -i lo -s 127.0.0.1 -d 127.0.0.1 -p tcp --dport "$broker_port" "${broker_lo_tag[@]}" -j ACCEPT 2> /dev/null ||
+    iptables -t raw -I PREROUTING 1 -i lo -s 127.0.0.1 -d 127.0.0.1 -p tcp --dport "$broker_port" "${broker_lo_tag[@]}" -j ACCEPT
+fi
 iptables -C INPUT -i imp+ -p tcp --dport "$broker_port" "${broker_tag[@]}" -j ACCEPT 2> /dev/null ||
   iptables -I INPUT 1 -i imp+ -p tcp --dport "$broker_port" "${broker_tag[@]}" -j ACCEPT
 rule raw PREROUTING ! -i imp+ -p tcp --dport "$broker_port" -m addrtype --dst-type LOCAL \
@@ -229,7 +251,20 @@ for where in "filter INPUT ACCEPT" "raw PREROUTING DROP"; do
     [ -z "$spec" ] || iptables -t "$table" ${spec/#-A/-D}
   done <<< "$stale"
 done
+# impd's lease drain sends the resolver a datagram and opens a connection over loopback, to know
+# it has read every query from before (docs/architecture/network/networking.md). The ACCEPT in raw
+# PREROUTING goes first, ahead of the drop below. Tagged on its own, so a start with another
+# IMP_EGRESS_DNS_PORT removes the old ones.
+dns_lo_tag=(-m comment --comment imp-egress-dns-lo)
+stale=$(iptables -t raw -S PREROUTING | grep -- '--comment imp-egress-dns-lo' |
+  grep -v -- "--dport $dns_port .*-j ACCEPT\$" || true)
+while read -r spec; do
+  # shellcheck disable=SC2086 # the saved rule is split back into its words
+  [ -z "$spec" ] || iptables -t raw ${spec/#-A/-D}
+done <<< "$stale"
 for proto in udp tcp; do
+  iptables -t raw -C PREROUTING -i lo -p "$proto" --dport "$dns_port" "${dns_lo_tag[@]}" -j ACCEPT 2> /dev/null ||
+    iptables -t raw -I PREROUTING 1 -i lo -p "$proto" --dport "$dns_port" "${dns_lo_tag[@]}" -j ACCEPT
   iptables -C INPUT -i imp+ -p "$proto" --dport "$dns_port" "${dns_tag[@]}" -j ACCEPT 2> /dev/null ||
     iptables -I INPUT 1 -i imp+ -p "$proto" --dport "$dns_port" "${dns_tag[@]}" -j ACCEPT
   rule raw PREROUTING ! -i imp+ -p "$proto" --dport "$dns_port" -m addrtype --dst-type LOCAL \

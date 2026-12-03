@@ -64,6 +64,114 @@ iptables -t raw -S PREROUTING | grep imp-broker
 );
 
 test.skipIf(!gates.fullRun)(
+  'it accepts a connection to the broker port over loopback, as the lease drain makes',
+  () => {
+    // Waits on the listener and prints the probe's exit: 0 connected, 124 timed
+    // out (a drop), 1 refused.
+    const run = runInNetns({
+      script: `
+ip link add up0 type dummy
+ip link set up0 up
+ip addr add 192.0.2.2/24 dev up0
+ip route add default via 192.0.2.1
+ip link set lo up
+bash "$SETUP_NET" >/dev/null
+iptables -I INPUT 1 -j ACCEPT
+coproc LISTENER { exec "$BUN" -e 'Bun.listen({ hostname: "0.0.0.0", port: 7081, socket: { data() {} } }); console.log("listening")'; }
+read -r _ <&"\${LISTENER[0]}"
+code=0
+timeout 1 bash -c "exec 3<>/dev/tcp/127.0.0.1/7081" 2>/dev/null || code=$?
+echo "$code"
+kill "$LISTENER_PID"
+`,
+      env: {
+        SETUP_NET: join(import.meta.dir, 'setup-net.sh'),
+        BUN: process.execPath,
+        IMP_SUBNET: '10.66.0.0/16',
+        IMP_BROKER_PORT: '7081',
+        IMP_EGRESS_DNS_PORT: '7053',
+        IMP_GUEST_NETNS: 'true',
+      },
+      mount: false,
+    });
+
+    expect(run).toStrictEqual({ stdout: '0\n', stderr: '', exitCode: 0 });
+  },
+);
+
+test.skipIf(!gates.fullRun)(
+  'it drops a connection to the broker port over loopback with guest namespaces off',
+  () => {
+    // 0 connected, 124 timed out (a drop), 1 refused.
+    const run = runInNetns({
+      script: `
+ip link add up0 type dummy
+ip link set up0 up
+ip addr add 192.0.2.2/24 dev up0
+ip route add default via 192.0.2.1
+ip link set lo up
+bash "$SETUP_NET" >/dev/null
+iptables -I INPUT 1 -j ACCEPT
+coproc LISTENER { exec "$BUN" -e 'Bun.listen({ hostname: "0.0.0.0", port: 7081, socket: { data() {} } }); console.log("listening")'; }
+read -r _ <&"\${LISTENER[0]}"
+code=0
+timeout 1 bash -c "exec 3<>/dev/tcp/127.0.0.1/7081" 2>/dev/null || code=$?
+echo "$code"
+kill "$LISTENER_PID"
+`,
+      env: {
+        SETUP_NET: join(import.meta.dir, 'setup-net.sh'),
+        BUN: process.execPath,
+        IMP_SUBNET: '10.66.0.0/16',
+        IMP_BROKER_PORT: '7081',
+        IMP_EGRESS_DNS_PORT: '7053',
+        IMP_GUEST_NETNS: 'false',
+      },
+      mount: false,
+    });
+
+    expect(run).toStrictEqual({ stdout: '124\n', stderr: '', exitCode: 0 });
+  },
+);
+
+test.skipIf(!gates.fullRun)(
+  'it keeps one loopback rule for the broker port with namespaces on, and none once they are off',
+  () => {
+    const run = runInNetns({
+      script: `
+ip link add up0 type dummy
+ip link set up0 up
+ip addr add 192.0.2.2/24 dev up0
+ip route add default via 192.0.2.1
+IMP_BROKER_PORT=7099 bash "$SETUP_NET" >/dev/null
+bash "$SETUP_NET" >/dev/null
+iptables -t raw -S PREROUTING | grep imp-broker-lo || true
+IMP_GUEST_NETNS=false bash "$SETUP_NET" >/dev/null
+echo "after off: $(iptables -t raw -S PREROUTING | grep -c imp-broker-lo || true)"
+`,
+      env: {
+        SETUP_NET: join(import.meta.dir, 'setup-net.sh'),
+        IMP_SUBNET: '10.66.0.0/16',
+        IMP_BROKER_PORT: '7081',
+        IMP_EGRESS_DNS_PORT: '7053',
+        IMP_GUEST_NETNS: 'true',
+      },
+      mount: false,
+    });
+
+    expect(run).toStrictEqual({
+      stdout: [
+        '-A PREROUTING -s 127.0.0.1/32 -d 127.0.0.1/32 -i lo -p tcp -m tcp --dport 7081 -m comment --comment imp-broker-lo -j ACCEPT',
+        'after off: 0',
+        '',
+      ].join('\n'),
+      stderr: '',
+      exitCode: 0,
+    });
+  },
+);
+
+test.skipIf(!gates.fullRun)(
   'it drops a connection to the broker port from outside the taps',
   () => {
     // lo stands in for eth0 and tailscale0: anything that is not imp+. The
@@ -180,6 +288,8 @@ iptables -t raw -S PREROUTING | grep imp-egress-dns
       stdout: [
         '-A INPUT -i imp+ -p tcp -m tcp --dport 7053 -m comment --comment imp-egress-dns -j ACCEPT',
         '-A INPUT -i imp+ -p udp -m udp --dport 7053 -m comment --comment imp-egress-dns -j ACCEPT',
+        '-A PREROUTING -i lo -p tcp -m tcp --dport 7053 -m comment --comment imp-egress-dns-lo -j ACCEPT',
+        '-A PREROUTING -i lo -p udp -m udp --dport 7053 -m comment --comment imp-egress-dns-lo -j ACCEPT',
         '-A PREROUTING ! -i imp+ -p udp -m udp --dport 7053 -m addrtype --dst-type LOCAL -m comment --comment imp-egress-dns -j DROP',
         '-A PREROUTING ! -i imp+ -p tcp -m tcp --dport 7053 -m addrtype --dst-type LOCAL -m comment --comment imp-egress-dns -j DROP',
         '',

@@ -9,16 +9,23 @@ import type { SlotLease } from '../../platform/db/slot-lease';
 import { writeLeaseState } from '../../platform/db/write-lease-state';
 import { writeSlotLease } from '../../platform/db/write-slot-lease';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import type { StartTimer } from '../../platform/process/start-timer';
 import type { SlotAddress } from '../net/derive-slot-address';
 import type { TapDevices } from '../net/tap-devices';
+import type { AttachmentDriver } from './attachment-driver';
 import { canDeleteLease } from './can-delete-lease';
 import type { DrainOutcome } from './can-delete-lease';
+import { createHostTapDriver } from './create-host-tap-driver';
 import { pickSetupAction } from './pick-setup-action';
 import type { GuestNetwork, LeaseDrain } from './types';
 import { writeMissingLeases } from './write-missing-leases';
 
 const DRAIN_TIMEOUT_MS = 10_000;
+
+type ImpOwnerReader = (
+  impId: string,
+) => Promise<{ readonly uid: number; readonly gid: number } | null>;
 
 export interface HostTapGuestNetworkDeps {
   readonly db: ImpDatabase;
@@ -28,6 +35,9 @@ export interface HostTapGuestNetworkDeps {
   readonly startTimer: StartTimer;
   readonly mintLeaseId: () => string;
   readonly drainTimeoutMs?: number;
+
+  // what a lease's devices are; host taps when left out
+  readonly makeDriver?: (readOwner: ImpOwnerReader) => AttachmentDriver;
 }
 
 export interface HostTapGuestNetwork extends GuestNetwork {
@@ -60,6 +70,11 @@ export function createHostTapGuestNetwork(
   const releases = new Map<string, Promise<void>>();
   const runningDrains = new Map<string, Promise<DrainOutcome>>();
 
+  // One setup or release of a slot at a time: two setups of one imp would each remove the other's
+  // devices before building, and a release that came during a setup would find its lease cached
+  // as open again.
+  const slotLocks = buildKeyedMutex();
+
   // the open leases, loaded at impd's start and kept by each call that changes one
   const openLeases = new Map<string, SlotLease>();
 
@@ -75,11 +90,9 @@ export function createHostTapGuestNetwork(
     return { uid: imp.jailUid, gid: imp.jailUid };
   };
 
-  const setupTap = async (lease: SlotLease): Promise<void> => {
-    const owner = await readOwner(lease.impId);
-
-    await deps.taps.setupTap(deps.findAddress(lease.slot), owner);
-  };
+  const driver = (
+    deps.makeDriver ?? ((owner) => createHostTapDriver({ ...deps, readOwner: owner }))
+  )(readOwner);
 
   const runDrain = async (drain: LeaseDrain, lease: SlotLease): Promise<DrainOutcome> => {
     const timedOut = Promise.withResolvers<DrainOutcome>();
@@ -105,11 +118,7 @@ export function createHostTapGuestNetwork(
       return;
     }
 
-    if (lease.attachment.kind !== 'host-tap') {
-      throw new Error(`the host-tap network cannot release a ${lease.attachment.kind} lease`);
-    }
-
-    await deps.taps.removeTap(lease.attachment.tap);
+    await driver.remove(lease);
 
     const outcomes = await Promise.all(drains.map((drain) => runDrain(drain, lease)));
 
@@ -147,47 +156,52 @@ export function createHostTapGuestNetwork(
       return leases.filter((lease) => lease.state === 'retiring');
     },
 
-    setupSlot: async (claim) => {
-      const address = deps.findAddress(claim.slot);
+    setupSlot: (claim) =>
+      slotLocks.runExclusive(String(claim.slot), async () => {
+        const address = deps.findAddress(claim.slot);
 
-      const written = await deps.db.transaction().execute(async (trx) => {
-        const bySlot = await readSlotLease(trx, { slot: claim.slot });
-        const byImp = await readSlotLease(trx, { impId: claim.impId });
+        const written = await deps.db.transaction().execute(async (trx) => {
+          const bySlot = await readSlotLease(trx, { slot: claim.slot });
+          const byImp = await readSlotLease(trx, { impId: claim.impId });
 
-        const action = pickSetupAction({ claim, bySlot, byImp });
+          const action = pickSetupAction({ claim, bySlot, byImp });
 
-        if (action.kind === 'refuse') {
-          throw new Error(action.reason);
+          if (action.kind === 'refuse') {
+            throw new Error(action.reason);
+          }
+
+          if (action.kind === 'reuse') {
+            return { lease: action.lease, isNew: false };
+          }
+
+          const lease: SlotLease = {
+            slot: claim.slot,
+            impId: claim.impId,
+            leaseId: deps.mintLeaseId(),
+            state: claim.state,
+            outsideIp: address.guestIp,
+            outsideIp6: address.guestIp6,
+            link: claim.link,
+            attachment: driver.buildAttachment(claim.slot),
+          };
+
+          await writeSlotLease(trx, lease);
+
+          return { lease, isNew: true };
+        });
+
+        if (written.lease.state === 'open') {
+          openLeases.set(written.lease.leaseId, written.lease);
         }
 
-        if (action.kind === 'reuse') {
-          return { lease: action.lease, isNew: false };
+        const ready = await driver.setup(written.lease);
+
+        if (ready.state === 'open') {
+          openLeases.set(ready.leaseId, ready);
         }
 
-        const lease: SlotLease = {
-          slot: claim.slot,
-          impId: claim.impId,
-          leaseId: deps.mintLeaseId(),
-          state: claim.state,
-          outsideIp: address.guestIp,
-          outsideIp6: address.guestIp6,
-          link: claim.link,
-          attachment: { kind: 'host-tap', tap: address.tap },
-        };
-
-        await writeSlotLease(trx, lease);
-
-        return { lease, isNew: true };
-      });
-
-      if (written.lease.state === 'open') {
-        openLeases.set(written.lease.leaseId, written.lease);
-      }
-
-      await setupTap(written.lease);
-
-      return written.lease;
-    },
+        return ready;
+      }),
 
     ensureSlots: async () => {
       const leases = await listSlotLeases(deps.db);
@@ -203,9 +217,7 @@ export function createHostTapGuestNetwork(
       for (const lease of leases) {
         const imp = await readImpById(deps.db, lease.impId);
 
-        if (lease.state === 'open' && imp?.state === 'running') {
-          await setupTap(lease);
-        }
+        await driver.restore(lease, imp?.state === 'running');
       }
     },
 
@@ -213,7 +225,14 @@ export function createHostTapGuestNetwork(
       // from here on, findLease does not return it
       openLeases.delete(lease.leaseId);
 
-      return runOnce(releases, lease.leaseId, () => runRelease(lease));
+      return runOnce(releases, lease.leaseId, () =>
+        slotLocks.runExclusive(String(lease.slot), () => {
+          // a setup that ran first has cached it again
+          openLeases.delete(lease.leaseId);
+
+          return runRelease(lease);
+        }),
+      );
     },
 
     openLease: async (lease) => {
@@ -227,6 +246,8 @@ export function createHostTapGuestNetwork(
       const opened = await readSlotLease(deps.db, { leaseId: lease.leaseId });
 
       if (opened?.state === 'open') {
+        await driver.open(opened);
+
         openLeases.set(opened.leaseId, opened);
       }
     },

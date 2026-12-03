@@ -8,6 +8,9 @@ export interface CommandOptions {
   readonly env?: Readonly<Record<string, string>>;
 
   readonly signal?: AbortSignal;
+
+  // written to the command's stdin; none leaves it closed
+  readonly stdin?: string;
 }
 
 export async function runCommand(
@@ -15,7 +18,7 @@ export async function runCommand(
   options: CommandOptions = {},
 ): Promise<CommandResult> {
   const child = Bun.spawn([...argv], {
-    stdin: 'ignore',
+    stdin: options.stdin === undefined ? 'ignore' : new TextEncoder().encode(options.stdin),
     stdout: 'pipe',
     stderr: 'pipe',
 

@@ -107,6 +107,7 @@ test('#loadTemplateVm owns the disk of a jailed restore once the clone is done, 
       readOnlyFiles: [plan.vmstate, plan.memFile, plan.systemDrivePath],
       scratchFiles: [plan.placeholderPath],
       isDiskLate: true,
+      netns: null,
     },
   ]);
 });
@@ -390,6 +391,7 @@ test('#buildTemplateVm binds the kernel and the system drive into a jailed build
       paths: plan.paths,
       readOnlyFiles: [plan.kernelPath, plan.systemDrivePath],
       scratchFiles: [plan.placeholderPath],
+      netns: null,
     },
   ]);
 });
@@ -637,5 +639,35 @@ test('#loadTemplateVm restores a host-page template from its memory file', () =>
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
     `PUT /snapshot/load {"snapshot_path":"${plan.vmstate}","mem_backend":{"backend_type":"File","backend_path":"${plan.memFile}"},"resume_vm":false,"network_overrides":[{"iface_id":"eth0","host_dev_name":"imp-t1"}],"vsock_override":{"uds_path":"${paths.vsockSocket}"}}`,
     'PATCH /vm {"state":"Resumed"}',
+  ]);
+});
+
+test('#loadTemplateVm names the tap of the namespace in the NIC override and has the jailer join the namespace', async () => {
+  const ctx = setupTest();
+  const paths = buildTestVmPaths(ctx.directoryPath, 'i1');
+
+  mkdirSync(paths.runDir, { recursive: true });
+
+  const stub = buildStubJails({
+    argv: buildStubFirecrackerArgv({
+      apiSocket: paths.apiSocket,
+      logPath: ctx.logPath,
+      isLoggingBodies: true,
+      failures: ['PATCH /vm'],
+    }),
+  });
+
+  const plan = buildMockTemplateRestorePlan({
+    paths,
+    tap: 'tap0',
+    netns: 'imp-dev-7',
+    jail: { uid: 900_001, gid: 900_001 },
+  });
+
+  await loadTemplateVm(plan, stub.jails).catch(() => {});
+
+  expect([readFileSync(ctx.logPath, 'utf8').trim().split('\n')[0], stub.plans[0]]).toStrictEqual([
+    `PUT /snapshot/load {"snapshot_path":"${plan.vmstate}","mem_backend":{"backend_type":"File","backend_path":"${plan.memFile}"},"resume_vm":false,"network_overrides":[{"iface_id":"eth0","host_dev_name":"tap0"}],"vsock_override":{"uds_path":"${paths.vsockSocket}"}}`,
+    expect.objectContaining({ netns: 'imp-dev-7' }),
   ]);
 });

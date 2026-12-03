@@ -220,6 +220,22 @@ test('#buildSpawnArgv puts the merge wrapper before the jailer, so the chroot ne
 });
 
 // /usr/bin/env stands in for ksm-exec, because it too execs the rest of its argv
+test('#buildSpawnArgv has ksm-exec join the namespace of an unjailed VM', () => {
+  expect(
+    buildSpawnArgv(['firecracker'], null, 'ksm-exec', '/var/run/netns/imp-dev-7'),
+  ).toStrictEqual(['setsid', 'ksm-exec', '--netns', '/var/run/netns/imp-dev-7', 'firecracker']);
+});
+
+test('#buildSpawnArgv has nsenter join the namespace of an unjailed VM that has no merge wrapper', () => {
+  expect(buildSpawnArgv(['firecracker'], null, null, '/var/run/netns/imp-dev-7')).toStrictEqual([
+    'setsid',
+    'nsenter',
+    '--net=/var/run/netns/imp-dev-7',
+    '--',
+    'firecracker',
+  ]);
+});
+
 test('#buildSpawnArgv records the pid in the cgroup and execs the wrapper and the command', () => {
   const ctx = setupTest();
   const procs = join(ctx.directoryPath, 'cgroup.procs');

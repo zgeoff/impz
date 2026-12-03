@@ -73,6 +73,7 @@ interface SetupOptions {
   readonly cgroups?: CpuCgroups;
   readonly operations?: VmOperations;
   readonly wake?: Partial<WakeDependencies>;
+  readonly readNic?: VmRuntimeDeps['readNic'];
 }
 
 function setupTest(options: Readonly<SetupOptions> = {}) {
@@ -202,6 +203,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
         stateWaitMs: 300,
         operations: options.operations ?? testOperations,
         wake: buildStubWakeDependencies(options.wake),
+        ...(options.readNic !== undefined && { readNic: options.readNic }),
       }),
     );
 
@@ -2821,4 +2823,47 @@ test('#wakeVm commits the imp as running in the step that sees its guest answer,
   const spentAt = await operations.readSpentMemoryAt('vm');
 
   expect({ state: imp?.state, spentAt }).toStrictEqual({ state: 'running', spentAt: 1000 });
+});
+
+test('#restore of a template attaches the guest to the tap and namespace that its lease names', async () => {
+  const loaded: unknown[] = [];
+
+  const ctx = setupTest({
+    readNic: () => Promise.resolve({ tap: 'tap0', netns: 'imp-dev-3' }),
+    runner: () => ({
+      loadTemplateVm: (plan) => {
+        loaded.push({ tap: plan.tap, netns: plan.netns });
+
+        return Promise.reject(new Error('stop after the call'));
+      },
+    }),
+  });
+
+  invariant(ctx.runtime.templates, 'the runtime has templates');
+
+  await ctx.runtime.templates
+    .restore({
+      ...ctx.placement,
+      vmstate: 'vmstate',
+      memFile: 'mem',
+      hugePages: 'None',
+      systemDrivePath: 'system.squashfs',
+      placeholderPath: 'placeholder',
+      diskReady: Promise.resolve(0),
+      claim: {
+        id: 'vm',
+        hostname: 'vm',
+        ip: '10.66.0.14',
+        gw: '10.66.0.13',
+        ip6: null,
+        gw6: null,
+        dns: [],
+        mac: '06:00:0a:42:00:0e',
+        seed: new Uint8Array(),
+        isIdentityReset: false,
+      },
+    })
+    .catch(() => {});
+
+  expect(loaded).toStrictEqual([{ tap: 'tap0', netns: 'imp-dev-3' }]);
 });

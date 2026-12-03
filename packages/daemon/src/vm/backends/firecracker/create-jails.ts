@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
+import { buildNetnsPath } from '../../../host-net/net/constants';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { IMPD_USER } from '../../../platform/process/impd-user';
 import { parseMounts, readMounts as readHostMounts } from '../../../platform/process/read-mounts';
@@ -36,6 +37,9 @@ interface JailPlan {
   readonly readOnlyFiles: readonly string[];
   readonly scratchFiles?: readonly string[];
   readonly isDiskLate?: boolean;
+
+  // the name of the namespace that the jailer joins
+  readonly netns?: string | null;
 }
 
 export type RunPaths = Pick<
@@ -50,6 +54,7 @@ interface BuildJailPlan {
   readonly paths: RunPaths;
   readonly readOnlyFiles: readonly string[];
   readonly scratchFiles: readonly string[];
+  readonly netns?: string | null;
 }
 
 export interface Jails {
@@ -74,6 +79,7 @@ interface ChrootPlan {
   readonly dirs: readonly string[];
   readonly readOnlyFiles: readonly string[];
   readonly scratchFiles: readonly string[];
+  readonly netns: string | null;
   readonly apiSocket: string;
   readonly setupFiles: () => void;
 }
@@ -251,6 +257,7 @@ export function createJails(deps: Readonly<JailDeps>): Jails {
       impId: chroot.id,
       user: chroot.user,
       apiSocket: chroot.apiSocket,
+      netnsPath: chroot.netns === null ? null : buildNetnsPath(chroot.netns),
     });
   };
 
@@ -262,6 +269,7 @@ export function createJails(deps: Readonly<JailDeps>): Jails {
         dirs: listBoundDirs(plan.paths),
         readOnlyFiles: plan.readOnlyFiles,
         scratchFiles: plan.scratchFiles ?? [],
+        netns: plan.netns ?? null,
         apiSocket: plan.paths.apiSocket,
         setupFiles: () => {
           setupOwnership(plan.paths, plan.user, plan.isDiskLate ?? false);
@@ -274,6 +282,7 @@ export function createJails(deps: Readonly<JailDeps>): Jails {
         dirs: [plan.workDir],
         readOnlyFiles: plan.readOnlyFiles,
         scratchFiles: plan.scratchFiles,
+        netns: plan.netns ?? null,
         apiSocket: plan.paths.apiSocket,
         setupFiles: () => {
           setupImpdRunDir(plan.paths);
@@ -380,6 +389,7 @@ interface JailerCommand {
   readonly impId: string;
   readonly user: JailUser;
   readonly apiSocket: string;
+  readonly netnsPath?: string | null;
 }
 
 /* @internal */
@@ -397,6 +407,9 @@ export function buildJailerCommand(command: Readonly<JailerCommand>): readonly s
     String(command.user.gid),
     '--chroot-base-dir',
     command.chrootBase,
+    ...(command.netnsPath === undefined || command.netnsPath === null
+      ? []
+      : ['--netns', command.netnsPath]),
     '--',
     '--api-sock',
     command.apiSocket,

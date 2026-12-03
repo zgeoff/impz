@@ -30,6 +30,7 @@ interface VmLaunchPlan {
   readonly readOnlyFiles: readonly string[];
   readonly hasPageHandler: boolean;
   readonly purpose: 'boot' | 'wake';
+  readonly netns?: string | null;
 }
 
 interface StopOptions {

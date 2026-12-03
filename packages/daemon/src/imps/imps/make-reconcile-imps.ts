@@ -61,7 +61,10 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
       );
     }
 
-    await resumeSlotLeases(context);
+    // with namespaces on, impd resumed the leases before any operation
+    if (context.config.guestNetns === null) {
+      await resumeSlotLeases(context);
+    }
 
     const imps = await listImps(context.db);
 
@@ -215,8 +218,11 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
     // every row an older impd wrote now holds a VM ID or no VM, so a later start needs no pid
     await removeLegacyVmPids(context.db);
 
-    // a container restart took the taps of the imps that run
-    await context.guestNetwork.ensureSlots();
+    // a container restart took the taps of the imps that run; a namespace's devices came back
+    // before the operations resumed
+    if (context.config.guestNetns === null) {
+      await context.guestNetwork.ensureSlots();
+    }
   };
 }
 
