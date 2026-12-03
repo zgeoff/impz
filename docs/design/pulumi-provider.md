@@ -1,6 +1,6 @@
 # Pulumi provider
 
-- **Status:** draft
+- **Status:** agreed
 - **Decision records:** [0003](../decisions/0003-pulumi-provider-in-typescript.md)
 
 An operator sets up impd's host-wide state by hand, with `impz token`, `impz secret`, `impz grant`,
