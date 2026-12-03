@@ -66,11 +66,7 @@ test.skipIf(isPulumiMissing)(
 
     expect(up.exitCode).toBe(0);
     expect(edited.exitCode).toBe(0);
-
-    expect(images.map((image) => image.name)).toStrictEqual(
-      expect.arrayContaining(['base', 'web']),
-    );
-
+    expect(images).toIncludeAllPartialMembers([{ name: 'base' }, { name: 'web' }]);
     expect(buildsAfterTwoUps).toBe(1);
     expect(ctx.builder.builtContexts.length).toBe(2);
   },
@@ -144,7 +140,7 @@ test.skipIf(isPulumiMissing)(
     const tar = createFilesTar(ctx.workDir, { Dockerfile: 'FROM scratch\n' });
     const client = createImpClient({ url: ctx.harness.url, token: TEST_TOKEN });
 
-    await client.createImage('web', tar);
+    await client.createImage('web', new Uint8Array(tar));
 
     await ctx.writeBody(`
 new impz.Image('web', { name: 'web', source: { build: { context: ${JSON.stringify(ctx.context)} } } }, { ...opts, import: 'web' });
