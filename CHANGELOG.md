@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.8.0](https://github.com/zgeoff/impz/compare/v8.7.0...v8.8.0) (2026-12-03)
+
+
+### Features
+
+* **daemon:** hold each imp's slot in a lease that drains on release ([#1253](https://github.com/zgeoff/impz/issues/1253)) ([a38a5d8](https://github.com/zgeoff/impz/commit/a38a5d87d6ed34ffdad355904770f34291ec2074))
+
 ## [8.7.0](https://github.com/zgeoff/impz/compare/v8.6.0...v8.7.0) (2026-12-02)
 
 ### Features
