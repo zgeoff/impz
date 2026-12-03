@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.14.0](https://github.com/zgeoff/impz/compare/v8.13.0...v8.14.0) (2026-12-03)
+
+
+### Features
+
+* **release:** publish the pulumi plugin and @impz/pulumi ([#1274](https://github.com/zgeoff/impz/issues/1274)) ([d95914c](https://github.com/zgeoff/impz/commit/d95914cde7752ba6739f63b1da3b0a6394f3d041))
+
 ## [8.13.0](https://github.com/zgeoff/impz/compare/v8.12.0...v8.13.0) (2026-12-03)
 
 ### Features
