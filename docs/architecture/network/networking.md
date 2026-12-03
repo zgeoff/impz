@@ -5,7 +5,8 @@ container, and an IPv6 address when the host has IPv6. No two imps share a layer
 cannot see each other unless a private network puts both on it ([egress](./egress.md#networks)).
 Everything here lives in the imp-host container's own network namespace, so none of it touches the
 host's network. [Egress](./egress.md) covers what an imp may reach, [ingress](./ingress.md) how a
-request reaches an imp, and [the broker](./broker.md) the one port a guest reaches on the host.
+request reaches an imp, and [the broker](./broker.md) the port through which a guest reaches impd on
+the host.
 
 ## Addressing
 
@@ -73,11 +74,12 @@ redirected whatever server the guest asks ([egress](./egress.md#the-resolver)).
 
 With `IMP_GUEST_NETNS=true`, impd builds a network namespace for each guest when it creates the
 slot's lease, and removes it when it releases the lease. A sleep and a wake leave it. A wake sets
-the slot up only for a lease that moves from a host tap, and a cold boot only for a lease that holds
-another link than the boot's ([the inside link](#the-inside-link)). A container restart removes
-every namespace, so impd rebuilds each lease's namespace when it starts, before it resumes any wake.
-A namespace counts as built when the host's route to its outside address stands, which is the last
-step of a build, so a build that a crash cut is built again.
+the slot up for a lease that moves from a host tap and for an imp whose lease is gone. A cold boot
+sets it up for an imp with no lease and for a lease that holds another link than the boot's
+([the inside link](#the-inside-link)). A container restart removes every namespace, so impd rebuilds
+each lease's namespace when it starts, before it resumes any wake. A namespace counts as built when
+the host's route to its outside address stands, which is the last step of a build, so a build that a
+crash cut is built again.
 
 The namespace holds the guest's `tap0`, one nftables table, and one end of a veth. The host's end is
 named `imp<slot>`, as the host tap was, so the host's firewall rules and egress sets still match.
