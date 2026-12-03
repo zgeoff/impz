@@ -4,17 +4,6 @@ import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ImpHost, ImpVms } from './imp-context';
 
-// Fails when a lease holds a namespace that this impd, with namespaces off, cannot run.
-export async function requireNetnsLeasesRunnable(context: ImpHost & ImpVms): Promise<void> {
-  const held = await listSlotLeases(context.db);
-
-  const refusal = pickNetnsRefusal(context.config.guestNetns !== null, held);
-
-  if (refusal !== null) {
-    throw new Error(refusal);
-  }
-}
-
 // Gives every imp its lease, and resumes each release that a restart cut.
 export async function resumeSlotLeases(context: ImpVms): Promise<void> {
   const logger = getImpdLogger('imps');
@@ -49,4 +38,15 @@ export async function restoreNetworkEarly(context: ImpHost & ImpVms): Promise<vo
   await resumeSlotLeases(context);
 
   await context.guestNetwork.ensureSlots();
+}
+
+// Fails when a lease holds a namespace that this impd, with namespaces off, cannot run.
+async function requireNetnsLeasesRunnable(context: ImpHost & ImpVms): Promise<void> {
+  const held = await listSlotLeases(context.db);
+
+  const refusal = pickNetnsRefusal(context.config.guestNetns !== null, held);
+
+  if (refusal !== null) {
+    throw new Error(refusal);
+  }
 }
