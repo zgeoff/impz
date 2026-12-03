@@ -9,7 +9,11 @@ import {
   BackupStatusSchema,
 } from '../schemas/backup-status-schema';
 import { CheckpointRefSchema } from '../schemas/checkpoint-ref-schema';
-import { CheckpointSchema } from '../schemas/checkpoint-schema';
+import {
+  CheckpointDetailSchema,
+  CheckpointSchema,
+  KeptCheckpointSchema,
+} from '../schemas/checkpoint-schema';
 import { EmptySchema } from '../schemas/empty-schema';
 import { FileContentSchema, FilePathSchema } from '../schemas/file-path-schema';
 import {
@@ -194,6 +198,32 @@ export const callerContract = {
     delete: base
       .meta(ACCESS.manageImp)
       .input(z.object({ name: NameSchema, checkpoint: CheckpointRefSchema }))
+      .output(EmptySchema),
+
+    // A pin keeps a checkpoint after its imp is destroyed. A caller scoped to some imps drops only
+    // its own pin, and only while the imp lives.
+    pin: base
+      .meta(ACCESS.manageImp)
+      .input(z.object({ name: NameSchema, checkpoint: CheckpointRefSchema }))
+      .output(EmptySchema),
+
+    unpin: base
+      .meta(ACCESS.manageImp)
+      .input(z.object({ name: NameSchema, checkpoint: CheckpointRefSchema }))
+      .output(EmptySchema),
+
+    // `list` keeps the public checkpoint shape; this adds what a pin and a seal show
+    listDetails: base
+      .meta(ACCESS.readImp)
+      .input(NameInputSchema)
+      .output(z.array(CheckpointDetailSchema)),
+
+    // the checkpoints that pins keep after their imps were destroyed
+    listKept: base.meta(ACCESS.readHost).output(z.array(KeptCheckpointSchema)),
+
+    unpinKept: base
+      .meta(ACCESS.manageHost)
+      .input(z.object({ checkpoint: CheckpointRefSchema }))
       .output(EmptySchema),
   },
 

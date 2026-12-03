@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildImpPaths, buildImpsDir, toDigestHex } from '../build-imp-paths';
+import { buildArtifactsDir, buildImpPaths, buildImpsDir, toDigestHex } from '../build-imp-paths';
+import { collectArtifactLeftovers } from '../collect-artifact-leftovers';
 import { probeHoldingFiles, readDirectoryOrphan } from '../probe-holding-files';
 import type { DroppedStorage, LiveStorage, OrphanStorage, SweepResult } from '../storage-backend';
 import {
@@ -16,7 +17,11 @@ interface ZfsSweepContext {
   readonly zfs: ZfsCommands;
   readonly dataDir: string;
   readonly root: string;
-  readonly datasets: { readonly disks: string; readonly images: string };
+  readonly datasets: {
+    readonly disks: string;
+    readonly images: string;
+    readonly artifacts: string;
+  };
   readonly heldSnapshots: ReadonlySet<string>;
   readonly listAll: () => Promise<ZfsEntry[]>;
   readonly readMounts: () => string;
@@ -24,6 +29,7 @@ interface ZfsSweepContext {
   readonly removeDataset: (name: string) => Promise<void>;
   readonly buildDiskDir: (impId: string) => string;
   readonly buildImageDir: (digest: string) => string;
+  readonly removeMountDir: (directory: string) => void;
 }
 
 const FORK_SNAPSHOT = /@fork-[^@]+$/u;
@@ -40,6 +46,7 @@ interface LeftoverPlan {
   readonly snapshots: readonly ZfsEntry[];
   readonly disks: readonly ZfsEntry[];
   readonly images: readonly ZfsEntry[];
+  readonly artifacts: readonly ZfsEntry[];
   readonly impDirs: readonly string[];
   readonly memDirs: readonly string[];
   readonly orphans: readonly ZfsEntry[];
@@ -63,7 +70,21 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
       (image) => !liveDigests.has(getChildId(image.name, ctx.datasets.images)),
     );
 
-    const orphans = [...unknownDisks, ...unknownImages];
+    const artifactEntries = listChildren(entries, ctx.datasets.artifacts);
+
+    const leftovers = collectArtifactLeftovers(
+      artifactEntries.map((artifact) => getChildId(artifact.name, ctx.datasets.artifacts)),
+      live,
+    );
+
+    const toArtifactEntries = (keys: readonly string[]) =>
+      artifactEntries.filter((artifact) =>
+        keys.includes(getChildId(artifact.name, ctx.datasets.artifacts)),
+      );
+
+    const stagedArtifacts = toArtifactEntries(leftovers.staging);
+    const unknownArtifacts = toArtifactEntries(leftovers.unknown);
+    const orphans = [...unknownDisks, ...unknownImages, ...unknownArtifacts];
 
     const orphanNames = new Set(orphans.map((orphan) => orphan.name));
 
@@ -117,6 +138,7 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
       snapshots,
       disks: isOrphans ? unknownDisks : [],
       images: isOrphans ? unknownImages : [],
+      artifacts: isOrphans ? [...stagedArtifacts, ...unknownArtifacts] : stagedArtifacts,
       impDirs: droppedDirs.filter((entry) => entry.kind === 'imp').map((entry) => entry.id),
       memDirs: droppedDirs.filter((entry) => entry.kind === 'memory').map((entry) => entry.id),
       orphans: isOrphans ? [] : orphans,
@@ -134,6 +156,10 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
     ...plan.images.map((image) => ({
       kind: 'image' as const,
       id: getChildId(image.name, ctx.datasets.images),
+    })),
+    ...plan.artifacts.map((artifact) => ({
+      kind: 'artifact' as const,
+      id: getChildId(artifact.name, ctx.datasets.artifacts),
     })),
     ...[
       ...new Set([
@@ -162,8 +188,20 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
 
     const datasetOrphans = plan.orphans.map((orphan): OrphanStorage => {
       const isDisk = orphan.name.startsWith(`${ctx.datasets.disks}/`);
+      const isArtifact = orphan.name.startsWith(`${ctx.datasets.artifacts}/`);
       const parent = isDisk ? ctx.datasets.disks : ctx.datasets.images;
       const found = space.get(orphan.name);
+
+      if (isArtifact) {
+        return {
+          kind: 'artifact',
+          id: getChildId(orphan.name, ctx.datasets.artifacts),
+          location: orphan.name,
+          bytes: found?.used ?? 0,
+          createdAt: found?.createdAt ?? null,
+          snapshots: [],
+        };
+      }
 
       return {
         kind: isDisk ? 'imp' : 'image',
@@ -223,6 +261,23 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
       }
 
       await ctx.removeDataset(image.name);
+    }
+
+    for (const artifact of plan.artifacts) {
+      const key = getChildId(artifact.name, ctx.datasets.artifacts);
+
+      // the dataset's own name, so a name that reads as a legacy key is removed as it was listed
+      const directory = join(buildArtifactsDir(ctx.dataDir), key);
+
+      await ctx.removeMount(directory);
+
+      ctx.removeMountDir(directory);
+
+      if (names.has(`${artifact.name}@base`)) {
+        await ctx.zfs.destroyDeferred(`${artifact.name}@base`);
+      }
+
+      await ctx.removeDataset(artifact.name);
     }
 
     const mounted = [...parseZfsMounts(ctx.readMounts()).keys()];

@@ -198,3 +198,30 @@ test('it fails for an imp the token cannot see', async () => {
     code: 1,
   });
 });
+
+test('it lists a pinned and an unpinned checkpoint and what destroying the imp keeps', async () => {
+  const ctx = await setupTest();
+
+  await ctx.box.client.imps.create({ name: 'web' });
+
+  const kept = await ctx.box.client.checkpoints.create({ name: 'web', label: 'good' });
+  const dropped = await ctx.box.client.checkpoints.create({ name: 'web', label: 'scratch' });
+
+  await ctx.box.client.checkpoints.pin({ name: 'web', checkpoint: kept.id });
+
+  const shown = await runCLIInProcess({
+    args: ['explain', 'web'],
+    env: ctx.env,
+  });
+
+  expect(shown).toStrictEqual({
+    stdout: expect.stringMatching(
+      new RegExp(
+        `^name {8}web\\nstate {7}running\\nlast boot {3}cold boot\\ncheckpoints ${dropped.id} \\(scratch\\), not pinned, [^\\n]+\\n {12}${kept.id} \\(good\\), pinned, [^\\n]+\\ndestroying {2}deletes the disk, ${dropped.id}; keeps ${kept.id}\\n$`,
+        'u',
+      ),
+    ),
+    stderr: '',
+    code: 0,
+  });
+});

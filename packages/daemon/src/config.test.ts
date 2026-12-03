@@ -34,6 +34,8 @@ test('it fills every setting from its default when the env is empty', () => {
     defaultMemoryMib: 2048,
     defaultDiskBytes: 32 * 1024 ** 3,
     diskReserveBytes: null,
+    checkpointMaxCount: 64,
+    checkpointMaxBytes: 1024 ** 4,
     buildContextMaxBytes: 1024 ** 3,
     build: {
       memoryMib: 2048,
@@ -1025,4 +1027,28 @@ test.each([
   ['an upper-case path', 'registry.example/Impz'],
 ])('it refuses an artifact registry with %s', (_name, value) => {
   expect(() => loadConfig({ IMP_ARTIFACT_REGISTRY: value })).toThrow('IMP_ARTIFACT_REGISTRY');
+});
+
+test.each([
+  { name: 'both budgets', env: {}, expected: { count: 64, bytes: 1_099_511_627_776 } },
+  {
+    name: 'each budget set',
+    env: { IMP_CHECKPOINT_MAX_COUNT: '8', IMP_CHECKPOINT_MAX_BYTES: '4096' },
+    expected: { count: 8, bytes: 4096 },
+  },
+  {
+    name: 'each budget turned off with 0',
+    env: { IMP_CHECKPOINT_MAX_COUNT: '0', IMP_CHECKPOINT_MAX_BYTES: '0' },
+    expected: { count: 0, bytes: 0 },
+  },
+])('it reads the checkpoint budgets: $name', (row) => {
+  const config = loadConfig(row.env);
+
+  expect({ count: config.checkpointMaxCount, bytes: config.checkpointMaxBytes }).toStrictEqual(
+    row.expected,
+  );
+});
+
+test('it refuses a negative checkpoint budget', () => {
+  expect(() => loadConfig({ IMP_CHECKPOINT_MAX_COUNT: '-1' })).toThrow(/IMP_CHECKPOINT_MAX_COUNT/v);
 });

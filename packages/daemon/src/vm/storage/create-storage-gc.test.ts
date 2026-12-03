@@ -254,11 +254,13 @@ test('it keeps what a lost database leaves on ZFS through the hourly pass and im
 
   const lines = logs.filter((line) => line.startsWith('INFO impd.gc '));
 
-  expect(lines).toHaveLength(2);
+  expect(lines).toHaveLength(4);
 
   expect(lines[0]).toMatch(
     /^INFO impd\.gc kept orphan imp a \(tank\/imp\/disks\/a\): .+snapshots: fork-.+$/u,
   );
+
+  expect(lines.filter((line) => line.includes('kept orphan artifact '))).toHaveLength(2);
 });
 
 test('it waits for a checkpoint whose clone exists before its row', async () => {
@@ -310,7 +312,8 @@ test('it waits for a checkpoint whose clone exists before its row', async () => 
   const swept = await gc;
   const listed = await ctx.client.checkpoints.list({ name: 'dev' });
 
-  expect(inFlight).toBe(1);
+  // the imp's lock and the capture of the checkpoint's files each join the gate
+  expect(inFlight).toBe(2);
   expect(swept.dropped).toStrictEqual([]);
   expect(listed.map((one) => one.id)).toStrictEqual([made.id]);
 });

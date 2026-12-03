@@ -8,17 +8,34 @@ import { formatCheckpoints, formatOutput } from '../output/format-output';
 
 export const checkpointCommand = defineCommand({
   name: 'checkpoint',
-  description: "Checkpoint an imp's disk (impz checkpoint rm <name> <checkpoint> deletes one)",
+  description:
+    "Checkpoint an imp's disk (impz checkpoint rm|pin|unpin <name> <checkpoint> deletes, pins or unpins one)",
   args: {
     name: nameArg,
     label: { type: 'positional', description: 'label for the checkpoint', required: false },
     json: jsonArg,
   },
   run: (ctx) =>
-    runAction(ctx.extensions.impz, (client) =>
-      dispatchVerb(
+    runAction(ctx.extensions.impz, (client) => {
+      // A create takes at most a name and a label, so `pin` or `unpin` with fewer than a verb, a
+      // name and a checkpoint names an imp.
+      const isPinForm = listOperands(ctx).length > 2;
+
+      return dispatchVerb(
         listOperands(ctx),
         {
+          ...(isPinForm && {
+            pin: async (operands: readonly string[]) => {
+              const [name, checkpoint] = readCheckpointOperands('pin', operands);
+
+              await client.checkpoints.pin({ name, checkpoint });
+            },
+            unpin: async (operands: readonly string[]) => {
+              const [name, checkpoint] = readCheckpointOperands('unpin', operands);
+
+              await client.checkpoints.unpin({ name, checkpoint });
+            },
+          }),
           rm: async (operands) => {
             const [name, checkpoint] = operands;
 
@@ -39,8 +56,8 @@ export const checkpointCommand = defineCommand({
             formatOutput(checkpoint, ctx.values.json, (one) => formatCheckpoints([one])),
           );
         },
-      ),
-    ),
+      );
+    }),
 });
 
 export const checkpointsCommand = defineCommand({
@@ -73,3 +90,13 @@ export const restoreCommand = defineCommand({
       ctx.extensions.impz.io.print(formatOutput(imp, ctx.values.json, formatImp));
     }),
 });
+
+function readCheckpointOperands(verb: string, operands: readonly string[]): [string, string] {
+  const [name, checkpoint] = operands;
+
+  if (operands.length !== 2 || name === undefined || checkpoint === undefined) {
+    throw new UsageError(`usage: impz checkpoint ${verb} <name> <checkpoint>`);
+  }
+
+  return [name, checkpoint];
+}

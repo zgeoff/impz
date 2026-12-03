@@ -79,7 +79,18 @@ export const featurePaths = {
     'packages/daemon/src/imps/imps/{boot-status,imp-vm-ops,make-wake-imp-vm}.ts',
     'packages/daemon/src/platform/events/read-event-page.ts',
   ],
-  'checkpoint-restore-fork': [...vm, 'packages/daemon/src/imp-ops/checkpoints/**'],
+  'checkpoint-restore-fork': [
+    ...vm,
+    'packages/daemon/src/imp-ops/checkpoints/**',
+
+    // `impz checkpoint pin` and `impz explain`, and the daemon code that pins, keeps and releases
+    // a checkpoint
+    'packages/cli/src/commands/{checkpoints-command,explain-command,read-last-boot}.ts',
+    'packages/cli/src/output/{build-explanation,format-explain,pick-last-boot}.ts',
+    'packages/daemon/src/surface/create-checkpoint-routes.ts',
+    'packages/daemon/src/platform/db/checkpoint-record.ts',
+    'packages/daemon/src/imps/imps/imp-commands.ts',
+  ],
 } as const satisfies Record<string, readonly string[]>;
 
 interface Workspace {

@@ -2,7 +2,11 @@ import { rmSync } from 'node:fs';
 import type { EgressPolicy, Imp, ImpKind } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
-import { listCheckpoints } from '../../platform/db/checkpoint-record';
+import {
+  listCheckpoints,
+  listKeptCheckpoints,
+  readCheckpointDetails,
+} from '../../platform/db/checkpoint-record';
 import type { ImageRecord } from '../../platform/db/create-image';
 import {
   listImps,
@@ -20,6 +24,7 @@ import {
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { isRamBudgetError } from '../../vm/imps-contract/ram-budget-error';
 import { resolveMaxMemoryMib } from '../../vm/runtime';
+import type { RemovedCheckpoint } from '../../vm/storage/storage-backend';
 import { checkLiveness } from './check-liveness';
 import { createImpRecord } from './create-imp-record';
 import { findImpHandle } from './find-imp-handle';
@@ -160,14 +165,23 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
     await releaseImpSlot(imp);
 
     const checkpoints = await listCheckpoints(context.db, imp.id);
+    const held = await readCheckpointDetails(context.db, checkpoints);
+
+    // a pin may keep a checkpoint that the imp let go, which is still a folder under the imp
+    const kept = await listKeptCheckpoints(context.db, imp.id);
+
+    const details = [...held, ...kept];
 
     // a checkpoint of a migrated key is a snapshot or a folder under the imp, and goes with it
+    // unless a pin keeps it
     await removeImpFiles(
       context,
       imp.id,
-      checkpoints
-        .filter((checkpoint) => checkpoint.storageKey.includes('/'))
-        .map((checkpoint) => checkpoint.id),
+      details.map((detail) => ({
+        id: detail.checkpoint.id,
+        key: detail.checkpoint.storageKey,
+        isPinned: detail.isPinned,
+      })),
     );
 
     context.admission.release(imp.id);
@@ -545,13 +559,13 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 async function removeImpFiles(
   context: ImpVms & ImpGuest,
   impId: string,
-  checkpointIds: readonly string[],
+  checkpoints: readonly RemovedCheckpoint[],
 ): Promise<void> {
   const paths = context.findPaths(impId);
 
   context.sessionLogs.forgetImp(impId);
 
-  await context.storage.removeImpDisk(impId, checkpointIds);
+  await context.storage.removeImpDisk(impId, checkpoints);
 
   rmSync(paths.directory, { recursive: true, force: true });
   rmSync(paths.snapshotDir, { recursive: true, force: true });

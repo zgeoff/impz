@@ -48,3 +48,34 @@ test('#buildExplanation leaves out a running imp’s cold boot reason as a next 
     lastBoot: { cause: 'unknown' },
   });
 });
+
+test.each([
+  {
+    name: 'no checkpoints',
+    checkpoints: [],
+    expected: undefined,
+  },
+  {
+    name: 'a pinned and an unpinned checkpoint',
+    checkpoints: [
+      { id: 'cp-b', createdAt: new Date(0), diskMib: 1, pinned: false, digest: null },
+      {
+        id: 'cp-a',
+        label: 'clean',
+        createdAt: new Date(0),
+        diskMib: 1,
+        pinned: true,
+        digest: 'sha256:abc',
+      },
+    ],
+    expected: [
+      { id: 'cp-b', isPinned: false, digest: null },
+      { id: 'cp-a', label: 'clean', isPinned: true, digest: 'sha256:abc' },
+    ],
+  },
+])('#buildExplanation lists $name', (row) => {
+  const imp = buildMockImp({ name: 'web', state: 'running' });
+  const explanation = buildExplanation(imp, { cause: 'restored' }, row.checkpoints);
+
+  expect(explanation.checkpoints).toStrictEqual(row.expected);
+});

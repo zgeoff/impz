@@ -16,6 +16,7 @@ import {
   readContainerId,
   readContainerProcesses,
   readLoopDevices,
+  readLostCheckpoints,
   readSettledImps,
   runChaosFault,
   runChaosStep,
@@ -232,8 +233,10 @@ test.each(buildChaosParts(config.chaosRounds, config.chaosSeed))(
         invariant(proof);
 
         const isKept = await checkMemoryKept(proof);
+        const lostCheckpoints = await readLostCheckpoints(ctx.client, [name]);
 
         expect(`${name}: ${disk}`).toBe(`${name}: ${markers.get(name) ?? ''}`);
+        expect(lostCheckpoints).toStrictEqual([]);
 
         if (!isKept) {
           expect(`${name} ${lost.has(name) ? 'may lose' : 'keeps'} its memory`).toBe(

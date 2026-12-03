@@ -4,13 +4,14 @@ import { parseStorageKey } from './parse-storage-key';
 import type { LiveStorage } from './storage-backend';
 
 // An artifact row of any state names its files, so the sweep never takes the files of a `removing`
-// row before retention has. A new artifact's folder is outside the sweep.
+// row before retention has.
 export async function readLiveStorage(db: ImpDatabase): Promise<LiveStorage> {
   const imps = await listImps(db);
   const rows = await db.selectFrom('artifacts').select('storage_key').execute();
 
   const checkpointIds = new Set<string>();
   const imageDigests = new Set<string>();
+  const artifactKeys = new Set<string>();
 
   for (const row of rows) {
     const parsed = parseStorageKey(row.storage_key);
@@ -22,7 +23,23 @@ export async function readLiveStorage(db: ImpDatabase): Promise<LiveStorage> {
     if (parsed.kind === 'legacy-image') {
       imageDigests.add(parsed.digest);
     }
+
+    if (parsed.kind === 'artifact') {
+      artifactKeys.add(parsed.key);
+    }
   }
 
-  return { impIds: new Set(imps.map((imp) => imp.id)), checkpointIds, imageDigests };
+  const open = await db
+    .selectFrom('operations')
+    .select('id')
+    .where('state', 'in', ['queued', 'running'])
+    .execute();
+
+  return {
+    impIds: new Set(imps.map((imp) => imp.id)),
+    checkpointIds,
+    imageDigests,
+    artifactKeys,
+    openOperationIds: new Set(open.map((row) => row.id)),
+  };
 }

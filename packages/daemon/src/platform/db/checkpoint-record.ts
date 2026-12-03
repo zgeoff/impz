@@ -1,4 +1,4 @@
-import type { Checkpoint } from '@impz/api';
+import type { Checkpoint, CheckpointDetail, KeptCheckpoint } from '@impz/api';
 import * as z from 'zod';
 import { appendImpEvent } from './append-imp-event';
 import { buildImpDiskHolder } from './build-imp-disk-holder';
@@ -228,4 +228,130 @@ export function toApiCheckpoint(checkpoint: CheckpointRecord): Checkpoint {
     ...(checkpoint.label !== null && { label: checkpoint.label }),
     ...(checkpoint.sizeBytes !== null && { sizeBytes: checkpoint.sizeBytes }),
   };
+}
+
+export interface CheckpointDetailRecord {
+  readonly checkpoint: CheckpointRecord;
+  readonly isPinned: boolean;
+
+  // the sealed manifest's digest, null while the checkpoint seals
+  readonly digest: string | null;
+}
+
+export async function readCheckpointDetails(
+  db: ImpQueries,
+  checkpoints: readonly CheckpointRecord[],
+): Promise<CheckpointDetailRecord[]> {
+  if (checkpoints.length === 0) {
+    return [];
+  }
+
+  const ids = checkpoints.map((checkpoint) => checkpoint.id);
+
+  const pins = await db
+    .selectFrom('artifact_holders')
+    .select('artifact_id')
+    .where('artifact_id', 'in', ids)
+    .where('holder', 'like', 'pin:%')
+    .execute();
+
+  const digests = await db
+    .selectFrom('artifacts')
+    .select(['id', 'digest'])
+    .where('id', 'in', ids)
+    .execute();
+
+  const pinned = new Set(pins.map((row) => row.artifact_id));
+  const digestById = new Map(digests.map((row) => [row.id, row.digest]));
+
+  return checkpoints.map((checkpoint) => ({
+    checkpoint,
+    isPinned: pinned.has(checkpoint.id),
+    digest: digestById.get(checkpoint.id) ?? null,
+  }));
+}
+
+// The checkpoints that a pin keeps and no imp holds any longer: their imp was destroyed, or let
+// the checkpoint go. Names an imp to list only the ones that imp took.
+export async function listKeptCheckpoints(
+  db: ImpQueries,
+  impId: string | null,
+): Promise<CheckpointDetailRecord[]> {
+  const rows = await db
+    .selectFrom('artifacts')
+    .select([
+      'artifacts.id',
+      'artifacts.origin_imp_id',
+      'artifacts.storage_key',
+      'artifacts.meta',
+      'artifacts.size_bytes',
+      'artifacts.created_at',
+      'artifacts.digest',
+    ])
+    .where('artifacts.kind', '=', 'checkpoint')
+    .where('artifacts.state', '=', 'ready')
+    .where('artifacts.origin_imp_id', 'is not', null)
+    .$if(impId !== null, (query) => query.where('artifacts.origin_imp_id', '=', impId))
+    .where((eb) =>
+      eb.exists(
+        eb
+          .selectFrom('artifact_holders')
+          .select('artifact_holders.holder')
+          .whereRef('artifact_holders.artifact_id', '=', 'artifacts.id')
+          .where('artifact_holders.holder', 'like', 'pin:%'),
+      ),
+    )
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom('artifact_holders')
+            .select('artifact_holders.holder')
+            .whereRef('artifact_holders.artifact_id', '=', 'artifacts.id')
+            .where((held) =>
+              held(
+                'artifact_holders.holder',
+                '=',
+                held.fn<string>('concat', [held.val('imp:'), held.ref('artifacts.origin_imp_id')]),
+              ),
+            ),
+        ),
+      ),
+    )
+    .orderBy('artifacts.created_at', 'desc')
+    .orderBy('artifacts.id', 'desc')
+    .execute();
+
+  return rows.map((row) => ({
+    checkpoint: toCheckpointRecord({ ...row, label: null }),
+    isPinned: true,
+    digest: row.digest,
+  }));
+}
+
+// Drops the pins of a checkpoint: only `subject`'s own when one is named, and every pin otherwise.
+export async function removeCheckpointPins(
+  db: ImpQueries,
+  checkpointId: string,
+  subject: string | null,
+): Promise<void> {
+  await db
+    .deleteFrom('artifact_holders')
+    .where('artifact_id', '=', checkpointId)
+    .where((eb) =>
+      subject === null ? eb('holder', 'like', 'pin:%') : eb('holder', '=', `pin:${subject}`),
+    )
+    .execute();
+}
+
+export function toApiCheckpointDetail(detail: Readonly<CheckpointDetailRecord>): CheckpointDetail {
+  return {
+    ...toApiCheckpoint(detail.checkpoint),
+    pinned: detail.isPinned,
+    digest: detail.digest,
+  };
+}
+
+export function toApiKeptCheckpoint(detail: Readonly<CheckpointDetailRecord>): KeptCheckpoint {
+  return { ...toApiCheckpointDetail(detail), originImpId: detail.checkpoint.impId };
 }

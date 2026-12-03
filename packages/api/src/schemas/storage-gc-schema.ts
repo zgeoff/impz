@@ -3,7 +3,7 @@ import * as z from 'zod';
 /* @internal */
 export const DroppedStorageSchema = z
   .object({
-    kind: z.enum(['imp', 'checkpoint', 'image', 'snapshot', 'memory', 'secrets']),
+    kind: z.enum(['imp', 'checkpoint', 'image', 'snapshot', 'memory', 'artifact', 'secrets']),
     id: z.string(),
   })
   .readonly();
@@ -13,7 +13,7 @@ export type DroppedStorage = z.infer<typeof DroppedStorageSchema>;
 /* @internal */
 export const OrphanStorageSchema = z
   .object({
-    kind: z.enum(['imp', 'image', 'memory', 'checkpoint', 'secrets']),
+    kind: z.enum(['imp', 'image', 'memory', 'checkpoint', 'artifact', 'secrets']),
     id: z.string(),
 
     location: z.string(),

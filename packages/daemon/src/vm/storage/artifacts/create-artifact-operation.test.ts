@@ -2,8 +2,10 @@ import { expect, test } from 'bun:test';
 import { readOperationsOfKind } from '@impz/durable';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holders';
+import { readArtifactInvariantBreaks } from '../../../test-utils/vm/read-artifact-invariant-breaks';
 import { readArtifacts } from '../../../test-utils/vm/read-artifacts';
 import { ARTIFACT_CREATE_KIND } from './constants';
 
@@ -12,7 +14,31 @@ async function setupTest() {
 
   const readCreates = () => readOperationsOfKind(ctx.db, ARTIFACT_CREATE_KIND);
 
-  return { ...ctx, readCreates };
+  // Stops the host at its first transaction after the step reaches the state, as a kill that lands
+  // there would. The stop never settles.
+  const makeCut =
+    (step: string, state: 'running' | 'succeeded') =>
+    async <T>(run: (trx: ImpTransaction) => Promise<T>): Promise<T> => {
+      const [operation] = await readCreates();
+
+      const hasReached =
+        operation?.steps.some(
+          (candidate) => candidate.name === step && candidate.state === state,
+        ) ?? false;
+
+      return hasReached ? ctx.stop() : ctx.db.transaction().execute(run);
+    };
+
+  const waitForStep = (step: string, state: 'running' | 'succeeded') =>
+    waitFor(async () => {
+      const [operation] = await readCreates();
+
+      expect(
+        operation?.steps.some((candidate) => candidate.name === step && candidate.state === state),
+      ).toBe(true);
+    });
+
+  return { ...ctx, readCreates, makeCut, waitForStep };
 }
 
 test('it undoes a capture that a restart cut, dropping the staged files and the parent hold', async () => {
@@ -276,3 +302,35 @@ test('it ends the operation and drops the operation holder when a create succeed
     holders: await readArtifactHolders(ctx.db, created.id),
   }).toStrictEqual({ states: ['succeeded'], holders: ['pin:owner'] });
 });
+
+test.each([
+  ['capture', 'running'],
+  ['capture', 'succeeded'],
+  ['commit', 'running'],
+  ['commit', 'succeeded'],
+  ['release', 'running'],
+] as const)(
+  'it leaves no stray files and no tagged artifact without files when a restart cut a checkpoint create at its %s step in the %s state',
+  async (step, state) => {
+    const ctx = await setupTest();
+
+    await ctx.seed.impDisk('imp-a', 'disk of a');
+
+    const cut = ctx.createStack({ withTransaction: ctx.makeCut(step, state) });
+
+    void cut.artifacts.createArtifact({
+      kind: 'checkpoint',
+      origin: { impId: 'imp-a' },
+      source: { kind: 'imp-disk', impId: 'imp-a' },
+      tag: { scope: { imp: 'imp-a' }, name: 'before-upgrade' },
+      holder: 'imp:imp-a',
+    });
+
+    await ctx.waitForStep(step, state);
+    await ctx.createStack().runner.recover();
+
+    const breaks = await readArtifactInvariantBreaks(ctx);
+
+    expect(breaks).toStrictEqual([]);
+  },
+);

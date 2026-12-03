@@ -47,7 +47,7 @@ A new artifact's storage key is its ID: a UUIDv7 with a prefix for its kind (`im
 `sl-`, `bt-`). Two artifacts with the same bytes never share files, so removing one never takes
 bytes from the other. On XFS the files sit in `artifacts/<key>/` in the data directory. On ZFS they
 sit in a dataset of that name under the `artifacts` dataset, mounted at the same path. The sweep of
-orphaned storage leaves both alone.
+orphaned storage lists that folder or dataset ([the sweep](./disk-space.md#the-sweep)).
 
 A new artifact's key is one path segment of letters, digits and hyphens. A migrated key is an
 image's digest, or `<imp ID>/<checkpoint ID>`, and each part of it must be one path segment with no
@@ -127,6 +127,15 @@ deferred destroy and retires the dataset, and the reclaim destroys the dataset o
 remains. A failed removal on either backend keeps the row `removing`, so impd never reports the
 remaining files gone. Removing a migrated image retires its dataset the same way, and removing a
 migrated checkpoint marks the checkpoint's snapshot.
+
+A pin is a `pin:<subject>` holder, and a pinned checkpoint outlives its imp. Destroying the imp
+drops its `imp:` hold and its tags and leaves the pins, so retention keeps the checkpoint. On ZFS a
+checkpoint of a new key is a clone under `artifacts`, so the retired disk is promoted away from it
+and destroyed. A migrated checkpoint's snapshot stays unmarked, so the reclaim keeps the retired
+disk until retention removes the checkpoint. On XFS a migrated checkpoint's folder moves to
+`artifacts/retired/<imp ID>/<checkpoint ID>`, and its key resolves there while the imp's folder
+lacks it. The host operator lists these with `checkpoints.listKept` and releases one with
+`checkpoints.unpinKept`.
 
 A child holds its parent as `artifact:<childId>`. The child drops that hold when its row goes, which
 is after its own files are gone, so a parent never loses files a child still needs. Retention never
@@ -235,11 +244,13 @@ Every step reruns after a restart.
   each artifact whose ID is already stored here, and refuses the set when the stored digest differs
   from the set's. When the digests match, it leaves the stored artifact as it is. A fetched
   artifact's files sit at its ID, so it refuses an ID that has the form of a migrated key, such as
-  an image's digest. It also refuses an artifact whose config names no disk or names a part twice.
-  It asks the disk budget for room for every part that it will stage, so a fetch that would eat into
-  the host's reserve fails before it writes a byte. It then streams each part of an artifact not
-  stored here into a staged folder, `fetch-<operation ID>-<artifact ID>`, hashes the bytes as they
-  arrive, and refuses the fetch on a mismatch.
+  an image's digest, an ID that starts with `new-` or `fetch-`, which a staged folder carries, and
+  the ID `retired`, the folder of the retired checkpoints. It also refuses an artifact whose config
+  names no disk or names a part twice. It asks the disk budget for room for every part that it will
+  stage, so a fetch that would eat into the host's reserve fails before it writes a byte. It then
+  streams each part of an artifact not stored here into a staged folder,
+  `fetch-<operation ID>-<artifact ID>`, hashes the bytes as they arrive, and refuses the fetch on a
+  mismatch.
 - `commit` writes the rows, the tags and the holders in one transaction, and, inside that
   transaction, moves each staged folder to the artifact's ID right after it inserts the row. The
   database lets one writer in at a time, so a row that is absent stays absent while the transaction

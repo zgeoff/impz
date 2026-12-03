@@ -36,10 +36,11 @@ backup restore; and each new segment of a session log. A create and a fork take 
 thin clone writes nothing. A checkpoint or a resize is refused only once the reserve is already
 reached.
 
-The disk budget never refuses a wake: its disk and memory already exist, and a full disk must not
-strand an imp's work. A sleep that is refused leaves its imp running, and the governor turns to
-another imp. Each time free space falls below twice the reserve, impd warns once and marks the
-storage low.
+The ledger takes nothing for a wake, because the wake's disk and memory already exist, and a full
+disk must not strand an imp's work. A wake or a boot that needs RAM can still fail with `DISK_FULL`,
+when impd could not sleep another imp to make room. A sleep that is refused leaves its imp running,
+and the governor turns to another imp. Each time free space falls below twice the reserve, impd
+warns once and marks the storage low.
 
 impd reads free space differently on each backend. On ZFS a write counts only once its transaction
 group commits, and a destroy frees its blocks in the background, so the ledger keeps a write's hold
@@ -84,3 +85,13 @@ while the sweep runs wait for it. While the sweep waits, new operations still st
 gives up after a timeout. A backup run stays in the gate for its whole length, so a sweep that meets
 one gives up. The sweep reads the database and the pool inside the gate each time, so it never acts
 on a list made before.
+
+The sweep also lists the artifacts folder on XFS, and the children of the `artifacts` dataset on
+ZFS. A create stages its files as `new-<operation ID>`, and a fetch as
+`fetch-<operation ID>-<artifact ID>`. The sweep removes a staged name whose operation is not queued
+or running, because staging never holds a committed artifact, and leaves a running operation's
+alone. It keeps any other key that no artifact row names as an orphan. The same pass runs at start,
+before the runner resumes an operation. Each step that writes an artifact's files before its row
+commits, the capture or import, the rename, and a fetch's staging writes, runs in the gate. So does
+each transaction of the operation runner, because a fetch's commit renames files inside its
+transaction, and a sweep that holds the gate alone waits on the database.

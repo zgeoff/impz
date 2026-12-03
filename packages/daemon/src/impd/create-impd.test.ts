@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { readdirSync } from 'node:fs';
+import { readdirSync, writeFileSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -303,14 +303,23 @@ test('it removes the row and the files of an unheld artifact once the retention 
   });
 });
 
-test('it removes the staging of a fetch that left no operation, and leaves the files at an ID', async () => {
+test('it removes the staging of a fetch and of a create that left no operation, and leaves the files at an ID', async () => {
   const ctx = await setupTest();
 
-  await ctx.storage.writeArtifactTree('fetch-0197a2b4c6d87e9f8a1b2c3d4e5f6071-img-one', () =>
-    Promise.resolve(),
-  );
+  const keys = [
+    'fetch-0197a2b4-c6d8-7e9f-8a1b-2c3d4e5f6071-img-one',
+    'new-0197a2b4-c6d8-7e9f-8a1b-2c3d4e5f6072',
+    'img-two',
+  ];
 
-  await ctx.storage.writeArtifactTree('img-two', () => Promise.resolve());
+  for (const key of keys) {
+    await ctx.storage.writeArtifactTree(key, (directory) => {
+      writeFileSync(join(directory, 'disk.ext4'), 'bytes');
+
+      return Promise.resolve();
+    });
+  }
+
   await ctx.restartImpd();
 
   expect(readdirSync(buildArtifactsDir(ctx.dataDir))).toStrictEqual(['img-two']);

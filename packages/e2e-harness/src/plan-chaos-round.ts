@@ -1,5 +1,6 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import type { ImpClient } from '@impz/client';
 import {
   checkHealthReady,
   instance,
@@ -9,10 +10,10 @@ import {
   runDevScript,
   runInContainer,
 } from './instance';
-import { listImps, tryImp } from './run-imp';
+import { listCheckpoints, listImps, tryImp } from './run-imp';
 import { waitFor } from './wait-for';
 
-type ChaosOp = 'sleep' | 'wake' | 'exec' | 'stop-start';
+type ChaosOp = 'sleep' | 'wake' | 'exec' | 'stop-start' | 'checkpoint' | 'checkpoint-delete';
 
 export type ChaosFault = 'impd' | 'firecracker' | 'container';
 
@@ -85,7 +86,14 @@ export function planChaosRound(
   const rest = names.filter((name) => name !== held.name);
 
   const others = Array.from({ length: rest.length === 0 ? 0 : Math.floor(random() * 3) }, () => ({
-    op: pickOne<ChaosOp>(random, ['sleep', 'wake', 'exec', 'stop-start']),
+    op: pickOne<ChaosOp>(random, [
+      'sleep',
+      'wake',
+      'exec',
+      'stop-start',
+      'checkpoint',
+      'checkpoint-delete',
+    ]),
     name: pickOne(random, rest),
   }));
 
@@ -280,6 +288,16 @@ export async function runChaosStep(step: Readonly<ChaosStep>): Promise<void> {
     return;
   }
 
+  if (step.op === 'checkpoint-delete') {
+    const [newest] = await listCheckpoints(step.name).catch(() => []);
+
+    if (newest !== undefined) {
+      await tryImp(['checkpoint', 'rm', step.name, newest.id]);
+    }
+
+    return;
+  }
+
   const args =
     step.op === 'exec'
       ? ['exec', step.name, '--', 'sleep', String(CHAOS_EXEC_S)]
@@ -384,4 +402,32 @@ export function readSettledImps(names: readonly string[]): Promise<readonly ImpV
 
     return rows;
   });
+}
+
+// The checkpoints that an imp lists and that a fork cannot clone the disk of. A fork opens the
+// checkpoint's disk as a restore does, and leaves the imp and its memory as they were.
+export async function readLostCheckpoints(
+  client: ImpClient,
+  names: readonly string[],
+): Promise<string[]> {
+  const lost: string[] = [];
+
+  for (const name of names) {
+    const listed = await client.checkpoints.list({ name });
+
+    for (const checkpoint of listed) {
+      const probe = `${name}-probe`;
+
+      try {
+        await client.imps.fork({ source: name, name: probe, checkpoint: checkpoint.id });
+      } catch {
+        lost.push(`${name} ${checkpoint.id}`);
+        continue;
+      }
+
+      await client.imps.destroy({ name: probe });
+    }
+  }
+
+  return lost;
 }

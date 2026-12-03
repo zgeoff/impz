@@ -11,6 +11,7 @@ import {
 import { basename, dirname, join } from 'node:path';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { runChecked } from '../../platform/process/run-command';
+import { RETIRED_DIRECTORY } from './artifacts/constants';
 import {
   buildArtifactsDir,
   buildBackupPaths,
@@ -19,6 +20,7 @@ import {
   buildImpPaths,
   buildImpsDir,
 } from './build-imp-paths';
+import { collectArtifactLeftovers } from './collect-artifact-leftovers';
 import { countOwnerBytes } from './count-owner-bytes';
 import type { OwnedFile } from './count-owner-bytes';
 import { countTreeBytes } from './count-tree-bytes';
@@ -43,7 +45,7 @@ import type {
 const USAGE_DEADLINE_MS = 20_000;
 
 interface OrphanEntry {
-  readonly kind: 'imp' | 'image' | 'checkpoint';
+  readonly kind: 'imp' | 'image' | 'checkpoint' | 'artifact';
   readonly id: string;
   readonly directory: string;
 }
@@ -73,6 +75,10 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
   const buildCheckpointDisk = (impId: string, checkpointId: string): string =>
     join(resolveImpPaths(impId).checkpointsDir, checkpointId, 'disk.ext4');
 
+  // where a pinned checkpoint of a destroyed imp's folder goes
+  const buildRetiredCheckpointDirectory = (impId: string, checkpointId: string): string =>
+    join(buildArtifactsDir(deps.dataDir), RETIRED_DIRECTORY, impId, checkpointId);
+
   // A migrated key names the files where the old layout keeps them, and a new key is a folder of
   // the artifacts folder.
   const resolveKeyDirectory = (key: string): string => {
@@ -83,7 +89,10 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     }
 
     if (parsed.kind === 'legacy-checkpoint') {
-      return dirname(buildCheckpointDisk(parsed.impId, parsed.checkpointId));
+      const kept = buildRetiredCheckpointDirectory(parsed.impId, parsed.checkpointId);
+      const directory = dirname(buildCheckpointDisk(parsed.impId, parsed.checkpointId));
+
+      return !existsSync(directory) && existsSync(kept) ? kept : directory;
     }
 
     return join(buildArtifactsDir(deps.dataDir), parsed.key);
@@ -153,11 +162,35 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
         directory: resolveImpPaths(impId).directory,
       }));
 
-    const unknown: OrphanEntry[] = [...unknownImages, ...unknownImps, ...checkpoints];
+    const artifactsDir = buildArtifactsDir(deps.dataDir);
+
+    const leftovers = collectArtifactLeftovers(
+      listEntries(artifactsDir).filter((name) => name !== RETIRED_DIRECTORY),
+      live,
+    );
+
+    const toArtifact = (key: string): OrphanEntry => ({
+      kind: 'artifact',
+      id: key,
+      directory: join(artifactsDir, key),
+    });
+
+    const unknownArtifacts = leftovers.unknown.map((key) => toArtifact(key));
+
+    const unknown: OrphanEntry[] = [
+      ...unknownImages,
+      ...unknownImps,
+      ...checkpoints,
+      ...unknownArtifacts,
+    ];
+
     const probeDropped = (entry: OrphanEntry) => isOrphans || !probeHoldingFiles(entry.directory);
 
     return {
-      dropped: unknown.filter((entry) => probeDropped(entry)).map((entry) => toStorage(entry)),
+      dropped: [
+        ...leftovers.staging.map((key) => toStorage(toArtifact(key))),
+        ...unknown.filter((entry) => probeDropped(entry)).map((entry) => toStorage(entry)),
+      ],
       orphans: unknown.filter((entry) => !probeDropped(entry)),
     };
   };
@@ -172,6 +205,10 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
   const removeLeftover = (dropped: DroppedStorage, live: LiveStorage): void => {
     if (dropped.kind === 'image') {
       rmSync(join(buildImagesDir(deps.dataDir), dropped.id), { recursive: true, force: true });
+    }
+
+    if (dropped.kind === 'artifact') {
+      rmSync(join(buildArtifactsDir(deps.dataDir), dropped.id), { recursive: true, force: true });
     }
 
     if (dropped.kind === 'imp') {
@@ -336,6 +373,19 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     removeArtifact: (key) =>
       new Promise((resolve) => {
         rmSync(resolveKeyDirectory(key), { recursive: true, force: true });
+
+        const parsed = parseStorageKey(key);
+
+        if (parsed.kind === 'legacy-checkpoint') {
+          const parent = dirname(
+            buildRetiredCheckpointDirectory(parsed.impId, parsed.checkpointId),
+          );
+
+          if (existsSync(parent) && readdirSync(parent).length === 0) {
+            rmSync(parent, { recursive: true, force: true });
+          }
+        }
+
         resolve();
       }),
 
@@ -358,8 +408,20 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
       await cloneFile(getSourceFile(source), disk);
     },
 
-    removeImpDisk: (impId) => {
+    removeImpDisk: (impId, checkpoints) => {
       const paths = resolveImpPaths(impId);
+
+      for (const checkpoint of checkpoints) {
+        const parsed = parseStorageKey(checkpoint.key);
+        const directory = dirname(buildCheckpointDisk(impId, checkpoint.id));
+
+        if (parsed.kind === 'legacy-checkpoint' && checkpoint.isPinned && existsSync(directory)) {
+          const kept = buildRetiredCheckpointDirectory(impId, checkpoint.id);
+
+          mkdirSync(dirname(kept), { recursive: true });
+          renameSync(directory, kept);
+        }
+      }
 
       rmSync(paths.disk, { force: true });
       rmSync(paths.checkpointsDir, { recursive: true, force: true });

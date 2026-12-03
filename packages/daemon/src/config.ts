@@ -21,13 +21,14 @@ import {
   BUILD_IMAGE_PATTERN,
   DEFAULT_BUILD_IMAGE,
 } from './imps/docker-contract/default-build-image';
-import type { ImageEvictionConfig, TestRegistryConfig } from './imps/imps-config';
+import type { TestRegistryConfig } from './imps/imps-config';
 import { checkPublicPorts } from './network/https/check-public-ports';
 import { HttpsEnvSchema, listHttpsWarnings, readHttpsConfig } from './network/https/https-config';
 import {
   TailnetNamesEnvSchema,
   parseTailnetNamesConfig,
 } from './network/tailnet-names/tailnet-names-config';
+import { parseImageEvictionConfig } from './parse-image-eviction-config';
 import { readHostGuestArch } from './platform/arch/read-host-guest-arch';
 import type { SurfaceConfig } from './surface/surface-config';
 import { MAX_GROWTH_FACTOR } from './vm/runtime';
@@ -70,6 +71,9 @@ const HostTcpPortsSchema = z
   });
 
 const CountSchema = z.coerce.number().pipe(z.int().positive());
+
+// zero turns a budget off
+const BudgetSchema = z.coerce.number().pipe(z.int().nonnegative());
 const DnsServersSchema = z.array(z.ipv4()).min(1);
 const PercentSchema = z.coerce.number().pipe(z.int().min(0).max(100));
 const MarkSchema = z.coerce.number().pipe(z.int().min(1).max(99));
@@ -111,6 +115,8 @@ const EnvSchema = z.object({
   IMP_DEFAULT_MEMORY_MIB: CountSchema.default(2048),
   IMP_DEFAULT_DISK_GIB: CountSchema.default(32),
   IMP_DISK_RESERVE_GIB: CountSchema.optional(),
+  IMP_CHECKPOINT_MAX_COUNT: BudgetSchema.default(64),
+  IMP_CHECKPOINT_MAX_BYTES: BudgetSchema.default(1024 ** 4),
   IMP_BUILD_CONTEXT_MAX_MIB: CountSchema.default(1024),
   IMP_BUILD_MEMORY_MIB: CountSchema.default(2048),
   IMP_BUILD_MAX_MEMORY_MIB: CountSchema.optional(),
@@ -382,6 +388,8 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
     defaultDiskBytes: parsed.IMP_DEFAULT_DISK_GIB * 1024 ** 3,
     diskReserveBytes:
       parsed.IMP_DISK_RESERVE_GIB === undefined ? null : parsed.IMP_DISK_RESERVE_GIB * 1024 ** 3,
+    checkpointMaxCount: parsed.IMP_CHECKPOINT_MAX_COUNT,
+    checkpointMaxBytes: parsed.IMP_CHECKPOINT_MAX_BYTES,
     buildContextMaxBytes: parsed.IMP_BUILD_CONTEXT_MAX_MIB * 1024 ** 2,
     build: {
       memoryMib: parsed.IMP_BUILD_MEMORY_MIB,
@@ -523,29 +531,6 @@ function parseTestRegistry(parsed: z.infer<typeof EnvSchema>): TestRegistryConfi
   }
 
   return { name: registry.slice(0, colon), port, caPath };
-}
-
-function parseImageEvictionConfig(
-  highPercent: number | undefined,
-  lowPercent: number | undefined,
-): ImageEvictionConfig | null {
-  if (highPercent === undefined && lowPercent === undefined) {
-    return null;
-  }
-
-  if (highPercent === undefined || lowPercent === undefined) {
-    throw new Error(
-      'IMP_IMAGE_EVICT_HIGH_PERCENT and IMP_IMAGE_EVICT_LOW_PERCENT go together; set both or neither',
-    );
-  }
-
-  if (lowPercent >= highPercent) {
-    throw new Error(
-      `IMP_IMAGE_EVICT_LOW_PERCENT ${String(lowPercent)} must be below IMP_IMAGE_EVICT_HIGH_PERCENT ${String(highPercent)}`,
-    );
-  }
-
-  return { highPercent, lowPercent };
 }
 
 function parseKsmConfig(

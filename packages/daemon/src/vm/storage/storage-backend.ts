@@ -14,6 +14,11 @@ export interface KeyedId {
   readonly key: StorageKey;
 }
 
+// A checkpoint of the imp that a removal looks at. A pinned one outlives the imp's disk.
+export interface RemovedCheckpoint extends KeyedId {
+  readonly isPinned: boolean;
+}
+
 export interface KeyedDigest {
   readonly digest: string;
   readonly key: StorageKey;
@@ -57,15 +62,21 @@ export interface LiveStorage {
   readonly impIds: ReadonlySet<string>;
   readonly checkpointIds: ReadonlySet<string>;
   readonly imageDigests: ReadonlySet<string>;
+
+  // the storage key of every new artifact's row, in any state
+  readonly artifactKeys: ReadonlySet<string>;
+
+  // the operations that are queued or running, whose staging the sweep never touches
+  readonly openOperationIds: ReadonlySet<string>;
 }
 
 export interface DroppedStorage {
-  readonly kind: 'imp' | 'checkpoint' | 'image' | 'snapshot' | 'memory';
+  readonly kind: 'imp' | 'checkpoint' | 'image' | 'snapshot' | 'memory' | 'artifact';
   readonly id: string;
 }
 
 export interface OrphanStorage {
-  readonly kind: 'imp' | 'image' | 'memory' | 'checkpoint';
+  readonly kind: 'imp' | 'image' | 'memory' | 'checkpoint' | 'artifact';
   readonly id: string;
   readonly location: string;
   readonly bytes: number;
@@ -145,8 +156,13 @@ export interface StorageBackend {
 
   readonly createImpDisk: (impId: string, source: DiskSource) => Promise<void>;
 
-  // moves out the checkpoints of the imp that a migrated key names, the ids of which are given
-  readonly removeImpDisk: (impId: string, checkpointIds: readonly string[]) => Promise<void>;
+  // Takes the imp's disk and every checkpoint of a migrated key that it holds; a new artifact's
+  // files are the retention's to remove. A pinned checkpoint of a migrated key stays readable at
+  // its key.
+  readonly removeImpDisk: (
+    impId: string,
+    checkpoints: readonly RemovedCheckpoint[],
+  ) => Promise<void>;
 
   // The checkpoints that imps' disks were cloned from, as the backend knows them. A disk that
   // cloned its files has no origin to name.

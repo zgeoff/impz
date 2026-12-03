@@ -1,14 +1,17 @@
 # checkpoint-restore-fork
 
 Check that an MCP client can checkpoint an imp, restore the imp to the checkpoint, and fork the
-checkpoint into a second imp. Run this journey on the `local-kvm` target. Before it, run
-`bun verify use --target local-kvm`, `bun verify up` and `bun verify doctor`. Only `local-kvm` boots
-the guest VM that `imp_write_file` and `imp_read_file` need.
+checkpoint into a second imp, and that an operator can pin the checkpoint, see in `impz explain`
+that it outlives the imp, and release it after the imp is destroyed. Run this journey on the
+`local-kvm` target. Before it, run `bun verify use --target local-kvm`, `bun verify up` and
+`bun verify doctor`. Only `local-kvm` boots the guest VM that `imp_write_file` and `imp_read_file`
+need.
 
 `bun verify mcp call` signs in as an MCP client that impd lets touch only imps named `wv-mcp-*`.
 impd refuses any other name with `FORBIDDEN`. When a step fails, skip to the two `imp_destroy`
-calls, so the next run starts with neither imp. Ignore `isError: true` from a destroy of an imp that
-never got made.
+calls, so the next run starts with neither imp. When the journey got past the pin, finish with
+`checkpoints kept` and `unpin-kept-checkpoint` too, so no pinned checkpoint stays. Ignore
+`isError: true` from a destroy of an imp that never got made.
 
 ## Journey
 
@@ -23,9 +26,25 @@ bun verify mcp call imp_read_file --args '{"name":"wv-mcp-cp","path":"/root/note
 bun verify mcp call imp_fork --args '{"source":"wv-mcp-cp","name":"wv-mcp-fork","checkpoint":"first"}'
 bun verify mcp call imp_read_file --args '{"name":"wv-mcp-fork","path":"/root/note"}'
 bun verify mcp call imp_destroy --args '{"name":"wv-mcp-fork"}'
+bun verify terminal start shell
+bun verify terminal type --text 'impz checkpoint pin wv-mcp-cp first'
+bun verify terminal press enter
+bun verify terminal type --text 'impz explain wv-mcp-cp'
+bun verify terminal press enter
+bun verify terminal wait --regex '^destroying +deletes the disk; keeps cp-'
+bun verify terminal stop
 bun verify mcp call imp_destroy --args '{"name":"wv-mcp-cp"}'
 bun verify imps list
+bun verify checkpoints kept
+bun verify action unpin-kept-checkpoint --checkpoint cp-ID
+bun verify checkpoints kept
 ```
+
+In `unpin-kept-checkpoint`, write the id that the first `checkpoints kept` listed in place of
+`cp-ID`.
+
+The `shell` terminal program is a bash shell whose `impz` is this checkout's CLI, signed in to the
+run's impd with the root token, so it may pin the checkpoint of an imp that the MCP client made.
 
 ## End state
 
@@ -38,4 +57,9 @@ Each `mcp call` prints an envelope whose `data.isError` says whether the tool fa
   the second write.
 - The result of `imp_fork` names the imp `wv-mcp-fork`.
 - The result of the `imp_read_file` on `wv-mcp-fork` holds `"content": "before"`.
+- The `terminal wait` passes: `impz explain wv-mcp-cp` says that destroying the imp keeps the pinned
+  checkpoint.
 - `imps list` holds neither imp.
+- The first `checkpoints kept` holds one checkpoint, with `pinned: true`.
+- `unpin-kept-checkpoint` returns `data.existed: true`.
+- The last `checkpoints kept` holds no checkpoint.

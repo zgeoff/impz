@@ -73,12 +73,16 @@ async function setupTest(options: Readonly<{ isShared?: boolean }> = {}) {
     impIds: new Set(),
     checkpointIds: new Set(),
     imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
   });
 
   await hosts.target.storage.start({
     impIds: new Set(),
     checkpointIds: new Set(),
     imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
   });
 
   return {

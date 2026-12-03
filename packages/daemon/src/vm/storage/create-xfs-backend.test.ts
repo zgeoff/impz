@@ -59,6 +59,8 @@ test('#start removes image builds a crash cut short', async () => {
     impIds: new Set(),
     checkpointIds: new Set(),
     imageDigests: new Set(['sha256:abc']),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
   });
 
   expect(readdirSync(join(ctx.dataDir, 'images'))).toStrictEqual(['abc']);
@@ -90,7 +92,13 @@ test('#start keeps every imp and image a lost database leaves', async () => {
 
   const before = readdirSync(ctx.dataDir, { recursive: true, encoding: 'utf8' }).toSorted();
 
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
 
   expect(readdirSync(ctx.dataDir, { recursive: true, encoding: 'utf8' }).toSorted()).toStrictEqual(
     before.filter((path) => !/^(?:imps\/done|images\/empty)(?:\/|$)/u.test(path)),
@@ -122,7 +130,13 @@ test('#start logs each orphan it keeps and each leftover it removes', async () =
 
   mkdirSync(join(ctx.dataDir, 'images', 'empty'), { recursive: true });
 
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
 
   expect(ctx.logs).toIncludeAllMembers([
     'INFO impd.storage removed image empty',
@@ -176,7 +190,13 @@ test('#dropUnnamed removes what is provably nothing and keeps each orphan with i
   const before = readdirSync(ctx.dataDir, { recursive: true, encoding: 'utf8' }).toSorted();
 
   const swept = await ctx.backend.dropUnnamed(
-    { impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() },
+    {
+      impIds: new Set(),
+      checkpointIds: new Set(),
+      imageDigests: new Set(),
+      artifactKeys: new Set(),
+      openOperationIds: new Set(),
+    },
     { isDryRun: false, isOrphans: false },
   );
 
@@ -260,7 +280,13 @@ test('#dropUnnamed lists each orphan as dropped in a dry run with orphans, and r
   const before = readdirSync(ctx.dataDir, { recursive: true, encoding: 'utf8' }).toSorted();
 
   const listed = await ctx.backend.dropUnnamed(
-    { impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() },
+    {
+      impIds: new Set(),
+      checkpointIds: new Set(),
+      imageDigests: new Set(),
+      artifactKeys: new Set(),
+      openOperationIds: new Set(),
+    },
     { isDryRun: true, isOrphans: true },
   );
 
@@ -295,7 +321,13 @@ test('#dropUnnamed removes each orphan when asked for orphans', async () => {
   writeFileSync(ctx.backend.resolveImpPaths('sleeper').vmstate, 'vmstate');
 
   const removed = await ctx.backend.dropUnnamed(
-    { impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() },
+    {
+      impIds: new Set(),
+      checkpointIds: new Set(),
+      imageDigests: new Set(),
+      artifactKeys: new Set(),
+      openOperationIds: new Set(),
+    },
     { isDryRun: false, isOrphans: true },
   );
 
@@ -332,6 +364,8 @@ test('#dropUnnamed keeps the checkpoints and imps an older database does not nam
       impIds: new Set(['a']),
       checkpointIds: new Set(['cp-1']),
       imageDigests: new Set(['sha256:abc']),
+      artifactKeys: new Set(),
+      openOperationIds: new Set(),
     },
     { isDryRun: false, isOrphans: false },
   );
@@ -371,6 +405,8 @@ test('#dropUnnamed removes what an older database does not name when asked for o
       impIds: new Set(['a']),
       checkpointIds: new Set(['cp-1']),
       imageDigests: new Set(['sha256:abc']),
+      artifactKeys: new Set(),
+      openOperationIds: new Set(),
     },
     { isDryRun: false, isOrphans: true },
   );
@@ -427,7 +463,7 @@ test('#removeImpDisk removes the disk and its checkpoints', async () => {
 
   seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
 
-  await ctx.backend.removeImpDisk('a', ['cp-1']);
+  await ctx.backend.removeImpDisk('a', [{ id: 'cp-1', key: 'a/cp-1', isPinned: false }]);
 
   expect(existsSync(ctx.backend.resolveImpPaths('a').disk)).toBeFalse();
   expect(existsSync(ctx.backend.resolveImpPaths('a').checkpointsDir)).toBeFalse();
@@ -685,7 +721,13 @@ test("#openBackupTree removes a running disk's copy when it closes, and keeps a 
 test('#start allocates the reserve file', async () => {
   const ctx = await setupTest({ reserveFileBytes: 65_536 });
 
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
 
   expect(statSync(join(ctx.dataDir, 'reserve')).blocks * 512).toBeGreaterThanOrEqual(65_536);
 });
@@ -693,11 +735,23 @@ test('#start allocates the reserve file', async () => {
 test('#start allocates the reserve file again after someone removed it', async () => {
   const ctx = await setupTest({ reserveFileBytes: 65_536 });
 
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
 
   await rm(join(ctx.dataDir, 'reserve'));
 
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
 
   expect(existsSync(join(ctx.dataDir, 'reserve'))).toBeTrue();
 });
@@ -705,7 +759,13 @@ test('#start allocates the reserve file again after someone removed it', async (
 test('#start logs and skips a reserve file that would take more than half the free space', async () => {
   const ctx = await setupTest({ reserveFileBytes: Number.MAX_SAFE_INTEGER });
 
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
 
   expect(existsSync(join(ctx.dataDir, 'reserve'))).toBeFalse();
 
@@ -1063,8 +1123,161 @@ test('#renameArtifact refuses a key outside the artifacts folder', async () => {
 test('#start keeps the artifact files that no image row names', async () => {
   const ctx = await setupTest();
 
-  await ctx.backend.writeArtifactTree('img-one', () => Promise.resolve());
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+  await ctx.backend.writeArtifactTree('img-one', (directory) => {
+    writeFileSync(join(directory, 'disk.ext4'), 'bytes');
+
+    return Promise.resolve();
+  });
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
 
   expect(readdirSync(buildArtifactsDir(ctx.dataDir))).toStrictEqual(['img-one']);
+});
+
+test('#dropUnnamed removes the staging of an operation that ended and keeps a running one', async () => {
+  const ctx = await setupTest();
+
+  const deadOperation = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
+  const runningOperation = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef9';
+
+  for (const key of [
+    `new-${deadOperation}`,
+    `new-${runningOperation}`,
+    `fetch-${deadOperation}-img-1`,
+  ]) {
+    await ctx.backend.writeArtifactTree(key, (directory) => {
+      writeFileSync(join(directory, 'disk.ext4'), 'bytes');
+
+      return Promise.resolve();
+    });
+  }
+
+  const swept = await ctx.backend.dropUnnamed(
+    {
+      impIds: new Set(),
+      checkpointIds: new Set(),
+      imageDigests: new Set(),
+      artifactKeys: new Set(),
+      openOperationIds: new Set([runningOperation]),
+    },
+    { isDryRun: false, isOrphans: false },
+  );
+
+  expect(swept).toStrictEqual({
+    dropped: [
+      { kind: 'artifact', id: `fetch-${deadOperation}-img-1` },
+      { kind: 'artifact', id: `new-${deadOperation}` },
+    ],
+    kept: [],
+  });
+
+  expect(readdirSync(buildArtifactsDir(ctx.dataDir))).toStrictEqual([`new-${runningOperation}`]);
+});
+
+test('#dropUnnamed keeps an artifact key that no row names unless it takes orphans', async () => {
+  const ctx = await setupTest();
+
+  for (const key of ['img-named', 'img-unknown']) {
+    await ctx.backend.writeArtifactTree(key, (directory) => {
+      writeFileSync(join(directory, 'disk.ext4'), 'bytes');
+
+      return Promise.resolve();
+    });
+  }
+
+  const live = {
+    impIds: new Set<string>(),
+    checkpointIds: new Set<string>(),
+    imageDigests: new Set<string>(),
+    artifactKeys: new Set(['img-named']),
+    openOperationIds: new Set<string>(),
+  };
+
+  const kept = await ctx.backend.dropUnnamed(live, { isDryRun: false, isOrphans: false });
+
+  expect(kept).toStrictEqual({
+    dropped: [],
+    kept: [
+      {
+        kind: 'artifact',
+        id: 'img-unknown',
+        location: join(buildArtifactsDir(ctx.dataDir), 'img-unknown'),
+        bytes: expect.toBePositive(),
+        createdAt: expect.toBeValidDate(),
+        snapshots: [],
+      },
+    ],
+  });
+
+  const taken = await ctx.backend.dropUnnamed(live, { isDryRun: false, isOrphans: true });
+
+  expect(taken).toStrictEqual({ dropped: [{ kind: 'artifact', id: 'img-unknown' }], kept: [] });
+  expect(readdirSync(buildArtifactsDir(ctx.dataDir))).toStrictEqual(['img-named']);
+});
+
+test('#removeImpDisk keeps a pinned checkpoint of the legacy layout readable at its key', async () => {
+  const ctx = await setupTest();
+
+  await ctx.backend.createImpDisk('a', { kind: 'empty' });
+
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-pinned');
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-loose');
+
+  await ctx.backend.removeImpDisk('a', [
+    { id: 'cp-pinned', key: 'a/cp-pinned', isPinned: true },
+    { id: 'cp-loose', key: 'a/cp-loose', isPinned: false },
+  ]);
+
+  const kept = await ctx.backend.openPart('a/cp-pinned', 'disk');
+
+  expect(existsSync(kept)).toBeTrue();
+
+  const loose = await ctx.backend.openPart('a/cp-loose', 'disk');
+
+  expect(existsSync(loose)).toBeFalse();
+  expect(existsSync(ctx.backend.resolveImpPaths('a').checkpointsDir)).toBeFalse();
+});
+
+test('#removeArtifact removes a pinned checkpoint of the legacy layout that outlived its imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.backend.createImpDisk('a', { kind: 'empty' });
+
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-pinned');
+
+  await ctx.backend.removeImpDisk('a', [{ id: 'cp-pinned', key: 'a/cp-pinned', isPinned: true }]);
+
+  const kept = await ctx.backend.openPart('a/cp-pinned', 'disk');
+
+  await ctx.backend.removeArtifact('a/cp-pinned');
+
+  expect(existsSync(kept)).toBeFalse();
+
+  const retiredDir = join(buildArtifactsDir(ctx.dataDir), 'retired', 'a');
+
+  expect(existsSync(retiredDir)).toBeFalse();
+});
+
+test('#removeImpDisk leaves the files of a pinned checkpoint of a new key where they are', async () => {
+  const ctx = await setupTest();
+
+  await ctx.backend.createImpDisk('a', { kind: 'empty' });
+
+  await ctx.backend.writeArtifactTree('cp-new', (directory) => {
+    writeFileSync(join(directory, 'disk.ext4'), 'bytes');
+
+    return Promise.resolve();
+  });
+
+  await ctx.backend.removeImpDisk('a', [{ id: 'cp-new', key: 'cp-new', isPinned: true }]);
+
+  const part = await ctx.backend.openPart('cp-new', 'disk');
+
+  expect(readFileSync(part, 'utf8')).toBe('bytes');
 });

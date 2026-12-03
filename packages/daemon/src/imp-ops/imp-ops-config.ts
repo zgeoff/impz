@@ -12,6 +12,10 @@ export interface ImpOpsConfig extends IdentityConfig {
   // percent of one core, so a VM with several vCPUs can exceed 100
   readonly idleCpuPercent: number;
   readonly backup: BackupConfig | null;
+
+  // the most checkpoints one imp holds, and the most disk bytes they stand for; 0 is no limit
+  readonly checkpointMaxCount: number;
+  readonly checkpointMaxBytes: number;
   readonly moves: MovesConfig;
 
   // The OCI repository that artifact sets go to and come from, such as

@@ -127,15 +127,16 @@ says, and `exit` rejects with `CLOSED`.
 A failed call throws an `ORPCError`, or an `UnknownProcedureError` for a procedure that an older
 impd lacks. impd's errors carry a `code` and typed `data`:
 
-| Code                  | When                                                                                                | `data`                                 |
-| --------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| `NOT_FOUND`           | No imp, image, checkpoint or session has that name.                                                 | `{ kind, name }`                       |
-| `CONFLICT`            | The name is taken, or the imp under the name has another id than the `id` passed to `imps.destroy`. | `{ kind, name, reason? }`              |
-| `INVALID_STATE`       | The imp's state does not allow the call.                                                            | `{ state, allowed, coldBoots? }`       |
-| `RAM_BUDGET_EXCEEDED` | The host has no room, even after sleeping idle imps.                                                | `{ budgetMib, usedMib, requestedMib }` |
-| `SERVICE_UNAVAILABLE` | impd is stopping.                                                                                   |                                        |
-| `FORBIDDEN`           | An exec ticket was used for another imp.                                                            |                                        |
-| `AGENT_OUTDATED`      | The imp's agent has no sessions; stop and start it.                                                 |                                        |
+| Code                         | When                                                                                                | `data`                                 |
+| ---------------------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| `NOT_FOUND`                  | No imp, image, checkpoint or session has that name.                                                 | `{ kind, name }`                       |
+| `CONFLICT`                   | The name is taken, or the imp under the name has another id than the `id` passed to `imps.destroy`. | `{ kind, name, reason? }`              |
+| `INVALID_STATE`              | The imp's state does not allow the call.                                                            | `{ state, allowed, coldBoots? }`       |
+| `RAM_BUDGET_EXCEEDED`        | The host has no room, even after sleeping idle imps.                                                | `{ budgetMib, usedMib, requestedMib }` |
+| `CHECKPOINT_BUDGET_EXCEEDED` | The imp holds as many checkpoints, or as many checkpoint bytes, as the host allows.                 | `{ budget, limit, used, requested }`   |
+| `SERVICE_UNAVAILABLE`        | impd is stopping.                                                                                   |                                        |
+| `FORBIDDEN`                  | An exec ticket was used for another imp.                                                            |                                        |
+| `AGENT_OUTDATED`             | The imp's agent has no sessions; stop and start it.                                                 |                                        |
 
 ```ts
 import { isDefinedError, safe } from '@impz/client';
