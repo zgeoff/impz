@@ -726,7 +726,7 @@ test.skipIf(readZfsTestPool() === null)(
     const path = await pool.backend.openPart('img-one', 'disk');
 
     expect({ path, content: readFileSync(path, 'utf8') }).toStrictEqual({
-      path: join(pool.dataDir, 'artifacts', 'img-one', 'disk.ext4'),
+      path: join(pool.dataDir, 'artifacts', 'img-one', 'rootfs.ext4'),
       content: 'disk of a',
     });
   },
