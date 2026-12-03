@@ -30,8 +30,8 @@ metadata:
 
 ## Departures
 
-- Never run journeys with `rig e2e` or `rig zfs`, the rig run in the testing skill's "Where each
-  test runs" section. A journey is one test file under `packages/daemon/e2e/`, and it drives a dev
+- Never run journeys with `rig e2e` or `rig zfs`, as the testing skill's "Where each test runs"
+  section would. A journey is one test file under `packages/daemon/e2e/`, and it drives a dev
   instance: a running impd and its VMs. rig starts no dev instance. Run a suite through
   [`test-e2e.sh`](../../../scripts/test-e2e.sh) or
   [`zfs-host-test.sh`](../../../scripts/zfs-host-test.sh). `test-e2e.sh` brings up this checkout's
