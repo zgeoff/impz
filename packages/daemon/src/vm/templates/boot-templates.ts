@@ -31,6 +31,8 @@ import type { DiskBudget } from '../storage/disk-budget';
 import { buildTemplateBootArgs, buildTemplateKey } from './build-template-key';
 import type { TemplateShape } from './build-template-key';
 import { pickRestoreFailureOutcome } from './pick-restore-failure-outcome';
+import { setupTemplateNetwork } from './setup-template-network';
+import type { TemplateNetworkDeps } from './setup-template-network';
 import { createTemplateLocks } from './template-locks';
 import type { TemplateLockDeps } from './template-locks';
 
@@ -116,6 +118,7 @@ export interface BootTemplateDeps {
   readonly buildVm: (plan: Readonly<TemplateBuildPlan>) => Promise<void>;
   readonly lockMemory: TemplateLockDeps['lockMemory'];
   readonly taps: TapDevices;
+  readonly netns?: TemplateNetworkDeps['netns'];
   readonly jail: JailUser | null;
   readonly cgroups: Pick<CpuCgroups, 'setup' | 'remove'>;
   readonly admission: RamAdmission;
@@ -278,7 +281,7 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
 
     const started = performance.now();
 
-    await deps.taps.setupTap(TEMPLATE_ADDRESS, deps.jail);
+    const network = await setupTemplateNetwork(deps, TEMPLATE_ADDRESS);
 
     const snapshotDir = join(work, 'snapshot');
     const cgroup = deps.cgroups.setup(BUILD_JAIL_ID, BUILD_CPU, shape.memoryMib);
@@ -305,7 +308,8 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
           pidFile: join(runDir, 'pid'),
         },
         placeholderPath: placeholder,
-        tap: TEMPLATE_ADDRESS.tap,
+        tap: network.tap,
+        netns: network.netns,
         guestMac: TEMPLATE_ADDRESS.guestMac,
         jailId: BUILD_JAIL_ID,
         jail: deps.jail,
@@ -316,7 +320,9 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
         memFile: join(snapshotDir, 'mem'),
       });
     } finally {
-      // A throw from finally would replace the build's own error, so this one is only logged.
+      // A throw from finally would replace the build's own error, so these are only logged.
+      await network.remove();
+
       await deps.cgroups.remove(BUILD_JAIL_ID).catch((error: unknown) => {
         getImpdLogger('cgroup').warning('cgroup {id}: {error}', {
           id: BUILD_JAIL_ID,

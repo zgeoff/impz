@@ -17,3 +17,8 @@ export function buildNetnsPath(netns: string): string {
 export function buildNetnsName(instance: string, slot: number): string {
   return `imp-${instance}-${String(slot)}`;
 }
+
+// the namespace of the template build's guest, which holds no lease
+export function buildTemplateNetnsName(instance: string): string {
+  return `imp-${instance}-tpl`;
+}

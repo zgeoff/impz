@@ -364,6 +364,12 @@ function createDefaultTemplates(
     buildVm: deps.vms.templates.create,
     lockMemory: createMemoryLock,
     taps: deps.taps,
+    ...(deps.config.guestNetns !== null && {
+      netns: {
+        devices: deps.netns ?? createNetnsDevices(),
+        instance: deps.config.guestNetns.instance,
+      },
+    }),
     jail:
       deps.config.jailerBin === null ? null : { uid: TEMPLATE_BUILD_UID, gid: TEMPLATE_BUILD_UID },
     cgroups,
