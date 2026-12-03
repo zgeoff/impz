@@ -1357,6 +1357,7 @@ test('it sends the image header in the format a host from before artifacts reads
 
   expect(headers).toStrictEqual([
     expect.objectContaining({
+      version: 1,
       image: {
         name: 'ubuntu',
         ref: expect.toBeString(),
@@ -1382,9 +1383,24 @@ test('it files the image of a header from a host that sends no received digest, 
 
         const header = MoveHeaderSchema.parse(readJsonPayload(frame.payload));
         const { clonedDigest: _cloned, ...imp } = header.imp;
-        const { receivedDigest: _received, arch: _arch, ...image } = header.image;
 
-        return buildJsonMoveFrame(frame.type, { ...header, imp, image });
+        // The header a host from before artifacts sends: wire version 1, an image of the fields
+        // that host knew, and no warm part.
+        return buildJsonMoveFrame(frame.type, {
+          version: 1,
+          imp,
+          image: {
+            name: header.image.name,
+            ref: header.image.ref,
+            digest: header.image.digest,
+            sizeBytes: header.image.sizeBytes,
+            source: header.image.source,
+            sourceImp: header.image.sourceImp,
+            isIncluded: header.image.isIncluded,
+          },
+          checkpoints: header.checkpoints,
+          streams: header.streams,
+        });
       }),
     ),
   });
