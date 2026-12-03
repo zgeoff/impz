@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import { listGrantNames, listGrantedRules } from './create-checked-grant';
+import { listGrantNames, listGrantedRules, readSecretGeneration } from './create-checked-grant';
 import { readImpByName } from './list-imps';
 
 async function setupTest() {
@@ -355,4 +355,29 @@ test('it makes one row for the same grant made twice at once', async () => {
 
   expect(results).toStrictEqual([{}, {}]);
   expect(rows).toStrictEqual(['gh-api']);
+});
+
+test('#readSecretGeneration reads the generation of a secret whose rules are malformed', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-race' });
+
+  const [secret] = await ctx.client.secrets.list();
+
+  await ctx.db
+    .updateTable('secrets')
+    .set({ rules: '{not json' })
+    .where('name', '=', 'gh')
+    .execute();
+
+  const generation = await readSecretGeneration(ctx.db, 'gh');
+
+  expect(generation).toBe(secret?.generation);
+});
+
+test('#readSecretGeneration returns undefined for a secret that is gone', async () => {
+  const ctx = await setupTest();
+  const generation = await readSecretGeneration(ctx.db, 'gone');
+
+  expect(generation).toBeUndefined();
 });

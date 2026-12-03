@@ -194,15 +194,13 @@ test('#images.alias with create refuses an alias that exists and moves nothing',
   await ctx.createTestImage('base-2');
   await ctx.client.images.alias({ alias: 'stable', image: 'base-1' });
 
-  const moving = ctx.client.images.alias({
-    alias: 'stable',
-    image: 'base-2',
-    create: true,
-  });
+  const [refused] = await Promise.allSettled([
+    ctx.client.images.alias({ alias: 'stable', image: 'base-2', create: true }),
+  ]);
+
+  expect(refused).toMatchObject({ status: 'rejected', reason: { code: 'CONFLICT' } });
 
   const images = await ctx.client.images.list();
-
-  expect(moving).rejects.toMatchObject({ code: 'CONFLICT' });
 
   expect(images.map((image) => [image.name, image.aliases])).toStrictEqual([
     ['base-1', ['stable']],

@@ -114,9 +114,9 @@ const SystemFeaturesSchema = z.object({
   // An impd without this drops the stream's cursor unread and starts each stream with a snapshot.
   eventCursor: z.boolean().optional(),
 
-  // An impd without this sends no `generation` on a secret or `staleGrantable` on a token, and
-  // drops `filter: null` and `generation` on `grants.add`, `generations` on `tokens.update` and
-  // `create` on `images.alias` unread.
+  // An impd without this sends no `generation` on a secret or `staleGrantable` on a token, drops
+  // `generation` on `grants.add`, `generations` on `tokens.update` and `create` on `images.alias`
+  // unread, and rejects `filter: null` on `grants.add`.
   secretGenerations: z.boolean().optional(),
 });
 

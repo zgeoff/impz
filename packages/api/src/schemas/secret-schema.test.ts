@@ -292,6 +292,19 @@ test('#SecretSchema accepts a secret with its rules and grants', () => {
   expect(result.data).toStrictEqual(payload);
 });
 
+test('#SecretSchema leaves the generation missing for an older impd', () => {
+  const result = SecretSchema.safeParse({
+    name: 'github-token',
+    kind: 'static',
+    rules: [{ host: 'api.github.com', header: 'authorization', scheme: 'bearer' }],
+    env: ['GH_TOKEN'],
+    imps: ['dev'],
+    createdAt: new Date('2026-01-02T03:04:05.000Z'),
+  });
+
+  expect(result.data?.generation).toBeUndefined();
+});
+
 test('#SecretSchema accepts an oauth secret with its state', () => {
   const payload = {
     name: 'claude',

@@ -170,6 +170,20 @@ export async function readSecret(db: ImpQueries, name: string): Promise<SecretRe
   return row === undefined ? undefined : toSecretRecord(row);
 }
 
+// Reads only the generation column, so a row whose other columns are malformed still answers.
+export async function readSecretGeneration(
+  db: ImpQueries,
+  name: string,
+): Promise<string | undefined> {
+  const row = await db
+    .selectFrom('secrets')
+    .select('generation')
+    .where('name', '=', name)
+    .executeTakeFirst();
+
+  return row?.generation;
+}
+
 export async function listSecrets(
   db: ImpDatabase,
 ): Promise<{ readonly secret: SecretRecord; readonly imps: readonly string[] }[]> {
@@ -241,6 +255,10 @@ export function createCheckedGrant(
       return { kind: refusal };
     }
 
+    if (options.generation !== undefined && options.generation !== secret?.generation) {
+      return { kind: 'generation-changed' };
+    }
+
     if (secret === undefined) {
       return { kind: 'no-secret' };
     }
@@ -249,10 +267,6 @@ export function createCheckedGrant(
 
     if (clash !== null) {
       return { kind: 'clash', clash };
-    }
-
-    if (options.generation !== undefined && options.generation !== secret.generation) {
-      return { kind: 'generation-changed' };
     }
 
     await writeGrant(trx, impId, secret, options.filter);

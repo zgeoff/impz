@@ -1,16 +1,12 @@
-import type { Token } from '@impz/api';
-import type { StoredToken } from '../identity/auth/token-store';
 import { toIdentity } from '../platform/principal/caller';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 
 export function createTokenRoutes(os: RpcImplementer, deps: RouterDeps) {
   return {
-    list: os.tokens.list.handler(() =>
-      Promise.all(deps.tokens.list().map((token) => readToken(deps, token))),
-    ),
-    create: os.tokens.create.handler(async (context) => {
-      const created = await deps.tokens.create({
+    list: os.tokens.list.handler(() => deps.tokens.readTokens()),
+    create: os.tokens.create.handler((context) =>
+      deps.tokens.create({
         name: context.input.name,
         scope: context.input.scope,
         imps: context.input.imps ?? null,
@@ -19,10 +15,8 @@ export function createTokenRoutes(os: RpcImplementer, deps: RouterDeps) {
         ...(context.input.imageRefPrefix !== undefined && {
           imageRefPrefix: context.input.imageRefPrefix,
         }),
-      });
-
-      return { token: await readToken(deps, created.token), secret: created.secret };
-    }),
+      }),
+    ),
     update: os.tokens.update.handler(async (context) => {
       const updated = await deps.tokens.update(context.input.name, {
         ...(context.input.grantable !== undefined && { grantable: context.input.grantable }),
@@ -36,7 +30,7 @@ export function createTokenRoutes(os: RpcImplementer, deps: RouterDeps) {
         await deps.broker.applyGrants();
       }
 
-      return readToken(deps, updated.token);
+      return updated.token;
     }),
     delete: os.tokens.delete.handler(async (context) => {
       await deps.tokens.remove(context.input.name);
@@ -53,8 +47,4 @@ export function createTokenRoutes(os: RpcImplementer, deps: RouterDeps) {
     }),
     whoami: os.tokens.whoami.handler((context) => toIdentity(context.context.caller)),
   };
-}
-
-async function readToken(deps: RouterDeps, token: Readonly<StoredToken>): Promise<Token> {
-  return { ...token, staleGrantable: await deps.tokens.readStaleGrantable(token.name) };
 }

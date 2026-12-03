@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
 import { createAuthorizedKeys, formatKeyFingerprint } from '../../imps/ssh/authorized-keys';
-import { createSecret, readSecret } from '../../platform/db/create-checked-grant';
+import { createSecret, readSecret, upsertSecret } from '../../platform/db/create-checked-grant';
 import { removeTokenRecord, writeTokenRecord } from '../../platform/db/list-token-records';
 import { generateEd25519Key } from '../../surface/ssh/load-or-create-host-key';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
@@ -102,6 +102,7 @@ test('#create gives the token and its secret once, as imp_<id>.<secret>', async 
       scope: 'exec',
       imps: ['dev-*'],
       grantable: [],
+      staleGrantable: [],
       imageRefPrefix: null,
       sshKeys: [],
       createdAt: new Date(1_800_000_000_000),
@@ -792,7 +793,7 @@ test('#loadTokenStore offers no change to a token’s scope or imps in place', a
 
   expect(Object.keys(tokens)).toIncludeSameMembers([
     'list',
-    'readStaleGrantable',
+    'readTokens',
     'create',
     'update',
     'remove',
@@ -1009,12 +1010,46 @@ test('#update binds a new list to each secret’s generation now', async () => {
       scope: 'manage',
       imps: ['dev-*'],
       grantable: ['npm'],
+      staleGrantable: [],
       imageRefPrefix: null,
       sshKeys: [],
       createdAt: new Date(1_800_000_000_000),
     },
     droppedGrants: 0,
   });
+});
+
+test('#update reports the stale names of the list it wrote, whatever a concurrent update does', async () => {
+  const ctx = await setupTest();
+  const tokens = await ctx.load('root-secret');
+
+  await createSecret(ctx.db, { name: 'alpha', kind: 'static', rules: [], valueFile: 'alpha' });
+  await createSecret(ctx.db, { name: 'beta', kind: 'static', rules: [], valueFile: 'beta' });
+
+  await tokens.create({
+    name: 'agent',
+    scope: 'manage',
+    imps: ['dev-*'],
+    grantable: ['alpha', 'beta'],
+  });
+
+  await upsertSecret(
+    ctx.db,
+    {
+      name: 'beta',
+      kind: 'static',
+      rules: [{ host: 'api.example.com', header: 'authorization', scheme: 'bearer' }],
+      valueFile: 'beta-2',
+    },
+    true,
+  );
+
+  const [kept] = await Promise.all([
+    tokens.update('agent', { generations: {} }),
+    tokens.update('agent', { grantable: ['alpha'] }),
+  ]);
+
+  expect(kept.token).toMatchObject({ grantable: ['alpha', 'beta'], staleGrantable: ['beta'] });
 });
 
 test('#update gives the token’s next caller the new list', async () => {

@@ -3,7 +3,7 @@ import { MAX_SSH_KEYS } from '@impz/api';
 import type { Scope, SshKey, Token } from '@impz/api';
 import { formatKeyFingerprint, parsePublicKey } from '../../imps/ssh/authorized-keys';
 import type { AuthorizedKey } from '../../imps/ssh/authorized-keys';
-import { readSecret } from '../../platform/db/create-checked-grant';
+import { readSecret, readSecretGeneration } from '../../platform/db/create-checked-grant';
 import {
   listTokenRecords,
   listTokenSshKeyRecords,
@@ -57,9 +57,6 @@ interface TokenUpdate {
   readonly generations?: Readonly<Record<string, string>>;
 }
 
-// a token as the store keeps it: the names in staleGrantable need the secrets' current generations
-export type StoredToken = Omit<Token, 'staleGrantable'>;
-
 export interface BoundSshKey {
   readonly key: AuthorizedKey;
   readonly keyId: string;
@@ -77,17 +74,19 @@ interface RestoredTokens {
 }
 
 export interface TokenStore {
-  readonly list: () => StoredToken[];
+  // each token without staleGrantable, which needs the secrets' current generations
+  readonly list: () => Token[];
 
-  // the names in the token's grantable whose secret was rebound or deleted since it set them
-  readonly readStaleGrantable: (name: string) => Promise<string[]>;
+  // every token with the names in its grantable whose secret was rebound or deleted since it set
+  // them
+  readonly readTokens: () => Promise<Token[]>;
 
-  readonly create: (token: Readonly<NewToken>) => Promise<{ token: StoredToken; secret: string }>;
+  readonly create: (token: Readonly<NewToken>) => Promise<{ token: Token; secret: string }>;
 
   readonly update: (
     name: string,
     change: Readonly<TokenUpdate>,
-  ) => Promise<{ token: StoredToken; droppedGrants: number }>;
+  ) => Promise<{ token: Token; droppedGrants: number }>;
 
   readonly remove: (name: string) => Promise<void>;
 
@@ -189,9 +188,14 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
     }
   };
 
-  const toFullToken = (record: Readonly<TokenRecord>): StoredToken => ({
+  const toFullToken = (record: Readonly<TokenRecord>): Token => ({
     ...toToken(record),
     sshKeys: listKeys(record.id).map((entry) => toSshKey(entry)),
+  });
+
+  const readToken = async (record: Readonly<TokenRecord>): Promise<Token> => ({
+    ...toFullToken(record),
+    staleGrantable: await readStaleGrantable(deps.db, record.grantable),
   });
 
   const buildKeyEntry = (tokenId: string, line: string): KeyEntry => {
@@ -232,20 +236,12 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
       [...byId.values()]
         .map((record) => toFullToken(record))
         .toSorted((left, right) => left.name.localeCompare(right.name)),
-    readStaleGrantable: async (name) => {
-      const record = requireByName(name);
-      const stale: string[] = [];
-
-      for (const entry of record.grantable) {
-        const secret = await readSecret(deps.db, entry.name);
-
-        if (secret?.generation !== entry.generation) {
-          stale.push(entry.name);
-        }
-      }
-
-      return stale;
-    },
+    readTokens: () =>
+      Promise.all(
+        [...byId.values()]
+          .toSorted((left, right) => left.name.localeCompare(right.name))
+          .map((record) => readToken(record)),
+      ),
     create: async (token) => {
       if (token.name === ROOT_NAME || findByName(token.name) !== null) {
         throw buildConflictError('token', token.name);
@@ -284,7 +280,7 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
         keysByFingerprint.set(entry.record.fingerprint, entry);
       }
 
-      return { token: toFullToken(record), secret: minted.text };
+      return { token: await readToken(record), secret: minted.text };
     },
     update: async (name, change) => {
       const record = requireByName(name);
@@ -314,7 +310,7 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
 
       byId.set(record.id, updated);
 
-      return { token: toFullToken(updated), droppedGrants: written.dropped };
+      return { token: await readToken(updated), droppedGrants: written.dropped };
     },
     remove: async (name) => {
       const record = requireByName(name);
@@ -486,14 +482,27 @@ async function readGrantable(
   return grantable;
 }
 
+async function readStaleGrantable(
+  db: ImpQueries,
+  grantable: readonly GrantableSecret[],
+): Promise<string[]> {
+  const stale: string[] = [];
+
+  for (const entry of grantable) {
+    if ((await readSecretGeneration(db, entry.name)) !== entry.generation) {
+      stale.push(entry.name);
+    }
+  }
+
+  return stale;
+}
+
 async function checkGenerations(
   db: ImpQueries,
   generations: Readonly<Record<string, string>>,
 ): Promise<void> {
   for (const [name, generation] of Object.entries(generations)) {
-    const secret = await readSecret(db, name);
-
-    if (secret?.generation !== generation) {
+    if ((await readSecretGeneration(db, name)) !== generation) {
       throw buildConflictError(
         'secret',
         name,
@@ -534,7 +543,7 @@ export function findBearer(header: string | null): string | null {
   return header !== null && header.startsWith('Bearer ') ? header.slice('Bearer '.length) : null;
 }
 
-function toToken(record: Readonly<TokenRecord>): Omit<StoredToken, 'sshKeys'> {
+function toToken(record: Readonly<TokenRecord>): Omit<Token, 'sshKeys'> {
   return {
     name: record.name,
     scope: record.scope,

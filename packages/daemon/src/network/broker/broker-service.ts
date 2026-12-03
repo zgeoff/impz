@@ -479,7 +479,7 @@ function buildGenerationChangedError(secretName: string) {
   return buildConflictError(
     'secret',
     secretName,
-    `secret ${secretName} was rebound since its generation was read`,
+    `secret ${secretName} was rebound or deleted since its generation was read`,
   );
 }
 

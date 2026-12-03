@@ -188,6 +188,11 @@ features before you send a field that a later impd added:
 | `generations` on `tokens.update`                      | `secretGenerations` | 8.9.0  |
 | `create` on `images.alias`                            | `secretGenerations` | 8.9.0  |
 
+An older impd drops `generation`, `generations` and `create` unread, so a call that sends one
+grants, updates or moves without the check. It rejects `filter: null` on `grants.add`. It sends no
+`generation` or `staleGrantable`, so read both as possibly missing. Call `requireFeatures` for
+`secretGenerations` before you send any of them.
+
 `requireFeatures` reads the flags once, from `system.features`, or from `system.info` on an impd
 older than it. It throws a `MissingFeatureError` for the first feature missing, with what that impd
 would do instead:

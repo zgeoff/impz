@@ -2215,16 +2215,20 @@ test('it reports each secret’s generation, which a rebind changes and a rotati
 
   await ctx.client.secrets.add({
     name: 'gh',
-    kind: 'github',
+    kind: 'static',
     value: 'sk-synthetic-126-0',
+    rules: [{ host: 'api.github.com', header: 'authorization', scheme: 'bearer' }],
+    env: ['GH_TOKEN'],
   });
 
   const [first] = await ctx.client.secrets.list();
 
   await ctx.client.secrets.add({
     name: 'gh',
-    kind: 'github',
+    kind: 'static',
     value: 'sk-synthetic-126-1',
+    rules: [{ host: 'api.github.com', header: 'authorization', scheme: 'bearer' }],
+    env: ['GH_TOKEN'],
     replace: true,
   });
 
@@ -2232,17 +2236,31 @@ test('it reports each secret’s generation, which a rebind changes and a rotati
 
   await ctx.client.secrets.add({
     name: 'gh',
-    kind: 'custom',
+    kind: 'static',
     value: 'sk-synthetic-126-2',
     rules: [{ host: 'api.github.com', header: 'authorization', scheme: 'bearer' }],
+    env: ['GH_PAT'],
+    replace: true,
+  });
+
+  const [reenved] = await ctx.client.secrets.list();
+
+  await ctx.client.secrets.add({
+    name: 'gh',
+    kind: 'static',
+    value: 'sk-synthetic-126-3',
+    rules: [{ host: 'api.github.com', header: 'x-token', scheme: 'raw' }],
+    env: ['GH_PAT'],
     replace: true,
     rebind: true,
   });
 
   const [rebound] = await ctx.client.secrets.list();
 
-  expect(first?.generation).toStrictEqual(expect.any(String));
+  expect(first?.generation).toMatch(/\S/u);
   expect(rotated?.generation).toBe(first?.generation);
+  expect(reenved?.generation).toBe(first?.generation);
+  expect(rebound?.generation).toMatch(/\S/u);
   expect(rebound?.generation).not.toBe(first?.generation);
 });
 
@@ -2326,17 +2344,20 @@ test('it refuses a token update whose generations differ and changes nothing', a
 
   const gh = secrets.find((secret) => secret.name === 'gh');
 
-  invariant(gh);
+  invariant(gh?.generation);
 
-  const update = ctx.client.tokens.update({
-    name: 'agent',
-    grantable: ['gh', 'npm'],
-    generations: { gh: gh.generation, npm: 'not-its-generation' },
-  });
+  const [refused] = await Promise.allSettled([
+    ctx.client.tokens.update({
+      name: 'agent',
+      grantable: ['gh', 'npm'],
+      generations: { gh: gh.generation, npm: 'not-its-generation' },
+    }),
+  ]);
+
+  expect(refused).toMatchObject({ status: 'rejected', reason: { code: 'CONFLICT' } });
 
   const tokens = await ctx.client.tokens.list();
 
-  expect(update).rejects.toMatchObject({ code: 'CONFLICT' });
   expect(tokens[0]?.grantable).toStrictEqual(['gh']);
 });
 
@@ -2366,7 +2387,7 @@ test('it updates a token whose generations match', async () => {
 
   const npm = secrets.find((secret) => secret.name === 'npm');
 
-  invariant(npm);
+  invariant(npm?.generation);
 
   const updated = await ctx.client.tokens.update({
     name: 'agent',
@@ -2391,7 +2412,7 @@ test('it refuses a grant whose generation differs from the secret’s and grants
 
   const [secret] = await ctx.client.secrets.list();
 
-  invariant(secret);
+  invariant(secret?.generation);
 
   await ctx.client.secrets.add({
     name: 'gh',
@@ -2402,16 +2423,40 @@ test('it refuses a grant whose generation differs from the secret’s and grants
     rebind: true,
   });
 
-  const grant = ctx.client.grants.add({
-    name: 'dev-a',
-    secret: 'gh',
-    generation: secret.generation,
-  });
+  const [refused] = await Promise.allSettled([
+    ctx.client.grants.add({ name: 'dev-a', secret: 'gh', generation: secret.generation }),
+  ]);
+
+  expect(refused).toMatchObject({ status: 'rejected', reason: { code: 'CONFLICT' } });
 
   const grants = await ctx.client.grants.list({ name: 'dev-a' });
 
-  expect(grant).rejects.toMatchObject({ code: 'CONFLICT' });
   expect(grants).toStrictEqual([]);
+});
+
+test('it refuses a grant with a generation for a secret deleted since it was read', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev-a' });
+
+  await ctx.client.secrets.add({
+    name: 'gh',
+    kind: 'github',
+    value: 'sk-synthetic-126-0',
+  });
+
+  const [secret] = await ctx.client.secrets.list();
+
+  invariant(secret?.generation);
+
+  await ctx.client.secrets.delete({ name: 'gh' });
+
+  const [refused] = await Promise.allSettled([
+    ctx.client.grants.add({ name: 'dev-a', secret: 'gh', generation: secret.generation }),
+  ]);
+
+  expect(refused).toMatchObject({ status: 'rejected', reason: { code: 'CONFLICT' } });
 });
 
 test('it grants a secret when the generation matches', async () => {
@@ -2428,7 +2473,7 @@ test('it grants a secret when the generation matches', async () => {
 
   const [secret] = await ctx.client.secrets.list();
 
-  invariant(secret);
+  invariant(secret?.generation);
 
   await ctx.client.grants.add({
     name: 'dev-a',

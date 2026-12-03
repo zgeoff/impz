@@ -190,7 +190,6 @@ test('#TokenSchema defaults grantable and the image ref prefix to none for an ol
     imps: null,
     sshKeys: [],
     grantable: [],
-    staleGrantable: [],
     imageRefPrefix: null,
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
   });
