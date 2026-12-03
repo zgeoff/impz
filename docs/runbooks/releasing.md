@@ -99,7 +99,8 @@ fails on every later run until you recover:
 
 A client accepts any impd of its own major version, so a change that breaks the protocol between
 them must ship as a new major. release-please bumps the major only for a commit marked as breaking,
-and the breaking-change workflow fails a pull request that changes the protocol and carries no mark.
+and the breaking-change workflow fails a pull request that changes the protocol and has no `!` in
+its title.
 
 The protocol lives in `packages/api/protocol-schema.json`: every oRPC procedure's input and output,
 the messages of the `/exec` and `/tunnel` streams and of the `/images/build-context` upload, the
@@ -218,9 +219,10 @@ gh workflow run release.yml -f tag=vX.Y.Z
 ```
 
 It builds the tag's sources, not `main`'s, with `main`'s step scripts, and replaces the release
-assets and the `imp-host:X.Y.Z` tag. It publishes `imp-base:X.Y.Z` and the npm packages only where
-they are missing, and moves `latest` only when the tag is the newest release. A fix to the sources
-needs a new release, not a republish.
+assets other than the CLI binaries, which it checks against its own build, and the `imp-host:X.Y.Z`
+tag. It publishes `imp-base:X.Y.Z` and the npm packages only where they are missing, and moves
+`latest` only when the tag is the newest release. A fix to the sources needs a new release, not a
+republish.
 
 ## An unattested imp-base
 

@@ -106,7 +106,7 @@ The `registry` suite skips unless the registry's name resolves to that network's
 (`10.200.0.1` at port offset 0) and sudo needs no password.
 
 ```sh
-scripts/test-e2e.sh                          # the acceptance set: every suite
+scripts/test-e2e.sh                          # the acceptance set: every suite but tailnet-names
 scripts/test-e2e.sh --only fast              # the CI subset: every suite in FAST_GROUPS
 scripts/test-e2e.sh --only checkpoints,sleep # named suites, run in the order above
 scripts/test-e2e.sh --group 2                # one group of the CI subset, as one CI runner runs it
@@ -378,8 +378,9 @@ the files changed since the last passed run, then `checks`, then these jobs. Eac
 | `cli-smoke`                   | always                               | Each of the CLI's four binaries, run with `--version` on a runner of its own platform.                                              |
 | `e2e-images`                  | on the daily run                     | The images suite, which sits outside `FAST_GROUPS`.                                                                                 |
 
-A dispatch runs the same jobs on a branch. Run one slow test on a branch by hand, and name
-`host-image` too when the test is a VM test, because those read what `host-image` stores:
+A dispatch runs the same jobs on a branch, except `e2e-images`, which runs on the daily run only.
+Run one slow test on a branch by hand, and name `host-image` too when the test is a VM test, because
+those read what `host-image` stores:
 
 ```bash
 gh workflow run main.yml --ref <branch> -f tests='host-image e2e'

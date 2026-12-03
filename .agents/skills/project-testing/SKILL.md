@@ -55,7 +55,8 @@ Run a command only on a host that has everything in its Needs column. Otherwise,
 and read the result of the row's CI job: `unit`, `lanes`, `go` and `eval` are in
 [`pr.yml`](../../../.github/workflows/pr.yml) and [`main.yml`](../../../.github/workflows/main.yml),
 and the others in `main.yml` alone. Run a `main.yml` job on your branch with
-`gh workflow run main.yml --ref <branch> -f tests='host-image <job>'`.
+`gh workflow run main.yml --ref <branch> -f tests='host-image <job>'`. Name `host-image` beside a VM
+job, because it builds the host image that job boots.
 
 | Tests                   | Command                                                                                | Needs                                                           | CI job   |
 | ----------------------- | -------------------------------------------------------------------------------------- | --------------------------------------------------------------- | -------- |
