@@ -13,6 +13,7 @@ import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import type { StartTimer } from '../platform/process/start-timer';
 import { createArtifactRetention } from '../vm/storage/artifacts/create-artifact-retention';
+import type { ArtifactSealer } from '../vm/storage/artifacts/create-artifact-sealer';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 
 interface OperationDeps {
@@ -28,6 +29,7 @@ interface ReconcilerDeps extends OperationDeps {
   readonly network: Pick<HostTapGuestNetwork, 'listRetiringLeases' | 'releaseSlot'>;
   readonly operations: OperationRunner<ImpTransaction>;
   readonly storage: Pick<StorageBackend, 'removeArtifact'>;
+  readonly artifactSealer: Pick<ArtifactSealer, 'reconciler'>;
   readonly startTimer: StartTimer;
 }
 
@@ -54,6 +56,7 @@ export function registerReconcilers(deps: ReconcilerDeps): ReconcilerRunner {
       createEventLogPruner(deps.db, deps.now),
       createLeaseReleaser(deps.network),
       createArtifactRetention({ db: deps.db, storage: deps.storage }),
+      deps.artifactSealer.reconciler,
     ],
     withTransaction,
     startOperation: deps.operations.start,

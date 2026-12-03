@@ -21,7 +21,9 @@ import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { runChecked } from '../../platform/process/run-command';
 import { createArtifactOperation } from '../../vm/storage/artifacts/create-artifact-operation';
 import { createArtifactRetention } from '../../vm/storage/artifacts/create-artifact-retention';
+import { createArtifactSealer } from '../../vm/storage/artifacts/create-artifact-sealer';
 import { createArtifactService } from '../../vm/storage/artifacts/create-artifact-service';
+import type { RunPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
 import type { Artifact, CreateArtifactResult } from '../../vm/storage/artifacts/types';
 import { buildArtifactsDir } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
@@ -29,7 +31,7 @@ import type { StorageBackend } from '../../vm/storage/storage-backend';
 
 type ArtifactStorage = Pick<
   StorageBackend,
-  'writeArtifactTree' | 'captureArtifactDisk' | 'renameArtifact' | 'removeArtifact'
+  'writeArtifactTree' | 'captureArtifactDisk' | 'renameArtifact' | 'openPart' | 'removeArtifact'
 >;
 
 interface StackOptions {
@@ -39,6 +41,9 @@ interface StackOptions {
   readonly withTransaction?: <T>(run: (trx: ImpTransaction) => Promise<T>) => Promise<T>;
 
   readonly afterRun?: () => Promise<void>;
+
+  readonly hashParts?: RunPartHashes;
+  readonly triggerSeal?: () => void;
 }
 
 export async function createTestArtifacts(
@@ -91,6 +96,13 @@ export async function createTestArtifacts(
 
     const retention = createArtifactRetention({ db, storage: stackStorage });
 
+    const sealer = createArtifactSealer({
+      db,
+      storage: stackStorage,
+      now: clock.now,
+      ...(stackOptions.hashParts !== undefined && { hashParts: stackOptions.hashParts }),
+    });
+
     const serviceRunner: OperationRunner<ImpTransaction> = {
       ...runner,
       run: async (id) => {
@@ -107,6 +119,8 @@ export async function createTestArtifacts(
       markLive: operation.markLive,
       forgetLive: operation.forgetLive,
       takeRefusal: operation.takeRefusal,
+      sealer,
+      triggerSeal: stackOptions.triggerSeal ?? (() => {}),
     });
 
     return {
@@ -114,10 +128,11 @@ export async function createTestArtifacts(
       runner,
       artifacts,
       retention,
+      sealer,
       reconcilerContext: {
         signal: new AbortController().signal,
         log: { warning: () => {} },
-        startOperation: () => Promise.reject(new Error('the retention starts no operation')),
+        startOperation: () => Promise.reject(new Error('no reconciler here starts an operation')),
       },
     };
   };

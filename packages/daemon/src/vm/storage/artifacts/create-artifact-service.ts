@@ -6,6 +6,7 @@ import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { ArtifactCreateParamsSchema } from './artifact-create-params-schema';
 import { buildArtifactID } from './build-artifact-id';
+import type { ArtifactSealer } from './create-artifact-sealer';
 import { isArtifactHolder } from './is-artifact-holder';
 import { pickTagWrite } from './pick-tag-write';
 import { readArtifact } from './read-artifact';
@@ -19,6 +20,7 @@ import type {
   ArtifactService,
   CreateArtifactRequest,
 } from './types';
+import { waitForArtifactSeals } from './wait-for-artifact-seals';
 import { writeHold } from './write-hold';
 
 export interface ArtifactServiceDeps {
@@ -30,6 +32,11 @@ export interface ArtifactServiceDeps {
   readonly createOperation: OperationDefinition<ArtifactCreateParams, ImpTransaction>;
   readonly markLive: (artifactId: string) => void;
   readonly forgetLive: (artifactId: string) => void;
+
+  readonly sealer: Pick<ArtifactSealer, 'demandSeals' | 'subscribe'>;
+
+  // wakes the seal reconciler, which the runner holds and the service reaches late
+  readonly triggerSeal: () => void;
 
   // the refusal that the operation's failed write hit, if any
   readonly takeRefusal: (artifactId: string) => ArtifactRefusal | null;
@@ -182,6 +189,13 @@ export function createArtifactService(deps: Readonly<ArtifactServiceDeps>): Arti
     },
 
     readTagged: (tag, trx) => readTaggedArtifact(trx ?? deps.db, tag),
+
+    waitForSeals: (ids, signal) =>
+      waitForArtifactSeals(
+        { db: deps.db, sealer: deps.sealer, triggerSeal: deps.triggerSeal },
+        ids,
+        signal,
+      ),
   };
 }
 

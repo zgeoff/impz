@@ -44,6 +44,8 @@ import type { MemoryHotplug } from '../vm/runtime/vm-runtime';
 import { readHostIdentity, readVmIdentity } from '../vm/sleep/vm-identity';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import { createArtifactOperation } from '../vm/storage/artifacts/create-artifact-operation';
+import { createArtifactSealer } from '../vm/storage/artifacts/create-artifact-sealer';
+import type { ArtifactSealer } from '../vm/storage/artifacts/create-artifact-sealer';
 import { createArtifactService } from '../vm/storage/artifacts/create-artifact-service';
 import type { ArtifactService } from '../vm/storage/artifacts/types';
 import { buildImpPaths } from '../vm/storage/build-imp-paths';
@@ -60,6 +62,9 @@ export interface GovernedParts {
   readonly ipv6: Ipv6Plan | null;
   readonly readServiceUrl: (name: string) => string | null;
   readonly readTailscale: () => Promise<TailscaleStatus>;
+
+  // wakes the seal reconciler, which starts after the imps are built
+  readonly triggerSeal: () => void;
 }
 
 const NO_HOTPLUG: MemoryHotplug = {
@@ -74,6 +79,7 @@ export interface GovernedImps {
   readonly operations: OperationRunner<ImpTransaction>;
   readonly governor: RamGovernor;
   readonly artifacts: ArtifactService;
+  readonly artifactSealer: ArtifactSealer;
   readonly memory: MemoryController;
   readonly identity: HostIdentity;
 }
@@ -138,6 +144,8 @@ export function createImpdImps(
     now,
   });
 
+  const artifactSealer = createArtifactSealer({ db: deps.db, storage: deps.storage, now });
+
   const artifacts = createArtifactService({
     db: deps.db,
     now,
@@ -150,6 +158,8 @@ export function createImpdImps(
     markLive: artifactCreate.markLive,
     forgetLive: artifactCreate.forgetLive,
     takeRefusal: artifactCreate.takeRefusal,
+    sealer: artifactSealer,
+    triggerSeal: parts.triggerSeal,
   });
 
   // the steps of a wake ask the imp service, which is built from the runtime
@@ -356,7 +366,7 @@ export function createImpdImps(
 
   invariant(operations !== null, 'the VM runtime builds the operation runner');
 
-  return { imps, operations, governor, artifacts, memory, identity };
+  return { imps, operations, governor, artifacts, artifactSealer, memory, identity };
 }
 
 function resolveImpBoundaries(boundaries: Readonly<ImpBoundaries>) {
