@@ -112,6 +112,11 @@ export interface ReceiveStep {
   readonly base: number | null;
 }
 
+export interface DiskOrigin {
+  readonly impId: string;
+  readonly checkpointId: string;
+}
+
 export interface ReceivedCheckpoint {
   readonly id: string;
   readonly sizeBytes: number;
@@ -142,6 +147,10 @@ export interface StorageBackend {
 
   // moves out the checkpoints of the imp that a migrated key names, the ids of which are given
   readonly removeImpDisk: (impId: string, checkpointIds: readonly string[]) => Promise<void>;
+
+  // The checkpoints that imps' disks were cloned from, as the backend knows them. A disk that
+  // cloned its files has no origin to name.
+  readonly readDiskOrigins: () => Promise<readonly DiskOrigin[]>;
 
   // replaces the imp's disk with a clone of an artifact; `halt` stops the guest in between
   readonly restoreImpDisk: <T>(

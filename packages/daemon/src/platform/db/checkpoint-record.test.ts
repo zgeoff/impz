@@ -268,6 +268,39 @@ test('#removeImp drops the imp’s holds and labels, so nothing keeps its checkp
   expect({ holders, tags }).toStrictEqual({ holders: [], tags: [] });
 });
 
+test('#listCheckpoints and #readCheckpoint leave out a deleted checkpoint that a fork still holds', async () => {
+  const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  const checkpoint = await adoptCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ impId: imp.id, label: 'clean' }),
+  );
+
+  await ctx.db
+    .insertInto('artifact_holders')
+    .values({ artifact_id: checkpoint.id, holder: 'imp:fork' })
+    .execute();
+
+  await ctx.db
+    .deleteFrom('artifact_holders')
+    .where('artifact_id', '=', checkpoint.id)
+    .where('holder', '=', `imp:${imp.id}`)
+    .execute();
+
+  await ctx.db.deleteFrom('artifact_tags').where('artifact_id', '=', checkpoint.id).execute();
+
+  const listed = await listCheckpoints(ctx.db, imp.id);
+  const found = await readCheckpoint(ctx.db, imp.id, checkpoint.id);
+
+  expect({ listed, found }).toStrictEqual({ listed: [], found: undefined });
+});
+
 test('#toApiCheckpoint gives the label, the size and the disk in whole MiB', () => {
   const checkpoint = buildMockCheckpointRecord({
     id: 'cp-1',

@@ -1,6 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { StorageBackend } from '../storage-backend';
+import { CHECKPOINT_SNAPSHOT, getChildId, getSnapshotId, listChildren } from './zfs-commands';
 import type { ZfsCommands, ZfsEntry } from './zfs-commands';
 
 interface ZfsCheckpointContext {
@@ -15,11 +16,12 @@ interface ZfsCheckpointContext {
   readonly buildDiskName: (impId: string) => string;
   readonly buildDiskDir: (impId: string) => string;
   readonly buildRestoreName: (impId: string) => string;
+  readonly disksDataset: string;
 }
 
 export function createZfsCheckpoints(
   ctx: ZfsCheckpointContext,
-): Pick<StorageBackend, 'restoreImpDisk'> {
+): Pick<StorageBackend, 'restoreImpDisk' | 'readDiskOrigins'> {
   const resolveFailedSwap = async (impId: string): Promise<void> => {
     try {
       const entries = await ctx.listAll();
@@ -42,6 +44,23 @@ export function createZfsCheckpoints(
   };
 
   return {
+    // a promote moves a snapshot to another dataset, so the listing is serial
+    readDiskOrigins: () =>
+      ctx.runSerial(async () => {
+        const entries = await ctx.listAll();
+
+        return listChildren(entries, ctx.disksDataset).flatMap((disk) =>
+          disk.origin !== null && CHECKPOINT_SNAPSHOT.test(disk.origin)
+            ? [
+                {
+                  impId: getChildId(disk.name, ctx.disksDataset),
+                  checkpointId: getSnapshotId(disk.origin),
+                },
+              ]
+            : [],
+        );
+      }),
+
     restoreImpDisk: async (impId, key, halt) => {
       const staged = ctx.buildRestoreName(impId);
 

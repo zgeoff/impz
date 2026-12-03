@@ -83,9 +83,10 @@ export function createZfsBackups(
       };
 
       const createTreeClones = async () => {
-        await ctx.keys.ensureBases(
-          request.images.map((image) => image.key).filter((key) => !key.includes('/')),
-        );
+        await ctx.keys.ensureBases([
+          ...request.images.map((image) => image.key),
+          ...request.imps.flatMap((imp) => imp.checkpoints.map((checkpoint) => checkpoint.key)),
+        ]);
 
         const mounted = [...parseZfsMounts(ctx.readMounts()).keys()].find((directory) =>
           directory.startsWith(`${tree}/`),
@@ -140,7 +141,10 @@ export function createZfsBackups(
         }
 
         for (const image of request.images) {
-          const base = readSnapshot(entries, image.key);
+          // two names of one image share its files, and a clone is made once
+          const base = imageDigests.has(image.digest)
+            ? undefined
+            : readSnapshot(entries, image.key);
 
           if (base === undefined || base.deferDestroy) {
             continue;

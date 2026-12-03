@@ -4,6 +4,7 @@ import { sql } from 'kysely';
 import { allocateSlot } from './allocate-slot';
 import { appendImpChange } from './append-imp-change';
 import { appendImpEvent } from './append-imp-event';
+import { buildImpDiskHolder } from './build-imp-disk-holder';
 import { ImpClashError } from './imp-clash-error';
 import { MOVE_TRANSITIONS } from './move-transitions';
 import type { ImpDatabase, ImpQueries } from './open-database';
@@ -526,7 +527,11 @@ export function removeImp(db: ImpDatabase, id: string): Promise<boolean> {
     // the imp's labels and its holds go with its row, so retention takes each artifact that
     // nothing else keeps
     await trx.deleteFrom('artifact_tags').where('scope', '=', `imp:${id}`).execute();
-    await trx.deleteFrom('artifact_holders').where('holder', '=', `imp:${id}`).execute();
+
+    await trx
+      .deleteFrom('artifact_holders')
+      .where('holder', 'in', [`imp:${id}`, buildImpDiskHolder(id)])
+      .execute();
 
     await appendImpEvent(trx, { ev: 'ImpRemoved', imp: toImpRecord(row) }, at);
 

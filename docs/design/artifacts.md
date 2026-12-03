@@ -209,6 +209,12 @@ interface ArtifactRepository {
   startup, impd drops every `operation:` holder whose operation isn't running.
 - Destroying an imp drops every tag in its scope and every `imp:` holder it has, so its checkpoints
   go too, except those a user pinned.
+- An imp that holds a checkpoint for its disk, because the disk is a ZFS clone of the checkpoint's
+  snapshot, uses the holder `imp:<impId>:disk`, apart from the `imp:<impId>` holder that keeps its
+  own checkpoints. Deleting the checkpoint drops only the second, so the checkpoint stops listing
+  and the files stay until the disk goes. A restore moves the hold to the new checkpoint, and
+  destroying the imp drops both. At startup impd asks the backend which checkpoints existing disks
+  were cloned from and records a hold for each.
 - A sleep moves the imp's `sleep` tag to the new sleep artifact. A wake holds its sleep artifact
   with an `imp:` holder until the next sleep commits. impd removes a sleep artifact that has lost
   its `sleep` tag and has no holder on the next retention pass.

@@ -2072,6 +2072,71 @@ test('#openBackupTree mounts read-only clones of the copy, checkpoints and image
   expect(ctx.fake.isDeferred('tank/imp/disks/a@bk-r1-a')).toBeTrue();
 });
 
+test('#readDiskOrigins names the checkpoint that each imp disk was cloned from', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-1');
+
+  await ctx.backend.createImpDisk('c', { kind: 'artifact', key: 'a/cp-1' });
+
+  const origins = await ctx.backend.readDiskOrigins();
+
+  expect(origins).toStrictEqual([{ impId: 'c', checkpointId: 'cp-1' }]);
+});
+
+test('#openBackupTree takes a checkpoint made as a new artifact, which has no base snapshot yet', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+  await ctx.backend.captureArtifactDisk('cp-new', 'a');
+  await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
+
+  const tree = await ctx.backend.openBackupTree({
+    runId: 'r1',
+    imps: [{ impId: 'a', checkpoints: [{ id: 'cp-new', key: 'cp-new' }] }],
+    images: [],
+  });
+
+  ctx.stack.defer(() => tree.close());
+
+  expect([...tree.checkpointIds]).toStrictEqual(['cp-new']);
+});
+
+test('#openBackupTree takes one clone of an image that two names share', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+  await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
+
+  const tree = await ctx.backend.openBackupTree({
+    runId: 'r1',
+    imps: [{ impId: 'a', checkpoints: [] }],
+    images: [
+      { digest: 'sha256:9f2c', key: 'sha256:9f2c' },
+      { digest: 'sha256:9f2c', key: 'sha256:9f2c' },
+    ],
+  });
+
+  ctx.stack.defer(() => tree.close());
+
+  expect([...tree.imageDigests]).toStrictEqual(['sha256:9f2c']);
+});
+
 test('#openBackupTree gives a close that drops the clones and the copy snapshots', async () => {
   const ctx = setupTest();
 

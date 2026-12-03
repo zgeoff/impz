@@ -362,6 +362,8 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
       return Promise.resolve();
     },
 
+    readDiskOrigins: () => Promise.resolve([]),
+
     restoreImpDisk: async (impId, key, halt) => {
       const disk = resolveImpPaths(impId).disk;
       const staged = `${disk}.new`;

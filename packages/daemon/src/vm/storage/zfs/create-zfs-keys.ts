@@ -117,8 +117,16 @@ export function createZfsKeys(ctx: ZfsKeysContext): ZfsKeys {
     ensureBases: async (keys) => {
       const entries = await ctx.listAll();
 
-      for (const key of keys) {
-        if (parseStorageKey(key).kind !== 'legacy-checkpoint') {
+      // a key is named once, and one whose files a removal took since the caller read it has no
+      // dataset to snapshot
+      for (const key of new Set(keys)) {
+        if (parseStorageKey(key).kind === 'legacy-checkpoint') {
+          continue;
+        }
+
+        const dataset = buildBaseName(key).slice(0, -`@${BASE_SNAPSHOT}`.length);
+
+        if (entries.some((entry) => entry.name === dataset)) {
           await ensureBase(key, entries);
         }
       }

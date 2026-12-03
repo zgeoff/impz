@@ -1,6 +1,7 @@
 import type { Checkpoint } from '@impz/api';
 import * as z from 'zod';
 import { appendImpEvent } from './append-imp-event';
+import { buildImpDiskHolder } from './build-imp-disk-holder';
 import type { ImpDatabase, ImpQueries } from './open-database';
 import { withImpTransaction } from './with-imp-transaction';
 
@@ -92,25 +93,44 @@ export function adoptCheckpoint(
 }
 
 function selectCheckpoints(db: ImpQueries) {
-  return db
-    .selectFrom('artifacts')
-    .leftJoin('artifact_tags', (join) =>
-      join
-        .onRef('artifact_tags.artifact_id', '=', 'artifacts.id')
-        .on('artifact_tags.scope', 'like', 'imp:%'),
-    )
-    .select([
-      'artifacts.id',
-      'artifacts.origin_imp_id',
-      'artifacts.storage_key',
-      'artifacts.meta',
-      'artifacts.size_bytes',
-      'artifacts.created_at',
-      'artifact_tags.name as label',
-    ])
-    .where('artifacts.kind', '=', 'checkpoint')
-    .where('artifacts.state', '=', 'ready')
-    .where('artifacts.origin_imp_id', 'is not', null);
+  return (
+    db
+      .selectFrom('artifacts')
+      .leftJoin('artifact_tags', (join) =>
+        join
+          .onRef('artifact_tags.artifact_id', '=', 'artifacts.id')
+          .on('artifact_tags.scope', 'like', 'imp:%'),
+      )
+      .select([
+        'artifacts.id',
+        'artifacts.origin_imp_id',
+        'artifacts.storage_key',
+        'artifacts.meta',
+        'artifacts.size_bytes',
+        'artifacts.created_at',
+        'artifact_tags.name as label',
+      ])
+      .where('artifacts.kind', '=', 'checkpoint')
+      .where('artifacts.state', '=', 'ready')
+      .where('artifacts.origin_imp_id', 'is not', null)
+
+      // A deleted checkpoint can outlive its imp's hold, because a fork's hold keeps its files.
+      .where((eb) =>
+        eb.exists(
+          eb
+            .selectFrom('artifact_holders')
+            .select('artifact_holders.holder')
+            .whereRef('artifact_holders.artifact_id', '=', 'artifacts.id')
+            .where((held) =>
+              held(
+                'artifact_holders.holder',
+                '=',
+                held.fn<string>('concat', [held.val('imp:'), held.ref('artifacts.origin_imp_id')]),
+              ),
+            ),
+        ),
+      )
+  );
 }
 
 interface CheckpointRow {
@@ -168,6 +188,17 @@ export async function readCheckpoint(
     .executeTakeFirst();
 
   return row === undefined ? undefined : toCheckpointRecord(row);
+}
+
+// the artifacts that the imp's disk was cloned from, which it holds apart from its own checkpoints
+export async function readDiskHeldArtifactIds(db: ImpQueries, impId: string): Promise<string[]> {
+  const rows = await db
+    .selectFrom('artifact_holders')
+    .select('artifact_id')
+    .where('holder', '=', buildImpDiskHolder(impId))
+    .execute();
+
+  return rows.map((row) => row.artifact_id);
 }
 
 export async function appendCheckpointEvent(

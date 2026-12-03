@@ -389,6 +389,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
       buildDiskName,
       buildDiskDir,
       buildRestoreName,
+      disksDataset: datasets.disks,
     }),
 
     ...createZfsArtifacts({

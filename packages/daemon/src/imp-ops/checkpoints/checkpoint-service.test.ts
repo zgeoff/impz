@@ -19,6 +19,7 @@ import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { buildStubZfs } from '../../test-utils/vm/build-stub-zfs';
+import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { createZfsBackend } from '../../vm/storage/zfs/zfs-backend';
@@ -504,18 +505,71 @@ test('it deletes a checkpoint by its label and keeps the others', async () => {
 
   await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
 
-  const imp = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
   const first = await ctx.impd.checkpoints.createCheckpoint('dev', 'one');
   const second = await ctx.impd.checkpoints.createCheckpoint('dev', 'two');
 
-  await ctx.impd.checkpoints.removeCheckpoint('dev', 'one');
+  const storedBefore = readStoredArtifactKeys(ctx.dataDir);
 
-  const checkpointsDir = buildImpPaths(ctx.dataDir, imp.id).checkpointsDir;
+  await ctx.impd.checkpoints.removeCheckpoint('dev', 'one');
 
   const remaining = await ctx.impd.checkpoints.listCheckpoints('dev');
 
-  expect(existsSync(join(checkpointsDir, first.id))).toBe(false);
+  expect(storedBefore).toIncludeSameMembers([first.id, second.id]);
+  expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([second.id]);
   expect(remaining).toStrictEqual([second]);
+});
+
+test('it keeps a checkpoint that a restored zfs disk was cloned from until the imp is destroyed', async () => {
+  const ctx = await setupTest({ storage: 'zfs' });
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await runSql(ctx.db, `UPDATE imps SET state = 'stopped' WHERE id = '${imp.id}'`);
+
+  await ctx.storage.createImpDisk(imp.id, { kind: 'empty' });
+
+  const checkpoint = await ctx.impd.checkpoints.createCheckpoint('dev', 'one');
+
+  await ctx.impd.checkpoints.restoreCheckpoint('dev', 'one');
+  await ctx.impd.checkpoints.removeCheckpoint('dev', 'one');
+
+  const whileAlive = await ctx.db
+    .selectFrom('artifacts')
+    .select(['id', 'state'])
+    .where('id', '=', checkpoint.id)
+    .execute();
+
+  await ctx.impd.imps.destroyImp('dev');
+
+  const afterDestroy = await ctx.db
+    .selectFrom('artifact_holders')
+    .select('holder')
+    .where('artifact_id', '=', checkpoint.id)
+    .execute();
+
+  expect(whileAlive).toStrictEqual([{ id: checkpoint.id, state: 'ready' }]);
+  expect(afterDestroy).toStrictEqual([]);
+});
+
+test('it removes the files of a checkpoint that an xfs restore copied from', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint('dev', 'one');
+  await ctx.impd.checkpoints.restoreCheckpoint('dev', 'one');
+  await ctx.impd.checkpoints.removeCheckpoint('dev', 'one');
+
+  expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
 });
 
 test('it answers NOT_FOUND to a restore from a deleted checkpoint', async () => {

@@ -8,10 +8,12 @@ import type { DiskFreezer } from '../../imps/imps/create-consistent-disk';
 import { toLockedImp } from '../../imps/imps/imp-lock';
 import type { ImpCheckpointHooks } from '../../imps/imps/imp-service';
 import { updateLockedImpState } from '../../imps/imps/update-locked-imp-state';
+import { buildImpDiskHolder } from '../../platform/db/build-imp-disk-holder';
 import {
   appendCheckpointEvent,
   listCheckpoints,
   readCheckpoint,
+  readDiskHeldArtifactIds,
   toApiCheckpoint,
 } from '../../platform/db/checkpoint-record';
 import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
@@ -63,8 +65,11 @@ export interface CheckpointServiceDeps {
   readonly db: ImpDatabase;
   readonly imps: ImpCheckpointHooks;
   readonly images: Pick<ImageService, 'resolveImage'>;
-  readonly storage: Pick<StorageBackend, 'resolveImpPaths' | 'restoreImpDisk' | 'createImpDisk'>;
-  readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'releaseArtifact'>;
+  readonly storage: Pick<
+    StorageBackend,
+    'kind' | 'resolveImpPaths' | 'restoreImpDisk' | 'createImpDisk'
+  >;
+  readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact' | 'releaseArtifact'>;
 
   // runs the retention reconciler and waits for its pass to end
   readonly readRetention: () => () => Promise<void>;
@@ -131,6 +136,36 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
     }
 
     return checkpoint;
+  };
+
+  // On ZFS the restored disk is a clone of the checkpoint's snapshot, so the imp holds the
+  // checkpoint for as long as that disk needs it, and lets go of the one its disk came from before.
+  const holdRestoredDisk = async (imp: ImpRecord, checkpointId: string): Promise<void> => {
+    const impId = imp.id;
+
+    const previous = await readDiskHeldArtifactIds(deps.db, impId);
+
+    await withImpTransaction(deps.db, async (trx) => {
+      const held = await deps.artifacts.holdArtifact(
+        checkpointId,
+        { holder: buildImpDiskHolder(impId) },
+        trx,
+      );
+
+      if (held.kind === 'refused') {
+        throw new Error(`imp ${impId} cannot hold ${checkpointId}: ${held.refusal.code}`);
+      }
+
+      for (const artifactId of previous.filter((id) => id !== checkpointId)) {
+        await deps.artifacts.releaseArtifact(
+          artifactId,
+          { holder: buildImpDiskHolder(impId) },
+          trx,
+        );
+      }
+    });
+
+    await runRetention(imp.name);
   };
 
   return {
@@ -234,6 +269,10 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
 
           return stopped;
         });
+
+        if (storage.kind === 'zfs') {
+          await holdRestoredDisk(imp, checkpoint.id);
+        }
 
         const resized = await updateImpDisk(deps.db, imp.id, {
           diskBytes: checkpoint.diskBytes,

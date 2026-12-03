@@ -1,10 +1,12 @@
 import type { EgressPolicy, ImpKind } from '@impz/api';
 import { countSlots } from '../../host-net/net/derive-slot-address';
+import { buildImpDiskHolder } from '../../platform/db/build-imp-disk-holder';
 import type { ImageRecord } from '../../platform/db/create-image';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
 import { createImpInFreeSlot } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { buildConflictError } from '../../platform/errors/build-not-found-error';
+import type { ArtifactHolder } from '../../vm/storage/artifacts/types';
 import type { ImpClock, ImpDisk, ImpHost, ImpVms } from './imp-context';
 import { resolveCpuSettings } from './resolve-cpu-settings';
 import { resolveImpName } from './resolve-imp-name';
@@ -77,21 +79,20 @@ export async function createImpRecord(
 
         // the hold commits with the row, so the artifact cannot go between the two
         onInserted: async (trx, created) => {
-          const ids = [
-            ...(artifactId === null ? [] : [artifactId]),
-            ...(input.holdArtifactIds ?? []),
-          ];
-
-          for (const heldId of ids) {
-            const held = await context.artifacts.holdArtifact(
-              heldId,
-              { holder: `imp:${created.id}` },
-              trx,
-            );
+          const hold = async (heldId: string, holder: ArtifactHolder): Promise<void> => {
+            const held = await context.artifacts.holdArtifact(heldId, { holder }, trx);
 
             if (held.kind === 'refused') {
               throw new Error(`imp ${created.name} cannot hold ${heldId}: ${held.refusal.code}`);
             }
+          };
+
+          if (artifactId !== null) {
+            await hold(artifactId, `imp:${created.id}`);
+          }
+
+          for (const diskArtifactId of input.holdArtifactIds ?? []) {
+            await hold(diskArtifactId, buildImpDiskHolder(created.id));
           }
         },
       },

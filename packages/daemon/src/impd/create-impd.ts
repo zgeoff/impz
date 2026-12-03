@@ -29,6 +29,7 @@ import { setupSshDir } from '../surface/ssh/load-or-create-host-key';
 import { checkKsmHost } from '../vm/backends/firecracker/read-ksm-host-stats';
 import { createArtifactRetention } from '../vm/storage/artifacts/create-artifact-retention';
 import { removeStaleOperationHolders } from '../vm/storage/artifacts/remove-stale-operation-holders';
+import { writeDiskOriginHolds } from '../vm/storage/artifacts/write-disk-origin-holds';
 import { createDataDirs } from '../vm/storage/build-imp-paths';
 import { createStorageBackend } from '../vm/storage/create-storage-backend';
 import { isUsageChange } from '../vm/storage/is-usage-change';
@@ -158,6 +159,8 @@ async function startImpdParts(
     const live = await readLiveStorage(db);
 
     await storage.start(live);
+
+    await writeDiskOriginHolds(db, storage);
   });
 
   plan.storage = storage;
