@@ -87,7 +87,7 @@ test('it refuses to start with namespaces off while a lease holds a namespace', 
     hostIf: 'imp0',
   });
 
-  await expect(ctx.restartImpd()).rejects.toThrow(/IMP_GUEST_NETNS/v);
+  expect(ctx.restartImpd()).rejects.toThrow(/IMP_GUEST_NETNS/v);
 });
 
 test('it starts with namespaces off when a running imp lost its VM and its tap cannot be recreated', async () => {

@@ -167,7 +167,10 @@ export function createSourceDrain(
           closers.push(closer);
 
           await Promise.all([datagramRead, connectionRead]);
-          await Promise.allSettled(work.get(address) ?? []);
+
+          const pending: Promise<unknown>[] = [...(work.get(address) ?? [])];
+
+          await Promise.allSettled(pending);
         };
 
         await Promise.race([settled(), expired.promise]);

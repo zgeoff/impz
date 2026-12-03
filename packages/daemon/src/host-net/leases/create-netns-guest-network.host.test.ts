@@ -29,7 +29,7 @@ test.skipIf(!probeUnshare(['nft', 'list', 'ruleset']))(
       child.exited,
     ]);
 
-    const seen = JSON.parse(stdout);
+    const seen: unknown = JSON.parse(stdout);
 
     expect({ exitCode, stderr, seen }).toStrictEqual({
       exitCode: 0,
