@@ -42,7 +42,7 @@ await artifacts.releaseArtifact(checkpoint.id, {
 ```
 
 ```ts
-// vm/storage. The one entry point for every caller. Every method but createArtifact takes an
+// vm/storage. The one entry point for every caller. holdArtifact and releaseArtifact take an
 // optional transaction, so a caller commits its own row and its holds together. createArtifact
 // runs a durable operation that commits on its own, so it takes none: the request's tag or holder
 // keeps the new artifact until the caller commits its own row and holds.
