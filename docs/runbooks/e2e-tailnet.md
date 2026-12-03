@@ -1,8 +1,8 @@
 # The e2e tailnet
 
 When the secret of the production OAuth client `imp-e2e` may have leaked,
-[replace the client](#replace-the-client). After a change to the production tailnet's policy,
-[check the isolation](#check-the-isolation).
+[replace the client](#replace-the-client). To confirm that a `tag:imp-e2e` node can't reach a
+`tag:imp` impd, [check the isolation](#check-the-isolation).
 
 The e2e harness runs the tailscale, egress and moves-tailnet suites on a tailnet of the run's own: a
 Headscale control server in a container, which holds no production service and needs no secret. Each
