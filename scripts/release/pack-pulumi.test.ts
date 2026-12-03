@@ -100,6 +100,22 @@ test('it writes the tarball to a relative output directory, and prints its real 
   expect(isWritten).toBe(true);
 });
 
+test('it packs into an output directory whose name holds a double quote', async () => {
+  const ctx = setupTest();
+  const quoted = join(ctx.directory, 'packed"files');
+
+  const result = await $`bash ${join(import.meta.dir, 'pack-pulumi.sh')}`
+    .env({ ...process.env, IMP_NPM_DIR: quoted })
+    .nothrow()
+    .quiet();
+
+  const tarball = result.stdout.toString().trim();
+
+  const isWritten = await Bun.file(tarball).exists();
+
+  expect({ exitCode: result.exitCode, isWritten }).toStrictEqual({ exitCode: 0, isWritten: true });
+});
+
 test('it points the packed README at GitHub in place of paths into the repo', async () => {
   const ctx = setupTest();
 

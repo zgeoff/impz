@@ -32,28 +32,30 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 cp -R "$package/sdk" "$work/src"
 pulumi_dir=$(cd "$package/node_modules/@pulumi/pulumi" && pwd -P)
-cat > "$work/tsconfig.json" << JSON
-{
-  "compilerOptions": {
-    "target": "ES2022",
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "declaration": true,
-    "strict": false,
-    "skipLibCheck": true,
-    "resolveJsonModule": true,
-    "types": [],
-    "typeRoots": ["$root/node_modules/@types"],
-    "paths": {
-      "@pulumi/pulumi": ["$pulumi_dir"],
-      "@pulumi/pulumi/*": ["$pulumi_dir/*"]
+# jq writes the paths as JSON strings, so a quote or backslash in one cannot break the file
+jq -n \
+  --arg types "$root/node_modules/@types" \
+  --arg pulumi "$pulumi_dir" \
+  --arg src "$work/src" \
+  --arg out "$stage/sdk" '
+  {
+    compilerOptions: {
+      target: "ES2022",
+      module: "ESNext",
+      moduleResolution: "bundler",
+      declaration: true,
+      strict: false,
+      skipLibCheck: true,
+      resolveJsonModule: true,
+      types: [],
+      typeRoots: [$types],
+      paths: { "@pulumi/pulumi": [$pulumi], "@pulumi/pulumi/*": [($pulumi + "/*")] },
+      rootDir: $src,
+      outDir: $out
     },
-    "rootDir": "$work/src",
-    "outDir": "$stage/sdk"
-  },
-  "include": ["$work/src/**/*.ts"]
-}
-JSON
+    include: [($src + "/**/*.ts")]
+  }
+' > "$work/tsconfig.json"
 "$root/node_modules/.bin/tsc" -p "$work/tsconfig.json"
 cp "$package/sdk/package.json" "$stage/sdk/package.json"
 
