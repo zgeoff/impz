@@ -110,9 +110,9 @@ test('it ignores a guest’s router advertisement, and still accepts its router 
 
   expect(arrived.adverts).toBeGreaterThan(0);
   expect(routingAfter).toBe(routingBefore);
-  expect(routingAfter).not.toContain('2001:db8:66::');
+  expect(routingAfter).not.toContain('2001:db8:66:');
   expect(netnsRoutingAfter).toBe(netnsRoutingBefore);
-  expect(netnsRoutingAfter).not.toContain('2001:db8:66::');
+  expect(netnsRoutingAfter).not.toContain('2001:db8:66:');
   expect(solicited.solicits).toBeGreaterThan(arrived.solicits);
   expect(solicited.acceptedSolicits).toBeGreaterThan(arrived.acceptedSolicits);
 });
