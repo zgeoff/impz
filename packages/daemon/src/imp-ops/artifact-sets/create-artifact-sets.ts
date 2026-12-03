@@ -7,6 +7,7 @@ import { isArtifactHolder } from '../../vm/storage/artifacts/is-artifact-holder'
 import { readArtifact } from '../../vm/storage/artifacts/read-artifact';
 import type { RunPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
+import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { ArtifactSetError } from './artifact-set-error';
 import { createFetchOperation } from './create-fetch-operation';
@@ -14,7 +15,7 @@ import type { FetchParams } from './create-fetch-operation';
 import { createPublishOperation } from './create-publish-operation';
 import type { PublishParams } from './create-publish-operation';
 import { SetDescriptorSchema } from './set-descriptor-schema';
-import type { ArtifactRepository, ArtifactSets } from './types';
+import type { ArtifactRepository, ArtifactRepositoryKind, ArtifactSets } from './types';
 
 const FetchResultSchema = z.object({ ids: z.array(z.string()) });
 
@@ -27,14 +28,18 @@ export interface ArtifactSetsDeps {
   readonly now: () => number;
   readonly hashParts: RunPartHashes;
 
+  // a fetch holds the room of the files it stages before it writes the first
+  readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
+
   // The runner and the artifact service are built with the VM runtime, so the sets reach them
   // late.
   readonly findRunner: () => OperationRunner<ImpTransaction>;
   readonly findArtifacts: () => Pick<ArtifactService, 'waitForSeals'>;
 
-  // The repositories that impd has, by kind. A set's request carries its repository, and an
-  // operation that a restart resumes finds it here.
-  readonly repositories: Readonly<Partial<Record<'peer' | 'registry', ArtifactRepository>>>;
+  // The repositories that impd's settings configure, by kind. A set's request names a kind, so no
+  // caller reaches a repository that impd does not configure, and an operation that a restart
+  // resumes finds the same one.
+  readonly repositories: Readonly<Partial<Record<ArtifactRepositoryKind, ArtifactRepository>>>;
 }
 
 interface ArtifactSetsStack extends ArtifactSets {
@@ -46,11 +51,10 @@ interface ArtifactSetsStack extends ArtifactSets {
 }
 
 export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSetsStack {
-  const live = new Map<string, ArtifactRepository>();
   const failures = new Map<string, unknown>();
 
-  const resolveRepository = (requestId: string, kind: 'peer' | 'registry'): ArtifactRepository => {
-    const repository = live.get(requestId) ?? deps.repositories[kind];
+  const resolveRepository = (kind: ArtifactRepositoryKind): ArtifactRepository => {
+    const repository = deps.repositories[kind];
 
     if (repository === undefined) {
       throw new ArtifactSetError('REPOSITORY_MISSING', `impd has no ${kind} repository`);
@@ -77,6 +81,7 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
     storage: deps.storage,
     artifacts: deps.findArtifacts,
     now: deps.now,
+    diskBudget: deps.diskBudget,
     resolveRepository,
     rememberFailure,
   });
@@ -85,10 +90,7 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
   const runToEnd = async <TParams extends PublishParams | FetchParams>(
     definition: OperationDefinition<TParams, ImpTransaction>,
     params: TParams,
-    repository: ArtifactRepository,
   ): Promise<unknown> => {
-    live.set(params.requestId, repository);
-
     try {
       const runner = deps.findRunner();
 
@@ -118,7 +120,6 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
         `set ${params.name} did not finish: ${operation?.error?.message ?? 'the operation did not end'}`,
       );
     } finally {
-      live.delete(params.requestId);
       failures.delete(params.requestId);
     }
   };
@@ -127,17 +128,13 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
     definitions: [publish, fetch],
 
     publishSet: async (request) => {
-      const result = await runToEnd(
-        publish,
-        {
-          requestId: Bun.randomUUIDv7(),
-          name: request.name,
-          repositoryKind: request.repository.kind,
-          artifactIds: [...request.artifactIds],
-          annotations: { ...request.annotations },
-        },
-        request.repository,
-      );
+      const result = await runToEnd(publish, {
+        requestId: Bun.randomUUIDv7(),
+        name: request.name,
+        repositoryKind: request.repository,
+        artifactIds: [...request.artifactIds],
+        annotations: { ...request.annotations },
+      });
 
       return SetDescriptorSchema.parse(result);
     },
@@ -147,17 +144,13 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
         throw new ArtifactSetError('HOLD_REFUSED', `${request.holder} is not a holder`);
       }
 
-      const result = await runToEnd(
-        fetch,
-        {
-          requestId: Bun.randomUUIDv7(),
-          name: request.name,
-          repositoryKind: request.repository.kind,
-          holder: request.holder,
-          tags: request.tags,
-        },
-        request.repository,
-      );
+      const result = await runToEnd(fetch, {
+        requestId: Bun.randomUUIDv7(),
+        name: request.name,
+        repositoryKind: request.repository,
+        holder: request.holder,
+        tags: request.tags,
+      });
 
       const fetched = FetchResultSchema.parse(result);
 

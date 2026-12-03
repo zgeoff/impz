@@ -22,8 +22,11 @@ export function createStoppingArtifactRepository(
 
   return {
     ...repository,
-    putBlob: (blob, body) => (isStopped('putBlob') ? stop() : repository.putBlob(blob, body)),
-    putIndex: (name, index) => (isStopped('putIndex') ? stop() : repository.putIndex(name, index)),
-    openBlob: (blob) => (isStopped('openBlob') ? stop() : repository.openBlob(blob)),
+    putBlob: (blob, body, signal) =>
+      isStopped('putBlob') ? stop() : repository.putBlob(blob, body, signal),
+    putIndex: (name, index, signal) =>
+      isStopped('putIndex') ? stop() : repository.putIndex(name, index, signal),
+    openBlob: (blob, signal) =>
+      isStopped('openBlob') ? stop() : repository.openBlob(blob, signal),
   };
 }

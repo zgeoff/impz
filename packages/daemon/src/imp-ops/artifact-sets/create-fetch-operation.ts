@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { defineOperation, readOperation } from '@impz/durable';
-import type { OperationDefinition } from '@impz/durable';
+import type { Operation, OperationDefinition } from '@impz/durable';
 import * as z from 'zod';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -8,16 +8,17 @@ import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildOperationHolder } from '../../vm/storage/artifacts/build-operation-holder';
 import { parseStoredTag } from '../../vm/storage/artifacts/parse-stored-tag';
-import { readArtifact } from '../../vm/storage/artifacts/read-artifact';
 import { removeOperationHolder } from '../../vm/storage/artifacts/remove-operation-holder';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { writeHolder } from '../../vm/storage/artifacts/write-holder';
 import { writeTag } from '../../vm/storage/artifacts/write-tag';
+import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { ArtifactConfigSchema } from './artifact-config-schema';
 import { ArtifactManifestSchema } from './artifact-manifest-schema';
 import { ArtifactSetError } from './artifact-set-error';
 import { collectParentsFirst } from './collect-parents-first';
+import { collectPartFiles } from './collect-part-files';
 import {
   ANNOTATION_ARTIFACT_ID,
   ANNOTATION_ARTIFACT_KIND,
@@ -26,12 +27,12 @@ import {
 } from './constants';
 import { FetchPlanSchema } from './fetch-plan-schema';
 import type { FetchPlan } from './fetch-plan-schema';
+import { isFetchableArtifactID } from './is-fetchable-artifact-id';
 import { OciIndexSchema } from './oci-index-schema';
 import { readDocumentBlob } from './read-document-blob';
 import { TagsAnnotationSchema } from './tags-annotation-schema';
-import { toPartFileName } from './to-part-file-name';
 import { toPartMediaType } from './to-part-media-type';
-import type { ArtifactRepository } from './types';
+import type { ArtifactRepository, ArtifactRepositoryKind } from './types';
 import { writeBlobFile } from './write-blob-file';
 
 const FetchParamsSchema = z.object({
@@ -66,7 +67,10 @@ interface FetchOperationDeps {
   >;
   readonly artifacts: () => Pick<ArtifactService, 'waitForSeals'>;
   readonly now: () => number;
-  readonly resolveRepository: (requestId: string, kind: 'peer' | 'registry') => ArtifactRepository;
+
+  // the staged files are held to this room before the first is written
+  readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
+  readonly resolveRepository: (kind: ArtifactRepositoryKind) => ArtifactRepository;
   readonly rememberFailure: (requestId: string, error: unknown) => void;
 }
 
@@ -84,14 +88,11 @@ export function createFetchOperation(
     }
   };
 
-  const dropStaged = async (operationId: string, ids: readonly string[]): Promise<void> => {
+  // Only the staging goes. The files at an artifact's own key are never this operation's to
+  // remove here: the commit removes the ones it moved when it fails, and no other path owns them.
+  const removeStaging = async (operationId: string, ids: readonly string[]): Promise<void> => {
     for (const id of ids) {
       await deps.storage.removeArtifact(toFetchStageKey(operationId, id));
-
-      // a commit that failed after its rename leaves the files at the key, with no row to name them
-      if ((await readArtifact(deps.db, id)) === undefined) {
-        await deps.storage.removeArtifact(id);
-      }
     }
   };
 
@@ -101,9 +102,9 @@ export function createFetchOperation(
     signal: AbortSignal,
     writeIds: (ids: readonly string[]) => Promise<void>,
   ): Promise<FetchPlan> => {
-    const repository = deps.resolveRepository(params.requestId, params.repositoryKind);
+    const repository = deps.resolveRepository(params.repositoryKind);
 
-    const index = await repository.readIndex(params.name);
+    const index = await repository.readIndex(params.name, signal);
 
     if (index === undefined) {
       throw new ArtifactSetError('SET_MISSING', `no set named ${params.name}`);
@@ -125,21 +126,31 @@ export function createFetchOperation(
         throw new ArtifactSetError('SET_INVALID', `manifest ${entry.digest} names no artifact ID`);
       }
 
-      const manifestText = await readDocumentBlob(repository, {
-        mediaType: entry.mediaType,
-        digest: entry.digest,
-        sizeBytes: entry.size,
-      });
+      if (!isFetchableArtifactID(id)) {
+        throw new ArtifactSetError('SET_INVALID', `${JSON.stringify(id)} cannot name an artifact`);
+      }
+
+      const manifestText = await readDocumentBlob(
+        repository,
+        { mediaType: entry.mediaType, digest: entry.digest, sizeBytes: entry.size },
+        signal,
+      );
 
       const manifest = ArtifactManifestSchema.parse(JSON.parse(manifestText));
 
-      const configText = await readDocumentBlob(repository, {
-        mediaType: manifest.config.mediaType,
-        digest: manifest.config.digest,
-        sizeBytes: manifest.config.size,
-      });
+      const configText = await readDocumentBlob(
+        repository,
+        {
+          mediaType: manifest.config.mediaType,
+          digest: manifest.config.digest,
+          sizeBytes: manifest.config.size,
+        },
+        signal,
+      );
 
       const config = ArtifactConfigSchema.parse(JSON.parse(configText));
+
+      collectPartFiles(id, config.parts);
 
       const matchesLayers =
         manifest.layers.length === config.parts.length &&
@@ -250,27 +261,31 @@ export function createFetchOperation(
       }
     }
 
-    const planned: StagedStep[] = [];
+    const fresh = described.filter((item) => !existing.has(item.id));
 
-    for (const item of described) {
-      const isNew = !existing.has(item.id);
+    const freshBytes = fresh.reduce(
+      (sum, item) => sum + item.layers.reduce((layerSum, layer) => layerSum + layer.size, 0),
+      0,
+    );
 
-      if (isNew) {
+    // refuses before the first byte lands when the files would eat into the host's reserve
+    await deps.diskBudget.withRoom(freshBytes, async () => {
+      for (const item of fresh) {
         await stageArtifact(operationId, item, signal, repository);
       }
+    });
 
-      planned.push({
-        id: item.id,
-        kind: item.config.kind,
-        digest: item.digest,
-        parts: item.config.parts,
-        meta: item.config.meta,
-        parentId: parentIds.get(item.id) ?? null,
-        sizeBytes: item.layers.reduce((sum, layer) => sum + layer.size, 0),
-        tags: item.tags,
-        isNew,
-      });
-    }
+    const planned: StagedStep[] = described.map((item) => ({
+      id: item.id,
+      kind: item.config.kind,
+      digest: item.digest,
+      parts: item.config.parts,
+      meta: item.config.meta,
+      parentId: parentIds.get(item.id) ?? null,
+      sizeBytes: item.layers.reduce((sum, layer) => sum + layer.size, 0),
+      tags: item.tags,
+      isNew: !existing.has(item.id),
+    }));
 
     return { artifacts: collectParentsFirst(planned) };
   };
@@ -281,7 +296,7 @@ export function createFetchOperation(
     signal: AbortSignal,
     repository: ArtifactRepository,
   ): Promise<void> => {
-    const files = item.config.parts.map((part) => toPartFileName(part));
+    const files = collectPartFiles(item.id, item.config.parts);
 
     await deps.storage.writeArtifactTree(
       toFetchStageKey(operationId, item.id),
@@ -295,7 +310,7 @@ export function createFetchOperation(
 
           const blob = { mediaType: layer.mediaType, digest: layer.digest, sizeBytes: layer.size };
 
-          const body = await repository.openBlob(blob);
+          const body = await repository.openBlob(blob, signal);
 
           await writeBlobFile(join(directory, file), blob, body, signal);
         }
@@ -303,6 +318,9 @@ export function createFetchOperation(
     );
   };
 
+  // The caller holds the database's one writer, so a row that is absent here stays absent until
+  // this transaction ends. That makes the files at its key this fetch's own to move in, and to
+  // remove again when the commit fails.
   const commitRows = async (
     trx: ImpTransaction,
     operationId: string,
@@ -310,6 +328,7 @@ export function createFetchOperation(
     plan: FetchPlan,
   ): Promise<void> => {
     const at = deps.now();
+    const moved: string[] = [];
 
     const hold = async (artifactId: string, holder: string): Promise<void> => {
       const held = await writeHolder(trx, artifactId, holder);
@@ -319,52 +338,110 @@ export function createFetchOperation(
       }
     };
 
-    for (const artifact of plan.artifacts) {
-      if (artifact.isNew) {
-        await trx
-          .insertInto('artifacts')
-          .values({
-            id: artifact.id,
-            kind: artifact.kind,
-            origin_imp_id: null,
-            parent_id: artifact.parentId,
-            storage_key: artifact.id,
-            digest: artifact.digest,
-            seal_error: null,
-            source_digest: null,
-            seal_deferred: 0,
-            state: 'ready',
-            parts: JSON.stringify(artifact.parts),
-            meta: artifact.meta === null ? null : JSON.stringify(artifact.meta),
-            size_bytes: artifact.sizeBytes,
-            created_at: at,
-            last_used_at: at,
-          })
-          .execute();
+    const insertRow = async (artifact: Readonly<StagedStep>): Promise<boolean> => {
+      const row = await trx
+        .selectFrom('artifacts')
+        .select(['digest', 'state'])
+        .where('id', '=', artifact.id)
+        .executeTakeFirst();
 
-        if (artifact.parentId !== null) {
-          await hold(artifact.parentId, `artifact:${artifact.id}`);
+      // another fetch of this ID committed first, and its files are the ones at the key
+      if (row !== undefined) {
+        if (row.digest !== artifact.digest || row.state !== 'ready') {
+          throw new ArtifactSetError(
+            'ID_DIGEST_MISMATCH',
+            `artifact ${artifact.id} now exists here with digest ${row.digest ?? 'none'}, not ${artifact.digest}`,
+          );
         }
+
+        return false;
       }
 
-      await hold(artifact.id, buildOperationHolder(operationId));
-      await hold(artifact.id, params.holder);
+      await trx
+        .insertInto('artifacts')
+        .values({
+          id: artifact.id,
+          kind: artifact.kind,
+          origin_imp_id: null,
+          parent_id: artifact.parentId,
+          storage_key: artifact.id,
+          digest: artifact.digest,
+          seal_error: null,
+          source_digest: null,
+          seal_deferred: 0,
+          state: 'ready',
+          parts: JSON.stringify(artifact.parts),
+          meta: artifact.meta === null ? null : JSON.stringify(artifact.meta),
+          size_bytes: artifact.sizeBytes,
+          created_at: at,
+          last_used_at: at,
+        })
+        .execute();
 
-      if (params.tags === 'keep') {
-        for (const stored of artifact.tags) {
-          const tagged = await writeTag(trx, artifact.id, parseStoredTag(stored), {
-            ref: null,
-            atMs: at,
-          });
+      return true;
+    };
 
-          if (tagged.kind === 'refused') {
-            throw new ArtifactSetError(
-              'HOLD_REFUSED',
-              `tag ${stored.scope}/${stored.name} of artifact ${artifact.id}: ${tagged.refusal.code}`,
-            );
+    const writeTags = async (artifact: Readonly<StagedStep>): Promise<void> => {
+      for (const stored of artifact.tags) {
+        const named = await trx
+          .selectFrom('artifact_tags')
+          .select('artifact_id')
+          .where('scope', '=', stored.scope)
+          .where('name', '=', stored.name)
+          .executeTakeFirst();
+
+        // writeTag moves an image or a sleep tag that another artifact holds, and a fetch never
+        // takes a name from an artifact that is here
+        if (named !== undefined && named.artifact_id !== artifact.id) {
+          throw new ArtifactSetError(
+            'HOLD_REFUSED',
+            `tag ${stored.scope}/${stored.name} of artifact ${artifact.id}: ARTIFACT_TAG_TAKEN by ${named.artifact_id}`,
+          );
+        }
+
+        const tagged = await writeTag(trx, artifact.id, parseStoredTag(stored), {
+          ref: null,
+          atMs: at,
+        });
+
+        if (tagged.kind === 'refused') {
+          throw new ArtifactSetError(
+            'HOLD_REFUSED',
+            `tag ${stored.scope}/${stored.name} of artifact ${artifact.id}: ${tagged.refusal.code}`,
+          );
+        }
+      }
+    };
+
+    try {
+      for (const artifact of plan.artifacts) {
+        const isInserted = artifact.isNew ? await insertRow(artifact) : false;
+
+        if (isInserted) {
+          // the row comes first, so a fetch that lost the race never touches the winner's files
+          await deps.storage.renameArtifact(toFetchStageKey(operationId, artifact.id), artifact.id);
+
+          moved.push(artifact.id);
+
+          if (artifact.parentId !== null) {
+            await hold(artifact.parentId, `artifact:${artifact.id}`);
           }
         }
+
+        await hold(artifact.id, buildOperationHolder(operationId));
+        await hold(artifact.id, params.holder);
+
+        if (params.tags === 'keep') {
+          await writeTags(artifact);
+        }
       }
+    } catch (error) {
+      // the transaction rolls back, so no row names the files that this call moved in
+      for (const id of moved) {
+        await deps.storage.removeArtifact(id);
+      }
+
+      throw error;
     }
   };
 
@@ -395,14 +472,14 @@ export function createFetchOperation(
           const record = StageUndoSchema.safeParse(ctx.undoRecord);
           const ids = record.success ? record.data.ids : [];
 
-          await dropStaged(ctx.operationId, ids);
+          await removeStaging(ctx.operationId, ids);
           await removeOperationHolder(deps.db, ctx.operationId);
         },
       },
 
       // The rows, tags and holders of every artifact commit in one transaction, with the end of the
-      // step, so a commit that a restart finds running has no row, and its renames find the files
-      // already moved.
+      // step, and the files move to their keys inside it, so a commit that a restart finds running
+      // has no row, and its moves find the files already in place.
       commit: {
         onRestart: 'unknown',
         resolve: () => Promise.resolve('rerun'),
@@ -412,15 +489,6 @@ export function createFetchOperation(
 
             const plan = FetchPlanSchema.parse(operation?.result);
 
-            for (const artifact of plan.artifacts) {
-              if (artifact.isNew) {
-                await deps.storage.renameArtifact(
-                  toFetchStageKey(ctx.operationId, artifact.id),
-                  artifact.id,
-                );
-              }
-            }
-
             return {
               result: { ids: plan.artifacts.map((artifact) => artifact.id) },
               write: (trx) => commitRows(trx, ctx.operationId, ctx.params, plan),
@@ -428,9 +496,15 @@ export function createFetchOperation(
           }),
       },
 
+      // Every artifact that the stage named has left staging by now, or never had files there: an
+      // ID that a rerun found stored here, or that another fetch committed first, keeps its
+      // staging until this step removes it.
       release: {
         onRestart: 'rerun',
         run: async (ctx) => {
+          const operation = await readOperation(deps.db, ctx.operationId);
+
+          await removeStaging(ctx.operationId, collectStagedIds(operation));
           await removeOperationHolder(deps.db, ctx.operationId);
 
           logger.info('fetched set {name}', { name: ctx.params.name });
@@ -444,4 +518,11 @@ export function createFetchOperation(
 
 function toFetchStageKey(operationId: string, artifactId: string): string {
   return `fetch-${operationId}-${artifactId}`;
+}
+
+function collectStagedIds(operation: Readonly<Operation> | null): string[] {
+  const step = operation?.steps.find((candidate) => candidate.name === 'stage');
+  const record = StageUndoSchema.safeParse(step?.undoRecord);
+
+  return record.success ? record.data.ids : [];
 }

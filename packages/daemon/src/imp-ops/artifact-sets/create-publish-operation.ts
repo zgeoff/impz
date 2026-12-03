@@ -28,7 +28,7 @@ import { putBlobIfMissing } from './put-blob-if-missing';
 import { toPartMediaType } from './to-part-media-type';
 import { toSha256Digest } from './to-sha256-digest';
 import { toTextStream } from './to-text-stream';
-import type { ArtifactRepository } from './types';
+import type { ArtifactRepository, ArtifactRepositoryKind } from './types';
 import { UploadResultSchema } from './upload-result-schema';
 
 const PublishParamsSchema = z.object({
@@ -46,7 +46,7 @@ interface PublishOperationDeps {
   readonly storage: Pick<StorageBackend, 'openPart'>;
   readonly artifacts: () => Pick<ArtifactService, 'waitForSeals'>;
   readonly hashParts: RunPartHashes;
-  readonly resolveRepository: (requestId: string, kind: 'peer' | 'registry') => ArtifactRepository;
+  readonly resolveRepository: (kind: ArtifactRepositoryKind) => ArtifactRepository;
 
   // keeps the error that a step threw, for the caller in this process to rethrow
   readonly rememberFailure: (requestId: string, error: unknown) => void;
@@ -151,6 +151,7 @@ export function createPublishOperation(
         sizeBytes: Buffer.byteLength(built.config),
       },
       () => toTextStream(built.config),
+      signal,
     );
 
     for (const [index, part] of artifact.parts.entries()) {
@@ -167,6 +168,7 @@ export function createPublishOperation(
           sizeBytes: hash.sizeBytes,
         },
         () => Bun.file(path).stream(),
+        signal,
       );
     }
 
@@ -180,6 +182,7 @@ export function createPublishOperation(
         sizeBytes: size,
       },
       () => toTextStream(built.manifest),
+      signal,
     );
 
     const tags = await readTags(artifact.id);
@@ -253,10 +256,7 @@ export function createPublishOperation(
         onRestart: 'rerun',
         run: (ctx) =>
           guard(ctx.params.requestId, async () => {
-            const repository = deps.resolveRepository(
-              ctx.params.requestId,
-              ctx.params.repositoryKind,
-            );
+            const repository = deps.resolveRepository(ctx.params.repositoryKind);
 
             const closure = await readClosure(ctx.params.artifactIds);
 
@@ -282,10 +282,7 @@ export function createPublishOperation(
         onRestart: 'rerun',
         run: (ctx) =>
           guard(ctx.params.requestId, async () => {
-            const repository = deps.resolveRepository(
-              ctx.params.requestId,
-              ctx.params.repositoryKind,
-            );
+            const repository = deps.resolveRepository(ctx.params.repositoryKind);
 
             const operation = await readOperation(deps.db, ctx.operationId);
 
@@ -293,7 +290,7 @@ export function createPublishOperation(
             const entries = uploaded.entries;
             const index = buildArtifactIndex(entries, ctx.params.annotations);
 
-            await repository.putIndex(ctx.params.name, index);
+            await repository.putIndex(ctx.params.name, index, ctx.signal);
 
             const descriptor = {
               name: ctx.params.name,

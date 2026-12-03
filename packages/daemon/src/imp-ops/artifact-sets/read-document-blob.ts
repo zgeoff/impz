@@ -7,6 +7,7 @@ import type { ArtifactRepository, BlobDescriptor } from './types';
 export async function readDocumentBlob(
   repository: ArtifactRepository,
   blob: Readonly<BlobDescriptor>,
+  signal: AbortSignal,
 ): Promise<string> {
   if (blob.sizeBytes > MAX_DOCUMENT_BYTES) {
     throw new ArtifactSetError(
@@ -15,7 +16,7 @@ export async function readDocumentBlob(
     );
   }
 
-  const body = await repository.openBlob(blob);
+  const body = await repository.openBlob(blob, signal);
 
   const chunks: Uint8Array[] = [];
   let total = 0;

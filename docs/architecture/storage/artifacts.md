@@ -198,8 +198,10 @@ keeps retrying after the third failure, so a later wait can succeed once the cau
 
 A set is a group of artifacts that impd publishes to a repository, and fetches from one, as one OCI
 image index. Nothing in impd calls `ArtifactSets` yet, and its only repository is `registry`, which
-exists when `IMP_ARTIFACT_REGISTRY` is set (see [configuration](../../guides/configuration.md)). The
-code is in `packages/daemon/src/imp-ops/artifact-sets/`, above `ArtifactService`.
+exists when `IMP_ARTIFACT_REGISTRY` is set (see [configuration](../../guides/configuration.md)). A
+request names the repository by its kind, and impd resolves that kind to the repository that its
+setting configures, so no caller reaches another one. The code is in
+`packages/daemon/src/imp-ops/artifact-sets/`, above `ArtifactService`.
 
 ### Publishing
 
@@ -226,18 +228,29 @@ Every step reruns after a restart.
 - `stage` reads the index, and checks each manifest and config against its digest. It refuses a set
   whose artifact names a parent digest that is neither in the set nor stored on this host. It seals
   each ID that already exists here and refuses the set when that digest differs; when it is equal,
-  the artifact stays as it is. It streams every other part into a staged folder,
+  the artifact stays as it is. It refuses an artifact whose ID reads as a legacy storage key, such
+  as `imp-` and a name, and one whose config names no disk or names a part twice. Before it writes a
+  byte, it asks the disk budget for room for every part that it will stage, so a fetch that would
+  eat into the host's reserve fails first. It then streams every other part into a staged folder,
   `fetch-<operation ID>-<artifact ID>`, and hashes the bytes as they arrive. A mismatch refuses the
   fetch.
-- `commit` renames each staged folder to the artifact's ID, then writes the rows, the tags and the
-  holders in one transaction. The rows have their digest set and `seal_deferred` 0, so the seal
-  never rehashes them. Each artifact gets the caller's holder, and `keep` also writes the index's
-  tags by the rule that `createArtifact` applies: a tag that names another artifact here refuses the
-  fetch.
-- A fetch that fails or is cut leaves no row. The undo of `stage` removes the staged folders, and
-  the files at an ID that has no row.
+- `commit` writes the rows, the tags and the holders in one transaction, and moves each staged
+  folder to the artifact's ID inside it, right after the row's insert. The database lets one writer
+  in at a time, so a row that is absent stays absent while the transaction runs. A fetch that finds
+  the row of an artifact that another fetch committed first, with the same digest, adds its holders
+  and leaves the files at the ID alone. A commit that fails removes the files that it moved. The
+  rows have their digest set and `seal_deferred` 0, so the seal never rehashes them. Each artifact
+  gets the caller's holder, and `keep` also writes the index's tags. A tag that names another
+  artifact here refuses the fetch, whatever its scope: the fetch never moves an image tag or a sleep
+  tag.
+- A fetch that fails or is cut leaves no row. The undo of `stage` removes the staged folders and
+  never the files at an ID. The `release` step removes the staged folder of every ID that the stage
+  named, so one that a rerun found stored here leaves nothing behind.
 
 A host stores only a `disk` part today, so a fetch refuses a set whose artifact has another part.
+
+Every call that a set makes to a repository takes the operation's abort signal, so an abort or a
+cancel ends the `oci-fetch` process in place of waiting on a registry that has stalled.
 
 ### The registry repository
 
@@ -246,3 +259,12 @@ A host stores only a `disk` part today, so a fetch refuses a set whose artifact 
 `oci-fetch` exits 3 for a blob or an index that the registry lacks. A registry keeps a manifest
 apart from other blobs, so every blob command takes its media type. An index name becomes an OCI tag
 by escaping each character that a tag cannot hold as `_` and its hex bytes.
+
+`oci-fetch` follows a redirect only to HTTPS or to a loopback host, so a registry cannot send a blob
+request to plain HTTP on another host. It ends a command that moves no byte for five minutes, or for
+the Go duration in `OCI_FETCH_IDLE_TIMEOUT`, and when it receives SIGTERM.
+
+`packages/daemon/bench/measure-artifact-upload.ts` pushes a real memory file and a real disk, each
+at least 2 GiB, through `blob-put` to a local `registry:2` container. Give the files with `--mem`
+and `--disk`. The script exits 1 when a file is missing or smaller, when a push fails, or when the
+registry does not hold a pushed blob.

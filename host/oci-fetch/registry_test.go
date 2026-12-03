@@ -8,13 +8,16 @@ import (
 	"encoding/json"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/google/go-containerregistry/pkg/registry"
 	"github.com/opencontainers/go-digest"
@@ -197,4 +200,113 @@ func startAuthRegistry(t *testing.T, user, password string) (string, *int) {
 	}))
 	t.Cleanup(server.Close)
 	return strings.TrimPrefix(server.URL, "http://"), &count
+}
+
+// startStalledRegistry answers every request with `head` bytes of a body that it
+// declares longer, then sends nothing more.
+func startStalledRegistry(t *testing.T, head string) string {
+	t.Helper()
+	release := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if head != "" {
+			w.Header().Set("Content-Length", "1000")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(head))
+			w.(http.Flusher).Flush()
+		}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { close(release) })
+	return strings.TrimPrefix(server.URL, "http://")
+}
+
+func TestABlobGetThatStallsMidStreamEndsWithAnErrorWhenNoDataMoves(t *testing.T) {
+	t.Setenv("OCI_FETCH_IDLE_TIMEOUT", "300ms")
+	host := startStalledRegistry(t, "some bytes")
+	started := time.Now()
+
+	code, _, stderr := runRegistry([]string{"blob-get", host + "/impz/artifacts", sha256Of([]byte("x")), blobType}, nil)
+
+	assert.Equal(t, code, 1, stderr)
+	assert.Assert(t, strings.Contains(stderr, "no data moved"), stderr)
+	assert.Assert(t, time.Since(started) < 10*time.Second)
+}
+
+func TestAnIndexGetThatNeverAnswersEndsWithAnErrorWhenNoDataMoves(t *testing.T) {
+	t.Setenv("OCI_FETCH_IDLE_TIMEOUT", "300ms")
+	host := startStalledRegistry(t, "")
+	started := time.Now()
+
+	code, _, stderr := runRegistry([]string{"index-get", host + "/impz/artifacts", "move-1"}, nil)
+
+	assert.Equal(t, code, 1, stderr)
+	assert.Assert(t, strings.Contains(stderr, "no data moved"), stderr)
+	assert.Assert(t, time.Since(started) < 10*time.Second)
+}
+
+func TestARedirectPolicyRefusesPlainHTTPOffLoopbackOnly(t *testing.T) {
+	for target, wantRefused := range map[string]bool{
+		"http://registry.example/blob":  true,
+		"http://10.0.0.5:5000/blob":     true,
+		"https://registry.example/blob": false,
+		"http://127.0.0.1:5000/blob":    false,
+		"http://localhost:5000/blob":    false,
+	} {
+		req, err := http.NewRequest(http.MethodGet, target, nil)
+		assert.NilError(t, err)
+
+		err = refusePlainRedirect(req, nil)
+
+		assert.Equal(t, err != nil, wantRefused, target)
+	}
+}
+
+func TestABlobGetRedirectedToPlainHTTPOffLoopbackSendsThatEndpointNoRequest(t *testing.T) {
+	address := findNonLoopbackAddress()
+	if address == "" {
+		t.Skip("this host has no address off loopback")
+	}
+
+	var received atomic.Int32
+	listener, err := net.Listen("tcp", "0.0.0.0:0")
+	assert.NilError(t, err)
+	target := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received.Add(1)
+		_, _ = w.Write([]byte("leaked"))
+	}))
+	target.Listener = listener
+	target.Start()
+	t.Cleanup(target.Close)
+	port := listener.Addr().(*net.TCPAddr).Port
+
+	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://"+net.JoinHostPort(address, strconv.Itoa(port))+"/blob", http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(front.Close)
+
+	code, stdout, stderr := runRegistry([]string{
+		"blob-get", strings.TrimPrefix(front.URL, "http://") + "/impz/artifacts", sha256Of([]byte("x")), blobType,
+	}, nil)
+
+	assert.Equal(t, code, 1, stderr)
+	assert.Equal(t, stdout, "")
+	assert.Assert(t, strings.Contains(stderr, "refusing a redirect to plain HTTP"), stderr)
+	assert.Equal(t, received.Load(), int32(0))
+}
+
+func findNonLoopbackAddress() string {
+	addresses, err := net.InterfaceAddrs()
+	if err != nil {
+		return ""
+	}
+	for _, address := range addresses {
+		if network, ok := address.(*net.IPNet); ok && network.IP.To4() != nil && !network.IP.IsLoopback() {
+			return network.IP.String()
+		}
+	}
+	return ""
 }

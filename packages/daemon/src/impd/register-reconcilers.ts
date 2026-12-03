@@ -65,3 +65,19 @@ export function registerReconcilers(deps: ReconcilerDeps): ReconcilerRunner {
     startTimer: deps.startTimer,
   });
 }
+
+// The seal reconciler alone, which startup recovery runs: an operation that a restart resumes can
+// wait for a seal, and the full runner starts only after recovery has ended.
+export function registerSealReconciler(
+  deps: Pick<ReconcilerDeps, 'db' | 'now' | 'operations' | 'artifactSealer' | 'startTimer'>,
+): ReconcilerRunner {
+  return createReconcilerRunner({
+    reconcilers: [deps.artifactSealer.reconciler],
+    withTransaction: (run) => deps.db.transaction().execute(run),
+    startOperation: deps.operations.start,
+    log: getImpdLogger('events'),
+    now: deps.now,
+    random: Math.random,
+    startTimer: deps.startTimer,
+  });
+}

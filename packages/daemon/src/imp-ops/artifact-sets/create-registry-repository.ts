@@ -32,12 +32,14 @@ export function createRegistryRepository(
     command: string,
     args: readonly string[],
     stdin: ReadableStream<Uint8Array> | 'ignore',
+    signal: AbortSignal,
   ) =>
     Bun.spawn([bin, command, deps.repository, ...args], {
       stdin,
       stdout: 'pipe',
       stderr: 'pipe',
       env: { ...process.env, ...deps.env },
+      signal,
     });
 
   // the commands that print nothing to stdout, so a pipe that nobody reads cannot fill
@@ -45,8 +47,9 @@ export function createRegistryRepository(
     command: string,
     args: readonly string[],
     stdin: ReadableStream<Uint8Array> | 'ignore',
+    signal: AbortSignal,
   ): Promise<Finished> => {
-    const child = spawn(command, args, stdin);
+    const child = spawn(command, args, stdin, signal);
 
     const stdout = new Response(child.stdout).text();
 
@@ -57,8 +60,11 @@ export function createRegistryRepository(
     return finished;
   };
 
-  const openBlob = (blob: Readonly<BlobDescriptor>): ReadableStream<Uint8Array> => {
-    const child = spawn('blob-get', toBlobArgs(blob), 'ignore');
+  const openBlob = (
+    blob: Readonly<BlobDescriptor>,
+    signal: AbortSignal,
+  ): ReadableStream<Uint8Array> => {
+    const child = spawn('blob-get', toBlobArgs(blob), 'ignore', signal);
 
     const stderr = new Response(child.stderr).text();
 
@@ -102,8 +108,8 @@ export function createRegistryRepository(
   return {
     kind: 'registry',
 
-    hasBlob: async (blob) => {
-      const finished = await runQuiet('blob-has', toBlobArgs(blob), 'ignore');
+    hasBlob: async (blob, signal) => {
+      const finished = await runQuiet('blob-has', toBlobArgs(blob), 'ignore', signal);
 
       if (finished.exitCode === EXIT_MISSING) {
         return false;
@@ -114,26 +120,26 @@ export function createRegistryRepository(
       return true;
     },
 
-    putBlob: async (blob, body) => {
+    putBlob: async (blob, body, signal) => {
       const args = [blob.digest, String(blob.sizeBytes), blob.mediaType];
 
-      const finished = await runQuiet('blob-put', args, body);
+      const finished = await runQuiet('blob-put', args, body, signal);
 
       requireOk('blob-put', finished);
     },
 
-    openBlob: (blob) => Promise.resolve(openBlob(blob)),
+    openBlob: (blob, signal) => Promise.resolve(openBlob(blob, signal)),
 
-    putIndex: async (name, index) => {
+    putIndex: async (name, index, signal) => {
       const body = new Response(buildIndexText(index)).body ?? 'ignore';
 
-      const finished = await runQuiet('index-put', [toRegistryTag(name)], body);
+      const finished = await runQuiet('index-put', [toRegistryTag(name)], body, signal);
 
       requireOk('index-put', finished);
     },
 
-    readIndex: async (name) => {
-      const child = spawn('index-get', [toRegistryTag(name)], 'ignore');
+    readIndex: async (name, signal) => {
+      const child = spawn('index-get', [toRegistryTag(name)], 'ignore', signal);
 
       const stdout = new Response(child.stdout).text();
 

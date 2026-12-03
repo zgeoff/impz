@@ -187,6 +187,7 @@ export function createImpdImps(
     storage: deps.storage,
     now,
     hashParts: runPartHashes,
+    diskBudget: parts.storage.diskBudget,
     findRunner: () => {
       invariant(operationsHolder.runner, 'the VM runtime builds the operation runner');
 

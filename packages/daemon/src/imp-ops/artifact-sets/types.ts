@@ -24,21 +24,34 @@ export interface BlobDescriptor {
   readonly sizeBytes: number;
 }
 
+export type ArtifactRepositoryKind = 'peer' | 'registry';
+
+// Each call takes the signal of the operation that makes it, so an abort ends the call, and the
+// process that serves it, in place of waiting on a repository that has stalled.
 export interface ArtifactRepository {
-  readonly kind: 'peer' | 'registry';
-  readonly hasBlob: (blob: BlobDescriptor) => Promise<boolean>;
-  readonly putBlob: (blob: BlobDescriptor, body: ReadableStream<Uint8Array>) => Promise<void>;
-  readonly openBlob: (blob: BlobDescriptor) => Promise<ReadableStream<Uint8Array>>;
+  readonly kind: ArtifactRepositoryKind;
+  readonly hasBlob: (blob: BlobDescriptor, signal: AbortSignal) => Promise<boolean>;
+  readonly putBlob: (
+    blob: BlobDescriptor,
+    body: ReadableStream<Uint8Array>,
+    signal: AbortSignal,
+  ) => Promise<void>;
+  readonly openBlob: (
+    blob: BlobDescriptor,
+    signal: AbortSignal,
+  ) => Promise<ReadableStream<Uint8Array>>;
 
   // written last: its presence is the commit
-  readonly putIndex: (name: string, index: OciIndex) => Promise<void>;
-  readonly readIndex: (name: string) => Promise<OciIndex | undefined>;
+  readonly putIndex: (name: string, index: OciIndex, signal: AbortSignal) => Promise<void>;
+  readonly readIndex: (name: string, signal: AbortSignal) => Promise<OciIndex | undefined>;
 }
 
 interface PublishRequest {
   // the index's tag, such as `move/<ticketId>`
   readonly name: string;
-  readonly repository: ArtifactRepository;
+
+  // the repository that impd's setting configures
+  readonly repository: ArtifactRepositoryKind;
 
   // parents are added
   readonly artifactIds: readonly string[];
@@ -54,7 +67,9 @@ interface SetDescriptor {
 
 interface FetchRequest {
   readonly name: string;
-  readonly repository: ArtifactRepository;
+
+  // the repository that impd's setting configures
+  readonly repository: ArtifactRepositoryKind;
 
   // A fetched artifact needs a holder or a tag, or retention takes it.
   readonly holder: ArtifactHolder;

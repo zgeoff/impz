@@ -1,13 +1,24 @@
 import { onTestFinished } from 'bun:test';
 import { createArtifactSets } from '../../imp-ops/artifact-sets/create-artifact-sets';
-import type { ArtifactRepository } from '../../imp-ops/artifact-sets/types';
+import type { ArtifactRepository, ArtifactRepositoryKind } from '../../imp-ops/artifact-sets/types';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { runPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
+import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { createTestArtifacts } from '../vm/create-test-artifacts';
 
 interface HostOptions {
-  readonly repositories?: Readonly<Partial<Record<'peer' | 'registry', ArtifactRepository>>>;
+  readonly repositories?: Readonly<Partial<Record<ArtifactRepositoryKind, ArtifactRepository>>>;
+
+  // the room that a fetch holds before it stages a file; a task runs at once by default
+  readonly diskBudget?: Pick<DiskBudget, 'withRoom'>;
+
+  // runs each transaction of the host's operations, so a test can stop the host between steps
+  readonly withTransaction?: <T>(run: (trx: ImpTransaction) => Promise<T>) => Promise<T>;
+
+  // wakes the seal reconciler; a call runs a seal pass at once by default
+  readonly triggerSeal?: () => void;
 
   // a backend that wraps the host's own, such as one that stops after a step
   readonly storage?: StorageBackend;
@@ -35,6 +46,7 @@ export async function createTestArtifactSets(options: Readonly<HostOptions> = {}
       storage,
       now: base.clock.now,
       hashParts: runPartHashes,
+      diskBudget: hostOptions.diskBudget ?? { withRoom: (_bytes, task) => task() },
       findRunner: () => stack.runner,
       findArtifacts: () => {
         if (late.artifacts === null) {
@@ -49,11 +61,16 @@ export async function createTestArtifactSets(options: Readonly<HostOptions> = {}
     const stack = base.createStack({
       storage,
       definitions: sets.definitions,
-      triggerSeal: () => {
-        const sealing = stack.sealer.reconciler.reconcile(base.reconcilerContext);
+      ...(hostOptions.withTransaction !== undefined && {
+        withTransaction: hostOptions.withTransaction,
+      }),
+      triggerSeal:
+        hostOptions.triggerSeal ??
+        (() => {
+          const sealing = stack.sealer.reconciler.reconcile(base.reconcilerContext);
 
-        seals.add(sealing);
-      },
+          seals.add(sealing);
+        }),
     });
 
     late.artifacts = stack.artifacts;
