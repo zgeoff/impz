@@ -25,6 +25,9 @@ export interface ResolverDeps {
     query: Readonly<{ name: string; type: string }>,
   ) => LocalAnswer | null;
 
+  // the impd id of the imp that holds the slot now, or null when none does
+  readonly readOccupant: (slot: number) => string | null;
+
   readonly checkName: (slot: number, name: string) => Promise<QueryVerdict | null>;
 
   readonly writeAnswers: (
@@ -73,6 +76,8 @@ export function createQueryHandler(deps: ResolverDeps): QueryHandler {
         : buildLocalReply(query, local.records);
     }
 
+    const occupant = deps.readOccupant(slot);
+
     const verdict = await deps.checkName(slot, name);
 
     if (verdict === null || verdict === 'refuse') {
@@ -92,6 +97,12 @@ export function createQueryHandler(deps: ResolverDeps): QueryHandler {
 
       if (verdict === 'answer' || (query.type !== 'A' && query.type !== 'AAAA')) {
         return reply;
+      }
+
+      // The upstream took time, and the slot may have a new occupant by now, whose policy would
+      // admit these addresses.
+      if (deps.readOccupant(slot) !== occupant) {
+        return buildEmptyReply(message, RCODE.servFail);
       }
 
       return await writeAnswers(deps, { slot, name, type: query.type }, reply);

@@ -36,7 +36,11 @@ async function setupTest() {
     ramBudgetMib: 8192,
     buildVm: vm.buildVm,
     lockMemory: mock(() => Promise.resolve({ lock: { lockedBytes: 0, release: () => {} } })),
-    taps: { setupTap: mock(() => Promise.resolve()), removeTap: mock(() => Promise.resolve()) },
+    taps: {
+      setupTap: mock(() => Promise.resolve()),
+      removeTap: mock(() => Promise.resolve()),
+      readMac: () => null,
+    },
     jail: null,
     cgroups: {
       setup: mock((impId: string) => ({

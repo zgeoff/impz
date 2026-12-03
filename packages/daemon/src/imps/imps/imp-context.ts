@@ -1,4 +1,6 @@
 import type { EgressPolicy } from '@impz/api';
+import { createHostTapGuestNetwork } from '../../host-net/leases/create-host-tap-guest-network';
+import type { HostTapGuestNetwork } from '../../host-net/leases/create-host-tap-guest-network';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../../host-net/net/ipv6-plan';
@@ -140,7 +142,7 @@ export interface ImpClock {
 }
 
 export interface ImpVms {
-  readonly taps: TapDevices;
+  readonly guestNetwork: HostTapGuestNetwork;
   readonly vms: VmRuntime;
   readonly storage: StorageBackend;
   readonly cgroups: CpuCgroups;
@@ -226,8 +228,17 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     execStartTimer: deps.execStartTimer ?? startRealTimer,
   };
 
+  const findAddress = (slot: number) => deriveSlotAddress(slot, slotPlan);
+
   const vms: ImpVms = {
-    taps: deps.taps,
+    guestNetwork: createHostTapGuestNetwork({
+      db: deps.db,
+      taps: deps.taps,
+      findAddress,
+      isJailed: deps.config.jailerBin !== null,
+      startTimer: deps.execStartTimer ?? startRealTimer,
+      mintLeaseId: () => Bun.randomUUIDv7(),
+    }),
     vms: deps.vms,
     storage: deps.storage,
     cgroups,
@@ -235,7 +246,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
       deps.templates === undefined ? createDefaultTemplates(deps, cgroups) : deps.templates,
     adoptedHandles: new Map(),
     findPaths: (impId) => deps.storage.resolveImpPaths(impId),
-    findAddress: (slot) => deriveSlotAddress(slot, slotPlan),
+    findAddress,
     findJailUser: (imp) =>
       deps.config.jailerBin === null || imp.jailUid === null
         ? null

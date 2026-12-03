@@ -119,6 +119,9 @@ export interface BrokerService {
 
   readonly applyGrants: () => Promise<void>;
 
+  // forgets the imp's trust and drops its proxy state, whatever its grants say; idempotent
+  readonly forgetImp: (impId: string) => Promise<void>;
+
   readonly isGranted: (impId: string, host: string) => Promise<boolean>;
 
   readonly closeTunnels: (impId: string, keep: (host: string) => boolean) => void;
@@ -248,6 +251,14 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
         error: getErrorMessage(error),
       });
     }
+  };
+
+  // Resolves once the proxy has closed the imp's connections and its servers take no more, so a
+  // lease's release waits for that; a request that an upstream still holds open ends on its own.
+  const forgetImp = async (impId: string): Promise<void> => {
+    trust.forget(impId);
+
+    await proxy.prune((key) => key.impId !== impId);
   };
 
   const secrets = createSecretStore({
@@ -409,6 +420,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     },
 
     applyGrants,
+    forgetImp,
 
     readIdentityIssuer: () => identity?.issuer ?? null,
 

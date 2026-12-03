@@ -420,6 +420,7 @@ test('it records the survivor of a fallback boot in the row of the imp', async (
     taps: {
       setupTap: () => setups.shift()?.() ?? Promise.resolve(),
       removeTap: () => Promise.resolve(),
+      readMac: () => null,
     },
   });
 

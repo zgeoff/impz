@@ -182,6 +182,38 @@ test('#createQueryHandler replies only once the addresses are in nft', async () 
   expect(state.replied).toBeTrue();
 });
 
+test("#createQueryHandler never writes the answer of an old imp's query that returns after a new imp holds its slot", async () => {
+  const egress = buildStubEgressService({
+    verdicts: { 1: { 'github.com': 'admit' } },
+    upstream: { 'github.com': [{ type: 'A', name: 'github.com', ttl: 60, data: '140.82.112.3' }] },
+  });
+
+  const held = Promise.withResolvers<void>();
+  const reached = Promise.withResolvers<void>();
+
+  const handle = createQueryHandler({
+    ...egress.deps,
+    forward: async (query) => {
+      reached.resolve();
+
+      await held.promise;
+
+      return egress.deps.forward(query);
+    },
+  });
+
+  const reply = handle('10.66.0.6', buildMockDnsQuery({ name: 'github.com', type: 'A' }));
+
+  await reached.promise;
+
+  egress.replaceOccupant(1, 'imp-replacement');
+  held.resolve();
+
+  await reply;
+
+  expect(egress.admitted).toStrictEqual([]);
+});
+
 test('#createQueryHandler refuses a denied name with EDE 18, and never sends it upstream', async () => {
   const egress = buildStubEgressService({ verdicts: { 1: {} } });
   const handle = createQueryHandler(egress.deps);

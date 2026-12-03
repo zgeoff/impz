@@ -214,8 +214,10 @@ after a few in an hour, so a guest that hangs on every boot does not loop.
 
 A stop asks the agent to shut the guest down, kills Firecracker if it outlives a grace period,
 removes the jail and the imp's cgroup, and drops its snapshot. A destroy kills the VM and its jail,
-then removes the cgroup, the tap, the slot and the files, and deletes the row last. So a destroy
-that a crash cuts short leaves a row that names what is left, and the next destroy finishes it.
+then removes the cgroup, releases the slot's lease (which removes the tap and drains the state
+services keep for it, as [networking](../network/networking.md#slot-leases) says) and removes the
+files, and deletes the row last. So a destroy that a crash cuts short leaves a row that names what
+is left, and the next destroy finishes it.
 
 A caller names the imp to destroy, and can pass the ID it read for that imp too. Between that read
 and the destroy, another caller can destroy the imp and make a new one under the same name. impd

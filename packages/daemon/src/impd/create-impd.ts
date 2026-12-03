@@ -45,6 +45,7 @@ import { createWriteWork } from './create-write-work';
 import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
 import type { ImpdStartupStep, RunImpdStartupStep } from './impd-startup-steps';
 import { loadImpdAccess } from './load-impd-access';
+import { registerLeaseDrains } from './register-lease-drains';
 import { registerReconcilers } from './register-reconcilers';
 import { startImpdListeners } from './start-impd-listeners';
 import { startImpdTickers } from './start-impd-tickers';
@@ -196,6 +197,8 @@ async function startImpdParts(
   const identity = governed.identity;
 
   plan.imps = imps;
+
+  registerLeaseDrains({ network: imps.guestNetwork, egress, broker, proxyHolder });
 
   const writeWork = createWriteWork();
 
@@ -423,6 +426,7 @@ async function startImpdParts(
       db,
       now,
       operations,
+      network: imps.guestNetwork,
       startTimer: deps.reconcilerTimer ?? startRealTimer,
     });
 

@@ -85,7 +85,11 @@ export interface EgressService {
 
   readonly addSlot: (slot: number) => Promise<void>;
 
+  // closes the slot's rules and clears its address sets; idempotent
   readonly releaseSlot: (slot: number) => Promise<void>;
+
+  // closes every connection tracked from the guest address
+  readonly flushFlows: (guestIp: string) => Promise<void>;
 
   readonly changeNetworks: <T>(change: NetworkChange<T>) => Promise<T>;
   readonly readPolicy: (name: string) => Promise<EgressPolicy>;
@@ -347,6 +351,12 @@ export function createEgressService(deps: EgressDeps): EgressService {
       try {
         const answers = await resolveExact(name);
 
+        // The lookup took time, and the slot may have a new occupant by now, whose policy would
+        // admit these answers.
+        if (state.slots.get(slot)?.entry.impId !== view.entry.impId) {
+          return;
+        }
+
         await writeAnswers(slot, [name], answers);
       } catch (error) {
         getImpdLogger('egress')
@@ -445,6 +455,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
             deps.config.subnet,
             { slot, ...query },
           ),
+        readOccupant: (slot) => state.slots.get(slot)?.entry.impId ?? null,
         checkName,
         writeAnswers,
         forward,
@@ -507,9 +518,12 @@ export function createEgressService(deps: EgressDeps): EgressService {
     releaseSlot: (slot) =>
       mutex.runExclusive('policy', async () => {
         state.released.add(slot);
+        sets.clear(slot);
 
         await applyTable();
       }),
+
+    flushFlows: flushConnections,
 
     changeNetworks,
 

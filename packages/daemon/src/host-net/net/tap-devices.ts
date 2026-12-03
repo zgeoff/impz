@@ -8,6 +8,9 @@ export interface TapDevices {
   readonly setupTap: (address: SlotAddress, owner?: TapOwner | null) => Promise<void>;
 
   readonly removeTap: (tap: string) => Promise<void>;
+
+  // the MAC of a tap that exists, or null
+  readonly readMac: (tap: string) => string | null;
 }
 
 interface TapOwner {
@@ -112,6 +115,7 @@ export function createTapDevices(
       }
     },
     removeTap,
+    readMac: readTapMac,
   };
 }
 

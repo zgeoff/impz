@@ -1,3 +1,4 @@
+import { buildHostTapLink } from '../../host-net/leases/build-host-tap-link';
 import { readImpById } from '../../platform/db/list-imps';
 import { readSpentMemoryAt } from '../../platform/db/read-spent-memory-at';
 import { updateImpState } from '../../platform/db/update-imp-state';
@@ -20,16 +21,16 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
   };
 
   return {
-    prepareNetwork: async (impId, slot, jailUid) => {
+    prepareNetwork: async (impId, slot) => {
       // A container restart takes the taps with it.
       await context.egress.requireImp(impId);
 
-      const owner =
-        context.config.jailerBin === null || jailUid === null
-          ? null
-          : { uid: jailUid, gid: jailUid };
-
-      await context.taps.setupTap(context.findAddress(slot), owner);
+      await context.guestNetwork.setupSlot({
+        slot,
+        impId,
+        link: buildHostTapLink(context.findAddress(slot)),
+        state: 'open',
+      });
     },
     admitImp: async (impId, options) => {
       const imp = await requireImp(impId);

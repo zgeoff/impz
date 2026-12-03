@@ -34,9 +34,12 @@ export function buildStubEgressService(options: Readonly<StubEgressServiceOption
   const forwarded: string[] = [];
   const clock = { nowMs: 0 };
 
+  const occupants = new Map<number, string>();
+
   const deps: ResolverDeps = {
     subnet,
     resolveLocal: (slot, query) => resolveNetworkName(view, subnet, { slot, ...query }),
+    readOccupant: (slot) => occupants.get(slot) ?? `imp-${String(slot)}`,
     checkName: (slot, name) => {
       const slotVerdicts = verdicts[slot];
       const verdict = slotVerdicts === undefined ? null : (slotVerdicts[name] ?? 'refuse');
@@ -71,6 +74,9 @@ export function buildStubEgressService(options: Readonly<StubEgressServiceOption
     deps,
     admitted: publishedAdmitted,
     forwarded: publishedForwarded,
+    replaceOccupant: (slot: number, impId: string): void => {
+      occupants.set(slot, impId);
+    },
     advance: (durationMs: number): void => {
       clock.nowMs += durationMs;
     },

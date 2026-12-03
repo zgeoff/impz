@@ -80,6 +80,23 @@ test('#runConntrackFlush deletes the flows from the guest', async () => {
   expect(run).toHaveBeenCalledExactlyOnceWith(['conntrack', '-D', '-s', '10.66.0.2']);
 });
 
+test('#runConntrackFlush names the IPv6 family for an IPv6 guest address', async () => {
+  const run = mock<typeof runCommand>(() =>
+    Promise.resolve({ exitCode: 0, stdout: '', stderr: '' }),
+  );
+
+  await runConntrackFlush('fd12:3456:789a::a42:6', run);
+
+  expect(run).toHaveBeenCalledExactlyOnceWith([
+    'conntrack',
+    '-D',
+    '-f',
+    'ipv6',
+    '-s',
+    'fd12:3456:789a::a42:6',
+  ]);
+});
+
 test('#runConntrackFlush takes a guest with no flows as done', () => {
   const flush = runConntrackFlush('10.66.0.2', () =>
     Promise.resolve({

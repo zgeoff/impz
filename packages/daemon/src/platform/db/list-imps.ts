@@ -231,7 +231,13 @@ export function createImpInFreeSlot(
       .where('slot', '=', slots.slot)
       .executeTakeFirst();
 
-    if (holder !== undefined || slots.slot >= slots.count) {
+    const lease = await trx
+      .selectFrom('slot_leases')
+      .select('slot')
+      .where('slot', '=', slots.slot)
+      .executeTakeFirst();
+
+    if (holder !== undefined || lease !== undefined || slots.slot >= slots.count) {
       throw new SlotTakenError(slots.slot);
     }
 

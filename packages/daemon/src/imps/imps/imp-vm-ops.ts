@@ -1,5 +1,6 @@
 import type { ColdBootCause } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { buildHostTapLink } from '../../host-net/leases/build-host-tap-link';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import { removeNextBootCause, writeColdBoot } from '../../platform/db/list-cold-boots';
 import { removeIdentityReset, updateImpActivity, updateImpDisk } from '../../platform/db/list-imps';
@@ -192,7 +193,13 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     const loadBefore = context.host.hostLoad?.read() ?? null;
 
     await context.egress.requireImp(imp.id);
-    await context.taps.setupTap(admitted.address, context.findJailUser(imp));
+
+    await context.guestNetwork.setupSlot({
+      slot: imp.slot,
+      impId: imp.id,
+      link: buildHostTapLink(admitted.address),
+      state: 'open',
+    });
 
     const hostSteps = {
       admit: Math.round(setupStarted - admitted.admitStarted),
