@@ -76,12 +76,14 @@ async function runChecked(argv: readonly string[]): Promise<string> {
 
 const AnswerSchema = z.object({ flags: z.number().nullable() });
 
-interface Frame {
-  readonly source: string;
-  readonly destination: string;
-  readonly protocol: string;
-  readonly port: number;
-}
+const FrameSchema = z.object({
+  source: z.string(),
+  destination: z.string(),
+  protocol: z.string(),
+  port: z.number(),
+});
+
+type Frame = z.infer<typeof FrameSchema>;
 
 const inNamespace = ['ip', 'netns', 'exec', netns, 'python3', '-I', STUB_GUEST];
 
@@ -112,7 +114,7 @@ async function capture(act: () => Promise<string>): Promise<{ seen: Frame[]; act
 
   const acted = await act();
 
-  child.stdin.write('stop\n');
+  void child.stdin.write('stop\n');
 
   await child.stdin.end();
 
@@ -128,7 +130,7 @@ async function capture(act: () => Promise<string>): Promise<{ seen: Frame[]; act
 
   await child.exited;
 
-  return { seen: JSON.parse(output.replace('ready\n', '')), acted };
+  return { seen: z.array(FrameSchema).parse(JSON.parse(output.replace('ready\n', ''))), acted };
 }
 
 function sendUdp(source: string, destination: string, port: number): Promise<Frame[]> {
