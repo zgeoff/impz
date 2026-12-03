@@ -42,10 +42,12 @@ await artifacts.releaseArtifact(checkpoint.id, {
 ```
 
 ```ts
-// vm/storage. The one entry point for every caller. Every method takes an optional transaction,
-// so a caller commits its own row and its holds together.
+// vm/storage. The one entry point for every caller. Every method but createArtifact takes an
+// optional transaction, so a caller commits its own row and its holds together. createArtifact
+// runs a durable operation that commits on its own, so it takes none: the request's tag or holder
+// keeps the new artifact until the caller commits its own row and holds.
 interface ArtifactService {
-  readonly createArtifact: (request: CreateArtifactRequest, trx?: Transaction) => Promise<Artifact>; // returns once the row is committed
+  readonly createArtifact: (request: CreateArtifactRequest) => Promise<Artifact>; // returns once the row is committed
   readonly holdArtifact: (id: string, by: Hold, trx?: Transaction) => Promise<void>; // refused with ARTIFACT_REMOVING
   readonly releaseArtifact: (id: string, by: Hold, trx?: Transaction) => Promise<void>; // idempotent; never removes files
   readonly readTagged: (tag: Tag) => Promise<Artifact | undefined>;
