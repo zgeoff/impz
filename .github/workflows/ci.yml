@@ -508,7 +508,7 @@ jobs:
       cancel-in-progress: true
     permissions:
       contents: read
-    uses: zgeoff/tools/.github/workflows/paths-changed.yml@7e3db6a8f9009dd6ce9522441be0720c54ed2b73 # main
+    uses: zgeoff/tools/.github/workflows/paths-changed.yml@2b62626f01d7684258368b50ead5e32dcdb906f7 # main
     with:
       paths: |
         agent/**
@@ -1185,7 +1185,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: zgeoff/tools/.github/workflows/release-please.yml@7e3db6a8f9009dd6ce9522441be0720c54ed2b73 # main
+    uses: zgeoff/tools/.github/workflows/release-please.yml@2b62626f01d7684258368b50ead5e32dcdb906f7 # main
     with:
       app-id: ${{ vars.RELEASE_APP_ID }}
       merge: true
