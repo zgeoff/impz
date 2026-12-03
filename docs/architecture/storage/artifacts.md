@@ -85,7 +85,7 @@ The operation has three steps.
    its parent's hold in one transaction that also ends the step. A restart that finds this step
    running therefore finds no row. The step runs again, and its rename finds the files already
    moved.
-3. Release drops the operation's holder.
+3. Release drops the operation's holder, except for a create that a caller in this process waits on.
 
 The operation holds each artifact it reads or writes as `operation:<operationId>`: the parent from
 the start of capture, and the new artifact from its commit. Capture writes its undo record before it
@@ -93,9 +93,9 @@ takes the parent hold, so every cut that follows the hold runs the undo.
 
 The holder drops when the operation ends. Undo drops it, after the staged files are gone, so an undo
 that cannot remove them leaves the operation running and the hold in place. Release drops it for an
-operation that recovery resumed. For a create that a caller waits on, the service reads the
-committed row first and drops the holder after, because the row may have no tag and no holder, and
-retention would take it in between.
+operation that recovery resumed. Release leaves it in place for a create that a caller waits on: the
+service reads the committed row first and drops the holder after, because the row may have no tag
+and no holder, and retention would take it in between.
 
 At startup, impd drops every `operation:` holder whose operation is not running, before the runner
 resumes the operations a restart cut. A queued operation has not started and holds nothing.
@@ -118,7 +118,7 @@ directly, and it leaves the files of a `removing` parent alone until the child r
 
 ## Sealing
 
-The `artifact-seal` reconciler gives each artifact its content digest: the digest of its OCI image
+The `artifact-seal` reconciler gives each artifact a content digest, the digest of its OCI image
 manifest. The same bytes get the same digest on any host. It runs in the background, so a create, a
 wake and a sleep never wait for it.
 
@@ -152,22 +152,24 @@ row is due. One seal runs at a time.
 1. Seal the parent first when it has no digest, because the child's config names the parent's
    digest. A child whose parent is migrated and not demanded, or is in its backoff, waits: the pass
    never seals or retries a parent for it.
-2. Read each part's size and hash it in a child process, `ionice -c3 nice -n19`, so the work runs at
-   idle I/O priority and the lowest CPU priority. The child prints no file name, so a path with a
-   backslash cannot change its output, and it streams each file, so impd never holds a part in
-   memory. An abort of the reconciler kills the child. The seal holds neither the storage gate nor
-   an imp's lock.
+2. Read each part's size and hash it in a child process run as `ionice -c3 nice -n19`, at idle I/O
+   priority and the lowest CPU priority. The child prints no file name, so a path with a backslash
+   cannot change its output, and it streams each file, so impd never holds a part in memory. An
+   abort of the reconciler kills the child. The seal holds neither the storage gate nor an imp's
+   lock.
 3. Build the manifest, then write `digest` and clear `seal_error` and the failure count in one
    update.
 
 The update applies only to a row that is still `ready` and has no digest. A row that turns
 `removing` mid-seal never gets a digest.
 
-A failed seal writes `seal_error`, adds one to `seal_failures` and sets `seal_retry_at`. The retry
-waits 10 s after the first failure, doubles with each one, and never waits more than 10 min. The
-seal logs each success with the artifact ID, its byte count and its duration, and each failure.
+A failed seal writes `seal_error`, adds one to `seal_failures` and sets `seal_retry_at`. The wait
+before the retry doubles with each failure up to a cap
+([`build-seal-retry-at-ms.ts`](../../../packages/daemon/src/vm/storage/artifacts/build-seal-retry-at-ms.ts)
+holds the values). The seal logs each success with the artifact ID, its byte count and its duration,
+and each failure.
 
-A migrated artifact carries `seal_deferred`, and the seal skips it until something waits for its
+The seal skips a migrated artifact, which carries `seal_deferred`, until a caller waits for its
 digest.
 
 ### Waiting for digests
