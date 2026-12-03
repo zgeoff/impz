@@ -1,5 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { ORPCError } from '@impz/client';
+import type { ImpClient } from '@impz/client';
 import {
   checkHealthReady,
   instance,
@@ -9,10 +11,10 @@ import {
   runDevScript,
   runInContainer,
 } from './instance';
-import { listImps, tryImp } from './run-imp';
+import { listCheckpoints, listImps, tryImp } from './run-imp';
 import { waitFor } from './wait-for';
 
-type ChaosOp = 'sleep' | 'wake' | 'exec' | 'stop-start';
+type ChaosOp = 'sleep' | 'wake' | 'exec' | 'stop-start' | 'checkpoint' | 'checkpoint-delete';
 
 export type ChaosFault = 'impd' | 'firecracker' | 'container';
 
@@ -85,7 +87,14 @@ export function planChaosRound(
   const rest = names.filter((name) => name !== held.name);
 
   const others = Array.from({ length: rest.length === 0 ? 0 : Math.floor(random() * 3) }, () => ({
-    op: pickOne<ChaosOp>(random, ['sleep', 'wake', 'exec', 'stop-start']),
+    op: pickOne<ChaosOp>(random, [
+      'sleep',
+      'wake',
+      'exec',
+      'stop-start',
+      'checkpoint',
+      'checkpoint-delete',
+    ]),
     name: pickOne(random, rest),
   }));
 
@@ -280,6 +289,16 @@ export async function runChaosStep(step: Readonly<ChaosStep>): Promise<void> {
     return;
   }
 
+  if (step.op === 'checkpoint-delete') {
+    const [newest] = await listCheckpoints(step.name).catch(() => []);
+
+    if (newest !== undefined) {
+      await tryImp(['checkpoint', 'rm', step.name, newest.id]);
+    }
+
+    return;
+  }
+
   const args =
     step.op === 'exec'
       ? ['exec', step.name, '--', 'sleep', String(CHAOS_EXEC_S)]
@@ -384,4 +403,31 @@ export function readSettledImps(names: readonly string[]): Promise<readonly ImpV
 
     return rows;
   });
+}
+
+// The checkpoints that an imp lists and that its restore, delete or pin then cannot find. An unpin
+// looks the checkpoint up as a restore does and changes nothing for a checkpoint nobody pinned.
+export async function readLostCheckpoints(
+  client: ImpClient,
+  names: readonly string[],
+): Promise<string[]> {
+  const lost: string[] = [];
+
+  for (const name of names) {
+    const listed = await client.checkpoints.list({ name });
+
+    for (const checkpoint of listed) {
+      try {
+        await client.checkpoints.unpin({ name, checkpoint: checkpoint.id });
+      } catch (error) {
+        if (!(error instanceof ORPCError) || error.code !== 'NOT_FOUND') {
+          throw error;
+        }
+
+        lost.push(`${name} ${checkpoint.id}`);
+      }
+    }
+  }
+
+  return lost;
 }

@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
+import { readArtifactInvariantBreaks } from '../../../test-utils/vm/read-artifact-invariant-breaks';
 import { readArtifacts } from '../../../test-utils/vm/read-artifacts';
 import { runPartHashes } from './run-part-hashes';
 import type { RunPartHashes } from './run-part-hashes';
@@ -389,4 +390,32 @@ test('it does not block a create while a seal hashes', async () => {
   await sealing;
 
   expect(second.state).toBe('ready');
+});
+
+test('it seals an artifact that a restart cut while it hashed, and leaves no stray files', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.create('checkpoint', 'a');
+
+  const reached = Promise.withResolvers<void>();
+
+  const cut = ctx.sealWith(() => {
+    reached.resolve();
+
+    return ctx.stop();
+  });
+
+  void cut();
+
+  await reached.promise;
+
+  await ctx.seal();
+
+  const artifacts = await readArtifacts(ctx.db);
+  const breaks = await readArtifactInvariantBreaks(ctx);
+
+  expect(artifacts).toStrictEqual([
+    { ...created, digest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/u), sealError: null },
+  ]);
+
+  expect(breaks).toStrictEqual([]);
 });

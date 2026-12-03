@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
+import { waitFor } from '@zgeoff/testing';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holders';
+import { readArtifactInvariantBreaks } from '../../../test-utils/vm/read-artifact-invariant-breaks';
 import { readArtifacts } from '../../../test-utils/vm/read-artifacts';
 
 const IS_ROOT = process.getuid?.() === 0;
@@ -266,5 +268,52 @@ test('it keeps the files and the row of a parent while its child row exists', as
     outcome: 'unchanged',
     ids: [parent.id, child.id].toSorted(),
     keys: [parent.id, child.id].toSorted(),
+  });
+});
+
+test.each([
+  { name: 'before the files go', isAfterFiles: false },
+  { name: 'after the files go and before the row does', isAfterFiles: true },
+])('it finishes a removal that a restart cut $name, leaving no row and no files', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  await ctx.artifacts.createArtifact({
+    kind: 'image',
+    origin: null,
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+  });
+
+  const cut = ctx.createStack({
+    storage: {
+      ...ctx.storage,
+      removeArtifact: async (key) => {
+        if (row.isAfterFiles) {
+          await ctx.storage.removeArtifact(key);
+        }
+
+        return ctx.stop();
+      },
+    },
+  });
+
+  void cut.retention.reconcile(ctx.reconcilerContext);
+
+  await waitFor(async () => {
+    const rows = await readArtifacts(ctx.db);
+
+    expect(rows.map((artifact) => artifact.state)).toStrictEqual(['removing']);
+  });
+
+  await ctx.retention.reconcile(ctx.reconcilerContext);
+
+  const artifacts = await readArtifacts(ctx.db);
+  const breaks = await readArtifactInvariantBreaks(ctx);
+
+  expect({ artifacts, keys: ctx.readStoredKeys(), breaks }).toStrictEqual({
+    artifacts: [],
+    keys: [],
+    breaks: [],
   });
 });

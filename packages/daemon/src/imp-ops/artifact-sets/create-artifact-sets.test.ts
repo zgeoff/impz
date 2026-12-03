@@ -9,6 +9,7 @@ import { createStoppingArtifactRepository } from '../../test-utils/imp-ops/creat
 import { createStubRegistry } from '../../test-utils/imp-ops/create-stub-registry';
 import { createTestArtifactSets } from '../../test-utils/imp-ops/create-test-artifact-sets';
 import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
+import { readArtifactInvariantBreaks } from '../../test-utils/vm/read-artifact-invariant-breaks';
 import { readArtifacts } from '../../test-utils/vm/read-artifacts';
 import { ArtifactConfigSchema } from './artifact-config-schema';
 import { ARTIFACT_FETCH_KIND, ARTIFACT_PUBLISH_KIND } from './constants';
@@ -632,11 +633,13 @@ test.each([
       hasIndex: (await ctx.memory.repository.readIndex('set-1', ctx.signal)) !== undefined,
       holders: await readArtifactHolders(ctx.source.db, image.id),
       bytes: ctx.source.readStoredFile(image.id, 'disk.ext4'),
+      breaks: await readArtifactInvariantBreaks(ctx.source),
     }).toStrictEqual({
       states: ['succeeded'],
       hasIndex: true,
       holders: ['pin:test'],
       bytes: 'a disk',
+      breaks: [],
     });
   },
 );
@@ -685,11 +688,13 @@ test('it finishes a fetch that a restart cut while it streamed a blob, with no s
     keys: ctx.target.readStoredKeys(),
     holders: await readArtifactHolders(ctx.target.db, image.id),
     bytes: ctx.target.readStoredFile(image.id, 'disk.ext4'),
+    breaks: await readArtifactInvariantBreaks(ctx.target),
   }).toStrictEqual({
     states: ['succeeded'],
     keys: [image.id],
     holders: ['pin:fetched'],
     bytes: 'a disk',
+    breaks: [],
   });
 });
 
@@ -890,11 +895,13 @@ test.each([
         undefined,
       holders: await readArtifactHolders(ctx.source.db, image.id),
       bytes: ctx.source.readStoredFile(image.id, 'disk.ext4'),
+      breaks: await readArtifactInvariantBreaks(ctx.source),
     }).toStrictEqual({
       states: ['succeeded'],
       hasIndex: true,
       holders: ['pin:test'],
       bytes: 'a disk',
+      breaks: [],
     });
   },
 );
@@ -962,11 +969,13 @@ test.each([
       keys: ctx.target.readStoredKeys(),
       holders: await readArtifactHolders(ctx.target.db, image.id),
       bytes: ctx.target.readStoredFile(image.id, 'disk.ext4'),
+      breaks: await readArtifactInvariantBreaks(ctx.target),
     }).toStrictEqual({
       states: ['succeeded'],
       keys: [image.id],
       holders: ['pin:fetched'],
       bytes: 'a disk',
+      breaks: [],
     });
   },
 );
@@ -1011,11 +1020,13 @@ test('it commits a fetch that a restart cut after the move of its files, with on
     keys: ctx.target.readStoredKeys(),
     holders: await readArtifactHolders(ctx.target.db, image.id),
     bytes: ctx.target.readStoredFile(image.id, 'disk.ext4'),
+    breaks: await readArtifactInvariantBreaks(ctx.target),
   }).toStrictEqual({
     states: ['succeeded'],
     ids: [image.id],
     keys: [image.id],
     holders: ['pin:fetched'],
     bytes: 'a disk',
+    breaks: [],
   });
 });

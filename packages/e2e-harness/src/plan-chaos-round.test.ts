@@ -43,7 +43,7 @@ test('#planChaosRound plans a held exec, the other steps, the fault and the dela
     steps: [
       { op: 'exec', name: 'e2e-chaos-b' },
       { op: 'wake', name: 'e2e-chaos-a' },
-      { op: 'stop-start', name: 'e2e-chaos-a' },
+      { op: 'checkpoint-delete', name: 'e2e-chaos-a' },
     ],
     fault: 'impd',
     delayMs: 1200,
@@ -55,8 +55,23 @@ test('#planChaosRound keeps the other steps off the held exec’s imp', () => {
     planChaosRound(() => 0.9999, ['e2e-chaos-a', 'e2e-chaos-b'], new Set()).steps,
   ).toStrictEqual([
     { op: 'exec', name: 'e2e-chaos-b' },
-    { op: 'stop-start', name: 'e2e-chaos-a' },
-    { op: 'stop-start', name: 'e2e-chaos-a' },
+    { op: 'checkpoint-delete', name: 'e2e-chaos-a' },
+    { op: 'checkpoint-delete', name: 'e2e-chaos-a' },
+  ]);
+});
+
+test.each([
+  { name: 'stop-start', draw: 0.6 },
+  { name: 'checkpoint', draw: 0.7 },
+  { name: 'checkpoint-delete', draw: 0.9 },
+])('#planChaosRound can plan a $name step', (row) => {
+  const draws = [0, 0.5, row.draw, 0];
+  const readNextDraw = () => draws.shift() ?? 0;
+  const plan = planChaosRound(readNextDraw, ['e2e-chaos-a', 'e2e-chaos-b'], new Set());
+
+  expect(plan.steps).toStrictEqual([
+    { op: 'exec', name: 'e2e-chaos-a' },
+    { op: row.name, name: 'e2e-chaos-b' },
   ]);
 });
 
