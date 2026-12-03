@@ -16,12 +16,12 @@ image, see the [images guide](../../guides/images.md).
    `/etc/imp/image.json`, where the agent reads it as the default for every exec and service.
 4. It writes the tar into a sparse ext4 file with `mke2fs -d`, with room to spare. ext4 keeps the
    owners, modes and file capabilities the tar's headers hold, and impd unpacks no tree and needs no
-   privilege to set them. impd puts the file in place in `images/<image ID>/`, where the image ID is
-   the hex of the image's digest: a hidden directory renamed into place on XFS, or a staging dataset
-   with a base snapshot renamed into place on ZFS. A crash during a build leaves only a staging
-   name, which the next start removes.
+   privilege to set them. impd puts the file in place in `artifacts/<artifact ID>/`: a staged
+   directory renamed into place on XFS, or a dataset with a base snapshot renamed into place on ZFS.
+   A crash during a build leaves only a staged name, which the next start removes. An image that a
+   host held before the migration keeps its files in `images/<hex of its digest>/`.
 
-Two names for the same image ID share one file. Each imp records the digest of the file its disk was
+Two names for the same artifact share one file. Each imp records the digest of the file its disk was
 cloned from, so an add that points a name at a new digest leaves the lineage of the older imps as it
 was. A fork, a backup and a move carry that digest to the imp they make. A backup or a move from an
 impd that predates the digest lands the imp with the digest of its image. When a host has no image
@@ -110,10 +110,10 @@ restore carries the image and no alias, and an import treats an alias name as a 
 ## Template images
 
 A template image is an image made from an imp's disk. impd freezes the guest as for a checkpoint and
-clones the disk into a new image directory, named by a UUID that no Docker image ID can be, so impd
-never runs Docker for it. Imps are made from it as from any image. Each copy's first boot gets a new
-machine-id and new SSH host keys, because every copy would otherwise share the source's. On ZFS the
-template is a clone of the source's disk and its imps clones of the template, so any of them can go
-in any order, and the reclaim frees blocks once the last user is gone. A backup carries template
-images like any image, and a restore of every imp brings back each template too, since one cannot be
-pulled again. A boot template is unrelated ([boot templates](../lifecycle/boot-templates.md)).
+clones the disk into a new artifact of the kind `template`, so impd never runs Docker for it. Imps
+are made from it as from any image. Each copy's first boot gets a new machine-id and new SSH host
+keys, because every copy would otherwise share the source's. On ZFS the template is a clone of the
+source's disk and its imps clones of the template, so any of them can go in any order, and the
+reclaim frees blocks once the last user is gone. A backup carries template images like any image,
+and a restore of every imp brings back each template too, since one cannot be pulled again. A boot
+template is unrelated ([boot templates](../lifecycle/boot-templates.md)).

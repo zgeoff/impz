@@ -4,12 +4,15 @@ An artifact is a set of stored files that impd keeps for as long as something re
 kind (`image`, `template`, `checkpoint`, `sleep` or `boot-template`), an ID, and tags and holders
 that say why it stays. impd removes an artifact only when no tag and no holder names it.
 
-No code in impd calls `ArtifactService` yet, so the artifact tables stay empty. The kinds name what
-a later change will move onto them. Until then an image is a row of the `images` table, with its
-names in `image_aliases`, and its files sit in `images/<image ID>/`. A checkpoint is a row of the
-`checkpoints` table, and its files sit under the imp's own directory on XFS or in a snapshot of the
-imp's disk on ZFS ([images](./images.md), [storage](./storage.md)). The
+Images, templates and checkpoints are artifacts. An image name is a name tag in the `images` scope,
+an alias is a tag that points at a name, and an imp's checkpoint label is a tag in the scope of that
+imp. Sleeps and boot templates are not on the tables yet. The old `images`, `image_aliases`,
+`image_removals` and `checkpoints` tables stay in the database, unread, for one release. The
 [design](../../design/artifacts.md) holds the full contracts.
+
+A migrated artifact keeps its files where they were. Its storage key is the image's digest, or
+`<imp ID>/<checkpoint ID>` for a checkpoint, and the backend finds the files at the old place. A new
+artifact's storage key is its ID, and its files sit in `artifacts/<ID>/`.
 
 ## The tables
 
@@ -107,8 +110,11 @@ appear while its files go. It then removes each `removing` row's files through t
 storage key, and deletes the row once the files are gone. A failed removal keeps the row `removing`,
 and the next pass retries it.
 
-On XFS a removal deletes the directory. On ZFS it unmounts the dataset and destroys it, and it fails
-while the destroy fails, so the files that remain are never reported gone.
+On XFS a removal deletes the directory. On ZFS it unmounts the dataset, marks its base snapshot for
+deferred destroy and retires the dataset, and the reclaim destroys it once the last clone of it is
+gone. A removal that fails keeps the row `removing`, so the files that remain are never reported
+gone. The removal of a migrated image retires its dataset the same way, and that of a migrated
+checkpoint marks the checkpoint's snapshot.
 
 A child holds its parent as `artifact:<childId>`. The child drops that hold when its row goes, which
 is after its own files are gone, so a parent never loses files a child still needs. Retention never

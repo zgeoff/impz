@@ -223,9 +223,13 @@ while that snapshot lives. impd logs each removal with the image's size and last
 INFO impd.image image eviction: removed web-0a1b2c3 (1.5 GiB, last used 2026-09-01T00:00:00.000Z)
 ```
 
-impd records the rootfs of each image it removes, by eviction or by `impz image rm`, until the
-rootfs is gone. When that removal fails, or impd stops first, impd removes the rootfs after the next
-image add, image build or template.
+An image's files go once no name, alias, pin or imp refers to them. When removing them fails, or
+impd stops first, impd removes them in the background after the next start.
+
+An add under a name that already exists makes a new image and moves the name to it, so the image ID
+that `impz image ls` shows changes on each re-add. The aliases of the name move with it. A pin stays
+on the old image, so pin the new one again. The imps made from the old image keep it until they are
+gone.
 
 ## Aliases
 
