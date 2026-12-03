@@ -58,7 +58,7 @@ const dispatcher = new impz.Token(
 );
 // dispatcher.secret → Output<string | undefined>, marked secret
 
-const trust = impz.getIdentityJwksOutput({}, { provider: host });
+const trust = impz.getIdentityJwksOutput({ provider: host });
 // trust.document → { issuer: 'examplehost', keys: [{ kty: 'EC', crv: 'P-256', alg: 'ES256', use: 'sig', kid: 'k1', x: 'f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU', y: 'x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0' }], retire: [] }
 ```
 

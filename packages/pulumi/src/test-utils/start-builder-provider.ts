@@ -1,3 +1,4 @@
+import { tmpdir } from 'node:os';
 import { buildStubImageBuilder, createFilesTar, startBuilderImpd } from '@impz/daemon/test-utils';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import { createImpzProvider } from '../provider/create-impz-provider';
@@ -8,7 +9,7 @@ export async function startBuilderProvider() {
   const stack = new AsyncDisposableStack();
 
   const builder = buildStubImageBuilder({
-    exported: [createFilesTar(process.env['TMPDIR'] ?? '/tmp', { hello: 'built\n' })],
+    exported: [createFilesTar(tmpdir(), { hello: 'built\n' })],
     repoDigest: `sha256:${'d'.repeat(64)}`,
     images: {
       'busybox:1.37': {

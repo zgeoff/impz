@@ -10,14 +10,13 @@ export async function probeSourceChanged(old: ImageState, next: ImageSource): Pr
     return !('ref' in old.source) || old.source.ref !== next.ref;
   }
 
-  if (!('build' in old.source) || old.source.build.dockerfile !== next.build.dockerfile) {
+  const dockerfile = next.build.dockerfile ?? 'Dockerfile';
+
+  if (!('build' in old.source) || (old.source.build.dockerfile ?? 'Dockerfile') !== dockerfile) {
     return true;
   }
 
-  const entries = await listContextEntries(
-    resolve(next.build.context),
-    next.build.dockerfile ?? 'Dockerfile',
-  );
+  const entries = await listContextEntries(resolve(next.build.context), dockerfile);
 
   return (await readContextDigest(entries)) !== old.contextDigest;
 }

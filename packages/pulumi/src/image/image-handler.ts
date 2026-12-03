@@ -37,14 +37,22 @@ async function checkImage(_olds: Props, news: Props): Promise<CheckOutcome> {
 
   const dockerfile = source.build.dockerfile ?? 'Dockerfile';
 
-  const problem = await listContextEntries(resolve(source.build.context), dockerfile).then(
-    () => null,
-    (error: unknown) => (error instanceof Error ? error.message : 'the context cannot be read'),
+  // The reason names neither the path nor the error: the context may be a Pulumi secret.
+  const isReadable = await listContextEntries(resolve(source.build.context), dockerfile).then(
+    () => true,
+    () => false,
   );
 
   return {
     inputs: news,
-    failures: problem === null ? [] : [{ property: 'source.build.context', reason: problem }],
+    failures: isReadable
+      ? []
+      : [
+          {
+            property: 'source.build.context',
+            reason: 'the context folder or its Dockerfile cannot be read',
+          },
+        ],
   };
 }
 
@@ -88,7 +96,11 @@ function buildPreviewOuts(props: Props): Props {
   const source = ImageInputsSchema.shape.source.safeParse(props['source']);
   const isBuild = source.success && 'build' in source.data;
 
-  return { ...props, digest: UNKNOWN, ...(isBuild && { contextDigest: UNKNOWN }) };
+  return {
+    ...props,
+    digest: UNKNOWN,
+    ...(isBuild && { contextDigest: UNKNOWN }),
+  };
 }
 
 function buildOuts(props: Props, digest: string, contextDigest: string | null): Props {
@@ -104,12 +116,13 @@ async function readImage(
 
   const found = images.find((image) => image.name === id);
 
-  if (found === undefined) {
+  // a template of the same name is not this image
+  if (found === undefined || found.source === 'imp') {
     return null;
   }
 
   const prior = ImageStateSchema.partial().safeParse(props).data ?? {};
-  const isBuilt = found.source !== 'oci' || found.digest.startsWith('imp-build-');
+  const isBuilt = found.ref === `imp/${found.name}:latest`;
 
   // impd keeps no record of a build's context, so a build's inputs stay as state holds them
   if (prior.source === undefined && isBuilt) {
@@ -118,7 +131,9 @@ async function readImage(
     );
   }
 
-  const priorBuild = prior.source !== undefined && 'build' in prior.source ? prior.source : null;
+  const priorBuild =
+    isBuilt && prior.source !== undefined && 'build' in prior.source ? prior.source : null;
+
   const source = priorBuild ?? { ref: found.ref };
   const isPinKept = prior.pinned !== undefined || found.pinned;
 
@@ -134,7 +149,8 @@ async function readImage(
     props: {
       ...inputs,
       digest: found.digest,
-      ...(prior.contextDigest !== undefined && { contextDigest: prior.contextDigest }),
+      ...(priorBuild !== null &&
+        prior.contextDigest !== undefined && { contextDigest: prior.contextDigest }),
     },
   };
 }

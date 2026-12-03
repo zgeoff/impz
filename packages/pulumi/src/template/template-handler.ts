@@ -15,6 +15,9 @@ const TemplateInputsSchema = z.object({
   triggers: z.array(z.string()).optional(),
 });
 
+// impd names the imp a template copied in its ref
+const IMP_REF_PREFIX = 'imp:';
+
 export const templateHandler: ResourceHandler = {
   check: buildSchemaCheck(TemplateInputsSchema),
   diff: (olds, news) => {
@@ -51,7 +54,10 @@ async function copyTemplate(
   if (isPreview) {
     const name = props['name'];
 
-    return { id: typeof name === 'string' ? name : UNKNOWN, outs: { ...props, digest: UNKNOWN } };
+    return {
+      id: typeof name === 'string' ? name : UNKNOWN,
+      outs: { ...props, digest: UNKNOWN },
+    };
   }
 
   const inputs = TemplateInputsSchema.parse(props);
@@ -70,16 +76,17 @@ async function readTemplate(
 
   const found = images.find((image) => image.name === id);
 
-  if (found === undefined) {
+  // an OCI image of the same name is not this template
+  if (found === undefined || found.source !== 'imp') {
     return null;
   }
 
-  // impd keeps no record of the imp a template copied, so the state's inputs stay
+  // impd keeps no record of a template's triggers, so the state's triggers stay
   const prior = TemplateInputsSchema.partial().parse(props);
 
   const inputs: Props = {
     name: found.name,
-    ...(prior.imp !== undefined && { imp: prior.imp }),
+    imp: found.ref.replace(IMP_REF_PREFIX, ''),
     ...(prior.triggers !== undefined && { triggers: prior.triggers }),
   };
 

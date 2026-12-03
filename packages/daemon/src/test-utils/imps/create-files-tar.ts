@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export function createFilesTar(
@@ -12,6 +12,8 @@ export function createFilesTar(
   }
 
   const tar = Bun.spawnSync(['tar', '-C', tree, '-c', ...Object.keys(files)]);
+
+  rmSync(tree, { recursive: true, force: true });
 
   if (tar.exitCode !== 0) {
     throw new Error(`tar exited ${String(tar.exitCode)}: ${tar.stderr.toString().trim()}`);

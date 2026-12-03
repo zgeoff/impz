@@ -167,7 +167,25 @@ test('it changes nothing for a context that moved to another folder with the sam
   expect(diff.changes).toBe(false);
 });
 
-test('it builds again when only the Dockerfile name changes', async () => {
+test('it builds again when the program names another Dockerfile', async () => {
+  const ctx = await setupTest();
+
+  await writeFile(join(ctx.context, 'Dockerfile.dev'), 'FROM scratch\n# dev\n');
+
+  const created = await ctx.provider.create(ctx.urn, {
+    name: 'web',
+    source: { build: { context: ctx.context } },
+  });
+
+  const diff = await ctx.provider.diff('web', ctx.urn, created.outs, {
+    name: 'web',
+    source: { build: { context: ctx.context, dockerfile: 'Dockerfile.dev' } },
+  });
+
+  expect(diff.changes).toBe(true);
+});
+
+test('it changes nothing when the program names the default Dockerfile', async () => {
   const ctx = await setupTest();
 
   const created = await ctx.provider.create(ctx.urn, {
@@ -180,7 +198,50 @@ test('it builds again when only the Dockerfile name changes', async () => {
     source: { build: { context: ctx.context, dockerfile: 'Dockerfile' } },
   });
 
-  expect(diff.changes).toBe(true);
+  expect(diff.changes).toBe(false);
+});
+
+test('it gives a context of one file and a context of two files different digests', async () => {
+  const ctx = await setupTest();
+
+  const first = join(ctx.workDir, 'first');
+  const second = join(ctx.workDir, 'second');
+
+  await mkdir(first);
+  await mkdir(second);
+  await writeFile(join(first, 'Dockerfile'), 'FROM scratch\n');
+
+  // the bytes that the second context's header for b would be, so no framing tells them apart
+  await writeFile(join(first, 'a'), `x\n${JSON.stringify(['b', 'file', 0o644])}\n`);
+  await writeFile(join(second, 'Dockerfile'), 'FROM scratch\n');
+  await writeFile(join(second, 'a'), 'x');
+  await writeFile(join(second, 'b'), '');
+
+  const one = await ctx.provider.create(buildUrn('Image', 'one'), {
+    name: 'one',
+    source: { build: { context: first } },
+  });
+
+  const two = await ctx.provider.create(buildUrn('Image', 'two'), {
+    name: 'two',
+    source: { build: { context: second } },
+  });
+
+  expect(findOut(one.outs, 'contextDigest')).not.toBe(findOut(two.outs, 'contextDigest'));
+});
+
+test('it keeps the path of a secret context out of a failed check', async () => {
+  const ctx = await setupTest();
+
+  const missing = join(ctx.workDir, 'secret-folder-name');
+
+  const checked = await ctx.provider.check(
+    ctx.urn,
+    {},
+    { name: 'web', source: { build: { context: missing } } },
+  );
+
+  expect(JSON.stringify(checked.failures)).not.toContain('secret-folder-name');
 });
 
 test('it counts a symlink target and a file mode in the digest of the context', async () => {
@@ -218,7 +279,12 @@ test('it keeps the aliases of an image whose source changes', async () => {
 
   const images = await ctx.listImages();
 
-  expect(diff).toStrictEqual({ changes: true, replaces: [], deleteBeforeReplace: true });
+  expect(diff).toStrictEqual({
+    changes: true,
+    replaces: [],
+    deleteBeforeReplace: true,
+  });
+
   expect(images).toMatchObject([{ name: 'web', ref: 'busybox:1.36', aliases: ['stable'] }]);
 });
 
@@ -352,7 +418,10 @@ test('it reads an OCI image that pulumi import adopts', async () => {
 test('it refuses to import an image that was built from a local folder', async () => {
   const ctx = await setupTest();
 
-  await ctx.provider.create(ctx.urn, { name: 'web', source: { build: { context: ctx.context } } });
+  await ctx.provider.create(ctx.urn, {
+    name: 'web',
+    source: { build: { context: ctx.context } },
+  });
 
   expect(ctx.provider.read('web', ctx.urn, {})).rejects.toThrow('cannot be imported');
 });
@@ -394,4 +463,23 @@ test('it fails a build that impd refuses with the procedure and the code', async
       source: { build: { context: ctx.context } },
     }),
   ).rejects.toThrow('images.buildStream with BAD_REQUEST');
+});
+
+test('it shows an image that someone replaced by an OCI pull as a pull, with no context digest', async () => {
+  const ctx = await setupTest();
+
+  const created = await ctx.provider.create(ctx.urn, {
+    name: 'web',
+    source: { build: { context: ctx.context } },
+  });
+
+  await ctx.harness.client.images.add({ ref: 'busybox:1.37', name: 'web' });
+
+  const read = await ctx.provider.read('web', ctx.urn, created.outs);
+
+  expect(read.props).toStrictEqual({
+    name: 'web',
+    source: { ref: 'busybox:1.37' },
+    digest: expect.toBeString(),
+  });
 });
