@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.17.0](https://github.com/zgeoff/impz/compare/v8.16.1...v8.17.0) (2026-12-03)
+
+### Features
+
+- **daemon:** write image root filesystems with mke2fs -d from a tar
+  ([#1285](https://github.com/zgeoff/impz/issues/1285))
+  ([2be60d0](https://github.com/zgeoff/impz/commit/2be60d0884599ebaf6c647ab3a9b46743f6b9660))
+
+### Bug Fixes
+
+- **deploy:** accept public ports in the bootstrap health check
+  ([#1291](https://github.com/zgeoff/impz/issues/1291))
+  ([766351f](https://github.com/zgeoff/impz/commit/766351f07f1b40160dbb36ce0f04e58a9e12f6c2))
+
 ## [8.16.1](https://github.com/zgeoff/impz/compare/v8.16.0...v8.16.1) (2026-12-03)
 
 ### Bug Fixes
