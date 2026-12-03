@@ -200,7 +200,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
 
     const lease = await context.guestNetwork.readImpLease(imp.id);
 
-    const setup = pickColdBootSetup(isNetnsOn, lease, link);
+    const setup = pickColdBootSetup(isNetnsOn, lease, link, admitted.address);
 
     if (setup === 'replace' && lease !== null) {
       // The drains clear the slot's egress rules, so the slot's firewall goes up again.

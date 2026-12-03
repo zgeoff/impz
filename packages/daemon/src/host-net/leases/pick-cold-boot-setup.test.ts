@@ -15,9 +15,35 @@ test.each([
     lease: {
       attachment: { kind: 'netns', netns: 'imp-dev-1', tap: 'tap0', hostIf: 'imp1' },
       state: 'open',
+      outsideIp: '10.66.0.6',
+      outsideIp6: 'fd00:1::a42:6',
       link: buildMockGuestLink(),
     },
     expected: 'keep',
+  },
+  {
+    name: 'an open namespace lease with the boot link and the outside IPv6 of an old prefix',
+    isOn: true,
+    lease: {
+      attachment: { kind: 'netns', netns: 'imp-dev-1', tap: 'tap0', hostIf: 'imp1' },
+      state: 'open',
+      outsideIp: '10.66.0.6',
+      outsideIp6: 'fd00:2::a42:6',
+      link: buildMockGuestLink(),
+    },
+    expected: 'replace',
+  },
+  {
+    name: 'an open namespace lease with the boot link and an old outside IPv4',
+    isOn: true,
+    lease: {
+      attachment: { kind: 'netns', netns: 'imp-dev-1', tap: 'tap0', hostIf: 'imp1' },
+      state: 'open',
+      outsideIp: '10.77.0.6',
+      outsideIp6: 'fd00:1::a42:6',
+      link: buildMockGuestLink(),
+    },
+    expected: 'replace',
   },
   {
     name: 'a host-tap lease with an old link',
@@ -25,6 +51,8 @@ test.each([
     lease: {
       attachment: { kind: 'host-tap', tap: 'imp1' },
       state: 'open',
+      outsideIp: '10.66.0.6',
+      outsideIp6: 'fd00:1::a42:6',
       link: buildMockGuestLink({ ip: '10.66.0.6/30', gateway: '10.66.0.5' }),
     },
     expected: 'replace',
@@ -35,6 +63,8 @@ test.each([
     lease: {
       attachment: { kind: 'netns', netns: 'imp-dev-1', tap: 'tap0', hostIf: 'imp1' },
       state: 'open',
+      outsideIp: '10.66.0.6',
+      outsideIp6: 'fd00:1::a42:6',
       link: buildMockGuestLink({ ip: '10.66.0.6/30', gateway: '10.66.0.5' }),
     },
     expected: 'replace',
@@ -45,6 +75,8 @@ test.each([
     lease: {
       attachment: { kind: 'netns', netns: 'imp-dev-1', tap: 'tap0', hostIf: 'imp1' },
       state: 'retiring',
+      outsideIp: '10.66.0.6',
+      outsideIp6: 'fd00:1::a42:6',
       link: buildMockGuestLink(),
     },
     expected: 'setup',
@@ -55,10 +87,17 @@ test.each([
     lease: {
       attachment: { kind: 'host-tap', tap: 'imp1' },
       state: 'open',
+      outsideIp: '10.66.0.6',
+      outsideIp6: 'fd00:1::a42:6',
       link: buildMockGuestLink({ ip: '10.66.0.6/30', gateway: '10.66.0.5' }),
     },
     expected: 'setup',
   },
 ] as const)('#pickColdBootSetup answers $expected for $name', (row) => {
-  expect(pickColdBootSetup(row.isOn, row.lease, buildMockGuestLink())).toBe(row.expected);
+  expect(
+    pickColdBootSetup(row.isOn, row.lease, buildMockGuestLink(), {
+      guestIp: '10.66.0.6',
+      guestIp6: 'fd00:1::a42:6',
+    }),
+  ).toBe(row.expected);
 });
