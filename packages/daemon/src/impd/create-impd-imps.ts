@@ -50,6 +50,7 @@ import { createArtifactOperation } from '../vm/storage/artifacts/create-artifact
 import { createArtifactSealer } from '../vm/storage/artifacts/create-artifact-sealer';
 import type { ArtifactSealer } from '../vm/storage/artifacts/create-artifact-sealer';
 import { createArtifactService } from '../vm/storage/artifacts/create-artifact-service';
+import { createJoinedArtifactStorage } from '../vm/storage/artifacts/create-joined-artifact-storage';
 import { runPartHashes } from '../vm/storage/artifacts/run-part-hashes';
 import type { ArtifactService } from '../vm/storage/artifacts/types';
 import { buildImpPaths } from '../vm/storage/build-imp-paths';
@@ -142,10 +143,11 @@ export function createImpdImps(
 
   const now = deps.now ?? Date.now;
   const operationsHolder: { runner: OperationRunner<ImpTransaction> | null } = { runner: null };
+  const joinedStorage = createJoinedArtifactStorage(deps.storage, parts.storage.storageGate);
 
   const artifactCreate = createArtifactOperation({
     db: deps.db,
-    storage: deps.storage,
+    storage: joinedStorage,
     writeTree: (tarPath, directory, ociConfig) =>
       writeTarRootfs(
         tarPath,
@@ -184,7 +186,7 @@ export function createImpdImps(
 
   const artifactSets = createArtifactSets({
     db: deps.db,
-    storage: deps.storage,
+    storage: joinedStorage,
     now,
     hashParts: runPartHashes,
     diskBudget: parts.storage.diskBudget,

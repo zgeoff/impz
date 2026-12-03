@@ -6,7 +6,7 @@ import {
   StorageGcSchema,
 } from './storage-gc-schema';
 
-test.each(['imp', 'checkpoint', 'image', 'snapshot', 'memory', 'secrets'])(
+test.each(['imp', 'checkpoint', 'image', 'snapshot', 'memory', 'artifact', 'secrets'])(
   '#DroppedStorageSchema accepts the kind %s',
   (kind) => {
     expect(DroppedStorageSchema.safeParse({ kind, id: 'x-1' }).data).toStrictEqual({

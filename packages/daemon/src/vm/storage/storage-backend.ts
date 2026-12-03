@@ -57,15 +57,21 @@ export interface LiveStorage {
   readonly impIds: ReadonlySet<string>;
   readonly checkpointIds: ReadonlySet<string>;
   readonly imageDigests: ReadonlySet<string>;
+
+  // the storage key of every new artifact's row, in any state
+  readonly artifactKeys: ReadonlySet<string>;
+
+  // the operations that are queued or running, whose staging the sweep never touches
+  readonly openOperationIds: ReadonlySet<string>;
 }
 
 export interface DroppedStorage {
-  readonly kind: 'imp' | 'checkpoint' | 'image' | 'snapshot' | 'memory';
+  readonly kind: 'imp' | 'checkpoint' | 'image' | 'snapshot' | 'memory' | 'artifact';
   readonly id: string;
 }
 
 export interface OrphanStorage {
-  readonly kind: 'imp' | 'image' | 'memory' | 'checkpoint';
+  readonly kind: 'imp' | 'image' | 'memory' | 'checkpoint' | 'artifact';
   readonly id: string;
   readonly location: string;
   readonly bytes: number;

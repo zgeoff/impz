@@ -19,6 +19,7 @@ import {
   buildImpPaths,
   buildImpsDir,
 } from './build-imp-paths';
+import { collectArtifactLeftovers } from './collect-artifact-leftovers';
 import { countOwnerBytes } from './count-owner-bytes';
 import type { OwnedFile } from './count-owner-bytes';
 import { countTreeBytes } from './count-tree-bytes';
@@ -42,8 +43,11 @@ import type {
 
 const USAGE_DEADLINE_MS = 20_000;
 
+// where a destroyed imp's pinned checkpoints of the legacy layout are kept
+const RETIRED_DIRECTORY = 'retired';
+
 interface OrphanEntry {
-  readonly kind: 'imp' | 'image' | 'checkpoint';
+  readonly kind: 'imp' | 'image' | 'checkpoint' | 'artifact';
   readonly id: string;
   readonly directory: string;
 }
@@ -153,11 +157,35 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
         directory: resolveImpPaths(impId).directory,
       }));
 
-    const unknown: OrphanEntry[] = [...unknownImages, ...unknownImps, ...checkpoints];
+    const artifactsDir = buildArtifactsDir(deps.dataDir);
+
+    const leftovers = collectArtifactLeftovers(
+      listEntries(artifactsDir).filter((name) => name !== RETIRED_DIRECTORY),
+      live,
+    );
+
+    const toArtifact = (key: string): OrphanEntry => ({
+      kind: 'artifact',
+      id: key,
+      directory: join(artifactsDir, key),
+    });
+
+    const unknownArtifacts = leftovers.unknown.map((key) => toArtifact(key));
+
+    const unknown: OrphanEntry[] = [
+      ...unknownImages,
+      ...unknownImps,
+      ...checkpoints,
+      ...unknownArtifacts,
+    ];
+
     const probeDropped = (entry: OrphanEntry) => isOrphans || !probeHoldingFiles(entry.directory);
 
     return {
-      dropped: unknown.filter((entry) => probeDropped(entry)).map((entry) => toStorage(entry)),
+      dropped: [
+        ...leftovers.staging.map((key) => toStorage(toArtifact(key))),
+        ...unknown.filter((entry) => probeDropped(entry)).map((entry) => toStorage(entry)),
+      ],
       orphans: unknown.filter((entry) => !probeDropped(entry)),
     };
   };
@@ -172,6 +200,10 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
   const removeLeftover = (dropped: DroppedStorage, live: LiveStorage): void => {
     if (dropped.kind === 'image') {
       rmSync(join(buildImagesDir(deps.dataDir), dropped.id), { recursive: true, force: true });
+    }
+
+    if (dropped.kind === 'artifact') {
+      rmSync(join(buildArtifactsDir(deps.dataDir), dropped.id), { recursive: true, force: true });
     }
 
     if (dropped.kind === 'imp') {
