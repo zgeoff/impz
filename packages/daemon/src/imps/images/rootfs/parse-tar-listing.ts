@@ -170,7 +170,7 @@ function toPermissionBits(permission: string): number {
 
   return classes.reduce((mode, text, index) => {
     const last = text[2] ?? '-';
-    const read = text[0] === 'r' ? 4 : 0;
+    const read = text.startsWith('r') ? 4 : 0;
     const write = text[1] === 'w' ? 2 : 0;
     const execute = 'xst'.includes(last) ? 1 : 0;
     const special = 'sStT'.includes(last) ? (SPECIAL_BITS[index] ?? 0) : 0;

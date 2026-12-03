@@ -160,7 +160,7 @@ export async function writeStreamedTar(
         await growHold();
 
         scanner.add(chunk);
-        sink.write(chunk);
+        void sink.write(chunk);
 
         await sink.flush();
         await tar.stdin.write(chunk);

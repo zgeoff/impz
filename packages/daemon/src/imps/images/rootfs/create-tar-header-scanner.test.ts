@@ -172,7 +172,9 @@ test('#createTarHeaderScanner refuses an archive of more than 64 MiB of user att
     })),
   );
 
-  expect(() => scanner.add(archive)).toThrowWithMessage(Error, /more than 64 MiB/v);
+  expect(() => {
+    scanner.add(archive);
+  }).toThrowWithMessage(Error, /more than 64 MiB/v);
 });
 
 test.each([

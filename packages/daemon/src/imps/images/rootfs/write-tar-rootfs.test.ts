@@ -271,7 +271,7 @@ test.each([
     },
   ]);
 
-  await expect(writeTarRootfs(tar, ctx.staged, ctx.limits)).rejects.toMatchObject({
+  expect(writeTarRootfs(tar, ctx.staged, ctx.limits)).rejects.toMatchObject({
     code: 'BAD_REQUEST',
   });
 
