@@ -36,10 +36,11 @@ backup restore; and each new segment of a session log. A create and a fork take 
 thin clone writes nothing. A checkpoint or a resize is refused only once the reserve is already
 reached.
 
-The disk budget never refuses a wake: its disk and memory already exist, and a full disk must not
-strand an imp's work. A sleep that is refused leaves its imp running, and the governor turns to
-another imp. Each time free space falls below twice the reserve, impd warns once and marks the
-storage low.
+The ledger takes nothing for a wake, because the wake's disk and memory already exist, and a full
+disk must not strand an imp's work. A wake or a boot that needs RAM can still fail with `DISK_FULL`,
+when impd could not sleep another imp to make room. A sleep that is refused leaves its imp running,
+and the governor turns to another imp. Each time free space falls below twice the reserve, impd
+warns once and marks the storage low.
 
 impd reads free space differently on each backend. On ZFS a write counts only once its transaction
 group commits, and a destroy frees its blocks in the background, so the ledger keeps a write's hold

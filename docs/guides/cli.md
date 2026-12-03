@@ -19,7 +19,7 @@ use `scripts/impz`.
 | `fork <source> <name>`                     | copy an imp's disk, or a checkpoint (`--from`)                              |
 | `move <name> <host>`                       | move an imp to another saved host (`--stop` for a cold move)                |
 | `disk resize <name> <size>`                | grow an imp's disk; the guest grows into it                                 |
-| `gc [--dry-run]`                           | remove storage that no imp, checkpoint or image uses                        |
+| `gc [--dry-run]`                           | remove what a crash left; `--orphans` also deletes storage no row names     |
 | `db copy [name]`                           | copy impd's database while it runs, under its data directory                |
 | `backup run`, `ls`, `restore`, `check`     | back imps up off the host and restore them                                  |
 | `sleep`, `wake`, `hold <name> <time>`      | sleep by hand; keep an imp awake for a while                                |

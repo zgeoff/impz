@@ -25,7 +25,7 @@ a GET is what a link or an image on any page can make a browser send.
 
 A checkpoint create that would pass the imp's checkpoint count or byte budget fails with
 `CHECKPOINT_BUDGET_EXCEEDED` before anything is captured. Its data names the budget, the limit, what
-the imp uses and what the create asked for. `DISK_FULL` is the host-wide twin for free disk.
+the imp uses and what the create asked for. `DISK_FULL` is the error for a host disk with no room.
 
 A client finds out what an impd can do from `system.features`, which returns impd's version and
 feature flags and reads nothing else. `system.info` returns the same flags inside a full status

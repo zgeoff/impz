@@ -146,7 +146,7 @@ that command alone. A command with neither runs on the registry's first target, 
 | Target      | Start with                                            | Access     | Notes                         |
 | ----------- | ----------------------------------------------------- | ---------- | ----------------------------- |
 | `local`     | `bun verify use --target local`, then `bun verify up` | read-write | Fake VMs.                     |
-| `local-kvm` | [Real VMs](references/local-kvm.md)                   | read-write | Real VMs; 70 s to start.      |
+| `local-kvm` | [Real VMs](references/local-kvm.md)                   | read-write | 70 s to start.                |
 | `prod`      | [On prod](references/feature-mcp-reads.md#on-prod)    | read-only  | The deployed impd. No `done`. |
 
 Run each feature that says "on a real VM" on `local-kvm`.
