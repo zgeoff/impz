@@ -1,0 +1,55 @@
+import type { CheckOutcome } from '../types';
+import { buildSecretValue, collectFailures, splitUnknown } from '../values';
+import type { CheckFailure, Props } from '../values';
+import { buildCanonicalBinding, isRebind } from './canonical-binding';
+import { SecretInputsSchema } from './secret-inputs-schema';
+
+export function checkSecret(olds: Props, news: Props): CheckOutcome {
+  const split = splitUnknown(news);
+  const known = split.known;
+  const unknownKeys = split.unknownKeys;
+  const parsed = SecretInputsSchema.safeParse(known);
+
+  const failures = parsed.success
+    ? collectRebindFailures(olds, parsed.data, unknownKeys)
+    : collectFailures(parsed.error, unknownKeys);
+
+  // a program that sets the value without the SDK still gets it into state as a secret
+  const value = news['value'];
+
+  return {
+    inputs: typeof value === 'string' ? { ...news, value: buildSecretValue(value) } : news,
+    failures,
+  };
+}
+
+// A value only means what its binding pairs it with. When the binding moves between static and
+// oauth, or the secret is oauth, impd trades the refresh token it holds, so the value that the
+// older program set may be spent. The rebind needs a new value.
+function collectRebindFailures(
+  olds: Props,
+  next: ReturnType<typeof SecretInputsSchema.parse>,
+  unknownKeys: ReadonlySet<string>,
+): CheckFailure[] {
+  const old = SecretInputsSchema.pick({ binding: true }).safeParse(olds);
+
+  if (!old.success || unknownKeys.has('value') || unknownKeys.has('binding')) {
+    return [];
+  }
+
+  const oldBinding = buildCanonicalBinding(old.data.binding);
+  const newBinding = buildCanonicalBinding(next.binding);
+  const needsValue = oldBinding.kind !== newBinding.kind || newBinding.kind === 'oauth';
+
+  if (needsValue && isRebind(oldBinding, newBinding) && olds['value'] === next.value) {
+    return [
+      {
+        property: 'value',
+        reason:
+          'a rebind of an oauth secret, or a move between static and oauth, needs a new value too: set the value that goes with the new binding',
+      },
+    ];
+  }
+
+  return [];
+}
