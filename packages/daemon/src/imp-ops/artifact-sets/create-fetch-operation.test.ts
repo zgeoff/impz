@@ -275,7 +275,8 @@ test('it commits one row and readable files when two fetches of the same absent 
 
   await ctx.publish([image.id]);
 
-  // the second fetch holds its commit until the first has moved its files to their key
+  // the second fetch holds its commit until the first has moved its files to their key; impd's one
+  // database connection runs the two commits one after the other, so the second finds the row
   const moved = Promise.withResolvers<void>();
   const readAfterMove: { bytes: string | null } = { bytes: null };
 
@@ -293,6 +294,8 @@ test('it commits one row and readable files when two fetches of the same absent 
     },
   });
 
+  const secondRenames: string[] = [];
+
   const second = ctx.target.createHost({
     repositories: { registry: ctx.memory.repository },
     storage: {
@@ -303,6 +306,11 @@ test('it commits one row and readable files when two fetches of the same absent 
         await moved.promise;
 
         return bytes;
+      },
+      renameArtifact: async (from, to) => {
+        secondRenames.push(to);
+
+        await ctx.target.storage.renameArtifact(from, to);
       },
     },
   });
@@ -317,6 +325,7 @@ test('it commits one row and readable files when two fetches of the same absent 
   expect({
     statuses: results.map((result) => result.status),
     readAfterMove: readAfterMove.bytes,
+    secondRenames,
     ids: rows.map((artifact) => artifact.id),
     keys: ctx.target.readStoredKeys(),
     bytes: ctx.target.readStoredFile(image.id, 'disk.ext4'),
@@ -324,6 +333,7 @@ test('it commits one row and readable files when two fetches of the same absent 
   }).toStrictEqual({
     statuses: ['fulfilled', 'fulfilled'],
     readAfterMove: 'a disk',
+    secondRenames: [],
     ids: [image.id],
     keys: [image.id],
     bytes: 'a disk',
