@@ -58,6 +58,8 @@ exit 0`,
   return {
     directoryPath: directory,
     arm64Dir: arm64,
+    tree,
+    release,
     dist: join(tree, 'dist'),
     runScript: (env: Readonly<Record<string, string>>) =>
       $`bash ${join(release, 'build-release-assets.sh')}`
@@ -121,4 +123,40 @@ test('it fails when the arm64 folder lacks an asset, so a release never goes out
   const result = await ctx.runScript({ IMP_ARM64_ASSETS: ctx.arm64Dir });
 
   expect(result.exitCode).not.toBe(0);
+});
+
+test('it lists the Pulumi plugin tarballs in SHA256SUMS when the tree has the provider', async () => {
+  const ctx = setupTest();
+
+  mkdirSync(join(ctx.tree, 'packages', 'pulumi', 'src'), { recursive: true });
+
+  writeFileSync(
+    join(ctx.release, 'build-pulumi-plugin.sh'),
+    '#!/bin/bash\nprintf plugin >"$IMP_DIST/pulumi-resource-impz-v1.2.3-linux-amd64.tar.gz"\n',
+    { mode: 0o755 },
+  );
+
+  writeFileSync(join(ctx.release, 'check-pulumi-plugin.sh'), '#!/bin/bash\nexit 0\n', {
+    mode: 0o755,
+  });
+
+  writeFileSync(join(ctx.tree, 'packages', 'pulumi', 'package.json'), '{"version":"1.2.3"}');
+
+  const result = await ctx.runScript({ IMP_ARM64_ASSETS: '' });
+
+  const sums = readFileSync(join(ctx.dist, 'SHA256SUMS'), 'utf8');
+
+  expect(result.exitCode).toBe(0);
+
+  expect(
+    sums
+      .trimEnd()
+      .split('\n')
+      .map((line) => line.split('  ')[1]),
+  ).toStrictEqual([
+    'imp-linux-x64',
+    'imp-system.squashfs',
+    'pulumi-resource-impz-v1.2.3-linux-amd64.tar.gz',
+    'vmlinux',
+  ]);
 });
