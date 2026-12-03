@@ -254,13 +254,13 @@ const relay = new impz.Secret('relay', {
   value: 'dummy-relay-value',
   binding: { preset: 'github' },
 }, opts);
-new impz.Token('dispatcher', {
+const token = new impz.Token('dispatcher', {
   name: 'dispatcher',
   scope: 'manage',
   imps: ['disp-*'],
   grantable: [relay.ref],
 }, opts);
-new impz.Grant('missing-relay', { imp: 'missing', secret: relay.ref }, opts);
+new impz.Grant('missing-relay', { imp: 'missing', secret: relay.ref }, { ...opts, dependsOn: [token] });
 `);
 
     const up = await ctx.project.run(['up', '--yes', '--skip-preview', '--logtostderr', '-v=9']);

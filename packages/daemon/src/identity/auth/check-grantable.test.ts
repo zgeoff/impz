@@ -2432,6 +2432,10 @@ test('it updates a token without generations even when a secret was rebound sinc
   const updated = await ctx.client.tokens.update({ name: 'agent', grantable: ['gh', 'npm'] });
 
   expect(updated.grantable).toStrictEqual(['gh', 'npm']);
+
+  const tokens = await ctx.client.tokens.list();
+
+  expect(tokens[0]?.staleGrantable).toStrictEqual([]);
 });
 
 test('it grants a secret without a generation even when it was rebound since', async () => {

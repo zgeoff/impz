@@ -97,6 +97,7 @@ test('it reports an alias that was moved outside pulumi as a change to the image
     image: 'base',
   });
 
+  expect(read.props).toStrictEqual({ alias: 'stable', image: 'next' });
   expect(diff).toStrictEqual({ changes: true, replaces: [], deleteBeforeReplace: true });
 });
 

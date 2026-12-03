@@ -100,7 +100,9 @@ test.skipIf(isPulumiMissing)(
 
     await ctx.writeBody(ctx.buildBody('busybox:1.37'));
     await ctx.project.run(['up', '--yes', '--skip-preview']);
-    await ctx.harness.client.imps.create({ name: 'worker', image: 'base' });
+
+    const created = await ctx.harness.client.imps.create({ name: 'worker', image: 'base' });
+
     await ctx.writeBody(ctx.buildBody('busybox:1.36'));
 
     const up = await ctx.project.run(['up', '--yes', '--skip-preview']);
@@ -108,6 +110,7 @@ test.skipIf(isPulumiMissing)(
     const images = await ctx.listImages();
 
     expect(up.exitCode).toBe(0);
+    expect(worker.id).toBe(created.id);
     expect(worker.image).toBe('base');
     expect(images.find((image) => image.name === 'base')?.ref).toBe('busybox:1.36');
   },

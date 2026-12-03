@@ -124,10 +124,12 @@ test.skipIf(isPulumiMissing)(
 
     const refresh = await ctx.project.run(['refresh', '--yes', '--skip-preview']);
     const preview = await ctx.project.run(['preview', '--diff']);
+    const state = await ctx.project.run(['stack', 'export']);
 
     expect(refresh.exitCode).toBe(0);
     expect(refresh.stdout).toContain('ImageAlias');
     expect(preview.stdout).toContain('~ impz:index:ImageAlias');
+    expect(state.stdout).toMatch(/"image":\s*"next"/u);
   },
 );
 
