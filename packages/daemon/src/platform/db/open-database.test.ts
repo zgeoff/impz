@@ -12,7 +12,7 @@ import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { appendImpEvent } from './append-imp-event';
-import { createCheckpoint, removeCheckpoint } from './create-checkpoint';
+import { adoptCheckpoint } from './checkpoint-record';
 import { createImage } from './create-image';
 import type { LoggedImpEvent } from './imp-log-entry';
 import { createImp, removeImp, updateImpActivity } from './list-imps';
@@ -79,7 +79,11 @@ test("it tells impd's own followers each imp write once it commits", async () =>
   );
 
   const image = await createImage(db, buildMockNewImage());
-  const imp = await createImp(db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await waitFor(() => {
     expect(seen).toHaveLength(1);
@@ -108,7 +112,12 @@ test('it tells the other followers when one of them throws', async () => {
   );
 
   const image = await createImage(db, buildMockNewImage());
-  const imp = await createImp(db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const stopped = await updateImpState(db, imp.id, { reason: 'stopped', state: 'stopped' });
 
   await waitFor(() => {
@@ -141,11 +150,22 @@ test('it gives each database a log of its own', async () => {
     }),
   );
 
-  await createImp(first, buildMockNewImp({ name: 'calm-finch', imageId: firstImage.id }));
+  await createImp(
+    first,
+    buildMockNewImp({
+      name: 'calm-finch',
+      imageName: firstImage.name,
+      imageArtifactId: firstImage.id,
+    }),
+  );
 
   const imp = await createImp(
     second,
-    buildMockNewImp({ name: 'bold-wren', imageId: secondImage.id }),
+    buildMockNewImp({
+      name: 'bold-wren',
+      imageName: secondImage.name,
+      imageArtifactId: secondImage.id,
+    }),
   );
 
   await waitFor(() => {
@@ -161,7 +181,11 @@ test('it keeps the event of a committed write when impd stops right after the co
 
   const before = await openDatabase(path);
   const image = await createImage(before, buildMockNewImage());
-  const imp = await createImp(before, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    before,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await before.destroy();
 
@@ -188,7 +212,12 @@ test('it gives the log one new ID after another impd wrote, and keeps it after i
   ctx.stack.defer(() => first.destroy());
 
   const image = await createImage(first, buildMockNewImage());
-  const imp = await createImp(first, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    first,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const firstLogID = await first.log.readLogID();
 
   await first.destroy();
@@ -230,7 +259,13 @@ test.each([
       updateImpActivity(older, impID, new Date(Date.UTC(2026, 9, 1))),
   ],
   ['removed an imp', (older: ImpDatabase, impID: string) => removeImp(older, impID)],
-  ['removed a checkpoint', (older: ImpDatabase) => removeCheckpoint(older, 'cp-calm')],
+  [
+    'removed a checkpoint',
+    async (older: ImpDatabase) => {
+      await older.deleteFrom('artifact_holders').where('artifact_id', '=', 'cp-calm').execute();
+      await older.deleteFrom('artifacts').where('id', '=', 'cp-calm').execute();
+    },
+  ],
 ])(
   'it gives the log a new ID when another impd %s between two opens',
   async (_write, writeAsOlderImpd) => {
@@ -242,9 +277,13 @@ test.each([
     ctx.stack.defer(() => before.destroy());
 
     const image = await createImage(before, buildMockNewImage());
-    const imp = await createImp(before, buildMockNewImp({ imageId: image.id }));
 
-    await createCheckpoint(before, { id: 'cp-calm', impId: imp.id, label: null, sizeBytes: null });
+    const imp = await createImp(
+      before,
+      buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+    );
+
+    await adoptCheckpoint(before, { id: 'cp-calm', impId: imp.id, label: null, sizeBytes: null });
 
     const logID = await before.log.readLogID();
 
@@ -277,7 +316,12 @@ test('it keeps the log ID that an impd which logs events but makes no triggers r
   ctx.stack.defer(() => upgraded.destroy());
 
   const image = await createImage(upgraded, buildMockNewImage());
-  const imp = await createImp(upgraded, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    upgraded,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const logID = await upgraded.log.readLogID();
 
   await upgraded.destroy();
@@ -300,7 +344,7 @@ test('it stamps each event with the clock it was opened with', async () => {
 
   const image = await createImage(db, buildMockNewImage());
 
-  await createImp(db, buildMockNewImp({ imageId: image.id }));
+  await createImp(db, buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }));
 
   const read = await db.log.readAfter(0, 10);
 

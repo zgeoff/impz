@@ -9,7 +9,12 @@ import { readSpentMemoryAt } from './read-spent-memory-at';
 test('it reads null for an imp no guest has resumed a memory for', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const spentAt = await readSpentMemoryAt(ctx.db, imp.id);
 
   expect(spentAt).toBeNull();

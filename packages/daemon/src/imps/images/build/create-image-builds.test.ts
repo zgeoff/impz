@@ -33,6 +33,8 @@ import { buildQueryGate } from '../../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { seedImageLastUsed } from '../../../test-utils/platform/seed-image-last-used';
 import { buildStubStoragePressure } from '../../../test-utils/vm/build-stub-storage-pressure';
+import { createImageArtifactDeps } from '../../../test-utils/vm/create-image-artifact-deps';
+import { runArtifactRetention } from '../../../test-utils/vm/run-artifact-retention';
 import { buildImagePaths } from '../../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
 import { createXfsBackend } from '../../../vm/storage/create-xfs-backend';
@@ -86,13 +88,16 @@ async function setupTest() {
       ),
   };
 
+  const storage = createXfsBackend({ dataDir });
+
   return {
     stack,
     directoryPath: directory,
     dataDir,
     db,
     docker,
-    storage: createXfsBackend({ dataDir }),
+    storage,
+    artifactDeps: createImageArtifactDeps({ db, storage, now: Date.now }),
     usage,
     diskBudget,
     recordedBudget,
@@ -125,6 +130,7 @@ test('it pins, builds and exports in its builder, with no host engine call', asy
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -165,11 +171,15 @@ test('it pins, builds and exports in its builder, with no host engine call', asy
     sizeBytes: expect.toBeNumber(),
     createdAt: expect.toBeValidDate(),
     arch: readHostGuestArch(),
+    storageKey: expect.stringMatching(/^img-/u),
     isPinned: false,
   });
 
   expect(saved).toStrictEqual(image);
-  expect(existsSync(buildImagePaths(ctx.dataDir, image.digest).rootfs)).toBeTrue();
+
+  const diskPath = await ctx.storage.openPart(image.storageKey, 'disk');
+
+  expect(existsSync(diskPath)).toBeTrue();
 
   expect(builder.builtDockerfiles).toStrictEqual([
     `FROM base.test/a@sha256:${'a'.repeat(64)}\nRUN true\n`,
@@ -197,6 +207,7 @@ test('it asks for its builder under the name of the image it builds', async () =
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -239,6 +250,7 @@ test('it logs the pins of a build and the time of each phase on its clock', asyn
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -264,6 +276,7 @@ test('it logs the pins of a build and the time of each phase on its clock', asyn
 
   expect(logged).toStrictEqual([
     `INFO impd.image image build web: image store classic; pinned FROM base.test/a:1 as base.test/a@sha256:${'a'.repeat(64)}`,
+    expect.stringMatching(/^INFO impd\.artifact created image artifact img-/u),
     'INFO impd.image image build web: pins=250ms build=3000ms image=500ms',
   ]);
 });
@@ -277,6 +290,7 @@ test('it builds in its builder, with no host engine call, under a leftover IMP_B
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -304,7 +318,9 @@ test('it builds in its builder, with no host engine call, under a leftover IMP_B
     },
   );
 
-  expect(existsSync(buildImagePaths(ctx.dataDir, image.digest).rootfs)).toBeTrue();
+  const diskPath = await ctx.storage.openPart(image.storageKey, 'disk');
+
+  expect(existsSync(diskPath)).toBeTrue();
 
   expect(builder.builtDockerfiles).toStrictEqual([
     `FROM base.test/a@sha256:${'a'.repeat(64)}\nRUN true\n`,
@@ -332,6 +348,7 @@ test('it lists an on-host build with its builder and step while it runs, and sen
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -399,6 +416,7 @@ test('it holds disk in 256 MiB steps as the export grows, not at the image cap',
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -435,6 +453,7 @@ test('it refuses with DISK_FULL an export that outgrows the free disk', async ()
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -476,6 +495,7 @@ test('it stops the export at the step the free disk refuses', async () => {
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -522,6 +542,7 @@ test('it releases the disk hold once a build succeeds', async () => {
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -561,6 +582,7 @@ test('it removes the least recently used images after a build under storage pres
   const logged = captureImpdLogs();
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -574,7 +596,13 @@ test('it removes the least recently used images after a build under storage pres
     db: ctx.db,
     storage: {
       ...ctx.storage,
-      ...buildStubStoragePressure({ usedBytes: 90, availableBytes: 10, freedBytes: 20 }),
+      readUsage: async () => {
+        const named = await listImages(ctx.db);
+
+        return named.length >= 5
+          ? { usedBytes: 90, availableBytes: 10 }
+          : { usedBytes: 50, availableBytes: 50 };
+      },
     },
     storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
@@ -600,8 +628,14 @@ test('it removes the least recently used images after a build under storage pres
 
   invariant(used);
 
-  await createImp(ctx.db, buildMockNewImp({ imageId: used.id }));
-  await updateImagePin(ctx.db, 'web-2222222', true);
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: used.name, imageArtifactId: used.id }),
+  );
+
+  await ctx.artifactDeps.findArtifacts().holdArtifact(used.id, { holder: `imp:${imp.id}` });
+
+  await updateImagePin(ctx.db, 'web-2222222', { isPinned: true, subject: 'tester' });
 
   await Bun.write(
     join(ctx.directoryPath, 'context.tar'),
@@ -645,6 +679,7 @@ test('it keeps every image after a build under storage pressure while no marks a
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -654,7 +689,7 @@ test('it keeps every image after a build under storage pressure while no marks a
     db: ctx.db,
     storage: {
       ...ctx.storage,
-      ...buildStubStoragePressure({ usedBytes: 99, availableBytes: 1, freedBytes: 20 }),
+      ...buildStubStoragePressure({ usedBytes: 99, availableBytes: 1 }),
     },
     storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
@@ -686,63 +721,6 @@ test('it keeps every image after a build under storage pressure while no marks a
   ]);
 });
 
-test('it keeps an old image that a build of the same digest rebuilds', async () => {
-  const ctx = await setupTest();
-
-  const builder = buildStubImageBuilder({
-    exported: [createFilesTar(ctx.directoryPath, { hello: 'from the builder\n' })],
-    repoDigest: `sha256:${'a'.repeat(64)}`,
-  });
-
-  const images = createImageService({
-    runCommand,
-    startTar: startTarProcess,
-    startTimer: startRealTimer,
-    countTreeBytes,
-    runStreamed,
-    config: loadConfig({
-      IMP_DATA_DIR: ctx.dataDir,
-      IMP_IMAGE_EVICT_HIGH_PERCENT: '80',
-      IMP_IMAGE_EVICT_LOW_PERCENT: '60',
-    }),
-    db: ctx.db,
-    storage: {
-      ...ctx.storage,
-      ...buildStubStoragePressure({ usedBytes: 90, availableBytes: 10, freedBytes: 1 }),
-    },
-    storageGate: createStorageGate(),
-    diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
-  });
-
-  await Bun.write(
-    join(ctx.directoryPath, 'context.tar'),
-    createFilesTar(ctx.directoryPath, { Dockerfile: 'FROM base.test/a:1\nRUN true\n' }),
-  );
-
-  const first = await images.buildImageFromContext(
-    join(ctx.directoryPath, 'context.tar'),
-    'web-1111111',
-    undefined,
-    { signal: new AbortController().signal },
-  );
-
-  await createImage(ctx.db, buildMockNewImage({ name: 'web-2222222' }));
-  await seedImageLastUsed(ctx, { name: 'web-1111111', atMs: Date.parse('2026-08-01T00:00:00Z') });
-
-  const rebuilt = await images.buildImageFromContext(
-    join(ctx.directoryPath, 'context.tar'),
-    'web-1111111',
-    undefined,
-    { signal: new AbortController().signal },
-  );
-
-  const kept = await listImages(ctx.db);
-
-  expect(rebuilt.digest).toBe(first.digest);
-  expect(kept.map((image) => image.name)).toStrictEqual(['web-1111111', 'web-2222222']);
-});
-
 test('it records the service clock as the last use of an image it builds', async () => {
   const ctx = await setupTest();
 
@@ -752,6 +730,11 @@ test('it records the service clock as the last use of an image it builds', async
   });
 
   const images = createImageService({
+    ...createImageArtifactDeps({
+      db: ctx.db,
+      storage: ctx.storage,
+      now: () => Date.parse('2030-01-01T00:00:00Z'),
+    }),
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -779,9 +762,10 @@ test('it records the service clock as the last use of an image it builds', async
   );
 
   const row = await ctx.db
-    .selectFrom('images')
-    .select('last_used_at')
-    .where('name', '=', 'web-1111111')
+    .selectFrom('artifacts')
+    .innerJoin('artifact_tags', 'artifact_tags.artifact_id', 'artifacts.id')
+    .select('artifacts.last_used_at')
+    .where('artifact_tags.name', '=', 'web-1111111')
     .executeTakeFirstOrThrow();
 
   expect(row.last_used_at).toBe(Date.parse('2030-01-01T00:00:00Z'));
@@ -796,6 +780,7 @@ test('it builds an image from a context directory on the host', async () => {
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -835,6 +820,7 @@ test('it answers CONFLICT, and keeps no row, when an alias takes the name during
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -902,6 +888,7 @@ test('it returns a row that still exists when an eviction reaches a same-digest 
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -915,7 +902,7 @@ test('it returns a row that still exists when an eviction reaches a same-digest 
     db: gate.wrap(ctx.db),
     storage: {
       ...ctx.storage,
-      ...buildStubStoragePressure({ usedBytes: 90, availableBytes: 10, freedBytes: 1 }),
+      ...buildStubStoragePressure({ usedBytes: 90, availableBytes: 10 }),
     },
     storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
@@ -955,7 +942,10 @@ test('it returns a row that still exists when an eviction reaches a same-digest 
 
   expect(rows.map((row) => row.name)).toStrictEqual(['web-1111111', 'web-2222222']);
   expect(rows[0]?.id).toBe(rebuilt.id);
-  expect(existsSync(buildImagePaths(ctx.dataDir, rebuilt.digest).rootfs)).toBeTrue();
+
+  const diskPath = await ctx.storage.openPart(rebuilt.storageKey, 'disk');
+
+  expect(existsSync(diskPath)).toBeTrue();
 });
 
 test('it rebuilds an image under a new digest when an eviction reaches the build before its row', async () => {
@@ -985,6 +975,7 @@ test('it rebuilds an image under a new digest when an eviction reaches the build
   const holder = { builders: first.builders };
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -998,7 +989,7 @@ test('it rebuilds an image under a new digest when an eviction reaches the build
     db: gate.wrap(ctx.db),
     storage: {
       ...ctx.storage,
-      ...buildStubStoragePressure({ usedBytes: 90, availableBytes: 10, freedBytes: 1 }),
+      ...buildStubStoragePressure({ usedBytes: 90, availableBytes: 10 }),
     },
     storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
@@ -1046,88 +1037,6 @@ test('it rebuilds an image under a new digest when an eviction reaches the build
   ]);
 });
 
-test('it keeps an image while a build of another name publishes its digest', async () => {
-  const ctx = await setupTest();
-
-  const gate = buildQueryGate('web-3333333');
-
-  ctx.stack.defer(() => {
-    gate.release();
-  });
-
-  const exportHooks = buildStubAnswerQueue([
-    () => {},
-    () => {
-      gate.arm();
-    },
-  ]);
-
-  const builder = buildStubImageBuilder({
-    exported: [createFilesTar(ctx.directoryPath, { hello: 'from the builder\n' })],
-    repoDigest: `sha256:${'a'.repeat(64)}`,
-    onExport: () => {
-      exportHooks.next()();
-
-      return Promise.resolve();
-    },
-  });
-
-  const images = createImageService({
-    runCommand,
-    startTar: startTarProcess,
-    startTimer: startRealTimer,
-    countTreeBytes,
-    runStreamed,
-    config: loadConfig({
-      IMP_DATA_DIR: ctx.dataDir,
-      IMP_IMAGE_EVICT_HIGH_PERCENT: '80',
-      IMP_IMAGE_EVICT_LOW_PERCENT: '60',
-    }),
-    db: gate.wrap(ctx.db),
-    storage: {
-      ...ctx.storage,
-      ...buildStubStoragePressure({ usedBytes: 90, availableBytes: 10, freedBytes: 1 }),
-    },
-    storageGate: createStorageGate(),
-    diskBudget: ctx.recordedBudget,
-    readBuilders: () => builder.builders,
-  });
-
-  await Bun.write(
-    join(ctx.directoryPath, 'context.tar'),
-    createFilesTar(ctx.directoryPath, { Dockerfile: 'FROM base.test/a:1\nRUN true\n' }),
-  );
-
-  await images.buildImageFromContext(
-    join(ctx.directoryPath, 'context.tar'),
-    'web-1111111',
-    undefined,
-    { signal: new AbortController().signal },
-  );
-
-  await createImage(ctx.db, buildMockNewImage({ name: 'web-2222222' }));
-  await seedImageLastUsed(ctx, { name: 'web-1111111', atMs: Date.parse('2026-08-01T00:00:00Z') });
-
-  const building = images.buildImageFromContext(
-    join(ctx.directoryPath, 'context.tar'),
-    'web-3333333',
-    undefined,
-    { signal: new AbortController().signal },
-  );
-
-  await gate.reached;
-
-  await images.runImageEviction();
-
-  const rows = await listImages(ctx.db);
-
-  gate.release();
-
-  await building;
-
-  expect(rows.map((row) => row.name)).toStrictEqual(['web-1111111', 'web-2222222']);
-});
-
 test('it releases the disk hold when the export is over the file limit', async () => {
   const ctx = await setupTest();
 
@@ -1141,6 +1050,7 @@ test('it releases the disk hold when the export is over the file limit', async (
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -1194,6 +1104,7 @@ test('it refuses an export over IMP_BUILD_IMAGE_MAX_FILES', async () => {
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -1238,6 +1149,7 @@ test('it releases the disk hold when the free disk refuses the export', async ()
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -1285,6 +1197,7 @@ test('it releases the disk hold when the client goes while the builder holds its
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -1339,6 +1252,7 @@ test('it fails the build when the client goes while the builder holds its export
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -1394,6 +1308,7 @@ test('it leaves no new row and no rootfs when a template takes the name during t
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -1437,11 +1352,6 @@ test('it leaves no new row and no rootfs when a template takes the name during t
   const status = await ctx.diskBudget.readStatus();
 
   expect(rows.map((row) => [row.name, row.source])).toStrictEqual([['web', 'imp']]);
-
-  expect(
-    readdirSync(join(ctx.dataDir, 'images')).filter((entry) => entry.startsWith('imp-build-')),
-  ).toStrictEqual([]);
-
   expect(status.pendingBytes).toBe(0);
 });
 
@@ -1462,6 +1372,7 @@ test('it refuses a build whose name a template took during the build', async () 
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -1513,6 +1424,7 @@ test('it keeps the rootfs another build of the digest is writing when its own ro
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -1572,8 +1484,9 @@ test('it keeps the rootfs another build of the digest is writing when its own ro
   );
 
   const image = await kept;
+  const diskPath = await ctx.storage.openPart(image.storageKey, 'disk');
 
-  expect(existsSync(buildImagePaths(ctx.dataDir, image.digest).rootfs)).toBeTrue();
+  expect(existsSync(diskPath)).toBeTrue();
 });
 
 test('it keeps the rootfs when an image rm runs while a build of its digest is between rootfs and row', async () => {
@@ -1603,6 +1516,7 @@ test('it keeps the rootfs when an image rm runs while a build of its digest is b
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -1655,10 +1569,13 @@ test('it keeps the rootfs when an image rm runs while a build of its digest is b
   const rows = await listImages(ctx.db);
 
   expect(rows.map((row) => [row.name, row.digest])).toStrictEqual([['web2', first.digest]]);
-  expect(existsSync(buildImagePaths(ctx.dataDir, first.digest).rootfs)).toBeTrue();
+
+  const diskPath = await ctx.storage.openPart(first.storageKey, 'disk');
+
+  expect(existsSync(diskPath)).toBeTrue();
 });
 
-test("it removes that rootfs after all when the build's row then fails", async () => {
+test('it leaves a template that takes the name during a build as it is, and retention removes the artifact of a removed image', async () => {
   const ctx = await setupTest();
 
   const gate = buildQueryGate('web2');
@@ -1685,6 +1602,7 @@ test("it removes that rootfs after all when the build's row then fails", async (
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -1736,16 +1654,32 @@ test("it removes that rootfs after all when the build's row then fails", async (
 
   gate.release();
 
-  expect(second).rejects.toThrow('UNIQUE');
+  expect(second).rejects.toMatchObject({ code: 'CONFLICT' });
+
+  await second.catch(() => {});
+
+  await runArtifactRetention(ctx);
 
   const rows = await listImages(ctx.db);
 
   expect(rows.map((row) => [row.name, row.digest])).toStrictEqual([['web2', template.digest]]);
-  expect(existsSync(buildImagePaths(ctx.dataDir, first.digest).rootfs)).toBeFalse();
+
+  const diskPath = await ctx.storage.openPart(first.storageKey, 'disk');
+
+  expect(existsSync(diskPath)).toBeFalse();
 });
 
-test('it removes a rootfs whose write fails after it is published', async () => {
+test('it removes the files of an artifact whose rename fails after they are written', async () => {
   const ctx = await setupTest();
+
+  const failing = createImageArtifactDeps({
+    db: ctx.db,
+    storage: {
+      ...ctx.storage,
+      renameArtifact: () => Promise.reject(new Error('the mount failed')),
+    },
+    now: Date.now,
+  });
 
   const builder = buildStubImageBuilder({
     exported: [createFilesTar(ctx.directoryPath, { hello: 'from the builder\n' })],
@@ -1753,6 +1687,7 @@ test('it removes a rootfs whose write fails after it is published', async () => 
   });
 
   const images = createImageService({
+    ...failing,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -1761,14 +1696,7 @@ test('it removes a rootfs whose write fails after it is published', async () => 
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
 
-    storage: {
-      ...ctx.storage,
-      createImage: async (digest, write) => {
-        await ctx.storage.createImage(digest, write);
-
-        throw new Error('the mount failed');
-      },
-    },
+    storage: ctx.storage,
     storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
@@ -1790,19 +1718,25 @@ test('it removes a rootfs whose write fails after it is published', async () => 
 
   await building.catch(() => {});
 
-  expect(building).rejects.toThrowWithMessage(Error, 'the mount failed');
+  expect(building).rejects.toThrow(/the mount failed/u);
 
   const rows = await listImages(ctx.db);
 
   expect(rows).toStrictEqual([]);
-
-  expect(
-    readdirSync(join(ctx.dataDir, 'images')).filter((entry) => entry.startsWith('imp-build-')),
-  ).toStrictEqual([]);
+  expect(readdirSync(join(ctx.dataDir, 'artifacts'))).toStrictEqual([]);
 });
 
-test('it returns the error of a rootfs write that fails after it is published', async () => {
+test('it returns the error of an artifact rename that fails after the files are written', async () => {
   const ctx = await setupTest();
+
+  const failing = createImageArtifactDeps({
+    db: ctx.db,
+    storage: {
+      ...ctx.storage,
+      renameArtifact: () => Promise.reject(new Error('the mount failed')),
+    },
+    now: Date.now,
+  });
 
   const builder = buildStubImageBuilder({
     exported: [createFilesTar(ctx.directoryPath, { hello: 'from the builder\n' })],
@@ -1810,6 +1744,7 @@ test('it returns the error of a rootfs write that fails after it is published', 
   });
 
   const images = createImageService({
+    ...failing,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -1818,14 +1753,7 @@ test('it returns the error of a rootfs write that fails after it is published', 
     config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
     db: ctx.db,
 
-    storage: {
-      ...ctx.storage,
-      createImage: async (digest, write) => {
-        await ctx.storage.createImage(digest, write);
-
-        throw new Error('the mount failed');
-      },
-    },
+    storage: ctx.storage,
     storageGate: createStorageGate(),
     diskBudget: ctx.recordedBudget,
     readBuilders: () => builder.builders,
@@ -1845,10 +1773,10 @@ test('it returns the error of a rootfs write that fails after it is published', 
     },
   );
 
-  expect(building).rejects.toThrowWithMessage(Error, 'the mount failed');
+  expect(building).rejects.toThrow(/the mount failed/u);
 });
 
-test('it leaves no row, rootfs or hold when the client goes while mkfs.ext4 runs', async () => {
+test('it answers the client that went the abort, and leaves no hold or staged files, when it goes while mkfs.ext4 runs', async () => {
   const ctx = await setupTest();
 
   const mkfs = createStubImageMkfs(ctx.directoryPath);
@@ -1861,6 +1789,7 @@ test('it leaves no row, rootfs or hold when the client goes while mkfs.ext4 runs
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -1899,19 +1828,16 @@ test('it leaves no row, rootfs or hold when the client goes while mkfs.ext4 runs
 
   expect(building).rejects.toThrowWithMessage(Error, 'the client went');
 
-  const rows = await listImages(ctx.db);
   const status = await ctx.diskBudget.readStatus();
 
-  expect(rows).toStrictEqual([]);
-
   expect(
-    readdirSync(join(ctx.dataDir, 'images')).filter((entry) => entry.startsWith('imp-build-')),
+    readdirSync(join(ctx.dataDir, 'artifacts')).filter((entry) => entry.startsWith('new-')),
   ).toStrictEqual([]);
 
   expect(status.pendingBytes).toBe(0);
 });
 
-test('it writes the tar of an image into the stage that the storage makes, and none beside it', async () => {
+test('it stages the tar of an image outside the stage of its artifact, and removes it when the build ends', async () => {
   const ctx = await setupTest();
 
   const mkfs = createStubImageMkfs(ctx.directoryPath);
@@ -1924,6 +1850,7 @@ test('it writes the tar of an image into the stage that the storage makes, and n
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -1953,18 +1880,22 @@ test('it writes the tar of an image into the stage that the storage makes, and n
 
   await mkfs.waitForStart();
 
-  const imagesDir = join(ctx.dataDir, 'images');
+  const artifactsDir = join(ctx.dataDir, 'artifacts');
 
-  const staged = readdirSync(imagesDir).map((name) => ({
-    folder: name.replace(/^(?<prefix>\.[a-z]+-).*$/v, '$<prefix>'),
-    files: readdirSync(join(imagesDir, name)).toSorted(),
+  const staged = readdirSync(artifactsDir).map((name) => ({
+    folder: name.replace(/^(?<prefix>new-).*$/v, '$<prefix>'),
+    files: readdirSync(join(artifactsDir, name)).toSorted(),
   }));
+
+  const tarsDuring = readdirSync(join(ctx.dataDir, 'image-tars'));
 
   mkfs.release();
 
   await building;
 
-  expect(staged).toStrictEqual([{ folder: '.new-', files: ['root.tar', 'rootfs.ext4'] }]);
+  expect(staged).toStrictEqual([{ folder: 'new-', files: ['root.tar', 'rootfs.ext4'] }]);
+  expect(tarsDuring).toHaveLength(1);
+  expect(readdirSync(join(ctx.dataDir, 'image-tars'))).toStrictEqual([]);
 });
 
 test('it ends a stalled export over a limit at once, with its builder and its disk hold', async () => {
@@ -1981,6 +1912,7 @@ test('it ends a stalled export over a limit at once, with its builder and its di
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -2028,6 +1960,7 @@ test('it refuses a Dockerfile the input guard refuses', async () => {
   const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'a'.repeat(64)}` });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -2066,6 +1999,7 @@ test('it boots no builder for a Dockerfile the input guard refuses', async () =>
   const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'a'.repeat(64)}` });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -2119,6 +2053,7 @@ test("it changes no host file through a built image's image.json link", async ()
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -2161,6 +2096,7 @@ test('it refuses an image whose /etc/imp is a link to a host directory', async (
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,
@@ -2211,6 +2147,7 @@ test('it writes nothing into the host directory an /etc/imp link names', async (
   });
 
   const images = createImageService({
+    ...ctx.artifactDeps,
     runCommand,
     startTar: startTarProcess,
     startTimer: startRealTimer,

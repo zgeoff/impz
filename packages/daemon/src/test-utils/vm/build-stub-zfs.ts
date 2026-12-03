@@ -1,3 +1,5 @@
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import type { CommandResult } from '../../platform/process/run-command';
 import { buildStubZfsStreams } from './build-stub-zfs-streams';
 
@@ -48,6 +50,45 @@ export function buildStubZfs(options: FakeZfsOptions) {
     txg: 1,
     crashAt: null,
     crashed: false,
+  };
+
+  // A real unmount hides a dataset's files and a mount shows them again, so the fake moves them
+  // aside and back, and a renamed dataset takes its files along.
+  const buildStashDir = (name: string): string =>
+    join(options.rootDir, '.fake-zfs-stash', name.replaceAll('/', '__'));
+
+  const stashFiles = (directory: string, name: string): void => {
+    if (!existsSync(directory)) {
+      return;
+    }
+
+    const files = readdirSync(directory);
+
+    if (files.length === 0) {
+      return;
+    }
+
+    const stash = buildStashDir(name);
+
+    mkdirSync(stash, { recursive: true });
+
+    for (const file of files) {
+      renameSync(join(directory, file), join(stash, file));
+    }
+  };
+
+  const restoreFiles = (directory: string, name: string): void => {
+    const stash = buildStashDir(name);
+
+    if (!existsSync(stash) || !existsSync(directory)) {
+      return;
+    }
+
+    for (const file of readdirSync(stash)) {
+      renameSync(join(stash, file), join(directory, file));
+    }
+
+    rmSync(stash, { recursive: true, force: true });
   };
 
   datasets.set(options.root, { origin: null, txg: 0 });
@@ -161,6 +202,11 @@ export function buildStubZfs(options: FakeZfsOptions) {
 
     datasets.delete(from);
     datasets.set(to, dataset);
+
+    if (existsSync(buildStashDir(from))) {
+      mkdirSync(join(options.rootDir, '.fake-zfs-stash'), { recursive: true });
+      renameSync(buildStashDir(from), buildStashDir(to));
+    }
 
     for (const name of findSnapshotsOf(from)) {
       updateSnapshotName(name, `${to}${name.slice(from.length)}`);
@@ -356,6 +402,8 @@ export function buildStubZfs(options: FakeZfsOptions) {
 
       mounts.set(directory, name);
 
+      restoreFiles(directory, name);
+
       if (rest.includes('ro')) {
         readOnlyDirs.add(directory);
       }
@@ -374,6 +422,8 @@ export function buildStubZfs(options: FakeZfsOptions) {
         .toSorted((left, right) => right.length - left.length);
 
       for (const directory of under) {
+        stashFiles(directory, mounts.get(directory) ?? '');
+
         mounts.delete(directory);
         readOnlyDirs.delete(directory);
       }
@@ -383,6 +433,8 @@ export function buildStubZfs(options: FakeZfsOptions) {
 
     if (tool === 'umount') {
       readOnlyDirs.delete(verb);
+
+      stashFiles(verb, mounts.get(verb) ?? '');
 
       if (!mounts.delete(verb)) {
         return buildFailure(`umount: ${verb}: not mounted.`);

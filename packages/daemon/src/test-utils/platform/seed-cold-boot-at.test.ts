@@ -10,7 +10,11 @@ import { seedColdBootAt } from './seed-cold-boot-at';
 test('it stamps the cold boot at the time', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await writeColdBoot(ctx.db, imp.id, { bootId: 'boot-1', cause: 'recovery', at: new Date(1000) });
   await seedColdBootAt(ctx, 'boot-1', 5000);

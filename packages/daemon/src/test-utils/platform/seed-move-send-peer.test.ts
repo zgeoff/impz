@@ -10,7 +10,11 @@ import { seedMoveSendPeer } from './seed-move-send-peer';
 test('it sets the peer and the ticket of the move send', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await writeMoveSend(ctx.db, {
     imp_id: imp.id,

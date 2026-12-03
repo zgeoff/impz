@@ -10,7 +10,11 @@ import { seedLeases } from './seed-leases';
 test('it holds the imp under the number of leases that is asked', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await seedLeases(ctx, imp.id, { count: 3, nowMs: 1000 });
 

@@ -1,7 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
 import {
-  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -21,14 +20,15 @@ import invariant from 'tiny-invariant';
 import { createTemplateService } from '../../imps/images/template-service';
 import { loadOrCreateIdentity } from '../../network/broker/identity/load-or-create-identity';
 import { createNetworkService } from '../../network/networks/network-service';
+import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { readSecret } from '../../platform/db/create-checked-grant';
-import { createCheckpoint, listCheckpoints } from '../../platform/db/create-checkpoint';
-import { createImageRemoval, readImageByName } from '../../platform/db/create-image';
+import { readImageByName } from '../../platform/db/create-image';
 import { createImp, readImpByName } from '../../platform/db/list-imps';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { buildStubRestic } from '../../test-utils/imp-ops/build-stub-restic';
+import { seedLegacyCheckpoint } from '../../test-utils/imp-ops/seed-legacy-checkpoint';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -36,10 +36,9 @@ import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
 import { seedImageName } from '../../test-utils/platform/seed-image-name';
 import { buildStubPressureSwitch } from '../../test-utils/vm/build-stub-pressure-switch';
-import { buildStubPublishHook } from '../../test-utils/vm/build-stub-publish-hook';
-import { BACKUP_TREE, buildImagePaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
+import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
+import { BACKUP_TREE, buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
-import { writeImageFiles } from '../../vm/storage/write-image-files';
 import { BackupManifestSchema } from './backup-manifest';
 import { buildBackupsOffError, createBackupService } from './backup-service';
 import type { BackupServiceDeps } from './backup-service';
@@ -56,16 +55,13 @@ async function setupTest() {
     rmSync(repoDir, { recursive: true, force: true });
   });
 
-  const publish = buildStubPublishHook();
   const pressure = buildStubPressureSwitch();
 
   const host = await startTestImpd(stack, {
     frozenClockMs: Date.UTC(2026, 9, 2),
     createStorage: (dataDir) =>
-      publish.wrap(
-        pressure.wrap(
-          createXfsBackend({ dataDir, cloneFile: (source, target) => copyFile(source, target) }),
-        ),
+      pressure.wrap(
+        createXfsBackend({ dataDir, cloneFile: (source, target) => copyFile(source, target) }),
       ),
     env: { ...readImpEnv(), IMP_IDENTITY_ISSUER: 'imp-host-a' },
   });
@@ -82,10 +78,10 @@ async function setupTest() {
     tokens: host.tokens,
     networks: createNetworkService({ db: host.db, egress: host.egress, imps: host.imps }),
     storage: host.storage,
+    artifacts: host.artifacts,
     images: host.images,
     storageGate: host.storageGate,
     diskBudget: host.diskBudget,
-    writeImageFiles,
     restic: restic.restic,
     now: () => new Date(host.now()),
     freezer: {
@@ -109,7 +105,6 @@ async function setupTest() {
     freezes,
     backupLogs,
     deps,
-    publish,
     pressure,
   });
 }
@@ -244,28 +239,23 @@ test('#runBackup records each imp’s settings, checkpoints and image in the man
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   const dev = await ctx.imps.createImp({ name: 'dev', httpPort: 3000, memoryMib: 256 });
-  const oneBytes = await ctx.storage.createCheckpoint(dev.id, 'cp-one');
 
-  await createCheckpoint(
-    ctx.db,
+  await seedLegacyCheckpoint(
+    ctx,
     buildMockNewCheckpoint({
       id: 'cp-one',
       impId: dev.id,
       label: 'one',
-      sizeBytes: oneBytes,
       createdAt: new Date('2026-09-01T00:00:00Z'),
     }),
   );
 
-  const twoBytes = await ctx.storage.createCheckpoint(dev.id, 'cp-two');
-
-  await createCheckpoint(
-    ctx.db,
+  await seedLegacyCheckpoint(
+    ctx,
     buildMockNewCheckpoint({
       id: 'cp-two',
       impId: dev.id,
       label: 'two',
-      sizeBytes: twoBytes,
       createdAt: new Date('2026-09-02T00:00:00Z'),
     }),
   );
@@ -321,15 +311,12 @@ test('#restoreBackup restores an imp stopped, with its disk and its checkpoints 
 
   writeFileSync(devDisk, 'one');
 
-  const oneBytes = await ctx.storage.createCheckpoint(dev.id, 'cp-one');
-
-  await createCheckpoint(
-    ctx.db,
+  await seedLegacyCheckpoint(
+    ctx,
     buildMockNewCheckpoint({
       id: 'cp-one',
       impId: dev.id,
       label: 'one',
-      sizeBytes: oneBytes,
       createdAt: new Date('2026-09-01T00:00:00Z'),
       diskBytes: 1003,
     }),
@@ -337,15 +324,12 @@ test('#restoreBackup restores an imp stopped, with its disk and its checkpoints 
 
   writeFileSync(devDisk, 'two');
 
-  const twoBytes = await ctx.storage.createCheckpoint(dev.id, 'cp-two');
-
-  await createCheckpoint(
-    ctx.db,
+  await seedLegacyCheckpoint(
+    ctx,
     buildMockNewCheckpoint({
       id: 'cp-two',
       impId: dev.id,
       label: 'two',
-      sizeBytes: twoBytes,
       createdAt: new Date('2026-09-02T00:00:00Z'),
       diskBytes: 1003,
     }),
@@ -356,14 +340,16 @@ test('#restoreBackup restores an imp stopped, with its disk and its checkpoints 
   await backups.runBackup();
   await ctx.imps.destroyImp('dev');
 
+  await runArtifactRetention(ctx);
+
   const result = await backups.restoreBackup({ name: 'dev' });
   const restored = await readImpByName(ctx.db, 'dev');
 
   invariant(restored);
 
   const checkpoints = await listCheckpoints(ctx.db, restored.id);
-
-  const checkpointsDir = buildImpPaths(ctx.dataDir, restored.id).checkpointsDir;
+  const newest = await ctx.storage.openPart(checkpoints[0]?.storageKey ?? '', 'disk');
+  const oldest = await ctx.storage.openPart(checkpoints[1]?.storageKey ?? '', 'disk');
 
   expect(result.imps).toStrictEqual([
     expect.objectContaining({ name: 'dev', state: 'stopped', httpPort: 3000, memoryMib: 256 }),
@@ -379,6 +365,7 @@ test('#restoreBackup restores an imp stopped, with its disk and its checkpoints 
       sizeBytes: expect.toBeNumber(),
       createdAt: new Date('2026-09-02T00:00:00Z'),
       diskBytes: 1003,
+      storageKey: expect.toBeString(),
     },
     {
       id: expect.not.toBeOneOf(['cp-one', 'cp-two']),
@@ -387,17 +374,12 @@ test('#restoreBackup restores an imp stopped, with its disk and its checkpoints 
       sizeBytes: expect.toBeNumber(),
       createdAt: new Date('2026-09-01T00:00:00Z'),
       diskBytes: 1003,
+      storageKey: expect.toBeString(),
     },
   ]);
 
-  expect(readFileSync(join(checkpointsDir, checkpoints[0]?.id ?? '', 'disk.ext4'), 'utf8')).toBe(
-    'two',
-  );
-
-  expect(readFileSync(join(checkpointsDir, checkpoints[1]?.id ?? '', 'disk.ext4'), 'utf8')).toBe(
-    'one',
-  );
-
+  expect(readFileSync(newest, 'utf8')).toBe('two');
+  expect(readFileSync(oldest, 'utf8')).toBe('one');
   expect(readdirSync(join(ctx.dataDir, 'backup', 'restore'))).toStrictEqual([]);
 });
 
@@ -558,7 +540,7 @@ test('#restoreBackup keeps an old image it reuses when an eviction reaches the r
 
   await seedImageLastUsed(ctx, { name: 'web-1111111', atMs: Date.parse('2026-08-01T00:00:00Z') });
 
-  ctx.pressure.setPressure({ usedBytes: 90, availableBytes: 10, freedBytes: 1 });
+  ctx.pressure.setPressure({ usedBytes: 90, availableBytes: 10 });
   gate.arm();
 
   const restoring = backups.restoreBackup({ name: 'dev' });
@@ -575,7 +557,7 @@ test('#restoreBackup keeps an old image it reuses when an eviction reaches the r
   const dev = await readImpByName(ctx.db, 'dev');
 
   expect(image?.name).toBe('web-1111111');
-  expect(dev?.imageId).toBe(image?.id);
+  expect(dev?.imageArtifactId).toBe(image?.id);
 });
 
 test('#restoreBackup records its clock as the last use of an image row it writes', async () => {
@@ -591,44 +573,20 @@ test('#restoreBackup records its clock as the last use of an image row it writes
   await backups.runBackup();
   await ctx.imps.destroyImp('dev');
   await ctx.images.removeImage('web-1111111');
+
+  await runArtifactRetention(ctx);
+
   await backups.restoreBackup({ name: 'dev' });
 
   const row = await ctx.db
-    .selectFrom('images')
-    .select('last_used_at')
-    .where('name', '=', 'web-1111111')
+    .selectFrom('artifact_tags')
+    .innerJoin('artifacts', 'artifacts.id', 'artifact_tags.artifact_id')
+    .select('artifacts.last_used_at')
+    .where('artifact_tags.scope', '=', 'images')
+    .where('artifact_tags.name', '=', 'web-1111111')
     .executeTakeFirstOrThrow();
 
   expect(row.last_used_at).toBe(ctx.now());
-});
-
-test('#restoreBackup keeps the rootfs it publishes when the cleanup of an earlier removal of its digest runs before its row', async () => {
-  const ctx = await setupTest();
-
-  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
-
-  await ctx.createTestImage('web-1111111');
-
-  writeFileSync(join(ctx.dataDir, 'images', 'web-1111111', 'config.json'), '{}');
-
-  await ctx.imps.createImp({ name: 'dev', image: 'web-1111111' });
-  await backups.runBackup();
-  await ctx.imps.destroyImp('dev');
-  await ctx.images.removeImage('web-1111111');
-
-  ctx.publish.setAfterPublish(async (digest) => {
-    await createImageRemoval(ctx.db, digest, 0);
-
-    await ctx.images.runImageEviction();
-  });
-
-  await backups.restoreBackup({ name: 'dev' });
-
-  const image = await readImageByName(ctx.db, 'web-1111111');
-
-  invariant(image);
-
-  expect(existsSync(buildImagePaths(ctx.dataDir, image.digest).rootfs)).toBeTrue();
 });
 
 test('#restoreBackup restores the newest backup at or before --at that holds the imp', async () => {
@@ -829,6 +787,7 @@ test('#restoreBackup restores every imp and its image on a fresh host, renaming 
   const fresh = await startTestImpd(ctx.stack);
 
   const freshBackups = createBackupService({
+    artifacts: fresh.artifacts,
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
@@ -840,7 +799,6 @@ test('#restoreBackup restores every imp and its image on a fresh host, renaming 
     images: fresh.images,
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
-    writeImageFiles,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: () => new Date(ctx.now()),
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
@@ -879,6 +837,7 @@ test('#restoreBackup refuses a reserved name before it restores any imp of a bul
   const fresh = await startTestImpd(ctx.stack);
 
   const freshBackups = createBackupService({
+    artifacts: fresh.artifacts,
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
@@ -897,7 +856,6 @@ test('#restoreBackup refuses a reserved name before it restores any imp of a bul
     images: fresh.images,
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
-    writeImageFiles,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: () => new Date(ctx.now()),
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
@@ -934,6 +892,7 @@ test('#restoreBackup rejects a restored image as CONFLICT when its name and its 
   const fresh = await startTestImpd(ctx.stack);
 
   const freshBackups = createBackupService({
+    artifacts: fresh.artifacts,
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
@@ -945,7 +904,6 @@ test('#restoreBackup rejects a restored image as CONFLICT when its name and its 
     images: fresh.images,
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
-    writeImageFiles,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: () => new Date(ctx.now()),
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
@@ -973,6 +931,7 @@ test('#runBackup records templates with their source imp and an identity reset s
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
 
   const templates = createTemplateService({
+    findArtifacts: () => ctx.artifacts,
     config: ctx.config,
     db: ctx.db,
     imps: ctx.imps,
@@ -1018,6 +977,7 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
 
   const templates = createTemplateService({
+    findArtifacts: () => ctx.artifacts,
     config: ctx.config,
     db: ctx.db,
     imps: ctx.imps,
@@ -1049,6 +1009,7 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
   const fresh = await startTestImpd(ctx.stack);
 
   const freshBackups = createBackupService({
+    artifacts: fresh.artifacts,
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
@@ -1060,7 +1021,6 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
     images: fresh.images,
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
-    writeImageFiles,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: () => new Date(ctx.now()),
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
@@ -1101,12 +1061,8 @@ test('#restoreBackup leaves no imp behind when a restore fails part way', async 
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   const dev = await ctx.imps.createImp({ name: 'dev' });
-  const oneBytes = await ctx.storage.createCheckpoint(dev.id, 'cp-one');
 
-  await createCheckpoint(
-    ctx.db,
-    buildMockNewCheckpoint({ id: 'cp-one', impId: dev.id, sizeBytes: oneBytes }),
-  );
+  await seedLegacyCheckpoint(ctx, buildMockNewCheckpoint({ id: 'cp-one', impId: dev.id }));
 
   const run = await backups.runBackup();
 
@@ -1118,11 +1074,11 @@ test('#restoreBackup leaves no imp behind when a restore fails part way', async 
   expect(backups.restoreBackup({ name: 'dev', as: 'copy' })).rejects.toThrow('ENOENT');
 
   const copy = await readImpByName(ctx.db, 'copy');
-  const checkpoints = await ctx.db.selectFrom('checkpoints').select('id').execute();
+  const checkpoints = await listCheckpoints(ctx.db, dev.id);
 
   expect(ctx.restic.restores).toContain(`imps/${dev.id}/checkpoints/cp-one`);
   expect(copy).toBeUndefined();
-  expect(checkpoints).toStrictEqual([{ id: 'cp-one' }]);
+  expect(checkpoints.map((checkpoint) => checkpoint.id)).toStrictEqual(['cp-one']);
   expect(readdirSync(join(ctx.dataDir, 'backup', 'restore'))).toStrictEqual([]);
 });
 
@@ -1544,7 +1500,10 @@ test('#runBackup leaves an imp being created out of the run', async () => {
 
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'dev', imageId: image.id }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   const run = await backups.runBackup();
 
@@ -1879,12 +1838,8 @@ test('#restoreBackup restores one file at a time and leaves none behind', async 
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   const dev = await ctx.imps.createImp({ name: 'dev' });
-  const oneBytes = await ctx.storage.createCheckpoint(dev.id, 'cp-one');
 
-  await createCheckpoint(
-    ctx.db,
-    buildMockNewCheckpoint({ id: 'cp-one', impId: dev.id, sizeBytes: oneBytes }),
-  );
+  await seedLegacyCheckpoint(ctx, buildMockNewCheckpoint({ id: 'cp-one', impId: dev.id }));
 
   await backups.runBackup();
 
@@ -1999,12 +1954,7 @@ test('#runBackup records the blocks each disk file holds in the manifest, not it
 
   writeFileSync(buildImpPaths(ctx.dataDir, dev.id).disk, 'one');
 
-  const oneBytes = await ctx.storage.createCheckpoint(dev.id, 'cp-one');
-
-  await createCheckpoint(
-    ctx.db,
-    buildMockNewCheckpoint({ id: 'cp-one', impId: dev.id, sizeBytes: oneBytes }),
-  );
+  await seedLegacyCheckpoint(ctx, buildMockNewCheckpoint({ id: 'cp-one', impId: dev.id }));
 
   writeFileSync(buildImpPaths(ctx.dataDir, dev.id).disk, 'now');
 
@@ -2030,12 +1980,7 @@ test('#restoreBackup holds the storage gate for a restored image and disk room f
 
   writeFileSync(buildImpPaths(ctx.dataDir, dev.id).disk, 'one');
 
-  const oneBytes = await ctx.storage.createCheckpoint(dev.id, 'cp-one');
-
-  await createCheckpoint(
-    ctx.db,
-    buildMockNewCheckpoint({ id: 'cp-one', impId: dev.id, sizeBytes: oneBytes }),
-  );
+  await seedLegacyCheckpoint(ctx, buildMockNewCheckpoint({ id: 'cp-one', impId: dev.id }));
 
   writeFileSync(buildImpPaths(ctx.dataDir, dev.id).disk, 'now');
 
@@ -2059,6 +2004,7 @@ test('#restoreBackup holds the storage gate for a restored image and disk room f
   const freshRestic = buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) });
 
   const freshBackups = createBackupService({
+    artifacts: fresh.artifacts,
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
@@ -2070,7 +2016,6 @@ test('#restoreBackup holds the storage gate for a restored image and disk room f
     images: fresh.images,
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
-    writeImageFiles,
     restic: freshRestic.restic,
     now: () => new Date(ctx.now()),
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
@@ -2203,12 +2148,8 @@ test('#restoreBackup leaves the host’s imps, secrets and grants as they were w
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   const dev = await ctx.imps.createImp({ name: 'dev' });
-  const oneBytes = await ctx.storage.createCheckpoint(dev.id, 'cp-one');
 
-  await createCheckpoint(
-    ctx.db,
-    buildMockNewCheckpoint({ id: 'cp-one', impId: dev.id, sizeBytes: oneBytes }),
-  );
+  await seedLegacyCheckpoint(ctx, buildMockNewCheckpoint({ id: 'cp-one', impId: dev.id }));
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
   await ctx.broker.addGrant('dev', 'gh');
@@ -2264,12 +2205,7 @@ test('#runBackup puts no file of an imp created with backup off in the snapshot'
 
   writeFileSync(buildImpPaths(ctx.dataDir, chat.id).disk, 'transcript-in-plain-text');
 
-  const chatBytes = await ctx.storage.createCheckpoint(chat.id, 'cp-chat');
-
-  await createCheckpoint(
-    ctx.db,
-    buildMockNewCheckpoint({ id: 'cp-chat', impId: chat.id, sizeBytes: chatBytes }),
-  );
+  await seedLegacyCheckpoint(ctx, buildMockNewCheckpoint({ id: 'cp-chat', impId: chat.id }));
 
   const run = await backups.runBackup();
 
@@ -2536,6 +2472,7 @@ test('#restoreBackup brings back the named tokens, the secrets and the grants on
   const fresh = await startTestImpd(ctx.stack);
 
   const freshBackups = createBackupService({
+    artifacts: fresh.artifacts,
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
@@ -2547,7 +2484,6 @@ test('#restoreBackup brings back the named tokens, the secrets and the grants on
     images: fresh.images,
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
-    writeImageFiles,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: () => new Date(ctx.now()),
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
@@ -2594,6 +2530,7 @@ test('#restoreBackup holds the database copy’s size from the disk budget while
   const freshRestic = buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) });
 
   const freshBackups = createBackupService({
+    artifacts: fresh.artifacts,
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
@@ -2605,7 +2542,6 @@ test('#restoreBackup holds the database copy’s size from the disk budget while
     images: fresh.images,
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
-    writeImageFiles,
     restic: freshRestic.restic,
     now: () => new Date(ctx.now()),
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
@@ -2684,6 +2620,7 @@ test('#restoreBackup restores a token’s grantable list on a fresh host, so the
   const fresh = await startTestImpd(ctx.stack);
 
   const freshBackups = createBackupService({
+    artifacts: fresh.artifacts,
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
@@ -2695,7 +2632,6 @@ test('#restoreBackup restores a token’s grantable list on a fresh host, so the
     images: fresh.images,
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
-    writeImageFiles,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: () => new Date(ctx.now()),
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
@@ -2741,6 +2677,7 @@ test('#restoreBackup brings back no token or secret in a restore of one imp from
   const fresh = await startTestImpd(ctx.stack);
 
   const freshBackups = createBackupService({
+    artifacts: fresh.artifacts,
     dataDir: fresh.dataDir,
     backup: buildMockBackupConfig(),
     db: fresh.db,
@@ -2752,7 +2689,6 @@ test('#restoreBackup brings back no token or secret in a restore of one imp from
     images: fresh.images,
     storageGate: fresh.storageGate,
     diskBudget: fresh.diskBudget,
-    writeImageFiles,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: () => new Date(ctx.now()),
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
@@ -2777,6 +2713,7 @@ test('#restoreBackup tells two imps with one id on two hosts apart by issuer, an
   });
 
   const backupsB = createBackupService({
+    artifacts: hostB.artifacts,
     dataDir: hostB.dataDir,
     backup: buildMockBackupConfig(),
     db: hostB.db,
@@ -2788,7 +2725,6 @@ test('#restoreBackup tells two imps with one id on two hosts apart by issuer, an
     images: hostB.images,
     storageGate: hostB.storageGate,
     diskBudget: hostB.diskBudget,
-    writeImageFiles,
     restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
     now: () => new Date(ctx.now()),
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },

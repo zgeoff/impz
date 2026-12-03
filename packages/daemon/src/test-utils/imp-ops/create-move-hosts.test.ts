@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync, readFileSync } from 'node:fs';
+import invariant from 'tiny-invariant';
 import { readImageByName } from '../../platform/db/create-image';
 import { buildImagePaths } from '../../vm/storage/build-imp-paths';
 import { buildStubZfsStorage } from '../vm/build-stub-zfs-storage';
@@ -207,10 +208,11 @@ test('#createZfsUbuntuImage makes the ubuntu image as a dataset on the pool', as
 
   const image = await readImageByName(hosts.source.db, 'ubuntu');
 
-  expect(image?.digest).toBe('sha256:ubuntu');
-  expect(zfs.readPool().listDatasets()).toContain('tank/imp/images/ubuntu');
+  invariant(image);
 
-  expect(readFileSync(buildImagePaths(hosts.source.dataDir, 'sha256:ubuntu').rootfs, 'utf8')).toBe(
-    'rootfs',
-  );
+  const rootfs = await hosts.source.storage.openPart(image.storageKey, 'disk');
+
+  expect(image.digest).toBe('sha256:ubuntu');
+  expect(zfs.readPool().listDatasets()).toContain(`tank/imp/artifacts/${image.storageKey}`);
+  expect(readFileSync(rootfs, 'utf8')).toBe('rootfs');
 });

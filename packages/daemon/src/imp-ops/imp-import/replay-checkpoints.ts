@@ -1,12 +1,12 @@
-import { createCheckpoint } from '../../platform/db/create-checkpoint';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { CheckpointIdTakenError } from '../../vm/storage/storage-backend';
+import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
-import { buildCheckpointId } from '../checkpoints/checkpoint-service';
+import { createCheckpointArtifact } from '../checkpoints/create-checkpoint-artifact';
 
 export interface CheckpointReplayDeps {
   readonly db: ImpDatabase;
-  readonly storage: Pick<StorageBackend, 'createImpDisk' | 'resolveImpPaths' | 'createCheckpoint'>;
+  readonly storage: Pick<StorageBackend, 'createImpDisk' | 'resolveImpPaths'>;
+  readonly artifacts: Pick<ArtifactService, 'createArtifact'>;
 }
 
 interface ReplayedCheckpoint {
@@ -36,34 +36,13 @@ export async function replayCheckpoints<T extends ReplayedCheckpoint>(
   for (const [index, checkpoint] of options.checkpoints.entries()) {
     await options.writeCheckpoint(checkpoint, index, disk);
 
-    const made = await createCheckpointDisk(deps, impId);
-
-    await createCheckpoint(deps.db, {
-      id: made.id,
+    await createCheckpointArtifact(deps, {
       impId,
       label: checkpoint.label,
-      sizeBytes: made.sizeBytes,
       createdAt: checkpoint.createdAt,
       diskBytes: checkpoint.diskBytes,
     });
   }
 
   return disk;
-}
-
-const ID_ATTEMPTS = 5;
-
-// ZFS can still hold a deleted checkpoint's id in a snapshot a fork needs.
-async function createCheckpointDisk(deps: CheckpointReplayDeps, impId: string) {
-  for (let attempt = 1; ; attempt += 1) {
-    const id = buildCheckpointId();
-
-    try {
-      return { id, sizeBytes: await deps.storage.createCheckpoint(impId, id) };
-    } catch (error) {
-      if (!(error instanceof CheckpointIdTakenError) || attempt >= ID_ATTEMPTS) {
-        throw error;
-      }
-    }
-  }
 }

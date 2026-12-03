@@ -3,11 +3,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import invariant from 'tiny-invariant';
+import { adoptCheckpoint } from '../../platform/db/checkpoint-record';
 import { createCheckedGrant, createSecret } from '../../platform/db/create-checked-grant';
-import { createCheckpoint } from '../../platform/db/create-checkpoint';
 import { createImage } from '../../platform/db/create-image';
 import { createImp } from '../../platform/db/list-imps';
 import { writeMember, writeNetwork } from '../../platform/db/list-networks';
+import { updateImageAlias } from '../../platform/db/update-image-alias';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
@@ -28,7 +29,8 @@ test('it copies the user imps and leaves out image builders', async () => {
   const image = await createImage(ctx.db, buildMockNewImage());
 
   const newDev = buildMockNewImp({
-    imageId: image.id,
+    imageName: image.name,
+    imageArtifactId: image.id,
     imageDigest: 'sha256:cloned',
     vcpus: 2,
     memoryMib: 1024,
@@ -46,7 +48,13 @@ test('it copies the user imps and leaves out image builders', async () => {
 
   await createImp(
     ctx.db,
-    buildMockNewImp({ imageId: image.id, slot: 2, ip: '10.66.0.4', kind: 'builder' }),
+    buildMockNewImp({
+      imageName: image.name,
+      imageArtifactId: image.id,
+      slot: 2,
+      ip: '10.66.0.4',
+      kind: 'builder',
+    }),
   );
 
   const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'));
@@ -74,7 +82,11 @@ test('it copies the user imps and leaves out image builders', async () => {
 test('it copies the checkpoints oldest first', async () => {
   const ctx = await setupTest();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   const newer = buildMockNewCheckpoint({
     impId: imp.id,
@@ -89,8 +101,8 @@ test('it copies the checkpoints oldest first', async () => {
     createdAt: new Date('2026-10-01T00:00:00Z'),
   });
 
-  await createCheckpoint(ctx.db, newer);
-  await createCheckpoint(ctx.db, older);
+  await adoptCheckpoint(ctx.db, newer);
+  await adoptCheckpoint(ctx.db, older);
 
   const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'));
 
@@ -101,6 +113,7 @@ test('it copies the checkpoints oldest first', async () => {
       label: older.label,
       createdAt: Date.parse('2026-10-01T00:00:00Z'),
       diskBytes: 4096,
+      key: `${imp.id}/${older.id}`,
     },
     {
       id: newer.id,
@@ -108,6 +121,7 @@ test('it copies the checkpoints oldest first', async () => {
       label: null,
       createdAt: Date.parse('2026-10-02T00:00:00Z'),
       diskBytes: 8192,
+      key: `${imp.id}/${newer.id}`,
     },
   ]);
 });
@@ -132,6 +146,7 @@ test('it copies the images by name', async () => {
       sourceImp: 'dev',
       arch: saved.arch,
       sizeBytes: newSaved.sizeBytes,
+      key: newSaved.digest,
     },
     {
       id: ubuntu.id,
@@ -142,14 +157,44 @@ test('it copies the images by name', async () => {
       sourceImp: null,
       arch: ubuntu.arch,
       sizeBytes: newUbuntu.sizeBytes,
+      key: newUbuntu.digest,
     },
   ]);
+});
+
+test('it copies two names of one digest as two images of one id', async () => {
+  const ctx = await setupTest();
+  const one = await createImage(ctx.db, buildMockNewImage({ name: 'one', digest: 'sha256:1111' }));
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'two', digest: 'sha256:1111' }));
+
+  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'));
+
+  expect(copy.images.map((image) => [image.name, image.id, image.digest])).toStrictEqual([
+    ['one', one.id, 'sha256:1111'],
+    ['two', one.id, 'sha256:1111'],
+  ]);
+});
+
+test('it leaves out an alias, which no host takes with an image', async () => {
+  const ctx = await setupTest();
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'one' }));
+  await updateImageAlias(ctx.db, 'agent', 'one', {});
+
+  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'));
+
+  expect(copy.images.map((image) => image.name)).toStrictEqual(['one']);
 });
 
 test('it copies the grants by secret name', async () => {
   const ctx = await setupTest();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await createSecret(ctx.db, { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' });
   await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
@@ -167,7 +212,12 @@ test('it copies the grants by secret name', async () => {
 test('it copies the network members by network name', async () => {
   const ctx = await setupTest();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const web = await writeNetwork(ctx.db, 'web');
   const db = await writeNetwork(ctx.db, 'db');
 

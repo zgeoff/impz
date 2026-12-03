@@ -502,7 +502,13 @@ test('it settles imps a restarted impd finds in every state', async () => {
 
   const creatingLive = await createImp(
     ctx.db,
-    buildMockNewImp({ name: 'creating-live', imageId: image.id, slot: 20, ip: '10.66.0.82' }),
+    buildMockNewImp({
+      name: 'creating-live',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      slot: 20,
+      ip: '10.66.0.82',
+    }),
   );
 
   const orphanPid = ctx.fake.spawnOrphan({
@@ -512,7 +518,13 @@ test('it settles imps a restarted impd finds in every state', async () => {
 
   const creatingDead = await createImp(
     ctx.db,
-    buildMockNewImp({ name: 'creating-dead', imageId: image.id, slot: 21, ip: '10.66.0.86' }),
+    buildMockNewImp({
+      name: 'creating-dead',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      slot: 21,
+      ip: '10.66.0.86',
+    }),
   );
 
   await updateImpState(ctx.db, creatingLive.id, {
@@ -603,7 +615,13 @@ test('it starts the next impd past a creating imp whose VM will not stop', async
 
   const creating = await createImp(
     ctx.db,
-    buildMockNewImp({ name: 'stuck', imageId: image.id, slot: 0, ip: '10.66.0.2' }),
+    buildMockNewImp({
+      name: 'stuck',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      slot: 0,
+      ip: '10.66.0.2',
+    }),
   );
 
   const pid = ctx.fake.spawnOrphan({
@@ -638,7 +656,13 @@ test('it kills the VM of a creating imp that would not stop once a destroy lets 
 
   const creating = await createImp(
     ctx.db,
-    buildMockNewImp({ name: 'stuck', imageId: image.id, slot: 0, ip: '10.66.0.2' }),
+    buildMockNewImp({
+      name: 'stuck',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      slot: 0,
+      ip: '10.66.0.2',
+    }),
   );
 
   const pid = ctx.fake.spawnOrphan({
@@ -667,7 +691,10 @@ test('it refuses a stop of an imp that is still being made', async () => {
 
   const image = await ctx.images.resolveImage('ubuntu');
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'stuck', imageId: image.id }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'stuck', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   expect(ctx.client.imps.stop({ name: 'stuck' })).rejects.toMatchObject({
     code: 'INVALID_STATE',

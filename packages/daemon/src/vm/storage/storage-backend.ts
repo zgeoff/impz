@@ -4,10 +4,20 @@ import type { PartName } from './artifacts/types';
 import type { ImpPaths } from './build-imp-paths';
 
 export type DiskSource =
-  | { readonly kind: 'image'; readonly digest: string }
+  | { readonly kind: 'artifact'; readonly key: StorageKey }
   | { readonly kind: 'imp'; readonly impId: string }
-  | { readonly kind: 'checkpoint'; readonly impId: string; readonly checkpointId: string }
   | { readonly kind: 'empty' };
+
+// An artifact the backup or the move names by its own id and by the key of its files.
+export interface KeyedId {
+  readonly id: string;
+  readonly key: StorageKey;
+}
+
+export interface KeyedDigest {
+  readonly digest: string;
+  readonly key: StorageKey;
+}
 
 interface BackupCopyOptions {
   readonly isReusable: boolean;
@@ -15,8 +25,8 @@ interface BackupCopyOptions {
 
 interface BackupTreeRequest {
   readonly runId: string;
-  readonly imps: readonly { readonly impId: string; readonly checkpointIds: readonly string[] }[];
-  readonly imageDigests: readonly string[];
+  readonly imps: readonly { readonly impId: string; readonly checkpoints: readonly KeyedId[] }[];
+  readonly images: readonly KeyedDigest[];
 }
 
 export interface BackupTree {
@@ -41,17 +51,6 @@ export interface ImpDiskUsage {
 export interface DiskUsageReport {
   readonly imps: ReadonlyMap<string, ImpDiskUsage>;
   readonly isPartial: boolean;
-}
-
-// A removal frees an image's own blocks only, and a clone or a reflink of them keeps them.
-export interface ImageSpace {
-  readonly freedBytes: number;
-  readonly isShared: boolean;
-}
-
-interface ImageSpaceReport {
-  readonly images: ReadonlyMap<string, ImageSpace>;
-  readonly freeingBytes: number;
 }
 
 export interface LiveStorage {
@@ -122,8 +121,6 @@ export interface ReceivedCheckpoint {
 // A name that starts with `new-` is a staged artifact that its operation has not committed.
 export type StorageKey = string;
 
-export type ImageDigest = string | (() => string);
-
 export interface StorageBackend {
   readonly kind: StorageBackendKind;
   readonly start: (live: LiveStorage) => Promise<void>;
@@ -131,7 +128,7 @@ export interface StorageBackend {
   readonly resolveImpPaths: (impId: string) => ImpPaths;
   readonly openMoveSource: (
     impId: string,
-    checkpointIds: readonly string[],
+    checkpoints: readonly KeyedId[],
     mode: MoveMode,
   ) => Promise<MoveSource>;
   readonly receiveMoveSnapshots: (
@@ -141,30 +138,15 @@ export interface StorageBackend {
     buildId: () => string,
   ) => Promise<ReceivedCheckpoint[]>;
 
-  // A digest the write decides, such as one of the content it writes, is given as a function that
-  // the backend calls after the write. An image of that digest that exists already stays, and the
-  // staged one goes.
-  readonly createImage: (
-    digest: ImageDigest,
-    write: (directory: string) => Promise<void>,
-  ) => Promise<void>;
-  readonly createImageFromImp: (
-    digest: string,
-    impId: string,
-    steps: Readonly<{
-      hold: (clone: () => Promise<void>) => Promise<void>;
-      write: (directory: string) => Promise<void>;
-    }>,
-  ) => Promise<void>;
-  readonly removeImage: (digest: string) => Promise<void>;
-
   readonly createImpDisk: (impId: string, source: DiskSource) => Promise<void>;
+
+  // moves out the checkpoints of the imp that a migrated key names, the ids of which are given
   readonly removeImpDisk: (impId: string, checkpointIds: readonly string[]) => Promise<void>;
-  readonly createCheckpoint: (impId: string, checkpointId: string) => Promise<number>;
-  readonly removeCheckpoint: (impId: string, checkpointId: string) => Promise<void>;
-  readonly restoreCheckpoint: <T>(
+
+  // replaces the imp's disk with a clone of an artifact; `halt` stops the guest in between
+  readonly restoreImpDisk: <T>(
     impId: string,
-    checkpointId: string,
+    key: StorageKey,
     halt: () => Promise<T>,
   ) => Promise<T>;
 
@@ -196,7 +178,6 @@ export interface StorageBackend {
   readonly measureUsage: (
     imps: readonly { readonly impId: string; readonly checkpointIds: readonly string[] }[],
   ) => Promise<DiskUsageReport>;
-  readonly measureImages: (digests: readonly string[]) => Promise<ImageSpaceReport>;
   readonly stop: () => Promise<void>;
 }
 

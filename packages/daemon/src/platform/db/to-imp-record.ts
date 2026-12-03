@@ -10,7 +10,8 @@ export function toImpRecord(row: Readonly<ImpRow>): ImpRecord {
   return {
     id: row.id,
     name: row.name,
-    imageId: row.image_id,
+    imageName: row.image_name,
+    imageArtifactId: row.image_artifact_id,
     imageDigest: row.image_digest,
     state: row.state,
     kind: row.kind,

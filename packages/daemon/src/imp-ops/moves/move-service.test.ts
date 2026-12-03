@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { MoveState } from '@impz/api';
@@ -10,12 +10,7 @@ import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
-import {
-  createImageRemoval,
-  listImages,
-  readImageByDigest,
-  readImageByName,
-} from '../../platform/db/create-image';
+import { listImages, readImageByDigest, readImageByName } from '../../platform/db/create-image';
 import type { LoggedImpEvent } from '../../platform/db/imp-log-entry';
 import {
   listImps,
@@ -53,10 +48,10 @@ import { seedImageSource } from '../../test-utils/platform/seed-image-source';
 import { seedImpIdentityResetPending } from '../../test-utils/platform/seed-imp-identity-reset-pending';
 import { seedImpMemory } from '../../test-utils/platform/seed-imp-memory';
 import { seedImpMoveState } from '../../test-utils/platform/seed-imp-move-state';
-import { buildStubPublishHook } from '../../test-utils/vm/build-stub-publish-hook';
 import { buildStubStorageFaults } from '../../test-utils/vm/build-stub-storage-faults';
 import { buildStubStoragePressure } from '../../test-utils/vm/build-stub-storage-pressure';
 import { buildStubZfsStorage } from '../../test-utils/vm/build-stub-zfs-storage';
+import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { buildImagePaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import {
@@ -99,10 +94,9 @@ test('it moves a stopped imp with its id, its checkpoint and its disk', async ()
   const impDir = join(ctx.target.dataDir, 'imps', created.id);
   const disk = readFileSync(join(impDir, 'disk.ext4'), 'utf8');
 
-  const checkpointDisk = readFileSync(
-    join(impDir, 'checkpoints', checkpoints[0].id, 'disk.ext4'),
-    'utf8',
-  );
+  const checkpointPath = await ctx.target.storage.openPart(checkpoints[0].id, 'disk');
+
+  const checkpointDisk = readFileSync(checkpointPath, 'utf8');
 
   expect(status).toMatchObject({ isDone: true, error: null });
   expect(moved).toMatchObject({ id: created.id, state: 'stopped' });
@@ -261,6 +255,28 @@ test('it refuses to move a public imp', async () => {
   expect(ctx.sourceApp.client.moves.prepare({ name: 'dev' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
   });
+});
+
+test('it fails the move of an imp that names no image artifact, and leaves the imp on its host', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  await runSql(ctx.source.db, 'UPDATE imps SET image_artifact_id = NULL WHERE name = ?', ['dev']);
+
+  const moving = ctx.runMove('dev');
+
+  expect(moving).rejects.toThrow();
+
+  await moving.catch(() => null);
+
+  const left = await readImpByName(ctx.source.db, 'dev');
+
+  expect(left?.name).toBe('dev');
 });
 
 test('it refuses an unexpose of a marked imp', async () => {
@@ -1216,8 +1232,9 @@ test('it files the image a target lacks under the digest of what arrived', async
   expect(image.digest).toStartWith('sha256:');
   expect(image.digest).not.toBe('sha256:ubuntu');
 
-  const hex = image.digest.slice('sha256:'.length);
-  const rootfs = readFileSync(join(ctx.target.dataDir, 'images', hex, 'rootfs.ext4'));
+  const rootfsPath = await ctx.target.storage.openPart(image.storageKey, 'disk');
+
+  const rootfs = readFileSync(rootfsPath);
 
   expect(rootfs.toString()).toStartWith('rootfs');
 });
@@ -1248,7 +1265,7 @@ test('it sends no image on a move back to a host that holds it, and the imp keep
 
   expect(status).toMatchObject({ isDone: true, error: null });
   expect(JSON.parse(receipt.body)).toMatchObject({ files: [{ kind: 'disk' }] });
-  expect(back?.imageId).toBe(original.id);
+  expect(back?.imageArtifactId).toBe(original.id);
   expect(images.map((image) => image.name)).toStrictEqual(['ubuntu']);
 });
 
@@ -1267,6 +1284,8 @@ test('it files an image whose rootfs ends in zero blocks under one digest on eve
   await ctx.runMove('dev');
   await ctx.sourceApp.client.images.delete({ name: 'ubuntu' });
 
+  await runArtifactRetention(ctx.source);
+
   const status = await ctx.runMoveBack('dev');
   const there = await readImageByName(ctx.target.db, 'ubuntu');
   const back = await readImageByName(ctx.source.db, 'ubuntu');
@@ -1278,7 +1297,7 @@ test('it files an image whose rootfs ends in zero blocks under one digest on eve
   expect(back.digest).toBe(there.digest);
 });
 
-test('it files a received image under the digest of what arrived, whatever digests the source claims', async () => {
+test('it files a received image under the digest of what arrived, and records the digest the source sent', async () => {
   const ctx = await setupTest({
     hook: makeStubMoveStreamRewrite((frames) =>
       frames.map((frame) => {
@@ -1303,13 +1322,16 @@ test('it files a received image under the digest of what arrived, whatever diges
 
   const status = await ctx.runMove('dev');
   const image = await readImageByName(ctx.target.db, 'ubuntu');
-  const claimed = await readImageByDigest(ctx.target.db, ['sha256:pulled', 'sha256:claimed']);
+  const sent = await readImageByDigest(ctx.target.db, ['sha256:pulled']);
+  const claimed = await readImageByDigest(ctx.target.db, ['sha256:claimed']);
 
   invariant(image);
 
   expect(status).toMatchObject({ isDone: true, error: null });
+  expect(image.digest).not.toBe('sha256:pulled');
+  expect(image.receivedDigest).toBe('sha256:pulled');
+  expect(sent?.id).toBe(image.id);
   expect(claimed).toBeUndefined();
-  expect(image.receivedDigest).toBeNull();
 });
 
 test('it refuses a move whose image is of another architecture than the target boots, and files no image', async () => {
@@ -1435,7 +1457,7 @@ test('it reads the image a move sends when an overlapping move installs that ima
   invariant(one);
 
   expect(status).toMatchObject({ isDone: true, error: null });
-  expect(two?.imageId).toBe(one.imageId);
+  expect(two?.imageArtifactId).toBe(one.imageArtifactId);
   expect(images.map((image) => image.name)).toStrictEqual(['ubuntu']);
 });
 
@@ -1474,7 +1496,7 @@ test('it keeps an old image the target has by digest when an eviction reaches th
       env: { IMP_IMAGE_EVICT_HIGH_PERCENT: '80', IMP_IMAGE_EVICT_LOW_PERCENT: '60' },
       createStorage: (dataDir) => ({
         ...createXfsBackend({ dataDir, cloneFile: (source, target) => copyFile(source, target) }),
-        ...buildStubStoragePressure({ usedBytes: 90, availableBytes: 10, freedBytes: 1 }),
+        ...buildStubStoragePressure({ usedBytes: 90, availableBytes: 10 }),
       }),
     },
     hook: async (request, forward) => {
@@ -1515,7 +1537,7 @@ test('it keeps an old image the target has by digest when an eviction reaches th
   const dev = await readImpByName(ctx.target.db, 'dev');
 
   expect(status).toMatchObject({ isDone: true, error: null });
-  expect(dev?.imageId).toBe(image?.id);
+  expect(dev?.imageArtifactId).toBe(image?.id);
 });
 
 test('it keeps an old image the target has by digest when an eviction reaches the move as it offers the image', async () => {
@@ -1531,7 +1553,7 @@ test('it keeps an old image the target has by digest when an eviction reaches th
       env: { IMP_IMAGE_EVICT_HIGH_PERCENT: '80', IMP_IMAGE_EVICT_LOW_PERCENT: '60' },
       createStorage: (dataDir) => ({
         ...createXfsBackend({ dataDir, cloneFile: (source, target) => copyFile(source, target) }),
-        ...buildStubStoragePressure({ usedBytes: 90, availableBytes: 10, freedBytes: 1 }),
+        ...buildStubStoragePressure({ usedBytes: 90, availableBytes: 10 }),
       }),
     },
   });
@@ -1564,7 +1586,7 @@ test('it keeps an old image the target has by digest when an eviction reaches th
   const dev = await readImpByName(ctx.target.db, 'dev');
 
   expect(status).toMatchObject({ isDone: true, error: null });
-  expect(dev?.imageId).toBe(image?.id);
+  expect(dev?.imageArtifactId).toBe(image?.id);
 });
 
 test('it keeps an old image the target has under the digest of what arrived when an eviction reaches the move as it picks the image', async () => {
@@ -1580,7 +1602,7 @@ test('it keeps an old image the target has under the digest of what arrived when
       env: { IMP_IMAGE_EVICT_HIGH_PERCENT: '80', IMP_IMAGE_EVICT_LOW_PERCENT: '60' },
       createStorage: (dataDir) => ({
         ...createXfsBackend({ dataDir, cloneFile: (source, target) => copyFile(source, target) }),
-        ...buildStubStoragePressure({ usedBytes: 90, availableBytes: 10, freedBytes: 1 }),
+        ...buildStubStoragePressure({ usedBytes: 90, availableBytes: 10 }),
       }),
     },
   });
@@ -1621,41 +1643,7 @@ test('it keeps an old image the target has under the digest of what arrived when
   const two = await readImpByName(ctx.target.db, 'two');
 
   expect(status).toMatchObject({ isDone: true, error: null });
-  expect(two?.imageId).toBe(image?.id);
-});
-
-test('it keeps the rootfs a move publishes when the cleanup of an earlier removal of its digest runs before its row', async () => {
-  const publish = buildStubPublishHook();
-
-  const ctx = await setupTest({
-    target: {
-      createStorage: (dataDir) =>
-        publish.wrap(
-          createXfsBackend({ dataDir, cloneFile: (source, target) => copyFile(source, target) }),
-        ),
-    },
-  });
-
-  await ctx.source.createTestImage('web-1111111');
-
-  writeFileSync(buildImagePaths(ctx.source.dataDir, 'sha256:web-1111111').config, '{}');
-
-  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'web-1111111' });
-  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
-
-  publish.setAfterPublish(async (digest) => {
-    await createImageRemoval(ctx.target.db, digest, 0);
-
-    await ctx.target.images.runImageEviction();
-  });
-
-  const status = await ctx.runMove('dev');
-  const image = await readImageByName(ctx.target.db, 'web-1111111');
-
-  invariant(image);
-
-  expect(status).toMatchObject({ isDone: true, error: null });
-  expect(existsSync(buildImagePaths(ctx.target.dataDir, image.digest).rootfs)).toBeTrue();
+  expect(two?.imageArtifactId).toBe(image?.id);
 });
 
 test('it carries only the grants of secrets the target has', async () => {
@@ -2963,7 +2951,6 @@ test('it sends the disk and its checkpoints between two ZFS hosts as ZFS streams
 
   const status = await ctx.runMove('dev', true);
   const checkpoints = await ctx.targetApp.client.checkpoints.list({ name: 'dev' });
-  const moved = await ctx.targetApp.client.imps.get({ name: 'dev' });
   const left = await readImpByName(ctx.source.db, 'dev');
 
   const received = targetZfs
@@ -2976,8 +2963,8 @@ test('it sends the disk and its checkpoints between two ZFS hosts as ZFS streams
   expect(checkpoints.map((checkpoint) => checkpoint.label)).toStrictEqual(['one']);
   expect(received).toHaveLength(2);
 
-  expect(targetZfs.readPool().listSnapshots()).toContain(
-    `tank/imp/disks/${moved.id}@${checkpoints[0].id}`,
+  expect(targetZfs.readPool().listSnapshots()).toContainEqual(
+    expect.stringMatching(new RegExp(`@${checkpoints[0].id}$`, 'u')),
   );
 
   expect(left).toBeUndefined();
@@ -3243,9 +3230,7 @@ test('it moves an imp from an XFS host to a ZFS host as files, its checkpoints a
     'hello',
   );
 
-  expect(targetZfs.readPool().listSnapshots()).toContain(
-    `tank/imp/disks/${created.id}@${checkpoints[0].id}`,
-  );
+  expect(targetZfs.readPool().listDatasets()).toContain(`tank/imp/artifacts/${checkpoints[0].id}`);
 });
 
 test('it writes each move mark MOVE_TRANSITIONS holds, and no other, on both hosts', async () => {

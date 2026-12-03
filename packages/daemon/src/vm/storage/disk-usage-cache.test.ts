@@ -2,7 +2,7 @@ import { expect, mock, onTestFinished, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
-import { createCheckpoint } from '../../platform/db/create-checkpoint';
+import { adoptCheckpoint } from '../../platform/db/checkpoint-record';
 import { createImage } from '../../platform/db/create-image';
 import { createImp } from '../../platform/db/list-imps';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
@@ -31,7 +31,8 @@ test('it measures every imp with its checkpoints', async () => {
 
   const imp = await createImp(ctx.db, {
     name: 'dev',
-    imageId: image.id,
+    imageName: image.name,
+    imageArtifactId: image.id,
     imageDigest: image.digest,
     vcpus: 1,
     memoryMib: 512,
@@ -39,7 +40,7 @@ test('it measures every imp with its checkpoints', async () => {
     ip: '10.66.0.2',
   });
 
-  const checkpoint = await createCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: imp.id }));
+  const checkpoint = await adoptCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: imp.id }));
 
   const measureUsage = mock<StorageBackend['measureUsage']>(() =>
     Promise.resolve({ imps: new Map(), isPartial: false }),
@@ -73,7 +74,8 @@ test('it keeps each count with the time its pass started', async () => {
 
   const imp = await createImp(ctx.db, {
     name: 'dev',
-    imageId: image.id,
+    imageName: image.name,
+    imageArtifactId: image.id,
     imageDigest: image.digest,
     vcpus: 1,
     memoryMib: 512,
@@ -137,7 +139,8 @@ test('it totals what every imp takes on its own', async () => {
 
   const dev = await createImp(ctx.db, {
     name: 'dev',
-    imageId: image.id,
+    imageName: image.name,
+    imageArtifactId: image.id,
     imageDigest: image.digest,
     vcpus: 1,
     memoryMib: 512,
@@ -147,7 +150,8 @@ test('it totals what every imp takes on its own', async () => {
 
   const ci = await createImp(ctx.db, {
     name: 'ci',
-    imageId: image.id,
+    imageName: image.name,
+    imageArtifactId: image.id,
     imageDigest: image.digest,
     vcpus: 1,
     memoryMib: 512,
@@ -220,7 +224,8 @@ test('it keeps the last count when a pass fails', async () => {
 
   const imp = await createImp(ctx.db, {
     name: 'dev',
-    imageId: image.id,
+    imageName: image.name,
+    imageArtifactId: image.id,
     imageDigest: image.digest,
     vcpus: 1,
     memoryMib: 512,
@@ -284,7 +289,8 @@ test('it keeps the last count of an imp a cut-short pass did not reach', async (
 
   const imp = await createImp(ctx.db, {
     name: 'dev',
-    imageId: image.id,
+    imageName: image.name,
+    imageArtifactId: image.id,
     imageDigest: image.digest,
     vcpus: 1,
     memoryMib: 512,
@@ -338,7 +344,8 @@ test('it stamps a count with the time its pass started, not the time it ended', 
 
   const imp = await createImp(ctx.db, {
     name: 'dev',
-    imageId: image.id,
+    imageName: image.name,
+    imageArtifactId: image.id,
     imageDigest: image.digest,
     vcpus: 1,
     memoryMib: 512,
@@ -463,7 +470,8 @@ test('it starts a pass a full delay after a refresh asked for while an earlier o
 
   const imp = await createImp(ctx.db, {
     name: 'dev',
-    imageId: image.id,
+    imageName: image.name,
+    imageArtifactId: image.id,
     imageDigest: image.digest,
     vcpus: 1,
     memoryMib: 512,

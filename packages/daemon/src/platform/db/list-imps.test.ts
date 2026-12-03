@@ -6,11 +6,10 @@ import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
-import { createImage } from './create-image';
+import { countImpsUsingImage, createImage } from './create-image';
 import {
   JAIL_UIDS,
   countImpsByState,
-  countImpsUsingImage,
   createImp,
   createImpInFreeSlot,
   listImps,
@@ -39,7 +38,8 @@ test('#createImp returns a creating imp with the defaults for what it leaves out
     ctx.db,
     buildMockNewImp({
       name: 'dev',
-      imageId: image.id,
+      imageName: image.name,
+      imageArtifactId: image.id,
       imageDigest: image.digest,
       vcpus: 2,
       memoryMib: 2048,
@@ -51,7 +51,8 @@ test('#createImp returns a creating imp with the defaults for what it leaves out
   expect(imp).toStrictEqual({
     id: expect.toBeString(),
     name: 'dev',
-    imageId: image.id,
+    imageName: image.name,
+    imageArtifactId: image.id,
     imageDigest: image.digest,
     state: 'creating',
     kind: 'user',
@@ -89,7 +90,11 @@ test('#createImp returns a creating imp with the defaults for what it leaves out
 test('#createImp keeps an imp created with backup off out of backups', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id, isBackedUp: false }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, isBackedUp: false }),
+  );
 
   expect(imp.isBackedUp).toBe(false);
 });
@@ -100,7 +105,12 @@ test('#createImp keeps the memory a guest may grow to', async () => {
 
   const imp = await createImp(
     ctx.db,
-    buildMockNewImp({ imageId: image.id, memoryMib: 1024, maxMemoryMib: 4096 }),
+    buildMockNewImp({
+      imageName: image.name,
+      imageArtifactId: image.id,
+      memoryMib: 1024,
+      maxMemoryMib: 4096,
+    }),
   );
 
   expect(imp.maxMemoryMib).toBe(4096);
@@ -110,7 +120,12 @@ test('#createImp emits one ImpAdded', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
   const head = await ctx.db.log.readHead();
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const logged = await readLoggedEvents(ctx.db, head);
 
   expect(logged).toStrictEqual([{ ev: 'ImpAdded', imp, seq: head + 1, at: expect.any(Date) }]);
@@ -120,12 +135,21 @@ test('#createImp rejects a duplicate name with a clash naming the column', async
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'dev', imageId: image.id, slot: 0 }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id, slot: 0 }),
+  );
 
   expect(
     createImp(
       ctx.db,
-      buildMockNewImp({ name: 'dev', imageId: image.id, slot: 1, ip: '10.66.0.3' }),
+      buildMockNewImp({
+        name: 'dev',
+        imageName: image.name,
+        imageArtifactId: image.id,
+        slot: 1,
+        ip: '10.66.0.3',
+      }),
     ),
   ).rejects.toMatchObject({ name: 'ImpClashError', column: 'name' });
 });
@@ -135,8 +159,24 @@ test('#createImp gives two creates at once a jail uid each', async () => {
   const image = await createImage(ctx.db, buildMockNewImage());
 
   const created = await Promise.all([
-    createImp(ctx.db, buildMockNewImp({ imageId: image.id, slot: 0, ip: '10.66.0.2' })),
-    createImp(ctx.db, buildMockNewImp({ imageId: image.id, slot: 1, ip: '10.66.0.3' })),
+    createImp(
+      ctx.db,
+      buildMockNewImp({
+        imageName: image.name,
+        imageArtifactId: image.id,
+        slot: 0,
+        ip: '10.66.0.2',
+      }),
+    ),
+    createImp(
+      ctx.db,
+      buildMockNewImp({
+        imageName: image.name,
+        imageArtifactId: image.id,
+        slot: 1,
+        ip: '10.66.0.3',
+      }),
+    ),
   ]);
 
   expect(created.map((imp) => imp.jailUid)).toStrictEqual([JAIL_UIDS.first, JAIL_UIDS.first + 1]);
@@ -146,31 +186,36 @@ test('#createImp rejects a duplicate slot with a clash naming the column', async
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
-  await createImp(ctx.db, buildMockNewImp({ imageId: image.id, slot: 0, ip: '10.66.0.2' }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 0, ip: '10.66.0.2' }),
+  );
 
   expect(
-    createImp(ctx.db, buildMockNewImp({ imageId: image.id, slot: 0, ip: '10.66.9.9' })),
+    createImp(
+      ctx.db,
+      buildMockNewImp({
+        imageName: image.name,
+        imageArtifactId: image.id,
+        slot: 0,
+        ip: '10.66.9.9',
+      }),
+    ),
   ).rejects.toMatchObject({ name: 'ImpClashError', column: 'slot' });
-});
-
-test('#createImp rejects an imp whose image does not exist', async () => {
-  const ctx = await createTestDatabase();
-
-  expect(createImp(ctx.db, buildMockNewImp({ imageId: 'missing' }))).rejects.toThrowWithMessage(
-    Error,
-    /FOREIGN KEY constraint failed/u,
-  );
 });
 
 test('#createImp gives each imp the lowest free jail uid', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
-  await createImp(ctx.db, buildMockNewImp({ imageId: image.id, slot: 0 }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 0 }),
+  );
 
   const second = await createImp(
     ctx.db,
-    buildMockNewImp({ imageId: image.id, slot: 1, ip: '10.66.0.3' }),
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 1, ip: '10.66.0.3' }),
   );
 
   expect(second.jailUid).toBe(JAIL_UIDS.first + 1);
@@ -179,14 +224,22 @@ test('#createImp gives each imp the lowest free jail uid', async () => {
 test('#createImp gives a destroyed imp’s jail uid to the next imp', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const first = await createImp(ctx.db, buildMockNewImp({ imageId: image.id, slot: 0 }));
 
-  await createImp(ctx.db, buildMockNewImp({ imageId: image.id, slot: 1, ip: '10.66.0.3' }));
+  const first = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 0 }),
+  );
+
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 1, ip: '10.66.0.3' }),
+  );
+
   await removeImp(ctx.db, first.id);
 
   const third = await createImp(
     ctx.db,
-    buildMockNewImp({ imageId: image.id, slot: 2, ip: '10.66.0.4' }),
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 2, ip: '10.66.0.4' }),
   );
 
   const stored = await readImpById(ctx.db, third.id);
@@ -206,14 +259,22 @@ test('#createImp throws when every jail uid is taken', async () => {
     FROM n`.execute(ctx.db);
 
   expect(
-    createImp(ctx.db, buildMockNewImp({ imageId: image.id, slot: JAIL_UIDS.count })),
+    createImp(
+      ctx.db,
+      buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: JAIL_UIDS.count }),
+    ),
   ).rejects.toThrowWithMessage(Error, 'every one of the 65536 jail uids is taken');
 });
 
 test('#readImpByName finds the imp of that name', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'dev', imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const found = await readImpByName(ctx.db, 'dev');
 
   expect(found).toStrictEqual(imp);
@@ -223,7 +284,10 @@ test('#readImpByName finds nothing for a name no imp has', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'dev', imageId: image.id }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   const found = await readImpByName(ctx.db, 'nope');
 
@@ -233,7 +297,12 @@ test('#readImpByName finds nothing for a name no imp has', async () => {
 test('#readImpById finds the imp of that id', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const found = await readImpById(ctx.db, imp.id);
 
   expect(found).toStrictEqual(imp);
@@ -243,11 +312,20 @@ test('#listImps lists every imp by name', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'b', imageId: image.id, slot: 0 }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'b', imageName: image.name, imageArtifactId: image.id, slot: 0 }),
+  );
 
   await createImp(
     ctx.db,
-    buildMockNewImp({ name: 'a', imageId: image.id, slot: 1, ip: '10.66.0.3' }),
+    buildMockNewImp({
+      name: 'a',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      slot: 1,
+      ip: '10.66.0.3',
+    }),
   );
 
   const imps = await listImps(ctx.db);
@@ -258,10 +336,22 @@ test('#listImps lists every imp by name', async () => {
 test('#countImpsByState counts the imps in each state that has one', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const running = await createImp(ctx.db, buildMockNewImp({ imageId: image.id, slot: 0 }));
 
-  await createImp(ctx.db, buildMockNewImp({ imageId: image.id, slot: 1, ip: '10.66.0.3' }));
-  await createImp(ctx.db, buildMockNewImp({ imageId: image.id, slot: 2, ip: '10.66.0.4' }));
+  const running = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 0 }),
+  );
+
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 1, ip: '10.66.0.3' }),
+  );
+
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 2, ip: '10.66.0.4' }),
+  );
+
   await updateImpState(ctx.db, running.id, { reason: 'booted', state: 'running' });
 
   const counts = await countImpsByState(ctx.db);
@@ -279,11 +369,22 @@ test('#countImpsUsingImage counts the imps of one image', async () => {
   const image = await createImage(ctx.db, buildMockNewImage());
   const other = await createImage(ctx.db, buildMockNewImage());
 
-  await createImp(ctx.db, buildMockNewImp({ imageId: image.id, slot: 0 }));
-  await createImp(ctx.db, buildMockNewImp({ imageId: image.id, slot: 1, ip: '10.66.0.3' }));
-  await createImp(ctx.db, buildMockNewImp({ imageId: other.id, slot: 2, ip: '10.66.0.4' }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 0 }),
+  );
 
-  const count = await countImpsUsingImage(ctx.db, image.id);
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 1, ip: '10.66.0.3' }),
+  );
+
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: other.name, imageArtifactId: other.id, slot: 2, ip: '10.66.0.4' }),
+  );
+
+  const count = await countImpsUsingImage(ctx.db, image.name);
 
   expect(count).toBe(2);
 });
@@ -292,11 +393,21 @@ test('#createImpInFreeSlot puts the imp in the lowest free slot', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
-  await createImp(ctx.db, buildMockNewImp({ imageId: image.id, slot: 0 }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 0 }),
+  );
 
   const imp = await createImpInFreeSlot(
     ctx.db,
-    { name: 'dev', imageId: image.id, imageDigest: image.digest, vcpus: 2, memoryMib: 2048 },
+    {
+      name: 'dev',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      imageDigest: image.digest,
+      vcpus: 2,
+      memoryMib: 2048,
+    },
     { count: 16, findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}` },
   );
 
@@ -310,7 +421,14 @@ test('#createImpInFreeSlot emits one ImpAdded, once it commits', async () => {
 
   const imp = await createImpInFreeSlot(
     ctx.db,
-    { name: 'dev', imageId: image.id, imageDigest: image.digest, vcpus: 2, memoryMib: 2048 },
+    {
+      name: 'dev',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      imageDigest: image.digest,
+      vcpus: 2,
+      memoryMib: 2048,
+    },
     { count: 16, findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}` },
   );
 
@@ -330,7 +448,14 @@ test('#createImpInFreeSlot leaves a slot a live ticket keeps to a new imp', asyn
 
   const imp = await createImpInFreeSlot(
     ctx.db,
-    { name: 'new', imageId: image.id, imageDigest: image.digest, vcpus: 2, memoryMib: 2048 },
+    {
+      name: 'new',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      imageDigest: image.digest,
+      vcpus: 2,
+      memoryMib: 2048,
+    },
     {
       count: 4,
       findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}`,
@@ -352,7 +477,14 @@ test('#createImpInFreeSlot gives a warm move the slot its own ticket keeps', asy
 
   const imp = await createImpInFreeSlot(
     ctx.db,
-    { name: 'moved', imageId: image.id, imageDigest: image.digest, vcpus: 2, memoryMib: 2048 },
+    {
+      name: 'moved',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      imageDigest: image.digest,
+      vcpus: 2,
+      memoryMib: 2048,
+    },
     { count: 4, findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}`, slot: 0 },
   );
 
@@ -363,12 +495,22 @@ test('#createImpInFreeSlot refuses a warm move a slot an imp holds', async () =>
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
-  await createImp(ctx.db, buildMockNewImp({ imageId: image.id, slot: 1, ip: '10.66.0.3' }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 1, ip: '10.66.0.3' }),
+  );
 
   expect(
     createImpInFreeSlot(
       ctx.db,
-      { name: 'moved', imageId: image.id, imageDigest: image.digest, vcpus: 2, memoryMib: 2048 },
+      {
+        name: 'moved',
+        imageName: image.name,
+        imageArtifactId: image.id,
+        imageDigest: image.digest,
+        vcpus: 2,
+        memoryMib: 2048,
+      },
       { count: 4, findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}`, slot: 1 },
     ),
   ).rejects.toThrowWithMessage(SlotTakenError, 'slot 1 is taken on this host');
@@ -381,7 +523,14 @@ test('#createImpInFreeSlot refuses a warm move a slot past this host’s slots',
   expect(
     createImpInFreeSlot(
       ctx.db,
-      { name: 'moved', imageId: image.id, imageDigest: image.digest, vcpus: 2, memoryMib: 2048 },
+      {
+        name: 'moved',
+        imageName: image.name,
+        imageArtifactId: image.id,
+        imageDigest: image.digest,
+        vcpus: 2,
+        memoryMib: 2048,
+      },
       { count: 4, findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}`, slot: 4 },
     ),
   ).rejects.toThrowWithMessage(SlotTakenError, 'slot 4 is taken on this host');
@@ -390,7 +539,11 @@ test('#createImpInFreeSlot refuses a warm move a slot past this host’s slots',
 test('#updateImpAddress records the address the imp answers on', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id, ip: '10.66.0.2' }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, ip: '10.66.0.2' }),
+  );
 
   await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
 
@@ -402,7 +555,11 @@ test('#updateImpAddress records the address the imp answers on', async () => {
 test('#updateImpRequest keeps both times when an older request time lands after a newer one', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpRequest(ctx.db, imp.id, new Date('2030-10-02T01:05:00Z'));
   await updateImpRequest(ctx.db, imp.id, new Date('2030-10-02T01:00:00Z'));
@@ -421,7 +578,11 @@ test('#updateImpRequest keeps both times when an older request time lands after 
 test('#updateImpActivity records when the imp was last active', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpActivity(ctx.db, imp.id, new Date('2026-10-02T01:00:00Z'));
 
@@ -433,7 +594,12 @@ test('#updateImpActivity records when the imp was last active', async () => {
 test('#updateImpDisk emits ImpChanged resized for a new disk size', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id, diskBytes: 1024 }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, diskBytes: 1024 }),
+  );
+
   const head = await ctx.db.log.readHead();
   const sized = await updateImpDisk(ctx.db, imp.id, { diskBytes: 2048, isGrowPending: true });
   const logged = await readLoggedEvents(ctx.db, head);
@@ -446,7 +612,12 @@ test('#updateImpDisk emits ImpChanged resized for a new disk size', async () => 
 test('#updateImpDisk emits nothing for a pending grow alone', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id, diskBytes: 1024 }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, diskBytes: 1024 }),
+  );
+
   const head = await ctx.db.log.readHead();
 
   await updateImpDisk(ctx.db, imp.id, { diskBytes: 1024, isGrowPending: true });
@@ -459,7 +630,12 @@ test('#updateImpDisk emits nothing for a pending grow alone', async () => {
 test('#updateImpDisk records a grow the guest still owes', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id, diskBytes: 1024 }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, diskBytes: 1024 }),
+  );
+
   const sized = await updateImpDisk(ctx.db, imp.id, { diskBytes: 2048, isGrowPending: true });
 
   expect(sized).toMatchObject({ diskBytes: 2048, isDiskGrowPending: true });
@@ -468,7 +644,11 @@ test('#updateImpDisk records a grow the guest still owes', async () => {
 test('#updateImpSettings changes the CPU, the vcpus and the port', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id, vcpus: 1 }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, vcpus: 1 }),
+  );
 
   const updated = await updateImpSettings(ctx.db, imp.id, {
     cpu: { limit: 1.5, weight: 200 },
@@ -482,7 +662,12 @@ test('#updateImpSettings changes the CPU, the vcpus and the port', async () => {
 test('#updateImpSettings emits ImpChanged updated', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const head = await ctx.db.log.readHead();
 
   const updated = await updateImpSettings(ctx.db, imp.id, {
@@ -504,7 +689,7 @@ test('#updateImpCommitted takes the move mark off and commits the imp’s ticket
 
   const imp = await createImp(
     ctx.db,
-    buildMockNewImp({ imageId: image.id, moveState: 'receiving' }),
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, moveState: 'receiving' }),
   );
 
   await ctx.db
@@ -530,7 +715,7 @@ test('#updateImpCommitted logs the commit, then a held change for the leases the
 
   const imp = await createImp(
     ctx.db,
-    buildMockNewImp({ imageId: image.id, moveState: 'receiving' }),
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, moveState: 'receiving' }),
   );
 
   await writeMovedLeases(ctx.db, imp.id, [buildMockLeaseRecord({ until: null })]);
@@ -551,7 +736,7 @@ test('#updateImpCommitted logs only the commit for an imp with no lease', async 
 
   const imp = await createImp(
     ctx.db,
-    buildMockNewImp({ imageId: image.id, moveState: 'receiving' }),
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, moveState: 'receiving' }),
   );
 
   const head = await ctx.db.log.readHead();
@@ -569,7 +754,7 @@ test('#updateImpCommitted leaves a warm move’s imp asleep on its memory, trust
 
   const imp = await createImp(
     ctx.db,
-    buildMockNewImp({ imageId: image.id, moveState: 'receiving' }),
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, moveState: 'receiving' }),
   );
 
   await updateImpState(ctx.db, imp.id, { reason: 'stopped', state: 'stopped' });
@@ -590,7 +775,7 @@ test('#updateImpCommitted refuses a warm commit the lifecycle table does not lis
 
   const imp = await createImp(
     ctx.db,
-    buildMockNewImp({ imageId: image.id, moveState: 'receiving' }),
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, moveState: 'receiving' }),
   );
 
   await updateImpState(ctx.db, imp.id, { reason: 'failed', state: 'error' });
@@ -606,7 +791,7 @@ test('#updateImpCommitted leaves the move mark on a warm commit it refuses', asy
 
   const imp = await createImp(
     ctx.db,
-    buildMockNewImp({ imageId: image.id, moveState: 'receiving' }),
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, moveState: 'receiving' }),
   );
 
   await updateImpState(ctx.db, imp.id, { reason: 'failed', state: 'error' });
@@ -623,7 +808,7 @@ test('#updateImpCommitted leaves a cold move’s imp in its state', async () => 
 
   const imp = await createImp(
     ctx.db,
-    buildMockNewImp({ imageId: image.id, moveState: 'receiving' }),
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, moveState: 'receiving' }),
   );
 
   const committed = await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000);
@@ -634,7 +819,11 @@ test('#updateImpCommitted leaves a cold move’s imp in its state', async () => 
 test('#removeTrustPending clears a pending trust install', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpState(ctx.db, imp.id, { reason: 'stopped', state: 'stopped' });
   await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000, true);
@@ -650,7 +839,11 @@ test('#removeIdentityReset clears a pending identity reset', async () => {
 
   const imp = await createImp(
     ctx.db,
-    buildMockNewImp({ imageId: image.id, isIdentityResetPending: true }),
+    buildMockNewImp({
+      imageName: image.name,
+      imageArtifactId: image.id,
+      isIdentityResetPending: true,
+    }),
   );
 
   const reset = await removeIdentityReset(ctx.db, imp.id);
@@ -661,7 +854,12 @@ test('#removeIdentityReset clears a pending identity reset', async () => {
 test('#removeImp reports a removed imp as removed', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const isRemoved = await removeImp(ctx.db, imp.id);
 
   expect(isRemoved).toBeTrue();
@@ -670,7 +868,12 @@ test('#removeImp reports a removed imp as removed', async () => {
 test('#removeImp emits one ImpRemoved', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const head = await ctx.db.log.readHead();
 
   await removeImp(ctx.db, imp.id);
@@ -699,7 +902,12 @@ test.each([
 ] as const)('#updateImpMove takes %s', async (_kind, start, to) => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id, ...start }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, ...start }),
+  );
+
   const updated = await updateImpMove(ctx.db, imp.id, to);
 
   expect(updated.moveState).toBe(to);
@@ -714,7 +922,11 @@ test.each([
 ] as const)('#updateImpMove refuses %s and keeps the mark', async (_kind, start, to, change) => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id, ...start }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, ...start }),
+  );
 
   expect(updateImpMove(ctx.db, imp.id, to)).rejects.toThrow(
     `imp ${imp.id}: the move mark cannot go from ${change}`,

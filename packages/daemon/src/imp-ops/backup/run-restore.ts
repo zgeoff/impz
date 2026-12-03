@@ -15,6 +15,7 @@ import {
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { BACKUP_TREE } from '../../vm/storage/build-imp-paths';
 import type { buildBackupPaths } from '../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
@@ -23,7 +24,6 @@ import type { StorageGate } from '../../vm/storage/storage-gate';
 import { writeChangedBlocks } from '../../vm/storage/write-changed-blocks';
 import type { ImpGrants } from '../imp-grants';
 import { createImageFromFile } from '../imp-import/create-image-from-file';
-import type { ImageImportDeps } from '../imp-import/create-image-from-file';
 import { readImageInUse } from '../imp-import/read-image-in-use';
 import { replayCheckpoints } from '../imp-import/replay-checkpoints';
 import { resolveImportedImageName } from '../imp-import/resolve-imported-image-name';
@@ -48,17 +48,14 @@ export interface RestoreDeps {
   readonly grants: Pick<ImpGrants, 'addGrant'>;
   readonly tokens: Pick<TokenStore, 'createRestored'>;
   readonly networks: Pick<NetworkService, 'writeMissingNetworks' | 'removeEmptyNetworks'>;
-  readonly storage: Pick<
-    StorageBackend,
-    'createImage' | 'createCheckpoint' | 'createImpDisk' | 'resolveImpPaths'
-  >;
-  readonly images: Pick<ImageService, 'withImagePublisher' | 'removeIdleRootfs' | 'resolveImage'>;
+  readonly storage: Pick<StorageBackend, 'createImpDisk' | 'resolveImpPaths'>;
+  readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact'>;
+  readonly images: Pick<ImageService, 'resolveImage'>;
   readonly restic: Pick<Restic, 'unlock' | 'listSnapshots' | 'dump' | 'restore'>;
   readonly paths: Pick<ReturnType<typeof buildBackupPaths>, 'tree' | 'restoreDir'>;
   readonly storageGate: Pick<StorageGate, 'join'>;
   readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
   readonly now: () => Date;
-  readonly writeImageFiles: ImageImportDeps['writeImageFiles'];
 }
 
 type SkippedGrant = BackupRestore['skippedGrants'][number];
@@ -297,7 +294,7 @@ async function createJoinedImage(
         name: image.name,
         ref: image.ref,
         digest: image.digest,
-        sizeBytes: image.sizeBytes,
+        receivedDigest: null,
         source: image.source,
         sourceImp: image.sourceImp,
         arch: image.arch,

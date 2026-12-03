@@ -9,7 +9,11 @@ import { seedImpIdentityResetPending } from './seed-imp-identity-reset-pending';
 test('it marks the imp as pending its identity reset', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await seedImpIdentityResetPending(ctx, imp.id);
 

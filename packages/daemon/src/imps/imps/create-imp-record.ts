@@ -5,7 +5,7 @@ import { ImpClashError } from '../../platform/db/imp-clash-error';
 import { createImpInFreeSlot } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { buildConflictError } from '../../platform/errors/build-not-found-error';
-import type { ImpClock, ImpHost, ImpVms } from './imp-context';
+import type { ImpClock, ImpDisk, ImpHost, ImpVms } from './imp-context';
 import { resolveCpuSettings } from './resolve-cpu-settings';
 import { resolveImpName } from './resolve-imp-name';
 
@@ -14,6 +14,10 @@ const CREATE_TRIES = 3;
 interface NewImpInput {
   readonly name?: string | undefined;
   readonly imageDigest?: string | undefined;
+
+  // the artifact the imp's disk is cloned from; the image's own when left out, none when null
+  readonly imageArtifactId?: string | null | undefined;
+  readonly holdArtifactIds?: readonly string[] | undefined;
   readonly vcpus?: number | undefined;
   readonly memoryMib?: number | undefined;
   readonly maxMemoryMib?: number | undefined;
@@ -32,7 +36,7 @@ interface NewImpInput {
 }
 
 export async function createImpRecord(
-  context: ImpHost & ImpClock & ImpVms,
+  context: ImpHost & ImpClock & ImpVms & Pick<ImpDisk, 'artifacts'>,
   id: string,
   input: NewImpInput,
   image: ImageRecord,
@@ -41,13 +45,16 @@ export async function createImpRecord(
 
   const name = await resolveImpName(context, input.name);
 
+  const artifactId = input.imageArtifactId === undefined ? image.id : input.imageArtifactId;
+
   const createRecord = () =>
     createImpInFreeSlot(
       context.db,
       {
         id,
         name,
-        imageId: image.id,
+        imageName: image.name,
+        imageArtifactId: artifactId,
         imageDigest: input.imageDigest ?? image.digest,
         vcpus: input.vcpus ?? context.config.defaultVcpus,
         memoryMib: input.memoryMib ?? context.config.defaultMemoryMib,
@@ -67,6 +74,26 @@ export async function createImpRecord(
         findIp: (slot) => context.findAddress(slot).guestIp,
         slot: input.slot,
         now: context.now,
+
+        // the hold commits with the row, so the artifact cannot go between the two
+        onInserted: async (trx, created) => {
+          const ids = [
+            ...(artifactId === null ? [] : [artifactId]),
+            ...(input.holdArtifactIds ?? []),
+          ];
+
+          for (const heldId of ids) {
+            const held = await context.artifacts.holdArtifact(
+              heldId,
+              { holder: `imp:${created.id}` },
+              trx,
+            );
+
+            if (held.kind === 'refused') {
+              throw new Error(`imp ${created.name} cannot hold ${heldId}: ${held.refusal.code}`);
+            }
+          }
+        },
       },
     );
 

@@ -34,6 +34,7 @@ async function setupTest() {
       findPaths: harness.storage.resolveImpPaths,
     }),
     storage: harness.storage,
+    artifacts: harness.artifacts,
     identity: harness.readIdentity(),
     storageGate: harness.storageGate,
     cgroups,
@@ -58,7 +59,11 @@ async function setupTest() {
 test('#withImp refuses an imp whose move is in flight', async () => {
   const ctx = await setupTest();
   const image = await ctx.createTestImage('ubuntu');
-  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'dev', imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpMove(ctx.db, imp.id, 'sending');
 
@@ -70,7 +75,11 @@ test('#withImp refuses an imp whose move is in flight', async () => {
 test('#withImpId refuses an imp whose move is in flight', async () => {
   const ctx = await setupTest();
   const image = await ctx.createTestImage('ubuntu');
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpMove(ctx.db, imp.id, 'sending');
 
@@ -84,7 +93,11 @@ test('#withImpId refuses an imp whose move is in flight', async () => {
 test("#withImpId runs the move's own call on a moving imp", async () => {
   const ctx = await setupTest();
   const image = await ctx.createTestImage('ubuntu');
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpMove(ctx.db, imp.id, 'sending');
 
@@ -98,7 +111,12 @@ test("#withImpId runs the move's own call on a moving imp", async () => {
 test('#withImpId runs on an imp that is not moving', async () => {
   const ctx = await setupTest();
   const image = await ctx.createTestImage('ubuntu');
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const seen = await ctx.lock.withImpId(imp.id, (locked) => Promise.resolve(locked?.id));
 
   expect(seen).toBe(imp.id);
@@ -107,7 +125,11 @@ test('#withImpId runs on an imp that is not moving', async () => {
 test('#tryWithImpId refuses an imp whose move is in flight', async () => {
   const ctx = await setupTest();
   const image = await ctx.createTestImage('ubuntu');
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpMove(ctx.db, imp.id, 'receiving');
 
@@ -122,7 +144,11 @@ test('#tryWithImpId refuses an imp whose move is in flight', async () => {
 test("#tryWithImpId runs the move's own call on a moving imp", async () => {
   const ctx = await setupTest();
   const image = await ctx.createTestImage('ubuntu');
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpMove(ctx.db, imp.id, 'receiving');
 
@@ -138,7 +164,12 @@ test("#tryWithImpId runs the move's own call on a moving imp", async () => {
 test('#tryWithImpId runs on an imp that is not moving', async () => {
   const ctx = await setupTest();
   const image = await ctx.createTestImage('ubuntu');
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const result = await ctx.lock.tryWithImpId(imp.id, (locked) => Promise.resolve(locked?.id));
 
   expect(result).toStrictEqual({ ran: true, value: imp.id });

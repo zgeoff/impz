@@ -16,11 +16,11 @@ test('it holds nothing before it is armed', async () => {
     buildMockNewImage({ name: 'ubuntu', ref: 'imp/ubuntu:24.04' }),
   );
 
-  const gate = buildQueryGate('images');
+  const gate = buildQueryGate('artifact_tags');
 
   const rows = await testDatabase.db
     .withPlugin(gate.plugin)
-    .selectFrom('images')
+    .selectFrom('artifact_tags')
     .select('name')
     .where('name', '=', 'ubuntu')
     .execute();
@@ -32,13 +32,13 @@ test('it holds nothing before it is armed', async () => {
 test('it holds the first select naming it once armed', async () => {
   const testDatabase = await createTestDatabase();
 
-  const gate = buildQueryGate('images');
+  const gate = buildQueryGate('artifact_tags');
 
   gate.arm();
 
   const held = testDatabase.db
     .withPlugin(gate.plugin)
-    .selectFrom('images')
+    .selectFrom('artifact_tags')
     .select('name')
     .where('name', '=', 'ubuntu')
     .execute();
@@ -51,20 +51,20 @@ test('it holds the first select naming it once armed', async () => {
 test('it holds the first select naming the name it was armed with', async () => {
   const testDatabase = await createTestDatabase();
 
-  const gate = buildQueryGate('images');
+  const gate = buildQueryGate('artifact_tags');
 
   gate.arm('ubuntu');
 
   const passed = await testDatabase.db
     .withPlugin(gate.plugin)
-    .selectFrom('images')
+    .selectFrom('artifact_tags')
     .select('name')
     .where('name', '=', 'debian')
     .execute();
 
   const held = testDatabase.db
     .withPlugin(gate.plugin)
-    .selectFrom('images')
+    .selectFrom('artifact_tags')
     .select('name')
     .where('name', '=', 'ubuntu')
     .execute();
@@ -83,13 +83,13 @@ test('it lets the held select finish with its rows after release', async () => {
     buildMockNewImage({ name: 'ubuntu', ref: 'imp/ubuntu:24.04' }),
   );
 
-  const gate = buildQueryGate('images');
+  const gate = buildQueryGate('artifact_tags');
 
   gate.arm();
 
   const held = testDatabase.db
     .withPlugin(gate.plugin)
-    .selectFrom('images')
+    .selectFrom('artifact_tags')
     .select('name')
     .where('name', '=', 'ubuntu')
     .execute();
@@ -109,17 +109,17 @@ test('it holds only the first matching select', async () => {
     buildMockNewImage({ name: 'ubuntu', ref: 'imp/ubuntu:24.04' }),
   );
 
-  const gate = buildQueryGate('images');
+  const gate = buildQueryGate('artifact_tags');
   const gated = testDatabase.db.withPlugin(gate.plugin);
 
   gate.arm();
 
-  const held = gated.selectFrom('images').select('name').execute();
+  const held = gated.selectFrom('artifact_tags').select('name').execute();
 
   await gate.reached;
 
   const rows = await gated
-    .selectFrom('images')
+    .selectFrom('artifact_tags')
     .select('ref')
     .where('name', '=', 'ubuntu')
     .execute();
@@ -142,7 +142,7 @@ test('it ignores a select that does not name it', async () => {
 
   const rows = await testDatabase.db
     .withPlugin(gate.plugin)
-    .selectFrom('images')
+    .selectFrom('artifact_tags')
     .select('name')
     .where('name', '=', 'ubuntu')
     .execute();
@@ -154,14 +154,14 @@ test('it ignores a select that does not name it', async () => {
 test('it stays armed past a select that does not name it', async () => {
   const testDatabase = await createTestDatabase();
 
-  const gate = buildQueryGate('images');
+  const gate = buildQueryGate('artifact_tags');
   const gated = testDatabase.db.withPlugin(gate.plugin);
 
   gate.arm();
 
   await gated.selectFrom('imps').select('name').execute();
 
-  const held = gated.selectFrom('images').select('name').execute();
+  const held = gated.selectFrom('artifact_tags').select('name').execute();
 
   await gate.reached;
 
@@ -171,12 +171,12 @@ test('it stays armed past a select that does not name it', async () => {
 test('it holds a select through the database it wraps', async () => {
   const testDatabase = await createTestDatabase();
 
-  const gate = buildQueryGate('images');
+  const gate = buildQueryGate('artifact_tags');
   const gated = gate.wrap(testDatabase.db);
 
   gate.arm();
 
-  const held = gated.selectFrom('images').select('name').execute();
+  const held = gated.selectFrom('artifact_tags').select('name').execute();
 
   await gate.reached;
 
@@ -186,7 +186,7 @@ test('it holds a select through the database it wraps', async () => {
 test('it keeps the wrapped database’s event log', async () => {
   const testDatabase = await createTestDatabase();
 
-  const gate = buildQueryGate('images');
+  const gate = buildQueryGate('artifact_tags');
   const gated = gate.wrap(testDatabase.db);
 
   expect(gated.log).toBe(testDatabase.db.log);
@@ -206,10 +206,10 @@ test('it releases a held select when the test finishes', async () => {
       `import { createTestDatabase } from ${JSON.stringify(join(import.meta.dir, 'create-test-database.ts'))};`,
       'const left: { held: Promise<unknown> | null } = { held: null };',
       "test('it holds', async () => {",
-      "  const gate = buildQueryGate('images');",
+      "  const gate = buildQueryGate('artifact_tags');",
       '  const testDatabase = await createTestDatabase();',
       '  gate.arm();',
-      "  left.held = testDatabase.db.withPlugin(gate.plugin).selectFrom('images').select('name').execute();",
+      "  left.held = testDatabase.db.withPlugin(gate.plugin).selectFrom('artifact_tags').select('name').execute();",
       '  await gate.reached;',
       '});',
       "test('it finds it released', () => { expect(left.held).resolves.toStrictEqual([]); });",

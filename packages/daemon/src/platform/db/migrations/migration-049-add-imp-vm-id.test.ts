@@ -36,7 +36,11 @@ test('it stores the vmId that a state change writes', async () => {
   await runMigrations(db);
 
   const image = await createImage(db, buildMockNewImage());
-  const imp = await createImp(db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpState(db, imp.id, {
     reason: 'booted',

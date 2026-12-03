@@ -6,7 +6,8 @@ test('it builds a default imp record', () => {
   expect(buildMockImpRecord()).toStrictEqual({
     id: expect.toBeString(),
     name: expect.toSatisfy((name: string) => /^[a-z0-9]{12}$/v.test(name)),
-    imageId: expect.toBeString(),
+    imageName: expect.toBeString(),
+    imageArtifactId: null,
     imageDigest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/v),
     state: 'running',
     kind: 'user',

@@ -27,12 +27,12 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import { writeFileDurably } from '../../platform/process/write-file-durably';
 import { sendFreeze, sendThaw } from '../../vm/agent-client/send-agent-request';
+import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { BACKUP_TREE, buildBackupPaths } from '../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { BackupTree, StorageBackend } from '../../vm/storage/storage-backend';
 import type { StorageGate } from '../../vm/storage/storage-gate';
 import type { ImpGrants } from '../imp-grants';
-import type { ImageImportDeps } from '../imp-import/create-image-from-file';
 import type { BackupConfig } from './backup-config';
 import type { BackupManifest } from './backup-manifest';
 import { readDatabaseCopy } from './read-database-copy';
@@ -90,13 +90,13 @@ export interface BackupServiceDeps {
   readonly tokens: Pick<TokenStore, 'createRestored'>;
   readonly networks: Pick<NetworkService, 'writeMissingNetworks' | 'removeEmptyNetworks'>;
   readonly storage: StorageBackend;
-  readonly images: Pick<ImageService, 'withImagePublisher' | 'removeIdleRootfs' | 'resolveImage'>;
+  readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact'>;
+  readonly images: Pick<ImageService, 'resolveImage'>;
   readonly restic?: Restic;
   readonly freezer?: DiskFreezer;
   readonly now?: () => Date;
   readonly storageGate: StorageGate;
   readonly diskBudget: Pick<DiskBudget, 'requireRoom' | 'withRoom'>;
-  readonly writeImageFiles: ImageImportDeps['writeImageFiles'];
 }
 
 export function buildBackupsOffError(): ImpdError<'PRECONDITION_FAILED'> {
@@ -335,11 +335,11 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
         .filter((imp) => copies.has(imp.id))
         .map((imp) => ({
           impId: imp.id,
-          checkpointIds: copy.checkpoints
+          checkpoints: copy.checkpoints
             .filter((checkpoint) => checkpoint.impId === imp.id)
-            .map((checkpoint) => checkpoint.id),
+            .map((checkpoint) => ({ id: checkpoint.id, key: checkpoint.key })),
         })),
-      imageDigests: copy.images.map((image) => image.digest),
+      images: copy.images.map((image) => ({ digest: image.digest, key: image.key })),
     });
 
     const database = deps.backup.database

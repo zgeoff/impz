@@ -2,13 +2,16 @@ import { runInContainer } from './instance';
 import { readInfo } from './run-imp';
 import { readGuestFile, writeGuestFile } from './wait-for-exec';
 
-// ZFS keeps a snapshot that a fork still needs, marked for deferred destroy,
-// until the fork goes.
-export function hasLiveSnapshot(listing: string, checkpointId: string): boolean {
+// A checkpoint is the dataset `<root>/artifacts/<checkpoint id>`, or on a host that made it before
+// the artifact tables, a snapshot of the imp's disk that carries the checkpoint's id.
+export function hasCheckpointDataset(listing: string, checkpointId: string): boolean {
   return listing.split('\n').some((line) => {
     const [name = '', deferDestroy = ''] = line.split('\t');
 
-    return name.endsWith(`@${checkpointId}`) && deferDestroy === 'off';
+    return (
+      name.endsWith(`/artifacts/${checkpointId}`) ||
+      (name.endsWith(`@${checkpointId}`) && deferDestroy === 'off')
+    );
   });
 }
 
@@ -23,6 +26,16 @@ export async function probeCheckpointStorage(
   const info = await readInfo();
 
   if (info.storage.backend === 'xfs') {
+    const inArtifacts = await checkInContainer(
+      'test',
+      '-e',
+      `/var/lib/imp/artifacts/${checkpointId}`,
+    );
+
+    if (inArtifacts) {
+      return true;
+    }
+
     return checkInContainer('test', '-e', `/var/lib/imp/imps/${impId}/checkpoints/${checkpointId}`);
   }
 
@@ -31,7 +44,7 @@ export async function probeCheckpointStorage(
     'list',
     '-H',
     '-t',
-    'snapshot',
+    'all',
     '-o',
     'name,defer_destroy',
   ]);
@@ -40,7 +53,7 @@ export async function probeCheckpointStorage(
     throw new Error(`zfs list exited ${String(listed.exitCode)}: ${listed.stderr.trim()}`);
   }
 
-  return hasLiveSnapshot(listed.stdout, checkpointId);
+  return hasCheckpointDataset(listed.stdout, checkpointId);
 }
 
 async function checkInContainer(...argv: readonly string[]): Promise<boolean> {

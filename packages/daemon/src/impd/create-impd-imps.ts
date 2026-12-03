@@ -49,6 +49,7 @@ import type { ArtifactSealer } from '../vm/storage/artifacts/create-artifact-sea
 import { createArtifactService } from '../vm/storage/artifacts/create-artifact-service';
 import type { ArtifactService } from '../vm/storage/artifacts/types';
 import { buildImpPaths } from '../vm/storage/build-imp-paths';
+import { writeDiskPart } from '../vm/storage/write-disk-part';
 import type { ImpdHost } from './create-impd-host';
 import type { ImpdStorage } from './create-impd-storage';
 import type { ImpBoundaries, ImpdDeps } from './impd-deps';
@@ -140,11 +141,14 @@ export function createImpdImps(
   const artifactCreate = createArtifactOperation({
     db: deps.db,
     storage: deps.storage,
-    writeTree: (tarPath, directory) =>
-      writeTarRootfs(tarPath, directory, {
-        maxBytes: config.build.imageMaxBytes,
-        maxFiles: config.build.imageMaxFiles,
-      }),
+    writeTree: (tarPath, directory, ociConfig) =>
+      writeTarRootfs(
+        tarPath,
+        directory,
+        { maxBytes: config.build.imageMaxBytes, maxFiles: config.build.imageMaxFiles },
+        ociConfig,
+      ),
+    writeFiles: writeDiskPart,
     now,
   });
 
@@ -162,6 +166,7 @@ export function createImpdImps(
     markLive: artifactCreate.markLive,
     forgetLive: artifactCreate.forgetLive,
     takeRefusal: artifactCreate.takeRefusal,
+    takeFailure: artifactCreate.takeFailure,
     sealer: artifactSealer,
     triggerSeal: parts.triggerSeal,
   });
@@ -238,6 +243,7 @@ export function createImpdImps(
     },
     vms,
     storage: deps.storage,
+    artifacts,
     identity,
     ipv6: parts.ipv6,
     cgroups,

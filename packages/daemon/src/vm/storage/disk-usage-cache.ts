@@ -1,5 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
-import { listCheckpoints } from '../../platform/db/create-checkpoint';
+import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';

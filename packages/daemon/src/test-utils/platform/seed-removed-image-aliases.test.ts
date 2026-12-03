@@ -5,14 +5,14 @@ import { createTestDatabase } from './create-test-database';
 import { seedImageAlias } from './seed-image-alias';
 import { seedRemovedImageAliases } from './seed-removed-image-aliases';
 
-test('it removes every alias', async () => {
+test('it removes every alias and keeps the name', async () => {
   const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
 
-  seedImageAlias(ctx, 'agent', image.id);
+  seedImageAlias(ctx, 'agent', image);
   seedRemovedImageAliases(ctx);
 
-  const rows = await ctx.db.selectFrom('image_aliases').selectAll().execute();
+  const rows = await ctx.db.selectFrom('artifact_tags').select('name').execute();
 
-  expect(rows).toStrictEqual([]);
+  expect(rows).toStrictEqual([{ name: 'base' }]);
 });

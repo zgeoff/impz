@@ -1,11 +1,12 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import invariant from 'tiny-invariant';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
-import { readImageByName } from '../../platform/db/create-image';
-import { buildImagePaths } from '../../vm/storage/build-imp-paths';
+import { listImages, readImageByName } from '../../platform/db/create-image';
 import { createImageFromFile } from './create-image-from-file';
+import type { ImportedImage } from './create-image-from-file';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -14,47 +15,83 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack);
 
-  const imported = {
+  const rootfsPath = join(harness.dataDir, 'received', 'rootfs.ext4');
+  const configPath = join(harness.dataDir, 'received', 'config.json');
+
+  await Bun.write(rootfsPath, 'rootfs');
+  await Bun.write(configPath, '{"Env":["A=1"]}');
+
+  const imported: ImportedImage = {
     name: 'web',
     ref: 'imp/web:latest',
     digest: `sha256:${'a'.repeat(64)}`,
-    sizeBytes: 6,
+    receivedDigest: null,
     source: 'oci',
     sourceImp: null,
     arch: readHostGuestArch(),
-    rootfsPath: '/unused/rootfs.ext4',
-    configPath: '/unused/config.json',
-  } as const;
+    rootfsPath,
+    configPath,
+  };
 
   return {
     harness,
     imported,
-    importImage: (onWrite: () => Promise<void> = () => Promise.resolve()) =>
+    importImage: (overrides: Partial<ImportedImage> = {}) =>
       createImageFromFile(
-        {
-          db: harness.db,
-          storage: harness.storage,
-          images: harness.images,
-          now: () => 1000,
-          writeImageFiles: async (_files, directory) => {
-            await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-
-            await onWrite();
-          },
-        },
-        imported,
+        { db: harness.db, artifacts: harness.artifacts, now: () => 1000 },
+        { ...imported, ...overrides },
       ),
   };
 }
 
-test('it writes the image row and keeps the rootfs of an import', async () => {
+test('it makes an artifact of the image files, under the digest the sender knew', async () => {
   const ctx = await setupTest();
   const name = await ctx.importImage();
   const row = await readImageByName(ctx.harness.db, 'web');
 
+  invariant(row);
+
+  const rootfs = await ctx.harness.storage.openPart(row.storageKey, 'disk');
+
   expect(name).toBe('web');
-  expect(row?.digest).toBe(ctx.imported.digest);
-  expect(existsSync(buildImagePaths(ctx.harness.dataDir, ctx.imported.digest).rootfs)).toBeTrue();
+  expect(row.digest).toBe(ctx.imported.digest);
+  expect(readFileSync(rootfs, 'utf8')).toBe('rootfs');
+});
+
+test('it keeps the config beside the disk of the artifact', async () => {
+  const ctx = await setupTest();
+
+  await ctx.importImage();
+
+  const row = await readImageByName(ctx.harness.db, 'web');
+
+  invariant(row);
+
+  const rootfs = await ctx.harness.storage.openPart(row.storageKey, 'disk');
+
+  expect(readFileSync(join(rootfs, '..', 'config.json'), 'utf8')).toBe('{"Env":["A=1"]}');
+});
+
+test('it records the digest the sender knew when it differs from the digest the artifact keeps', async () => {
+  const ctx = await setupTest();
+
+  await ctx.importImage({ receivedDigest: 'sha256:sender' });
+
+  const row = await readImageByName(ctx.harness.db, 'web');
+
+  expect(row?.receivedDigest).toBe('sha256:sender');
+});
+
+test('it adds the name to the artifact the host has under the digest', async () => {
+  const ctx = await setupTest();
+
+  await ctx.importImage();
+  await ctx.importImage({ name: 'web-copy' });
+
+  const images = await listImages(ctx.harness.db);
+
+  expect(new Set(images.map((image) => image.id)).size).toBe(1);
+  expect(images.map((image) => image.name).toSorted()).toStrictEqual(['web', 'web-copy']);
 });
 
 test('it imports under the digest-suffixed name when an alias holds the name', async () => {
@@ -68,41 +105,12 @@ test('it imports under the digest-suffixed name when an alias holds the name', a
   expect(name).toBe('web-aaaaaaaa');
 });
 
-test('it removes the published rootfs and writes no row when an alias takes the name after the name check', async () => {
-  const ctx = await setupTest();
-
-  await ctx.harness.createTestImage('base-1');
-
-  const importing = ctx.importImage(async () => {
-    await ctx.harness.images.updateImageAlias('web', 'base-1');
-  });
-
-  await Promise.allSettled([importing]);
-
-  expect(importing).rejects.toMatchObject({ code: 'CONFLICT' });
-
-  const row = await readImageByName(ctx.harness.db, 'web');
-
-  expect(row).toBeUndefined();
-  expect(existsSync(buildImagePaths(ctx.harness.dataDir, ctx.imported.digest).rootfs)).toBeFalse();
-});
-
 test('it refuses an image of another architecture than the host boots and writes no row', async () => {
   const ctx = await setupTest();
 
   const host = readHostGuestArch();
   const other = host === 'x86_64' ? 'arm64' : 'x86_64';
-
-  const importing = createImageFromFile(
-    {
-      db: ctx.harness.db,
-      storage: ctx.harness.storage,
-      images: ctx.harness.images,
-      now: () => 1000,
-      writeImageFiles: () => Promise.resolve(),
-    },
-    { ...ctx.imported, arch: other },
-  );
+  const importing = ctx.importImage({ arch: other });
 
   expect(importing).rejects.toThrowWithMessage(
     Error,

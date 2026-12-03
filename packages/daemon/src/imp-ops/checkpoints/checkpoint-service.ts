@@ -9,18 +9,18 @@ import { toLockedImp } from '../../imps/imps/imp-lock';
 import type { ImpCheckpointHooks } from '../../imps/imps/imp-service';
 import { updateLockedImpState } from '../../imps/imps/update-locked-imp-state';
 import {
-  createCheckpoint,
+  appendCheckpointEvent,
   listCheckpoints,
   readCheckpoint,
-  removeCheckpoint,
   toApiCheckpoint,
-} from '../../platform/db/create-checkpoint';
-import type { CheckpointRecord } from '../../platform/db/create-checkpoint';
+} from '../../platform/db/checkpoint-record';
+import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
 import { writeNextBootCause } from '../../platform/db/list-cold-boots';
 import { readImpByName, updateImpDisk } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readEgressPolicy } from '../../platform/db/read-egress-policy';
+import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import {
   buildConflictError,
   buildInvalidStateError,
@@ -28,14 +28,14 @@ import {
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
-import { CheckpointIdTakenError } from '../../vm/storage/storage-backend';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpOpsConfig } from '../imp-ops-config';
+import { createCheckpointArtifact } from './create-checkpoint-artifact';
 
 export const CHECKPOINT_ID_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';
 const CHECKPOINT_ID_PREFIX = 'cp-';
-const ID_ATTEMPTS = 3;
 
 interface ForkInput {
   readonly source: string;
@@ -63,10 +63,13 @@ export interface CheckpointServiceDeps {
   readonly db: ImpDatabase;
   readonly imps: ImpCheckpointHooks;
   readonly images: Pick<ImageService, 'resolveImage'>;
-  readonly storage: StorageBackend;
+  readonly storage: Pick<StorageBackend, 'resolveImpPaths' | 'restoreImpDisk' | 'createImpDisk'>;
+  readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'releaseArtifact'>;
+
+  // runs the retention reconciler and waits for its pass to end
+  readonly readRetention: () => () => Promise<void>;
   readonly freezer?: DiskFreezer;
   readonly diskBudget: Pick<DiskBudget, 'requireRoom'>;
-  readonly random?: RandomBytes;
 }
 
 export type RandomBytes = (size: number) => Uint8Array;
@@ -108,6 +111,18 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
     freezer: deps.freezer,
   });
 
+  const runRetention = async (impName: string): Promise<void> => {
+    try {
+      await deps.readRetention()();
+    } catch (error) {
+      getImpdLogger('imps')
+        .with({ imp: impName })
+        .warning('retention could not remove the files of a checkpoint: {error}', {
+          error: getErrorMessage(error),
+        });
+    }
+  };
+
   const readCheckpointOrThrow = async (imp: ImpRecord, ref: string): Promise<CheckpointRecord> => {
     const checkpoint = await readCheckpoint(deps.db, imp.id, ref);
 
@@ -116,24 +131,6 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
     }
 
     return checkpoint;
-  };
-
-  // On ZFS an id can still be taken by the snapshot of a deleted checkpoint
-  // that a fork needs; the database alone cannot tell.
-  const createWithFreshId = async (impId: string) => {
-    for (let attempt = 1; ; attempt += 1) {
-      const id = buildCheckpointId(deps.random);
-
-      try {
-        const sizeBytes = await storage.createCheckpoint(impId, id);
-
-        return { id, sizeBytes };
-      } catch (error) {
-        if (!(error instanceof CheckpointIdTakenError) || attempt >= ID_ATTEMPTS) {
-          throw error;
-        }
-      }
-    }
   };
 
   return {
@@ -157,33 +154,24 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
 
         await deps.diskBudget.requireRoom(0);
 
-        const created = await withConsistentDisk(imp, 'checkpoint', () =>
-          createWithFreshId(imp.id),
-        );
-
-        const id = created.id;
-
-        try {
-          const checkpoint = await createCheckpoint(deps.db, {
-            id,
+        const checkpoint = await withConsistentDisk(imp, 'checkpoint', () =>
+          createCheckpointArtifact(deps, {
             impId: imp.id,
             label: label ?? null,
-            sizeBytes: created.sizeBytes,
             diskBytes: imp.diskBytes,
+          }),
+        );
+
+        const durationMs = Math.round(performance.now() - started);
+
+        getImpdLogger('imps')
+          .with({ imp: imp.name })
+          .info('checkpoint {id} in {durationMs}ms', {
+            id: checkpoint.id,
+            durationMs: String(durationMs),
           });
 
-          const durationMs = Math.round(performance.now() - started);
-
-          getImpdLogger('imps')
-            .with({ imp: imp.name })
-            .info('checkpoint {id} in {durationMs}ms', { id, durationMs: String(durationMs) });
-
-          return toApiCheckpoint(checkpoint);
-        } catch (error) {
-          await storage.removeCheckpoint(imp.id, id);
-
-          throw error;
-        }
+        return toApiCheckpoint(checkpoint);
       }),
 
     listCheckpoints: async (name) => {
@@ -202,9 +190,23 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       deps.imps.lockImp(name, async (imp) => {
         const checkpoint = await readCheckpointOrThrow(imp, ref);
 
-        await removeCheckpoint(deps.db, checkpoint.id);
+        // the label and the imp's hold go together, and retention removes the files once no other
+        // imp holds the checkpoint
+        await withImpTransaction(deps.db, async (trx, at) => {
+          if (checkpoint.label !== null) {
+            await deps.artifacts.releaseArtifact(
+              checkpoint.id,
+              { tag: { scope: { imp: imp.id }, name: checkpoint.label } },
+              trx,
+            );
+          }
 
-        await storage.removeCheckpoint(imp.id, checkpoint.id);
+          await deps.artifacts.releaseArtifact(checkpoint.id, { holder: `imp:${imp.id}` }, trx);
+
+          await appendCheckpointEvent(trx, at, 'CheckpointRemoved', checkpoint);
+        });
+
+        await runRetention(imp.name);
       }),
 
     restoreCheckpoint: (name, ref) =>
@@ -223,7 +225,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         const wasAwake = imp.state === 'running' || imp.state === 'sleeping';
         const started = performance.now();
 
-        const halted = await storage.restoreCheckpoint(imp.id, checkpoint.id, async () => {
+        const halted = await storage.restoreImpDisk(imp.id, checkpoint.storageKey, async () => {
           const stopped = await deps.imps.haltImp(imp, false);
 
           // The memory holds the old disk's page cache, so it must never pair
@@ -267,9 +269,12 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       const source = await deps.imps.lockImp(input.source, async (imp) => {
         const policy = await readEgressPolicy(deps.db, imp.id);
 
-        if (input.checkpoint !== undefined) {
-          await readCheckpointOrThrow(imp, input.checkpoint);
-        } else if (imp.state === 'creating') {
+        const checkpoint =
+          input.checkpoint === undefined
+            ? null
+            : await readCheckpointOrThrow(imp, input.checkpoint);
+
+        if (checkpoint === null && imp.state === 'creating') {
           throw buildInvalidStateError(
             imp.state,
             ['running', 'sleeping', 'stopped', 'error'],
@@ -279,7 +284,14 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
 
         const api = await deps.imps.toApi(imp);
 
-        return { imp: api, policy, isBackedUp: imp.isBackedUp, imageDigest: imp.imageDigest };
+        return {
+          imp: api,
+          policy,
+          isBackedUp: imp.isBackedUp,
+          imageDigest: imp.imageDigest,
+          imageArtifactId: imp.imageArtifactId,
+          checkpointArtifactId: checkpoint?.id ?? null,
+        };
       });
 
       const made: { forkId: string | null; isSourceChanged: boolean } = {
@@ -311,11 +323,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
 
             const checkpoint = await readCheckpointOrThrow(imp, input.checkpoint);
 
-            await storage.createImpDisk(impId, {
-              kind: 'checkpoint',
-              impId: imp.id,
-              checkpointId: checkpoint.id,
-            });
+            await storage.createImpDisk(impId, { kind: 'artifact', key: checkpoint.storageKey });
           });
         } catch (error) {
           if (isImpNotFound(error)) {
@@ -331,6 +339,11 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           name: input.name,
           image: await deps.images.resolveImage(source.imp.image),
           imageDigest: source.imageDigest,
+          imageArtifactId: source.imageArtifactId,
+
+          // a fork of a checkpoint holds it, so its files stay while the fork's disk needs them
+          holdArtifactIds:
+            source.checkpointArtifactId === null ? [] : [source.checkpointArtifactId],
           vcpus: source.imp.vcpus,
           memoryMib: source.imp.memoryMib,
           maxMemoryMib: source.imp.maxMemoryMib,

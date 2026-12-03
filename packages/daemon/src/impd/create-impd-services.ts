@@ -7,6 +7,7 @@ import type { EgressService } from '../network/egress/egress-service';
 import { createNetworkService } from '../network/networks/network-service';
 import { createApiAudit } from '../platform/audit/api-audit';
 import { readErrorCode } from '../surface/read-error-code';
+import type { ArtifactService } from '../vm/storage/artifacts/types';
 import { createStorageGc } from '../vm/storage/create-storage-gc';
 import type { ImpdStorage } from './create-impd-storage';
 import type { ImpdDeps } from './impd-deps';
@@ -15,8 +16,9 @@ export function createImpdServices(
   config: Config,
   deps: Readonly<ImpdDeps>,
   parts: Readonly<{
-    storage: Pick<ImpdStorage, 'storageGate' | 'diskBudget' | 'images'>;
+    storage: Pick<ImpdStorage, 'storageGate' | 'diskBudget' | 'images' | 'readRetention'>;
     imps: Imps;
+    artifacts: ArtifactService;
     egress: EgressService;
     secretFiles: SecretFiles;
   }>,
@@ -30,6 +32,8 @@ export function createImpdServices(
     db,
     imps: parts.imps,
     images: parts.storage.images,
+    artifacts: parts.artifacts,
+    readRetention: parts.storage.readRetention,
     storage,
     diskBudget: parts.storage.diskBudget,
     ...freezer,
@@ -40,6 +44,7 @@ export function createImpdServices(
     db,
     imps: parts.imps,
     storage,
+    findArtifacts: () => parts.artifacts,
     storageGate: parts.storage.storageGate,
     diskBudget: parts.storage.diskBudget,
     runImageEviction: parts.storage.images.runImageEviction,

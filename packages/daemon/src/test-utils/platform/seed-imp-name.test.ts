@@ -9,7 +9,11 @@ import { seedImpName } from './seed-imp-name';
 test('it gives the named imp the new name', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id, name: 'bad' }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, name: 'bad' }),
+  );
 
   await seedImpName(ctx, { from: 'bad', to: 'Bad Name' });
 

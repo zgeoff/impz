@@ -48,7 +48,7 @@ test('it removes the events older than 7 days', async () => {
   const ctx = await setupTest();
   const image = await createImage(ctx.db, buildMockNewImage());
 
-  await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+  await createImp(ctx.db, buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }));
 
   ctx.clock.nowMs += 8 * 86_400_000;
 
@@ -68,7 +68,7 @@ test('it keeps the events of the last 7 days', async () => {
   const ctx = await setupTest();
   const image = await createImage(ctx.db, buildMockNewImage());
 
-  await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+  await createImp(ctx.db, buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }));
 
   ctx.clock.nowMs += 86_400_000;
 

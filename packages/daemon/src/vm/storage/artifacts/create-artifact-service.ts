@@ -40,6 +40,9 @@ export interface ArtifactServiceDeps {
 
   // the refusal that the operation's failed write hit, if any
   readonly takeRefusal: (artifactId: string) => ArtifactRefusal | null;
+
+  // the error that the operation's capture threw, if any
+  readonly takeFailure: (artifactId: string) => unknown;
 }
 
 export function createArtifactService(deps: Readonly<ArtifactServiceDeps>): ArtifactService {
@@ -58,13 +61,23 @@ export function createArtifactService(deps: Readonly<ArtifactServiceDeps>): Arti
       return null;
     }
 
-    const named = await readTaggedArtifact(deps.db, request.tag);
+    const stored = toStoredTag(request.tag);
+
+    const named = await deps.db
+      .selectFrom('artifact_tags')
+      .leftJoin('artifacts', 'artifacts.id', 'artifact_tags.artifact_id')
+      .select(['artifact_tags.artifact_id', 'artifact_tags.alias_of', 'artifacts.kind'])
+      .where('artifact_tags.scope', '=', stored.scope)
+      .where('artifact_tags.name', '=', stored.name)
+      .executeTakeFirst();
 
     const write = pickTagWrite({
       tag: request.tag,
       kind: request.kind,
       artifactId: null,
-      namedId: named?.id ?? null,
+      namedId: named?.artifact_id ?? null,
+      namedKind: named?.kind ?? null,
+      isAlias: named !== undefined && named.alias_of !== null,
     });
 
     return write.kind === 'refuse' ? write.refusal : null;
@@ -91,9 +104,18 @@ export function createArtifactService(deps: Readonly<ArtifactServiceDeps>): Arti
       kind: request.kind,
       origin: request.origin,
       parentId: request.parentId ?? null,
-      source: request.source,
+      source: {
+        ...request.source,
+        ...(request.source.kind === 'tar' && { config: request.source.config ?? null }),
+      },
       meta: request.meta ?? null,
-      tag: request.tag === undefined ? null : toStoredTag(request.tag),
+      configPath: request.configPath ?? null,
+      sourceDigest: request.sourceDigest ?? null,
+      createdAtMs: request.createdAtMs ?? null,
+      tag:
+        request.tag === undefined
+          ? null
+          : { ...toStoredTag(request.tag), ref: request.tagRef ?? null },
       holder: request.holder ?? null,
     });
 
@@ -136,6 +158,12 @@ export function createArtifactService(deps: Readonly<ArtifactServiceDeps>): Arti
         artifactId,
         message: operation?.error?.message ?? 'the operation did not end',
       });
+
+      const failure = deps.takeFailure(artifactId);
+
+      if (failure instanceof Error) {
+        throw failure;
+      }
 
       throw new Error(
         `artifact ${artifactId} was not created: ${operation?.error?.message ?? 'the operation did not end'}`,

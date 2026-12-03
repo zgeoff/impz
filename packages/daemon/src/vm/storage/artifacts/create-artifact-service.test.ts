@@ -121,6 +121,42 @@ test('#createArtifact writes a tar source as an ext4 image that holds its files'
   expect(content).toBe('imp-a\n');
 });
 
+test('#createArtifact keeps the config of a tar source as the file the image reads', async () => {
+  const ctx = await setupTest();
+  const path = await ctx.seed.tarArchive('root.tar', { hello: 'hi' });
+
+  const createdResult = await ctx.artifacts.createArtifact({
+    kind: 'image',
+    origin: null,
+    source: { kind: 'tar', path, config: { Env: ['A=1'] } },
+    tag: { scope: 'images', name: 'ubuntu' },
+  });
+
+  const created = ctx.requireCreated(createdResult);
+  const image = join(buildArtifactsDir(ctx.dataDir), created.storageKey, 'rootfs.ext4');
+
+  const content = await ctx.readExt4File(image, '/etc/imp/image.json');
+
+  expect(JSON.parse(content)).toStrictEqual({ env: ['A=1'], user: '', workdir: '' });
+});
+
+test('#createArtifact records the digest of the source it was told', async () => {
+  const ctx = await setupTest();
+  const path = await ctx.seed.tarArchive('root.tar', { hello: 'hi' });
+
+  const createdResult = await ctx.artifacts.createArtifact({
+    kind: 'image',
+    origin: null,
+    source: { kind: 'tar', path },
+    sourceDigest: 'sha256:aaaa',
+    tag: { scope: 'images', name: 'ubuntu' },
+  });
+
+  const created = ctx.requireCreated(createdResult);
+
+  expect(created.sourceDigest).toBe('sha256:aaaa');
+});
+
 test('#createArtifact holds its parent for the child', async () => {
   const ctx = await setupTest();
 
@@ -422,7 +458,7 @@ test('#createArtifact throws when its capture fails, and keeps no file', async (
     source: { kind: 'imp-disk', impId: 'imp-none' },
   });
 
-  expect(created).rejects.toThrow(/was not created/u);
+  expect(created).rejects.toThrow(/ENOENT/u);
   expect(ctx.readStoredKeys()).toStrictEqual([]);
 });
 
@@ -459,7 +495,7 @@ test.skipIf(IS_ROOT)(
       source: { kind: 'tar', path },
     });
 
-    expect(created).rejects.toThrow(/was not created/u);
+    expect(created).rejects.toThrow('disk full');
 
     const [, operation] = await readOperationsOfKind(ctx.db, ARTIFACT_CREATE_KIND);
     const holders = await readArtifactHolders(ctx.db, parent.id);

@@ -27,7 +27,7 @@ test('it adds the artifact tables to a database that has the older ones, and mov
     VALUES ('img-old', 'old', 'ubuntu:24.04', 'sha256:aaaa', 1024, 1)
   `.execute(old);
 
-  await runMigrations(old);
+  await runMigrationsTo(old, '053_add_artifacts');
 
   const artifacts = await sql`SELECT count(*) AS total FROM artifacts`.execute(old);
   const images = await sql`SELECT count(*) AS total FROM images`.execute(old);

@@ -57,7 +57,13 @@ test('it keeps every imp through an agent upgrade, and asleep on the kept drive'
 
   const creating = await createImp(
     ctx.db,
-    buildMockNewImp({ name: 'creating', imageId: image.id, slot: 9, ip: '10.66.0.38' }),
+    buildMockNewImp({
+      name: 'creating',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      slot: 9,
+      ip: '10.66.0.38',
+    }),
   );
 
   await updateImpState(ctx.db, creating.id, { reason: 'failed', state: 'creating' });

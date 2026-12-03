@@ -14,17 +14,17 @@ import { toApiImage } from './to-api-image';
 
 export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
   const readApiImage = async (image: ImageRecord): Promise<Image> => {
-    const aliases = await deps.images.listImageAliases([image.id]);
+    const aliases = await deps.images.listImageAliases([image.name]);
 
-    return toApiImage(image, aliases.get(image.id) ?? []);
+    return toApiImage(image, aliases.get(image.name) ?? []);
   };
 
   return {
     list: os.images.list.handler(async () => {
       const images = await deps.images.listImages();
-      const aliases = await deps.images.listImageAliases(images.map((image) => image.id));
+      const aliases = await deps.images.listImageAliases(images.map((image) => image.name));
 
-      return images.map((image) => toApiImage(image, aliases.get(image.id) ?? []));
+      return images.map((image) => toApiImage(image, aliases.get(image.name) ?? []));
     }),
     add: os.images.add.handler(async (context) => {
       const input = context.input;
@@ -147,7 +147,10 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
     pin: os.images.pin.handler(async (context) => {
       const image = await deps.images.updateImagePin(
         context.input.name,
-        true,
+        {
+          isPinned: true,
+          subject: `${context.context.caller.kind}:${context.context.caller.name}`,
+        },
         findPinRefPrefix(context.context.caller),
       );
 
@@ -156,7 +159,10 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
     unpin: os.images.unpin.handler(async (context) => {
       const image = await deps.images.updateImagePin(
         context.input.name,
-        false,
+        {
+          isPinned: false,
+          subject: `${context.context.caller.kind}:${context.context.caller.name}`,
+        },
         findPinRefPrefix(context.context.caller),
       );
 

@@ -1,9 +1,9 @@
-import { listCheckpoints } from '../../platform/db/create-checkpoint';
-import { readImageById } from '../../platform/db/create-image';
+import { dirname, join } from 'node:path';
+import { listCheckpoints } from '../../platform/db/checkpoint-record';
+import { readImageArtifact } from '../../platform/db/create-image';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { StreamedCommand } from '../../platform/process/create-stream-runner';
-import { buildImagePaths } from '../../vm/storage/build-imp-paths';
 import type { MoveMode, StorageBackend } from '../../vm/storage/storage-backend';
 import type { WarmParts } from './check-warm-move';
 import type { MoveFile } from './move-frames';
@@ -12,7 +12,7 @@ import type { MoveHeader } from './move-header';
 interface MovePartsDeps {
   readonly db: ImpDatabase;
   readonly dataDir: string;
-  readonly storage: Pick<StorageBackend, 'openMoveSource' | 'resolveImpPaths'>;
+  readonly storage: Pick<StorageBackend, 'openMoveSource' | 'resolveImpPaths' | 'openPart'>;
 }
 
 export type StreamPart =
@@ -70,7 +70,10 @@ async function openDiskParts(
   mode: MoveMode,
   isImageIncluded: boolean,
 ): Promise<OpenedParts> {
-  const image = await readImageById(deps.db, imp.imageId);
+  const image =
+    imp.imageArtifactId === null
+      ? undefined
+      : await readImageArtifact(deps.db, imp.imageArtifactId);
 
   if (image === undefined) {
     throw new Error(`${imp.name} has no image row`);
@@ -79,18 +82,27 @@ async function openDiskParts(
   const listed = await listCheckpoints(deps.db, imp.id);
 
   const checkpoints = listed.toReversed();
-  const imagePaths = buildImagePaths(deps.dataDir, image.digest);
+
+  const rootfs = await deps.storage.openPart(image.storageKey, 'disk');
 
   const parts: StreamPart[] = isImageIncluded
     ? [
-        { kind: 'file', path: imagePaths.rootfs, file: { kind: 'image-rootfs', sizeBytes: 0 } },
-        { kind: 'file', path: imagePaths.config, file: { kind: 'image-config', sizeBytes: 0 } },
+        { kind: 'file', path: rootfs, file: { kind: 'image-rootfs', sizeBytes: 0 } },
+        {
+          kind: 'file',
+          path: join(dirname(rootfs), 'config.json'),
+          file: { kind: 'image-config', sizeBytes: 0 },
+        },
       ]
     : [];
 
   const ids = checkpoints.map((checkpoint) => checkpoint.id);
 
-  const source = await deps.storage.openMoveSource(imp.id, ids, mode);
+  const source = await deps.storage.openMoveSource(
+    imp.id,
+    checkpoints.map((checkpoint) => ({ id: checkpoint.id, key: checkpoint.storageKey })),
+    mode,
+  );
 
   if (source.kind === 'files') {
     for (const [index, path] of source.checkpointPaths.entries()) {

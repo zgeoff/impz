@@ -3,6 +3,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { GrantFilterSchema, GuestArchSchema, ImageSourceSchema } from '@impz/api';
 import * as z from 'zod';
+import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { writeConsistentCopy } from '../../platform/db/write-database-copy';
 
@@ -40,6 +41,7 @@ const CopyCheckpointSchema = z.object({
   label: z.string().nullable(),
   createdAt: z.int(),
   diskBytes: z.int(),
+  key: z.string(),
 });
 
 const CopyImageSchema = z.object({
@@ -51,6 +53,7 @@ const CopyImageSchema = z.object({
   sourceImp: z.string().nullable(),
   arch: GuestArchSchema,
   sizeBytes: z.int(),
+  key: z.string(),
 });
 
 type CopyImp = z.infer<typeof CopyImpSchema>;
@@ -85,7 +88,7 @@ export async function readDatabaseCopy(db: ImpDatabase, path: string): Promise<D
   try {
     const imps = copy
       .query(
-        `SELECT id, name, image_id AS imageId, image_digest AS imageDigest, state, vcpus,
+        `SELECT id, name, COALESCE(image_artifact_id, image_id) AS imageId, image_digest AS imageDigest, state, vcpus,
            memory_mib AS memoryMib,
            max_memory_mib AS maxMemoryMib, http_port AS httpPort, egress_policy AS egressPolicy,
            egress_allow AS egressAllow, disk_bytes AS diskBytes,
@@ -96,17 +99,35 @@ export async function readDatabaseCopy(db: ImpDatabase, path: string): Promise<D
 
     const checkpoints = copy
       .query(
-        `SELECT id, imp_id AS impId, label, created_at AS createdAt, disk_bytes AS diskBytes
-           FROM checkpoints ORDER BY created_at, id`,
+        `SELECT artifacts.id AS id, artifacts.origin_imp_id AS impId, artifact_tags.name AS label,
+           artifacts.created_at AS createdAt, artifacts.storage_key AS key,
+           COALESCE(json_extract(artifacts.meta, '$.diskBytes'), 34359738368) AS diskBytes
+           FROM artifacts
+           LEFT JOIN artifact_tags ON artifact_tags.artifact_id = artifacts.id
+             AND artifact_tags.scope LIKE 'imp:%'
+           WHERE artifacts.kind = 'checkpoint' AND artifacts.state = 'ready'
+             AND artifacts.origin_imp_id IS NOT NULL
+           ORDER BY artifacts.created_at, artifacts.id`,
       )
       .all();
 
     const images = copy
       .query(
-        `SELECT id, name, ref, digest, source, source_imp AS sourceImp, arch, size_bytes AS sizeBytes
-           FROM images ORDER BY name`,
+        `SELECT artifacts.id AS id, artifact_tags.name AS name,
+           COALESCE(artifact_tags.ref, json_extract(artifacts.meta, '$.ref'), '') AS ref,
+           COALESCE(artifacts.source_digest, artifacts.storage_key) AS digest,
+           COALESCE(json_extract(artifacts.meta, '$.source'),
+             CASE artifacts.kind WHEN 'template' THEN 'imp' ELSE 'oci' END) AS source,
+           artifacts.origin_imp_id AS sourceImp,
+           COALESCE(json_extract(artifacts.meta, '$.arch'), ?) AS arch,
+           artifacts.size_bytes AS sizeBytes, artifacts.storage_key AS key
+           FROM artifacts
+           JOIN artifact_tags ON artifact_tags.artifact_id = artifacts.id
+             AND artifact_tags.scope = 'images' AND artifact_tags.alias_of IS NULL
+           WHERE artifacts.kind IN ('image', 'template') AND artifacts.state = 'ready'
+           ORDER BY artifact_tags.name`,
       )
-      .all();
+      .all(readHostGuestArch());
 
     const grants = copy
       .query(

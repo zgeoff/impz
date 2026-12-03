@@ -394,7 +394,10 @@ test('it opens no proxy port for an imp written to its database after it stops',
 
   await ctx.restartImpd();
 
-  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'late', imageId: image.id }));
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'late', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await waitFor(() => {
     expect(ctx.impd.proxy.readImpPort(imp.id)).not.toBeNull();
@@ -415,7 +418,11 @@ test('it waits for the grant sync an imp write started before it stops', async (
 
   grantReads.arm();
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'late', imageId: image.id }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'late', imageName: image.name, imageArtifactId: image.id }),
+  );
+
   await grantReads.reached;
 
   const steps = await ctx.impd.stop({ sleepImps: false, stepMaxMs: 50 });
@@ -447,7 +454,12 @@ test('it removes a builder that a stopped impd left when it boots', async () => 
 
   await createImp(
     ctx.db,
-    buildMockNewImp({ name: 'imp-build-left', imageId: image.id, kind: 'builder' }),
+    buildMockNewImp({
+      name: 'imp-build-left',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      kind: 'builder',
+    }),
   );
 
   await ctx.restartImpd();

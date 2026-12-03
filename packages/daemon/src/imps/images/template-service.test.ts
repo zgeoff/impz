@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync, readdirSync } from 'node:fs';
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv } from '@zgeoff/testing';
@@ -15,6 +15,7 @@ import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
 import { buildStubPressureSwitch } from '../../test-utils/vm/build-stub-pressure-switch';
+import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { buildImagePaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import { BUILDER_IMAGE } from './builders/create-builders';
@@ -150,10 +151,9 @@ test('it writes the imp disk as the template rootfs', async () => {
   await writeFile(buildImpPaths(ctx.dataDir, dev.id).disk, 'tools installed');
 
   const image = await ctx.impd.templates.createTemplate('dev', 'tools');
+  const rootfs = await ctx.storage.openPart(image.storageKey, 'disk');
 
-  expect(readFile(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'utf8')).resolves.toBe(
-    'tools installed',
-  );
+  expect(readFile(rootfs, 'utf8')).resolves.toBe('tools installed');
 });
 
 test('it copies the source image config into the template', async () => {
@@ -169,10 +169,11 @@ test('it copies the source image config into the template', async () => {
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
   const image = await ctx.impd.templates.createTemplate('dev', 'tools');
+  const rootfs = await ctx.storage.openPart(image.storageKey, 'disk');
 
-  expect(readFile(buildImagePaths(ctx.dataDir, image.digest).config, 'utf8')).resolves.toBe(
-    '{"User":"dev"}',
-  );
+  const configPath = join(dirname(rootfs), 'config.json');
+
+  expect(readFile(configPath, 'utf8')).resolves.toBe('{"User":"dev"}');
 });
 
 test('it wakes a sleeping imp and freezes it before the clone', async () => {
@@ -219,7 +220,10 @@ test('it refuses a template of an imp that is still being created', async () => 
   const ctx = await setupTest();
   const base = await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'dev', imageId: base.id }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: base.name, imageArtifactId: base.id }),
+  );
 
   const creating = ctx.impd.templates.createTemplate('dev', 'tools');
 
@@ -392,7 +396,7 @@ test('it resets a template copy made stopped on its first boot', async () => {
   expect(ctx.fake.boots.slice(before)).toStrictEqual([{ hostname: 'copy', isIdentityReset: true }]);
 });
 
-test('it moves a template made again to a new disk under the same image and drops the old disk', async () => {
+test('it moves the name of a template made again to a new artifact and removes the old one once nothing holds it', async () => {
   const ctx = await setupTest();
 
   const baseImage = buildMockNewImage({ name: 'base', sizeBytes: 6 });
@@ -406,9 +410,12 @@ test('it moves a template made again to a new disk under the same image and drop
   const first = await ctx.impd.templates.createTemplate('dev', 'tools');
   const second = await ctx.impd.templates.createTemplate('dev', 'tools');
 
-  expect(second.id).toBe(first.id);
+  await runArtifactRetention(ctx);
+
+  expect(second.id).not.toBe(first.id);
   expect(second.digest).not.toBe(first.digest);
-  expect(existsSync(buildImagePaths(ctx.dataDir, first.digest).directory)).toBeFalse();
+  expect(existsSync(join(ctx.dataDir, 'artifacts', first.storageKey))).toBeFalse();
+  expect(existsSync(join(ctx.dataDir, 'artifacts', second.storageKey))).toBeTrue();
 });
 
 test('it makes an old template again when an eviction runs during the clone', async () => {
@@ -429,14 +436,14 @@ test('it makes an old template again when an eviction runs during the clone', as
 
   await seedImageLastUsed(ctx, { name: 'tools', atMs: Date.parse('2026-08-01T00:00:00Z') });
 
-  ctx.pressure.setPressure({ usedBytes: 90, availableBytes: 10, freedBytes: 1 });
+  ctx.pressure.setPressure({ usedBytes: 90, availableBytes: 10 });
 
   ctx.clones.after = () => ctx.images.runImageEviction();
 
   const second = await ctx.impd.templates.createTemplate('dev', 'tools');
   const stored = await readImageByName(ctx.db, 'tools');
 
-  expect(second.id).toBe(first.id);
+  expect(second.id).not.toBe(first.id);
   expect(stored?.digest).toBe(second.digest);
 });
 
@@ -456,9 +463,11 @@ test('it records impd clock as the last use of a template it makes', async () =>
   await ctx.impd.templates.createTemplate('dev', 'tools');
 
   const row = await ctx.db
-    .selectFrom('images')
-    .select('last_used_at')
-    .where('name', '=', 'tools')
+    .selectFrom('artifact_tags')
+    .innerJoin('artifacts', 'artifacts.id', 'artifact_tags.artifact_id')
+    .select('artifacts.last_used_at')
+    .where('artifact_tags.scope', '=', 'images')
+    .where('artifact_tags.name', '=', 'tools')
     .executeTakeFirstOrThrow();
 
   expect(row.last_used_at).toBeWithin(ctx.now() - 60_000, ctx.now() + 1);
@@ -483,7 +492,7 @@ test('it evicts an old unused image after it makes a template while storage is f
 
   await seedImageLastUsed(ctx, { name: 'web-2222222', atMs: Date.parse('2026-08-01T00:00:00Z') });
 
-  ctx.pressure.setPressure({ usedBytes: 90, availableBytes: 10, freedBytes: 1 });
+  ctx.pressure.setPressure({ usedBytes: 90, availableBytes: 10 });
 
   await ctx.impd.templates.createTemplate('dev', 'tools');
 
@@ -841,7 +850,7 @@ test('it removes the cloned disk and rethrows when the image row fails to write'
 
   await runSql(
     ctx.db,
-    `CREATE TRIGGER refuse_templates BEFORE INSERT ON images WHEN NEW.source = 'imp'
+    `CREATE TRIGGER refuse_templates BEFORE INSERT ON artifacts WHEN NEW.kind = 'template'
     BEGIN SELECT RAISE(ABORT, 'template rows refused'); END`,
   );
 

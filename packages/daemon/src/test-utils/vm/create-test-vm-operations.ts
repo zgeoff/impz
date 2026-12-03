@@ -63,7 +63,11 @@ export function createTestVmOperations(): TestVmOperations {
       const db = await openDb();
       const image = await createImage(db, buildMockNewImage());
 
-      await createImp(db, buildMockNewImp({ id: impId, imageId: image.id }));
+      await createImp(
+        db,
+        buildMockNewImp({ id: impId, imageName: image.name, imageArtifactId: image.id }),
+      );
+
       await updateImpState(db, impId, { reason: 'booted', state: 'running', vmId: 'v_slept' });
       await updateImpState(db, impId, { reason: 'slept', state: 'sleeping', vmId: null });
     },

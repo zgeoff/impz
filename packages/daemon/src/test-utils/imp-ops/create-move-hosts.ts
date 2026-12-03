@@ -1,5 +1,6 @@
 import { onTestFinished } from 'bun:test';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { MoveStatus } from '@impz/api';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpd, TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
@@ -8,7 +9,7 @@ import invariant from 'tiny-invariant';
 import { GUEST_LINK } from '../../host-net/leases/guest-link';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import { readWarmHost } from '../../imp-ops/moves/read-warm-host';
-import { createImage } from '../../platform/db/create-image';
+import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import type { StartTimer } from '../../platform/process/start-timer';
 import { buildImagePaths } from '../../vm/storage/build-imp-paths';
 
@@ -205,7 +206,7 @@ export async function createUbuntuImage(
 }
 
 export async function createZfsUbuntuImage(
-  host: Readonly<Pick<TestImpd, 'db' | 'dataDir' | 'storage'>>,
+  host: Readonly<Pick<TestImpd, 'dataDir' | 'storage' | 'artifacts'>>,
 ): Promise<void> {
   await host.storage.start({
     impIds: new Set(),
@@ -213,15 +214,23 @@ export async function createZfsUbuntuImage(
     imageDigests: new Set(),
   });
 
-  await host.storage.createImage('sha256:ubuntu', () => Promise.resolve());
+  const stage = join(host.dataDir, 'ubuntu-stage');
 
-  writeFileSync(buildImagePaths(host.dataDir, 'sha256:ubuntu').rootfs, 'rootfs');
-  writeFileSync(buildImagePaths(host.dataDir, 'sha256:ubuntu').config, '{}');
+  mkdirSync(stage, { recursive: true });
+  writeFileSync(join(stage, 'rootfs.ext4'), 'rootfs');
+  writeFileSync(join(stage, 'config.json'), '{}');
 
-  await createImage(host.db, {
-    name: 'ubuntu',
-    ref: 'ubuntu:latest',
-    digest: 'sha256:ubuntu',
-    sizeBytes: 6,
+  const created = await host.artifacts.createArtifact({
+    kind: 'image',
+    origin: null,
+    source: { kind: 'files', parts: { disk: join(stage, 'rootfs.ext4') } },
+    configPath: join(stage, 'config.json'),
+    meta: { ref: 'ubuntu:latest', source: 'oci', arch: readHostGuestArch() },
+    sourceDigest: 'sha256:ubuntu',
+    tag: { scope: 'images', name: 'ubuntu' },
+    tagRef: 'ubuntu:latest',
   });
+
+  invariant(created.kind !== 'refused', 'the ubuntu image was refused');
+  rmSync(stage, { recursive: true, force: true });
 }

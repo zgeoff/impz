@@ -1,5 +1,4 @@
 import type { Imp } from '@impz/api';
-import { listImages, readImageById } from '../../platform/db/create-image';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { listLeases } from '../../platform/db/list-leases';
 import type { LeaseRecord } from '../../platform/db/list-leases';
@@ -177,31 +176,21 @@ export function createImpPresenter(
 
   return {
     readApi: async (imp) => {
-      const [image, leases] = await Promise.all([
-        readImageById(context.db, imp.imageId),
-        listLeases(context.db, context.now(), [imp.id]),
-      ]);
+      const leases = await listLeases(context.db, context.now(), [imp.id]);
 
-      return readApiImp(imp, image?.name ?? 'unknown', leases);
+      return readApiImp(imp, imp.imageName ?? 'unknown', leases);
     },
     readApiList: async (imps) => {
-      const [images, leases] = await Promise.all([
-        listImages(context.db),
-        listLeases(
-          context.db,
-          context.now(),
-          imps.map((imp) => imp.id),
-        ),
-      ]);
-
-      const names = new Map(images.map((image) => [image.id, image.name]));
+      const leases = await listLeases(
+        context.db,
+        context.now(),
+        imps.map((imp) => imp.id),
+      );
 
       const byImp = Map.groupBy(leases, (lease) => lease.impId);
 
       return Promise.all(
-        imps.map((imp) =>
-          readApiImp(imp, names.get(imp.imageId) ?? 'unknown', byImp.get(imp.id) ?? []),
-        ),
+        imps.map((imp) => readApiImp(imp, imp.imageName ?? 'unknown', byImp.get(imp.id) ?? [])),
       );
     },
     readUrls: async (imp) => {

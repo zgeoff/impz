@@ -9,7 +9,11 @@ import { seedImpTrustPending } from './seed-imp-trust-pending';
 test('it marks the imp as pending its trust', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await seedImpTrustPending(ctx, imp.id);
 

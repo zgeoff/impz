@@ -27,7 +27,10 @@ test('#expose refuses when the host has no domain', async () => {
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'web', imageId: image.id }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   expect(exposure.expose({ name: 'web', auth: 'none' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
@@ -50,7 +53,10 @@ test('#expose refuses when the host has a domain but no public IP', async () => 
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'web', imageId: image.id }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   expect(exposure.expose({ name: 'web', auth: 'none' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
@@ -92,7 +98,11 @@ test('#expose refuses an imp that is moving', async () => {
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
-  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'web', imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpMove(ctx.db, imp.id, 'sending');
 
@@ -119,7 +129,11 @@ test('#expose refuses an imp a move marks between its read and its write', async
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
-  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'web', imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   gate.arm();
 
@@ -149,7 +163,10 @@ test('#expose makes a token imp public with a fresh credential shown once', asyn
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'web', imageId: image.id }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   const result = await exposure.expose({ name: 'web', auth: 'token' });
 
@@ -177,7 +194,10 @@ test('#expose stores only the hash of the credential it shows', async () => {
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'web', imageId: image.id }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   const result = await exposure.expose({ name: 'web', auth: 'token' });
   const found = await readPublicImp(ctx.db, 'web');
@@ -205,7 +225,10 @@ test('#expose gives basic auth the user imp when the request names none', async 
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'web', imageId: image.id }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   const result = await exposure.expose({ name: 'web', auth: 'basic' });
 
@@ -228,7 +251,10 @@ test('#expose gives basic auth the user the request names', async () => {
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'web', imageId: image.id }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   const result = await exposure.expose({ name: 'web', auth: 'basic', user: 'ann' });
 
@@ -251,7 +277,10 @@ test('#expose makes an imp public with no credential for no auth', async () => {
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'web', imageId: image.id }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   const result = await exposure.expose({ name: 'web', auth: 'none' });
 
@@ -281,7 +310,10 @@ test('#expose updates the records once', async () => {
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'web', imageId: image.id }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await exposure.expose({ name: 'web', auth: 'none' });
 
@@ -304,7 +336,10 @@ test('#expose warns when the record write fails', async () => {
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'web', imageId: image.id }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   const result = await exposure.expose({ name: 'web', auth: 'token' });
 
@@ -329,7 +364,10 @@ test('#expose still makes the imp public when the record write fails', async () 
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'web', imageId: image.id }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await exposure.expose({ name: 'web', auth: 'none' });
 
@@ -354,7 +392,10 @@ test('#expose names an unknown error when the failed record write gives none', a
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'web', imageId: image.id }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   const result = await exposure.expose({ name: 'web', auth: 'none' });
 
@@ -379,7 +420,10 @@ test('#expose gives no warning when there is no HTTPS service to write records',
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'web', imageId: image.id }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   const result = await exposure.expose({ name: 'web', auth: 'none' });
 
@@ -396,7 +440,11 @@ test('#unexpose takes the imp off the internet', async () => {
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
-  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'web', imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
 
@@ -417,7 +465,11 @@ test('#unexpose updates the records once', async () => {
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
-  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'web', imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
 
@@ -448,7 +500,11 @@ test('#unexpose refuses an imp that is moving', async () => {
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
-  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'web', imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpMove(ctx.db, imp.id, 'sending');
 
@@ -467,7 +523,11 @@ test('#unexpose refuses an imp a move marks between its read and its write', asy
   });
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
-  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'web', imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   gate.arm();
 

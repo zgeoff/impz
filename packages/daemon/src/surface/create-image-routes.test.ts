@@ -1,6 +1,8 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
+import { createImage } from '../platform/db/create-image';
+import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -11,6 +13,7 @@ async function setupTest() {
 
   return {
     client: harness.client,
+    db: harness.db,
     buildClient: harness.buildClient,
     createTestImage: harness.createTestImage,
   };
@@ -72,6 +75,30 @@ test('#images.list returns the aliases of each image', async () => {
       pinned: false,
       aliases: [],
     },
+  ]);
+});
+
+test('#images.list lists two names of one digest as two images of one id, and shows the pin on both', async () => {
+  const ctx = await setupTest();
+
+  const one = await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'one', digest: 'sha256:1111', sizeBytes: 7 }),
+  );
+
+  await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'two', digest: 'sha256:1111', sizeBytes: 7 }),
+  );
+
+  await ctx.client.images.alias({ alias: 'agent', image: 'one' });
+  await ctx.client.images.pin({ name: 'two' });
+
+  const images = await ctx.client.images.list();
+
+  expect(images.map((image) => [image.name, image.id, image.pinned, image.aliases])).toStrictEqual([
+    ['one', one.id, true, ['agent']],
+    ['two', one.id, true, []],
   ]);
 });
 

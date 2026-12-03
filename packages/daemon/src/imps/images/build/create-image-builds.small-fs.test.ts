@@ -14,6 +14,7 @@ import { buildStubImageBuilder } from '../../../test-utils/imps/build-stub-image
 import { createFilesTar } from '../../../test-utils/imps/create-files-tar';
 import { createStubDockerCli } from '../../../test-utils/imps/create-stub-docker-cli';
 import { createTreeTar } from '../../../test-utils/imps/create-tree-tar';
+import { createImageArtifactDeps } from '../../../test-utils/vm/create-image-artifact-deps';
 import { startDiskSampler } from '../../../test-utils/vm/start-disk-sampler';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
 import { createXfsBackend } from '../../../vm/storage/create-xfs-backend';
@@ -79,6 +80,18 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
     });
 
     const images = createImageService({
+      ...createImageArtifactDeps({
+        db: ctx.db,
+        storage: {
+          ...storage,
+          renameArtifact: async (from, to) => {
+            await storage.renameArtifact(from, to);
+
+            sampler.markWritten();
+          },
+        },
+        now: Date.now,
+      }),
       runCommand,
       startTar: startTarProcess,
       startTimer: startRealTimer,
@@ -86,14 +99,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
       runStreamed,
       config: loadConfig({ IMP_DATA_DIR: dataDir }),
       db: ctx.db,
-      storage: {
-        ...storage,
-        createImage: async (digest, write) => {
-          await storage.createImage(digest, write);
-
-          sampler.markWritten();
-        },
-      },
+      storage,
       storageGate: createStorageGate(),
       diskBudget: {
         withRoom: diskBudget.withRoom,
@@ -171,6 +177,18 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
     });
 
     const images = createImageService({
+      ...createImageArtifactDeps({
+        db: ctx.db,
+        storage: {
+          ...storage,
+          renameArtifact: async (from, to) => {
+            await storage.renameArtifact(from, to);
+
+            sampler.markWritten();
+          },
+        },
+        now: Date.now,
+      }),
       runCommand,
       startTar: startTarProcess,
       startTimer: startRealTimer,
@@ -178,14 +196,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
       runStreamed,
       config: loadConfig({ IMP_DATA_DIR: dataDir }),
       db: ctx.db,
-      storage: {
-        ...storage,
-        createImage: async (digest, write) => {
-          await storage.createImage(digest, write);
-
-          sampler.markWritten();
-        },
-      },
+      storage,
       storageGate: createStorageGate(),
       diskBudget: {
         withRoom: diskBudget.withRoom,
@@ -261,6 +272,18 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
     });
 
     const images = createImageService({
+      ...createImageArtifactDeps({
+        db: ctx.db,
+        storage: {
+          ...storage,
+          renameArtifact: async (from, to) => {
+            await storage.renameArtifact(from, to);
+
+            sampler.markWritten();
+          },
+        },
+        now: Date.now,
+      }),
       runCommand,
       startTar: startTarProcess,
       startTimer: startRealTimer,
@@ -268,14 +291,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
       runStreamed,
       config: loadConfig({ IMP_DATA_DIR: dataDir }),
       db: ctx.db,
-      storage: {
-        ...storage,
-        createImage: async (digest, write) => {
-          await storage.createImage(digest, write);
-
-          sampler.markWritten();
-        },
-      },
+      storage,
       storageGate: createStorageGate(),
       diskBudget: {
         withRoom: diskBudget.withRoom,
@@ -351,6 +367,18 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
     });
 
     const images = createImageService({
+      ...createImageArtifactDeps({
+        db: ctx.db,
+        storage: {
+          ...storage,
+          renameArtifact: async (from, to) => {
+            await storage.renameArtifact(from, to);
+
+            sampler.markWritten();
+          },
+        },
+        now: Date.now,
+      }),
       runCommand,
       startTar: startTarProcess,
       startTimer: startRealTimer,
@@ -358,14 +386,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
       runStreamed,
       config: loadConfig({ IMP_DATA_DIR: dataDir }),
       db: ctx.db,
-      storage: {
-        ...storage,
-        createImage: async (digest, write) => {
-          await storage.createImage(digest, write);
-
-          sampler.markWritten();
-        },
-      },
+      storage,
       storageGate: createStorageGate(),
       diskBudget: {
         withRoom: diskBudget.withRoom,
@@ -445,6 +466,18 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
     });
 
     const images = createImageService({
+      ...createImageArtifactDeps({
+        db: ctx.db,
+        storage: {
+          ...storage,
+          renameArtifact: async (from, to) => {
+            await storage.renameArtifact(from, to);
+
+            sampler.markWritten();
+          },
+        },
+        now: Date.now,
+      }),
       runCommand,
       startTar: startTarProcess,
       startTimer: startRealTimer,
@@ -452,14 +485,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
       runStreamed,
       config: loadConfig({ IMP_DATA_DIR: dataDir }),
       db: ctx.db,
-      storage: {
-        ...storage,
-        createImage: async (digest, write) => {
-          await storage.createImage(digest, write);
-
-          sampler.markWritten();
-        },
-      },
+      storage,
       storageGate: createStorageGate(),
       diskBudget: {
         withRoom: diskBudget.withRoom,
@@ -536,6 +562,18 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
     });
 
     const images = createImageService({
+      ...createImageArtifactDeps({
+        db: ctx.db,
+        storage: {
+          ...storage,
+          renameArtifact: async (from, to) => {
+            await storage.renameArtifact(from, to);
+
+            sampler.markWritten();
+          },
+        },
+        now: Date.now,
+      }),
       runCommand,
       startTar: startTarProcess,
       startTimer: startRealTimer,
@@ -543,14 +581,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
       runStreamed,
       config: loadConfig({ IMP_DATA_DIR: dataDir }),
       db: ctx.db,
-      storage: {
-        ...storage,
-        createImage: async (digest, write) => {
-          await storage.createImage(digest, write);
-
-          sampler.markWritten();
-        },
-      },
+      storage,
       storageGate: createStorageGate(),
       diskBudget: {
         withRoom: diskBudget.withRoom,
@@ -627,6 +658,18 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
     });
 
     const images = createImageService({
+      ...createImageArtifactDeps({
+        db: ctx.db,
+        storage: {
+          ...storage,
+          renameArtifact: async (from, to) => {
+            await storage.renameArtifact(from, to);
+
+            sampler.markWritten();
+          },
+        },
+        now: Date.now,
+      }),
       runCommand,
       startTar: startTarProcess,
       startTimer: startRealTimer,
@@ -634,14 +677,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
       runStreamed,
       config: loadConfig({ IMP_DATA_DIR: dataDir }),
       db: ctx.db,
-      storage: {
-        ...storage,
-        createImage: async (digest, write) => {
-          await storage.createImage(digest, write);
-
-          sampler.markWritten();
-        },
-      },
+      storage,
       storageGate: createStorageGate(),
       diskBudget: {
         withRoom: diskBudget.withRoom,
@@ -716,6 +752,18 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
     });
 
     const images = createImageService({
+      ...createImageArtifactDeps({
+        db: ctx.db,
+        storage: {
+          ...storage,
+          renameArtifact: async (from, to) => {
+            await storage.renameArtifact(from, to);
+
+            sampler.markWritten();
+          },
+        },
+        now: Date.now,
+      }),
       runCommand,
       startTar: startTarProcess,
       startTimer: startRealTimer,
@@ -723,14 +771,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
       runStreamed,
       config: loadConfig({ IMP_DATA_DIR: dataDir }),
       db: ctx.db,
-      storage: {
-        ...storage,
-        createImage: async (digest, write) => {
-          await storage.createImage(digest, write);
-
-          sampler.markWritten();
-        },
-      },
+      storage,
       storageGate: createStorageGate(),
       diskBudget,
       readBuilders: () => builder.builders,
@@ -793,6 +834,18 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
     });
 
     const images = createImageService({
+      ...createImageArtifactDeps({
+        db: ctx.db,
+        storage: {
+          ...storage,
+          renameArtifact: async (from, to) => {
+            await storage.renameArtifact(from, to);
+
+            sampler.markWritten();
+          },
+        },
+        now: Date.now,
+      }),
       runCommand,
       startTar: startTarProcess,
       startTimer: startRealTimer,
@@ -800,14 +853,7 @@ test.skipIf(process.env['IMP_TEST_SMALL_FS'] === undefined)(
       runStreamed,
       config: loadConfig({ IMP_DATA_DIR: dataDir }),
       db: ctx.db,
-      storage: {
-        ...storage,
-        createImage: async (digest, write) => {
-          await storage.createImage(digest, write);
-
-          sampler.markWritten();
-        },
-      },
+      storage,
       storageGate: createStorageGate(),
       diskBudget,
       readBuilders: () => builder.builders,

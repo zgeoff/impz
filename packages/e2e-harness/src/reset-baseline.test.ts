@@ -11,6 +11,7 @@ import {
   makeStubStalledMovePart,
 } from '@impz/daemon/test-utils';
 import { seedMoveSendPeer } from '@impz/daemon/test-utils/platform/seed-move-send-peer';
+import { runArtifactRetention } from '@impz/daemon/test-utils/vm/run-artifact-retention';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
 import {
@@ -42,6 +43,7 @@ async function setupTest() {
   return {
     client,
     db: harness.db,
+    storage: harness.storage,
     dataDir,
     vmm: harness.fake,
     impd: harness.impd,
@@ -53,20 +55,13 @@ test('#resetBaseline removes the imps a journey named with its prefix, with thei
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'e2e-x-dev' });
 
-  const imp = await ctx.client.imps.create({ name: 'e2e-x-dev' });
   const checkpoint = await ctx.client.checkpoints.create({ name: 'e2e-x-dev', label: 'cp1' });
 
   await ctx.client.leases.acquire({ name: 'e2e-x-dev', label: 'job', ttlSeconds: 120 });
 
-  const checkpointDisk = join(
-    ctx.dataDir,
-    'imps',
-    imp.id,
-    'checkpoints',
-    checkpoint.id,
-    'disk.ext4',
-  );
+  const checkpointDisk = join(ctx.dataDir, 'artifacts', checkpoint.id, 'disk.ext4');
 
   const impsBefore = await ctx.client.imps.list();
   const leasesBefore = await ctx.client.leases.list({});
@@ -74,6 +69,7 @@ test('#resetBaseline removes the imps a journey named with its prefix, with thei
   const hadCheckpointDisk = existsSync(checkpointDisk);
 
   await resetBaseline({ client: ctx.client, prefixes: ['e2e-x-'], dataDir: ctx.dataDir });
+  await runArtifactRetention(ctx);
 
   const imps = await ctx.client.imps.list();
   const leases = await ctx.client.leases.list({});

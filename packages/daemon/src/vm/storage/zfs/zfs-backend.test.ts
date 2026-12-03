@@ -15,7 +15,6 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { runChecked, runCommand } from '../../../platform/process/run-command';
 import type { CommandRunner } from '../../../platform/process/run-command';
@@ -28,6 +27,8 @@ import { createZfsTestDataset } from '../../../test-utils/vm/create-zfs-test-dat
 import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holders';
 import { readArtifacts } from '../../../test-utils/vm/read-artifacts';
 import { readZfsTestPool } from '../../../test-utils/vm/read-zfs-test-pool';
+import { seedLegacyZfsCheckpoint } from '../../../test-utils/vm/seed-legacy-zfs-checkpoint';
+import { seedLegacyZfsImage } from '../../../test-utils/vm/seed-legacy-zfs-image';
 import { buildWatchdogSlot } from '../build-imp-paths';
 import { countTreeBytes } from '../count-tree-bytes';
 import { CheckpointIdTakenError } from '../storage-backend';
@@ -100,6 +101,7 @@ function setupTest() {
     return {
       root: dataset.root,
       dataDir: dataset.dataDir,
+      host: { run: runCommand, dataDir: dataset.dataDir, root: dataset.root },
       backend: startPoolBackend(),
       startBackend: startPoolBackend,
     };
@@ -109,10 +111,16 @@ function setupTest() {
     stack,
     dataDir,
     fake,
+    host: { run: fake.run, dataDir, root: 'tank/imp' },
     logs,
     backend: startBackend(),
     startBackend,
-    peer: { dataDir: peerDir, fake: peerFake, backend: peerBackend },
+    peer: {
+      dataDir: peerDir,
+      fake: peerFake,
+      host: { run: peerFake.run, dataDir: peerDir, root: 'tank/imp' },
+      backend: peerBackend,
+    },
     createPoolBackend,
   };
 }
@@ -364,85 +372,6 @@ test('#start after a container restart makes no dataset again and remounts the m
   expect(ctx.fake.readMountedAt(join(ctx.dataDir, 'mem'))).toBe('tank/imp/mem');
 });
 
-test('#createImage builds and snapshots an image in staging, then renames and mounts it', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-
-  const before = ctx.fake.commands.length;
-  const written: { directory: string; mounted: string | null } = { directory: '', mounted: null };
-
-  await ctx.backend.createImage('sha256:9f2c', (directory) => {
-    written.directory = directory;
-    written.mounted = ctx.fake.readMountedAt(directory);
-
-    return Promise.resolve();
-  });
-
-  const changes = ctx.fake.commands
-    .slice(before)
-    .filter((command) => !command.startsWith('zfs list'));
-
-  const staged = written.mounted ?? '';
-
-  expect(staged).toMatch(/^tank\/imp\/staging\/image-/u);
-
-  expect(changes).toStrictEqual([
-    `zfs create ${staged}`,
-    `mount -t zfs ${staged} ${written.directory}`,
-    `umount ${written.directory}`,
-    `zfs snapshot ${staged}@base`,
-    `zfs rename ${staged} tank/imp/images/9f2c`,
-    `mount -t zfs tank/imp/images/9f2c ${join(ctx.dataDir, 'images', '9f2c')}`,
-  ]);
-});
-
-test('#createImage leaves no dataset behind when the build fails', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-
-  expect(
-    ctx.backend.createImage('sha256:9f2c', () => Promise.reject(new Error('mkfs failed'))),
-  ).rejects.toThrowWithMessage(Error, 'mkfs failed');
-
-  expect(ctx.fake.listDatasets().filter((name) => name.includes('/staging/'))).toStrictEqual([]);
-});
-
-test('#createImage keeps the dataset of an image of the same digest and drops the staged one', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-
-  expect(
-    ctx.fake
-      .listDatasets()
-      .filter((name) => name.includes('/images/') || name.includes('/staging/')),
-  ).toStrictEqual(['tank/imp/images/9f2c']);
-});
-
-test('#createImage names the image by the digest its write decides', async () => {
-  const ctx = setupTest();
-  const decided = { digest: '' };
-
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-
-  await ctx.backend.createImage(
-    () => decided.digest,
-    () => {
-      decided.digest = 'sha256:7a1d';
-
-      return Promise.resolve();
-    },
-  );
-
-  expect(ctx.fake.listDatasets().filter((name) => name.includes('/images/'))).toStrictEqual([
-    'tank/imp/images/7a1d',
-  ]);
-});
-
 test('#writeArtifactTree stores the files in a dataset under the artifacts dataset', async () => {
   const ctx = setupTest();
 
@@ -479,8 +408,8 @@ test('#captureArtifactDisk does not wait for a removal that holds the general lo
   await ctx.backend.createImpDisk('a', { kind: 'empty' });
   await ctx.backend.writeArtifactTree('img-one', () => Promise.resolve());
 
-  const blocked = ctx.fake.blockBefore(
-    (command) => command === 'zfs destroy tank/imp/artifacts/img-one',
+  const blocked = ctx.fake.blockBefore((command) =>
+    command.startsWith('zfs rename tank/imp/artifacts/img-one '),
   );
 
   const removing = ctx.backend.removeArtifact('img-one');
@@ -557,7 +486,9 @@ test('#removeArtifact leaves an image and the other artifacts alone', async () =
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
   await ctx.backend.writeArtifactTree('img-one', () => Promise.resolve());
   await ctx.backend.writeArtifactTree('img-two', () => Promise.resolve());
   await ctx.backend.removeArtifact('img-one');
@@ -567,30 +498,30 @@ test('#removeArtifact leaves an image and the other artifacts alone', async () =
   ).toStrictEqual(['tank/imp/artifacts/img-two', 'tank/imp/images/9f2c']);
 });
 
-test('#removeArtifact rejects while the destroy fails, and the dataset stays', async () => {
+test('#removeArtifact rejects while the retiring rename fails, and the dataset stays', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
   await ctx.backend.writeArtifactTree('img-one', () => Promise.resolve());
 
-  ctx.fake.failOnce((command) => command === 'zfs destroy tank/imp/artifacts/img-one');
+  ctx.fake.failOnce((command) => command.startsWith('zfs rename tank/imp/artifacts/img-one '));
 
   const removed = ctx.backend.removeArtifact('img-one');
 
-  expect(removed).rejects.toThrow(/destroy.*failed/u);
+  expect(removed).rejects.toThrow(/rename.*failed/u);
 
   expect(
     ctx.fake.listDatasets().filter((name) => name.startsWith('tank/imp/artifacts/')),
   ).toStrictEqual(['tank/imp/artifacts/img-one']);
 });
 
-test('#removeArtifact removes the dataset on a retry after a failed destroy', async () => {
+test('#removeArtifact retires the dataset on a retry after a failed rename', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
   await ctx.backend.writeArtifactTree('img-one', () => Promise.resolve());
 
-  ctx.fake.failOnce((command) => command === 'zfs destroy tank/imp/artifacts/img-one');
+  ctx.fake.failOnce((command) => command.startsWith('zfs rename tank/imp/artifacts/img-one '));
 
   await ctx.backend.removeArtifact('img-one').catch(() => null);
   await ctx.backend.removeArtifact('img-one');
@@ -634,7 +565,7 @@ test('#removeArtifact refuses a key outside the artifacts dataset', async () => 
   expect(ctx.backend.removeArtifact('../x')).rejects.toThrow(/is not a storage key/u);
 });
 
-test('it keeps the hold on the parent while the destroy of the child fails and the child stays removing', async () => {
+test('it keeps the hold on the parent while the removal of the child fails and the child stays removing', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
@@ -663,7 +594,7 @@ test('it keeps the hold on the parent while the destroy of the child fails and t
 
   await artifacts.artifacts.releaseArtifact(parent.id, { holder: 'pin:owner' });
 
-  ctx.fake.failOnce((command) => command === `zfs destroy tank/imp/artifacts/${child.id}`);
+  ctx.fake.failOnce((command) => command.startsWith(`zfs rename tank/imp/artifacts/${child.id} `));
 
   await artifacts.retention.reconcile(artifacts.reconcilerContext).catch(() => null);
 
@@ -770,8 +701,10 @@ test('#createImpDisk makes an imp disk a mounted clone of the image', async () =
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
 
   expect(ctx.fake.readOrigin('tank/imp/disks/a')).toBe('tank/imp/images/9f2c@base');
   expect(ctx.fake.readMountedAt(join(ctx.dataDir, 'imps', 'a', 'disk'))).toBe('tank/imp/disks/a');
@@ -801,67 +734,31 @@ test('#createImpDisk refuses a checkpoint that no snapshot holds', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
 
   expect(
-    ctx.backend.createImpDisk('b', { kind: 'checkpoint', impId: 'a', checkpointId: 'cp-gone' }),
+    ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'a/cp-gone' }),
   ).rejects.toThrowWithMessage(Error, 'zfs: expected one snapshot named cp-gone, found 0');
 });
 
-test('#createCheckpoint takes a snapshot sized by what was written', async () => {
+test('#restoreImpDisk stages a clone before the halt and keeps every other checkpoint', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
 
-  const sizeBytes = await ctx.backend.createCheckpoint('a', 'cp-one');
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
 
-  expect(sizeBytes).toBe(65_536);
-  expect(ctx.fake.listSnapshots()).toContain('tank/imp/disks/a@cp-one');
-});
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
 
-test('#createCheckpoint refuses an id a snapshot of another disk has', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-one');
-  await ctx.backend.createImpDisk('b', { kind: 'image', digest: 'sha256:9f2c' });
-
-  expect(ctx.backend.createCheckpoint('b', 'cp-one')).rejects.toThrowWithMessage(
-    CheckpointIdTakenError,
-    'a snapshot named cp-one exists already',
-  );
-});
-
-test('#createCheckpoint refuses the id of a deleted checkpoint a fork still needs', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-one');
-  await ctx.backend.createImpDisk('b', { kind: 'checkpoint', impId: 'a', checkpointId: 'cp-one' });
-  await ctx.backend.removeCheckpoint('a', 'cp-one');
-
-  expect(ctx.backend.createCheckpoint('a', 'cp-one')).rejects.toThrow(CheckpointIdTakenError);
-});
-
-test('#restoreCheckpoint stages a clone before the halt and keeps every other checkpoint', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-old');
-  await ctx.backend.createCheckpoint('a', 'cp-new');
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-old');
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-new');
 
   const atHalt = { lastCommand: '' };
 
-  const halted = await ctx.backend.restoreCheckpoint('a', 'cp-old', () => {
+  const halted = await ctx.backend.restoreImpDisk('a', 'a/cp-old', () => {
     atHalt.lastCommand = ctx.fake.commands.at(-1) ?? '';
 
     return Promise.resolve('halted');
@@ -883,36 +780,43 @@ test('#restoreCheckpoint stages a clone before the halt and keeps every other ch
   ]);
 });
 
-test('#restoreCheckpoint restores a newer checkpoint that an earlier restore retired', async () => {
+test('#restoreImpDisk restores a newer checkpoint that an earlier restore retired', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-old');
-  await ctx.backend.createCheckpoint('a', 'cp-new');
-  await ctx.backend.restoreCheckpoint('a', 'cp-old', () => Promise.resolve());
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-old');
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-new');
+
+  await ctx.backend.restoreImpDisk('a', 'a/cp-old', () => Promise.resolve());
 
   const retired = ctx.fake.listDatasets().find((name) => name.startsWith('tank/imp/retired/'));
 
   invariant(retired !== undefined);
 
-  await ctx.backend.restoreCheckpoint('a', 'cp-new', () => Promise.resolve());
+  await ctx.backend.restoreImpDisk('a', 'a/cp-new', () => Promise.resolve());
   await ctx.backend.waitForReclaim();
 
   expect(ctx.fake.readOrigin('tank/imp/disks/a')).toBe(`${retired}@cp-new`);
 });
 
-test('#restoreCheckpoint drops the staged clone and keeps the disk when the halt fails', async () => {
+test('#restoreImpDisk drops the staged clone and keeps the disk when the halt fails', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-one');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
   expect(
-    ctx.backend.restoreCheckpoint('a', 'cp-one', () => Promise.reject(new Error('stop failed'))),
+    ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.reject(new Error('stop failed'))),
   ).rejects.toThrowWithMessage(Error, 'stop failed');
 
   expect(ctx.fake.listDatasets()).not.toContain('tank/imp/staging/restore-a');
@@ -920,18 +824,21 @@ test('#restoreCheckpoint drops the staged clone and keeps the disk when the halt
   expect(ctx.fake.readMountedAt(join(ctx.dataDir, 'imps', 'a', 'disk'))).toBe('tank/imp/disks/a');
 });
 
-test('#restoreCheckpoint throws the failed halt even when dropping the clone fails, and logs it', async () => {
+test('#restoreImpDisk throws the failed halt even when dropping the clone fails, and logs it', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-one');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
   ctx.fake.failOnce((command) => command === 'zfs destroy tank/imp/staging/restore-a');
 
   expect(
-    ctx.backend.restoreCheckpoint('a', 'cp-one', () => Promise.reject(new Error('stop failed'))),
+    ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.reject(new Error('stop failed'))),
   ).rejects.toThrowWithMessage(Error, 'stop failed');
 
   expect(ctx.logs).toContain(
@@ -943,13 +850,16 @@ test('#start drops the clone a restore whose halt failed could not drop', async 
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-one');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
   ctx.fake.failOnce((command) => command === 'zfs destroy tank/imp/staging/restore-a');
 
-  const restoring = ctx.backend.restoreCheckpoint('a', 'cp-one', () =>
+  const restoring = ctx.backend.restoreImpDisk('a', 'a/cp-one', () =>
     Promise.reject(new Error('stop failed')),
   );
 
@@ -972,17 +882,20 @@ test('#start drops the clone a restore whose halt failed could not drop', async 
   expect(ctx.fake.listDatasets()).not.toContain('tank/imp/staging/restore-a');
 });
 
-test('#restoreCheckpoint remounts the old disk when the swap fails to retire it', async () => {
+test('#restoreImpDisk remounts the old disk when the swap fails to retire it', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-one');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
   ctx.fake.failOnce((command) => command.startsWith('zfs rename tank/imp/disks/a '));
 
-  expect(ctx.backend.restoreCheckpoint('a', 'cp-one', () => Promise.resolve())).rejects.toThrow(
+  expect(ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve())).rejects.toThrow(
     /^zfs rename tank\/imp\/disks\/a tank\/imp\/retired\/\S+ exited 1: /u,
   );
 
@@ -991,17 +904,20 @@ test('#restoreCheckpoint remounts the old disk when the swap fails to retire it'
   expect(ctx.fake.listDatasets()).not.toContain('tank/imp/staging/restore-a');
 });
 
-test('#restoreCheckpoint finishes the swap when its last rename fails', async () => {
+test('#restoreImpDisk finishes the swap when its last rename fails', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-one');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
   ctx.fake.failOnce((command) => command.startsWith('zfs rename tank/imp/staging/restore-a'));
 
-  expect(ctx.backend.restoreCheckpoint('a', 'cp-one', () => Promise.resolve())).rejects.toThrow(
+  expect(ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve())).rejects.toThrow(
     /^zfs rename tank\/imp\/staging\/restore-a tank\/imp\/disks\/a exited 1: /u,
   );
 
@@ -1009,20 +925,23 @@ test('#restoreCheckpoint finishes the swap when its last rename fails', async ()
   expect(ctx.fake.readMountedAt(join(ctx.dataDir, 'imps', 'a', 'disk'))).toBe('tank/imp/disks/a');
 });
 
-test('#restoreCheckpoint logs a swap whose repair fails too', async () => {
+test('#restoreImpDisk logs a swap whose repair fails too', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-one');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
   ctx.fake.failOnce((command) => command.startsWith('zfs rename tank/imp/staging/restore-a'));
   ctx.fake.failOnce((command) => command.startsWith('zfs rename tank/imp/staging/restore-a'));
 
   const lines = captureImpdLogs();
 
-  expect(ctx.backend.restoreCheckpoint('a', 'cp-one', () => Promise.resolve())).rejects.toThrow(
+  expect(ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve())).rejects.toThrow(
     /^zfs rename tank\/imp\/staging\/restore-a tank\/imp\/disks\/a exited 1: /u,
   );
 
@@ -1062,12 +981,14 @@ test.each([
       imageDigests: new Set(),
     });
 
-    await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-    await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-    await ctx.backend.createCheckpoint('a', 'cp-one');
+    await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+    await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+    await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
     expect(
-      ctx.backend.restoreCheckpoint('a', 'cp-one', () => {
+      ctx.backend.restoreImpDisk('a', 'a/cp-one', () => {
         ctx.fake.crashBefore((command) => before.test(command));
 
         return Promise.resolve();
@@ -1097,13 +1018,16 @@ test('#start leaves the disk as it was after a crash before the restore clone', 
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-one');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
   ctx.fake.crashBefore((command) => command.startsWith('zfs clone'));
 
-  expect(ctx.backend.restoreCheckpoint('a', 'cp-one', () => Promise.resolve())).rejects.toThrow(
+  expect(ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve())).rejects.toThrow(
     StubZfsCrashError,
   );
 
@@ -1124,12 +1048,15 @@ test('#start drops the staged clone and keeps the disk after impd died during th
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-one');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
   expect(
-    ctx.backend.restoreCheckpoint('a', 'cp-one', () => {
+    ctx.backend.restoreImpDisk('a', 'a/cp-one', () => {
       ctx.fake.crashBefore(() => true);
 
       return Promise.reject(new Error('impd died'));
@@ -1150,24 +1077,28 @@ test('#start drops the staged clone and keeps the disk after impd died during th
   expect(ctx.fake.listDatasets()).not.toContain('tank/imp/staging/restore-a');
 });
 
-test('#removeCheckpoint frees the disk a restore retired once its last checkpoint goes', async () => {
+test('#removeArtifact of a legacy checkpoint frees the disk a restore retired once its last checkpoint goes', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-old');
-  await ctx.backend.createCheckpoint('a', 'cp-new');
-  await ctx.backend.restoreCheckpoint('a', 'cp-old', () => Promise.resolve());
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-old');
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-new');
+
+  await ctx.backend.restoreImpDisk('a', 'a/cp-old', () => Promise.resolve());
   await ctx.backend.waitForReclaim();
-  await ctx.backend.removeCheckpoint('a', 'cp-new');
+  await ctx.backend.removeArtifact('a/cp-new');
   await ctx.backend.waitForReclaim();
 
   const retiredBefore = ctx.fake
     .listDatasets()
     .filter((name) => name.startsWith('tank/imp/retired/'));
 
-  await ctx.backend.removeCheckpoint('a', 'cp-old');
+  await ctx.backend.removeArtifact('a/cp-old');
   await ctx.backend.waitForReclaim();
 
   expect(retiredBefore).toHaveLength(1);
@@ -1180,17 +1111,19 @@ test('#removeCheckpoint frees the disk a restore retired once its last checkpoin
   expect(ctx.fake.readOrigin('tank/imp/disks/a')).toBe('tank/imp/images/9f2c@base');
 });
 
-test('#removeCheckpoint refuses a checkpoint id that two snapshots carry', async () => {
+test('#removeArtifact of a legacy checkpoint refuses a checkpoint id that two snapshots carry', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createImpDisk('b', { kind: 'image', digest: 'sha256:9f2c' });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:9f2c' });
   await ctx.fake.run(['zfs', 'snapshot', 'tank/imp/disks/a@cp-twice']);
   await ctx.fake.run(['zfs', 'snapshot', 'tank/imp/disks/b@cp-twice']);
 
-  expect(ctx.backend.removeCheckpoint('a', 'cp-twice')).rejects.toThrowWithMessage(
+  expect(ctx.backend.removeArtifact('a/cp-twice')).rejects.toThrowWithMessage(
     Error,
     'zfs: 2 snapshots are named cp-twice',
   );
@@ -1200,8 +1133,10 @@ test('#createImpDisk forks a live disk from a fork snapshot marked for deferred 
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
   await ctx.backend.createImpDisk('b', { kind: 'imp', impId: 'a' });
 
   const forkSnapshot = ctx.fake.readOrigin('tank/imp/disks/b');
@@ -1216,9 +1151,13 @@ test('#removeImpDisk retires a fork source and its checkpoint while the fork liv
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-one');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
+
   await ctx.backend.createImpDisk('b', { kind: 'imp', impId: 'a' });
   await ctx.backend.removeImpDisk('a', ['cp-one']);
   await ctx.backend.waitForReclaim();
@@ -1235,9 +1174,13 @@ test('#removeImpDisk frees every snapshot once the fork goes after its source', 
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-one');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
+
   await ctx.backend.createImpDisk('b', { kind: 'imp', impId: 'a' });
   await ctx.backend.removeImpDisk('a', ['cp-one']);
   await ctx.backend.waitForReclaim();
@@ -1252,18 +1195,22 @@ test('#removeImpDisk frees every snapshot once the fork goes after its source', 
   expect(ctx.fake.listSnapshots()).toStrictEqual(['tank/imp/images/9f2c@base']);
 });
 
-test('#removeCheckpoint keeps a checkpoint a fork holds until the fork is destroyed', async () => {
+test('#removeArtifact of a legacy checkpoint keeps a checkpoint a fork holds until the fork is destroyed', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-one');
-  await ctx.backend.createImpDisk('b', { kind: 'checkpoint', impId: 'a', checkpointId: 'cp-one' });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
+
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'a/cp-one' });
 
   const forkOrigin = ctx.fake.readOrigin('tank/imp/disks/b');
 
-  await ctx.backend.removeCheckpoint('a', 'cp-one');
+  await ctx.backend.removeArtifact('a/cp-one');
   await ctx.backend.waitForReclaim();
   await ctx.backend.waitForReclaim();
 
@@ -1278,14 +1225,16 @@ test('#removeCheckpoint keeps a checkpoint a fork holds until the fork is destro
   expect(ctx.fake.listSnapshots()).toStrictEqual(['tank/imp/images/9f2c@base']);
 });
 
-test('#removeImage hands its blocks to the first imp cloned from it', async () => {
+test('#removeArtifact of a legacy image hands its blocks to the first imp cloned from it', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createImpDisk('b', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.removeImage('sha256:9f2c');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:9f2c' });
+  await ctx.backend.removeArtifact('sha256:9f2c');
   await ctx.backend.waitForReclaim();
 
   expect(
@@ -1303,10 +1252,12 @@ test('#removeImpDisk frees a removed image once its clones go, the promoted one 
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createImpDisk('b', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.removeImage('sha256:9f2c');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:9f2c' });
+  await ctx.backend.removeArtifact('sha256:9f2c');
   await ctx.backend.waitForReclaim();
   await ctx.backend.removeImpDisk('a', []);
   await ctx.backend.waitForReclaim();
@@ -1324,78 +1275,33 @@ test('#removeImpDisk frees a removed image once its clones go, the promoted one 
   expect(ctx.fake.listSnapshots()).toStrictEqual([]);
 });
 
-test('#createImageFromImp clones the live disk under hold and writes it in staging', async () => {
+test('#removeArtifact of a legacy image reclaims a template, its source and the imps cloned from it', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
 
-  const held: string[] = [];
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
 
-  await ctx.backend.createImageFromImp('imp-0199a3b4-0000-7000-8000-000000000001', 'a', {
-    hold: async (clone) => {
-      held.push('hold');
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
 
-      await clone();
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
-      held.push('release');
-    },
-    write: (directory) => {
-      held.push(
-        `write ${directory.startsWith(join(ctx.dataDir, 'staging')) ? 'staging' : directory}`,
-      );
-
-      return Promise.resolve();
-    },
-  });
-
-  expect(held).toStrictEqual(['hold', 'release', 'write staging']);
-
-  expect(ctx.fake.readOrigin('tank/imp/images/imp-0199a3b4-0000-7000-8000-000000000001')).toMatch(
-    /^tank\/imp\/disks\/a@fork-/u,
-  );
-
-  expect(
-    ctx.fake.readMountedAt(join(ctx.dataDir, 'images', 'imp-0199a3b4-0000-7000-8000-000000000001')),
-  ).toBe('tank/imp/images/imp-0199a3b4-0000-7000-8000-000000000001');
-});
-
-test('#removeImage reclaims a template, its source and the imps cloned from it', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-one');
-
-  await ctx.backend.createImageFromImp('imp-0199a3b4-0000-7000-8000-000000000001', 'a', {
-    hold: (clone) => clone(),
-    write: () => Promise.resolve(),
-  });
-
-  await ctx.backend.createImpDisk('c', {
-    kind: 'image',
-    digest: 'imp-0199a3b4-0000-7000-8000-000000000001',
-  });
-
-  await ctx.backend.createImpDisk('d', {
-    kind: 'image',
-    digest: 'imp-0199a3b4-0000-7000-8000-000000000001',
-  });
+  await ctx.backend.captureArtifactDisk('tpl-1', 'a');
+  await ctx.backend.createImpDisk('c', { kind: 'artifact', key: 'tpl-1' });
+  await ctx.backend.createImpDisk('d', { kind: 'artifact', key: 'tpl-1' });
 
   const cloneOrigin = ctx.fake.readOrigin('tank/imp/disks/c');
 
   await ctx.backend.removeImpDisk('a', ['cp-one']);
   await ctx.backend.waitForReclaim();
-  await ctx.backend.removeImage('imp-0199a3b4-0000-7000-8000-000000000001');
+  await ctx.backend.removeArtifact('tpl-1');
   await ctx.backend.waitForReclaim();
   await ctx.backend.removeImpDisk('c', []);
   await ctx.backend.waitForReclaim();
   await ctx.backend.removeImpDisk('d', []);
   await ctx.backend.waitForReclaim();
 
-  expect(cloneOrigin).toBe('tank/imp/images/imp-0199a3b4-0000-7000-8000-000000000001@base');
+  expect(cloneOrigin).toBe('tank/imp/artifacts/tpl-1@base');
 
   expect(
     ctx.fake.listDatasets().filter((name) => name.startsWith('tank/imp/retired/')),
@@ -1405,28 +1311,7 @@ test('#removeImage reclaims a template, its source and the imps cloned from it',
     ctx.fake.listDatasets().filter((name) => name.startsWith('tank/imp/disks/')),
   ).toStrictEqual([]);
 
-  expect(ctx.fake.listDatasets()).not.toContain(
-    'tank/imp/images/imp-0199a3b4-0000-7000-8000-000000000001',
-  );
-
-  expect(ctx.fake.listSnapshots()).toStrictEqual(['tank/imp/images/9f2c@base']);
-});
-
-test('#createImageFromImp leaves no dataset and drops the fork snapshot when the write fails', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-
-  expect(
-    ctx.backend.createImageFromImp('imp-x', 'a', {
-      hold: (clone) => clone(),
-      write: () => Promise.reject(new Error('no config')),
-    }),
-  ).rejects.toThrowWithMessage(Error, 'no config');
-
-  expect(ctx.fake.listDatasets().filter((name) => name.includes('/staging/'))).toStrictEqual([]);
+  expect(ctx.fake.listDatasets()).not.toContain('tank/imp/artifacts/tpl-1');
   expect(ctx.fake.listSnapshots()).toStrictEqual(['tank/imp/images/9f2c@base']);
 });
 
@@ -1434,9 +1319,11 @@ test('#start remounts every disk and image after a container restart', async () 
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createImpDisk('b', { kind: 'image', digest: 'sha256:9f2c' });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:9f2c' });
 
   ctx.fake.restart(true);
 
@@ -1457,12 +1344,16 @@ test('#start on an older database keeps the newer checkpoints and the disks it d
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createImpDisk('gone', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-kept');
-  await ctx.backend.createCheckpoint('a', 'cp-new');
-  await ctx.backend.createCheckpoint('gone', 'cp-g1');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+  await ctx.backend.createImpDisk('gone', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-kept');
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-new');
+  await seedLegacyZfsCheckpoint(ctx.host, 'gone', 'cp-g1');
+
   await ctx.fake.run(['zfs', 'snapshot', 'tank/imp/disks/a@fork-left']);
   await ctx.fake.run(['zfs', 'snapshot', 'tank/imp/disks/gone@fork-left']);
 
@@ -1508,11 +1399,15 @@ test('#start after a lost database keeps the checkpoints a restore left in retir
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-old');
-  await ctx.backend.createCheckpoint('a', 'cp-new');
-  await ctx.backend.restoreCheckpoint('a', 'cp-old', () => Promise.resolve());
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-old');
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-new');
+
+  await ctx.backend.restoreImpDisk('a', 'a/cp-old', () => Promise.resolve());
   await ctx.backend.waitForReclaim();
 
   const retired = ctx.fake.listDatasets().find((name) => name.startsWith('tank/imp/retired/'));
@@ -1554,11 +1449,15 @@ test('#dropUnnamed with orphans retires what a restore left in retired after a l
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-old');
-  await ctx.backend.createCheckpoint('a', 'cp-new');
-  await ctx.backend.restoreCheckpoint('a', 'cp-old', () => Promise.resolve());
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-old');
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-new');
+
+  await ctx.backend.restoreImpDisk('a', 'a/cp-old', () => Promise.resolve());
   await ctx.backend.waitForReclaim();
 
   ctx.fake.restart(true);
@@ -1592,13 +1491,19 @@ test('#start after a lost database keeps every disk, image and checkpoint, and l
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImage('sha256:7e1d', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
-  await ctx.backend.createCheckpoint('a', 'cp-2');
-  await ctx.backend.createImpDisk('b', { kind: 'checkpoint', impId: 'a', checkpointId: 'cp-1' });
-  await ctx.backend.createCheckpoint('b', 'cp-b');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+  await seedLegacyZfsImage(ctx.host, 'sha256:7e1d', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-1');
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-2');
+
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'a/cp-1' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'b', 'cp-b');
+
   await ctx.fake.run(['zfs', 'snapshot', 'tank/imp/disks/b@fork-left']);
   await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
 
@@ -1684,13 +1589,19 @@ test('#dropUnnamed without orphans keeps every orphan of a lost database and cha
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImage('sha256:7e1d', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
-  await ctx.backend.createCheckpoint('a', 'cp-2');
-  await ctx.backend.createImpDisk('b', { kind: 'checkpoint', impId: 'a', checkpointId: 'cp-1' });
-  await ctx.backend.createCheckpoint('b', 'cp-b');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+  await seedLegacyZfsImage(ctx.host, 'sha256:7e1d', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-1');
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-2');
+
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'a/cp-1' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'b', 'cp-b');
+
   await ctx.fake.run(['zfs', 'snapshot', 'tank/imp/disks/b@fork-left']);
   await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
 
@@ -1740,13 +1651,19 @@ test('#dropUnnamed with orphans in a dry run lists each orphan of a lost databas
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImage('sha256:7e1d', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
-  await ctx.backend.createCheckpoint('a', 'cp-2');
-  await ctx.backend.createImpDisk('b', { kind: 'checkpoint', impId: 'a', checkpointId: 'cp-1' });
-  await ctx.backend.createCheckpoint('b', 'cp-b');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+  await seedLegacyZfsImage(ctx.host, 'sha256:7e1d', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-1');
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-2');
+
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'a/cp-1' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'b', 'cp-b');
+
   await ctx.fake.run(['zfs', 'snapshot', 'tank/imp/disks/b@fork-left']);
   await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
 
@@ -1799,13 +1716,19 @@ test('#dropUnnamed with orphans retires every orphan of a lost database', async 
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImage('sha256:7e1d', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
-  await ctx.backend.createCheckpoint('a', 'cp-2');
-  await ctx.backend.createImpDisk('b', { kind: 'checkpoint', impId: 'a', checkpointId: 'cp-1' });
-  await ctx.backend.createCheckpoint('b', 'cp-b');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+  await seedLegacyZfsImage(ctx.host, 'sha256:7e1d', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-1');
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-2');
+
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'a/cp-1' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'b', 'cp-b');
+
   await ctx.fake.run(['zfs', 'snapshot', 'tank/imp/disks/b@fork-left']);
   await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
 
@@ -1869,11 +1792,14 @@ test('#dropUnnamed in a dry run lists the memory of an imp long gone and keeps a
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createImpDisk('b', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
-  await ctx.backend.createCheckpoint('a', 'cp-lost');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-1');
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-lost');
 
   mkdirSync(join(ctx.dataDir, 'mem', 'gone'), { recursive: true });
 
@@ -1915,11 +1841,15 @@ test('#dropUnnamed drops what a crash left, keeps an unnamed disk and leaves sta
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createImpDisk('b', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
-  await ctx.backend.createCheckpoint('a', 'cp-lost');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-1');
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-lost');
+
   await ctx.fake.run(['zfs', 'create', 'tank/imp/staging/image-now']);
 
   mkdirSync(join(ctx.dataDir, 'mem', 'gone'), { recursive: true });
@@ -1976,11 +1906,15 @@ test('#dropUnnamed with orphans retires an unnamed disk and checkpoint and leave
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createImpDisk('b', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
-  await ctx.backend.createCheckpoint('a', 'cp-lost');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-1');
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-lost');
+
   await ctx.fake.run(['zfs', 'create', 'tank/imp/staging/image-now']);
 
   const retired = await ctx.backend.dropUnnamed(
@@ -2019,77 +1953,14 @@ test('#readUsage reads the pool usage of the root dataset', async () => {
   expect(usage).toStrictEqual({ usedBytes: 1_073_741_824, availableBytes: 9_663_676_416 });
 });
 
-test('#measureImages counts the used bytes of an image no clone shares as freed', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-
-  const report = await ctx.backend.measureImages(['sha256:9f2c']);
-
-  expect(report).toStrictEqual({
-    images: new Map([['sha256:9f2c', { freedBytes: 1_048_576, isShared: false }]]),
-    freeingBytes: 0,
-  });
-});
-
-test('#measureImages marks an image whose base an imp disk clones as shared', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-
-  const report = await ctx.backend.measureImages(['sha256:9f2c']);
-
-  expect(report.images.get('sha256:9f2c')).toStrictEqual({
-    freedBytes: 1_048_576,
-    isShared: true,
-  });
-});
-
-test('#measureImages leaves out an image whose dataset holds a snapshot other than its base', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.fake.run(['zfs', 'snapshot', 'tank/imp/images/9f2c@kept']);
-
-  const report = await ctx.backend.measureImages(['sha256:9f2c']);
-
-  expect(report.images).toStrictEqual(new Map());
-});
-
-test('#measureImages counts an image whose only other snapshot is marked for destroy', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.fake.run(['zfs', 'snapshot', 'tank/imp/images/9f2c@kept']);
-  await ctx.fake.run(['zfs', 'clone', 'tank/imp/images/9f2c@kept', 'tank/imp/disks/a']);
-  await ctx.fake.run(['zfs', 'destroy', '-d', 'tank/imp/images/9f2c@kept']);
-
-  const report = await ctx.backend.measureImages(['sha256:9f2c']);
-
-  expect([...report.images.keys()]).toStrictEqual(['sha256:9f2c']);
-});
-
-test('#measureImages leaves out an image with no dataset', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-
-  const report = await ctx.backend.measureImages(['sha256:9f2c']);
-
-  expect(report.images).toStrictEqual(new Map());
-});
-
 test('#removeImpDisk lets a checkpoint and a fork of the promote target run while its reclaim waits on the promote', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
   await ctx.backend.createImpDisk('b', { kind: 'imp', impId: 'a' });
 
   const block = ctx.fake.blockBefore((command) => command.startsWith('zfs promote'));
@@ -2099,7 +1970,7 @@ test('#removeImpDisk lets a checkpoint and a fork of the promote target run whil
   await block.reached;
 
   await Promise.all([
-    ctx.backend.createCheckpoint('b', 'cp-frozen'),
+    ctx.backend.captureArtifactDisk('cp-frozen', 'b'),
     ctx.backend.createImpDisk('c', { kind: 'imp', impId: 'b' }),
   ]);
 
@@ -2115,77 +1986,8 @@ test('#removeImpDisk lets a checkpoint and a fork of the promote target run whil
     ctx.fake.listDatasets().filter((name) => name.startsWith('tank/imp/retired/')),
   ).toStrictEqual([]);
 
-  expect(ctx.fake.listSnapshots()).toContain('tank/imp/disks/b@cp-frozen');
+  expect(ctx.fake.listDatasets()).toContain('tank/imp/artifacts/cp-frozen');
   expect(ctx.fake.readMountedAt(join(ctx.dataDir, 'imps', 'c', 'disk'))).toBe('tank/imp/disks/c');
-});
-
-test.each([
-  ['snapshot', /^zfs snapshot .+@base$/u],
-  ['rename', /^zfs rename tank\/imp\/staging\//u],
-])(
-  '#start drops an image build that a crash cut short before its %s, so a re-pull builds it again',
-  async (_step, before) => {
-    const ctx = setupTest();
-
-    await ctx.backend.start({
-      impIds: new Set(),
-      checkpointIds: new Set(),
-      imageDigests: new Set(),
-    });
-
-    ctx.fake.crashBefore((command) => before.test(command));
-
-    expect(ctx.backend.createImage('sha256:9f2c', () => Promise.resolve())).rejects.toThrow(
-      StubZfsCrashError,
-    );
-
-    ctx.fake.restart(true);
-
-    const restarted = ctx.startBackend();
-
-    await restarted.start({
-      impIds: new Set(),
-      checkpointIds: new Set(),
-      imageDigests: new Set(['sha256:9f2c']),
-    });
-
-    const datasetsAfterStart = ctx.fake.listDatasets();
-
-    await restarted.createImage('sha256:9f2c', () => Promise.resolve());
-    await restarted.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-
-    expect(datasetsAfterStart.filter((name) => name.includes('/staging/'))).toStrictEqual([]);
-    expect(datasetsAfterStart).not.toContain('tank/imp/images/9f2c');
-    expect(ctx.fake.readOrigin('tank/imp/disks/a')).toBe('tank/imp/images/9f2c@base');
-  },
-);
-
-test('#start mounts an image whose build a crash cut short before its mount', async () => {
-  const ctx = setupTest();
-
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-
-  ctx.fake.crashBefore((command) => command.startsWith('mount -t zfs tank/imp/images/9f2c '));
-
-  expect(ctx.backend.createImage('sha256:9f2c', () => Promise.resolve())).rejects.toThrow(
-    StubZfsCrashError,
-  );
-
-  ctx.fake.restart(true);
-
-  const restarted = ctx.startBackend();
-
-  await restarted.start({
-    impIds: new Set(),
-    checkpointIds: new Set(),
-    imageDigests: new Set(['sha256:9f2c']),
-  });
-
-  await restarted.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-
-  expect(ctx.fake.listDatasets().filter((name) => name.includes('/staging/'))).toStrictEqual([]);
-  expect(ctx.fake.readMountedAt(join(ctx.dataDir, 'images', '9f2c'))).toBe('tank/imp/images/9f2c');
-  expect(ctx.fake.readOrigin('tank/imp/disks/a')).toBe('tank/imp/images/9f2c@base');
 });
 
 test('#start drops an image build a crash cut short, with its mount dir', async () => {
@@ -2223,15 +2025,19 @@ test('#openBackupTree mounts read-only clones of the copy, checkpoints and image
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-1');
+
   await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
 
   const tree = await ctx.backend.openBackupTree({
     runId: 'r1',
-    imps: [{ impId: 'a', checkpointIds: ['cp-1'] }],
-    imageDigests: ['sha256:9f2c'],
+    imps: [{ impId: 'a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] }],
+    images: [{ digest: 'sha256:9f2c', key: 'sha256:9f2c' }],
   });
 
   ctx.stack.defer(() => tree.close());
@@ -2270,15 +2076,19 @@ test('#openBackupTree gives a close that drops the clones and the copy snapshots
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-1');
+
   await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
 
   const tree = await ctx.backend.openBackupTree({
     runId: 'r1',
-    imps: [{ impId: 'a', checkpointIds: ['cp-1'] }],
-    imageDigests: ['sha256:9f2c'],
+    imps: [{ impId: 'a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] }],
+    images: [{ digest: 'sha256:9f2c', key: 'sha256:9f2c' }],
   });
 
   ctx.stack.defer(() => tree.close());
@@ -2297,15 +2107,19 @@ test('#removeImpDisk holds back the reclaim of an imp that restic reads until th
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-1');
+
   await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
 
   const tree = await ctx.backend.openBackupTree({
     runId: 'r1',
-    imps: [{ impId: 'a', checkpointIds: ['cp-1'] }],
-    imageDigests: ['sha256:9f2c'],
+    imps: [{ impId: 'a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] }],
+    images: [{ digest: 'sha256:9f2c', key: 'sha256:9f2c' }],
   });
 
   ctx.stack.defer(() => tree.close());
@@ -2338,19 +2152,23 @@ test('#openBackupTree leaves out storage removed since the database copy', async
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-1');
+
   await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
-  await ctx.backend.removeCheckpoint('a', 'cp-1');
+  await ctx.backend.removeArtifact('a/cp-1');
 
   const tree = await ctx.backend.openBackupTree({
     runId: 'r1',
     imps: [
-      { impId: 'a', checkpointIds: ['cp-1'] },
-      { impId: 'gone', checkpointIds: [] },
+      { impId: 'a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] },
+      { impId: 'gone', checkpoints: [] },
     ],
-    imageDigests: ['sha256:9f2c'],
+    images: [{ digest: 'sha256:9f2c', key: 'sha256:9f2c' }],
   });
 
   ctx.stack.defer(() => tree.close());
@@ -2363,8 +2181,10 @@ test('#openBackupTree refuses a tree in which a mount is still in place', async 
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
   await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
 
   mkdirSync(join(ctx.dataDir, 'backup', 'tree', 'imps', 'a', 'disk'), { recursive: true });
@@ -2380,8 +2200,8 @@ test('#openBackupTree refuses a tree in which a mount is still in place', async 
   expect(
     ctx.backend.openBackupTree({
       runId: 'r1',
-      imps: [{ impId: 'a', checkpointIds: [] }],
-      imageDigests: [],
+      imps: [{ impId: 'a', checkpoints: [] }],
+      images: [],
     }),
   ).rejects.toThrowWithMessage(
     Error,
@@ -2393,16 +2213,20 @@ test('#start drops the clones and copies of a backup run a crash cut short', asy
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-1');
+
   await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
   await ctx.backend.createBackupCopy('a', 'r2', { isReusable: true });
 
   await ctx.backend.openBackupTree({
     runId: 'r1',
-    imps: [{ impId: 'a', checkpointIds: ['cp-1'] }],
-    imageDigests: ['sha256:9f2c'],
+    imps: [{ impId: 'a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] }],
+    images: [{ digest: 'sha256:9f2c', key: 'sha256:9f2c' }],
   });
 
   ctx.fake.restart(false);
@@ -2427,9 +2251,13 @@ test('#openBackupTree releases what it made when it fails to open', async () => 
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-1');
+
   await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
 
   ctx.fake.failOnce((command) => command.includes('staging/bki-'));
@@ -2437,8 +2265,8 @@ test('#openBackupTree releases what it made when it fails to open', async () => 
   expect(
     ctx.backend.openBackupTree({
       runId: 'r1',
-      imps: [{ impId: 'a', checkpointIds: ['cp-1'] }],
-      imageDigests: ['sha256:9f2c'],
+      imps: [{ impId: 'a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] }],
+      images: [{ digest: 'sha256:9f2c', key: 'sha256:9f2c' }],
     }),
   ).rejects.toThrow(/^zfs clone .+ tank\/imp\/staging\/bki-9f2c exited 1: /u);
 
@@ -2450,8 +2278,10 @@ test('#openBackupTree logs a release that fails after it fails to open', async (
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
   await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
 
   ctx.fake.failOnce((command) => command.includes('staging/bki-'));
@@ -2462,8 +2292,8 @@ test('#openBackupTree logs a release that fails after it fails to open', async (
   expect(
     ctx.backend.openBackupTree({
       runId: 'r1',
-      imps: [{ impId: 'a', checkpointIds: [] }],
-      imageDigests: ['sha256:9f2c'],
+      imps: [{ impId: 'a', checkpoints: [] }],
+      images: [{ digest: 'sha256:9f2c', key: 'sha256:9f2c' }],
     }),
   ).rejects.toThrow(/^zfs clone .+ tank\/imp\/staging\/bki-9f2c exited 1: /u);
 
@@ -2476,12 +2306,16 @@ test('#measureUsage counts the checkpoints a restore retired against the imp', a
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-old');
-  await ctx.backend.createCheckpoint('a', 'cp-new');
-  await ctx.backend.restoreCheckpoint('a', 'cp-old', () => Promise.resolve());
-  await ctx.backend.createImpDisk('c', { kind: 'image', digest: 'sha256:9f2c' });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-old');
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-new');
+
+  await ctx.backend.restoreImpDisk('a', 'a/cp-old', () => Promise.resolve());
+  await ctx.backend.createImpDisk('c', { kind: 'artifact', key: 'sha256:9f2c' });
 
   const usage = await ctx.backend.measureUsage([
     { impId: 'a', checkpointIds: ['cp-old', 'cp-new'] },
@@ -2505,13 +2339,17 @@ test('#measureUsage gives an upper bound for an imp a fork shares blocks with', 
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-old');
-  await ctx.backend.createCheckpoint('a', 'cp-new');
-  await ctx.backend.restoreCheckpoint('a', 'cp-old', () => Promise.resolve());
-  await ctx.backend.createImpDisk('c', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createImpDisk('b', { kind: 'checkpoint', impId: 'a', checkpointId: 'cp-new' });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-old');
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-new');
+
+  await ctx.backend.restoreImpDisk('a', 'a/cp-old', () => Promise.resolve());
+  await ctx.backend.createImpDisk('c', { kind: 'artifact', key: 'sha256:9f2c' });
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'a/cp-new' });
 
   const usage = await ctx.backend.measureUsage([
     { impId: 'a', checkpointIds: ['cp-old', 'cp-new'] },
@@ -2526,8 +2364,10 @@ test('#removeImpDisk leaves no watchdog slot behind, since it sits on the root d
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
 
   const paths = ctx.backend.resolveImpPaths('a');
   const slot = buildWatchdogSlot(paths.directory);
@@ -2552,12 +2392,22 @@ test('#openMoveSource plans each checkpoint incremental from the one before, the
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-one');
-  await ctx.backend.createCheckpoint('a', 'cp-two');
 
-  const source = await ctx.backend.openMoveSource('a', ['cp-one', 'cp-two'], 'zfs');
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-two');
+
+  const source = await ctx.backend.openMoveSource(
+    'a',
+    [
+      { id: 'cp-one', key: 'a/cp-one' },
+      { id: 'cp-two', key: 'a/cp-two' },
+    ],
+    'zfs',
+  );
 
   ctx.stack.defer(() => source.close());
 
@@ -2576,10 +2426,13 @@ test('#receiveMoveSnapshots lands each checkpoint and the disk a ZFS move sends'
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-one');
-  await ctx.backend.createCheckpoint('a', 'cp-two');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-two');
 
   await ctx.peer.backend.start({
     impIds: new Set(),
@@ -2587,7 +2440,14 @@ test('#receiveMoveSnapshots lands each checkpoint and the disk a ZFS move sends'
     imageDigests: new Set(),
   });
 
-  const source = await ctx.backend.openMoveSource('a', ['cp-one', 'cp-two'], 'zfs');
+  const source = await ctx.backend.openMoveSource(
+    'a',
+    [
+      { id: 'cp-one', key: 'a/cp-one' },
+      { id: 'cp-two', key: 'a/cp-two' },
+    ],
+    'zfs',
+  );
 
   const closing: { done: Promise<void> | null } = { done: null };
 
@@ -2634,14 +2494,27 @@ test('#openMoveSource plans a restored imp as its retired checkpoints and a clon
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-one');
-  await ctx.backend.createCheckpoint('a', 'cp-two');
-  await ctx.backend.restoreCheckpoint('a', 'cp-one', () => Promise.resolve());
-  await ctx.backend.createCheckpoint('a', 'cp-three');
 
-  const source = await ctx.backend.openMoveSource('a', ['cp-one', 'cp-two', 'cp-three'], 'zfs');
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-two');
+
+  await ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve());
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-three');
+
+  const source = await ctx.backend.openMoveSource(
+    'a',
+    [
+      { id: 'cp-one', key: 'a/cp-one' },
+      { id: 'cp-two', key: 'a/cp-two' },
+      { id: 'cp-three', key: 'a/cp-three' },
+    ],
+    'zfs',
+  );
 
   ctx.stack.defer(() => source.close());
 
@@ -2661,12 +2534,17 @@ test('#receiveMoveSnapshots lands a restored imp as a clone of its retired check
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-one');
-  await ctx.backend.createCheckpoint('a', 'cp-two');
-  await ctx.backend.restoreCheckpoint('a', 'cp-one', () => Promise.resolve());
-  await ctx.backend.createCheckpoint('a', 'cp-three');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-two');
+
+  await ctx.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve());
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-three');
 
   await ctx.peer.backend.start({
     impIds: new Set(),
@@ -2674,7 +2552,15 @@ test('#receiveMoveSnapshots lands a restored imp as a clone of its retired check
     imageDigests: new Set(),
   });
 
-  const source = await ctx.backend.openMoveSource('a', ['cp-one', 'cp-two', 'cp-three'], 'zfs');
+  const source = await ctx.backend.openMoveSource(
+    'a',
+    [
+      { id: 'cp-one', key: 'a/cp-one' },
+      { id: 'cp-two', key: 'a/cp-two' },
+      { id: 'cp-three', key: 'a/cp-three' },
+    ],
+    'zfs',
+  );
 
   ctx.stack.defer(() => source.close());
 
@@ -2711,9 +2597,12 @@ test('#receiveMoveSnapshots keeps the received disk snapshot through a GC before
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-one');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
   await ctx.peer.backend.start({
     impIds: new Set(),
@@ -2721,7 +2610,7 @@ test('#receiveMoveSnapshots keeps the received disk snapshot through a GC before
     imageDigests: new Set(),
   });
 
-  const source = await ctx.backend.openMoveSource('a', ['cp-one'], 'zfs');
+  const source = await ctx.backend.openMoveSource('a', [{ id: 'cp-one', key: 'a/cp-one' }], 'zfs');
 
   ctx.stack.defer(() => source.close());
 
@@ -2775,10 +2664,14 @@ test('#openMoveSource starts a forked disk with a full stream that carries nothi
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-one');
-  await ctx.backend.createImpDisk('b', { kind: 'checkpoint', impId: 'a', checkpointId: 'cp-one' });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
+
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'a/cp-one' });
 
   const source = await ctx.backend.openMoveSource('b', [], 'zfs');
 
@@ -2797,9 +2690,12 @@ test('#receiveMoveSnapshots leaves nothing in staging and no disk when a stream 
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-one');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
   await ctx.peer.backend.start({
     impIds: new Set(),
@@ -2807,7 +2703,7 @@ test('#receiveMoveSnapshots leaves nothing in staging and no disk when a stream 
     imageDigests: new Set(),
   });
 
-  const source = await ctx.backend.openMoveSource('a', ['cp-one'], 'zfs');
+  const source = await ctx.backend.openMoveSource('a', [{ id: 'cp-one', key: 'a/cp-one' }], 'zfs');
 
   ctx.stack.defer(() => source.close());
 
@@ -2848,9 +2744,12 @@ test('#receiveMoveSnapshots leaves nothing in the way of a retry when a first st
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-one');
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
   await ctx.peer.backend.start({
     impIds: new Set(),
@@ -2858,7 +2757,7 @@ test('#receiveMoveSnapshots leaves nothing in the way of a retry when a first st
     imageDigests: new Set(),
   });
 
-  const source = await ctx.backend.openMoveSource('a', ['cp-one'], 'zfs');
+  const source = await ctx.backend.openMoveSource('a', [{ id: 'cp-one', key: 'a/cp-one' }], 'zfs');
 
   ctx.stack.defer(() => source.close());
 
@@ -2996,7 +2895,8 @@ test('#receiveMoveSnapshots refuses a move when every checkpoint id it picks is 
   });
 
   await ctx.peer.backend.createImpDisk('b', { kind: 'empty' });
-  await ctx.peer.backend.createCheckpoint('b', 'cp-taken');
+
+  await seedLegacyZfsCheckpoint(ctx.peer.host, 'b', 'cp-taken');
 
   expect(
     ctx.peer.backend.receiveMoveSnapshots(
@@ -3019,11 +2919,18 @@ test('#openMoveSource reads a move to XFS from read-only clones that a GC leaves
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createCheckpoint('a', 'cp-one');
 
-  const source = await ctx.backend.openMoveSource('a', ['cp-one'], 'files');
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
+
+  const source = await ctx.backend.openMoveSource(
+    'a',
+    [{ id: 'cp-one', key: 'a/cp-one' }],
+    'files',
+  );
 
   const closing: { done: Promise<void> | null } = { done: null };
 
@@ -3069,9 +2976,11 @@ test('#removeImpDisk logs a busy dataset once while a kernel oops holds it, not 
   ctx.stack.defer(() => backend.waitForReclaim());
 
   await backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await backend.createImpDisk('b', { kind: 'image', digest: 'sha256:9f2c' });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+  await backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:9f2c' });
 
   const block = ctx.fake.blockBefore((command) => command.startsWith('zfs destroy'));
 
@@ -3102,9 +3011,11 @@ test('#removeImpDisk logs a busy dataset on each pass while the kernel has not o
   const ctx = setupTest();
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:9f2c' });
-  await ctx.backend.createImpDisk('b', { kind: 'image', digest: 'sha256:9f2c' });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:9f2c' });
 
   const block = ctx.fake.blockBefore((command) => command.startsWith('zfs destroy'));
 
@@ -3142,13 +3053,13 @@ test.skipIf(readZfsTestPool() === null)(
       imageDigests: new Set(['sha256:real']),
     });
 
-    await pool.backend.createImage('sha256:real', (directory) => {
+    await seedLegacyZfsImage(pool.host, 'sha256:real', (directory) => {
       writeFileSync(join(directory, 'rootfs.ext4'), 'image');
 
       return Promise.resolve();
     });
 
-    await pool.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:real' });
+    await pool.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:real' });
 
     expect(readFileSync(pool.backend.resolveImpPaths('a').disk, 'utf8')).toBe('image');
   },
@@ -3167,25 +3078,25 @@ test.skipIf(readZfsTestPool() === null)(
       imageDigests: new Set(['sha256:real']),
     });
 
-    await pool.backend.createImage('sha256:real', (directory) => {
+    await seedLegacyZfsImage(pool.host, 'sha256:real', (directory) => {
       writeFileSync(join(directory, 'rootfs.ext4'), 'image');
 
       return Promise.resolve();
     });
 
-    await pool.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:real' });
+    await pool.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:real' });
 
     writeSyncedFile(pool.backend.resolveImpPaths('a').disk, 'one');
 
-    await pool.backend.createCheckpoint('a', 'cp-one');
+    await seedLegacyZfsCheckpoint(pool.host, 'a', 'cp-one');
 
     writeSyncedFile(pool.backend.resolveImpPaths('a').disk, 'two');
 
-    await pool.backend.createCheckpoint('a', 'cp-two');
+    await seedLegacyZfsCheckpoint(pool.host, 'a', 'cp-two');
 
     writeSyncedFile(pool.backend.resolveImpPaths('a').disk, 'three');
 
-    await pool.backend.restoreCheckpoint('a', 'cp-one', () => Promise.resolve());
+    await pool.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve());
 
     expect(readFileSync(pool.backend.resolveImpPaths('a').disk, 'utf8')).toBe('one');
   },
@@ -3204,26 +3115,26 @@ test.skipIf(readZfsTestPool() === null)(
       imageDigests: new Set(['sha256:real']),
     });
 
-    await pool.backend.createImage('sha256:real', (directory) => {
+    await seedLegacyZfsImage(pool.host, 'sha256:real', (directory) => {
       writeFileSync(join(directory, 'rootfs.ext4'), 'image');
 
       return Promise.resolve();
     });
 
-    await pool.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:real' });
+    await pool.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:real' });
 
     writeSyncedFile(pool.backend.resolveImpPaths('a').disk, 'one');
 
-    await pool.backend.createCheckpoint('a', 'cp-one');
+    await seedLegacyZfsCheckpoint(pool.host, 'a', 'cp-one');
 
     writeSyncedFile(pool.backend.resolveImpPaths('a').disk, 'two');
 
-    await pool.backend.createCheckpoint('a', 'cp-two');
+    await seedLegacyZfsCheckpoint(pool.host, 'a', 'cp-two');
 
     writeSyncedFile(pool.backend.resolveImpPaths('a').disk, 'three');
 
-    await pool.backend.restoreCheckpoint('a', 'cp-one', () => Promise.resolve());
-    await pool.backend.restoreCheckpoint('a', 'cp-two', () => Promise.resolve());
+    await pool.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve());
+    await pool.backend.restoreImpDisk('a', 'a/cp-two', () => Promise.resolve());
 
     expect(readFileSync(pool.backend.resolveImpPaths('a').disk, 'utf8')).toBe('two');
   },
@@ -3242,34 +3153,28 @@ test.skipIf(readZfsTestPool() === null)(
       imageDigests: new Set(['sha256:real']),
     });
 
-    await pool.backend.createImage('sha256:real', (directory) => {
+    await seedLegacyZfsImage(pool.host, 'sha256:real', (directory) => {
       writeFileSync(join(directory, 'rootfs.ext4'), 'image');
 
       return Promise.resolve();
     });
 
-    await pool.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:real' });
+    await pool.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:real' });
 
     writeSyncedFile(pool.backend.resolveImpPaths('a').disk, 'one');
 
-    await pool.backend.createCheckpoint('a', 'cp-one');
+    await seedLegacyZfsCheckpoint(pool.host, 'a', 'cp-one');
 
     writeSyncedFile(pool.backend.resolveImpPaths('a').disk, 'two');
 
-    await pool.backend.createCheckpoint('a', 'cp-two');
+    await seedLegacyZfsCheckpoint(pool.host, 'a', 'cp-two');
 
     writeSyncedFile(pool.backend.resolveImpPaths('a').disk, 'three');
 
-    await pool.backend.restoreCheckpoint('a', 'cp-one', () => Promise.resolve());
-    await pool.backend.restoreCheckpoint('a', 'cp-two', () => Promise.resolve());
+    await pool.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve());
+    await pool.backend.restoreImpDisk('a', 'a/cp-two', () => Promise.resolve());
     await pool.backend.createImpDisk('b', { kind: 'imp', impId: 'a' });
-
-    await pool.backend.createImpDisk('c', {
-      kind: 'checkpoint',
-      impId: 'a',
-      checkpointId: 'cp-one',
-    });
-
+    await pool.backend.createImpDisk('c', { kind: 'artifact', key: 'a/cp-one' });
     await pool.backend.removeImpDisk('a', ['cp-one', 'cp-two']);
 
     expect(readFileSync(pool.backend.resolveImpPaths('b').disk, 'utf8')).toBe('two');
@@ -3290,24 +3195,20 @@ test.skipIf(readZfsTestPool() === null)(
       imageDigests: new Set(['sha256:real']),
     });
 
-    await pool.backend.createImage('sha256:real', (directory) => {
+    await seedLegacyZfsImage(pool.host, 'sha256:real', (directory) => {
       writeFileSync(join(directory, 'rootfs.ext4'), 'image');
 
       return Promise.resolve();
     });
 
-    await pool.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:real' });
-    await pool.backend.createCheckpoint('a', 'cp-one');
-    await pool.backend.createCheckpoint('a', 'cp-two');
-    await pool.backend.restoreCheckpoint('a', 'cp-one', () => Promise.resolve());
+    await pool.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:real' });
+
+    await seedLegacyZfsCheckpoint(pool.host, 'a', 'cp-one');
+    await seedLegacyZfsCheckpoint(pool.host, 'a', 'cp-two');
+
+    await pool.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve());
     await pool.backend.createImpDisk('b', { kind: 'imp', impId: 'a' });
-
-    await pool.backend.createImpDisk('c', {
-      kind: 'checkpoint',
-      impId: 'a',
-      checkpointId: 'cp-one',
-    });
-
+    await pool.backend.createImpDisk('c', { kind: 'artifact', key: 'a/cp-one' });
     await pool.backend.removeImpDisk('a', ['cp-one', 'cp-two']);
     await pool.backend.removeImpDisk('b', []);
     await pool.backend.removeImpDisk('c', []);
@@ -3353,42 +3254,28 @@ test.skipIf(readZfsTestPool() === null)(
       imageDigests: new Set(['sha256:real']),
     });
 
-    await pool.backend.createImage('sha256:real', (directory) => {
+    await seedLegacyZfsImage(pool.host, 'sha256:real', (directory) => {
       writeFileSync(join(directory, 'rootfs.ext4'), 'image');
 
       return Promise.resolve();
     });
 
-    await pool.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:real' });
+    await pool.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:real' });
 
     writeSyncedFile(pool.backend.resolveImpPaths('a').disk, 'golden');
 
-    await pool.backend.createCheckpoint('a', 'cp-one');
+    await seedLegacyZfsCheckpoint(pool.host, 'a', 'cp-one');
 
-    await pool.backend.createImageFromImp('imp-0199a3b4-0000-7000-8000-000000000001', 'a', {
-      hold: (clone) => clone(),
-      write: (directory) => {
-        writeFileSync(join(directory, 'config.json'), '{}');
+    await pool.backend.captureArtifactDisk('tpl-1', 'a');
 
-        return Promise.resolve();
-      },
-    });
-
+    writeFileSync(join(pool.dataDir, 'artifacts', 'tpl-1', 'config.json'), '{}');
     writeSyncedFile(pool.backend.resolveImpPaths('a').disk, 'changed after');
 
-    await pool.backend.createImpDisk('b', {
-      kind: 'image',
-      digest: 'imp-0199a3b4-0000-7000-8000-000000000001',
-    });
-
-    await pool.backend.createImpDisk('c', {
-      kind: 'image',
-      digest: 'imp-0199a3b4-0000-7000-8000-000000000001',
-    });
-
+    await pool.backend.createImpDisk('b', { kind: 'artifact', key: 'tpl-1' });
+    await pool.backend.createImpDisk('c', { kind: 'artifact', key: 'tpl-1' });
     await pool.backend.removeImpDisk('a', ['cp-one']);
     await pool.backend.waitForReclaim();
-    await pool.backend.removeImage('imp-0199a3b4-0000-7000-8000-000000000001');
+    await pool.backend.removeArtifact('tpl-1');
     await pool.backend.waitForReclaim();
 
     expect(readFileSync(pool.backend.resolveImpPaths('b').disk, 'utf8')).toBe('golden');
@@ -3409,33 +3296,22 @@ test.skipIf(readZfsTestPool() === null)(
       imageDigests: new Set(['sha256:real']),
     });
 
-    await pool.backend.createImage('sha256:real', (directory) => {
+    await seedLegacyZfsImage(pool.host, 'sha256:real', (directory) => {
       writeFileSync(join(directory, 'rootfs.ext4'), 'image');
 
       return Promise.resolve();
     });
 
-    await pool.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:real' });
-    await pool.backend.createCheckpoint('a', 'cp-one');
+    await pool.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:real' });
 
-    await pool.backend.createImageFromImp('imp-0199a3b4-0000-7000-8000-000000000001', 'a', {
-      hold: (clone) => clone(),
-      write: () => Promise.resolve(),
-    });
+    await seedLegacyZfsCheckpoint(pool.host, 'a', 'cp-one');
 
-    await pool.backend.createImpDisk('b', {
-      kind: 'image',
-      digest: 'imp-0199a3b4-0000-7000-8000-000000000001',
-    });
-
-    await pool.backend.createImpDisk('c', {
-      kind: 'image',
-      digest: 'imp-0199a3b4-0000-7000-8000-000000000001',
-    });
-
+    await pool.backend.captureArtifactDisk('tpl-1', 'a');
+    await pool.backend.createImpDisk('b', { kind: 'artifact', key: 'tpl-1' });
+    await pool.backend.createImpDisk('c', { kind: 'artifact', key: 'tpl-1' });
     await pool.backend.removeImpDisk('a', ['cp-one']);
     await pool.backend.waitForReclaim();
-    await pool.backend.removeImage('imp-0199a3b4-0000-7000-8000-000000000001');
+    await pool.backend.removeArtifact('tpl-1');
     await pool.backend.waitForReclaim();
     await pool.backend.removeImpDisk('b', []);
     await pool.backend.removeImpDisk('c', []);
@@ -3481,17 +3357,17 @@ test.skipIf(readZfsTestPool() === null)(
       imageDigests: new Set(['sha256:real']),
     });
 
-    await pool.backend.createImage('sha256:real', (directory) => {
+    await seedLegacyZfsImage(pool.host, 'sha256:real', (directory) => {
       writeFileSync(join(directory, 'rootfs.ext4'), 'image');
 
       return Promise.resolve();
     });
 
-    await pool.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:real' });
+    await pool.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:real' });
 
     writeSyncedFile(pool.backend.resolveImpPaths('a').disk, 'one');
 
-    await pool.backend.createCheckpoint('a', 'cp-one');
+    await seedLegacyZfsCheckpoint(pool.host, 'a', 'cp-one');
 
     writeFileSync(pool.backend.resolveImpPaths('a').disk, 'two');
 
@@ -3507,7 +3383,7 @@ test.skipIf(readZfsTestPool() === null)(
       imageDigests: new Set(['sha256:real']),
     });
 
-    const restoring = dying.restoreCheckpoint('a', 'cp-one', () => Promise.resolve());
+    const restoring = dying.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve());
 
     const failure = await restoring.then(
       () => null,
@@ -3566,7 +3442,7 @@ test.skipIf(readZfsTestPool() === null)(
       imageDigests: new Set(['sha256:real']),
     });
 
-    await pool.backend.createImage('sha256:real', (directory) => {
+    await seedLegacyZfsImage(pool.host, 'sha256:real', (directory) => {
       writeFileSync(join(directory, 'rootfs.ext4'), 'image');
 
       return Promise.resolve();
@@ -3605,13 +3481,13 @@ test.skipIf(readZfsTestPool() === null)(
       imageDigests: new Set(['sha256:real']),
     });
 
-    await pool.backend.createImage('sha256:real', (directory) => {
+    await seedLegacyZfsImage(pool.host, 'sha256:real', (directory) => {
       writeFileSync(join(directory, 'rootfs.ext4'), 'image');
 
       return Promise.resolve();
     });
 
-    await pool.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:real' });
+    await pool.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:real' });
 
     writeFileSync(pool.backend.resolveImpPaths('a').disk, 'one');
 
@@ -3619,8 +3495,8 @@ test.skipIf(readZfsTestPool() === null)(
 
     const firstTree = await pool.backend.openBackupTree({
       runId: 'r1',
-      imps: [{ impId: 'a', checkpointIds: [] }],
-      imageDigests: ['sha256:real'],
+      imps: [{ impId: 'a', checkpoints: [] }],
+      images: [{ digest: 'sha256:real', key: 'sha256:real' }],
     });
 
     ctx.stack.defer(() => firstTree.close());
@@ -3633,8 +3509,8 @@ test.skipIf(readZfsTestPool() === null)(
 
     const secondTree = await pool.backend.openBackupTree({
       runId: 'r2',
-      imps: [{ impId: 'a', checkpointIds: [] }],
-      imageDigests: ['sha256:real'],
+      imps: [{ impId: 'a', checkpoints: [] }],
+      images: [{ digest: 'sha256:real', key: 'sha256:real' }],
     });
 
     ctx.stack.defer(() => secondTree.close());
@@ -3661,13 +3537,13 @@ test.skipIf(readZfsTestPool() === null)(
       imageDigests: new Set(['sha256:real']),
     });
 
-    await pool.backend.createImage('sha256:real', (directory) => {
+    await seedLegacyZfsImage(pool.host, 'sha256:real', (directory) => {
       writeFileSync(join(directory, 'rootfs.ext4'), 'image');
 
       return Promise.resolve();
     });
 
-    await pool.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:real' });
+    await pool.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:real' });
 
     writeFileSync(pool.backend.resolveImpPaths('a').disk, 'one');
 
@@ -3675,8 +3551,8 @@ test.skipIf(readZfsTestPool() === null)(
 
     const tree = await pool.backend.openBackupTree({
       runId: 'r1',
-      imps: [{ impId: 'a', checkpointIds: [] }],
-      imageDigests: ['sha256:real'],
+      imps: [{ impId: 'a', checkpoints: [] }],
+      images: [{ digest: 'sha256:real', key: 'sha256:real' }],
     });
 
     ctx.stack.defer(() => tree.close());
@@ -3703,13 +3579,13 @@ test.skipIf(readZfsTestPool() === null)(
       imageDigests: new Set(['sha256:real']),
     });
 
-    await pool.backend.createImage('sha256:real', (directory) => {
+    await seedLegacyZfsImage(pool.host, 'sha256:real', (directory) => {
       writeFileSync(join(directory, 'rootfs.ext4'), 'image');
 
       return Promise.resolve();
     });
 
-    await pool.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:real' });
+    await pool.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:real' });
 
     writeFileSync(pool.backend.resolveImpPaths('a').disk, 'one');
 
@@ -3717,8 +3593,8 @@ test.skipIf(readZfsTestPool() === null)(
 
     const firstTree = await pool.backend.openBackupTree({
       runId: 'r1',
-      imps: [{ impId: 'a', checkpointIds: [] }],
-      imageDigests: ['sha256:real'],
+      imps: [{ impId: 'a', checkpoints: [] }],
+      images: [{ digest: 'sha256:real', key: 'sha256:real' }],
     });
 
     ctx.stack.defer(() => firstTree.close());
@@ -3734,8 +3610,8 @@ test.skipIf(readZfsTestPool() === null)(
 
     const secondTree = await pool.backend.openBackupTree({
       runId: 'r2',
-      imps: [{ impId: 'a', checkpointIds: [] }],
-      imageDigests: ['sha256:real'],
+      imps: [{ impId: 'a', checkpoints: [] }],
+      images: [{ digest: 'sha256:real', key: 'sha256:real' }],
     });
 
     ctx.stack.defer(() => secondTree.close());
@@ -3758,19 +3634,19 @@ test.skipIf(readZfsTestPool() === null)(
       imageDigests: new Set(['sha256:real']),
     });
 
-    await pool.backend.createImage('sha256:real', (directory) => {
+    await seedLegacyZfsImage(pool.host, 'sha256:real', (directory) => {
       writeFileSync(join(directory, 'rootfs.ext4'), 'image');
 
       return Promise.resolve();
     });
 
-    await pool.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:real' });
+    await pool.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:real' });
     await pool.backend.createBackupCopy('a', 'r1', { isReusable: true });
 
     const firstTree = await pool.backend.openBackupTree({
       runId: 'r1',
-      imps: [{ impId: 'a', checkpointIds: [] }],
-      imageDigests: ['sha256:real'],
+      imps: [{ impId: 'a', checkpoints: [] }],
+      images: [{ digest: 'sha256:real', key: 'sha256:real' }],
     });
 
     ctx.stack.defer(() => firstTree.close());
@@ -3780,8 +3656,8 @@ test.skipIf(readZfsTestPool() === null)(
 
     const secondTree = await pool.backend.openBackupTree({
       runId: 'r2',
-      imps: [{ impId: 'a', checkpointIds: [] }],
-      imageDigests: ['sha256:real'],
+      imps: [{ impId: 'a', checkpoints: [] }],
+      images: [{ digest: 'sha256:real', key: 'sha256:real' }],
     });
 
     ctx.stack.defer(() => secondTree.close());
@@ -3819,20 +3695,22 @@ test.skipIf(readZfsTestPool() === null)(
       imageDigests: new Set(['sha256:real']),
     });
 
-    await pool.backend.createImage('sha256:real', (directory) => {
+    await seedLegacyZfsImage(pool.host, 'sha256:real', (directory) => {
       writeFileSync(join(directory, 'rootfs.ext4'), 'image');
 
       return Promise.resolve();
     });
 
-    await pool.backend.createImpDisk('b', { kind: 'image', digest: 'sha256:real' });
-    await pool.backend.createCheckpoint('b', 'cp-one');
+    await pool.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:real' });
+
+    await seedLegacyZfsCheckpoint(pool.host, 'b', 'cp-one');
+
     await pool.backend.createBackupCopy('b', 'r1', { isReusable: true });
 
     const tree = await pool.backend.openBackupTree({
       runId: 'r1',
-      imps: [{ impId: 'b', checkpointIds: ['cp-one'] }],
-      imageDigests: ['sha256:real'],
+      imps: [{ impId: 'b', checkpoints: [{ id: 'cp-one', key: 'b/cp-one' }] }],
+      images: [{ digest: 'sha256:real', key: 'sha256:real' }],
     });
 
     ctx.stack.defer(() => tree.close());
@@ -3862,20 +3740,22 @@ test.skipIf(readZfsTestPool() === null)(
       imageDigests: new Set(['sha256:real']),
     });
 
-    await pool.backend.createImage('sha256:real', (directory) => {
+    await seedLegacyZfsImage(pool.host, 'sha256:real', (directory) => {
       writeFileSync(join(directory, 'rootfs.ext4'), 'image');
 
       return Promise.resolve();
     });
 
-    await pool.backend.createImpDisk('b', { kind: 'image', digest: 'sha256:real' });
-    await pool.backend.createCheckpoint('b', 'cp-one');
+    await pool.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:real' });
+
+    await seedLegacyZfsCheckpoint(pool.host, 'b', 'cp-one');
+
     await pool.backend.createBackupCopy('b', 'r1', { isReusable: true });
 
     const tree = await pool.backend.openBackupTree({
       runId: 'r1',
-      imps: [{ impId: 'b', checkpointIds: ['cp-one'] }],
-      imageDigests: ['sha256:real'],
+      imps: [{ impId: 'b', checkpoints: [{ id: 'cp-one', key: 'b/cp-one' }] }],
+      images: [{ digest: 'sha256:real', key: 'sha256:real' }],
     });
 
     ctx.stack.defer(() => tree.close());
@@ -3916,37 +3796,33 @@ test.skipIf(readZfsTestPool() === null)(
       imageDigests: new Set(['sha256:real']),
     });
 
-    await pool.backend.createImage('sha256:real', (directory) => {
+    await seedLegacyZfsImage(pool.host, 'sha256:real', (directory) => {
       writeFileSync(join(directory, 'rootfs.ext4'), 'image');
 
       return Promise.resolve();
     });
 
-    await pool.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:real' });
+    await pool.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:real' });
 
     writeSyncedFile(pool.backend.resolveImpPaths('a').disk, 'from a');
 
-    await pool.backend.createCheckpoint('a', 'cp-one');
+    await seedLegacyZfsCheckpoint(pool.host, 'a', 'cp-one');
 
-    await pool.backend.createImpDisk('b', {
-      kind: 'checkpoint',
-      impId: 'a',
-      checkpointId: 'cp-one',
-    });
-
+    await pool.backend.createImpDisk('b', { kind: 'artifact', key: 'a/cp-one' });
     await pool.backend.removeImpDisk('a', ['cp-one']);
     await pool.backend.createBackupCopy('b', 'r1', { isReusable: true });
 
     const tree = await pool.backend.openBackupTree({
       runId: 'r1',
-      imps: [{ impId: 'b', checkpointIds: [] }],
-      imageDigests: ['sha256:real'],
+      imps: [{ impId: 'b', checkpoints: [] }],
+      images: [{ digest: 'sha256:real', key: 'sha256:real' }],
     });
 
     ctx.stack.defer(() => tree.close());
 
-    await pool.backend.createImpDisk('c', { kind: 'image', digest: 'sha256:real' });
-    await pool.backend.createCheckpoint('c', 'cp-two');
+    await pool.backend.createImpDisk('c', { kind: 'artifact', key: 'sha256:real' });
+
+    await seedLegacyZfsCheckpoint(pool.host, 'c', 'cp-two');
 
     await runChecked([
       'zfs',
@@ -3957,7 +3833,7 @@ test.skipIf(readZfsTestPool() === null)(
 
     const swept: { dropped: readonly { kind: string; id: string }[] } = { dropped: [] };
 
-    await pool.backend.createImage('sha256:building', async (directory) => {
+    await seedLegacyZfsImage(pool.host, 'sha256:building', async (directory) => {
       writeFileSync(join(directory, 'rootfs.ext4'), 'new image');
 
       const result = await pool.backend.dropUnnamed(
@@ -4009,23 +3885,19 @@ test.skipIf(readZfsTestPool() === null)(
       imageDigests: new Set(['sha256:real']),
     });
 
-    await pool.backend.createImage('sha256:real', (directory) => {
+    await seedLegacyZfsImage(pool.host, 'sha256:real', (directory) => {
       writeFileSync(join(directory, 'rootfs.ext4'), 'image');
 
       return Promise.resolve();
     });
 
-    await pool.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:real' });
+    await pool.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:real' });
 
     writeSyncedFile(pool.backend.resolveImpPaths('a').disk, 'from a');
 
-    await pool.backend.createCheckpoint('a', 'cp-one');
+    await seedLegacyZfsCheckpoint(pool.host, 'a', 'cp-one');
 
-    await pool.backend.createImpDisk('b', {
-      kind: 'checkpoint',
-      impId: 'a',
-      checkpointId: 'cp-one',
-    });
+    await pool.backend.createImpDisk('b', { kind: 'artifact', key: 'a/cp-one' });
 
     ctx.logs.splice(0);
 
@@ -4074,20 +3946,17 @@ test.skipIf(readZfsTestPool() === null)(
       imageDigests: new Set(['sha256:real']),
     });
 
-    await pool.backend.createImage('sha256:real', (directory) => {
+    await seedLegacyZfsImage(pool.host, 'sha256:real', (directory) => {
       writeFileSync(join(directory, 'rootfs.ext4'), 'image');
 
       return Promise.resolve();
     });
 
-    await pool.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:real' });
-    await pool.backend.createCheckpoint('a', 'cp-one');
+    await pool.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:real' });
 
-    await pool.backend.createImpDisk('b', {
-      kind: 'checkpoint',
-      impId: 'a',
-      checkpointId: 'cp-one',
-    });
+    await seedLegacyZfsCheckpoint(pool.host, 'a', 'cp-one');
+
+    await pool.backend.createImpDisk('b', { kind: 'artifact', key: 'a/cp-one' });
 
     const restarted = pool.startBackend();
 
@@ -4166,104 +4035,5 @@ test.skipIf(readZfsTestPool() === null)(
     }
 
     expect(margins).toSatisfyAll((margin: number) => margin >= 0);
-  },
-);
-
-test.skipIf(readZfsTestPool() === null)(
-  'it frees about the bytes it measured when it removes an image whose base no clone shares',
-  async () => {
-    const ctx = setupTest();
-
-    const pool = await ctx.createPoolBackend();
-
-    const poolName = pool.root.split('/')[0] ?? pool.root;
-
-    await pool.backend.start({
-      impIds: new Set(),
-      checkpointIds: new Set(),
-      imageDigests: new Set(),
-    });
-
-    // Random bytes, because the pool's lz4 would shrink a run of zeroes to nothing.
-    await pool.backend.createImage('sha256:spacious', (directory) => {
-      writeFileSync(join(directory, 'rootfs.ext4'), randomBytes(64 * 1024 ** 2));
-
-      return Promise.resolve();
-    });
-
-    // An earlier test's destroy can still be freeing blocks of the same pool.
-    await waitFor(
-      async () => {
-        await runChecked(['zpool', 'sync', poolName]);
-
-        const settled = await pool.backend.measureImages([]);
-
-        expect(settled.freeingBytes).toBe(0);
-      },
-      { intervalMs: 200, timeoutMs: 60_000 },
-    );
-
-    const measured = await pool.backend.measureImages(['sha256:spacious']);
-    const before = await pool.backend.readUsage();
-
-    await pool.backend.removeImage('sha256:spacious');
-
-    // The measure waits for the reclaim, and the pool then frees the blocks in the background.
-    await waitFor(
-      async () => {
-        await runChecked(['zpool', 'sync', poolName]);
-
-        const settled = await pool.backend.measureImages([]);
-
-        expect(settled.freeingBytes).toBe(0);
-      },
-      { intervalMs: 200, timeoutMs: 60_000 },
-    );
-
-    const after = await pool.backend.readUsage();
-
-    const space = measured.images.get('sha256:spacious');
-
-    invariant(space);
-
-    expect(space.isShared).toBeFalse();
-    expect(space.freedBytes).toBeWithin(64 * 1024 ** 2, 72 * 1024 ** 2);
-
-    expect(before.usedBytes - after.usedBytes).toBeWithin(
-      space.freedBytes * 0.95,
-      space.freedBytes * 1.05,
-    );
-
-    expect(after.availableBytes - before.availableBytes).toBeWithin(
-      space.freedBytes * 0.95,
-      space.freedBytes * 1.05,
-    );
-  },
-);
-
-test.skipIf(readZfsTestPool() === null)(
-  'it measures an image as shared while an imp disk clones its base',
-  async () => {
-    const ctx = setupTest();
-
-    const pool = await ctx.createPoolBackend();
-
-    await pool.backend.start({
-      impIds: new Set(),
-      checkpointIds: new Set(),
-      imageDigests: new Set(),
-    });
-
-    await pool.backend.createImage('sha256:spacious', (directory) => {
-      writeFileSync(join(directory, 'rootfs.ext4'), randomBytes(4 * 1024 ** 2));
-
-      return Promise.resolve();
-    });
-
-    await pool.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:spacious' });
-
-    const measured = await pool.backend.measureImages(['sha256:spacious']);
-
-    expect(measured.images.get('sha256:spacious')?.isShared).toBeTrue();
   },
 );

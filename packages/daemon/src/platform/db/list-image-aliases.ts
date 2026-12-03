@@ -1,24 +1,28 @@
-import type { ImpDatabase } from './open-database';
+import type { ImpQueries } from './open-database';
 
+// each name's aliases, sorted; a name with none has no entry
 export async function listImageAliases(
-  db: ImpDatabase,
-  imageIds: readonly string[],
+  db: ImpQueries,
+  names: readonly string[],
 ): Promise<Map<string, string[]>> {
   const aliases = new Map<string, string[]>();
 
-  if (imageIds.length === 0) {
+  if (names.length === 0) {
     return aliases;
   }
 
   const rows = await db
-    .selectFrom('image_aliases')
-    .select(['name', 'image_id'])
-    .where('image_id', 'in', imageIds)
+    .selectFrom('artifact_tags')
+    .select(['name', 'alias_of'])
+    .where('scope', '=', 'images')
+    .where('alias_of', 'in', names)
     .orderBy('name')
     .execute();
 
   for (const row of rows) {
-    aliases.set(row.image_id, [...(aliases.get(row.image_id) ?? []), row.name]);
+    const target = row.alias_of ?? '';
+
+    aliases.set(target, [...(aliases.get(target) ?? []), row.name]);
   }
 
   return aliases;

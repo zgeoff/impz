@@ -4,7 +4,8 @@ import { getErrorMessage } from '@impz/shared';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { BACKUP_TREE, buildBackupPaths, toDigestHex } from '../build-imp-paths';
 import type { StorageBackend } from '../storage-backend';
-import { listCheckpointSnapshots, parseZfsMounts } from './zfs-commands';
+import type { ZfsKeys } from './create-zfs-keys';
+import { parseZfsMounts } from './zfs-commands';
 import type { ZfsCommands, ZfsEntry } from './zfs-commands';
 
 interface ZfsBackupContext {
@@ -19,7 +20,7 @@ interface ZfsBackupContext {
   readonly removeMount: (directory: string) => Promise<void>;
   readonly startReclaim: () => void;
   readonly buildDiskName: (impId: string) => string;
-  readonly buildImageName: (digest: string) => string;
+  readonly keys: Pick<ZfsKeys, 'ensureBases' | 'resolveSnapshot'>;
 }
 
 export function createZfsBackups(
@@ -70,7 +71,22 @@ export function createZfsBackups(
         await ctx.setupMount(name, directory, true);
       };
 
+      // a key that names no snapshot, or one that no longer exists, is left out of the tree
+      const readSnapshot = (entries: readonly ZfsEntry[], key: string): ZfsEntry | undefined => {
+        try {
+          const name = ctx.keys.resolveSnapshot(entries, key);
+
+          return entries.find((entry) => entry.name === name);
+        } catch {
+          return undefined;
+        }
+      };
+
       const createTreeClones = async () => {
+        await ctx.keys.ensureBases(
+          request.images.map((image) => image.key).filter((key) => !key.includes('/')),
+        );
+
         const mounted = [...parseZfsMounts(ctx.readMounts()).keys()].find((directory) =>
           directory.startsWith(`${tree}/`),
         );
@@ -102,37 +118,39 @@ export function createZfsBackups(
 
           impIds.add(imp.impId);
 
-          for (const checkpointId of imp.checkpointIds) {
-            const [snapshot, ...others] = listCheckpointSnapshots(entries, checkpointId);
+          for (const checkpoint of imp.checkpoints) {
+            const snapshot = readSnapshot(entries, checkpoint.key);
 
-            if (snapshot === undefined || others.length > 0 || snapshot.deferDestroy) {
+            if (snapshot === undefined || snapshot.deferDestroy) {
               continue;
             }
 
-            const checkpointDir = dirname(BACKUP_TREE.buildCheckpointDisk(imp.impId, checkpointId));
+            const checkpointDir = dirname(
+              BACKUP_TREE.buildCheckpointDisk(imp.impId, checkpoint.id),
+            );
 
             await createTreeClone(
               snapshot.name,
-              `${ctx.datasets.staging}/bkc-${checkpointId}`,
+              `${ctx.datasets.staging}/bkc-${checkpoint.id}`,
               checkpointDir,
             );
 
-            checkpointIds.add(checkpointId);
+            checkpointIds.add(checkpoint.id);
           }
         }
 
-        for (const digest of request.imageDigests) {
-          const base = entries.find((entry) => entry.name === `${ctx.buildImageName(digest)}@base`);
+        for (const image of request.images) {
+          const base = readSnapshot(entries, image.key);
 
           if (base === undefined || base.deferDestroy) {
             continue;
           }
 
-          const name = `${ctx.datasets.staging}/bki-${toDigestHex(digest)}`;
+          const name = `${ctx.datasets.staging}/bki-${toDigestHex(image.digest)}`;
 
-          await createTreeClone(base.name, name, BACKUP_TREE.buildImageDir(digest));
+          await createTreeClone(base.name, name, BACKUP_TREE.buildImageDir(image.digest));
 
-          imageDigests.add(digest);
+          imageDigests.add(image.digest);
         }
       };
 

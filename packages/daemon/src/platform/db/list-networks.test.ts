@@ -51,7 +51,8 @@ test('#listNetworkMembers lists an imp created on a network from its insert', as
     ctx.db,
     buildMockNewImp({
       name: 'web',
-      imageId: image.id,
+      imageName: image.name,
+      imageArtifactId: image.id,
       slot: 0,
       ip: '10.66.0.2',
       networkIds: [network.id],
@@ -62,7 +63,8 @@ test('#listNetworkMembers lists an imp created on a network from its insert', as
     ctx.db,
     buildMockNewImp({
       name: 'db',
-      imageId: image.id,
+      imageName: image.name,
+      imageArtifactId: image.id,
       slot: 1,
       ip: '10.66.0.6',
       networkIds: [network.id],
@@ -88,14 +90,21 @@ test('#listNetworks lists each network with its members by name', async () => {
 
   await createImp(
     ctx.db,
-    buildMockNewImp({ name: 'web', imageId: image.id, slot: 0, networkIds: [lab.id] }),
+    buildMockNewImp({
+      name: 'web',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      slot: 0,
+      networkIds: [lab.id],
+    }),
   );
 
   await createImp(
     ctx.db,
     buildMockNewImp({
       name: 'db',
-      imageId: image.id,
+      imageName: image.name,
+      imageArtifactId: image.id,
       slot: 1,
       ip: '10.66.0.3',
       networkIds: [lab.id],
@@ -154,14 +163,21 @@ test('#removeImp takes a destroyed imp’s memberships with its row', async () =
 
   const web = await createImp(
     ctx.db,
-    buildMockNewImp({ name: 'web', imageId: image.id, slot: 0, networkIds: [network.id] }),
+    buildMockNewImp({
+      name: 'web',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      slot: 0,
+      networkIds: [network.id],
+    }),
   );
 
   await createImp(
     ctx.db,
     buildMockNewImp({
       name: 'db',
-      imageId: image.id,
+      imageName: image.name,
+      imageArtifactId: image.id,
       slot: 1,
       ip: '10.66.0.3',
       networkIds: [network.id],
@@ -182,7 +198,11 @@ test('#removeNetwork takes its memberships with it', async () => {
 
   invariant(network);
 
-  await createImp(ctx.db, buildMockNewImp({ imageId: image.id, networkIds: [network.id] }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, networkIds: [network.id] }),
+  );
+
   await removeNetwork(ctx.db, network.id);
 
   const members = await listNetworkMembers(ctx.db);
@@ -194,7 +214,11 @@ test('#writeMember reports a join of an imp not yet on the network as a change',
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
   const network = await writeNetwork(ctx.db, 'lab');
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   invariant(network);
 
@@ -212,7 +236,7 @@ test('#writeMember reports a join of an imp already on the network as no change'
 
   const imp = await createImp(
     ctx.db,
-    buildMockNewImp({ imageId: image.id, networkIds: [network.id] }),
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, networkIds: [network.id] }),
   );
 
   const isChanged = await writeMember(ctx.db, network.id, imp.id);
@@ -229,7 +253,7 @@ test('#removeMember reports a leave of a member as a change', async () => {
 
   const imp = await createImp(
     ctx.db,
-    buildMockNewImp({ imageId: image.id, networkIds: [network.id] }),
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, networkIds: [network.id] }),
   );
 
   const isChanged = await removeMember(ctx.db, network.id, imp.id);
@@ -241,7 +265,11 @@ test('#removeMember reports a leave of an imp not on the network as no change', 
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
   const network = await writeNetwork(ctx.db, 'lab');
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   invariant(network);
 
@@ -253,7 +281,11 @@ test('#removeMember reports a leave of an imp not on the network as no change', 
 test('#writeNetworkWithMembers puts a removed network back with its members', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'web', imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   const network = buildMockNetworkRecord({
     id: 'net-1',

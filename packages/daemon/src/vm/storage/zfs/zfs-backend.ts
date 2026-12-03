@@ -12,22 +12,20 @@ import {
   buildImagePaths,
   buildImpPaths,
   buildSnapshotPaths,
-  toDigestHex,
 } from '../build-imp-paths';
 import { printSweep } from '../print-sweep';
-import { resolveImageDigest } from '../resolve-image-digest';
-import type { DiskSource, ImageDigest, StorageBackend } from '../storage-backend';
+import type { DiskSource, StorageBackend } from '../storage-backend';
 import { checkZfsVersions } from './check-zfs-versions';
 import { createZfsArtifacts } from './create-zfs-artifacts';
 import { createZfsBackups } from './create-zfs-backups';
 import { createZfsCheckpoints } from './create-zfs-checkpoints';
+import { createZfsKeys } from './create-zfs-keys';
 import { createZfsMoves } from './create-zfs-moves';
 import { createZfsReclaim } from './create-zfs-reclaim';
 import { createZfsSweep } from './create-zfs-sweep';
 import { createZfsUsage } from './create-zfs-usage';
 import {
   createZfsCommands,
-  getCheckpointSnapshot,
   getChildId,
   listCheckpointSnapshots,
   listChildren,
@@ -84,7 +82,6 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
   };
 
   const buildDiskName = (impId: string) => `${datasets.disks}/${impId}`;
-  const buildImageName = (digest: string) => `${datasets.images}/${toDigestHex(digest)}`;
   const buildRestoreName = (impId: string) => `${datasets.staging}/restore-${impId}`;
 
   const buildDiskDir = (impId: string) =>
@@ -141,22 +138,19 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     isKernelOopsed,
   });
 
-  const readOrigin = async (source: DiskSource): Promise<string> => {
-    if (source.kind === 'image') {
-      return `${buildImageName(source.digest)}@base`;
+  const keys = createZfsKeys({ zfs, dataDir: deps.dataDir, datasets, listAll });
+
+  // runs in the serial lane: a ZFS promote can move a checkpoint's snapshot to another dataset
+  const readOrigin = (source: DiskSource): Promise<string> => {
+    if (source.kind === 'artifact') {
+      return keys.readOrigin(source.key);
     }
 
     if (source.kind === 'imp') {
       throw new Error('zfs: a fork of a live disk takes its own snapshot');
     }
 
-    if (source.kind === 'empty') {
-      throw new Error('zfs: an empty disk has no origin');
-    }
-
-    const entries = await listAll();
-
-    return getCheckpointSnapshot(entries, source.checkpointId);
+    throw new Error('zfs: an empty disk has no origin');
   };
 
   const createMissingDatasets = async (): Promise<void> => {
@@ -251,51 +245,6 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     }
   };
 
-  const createImageFromStaging = async (
-    digest: ImageDigest,
-    staged: string,
-    write: (directory: string) => Promise<void>,
-  ): Promise<void> => {
-    const directory = buildStagingDir(staged);
-
-    try {
-      await runSerial(() => setupMount(staged, directory));
-      await write(directory);
-    } catch (error) {
-      await runSerial(async () => {
-        await removeMount(directory);
-
-        await zfs.destroy(staged);
-      });
-
-      removeMountDir(directory);
-      throw error;
-    }
-
-    await runSerial(async () => {
-      const published = resolveImageDigest(digest);
-      const name = buildImageName(published);
-
-      await removeMount(directory);
-
-      removeMountDir(directory);
-
-      const existing = await listAll();
-
-      if (existing.some((entry) => entry.name === name)) {
-        await zfs.destroy(staged);
-
-        return;
-      }
-
-      // ZFS moves a snapshot with its dataset's rename, so no image is ever without its `@base`.
-      await zfs.snapshot(`${staged}@base`);
-      await zfs.rename(staged, name);
-
-      await setupMount(name, buildImageDir(published));
-    });
-  };
-
   return {
     kind: 'zfs',
 
@@ -352,58 +301,9 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
       buildDiskName,
       buildDiskDir,
       buildStagingDir,
+      keys,
       rootfsFile: ROOTFS_FILE,
     }),
-
-    createImage: async (digest, write) => {
-      const staged = `${datasets.staging}/image-${Bun.randomUUIDv7()}`;
-
-      await runSerial(() => zfs.create(staged));
-      await createImageFromStaging(digest, staged, write);
-    },
-
-    createImageFromImp: async (digest, impId, steps) => {
-      const staged = `${datasets.staging}/image-${Bun.randomUUIDv7()}`;
-      const snapshot = `${buildDiskName(impId)}@fork-${Bun.randomUUIDv7()}`;
-
-      await steps.hold(() =>
-        runSnapshot(async () => {
-          await zfs.snapshot(snapshot);
-
-          try {
-            await zfs.clone(snapshot, staged);
-          } finally {
-            await zfs.destroyDeferred(snapshot);
-          }
-        }),
-      );
-
-      await createImageFromStaging(digest, staged, steps.write);
-    },
-
-    removeImage: async (digest) => {
-      await runSerial(async () => {
-        const name = buildImageName(digest);
-
-        const entries = await listAll();
-
-        if (!entries.some((entry) => entry.name === name)) {
-          return;
-        }
-
-        await removeMount(buildImageDir(digest));
-
-        removeMountDir(buildImageDir(digest));
-
-        if (entries.some((entry) => entry.name === `${name}@base`)) {
-          await zfs.destroyDeferred(`${name}@base`);
-        }
-
-        await removeDataset(name);
-      });
-
-      reclaim.startReclaim();
-    },
 
     createImpDisk: async (impId, source) => {
       const target = buildDiskName(impId);
@@ -480,11 +380,11 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     ...createZfsCheckpoints({
       zfs,
       runSerial,
-      runSnapshot,
       listAll,
       setupMount,
       removeMount,
       removeDataset,
+      readOrigin: keys.readOrigin,
       startReclaim: reclaim.startReclaim,
       buildDiskName,
       buildDiskDir,
@@ -493,14 +393,15 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
 
     ...createZfsArtifacts({
       zfs,
-      dataDir: deps.dataDir,
-      parent: datasets.artifacts,
+      keys,
       runSerial,
       runSnapshot,
       listAll,
       setupMount,
       removeMount,
       removeMountDir,
+      removeDataset,
+      startReclaim: reclaim.startReclaim,
       buildDiskName,
     }),
 
@@ -516,7 +417,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
       removeMount,
       startReclaim: reclaim.startReclaim,
       buildDiskName,
-      buildImageName,
+      keys,
     }),
 
     waitForReclaim: reclaim.waitForReclaim,
@@ -527,8 +428,6 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
       root: deps.root,
       datasets,
       buildDiskName,
-      buildImageName,
-      waitForReclaim: reclaim.waitForReclaim,
       resolveImpPaths,
     }),
 

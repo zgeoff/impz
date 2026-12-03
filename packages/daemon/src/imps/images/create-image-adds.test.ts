@@ -8,7 +8,7 @@ import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { loadConfig } from '../../config';
-import { createImage, listImages, readImageByName } from '../../platform/db/create-image';
+import { createImage, readImageByName } from '../../platform/db/create-image';
 import { listImps } from '../../platform/db/list-imps';
 import { runChecked, runCommand } from '../../platform/process/run-command';
 import { runStreamed } from '../../platform/process/run-streamed';
@@ -20,10 +20,10 @@ import { createFilesTar } from '../../test-utils/imps/create-files-tar';
 import { createStubDockerCli } from '../../test-utils/imps/create-stub-docker-cli';
 import { createStubImageMkfs } from '../../test-utils/imps/create-stub-image-mkfs';
 import { createStubOciFetch } from '../../test-utils/imps/create-stub-oci-fetch';
-import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import type { StubAnswer } from '../../test-utils/vm/build-stub-guest';
-import { buildImagePaths, toDigestHex } from '../../vm/storage/build-imp-paths';
+import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
+import { toDigestHex } from '../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../vm/storage/count-tree-bytes';
 import { BUILDER_IMAGE, createBuilders } from './builders/create-builders';
 import { createImageService } from './image-service';
@@ -82,6 +82,8 @@ test('it adds an image through a builder for one platform, with no host engine c
   });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -129,10 +131,14 @@ test('it adds an image through a builder for one platform, with no host engine c
     createdAt: expect.toBeValidDate(),
     arch: config.guestArch,
     isPinned: false,
+    storageKey: expect.stringMatching(/^img-/u),
   });
 
   expect(resolved).toStrictEqual([`busybox@sha256:${'b'.repeat(64)}`]);
-  expect(existsSync(buildImagePaths(ctx.dataDir, image.digest).rootfs)).toBeTrue();
+
+  const diskPath = await ctx.storage.openPart(image.storageKey, 'disk');
+
+  expect(existsSync(diskPath)).toBeTrue();
   expect(ctx.docker.readCalls()).toStrictEqual([]);
   expect(workDirs).toStrictEqual([]);
   expect(imps).toStrictEqual([]);
@@ -163,6 +169,8 @@ test('it logs the pull and image times of an add on its clock', async () => {
   });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -210,6 +218,8 @@ test('it adds an image through a builder, with no host engine call, under a left
   });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -232,8 +242,9 @@ test('it adds an image through a builder, with no host engine call, under a left
   });
 
   const image = await images.addImage('busybox', 'box');
+  const diskPath = await ctx.storage.openPart(image.storageKey, 'disk');
 
-  expect(existsSync(buildImagePaths(ctx.dataDir, image.digest).rootfs)).toBeTrue();
+  expect(existsSync(diskPath)).toBeTrue();
   expect(ctx.docker.readCalls()).toStrictEqual([]);
 
   expect(builder.guest.runs.map((run) => run.argv.slice(1).join(' '))).toContain(
@@ -267,6 +278,8 @@ test('it records the digest of the platform manifest an index names for the buil
   });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -311,6 +324,8 @@ test('it keeps the hash of the export when the builder cannot read the manifest'
   });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -355,6 +370,8 @@ test('it returns a failed pull in the builder as the client error', async () => 
   });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -405,6 +422,8 @@ test("it returns a registry's refusal of a pull in the builder as the client err
   });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -450,6 +469,8 @@ test('it leaves no builder, row or work directory after a failed pull', async ()
   });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -512,6 +533,8 @@ test('it refuses an export over IMP_BUILD_IMAGE_MAX_MIB', async () => {
   });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -557,6 +580,8 @@ test('it leaves no builder, row or work directory after an export over the limit
   });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -624,6 +649,8 @@ test("it changes no host file through an added image's image.json link", async (
   });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -677,6 +704,8 @@ test('it ends the pull in the builder, and the builder, when the client goes', a
   });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -737,6 +766,8 @@ test.each([
   const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -784,6 +815,8 @@ test('it fails the add of a builder the governor refuses, with no host engine ca
   const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -839,6 +872,8 @@ test('it boots an elastic builder on transparent huge pages, not the pool, when 
   });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -861,8 +896,9 @@ test('it boots an elastic builder on transparent huge pages, not the pool, when 
   });
 
   const image = await images.addImage('busybox', 'box');
+  const diskPath = await ctx.storage.openPart(image.storageKey, 'disk');
 
-  expect(existsSync(buildImagePaths(ctx.dataDir, image.digest).rootfs)).toBeTrue();
+  expect(existsSync(diskPath)).toBeTrue();
 
   expect(
     ctx.fake.bootPlans.map((plan) => ({
@@ -891,6 +927,8 @@ test('it boots a fixed builder on the huge page pool with no IMP_BUILD_MAX_MEMOR
   const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -949,6 +987,8 @@ test('it adds an image whose name matches IMP_PRIORITY_IMPS from the RAM kept fo
   });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -984,6 +1024,7 @@ test('it adds an image whose name matches IMP_PRIORITY_IMPS from the RAM kept fo
     createdAt: expect.toBeValidDate(),
     arch: config.guestArch,
     isPinned: false,
+    storageKey: expect.stringMatching(/^img-/u),
   });
 });
 
@@ -1012,6 +1053,8 @@ test('it refuses with RAM_BUDGET_EXCEEDED the add of an image outside IMP_PRIORI
   const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -1048,6 +1091,8 @@ test('it fails the add with SERVICE_UNAVAILABLE when the registry cannot give th
   const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -1087,6 +1132,8 @@ test('it asks the registry only for the builder image config when it cannot give
   const builder = buildStubImageBuilder({ exported: [], repoDigest: `sha256:${'b'.repeat(64)}` });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -1149,6 +1196,8 @@ test('it adds a bumped IMP_BUILD_IMAGE once, by its digest, and moves the row', 
   const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -1210,6 +1259,8 @@ test('it seeds the default image at first start through a builder', async () => 
   });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -1262,6 +1313,8 @@ test('it seeds the default image at the next start once the builder image has la
   });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -1309,6 +1362,8 @@ test('it fails a builder image fetch that hangs at its limit, naming IMP_BUILD_I
   const pullLimits: AbortController[] = [];
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -1373,6 +1428,8 @@ test('it exports nothing when the config fetch of the builder image hangs', asyn
   const pullLimits: AbortController[] = [];
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -1436,6 +1493,8 @@ test('it fetches the builder image again on the add after a fetch that failed', 
   const pullLimits: AbortController[] = [];
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -1526,6 +1585,8 @@ test('it stops the wait of a caller that goes, and the fetch it shared goes on f
   const builder = buildStubImageBuilder({ exported: [], repoDigest: 'sha256:1' });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -1591,6 +1652,8 @@ test('it names the error of a step after the fetch that fails past the limit, no
   const pullLimits: AbortController[] = [];
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -1661,6 +1724,8 @@ test('it adds the builder image when mkfs.ext4 runs past the fetch limit', async
   const pullLimits: AbortController[] = [];
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -1707,7 +1772,7 @@ test('it adds the builder image when mkfs.ext4 runs past the fetch limit', async
   expect(row?.ref).toBe(config.build.image);
 });
 
-test('it leaves no row, rootfs, hold or builder when the client leaves an add while mkfs.ext4 runs', async () => {
+test('it finishes the add, and leaves no hold or builder, when the client leaves while mkfs.ext4 runs', async () => {
   const ctx = await setupTest();
 
   const config = loadConfig({
@@ -1716,7 +1781,7 @@ test('it leaves no row, rootfs, hold or builder when the client leaves an add wh
     IMP_BUILD_DISK_GIB: '4',
   });
 
-  const builderImage = await createBuilderImage({
+  await createBuilderImage({
     db: ctx.db,
     dataDir: ctx.dataDir,
     ref: config.build.image,
@@ -1730,6 +1795,8 @@ test('it leaves no row, rootfs, hold or builder when the client leaves an add wh
   });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -1760,18 +1827,13 @@ test('it leaves no row, rootfs, hold or builder when the client leaves an add wh
   client.abort(new Error('the client went'));
   mkfs.release();
 
-  expect(adding).rejects.toThrowWithMessage(Error, 'the client went');
+  await adding;
 
   const box = await readImageByName(ctx.db, 'box');
   const status = await ctx.impd.diskBudget.readStatus();
   const imps = await listImps(ctx.db);
 
-  const built = readdirSync(join(ctx.dataDir, 'images')).filter(
-    (entry) => entry !== toDigestHex(builderImage.digest) && /^[0-9a-f]{64}$/u.test(entry),
-  );
-
-  expect(box).toBe(undefined);
-  expect(built).toStrictEqual([]);
+  expect(box?.name).toBe('box');
   expect(status.pendingBytes).toBe(0);
   expect(imps).toStrictEqual([]);
 });
@@ -1805,6 +1867,8 @@ test('it leaves no new row and no rootfs when a template takes the name during a
   });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -1879,6 +1943,8 @@ test('it leaves no new row and no rootfs when an alias takes the name during an 
   });
 
   const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
     config,
     runCommand,
     startTar: startTarProcess,
@@ -1923,312 +1989,4 @@ test('it leaves no new row and no rootfs when an alias takes the name during an 
   expect(box).toBeUndefined();
   expect(built).toStrictEqual([]);
   expect(status.pendingBytes).toBe(0);
-});
-
-test("it keeps the other's row and rootfs when an add and a build of one digest run at once and one row fails", async () => {
-  const ctx = await setupTest();
-
-  const config = loadConfig({
-    IMP_DATA_DIR: ctx.dataDir,
-    IMP_BUILD_MEMORY_MIB: '512',
-    IMP_BUILD_DISK_GIB: '4',
-  });
-
-  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
-
-  const mkfs = createStubImageMkfs(ctx.dataDir);
-
-  const builder = buildStubImageBuilder({
-    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
-    repoDigest: `sha256:${'b'.repeat(64)}`,
-    manifest: { stderr: 'unauthorized' },
-  });
-
-  const images = createImageService({
-    config,
-    runCommand,
-    startTar: startTarProcess,
-    startTimer: startRealTimer,
-    countTreeBytes,
-    runStreamed,
-    db: ctx.db,
-    storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
-    diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
-  });
-
-  const builders = createBuilders({
-    config,
-    db: ctx.db,
-    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
-    images: ctx.impd.images,
-    ensureImage: (signal) => images.ensureBuilderImage(signal),
-  });
-
-  const adding = images.addImage('busybox:1.37', 'box');
-  const context = join(ctx.dataDir, 'context');
-
-  await mkdir(context);
-  await writeFile(join(context, 'Dockerfile'), 'FROM busybox:1.37\nRUN true\n');
-
-  await Bun.write(
-    `${context}.tar`,
-    Bun.spawnSync(['tar', '-C', context, '-c', 'Dockerfile']).stdout,
-  );
-
-  const building = images.buildImageFromContext(`${context}.tar`, 'web', undefined, {
-    signal: new AbortController().signal,
-  });
-
-  await mkfs.waitForStart();
-
-  await waitFor(() => {
-    expect(builder.guest.runs.filter((run) => run.argv[1] === 'export' && run.closed)).toHaveLength(
-      2,
-    );
-  });
-
-  await createImage(ctx.db, buildMockNewImage({ name: 'box', source: 'imp', sourceImp: 'dev' }));
-
-  mkfs.release();
-
-  expect(adding).rejects.toThrowWithMessage(
-    Error,
-    'image box is a template; make it again from an imp, or pick another name',
-  );
-
-  const built = await building;
-  const status = await ctx.impd.diskBudget.readStatus();
-
-  const rootfs = readdirSync(join(ctx.dataDir, 'images')).filter((entry) =>
-    entry.startsWith('imp-build-'),
-  );
-
-  expect(built.name).toBe('web');
-  expect(rootfs).toStrictEqual([built.digest]);
-  expect(status.pendingBytes).toBe(0);
-});
-
-test('it keeps the rootfs when an image rm runs while an add of its digest is between rootfs and row', async () => {
-  const ctx = await setupTest();
-
-  const config = loadConfig({
-    IMP_DATA_DIR: ctx.dataDir,
-    IMP_BUILD_MEMORY_MIB: '512',
-    IMP_BUILD_DISK_GIB: '4',
-  });
-
-  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
-
-  const gate = buildQueryGate('box');
-
-  ctx.stack.defer(() => {
-    gate.release();
-  });
-
-  const exports = { count: 0 };
-
-  const builder = buildStubImageBuilder({
-    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
-    repoDigest: `sha256:${'b'.repeat(64)}`,
-    onExport: () => {
-      exports.count += 1;
-
-      if (exports.count === 2) {
-        gate.arm();
-      }
-
-      return Promise.resolve();
-    },
-  });
-
-  const images = createImageService({
-    config,
-    runCommand,
-    startTar: startTarProcess,
-    startTimer: startRealTimer,
-    countTreeBytes,
-    runStreamed,
-    db: gate.wrap(ctx.db),
-    storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
-    diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
-  });
-
-  const builders = createBuilders({
-    config,
-    db: ctx.db,
-    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
-    images: ctx.impd.images,
-    ensureImage: (signal) => images.ensureBuilderImage(signal),
-  });
-
-  const first = await images.addImage('busybox:1.37', 'one');
-
-  const adding = images.addImage('busybox:1.37', 'box');
-
-  await gate.reached;
-
-  await images.removeImage('one');
-
-  gate.release();
-
-  await adding;
-
-  const rows = await listImages(ctx.db);
-
-  expect(
-    rows.filter((row) => row.name !== BUILDER_IMAGE).map((row) => [row.name, row.digest]),
-  ).toStrictEqual([['box', first.digest]]);
-
-  expect(existsSync(buildImagePaths(ctx.dataDir, first.digest).rootfs)).toBe(true);
-});
-
-test("it removes that rootfs after all when the add's row then fails", async () => {
-  const ctx = await setupTest();
-
-  const config = loadConfig({
-    IMP_DATA_DIR: ctx.dataDir,
-    IMP_BUILD_MEMORY_MIB: '512',
-    IMP_BUILD_DISK_GIB: '4',
-  });
-
-  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
-
-  const gate = buildQueryGate('box');
-
-  ctx.stack.defer(() => {
-    gate.release();
-  });
-
-  const exports = { count: 0 };
-
-  const builder = buildStubImageBuilder({
-    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
-    repoDigest: `sha256:${'b'.repeat(64)}`,
-    onExport: () => {
-      exports.count += 1;
-
-      if (exports.count === 2) {
-        gate.arm();
-      }
-
-      return Promise.resolve();
-    },
-  });
-
-  const images = createImageService({
-    config,
-    runCommand,
-    startTar: startTarProcess,
-    startTimer: startRealTimer,
-    countTreeBytes,
-    runStreamed,
-    db: gate.wrap(ctx.db),
-    storage: ctx.storage,
-    storageGate: ctx.impd.storageGate,
-    diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
-  });
-
-  const builders = createBuilders({
-    config,
-    db: ctx.db,
-    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
-    images: ctx.impd.images,
-    ensureImage: (signal) => images.ensureBuilderImage(signal),
-  });
-
-  const first = await images.addImage('busybox:1.37', 'one');
-
-  const adding = images.addImage('busybox:1.37', 'box');
-
-  await gate.reached;
-
-  await images.removeImage('one');
-
-  const template = buildMockNewImage({ name: 'box', source: 'imp', sourceImp: 'dev' });
-
-  await createImage(ctx.db, template);
-
-  gate.release();
-
-  expect(adding).rejects.toThrow('UNIQUE');
-
-  const rows = await listImages(ctx.db);
-
-  expect(
-    rows.filter((row) => row.name !== BUILDER_IMAGE).map((row) => [row.name, row.digest]),
-  ).toStrictEqual([['box', template.digest]]);
-
-  expect(existsSync(buildImagePaths(ctx.dataDir, first.digest).rootfs)).toBe(false);
-});
-
-test('it logs a cleanup removal that fails, and returns the add its own error', async () => {
-  const ctx = await setupTest();
-
-  const config = loadConfig({
-    IMP_DATA_DIR: ctx.dataDir,
-    IMP_BUILD_MEMORY_MIB: '512',
-    IMP_BUILD_DISK_GIB: '4',
-  });
-
-  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
-
-  const exporting = Promise.withResolvers<null>();
-  const aliased = Promise.withResolvers<null>();
-
-  const builder = buildStubImageBuilder({
-    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
-    repoDigest: `sha256:${'b'.repeat(64)}`,
-    onExport: async () => {
-      exporting.resolve(null);
-
-      await aliased.promise;
-    },
-  });
-
-  const images = createImageService({
-    config,
-    runCommand,
-    startTar: startTarProcess,
-    startTimer: startRealTimer,
-    countTreeBytes,
-    runStreamed,
-    db: ctx.db,
-
-    storage: {
-      ...ctx.storage,
-      removeImage: () => Promise.reject(new Error('the disk is read-only')),
-    },
-    storageGate: ctx.impd.storageGate,
-    diskBudget: ctx.impd.diskBudget,
-    readBuilders: () => builders,
-  });
-
-  const builders = createBuilders({
-    config,
-    db: ctx.db,
-    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
-    images: ctx.impd.images,
-    ensureImage: (signal) => images.ensureBuilderImage(signal),
-  });
-
-  const adding = images.addImage('busybox:1.37', 'box');
-
-  await exporting.promise;
-  await createImage(ctx.db, buildMockNewImage({ name: 'box', source: 'imp', sourceImp: 'dev' }));
-
-  aliased.resolve(null);
-
-  expect(adding).rejects.toThrowWithMessage(
-    Error,
-    'image box is a template; make it again from an imp, or pick another name',
-  );
-
-  expect(ctx.lines).toContainEqual(
-    `WARNING impd.image image box: could not remove the unused rootfs of sha256:${'b'.repeat(64)}: the disk is read-only`,
-  );
 });

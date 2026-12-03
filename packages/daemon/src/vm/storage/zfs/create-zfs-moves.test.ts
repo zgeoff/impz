@@ -5,12 +5,14 @@ import { join } from 'node:path';
 import invariant from 'tiny-invariant';
 import { createImage } from '../../../platform/db/create-image';
 import { readImpByName } from '../../../platform/db/list-imps';
-import { runChecked } from '../../../platform/process/run-command';
+import { runChecked, runCommand } from '../../../platform/process/run-command';
 import { createMoveHosts } from '../../../test-utils/imp-ops/create-move-hosts';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { writeSyncedFile } from '../../../test-utils/platform/write-synced-file';
 import { createZfsTestDataset } from '../../../test-utils/vm/create-zfs-test-dataset';
 import { readZfsTestPool } from '../../../test-utils/vm/read-zfs-test-pool';
+import { seedLegacyZfsCheckpoint } from '../../../test-utils/vm/seed-legacy-zfs-checkpoint';
+import { seedLegacyZfsImage } from '../../../test-utils/vm/seed-legacy-zfs-image';
 import { readSnapshotMeta } from '../../sleep/snapshot-meta';
 import { writeChangedBlocks } from '../write-changed-blocks';
 import { createZfsBackend } from './zfs-backend';
@@ -79,7 +81,14 @@ async function setupTest(options: Readonly<{ isShared?: boolean }> = {}) {
     imageDigests: new Set(),
   });
 
-  return { ...hosts, stack, sourceRoot: sourceSet.root, targetRoot: targetSet.root };
+  return {
+    ...hosts,
+    stack,
+    sourceRoot: sourceSet.root,
+    targetRoot: targetSet.root,
+    sourceHost: { run: runCommand, dataDir: sourceSet.dataDir, root: sourceSet.root },
+    targetHost: { run: runCommand, dataDir: targetSet.dataDir, root: targetSet.root },
+  };
 }
 
 test.skipIf(readZfsTestPool() === null)(
@@ -87,7 +96,7 @@ test.skipIf(readZfsTestPool() === null)(
   async () => {
     const ctx = await setupTest();
 
-    await ctx.source.storage.createImage('sha256:ubuntu', (directory) => {
+    await seedLegacyZfsImage(ctx.sourceHost, 'sha256:ubuntu', (directory) => {
       writeSyncedFile(join(directory, 'rootfs.ext4'), 'rootfs');
       writeSyncedFile(join(directory, 'config.json'), '{}');
 
@@ -99,7 +108,7 @@ test.skipIf(readZfsTestPool() === null)(
       buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
     );
 
-    await ctx.target.storage.createImage('sha256:ubuntu', (directory) => {
+    await seedLegacyZfsImage(ctx.targetHost, 'sha256:ubuntu', (directory) => {
       writeSyncedFile(join(directory, 'rootfs.ext4'), 'rootfs');
       writeSyncedFile(join(directory, 'config.json'), '{}');
 
@@ -172,7 +181,7 @@ test.skipIf(readZfsTestPool() === null)(
   async () => {
     const ctx = await setupTest();
 
-    await ctx.source.storage.createImage('sha256:ubuntu', (directory) => {
+    await seedLegacyZfsImage(ctx.sourceHost, 'sha256:ubuntu', (directory) => {
       writeSyncedFile(join(directory, 'rootfs.ext4'), 'rootfs');
       writeSyncedFile(join(directory, 'config.json'), '{}');
 
@@ -184,7 +193,7 @@ test.skipIf(readZfsTestPool() === null)(
       buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
     );
 
-    await ctx.target.storage.createImage('sha256:ubuntu', (directory) => {
+    await seedLegacyZfsImage(ctx.targetHost, 'sha256:ubuntu', (directory) => {
       writeSyncedFile(join(directory, 'rootfs.ext4'), 'rootfs');
       writeSyncedFile(join(directory, 'config.json'), '{}');
 
@@ -216,7 +225,7 @@ test.skipIf(readZfsTestPool() === null)(
   async () => {
     const ctx = await setupTest({ isShared: true });
 
-    await ctx.source.storage.createImage('sha256:ubuntu', (directory) => {
+    await seedLegacyZfsImage(ctx.sourceHost, 'sha256:ubuntu', (directory) => {
       writeSyncedFile(join(directory, 'rootfs.ext4'), 'rootfs');
       writeSyncedFile(join(directory, 'config.json'), '{}');
 
@@ -228,7 +237,7 @@ test.skipIf(readZfsTestPool() === null)(
       buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
     );
 
-    await ctx.target.storage.createImage('sha256:ubuntu', (directory) => {
+    await seedLegacyZfsImage(ctx.targetHost, 'sha256:ubuntu', (directory) => {
       writeSyncedFile(join(directory, 'rootfs.ext4'), 'rootfs');
       writeSyncedFile(join(directory, 'config.json'), '{}');
 
@@ -293,7 +302,7 @@ test.skipIf(readZfsTestPool() === null)(
   async () => {
     const ctx = await setupTest({ isShared: true });
 
-    await ctx.source.storage.createImage('sha256:ubuntu', (directory) => {
+    await seedLegacyZfsImage(ctx.sourceHost, 'sha256:ubuntu', (directory) => {
       writeSyncedFile(join(directory, 'rootfs.ext4'), 'rootfs');
       writeSyncedFile(join(directory, 'config.json'), '{}');
 
@@ -305,7 +314,7 @@ test.skipIf(readZfsTestPool() === null)(
       buildMockNewImage({ name: 'ubuntu', digest: 'sha256:ubuntu', sizeBytes: 6 }),
     );
 
-    await ctx.target.storage.createImage('sha256:ubuntu', (directory) => {
+    await seedLegacyZfsImage(ctx.targetHost, 'sha256:ubuntu', (directory) => {
       writeSyncedFile(join(directory, 'rootfs.ext4'), 'rootfs');
       writeSyncedFile(join(directory, 'config.json'), '{}');
 
@@ -336,38 +345,43 @@ test.skipIf(readZfsTestPool() === null)(
   async () => {
     const ctx = await setupTest();
 
-    await ctx.source.storage.createImage('sha256:real', (directory) => {
+    await seedLegacyZfsImage(ctx.sourceHost, 'sha256:real', (directory) => {
       writeSyncedFile(join(directory, 'rootfs.ext4'), 'image');
 
       return Promise.resolve();
     });
 
-    await ctx.target.storage.createImage('sha256:real', (directory) => {
+    await seedLegacyZfsImage(ctx.targetHost, 'sha256:real', (directory) => {
       writeSyncedFile(join(directory, 'rootfs.ext4'), 'image');
 
       return Promise.resolve();
     });
 
-    await ctx.source.storage.createImpDisk('a', { kind: 'image', digest: 'sha256:real' });
+    await ctx.source.storage.createImpDisk('a', { kind: 'artifact', key: 'sha256:real' });
 
     writeSyncedFile(ctx.source.storage.resolveImpPaths('a').disk, 'one');
 
-    await ctx.source.storage.createCheckpoint('a', 'cp-one');
+    await seedLegacyZfsCheckpoint(ctx.sourceHost, 'a', 'cp-one');
 
     writeSyncedFile(ctx.source.storage.resolveImpPaths('a').disk, 'two');
 
-    await ctx.source.storage.createCheckpoint('a', 'cp-two');
-    await ctx.source.storage.restoreCheckpoint('a', 'cp-one', () => Promise.resolve());
+    await seedLegacyZfsCheckpoint(ctx.sourceHost, 'a', 'cp-two');
+
+    await ctx.source.storage.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve());
 
     writeSyncedFile(ctx.source.storage.resolveImpPaths('a').disk, 'three');
 
-    await ctx.source.storage.createCheckpoint('a', 'cp-three');
+    await seedLegacyZfsCheckpoint(ctx.sourceHost, 'a', 'cp-three');
 
     writeSyncedFile(ctx.source.storage.resolveImpPaths('a').disk, 'four');
 
     const moving = await ctx.source.storage.openMoveSource(
       'a',
-      ['cp-one', 'cp-two', 'cp-three'],
+      [
+        { id: 'cp-one', key: 'a/cp-one' },
+        { id: 'cp-two', key: 'a/cp-two' },
+        { id: 'cp-three', key: 'a/cp-three' },
+      ],
       'zfs',
     );
 
@@ -392,7 +406,7 @@ test.skipIf(readZfsTestPool() === null)(
 
     const landed = await ctx.target.storage.openMoveSource(
       'a',
-      received.map((checkpoint) => checkpoint.id),
+      received.map((checkpoint) => ({ id: checkpoint.id, key: `a/${checkpoint.id}` })),
       'files',
     );
 
@@ -431,7 +445,7 @@ test.skipIf(readZfsTestPool() === null)(
         ctx.target.storage.resolveImpPaths('a').disk,
       );
 
-      await ctx.target.storage.createCheckpoint('a', `cp-x${String(index)}`);
+      await seedLegacyZfsCheckpoint(ctx.targetHost, 'a', `cp-x${String(index)}`);
     }
 
     writeSyncedFile(join(incomingDir, 'incoming'), 'three');
@@ -441,7 +455,14 @@ test.skipIf(readZfsTestPool() === null)(
       ctx.target.storage.resolveImpPaths('a').disk,
     );
 
-    const landed = await ctx.target.storage.openMoveSource('a', ['cp-x0', 'cp-x1'], 'files');
+    const landed = await ctx.target.storage.openMoveSource(
+      'a',
+      [
+        { id: 'cp-x0', key: 'a/cp-x0' },
+        { id: 'cp-x1', key: 'a/cp-x1' },
+      ],
+      'files',
+    );
 
     ctx.stack.defer(() => landed.close());
 

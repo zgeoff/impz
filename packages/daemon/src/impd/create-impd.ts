@@ -27,13 +27,13 @@ import { startRealTimer } from '../platform/process/start-real-timer';
 import { startOtlpExport } from '../platform/telemetry/start-otlp-export';
 import { setupSshDir } from '../surface/ssh/load-or-create-host-key';
 import { checkKsmHost } from '../vm/backends/firecracker/read-ksm-host-stats';
+import { createArtifactRetention } from '../vm/storage/artifacts/create-artifact-retention';
 import { removeStaleOperationHolders } from '../vm/storage/artifacts/remove-stale-operation-holders';
 import { createDataDirs } from '../vm/storage/build-imp-paths';
 import { createStorageBackend } from '../vm/storage/create-storage-backend';
 import { isUsageChange } from '../vm/storage/is-usage-change';
 import { readLiveStorage } from '../vm/storage/read-live-storage';
 import { setupSystemFiles } from '../vm/storage/setup-system-files';
-import { writeImageFiles } from '../vm/storage/write-image-files';
 import { createImpdApp } from './create-impd-app';
 import { createImpdFirewall } from './create-impd-firewall';
 import type { LeaseView } from './create-impd-firewall';
@@ -200,6 +200,18 @@ async function startImpdParts(
   );
 
   const imps = governed.imps;
+  const retention = createArtifactRetention({ db, storage });
+
+  stored.setArtifacts(governed.artifacts);
+
+  stored.setRetention(async () => {
+    await retention.reconcile({
+      signal: new AbortController().signal,
+      log: getImpdLogger('events'),
+      startOperation: governed.operations.start,
+    });
+  });
+
   const governor = governed.governor;
   const identity = governed.identity;
 
@@ -293,6 +305,7 @@ async function startImpdParts(
   const services = createImpdServices(config, deps, {
     storage: stored,
     imps,
+    artifacts: governed.artifacts,
     egress,
     secretFiles,
   });
@@ -318,13 +331,13 @@ async function startImpdParts(
           db,
           imps,
           storage,
+          artifacts: governed.artifacts,
           images: stored.images,
           grants: broker,
           tokens: access.tokens,
           networks: services.networks,
           storageGate: stored.storageGate,
           diskBudget: stored.diskBudget,
-          writeImageFiles,
         });
 
   const peers = createForwardedPeers(now);
@@ -349,6 +362,7 @@ async function startImpdParts(
     {
       storage: stored,
       imps,
+      artifacts: governed.artifacts,
       broker,
       egress,
       audit: services.audit,
@@ -446,7 +460,7 @@ async function startImpdParts(
       db,
       now,
       operations,
-      storage,
+      retention,
       artifactSealer: governed.artifactSealer,
       network: imps.guestNetwork,
       startTimer: deps.reconcilerTimer ?? startRealTimer,
@@ -537,7 +551,7 @@ async function probeDefaultImageName(
     return true;
   }
 
-  const aliases = await images.listImageAliases([found.id]);
+  const aliases = await images.listImageAliases([found.name]);
 
-  return aliases.get(found.id)?.includes(config.defaultImage) ?? false;
+  return aliases.get(found.name)?.includes(config.defaultImage) ?? false;
 }

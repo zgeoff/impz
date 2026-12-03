@@ -1,7 +1,7 @@
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { buildStubStoragePressure } from './build-stub-storage-pressure';
 
-type PressuredStorage = Pick<StorageBackend, 'readUsage' | 'measureImages'>;
+type PressuredStorage = Pick<StorageBackend, 'readUsage'>;
 
 type StoragePressure = Parameters<typeof buildStubStoragePressure>[0];
 
@@ -14,7 +14,6 @@ export function buildStubPressureSwitch() {
     ): Omit<T, keyof PressuredStorage> & PressuredStorage => ({
       ...storage,
       readUsage: () => (state.stub ?? storage).readUsage(),
-      measureImages: (digests: readonly string[]) => (state.stub ?? storage).measureImages(digests),
     }),
     setPressure: (pressure: StoragePressure): void => {
       state.stub = buildStubStoragePressure(pressure);

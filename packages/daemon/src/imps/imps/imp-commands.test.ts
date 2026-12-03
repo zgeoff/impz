@@ -3,10 +3,12 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
-import { updateImage } from '../../platform/db/create-image';
 import { readImpByName } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { buildStubLeaseDrain } from '../../test-utils/host-net/build-stub-lease-drain';
+import { runSql } from '../../test-utils/platform/run-sql';
+import { seedImageContent } from '../../test-utils/platform/seed-image-content';
+import { seedImageName } from '../../test-utils/platform/seed-image-name';
 import { seedSlotLease } from '../../test-utils/platform/seed-slot-lease';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
@@ -36,7 +38,7 @@ test('it keeps the digest an imp cloned from after its image row takes a new dig
 
   await ctx.imps.createImp({ name: 'dev' });
 
-  await updateImage(ctx.db, image.id, {
+  await seedImageContent(ctx, image.id, {
     ref: image.ref,
     digest: `sha256:${'e'.repeat(64)}`,
     sizeBytes: image.sizeBytes,
@@ -116,12 +118,17 @@ test('it refuses to wake an imp whose disk came from an image of another archite
 
   const foreign = await ctx.createTestImage('foreign', other);
 
-  await ctx.imps.createImp({ name: 'dev', imageDigest: foreign.digest });
+  await ctx.imps.createImp({
+    name: 'dev',
+    imageDigest: foreign.digest,
+    imageArtifactId: foreign.id,
+  });
+
   await ctx.imps.sleepImp('dev');
 
   expect(ctx.imps.wakeImp('dev')).rejects.toThrowWithMessage(
     Error,
-    `the image of imp dev, foreign is for ${other}, and this host boots ${host} guests`,
+    `the image of imp dev, ubuntu is for ${other}, and this host boots ${host} guests`,
   );
 });
 
@@ -135,12 +142,17 @@ test('it refuses to start a stopped imp whose disk came from an image of another
 
   const foreign = await ctx.createTestImage('foreign', other);
 
-  await ctx.imps.createImp({ name: 'dev', imageDigest: foreign.digest });
+  await ctx.imps.createImp({
+    name: 'dev',
+    imageDigest: foreign.digest,
+    imageArtifactId: foreign.id,
+  });
+
   await ctx.imps.stopImp('dev');
 
   expect(ctx.imps.startImp('dev')).rejects.toThrowWithMessage(
     Error,
-    `the image of imp dev, foreign is for ${other}, and this host boots ${host} guests`,
+    `the image of imp dev, ubuntu is for ${other}, and this host boots ${host} guests`,
   );
 });
 
@@ -149,21 +161,47 @@ test('it wakes an imp whose image row has since taken a new digest and another a
 
   const host = readHostGuestArch();
 
-  const image = await ctx.createTestImage('ubuntu');
-
+  await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'dev' });
   await ctx.imps.sleepImp('dev');
 
-  await updateImage(ctx.db, image.id, {
-    ref: image.ref,
-    digest: `sha256:${'e'.repeat(64)}`,
-    sizeBytes: image.sizeBytes,
-    arch: host === 'x86_64' ? 'arm64' : 'x86_64',
-  });
+  const otherArch = host === 'x86_64' ? 'arm64' : 'x86_64';
+
+  await ctx.createTestImage('newer', otherArch);
+
+  await seedImageName(ctx, { from: 'ubuntu', to: 'ubuntu-old' });
+  await seedImageName(ctx, { from: 'newer', to: 'ubuntu' });
 
   const woken = await ctx.imps.wakeImp('dev');
 
   expect(woken.state).toBe('running');
+});
+
+test('it wakes an imp that names no image artifact, with no architecture to check', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dev' });
+  await ctx.imps.sleepImp('dev');
+
+  await runSql(ctx.db, 'UPDATE imps SET image_artifact_id = NULL WHERE name = ?', ['dev']);
+
+  const woken = await ctx.imps.wakeImp('dev');
+
+  expect(woken.state).toBe('running');
+});
+
+test('it shows an imp that names no image as made from an unknown image', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dev' });
+
+  await runSql(ctx.db, 'UPDATE imps SET image_name = NULL WHERE name = ?', ['dev']);
+
+  const shown = await ctx.client.imps.get({ name: 'dev' });
+
+  expect(shown.image).toBe('unknown');
 });
 
 test('it holds the slot of a booted imp with an open host-tap lease on the tap it booted with', async () => {
