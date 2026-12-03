@@ -12,7 +12,10 @@ export async function callImpd<Result>(
     return await call();
   } catch (error) {
     if (error instanceof ORPCError) {
-      throw new ImpdCallError(procedure, error.code);
+      const rawCode: unknown = error.code;
+      const code = typeof rawCode === 'string' ? rawCode : 'UNKNOWN';
+
+      throw new ImpdCallError(procedure, code);
     }
 
     throw new ImpdCallError(procedure, 'UNREACHABLE');

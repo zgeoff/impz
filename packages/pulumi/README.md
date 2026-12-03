@@ -2,12 +2,14 @@
 
 A Pulumi provider for the host-wide state of [impd](https://github.com/zgeoff/impz). It manages
 three resources: a `Token`, a `Secret` and a `Grant` of a secret to an imp. The provider is a
-TypeScript plugin that runs on Bun, and the package holds its generated TypeScript SDK.
+TypeScript plugin that runs on Bun, and the package holds its generated TypeScript SDK. The
+[Pulumi provider design](../../docs/design/pulumi-provider.md) covers every resource the provider is
+built to manage, and how a release delivers the plugin.
 
 ## Install
 
-The package is private, so a program runs the plugin and the SDK from a checkout of this repo. You
-need the `pulumi` CLI and `bun`.
+No release publishes the package or the plugin yet, so a program runs both from a checkout of this
+repo. You need the `pulumi` CLI and `bun`.
 
 1. Check out the repo and install its dependencies, which applies the patch that the plugin needs:
 
@@ -120,3 +122,9 @@ program. Every later `up` changes only what differs.
 
 `bun run gen` writes `schema.json` and `sdk/` from the resource definitions in `src/schema/`. It
 needs the `pulumi` CLI.
+
+## More
+
+- [Tokens](../../docs/guides/tokens.md) and [connectors](../../docs/guides/connectors.md) explain
+  impd's tokens, secrets and grants.
+- [The plugin spike](../../docs/design/spikes/pulumi-plugin/results.md) shows how the plugin runs.

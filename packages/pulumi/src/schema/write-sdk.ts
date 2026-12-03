@@ -35,7 +35,7 @@ try {
 // The generator adds a build script and caret ranges for TypeScript and Node's types, which Bun
 // has no use for. The SDK ships as source, so only the dependency from the schema stays.
 async function writeManifest(path: string): Promise<void> {
-  const text = await Bun.file(path).json();
+  const text: unknown = await Bun.file(path).json();
 
   const manifest = z.record(z.string(), z.unknown()).parse(text);
 

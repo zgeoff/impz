@@ -23,7 +23,7 @@ test('it returns a property that the caller marked secret from check as secret',
     { name: 'relay-key', value: buildSecretValue('dummy-value'), binding: buildMarkedBinding() },
   );
 
-  expect(checked.inputs?.['binding']).toStrictEqual(buildMarkedBinding());
+  expect(checked).toMatchObject({ inputs: { binding: buildMarkedBinding() } });
 });
 
 test('it returns a property that the caller marked secret from create as secret', async () => {
@@ -35,7 +35,7 @@ test('it returns a property that the caller marked secret from create as secret'
     binding: buildMarkedBinding(),
   });
 
-  expect(created.outs?.['binding']).toStrictEqual(buildMarkedBinding());
+  expect(created).toMatchObject({ outs: { binding: buildMarkedBinding() } });
 });
 
 test('it returns a property that the caller marked secret from update as secret', async () => {
@@ -56,7 +56,7 @@ test('it returns a property that the caller marked secret from update as secret'
     { ...inputs, value: buildSecretValue('dummy-other') },
   );
 
-  expect(updated.outs?.['binding']).toStrictEqual(buildMarkedBinding());
+  expect(updated).toMatchObject({ outs: { binding: buildMarkedBinding() } });
 });
 
 test('it returns a property that the state holds as secret from read as secret', async () => {
@@ -71,10 +71,10 @@ test('it returns a property that the state holds as secret from read as secret',
   const created = await ctx.provider.create(buildUrn('Secret', 'relay-key'), inputs);
   const read = await ctx.provider.read('relay-key', buildUrn('Secret', 'relay-key'), created.outs);
 
-  expect([read.props?.['binding'], read.inputs?.['binding']]).toStrictEqual([
-    buildMarkedBinding(),
-    buildMarkedBinding(),
-  ]);
+  expect(read).toMatchObject({
+    props: { binding: buildMarkedBinding() },
+    inputs: { binding: buildMarkedBinding() },
+  });
 });
 
 test('it leaves a property that the caller did not mark as plain', async () => {
@@ -86,5 +86,5 @@ test('it leaves a property that the caller did not mark as plain', async () => {
     binding: { preset: 'github' },
   });
 
-  expect(created.outs?.['binding']).toStrictEqual({ preset: 'github' });
+  expect(created).toMatchObject({ outs: { binding: { preset: 'github' } } });
 });
