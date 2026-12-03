@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
+import { buildNetnsPath } from '../../../host-net/net/constants';
 import { IMPD_USER } from '../../../platform/process/impd-user';
 import { stopPid } from '../../../platform/process/read-stat-fields';
 import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
@@ -59,6 +60,9 @@ export interface TemplateBuildPlan {
   readonly paths: RunPaths;
   readonly placeholderPath: string;
   readonly tap: string;
+
+  // the namespace that holds the tap; none when the tap is on the host
+  readonly netns?: string | null;
   readonly guestMac: string;
   readonly jailId: string;
   readonly jail: JailUser | null;
@@ -81,6 +85,7 @@ export interface TemplateRestorePlan {
   readonly placeholderPath: string;
   readonly diskPath: string;
   readonly tap: string;
+  readonly netns?: string | null;
   readonly cgroup: ImpCgroup | null;
   readonly jail: JailUser | null;
   readonly diskReady: Promise<number>;
@@ -140,10 +145,12 @@ async function runBuildVm(
             paths: plan.paths,
             readOnlyFiles: [plan.kernelPath, plan.systemDrivePath],
             scratchFiles: [plan.placeholderPath],
+            netns: plan.netns ?? null,
           });
 
     const pid = await startFirecracker(argv, plan.paths, plan.cgroup?.procsPath ?? null, {
       mergeWrapper: options.mergeWrapper ?? null,
+      netnsPath: pickNetnsPath(plan),
       group,
     });
 
@@ -222,6 +229,13 @@ function buildGroupPaths(plan: Readonly<TemplateBuildPlan>) {
   };
 }
 
+// the jailer joins its own namespace, so only a VM without it needs the path
+function pickNetnsPath(plan: Readonly<Pick<TemplateBuildPlan, 'jail' | 'netns'>>): string | null {
+  return plan.netns === undefined || plan.netns === null || plan.jail !== null
+    ? null
+    : buildNetnsPath(plan.netns);
+}
+
 async function startRestoreProcess(
   plan: Readonly<TemplateRestorePlan>,
   jails: Jails,
@@ -235,6 +249,7 @@ async function startRestoreProcess(
 
     return await startFirecracker(argv, plan.paths, plan.cgroup?.procsPath ?? null, {
       mergeWrapper,
+      netnsPath: pickNetnsPath(plan),
       group,
     });
   } catch (error) {
@@ -263,6 +278,7 @@ async function setupRestoreCommand(
     readOnlyFiles: [plan.vmstate, plan.memFile, plan.systemDrivePath],
     scratchFiles: [plan.placeholderPath],
     isDiskLate: true,
+    netns: plan.netns ?? null,
   });
 }
 

@@ -9,6 +9,11 @@ export const NAMESPACE_V4 = '169.254.0.2';
 export const GATEWAY_V6 = 'fe80::a9fe:1';
 export const NAMESPACE_V6 = 'fe80::a9fe:2';
 
+// where `ip netns add` puts the namespace's handle, which the jailer, ksm-exec and nsenter open
+export function buildNetnsPath(netns: string): string {
+  return `/var/run/netns/${netns}`;
+}
+
 export function buildNetnsName(instance: string, slot: number): string {
   return `imp-${instance}-${String(slot)}`;
 }

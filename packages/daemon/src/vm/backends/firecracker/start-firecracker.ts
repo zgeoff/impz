@@ -32,14 +32,17 @@ export function isImpVm(owner: VmOwner, impId: string, jailUid: number | null): 
 
 const SOCKET_WAIT_MS = 3000;
 
+// A process that runs outside the jailer joins its namespace first: the jailer joins its own, from
+// its --netns.
 export function buildSpawnArgv(
   command: readonly string[],
   cgroupProcs: string | null,
   mergeWrapper: string | null,
+  netnsPath: string | null = null,
 ): string[] {
   // The KSM merge flag survives the jailer's setuid and exec, so `mergeWrapper` runs outside the
   // chroot, which needs no copy of it.
-  const wrapped = mergeWrapper === null ? command : [mergeWrapper, ...command];
+  const wrapped = wrapInNamespace(command, mergeWrapper, netnsPath);
 
   if (cgroupProcs === null) {
     return ['setsid', ...wrapped];
@@ -62,6 +65,9 @@ interface SpawnOptions {
 
 export interface FirecrackerLaunch {
   readonly mergeWrapper?: string | null;
+
+  // the namespace's path, for a VM that runs without the jailer
+  readonly netnsPath?: string | null;
   readonly group?: GroupLaunch | null;
   readonly spawn?: (argv: string[], options: SpawnOptions) => SpawnedProcess;
 }
@@ -79,7 +85,7 @@ export async function startFirecracker(
   rmSync(paths.vsockSocket, { force: true });
 
   const log = setupLogFile(paths.logFile);
-  const argv = buildSpawnArgv(command, cgroupProcs, mergeWrapper);
+  const argv = buildSpawnArgv(command, cgroupProcs, mergeWrapper, launch.netnsPath ?? null);
 
   group?.begin();
 
@@ -118,6 +124,21 @@ export async function startFirecracker(
   }
 
   return child.pid;
+}
+
+function wrapInNamespace(
+  command: readonly string[],
+  mergeWrapper: string | null,
+  netnsPath: string | null,
+): readonly string[] {
+  if (netnsPath === null) {
+    return mergeWrapper === null ? command : [mergeWrapper, ...command];
+  }
+
+  // ksm-exec joins the namespace itself, as it sets the merge flag; without it, nsenter does
+  return mergeWrapper === null
+    ? ['nsenter', `--net=${netnsPath}`, '--', ...command]
+    : [mergeWrapper, '--netns', netnsPath, ...command];
 }
 
 async function probeListening(socketPath: string): Promise<boolean> {

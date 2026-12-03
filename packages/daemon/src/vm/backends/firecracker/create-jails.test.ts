@@ -114,6 +114,28 @@ test('#buildJailerCommand execs Firecracker in place with the API socket at its 
   ]);
 });
 
+test('#buildJailerCommand joins the namespace of the guest before it execs Firecracker', () => {
+  const command = buildJailerCommand({
+    jailerBin: 'jailer',
+    firecrackerBin: '/usr/local/bin/firecracker',
+    chrootBase: '/data/jail',
+    impId: 'i1',
+    user: { uid: 900_001, gid: 900_001 },
+    apiSocket: '/data/imps/i1/run/api.sock',
+    netnsPath: '/var/run/netns/imp-dev-7',
+  });
+
+  expect(command.slice(command.indexOf('--chroot-base-dir'))).toStrictEqual([
+    '--chroot-base-dir',
+    '/data/jail',
+    '--netns',
+    '/var/run/netns/imp-dev-7',
+    '--',
+    '--api-sock',
+    '/data/imps/i1/run/api.sock',
+  ]);
+});
+
 test('#listBoundDirs binds only the imp dir when the snapshot dir lives inside it', () => {
   expect(listBoundDirs(buildTestVmPaths('/data', 'i1'))).toStrictEqual(['/data/imps/i1']);
 });

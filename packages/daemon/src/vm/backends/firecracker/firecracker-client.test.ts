@@ -502,6 +502,29 @@ test('it loads a template with the imp tap and vsock socket in place of the snap
   ]);
 });
 
+test('it moves the NIC of a saved guest to another tap and leaves its vsock socket alone', async () => {
+  const ctx = setupTest();
+  const api = startStubFirecrackerApi(ctx.socket);
+
+  await createFirecrackerClient(ctx.socket).loadSnapshot(
+    { snapshotPath: '/t/vmstate', memFilePath: '/t/mem' },
+    { resumeVm: false, overrides: { ifaceId: 'eth0', hostDevName: 'tap0' } },
+  );
+
+  expect(api.calls).toStrictEqual([
+    {
+      method: 'PUT',
+      path: '/snapshot/load',
+      body: {
+        snapshot_path: '/t/vmstate',
+        mem_backend: { backend_type: 'File', backend_path: '/t/mem' },
+        resume_vm: false,
+        network_overrides: [{ iface_id: 'eth0', host_dev_name: 'tap0' }],
+      },
+    },
+  ]);
+});
+
 test('it sends the hot-plug region', async () => {
   const ctx = setupTest();
   const api = startStubFirecrackerApi(ctx.socket);

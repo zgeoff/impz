@@ -90,7 +90,7 @@ interface SnapshotFiles {
 interface SnapshotOverrides {
   readonly ifaceId: string;
   readonly hostDevName: string;
-  readonly vsockPath: string;
+  readonly vsockPath?: string;
 }
 
 export interface LoadOptions {
@@ -338,7 +338,9 @@ export function createFirecrackerClient(
             network_overrides: [
               { iface_id: options.overrides.ifaceId, host_dev_name: options.overrides.hostDevName },
             ],
-            vsock_override: { uds_path: options.overrides.vsockPath },
+            ...(options.overrides.vsockPath !== undefined && {
+              vsock_override: { uds_path: options.overrides.vsockPath },
+            }),
           }),
         },
         timeouts.snapshotMs,

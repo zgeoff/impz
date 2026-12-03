@@ -6,7 +6,7 @@ import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { JailUser } from '../backends/firecracker/create-jails';
 import { createMarks } from '../backends/firecracker/setup-vm';
-import type { BootConfig } from '../backends/firecracker/types';
+import type { BootConfig, GuestNic } from '../backends/firecracker/types';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
@@ -25,6 +25,7 @@ export interface BootOperationDeps {
   readonly findVmPaths: (impId: string) => ImpVmPaths;
   readonly findGroup: (handle: VmHandle) => Group | null;
   readonly findAddress: (slot: number) => SlotAddress;
+  readonly readNic: (slot: number) => Promise<GuestNic>;
   readonly describeFailure: VmRunner['describeFailure'];
 
   // each step makes the cgroup and the jail again from the params, so a boot that a restart cut
@@ -109,6 +110,8 @@ export function createBootOperation(deps: Readonly<BootOperationDeps>): BootOper
             // before the spawn, so an undo finds the group of a launch that a restart cut
             await ctx.writeUndo({ vmId: params.vmId });
 
+            const nic = await deps.readNic(params.slot);
+
             const launched = await deps.steps.launch({
               vmId: params.vmId,
               impId: params.impId,
@@ -118,6 +121,7 @@ export function createBootOperation(deps: Readonly<BootOperationDeps>): BootOper
               readOnlyFiles: params.readOnlyFiles,
               hasPageHandler: false,
               purpose: params.purpose,
+              netns: nic.netns,
             });
 
             readTimer(ctx.operationId).addMarks(launched);
@@ -162,10 +166,12 @@ export function createBootOperation(deps: Readonly<BootOperationDeps>): BootOper
 
             await deps.awaitDisk(params.impId);
 
+            const nic = await deps.readNic(params.slot);
+
             await runStep(params, () =>
               deps.steps.configureBoot(
                 buildFirecrackerHandle(params.vmId),
-                buildBootConfig(params, deps.findAddress(params.slot)),
+                buildBootConfig(params, deps.findAddress(params.slot), nic.tap),
               ),
             );
 
@@ -239,12 +245,13 @@ function toPlacement(params: BootParams): VmPlacement {
   };
 }
 
-function buildBootConfig(params: BootParams, address: SlotAddress): BootConfig {
+function buildBootConfig(params: BootParams, address: SlotAddress, tap: string): BootConfig {
   return {
     arch: params.arch,
     kernelPath: params.kernelPath,
     systemDrivePath: params.systemDrivePath,
     address,
+    tap,
     impId: params.impId,
     hostname: params.hostname,
     vcpus: params.vcpus,

@@ -1,6 +1,7 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
 import { systemClock } from '@zgeoff/std';
+import { buildNetnsPath } from '../../../host-net/net/constants';
 import { readStartTicks, stopPid } from '../../../platform/process/read-stat-fields';
 import { VM_DEADLINES } from '../../../platform/process/vm-deadlines';
 import { sendGrow, sendPing, sendResumed } from '../../agent-client/send-agent-request';
@@ -14,12 +15,11 @@ import { buildBootArgs } from './build-boot-args';
 import { buildGroupNamedFailure } from './build-group-named-failure';
 import { commitVmMemory } from './commit-vm-memory';
 import { copyMemoryBase } from './copy-memory-base';
-import type { ImpCgroup } from './cpu-cgroups';
 import { createGroupIndex } from './create-group-index';
 import type { GroupIndex } from './create-group-index';
 import { createGroupLaunch } from './create-group-launch';
 import type { GroupLaunch } from './create-group-launch';
-import type { JailUser, Jails } from './create-jails';
+import type { Jails } from './create-jails';
 import { createTemplateVm, loadTemplateVm } from './create-template-vm';
 import type { TemplateBuildPlan, TemplateRestorePlan } from './create-template-vm';
 import { createUffdWatch } from './create-uffd-watch';
@@ -256,34 +256,39 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     }
   };
 
-  const setupVmCommand = async (
-    bin: string,
-    paths: ImpVmPaths,
-    jail: JailUser | null,
-    readOnlyFiles: readonly string[],
-  ): Promise<readonly string[]> => {
-    if (jail !== null) {
-      return jails.prepare({ impId: paths.impId, user: jail, paths, readOnlyFiles });
+  const setupVmCommand = async (plan: Readonly<LaunchPlan>): Promise<readonly string[]> => {
+    if (plan.jail !== null) {
+      return jails.prepare({
+        impId: plan.paths.impId,
+        user: plan.jail,
+        paths: plan.paths,
+        readOnlyFiles: plan.readOnlyFiles,
+        netns: plan.netns ?? null,
+      });
     }
 
-    await jails.sweepRunDir(paths);
+    await jails.sweepRunDir(plan.paths);
 
-    return buildFirecrackerCommand(bin, paths.apiSocket);
+    return buildFirecrackerCommand(plan.firecrackerBin, plan.paths.apiSocket);
   };
 
   const startVmProcess = async (
-    command: () => Promise<readonly string[]>,
-    paths: ImpVmPaths,
-    cgroup: ImpCgroup | null,
+    plan: Readonly<LaunchPlan>,
     group: GroupLaunch,
   ): Promise<number> => {
+    const paths = plan.paths;
+
     try {
-      const argv = await command();
+      const argv = await setupVmCommand(plan);
 
       removeUffdFiles(paths);
 
-      return await startFirecracker(argv, paths, cgroup?.procsPath ?? null, {
+      // with the jailer, the jailer joins the namespace
+      const netns = plan.jail === null ? (plan.netns ?? null) : null;
+
+      return await startFirecracker(argv, paths, plan.cgroup?.procsPath ?? null, {
         mergeWrapper,
+        netnsPath: netns === null ? null : buildNetnsPath(netns),
         group,
       });
     } catch (error) {
@@ -326,16 +331,13 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
       const timer = createMarks();
       const setMark = timer.setMark;
 
-      const readArgv = () =>
-        setupVmCommand(plan.firecrackerBin, plan.paths, plan.jail, plan.readOnlyFiles);
-
       const group = createGroupLaunch(groups, plan.paths, {
         vmId: plan.vmId,
         jailUid: plan.jail?.uid ?? null,
         isJailed: plan.jail !== null,
       });
 
-      const pid = await startVmProcess(readArgv, plan.paths, plan.cgroup, group);
+      const pid = await startVmProcess(plan, group);
 
       setMark('spawn');
 
@@ -371,7 +373,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
           diskPath: paths.disk,
           systemDrivePath: config.systemDrivePath,
           vsockPath: paths.vsockSocket,
-          tap: config.address.tap,
+          tap: config.tap ?? config.address.tap,
           guestMac: config.address.guestMac,
         });
 
@@ -396,15 +398,23 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     loadMemory: async (group, paths, plan) => {
       const isUffd = plan.hugePages === '2M';
 
+      // a guest that a namespace holds has its NIC on the namespace's tap, whatever tap the snapshot
+      // named
+      const overrides =
+        plan.tap === undefined
+          ? {}
+          : { overrides: { ifaceId: VM_DEVICES.iface, hostDevName: plan.tap } };
+
       // the load binds the vsock socket, so the jail's seal waits for the load
       // and lands before the guest runs; KVM's dirty log maps a 2 MiB guest
       // in 4 KiB pages, which takes away what its huge pages gain
       const loadOptions: LoadOptions = isUffd
-        ? { resumeVm: false, uffdSocket: paths.uffdSocket, hugePages: '2M' }
+        ? { resumeVm: false, uffdSocket: paths.uffdSocket, hugePages: '2M', ...overrides }
         : {
             resumeVm: false,
             isTrackingDirtyPages: true,
             ...(plan.hugePages === 'None' && { hugePages: 'None' }),
+            ...overrides,
           };
 
       await createClient(paths.apiSocket).loadSnapshot(

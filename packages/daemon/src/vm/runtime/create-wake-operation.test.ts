@@ -9,20 +9,28 @@ import { createWakeOperation } from './create-wake-operation';
 import type { VmPhase } from './vm-runtime';
 import type { VmSteps } from './vm-steps';
 
-function setupTest(phase: VmPhase, stage: NonNullable<GroupRecord['stage']> | 'none' = 'launched') {
+function setupTest(
+  phase: VmPhase,
+  stage: NonNullable<GroupRecord['stage']> | 'none' = 'launched',
+  netns: string | null = null,
+) {
   const calls: string[] = [];
+  const launchPlans: unknown[] = [];
+  const loadPlans: unknown[] = [];
   const paths = buildTestVmPaths('/data', 'imp-1');
 
   const steps: VmSteps = {
-    launch: () => {
+    launch: (plan) => {
       calls.push('launch');
+      launchPlans.push(plan);
 
       return Promise.resolve({});
     },
     inspect: () => Promise.resolve(phase),
     configureBoot: () => Promise.reject(new Error('the step call is not stubbed')),
-    loadMemory: () => {
+    loadMemory: (_handle, plan) => {
       calls.push('load');
+      loadPlans.push(plan);
 
       return Promise.resolve();
     },
@@ -53,6 +61,7 @@ function setupTest(phase: VmPhase, stage: NonNullable<GroupRecord['stage']> | 'n
     steps,
     groups,
     firecrackerBin: 'firecracker',
+    readNic: () => Promise.resolve({ tap: netns === null ? 'imp0' : 'tap0', netns }),
     findVmPaths: () => paths,
     findGroup: (handle) => ({
       record: {
@@ -109,7 +118,7 @@ function setupTest(phase: VmPhase, stage: NonNullable<GroupRecord['stage']> | 'n
     });
   };
 
-  return { calls, resolve, run, operation };
+  return { calls, launchPlans, loadPlans, resolve, run, operation };
 }
 
 test.each([
@@ -216,4 +225,26 @@ test('it launches again in a load that finds a group cut before its page handler
   await ctx.run('loadMemory', null);
 
   expect(ctx.calls).toStrictEqual(['stop v_wake', 'remove record', 'launch', 'load']);
+});
+
+test('it launches the VM of a guest in a namespace inside it and loads its memory onto the namespace tap', async () => {
+  const ctx = setupTest('gone', 'launched', 'imp-dev-7');
+
+  await ctx.run('loadMemory', null);
+
+  expect({ launch: ctx.launchPlans, load: ctx.loadPlans }).toStrictEqual({
+    launch: [expect.objectContaining({ netns: 'imp-dev-7' })],
+    load: [{ tap: 'tap0' }],
+  });
+});
+
+test('it loads the memory of a guest on a host tap with no NIC override', async () => {
+  const ctx = setupTest('gone');
+
+  await ctx.run('loadMemory', null);
+
+  expect({ launch: ctx.launchPlans, load: ctx.loadPlans }).toStrictEqual({
+    launch: [expect.objectContaining({ netns: null })],
+    load: [{}],
+  });
 });

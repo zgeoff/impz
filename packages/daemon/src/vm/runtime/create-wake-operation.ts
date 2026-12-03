@@ -10,6 +10,7 @@ import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { JailUser } from '../backends/firecracker/create-jails';
 import { createMarks } from '../backends/firecracker/setup-vm';
 import type { UffdStats } from '../backends/firecracker/start-uffd-handler';
+import type { GuestNic } from '../backends/firecracker/types';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
@@ -38,6 +39,7 @@ export interface WakeOperationDeps {
   readonly setupCgroup: (placement: VmPlacement) => ImpCgroup | null;
   readonly applyCgroupLimit: (placement: VmPlacement) => void;
   readonly findJail: (placement: VmPlacement) => JailUser | null;
+  readonly readNic: (slot: number) => Promise<GuestNic>;
 }
 
 // the agent of a woken guest that is not the one of the sleep memory
@@ -151,6 +153,8 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
 
     cgroup?.liftLimit();
 
+    const nic = await deps.readNic(params.slot);
+
     try {
       const launched = await deps.steps.launch({
         vmId: params.vmId,
@@ -161,6 +165,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
         readOnlyFiles: params.readOnlyFiles,
         hasPageHandler: params.hugePages === '2M',
         purpose: 'wake',
+        netns: nic.netns,
       });
 
       readTimer(operationId).addMarks(launched);
@@ -292,7 +297,14 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
             // before the load, so a kill that the load causes shows against this count
             await ctx.writeUndo({ oomKills: deps.wake.readOomKills(params.impId) ?? 0 });
 
-            const plan = params.hugePages === null ? {} : { hugePages: params.hugePages };
+            // A guest in a namespace has its NIC on the namespace's tap, and an imp that woke from
+            // a host tap before has the host tap's name in its snapshot.
+            const nic = await deps.readNic(params.slot);
+
+            const tapPlan = nic.netns === null ? {} : { tap: nic.tap };
+
+            const plan =
+              params.hugePages === null ? tapPlan : { ...tapPlan, hugePages: params.hugePages };
 
             await runStep(params, () => deps.steps.loadMemory(handle, plan));
 
