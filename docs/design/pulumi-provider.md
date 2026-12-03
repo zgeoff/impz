@@ -7,7 +7,9 @@ An operator sets up impd's host-wide state by hand, with `impz token`, `impz sec
 `impz net`, `impz image` and `impz template`, often over SSH into the host. The Pulumi provider
 `impz` turns each of these into a Pulumi resource, so a Pulumi program declares impd's state next to
 the workloads that use it, and an apply sets it, rotates it and finds drift. The provider is a
-native Pulumi provider written in TypeScript, and it calls impd only through `@impz/client`.
+native Pulumi provider written in TypeScript, and it calls impd only through `@impz/client`. This
+doc is for whoever builds or changes the provider. An operator who uses it starts at the
+[package README](../../packages/pulumi/README.md).
 
 The provider manages 8 resources and 1 data source: Token, Secret, Grant, Network, NetworkMember,
 Image, ImageAlias, Template and `getIdentityJwks`. A rebind of a secret deletes its grants and
@@ -237,7 +239,7 @@ and reads `images.buildStream`.
 
 ### Plugin and delivery
 
-The [spike](./spikes/pulumi-plugin/results.md) shows the first two rules. It did not show the third
+The [spike](./spikes/pulumi-plugin/results.md) shows the first two rules. It did not try the third
 rule's schema-driven delivery.
 
 - The plugin runs on Bun, and imports `@impz/client` as source.
@@ -249,6 +251,9 @@ rule's schema-driven delivery.
   did not try this route: its program passed `pluginDownloadURL` and `version` as resource options,
   to a local file server, and its one request to GitHub stopped at the lookup of a tag that does not
   exist. A generated SDK and a real release settle it.
+- The package ships the SDK as JavaScript with `.d.ts` files, and no `.ts` source. A consumer's
+  compiler checks a shipped `.ts` file under the consumer's own flags, such as `noImplicitOverride`,
+  and the generated source fails them.
 - A Bun program needs the `pulumi` CLI, `bun` on `PATH`, `runtime: bun` in `Pulumi.yaml` and
   `@pulumi/pulumi`. The README asks for nothing else.
 

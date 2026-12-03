@@ -3,11 +3,14 @@
 #
 #   scripts/release/pack-pulumi.sh
 #
-# The package is the generated SDK, shipped as TypeScript for a Bun program, which runs it as it
-# is. The plugin the SDK talks to is no part of it: Pulumi downloads that from the release, by the
-# pluginDownloadURL in the SDK, so the packed manifest carries no dependency of the plugin. The
-# SDK's own package.json stays in the tarball, because its utilities read the version from it, and
-# the `pulumi` section of that file tells Pulumi which plugin the package needs.
+# The package is the generated SDK, compiled to JavaScript with .d.ts files. A consumer's compiler
+# checks any .ts file it resolves under the consumer's own flags, such as noImplicitOverride and
+# noUnusedLocals, which the generated source fails, and skipLibCheck covers only .d.ts files. So the
+# tarball holds no .ts source. The plugin the SDK talks to is no part of it: Pulumi downloads that
+# from the release, by the pluginDownloadURL in the SDK, so the packed manifest carries no
+# dependency of the plugin. The SDK's own package.json stays in the tarball, because its utilities
+# read the version from it, and the `pulumi` section of that file tells Pulumi which plugin the
+# package needs.
 #
 # Env: IMP_NPM_DIR (default build/npm in the repo) is the output directory.
 set -euo pipefail
@@ -16,13 +19,46 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 package=$root/packages/pulumi
 out=${IMP_NPM_DIR:-$root/build/npm}
 mkdir -p "$out"
-# npm pack runs inside the stage, so a relative output directory would resolve from there
+# the script prints the tarball path, so it is absolute whatever IMP_NPM_DIR was
 out=$(cd "$out" && pwd)
-stage=$out/imp-pulumi
 
-rm -rf "$stage"
+# tsc and npm both read a backslash in a path as a separator, so everything they touch sits in a
+# temp directory, whose name is safe, and only the tarball moves to the output directory
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+stage=$work/stage
 mkdir -p "$stage"
-cp -R "$package/sdk" "$root/LICENSE" "$stage/"
+cp "$root/LICENSE" "$stage/"
+
+# compile a copy of the SDK, with @pulumi/pulumi resolved from the workspace's install
+cp -R "$package/sdk" "$work/src"
+pulumi_dir=$(cd "$package/node_modules/@pulumi/pulumi" && pwd -P)
+# jq writes the paths as JSON strings, so a quote or backslash in one cannot break the file
+jq -n \
+  --arg types "$root/node_modules/@types" \
+  --arg pulumi "$pulumi_dir" \
+  --arg src "$work/src" \
+  --arg out "$stage/sdk" '
+  {
+    compilerOptions: {
+      target: "ES2022",
+      module: "ESNext",
+      moduleResolution: "bundler",
+      declaration: true,
+      strict: false,
+      skipLibCheck: true,
+      resolveJsonModule: true,
+      types: [],
+      typeRoots: [$types],
+      paths: { "@pulumi/pulumi": [$pulumi], "@pulumi/pulumi/*": [($pulumi + "/*")] },
+      rootDir: $src,
+      outDir: $out
+    },
+    include: [($src + "/**/*.ts")]
+  }
+' > "$work/tsconfig.json"
+"$root/node_modules/.bin/tsc" -p "$work/tsconfig.json"
+cp "$package/sdk/package.json" "$stage/sdk/package.json"
 
 # an installed copy has no repo around it, so the README's links into the repo point at GitHub
 sed 's#](\.\./\.\./#](https://github.com/zgeoff/impz/blob/main/#g' "$package/README.md" > "$stage/README.md"
@@ -37,7 +73,7 @@ jq --slurpfile workspace "$root/package.json" --slurpfile sdk "$package/sdk/pack
     license,
     repository: { type: "git", url: "git+https://github.com/zgeoff/impz.git", directory: "packages/pulumi" },
     type,
-    exports: { ".": "./sdk/index.ts" },
+    exports: { ".": { types: "./sdk/index.d.ts", default: "./sdk/index.js" } },
     files: ["sdk", "README.md", "LICENSE"],
     dependencies: { "@pulumi/pulumi": $workspace[0].workspaces.catalog["@pulumi/pulumi"] },
     engines,
@@ -51,5 +87,7 @@ if grep -Eq '"(catalog|workspace):' "$stage/package.json"; then
   exit 1
 fi
 
-name=$(cd "$stage" && npm pack --silent --pack-destination "$out")
+mkdir "$work/packed"
+name=$(cd "$stage" && npm pack --silent --pack-destination "$work/packed")
+mv "$work/packed/$name" "$out/$name"
 echo "$out/$name"

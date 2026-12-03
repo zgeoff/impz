@@ -2,9 +2,9 @@
 
 A Pulumi provider for the host-wide state of [impd](https://github.com/zgeoff/impz). It manages a
 `Token`, `Secret`, `Grant`, `Network`, `NetworkMember`, `Image`, `ImageAlias` and `Template`, and a
-data source, `getIdentityJwks`. It manages no imp. The plugin runs on Bun, and the package holds its
-generated TypeScript SDK. The [Pulumi provider design](../../docs/design/pulumi-provider.md) gives
-each resource's contract and how a release delivers the plugin.
+data source, `getIdentityJwks`. It manages no imp. The plugin runs on Bun, and the SDK is JavaScript
+with `.d.ts` files. The [Pulumi provider design](../../docs/design/pulumi-provider.md) gives each
+resource's contract and how a release delivers the plugin.
 
 ## Install
 
@@ -25,8 +25,7 @@ pulumi plugin install resource impz <version> --server github://api.github.com/z
 
 Each release attaches `pulumi-resource-impz-v<version>-<os>-<arch>.tar.gz` for linux and darwin on
 amd64 and arm64. The executable inside needs no Bun on the machine. The
-[releasing runbook](../../docs/runbooks/releasing.md#the-pulumi-plugin) says how a release builds
-and checks the tarballs.
+[releasing runbook](../../docs/runbooks/releasing.md#the-pulumi-plugin) says how tarballs are built.
 
 ## Configure
 
@@ -91,8 +90,8 @@ Give a resource an `import` option with its ID: its name, or `<imp>/<secret>` fo
 `<network>/<imp>` for a `NetworkMember`, such as `{ ...opts, import: 'worker/relay-key' }`. impd
 never returns a secret's value, so the first `up` after an import writes the program's `value`.
 
-You can't import an `Image` that impd built from a folder, because impd keeps no record of the
-build's context. Declare it with its `build` source, and the first `up` builds it again.
+You can't import an `Image` that impd built from a folder, because impd keeps no record of its
+context. Declare it with its `build` source, and the first `up` builds it again.
 
 ## More
 
