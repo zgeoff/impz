@@ -498,12 +498,12 @@ jobs:
           subject-digest: ${{ steps.join.outputs.digest }}
           push-to-registry: true
 
+  # chex-allow release-shape: the release environment admits main alone, so a dispatch from another ref attaches nothing
   publish:
     needs: [assets, image]
     if: inputs.tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # the release environment admits main alone, so a dispatch from another ref attaches nothing
     environment: release
     permissions:
       contents: write
@@ -739,8 +739,8 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # The only job with the OIDC token: no checkout, no install, no build. It runs in the release
-  # environment, which admits main alone, so a dispatch from another ref cannot publish.
+  # The only job with the OIDC token: no checkout, no install, no build.
+  # chex-allow release-shape: the release environment admits main alone, so a dispatch from another ref cannot publish
   npm-publish: # chex-allow publish-outside-release: publishes @impz/testing and @impz/pulumi, which main.yml does not
     needs: npm-pack
     if: needs.npm-pack.outputs.publish == 'true'
