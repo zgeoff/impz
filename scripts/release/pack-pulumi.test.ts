@@ -14,6 +14,7 @@ function setupTest() {
   });
 
   return {
+    directory,
     runScript: () =>
       $`bash ${join(import.meta.dir, 'pack-pulumi.sh')}`
         .env({ ...process.env, IMP_NPM_DIR: directory })
@@ -51,6 +52,37 @@ test('it packs the SDK, its manifest and the README, and nothing of the plugin',
   expect(entries).toSatisfyAll((entry: string) =>
     /^package\/(?:LICENSE|README\.md|package\.json|sdk\/)/v.test(entry),
   );
+});
+
+test('it writes the tarball to a relative output directory, and prints its real path', async () => {
+  const ctx = setupTest();
+
+  const result = await $`bash ${join(import.meta.dir, 'pack-pulumi.sh')}`
+    .cwd(ctx.directory)
+    .env({ ...process.env, IMP_NPM_DIR: 'out' })
+    .nothrow()
+    .quiet();
+
+  const tarball = result.stdout.toString().trim();
+
+  const isWritten = await Bun.file(tarball).exists();
+
+  expect({ exitCode: result.exitCode, tarball }).toStrictEqual({
+    exitCode: 0,
+    tarball: expect.stringMatching(new RegExp(`^${ctx.directory}/out/impz-pulumi-.+\\.tgz$`, 'v')),
+  });
+
+  expect(isWritten).toBe(true);
+});
+
+test('it points the packed README at GitHub in place of paths into the repo', async () => {
+  const ctx = setupTest();
+
+  const result = await ctx.runScript();
+  const readme = await ctx.readEntry(result.stdout.toString().trim(), 'package/README.md');
+
+  expect(readme).toInclude('](https://github.com/zgeoff/impz/blob/main/docs/');
+  expect(readme).not.toInclude('](../../');
 });
 
 test('it packs a manifest that an install resolves and that names the release plugin', async () => {

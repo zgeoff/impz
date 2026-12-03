@@ -15,11 +15,17 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 package=$root/packages/pulumi
 out=${IMP_NPM_DIR:-$root/build/npm}
+mkdir -p "$out"
+# npm pack runs inside the stage, so a relative output directory would resolve from there
+out=$(cd "$out" && pwd)
 stage=$out/imp-pulumi
 
 rm -rf "$stage"
 mkdir -p "$stage"
-cp -R "$package/sdk" "$package/README.md" "$root/LICENSE" "$stage/"
+cp -R "$package/sdk" "$root/LICENSE" "$stage/"
+
+# an installed copy has no repo around it, so the README's links into the repo point at GitHub
+sed 's#](\.\./\.\./#](https://github.com/zgeoff/impz/blob/main/#g' "$package/README.md" > "$stage/README.md"
 
 # the dependency is the catalog's exact version, so an install resolves what the workspace tested;
 # the manifest takes the pulumi section from the SDK's own package.json
