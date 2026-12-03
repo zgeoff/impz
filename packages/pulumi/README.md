@@ -24,7 +24,9 @@ pulumi plugin install resource impz <version> --server github://api.github.com/z
 ```
 
 Each release attaches `pulumi-resource-impz-v<version>-<os>-<arch>.tar.gz` for linux and darwin on
-amd64 and arm64. The executable inside needs no Bun on the machine.
+amd64 and arm64. The executable inside needs no Bun on the machine. The
+[releasing runbook](../../docs/runbooks/releasing.md#the-pulumi-plugin) says how a release builds
+and checks the tarballs.
 
 ## Configure
 

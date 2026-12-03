@@ -49,7 +49,9 @@ the runner's own os and arch starts. They are in `SHA256SUMS` and the assets' at
 finds them through the `pluginDownloadURL` in the SDK, `github://api.github.com/zgeoff/impz`, which
 reads the release tagged `v<version>`, so the plugin of an impd release needs no publish of its own.
 The `client` job in `ci.yml` builds and checks the tarballs on each pull request, and packs
-`@impz/pulumi` the way the release does, without publishing.
+`@impz/pulumi` the way the release does, without publishing. The release publishes `@impz/pulumi` to
+npm too, behind `NPM_PULUMI_PUBLISH_ENABLED`;
+[Set up a repository for releases](#set-up-a-repository-for-releases) has the steps.
 
 ## Release changes that open no release PR
 
@@ -162,7 +164,8 @@ These steps are done for `zgeoff/impz`. They are here for a new repository, or t
    ```
 
    Then add its trusted publisher on npmjs.com (workflow `release.yml`), and set the Actions
-   variable `NPM_TESTING_PUBLISH_ENABLED` to `true`.
+   variable `NPM_TESTING_PUBLISH_ENABLED` to `true`. It works only while `NPM_PUBLISH_ENABLED` is
+   `true`.
 
    `@impz/pulumi` takes the same steps, with three differences. Its check installs the tarball into
    an empty Bun project and imports the SDK, and needs no client tarball. Publish a placeholder
