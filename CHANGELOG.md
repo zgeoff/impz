@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.19.0](https://github.com/zgeoff/impz/compare/v8.18.0...v8.19.0) (2026-12-03)
+
+### Features
+
+- **daemon:** sweep artifact staging, budget checkpoints and pin them
+  ([#1298](https://github.com/zgeoff/impz/issues/1298))
+  ([95e3523](https://github.com/zgeoff/impz/commit/95e3523123294403d55dbd57b297203eb302b7d8))
+
 ## [8.18.0](https://github.com/zgeoff/impz/compare/v8.17.0...v8.18.0) (2026-12-03)
 
 ### Features
