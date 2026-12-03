@@ -1,7 +1,7 @@
 {
   "name": "impz",
   "displayName": "imp",
-  "version": "8.18.0",
+  "version": "8.19.0",
   "description": "Manage impd's tokens, secrets, grants, networks, images and templates with Pulumi.",
   "license": "MIT",
   "repository": "https://github.com/zgeoff/impz",
