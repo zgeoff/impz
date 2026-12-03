@@ -439,6 +439,21 @@ test('it keeps the build source of the state on a refresh', async () => {
   expect(read.props).toStrictEqual(created.outs);
 });
 
+test('it builds again after a refresh finds a built image whose digest is not the one pulumi built', async () => {
+  const ctx = await setupTest();
+
+  const inputs = { name: 'web', source: { build: { context: ctx.context } } };
+
+  const created = await ctx.provider.create(ctx.urn, inputs);
+
+  const stale = { ...created.outs, digest: `imp-build-${'0'.repeat(64)}` };
+
+  const read = await ctx.provider.read('web', ctx.urn, stale);
+  const diff = await ctx.provider.diff('web', ctx.urn, read.props, inputs);
+
+  expect(diff.changes).toBe(true);
+});
+
 test('it calls no procedure in a preview of a create or an update, and answers the digest as unknown', async () => {
   const ctx = await setupTest();
 
