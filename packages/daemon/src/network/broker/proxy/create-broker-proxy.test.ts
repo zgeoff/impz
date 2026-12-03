@@ -18,6 +18,7 @@ import {
   removeCheckedGrant,
 } from '../../../platform/db/create-checked-grant';
 import { readImpByName } from '../../../platform/db/list-imps';
+import { readSlotLease } from '../../../platform/db/read-slot-lease';
 import { listAuditEntries } from '../../../platform/db/write-audit-entry';
 import { buildStubBrokerGuest } from '../../../test-utils/network/build-stub-broker-guest';
 import { collectIdentityLines } from '../../../test-utils/network/collect-identity-lines';
@@ -292,7 +293,7 @@ test('it records an audit row for a forwarded request', async () => {
   ]);
 });
 
-test('it records the audit row of a request that ends after its imp is destroyed', async () => {
+test('it records the audit row of a request that ends while its imp is being destroyed', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
@@ -314,12 +315,17 @@ test('it records the audit row of a request that ends after its imp is destroyed
 
   await held.arrived;
 
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  invariant(imp, 'the imp exists');
+
   const destroy = ctx.client.imps.destroy({ name: 'dev' });
 
+  // the destroy drains the broker before it frees the slot, and waits for the held request
   await waitFor(async () => {
-    const imp = await readImpByName(ctx.db, 'dev');
+    const lease = await readSlotLease(ctx.db, { impId: imp.id });
 
-    expect(imp).toBeUndefined();
+    expect(lease?.state).toBe('retiring');
   });
 
   held.release(new Response('from upstream'));
