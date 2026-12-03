@@ -123,7 +123,31 @@ test('#buildNamespaceSteps leaves the tap to root and skips IPv6 for a link with
     isOpen: true,
   });
 
-  expect([steps[1]?.stdin, steps[4]?.stdin].join('\n')).not.toMatch(/user|group|::/v);
+  expect([steps[1], steps[4]]).toStrictEqual([
+    {
+      argv: ['ip', '-n', 'imp-dev-0', '-batch', '-'],
+      stdin: [
+        'link set lo up',
+        'tuntap add tap0 mode tap',
+        'link set tap0 address 06:01:0a:42:00:01',
+        'addr add 10.66.0.1/30 dev tap0',
+        'addr add 169.254.0.2/32 peer 169.254.0.1/32 dev veth0',
+        'link set tap0 up',
+        'link set veth0 up',
+        'route add default via 169.254.0.1 dev veth0 onlink',
+        '',
+      ].join('\n'),
+    },
+    {
+      argv: ['ip', '-batch', '-'],
+      stdin: [
+        'addr add 169.254.0.1/32 peer 169.254.0.2/32 dev imp0',
+        'link set imp0 up',
+        'route replace 10.66.0.2/32 via 169.254.0.2 dev imp0 onlink',
+        '',
+      ].join('\n'),
+    },
+  ]);
 });
 
 test('#buildStandaloneSteps builds a namespace that holds only a tap', () => {

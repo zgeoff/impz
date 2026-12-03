@@ -108,16 +108,20 @@ export function createNetnsDevices(
 
 const BATCH_FAILURE = /Command failed \S*:(?<lineNumber>\d+)/v;
 
-// A failed `ip -batch` names its line in stderr, and the message quotes that line.
+// A failed `ip -batch` names its line in stderr, and the message quotes that line. When ip exits
+// while parsing, it names none, so the message quotes every line of the batch.
 function formatStepFailure(step: Readonly<NamespaceStep>, stderr: string): string {
   const message = `${step.argv.join(' ')}: ${stderr.trim()}`;
-  const lineNumber = BATCH_FAILURE.exec(stderr)?.groups?.['lineNumber'];
 
-  if (lineNumber === undefined) {
+  if (step.stdin === undefined || !step.argv.includes('-batch')) {
     return message;
   }
 
-  const line = step.stdin?.split('\n')[Number(lineNumber) - 1];
+  const lines = step.stdin.split('\n').filter((line) => line !== '');
+  const lineNumber = BATCH_FAILURE.exec(stderr)?.groups?.['lineNumber'];
+  const line = lineNumber === undefined ? undefined : lines[Number(lineNumber) - 1];
 
-  return line === undefined ? message : `${message} (line ${lineNumber}: ${line})`;
+  return line === undefined
+    ? `${message} (batch: ${lines.join('; ')})`
+    : `${message} (line ${lineNumber ?? ''}: ${line})`;
 }

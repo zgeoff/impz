@@ -118,20 +118,95 @@ test('#setupNamespace names the failed line of a batch in its error', async () =
 
 test('#setupNamespace builds in five commands, the batches fed on stdin', async () => {
   const ctx = setupTest([]);
+  const calls: { argv: readonly string[]; stdin: string | undefined }[] = [];
 
-  const devices = createNetnsDevices((argv) => {
-    ctx.commands.push(argv.join(' ').slice(0, 24));
+  const devices = createNetnsDevices((argv, options) => {
+    calls.push({ argv, stdin: options?.stdin });
 
     return Promise.resolve({ exitCode: 0, stdout: '', stderr: '' });
   });
 
   await devices.setupNamespace(ctx.plan);
 
-  expect(ctx.commands.filter((command) => !command.includes(' del '))).toStrictEqual([
-    'ip -batch -',
-    'ip -n imp-dev-7 -batch -',
-    'ip netns exec imp-dev-7 ',
-    'sh -c for pair in "$@"; ',
-    'ip -batch -',
+  expect(calls.filter((call) => !call.argv.includes('del'))).toStrictEqual([
+    {
+      argv: ['ip', '-batch', '-'],
+      stdin: 'netns add imp-dev-7\nlink add imp7 type veth peer name veth0 netns imp-dev-7\n',
+    },
+    {
+      argv: ['ip', '-n', 'imp-dev-7', '-batch', '-'],
+      stdin: [
+        'link set lo up',
+        'tuntap add tap0 mode tap',
+        'link set tap0 address 06:01:0a:42:00:01',
+        'addr add 10.66.0.1/30 dev tap0',
+        'addr add 169.254.0.2/32 peer 169.254.0.1/32 dev veth0',
+        'link set tap0 up',
+        'link set veth0 up',
+        'route add default via 169.254.0.1 dev veth0 onlink',
+        '',
+      ].join('\n'),
+    },
+    {
+      argv: [
+        'ip',
+        'netns',
+        'exec',
+        'imp-dev-7',
+        'sh',
+        '-c',
+        expect.stringContaining('\nnft -f -'),
+        'sh',
+        'net.ipv4.ip_forward=1',
+      ],
+      stdin: expect.stringContaining('table inet imp_ns {'),
+    },
+    {
+      argv: [
+        'sh',
+        '-c',
+        expect.stringContaining('sysctl -qw'),
+        'sh',
+        'net.ipv6.conf.imp7.accept_ra=0',
+        'net.ipv6.conf.imp7.accept_redirects=0',
+      ],
+      stdin: undefined,
+    },
+    {
+      argv: ['ip', '-batch', '-'],
+      stdin: [
+        'addr add 169.254.0.1/32 peer 169.254.0.2/32 dev imp7',
+        'link set imp7 up',
+        'route replace 10.66.0.30/32 via 169.254.0.2 dev imp7 onlink',
+        '',
+      ].join('\n'),
+    },
   ]);
+});
+
+test('#setupNamespace quotes the whole batch when ip fails without naming a line', async () => {
+  const ctx = setupTest([]);
+
+  const devices = createNetnsDevices((argv) => {
+    const isNamespaceBatch = argv.includes('-n') && argv.includes('-batch');
+
+    return Promise.resolve({
+      exitCode: isNamespaceBatch ? 1 : 0,
+      stdout: '',
+      stderr: isNamespaceBatch
+        ? 'Error: any valid prefix is expected rather than "10.66.0.1.9/30".\n'
+        : '',
+    });
+  });
+
+  const setting = devices.setupNamespace({
+    ...ctx.plan,
+    link: buildMockGuestLink({ ip6: null, gateway6: null, gateway: '10.66.0.1.9' }),
+  });
+
+  expect(setting).rejects.toThrow(
+    /any valid prefix is expected[^]*\(batch: link set lo up; tuntap add tap0 mode tap; link set tap0 address 06:01:0a:42:00:01; addr add 10\.66\.0\.1\.9\/30 dev tap0;/v,
+  );
+
+  await setting.catch(() => {});
 });
