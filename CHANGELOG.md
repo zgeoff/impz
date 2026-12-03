@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.18.0](https://github.com/zgeoff/impz/compare/v8.17.0...v8.18.0) (2026-12-03)
+
+
+### Features
+
+* **daemon:** move images, templates and checkpoints onto artifacts ([#1293](https://github.com/zgeoff/impz/issues/1293)) ([1e81f17](https://github.com/zgeoff/impz/commit/1e81f177848c358a75a7cb1d3c967cb7baeb9b71))
+* **daemon:** publish and fetch artifact sets behind a setting ([#1297](https://github.com/zgeoff/impz/issues/1297)) ([ef20d7b](https://github.com/zgeoff/impz/commit/ef20d7b4b5ebd274a187f5eca12d78bce55c6b86))
+
 ## [8.17.0](https://github.com/zgeoff/impz/compare/v8.16.1...v8.17.0) (2026-12-03)
 
 ### Features
