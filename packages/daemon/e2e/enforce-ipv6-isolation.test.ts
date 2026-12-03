@@ -119,19 +119,24 @@ test('it isolates an imp over IPv6 from another imp, the host and the router, wh
     await runInContainer(['pkill', '-f', 'port: 7098']);
   });
 
+  // The host container has no nc, so bun dials, as it listens.
   const fromNamespace = await waitFor('the namespace listener', async () => {
     const result = await runInContainer([
       'ip',
       'netns',
       'exec',
       netns,
-      'sh',
-      '-c',
-      `echo | nc -w 3 ${gateway} 7098`,
+      'timeout',
+      '5',
+      'bun',
+      '-e',
+      `Bun.connect({ hostname: '${gateway}', port: 7098, socket: { data: (_s, d) => { process.stdout.write(d); process.exit(0); }, connectError: () => process.exit(1) } })`,
     ]);
 
     if (result.stdout.trim() !== 'hi') {
-      throw new Error(`the namespace read ${JSON.stringify(result.stdout)}`);
+      throw new Error(
+        `the namespace read ${JSON.stringify(result.stdout)}: ${result.stderr.trim()}`,
+      );
     }
 
     return result.stdout.trim();
