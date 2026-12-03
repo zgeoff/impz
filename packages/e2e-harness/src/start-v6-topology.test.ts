@@ -89,7 +89,7 @@ test('#buildRaCounterTable names the table with the run’s prefix', () => {
   expect(buildRaCounterTable('e2e-v6-')).toBe('e2e-v6-ra');
 });
 
-test('#buildRaCounterRuleset counts the tap’s adverts and solicits on ingress, and accepted solicits on input', () => {
+test('#buildRaCounterRuleset counts the tap’s adverts and solicits on ingress, and accepted adverts and solicits on input', () => {
   expect(buildRaCounterRuleset('e2e-v6-ra', 'tap0')).toBe(
     [
       'table netdev e2e-v6-ra {',
@@ -102,6 +102,7 @@ test('#buildRaCounterRuleset counts the tap’s adverts and solicits on ingress,
       'table inet e2e-v6-ra {',
       '  chain input {',
       '    type filter hook input priority filter + 10; policy accept;',
+      '    iifname "tap0" icmpv6 type nd-router-advert counter',
       '    iifname "tap0" icmpv6 type nd-router-solicit counter',
       '  }',
       '}',
@@ -124,6 +125,7 @@ test('#parseRaCounts reads the ingress counters and the input counter of the tab
     'table inet e2e-v6-ra {',
     '\tchain input {',
     '\t\ttype filter hook input priority filter + 10; policy accept;',
+    '\t\tiifname "tap0" icmpv6 type nd-router-advert counter packets 0 bytes 0',
     '\t\tiifname "tap0" icmpv6 type nd-router-solicit counter packets 1 bytes 56',
     '\t}',
     '}',
@@ -132,13 +134,18 @@ test('#parseRaCounts reads the ingress counters and the input counter of the tab
   expect(parseRaCounts({ ingress, input })).toStrictEqual({
     adverts: 3,
     solicits: 2,
+    acceptedAdverts: 0,
     acceptedSolicits: 1,
   });
 });
 
 test('#parseRaCounts throws on an ingress listing without the counters', () => {
   expect(() =>
-    parseRaCounts({ ingress: '', input: 'nd-router-solicit counter packets 0 bytes 0' }),
+    parseRaCounts({
+      ingress: '',
+      input:
+        'nd-router-advert counter packets 0 bytes 0\nnd-router-solicit counter packets 0 bytes 0',
+    }),
   ).toThrowWithMessage(Error, 'no nd-router-advert counter in ""');
 });
 
@@ -147,9 +154,12 @@ test('#parseRaCounts throws on an input listing without the solicit counter', ()
     parseRaCounts({
       ingress:
         'nd-router-advert counter packets 0 bytes 0\nnd-router-solicit counter packets 0 bytes 0',
-      input: '',
+      input: 'nd-router-advert counter packets 0 bytes 0',
     }),
-  ).toThrowWithMessage(Error, 'no nd-router-solicit counter in ""');
+  ).toThrowWithMessage(
+    Error,
+    'no nd-router-solicit counter in "nd-router-advert counter packets 0 bytes 0"',
+  );
 });
 
 test('#parseSlotNetns finds the namespace of a slot and not the template build’s', () => {

@@ -66,7 +66,7 @@ export function buildRaCounterTable(prefix: string): string {
 }
 
 // The netdev ingress hook counts before any inet hook can drop the packets. The input hook, after
-// the namespace's own chains, counts the solicitations that the namespace accepted.
+// the namespace's own chains, counts the advertisements and solicitations that it accepted.
 export function buildRaCounterRuleset(table: string, tap: string): string {
   return [
     `table netdev ${table} {`,
@@ -79,6 +79,7 @@ export function buildRaCounterRuleset(table: string, tap: string): string {
     `table inet ${table} {`,
     '  chain input {',
     '    type filter hook input priority filter + 10; policy accept;',
+    `    iifname "${tap}" icmpv6 type nd-router-advert counter`,
     `    iifname "${tap}" icmpv6 type nd-router-solicit counter`,
     '  }',
     '}',
@@ -89,7 +90,8 @@ export interface RaCounts {
   readonly adverts: number;
   readonly solicits: number;
 
-  // the solicitations that reached the namespace's input past its own chains
+  // the advertisements and solicitations that reached the namespace's input past its own chains
+  readonly acceptedAdverts: number;
   readonly acceptedSolicits: number;
 }
 
@@ -102,6 +104,7 @@ export function parseRaCounts(listings: Readonly<RaCounterListings>): RaCounts {
   return {
     adverts: parseCounter(listings.ingress, 'nd-router-advert'),
     solicits: parseCounter(listings.ingress, 'nd-router-solicit'),
+    acceptedAdverts: parseCounter(listings.input, 'nd-router-advert'),
     acceptedSolicits: parseCounter(listings.input, 'nd-router-solicit'),
   };
 }

@@ -153,6 +153,9 @@ test("it lets an isolated build's broker tunnel reach the internet, but not the 
       "RUN gw=$(traceroute -n -m 2 -w 2 1.1.1.1 2>/dev/null | awk '$1 == 2 { print $2 }'); \\",
       '    awk \'$6 != "lo" { print "ipv6 " $6 }\' /proc/net/if_inet6 > /probe.txt; \\',
       '    if wget -T 3 -q -O /dev/null "http://$gw:7070/"; then echo "direct open"; else echo "direct closed"; fi >> /probe.txt; \\',
+
+      // A refusal means a firewall let the dial through to a closed port; a drop leaves it to time out.
+      '    out=$(wget -T 3 -O /dev/null "http://[fd00:696d:70::1]:7070/" 2>&1) && echo "namespace gateway open" >> /probe.txt || { echo "$out" | grep -qi refused && echo "namespace gateway refused" >> /probe.txt || echo "namespace gateway closed" >> /probe.txt; }; \\',
       `    for t in ${[...refused, 'example.com:80'].join(' ')}; do \\`,
       '      d=$(echo "$t" | sed "s/^GW:/$gw:/"); \\',
       '      reply=$( (printf \'CONNECT %s HTTP/1.1\\r\\nHost: %s\\r\\n\\r\\n\' "$d" "$d"; sleep 3) | nc -w 5 "$gw" 7081 | head -1 | cut -d \' \' -f 2); \\',
@@ -176,6 +179,7 @@ test("it lets an isolated build's broker tunnel reach the internet, but not the 
 
   expect(probe.split('\n')).toStrictEqual([
     'direct closed',
+    'namespace gateway closed',
     ...refused.map((target) => `${target} 403`),
     'example.com:80 200',
   ]);

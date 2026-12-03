@@ -56,9 +56,8 @@ test('it ignores a guest’s router advertisement, and still accepts its router 
 
   await waitForExec(rogue);
 
-  // The guest's namespace drops its RA, so a counter on the ingress of tap0
-  // inside it proves it arrived. A solicitation ends at the namespace, the
-  // guest's router, so a counter on its input proves the namespace took it.
+  // Ingress counts what arrives, and input counts what the namespace's firewall lets
+  // through. A solicitation ends at the namespace, the guest's router, so it must accept it.
   const tap = 'tap0';
 
   const netns = await readImpNetns(rogue);
@@ -109,6 +108,7 @@ test('it ignores a guest’s router advertisement, and still accepts its router 
   });
 
   expect(arrived.adverts).toBeGreaterThan(0);
+  expect(solicited.acceptedAdverts).toBe(0);
   expect(routingAfter).toBe(routingBefore);
   expect(routingAfter).not.toContain('2001:db8:66:');
   expect(netnsRoutingAfter).toBe(netnsRoutingBefore);

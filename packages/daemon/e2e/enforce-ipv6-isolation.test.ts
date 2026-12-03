@@ -15,6 +15,7 @@ import {
   buildV6Names,
   buildV6Plan,
   parseUlaNetwork,
+  readImpNetns,
   readSlotIpv6,
   readV6HostAddress,
   startV6Instance,
@@ -94,6 +95,48 @@ test('it isolates an imp over IPv6 from another imp, the host and the router, wh
     await runInContainer(['pkill', '-f', 'port: 7099']);
   });
 
+  // A listener in the guest's own namespace, on its gateway address: a dial that the namespace's
+  // firewall lets through would reach it, where a dial to a port that nobody holds is refused.
+  const netns = await readImpNetns(open);
+
+  const gateway = 'fd00:696d:70::1';
+
+  await runCommand([
+    'docker',
+    'exec',
+    '-d',
+    instance.container,
+    'ip',
+    'netns',
+    'exec',
+    netns,
+    'bun',
+    '-e',
+    String.raw`Bun.listen({ hostname: '::', port: 7098, socket: { open: (s) => { s.end('hi\n'); }, data: () => {} } })`,
+  ]);
+
+  ctx.stack.defer(async () => {
+    await runInContainer(['pkill', '-f', 'port: 7098']);
+  });
+
+  const fromNamespace = await waitFor('the namespace listener', async () => {
+    const result = await runInContainer([
+      'ip',
+      'netns',
+      'exec',
+      netns,
+      'sh',
+      '-c',
+      `echo | nc -w 3 ${gateway} 7098`,
+    ]);
+
+    if (result.stdout.trim() !== 'hi') {
+      throw new Error(`the namespace read ${JSON.stringify(result.stdout)}`);
+    }
+
+    return result.stdout.trim();
+  });
+
   const fromRouter = await waitFor('the host listener', async () => {
     const result = await runCommand([
       'docker',
@@ -114,11 +157,12 @@ test('it isolates an imp over IPv6 from another imp, the host and the router, wh
   const toPeer = await tryGetFromImp(open, `http://[${peerAddress}]:8080/`);
   const toHost = await tryDialFromImp(open, hostAddress, 7099);
   const toLinkLocalHost = await tryDialFromImp(open, 'fe80::1%eth0', 7099);
-  const toNamespaceGateway = await tryDialFromImp(open, 'fd00:696d:70::1', 7099);
+  const toNamespaceGateway = await tryDialFromImp(open, gateway, 7098);
   const toRouterNear = await tryInImp(open, `ping -c 1 -W 2 ${ctx.plan.routerNear}`);
   const farControl = await tryInImp(open, `ping -c 1 -W 2 ${ctx.plan.routerFar}`);
 
   expect(fromRouter).toBe('hi');
+  expect(fromNamespace).toBe('hi');
   expect(toPeer).toBeFalse();
   expect(toHost).toBeFalse();
   expect(toLinkLocalHost).toBeFalse();

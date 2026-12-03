@@ -1,4 +1,7 @@
 import { expect, test } from 'bun:test';
+import { pickColdBootSetup } from '../../host-net/leases/pick-cold-boot-setup';
+import { buildNetnsRuleset } from '../../host-net/net/build-netns-ruleset';
+import { buildMockGuestLink } from '../../test-utils/host-net/build-mock-guest-link';
 import { buildMockFirewallSlot } from '../../test-utils/network/build-mock-firewall-slot';
 import { buildElementChange, buildRuleset } from './build-ruleset';
 
@@ -577,4 +580,47 @@ test('#buildRuleset lets a guest reach the listed host ports over IPv6 in the in
   });
 
   expect(script).toContain('    tcp dport { 9418, 8080 } accept\n    drop\n');
+});
+
+test('#buildRuleset admits the address that a cold boot after an IPv4 subnet change translates to', () => {
+  const link = buildMockGuestLink();
+
+  const lease = {
+    attachment: { kind: 'netns', netns: 'imp-dev-1', tap: 'tap0', hostIf: 'imp1' },
+    state: 'open',
+    outsideIp: '10.66.0.6',
+    outsideIp6: null,
+    link,
+  } as const;
+
+  // The imp's row keeps 10.66.0.6, and the slot's address has moved to 10.77.0.6.
+  const setup = pickColdBootSetup(true, lease, link, { guestIp: '10.77.0.6', guestIp6: null });
+
+  const namespace = buildNetnsRuleset({
+    link,
+    outsideIp: lease.outsideIp,
+    outsideIp6: null,
+    ports: { broker: 7000, resolver: 7053, hostTcp: [] },
+    isOpen: true,
+  });
+
+  const host = buildRuleset({
+    slots: [buildMockFirewallSlot({ slot: 1, guestIp: '10.66.0.6' })],
+    networks: [],
+    subnet: '10.66.0.0/16',
+    dnsServers: [],
+    privateRanges: [],
+    blocked6: [],
+    public4: [],
+    public6: [],
+    uplinks4: [],
+    uplinks6: [],
+    dnsPort: 5353,
+    hostTcpPorts: [],
+    setSize: 4096,
+  });
+
+  expect(setup).toBe('keep');
+  expect(namespace).toInclude('snat ip to 10.66.0.6');
+  expect(host).toInclude('ip saddr != 10.66.0.6 drop');
 });

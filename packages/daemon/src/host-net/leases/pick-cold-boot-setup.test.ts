@@ -34,16 +34,16 @@ test.each([
     expected: 'replace',
   },
   {
-    name: 'an open namespace lease with the boot link and an old outside IPv4',
+    name: 'an open namespace lease with the boot link and the outside addresses of an old IPv4 subnet',
     isOn: true,
     lease: {
       attachment: { kind: 'netns', netns: 'imp-dev-1', tap: 'tap0', hostIf: 'imp1' },
       state: 'open',
       outsideIp: '10.77.0.6',
-      outsideIp6: 'fd00:1::a42:6',
+      outsideIp6: 'fd00:1::a77:6',
       link: buildMockGuestLink(),
     },
-    expected: 'replace',
+    expected: 'keep',
   },
   {
     name: 'a host-tap lease with an old link',

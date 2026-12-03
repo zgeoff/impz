@@ -137,10 +137,12 @@ A cold boot sets its slot up by what the imp's lease holds:
 - With a lease that holds that link and the slot's outside addresses in an open namespace, it does
   nothing.
 - With a lease that holds another link, such as a `host-tap` lease or a namespace lease from before
-  the fixed link, or outside addresses the slot no longer has, such as those of an IPv6 prefix the
+  the fixed link, or an IPv6 outside address the slot no longer has, such as one of a prefix the
   host has left, it releases that lease first, so its drains run, and then sets the slot up with the
-  boot's link and the slot's addresses. The release runs the drains once, and `setupSlot` stores the
-  link in the imp's row
+  boot's link and the slot's addresses. A lease whose IPv4 outside address is not the slot's stays,
+  because the imp's row, and so the host's egress rules, keep that address, and a namespace that
+  translated to another would fail their source check. The release runs the drains once, and
+  `setupSlot` stores the link in the imp's row
   ([`pick-cold-boot-setup.ts`](../../../packages/daemon/src/host-net/leases/pick-cold-boot-setup.ts)).
 
 A wake never changes the link, because the guest's memory holds it. When a wake sets the slot up, it
