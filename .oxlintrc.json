@@ -884,6 +884,8 @@
     "kernel/.build/**",
     "kernel/out/**",
     "agent/**",
+    // a throwaway provider and program that the spike runs, not shipped code
+    "docs/design/spikes/pulumi-plugin/**",
     // protoc-gen-es output (bun run gen:proto)
     "packages/agent-protocol/src/gen/**"
   ]

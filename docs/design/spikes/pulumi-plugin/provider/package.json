@@ -1,0 +1,8 @@
+{
+  "name": "pulumi-resource-impz-spike",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@pulumi/pulumi": "3.279.0"
+  }
+}

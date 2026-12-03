@@ -1,0 +1,239 @@
+
+## Versions
+
+$ pulumi version
+v3.276.0
+
+$ bun --version
+1.4.3
+
+$ node --version
+v24.22.3
+
+## Stand-in impd
+impd on stand-ins from @impz/testing, at http://127.0.0.1:43945
+
+## 1. The plugin on Bun, with @impz/client imported as source, from a local path
+
+$ cat <spike>/provider/pulumi-resource-impz
+#!/usr/bin/env bash
+# The plugin's executable. Pulumi runs it and reads the gRPC port it prints.
+exec bun "$(dirname "$(readlink -f "$0")")/main.ts" "$@"
+
+$ pulumi up --yes --skip-preview   (PATH=<node>:<bun>:<pulumi>:/usr/bin:/bin)
+Updating (dev):
+ +  pulumi:pulumi:Stack impz-spike-dev creating (0s) 
+ +  impz:index:Whoami host creating (0s) 
+ +  impz:index:Whoami host created (0.02s) 
+ +  pulumi:pulumi:Stack impz-spike-dev created (0.28s) 
+Outputs:
+    clientVersion  : "8.7.0"
+    impdVersion    : "9.9.9-spike"
+    providerRuntime: "bun 1.4.3"
+Resources:
+    + 2 created
+Duration: 1s
+
+$ bash -c cd '<work>/bun-local/program' && pulumi stack output --non-interactive --color never
+Current stack outputs (3):
+    OUTPUT           VALUE
+    clientVersion    8.7.0
+    impdVersion      9.9.9-spike
+    providerRuntime  bun 1.4.3
+
+## 2. The provider's config reaches the plugin?
+
+$ pulumi up --yes --skip-preview   (PATH=<node>:<bun>:<pulumi>:/usr/bin:/bin)
+Updating (dev):
+ +  pulumi:providers:impz host creating (0s) 
+ +  pulumi:providers:impz host created (0.00s) 
+ +  impz:index:Whoami explicit creating (0s) 
+ +  impz:index:Whoami explicit created (0.01s) 
+ -  impz:index:Whoami host deleting (0s) 
+ -  impz:index:Whoami host deleted (0.00s) 
+    pulumi:pulumi:Stack impz-spike-dev  
+Outputs:
+  - clientVersion  : "8.7.0"
+    impdVersion    : "9.9.9-spike"
+  - providerRuntime: "bun 1.4.3"
+Resources:
+    + 2 created
+    - 1 deleted
+    3 changes. 1 unchanged
+Duration: 1s
+
+## 3. The plugin as a Node bundle
+
+$ bun build <spike>/provider/main.ts --target node --format esm --outfile <work>/node-plugin/main.mjs
+Bundled 420 modules in 19ms
+
+  main.mjs  2.37 MB  (entry point)
+
+
+$ bash -c head -c 60 '<work>/node-plugin/pulumi-resource-impz'; echo; ls -l '<work>/node-plugin' | sed 1d
+#!/usr/bin/env node
+import { createRequire } from "node:modu
+-rwxr-xr-x 1 geoff geoff 2373666 Dec  3 12:44 pulumi-resource-impz
+
+$ pulumi up --yes --skip-preview   (PATH=<node>:<bun>:<pulumi>:/usr/bin:/bin)
+Updating (dev):
+ +  pulumi:pulumi:Stack impz-spike-dev creating (0s) 
+ +  impz:index:Whoami host creating (0s) 
+ +  impz:index:Whoami host created (0.03s) 
+ +  pulumi:pulumi:Stack impz-spike-dev created (0.25s) 
+Outputs:
+    clientVersion  : "8.7.0"
+    impdVersion    : "9.9.9-spike"
+    providerRuntime: "node v24.22.3"
+Resources:
+    + 2 created
+Duration: 1s
+
+## 4. The plugin as a single executable from bun build --compile
+
+$ bun build <spike>/provider/main.ts --compile --outfile <work>/compiled-plugin/pulumi-resource-impz
+  [20ms]  bundle  420 modules
+ [142ms] compile  <work>/compiled-plugin/pulumi-resource-impz
+
+$ bash -c ls -l '<work>/compiled-plugin' | sed 1d
+-rwxr-xr-x 1 geoff geoff 93169632 Dec  3 12:44 pulumi-resource-impz
+
+$ pulumi up --yes --skip-preview   (PATH=<bun>:<pulumi>:/usr/bin:/bin)
+Updating (dev):
+ +  pulumi:pulumi:Stack impz-spike-dev creating (0s) 
+ +  impz:index:Whoami host creating (0s) 
+ +  impz:index:Whoami host created (0.01s) 
+ +  pulumi:pulumi:Stack impz-spike-dev created (0.19s) 
+Outputs:
+    clientVersion  : "8.7.0"
+    impdVersion    : "9.9.9-spike"
+    providerRuntime: "bun 1.4.3"
+Resources:
+    + 2 created
+Duration: 1s
+
+## 5. pluginDownloadURL on a clean PULUMI_HOME, with the Node bundle as the tarball
+
+$ tar -czf <work>/serve/pulumi-resource-impz-v0.0.1-linux-amd64.tar.gz -C <work>/node-plugin pulumi-resource-impz
+
+$ bash -c tar -tzvf '<work>/serve/pulumi-resource-impz-v0.0.1-linux-amd64.tar.gz' | sed 's/ [^ ]*:[^ ]* / /'
+-rwxr-xr-x geoff/geoff 2373666 2026-12-03 pulumi-resource-impz
+PULUMI_HOME is new, and holds no plugins folder:
+
+$ bash -c ls '<work>/download/home' 2>&1
+logs
+workspaces
+
+$ pulumi up --yes --skip-preview   (PATH=<node>:<bun>:<pulumi>:/usr/bin:/bin)
+Updating (dev):
+ +  pulumi:pulumi:Stack impz-spike-dev creating (0s) 
+ +  pulumi:pulumi:Stack impz-spike-dev creating (0s) Downloading provider: impz
+ +  impz:index:Whoami host creating (0s) 
+ +  impz:index:Whoami host created (0.03s) 
+ +  pulumi:pulumi:Stack impz-spike-dev created (0.26s) 1 message
+Diagnostics:
+  pulumi:pulumi:Stack (impz-spike-dev):
+    Downloading provider: impz
+Outputs:
+    clientVersion  : "8.7.0"
+    impdVersion    : "9.9.9-spike"
+    providerRuntime: "node v24.22.3"
+Resources:
+    + 2 created
+Duration: 1s
+
+$ bash -c pulumi plugin ls | grep -E 'NAME|impz'
+NAME  KIND      VERSION  SIZE    INSTALLED  LAST USED
+impz  resource  0.0.1    2.4 MB  now        now
+
+$ bash -c ls '<work>/download/home/plugins'
+resource-impz-v0.0.1
+resource-impz-v0.0.1.lastused
+resource-impz-v0.0.1.lock
+
+the file server's log:
+GET /pulumi-resource-impz-v0.0.1-linux-amd64.tar.gz HTTP/1.1
+
+## 6. pulumi plugin install, on another clean PULUMI_HOME
+
+$ pulumi plugin install resource impz 0.0.1 --server http://127.0.0.1:8765
+[resource plugin impz-0.0.1] installing
+Downloading plugin impz-0.0.1
+Unpacking plugin impz-0.0.1
+
+$ bash -c pulumi plugin ls | grep -E 'NAME|impz'
+NAME  KIND      VERSION  SIZE    INSTALLED  LAST USED
+impz  resource  0.0.1    2.4 MB  now        now
+
+## 7. The Node bundle's tarball on a machine with no node
+
+$ pulumi up --yes --skip-preview   (PATH=<bun>:<pulumi>:/usr/bin:/bin)
+Updating (dev):
+ +  pulumi:pulumi:Stack impz-spike-dev creating (0s) 
+ +  pulumi:pulumi:Stack impz-spike-dev creating (0s) Downloading provider: impz
+ +  pulumi:pulumi:Stack impz-spike-dev creating (0s) error: Detected that <work>/no-node/home/plugins/resource-impz-v0.0.1/pulumi-resource-impz exited prematurely. 
+    pulumi:providers:impz default_0_0_1_http_/127.0.0.1_8765  error: could not read plugin [<work>/no-node/home/plugins/resource-impz-v0.0.1/pulumi-resource-impz]: exit status 127
+ +  pulumi:pulumi:Stack impz-spike-dev **creating failed** 1 error; 1 message
+    pulumi:providers:impz default_0_0_1_http_/127.0.0.1_8765 **failed** 1 error
+Diagnostics:
+  pulumi:pulumi:Stack (impz-spike-dev):
+    Downloading provider: impz
+    error: Detected that <work>/no-node/home/plugins/resource-impz-v0.0.1/pulumi-resource-impz exited prematurely.
+           This is *always* a bug in the provider. Please report the issue to the provider author as appropriate.
+           To assist with debugging we have dumped the STDOUT and STDERR streams of the plugin:env: ‘node’: No such file or directory
+  pulumi:providers:impz (default_0_0_1_http_/127.0.0.1_8765):
+    error: could not read plugin [<work>/no-node/home/plugins/resource-impz-v0.0.1/pulumi-resource-impz]: exit status 127
+Resources:
+    + 1 created
+    2 errored
+Duration: 1s
+
+## 8. The compiled executable's tarball on a machine with no node
+
+$ pulumi up --yes --skip-preview   (PATH=<bun>:<pulumi>:/usr/bin:/bin)
+Updating (dev):
+ +  pulumi:pulumi:Stack impz-spike-dev creating (0s) 
+ +  pulumi:pulumi:Stack impz-spike-dev creating (0s) Downloading provider: impz
+ +  impz:index:Whoami host creating (0s) 
+ +  impz:index:Whoami host created (0.01s) 
+ +  pulumi:pulumi:Stack impz-spike-dev created (0.69s) 1 message
+Diagnostics:
+  pulumi:pulumi:Stack (impz-spike-dev):
+    Downloading provider: impz
+Outputs:
+    clientVersion  : "8.7.0"
+    impdVersion    : "9.9.9-spike"
+    providerRuntime: "bun 1.4.3"
+Resources:
+    + 2 created
+Duration: 1s
+
+## 9. Where pluginDownloadURL points on GitHub (read-only request, no release exists)
+
+$ bash -c env -u GITHUB_TOKEN -u GH_TOKEN pulumi plugin install resource impz 0.0.1 --server github://api.github.com/zgeoff/impz --logtostderr -v=9 2>&1 | grep -o 'full plugin download url: [^"]*'
+full plugin download url: https://api.github.com/repos/zgeoff/impz/releases/tags/v0.0.1
+
+## 10. One host builds the executable for every platform (built, not run)
+
+$ bun build <spike>/provider/main.ts --compile --target=bun-linux-x64 --outfile <work>/cross/bun-linux-x64
+  [19ms]  bundle  420 modules
+ [266ms] compile  <work>/cross/bun-linux-x64
+
+$ bun build <spike>/provider/main.ts --compile --target=bun-linux-arm64 --outfile <work>/cross/bun-linux-arm64
+  [25ms]  bundle  420 modules
+ [183ms] compile  <work>/cross/bun-linux-arm64 bun-linux-aarch64-v1.4.3
+
+$ bun build <spike>/provider/main.ts --compile --target=bun-darwin-x64 --outfile <work>/cross/bun-darwin-x64
+  [25ms]  bundle  420 modules
+ [311ms] compile  <work>/cross/bun-darwin-x64 bun-darwin-x64-v1.4.3
+
+$ bun build <spike>/provider/main.ts --compile --target=bun-darwin-arm64 --outfile <work>/cross/bun-darwin-arm64
+  [26ms]  bundle  420 modules
+ [493ms] compile  <work>/cross/bun-darwin-arm64 bun-darwin-aarch64-v1.4.3
+
+$ bash -c ls -l '<work>/cross' | awk '{print $5, $9}'
+ 
+73240178 bun-darwin-arm64
+81075696 bun-darwin-x64
+92719912 bun-linux-arm64
+93169632 bun-linux-x64
