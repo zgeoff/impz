@@ -2398,6 +2398,74 @@ test('it updates a token whose generations match', async () => {
   expect(updated.grantable).toStrictEqual(['gh', 'npm']);
 });
 
+test('it updates a token without generations even when a secret was rebound since', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.secrets.add({
+    name: 'gh',
+    kind: 'github',
+    value: 'sk-synthetic-126-0',
+  });
+
+  await ctx.client.tokens.create({
+    name: 'agent',
+    scope: 'manage',
+    imps: ['dev-*'],
+    grantable: ['gh'],
+  });
+
+  await ctx.client.secrets.add({
+    name: 'npm',
+    kind: 'npm',
+    value: 'sk-synthetic-126-2',
+  });
+
+  await ctx.client.secrets.add({
+    name: 'gh',
+    kind: 'custom',
+    value: 'sk-synthetic-126-1',
+    rules: [{ host: 'api.github.com', header: 'authorization', scheme: 'bearer' }],
+    replace: true,
+    rebind: true,
+  });
+
+  const updated = await ctx.client.tokens.update({ name: 'agent', grantable: ['gh', 'npm'] });
+
+  expect(updated.grantable).toStrictEqual(['gh', 'npm']);
+
+  const tokens = await ctx.client.tokens.list();
+
+  expect(tokens[0]?.staleGrantable).toStrictEqual([]);
+});
+
+test('it grants a secret without a generation even when it was rebound since', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev-a' });
+
+  await ctx.client.secrets.add({
+    name: 'gh',
+    kind: 'github',
+    value: 'sk-synthetic-126-0',
+  });
+
+  await ctx.client.secrets.add({
+    name: 'gh',
+    kind: 'custom',
+    value: 'sk-synthetic-126-1',
+    rules: [{ host: 'api.github.com', header: 'authorization', scheme: 'bearer' }],
+    replace: true,
+    rebind: true,
+  });
+
+  await ctx.client.grants.add({ name: 'dev-a', secret: 'gh' });
+
+  const grants = await ctx.client.grants.list({ name: 'dev-a' });
+
+  expect(grants).toStrictEqual(['gh']);
+});
+
 test('it refuses a grant whose generation differs from the secret’s and grants nothing', async () => {
   const ctx = await setupTest();
 

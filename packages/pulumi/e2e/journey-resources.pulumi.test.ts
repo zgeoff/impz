@@ -244,6 +244,44 @@ test.skipIf(isPulumiMissing)(
 );
 
 test.skipIf(isPulumiMissing)(
+  'it writes no secret to a log, a diagnostic or an error when an up fails',
+  async () => {
+    const ctx = await setupTest();
+
+    await ctx.writeBody(`
+const relay = new impz.Secret('relay', {
+  name: 'relay-key',
+  value: 'dummy-relay-value',
+  binding: { preset: 'github' },
+}, opts);
+const token = new impz.Token('dispatcher', {
+  name: 'dispatcher',
+  scope: 'manage',
+  imps: ['disp-*'],
+  grantable: [relay.ref],
+}, opts);
+new impz.Grant('missing-relay', { imp: 'missing', secret: relay.ref }, { ...opts, dependsOn: [token] });
+`);
+
+    const up = await ctx.project.run(['up', '--yes', '--skip-preview', '--logtostderr', '-v=9']);
+    const revealed = await ctx.project.run(['stack', 'export', '--show-secrets']);
+
+    const tokenSecret =
+      /"plaintext": "\\"(?<secret>imp_[^"\\]+)\\""/u.exec(revealed.stdout)?.groups?.['secret'] ??
+      '';
+
+    const everything = up.stdout + up.stderr;
+
+    expect(up.exitCode).not.toBe(0);
+    expect(everything).toContain('grants.add with NOT_FOUND');
+    expect(tokenSecret).not.toBe('');
+    expect(everything).not.toContain('dummy-relay-value');
+    expect(everything).not.toContain(TEST_TOKEN);
+    expect(everything).not.toContain(tokenSecret);
+  },
+);
+
+test.skipIf(isPulumiMissing)(
   'it previews a rebind as an update of the secret, the grant and the token, and writes nothing',
   async () => {
     const ctx = await setupTest();

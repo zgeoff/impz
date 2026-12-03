@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing';
 import { TEST_TOKEN } from '@impz/testing/test-token';
+import { z } from 'zod';
 import { buildImpzProgram } from '../src/test-utils/build-impz-program';
 import { startPulumiProject } from '../src/test-utils/start-pulumi-project';
 
@@ -109,6 +110,41 @@ test.skipIf(isPulumiMissing)(
     expect(images.find((image) => image.name === 'base')?.aliases).toStrictEqual(['stable']);
     expect(refresh.stdout).toContain('ImageAlias');
     expect(preview.stdout).toContain('+ impz:index:ImageAlias');
+  },
+);
+
+test.skipIf(isPulumiMissing)(
+  'it shows an alias that was moved to another image outside pulumi on refresh',
+  async () => {
+    const ctx = await setupTest();
+
+    await ctx.impd.seedImage('next');
+    await ctx.writeBody(`new impz.ImageAlias('stable', { alias: 'stable', image: 'base' }, opts);`);
+    await ctx.project.run(['up', '--yes', '--skip-preview']);
+    await ctx.impd.client.images.alias({ alias: 'stable', image: 'next' });
+
+    const refresh = await ctx.project.run(['refresh', '--yes', '--skip-preview']);
+    const preview = await ctx.project.run(['preview', '--diff']);
+    const state = await ctx.project.run(['stack', 'export']);
+
+    const resourceSchema = z.object({
+      type: z.string(),
+      inputs: z.record(z.string(), z.unknown()).optional(),
+      outputs: z.record(z.string(), z.unknown()).optional(),
+    });
+
+    const exportSchema = z.object({ deployment: z.object({ resources: z.array(resourceSchema) }) });
+    const exported = exportSchema.parse(JSON.parse(state.stdout));
+
+    const aliasResource = exported.deployment.resources.find(
+      (resource) => resource.type === 'impz:index:ImageAlias',
+    );
+
+    expect(refresh.exitCode).toBe(0);
+    expect(refresh.stdout).toContain('ImageAlias');
+    expect(preview.stdout).toContain('~ impz:index:ImageAlias');
+    expect(aliasResource?.inputs?.['image']).toBe('next');
+    expect(aliasResource?.outputs?.['image']).toBe('next');
   },
 );
 

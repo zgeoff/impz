@@ -94,6 +94,29 @@ test.skipIf(isPulumiMissing)(
 );
 
 test.skipIf(isPulumiMissing)(
+  'it keeps the imp that was made from an image when the source of the image changes',
+  async () => {
+    const ctx = await setupTest();
+
+    await ctx.writeBody(ctx.buildBody('busybox:1.37'));
+    await ctx.project.run(['up', '--yes', '--skip-preview']);
+
+    const created = await ctx.harness.client.imps.create({ name: 'worker', image: 'base' });
+
+    await ctx.writeBody(ctx.buildBody('busybox:1.36'));
+
+    const up = await ctx.project.run(['up', '--yes', '--skip-preview']);
+    const worker = await ctx.harness.client.imps.get({ name: 'worker' });
+    const images = await ctx.listImages();
+
+    expect(up.exitCode).toBe(0);
+    expect(worker.id).toBe(created.id);
+    expect(worker.image).toBe('base');
+    expect(images.find((image) => image.name === 'base')?.ref).toBe('busybox:1.36');
+  },
+);
+
+test.skipIf(isPulumiMissing)(
   'it shows an image that was deleted outside pulumi on refresh',
   async () => {
     const ctx = await setupTest();
