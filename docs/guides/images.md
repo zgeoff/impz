@@ -297,9 +297,9 @@ A build goes:
    (1,000,000) also fails. The directories `tar` makes for a member's missing parents count as
    entries and blocks too. impd ends the export at once when a limit trips or `tar` fails, and after
    120 s in which the builder sends nothing, so a builder that holds its export open still goes.
-   When the client goes before impd writes the image row, or impd cannot write the row, such as
-   when a template took the name meanwhile, impd leaves no row and no rootfs from the build. It
-   keeps a rootfs that another build of the same digest is still writing.
+   When the client goes before impd writes the image row, or impd cannot write the row, such as when
+   a template took the name meanwhile, impd leaves no row and no rootfs from the build. It keeps a
+   rootfs that another build of the same digest is still writing.
 6. impd destroys the builder, on success, failure or a client that goes. impd destroys a builder it
    finds at start, which a stop cut short. When impd cannot remove a builder, the build still
    succeeds, with its image written: impd logs an `ERROR`, tries again every 30 s until the builder
