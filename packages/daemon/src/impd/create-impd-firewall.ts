@@ -93,7 +93,11 @@ export async function createImpdFirewall(
     secretFiles,
     ...(deps.now !== undefined && { now: deps.now }),
     timer: deps.tickerTimer,
-    ...(isLeaseOpen !== undefined && { isLeaseOpen: (slot: number) => isLeaseOpen({ slot }) }),
+    ...(isLeaseOpen !== undefined && {
+      isLeaseOpen: (slot: number) => isLeaseOpen({ slot }),
+      findGateway: (slot: number) =>
+        parts.leaseView.network?.findLease({ slot })?.link.gateway ?? null,
+    }),
     ...deps.broker,
   });
 
