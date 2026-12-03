@@ -35,18 +35,14 @@ var commands = map[string]func(ref string, out io.Writer) error{
 }
 
 func main() {
-	os.Exit(runMainWithInput(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	os.Exit(runMain(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }
 
-func runMain(args []string, stdout, stderr io.Writer) int {
-	return runMainWithInput(args, os.Stdin, stdout, stderr)
-}
-
-// runMainWithInput runs one command line and returns its exit code: 2 for a
+// runMain runs one command line and returns its exit code: 2 for a
 // usage error, 3 for a blob or an index the registry lacks, 1 for a failed
 // command.
-func runMainWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	err := runWithInput(args, stdin, stdout)
+func runMain(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	err := run(args, stdin, stdout)
 	var usageErr *usageError
 	if errors.As(err, &usageErr) {
 		fmt.Fprintf(stderr, "oci-fetch: %v\n%s\n", err, usage)
@@ -63,11 +59,7 @@ func runMainWithInput(args []string, stdin io.Reader, stdout, stderr io.Writer) 
 	return 0
 }
 
-func run(args []string, out io.Writer) error {
-	return runWithInput(args, os.Stdin, out)
-}
-
-func runWithInput(args []string, in io.Reader, out io.Writer) error {
+func run(args []string, in io.Reader, out io.Writer) error {
 	if len(args) > 0 {
 		if command, ok := registryCommands[args[0]]; ok {
 			return command(args[1:], in, out)
