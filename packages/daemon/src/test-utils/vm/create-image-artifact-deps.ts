@@ -1,5 +1,6 @@
 import { createOperationRunner } from '@impz/durable';
 import type { OperationRunner } from '@impz/durable';
+import { loadConfig } from '../../config';
 import { writeTarRootfs } from '../../imps/images/rootfs/write-tar-rootfs';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -16,6 +17,9 @@ type ArtifactStorage = Pick<
   'writeArtifactTree' | 'captureArtifactDisk' | 'renameArtifact' | 'openPart' | 'removeArtifact'
 >;
 
+// impd's own limits, so a test's image tree passes where production's would.
+const DEFAULT_BUILD = loadConfig({}).build;
+
 interface ImageArtifactDepsOptions {
   readonly db: ImpDatabase;
   readonly storage: ArtifactStorage;
@@ -29,7 +33,12 @@ export function createImageArtifactDeps(options: Readonly<ImageArtifactDepsOptio
     db: options.db,
     storage: options.storage,
     writeTree: (tarPath, directory, config) =>
-      writeTarRootfs(tarPath, directory, { maxBytes: 1024 ** 3, maxFiles: 10_000 }, config),
+      writeTarRootfs(
+        tarPath,
+        directory,
+        { maxBytes: DEFAULT_BUILD.imageMaxBytes, maxFiles: DEFAULT_BUILD.imageMaxFiles },
+        config,
+      ),
     writeFiles: writeDiskPart,
     now: options.now,
   });

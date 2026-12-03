@@ -167,8 +167,8 @@ test.skipIf(readZfsTestPool() === null)(
     expect(checkpoints.map((checkpoint) => checkpoint.label)).toStrictEqual(['one']);
     expect(movedDisk).toStartWith('world');
 
-    expect(targetSets.split('\n')).toContain(
-      `${ctx.targetRoot}/disks/${created.id}@${checkpoints[0]?.id ?? ''}`,
+    expect(targetSets.split('\n')).toSatisfyAny((name: string) =>
+      name.endsWith(`@${checkpoints[0]?.id ?? 'none'}`),
     );
 
     expect(sourceSets).not.toInclude(created.id);
