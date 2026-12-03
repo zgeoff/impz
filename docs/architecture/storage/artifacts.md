@@ -5,10 +5,11 @@ kind (`image`, `template`, `checkpoint`, `sleep` or `boot-template`), an ID, and
 each a reason for it to stay. impd removes an artifact only when no tag and no holder names it.
 
 Images, templates and checkpoints are artifacts. An image name is a name tag in the `images` scope,
-an alias is a tag that points at a name, and an imp's checkpoint label is a tag in the scope of that
-imp. Sleeps and boot templates are not on the tables yet. The old `images`, `image_aliases`,
-`image_removals` and `checkpoints` tables stay in the database, unread, for one release. Read the
-[design](../../design/artifacts.md) for the full contracts.
+an alias is a second tag on the same artifact that records the name it points at, and an imp's
+checkpoint label is a tag in the scope of that imp. Sleeps and boot templates are not on the tables
+yet. The old `images`, `image_aliases`, `image_removals` and `checkpoints` tables stay in the
+database, unread, for one release. Read the [design](../../design/artifacts.md) for the full
+contracts.
 
 A migrated artifact keeps its files where they were. Its storage key is the image's digest, or
 `<imp ID>/<checkpoint ID>` for a checkpoint, and the backend finds the files at the old place. A new
@@ -16,12 +17,13 @@ artifact's storage key is its ID, and its files sit in `artifacts/<ID>/`.
 
 ## The tables
 
-Three tables in impd's database hold every artifact.
+Three tables in impd's database hold the artifacts.
 
 - `artifacts` has one row per artifact: its kind, the imp it came from, the parent it was made from,
   its storage key, its state, its parts and its size. `state` is `ready` or `removing`. `digest` is
-  empty until the seal writes it, and the storage key is unique. Four more columns belong to the
-  [seal](#sealing): `seal_error`, `seal_failures`, `seal_retry_at` and `seal_deferred`.
+  empty until the seal writes it, except on a row that a [fetch](#fetching) wrote, and the storage
+  key is unique. Four more columns belong to the [seal](#sealing): `seal_error`, `seal_failures`,
+  `seal_retry_at` and `seal_deferred`.
 - `artifact_tags` maps a scope and a name to one artifact. The scope is `images`, `boot`, or
   `imp:<id>` for the labels of one imp, so a scope and a name name one artifact at a time.
 - `artifact_holders` has one row per pair of an artifact and a holder. A holder is `imp:<id>`,
@@ -55,7 +57,8 @@ the files.
 
 ## The service
 
-`ArtifactService` is the one way to create, hold, release and find an artifact. It returns an
+`ArtifactService` is the one way to create, hold, release and find an artifact, except that a
+[fetch](#fetching) commits the rows of a set in one transaction of its own. The service returns an
 expected refusal as a value, and throws only what a caller cannot plan for.
 
 - `createArtifact` returns `created` with the artifact, or `refused`. It takes no transaction: it
@@ -74,8 +77,9 @@ expected refusal as a value, and throws only what a caller cannot plan for.
 - `holdArtifact` takes an optional transaction. It returns `refused` with `ARTIFACT_REMOVING` for a
   `removing` row and `ARTIFACT_MISSING` for no row, so nothing starts to use files that are going.
   It applies the tag rules above to a tag hold.
-- `releaseArtifact` takes an optional transaction. It is idempotent and never removes files. Removal
-  is the retention reconciler's work alone.
+- `releaseArtifact` takes an optional transaction. It is idempotent and never removes files. Only
+  retention removes the files of an artifact that has a row. A fetch whose commit fails removes the
+  files it moved, which no row names after the rollback.
 - `readTagged` returns the `ready` artifact that a tag names.
 
 ## Creating an artifact
@@ -113,10 +117,10 @@ resumes the operations a restart cut. A queued operation has not started and hol
 ## Retention
 
 The `artifact-retention` reconciler runs on a timer. In one transaction it marks `removing` each
-`ready` row that has no tag and no holder. From then on a hold on that row fails, so no holder can
-appear while its files go. It then removes each `removing` row's files through the backend by
-storage key, and deletes the row once the files are gone. A failed removal keeps the row `removing`,
-and the next pass retries it.
+`ready` row that has no tag, no holder and no child row. From then on a hold on that row fails, so
+no holder can appear while its files go. It then removes each `removing` row's files through the
+backend by storage key, and deletes the row once the files are gone. A failed removal keeps the row
+`removing`, and the next pass retries it.
 
 On XFS a removal deletes the directory. On ZFS it unmounts the dataset, marks its base snapshot for
 deferred destroy and retires the dataset, and the reclaim destroys the dataset once no clone of it
@@ -152,10 +156,11 @@ A `disk` part is the raw ext4 image on every backend. It is `disk.ext4` for a ca
 
 ### Reading the bytes
 
-`openPart(key, part)` on the storage backend returns the path of a part's file. On XFS and on ZFS
-the path sits in the artifact's folder under `artifacts/`. On ZFS the folder is the mount point of
-the artifact's own dataset, so the seal reads the file through the mount and runs no `zfs` command.
-The read takes none of the backend's locks, because the files of a `ready` artifact never change.
+`openPart(key, part)` on the storage backend returns the path of a part's file. For a new artifact,
+on XFS and on ZFS, the path sits in the artifact's folder under `artifacts/`; for a migrated one, it
+sits at the old place. On ZFS a new artifact's folder is the mount point of the artifact's own
+dataset, so the seal reads the file through the mount and runs no `zfs` command. The read takes none
+of the backend's locks, because the files of a `ready` artifact never change.
 
 ### A seal pass
 
@@ -228,10 +233,11 @@ Every step reruns after a restart.
 - `stage` reads the index, and checks each manifest and config against its digest. It refuses a set
   whose artifact names a parent digest that is neither in the set nor stored on this host. It seals
   each ID that already exists here and refuses the set when that digest differs; when it is equal,
-  the artifact stays as it is. It refuses an artifact whose ID reads as a legacy storage key, such
-  as `imp-` and a name, and one whose config names no disk or names a part twice. Before it writes a
-  byte, it asks the disk budget for room for every part that it will stage, so a fetch that would
-  eat into the host's reserve fails first. It then streams every other part into a staged folder,
+  the artifact stays as it is. A fetched artifact's files sit at its ID, so it refuses an ID that
+  has the form of a migrated key, such as an image's digest. It also refuses an artifact whose
+  config names no disk or names a part twice. Before it writes a byte, it asks the disk budget for
+  room for every part that it will stage, so a fetch that would eat into the host's reserve fails
+  first. It then streams every other part into a staged folder,
   `fetch-<operation ID>-<artifact ID>`, and hashes the bytes as they arrive. A mismatch refuses the
   fetch.
 - `commit` writes the rows, the tags and the holders in one transaction, and moves each staged
