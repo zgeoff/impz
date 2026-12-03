@@ -39,8 +39,8 @@ IMP_BROKER_PORT=7099 bash "$SETUP_NET" >/dev/null
 iptables -A INPUT ! -i imp+ -p tcp --dport 7081 -m comment --comment imp-broker -j DROP
 bash "$SETUP_NET" >/dev/null
 bash "$SETUP_NET" >/dev/null
-iptables -S INPUT | grep imp-broker
-iptables -t raw -S PREROUTING | grep imp-broker
+iptables -S INPUT | grep -E -- '--comment imp-broker( |$)'
+iptables -t raw -S PREROUTING | grep -E -- '--comment imp-broker( |$)'
 `,
       env: {
         SETUP_NET: join(import.meta.dir, 'setup-net.sh'),
@@ -476,6 +476,9 @@ IMP_HOST_TCP_PORTS= bash "$SETUP_NET" >/dev/null
         IMP_SUBNET: '10.66.0.0/16',
         IMP_BROKER_PORT: '7081',
         IMP_EGRESS_DNS_PORT: '7053',
+
+        // The fixture predates the loopback rule that namespaces on add.
+        IMP_GUEST_NETNS: 'false',
       },
       mount: false,
     });

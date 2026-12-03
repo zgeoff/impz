@@ -105,14 +105,16 @@ lease's link. A packet from the guest crosses the namespace's table in this orde
 4. The packet leaves by the veth, and the host's rules treat it as they treated a packet from the
    tap.
 
-An imp that ran before namespaces were the default keeps its `host-tap` lease while it runs. Its
-next wake moves the lease to a namespace with the imp's stored link, and its next cold boot, if it
-is stopped, replaces the lease ([the inside link](#the-inside-link)). The move writes the lease's
-new attachment before it builds the namespace, so a crash that leaves a veth where the tap was finds
-a lease that names the namespace, and keeps its row. It runs no drain, because a drain would clear
-the egress rules, the broker's trust and the wake proxy's listener of an imp that keeps its slot and
-address. The host carries host taps and veths side by side while any `host-tap` lease exists. impd
-refuses to start with `IMP_GUEST_NETNS=false` while a lease holds a namespace.
+An imp whose lease is a `host-tap` lease keeps it while it runs. Such an imp ran with
+`IMP_GUEST_NETNS=false`, and the lease stays until an operator turns namespaces on: this includes an
+imp that was created after namespaces became the default. Its next wake moves the lease to a
+namespace with the imp's stored link, and its next cold boot, if it is stopped, replaces the lease
+([the inside link](#the-inside-link)). The move writes the lease's new attachment before it builds
+the namespace, so a crash that leaves a veth where the tap was finds a lease that names the
+namespace, and keeps its row. It runs no drain, because a drain would clear the egress rules, the
+broker's trust and the wake proxy's listener of an imp that keeps its slot and address. The host
+carries host taps and veths side by side while any `host-tap` lease exists. impd refuses to start
+with `IMP_GUEST_NETNS=false` while a lease holds a namespace.
 
 The template build's guest runs in a namespace of its own with no lease and no veth. It keeps its
 link-local address.

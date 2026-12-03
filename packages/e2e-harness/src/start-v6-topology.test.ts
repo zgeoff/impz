@@ -5,10 +5,11 @@ import {
   buildRaCounterTable,
   buildV6Names,
   buildV6Plan,
-  parseGlobal128,
+  parseGlobalAddress,
   parseRaCounts,
   parseRouteDevice,
   parseRsAccepts,
+  parseSlotNetns,
   parseUlaNetwork,
 } from './start-v6-topology';
 
@@ -59,20 +60,30 @@ test('#parseUlaNetwork throws on a log without the NAT66 prefix', () => {
   );
 });
 
-test('#parseGlobal128 reads the global /128 of the guest', () => {
+test('#parseGlobalAddress reads the global /128 of a guest on a host tap', () => {
   const shown = [
     '2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UP qlen 1000',
     '    inet6 fd4e:2a1b:9c00::a42:6/128 scope global',
     '       valid_lft forever preferred_lft forever',
   ].join('\n');
 
-  expect(parseGlobal128(shown)).toBe('fd4e:2a1b:9c00::a42:6');
+  expect(parseGlobalAddress(shown)).toBe('fd4e:2a1b:9c00::a42:6');
 });
 
-test('#parseGlobal128 throws on no global address', () => {
-  expect(() => parseGlobal128('2: eth0: <UP> mtu 1500\n')).toThrowWithMessage(
+test('#parseGlobalAddress reads the inside link’s /64 of a guest in a namespace', () => {
+  const shown = [
+    '2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UP qlen 1000',
+    '    inet6 fd00:696d:70::2/64 scope global',
+    '       valid_lft forever preferred_lft forever',
+  ].join('\n');
+
+  expect(parseGlobalAddress(shown)).toBe('fd00:696d:70::2');
+});
+
+test('#parseGlobalAddress throws on no global address', () => {
+  expect(() => parseGlobalAddress('2: eth0: <UP> mtu 1500\n')).toThrowWithMessage(
     Error,
-    String.raw`no global /128 in "2: eth0: <UP> mtu 1500\n"`,
+    String.raw`no global address in "2: eth0: <UP> mtu 1500\n"`,
   );
 });
 
@@ -135,4 +146,11 @@ test('#parseRouteDevice reads the device of a route', () => {
   expect(parseRouteDevice(String.raw`10.66.0.6 dev imp3 src 10.66.0.5 uid 0 \    cache`)).toBe(
     'imp3',
   );
+});
+
+test('#parseSlotNetns finds the namespace of a slot and not the template build’s', () => {
+  const listing = 'imp-dev-tpl (id: 2)\nimp-dev-13 (id: 1)\nimp-dev-3 (id: 0)\n';
+
+  expect(parseSlotNetns(listing, 3)).toBe('imp-dev-3');
+  expect(parseSlotNetns(listing, 4)).toBeUndefined();
 });

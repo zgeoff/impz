@@ -50,11 +50,12 @@ export function parseUlaNetwork(log: string): string {
   return found;
 }
 
-export function parseGlobal128(addresses: string): string {
-  const address = /inet6 (?<address>[\da-f:]+)\/128/v.exec(addresses)?.groups?.['address'];
+// A guest with namespaces on holds the inside link's /64; one with a host tap holds a /128.
+export function parseGlobalAddress(addresses: string): string {
+  const address = /inet6 (?<address>[\da-f:]+)\/(?:128|64)/v.exec(addresses)?.groups?.['address'];
 
   if (address === undefined) {
-    throw new Error(`no global /128 in ${JSON.stringify(addresses)}`);
+    throw new Error(`no global address in ${JSON.stringify(addresses)}`);
   }
 
   return address;
@@ -108,6 +109,13 @@ export function parseRaCounts(listing: string): RaCounts {
   };
 
   return { adverts: getCount('nd-router-advert'), solicits: getCount('nd-router-solicit') };
+}
+
+export function parseSlotNetns(listing: string, slot: number): string | undefined {
+  return listing
+    .split('\n')
+    .map((line) => line.split(/\s+/v)[0] ?? '')
+    .find((netns) => netns.startsWith('imp-') && netns.endsWith(`-${String(slot)}`));
 }
 
 export function parseRouteDevice(route: string): string {
@@ -263,7 +271,15 @@ export async function startV6Instance(plan: Readonly<V6Plan>, subnet6: string): 
 export async function readGuestIpv6(name: string): Promise<string> {
   const addresses = await runShellInImp(name, 'ip -6 addr show dev eth0 scope global');
 
-  return parseGlobal128(addresses);
+  return parseGlobalAddress(addresses);
+}
+
+// The address the world sees the slot at: the guest holds the inside link's address, which the
+// namespace maps one to one to this one.
+export async function readSlotIpv6(name: string, network: string): Promise<string> {
+  const row = await requireImp(name);
+
+  return buildGuestIpv6(network, row.ip);
 }
 
 export async function readRsAccepts(): Promise<number> {
@@ -279,28 +295,52 @@ export async function readImpTap(name: string): Promise<string> {
   return parseRouteDevice(route.stdout);
 }
 
-export async function startRaCounter(table: string, tap: string): Promise<void> {
-  const listed = await runInContainer(['nft', 'list', 'table', 'netdev', table]);
+// The guest's namespace, which holds its tap0 and drops a router advertisement before the veth.
+export async function readImpNetns(name: string): Promise<string> {
+  const row = await requireImp(name);
+  const listed = await runInContainer(['ip', 'netns', 'list']);
+
+  const netns = parseSlotNetns(listed.stdout, row.slot);
+
+  if (netns === undefined) {
+    throw new Error(
+      `no namespace for slot ${String(row.slot)} in ${JSON.stringify(listed.stdout)}`,
+    );
+  }
+
+  return netns;
+}
+
+// Each counter command runs in the namespace that holds the tap, where the guest's frames arrive.
+function buildNetnsNft(netns: string, args: readonly string[]): readonly string[] {
+  return ['ip', 'netns', 'exec', netns, 'nft', ...args];
+}
+
+export async function startRaCounter(table: string, tap: string, netns: string): Promise<void> {
+  const listed = await runInContainer(buildNetnsNft(netns, ['list', 'table', 'netdev', table]));
 
   if (listed.exitCode === 0) {
     throw new Error(`nft table netdev ${table} is already there`);
   }
 
-  const result = await runCommand(['docker', 'exec', '-i', instance.container, 'nft', '-f', '-'], {
-    stdin: buildRaCounterRuleset(table, tap),
-  });
+  const result = await runCommand(
+    ['docker', 'exec', '-i', instance.container, ...buildNetnsNft(netns, ['-f', '-'])],
+    {
+      stdin: buildRaCounterRuleset(table, tap),
+    },
+  );
 
   if (result.exitCode !== 0) {
     throw new Error(`nft -f - exited ${String(result.exitCode)}: ${result.stderr.trim()}`);
   }
 }
 
-export async function stopRaCounter(table: string): Promise<void> {
-  await runInContainer(['nft', 'delete', 'table', 'netdev', table]);
+export async function stopRaCounter(table: string, netns: string): Promise<void> {
+  await runInContainer(buildNetnsNft(netns, ['delete', 'table', 'netdev', table]));
 }
 
-export async function readRaCounts(table: string): Promise<RaCounts> {
-  const result = await runInContainer(['nft', 'list', 'table', 'netdev', table]);
+export async function readRaCounts(table: string, netns: string): Promise<RaCounts> {
+  const result = await runInContainer(buildNetnsNft(netns, ['list', 'table', 'netdev', table]));
 
   if (result.exitCode !== 0) {
     throw new Error(`nft list table netdev ${table}: ${result.stderr.trim()}`);

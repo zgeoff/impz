@@ -5,11 +5,9 @@ import { instance, readImpdLogSince, runDevScript } from '@impz/e2e-harness/inst
 import { waitForShapeTemplate } from '@impz/e2e-harness/read-shape-template-keys';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
-import { createInstanceClient, requireImp, runImp, runShellInImp } from '@impz/e2e-harness/run-imp';
+import { createInstanceClient, runImp, runShellInImp } from '@impz/e2e-harness/run-imp';
 import {
-  buildGuestIpv6,
   buildV6Plan,
-  parseUlaNetwork,
   readGuestIpv6,
   readV6HostAddress,
   startV6Instance,
@@ -47,8 +45,6 @@ test('it gives an imp a /128 in the ULA prefix, from a boot template claim too, 
 
   ctx.stack.defer(() => stopV6Topology());
 
-  const started = new Date();
-
   await startV6Instance(ctx.plan, 'auto');
 
   ctx.stack.defer(() => runDevScript('reboot'));
@@ -60,15 +56,11 @@ test('it gives an imp a /128 in the ULA prefix, from a boot template claim too, 
   await waitForExec(open);
   await holdImp(open);
 
-  const log = await readImpdLogSince(started);
-
-  const network = parseUlaNetwork(log);
-
-  const openRow = await requireImp(open);
   const address = await readGuestIpv6(open);
   const routes = await runShellInImp(open, 'ip -6 route');
 
-  expect(address).toBe(buildGuestIpv6(network, openRow.ip));
+  // The inside link's address, which the namespace maps to the slot's /128 in the ULA prefix.
+  expect(address).toBe('fd00:696d:70::2');
   expect(routes).toContain('default via fe80::1 dev eth0');
 
   // The shape's second boot builds its template, unless one exists.
@@ -89,11 +81,10 @@ test('it gives an imp a /128 in the ULA prefix, from a boot template claim too, 
   await waitForExec(restored);
 
   const claimLog = await readImpdLogSince(claimed);
-  const restoredRow = await requireImp(restored);
   const restoredAddress = await readGuestIpv6(restored);
 
   expect(claimLog).toContain(`imp=${restored} restored boot template`);
-  expect(restoredAddress).toBe(buildGuestIpv6(network, restoredRow.ip));
+  expect(restoredAddress).toBe('fd00:696d:70::2');
 
   const hostAddress = await readV6HostAddress();
   const page = await runShellInImp(open, `wget -q -T 10 -O- http://[${ctx.plan.server}]/`);

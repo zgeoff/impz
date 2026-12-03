@@ -9,7 +9,7 @@ import {
   buildRaCounterTable,
   buildV6Plan,
   readHostRouting,
-  readImpTap,
+  readImpNetns,
   readRaCounts,
   readRsAccepts,
   startRaCounter,
@@ -56,22 +56,24 @@ test('it ignores a guest’s router advertisement, and still accepts its router 
 
   await waitForExec(rogue);
 
-  // impd's nft input drops a guest's RA before ip6tables, so a counter on the
-  // tap's ingress proves it arrived.
-  const tap = await readImpTap(rogue);
+  // The guest's namespace drops its RA, so a counter on the ingress of tap0
+  // inside it proves it arrived.
+  const tap = 'tap0';
+
+  const netns = await readImpNetns(rogue);
 
   const table = buildRaCounterTable(ctx.prefix);
 
-  await startRaCounter(table, tap);
+  await startRaCounter(table, tap, netns);
 
-  ctx.stack.defer(() => stopRaCounter(table));
+  ctx.stack.defer(() => stopRaCounter(table, netns));
 
   const routingBefore = await readHostRouting();
 
   await runShellInImp(rogue, 'ra-send eth0 2001:db8:66::/64');
 
   const arrived = await waitFor('the advertisement to reach the tap', async () => {
-    const counts = await readRaCounts(table);
+    const counts = await readRaCounts(table, netns);
 
     if (!(counts.adverts > 0)) {
       throw new Error(`${String(counts.adverts)} advertisements on ${tap}`);
@@ -91,7 +93,7 @@ test('it ignores a guest’s router advertisement, and still accepts its router 
   );
 
   const solicited = await waitFor('a solicitation to reach the host', async () => {
-    const counts = await readRaCounts(table);
+    const counts = await readRaCounts(table, netns);
     const accepts = await readRsAccepts();
 
     if (!(counts.solicits > arrived.solicits && accepts > acceptsBefore)) {

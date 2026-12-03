@@ -1,13 +1,15 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
-import { instance, runDevScript } from '@impz/e2e-harness/instance';
+import { instance, readImpdLogSince, runDevScript } from '@impz/e2e-harness/instance';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
 import { createInstanceClient, runImp, runShellInImp } from '@impz/e2e-harness/run-imp';
 import {
   buildV6Plan,
+  parseUlaNetwork,
   readGuestIpv6,
+  readSlotIpv6,
   startV6Instance,
   startV6Topology,
   stopV6Topology,
@@ -43,6 +45,8 @@ test('it drops an imp’s IPv6 packets from outside its prefix or from another i
 
   ctx.stack.defer(() => stopV6Topology());
 
+  const started = new Date();
+
   await startV6Instance(ctx.plan, 'auto');
 
   ctx.stack.defer(() => runDevScript('reboot'));
@@ -62,7 +66,8 @@ test('it drops an imp’s IPv6 packets from outside its prefix or from another i
 
   // The host's rpfilter drops both before the slot chain's own source check.
   const own = await readGuestIpv6(spoofer);
-  const victimAddress = await readGuestIpv6(victim);
+  const log = await readImpdLogSince(started);
+  const victimAddress = await readSlotIpv6(victim, parseUlaNetwork(log));
 
   const farSpoof = `${ctx.plan.far}77`;
 

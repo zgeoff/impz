@@ -1,14 +1,21 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
-import { instance, runCommand, runDevScript, runInContainer } from '@impz/e2e-harness/instance';
+import {
+  instance,
+  readImpdLogSince,
+  runCommand,
+  runDevScript,
+  runInContainer,
+} from '@impz/e2e-harness/instance';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
 import { createInstanceClient, runImp } from '@impz/e2e-harness/run-imp';
 import {
   buildV6Names,
   buildV6Plan,
-  readGuestIpv6,
+  parseUlaNetwork,
+  readSlotIpv6,
   readV6HostAddress,
   startV6Instance,
   startV6Topology,
@@ -45,6 +52,8 @@ test('it isolates an imp over IPv6 from another imp, the host and the router, wh
 
   ctx.stack.defer(() => stopV6Topology());
 
+  const started = new Date();
+
   await startV6Instance(ctx.plan, 'auto');
 
   ctx.stack.defer(() => runDevScript('reboot'));
@@ -62,7 +71,12 @@ test('it isolates an imp over IPv6 from another imp, the host and the router, wh
   await waitForExec(peer);
   await holdImp(peer);
 
-  const peerAddress = await readGuestIpv6(peer);
+  // Every guest holds the same inside address, so the peer is dialed at its slot's address.
+  const log = await readImpdLogSince(started);
+
+  const network = parseUlaNetwork(log);
+
+  const peerAddress = await readSlotIpv6(peer, network);
   const hostAddress = await readV6HostAddress();
 
   await runCommand([
