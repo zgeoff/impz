@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.13.0](https://github.com/zgeoff/impz/compare/v8.12.0...v8.13.0) (2026-12-03)
+
+### Features
+
+- **pulumi:** manage networks, images, aliases and templates from pulumi
+  ([#1271](https://github.com/zgeoff/impz/issues/1271))
+  ([07c7672](https://github.com/zgeoff/impz/commit/07c76720d860a8324a6af2a6acc243d56bfb10ea))
+
 ## [8.12.0](https://github.com/zgeoff/impz/compare/v8.11.0...v8.12.0) (2026-12-03)
 
 ### Features
