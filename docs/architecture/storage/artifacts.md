@@ -193,3 +193,56 @@ digest. It rejects when an artifact is missing or `removing`, when a seal of one
 and when the signal aborts. The wait reads its rows again after each seal attempt and each
 reconciler pass, so a row that retention removes during a backoff ends the wait. The reconciler
 keeps retrying after the third failure, so a later wait can succeed once the cause is gone.
+
+## Sets
+
+A set is a group of artifacts that impd publishes to a repository, and fetches from one, as one OCI
+image index. Nothing in impd calls `ArtifactSets` yet, and its only repository is `registry`, which
+exists when `IMP_ARTIFACT_REGISTRY` is set (see [configuration](../../guides/configuration.md)). The
+code is in `packages/daemon/src/imp-ops/artifact-sets/`, above `ArtifactService`.
+
+### Publishing
+
+`publishSet` is the `artifact-publish` operation. Its steps are `hold`, `seal`, `upload`, `index`
+and `release`:
+
+1. `hold` adds each artifact's parents to the set and writes an `operation:<id>` holder on every
+   artifact.
+2. `seal` waits for every artifact's digest with `waitForSeals`.
+3. `upload` hashes each part, builds the config and the manifest with the same builder as the seal,
+   and refuses when the manifest's digest differs from the row's. It then puts the config, each part
+   and the manifest in the repository, skipping a blob that the repository already has.
+4. `index` writes the index last, so its presence in the repository means every blob is there. Each
+   manifest entry carries the artifact's ID, kind and tags in the `dev.impz.artifact.*` annotations,
+   and the index carries the caller's annotations.
+5. `release` drops the holders. A failed publish drops them in the undo of `hold`.
+
+Every step reruns after a restart.
+
+### Fetching
+
+`fetchSet` is the `artifact-fetch` operation, with the steps `stage`, `commit` and `release`.
+
+- `stage` reads the index, and checks each manifest and config against its digest. It refuses a set
+  whose artifact names a parent digest that is neither in the set nor stored on this host. It seals
+  each ID that already exists here and refuses the set when that digest differs; when it is equal,
+  the artifact stays as it is. It streams every other part into a staged folder,
+  `fetch-<operation ID>-<artifact ID>`, and hashes the bytes as they arrive. A mismatch refuses the
+  fetch.
+- `commit` renames each staged folder to the artifact's ID, then writes the rows, the tags and the
+  holders in one transaction. The rows have their digest set and `seal_deferred` 0, so the seal
+  never rehashes them. Each artifact gets the caller's holder, and `keep` also writes the index's
+  tags by the rule that `createArtifact` applies: a tag that names another artifact here refuses the
+  fetch.
+- A fetch that fails or is cut leaves no row. The undo of `stage` removes the staged folders, and
+  the files at an ID that has no row.
+
+A host stores only a `disk` part today, so a fetch refuses a set whose artifact has another part.
+
+### The registry repository
+
+`registry` runs the `oci-fetch` commands `blob-has`, `blob-put`, `blob-get`, `index-put` and
+`index-get`, which use oras-go. Each takes the repository from impd's setting and no other source.
+`oci-fetch` exits 3 for a blob or an index that the registry lacks. A registry keeps a manifest
+apart from other blobs, so every blob command takes its media type. An index name becomes an OCI tag
+by escaping each character that a tag cannot hold as `_` and its hex bytes.
