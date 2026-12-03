@@ -172,11 +172,11 @@ The phases run in order:
   orders it after `zfs.target`.
 - **tailscale:** With a key in the env file, waits for the node to be `Running`, then blanks the key
   ([the Tailscale key](#the-tailscale-key)).
-- **health:** Waits for `impz info`, and checks that `imp-host` publishes ports on `127.0.0.1` only
-  and that a joined tailnet node is `Running`. The loopback check fails when public ports are set
-  ([Firewall](#firewall)). With IPv6 on, it checks that the container has an IPv6 default route and
-  that impd logged IPv6 on. Then it creates an imp from `ubuntu` with 512 MiB, runs `uname -a` in
-  it, and destroys it. `--skip-health` skips the phase.
+- **health:** Waits for `impz info`, and checks that `imp-host` publishes ports on `127.0.0.1`,
+  apart from the ports in `IMP_PUBLIC_PORTS` ([Firewall](#firewall)), and that a joined tailnet node
+  is `Running`. With IPv6 on, it checks that the container has an IPv6 default route and that impd
+  logged IPv6 on. Then it creates an imp from `ubuntu` with 512 MiB, runs `uname -a` in it, and
+  destroys it. `--skip-health` skips the phase.
 
 ### Disk layout
 
