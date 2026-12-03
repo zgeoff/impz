@@ -231,7 +231,8 @@ test.skipIf(isPulumiMissing)(
     const revealed = await ctx.project.run(['stack', 'export', '--show-secrets']);
 
     const tokenSecret =
-      /"plaintext": "\\"(?<secret>imp_[^"\\]+)\\""/u.exec(revealed.stdout)?.groups?.secret ?? '';
+      /"plaintext": "\\"(?<secret>imp_[^"\\]+)\\""/u.exec(revealed.stdout)?.groups?.['secret'] ??
+      '';
 
     const everything = [up, refresh, plain].map((run) => run.stdout + run.stderr).join('\n');
 

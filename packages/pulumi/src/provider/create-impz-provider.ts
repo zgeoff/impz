@@ -1,7 +1,13 @@
 import type { ImpClient } from '@impz/client';
 import type { Provider } from '@pulumi/pulumi/provider';
 import { grantHandler } from '../grant/grant-handler';
+import { invokeFunction } from '../identity/invoke-function';
+import { imageAliasHandler } from '../image-alias/image-alias-handler';
+import { imageHandler } from '../image/image-handler';
+import { networkMemberHandler } from '../network-member/network-member-handler';
+import { networkHandler } from '../network/network-handler';
 import { secretHandler } from '../secret/secret-handler';
+import { templateHandler } from '../template/template-handler';
 import { tokenHandler } from '../token/token-handler';
 import type { ResourceHandler } from '../types';
 import { buildMarkedProps, collectSecretKeys, parseProps } from '../values';
@@ -20,7 +26,15 @@ export type ImpzProvider = Provider &
   Required<
     Pick<
       Provider,
-      'configure' | 'diffConfig' | 'check' | 'diff' | 'create' | 'read' | 'update' | 'delete'
+      | 'configure'
+      | 'diffConfig'
+      | 'check'
+      | 'diff'
+      | 'create'
+      | 'read'
+      | 'update'
+      | 'delete'
+      | 'invoke'
     >
   >;
 
@@ -46,24 +60,22 @@ export function createImpzProvider(options: Readonly<ImpzProviderOptions>): Impz
 
     diffConfig: (olds, news) => Promise.resolve(diffConfig(olds, news)),
 
-    check: (urn, olds, news) => {
-      const outcome = pickHandler(urn).check(parseProps(olds), parseProps(news));
+    check: async (urn, olds, news) => {
+      const outcome = await pickHandler(urn).check(parseProps(olds), parseProps(news));
 
-      return Promise.resolve({
+      return {
         inputs: buildMarkedProps(outcome.inputs, collectSecretKeys(news)),
         failures: [...outcome.failures],
-      });
+      };
     },
 
-    diff: (_id, urn, olds, news) => {
-      const diff = pickHandler(urn).diff(parseProps(olds), parseProps(news));
+    diff: async (_id, urn, olds, news) => {
+      const diff = await pickHandler(urn).diff(parseProps(olds), parseProps(news));
 
-      return Promise.resolve({
-        changes: diff.changes,
-        replaces: [...diff.replaces],
-        deleteBeforeReplace: true,
-      });
+      return { changes: diff.changes, replaces: [...diff.replaces], deleteBeforeReplace: true };
     },
+
+    invoke: async (token) => ({ outputs: await invokeFunction(getClient(), token) }),
 
     create: async (urn, inputs, isPreview = false) => {
       const created = await pickHandler(urn).create(getClient(), parseProps(inputs), isPreview);
@@ -106,6 +118,11 @@ const HANDLERS = new Map<string, ResourceHandler>([
   ['impz:index:Token', tokenHandler],
   ['impz:index:Secret', secretHandler],
   ['impz:index:Grant', grantHandler],
+  ['impz:index:Network', networkHandler],
+  ['impz:index:NetworkMember', networkMemberHandler],
+  ['impz:index:Image', imageHandler],
+  ['impz:index:ImageAlias', imageAliasHandler],
+  ['impz:index:Template', templateHandler],
 ]);
 
 function pickHandler(urn: string): ResourceHandler {

@@ -2,7 +2,17 @@ import { BrokerRuleSchema, OAuthConfigSchema, ScopeSchema, SecretPresetSchema } 
 import pulumiPackage from '@pulumi/pulumi/package.json' with { type: 'json' };
 
 // the resources of the package, by the name that the SDK files take
-export const RESOURCE_NAMES = ['Grant', 'Secret', 'Token'] as const;
+export const RESOURCE_NAMES = [
+  'Grant',
+  'Image',
+  'ImageAlias',
+  'Network',
+  'NetworkMember',
+  'Secret',
+  'Template',
+  'Token',
+] as const;
+
 const STRING = { type: 'string' } as const;
 const STRINGS = { type: 'array', items: STRING } as const;
 const SECRET_REF = '#/types/impz:index:SecretRef';
@@ -13,6 +23,14 @@ const SECRET_REF_PROPERTY = {
   oneOf: [STRING, { $ref: SECRET_REF }],
   description:
     "A Secret's `ref`, which carries its generation, or the name of a secret that Pulumi doesn't manage.",
+} as const;
+
+const IMAGE_SOURCE_PROPERTY = {
+  oneOf: [
+    { $ref: '#/types/impz:index:ImageRefSource' },
+    { $ref: '#/types/impz:index:ImageBuildSource' },
+  ],
+  description: 'An OCI ref, `{ ref }`, or a local build, `{ build: { context, dockerfile } }`.',
 } as const;
 
 const BINDING_PROPERTY = {
@@ -50,7 +68,8 @@ export function buildSchema(version: string): Record<string, unknown> {
     name: 'impz',
     displayName: 'imp',
     version,
-    description: "Manage impd's tokens, secrets and grants with Pulumi.",
+    description:
+      "Manage impd's tokens, secrets, grants, networks, images and templates with Pulumi.",
     license: 'MIT',
     repository: 'https://github.com/zgeoff/impz',
     publisher: 'imp',
@@ -124,10 +143,73 @@ export function buildSchema(version: string): Record<string, unknown> {
         properties: { preset: { type: 'string', enum: presets.map((value) => ({ value })) } },
         required: ['preset'],
       },
+      'impz:index:ImageRefSource': {
+        type: 'object',
+        description: 'An image that impd pulls from an OCI ref. Pin the ref by digest.',
+        properties: { ref: STRING },
+        required: ['ref'],
+      },
+      'impz:index:ImageBuild': {
+        type: 'object',
+        description: 'A local folder that the provider uploads as a tar, and its Dockerfile.',
+        properties: {
+          context: {
+            type: 'string',
+            description: "The folder's absolute path.",
+          },
+          dockerfile: { type: 'string', description: "The Dockerfile's path in the context." },
+        },
+        required: ['context'],
+      },
+      'impz:index:ImageBuildSource': {
+        type: 'object',
+        description: 'An image that impd builds from a local folder.',
+        properties: { build: { $ref: '#/types/impz:index:ImageBuild' } },
+        required: ['build'],
+      },
+      'impz:index:IdentityJwk': {
+        type: 'object',
+        description: "One of impd's public identity keys, as a JWK.",
+        properties: {
+          kty: STRING,
+          crv: STRING,
+          x: STRING,
+          y: STRING,
+          kid: STRING,
+          alg: STRING,
+          use: STRING,
+        },
+        required: ['kty', 'crv', 'x', 'y', 'kid', 'alg', 'use'],
+      },
+      'impz:index:IdentityRetireEntry': {
+        type: 'object',
+        description: 'A key that impd stops signing with, and the second when it does.',
+        properties: { kid: STRING, at: { type: 'integer' } },
+        required: ['kid', 'at'],
+      },
+      'impz:index:IdentityTrustDocument': {
+        type: 'object',
+        description: "impd's identity trust document: a JWK set that binds its keys to one issuer.",
+        properties: {
+          issuer: STRING,
+          keys: { type: 'array', items: { $ref: '#/types/impz:index:IdentityJwk' } },
+          retire: { type: 'array', items: { $ref: '#/types/impz:index:IdentityRetireEntry' } },
+        },
+        required: ['issuer', 'keys', 'retire'],
+      },
       'impz:index:GrantFilter': {
         type: 'object',
         description: 'The requests that a grant allows. Name methods, paths or both.',
         properties: { methods: STRINGS, paths: STRINGS },
+      },
+    },
+    functions: {
+      'impz:index:getIdentityJwks': {
+        description: "Reads impd's identity trust document, which holds its public keys.",
+        outputs: {
+          properties: { document: { $ref: '#/types/impz:index:IdentityTrustDocument' } },
+          required: ['document'],
+        },
       },
     },
     resources: {
@@ -183,6 +265,71 @@ export function buildSchema(version: string): Record<string, unknown> {
           status: { type: 'string', description: "An oauth secret's state in impd." },
         },
         required: ['name', 'binding', 'ref'],
+      },
+      'impz:index:Network': {
+        description:
+          'A network of imps that reach each other. Pulumi manages the network and its members, never an imp.',
+        inputProperties: { name: STRING },
+        requiredInputs: ['name'],
+        properties: { name: STRING },
+        required: ['name'],
+      },
+      'impz:index:NetworkMember': {
+        description:
+          'A long-lived imp that belongs to a network. The imp is one that Pulumi does not manage.',
+        inputProperties: { network: STRING, imp: STRING },
+        requiredInputs: ['network', 'imp'],
+        properties: { network: STRING, imp: STRING },
+        required: ['network', 'imp'],
+      },
+      'impz:index:Image': {
+        description:
+          'An image that impd keeps, added from an OCI ref or built from a local folder.',
+        inputProperties: {
+          name: STRING,
+          source: IMAGE_SOURCE_PROPERTY,
+          pinned: { type: 'boolean' },
+        },
+        requiredInputs: ['name', 'source'],
+        properties: {
+          name: STRING,
+          source: IMAGE_SOURCE_PROPERTY,
+          pinned: { type: 'boolean' },
+          digest: { type: 'string', description: "impd's digest of the image." },
+          contextDigest: {
+            type: 'string',
+            description:
+              "sha256 over each file's path, type, mode and content in a build's context.",
+          },
+        },
+        required: ['name', 'source', 'digest'],
+      },
+      'impz:index:ImageAlias': {
+        description: 'A second name for an image. The create fails when the alias exists.',
+        inputProperties: { alias: STRING, image: STRING },
+        requiredInputs: ['alias', 'image'],
+        properties: { alias: STRING, image: STRING },
+        required: ['alias', 'image'],
+      },
+      'impz:index:Template': {
+        description:
+          "A copy of an imp's disk, kept as an image. The imp is one that Pulumi does not manage.",
+        inputProperties: {
+          name: STRING,
+          imp: STRING,
+          triggers: {
+            ...STRINGS,
+            description: "A change of any value takes a fresh copy of the imp's disk.",
+          },
+        },
+        requiredInputs: ['name', 'imp'],
+        properties: {
+          name: STRING,
+          imp: STRING,
+          triggers: STRINGS,
+          digest: { type: 'string', description: "impd's digest of the copy." },
+        },
+        required: ['name', 'imp', 'digest'],
       },
       'impz:index:Grant': {
         description: 'A secret that an imp may use. The imp is one that Pulumi does not manage.',

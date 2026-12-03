@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export function createFilesTar(
@@ -7,15 +7,19 @@ export function createFilesTar(
 ): Uint8Array {
   const tree = mkdtempSync(join(directory, 'tree-'));
 
-  for (const [name, content] of Object.entries(files)) {
-    writeFileSync(join(tree, name), content);
+  try {
+    for (const [name, content] of Object.entries(files)) {
+      writeFileSync(join(tree, name), content);
+    }
+
+    const tar = Bun.spawnSync(['tar', '-C', tree, '-c', ...Object.keys(files)]);
+
+    if (tar.exitCode !== 0) {
+      throw new Error(`tar exited ${String(tar.exitCode)}: ${tar.stderr.toString().trim()}`);
+    }
+
+    return tar.stdout;
+  } finally {
+    rmSync(tree, { recursive: true, force: true });
   }
-
-  const tar = Bun.spawnSync(['tar', '-C', tree, '-c', ...Object.keys(files)]);
-
-  if (tar.exitCode !== 0) {
-    throw new Error(`tar exited ${String(tar.exitCode)}: ${tar.stderr.toString().trim()}`);
-  }
-
-  return tar.stdout;
 }

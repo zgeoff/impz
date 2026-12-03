@@ -1,7 +1,8 @@
 // The SDK's index.ts as an ES module, which Bun runs: the one that `pulumi package gen-sdk`
 // writes uses CommonJS's `exports` and `require`.
 export function buildSdkIndex(resources: readonly string[]): string {
-  const files = resources.map((name) => name.toLowerCase());
+  // the generator names a file after the resource, with its first letter in lowercase
+  const files = resources.map((name) => `${name.slice(0, 1).toLowerCase()}${name.slice(1)}`);
 
   const exports = resources
     .map(
@@ -34,6 +35,7 @@ export { Provider } from './provider';
 export type { ProviderArgs } from './provider';
 ${exports}
 export { types };
+export * from './getIdentityJwks';
 
 pulumi.runtime.registerResourceModule('impz', 'index', {
   version: utilities.getVersion(),
