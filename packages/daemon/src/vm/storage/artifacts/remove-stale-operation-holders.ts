@@ -1,20 +1,30 @@
 import type { ImpQueries } from '../../../platform/db/open-database';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import { OPERATION_HOLDER_PREFIX } from './constants';
 
-const OPERATION_HOLDER_PREFIX = 'operation:';
-
-// Runs at startup before the runner resumes anything, so every operation that is still open is one
-// that the restart cut and that recovery will end itself. The holder of any other operation is
-// stale: its operation ended, or never reached its end here. Returns how many it dropped.
+// A queued operation has not started and an ended one ended without its drop, so neither holds.
 export async function removeStaleOperationHolders(db: ImpQueries): Promise<number> {
-  const open = db.selectFrom('operations').select('id').where('state', 'in', ['queued', 'running']);
+  const running = db.selectFrom('operations').select('id').where('state', '=', 'running');
 
   const dropped = await db
     .deleteFrom('artifact_holders')
     .where('holder', 'like', `${OPERATION_HOLDER_PREFIX}%`)
     .where((eb) =>
-      eb(eb.fn('substr', ['holder', eb.val(OPERATION_HOLDER_PREFIX.length + 1)]), 'not in', open),
+      eb(
+        eb.fn('substr', ['holder', eb.val(OPERATION_HOLDER_PREFIX.length + 1)]),
+        'not in',
+        running,
+      ),
     )
     .executeTakeFirst();
 
-  return Number(dropped.numDeletedRows);
+  const count = Number(dropped.numDeletedRows);
+
+  if (count > 0) {
+    getImpdLogger('artifact').info('dropped {count} holder(s) of operations that are not running', {
+      count,
+    });
+  }
+
+  return count;
 }

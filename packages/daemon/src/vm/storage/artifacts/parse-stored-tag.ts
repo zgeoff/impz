@@ -1,5 +1,4 @@
-import type { StoredTag } from './to-stored-tag';
-import type { Tag } from './types';
+import type { StoredTag, Tag } from './types';
 
 export function parseStoredTag(stored: StoredTag): Tag {
   if (stored.scope === 'images' || stored.scope === 'boot') {

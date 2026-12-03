@@ -3,16 +3,21 @@ import { readOperation } from '@impz/durable';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
-import { ArtifactCreateParamsSchema } from './artifact-create-params';
-import type { ArtifactCreateParams } from './artifact-create-params';
-import { ArtifactTagTakenError } from './artifact-tag-taken-error';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import { ArtifactCreateParamsSchema } from './artifact-create-params-schema';
 import { buildArtifactID } from './build-artifact-id';
-import { isMovingTag } from './is-moving-tag';
-import { readArtifact, readTaggedArtifact } from './read-artifact';
+import { pickTagWrite } from './pick-tag-write';
+import { readArtifact } from './read-artifact';
+import { readTaggedArtifact } from './read-tagged-artifact';
 import { removeHold } from './remove-hold';
 import { removeOperationHolder } from './remove-operation-holder';
 import { toStoredTag } from './to-stored-tag';
-import type { ArtifactService, CreateArtifactRequest } from './types';
+import type {
+  ArtifactCreateParams,
+  ArtifactRefusal,
+  ArtifactService,
+  CreateArtifactRequest,
+} from './types';
 import { writeHold } from './write-hold';
 
 export interface ArtifactServiceDeps {
@@ -22,46 +27,68 @@ export interface ArtifactServiceDeps {
   // built with the VM runtime's runner, so the service reaches it late
   readonly findRunner: () => OperationRunner<ImpTransaction>;
   readonly createOperation: OperationDefinition<ArtifactCreateParams, ImpTransaction>;
+  readonly markLive: (artifactId: string) => void;
+  readonly forgetLive: (artifactId: string) => void;
 }
 
 export function createArtifactService(deps: Readonly<ArtifactServiceDeps>): ArtifactService {
+  const logger = getImpdLogger('artifact');
+
   const runInTransaction = <T>(
     trx: ImpTransaction | undefined,
     run: (open: ImpTransaction) => Promise<T>,
   ): Promise<T> =>
     trx === undefined ? withImpTransaction(deps.db, (open) => run(open)) : run(trx);
 
-  const requireFreeTag = async (request: CreateArtifactRequest): Promise<void> => {
-    if (request.tag === undefined || isMovingTag(request.tag)) {
-      return;
+  const readTagRefusal = async (
+    request: CreateArtifactRequest,
+  ): Promise<ArtifactRefusal | null> => {
+    if (request.tag === undefined) {
+      return null;
     }
-
-    const stored = toStoredTag(request.tag);
 
     const named = await readTaggedArtifact(deps.db, request.tag);
 
-    if (named !== undefined) {
-      throw new ArtifactTagTakenError(`${stored.scope}/${stored.name}`, named.id);
-    }
+    const write = pickTagWrite({
+      tag: request.tag,
+      kind: request.kind,
+      artifactId: null,
+      namedId: named?.id ?? null,
+    });
+
+    return write.kind === 'refuse' ? write.refusal : null;
   };
 
-  return {
-    createArtifact: async (request) => {
-      await requireFreeTag(request);
+  const createArtifact: ArtifactService['createArtifact'] = async (request) => {
+    const earlyRefusal = await readTagRefusal(request);
 
-      const artifactId = buildArtifactID(request.kind, deps.now());
-      const runner = deps.findRunner();
-
-      const params = ArtifactCreateParamsSchema.parse({
-        artifactId,
+    if (earlyRefusal !== null) {
+      logger.info('refused to create a {kind} artifact: {code}', {
         kind: request.kind,
-        origin: request.origin,
-        parentId: request.parentId ?? null,
-        source: request.source,
-        meta: request.meta ?? null,
-        tag: request.tag === undefined ? null : toStoredTag(request.tag),
-        holder: request.holder ?? null,
+        code: earlyRefusal.code,
       });
+
+      return { kind: 'refused', refusal: earlyRefusal };
+    }
+
+    const artifactId = buildArtifactID(request.kind, deps.now());
+
+    const params = ArtifactCreateParamsSchema.parse({
+      artifactId,
+      kind: request.kind,
+      origin: request.origin,
+      parentId: request.parentId ?? null,
+      source: request.source,
+      meta: request.meta ?? null,
+      tag: request.tag === undefined ? null : toStoredTag(request.tag),
+      holder: request.holder ?? null,
+    });
+
+    // before the operation queues, which starts its capture at once
+    deps.markLive(artifactId);
+
+    try {
+      const runner = deps.findRunner();
 
       const queued = await runner.start(deps.createOperation, {
         params,
@@ -71,29 +98,81 @@ export function createArtifactService(deps: Readonly<ArtifactServiceDeps>): Arti
         retryKey: null,
       });
 
-      try {
-        await runner.run(queued.operationId);
-      } finally {
-        // the operation ends here by success, undo or failure; a restart is the startup drop's
-        await removeOperationHolder(deps.db, queued.operationId);
-      }
-
-      const created = await readArtifact(deps.db, artifactId);
-
-      if (created !== undefined) {
-        return created;
-      }
+      await runner.run(queued.operationId);
 
       const operation = await readOperation(deps.db, queued.operationId);
+
+      if (operation?.state === 'succeeded') {
+        return await readCreated(artifactId, queued.operationId);
+      }
+
+      // a tag that another artifact took while the operation ran fails its commit
+      const lateRefusal = await readTagRefusal(request);
+
+      if (lateRefusal !== null) {
+        logger.info('refused to create artifact {artifactId}: {code}', {
+          artifactId,
+          code: lateRefusal.code,
+        });
+
+        return { kind: 'refused', refusal: lateRefusal };
+      }
+
+      logger.warning('artifact {artifactId} was not created: {message}', {
+        artifactId,
+        message: operation?.error?.message ?? 'the operation did not end',
+      });
 
       throw new Error(
         `artifact ${artifactId} was not created: ${operation?.error?.message ?? 'the operation did not end'}`,
       );
+    } finally {
+      deps.forgetLive(artifactId);
+    }
+  };
+
+  // The operation holder keeps the row until it is read, then the service drops it: after that the
+  // row has the caller's tag or holder or none.
+  const readCreated = async (
+    artifactId: string,
+    operationId: string,
+  ): ReturnType<ArtifactService['createArtifact']> => {
+    const artifact = await readArtifact(deps.db, artifactId);
+
+    if (artifact === undefined) {
+      throw new Error(`artifact ${artifactId} was created and is gone`);
+    }
+
+    await removeOperationHolder(deps.db, operationId);
+
+    logger.info('created {kind} artifact {artifactId}', { kind: artifact.kind, artifactId });
+
+    return { kind: 'created', artifact };
+  };
+
+  return {
+    createArtifact,
+
+    holdArtifact: async (id, by, trx) => {
+      const result = await runInTransaction(trx, (open) => writeHold(open, id, by));
+
+      if (result.kind === 'refused') {
+        logger.info('refused to hold artifact {artifactId}: {code}', {
+          artifactId: id,
+          code: result.refusal.code,
+        });
+      } else {
+        logger.info('held artifact {artifactId}', { artifactId: id });
+      }
+
+      return result;
     },
 
-    holdArtifact: (id, by, trx) => runInTransaction(trx, (open) => writeHold(open, id, by)),
+    releaseArtifact: async (id, by, trx) => {
+      await runInTransaction(trx, (open) => removeHold(open, id, by));
 
-    releaseArtifact: (id, by, trx) => runInTransaction(trx, (open) => removeHold(open, id, by)),
+      logger.info('released a hold on artifact {artifactId}', { artifactId: id });
+    },
 
     readTagged: (tag, trx) => readTaggedArtifact(trx ?? deps.db, tag),
   };

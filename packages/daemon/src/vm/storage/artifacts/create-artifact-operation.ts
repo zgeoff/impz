@@ -4,43 +4,48 @@ import { match } from 'ts-pattern';
 import * as z from 'zod';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { StorageBackend } from '../storage-backend';
-import {
-  ARTIFACT_CREATE_KIND,
-  ArtifactCreateParamsSchema,
-  toStageKey,
-} from './artifact-create-params';
-import type { ArtifactCreateParams } from './artifact-create-params';
+import { ArtifactCreateParamsSchema } from './artifact-create-params-schema';
+import { buildOperationHolder } from './build-operation-holder';
+import { ARTIFACT_CREATE_KIND } from './constants';
 import { parseStoredTag } from './parse-stored-tag';
 import { readArtifact } from './read-artifact';
 import { removeOperationHolder } from './remove-operation-holder';
+import { toStageKey } from './to-stage-key';
+import type { ArtifactCreateParams, HoldArtifactResult } from './types';
 import { writeHolder } from './write-holder';
 import { writeTag } from './write-tag';
 
-export interface ArtifactOperationDeps {
+interface ArtifactOperationDeps {
   readonly db: ImpDatabase;
   readonly storage: Pick<
     StorageBackend,
     'writeArtifactTree' | 'captureArtifactDisk' | 'renameArtifact' | 'removeArtifact'
   >;
 
-  // writes the files of a `tar` source into the staged directory
   readonly writeTree: (path: string, directory: string) => Promise<void>;
 
-  // stamps the row's times
   readonly now: () => number;
 }
 
 interface ArtifactOperation {
   readonly definition: OperationDefinition<ArtifactCreateParams, ImpTransaction>;
+
+  // Only the caller in this process that waits on an artifact holds the guest's freeze, so no
+  // other create of a disk may capture.
+  readonly markLive: (artifactId: string) => void;
+  readonly forgetLive: (artifactId: string) => void;
 }
 
+const SLOW_CAPTURE_MS = 1000;
 const CaptureResultSchema = z.object({ sizeBytes: z.number() });
 
-// Capture is the only step that cannot rerun: a rerun would capture a later disk with no freeze
-// held. Commit renames the staged files to the storage key, then writes the row with its tag or
-// holder in one transaction.
+// Capture cannot rerun after a restart: a rerun would capture a later disk with no freeze held.
 export function createArtifactOperation(deps: Readonly<ArtifactOperationDeps>): ArtifactOperation {
+  const live = new Set<string>();
+
   const dropFiles = async (operationId: string, params: ArtifactCreateParams): Promise<void> => {
     await deps.storage.removeArtifact(toStageKey(operationId));
 
@@ -56,41 +61,60 @@ export function createArtifactOperation(deps: Readonly<ArtifactOperationDeps>): 
     return CaptureResultSchema.parse(operation?.result).sizeBytes;
   };
 
+  const captureSource = (operationId: string, params: ArtifactCreateParams): Promise<number> => {
+    const stage = toStageKey(operationId);
+
+    return match(params.source)
+      .with({ kind: 'imp-disk' }, (disk) => deps.storage.captureArtifactDisk(stage, disk.impId))
+      .with({ kind: 'tar' }, (tar) =>
+        deps.storage.writeArtifactTree(stage, (directory) => deps.writeTree(tar.path, directory)),
+      )
+      .exhaustive();
+  };
+
   const definition = defineOperation<ArtifactCreateParams, ImpTransaction>({
     kind: ARTIFACT_CREATE_KIND,
     parseParams: (value) => ArtifactCreateParamsSchema.parse(value),
     steps: {
       capture: {
         onRestart: 'fail',
-
-        // a parent that the create reads is held until the operation ends
         start: (ctx) => {
-          const parentId = ctx.params.parentId;
-
-          if (parentId === null) {
-            return Promise.resolve(undefined);
+          if (ctx.params.source.kind === 'imp-disk' && !live.has(ctx.params.artifactId)) {
+            return Promise.reject(
+              new Error(`no caller of this process holds the freeze for ${ctx.params.artifactId}`),
+            );
           }
 
-          return Promise.resolve((trx: ImpTransaction) =>
-            writeHolder(trx, parentId, holdOperation(ctx.operationId)),
-          );
+          return Promise.resolve(undefined);
         },
         run: async (ctx) => {
-          const stage = toStageKey(ctx.operationId);
-          const source = ctx.params.source;
+          const params = ctx.params;
 
+          // the undo record first: every cut after it runs the undo, which drops what follows
           await ctx.writeUndo({});
 
-          const sizeBytes = await match(source)
-            .with({ kind: 'imp-disk' }, (disk) =>
-              deps.storage.captureArtifactDisk(stage, disk.impId),
-            )
-            .with({ kind: 'tar' }, (tar) =>
-              deps.storage.writeArtifactTree(stage, (directory) =>
-                deps.writeTree(tar.path, directory),
-              ),
-            )
-            .exhaustive();
+          if (params.parentId !== null) {
+            const parentId = params.parentId;
+
+            const held = await withImpTransaction(deps.db, (trx) =>
+              writeHolder(trx, parentId, buildOperationHolder(ctx.operationId)),
+            );
+
+            requireHeld(held);
+          }
+
+          const startedAtMs = performance.now();
+
+          const sizeBytes = await captureSource(ctx.operationId, params);
+
+          const durationMs = Math.round(performance.now() - startedAtMs);
+
+          if (durationMs > SLOW_CAPTURE_MS) {
+            getImpdLogger('artifact').info(
+              'artifact {artifactId}: the capture took {durationMs} ms',
+              { artifactId: params.artifactId, durationMs },
+            );
+          }
 
           return { result: { sizeBytes } };
         },
@@ -100,21 +124,13 @@ export function createArtifactOperation(deps: Readonly<ArtifactOperationDeps>): 
         },
       },
 
-      // Unknown: the rename and the row are two effects, and a cut between them leaves the row
-      // missing. The row says the step is done; with no row, it runs again, and its rename finds
-      // the files already moved.
+      // The row and the end of the step commit together, so a commit that a restart finds running
+      // has no row, and its rename finds the files already moved.
       commit: {
         onRestart: 'unknown',
-        resolve: async (ctx) =>
-          (await readArtifact(deps.db, ctx.params.artifactId)) === undefined
-            ? 'rerun'
-            : 'succeeded',
+        resolve: () => Promise.resolve('rerun'),
         run: async (ctx) => {
           const params = ctx.params;
-
-          if ((await readArtifact(deps.db, params.artifactId)) !== undefined) {
-            return {};
-          }
 
           const sizeBytes = await readCaptureBytes(ctx.operationId);
 
@@ -144,30 +160,48 @@ export function createArtifactOperation(deps: Readonly<ArtifactOperationDeps>): 
                 })
                 .execute();
 
-              await writeHolder(trx, params.artifactId, holdOperation(ctx.operationId));
+              const ownHold = await writeHolder(
+                trx,
+                params.artifactId,
+                buildOperationHolder(ctx.operationId),
+              );
 
-              // the child's hold keeps its parent's files while the child needs them
+              requireHeld(ownHold);
+
               if (params.parentId !== null) {
-                await writeHolder(trx, params.parentId, `artifact:${params.artifactId}`);
+                const parentHold = await writeHolder(
+                  trx,
+                  params.parentId,
+                  `artifact:${params.artifactId}`,
+                );
+
+                requireHeld(parentHold);
               }
 
               if (params.tag !== null) {
-                await writeTag(trx, params.artifactId, parseStoredTag(params.tag));
+                const tagHold = await writeTag(trx, params.artifactId, parseStoredTag(params.tag));
+
+                requireHeld(tagHold);
               }
 
               if (params.holder !== null) {
-                await writeHolder(trx, params.artifactId, params.holder);
+                const callerHold = await writeHolder(trx, params.artifactId, params.holder);
+
+                requireHeld(callerHold);
               }
             },
           };
         },
       },
 
-      // Rerun: dropping a hold that is gone does nothing.
+      // A live caller drops the holder after it reads the row, so retention cannot take an untagged
+      // row first.
       release: {
         onRestart: 'rerun',
         run: async (ctx) => {
-          await removeOperationHolder(deps.db, ctx.operationId);
+          if (!live.has(ctx.params.artifactId)) {
+            await removeOperationHolder(deps.db, ctx.operationId);
+          }
 
           return {};
         },
@@ -175,9 +209,19 @@ export function createArtifactOperation(deps: Readonly<ArtifactOperationDeps>): 
     },
   });
 
-  return { definition };
+  return {
+    definition,
+    markLive: (artifactId) => {
+      live.add(artifactId);
+    },
+    forgetLive: (artifactId) => {
+      live.delete(artifactId);
+    },
+  };
 }
 
-function holdOperation(operationId: string): string {
-  return `operation:${operationId}`;
+function requireHeld(result: HoldArtifactResult): void {
+  if (result.kind === 'refused') {
+    throw new Error(`the hold was refused: ${result.refusal.code}`);
+  }
 }

@@ -170,8 +170,6 @@ export interface StorageBackend {
   ) => Promise<void>;
   readonly openBackupTree: (request: BackupTreeRequest) => Promise<BackupTree>;
 
-  // Artifact storage. Each call is safe to repeat, and none touches an image, an imp disk or a
-  // checkpoint. Each write returns the bytes it stored.
   readonly writeArtifactTree: (
     key: StorageKey,
     write: (directory: string) => Promise<void>,
@@ -180,7 +178,6 @@ export interface StorageBackend {
   // the caller holds the imp's freeze, so the copy is crash-consistent
   readonly captureArtifactDisk: (key: StorageKey, impId: string) => Promise<number>;
 
-  // a rename that finds `from` gone and `to` in place has already run
   readonly renameArtifact: (from: StorageKey, to: StorageKey) => Promise<void>;
   readonly removeArtifact: (key: StorageKey) => Promise<void>;
 

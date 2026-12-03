@@ -1,4 +1,4 @@
-import type { ImpQueries } from '../../../platform/db/open-database';
+import type { ImpQueries } from '../../platform/db/open-database';
 
 export async function readArtifactHolders(db: ImpQueries, artifactId: string): Promise<string[]> {
   const rows = await db

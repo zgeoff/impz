@@ -1,55 +1,64 @@
 import { expect, test } from 'bun:test';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
-import { readArtifactHolders } from './read-artifact-holders';
+import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holders';
+import { readArtifacts } from '../../../test-utils/vm/read-artifacts';
 
-async function setupTest() {
-  const ctx = await createTestArtifacts();
+const IS_ROOT = process.getuid?.() === 0;
 
-  ctx.seedImpDisk('imp-a', 'disk of a');
-
-  const readIds = async () => {
-    const rows = await ctx.db.selectFrom('artifacts').select('id').orderBy('created_at').execute();
-
-    return rows.map((row) => row.id);
-  };
-
-  return { ...ctx, readIds };
+function setupTest() {
+  return createTestArtifacts();
 }
 
 test('it keeps an artifact that a tag names', async () => {
   const ctx = await setupTest();
 
-  const tagged = await ctx.artifacts.createArtifact({
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const taggedResult = await ctx.artifacts.createArtifact({
     kind: 'image',
     origin: null,
     source: { kind: 'imp-disk', impId: 'imp-a' },
     tag: { scope: 'images', name: 'ubuntu' },
   });
 
+  const tagged = ctx.requireCreated(taggedResult);
+
   await ctx.retention.reconcile(ctx.reconcilerContext);
 
-  expect([await ctx.readIds(), ctx.readStoredKeys()]).toStrictEqual([[tagged.id], [tagged.id]]);
+  expect({
+    artifacts: await readArtifacts(ctx.db),
+    keys: ctx.readStoredKeys(),
+  }).toStrictEqual({ artifacts: [tagged], keys: [tagged.id] });
 });
 
 test('it keeps an artifact that a holder names', async () => {
   const ctx = await setupTest();
 
-  const held = await ctx.artifacts.createArtifact({
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const heldResult = await ctx.artifacts.createArtifact({
     kind: 'checkpoint',
     origin: { impId: 'imp-a' },
     source: { kind: 'imp-disk', impId: 'imp-a' },
     holder: 'imp:imp-a',
   });
 
+  const held = ctx.requireCreated(heldResult);
+
   await ctx.retention.reconcile(ctx.reconcilerContext);
 
-  expect([await ctx.readIds(), ctx.readStoredKeys()]).toStrictEqual([[held.id], [held.id]]);
+  expect({
+    artifacts: await readArtifacts(ctx.db),
+    keys: ctx.readStoredKeys(),
+  }).toStrictEqual({ artifacts: [held], keys: [held.id] });
 });
 
 test('it removes the files and the row of an artifact with no tag and no holder', async () => {
   const ctx = await setupTest();
 
-  const orphan = await ctx.artifacts.createArtifact({
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  await ctx.artifacts.createArtifact({
     kind: 'template',
     origin: null,
     source: { kind: 'imp-disk', impId: 'imp-a' },
@@ -57,77 +66,148 @@ test('it removes the files and the row of an artifact with no tag and no holder'
 
   const result = await ctx.retention.reconcile(ctx.reconcilerContext);
 
-  expect([result.outcome, await ctx.readIds(), ctx.readStoredNames(orphan.id)]).toStrictEqual([
-    'changed',
-    [],
-    null,
-  ]);
+  expect({
+    result,
+    artifacts: await readArtifacts(ctx.db),
+    keys: ctx.readStoredKeys(),
+  }).toStrictEqual({
+    result: { outcome: 'changed', summary: 'marked 1 and removed 1 artifact(s)' },
+    artifacts: [],
+    keys: [],
+  });
 });
 
 test('it removes an artifact after its last tag is released', async () => {
   const ctx = await setupTest();
 
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
   const tag = { scope: { imp: 'imp-a' }, name: 'before-upgrade' };
 
-  const labelled = await ctx.artifacts.createArtifact({
+  const labelledResult = await ctx.artifacts.createArtifact({
     kind: 'checkpoint',
     origin: { impId: 'imp-a' },
     source: { kind: 'imp-disk', impId: 'imp-a' },
     tag,
   });
 
+  const labelled = ctx.requireCreated(labelledResult);
+
   await ctx.artifacts.releaseArtifact(labelled.id, { tag });
   await ctx.retention.reconcile(ctx.reconcilerContext);
 
-  const ids = await ctx.readIds();
+  const artifacts = await readArtifacts(ctx.db);
 
-  expect(ids).toStrictEqual([]);
+  expect(artifacts).toStrictEqual([]);
 });
 
-test('it keeps a row that is being removed when its files stay, and removes it on the next pass', async () => {
+test.skipIf(IS_ROOT)('it keeps a row that is being removed when its files stay', async () => {
   const ctx = await setupTest();
 
-  const orphan = await ctx.artifacts.createArtifact({
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const orphanResult = await ctx.artifacts.createArtifact({
     kind: 'template',
     origin: null,
     source: { kind: 'imp-disk', impId: 'imp-a' },
   });
 
-  const failing = ctx.createStack({
-    ...ctx.storage,
-    removeArtifact: () => Promise.reject(new Error('disk busy')),
-  });
+  const orphan = ctx.requireCreated(orphanResult);
 
-  const failed = failing.retention.reconcile(ctx.reconcilerContext);
+  ctx.blockRemoval();
 
-  await expect(failed).rejects.toThrow(/disk busy/u);
+  const failed = ctx.retention.reconcile(ctx.reconcilerContext);
 
-  const stateAfterFailure = await ctx.db
-    .selectFrom('artifacts')
-    .select('state')
-    .where('id', '=', orphan.id)
-    .executeTakeFirst();
+  await expect(failed).rejects.toThrow(/Permission denied|EACCES/u);
 
-  await ctx.retention.reconcile(ctx.reconcilerContext);
+  const artifactsRows = await readArtifacts(ctx.db);
 
-  expect([
-    stateAfterFailure?.state,
-    await ctx.readIds(),
-    ctx.readStoredNames(orphan.id),
-  ]).toStrictEqual(['removing', [], null]);
+  expect({
+    artifacts: artifactsRows.map((artifact) => [artifact.id, artifact.state]),
+    keys: ctx.readStoredKeys(),
+  }).toStrictEqual({ artifacts: [[orphan.id, 'removing']], keys: [orphan.id] });
 });
 
-test('it drops the hold of a child on its parent only after the files of the child are gone', async () => {
+test.skipIf(IS_ROOT)(
+  'it removes a row that stayed on the next pass, once its files can go',
+  async () => {
+    const ctx = await setupTest();
+
+    await ctx.seed.impDisk('imp-a', 'disk of a');
+
+    await ctx.artifacts.createArtifact({
+      kind: 'template',
+      origin: null,
+      source: { kind: 'imp-disk', impId: 'imp-a' },
+    });
+
+    ctx.blockRemoval();
+
+    await ctx.retention.reconcile(ctx.reconcilerContext).catch(() => null);
+
+    ctx.allowRemoval();
+
+    await ctx.retention.reconcile(ctx.reconcilerContext);
+
+    expect({
+      artifacts: await readArtifacts(ctx.db),
+      keys: ctx.readStoredKeys(),
+    }).toStrictEqual({ artifacts: [], keys: [] });
+  },
+);
+
+test.skipIf(IS_ROOT)(
+  'it keeps the hold of a child on its parent while the files of the child stay',
+  async () => {
+    const ctx = await setupTest();
+
+    await ctx.seed.impDisk('imp-a', 'disk of a');
+
+    const parentResult = await ctx.artifacts.createArtifact({
+      kind: 'sleep',
+      origin: { impId: 'imp-a' },
+      source: { kind: 'imp-disk', impId: 'imp-a' },
+      holder: 'pin:owner',
+    });
+
+    const parent = ctx.requireCreated(parentResult);
+
+    const childResult = await ctx.artifacts.createArtifact({
+      kind: 'sleep',
+      origin: { impId: 'imp-a' },
+      parentId: parent.id,
+      source: { kind: 'imp-disk', impId: 'imp-a' },
+    });
+
+    const child = ctx.requireCreated(childResult);
+
+    await ctx.artifacts.releaseArtifact(parent.id, { holder: 'pin:owner' });
+
+    ctx.blockRemoval();
+
+    await ctx.retention.reconcile(ctx.reconcilerContext).catch(() => null);
+
+    const holders = await readArtifactHolders(ctx.db, parent.id);
+
+    expect(holders).toStrictEqual([`artifact:${child.id}`]);
+  },
+);
+
+test('it removes a parent on the pass after its child is gone', async () => {
   const ctx = await setupTest();
 
-  const parent = await ctx.artifacts.createArtifact({
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const parentResult = await ctx.artifacts.createArtifact({
     kind: 'sleep',
     origin: { impId: 'imp-a' },
     source: { kind: 'imp-disk', impId: 'imp-a' },
     holder: 'pin:owner',
   });
 
-  const child = await ctx.artifacts.createArtifact({
+  const parent = ctx.requireCreated(parentResult);
+
+  await ctx.artifacts.createArtifact({
     kind: 'sleep',
     origin: { impId: 'imp-a' },
     parentId: parent.id,
@@ -135,27 +215,15 @@ test('it drops the hold of a child on its parent only after the files of the chi
   });
 
   await ctx.artifacts.releaseArtifact(parent.id, { holder: 'pin:owner' });
+  await ctx.retention.reconcile(ctx.reconcilerContext);
 
-  const stuck = ctx.createStack({
-    ...ctx.storage,
-    removeArtifact: (key) =>
-      key === child.id ? Promise.reject(new Error('disk busy')) : ctx.storage.removeArtifact(key),
-  });
-
-  await expect(stuck.retention.reconcile(ctx.reconcilerContext)).rejects.toThrow(/disk busy/u);
-
-  const heldWhileChildFiles = await readArtifactHolders(ctx.db, parent.id);
+  const afterChild = await readArtifactHolders(ctx.db, parent.id);
 
   await ctx.retention.reconcile(ctx.reconcilerContext);
 
-  const heldAfterChild = await readArtifactHolders(ctx.db, parent.id);
-
-  await ctx.retention.reconcile(ctx.reconcilerContext);
-
-  expect([
-    heldWhileChildFiles,
-    heldAfterChild,
-    await ctx.readIds(),
-    ctx.readStoredKeys(),
-  ]).toStrictEqual([[`artifact:${child.id}`], [], [], []]);
+  expect({
+    holdersAfterChild: afterChild,
+    artifacts: await readArtifacts(ctx.db),
+    keys: ctx.readStoredKeys(),
+  }).toStrictEqual({ holdersAfterChild: [], artifacts: [], keys: [] });
 });

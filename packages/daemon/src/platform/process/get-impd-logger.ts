@@ -3,6 +3,7 @@ import type { Logger } from '@logtape/logtape';
 
 export type ImpdArea =
   | 'api'
+  | 'artifact'
   | 'audit'
   | 'backup'
   | 'boot'

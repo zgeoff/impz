@@ -491,10 +491,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
       setupMount,
       removeMount,
       removeMountDir,
-      removeDataset,
-      startReclaim: reclaim.startReclaim,
       buildDiskName,
-      rootfsFile: ROOTFS_FILE,
     }),
 
     ...createZfsBackups({

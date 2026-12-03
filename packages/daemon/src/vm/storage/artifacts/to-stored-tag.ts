@@ -1,9 +1,4 @@
-import type { Tag } from './types';
-
-export interface StoredTag {
-  readonly scope: string;
-  readonly name: string;
-}
+import type { StoredTag, Tag } from './types';
 
 export function toStoredTag(tag: Tag): StoredTag {
   const scope = typeof tag.scope === 'string' ? tag.scope : `imp:${tag.scope.imp}`;

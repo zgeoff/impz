@@ -2,7 +2,6 @@ import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { toStoredTag } from './to-stored-tag';
 import type { Hold } from './types';
 
-// a hold that is already gone is left alone, and no file goes
 export async function removeHold(trx: ImpTransaction, artifactId: string, by: Hold): Promise<void> {
   if ('holder' in by) {
     await trx

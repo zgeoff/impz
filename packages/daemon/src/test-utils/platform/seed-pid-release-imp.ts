@@ -14,5 +14,8 @@ export async function seedPidReleaseImp(
   await sql`ALTER TABLE imps DROP COLUMN spent_memory_at`.execute(db);
   await sql`ALTER TABLE imps DROP COLUMN guest_link`.execute(db);
   await sql`DROP TABLE IF EXISTS slot_leases`.execute(db);
+  await sql`DROP TABLE IF EXISTS artifact_holders`.execute(db);
+  await sql`DROP TABLE IF EXISTS artifact_tags`.execute(db);
+  await sql`DROP TABLE IF EXISTS artifacts`.execute(db);
   await sql`DELETE FROM kysely_migration WHERE name >= '050_drop_imp_pid'`.execute(db);
 }

@@ -1,11 +1,13 @@
 import type { JsonValue } from '@impz/durable';
+import type * as z from 'zod';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { ArtifactCreateParamsSchema } from './artifact-create-params-schema';
 
 export type ArtifactKind = 'image' | 'template' | 'checkpoint' | 'sleep' | 'boot-template';
 
 type PartName = 'disk' | 'config' | 'vmstate' | 'mem';
 
-type ArtifactHolder =
+export type ArtifactHolder =
   | `imp:${string}`
   | `artifact:${string}`
   | `pin:${string}`
@@ -14,7 +16,12 @@ type ArtifactHolder =
 export interface Tag {
   readonly scope: 'images' | 'boot' | { readonly imp: string };
 
-  // 'sleep' is reserved: a checkpoint label can't take it
+  // 'sleep' is reserved: only a sleep artifact can take it
+  readonly name: string;
+}
+
+export interface StoredTag {
+  readonly scope: string;
   readonly name: string;
 }
 
@@ -37,6 +44,24 @@ export interface Artifact {
   readonly lastUsedAt: Date;
 }
 
+export type ArtifactCreateParams = z.infer<typeof ArtifactCreateParamsSchema>;
+
+export type ArtifactRefusal =
+  | { readonly code: 'ARTIFACT_MISSING'; readonly artifactId: string }
+  | { readonly code: 'ARTIFACT_REMOVING'; readonly artifactId: string }
+  | {
+      readonly code: 'ARTIFACT_TAG_TAKEN';
+      readonly tag: StoredTag;
+      readonly artifactId: string;
+    }
+  | { readonly code: 'ARTIFACT_TAG_RESERVED'; readonly tag: StoredTag };
+
+export type TagWrite =
+  | { readonly kind: 'insert' }
+  | { readonly kind: 'keep' }
+  | { readonly kind: 'move' }
+  | { readonly kind: 'refuse'; readonly refusal: ArtifactRefusal };
+
 type ArtifactSource =
   | { readonly kind: 'imp-disk'; readonly impId: string }
   | { readonly kind: 'tar'; readonly path: string };
@@ -48,16 +73,28 @@ export interface CreateArtifactRequest {
   readonly source: ArtifactSource;
   readonly meta?: JsonValue;
 
-  // fails when the tag names another artifact, except a moving tag
   readonly tag?: Tag;
   readonly holder?: ArtifactHolder;
 }
 
+export type CreateArtifactResult =
+  | { readonly kind: 'created'; readonly artifact: Artifact }
+  | { readonly kind: 'refused'; readonly refusal: ArtifactRefusal };
+
+export type HoldArtifactResult =
+  | { readonly kind: 'held' }
+  | { readonly kind: 'refused'; readonly refusal: ArtifactRefusal };
+
 export interface ArtifactService {
-  // returns once the row is committed; the commit is the operation's own transaction, so it takes
-  // no caller's
-  readonly createArtifact: (request: CreateArtifactRequest) => Promise<Artifact>;
-  readonly holdArtifact: (id: string, by: Hold, trx?: ImpTransaction) => Promise<void>;
+  // Returns once the row is committed. The commit is the operation's own transaction, so a caller
+  // cannot pass one: the database has one connection, and an open transaction would hold it
+  // while the operation waits for it.
+  readonly createArtifact: (request: CreateArtifactRequest) => Promise<CreateArtifactResult>;
+  readonly holdArtifact: (
+    id: string,
+    by: Hold,
+    trx?: ImpTransaction,
+  ) => Promise<HoldArtifactResult>;
   readonly releaseArtifact: (id: string, by: Hold, trx?: ImpTransaction) => Promise<void>;
   readonly readTagged: (tag: Tag, trx?: ImpTransaction) => Promise<Artifact | undefined>;
 }

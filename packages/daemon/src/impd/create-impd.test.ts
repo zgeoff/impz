@@ -27,6 +27,7 @@ import { openDatabase } from '../platform/db/open-database';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
 import { readSpentMemoryAt } from '../platform/db/read-spent-memory-at';
+import { runChecked } from '../platform/process/run-command';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { buildStubImageBuilder } from '../test-utils/imps/build-stub-image-builder';
@@ -39,12 +40,12 @@ import { buildQueryGate } from '../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubHostResources } from '../test-utils/vm/build-stub-host-resources';
+import { readArtifactHolders } from '../test-utils/vm/read-artifact-holders';
 import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import { readGroupRecord } from '../vm/backends/firecracker/group-record';
 import { SLEEP_KIND } from '../vm/runtime/sleep-params';
 import { WAKE_KIND } from '../vm/runtime/wake-params';
 import { readSnapshotMeta } from '../vm/sleep/snapshot-meta';
-import { readArtifactHolders } from '../vm/storage/artifacts/read-artifact-holders';
 import {
   buildImpPaths,
   buildSystemDrivePath,
@@ -236,15 +237,22 @@ test('it drops the holder of an operation that is not running when it boots, and
   const ctx = await setupTest();
 
   const tarPath = join(ctx.dataDir, 'root.tar');
+  const treeDir = join(ctx.dataDir, 'root-tree');
 
-  await writeFile(tarPath, 'rootfs');
+  await mkdir(treeDir, { recursive: true });
+  await writeFile(join(treeDir, 'hello'), 'hi');
+  await runChecked(['tar', '-cf', tarPath, '-C', treeDir, '.']);
 
-  const artifact = await ctx.artifacts.createArtifact({
+  const created = await ctx.artifacts.createArtifact({
     kind: 'template',
     origin: null,
     source: { kind: 'tar', path: tarPath },
     holder: 'pin:owner',
   });
+
+  invariant(created.kind === 'created');
+
+  const artifact = created.artifact;
 
   await ctx.artifacts.holdArtifact(artifact.id, { holder: 'operation:ended' });
   await ctx.restartImpd();

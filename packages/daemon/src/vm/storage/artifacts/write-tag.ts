@@ -1,12 +1,25 @@
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
-import { ArtifactTagTakenError } from './artifact-tag-taken-error';
-import { isMovingTag } from './is-moving-tag';
-import { requireReadyArtifact } from './require-ready-artifact';
+import { pickHoldRefusal } from './pick-hold-refusal';
+import { pickTagWrite } from './pick-tag-write';
+import { readArtifactState } from './read-artifact-state';
 import { toStoredTag } from './to-stored-tag';
-import type { Tag } from './types';
+import type { HoldArtifactResult, Tag } from './types';
 
-export async function writeTag(trx: ImpTransaction, artifactId: string, tag: Tag): Promise<void> {
-  await requireReadyArtifact(trx, artifactId);
+export async function writeTag(
+  trx: ImpTransaction,
+  artifactId: string,
+  tag: Tag,
+): Promise<HoldArtifactResult> {
+  const artifact = await readArtifactState(trx, artifactId);
+
+  const holdRefusal = pickHoldRefusal(artifactId, artifact);
+
+  if (holdRefusal !== null || artifact === undefined) {
+    return {
+      kind: 'refused',
+      refusal: holdRefusal ?? { code: 'ARTIFACT_MISSING', artifactId },
+    };
+  }
 
   const stored = toStoredTag(tag);
 
@@ -17,27 +30,32 @@ export async function writeTag(trx: ImpTransaction, artifactId: string, tag: Tag
     .where('name', '=', stored.name)
     .executeTakeFirst();
 
-  if (existing === undefined) {
+  const write = pickTagWrite({
+    tag,
+    kind: artifact.kind,
+    artifactId,
+    namedId: existing?.artifact_id ?? null,
+  });
+
+  if (write.kind === 'refuse') {
+    return { kind: 'refused', refusal: write.refusal };
+  }
+
+  if (write.kind === 'insert') {
     await trx
       .insertInto('artifact_tags')
       .values({ scope: stored.scope, name: stored.name, artifact_id: artifactId })
       .execute();
-
-    return;
   }
 
-  if (existing.artifact_id === artifactId) {
-    return;
+  if (write.kind === 'move') {
+    await trx
+      .updateTable('artifact_tags')
+      .set({ artifact_id: artifactId })
+      .where('scope', '=', stored.scope)
+      .where('name', '=', stored.name)
+      .execute();
   }
 
-  if (!isMovingTag(tag)) {
-    throw new ArtifactTagTakenError(`${stored.scope}/${stored.name}`, existing.artifact_id);
-  }
-
-  await trx
-    .updateTable('artifact_tags')
-    .set({ artifact_id: artifactId })
-    .where('scope', '=', stored.scope)
-    .where('name', '=', stored.name)
-    .execute();
+  return { kind: 'held' };
 }

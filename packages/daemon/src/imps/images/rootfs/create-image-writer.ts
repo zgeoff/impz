@@ -10,7 +10,6 @@ import { buildConflictError } from '../../../platform/errors/build-not-found-err
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
-import { runChecked } from '../../../platform/process/run-command';
 import type { CommandRunner } from '../../../platform/process/run-command';
 import type { StreamedRunner } from '../../../platform/process/run-streamed';
 import { createSingleFlight } from '../../../platform/process/single-flight';
@@ -28,7 +27,9 @@ import { buildPinnedOCIRef } from './build-pinned-oci-ref';
 import { pickOCIGuestArch } from './pick-oci-guest-arch';
 import { planRootfs } from './plan-rootfs';
 import { readOciConfig } from './read-oci-config';
+import { readTreeUsage } from './read-tree-usage';
 import { removeUnusedRootfs } from './remove-unused-rootfs';
+import { writeExt4Image } from './write-ext4-image';
 import { writeImageConfig } from './write-image-config';
 import { writeOciTree } from './write-oci-tree';
 import type { WriteStreamedTreeOptions } from './write-streamed-tree';
@@ -137,20 +138,7 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
     await deps.storage.createImage(digest, async (directory) => {
       const image = join(directory, 'rootfs.ext4');
 
-      await runChecked(['truncate', '-s', String(plan.bytes), image]);
-
-      // the default features keep resize_inode, which an online grow needs
-      await runChecked([
-        'mkfs.ext4',
-        '-q',
-        '-F',
-        '-L',
-        'imp-root',
-        ...(plan.inodes === null ? [] : ['-N', String(plan.inodes)]),
-        '-d',
-        root,
-        image,
-      ]);
+      await writeExt4Image(root, image, plan);
 
       writeFileSync(join(directory, 'config.json'), JSON.stringify(ociConfig ?? {}, null, 2));
     });
@@ -401,24 +389,6 @@ export function requireDockerImage(existing: ImageRecord | undefined): void {
       `image ${existing.name} is a template; make it again from an imp, or pick another name`,
     );
   }
-}
-
-async function readTreeUsage(root: string): Promise<{ bytes: number; inodes: number }> {
-  const bytes = await runChecked(['du', '-s', '-B1', root]);
-  const inodes = await runChecked(['du', '-s', '--inodes', root]);
-
-  return { bytes: parseDuCount(bytes), inodes: parseDuCount(inodes) };
-}
-
-/* @internal */
-export function parseDuCount(stdout: string): number {
-  const count = Number(stdout.split(/\s/u)[0]);
-
-  if (!Number.isSafeInteger(count)) {
-    throw new TypeError(`du printed ${stdout}`);
-  }
-
-  return count;
 }
 
 function readDiskUsage(path: string): number {

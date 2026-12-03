@@ -13,6 +13,7 @@ import { buildDeferredAdmission } from '../imp-ops/governor/build-deferred-admis
 import { createRamGovernor } from '../imp-ops/governor/ram-governor';
 import type { RamGovernor } from '../imp-ops/governor/ram-governor';
 import { createImpWatchdog } from '../imp-ops/watchdog/create-imp-watchdog';
+import { writeTarRootfs } from '../imps/images/rootfs/write-tar-rootfs';
 import { findImpHandle } from '../imps/imps/find-imp-handle';
 import { growFilesystem } from '../imps/imps/grow-disk-file';
 import { createImpService } from '../imps/imps/imp-service';
@@ -45,7 +46,6 @@ import type { HostIdentity } from '../vm/sleep/vm-identity';
 import { createArtifactOperation } from '../vm/storage/artifacts/create-artifact-operation';
 import { createArtifactService } from '../vm/storage/artifacts/create-artifact-service';
 import type { ArtifactService } from '../vm/storage/artifacts/types';
-import { writeRootfsFile } from '../vm/storage/artifacts/write-rootfs-file';
 import { buildImpPaths } from '../vm/storage/build-imp-paths';
 import type { ImpdHost } from './create-impd-host';
 import type { ImpdStorage } from './create-impd-storage';
@@ -134,7 +134,7 @@ export function createImpdImps(
   const artifactCreate = createArtifactOperation({
     db: deps.db,
     storage: deps.storage,
-    writeTree: writeRootfsFile,
+    writeTree: writeTarRootfs,
     now,
   });
 
@@ -147,6 +147,8 @@ export function createImpdImps(
       return operationsHolder.runner;
     },
     createOperation: artifactCreate.definition,
+    markLive: artifactCreate.markLive,
+    forgetLive: artifactCreate.forgetLive,
   });
 
   // the steps of a wake ask the imp service, which is built from the runtime

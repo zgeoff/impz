@@ -1,20 +1,26 @@
 import { expect, test } from 'bun:test';
+import { chmodSync } from 'node:fs';
+import { join } from 'node:path';
+import { readOperationsOfKind } from '@impz/durable';
+import invariant from 'tiny-invariant';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
-import { ArtifactTagTakenError } from './artifact-tag-taken-error';
-import { readArtifactHolders } from './read-artifact-holders';
+import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holders';
+import { readArtifacts } from '../../../test-utils/vm/read-artifacts';
+import { buildArtifactsDir } from '../build-imp-paths';
+import { ARTIFACT_CREATE_KIND } from './constants';
 
-async function setupTest() {
-  const ctx = await createTestArtifacts();
+const IS_ROOT = process.getuid?.() === 0;
 
-  ctx.seedImpDisk('imp-a', 'disk of a');
-
-  return ctx;
+function setupTest() {
+  return createTestArtifacts();
 }
 
-test('#createArtifact commits the row, its tag and its holder, and keeps no operation holder', async () => {
+test('#createArtifact commits the row with its tag and its holder', async () => {
   const ctx = await setupTest();
 
-  const created = await ctx.artifacts.createArtifact({
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const result = await ctx.artifacts.createArtifact({
     kind: 'checkpoint',
     origin: { impId: 'imp-a' },
     source: { kind: 'imp-disk', impId: 'imp-a' },
@@ -22,22 +28,16 @@ test('#createArtifact commits the row, its tag and its holder, and keeps no oper
     holder: 'imp:imp-a',
   });
 
-  const tagged = await ctx.artifacts.readTagged({
-    scope: { imp: 'imp-a' },
-    name: 'before-upgrade',
-  });
-
-  const holders = await readArtifactHolders(ctx.db, created.id);
-
-  expect([created, tagged, holders, ctx.readStoredFile(created.id, 'disk.ext4')]).toStrictEqual([
-    {
+  expect(result).toStrictEqual({
+    kind: 'created',
+    artifact: {
       id: expect.stringMatching(
         /^cp-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u,
       ),
       kind: 'checkpoint',
       origin: { impId: 'imp-a' },
       parentId: null,
-      storageKey: created.id,
+      storageKey: expect.stringMatching(/^cp-/u),
       digest: null,
       sealError: null,
       sourceDigest: null,
@@ -45,17 +45,43 @@ test('#createArtifact commits the row, its tag and its holder, and keeps no oper
       parts: ['disk'],
       meta: null,
       sizeBytes: expect.any(Number),
-      createdAt: expect.any(Date),
-      lastUsedAt: expect.any(Date),
+      createdAt: new Date(Date.UTC(2026, 0, 1)),
+      lastUsedAt: new Date(Date.UTC(2026, 0, 1)),
     },
-    created,
-    ['imp:imp-a'],
-    'disk of a',
-  ]);
+  });
+});
+
+test('#createArtifact keeps the tag, the holder and the files of the row it commits', async () => {
+  const ctx = await setupTest();
+
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const createdResult = await ctx.artifacts.createArtifact({
+    kind: 'checkpoint',
+    origin: { impId: 'imp-a' },
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+    tag: { scope: { imp: 'imp-a' }, name: 'before-upgrade' },
+    holder: 'imp:imp-a',
+  });
+
+  const created = ctx.requireCreated(createdResult);
+
+  const tagged = await ctx.artifacts.readTagged({
+    scope: { imp: 'imp-a' },
+    name: 'before-upgrade',
+  });
+
+  expect({
+    tagged,
+    holders: await readArtifactHolders(ctx.db, created.id),
+    disk: ctx.readStoredFile(created.storageKey, 'disk.ext4'),
+  }).toStrictEqual({ tagged: created, holders: ['imp:imp-a'], disk: 'disk of a' });
 });
 
 test('#createArtifact keys the files by the new ID, so equal bytes never share files', async () => {
   const ctx = await setupTest();
+
+  await ctx.seed.impDisk('imp-a', 'disk of a');
 
   const request = {
     kind: 'template' as const,
@@ -64,42 +90,51 @@ test('#createArtifact keys the files by the new ID, so equal bytes never share f
     holder: 'pin:owner' as const,
   };
 
-  const first = await ctx.artifacts.createArtifact(request);
-  const second = await ctx.artifacts.createArtifact(request);
+  const firstResult = await ctx.artifacts.createArtifact(request);
 
-  expect([
-    first.id === second.id,
-    ctx.readStoredNames(first.id),
-    ctx.readStoredNames(second.id),
-  ]).toStrictEqual([false, ['disk.ext4'], ['disk.ext4']]);
+  const first = ctx.requireCreated(firstResult);
+
+  const secondResult = await ctx.artifacts.createArtifact(request);
+
+  const second = ctx.requireCreated(secondResult);
+
+  expect(ctx.readStoredKeys()).toStrictEqual([first.id, second.id].toSorted());
 });
 
-test('#createArtifact writes a tar source through the tree writer', async () => {
+test('#createArtifact writes a tar source as an ext4 image that holds its files', async () => {
   const ctx = await setupTest();
+  const path = await ctx.seed.tarArchive('root.tar', { 'etc/hostname': 'imp-a\n' });
 
-  const path = ctx.seedTarFile('root.tar', 'rootfs bytes');
-
-  const created = await ctx.artifacts.createArtifact({
+  const createdResult = await ctx.artifacts.createArtifact({
     kind: 'image',
     origin: null,
     source: { kind: 'tar', path },
     tag: { scope: 'images', name: 'ubuntu' },
   });
 
-  expect(ctx.readStoredFile(created.id, 'rootfs.ext4')).toBe('rootfs bytes');
+  const created = ctx.requireCreated(createdResult);
+  const image = join(buildArtifactsDir(ctx.dataDir), created.storageKey, 'rootfs.ext4');
+
+  const content = await ctx.readExt4File(image, '/etc/hostname');
+
+  expect(content).toBe('imp-a\n');
 });
 
 test('#createArtifact holds its parent for the child', async () => {
   const ctx = await setupTest();
 
-  const parent = await ctx.artifacts.createArtifact({
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const parentResult = await ctx.artifacts.createArtifact({
     kind: 'sleep',
     origin: { impId: 'imp-a' },
     source: { kind: 'imp-disk', impId: 'imp-a' },
     tag: { scope: { imp: 'imp-a' }, name: 'sleep' },
   });
 
-  const child = await ctx.artifacts.createArtifact({
+  const parent = ctx.requireCreated(parentResult);
+
+  const childResult = await ctx.artifacts.createArtifact({
     kind: 'sleep',
     origin: { impId: 'imp-a' },
     parentId: parent.id,
@@ -107,103 +142,125 @@ test('#createArtifact holds its parent for the child', async () => {
     holder: 'imp:imp-a',
   });
 
-  expect([
-    child.parentId === parent.id,
-    await readArtifactHolders(ctx.db, parent.id),
-  ]).toStrictEqual([true, [`artifact:${child.id}`]]);
+  const child = ctx.requireCreated(childResult);
+
+  expect({
+    parentId: child.parentId,
+    parentHolders: await readArtifactHolders(ctx.db, parent.id),
+  }).toStrictEqual({ parentId: parent.id, parentHolders: [`artifact:${child.id}`] });
 });
 
-test('#createArtifact refuses a tag that names another artifact and stores nothing', async () => {
+test('#createArtifact refuses a tag that names another artifact', async () => {
   const ctx = await setupTest();
 
-  const tag = { scope: { imp: 'imp-a' }, name: 'before-upgrade' };
+  await ctx.seed.impDisk('imp-a', 'disk of a');
 
-  const first = await ctx.artifacts.createArtifact({
-    kind: 'checkpoint',
+  const request = {
+    kind: 'checkpoint' as const,
     origin: { impId: 'imp-a' },
-    source: { kind: 'imp-disk', impId: 'imp-a' },
-    tag,
+    source: { kind: 'imp-disk' as const, impId: 'imp-a' },
+    tag: { scope: { imp: 'imp-a' }, name: 'before-upgrade' },
+  };
+
+  const firstResult = await ctx.artifacts.createArtifact(request);
+
+  const first = ctx.requireCreated(firstResult);
+
+  const second = await ctx.artifacts.createArtifact(request);
+
+  expect(second).toStrictEqual({
+    kind: 'refused',
+    refusal: {
+      code: 'ARTIFACT_TAG_TAKEN',
+      tag: { scope: 'imp:imp-a', name: 'before-upgrade' },
+      artifactId: first.id,
+    },
   });
 
-  const second = ctx.artifacts.createArtifact({
-    kind: 'checkpoint',
-    origin: { impId: 'imp-a' },
-    source: { kind: 'imp-disk', impId: 'imp-a' },
-    tag,
-  });
-
-  await expect(second).rejects.toBeInstanceOf(ArtifactTagTakenError);
-
-  const named = await ctx.artifacts.readTagged(tag);
-
-  expect(named?.id).toBe(first.id);
+  expect(ctx.readStoredKeys()).toStrictEqual([first.id]);
 });
 
 test('#createArtifact refuses a tag that another artifact took while it ran, and drops its files', async () => {
   const ctx = await setupTest();
 
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
   const tag = { scope: { imp: 'imp-a' }, name: 'before-upgrade' };
 
-  const first = await ctx.artifacts.createArtifact({
+  const firstResult = await ctx.artifacts.createArtifact({
     kind: 'checkpoint',
     origin: { impId: 'imp-a' },
     source: { kind: 'imp-disk', impId: 'imp-a' },
     holder: 'imp:imp-a',
   });
 
-  // the tag is taken after the service's own check, as a concurrent create would take it
+  const first = ctx.requireCreated(firstResult);
+
   const racing = ctx.createStack({
-    ...ctx.storage,
-    captureArtifactDisk: async (key, impId) => {
-      const bytes = await ctx.storage.captureArtifactDisk(key, impId);
+    storage: {
+      ...ctx.storage,
+      captureArtifactDisk: async (key, impId) => {
+        const bytes = await ctx.storage.captureArtifactDisk(key, impId);
 
-      await ctx.artifacts.holdArtifact(first.id, { tag });
+        await ctx.artifacts.holdArtifact(first.id, { tag });
 
-      return bytes;
+        return bytes;
+      },
     },
   });
 
-  const second = racing.artifacts.createArtifact({
+  const second = await racing.artifacts.createArtifact({
     kind: 'checkpoint',
     origin: { impId: 'imp-a' },
     source: { kind: 'imp-disk', impId: 'imp-a' },
     tag,
   });
 
-  await expect(second).rejects.toThrow(/was not created/u);
+  expect(second).toStrictEqual({
+    kind: 'refused',
+    refusal: {
+      code: 'ARTIFACT_TAG_TAKEN',
+      tag: { scope: 'imp:imp-a', name: 'before-upgrade' },
+      artifactId: first.id,
+    },
+  });
 
-  const rows = await ctx.db.selectFrom('artifacts').select('id').execute();
+  const idsRows = await readArtifacts(ctx.db);
 
-  expect([rows, ctx.readStoredKeys()]).toStrictEqual([[{ id: first.id }], [first.id]]);
+  expect({
+    ids: idsRows.map((artifact) => artifact.id),
+    keys: ctx.readStoredKeys(),
+  }).toStrictEqual({ ids: [first.id], keys: [first.id] });
 });
 
 test('#createArtifact moves an image name to the new artifact', async () => {
   const ctx = await setupTest();
+  const path = await ctx.seed.tarArchive('root.tar', { hello: 'hi' });
 
-  const path = ctx.seedTarFile('root.tar', 'rootfs');
   const tag = { scope: 'images' as const, name: 'ubuntu' };
 
-  const older = await ctx.artifacts.createArtifact({
-    kind: 'image',
+  const request = {
+    kind: 'image' as const,
     origin: null,
-    source: { kind: 'tar', path },
+    source: { kind: 'tar' as const, path },
     tag,
-  });
+  };
 
-  const newer = await ctx.artifacts.createArtifact({
-    kind: 'image',
-    origin: null,
-    source: { kind: 'tar', path },
-    tag,
-  });
+  await ctx.artifacts.createArtifact(request);
 
-  const named = await ctx.artifacts.readTagged(tag);
+  const newerResult = await ctx.artifacts.createArtifact(request);
 
-  expect([older.id === newer.id, named?.id === newer.id]).toStrictEqual([false, true]);
+  const newer = ctx.requireCreated(newerResult);
+
+  const tagged = await ctx.artifacts.readTagged(tag);
+
+  expect(tagged).toStrictEqual(newer);
 });
 
-test('#createArtifact moves the sleep tag of an imp to the new artifact', async () => {
+test('#createArtifact moves the sleep tag of an imp to the new sleep artifact', async () => {
   const ctx = await setupTest();
+
+  await ctx.seed.impDisk('imp-a', 'disk of a');
 
   const tag = { scope: { imp: 'imp-a' }, name: 'sleep' };
 
@@ -216,67 +273,346 @@ test('#createArtifact moves the sleep tag of an imp to the new artifact', async 
 
   await ctx.artifacts.createArtifact(request);
 
-  const newer = await ctx.artifacts.createArtifact(request);
-  const named = await ctx.artifacts.readTagged(tag);
+  const newerResult = await ctx.artifacts.createArtifact(request);
 
-  expect(named?.id).toBe(newer.id);
+  const newer = ctx.requireCreated(newerResult);
+
+  const tagged = await ctx.artifacts.readTagged(tag);
+
+  expect(tagged).toStrictEqual(newer);
 });
 
-test('#holdArtifact refuses an artifact that is being removed', async () => {
+test('#createArtifact refuses a checkpoint that takes the sleep tag, and the tag stays', async () => {
   const ctx = await setupTest();
 
-  const created = await ctx.artifacts.createArtifact({
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const tag = { scope: { imp: 'imp-a' }, name: 'sleep' };
+
+  const sleepResult = await ctx.artifacts.createArtifact({
+    kind: 'sleep',
+    origin: { impId: 'imp-a' },
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+    tag,
+  });
+
+  const sleep = ctx.requireCreated(sleepResult);
+
+  const checkpoint = await ctx.artifacts.createArtifact({
+    kind: 'checkpoint',
+    origin: { impId: 'imp-a' },
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+    tag,
+  });
+
+  expect(checkpoint).toStrictEqual({
+    kind: 'refused',
+    refusal: { code: 'ARTIFACT_TAG_RESERVED', tag: { scope: 'imp:imp-a', name: 'sleep' } },
+  });
+
+  const tagged = await ctx.artifacts.readTagged(tag);
+
+  expect(tagged).toStrictEqual(sleep);
+});
+
+test('#createArtifact returns a row that retention cannot take before the caller reads it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const racing = ctx.createStack({
+    afterRun: async () => {
+      await ctx.retention.reconcile(ctx.reconcilerContext);
+    },
+  });
+
+  const result = await racing.artifacts.createArtifact({
     kind: 'template',
     origin: null,
     source: { kind: 'imp-disk', impId: 'imp-a' },
   });
 
-  // the files stay, so the row stays `removing` after the pass
-  const stuck = ctx.createStack({
-    ...ctx.storage,
-    removeArtifact: () => Promise.reject(new Error('disk busy')),
+  expect(result).toStrictEqual({
+    kind: 'created',
+    artifact: expect.objectContaining({ state: 'ready' }),
   });
-
-  await expect(stuck.retention.reconcile(ctx.reconcilerContext)).rejects.toThrow(/disk busy/u);
-
-  const held = ctx.artifacts.holdArtifact(created.id, { holder: 'imp:imp-a' });
-
-  await expect(held).rejects.toMatchObject({ code: 'ARTIFACT_REMOVING' });
 });
 
-test('#releaseArtifact drops a hold once, and again with no effect, and keeps the files', async () => {
+test('#createArtifact throws when its capture fails, and keeps no file', async () => {
   const ctx = await setupTest();
 
-  const created = await ctx.artifacts.createArtifact({
+  const created = ctx.artifacts.createArtifact({
+    kind: 'template',
+    origin: null,
+    source: { kind: 'imp-disk', impId: 'imp-none' },
+  });
+
+  await expect(created).rejects.toThrow(/was not created/u);
+
+  expect(ctx.readStoredKeys()).toStrictEqual([]);
+});
+
+test.skipIf(IS_ROOT)(
+  '#createArtifact keeps the hold on the parent while the undo cannot remove the staged files',
+  async () => {
+    const ctx = await setupTest();
+
+    await ctx.seed.impDisk('imp-a', 'disk of a');
+
+    const parentResult = await ctx.artifacts.createArtifact({
+      kind: 'sleep',
+      origin: { impId: 'imp-a' },
+      source: { kind: 'imp-disk', impId: 'imp-a' },
+      holder: 'imp:imp-a',
+    });
+
+    const parent = ctx.requireCreated(parentResult);
+
+    const path = await ctx.seed.tarArchive('root.tar', { hello: 'hi' });
+
+    const failing = ctx.createStack({
+      writeTree: () => {
+        ctx.blockRemoval();
+
+        return Promise.reject(new Error('disk full'));
+      },
+    });
+
+    const created = failing.artifacts.createArtifact({
+      kind: 'template',
+      origin: null,
+      parentId: parent.id,
+      source: { kind: 'tar', path },
+    });
+
+    await expect(created).rejects.toThrow(/was not created/u);
+
+    const [, operation] = await readOperationsOfKind(ctx.db, ARTIFACT_CREATE_KIND);
+    const holders = await readArtifactHolders(ctx.db, parent.id);
+
+    chmodSync(buildArtifactsDir(ctx.dataDir), 0o700);
+    invariant(operation, 'the create ran as an operation');
+
+    expect({
+      state: operation.state,
+      parentHolders: holders,
+      keys: ctx.readStoredKeys(),
+    }).toStrictEqual({
+      state: 'running',
+      parentHolders: ['imp:imp-a', `operation:${operation.id}`],
+      keys: [`new-${operation.id}`, parent.id].toSorted(),
+    });
+  },
+);
+
+test.skipIf(IS_ROOT)(
+  '#createArtifact drops the hold on the parent once a later recovery removes the staged files',
+  async () => {
+    const ctx = await setupTest();
+
+    await ctx.seed.impDisk('imp-a', 'disk of a');
+
+    const parentResult = await ctx.artifacts.createArtifact({
+      kind: 'sleep',
+      origin: { impId: 'imp-a' },
+      source: { kind: 'imp-disk', impId: 'imp-a' },
+      holder: 'imp:imp-a',
+    });
+
+    const parent = ctx.requireCreated(parentResult);
+
+    const path = await ctx.seed.tarArchive('root.tar', { hello: 'hi' });
+
+    const failing = ctx.createStack({
+      writeTree: () => {
+        ctx.blockRemoval();
+
+        return Promise.reject(new Error('disk full'));
+      },
+    });
+
+    await failing.artifacts
+      .createArtifact({
+        kind: 'template',
+        origin: null,
+        parentId: parent.id,
+        source: { kind: 'tar', path },
+      })
+      .catch(() => null);
+
+    chmodSync(buildArtifactsDir(ctx.dataDir), 0o700);
+
+    await ctx.createStack().runner.recover();
+
+    expect({
+      parentHolders: await readArtifactHolders(ctx.db, parent.id),
+      keys: ctx.readStoredKeys(),
+    }).toStrictEqual({ parentHolders: ['imp:imp-a'], keys: [parent.id] });
+  },
+);
+
+test('#holdArtifact holds an artifact for a holder', async () => {
+  const ctx = await setupTest();
+
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const createdResult = await ctx.artifacts.createArtifact({
     kind: 'template',
     origin: null,
     source: { kind: 'imp-disk', impId: 'imp-a' },
     holder: 'pin:owner',
   });
 
-  await ctx.artifacts.releaseArtifact(created.id, { holder: 'pin:owner' });
-  await ctx.artifacts.releaseArtifact(created.id, { holder: 'pin:owner' });
+  const created = ctx.requireCreated(createdResult);
 
-  expect([
-    await readArtifactHolders(ctx.db, created.id),
-    ctx.readStoredNames(created.id),
-  ]).toStrictEqual([[], ['disk.ext4']]);
+  const held = await ctx.artifacts.holdArtifact(created.id, { holder: 'imp:imp-a' });
+
+  expect(held).toStrictEqual({ kind: 'held' });
+
+  const holders = await readArtifactHolders(ctx.db, created.id);
+
+  expect(holders).toStrictEqual(['imp:imp-a', 'pin:owner']);
 });
 
-test('#readTagged finds the artifact a tag names, and none for a tag that names nothing', async () => {
+test('#holdArtifact refuses an artifact that does not exist', async () => {
   const ctx = await setupTest();
+  const held = await ctx.artifacts.holdArtifact('img-none', { holder: 'imp:imp-a' });
+
+  expect(held).toStrictEqual({
+    kind: 'refused',
+    refusal: { code: 'ARTIFACT_MISSING', artifactId: 'img-none' },
+  });
+});
+
+test.skipIf(IS_ROOT)('#holdArtifact refuses an artifact that is being removed', async () => {
+  const ctx = await setupTest();
+
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const createdResult = await ctx.artifacts.createArtifact({
+    kind: 'template',
+    origin: null,
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+  });
+
+  const created = ctx.requireCreated(createdResult);
+
+  ctx.blockRemoval();
+
+  await ctx.retention.reconcile(ctx.reconcilerContext).catch(() => null);
+
+  const held = await ctx.artifacts.holdArtifact(created.id, { holder: 'imp:imp-a' });
+
+  expect(held).toStrictEqual({
+    kind: 'refused',
+    refusal: { code: 'ARTIFACT_REMOVING', artifactId: created.id },
+  });
+});
+
+test('#holdArtifact refuses a checkpoint that takes the sleep tag, and the tag stays', async () => {
+  const ctx = await setupTest();
+
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const tag = { scope: { imp: 'imp-a' }, name: 'sleep' };
+
+  const sleepResult = await ctx.artifacts.createArtifact({
+    kind: 'sleep',
+    origin: { impId: 'imp-a' },
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+    tag,
+  });
+
+  const sleep = ctx.requireCreated(sleepResult);
+
+  const checkpointResult = await ctx.artifacts.createArtifact({
+    kind: 'checkpoint',
+    origin: { impId: 'imp-a' },
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+    holder: 'imp:imp-a',
+  });
+
+  const checkpoint = ctx.requireCreated(checkpointResult);
+
+  const held = await ctx.artifacts.holdArtifact(checkpoint.id, { tag });
+
+  expect(held).toStrictEqual({
+    kind: 'refused',
+    refusal: { code: 'ARTIFACT_TAG_RESERVED', tag: { scope: 'imp:imp-a', name: 'sleep' } },
+  });
+
+  const tagged = await ctx.artifacts.readTagged(tag);
+
+  expect(tagged).toStrictEqual(sleep);
+});
+
+test('#releaseArtifact drops a hold and keeps the files', async () => {
+  const ctx = await setupTest();
+
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const createdResult = await ctx.artifacts.createArtifact({
+    kind: 'template',
+    origin: null,
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+    holder: 'pin:owner',
+  });
+
+  const created = ctx.requireCreated(createdResult);
+
+  await ctx.artifacts.releaseArtifact(created.id, { holder: 'pin:owner' });
+
+  expect({
+    holders: await readArtifactHolders(ctx.db, created.id),
+    names: ctx.readStoredNames(created.id),
+  }).toStrictEqual({ holders: [], names: ['disk.ext4'] });
+});
+
+test('#releaseArtifact drops a hold that is already gone with no effect', async () => {
+  const ctx = await setupTest();
+
+  await ctx.seed.impDisk('imp-a', 'disk of a');
+
+  const createdResult = await ctx.artifacts.createArtifact({
+    kind: 'template',
+    origin: null,
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+    holder: 'pin:owner',
+  });
+
+  const created = ctx.requireCreated(createdResult);
+
+  await ctx.artifacts.releaseArtifact(created.id, { holder: 'pin:owner' });
+
+  const release = ctx.artifacts.releaseArtifact(created.id, { holder: 'pin:owner' });
+
+  await expect(release).resolves.toBeUndefined();
+});
+
+test('#readTagged finds the artifact a tag names', async () => {
+  const ctx = await setupTest();
+
+  await ctx.seed.impDisk('imp-a', 'disk of a');
 
   const tag = { scope: 'boot' as const, name: 'default' };
 
-  const created = await ctx.artifacts.createArtifact({
+  const createdResult = await ctx.artifacts.createArtifact({
     kind: 'boot-template',
     origin: null,
     source: { kind: 'imp-disk', impId: 'imp-a' },
     tag,
   });
 
-  const named = await ctx.artifacts.readTagged(tag);
-  const other = await ctx.artifacts.readTagged({ scope: 'boot', name: 'other' });
+  const created = ctx.requireCreated(createdResult);
 
-  expect([named?.id, other]).toStrictEqual([created.id, undefined]);
+  const tagged = await ctx.artifacts.readTagged(tag);
+
+  expect(tagged).toStrictEqual(created);
+});
+
+test('#readTagged finds nothing for a tag that names nothing', async () => {
+  const ctx = await setupTest();
+  const tagged = await ctx.artifacts.readTagged({ scope: 'boot', name: 'other' });
+
+  expect(tagged).toBeUndefined();
 });

@@ -1,7 +1,7 @@
-import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { buildArtifactsDir } from '../build-imp-paths';
 import { countTreeBytes } from '../count-tree-bytes';
+import { requireStorageKey } from '../require-storage-key';
 import type { StorageBackend } from '../storage-backend';
 import type { ZfsCommands, ZfsEntry } from './zfs-commands';
 
@@ -17,10 +17,7 @@ interface ZfsArtifactContext {
   readonly setupMount: (name: string, directory: string) => Promise<void>;
   readonly removeMount: (directory: string) => Promise<void>;
   readonly removeMountDir: (directory: string) => void;
-  readonly removeDataset: (name: string) => Promise<void>;
-  readonly startReclaim: () => void;
   readonly buildDiskName: (impId: string) => string;
-  readonly rootfsFile: string;
 }
 
 type ZfsArtifacts = Pick<
@@ -28,13 +25,15 @@ type ZfsArtifacts = Pick<
   'writeArtifactTree' | 'captureArtifactDisk' | 'renameArtifact' | 'removeArtifact'
 >;
 
-// An artifact is one dataset under the parent, mounted where its files are read, so a rename is a
-// dataset rename and a removal retires the dataset for the reclaim to destroy.
+// A removal destroys the dataset outright and fails while the destroy fails, so the files that
+// remain are never reported gone.
 export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
-  const buildName = (key: string): string => `${ctx.parent}/${key}`;
-  const buildDir = (key: string): string => join(buildArtifactsDir(ctx.dataDir), key);
+  const buildName = (key: string): string => `${ctx.parent}/${requireStorageKey(key)}`;
 
-  const removeStaged = async (key: string): Promise<void> => {
+  const buildDir = (key: string): string =>
+    join(buildArtifactsDir(ctx.dataDir), requireStorageKey(key));
+
+  const removeDataset = async (key: string): Promise<void> => {
     const entries = await ctx.listAll();
 
     if (!entries.some((entry) => entry.name === buildName(key))) {
@@ -45,13 +44,13 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
 
     ctx.removeMountDir(buildDir(key));
 
-    await ctx.removeDataset(buildName(key));
+    await ctx.zfs.destroy(buildName(key));
   };
 
   return {
     writeArtifactTree: async (key, write) => {
       await ctx.runSerial(async () => {
-        await removeStaged(key);
+        await removeDataset(key);
 
         await ctx.zfs.create(buildName(key));
         await ctx.setupMount(buildName(key), buildDir(key));
@@ -62,24 +61,26 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
       return countTreeBytes(buildDir(key));
     },
 
+    // The caller holds the guest's freeze, so the capture takes the snapshot lane only and never
+    // waits on a restore or a removal.
     captureArtifactDisk: async (key, impId) => {
+      const name = buildName(key);
       const snapshot = `${ctx.buildDiskName(impId)}@fork-${Bun.randomUUIDv7()}`;
 
       await ctx.runSnapshot(async () => {
-        await ctx.runSerial(() => removeStaged(key));
         await ctx.zfs.snapshot(snapshot);
 
         try {
-          await ctx.zfs.clone(snapshot, buildName(key));
+          await ctx.zfs.clone(snapshot, name);
         } finally {
           // ZFS keeps a snapshot marked for deferred destroy while its clone needs it.
           await ctx.zfs.destroyDeferred(snapshot);
         }
 
-        await ctx.setupMount(buildName(key), buildDir(key));
+        await ctx.setupMount(name, buildDir(key));
       });
 
-      return statSync(join(buildDir(key), ctx.rootfsFile)).blocks * 512;
+      return countTreeBytes(buildDir(key));
     },
 
     renameArtifact: (from, to) =>
@@ -104,10 +105,6 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
         await ctx.setupMount(buildName(to), buildDir(to));
       }),
 
-    removeArtifact: async (key) => {
-      await ctx.runSerial(() => removeStaged(key));
-
-      ctx.startReclaim();
-    },
+    removeArtifact: (key) => ctx.runSerial(() => removeDataset(key)),
   };
 }

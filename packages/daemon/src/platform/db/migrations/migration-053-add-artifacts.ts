@@ -3,13 +3,12 @@ import type { Kysely } from 'kysely';
 import type { Migration } from 'kysely/migration';
 import type { NoTables } from './no-tables';
 
-// `origin_imp_id` has no foreign key: an artifact outlives the imp it came from. A row that a tag
-// or a holder names cannot be deleted. The image and checkpoint tables stay as they are.
+// `origin_imp_id` has no foreign key: an artifact outlives the imp it came from.
 export const MIGRATION_053_ADD_ARTIFACTS: Migration = {
   async up(db: Kysely<NoTables>) {
     await db.schema
       .createTable('artifacts')
-      .addColumn('id', 'text', (column) => column.primaryKey())
+      .addColumn('id', 'text', (column) => column.primaryKey().notNull())
       .addColumn('kind', 'text', (column) =>
         column
           .notNull()
@@ -24,8 +23,10 @@ export const MIGRATION_053_ADD_ARTIFACTS: Migration = {
       .addColumn('state', 'text', (column) =>
         column.notNull().check(sql`state IN ('ready', 'removing')`),
       )
-      .addColumn('parts', 'text', (column) => column.notNull())
-      .addColumn('meta', 'text')
+      .addColumn('parts', 'text', (column) =>
+        column.notNull().check(sql`json_valid(parts) AND json_type(parts) = 'array'`),
+      )
+      .addColumn('meta', 'text', (column) => column.check(sql`meta IS NULL OR json_valid(meta)`))
       .addColumn('size_bytes', 'integer', (column) => column.notNull())
       .addColumn('created_at', 'integer', (column) => column.notNull())
       .addColumn('last_used_at', 'integer', (column) => column.notNull())
@@ -45,7 +46,9 @@ export const MIGRATION_053_ADD_ARTIFACTS: Migration = {
 
     await db.schema
       .createTable('artifact_tags')
-      .addColumn('scope', 'text', (column) => column.notNull())
+      .addColumn('scope', 'text', (column) =>
+        column.notNull().check(sql`scope IN ('images', 'boot') OR scope GLOB 'imp:?*'`),
+      )
       .addColumn('name', 'text', (column) => column.notNull())
       .addColumn('artifact_id', 'text', (column) => column.notNull().references('artifacts.id'))
       .addPrimaryKeyConstraint('artifact_tags_pk', ['scope', 'name'])
@@ -60,7 +63,13 @@ export const MIGRATION_053_ADD_ARTIFACTS: Migration = {
     await db.schema
       .createTable('artifact_holders')
       .addColumn('artifact_id', 'text', (column) => column.notNull().references('artifacts.id'))
-      .addColumn('holder', 'text', (column) => column.notNull())
+      .addColumn('holder', 'text', (column) =>
+        column
+          .notNull()
+          .check(
+            sql`holder GLOB 'imp:?*' OR holder GLOB 'artifact:?*' OR holder GLOB 'pin:?*' OR holder GLOB 'operation:?*'`,
+          ),
+      )
       .addPrimaryKeyConstraint('artifact_holders_pk', ['artifact_id', 'holder'])
       .execute();
 

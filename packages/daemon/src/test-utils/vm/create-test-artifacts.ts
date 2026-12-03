@@ -1,114 +1,192 @@
 import { Database } from 'bun:sqlite';
 import { onTestFinished } from 'bun:test';
-import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  writeFileSync,
+} from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { createOperationRunner } from '@impz/durable';
+import type { OperationRunner } from '@impz/durable';
+import { createFakeClock } from '@zgeoff/testing/clock';
+import invariant from 'tiny-invariant';
+import { writeTarRootfs } from '../../imps/images/rootfs/write-tar-rootfs';
 import { openDatabase } from '../../platform/db/open-database';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import { runChecked } from '../../platform/process/run-command';
 import { createArtifactOperation } from '../../vm/storage/artifacts/create-artifact-operation';
 import { createArtifactRetention } from '../../vm/storage/artifacts/create-artifact-retention';
 import { createArtifactService } from '../../vm/storage/artifacts/create-artifact-service';
+import type { Artifact, CreateArtifactResult } from '../../vm/storage/artifacts/types';
+import { buildArtifactsDir } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 
-// The artifact tables, the create operation and its service on a database and an XFS data dir of
-// their own, both removed when the test ends. `createStack` makes another process over the same
-// database and files, which a test uses to stand in for a restart.
-export async function createTestArtifacts() {
+type ArtifactStorage = Pick<
+  StorageBackend,
+  'writeArtifactTree' | 'captureArtifactDisk' | 'renameArtifact' | 'removeArtifact'
+>;
+
+interface StackOptions {
+  readonly storage?: ArtifactStorage;
+  readonly writeTree?: (path: string, directory: string) => Promise<void>;
+
+  readonly withTransaction?: <T>(run: (trx: ImpTransaction) => Promise<T>) => Promise<T>;
+
+  readonly afterRun?: () => Promise<void>;
+}
+
+export async function createTestArtifacts(
+  options: Readonly<{ buildStorage?: (dataDir: string) => StorageBackend }> = {},
+) {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
   const dataDir = await mkdtemp(join(tmpdir(), 'impd-artifacts-test-'));
-  const db = await openDatabase(new Database(':memory:'));
 
-  onTestFinished(async () => {
-    await db.destroy();
+  stack.defer(() => rm(dataDir, { recursive: true, force: true }));
 
-    await rm(dataDir, { recursive: true, force: true });
-  });
+  const clock = createFakeClock({ startMs: Date.UTC(2026, 0, 1) });
 
-  const storage = createXfsBackend({
-    dataDir,
-    cloneFile: (source, target) => {
-      writeFileSync(target, readFileSync(source));
+  const db = await openDatabase(new Database(':memory:'), clock.now);
 
-      return Promise.resolve();
-    },
-  });
+  stack.defer(() => db.destroy());
 
-  const createStack = (
-    stackStorage: Pick<
-      StorageBackend,
-      'writeArtifactTree' | 'captureArtifactDisk' | 'renameArtifact' | 'removeArtifact'
-    > = storage,
-  ) => {
-    const operation = createArtifactOperation({
-      db,
-      storage: stackStorage,
-      writeTree: (path, directory) => {
-        writeFileSync(join(directory, 'rootfs.ext4'), readFileSync(path));
+  const storage =
+    options.buildStorage?.(dataDir) ??
+    createXfsBackend({
+      dataDir,
+      cloneFile: (source, target) => {
+        writeFileSync(target, readFileSync(source));
 
         return Promise.resolve();
       },
-      now: Date.now,
+    });
+
+  const artifactsDir = buildArtifactsDir(dataDir);
+
+  const createStack = (stackOptions: StackOptions = {}) => {
+    const stackStorage = stackOptions.storage ?? storage;
+
+    const operation = createArtifactOperation({
+      db,
+      storage: stackStorage,
+      writeTree: stackOptions.writeTree ?? writeTarRootfs,
+      now: clock.now,
     });
 
     const runner = createOperationRunner({
-      withTransaction: (run) => db.transaction().execute(run),
+      withTransaction: stackOptions.withTransaction ?? ((run) => db.transaction().execute(run)),
       definitions: [operation.definition],
       changes: db.log.changes,
-      now: Date.now,
+      now: clock.now,
       log: { warning: () => {} },
     });
 
+    const retention = createArtifactRetention({ db, storage: stackStorage });
+
+    const serviceRunner: OperationRunner<ImpTransaction> = {
+      ...runner,
+      run: async (id) => {
+        await runner.run(id);
+        await stackOptions.afterRun?.();
+      },
+    };
+
     const artifacts = createArtifactService({
       db,
-      now: Date.now,
-      findRunner: () => runner,
+      now: clock.now,
+      findRunner: () => serviceRunner,
       createOperation: operation.definition,
+      markLive: operation.markLive,
+      forgetLive: operation.forgetLive,
     });
 
     return {
       operation,
       runner,
       artifacts,
-      retention: createArtifactRetention({ db, storage: stackStorage }),
+      retention,
+      reconcilerContext: {
+        signal: new AbortController().signal,
+        log: { warning: () => {} },
+        startOperation: () => Promise.reject(new Error('the retention starts no operation')),
+      },
     };
   };
 
   return {
     db,
     dataDir,
+    clock,
     storage,
     ...createStack(),
     createStack,
-    reconcilerContext: {
-      signal: new AbortController().signal,
-      log: { warning: () => {} },
-      startOperation: () => Promise.reject(new Error('the retention starts no operation')),
-    },
-    seedImpDisk: (impId: string, content: string) => {
-      const disk = storage.resolveImpPaths(impId).disk;
+    seed: {
+      impDisk: async (impId: string, content: string) => {
+        await storage.createImpDisk(impId, { kind: 'empty' });
 
-      mkdirSync(join(disk, '..'), { recursive: true });
-      writeFileSync(disk, content);
-    },
-    seedTarFile: (name: string, content: string) => {
-      const path = join(dataDir, name);
+        writeFileSync(storage.resolveImpPaths(impId).disk, content);
+      },
 
-      writeFileSync(path, content);
+      tarArchive: async (name: string, files: Readonly<Record<string, string>>) => {
+        const tree = join(dataDir, `${name}-tree`);
 
-      return path;
-    },
-    readStoredKeys: (): string[] => {
-      const directory = join(dataDir, 'artifacts');
+        for (const [file, content] of Object.entries(files)) {
+          mkdirSync(dirname(join(tree, file)), { recursive: true });
+          writeFileSync(join(tree, file), content);
+        }
 
-      return existsSync(directory) ? readdirSync(directory).toSorted() : [];
+        const path = join(dataDir, name);
+
+        await runChecked(['tar', '-cf', path, '-C', tree, '.']);
+
+        return path;
+      },
     },
+
+    stop: () => new Promise<never>(() => {}),
+
+    requireCreated: (result: CreateArtifactResult): Artifact => {
+      invariant(result.kind === 'created', 'the create was refused');
+
+      return result.artifact;
+    },
+
+    // Makes the artifacts folder refuse a removal, as a disk that goes read-only would. A removal
+    // as root still works, so a test that needs the refusal skips as root.
+    blockRemoval: () => {
+      mkdirSync(artifactsDir, { recursive: true });
+      chmodSync(artifactsDir, 0o500);
+
+      stack.defer(() => {
+        chmodSync(artifactsDir, 0o700);
+      });
+    },
+
+    allowRemoval: () => {
+      chmodSync(artifactsDir, 0o700);
+    },
+
+    readStoredKeys: (): string[] =>
+      existsSync(artifactsDir) ? readdirSync(artifactsDir).toSorted() : [],
+
     readStoredNames: (key: string): string[] | null => {
-      const directory = join(dataDir, 'artifacts', key);
+      const directory = join(artifactsDir, key);
 
       return existsSync(directory) ? readdirSync(directory).toSorted() : null;
     },
+
     readStoredFile: (key: string, name: string): string =>
-      readFileSync(join(dataDir, 'artifacts', key, name), 'utf8'),
+      readFileSync(join(artifactsDir, key, name), 'utf8'),
+
+    readExt4File: (image: string, path: string): Promise<string> =>
+      runChecked(['debugfs', '-R', `cat ${path}`, image]),
   };
 }

@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildStubFiemap } from '../../test-utils/vm/build-stub-fiemap';
+import { buildArtifactsDir } from './build-imp-paths';
 import { createXfsBackend } from './create-xfs-backend';
 import { readExtents } from './read-extents';
 import { buildVmPaths } from './vm-paths';
@@ -1043,28 +1044,39 @@ test('#readUsage reports the used and available bytes of the data dir', async ()
   );
 });
 
-test('#writeArtifactTree stores the files in the artifact directory and returns their bytes', async () => {
+test('#writeArtifactTree stores the files in the artifact directory', async () => {
   const ctx = await setupTest();
 
-  const bytes = await ctx.backend.writeArtifactTree('new-op1', async (directory) => {
+  await ctx.backend.writeArtifactTree('new-op1', async (directory) => {
     await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
   });
 
-  expect([
-    bytes > 0,
-    readFileSync(join(ctx.dataDir, 'artifacts', 'new-op1', 'rootfs.ext4'), 'utf8'),
-  ]).toStrictEqual([true, 'rootfs']);
+  const stored = join(buildArtifactsDir(ctx.dataDir), 'new-op1', 'rootfs.ext4');
+
+  expect(readFileSync(stored, 'utf8')).toBe('rootfs');
+});
+
+test('#writeArtifactTree returns the bytes it stored', async () => {
+  const ctx = await setupTest();
+
+  const bytes = await ctx.backend.writeArtifactTree('new-op1', async (directory) => {
+    await Bun.write(join(directory, 'rootfs.ext4'), 'x'.repeat(5000));
+  });
+
+  expect(bytes).toBeGreaterThanOrEqual(5000);
 });
 
 test('#writeArtifactTree starts from an empty directory when a crash left files under the key', async () => {
   const ctx = await setupTest();
 
-  mkdirSync(join(ctx.dataDir, 'artifacts', 'new-op1'), { recursive: true });
-  writeFileSync(join(ctx.dataDir, 'artifacts', 'new-op1', 'stale'), 'stale');
+  mkdirSync(join(buildArtifactsDir(ctx.dataDir), 'new-op1'), { recursive: true });
+  writeFileSync(join(buildArtifactsDir(ctx.dataDir), 'new-op1', 'stale'), 'stale');
 
   await ctx.backend.writeArtifactTree('new-op1', () => Promise.resolve());
 
-  expect(readdirSync(join(ctx.dataDir, 'artifacts', 'new-op1'))).toStrictEqual([]);
+  const staged = join(buildArtifactsDir(ctx.dataDir), 'new-op1');
+
+  expect(readdirSync(staged)).toStrictEqual([]);
 });
 
 test('#captureArtifactDisk copies the imp disk into the artifact directory', async () => {
@@ -1079,12 +1091,12 @@ test('#captureArtifactDisk copies the imp disk into the artifact directory', asy
 
   writeFileSync(disk, 'disk after');
 
-  expect(readFileSync(join(ctx.dataDir, 'artifacts', 'new-op1', 'disk.ext4'), 'utf8')).toBe(
-    'disk of a',
-  );
+  const stored = join(buildArtifactsDir(ctx.dataDir), 'new-op1', 'disk.ext4');
+
+  expect(readFileSync(stored, 'utf8')).toBe('disk of a');
 });
 
-test('#renameArtifact moves the files to the key, and a repeat finds them moved', async () => {
+test('#renameArtifact moves the files to the key', async () => {
   const ctx = await setupTest();
 
   await ctx.backend.writeArtifactTree('new-op1', async (directory) => {
@@ -1092,28 +1104,78 @@ test('#renameArtifact moves the files to the key, and a repeat finds them moved'
   });
 
   await ctx.backend.renameArtifact('new-op1', 'img-one');
+
+  expect(readdirSync(buildArtifactsDir(ctx.dataDir))).toStrictEqual(['img-one']);
+});
+
+test('#renameArtifact finds the files moved when it runs again', async () => {
+  const ctx = await setupTest();
+
+  await ctx.backend.writeArtifactTree('new-op1', () => Promise.resolve());
   await ctx.backend.renameArtifact('new-op1', 'img-one');
 
-  expect(readdirSync(join(ctx.dataDir, 'artifacts'))).toStrictEqual(['img-one']);
+  const repeated = ctx.backend.renameArtifact('new-op1', 'img-one');
+
+  await expect(repeated).resolves.toBeUndefined();
 });
 
 test('#renameArtifact refuses files that exist under neither name', async () => {
   const ctx = await setupTest();
 
-  mkdirSync(join(ctx.dataDir, 'artifacts'), { recursive: true });
+  mkdirSync(buildArtifactsDir(ctx.dataDir), { recursive: true });
 
-  expect(ctx.backend.renameArtifact('new-none', 'img-one')).rejects.toThrow();
+  await expect(ctx.backend.renameArtifact('new-none', 'img-one')).rejects.toThrow();
 });
 
-test('#removeArtifact removes the files of one artifact, and a repeat does nothing', async () => {
+test('#removeArtifact removes the files of one artifact and leaves the others', async () => {
   const ctx = await setupTest();
 
   await ctx.backend.writeArtifactTree('img-one', () => Promise.resolve());
   await ctx.backend.writeArtifactTree('img-two', () => Promise.resolve());
   await ctx.backend.removeArtifact('img-one');
-  await ctx.backend.removeArtifact('img-one');
 
-  expect(readdirSync(join(ctx.dataDir, 'artifacts'))).toStrictEqual(['img-two']);
+  expect(readdirSync(buildArtifactsDir(ctx.dataDir))).toStrictEqual(['img-two']);
+});
+
+test('#removeArtifact does nothing for files that are already gone', async () => {
+  const ctx = await setupTest();
+
+  await expect(ctx.backend.removeArtifact('img-one')).resolves.toBeUndefined();
+});
+
+test.each([{ key: '../victim' }, { key: '..' }, { key: 'a/b' }, { key: '/etc' }, { key: '' }])(
+  '#removeArtifact refuses the key $key and removes nothing outside the folder',
+  async (row) => {
+    const ctx = await setupTest();
+
+    mkdirSync(join(ctx.dataDir, 'victim'), { recursive: true });
+    writeFileSync(join(ctx.dataDir, 'victim', 'keep'), 'keep');
+
+    await expect(ctx.backend.removeArtifact(row.key)).rejects.toThrow(/is not a storage key/u);
+
+    expect(readFileSync(join(ctx.dataDir, 'victim', 'keep'), 'utf8')).toBe('keep');
+  },
+);
+
+test.each([
+  {
+    call: 'writeArtifactTree',
+    run: (backend: ReturnType<typeof createXfsBackend>) =>
+      backend.writeArtifactTree('../x', () => Promise.resolve()),
+  },
+  {
+    call: 'captureArtifactDisk',
+    run: (backend: ReturnType<typeof createXfsBackend>) => backend.captureArtifactDisk('../x', 'a'),
+  },
+  {
+    call: 'renameArtifact',
+    run: (backend: ReturnType<typeof createXfsBackend>) =>
+      backend.renameArtifact('new-op1', '../x'),
+  },
+])('it refuses a key outside the artifacts folder for $call', async (row) => {
+  const ctx = await setupTest();
+
+  await expect(row.run(ctx.backend)).rejects.toThrow(/is not a storage key/u);
 });
 
 test('#start keeps the artifact files that no image row names', async () => {
@@ -1122,5 +1184,5 @@ test('#start keeps the artifact files that no image row names', async () => {
   await ctx.backend.writeArtifactTree('img-one', () => Promise.resolve());
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
 
-  expect(readdirSync(join(ctx.dataDir, 'artifacts'))).toStrictEqual(['img-one']);
+  expect(readdirSync(buildArtifactsDir(ctx.dataDir))).toStrictEqual(['img-one']);
 });

@@ -3,6 +3,7 @@ import type { ReconcilerDefinition } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { StorageBackend } from '../storage-backend';
 
 const RETENTION_INTERVAL_MS = 30_000;
@@ -12,11 +13,11 @@ export interface ArtifactRetentionDeps {
   readonly storage: Pick<StorageBackend, 'removeArtifact'>;
 }
 
-// Removes an artifact only when no tag and no holder names it. A failed removal leaves the row
-// `removing`, and the next pass retries it. A child's hold on its parent drops with the child's row.
 export function createArtifactRetention(
   deps: Readonly<ArtifactRetentionDeps>,
 ): ReconcilerDefinition<ImpTransaction> {
+  const logger = getImpdLogger('artifact');
+
   const markOrphans = (): Promise<number> =>
     deps.db.transaction().execute(async (trx) => {
       const marked = await trx
@@ -48,6 +49,12 @@ export function createArtifactRetention(
       return Number(marked.numUpdatedRows);
     });
 
+  const logMarked = (marked: number): void => {
+    if (marked > 0) {
+      logger.info('marked {count} artifact(s) for removal', { count: marked });
+    }
+  };
+
   const removeRow = (row: Readonly<{ id: string; parent_id: string | null }>): Promise<void> =>
     deps.db.transaction().execute(async (trx) => {
       await trx.deleteFrom('artifacts').where('id', '=', row.id).execute();
@@ -67,6 +74,8 @@ export function createArtifactRetention(
     reconcile: async () => {
       const marked = await markOrphans();
 
+      logMarked(marked);
+
       const removing = await deps.db
         .selectFrom('artifacts')
         .select(['id', 'storage_key', 'parent_id'])
@@ -85,7 +94,14 @@ export function createArtifactRetention(
           await removeRow(row);
 
           removed += 1;
+
+          logger.info('removed artifact {artifactId}', { artifactId: row.id });
         } catch (error) {
+          logger.warning('could not remove the files of artifact {artifactId}: {error}', {
+            artifactId: row.id,
+            error: getErrorMessage(error),
+          });
+
           failures.push(`${row.id}: ${getErrorMessage(error)}`);
         }
       }
