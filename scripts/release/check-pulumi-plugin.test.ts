@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { $ } from 'bun';
@@ -73,4 +73,59 @@ test('it fails when a tarball holds anything beside the executable', async () =>
 
   expect(result.exitCode).toBe(1);
   expect(result.stderr.toString()).toContain('darwin-arm64.tar.gz holds more or less');
+});
+
+test('it fails when a foreign tarball holds a dangling symlink in place of the executable', async () => {
+  const ctx = setupTest();
+  const foreign = join(ctx.source, '..', 'foreign');
+
+  mkdirSync(foreign);
+  symlinkSync('/nonexistent/plugin', join(foreign, 'pulumi-resource-impz'));
+
+  await ctx.packTargets(ctx.targets);
+
+  await $`tar -czf ${join(ctx.dist, 'pulumi-resource-impz-v1.2.3-darwin-arm64.tar.gz')} -C ${foreign} pulumi-resource-impz`;
+
+  const result = await ctx.runScript();
+
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toContain('darwin-arm64.tar.gz holds more or less');
+});
+
+test('it fails when a foreign tarball holds an executable with no content', async () => {
+  const ctx = setupTest();
+  const foreign = join(ctx.source, '..', 'foreign');
+  const empty = join(foreign, 'pulumi-resource-impz');
+
+  mkdirSync(foreign);
+  writeFileSync(empty, '');
+  chmodSync(empty, 0o755);
+
+  await ctx.packTargets(ctx.targets);
+
+  await $`tar -czf ${join(ctx.dist, 'pulumi-resource-impz-v1.2.3-darwin-amd64.tar.gz')} -C ${foreign} pulumi-resource-impz`;
+
+  const result = await ctx.runScript();
+
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toContain('darwin-amd64.tar.gz holds more or less');
+});
+
+test('it fails when the executable lacks its execute bit', async () => {
+  const ctx = setupTest();
+  const foreign = join(ctx.source, '..', 'foreign');
+  const plain = join(foreign, 'pulumi-resource-impz');
+
+  mkdirSync(foreign);
+  writeFileSync(plain, 'x');
+  chmodSync(plain, 0o644);
+
+  await ctx.packTargets(ctx.targets);
+
+  await $`tar -czf ${join(ctx.dist, 'pulumi-resource-impz-v1.2.3-linux-arm64.tar.gz')} -C ${foreign} pulumi-resource-impz`;
+
+  const result = await ctx.runScript();
+
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr.toString()).toContain('linux-arm64.tar.gz holds more or less');
 });

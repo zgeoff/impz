@@ -1,7 +1,8 @@
 #!/bin/bash
 # Check the Pulumi plugin tarballs of a release, in dist/: one per os and arch, each named for the
-# version, each holding the executable pulumi-resource-impz alone at its root. The tarball for this
-# machine's own os and arch is unpacked and started, and must print the port of its gRPC server.
+# version, each holding the executable pulumi-resource-impz alone at its root, as a regular file with
+# its execute bit and some content. The tarball for this machine's own os and arch is unpacked and
+# started, and must print the port of its gRPC server.
 #
 #   scripts/release/check-pulumi-plugin.sh [version [dist]]
 #
@@ -23,10 +24,12 @@ for target in linux-amd64 linux-arm64 darwin-amd64 darwin-arm64; do
     exit 1
   fi
 
-  listing=$(tar -tzf "$tarball" | sed 's#^\./##')
+  listing=$(tar -tvzf "$tarball")
 
-  if [ "$listing" != "pulumi-resource-impz" ]; then
-    echo "check-pulumi-plugin: ${tarball##*/} holds more or less than pulumi-resource-impz at its root" >&2
+  # a verbose listing reads: mode owner size date time name. The mode starts with - for a regular
+  # file, and a foreign archive cannot be run here, so its member must not be a link or empty.
+  if [ "$(echo "$listing" | wc -l)" != 1 ] || ! echo "$listing" | awk '{ n = $NF; sub(/^\.\//, "", n) } $1 ~ /^-..x/ && $3 > 0 && n == "pulumi-resource-impz" { found = 1 } END { exit !found }'; then
+    echo "check-pulumi-plugin: ${tarball##*/} holds more or less than the executable pulumi-resource-impz at its root" >&2
     exit 1
   fi
 done

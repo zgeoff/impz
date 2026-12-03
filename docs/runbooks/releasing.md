@@ -164,8 +164,11 @@ These steps are done for `zgeoff/impz`. They are here for a new repository, or t
    Then add its trusted publisher on npmjs.com (workflow `release.yml`), and set the Actions
    variable `NPM_TESTING_PUBLISH_ENABLED` to `true`.
 
-   `@impz/pulumi` takes the same steps, with its own variable. Its check installs the tarball into
-   an empty Bun project and imports the SDK, and needs no client tarball:
+   `@impz/pulumi` takes the same steps, with three differences. Its check installs the tarball into
+   an empty Bun project and imports the SDK, and needs no client tarball. Publish a placeholder
+   version by hand, never one that a release will ship: the release skips a version that npm has
+   already, so a hand-published release version would stay without provenance. In a throwaway
+   worktree, set `version` in `packages/pulumi/package.json` to `0.0.1`, then run:
 
    ```sh
    tarball=$(scripts/release/pack-pulumi.sh)
@@ -173,9 +176,13 @@ These steps are done for `zgeoff/impz`. They are here for a new repository, or t
    npm publish "$tarball" --access public
    ```
 
-   Then add its trusted publisher on npmjs.com (workflow `release.yml`), and set the Actions
-   variable `NPM_PULUMI_PUBLISH_ENABLED` to `true`. Each of the two variables works only while
-   `NPM_PUBLISH_ENABLED` is `true`, because one job packs all three packages.
+   Then add its trusted publisher on npmjs.com (workflow `release.yml`) with permission to publish
+   directly: a trusted publisher made without `--allow-publish` allows only `npm stage publish`, and
+   the release's `npm publish` fails with `ENEEDAUTH`. An unused trusted publisher expires after 2
+   days, so add it only when the first release that publishes the package is less than 2 days away.
+   Set the Actions variable `NPM_PULUMI_PUBLISH_ENABLED` to `true` at the same time. Each of the two
+   variables works only while `NPM_PUBLISH_ENABLED` is `true`, because one job packs all three
+   packages. After that release publishes, check the provenance badge on the package's npm page.
 
 ## Dry run
 

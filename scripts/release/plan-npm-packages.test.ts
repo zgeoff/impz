@@ -185,6 +185,9 @@ test('it plans the pulumi package when it is enabled and not on npm yet', async 
 
   mkdirSync(join(ctx.tree, 'packages', 'pulumi'), { recursive: true });
   writeFileSync(join(ctx.tree, 'packages', 'pulumi', 'package.json'), '{}\n');
+  mkdirSync(join(ctx.tree, 'scripts', 'release'), { recursive: true });
+  writeFileSync(join(ctx.tree, 'scripts', 'release', 'pack-pulumi.sh'), '');
+  writeFileSync(join(ctx.tree, 'scripts', 'release', 'check-pulumi-package.sh'), '');
 
   const result = await $`bun ${ctx.scriptPath}`
     .env({
@@ -232,5 +235,98 @@ test('it plans no pulumi package for a tag that has none', async () => {
 
   expect(readFileSync(ctx.outputs, 'utf8')).toBe(
     'client=true\ntesting=false\npulumi=false\ndist_tag=latest\npublish=true\n',
+  );
+});
+
+test('it plans no pulumi package while its publish variable is off', async () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'npm', { script: buildStubNpmView(['@impz/client@2.0.1']) });
+  mkdirSync(join(ctx.tree, 'packages', 'pulumi'), { recursive: true });
+  writeFileSync(join(ctx.tree, 'packages', 'pulumi', 'package.json'), '{}\n');
+  mkdirSync(join(ctx.tree, 'scripts', 'release'), { recursive: true });
+  writeFileSync(join(ctx.tree, 'scripts', 'release', 'pack-pulumi.sh'), '');
+  writeFileSync(join(ctx.tree, 'scripts', 'release', 'check-pulumi-package.sh'), '');
+
+  const result = await $`bun ${ctx.scriptPath}`
+    .env({
+      ...process.env,
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      VERSION: '2.0.1',
+      IS_NEWEST: 'true',
+      TESTING_ENABLED: 'false',
+      PULUMI_ENABLED: 'false',
+      GITHUB_WORKSPACE: ctx.tree,
+      GITHUB_OUTPUT: ctx.outputs,
+    })
+    .nothrow()
+    .quiet();
+
+  expect(result.exitCode).toBe(0);
+
+  expect(readFileSync(ctx.outputs, 'utf8')).toBe(
+    'client=false\ntesting=false\npulumi=false\npublish=false\n',
+  );
+});
+
+test('it plans no pulumi package whose version is on npm already', async () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'npm', {
+    script: buildStubNpmView(['@impz/client@2.0.1', '@impz/pulumi@2.0.1']),
+  });
+
+  mkdirSync(join(ctx.tree, 'packages', 'pulumi'), { recursive: true });
+  writeFileSync(join(ctx.tree, 'packages', 'pulumi', 'package.json'), '{}\n');
+  mkdirSync(join(ctx.tree, 'scripts', 'release'), { recursive: true });
+  writeFileSync(join(ctx.tree, 'scripts', 'release', 'pack-pulumi.sh'), '');
+  writeFileSync(join(ctx.tree, 'scripts', 'release', 'check-pulumi-package.sh'), '');
+
+  const result = await $`bun ${ctx.scriptPath}`
+    .env({
+      ...process.env,
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      VERSION: '2.0.1',
+      IS_NEWEST: 'true',
+      TESTING_ENABLED: 'false',
+      PULUMI_ENABLED: 'true',
+      GITHUB_WORKSPACE: ctx.tree,
+      GITHUB_OUTPUT: ctx.outputs,
+    })
+    .nothrow()
+    .quiet();
+
+  expect(result.exitCode).toBe(0);
+
+  expect(readFileSync(ctx.outputs, 'utf8')).toBe(
+    'client=false\ntesting=false\npulumi=false\npublish=false\n',
+  );
+});
+
+test('it plans no pulumi package for a tag that holds the package without its scripts', async () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'npm', { script: '#!/bin/bash\nexit 1' });
+  mkdirSync(join(ctx.tree, 'packages', 'pulumi'), { recursive: true });
+  writeFileSync(join(ctx.tree, 'packages', 'pulumi', 'package.json'), '{}\n');
+
+  const result = await $`bun ${ctx.scriptPath}`
+    .env({
+      ...process.env,
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      VERSION: '8.12.0',
+      IS_NEWEST: 'false',
+      TESTING_ENABLED: 'false',
+      PULUMI_ENABLED: 'true',
+      GITHUB_WORKSPACE: ctx.tree,
+      GITHUB_OUTPUT: ctx.outputs,
+    })
+    .nothrow()
+    .quiet();
+
+  expect(result.exitCode).toBe(0);
+
+  expect(readFileSync(ctx.outputs, 'utf8')).toBe(
+    'client=true\ntesting=false\npulumi=false\ndist_tag=previous\npublish=true\n',
   );
 });
