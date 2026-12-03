@@ -10,6 +10,7 @@ async function main(): Promise<void> {
   const version = getStepEnv(process.env, 'VERSION');
   const isNewest = getStepEnv(process.env, 'IS_NEWEST') === 'true';
   const isTestingEnabled = getStepEnv(process.env, 'TESTING_ENABLED') === 'true';
+  const isPulumiEnabled = getStepEnv(process.env, 'PULUMI_ENABLED') === 'true';
   const tree = getStepEnv(process.env, 'GITHUB_WORKSPACE');
   const outputs = getStepEnv(process.env, 'GITHUB_OUTPUT');
   const client = !(await probePublished('@impz/client', version));
@@ -20,9 +21,18 @@ async function main(): Promise<void> {
     existsSync(join(tree, 'packages', 'testing', 'package.json')) &&
     !(await probePublished('@impz/testing', version));
 
-  appendFileSync(outputs, formatStepValues({ client: String(client), testing: String(testing) }));
+  // an older tag has no packages/pulumi either
+  const pulumi =
+    isPulumiEnabled &&
+    existsSync(join(tree, 'packages', 'pulumi', 'package.json')) &&
+    !(await probePublished('@impz/pulumi', version));
 
-  if (!client && !testing) {
+  appendFileSync(
+    outputs,
+    formatStepValues({ client: String(client), testing: String(testing), pulumi: String(pulumi) }),
+  );
+
+  if (!client && !testing && !pulumi) {
     appendFileSync(outputs, formatStepValues({ publish: 'false' }));
 
     return;

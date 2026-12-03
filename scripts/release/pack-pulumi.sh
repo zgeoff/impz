@@ -1,0 +1,49 @@
+#!/bin/bash
+# Pack the tarball npm publishes for @impz/pulumi, in build/npm/. Prints the tarball's path.
+#
+#   scripts/release/pack-pulumi.sh
+#
+# The package is the generated SDK, shipped as TypeScript for a Bun program, which runs it as it
+# is. The plugin the SDK talks to is no part of it: Pulumi downloads that from the release, by the
+# pluginDownloadURL in the SDK, so the packed manifest carries no dependency of the plugin. The
+# SDK's own package.json stays in the tarball, because its utilities read the version from it, and
+# the `pulumi` section of that file tells Pulumi which plugin the package needs.
+#
+# Env: IMP_NPM_DIR (default build/npm in the repo) is the output directory.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+package=$root/packages/pulumi
+out=${IMP_NPM_DIR:-$root/build/npm}
+stage=$out/imp-pulumi
+
+rm -rf "$stage"
+mkdir -p "$stage"
+cp -R "$package/sdk" "$package/README.md" "$root/LICENSE" "$stage/"
+
+# the dependency is the catalog's exact version, so an install resolves what the workspace tested;
+# the manifest takes the pulumi section from the SDK's own package.json
+jq --slurpfile workspace "$root/package.json" --slurpfile sdk "$package/sdk/package.json" '
+  {
+    name,
+    version,
+    description,
+    license,
+    repository: { type: "git", url: "git+https://github.com/zgeoff/impz.git", directory: "packages/pulumi" },
+    type,
+    exports: { ".": "./sdk/index.ts" },
+    files: ["sdk", "README.md", "LICENSE"],
+    dependencies: { "@pulumi/pulumi": $workspace[0].workspaces.catalog["@pulumi/pulumi"] },
+    engines,
+    pulumi: $sdk[0].pulumi,
+    publishConfig: { access: "public" }
+  }
+' "$package/package.json" > "$stage/package.json"
+
+if grep -Eq '"(catalog|workspace):' "$stage/package.json"; then
+  echo "pack-pulumi: the packed package.json still has a catalog: or workspace: version" >&2
+  exit 1
+fi
+
+name=$(cd "$stage" && npm pack --silent --pack-destination "$out")
+echo "$out/$name"

@@ -56,6 +56,7 @@ test('it packs and checks both packages, and hands both tarballs on', async () =
       ...process.env,
       CLIENT: 'true',
       TESTING: 'true',
+      PULUMI: 'false',
       GITHUB_WORKSPACE: ctx.tree,
       GITHUB_OUTPUT: ctx.outputs,
     })
@@ -107,6 +108,7 @@ test('it packs and checks the client for the testing package alone, and hands on
       ...process.env,
       CLIENT: 'false',
       TESTING: 'true',
+      PULUMI: 'false',
       GITHUB_WORKSPACE: ctx.tree,
       GITHUB_OUTPUT: ctx.outputs,
     })
@@ -139,6 +141,7 @@ test('it packs the client of a tag that keeps its scripts in scripts/', async ()
       ...process.env,
       CLIENT: 'true',
       TESTING: 'false',
+      PULUMI: 'false',
       GITHUB_WORKSPACE: ctx.tree,
       GITHUB_OUTPUT: ctx.outputs,
     })
@@ -173,6 +176,7 @@ test('it fails, naming the script and packing nothing, for a tree without pack-c
       ...process.env,
       CLIENT: 'true',
       TESTING: 'true',
+      PULUMI: 'false',
       GITHUB_WORKSPACE: ctx.tree,
       GITHUB_OUTPUT: ctx.outputs,
     })
@@ -202,6 +206,7 @@ test('it hands nothing on when the client fails its check', async () => {
       ...process.env,
       CLIENT: 'true',
       TESTING: 'false',
+      PULUMI: 'false',
       GITHUB_WORKSPACE: ctx.tree,
       GITHUB_OUTPUT: ctx.outputs,
     })
@@ -210,4 +215,49 @@ test('it hands nothing on when the client fails its check', async () => {
 
   expect(result.exitCode).toBe(1);
   expect(readFileSync(ctx.outputs, 'utf8')).toBe('');
+});
+
+test('it packs and checks the pulumi package alone of the client, and hands on its tarball', async () => {
+  const ctx = setupTest();
+  const folder = join(ctx.tree, 'scripts', 'release');
+
+  mkdirSync(folder, { recursive: true });
+  createStubPackScript(folder, 'pack-client.sh', 'impz-client-2.0.1.tgz');
+  createStubPackScript(folder, 'pack-pulumi.sh', 'impz-pulumi-2.0.1.tgz');
+
+  writeFileSync(
+    join(folder, 'check-client-package.sh'),
+    `#!/bin/sh\necho "client $*" >> '${ctx.checks}'\n`,
+    { mode: 0o755 },
+  );
+
+  writeFileSync(
+    join(folder, 'check-pulumi-package.sh'),
+    `#!/bin/sh\necho "pulumi $*" >> '${ctx.checks}'\n`,
+    { mode: 0o755 },
+  );
+
+  const result = await $`bun ${ctx.scriptPath}`
+    .env({
+      ...process.env,
+      CLIENT: 'false',
+      TESTING: 'false',
+      PULUMI: 'true',
+      GITHUB_WORKSPACE: ctx.tree,
+      GITHUB_OUTPUT: ctx.outputs,
+    })
+    .nothrow()
+    .quiet();
+
+  expect(result.exitCode).toBe(0);
+  expect(readFileSync(ctx.outputs, 'utf8')).toBe('pulumi_tarball=impz-pulumi-2.0.1.tgz\n');
+  expect(readdirSync(join(ctx.tree, 'npm-tarball'))).toStrictEqual(['impz-pulumi-2.0.1.tgz']);
+
+  expect(readFileSync(ctx.checks, 'utf8')).toBe(
+    [
+      `client ${ctx.tree}/build/npm/impz-client-2.0.1.tgz`,
+      `pulumi ${ctx.tree}/build/npm/impz-pulumi-2.0.1.tgz`,
+      '',
+    ].join('\n'),
+  );
 });

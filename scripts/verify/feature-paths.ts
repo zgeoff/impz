@@ -219,7 +219,7 @@ export const ignoredPaths = [
 
   // the macOS VM helper, which only impd on a Mac runs; no journey's host is a Mac yet
   'host/imp-vz/**',
-  'scripts/release/{build-cli,build-formula,build-release-assets,build-release,check-base-image,check-client-package,check-client-runtimes,check-release-image,check-reproducible,check-testing-package,pack-client,pack-testing}.sh',
+  'scripts/release/{build-cli,build-formula,build-release-assets,build-pulumi-plugin,build-release,check-base-image,check-client-package,check-client-runtimes,check-pulumi-package,check-pulumi-plugin,check-release-image,check-reproducible,check-testing-package,pack-client,pack-pulumi,pack-testing}.sh',
 
   // 3. release-please's own files. A package's manifest is no exception: its exports and
   //    dependencies change what impd runs, so it sits under its package's feature paths.

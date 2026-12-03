@@ -42,6 +42,7 @@ test('it plans both packages of the newest release under latest', async () => {
       VERSION: '2.0.1',
       IS_NEWEST: 'true',
       TESTING_ENABLED: 'true',
+      PULUMI_ENABLED: 'false',
       GITHUB_WORKSPACE: ctx.tree,
       GITHUB_OUTPUT: ctx.outputs,
     })
@@ -51,7 +52,7 @@ test('it plans both packages of the newest release under latest', async () => {
   expect(result.exitCode).toBe(0);
 
   expect(readFileSync(ctx.outputs, 'utf8')).toBe(
-    'client=true\ntesting=true\ndist_tag=latest\npublish=true\n',
+    'client=true\ntesting=true\npulumi=false\ndist_tag=latest\npublish=true\n',
   );
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
@@ -71,6 +72,7 @@ test('it plans a republish of an older release under previous', async () => {
       VERSION: '2.0.0',
       IS_NEWEST: 'false',
       TESTING_ENABLED: 'false',
+      PULUMI_ENABLED: 'false',
       GITHUB_WORKSPACE: ctx.tree,
       GITHUB_OUTPUT: ctx.outputs,
     })
@@ -80,7 +82,7 @@ test('it plans a republish of an older release under previous', async () => {
   expect(result.exitCode).toBe(0);
 
   expect(readFileSync(ctx.outputs, 'utf8')).toBe(
-    'client=true\ntesting=false\ndist_tag=previous\npublish=true\n',
+    'client=true\ntesting=false\npulumi=false\ndist_tag=previous\npublish=true\n',
   );
 });
 
@@ -96,6 +98,7 @@ test('it plans the client alone for a tag with no packages/testing', async () =>
       VERSION: '1.6.0',
       IS_NEWEST: 'true',
       TESTING_ENABLED: 'true',
+      PULUMI_ENABLED: 'false',
       GITHUB_WORKSPACE: ctx.tree,
       GITHUB_OUTPUT: ctx.outputs,
     })
@@ -105,7 +108,7 @@ test('it plans the client alone for a tag with no packages/testing', async () =>
   expect(result.exitCode).toBe(0);
 
   expect(readFileSync(ctx.outputs, 'utf8')).toBe(
-    'client=true\ntesting=false\ndist_tag=latest\npublish=true\n',
+    'client=true\ntesting=false\npulumi=false\ndist_tag=latest\npublish=true\n',
   );
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
@@ -130,6 +133,7 @@ test('it skips a package whose version is on npm already', async () => {
       VERSION: '2.0.1',
       IS_NEWEST: 'true',
       TESTING_ENABLED: 'true',
+      PULUMI_ENABLED: 'false',
       GITHUB_WORKSPACE: ctx.tree,
       GITHUB_OUTPUT: ctx.outputs,
     })
@@ -142,7 +146,7 @@ test('it skips a package whose version is on npm already', async () => {
   });
 
   expect(readFileSync(ctx.outputs, 'utf8')).toBe(
-    'client=false\ntesting=true\ndist_tag=latest\npublish=true\n',
+    'client=false\ntesting=true\npulumi=false\ndist_tag=latest\npublish=true\n',
   );
 });
 
@@ -158,6 +162,7 @@ test('it publishes nothing when every planned version is on npm already', async 
       VERSION: '2.0.1',
       IS_NEWEST: 'true',
       TESTING_ENABLED: 'false',
+      PULUMI_ENABLED: 'false',
       GITHUB_WORKSPACE: ctx.tree,
       GITHUB_OUTPUT: ctx.outputs,
     })
@@ -165,5 +170,67 @@ test('it publishes nothing when every planned version is on npm already', async 
     .quiet();
 
   expect(result.exitCode).toBe(0);
-  expect(readFileSync(ctx.outputs, 'utf8')).toBe('client=false\ntesting=false\npublish=false\n');
+
+  expect(readFileSync(ctx.outputs, 'utf8')).toBe(
+    'client=false\ntesting=false\npulumi=false\npublish=false\n',
+  );
+});
+
+test('it plans the pulumi package when it is enabled and not on npm yet', async () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'npm', {
+    script: buildStubNpmView(['@impz/client@2.0.1']),
+  });
+
+  mkdirSync(join(ctx.tree, 'packages', 'pulumi'), { recursive: true });
+  writeFileSync(join(ctx.tree, 'packages', 'pulumi', 'package.json'), '{}\n');
+
+  const result = await $`bun ${ctx.scriptPath}`
+    .env({
+      ...process.env,
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      VERSION: '2.0.1',
+      IS_NEWEST: 'true',
+      TESTING_ENABLED: 'false',
+      PULUMI_ENABLED: 'true',
+      GITHUB_WORKSPACE: ctx.tree,
+      GITHUB_OUTPUT: ctx.outputs,
+    })
+    .nothrow()
+    .quiet();
+
+  expect(result.exitCode).toBe(0);
+
+  expect(readFileSync(ctx.outputs, 'utf8')).toBe(
+    'client=false\ntesting=false\npulumi=true\ndist_tag=latest\npublish=true\n',
+  );
+});
+
+test('it plans no pulumi package for a tag that has none', async () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directoryPath, 'npm', {
+    script: '#!/bin/bash\necho "npm error code E404" >&2\nexit 1',
+  });
+
+  const result = await $`bun ${ctx.scriptPath}`
+    .env({
+      ...process.env,
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      VERSION: '2.0.1',
+      IS_NEWEST: 'true',
+      TESTING_ENABLED: 'false',
+      PULUMI_ENABLED: 'true',
+      GITHUB_WORKSPACE: ctx.tree,
+      GITHUB_OUTPUT: ctx.outputs,
+    })
+    .nothrow()
+    .quiet();
+
+  expect(result.exitCode).toBe(0);
+
+  expect(readFileSync(ctx.outputs, 'utf8')).toBe(
+    'client=true\ntesting=false\npulumi=false\ndist_tag=latest\npublish=true\n',
+  );
 });

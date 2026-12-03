@@ -1,9 +1,13 @@
 {
   "name": "@impz/pulumi",
   "version": "8.13.0",
-  "private": true,
-  "description": "A Pulumi provider for impd's tokens, secrets and grants",
+  "description": "A Pulumi provider for impd's tokens, secrets, grants, networks, images and templates",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zgeoff/impz.git",
+    "directory": "packages/pulumi"
+  },
   "type": "module",
   "exports": {
     ".": "./sdk/index.ts"
