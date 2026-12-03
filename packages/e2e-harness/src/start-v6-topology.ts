@@ -348,7 +348,6 @@ export async function readHostRouting(): Promise<string> {
   return result.stdout;
 }
 
-// What a guest's advertisement could change in its own namespace: the routes and addresses there.
 export async function readNetnsRouting(netns: string): Promise<string> {
   const result = await runInContainer([
     'ip',
