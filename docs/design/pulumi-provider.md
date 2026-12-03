@@ -230,6 +230,19 @@ and reads `images.buildStream`.
 - A Secret's preview of a rebind returns `ref.generation` as unknown, so each Grant and Token that
   holds the `ref` shows an update in the plan.
 
+### Plugin and delivery
+
+The [spike](./spikes/pulumi-plugin/results.md) shows each of these.
+
+- The plugin runs on Bun, and imports `@impz/client` as source.
+- The release attaches the plugin as one executable per os and arch, built with
+  `bun build --compile` and named `pulumi-resource-impz-v<version>-<os>-<arch>.tar.gz`. The
+  executable sits at the tarball's root, and needs no runtime on the machine.
+- The package's schema sets `pluginDownloadURL` to `github://api.github.com/zgeoff/impz`, so Pulumi
+  reads the release tagged `v<version>`. A program needs no `plugins.providers` entry.
+- A Bun program needs the `pulumi` CLI, `bun` on `PATH`, `runtime: bun` in `Pulumi.yaml` and
+  `@pulumi/pulumi`. The README asks for nothing else.
+
 ### Import
 
 - A resource that `pulumi import` adopts takes its inputs from `read`. An input that impd never
@@ -343,11 +356,10 @@ and reads `images.buildStream`.
 
 ## Open questions
 
-- **Does the plugin run on Bun, or as a bundled Node program?** Settle it with a spike. Pulumi's
-  TypeScript provider guide requires Node 20 or later and `google-protobuf` 3.21.4. Until the spike,
-  the plan is a Node bundle.
-- **How does the plugin reach a program?** Settle it with a spike, starting with Pulumi's
-  `pluginDownloadURL` against a GitHub release asset. Until then, a program points
-  `plugins.providers` in its `Pulumi.yaml` at a local path.
+- **How does the plugin read the provider's `url` and `token`?** The provider host of
+  `@pulumi/pulumi` ignores provider config, so the plugin sees only its environment. The
+  [spike](./spikes/pulumi-plugin/results.md#does-the-plugin-run-on-bun) shows a provider resource's
+  `url` has no effect. The owner chooses between the `IMP_URL` and `IMP_TOKEN` fallbacks only, and a
+  gRPC server that the provider writes in place of the host.
 - **Do Image and Template stay as they are once the [artifacts](./artifacts.md) design lands?** The
   owner settles it when artifacts reach the API. Until then, both call `images.*`.
