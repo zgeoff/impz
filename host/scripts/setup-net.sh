@@ -154,14 +154,22 @@ for where in "filter INPUT ACCEPT" "raw PREROUTING DROP"; do
     [ -z "$spec" ] || iptables -t "$table" ${spec/#-A/-D}
   done <<< "$stale"
 done
+# Only with IMP_GUEST_NETNS=true, which impd --network-env exports: the drain
+# runs only then, and a start with it off removes the rule.
+lo_keep_port=NONE
+if [ "${IMP_GUEST_NETNS:-false}" = true ]; then
+  lo_keep_port=$broker_port
+fi
 stale=$(iptables -t raw -S PREROUTING | grep -- '--comment imp-broker-lo' |
-  grep -v -- "--dport $broker_port .*-j ACCEPT\$" || true)
+  grep -v -- "--dport $lo_keep_port .*-j ACCEPT\$" || true)
 while read -r spec; do
   # shellcheck disable=SC2086 # the saved rule is split back into its words
   [ -z "$spec" ] || iptables -t raw ${spec/#-A/-D}
 done <<< "$stale"
-iptables -t raw -C PREROUTING -i lo -s 127.0.0.1 -d 127.0.0.1 -p tcp --dport "$broker_port" "${broker_lo_tag[@]}" -j ACCEPT 2> /dev/null ||
-  iptables -t raw -I PREROUTING 1 -i lo -s 127.0.0.1 -d 127.0.0.1 -p tcp --dport "$broker_port" "${broker_lo_tag[@]}" -j ACCEPT
+if [ "$lo_keep_port" != NONE ]; then
+  iptables -t raw -C PREROUTING -i lo -s 127.0.0.1 -d 127.0.0.1 -p tcp --dport "$broker_port" "${broker_lo_tag[@]}" -j ACCEPT 2> /dev/null ||
+    iptables -t raw -I PREROUTING 1 -i lo -s 127.0.0.1 -d 127.0.0.1 -p tcp --dport "$broker_port" "${broker_lo_tag[@]}" -j ACCEPT
+fi
 iptables -C INPUT -i imp+ -p tcp --dport "$broker_port" "${broker_tag[@]}" -j ACCEPT 2> /dev/null ||
   iptables -I INPUT 1 -i imp+ -p tcp --dport "$broker_port" "${broker_tag[@]}" -j ACCEPT
 rule raw PREROUTING ! -i imp+ -p tcp --dport "$broker_port" -m addrtype --dst-type LOCAL \

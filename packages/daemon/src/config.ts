@@ -193,6 +193,7 @@ export const NetworkEnvSchema = EnvSchema.pick({
   IMP_BROKER_PORT: true,
   IMP_EGRESS_DNS_PORT: true,
   IMP_HOST_TCP_PORTS: true,
+  IMP_GUEST_NETNS: true,
 }).superRefine(refineHostTcpPorts);
 
 export interface Config extends SurfaceConfig {

@@ -4,7 +4,7 @@ import { renderNetworkEnv } from './render-network-env';
 // host/scripts/setup-net.sh keeps no default of its own, so these are the ones it uses
 test("it renders impd's defaults for the network setup when nothing sets them", () => {
   expect(renderNetworkEnv({})).toBe(
-    'IMP_SUBNET=10.66.0.0/16\nIMP_BROKER_PORT=7081\nIMP_EGRESS_DNS_PORT=7053\nIMP_HOST_TCP_PORTS=\n',
+    'IMP_SUBNET=10.66.0.0/16\nIMP_BROKER_PORT=7081\nIMP_EGRESS_DNS_PORT=7053\nIMP_HOST_TCP_PORTS=\nIMP_GUEST_NETNS=false\n',
   );
 });
 
@@ -16,13 +16,19 @@ test('it renders the subnet and the ports the environment sets', () => {
       IMP_EGRESS_DNS_PORT: '7153',
     }),
   ).toBe(
-    'IMP_SUBNET=10.70.0.0/16\nIMP_BROKER_PORT=7181\nIMP_EGRESS_DNS_PORT=7153\nIMP_HOST_TCP_PORTS=\n',
+    'IMP_SUBNET=10.70.0.0/16\nIMP_BROKER_PORT=7181\nIMP_EGRESS_DNS_PORT=7153\nIMP_HOST_TCP_PORTS=\nIMP_GUEST_NETNS=false\n',
   );
 });
 
 test('it renders the host TCP ports in the order the environment lists them', () => {
   expect(renderNetworkEnv({ IMP_HOST_TCP_PORTS: '9418, 8080' })).toBe(
-    'IMP_SUBNET=10.66.0.0/16\nIMP_BROKER_PORT=7081\nIMP_EGRESS_DNS_PORT=7053\nIMP_HOST_TCP_PORTS=9418,8080\n',
+    'IMP_SUBNET=10.66.0.0/16\nIMP_BROKER_PORT=7081\nIMP_EGRESS_DNS_PORT=7053\nIMP_HOST_TCP_PORTS=9418,8080\nIMP_GUEST_NETNS=false\n',
+  );
+});
+
+test('it renders the guest namespace setting the environment turns on', () => {
+  expect(renderNetworkEnv({ IMP_GUEST_NETNS: 'true' })).toBe(
+    'IMP_SUBNET=10.66.0.0/16\nIMP_BROKER_PORT=7081\nIMP_EGRESS_DNS_PORT=7053\nIMP_HOST_TCP_PORTS=\nIMP_GUEST_NETNS=true\n',
   );
 });
 
@@ -48,7 +54,7 @@ test('it refuses a host port that is the changed broker port', () => {
 
 test('it reads an empty setting as unset', () => {
   expect(renderNetworkEnv({ IMP_BROKER_PORT: '' })).toBe(
-    'IMP_SUBNET=10.66.0.0/16\nIMP_BROKER_PORT=7081\nIMP_EGRESS_DNS_PORT=7053\nIMP_HOST_TCP_PORTS=\n',
+    'IMP_SUBNET=10.66.0.0/16\nIMP_BROKER_PORT=7081\nIMP_EGRESS_DNS_PORT=7053\nIMP_HOST_TCP_PORTS=\nIMP_GUEST_NETNS=false\n',
   );
 });
 
@@ -65,7 +71,7 @@ test('it runs as impd --network-env, from the settings in its environment', () =
   expect({ exitCode: result.exitCode, stdout: result.stdout.toString() }).toStrictEqual({
     exitCode: 0,
     stdout:
-      'IMP_SUBNET=10.66.0.0/16\nIMP_BROKER_PORT=7181\nIMP_EGRESS_DNS_PORT=7053\nIMP_HOST_TCP_PORTS=\n',
+      'IMP_SUBNET=10.66.0.0/16\nIMP_BROKER_PORT=7181\nIMP_EGRESS_DNS_PORT=7053\nIMP_HOST_TCP_PORTS=\nIMP_GUEST_NETNS=false\n',
   });
 });
 
@@ -80,6 +86,6 @@ test('it runs as impd --network-env with tailnet names on, before the host joins
   expect({ exitCode: result.exitCode, stdout: result.stdout.toString() }).toStrictEqual({
     exitCode: 0,
     stdout:
-      'IMP_SUBNET=10.66.0.0/16\nIMP_BROKER_PORT=7081\nIMP_EGRESS_DNS_PORT=7053\nIMP_HOST_TCP_PORTS=\n',
+      'IMP_SUBNET=10.66.0.0/16\nIMP_BROKER_PORT=7081\nIMP_EGRESS_DNS_PORT=7053\nIMP_HOST_TCP_PORTS=\nIMP_GUEST_NETNS=false\n',
   });
 });

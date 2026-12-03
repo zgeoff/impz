@@ -216,9 +216,9 @@ set. The OTLP exporters read the other standard `OTEL_EXPORTER_OTLP_*` variables
 ## Host container
 
 The host container's scripts in `host/` read these before impd starts. The network setup also reads
-impd's `IMP_SUBNET`, `IMP_BROKER_PORT`, `IMP_EGRESS_DNS_PORT` and `IMP_HOST_TCP_PORTS`, its defaults
-included: the entrypoint takes them from `impd --network-env`, so a setting impd refuses stops the
-container before anything starts.
+impd's `IMP_SUBNET`, `IMP_BROKER_PORT`, `IMP_EGRESS_DNS_PORT`, `IMP_HOST_TCP_PORTS` and
+`IMP_GUEST_NETNS`, its defaults included: the entrypoint takes them from `impd --network-env`, so a
+setting impd refuses stops the container before anything starts.
 
 | Variable                     | Default                            | Read by            | Meaning                                                                                                                                                                                                           |
 | ---------------------------- | ---------------------------------- | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
