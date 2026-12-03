@@ -1,6 +1,6 @@
 {
   "name": "@impz/api",
-  "version": "8.9.0",
+  "version": "8.10.0",
   "private": true,
   "description": "oRPC contract, schemas and exec stream framing for the imp control API",
   "type": "module",
