@@ -33,14 +33,17 @@ its release has finished. To release a lease, impd:
 2. Removes the tap, so no packet can carry the slot's address.
 3. Runs every drain. Each one clears the state a service keeps for the guest: the egress rules and
    address sets, the tracked connections of the guest's IPv4 and IPv6 addresses, the broker's trust
-   and proxy state, and the wake proxy's listener. A drain that fails, or takes more than 10 s,
+   and proxy state, and the wake proxy's listener. A drain that fails, or runs past its time limit
+   ([`create-host-tap-guest-network.ts`](../../../packages/daemon/src/host-net/leases/create-host-tap-guest-network.ts)),
    fails the release.
 4. Deletes the row.
 
 A release that fails leaves its lease `retiring` and its slot unusable. impd resumes every such
-release when it starts, before it accepts work, and a reconciler retries one that still fails each
-30 s, so the slot is reused only after a release has succeeded. Only one release of a lease runs at
-a time: a retry that comes while one is in flight, or while a drain that ran over its limit still
+release when it starts, before it accepts work, and a reconciler retries one that still fails on a
+timer
+([`create-lease-releaser.ts`](../../../packages/daemon/src/host-net/leases/create-lease-releaser.ts)),
+so the slot is reused only after a release has succeeded. Only one release of a lease runs at a
+time: a retry that comes while one is in flight, or while a drain that ran over its limit still
 works, waits for it. A create that names a slot whose release is unfinished finishes that release
 first, and fails if it fails. The broker's drain waits until the proxy has closed the imp's
 connections and its servers take no more, and does not wait for a request that an upstream still
@@ -57,14 +60,16 @@ The host container's setup script writes the rules every policy rests on, before
 - NAT for the imp range out of the container's default route.
 - No traffic from one tap to another, except what impd's own table marked as two members of one
   private network.
-- Nothing from a tap to the container itself, except replies to connections the container opened,
-  the broker's port and the resolver's port. The broker and the resolver listen on every address, so
-  their ports are dropped for anything but a tap before the input rules, where tailscaled would
-  otherwise accept tailnet packets first.
+- Over IPv4, nothing from a tap to the container itself, except replies to connections the container
+  opened, the broker's port and the resolver's port. The broker and the resolver listen on every
+  address, so their ports are dropped for anything but a tap before the input rules, where
+  tailscaled would otherwise accept tailnet packets first.
 - The same for each port in `IMP_HOST_TCP_PORTS`, which is empty by default: a tap reaches a
   listener on that port in the container's namespace, and every other interface drops the port, over
-  IPv4 and IPv6. impd's input chain accepts a guest's IPv6 to those ports, and ip6tables does the
-  same, so a guest's IPv6 reaches the container for neighbour discovery and those ports only.
+  IPv4 and IPv6.
+- Over IPv6, a tap reaches the container for neighbour discovery and the ports in
+  `IMP_HOST_TCP_PORTS` only. The broker's and the resolver's ports are not open to a guest's IPv6.
+  impd's input chain and ip6tables both hold this rule.
 - A strict reverse-path check on the taps only, so a guest cannot send with another imp's address.
   The broker names an imp by its address, so this check is what makes that safe. A sysctl would set
   the same floor for the uplink and the tailnet too, and break an exit node or subnet routes.
