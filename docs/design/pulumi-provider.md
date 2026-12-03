@@ -110,7 +110,7 @@ Grant and NetworkMember, whose ID joins two names with `/`. A name in impd never
 ```ts
 // provider config
 interface ProviderArgs {
-  url: string; // falls back to IMP_URL
+  url: string; // config only, so a change of it replaces the resources
   token: Secret<string>; // falls back to IMP_TOKEN
 }
 
@@ -209,11 +209,14 @@ and reads `images.buildStream`.
 
 - The provider calls impd only through `@impz/client`.
 - The provider ships at the same imp release as impd.
-- Before the first call that it makes to impd in a run, the provider refuses an impd that lacks the
-  feature `secretGenerations`. The provider host has no configure hook (see the first open
-  question), so the first call stands in for it.
-- At that first call, the provider also refuses a token whose `imps` isn't `null`, because a token
-  for some imps sees only some of impd's state.
+- The provider reads its `url` and `token` from the provider resource's config, and falls back to
+  `IMP_TOKEN` for a token the config leaves out. The `url` has no fallback, because the engine sees
+  a change of url, which replaces every resource, only when the config holds it. A patch of
+  `@pulumi/pulumi`'s provider host passes the config to the provider's `configure`, which the stock
+  host ignores.
+- At configure, the provider refuses an impd that lacks the feature `secretGenerations`.
+- At configure, the provider also refuses a token whose `imps` isn't `null`, because a token for
+  some imps sees only some of impd's state.
 - A change of an input that is part of the ID replaces the resource, deleting the old one first,
   because the new one takes the same name in impd. These inputs are each resource's `name`, a
   Grant's `imp` and secret name, a NetworkMember's `network` and `imp`, and an ImageAlias's `alias`.
@@ -225,8 +228,8 @@ and reads `images.buildStream`.
   diagnostic or an error.
 - When `read` gets `NOT_FOUND` for the resource or for its imp, it reports the resource as gone.
 - When `delete` gets `NOT_FOUND` for the resource or for its imp, it succeeds.
-- When impd refuses any other call, the provider fails the operation with impd's error code and
-  message, and never retries it.
+- When impd refuses any other call, the provider fails the operation with the procedure and impd's
+  error code, never impd's text, which can echo the request, and never retries it.
 - During a preview, the provider calls no procedure that writes.
 - `check` passes an unknown input through unchanged, and `diff` reports an update for it.
 - A Secret's preview of a rebind returns `ref.generation` as unknown, so each Grant and Token that
@@ -362,11 +365,5 @@ rule's schema-driven delivery.
 
 ## Open questions
 
-- **How does the plugin read the provider's `url` and `token`?** The provider host of
-  `@pulumi/pulumi` ignores provider config, so the plugin sees only its environment. The
-  [spike](./spikes/pulumi-plugin/results.md#does-the-plugin-run-on-bun) shows a provider resource's
-  `url` has no effect. The owner chooses between the `IMP_URL` and `IMP_TOKEN` fallbacks only, and a
-  gRPC server that the provider writes in place of the host. Either way, the provider checks impd's
-  features and the token's `imps` at its first call, because the host gives it no configure hook.
 - **Do Image and Template stay as they are once the [artifacts](./artifacts.md) design lands?** The
   owner settles it when artifacts reach the API. Until then, both call `images.*`.

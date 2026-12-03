@@ -1,0 +1,29 @@
+{
+  "name": "@impz/pulumi",
+  "version": "8.8.0",
+  "private": true,
+  "description": "A Pulumi provider for impd's tokens, secrets and grants",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./sdk/index.ts"
+  },
+  "scripts": {
+    "gen": "bun src/schema/write-schema.ts && bun src/schema/write-sdk.ts"
+  },
+  "dependencies": {
+    "@impz/api": "workspace:*",
+    "@impz/client": "workspace:*",
+    "@pulumi/pulumi": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@impz/shared": "workspace:*",
+    "@impz/testing": "workspace:*",
+    "@zgeoff/testing": "catalog:",
+    "msw": "catalog:"
+  },
+  "engines": {
+    "bun": ">=1.4.3"
+  }
+}

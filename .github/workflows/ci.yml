@@ -187,6 +187,15 @@ jobs:
       - name: Test Docker Build
         run: bun run test:docker
 
+      # the Pulumi provider, run by the pulumi CLI against impd on a file backend
+      - name: Install Pulumi
+        uses: pulumi/actions@0ce33695f880624d4f27bd6db25e680c7df4d551 # v7.2.0
+        with:
+          pulumi-version: 3.276.0
+
+      - name: Test Pulumi Provider
+        run: bun run test:pulumi
+
       # its own run: the component tests register a DOM that must not reach
       # the daemon's tests (the ignore list in rig.config.ts)
       - name: Test Dashboard

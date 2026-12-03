@@ -1,0 +1,470 @@
+{
+  "name": "impz",
+  "displayName": "imp",
+  "version": "8.8.0",
+  "description": "Manage impd's tokens, secrets and grants with Pulumi.",
+  "license": "MIT",
+  "repository": "https://github.com/zgeoff/impz",
+  "publisher": "imp",
+  "pluginDownloadURL": "github://api.github.com/zgeoff/impz",
+  "meta": {
+    "moduleFormat": "(.*)"
+  },
+  "language": {
+    "nodejs": {
+      "packageName": "@impz/pulumi",
+      "respectSchemaVersion": true,
+      "dependencies": {
+        "@pulumi/pulumi": "3.278.0"
+      }
+    }
+  },
+  "config": {
+    "variables": {
+      "url": {
+        "type": "string",
+        "description": "impd's URL. The provider needs it in its config, so that a change of it replaces what the provider made."
+      },
+      "token": {
+        "type": "string",
+        "secret": true,
+        "description": "An impd token that reaches every imp, with scope manage. Falls back to the IMP_TOKEN environment variable."
+      }
+    }
+  },
+  "provider": {
+    "description": "The provider for impd.",
+    "inputProperties": {
+      "url": {
+        "type": "string",
+        "description": "impd's URL. The provider needs it in its config, so that a change of it replaces what the provider made."
+      },
+      "token": {
+        "type": "string",
+        "secret": true,
+        "description": "An impd token that reaches every imp, with scope manage. Falls back to the IMP_TOKEN environment variable."
+      }
+    }
+  },
+  "types": {
+    "impz:index:SecretRef": {
+      "type": "object",
+      "description": "A Secret's name and the generation that impd gave its binding.",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "generation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "generation"
+      ]
+    },
+    "impz:index:BrokerRule": {
+      "type": "object",
+      "description": "A host that impd sends the secret to, and the header it sets.",
+      "properties": {
+        "host": {
+          "type": "string"
+        },
+        "header": {
+          "type": "string"
+        },
+        "scheme": {
+          "type": "string",
+          "enum": [
+            {
+              "value": "bearer"
+            },
+            {
+              "value": "basic"
+            },
+            {
+              "value": "raw"
+            }
+          ]
+        },
+        "user": {
+          "type": "string"
+        },
+        "upstream": {
+          "type": "string"
+        },
+        "identity": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "host",
+        "header",
+        "scheme"
+      ]
+    },
+    "impz:index:OAuthConfig": {
+      "type": "object",
+      "description": "The endpoint that impd trades the refresh token at.",
+      "properties": {
+        "tokenUrl": {
+          "type": "string"
+        },
+        "clientId": {
+          "type": "string"
+        },
+        "tokenFormat": {
+          "type": "string",
+          "enum": [
+            {
+              "value": "json"
+            },
+            {
+              "value": "form"
+            }
+          ]
+        }
+      },
+      "required": [
+        "tokenUrl",
+        "clientId"
+      ]
+    },
+    "impz:index:StaticBinding": {
+      "type": "object",
+      "description": "A secret that impd sends as it is. Set `kind` to `static`.",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/types/impz:index:BrokerRule"
+          }
+        },
+        "env": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "rules"
+      ]
+    },
+    "impz:index:OAuthBinding": {
+      "type": "object",
+      "description": "A secret that holds a refresh token. Set `kind` to `oauth`.",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/types/impz:index:BrokerRule"
+          }
+        },
+        "env": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "oauth": {
+          "$ref": "#/types/impz:index:OAuthConfig"
+        }
+      },
+      "required": [
+        "kind",
+        "rules",
+        "oauth"
+      ]
+    },
+    "impz:index:PresetBinding": {
+      "type": "object",
+      "description": "The hosts and headers of a known service.",
+      "properties": {
+        "preset": {
+          "type": "string",
+          "enum": [
+            {
+              "value": "github"
+            },
+            {
+              "value": "anthropic"
+            },
+            {
+              "value": "npm"
+            }
+          ]
+        }
+      },
+      "required": [
+        "preset"
+      ]
+    },
+    "impz:index:GrantFilter": {
+      "type": "object",
+      "description": "The requests that a grant allows. Name methods, paths or both.",
+      "properties": {
+        "methods": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "resources": {
+    "impz:index:Token": {
+      "description": "An impd API token.",
+      "inputProperties": {
+        "name": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            {
+              "value": "read"
+            },
+            {
+              "value": "exec"
+            },
+            {
+              "value": "manage"
+            }
+          ]
+        },
+        "imps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Imp name patterns. Absent means every imp."
+        },
+        "grantable": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/types/impz:index:SecretRef"
+              }
+            ],
+            "description": "A Secret's `ref`, which carries its generation, or the name of a secret that Pulumi doesn't manage."
+          }
+        },
+        "imageRefPrefix": {
+          "type": "string"
+        },
+        "sshKeys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Full SSH public key lines."
+        }
+      },
+      "requiredInputs": [
+        "name",
+        "scope"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "scope": {
+          "type": "string",
+          "enum": [
+            {
+              "value": "read"
+            },
+            {
+              "value": "exec"
+            },
+            {
+              "value": "manage"
+            }
+          ]
+        },
+        "imps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "grantable": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/types/impz:index:SecretRef"
+              }
+            ],
+            "description": "A Secret's `ref`, which carries its generation, or the name of a secret that Pulumi doesn't manage."
+          }
+        },
+        "imageRefPrefix": {
+          "type": "string"
+        },
+        "sshKeys": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "secret": {
+          "type": "string",
+          "secret": true,
+          "description": "The token's secret. Set on create and kept from state; absent on an imported token."
+        },
+        "sshKeyFingerprints": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "impd's fingerprint of each SSH key."
+        }
+      },
+      "required": [
+        "name",
+        "scope",
+        "sshKeyFingerprints"
+      ]
+    },
+    "impz:index:Secret": {
+      "description": "A secret that impd keeps and sends on behalf of an imp.",
+      "inputProperties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string",
+          "secret": true
+        },
+        "binding": {
+          "oneOf": [
+            {
+              "$ref": "#/types/impz:index:StaticBinding"
+            },
+            {
+              "$ref": "#/types/impz:index:OAuthBinding"
+            },
+            {
+              "$ref": "#/types/impz:index:PresetBinding"
+            }
+          ],
+          "description": "Where impd sends the secret: a static binding, an oauth binding, or a preset such as `{ preset: \"github\" }`."
+        }
+      },
+      "requiredInputs": [
+        "name",
+        "value",
+        "binding"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "value": {
+          "type": "string",
+          "secret": true,
+          "description": "Absent after an import, until the first update sets it."
+        },
+        "binding": {
+          "oneOf": [
+            {
+              "$ref": "#/types/impz:index:StaticBinding"
+            },
+            {
+              "$ref": "#/types/impz:index:OAuthBinding"
+            },
+            {
+              "$ref": "#/types/impz:index:PresetBinding"
+            }
+          ],
+          "description": "Where impd sends the secret: a static binding, an oauth binding, or a preset such as `{ preset: \"github\" }`."
+        },
+        "ref": {
+          "$ref": "#/types/impz:index:SecretRef",
+          "description": "Pass it to a Token or a Grant, so a rebind reaches them in the same apply."
+        },
+        "status": {
+          "type": "string",
+          "description": "An oauth secret's state in impd."
+        }
+      },
+      "required": [
+        "name",
+        "binding",
+        "ref"
+      ]
+    },
+    "impz:index:Grant": {
+      "description": "A secret that an imp may use. The imp is one that Pulumi does not manage.",
+      "inputProperties": {
+        "imp": {
+          "type": "string"
+        },
+        "secret": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/types/impz:index:SecretRef"
+            }
+          ],
+          "description": "A Secret's `ref`, which carries its generation, or the name of a secret that Pulumi doesn't manage."
+        },
+        "filter": {
+          "$ref": "#/types/impz:index:GrantFilter"
+        }
+      },
+      "requiredInputs": [
+        "imp",
+        "secret"
+      ],
+      "properties": {
+        "imp": {
+          "type": "string"
+        },
+        "secret": {
+          "oneOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/types/impz:index:SecretRef"
+            }
+          ],
+          "description": "A Secret's `ref`, which carries its generation, or the name of a secret that Pulumi doesn't manage."
+        },
+        "filter": {
+          "$ref": "#/types/impz:index:GrantFilter"
+        }
+      },
+      "required": [
+        "imp",
+        "secret"
+      ]
+    }
+  }
+}

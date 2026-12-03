@@ -93,6 +93,16 @@
       // the scripts a test runs in a child Bun
       "entry": ["smoke/*.ts"],
       "project": ["src/**/*.ts!", "!src/test-utils/**!", "smoke/*.ts"]
+    },
+    "packages/pulumi": {
+      // the plugin's main, the generators that bun run gen runs, and the engine test
+      "entry": [
+        "src/main.ts!",
+        "src/schema/write-schema.ts!",
+        "src/schema/write-sdk.ts!",
+        "e2e/*.test.ts"
+      ],
+      "project": ["src/**/*.ts!", "!src/test-utils/**!", "e2e/**/*.ts"]
     }
   }
 }
