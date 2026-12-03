@@ -30,14 +30,17 @@ The spike recommends that the release attach one compiled executable per os and 
 
 ```sh
 (cd provider && bun install)
-./run.sh | tee results/run.txt
+(set -o pipefail; ./run.sh | tee results/run.txt)
 ```
 
-Expect: about 175 lines on stdout. Each `pulumi up` section ends with `+ 2 created`, except the Node
-bundle without `node`, which exits with status 127, and the config check, which reports
-`+ 2 created` and `- 1 deleted`. The run uses a file backend in a temporary folder and a stand-in
-impd, so it touches no Pulumi backend and no real impd. It makes one read-only request to
-`api.github.com` in section 9. [results.md](./results.md#setup) lists the versions.
+`run.sh` exits 1 when a command exits with a status its experiment does not expect, or when its file
+server cannot bind port 8765 (set `SPIKE_PORT` for another). The `set -o pipefail` makes the exit
+status survive `tee`. Expect: about 240 lines on stdout. Each `pulumi up` section ends with
+`+ 2 created`, except the Node bundle without `node`, which fails with `exit status 127` from the
+plugin, and the config check, which reports `+ 2 created` and `- 1 deleted`. The run uses a file
+backend in a temporary folder and a stand-in impd, so it touches no Pulumi backend and no real impd.
+It makes one read-only request to `api.github.com` in section 9. [results.md](./results.md#setup)
+lists the versions.
 
 ## Results
 

@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "pulumi-resource-impz-spike",
+      "name": "@impz/provider",
       "dependencies": {
         "@pulumi/pulumi": "3.279.0",
       },

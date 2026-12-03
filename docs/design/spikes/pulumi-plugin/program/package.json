@@ -1,5 +1,5 @@
 {
-  "name": "impz-spike-program",
+  "name": "@impz/program",
   "private": true,
   "type": "module",
   "dependencies": {

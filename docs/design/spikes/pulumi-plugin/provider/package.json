@@ -1,5 +1,5 @@
 {
-  "name": "pulumi-resource-impz-spike",
+  "name": "@impz/provider",
   "private": true,
   "type": "module",
   "dependencies": {

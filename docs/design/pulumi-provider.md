@@ -232,14 +232,18 @@ and reads `images.buildStream`.
 
 ### Plugin and delivery
 
-The [spike](./spikes/pulumi-plugin/results.md) shows each of these.
+The [spike](./spikes/pulumi-plugin/results.md) shows the first two rules, and the third on a local
+file server only.
 
 - The plugin runs on Bun, and imports `@impz/client` as source.
 - The release attaches the plugin as one executable per os and arch, built with
   `bun build --compile` and named `pulumi-resource-impz-v<version>-<os>-<arch>.tar.gz`. The
   executable sits at the tarball's root, and needs no runtime on the machine.
 - The package's schema sets `pluginDownloadURL` to `github://api.github.com/zgeoff/impz`, so Pulumi
-  reads the release tagged `v<version>`. A program needs no `plugins.providers` entry.
+  reads the release tagged `v<version>`, and a program needs no `plugins.providers` entry. The spike
+  did not try this route: its program passed `pluginDownloadURL` and `version` as resource options,
+  to a local file server, and its one request to GitHub stopped at the lookup of a tag that does not
+  exist. A generated SDK and a real release settle it.
 - A Bun program needs the `pulumi` CLI, `bun` on `PATH`, `runtime: bun` in `Pulumi.yaml` and
   `@pulumi/pulumi`. The README asks for nothing else.
 

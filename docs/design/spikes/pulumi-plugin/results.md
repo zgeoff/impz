@@ -21,7 +21,9 @@ that declares the resource as a bare `pulumi.CustomResource`, so it needs no gen
 
 Each experiment gets its own program folder, file backend and `PULUMI_HOME` in a temporary folder,
 with `PULUMI_CONFIG_PASSPHRASE=dummy`. An experiment that says "no node" runs `pulumi` with a `PATH`
-of `bun`, `pulumi`, `/usr/bin` and `/bin`.
+of one folder that holds only symlinks to `bun`, `pulumi` and its `pulumi-*` plugins, and `env`,
+`bash`, `sh`, `dirname` and `readlink`, so a `node` in `/usr/bin` or beside `bun` stays out of
+reach. `run.sh` exits 1 when a command exits with a status the experiment does not expect.
 
 ## Does the plugin run on Bun?
 
@@ -75,9 +77,21 @@ For GitHub, section 9 runs the install with `--server github://api.github.com/zg
 full plugin download url: https://api.github.com/repos/zgeoff/impz/releases/tags/v0.0.1
 ```
 
-The request returns 404 because no release exists. impz tags its releases `v<version>`, as in
-`v8.8.0`, so the plugin's version is the imp release's version, and the release assets are the
-tarballs named above. The spike did not see Pulumi pick an asset from a real release.
+The request returns 404 because no release exists. The transcript shows Pulumi's error:
+
+```text
+404 HTTP error fetching plugin from https://api.github.com/repos/zgeoff/impz/releases/tags/v0.0.1.
+```
+
+impz tags its releases `v<version>`, as in `v8.8.0`, so the plugin's version is the imp release's
+version, and the release assets are the tarballs named above. A release asset's URL is:
+
+```text
+https://github.com/zgeoff/impz/releases/download/v<version>/pulumi-resource-impz-v<version>-<os>-<arch>.tar.gz
+```
+
+The spike did not see Pulumi pick an asset from a real release, so it did not check how Pulumi
+fetches the asset from that tag's asset list.
 
 ## Which build goes in the tarball?
 
@@ -87,9 +101,9 @@ tarballs named above. The spike did not see Pulumi pick an asset from a real rel
 | `bun build --target node` bundle | 2.4 MB      | `node` on `PATH`     | works; exit 127 with no node (sections 3, 5, 7) |
 | `bun build --compile` executable | 73 to 93 MB | nothing              | works with no node (sections 4, 8)              |
 
-The compiled executable's tarball is 42 MB for linux amd64. One host builds the executable for linux
-and darwin, on amd64 and arm64, with `--target` (section 10). The spike built the other targets and
-ran only linux amd64.
+The compiled executable's tarball is 42 MB for linux amd64: section 8 lists it at 42382772 bytes.
+One host builds the executable for linux and darwin, on amd64 and arm64, with `--target` (section
+10). The spike built the other targets and ran only linux amd64.
 
 ## What does a program on Bun need?
 
