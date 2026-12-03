@@ -2216,3 +2216,32 @@ test('it boots a stopped imp on a host tap with the address its lease and the ho
     host: 'ip saddr != 10.77.0.2 drop',
   });
 });
+
+test('it boots cold a sleeping imp on a host tap that wakes after a restart onto a new IPv4 subnet, on the slot’s new address', async () => {
+  updateEnv('IMP_GUEST_NETNS', 'false');
+  updateEnv('IMP_SUBNET', '10.66.0.0/16');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev', policy: { mode: 'open', allow: [] } });
+  await ctx.imps.sleepImp('dev');
+  await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.77.0.0/16' } });
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const status = await ctx.client.imps.get({ name: 'dev' });
+
+  const host = ctx.nftScripts.at(-1) ?? '';
+
+  expect({
+    reason: status.fallback?.reason,
+    bootIps: ctx.fake.bootPlans.map((plan) => plan.link.ip),
+    ip: status.ip,
+    host: /chain slot0 \{\n\s+(?<ip4>.+)\n/v.exec(host)?.[1],
+  }).toStrictEqual({
+    reason: { code: 'incompatible', part: 'subnet', was: '10.66.0.0/16', now: '10.77.0.0/16' },
+    bootIps: ['10.66.0.2/30', '10.77.0.2/30'],
+    ip: '10.77.0.2',
+    host: 'ip saddr != 10.77.0.2 drop',
+  });
+});

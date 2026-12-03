@@ -45,6 +45,11 @@ export function findIncompatibility(
     return buildIncompatible('ipv6Prefix', memory.ipv6Prefix, host.ipv6Prefix ?? 'off');
   }
 
+  // A guest on a host tap holds an address in the subnet it booted in, which the host left.
+  if (memory.subnet !== null && host.subnet !== null && memory.subnet !== host.subnet) {
+    return buildIncompatible('subnet', memory.subnet, host.subnet);
+  }
+
   if (!isDrivePresent(memory.systemDrivePath)) {
     return buildIncompatible('systemDrive', memory.systemDrive, host.systemDrive);
   }

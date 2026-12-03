@@ -151,6 +151,14 @@ and sets the slot up again, as for another link. When `imps.ip` holds another ad
 writes the slot's address to it and writes the host's egress rules again, so the namespace, the
 guest's boot args and the egress source checks hold the same address.
 
+A wake after an `IMP_SUBNET` change depends on the namespaces. With namespaces on, the guest's
+memory holds only the fixed inside link, so the wake keeps the memory: it moves the lease to the
+slot's outside addresses, writes the slot's address to `imps.ip` and writes the host's egress rules
+again, as a cold boot does
+([`should-replace-wake-lease.ts`](../../../packages/daemon/src/host-net/leases/should-replace-wake-lease.ts)).
+With namespaces off, the snapshot holds the guest's old address, so the imp boots cold on its next
+wake, with the fallback reason `IMP_SUBNET changed`.
+
 A wake never changes the link, because the guest's memory holds it. When a wake sets the slot up, it
 uses the link of the imp's lease, or the link in the imp's row when the lease is gone, and the
 slot's host tap link only for an imp from before leases

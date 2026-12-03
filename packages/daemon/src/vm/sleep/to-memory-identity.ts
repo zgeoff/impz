@@ -20,6 +20,7 @@ export function toMemoryIdentity(meta: Readonly<SnapshotIdentity>): MemoryIdenti
     systemDrivePath: meta.systemDrivePath ?? null,
     agentVersion: meta.agentVersion ?? 'unknown',
     ipv6Prefix: meta.ipv6Prefix ?? null,
+    subnet: meta.subnet ?? null,
     pages: PAGES[meta.hugePages ?? 'None'],
   };
 }

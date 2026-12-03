@@ -20,6 +20,10 @@ export interface MemoryIdentity {
 
   // null when the host had no IPv6 prefix, or the metadata never recorded one
   readonly ipv6Prefix: string | null;
+
+  // null with namespaces on, where the guest's own address stays when the subnet changes, or when
+  // the metadata never recorded it
+  readonly subnet: string | null;
   readonly pages: 'host' | 'huge' | 'transparent';
 }
 
