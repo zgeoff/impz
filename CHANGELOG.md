@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.9.0](https://github.com/zgeoff/impz/compare/v8.8.0...v8.9.0) (2026-12-03)
+
+
+### Features
+
+* **daemon:** check secret generations on grant, token and alias writes ([#1261](https://github.com/zgeoff/impz/issues/1261)) ([e9d0aa5](https://github.com/zgeoff/impz/commit/e9d0aa53c15868b6424724b1097ab474ceef2af0))
+
 ## [8.8.0](https://github.com/zgeoff/impz/compare/v8.7.0...v8.8.0) (2026-12-03)
 
 ### Features
