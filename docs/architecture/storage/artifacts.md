@@ -1,14 +1,14 @@
 # Artifacts
 
 An artifact is a set of stored files that impd keeps for as long as something refers to it. It has a
-kind (`image`, `template`, `checkpoint`, `sleep` or `boot-template`), an ID, and tags and holders
-that say why it stays. impd removes an artifact only when no tag and no holder names it.
+kind (`image`, `template`, `checkpoint`, `sleep` or `boot-template`), an ID, and tags and holders,
+each a reason for it to stay. impd removes an artifact only when no tag and no holder names it.
 
 Images, templates and checkpoints are artifacts. An image name is a name tag in the `images` scope,
 an alias is a tag that points at a name, and an imp's checkpoint label is a tag in the scope of that
 imp. Sleeps and boot templates are not on the tables yet. The old `images`, `image_aliases`,
-`image_removals` and `checkpoints` tables stay in the database, unread, for one release. The
-[design](../../design/artifacts.md) holds the full contracts.
+`image_removals` and `checkpoints` tables stay in the database, unread, for one release. Read the
+[design](../../design/artifacts.md) for the full contracts.
 
 A migrated artifact keeps its files where they were. Its storage key is the image's digest, or
 `<imp ID>/<checkpoint ID>` for a checkpoint, and the backend finds the files at the old place. A new
@@ -27,10 +27,10 @@ Three tables in impd's database hold every artifact.
 - `artifact_holders` has one row per pair of an artifact and a holder. A holder is `imp:<id>`,
   `artifact:<id>` for a child that needs its parent's files, `pin:<subject>`, or `operation:<id>`
   for a running operation.
-- An imp whose disk is a ZFS clone of a checkpoint's snapshot holds that checkpoint as
-  `imp:<id>:disk`, apart from the `imp:<id>` holder on its own checkpoints. Deleting the checkpoint
-  drops only `imp:<id>`, so the checkpoint leaves the list while its files stay until the disk goes.
-  A restore moves the disk hold to the new checkpoint, and destroying the imp drops both. At
+- An imp whose disk is a ZFS clone of a checkpoint's snapshot also holds that checkpoint as
+  `imp:<id>:disk`, besides the `imp:<id>` holder on its own checkpoints. Deleting the checkpoint
+  drops only `imp:<id>`: the checkpoint leaves the list, and its files stay until the disk goes. A
+  restore moves the disk hold to the new checkpoint, and destroying the imp drops both holders. At
   startup, impd asks the backend which checkpoint each disk was cloned from and records a hold for
   each.
 
@@ -47,9 +47,11 @@ bytes from the other. On XFS the files sit in `artifacts/<key>/` in the data dir
 sit in a dataset of that name under the `artifacts` dataset, mounted at the same path. The sweep of
 orphaned storage leaves both alone.
 
-A key is one path segment of letters, digits and hyphens. Each backend call refuses any other key
-before it touches a path, because removal deletes whatever the path resolves to, and a damaged row
-must never point it outside the artifacts folder.
+A new artifact's key is one path segment of letters, digits and hyphens. A migrated key is an
+image's digest, or `<imp ID>/<checkpoint ID>`, and each part of it must be one path segment with no
+`..`. Each backend call refuses any other key before it touches a path, because removal deletes
+whatever the path resolves to, and a damaged row must never point it outside the folder that holds
+the files.
 
 ## The service
 
@@ -117,10 +119,10 @@ storage key, and deletes the row once the files are gone. A failed removal keeps
 and the next pass retries it.
 
 On XFS a removal deletes the directory. On ZFS it unmounts the dataset, marks its base snapshot for
-deferred destroy and retires the dataset, and the reclaim destroys it once the last clone of it is
-gone. A removal that fails keeps the row `removing`, so the files that remain are never reported
-gone. The removal of a migrated image retires its dataset the same way, and that of a migrated
-checkpoint marks the checkpoint's snapshot.
+deferred destroy and retires the dataset, and the reclaim destroys the dataset once no clone of it
+remains. A failed removal on either backend keeps the row `removing`, so impd never reports the
+remaining files gone. Removing a migrated image retires its dataset the same way, and removing a
+migrated checkpoint marks the checkpoint's snapshot.
 
 A child holds its parent as `artifact:<childId>`. The child drops that hold when its row goes, which
 is after its own files are gone, so a parent never loses files a child still needs. Retention never

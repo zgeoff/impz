@@ -16,17 +16,17 @@ image, see the [images guide](../../guides/images.md).
    `/etc/imp/image.json`, where the agent reads it as the default for every exec and service.
 4. It writes the tar into a sparse ext4 file with `mke2fs -d`, with room to spare. ext4 keeps the
    owners, modes and file capabilities the tar's headers hold, and impd unpacks no tree and needs no
-   privilege to set them. impd puts the file in place in `artifacts/<artifact ID>/`: a staged
-   directory renamed into place on XFS, or a dataset with a base snapshot renamed into place on ZFS.
-   A crash during a build leaves only a staged name, which the next start removes. An image that a
-   host held before the migration keeps its files in `images/<hex of its digest>/`.
+   privilege to set them. On XFS, impd renames a staged directory to `artifacts/<artifact ID>/`; on
+   ZFS, it renames a dataset with a base snapshot there. A crash during a build leaves only a staged
+   directory or dataset, which the next start removes. An image that a host held before the
+   migration to artifacts keeps its files in `images/<hex of its digest>/`.
 
 Two names for the same artifact share one file. Each imp records the digest of the file its disk was
-cloned from, so an add that points a name at a new digest leaves the lineage of the older imps as it
-was. A fork, a backup and a move carry that digest to the imp they make. A backup or a move from an
-impd that predates the digest lands the imp with the digest of its image. When a host has no image
-at all, impd adds Ubuntu as a default in the background, and the health check reports ready once
-that finishes, whether it worked or not.
+cloned from, so an add that points a name at a new digest leaves the older imps with the digest they
+had. A fork, a backup and a move carry that digest to the imp they make. An imp that a backup or a
+move brings from an impd older than that record gets the digest of its image. When a host has no
+image at all, impd adds Ubuntu as a default in the background, and the health check reports ready
+once that add finishes, whether it worked or not.
 
 ## Guest architecture
 
@@ -51,17 +51,17 @@ shows each image's `arch` and the host's `guestArch` in `system.info`.
 
 ## Where builds run
 
-A build or a pull runs in a builder imp: a throwaway imp from a builder image, under the `public`
-egress policy ([egress](../network/egress.md#public)), which impd destroys when the work ends, and
-at start if a stop cut it short. A `RUN` step, a pull and the build frontend's fetch then reach the
-internet only, never the host, impd, other imps, the tailnet or private networks. The governor and
-the disk budget admit a builder as any imp, and a refusal fails the build rather than fall back to
-the host. impd owns each builder: it refuses every call on a builder except a removal, never puts
-one to sleep in the background, and leaves builders out of backups.
+A build or a pull runs in a builder imp, a throwaway imp from a builder image under the `public`
+egress policy ([egress](../network/egress.md#public)). impd destroys the builder when the work ends,
+or at start if a stop cut the work short. A `RUN` step, a pull and the build frontend's fetch reach
+the internet only, never the host, impd, other imps, the tailnet or private networks. The governor
+and the disk budget admit a builder as any imp, and a refusal fails the build and never falls back
+to the host. impd refuses every call on a builder except a removal, never puts one to sleep in the
+background, and leaves builders out of backups.
 
 impd streams the builder's export out of the guest into the same staged tar every add uses. It keeps
 that tar in the image's staging directory or dataset, so the start that removes a leftover stage
-removes its tar too. impd computes the image's digest itself, so no engine on the host reads what
+removes its tar too. impd computes the image's digest itself, and no engine on the host reads what
 the build made.
 
 impd fetches the builder image itself, with no Docker engine. oci-fetch, a Go program in imp-host,
@@ -82,14 +82,14 @@ builder isolates the build.
 ## Image aliases
 
 An alias is a second name for an image name. Both are tags in the `images` scope
-([artifacts](./artifacts.md#the-tables)): an alias tag names its target name and sits on the same
-artifact. A re-add moves the name and each of its aliases to the new artifact together. A name that
-an imp create, a restore or a checkpoint fork gives resolves in this order: an image of that name,
-then an alias of that name, else not found. Only an image name can be an alias's target, never
-another alias, so a lookup follows one step. impd resolves a name once per request and passes the
-image record on, because a name resolved twice could name two images when an alias moves in between.
-An imp therefore keeps the image it was created from, and a moved alias changes only the imps made
-after it.
+([artifacts](./artifacts.md#the-tables)), and an alias tag names its target name and sits on the
+same artifact. A re-add moves the name and each of its aliases to the new artifact together. impd
+resolves a name that an imp create, a restore or a checkpoint fork gives to an image of that name,
+else to the target of an alias of that name, else answers not found. Only an image name can be an
+alias's target, never another alias, so a lookup follows one step. impd resolves a name once per
+request and passes the image record on, because a name resolved twice could name two images when an
+alias moves in between. An imp keeps the image it was created from, and a moved alias changes only
+the imps made after it.
 
 Alias names and image names never overlap, because a client must not get a different image for one
 name. A scope and a name make one tag, so the database refuses a second tag of the same name, and a
@@ -104,9 +104,9 @@ An alias keeps its image from removal:
   transaction that drops the name.
 
 Resolving an alias reads the target and records its use in one transaction, so an eviction either
-sees the use and keeps the image, or dropped the image first and the lookup finds nothing. Setting
-or moving an alias leaves the target's last use alone. An alias belongs to one host: a move or a
-restore carries the image and no alias, and an import treats an alias name as a taken name.
+sees the use and keeps the image, or has dropped the image first and the lookup finds nothing.
+Setting or moving an alias leaves the target's last use alone. An alias belongs to one host. A move
+or a restore carries the image and no alias, and an import treats an alias name as a taken name.
 
 ## Template images
 
@@ -115,6 +115,6 @@ clones the disk into a new artifact of the kind `template`, so impd never runs D
 are made from it as from any image. Each copy's first boot gets a new machine-id and new SSH host
 keys, because every copy would otherwise share the source's. On ZFS the template is a clone of the
 source's disk and its imps clones of the template, so any of them can go in any order, and the
-reclaim frees blocks once the last user is gone. A backup carries template images like any image,
-and a restore of every imp brings back each template too, since one cannot be pulled again. A boot
-template is unrelated ([boot templates](../lifecycle/boot-templates.md)).
+reclaim frees blocks once the last clone is gone. A backup carries template images like any image,
+and a restore of every imp brings back each template too, because impd cannot pull a template again.
+A boot template is unrelated ([boot templates](../lifecycle/boot-templates.md)).

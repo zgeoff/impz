@@ -223,8 +223,8 @@ while that snapshot lives. impd logs each removal with the image's size and last
 INFO impd.image image eviction: removed web-0a1b2c3 (1.5 GiB, last used 2026-09-01T00:00:00.000Z)
 ```
 
-An image's files go once no name, alias, pin or imp refers to them. When removing them fails, or
-impd stops first, impd removes them in the background after the next start.
+impd removes an image's files once no name, alias, pin or imp refers to them. When that removal
+fails, or impd stops first, impd removes them in the background after the next start.
 
 An add under a name that already exists makes a new image and moves the name to it, so the image ID
 that `impz image ls` shows changes on each re-add. The aliases of the name move with it. A pin stays
@@ -301,9 +301,9 @@ A build goes:
    (1,000,000) also fails. The directories `tar` makes for a member's missing parents count as
    entries and blocks too. impd ends the export at once when a limit trips or `tar` fails, and after
    120 s in which the builder sends nothing, so a builder that holds its export open still goes.
-   When the client goes before impd starts writing the image's file, or impd cannot commit the
-   image, such as when a template took the name meanwhile, impd leaves no image and no files from
-   the build. A write that has started runs to its end, and the image is added.
+   impd leaves no image and no files from the build when the client goes before impd starts writing
+   the image's file, or when impd cannot commit the image, such as when a template took the name
+   meanwhile. Once the write starts, it runs to its end, and impd adds the image.
 6. impd destroys the builder, on success, failure or a client that goes. impd destroys a builder it
    finds at start, which a stop cut short. When impd cannot remove a builder, the build still
    succeeds, with its image written: impd logs an `ERROR`, tries again every 30 s until the builder
@@ -355,8 +355,8 @@ answer lifted. The dashboard calls `images.add`.
 When the client goes, impd stops what it can:
 
 - a build stops and frees its disk room;
-- an add stops its pull, but a write of the ext4 file that has started runs to its end, and the
-  image is added;
+- an add stops its pull, but once impd starts writing the ext4 file, the write runs to its end and
+  impd adds the image;
 - a template copy runs to its end, as it does for `images.add`
   ([templates](./templates.md#making-a-template)).
 
