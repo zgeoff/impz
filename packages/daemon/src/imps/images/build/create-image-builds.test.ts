@@ -1957,7 +1957,7 @@ test('it writes the tar of an image into the stage that the storage makes, and n
 
   const staged = readdirSync(imagesDir).map((name) => ({
     folder: name.replace(/^(?<prefix>\.[a-z]+-).*$/v, '$<prefix>'),
-    files: readdirSync(join(imagesDir, name)),
+    files: readdirSync(join(imagesDir, name)).toSorted(),
   }));
 
   mkfs.release();
