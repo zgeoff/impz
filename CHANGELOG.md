@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.12.0](https://github.com/zgeoff/impz/compare/v8.11.0...v8.12.0) (2026-12-03)
+
+
+### Features
+
+* **daemon:** give every cold boot one inside link with namespaces on ([#1270](https://github.com/zgeoff/impz/issues/1270)) ([d234f7e](https://github.com/zgeoff/impz/commit/d234f7ec6c51bde54e18fc25fe450126e999245e))
+
 ## [8.11.0](https://github.com/zgeoff/impz/compare/v8.10.0...v8.11.0) (2026-12-03)
 
 ### Features
