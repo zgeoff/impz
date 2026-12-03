@@ -140,6 +140,7 @@ test("it lets an isolated build's broker tunnel reach the internet, but not the 
     '127.0.0.1:7070',
     '[::1]:7070',
     '[fe80::1]:7070',
+    '[fd00:696d:70::1]:7070',
     '169.254.169.254:80',
     ...own6,
   ];

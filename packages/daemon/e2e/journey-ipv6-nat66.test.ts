@@ -61,7 +61,7 @@ test('it gives an imp a /128 in the ULA prefix, from a boot template claim too, 
 
   // The inside link's address, which the namespace maps to the slot's /128 in the ULA prefix.
   expect(address).toBe('fd00:696d:70::2');
-  expect(routes).toContain('default via fe80::1 dev eth0');
+  expect(routes).toContain('default via fd00:696d:70::1 dev eth0');
 
   // The shape's second boot builds its template, unless one exists.
   await runImp('new', spare, '--image', image, '--memory', '256');
