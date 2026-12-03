@@ -13,5 +13,8 @@ export interface AttachmentDriver {
   // at impd start: rebuilds the devices that a restart took
   readonly restore: (lease: SlotLease, isImpRunning: boolean) => Promise<void>;
 
+  // a claiming lease opens: its devices admit the guest's traffic
+  readonly open: (lease: SlotLease) => Promise<void>;
+
   readonly remove: (lease: SlotLease) => Promise<void>;
 }

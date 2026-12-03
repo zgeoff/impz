@@ -1,8 +1,8 @@
-import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { IdentityIssuerSchema, ImpPatternSchema } from '@impz/api';
 import * as z from 'zod';
 import { buildRangeMatcher } from './host-net/net/build-range-matcher';
+import { checkNetnsSettings } from './host-net/net/check-netns-settings';
 import { formatCidr6 } from './host-net/net/derive-guest-ip6';
 import {
   countSlots,
@@ -11,6 +11,7 @@ import {
   parseSubnet,
 } from './host-net/net/derive-slot-address';
 import { parseIpv6Setting } from './host-net/net/ipv6-plan';
+import { readNetnsInstance } from './host-net/net/read-netns-instance';
 import { parseTailnetRules } from './identity/auth/parse-tailnet-rules';
 import { PublicMcpEnvSchema, parsePublicMcpConfig } from './identity/oauth/public-mcp-config';
 import { loadBackupConfig } from './imp-ops/backup/backup-config';
@@ -217,15 +218,6 @@ function parseCidrList(value: string): string[] {
     });
 }
 
-// the container's hostname is its dev instance's name, so two instances' namespaces read apart
-function readNetnsInstance(): string {
-  return (
-    hostname()
-      .replaceAll(/[^a-zA-Z0-9]+/gv, '-')
-      .replaceAll(/^-+|-+$/gv, '') || 'imp'
-  );
-}
-
 function splitList(value: string): string[] {
   return value.split(',').map((item) => item.trim());
 }
@@ -285,6 +277,10 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
 
   if (isTailnetOverlap(subnet)) {
     throw new Error(`IMP_SUBNET ${parsed.IMP_SUBNET} overlaps Tailscale's 100.64.0.0/10`);
+  }
+
+  if (parsed.IMP_GUEST_NETNS === 'true') {
+    checkNetnsSettings(parsed, subnet);
   }
 
   for (const [name, port] of [

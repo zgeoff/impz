@@ -18,6 +18,8 @@ async function setupTest() {
   const present = new Set<string>();
 
   const ruleSetups: string[] = [];
+  const builtStates: string[] = [];
+  const failBuilds = { count: 0 };
   let leaseCount = 0;
 
   const taps: TapDevices = {
@@ -36,8 +38,18 @@ async function setupTest() {
 
   const devices: NetnsDevices = {
     setupNamespace: (request) => {
+      if (failBuilds.count > 0) {
+        failBuilds.count -= 1;
+
+        return Promise.reject(new Error('the build was cut'));
+      }
+
       events.push(`namespace up ${request.netns}`);
       ruleSetups.push(`${request.netns} ${request.outsideIp} ${request.link.ip}`);
+
+      const rules = request.isOpen ? 'open' : 'claiming';
+
+      builtStates.push(rules);
       present.add(request.netns);
 
       return Promise.resolve();
@@ -49,7 +61,14 @@ async function setupTest() {
 
       return Promise.resolve();
     },
-    probeNamespace: (netns) => present.has(netns),
+    probeNamespace: (request) => Promise.resolve(present.has(request.netns)),
+    writeRuleset: (request) => {
+      const rules = request.isOpen ? 'open' : 'claiming';
+
+      events.push(`ruleset ${request.netns} ${rules}`);
+
+      return Promise.resolve();
+    },
   };
 
   const findAddress = (slot: number) => deriveSlotAddress(slot, plan);
@@ -74,18 +93,20 @@ async function setupTest() {
     events,
     present,
     ruleSetups,
+    builtStates,
+    failBuilds,
     network: createNetnsGuestNetwork({
       ...shared,
       devices,
       instance: 'dev1',
-      ports: { broker: 7000, resolver: 7053 },
+      ports: { broker: 7000, resolver: 7053, hostTcp: [] },
     }),
     startNetwork: () =>
       createNetnsGuestNetwork({
         ...shared,
         devices,
         instance: 'dev1',
-        ports: { broker: 7000, resolver: 7053 },
+        ports: { broker: 7000, resolver: 7053, hostTcp: [] },
       }),
     hostTapNetwork: createHostTapGuestNetwork(shared),
     slotLink: (slot: number) => buildHostTapLink(findAddress(slot)),
@@ -281,4 +302,78 @@ test('#releaseSlot removes the tap of a lease that is still a host tap', async (
   await ctx.network.releaseSlot(lease);
 
   expect(ctx.events).toStrictEqual(['tap down imp7']);
+});
+
+test('#setupSlot of two concurrent calls for one imp builds its namespace once', async () => {
+  const ctx = await setupTest();
+
+  const claim = { slot: 7, impId: 'imp-a', link: ctx.slotLink(7), state: 'open' as const };
+
+  const [first, second] = await Promise.all([
+    ctx.network.setupSlot(claim),
+    ctx.network.setupSlot(claim),
+  ]);
+
+  expect([second, ctx.events]).toStrictEqual([first, ['namespace up imp-dev1-7']]);
+});
+
+test('#releaseSlot of a lease during its setup leaves no open lease behind', async () => {
+  const ctx = await setupTest();
+
+  const claim = { slot: 7, impId: 'imp-a', link: ctx.slotLink(7), state: 'open' as const };
+
+  const lease = await ctx.network.setupSlot(claim);
+
+  ctx.present.clear();
+
+  const rebuilding = ctx.network.setupSlot(claim);
+  const releasing = ctx.network.releaseSlot(lease);
+
+  await Promise.all([rebuilding, releasing]);
+
+  expect([ctx.network.findLease({ slot: 7 }), await listSlotLeases(ctx.db)]).toStrictEqual([
+    null,
+    [],
+  ]);
+});
+
+test('#setupSlot keeps the netns lease of a move that a failed build cut, and a retry builds it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.hostTapNetwork.setupSlot({
+    slot: 7,
+    impId: 'imp-a',
+    link: ctx.slotLink(7),
+    state: 'open',
+  });
+
+  ctx.failBuilds.count = 1;
+
+  const claim = { slot: 7, impId: 'imp-a', link: ctx.slotLink(7), state: 'open' as const };
+
+  await ctx.network.setupSlot(claim).catch(() => {});
+
+  const [row] = await listSlotLeases(ctx.db);
+
+  await ctx.network.setupSlot(claim);
+
+  expect([row?.attachment.kind, ctx.present.has('imp-dev1-7')]).toStrictEqual(['netns', true]);
+});
+
+test('#setupSlot builds a claiming namespace closed, and #openLease loads the open ruleset', async () => {
+  const ctx = await setupTest();
+
+  const lease = await ctx.network.setupSlot({
+    slot: 7,
+    impId: 'imp-a',
+    link: ctx.slotLink(7),
+    state: 'claiming',
+  });
+
+  await ctx.network.openLease(lease);
+
+  expect([ctx.builtStates, ctx.events]).toStrictEqual([
+    ['claiming'],
+    ['namespace up imp-dev1-7', 'ruleset imp-dev1-7 open'],
+  ]);
 });

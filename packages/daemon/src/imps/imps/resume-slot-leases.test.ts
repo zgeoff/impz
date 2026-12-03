@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { removeSlotLease } from '../../platform/db/remove-slot-lease';
+import { writeLeaseAttachment } from '../../platform/db/write-lease-attachment';
 import { writeLeaseState } from '../../platform/db/write-lease-state';
 import { runSql } from '../../test-utils/platform/run-sql';
 
@@ -77,10 +78,30 @@ test('it refuses to start with namespaces off while a lease holds a namespace', 
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'dev' });
 
-  await runSql(
-    ctx.db,
-    `UPDATE slot_leases SET attachment = '{"kind":"netns","netns":"imp-dev-0","tap":"tap0","hostIf":"imp0"}'`,
-  );
+  const [lease] = await listSlotLeases(ctx.db);
+
+  await writeLeaseAttachment(ctx.db, lease?.leaseId ?? '', {
+    kind: 'netns',
+    netns: 'imp-dev-0',
+    tap: 'tap0',
+    hostIf: 'imp0',
+  });
 
   await expect(ctx.restartImpd()).rejects.toThrow(/IMP_GUEST_NETNS/v);
+});
+
+test('it starts with namespaces off when a running imp lost its VM and its tap cannot be recreated', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dev' });
+
+  ctx.fake.alive.clear();
+
+  ctx.tapFailure.on = true;
+
+  const restarted = await ctx.restartImpd();
+  const imp = await restarted.imps.readImp('dev');
+
+  expect(imp.state).toBe('stopped');
 });

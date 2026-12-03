@@ -14,6 +14,7 @@ import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { isTunnelAllowed } from '../../egress/build-allow-rules';
 import type { TerminatorKey } from '../tls/terminators';
 import { MAX_HEAD_BYTES, findHeadEnd, parseConnectHead } from './connect-head';
+import { createAcceptFence } from './create-accept-fence';
 
 const MAX_CONNECTIONS_PER_IMP = 256;
 
@@ -32,6 +33,10 @@ export interface BrokerFrontDeps {
   readonly maxConnectionsPerImp?: number;
 
   readonly startHeadDeadline?: (durationMs: number) => AbortSignal;
+
+  // whether the lease of a slot is open; none admits every slot, as when namespaces are off. A
+  // slot whose lease is retiring or claiming gets no connection, from the moment it is.
+  readonly isLeaseOpen?: (slot: number) => boolean;
 }
 
 export interface BrokerFront {
@@ -42,8 +47,14 @@ export interface BrokerFront {
   // plain tunnels are relays in impd, which a conntrack flush never reaches,
   // so a tighter policy ends them here
   readonly closeTunnels: (impId: string, keep: (host: string) => boolean) => void;
+
+  // Closes every connection from the address, and returns once every connection that waited to be
+  // accepted has been, and refused or closed with the rest.
+  readonly drainSource: (address: string) => Promise<void>;
   readonly stop: () => Promise<void>;
 }
+
+const DRAIN_TIMEOUT_MS = 5000;
 
 export function startBrokerFront(port: number, deps: BrokerFrontDeps): Promise<BrokerFront> {
   const open = createCountedLimit(deps.maxConnectionsPerImp ?? MAX_CONNECTIONS_PER_IMP);
@@ -51,7 +62,11 @@ export function startBrokerFront(port: number, deps: BrokerFrontDeps): Promise<B
 
   const sockets = new Set<Socket>();
 
+  const fence = createAcceptFence();
+
   const server = createServer((socket) => {
+    fence.noteAccepted(socket.remotePort);
+
     // two pipelines and the bookkeeping here pass Node's default of 10
     // close listeners, which would only warn
     socket.setMaxListeners(32);
@@ -71,11 +86,24 @@ export function startBrokerFront(port: number, deps: BrokerFrontDeps): Promise<B
 
   server.listen(port, '0.0.0.0', () => {
     const address = server.address();
+    const boundPort = typeof address === 'object' && address !== null ? address.port : port;
 
     ready.resolve({
       server,
-      port: typeof address === 'object' && address !== null ? address.port : port,
+      port: boundPort,
       closeTunnels: tunnels.closeDenied,
+      drainSource: async (sourceAddress) => {
+        for (const socket of sockets) {
+          if (socket.remoteAddress === sourceAddress) {
+            socket.destroy();
+          }
+        }
+
+        const startDeadline =
+          deps.startHeadDeadline ?? ((durationMs: number) => AbortSignal.timeout(durationMs));
+
+        await fence.flush(boundPort, startDeadline(DRAIN_TIMEOUT_MS));
+      },
       stop: async () => {
         const closed = Promise.withResolvers<void>();
 
@@ -197,9 +225,16 @@ async function runConnection(
     return;
   }
 
+  if (deps.isLeaseOpen?.(slot) === false) {
+    socket.destroy();
+
+    return;
+  }
+
   const peer = await deps.readPeer(slot);
 
-  if (peer === undefined) {
+  // the lease may have gone to retiring while the row was read
+  if (peer === undefined || deps.isLeaseOpen?.(slot) === false) {
     socket.destroy();
 
     return;
@@ -289,7 +324,7 @@ async function runConnection(
 
   const current = await deps.readPeer(slot);
 
-  if (current?.id !== peer.id) {
+  if (current?.id !== peer.id || deps.isLeaseOpen?.(slot) === false) {
     socket.destroy();
 
     return;

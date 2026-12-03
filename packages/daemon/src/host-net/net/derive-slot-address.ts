@@ -68,6 +68,18 @@ export function isTailnetOverlap(subnet: Subnet): boolean {
   return start < TAILNET_NETWORK + TAILNET_SIZE && TAILNET_NETWORK < end;
 }
 
+// The veth of a guest's namespace carries 169.254.0.1 and 169.254.0.2: a slot whose gateway or guest
+// address is one of them could not tell the veth from the guest's link.
+const NAMESPACE_LINK_NETWORK = 169 * 2 ** 24 + 254 * 2 ** 16;
+const NAMESPACE_LINK_SIZE = 4;
+
+export function isNamespaceLinkOverlap(subnet: Subnet): boolean {
+  const start = subnet.network;
+  const end = start + 2 ** (32 - subnet.prefixLength);
+
+  return start < NAMESPACE_LINK_NETWORK + NAMESPACE_LINK_SIZE && NAMESPACE_LINK_NETWORK < end;
+}
+
 export function countSlots(subnet: Subnet): number {
   return 2 ** (32 - subnet.prefixLength) / SLOT_SIZE;
 }

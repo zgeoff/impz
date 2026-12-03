@@ -25,6 +25,7 @@ export function createHostTapDriver(deps: Readonly<HostTapDriverDeps>): Attachme
   return {
     buildAttachment: (slot) => ({ kind: 'host-tap', tap: deps.findAddress(slot).tap }),
     setup,
+    open: () => Promise.resolve(),
     restore: async (lease, isImpRunning) => {
       if (lease.state === 'open' && isImpRunning) {
         await setup(lease);

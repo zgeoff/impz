@@ -28,6 +28,9 @@ export interface NamespacePlan {
   readonly outsideIp: string;
   readonly outsideIp6: string | null;
   readonly ports: GatewayPorts;
+
+  // a claiming lease admits nothing from the tap
+  readonly isOpen: boolean;
 }
 
 // Writes each key that does not hold its value yet, so a read-only /proc/sys that already holds
@@ -38,13 +41,18 @@ for pair in "$@"; do
   [ "$(sysctl -n "\${pair%%=*}" 2> /dev/null)" = "\${pair#*=}" ] || sysctl -qw "$pair" || exit 1
 done`;
 
+// whether the namespace carries IPv6: the link, and the slot's outside address, both have it
+export function hasNamespaceIpv6(plan: Pick<NamespacePlan, 'link' | 'outsideIp6'>): boolean {
+  return plan.link.ip6 !== null && plan.link.gateway6 !== null && plan.outsideIp6 !== null;
+}
+
 // The commands that build a guest's namespace: its tap, a veth to the host, its firewall, and the
-// host's routes to its outside addresses. Each step is an argv, and a step with a stdin is a
-// script for the command.
+// host's routes to its outside addresses, which come last. Each step is an argv, and a step with a
+// stdin is a script for the command.
 export function buildNamespaceSteps(plan: Readonly<NamespacePlan>): readonly NamespaceStep[] {
   const link = plan.link;
   const netns = plan.netns;
-  const hasIpv6 = link.ip6 !== null && link.gateway6 !== null && plan.outsideIp6 !== null;
+  const hasIpv6 = hasNamespaceIpv6(plan);
   const prefix = link.ip.split('/')[1] ?? '30';
 
   const inNs = (...argv: readonly string[]): NamespaceStep => ({
@@ -92,15 +100,7 @@ export function buildNamespaceSteps(plan: Readonly<NamespacePlan>): readonly Nam
           inNs('-6', 'route', 'replace', toHostRoute(link.ip6 ?? ''), 'dev', GUEST_TAP),
         ]
       : []),
-    {
-      argv: ['ip', 'netns', 'exec', netns, 'nft', '-f', '-'],
-      stdin: buildNetnsRuleset({
-        link,
-        outsideIp: plan.outsideIp,
-        outsideIp6: plan.outsideIp6,
-        ports: plan.ports,
-      }),
-    },
+    buildRulesetStep(plan),
     {
       argv: [
         'sh',
@@ -141,6 +141,20 @@ export function buildNamespaceSteps(plan: Readonly<NamespacePlan>): readonly Nam
         ]
       : []),
   ];
+}
+
+// loads the namespace's table, which replaces the one that stands
+export function buildRulesetStep(plan: Readonly<NamespacePlan>): NamespaceStep {
+  return {
+    argv: ['ip', 'netns', 'exec', plan.netns, 'nft', '-f', '-'],
+    stdin: buildNetnsRuleset({
+      link: plan.link,
+      outsideIp: plan.outsideIp,
+      outsideIp6: plan.outsideIp6,
+      ports: plan.ports,
+      isOpen: plan.isOpen,
+    }),
+  };
 }
 
 function buildOwnerArgs(owner: Readonly<NamespaceOwner> | null): readonly string[] {

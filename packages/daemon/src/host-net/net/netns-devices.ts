@@ -1,22 +1,36 @@
 import { existsSync } from 'node:fs';
 import { runCommand } from '../../platform/process/run-command';
 import type { CommandRunner } from '../../platform/process/run-command';
-import { buildNamespaceSteps, buildStandaloneSteps } from './build-namespace-steps';
+import {
+  buildNamespaceSteps,
+  buildRulesetStep,
+  buildStandaloneSteps,
+  hasNamespaceIpv6,
+} from './build-namespace-steps';
 import type { NamespacePlan, NamespaceStep, StandalonePlan } from './build-namespace-steps';
 
 export interface NetnsDevices {
   // Builds the namespace again from nothing, so a half-built one never stays.
   readonly setupNamespace: (plan: NamespacePlan) => Promise<void>;
+
+  // Loads the plan's table in place of the one that stands, as a claiming namespace opens.
+  readonly writeRuleset: (plan: NamespacePlan) => Promise<void>;
   readonly setupStandalone: (plan: StandalonePlan) => Promise<void>;
 
   // Takes the veth's host end, and with it the routes through it, before the namespace.
   readonly removeNamespace: (netns: string, hostIf: string | null) => Promise<void>;
-  readonly probeNamespace: (netns: string, hostIf: string | null) => boolean;
+
+  // Whether the plan's namespace stands whole. The host's routes are the last step of a build, so
+  // a namespace that a crash cut part way through has no route and is built again.
+  readonly probeNamespace: (plan: NamespacePlan) => Promise<boolean>;
 }
 
 const NETNS_DIR = '/var/run/netns';
 
-export function createNetnsDevices(run: CommandRunner = runCommand): NetnsDevices {
+export function createNetnsDevices(
+  run: CommandRunner = runCommand,
+  isFilePresent: (path: string) => boolean = existsSync,
+): NetnsDevices {
   const runStep = async (step: Readonly<NamespaceStep>): Promise<void> => {
     const options = step.stdin === undefined ? {} : { stdin: step.stdin };
 
@@ -64,10 +78,30 @@ export function createNetnsDevices(run: CommandRunner = runCommand): NetnsDevice
 
   return {
     setupNamespace: (plan) => createNamespace(plan.netns, plan.hostIf, buildNamespaceSteps(plan)),
+    writeRuleset: (plan) => runStep(buildRulesetStep(plan)),
     setupStandalone: (plan) => createNamespace(plan.netns, null, buildStandaloneSteps(plan)),
     removeNamespace,
-    probeNamespace: (netns, hostIf) =>
-      existsSync(`${NETNS_DIR}/${netns}`) &&
-      (hostIf === null || existsSync(`/sys/class/net/${hostIf}`)),
+    probeNamespace: async (plan) => {
+      if (!isFilePresent(`${NETNS_DIR}/${plan.netns}`)) {
+        return false;
+      }
+
+      const routes = [
+        ['ip', 'route', 'show', `${plan.outsideIp}/32`, 'dev', plan.hostIf],
+        ...(hasNamespaceIpv6(plan) && plan.outsideIp6 !== null
+          ? [['ip', '-6', 'route', 'show', `${plan.outsideIp6}/128`, 'dev', plan.hostIf]]
+          : []),
+      ];
+
+      for (const argv of routes) {
+        const result = await run(argv);
+
+        if (result.exitCode !== 0 || result.stdout.trim() === '') {
+          return false;
+        }
+      }
+
+      return true;
+    },
   };
 }

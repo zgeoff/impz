@@ -6,8 +6,11 @@ import type { WakeProxy } from '../network/proxy/wake-proxy';
 interface LeaseDrainParts {
   readonly network: Pick<HostTapGuestNetwork, 'registerDrain'>;
   readonly egress: Pick<EgressService, 'releaseSlot' | 'flushFlows' | 'drainResolver'>;
-  readonly broker: Pick<BrokerService, 'forgetImp'>;
+  readonly broker: Pick<BrokerService, 'forgetImp' | 'drainSource'>;
   readonly proxyHolder: { readonly proxy: Pick<WakeProxy, 'closeSlot'> | null };
+
+  // with namespaces on, the resolver and the broker listener drain a guest's address too
+  readonly isNetnsOn: boolean;
 }
 
 // Each service that keeps state for a guest drains it before the slot is reused. The imps layer
@@ -29,11 +32,18 @@ export function registerLeaseDrains(parts: Readonly<LeaseDrainParts>): void {
     },
   });
 
-  // after the namespace is gone, so no new query carries the address
-  parts.network.registerDrain({
-    name: 'resolver',
-    drain: (lease) => parts.egress.drainResolver(lease.outsideIp),
-  });
+  // after the namespace is gone, so no new query or connection carries the address
+  if (parts.isNetnsOn) {
+    parts.network.registerDrain({
+      name: 'resolver',
+      drain: (lease) => parts.egress.drainResolver(lease.outsideIp),
+    });
+
+    parts.network.registerDrain({
+      name: 'broker-listener',
+      drain: (lease) => parts.broker.drainSource(lease.outsideIp),
+    });
+  }
 
   parts.network.registerDrain({
     name: 'broker',

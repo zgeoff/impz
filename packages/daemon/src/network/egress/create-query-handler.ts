@@ -7,10 +7,11 @@ import { createCountedLimit } from '../../platform/process/counted-limit';
 import { createTokenBuckets } from '../../platform/process/create-token-buckets';
 import type { BucketSpec } from '../../platform/process/create-token-buckets';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { startRealTimer } from '../../platform/process/start-real-timer';
+import type { StartTimer } from '../../platform/process/start-timer';
 import { normalizeName } from './build-allow-rules';
 import type { DnsForward } from './create-dns-forward';
 import { createSourceDrain } from './create-source-drain';
-import type { SourceDrain } from './create-source-drain';
 import type { AddressAnswer } from './egress-sets';
 import { EDE_PROHIBITED, RCODE, buildEmptyReply, buildLocalReply, readQuery } from './read-query';
 import type { LocalAnswer } from './resolve-network-name';
@@ -210,7 +211,15 @@ export interface ResolverServerOptions {
   readonly limits?: ResolverServerLimits;
 
   readonly reportError?: (...args: readonly unknown[]) => void;
+
+  // whether the lease of a guest's address admits its traffic; none admits every guest, as when
+  // namespaces are off. A lease that is retiring or claiming admits none, from the moment it is.
+  readonly isSourceOpen?: (address: string) => boolean;
+
+  readonly startTimer?: StartTimer;
 }
+
+const DRAIN_TIMEOUT_MS = 5000;
 
 // ICMP back for a reply to a guest that went, or to a gateway with no route:
 // Bun marks it `errqueue`
@@ -285,18 +294,25 @@ export async function startResolverServer(
   // reply is logged, rate-limited, and the resolver carries on
   const reportError = options.reportError ?? createSocketErrorReport(options.now ?? Date.now);
 
+  // a guest whose lease is not open, or whose drain runs, gets no query read
+  const isRefused = (address: string): boolean =>
+    drain.isRetiring(address) ||
+    (options.isSourceOpen !== undefined &&
+      findGuestSlot(address, subnet) !== null &&
+      !options.isSourceOpen(address));
+
   const udp = await Bun.udpSocket({
     hostname: '0.0.0.0',
     port,
     socket: {
       data: (socket, data, remotePort, address) => {
-        if (drain.settleMarker(data) || drain.isRetiring(address)) {
+        if (drain.settleMarker(data) || isRefused(address)) {
           return;
         }
 
         drain.trackWork(
           address,
-          sendUdpReply(handle, { socket, data, remotePort, address }, { reportError, drain }),
+          sendUdpReply(handle, { socket, data, remotePort, address }, { reportError, isRefused }),
         );
       },
       error: reportError,
@@ -305,28 +321,32 @@ export async function startResolverServer(
 
   // The drain's own datagram and connection come over loopback, where the host's firewall lets
   // them through to the resolver's port.
-  const drain = createSourceDrain({
-    sendDatagram: (text) => {
-      udp.send(text, udp.port, '127.0.0.1');
-    },
-    sendConnection: async (text) => {
-      const client = await Bun.connect({
-        hostname: '127.0.0.1',
-        port: udp.port,
-        socket: {
-          open: (opened) => {
-            opened.write(text);
+  const drain = createSourceDrain(
+    {
+      sendDatagram: (text) => udp.send(text, udp.port, '127.0.0.1'),
+      sendConnection: async (text) => {
+        const client = await Bun.connect({
+          hostname: '127.0.0.1',
+          port: udp.port,
+          socket: {
+            open: (opened) => {
+              opened.write(text);
+            },
+            data: () => {},
+            error: () => {},
           },
-          data: () => {},
-          error: () => {},
-        },
-      });
+        });
 
-      return () => {
-        client.end();
-      };
+        return () => {
+          client.end();
+        };
+      },
     },
-  });
+    {
+      startTimer: options.startTimer ?? startRealTimer,
+      timeoutMs: DRAIN_TIMEOUT_MS,
+    },
+  );
 
   const tcp = Bun.listen<{
     buffered: Buffer;
@@ -346,7 +366,7 @@ export async function startResolverServer(
         // a connection from the host itself may be a drain's marker, which sends its text first
         const isHost = slot === null && isLoopback(socket.remoteAddress);
 
-        if (drain.isRetiring(socket.remoteAddress) || (release === null && !isHost)) {
+        if (isRefused(socket.remoteAddress) || (release === null && !isHost)) {
           socket.end();
 
           return;
@@ -362,13 +382,15 @@ export async function startResolverServer(
         socket.data.untrack();
       },
       data: (socket, chunk) => {
-        if (drain.settleMarker(chunk)) {
-          socket.end();
+        if (isLoopback(socket.remoteAddress)) {
+          if (drain.settleStream(socket, chunk)) {
+            socket.end();
+          }
 
           return;
         }
 
-        if (socket.data.release === null || drain.isRetiring(socket.remoteAddress)) {
+        if (socket.data.release === null || isRefused(socket.remoteAddress)) {
           return;
         }
 
@@ -388,7 +410,7 @@ export async function startResolverServer(
 
           drain.trackWork(
             socket.remoteAddress,
-            sendTcpReply(handle, socket, message, { reportError, drain }),
+            sendTcpReply(handle, socket, message, { reportError, isRefused }),
           );
         }
       },
@@ -411,7 +433,7 @@ function isLoopback(address: string): boolean {
 
 interface ReplyHooks {
   readonly reportError: (error: unknown) => void;
-  readonly drain: Pick<SourceDrain, 'isRetiring'>;
+  readonly isRefused: (address: string) => boolean;
 }
 
 interface UdpQuery {
@@ -432,7 +454,7 @@ async function sendUdpReply(
     const reply = await handle(query.address, new Uint8Array(query.data));
 
     // a reply to a lease that is going must not reach the lease that takes its address
-    if (hooks.drain.isRetiring(query.address)) {
+    if (hooks.isRefused(query.address)) {
       return;
     }
 
@@ -457,7 +479,7 @@ async function sendTcpReply(
   try {
     const reply = await handle(socket.remoteAddress, message);
 
-    if (hooks.drain.isRetiring(socket.remoteAddress)) {
+    if (hooks.isRefused(socket.remoteAddress)) {
       return;
     }
 

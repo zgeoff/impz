@@ -1,9 +1,12 @@
 import type { GuestLink } from '../../platform/db/slot-lease';
-import { GATEWAY_V4, GUEST_TAP, NAMESPACE_TABLE, VETH_IF } from './constants';
+import { GATEWAY_V4, GATEWAY_V6, GUEST_TAP, NAMESPACE_TABLE, VETH_IF } from './constants';
 
 export interface GatewayPorts {
   readonly broker: number;
   readonly resolver: number;
+
+  // the TCP ports of a listener in the host's network namespace that guests may reach
+  readonly hostTcp: readonly number[];
 }
 
 export interface NetnsRulesetInput {
@@ -11,17 +14,37 @@ export interface NetnsRulesetInput {
   readonly outsideIp: string;
   readonly outsideIp6: string | null;
   readonly ports: GatewayPorts;
+
+  // a claiming lease admits nothing from the tap: its traffic runs on the agent's vsock
+  readonly isOpen: boolean;
 }
 
 // The table inside a guest's namespace: it checks what the guest sends, translates between the
-// guest's addresses and the slot's outside ones, and lets the guest reach only the broker and the
-// resolver at its gateway.
+// guest's addresses and the slot's outside ones, and lets the guest reach only the broker, the
+// resolver and the host's listener ports at its gateway.
 export function buildNetnsRuleset(input: Readonly<NetnsRulesetInput>): string {
   const link = input.link;
   const ip = stripPrefix(link.ip);
   const ip6 = link.ip6 === null ? null : stripPrefix(link.ip6);
   const hasIpv6 = ip6 !== null && input.outsideIp6 !== null && link.gateway6 !== null;
   const ports = `{ ${[input.ports.broker, input.ports.resolver].join(', ')} }`;
+
+  const hostPorts =
+    input.ports.hostTcp.length === 0 ? null : `{ ${input.ports.hostTcp.join(', ')} }`;
+
+  if (!input.isOpen) {
+    return [
+      `table ${NAMESPACE_TABLE} {}`,
+      `delete table ${NAMESPACE_TABLE}`,
+      `table ${NAMESPACE_TABLE} {`,
+      '  chain guard {',
+      '    type filter hook prerouting priority raw; policy accept;',
+      `    iifname "${GUEST_TAP}" drop`,
+      '  }',
+      '}',
+      '',
+    ].join('\n');
+  }
 
   const lines = [
     `table ${NAMESPACE_TABLE} {}`,
@@ -55,6 +78,16 @@ export function buildNetnsRuleset(input: Readonly<NetnsRulesetInput>): string {
     '  chain prerouting {',
     '    type nat hook prerouting priority dstnat; policy accept;',
     `    iifname "${GUEST_TAP}" ip daddr ${link.gateway} meta l4proto { tcp, udp } th dport ${ports} dnat ip to ${GATEWAY_V4}`,
+    ...(hostPorts === null
+      ? []
+      : [
+          `    iifname "${GUEST_TAP}" ip daddr ${link.gateway} tcp dport ${hostPorts} dnat ip to ${GATEWAY_V4}`,
+        ]),
+    ...(hostPorts !== null && hasIpv6 && link.gateway6 !== null
+      ? [
+          `    iifname "${GUEST_TAP}" ip6 daddr ${link.gateway6} tcp dport ${hostPorts} dnat ip6 to ${GATEWAY_V6}`,
+        ]
+      : []),
     `    iifname "${VETH_IF}" ip daddr ${input.outsideIp} dnat ip to ${ip}`,
     ...(hasIpv6 && input.outsideIp6 !== null
       ? [`    iifname "${VETH_IF}" ip6 daddr ${input.outsideIp6} dnat ip6 to ${ip6}`]

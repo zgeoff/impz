@@ -1,3 +1,5 @@
+import invariant from 'tiny-invariant';
+import { match } from 'ts-pattern';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { writeLeaseAttachment } from '../../platform/db/write-lease-attachment';
 import type { NamespaceOwner, NamespacePlan } from '../net/build-namespace-steps';
@@ -37,77 +39,106 @@ export function createNetnsDriver(deps: Readonly<NetnsDriverDeps>): AttachmentDr
     hostIf: deps.findAddress(slot).tap,
   });
 
-  const createNamespace = async (lease: SlotLease, attachment: NetnsAttachment): Promise<void> => {
-    const plan: NamespacePlan = {
-      netns: attachment.netns,
-      hostIf: attachment.hostIf,
-      owner: await deps.readOwner(lease.impId),
-      link: lease.link,
-      outsideIp: lease.outsideIp,
-      outsideIp6: lease.outsideIp6,
-      ports: deps.ports,
-    };
+  const readPlan = async (
+    lease: SlotLease,
+    attachment: NetnsAttachment,
+  ): Promise<NamespacePlan> => ({
+    netns: attachment.netns,
+    hostIf: attachment.hostIf,
+    owner: await deps.readOwner(lease.impId),
+    link: lease.link,
+    outsideIp: lease.outsideIp,
+    outsideIp6: lease.outsideIp6,
+    ports: deps.ports,
+    isOpen: lease.state === 'open',
+  });
+
+  const probePresent = async (lease: SlotLease): Promise<boolean> => {
+    const attachment = lease.attachment;
+
+    if (attachment.kind !== 'netns') {
+      return false;
+    }
+
+    const plan = await readPlan(lease, attachment);
+
+    return deps.devices.probeNamespace(plan);
+  };
+
+  const setupNamespace = async (lease: SlotLease): Promise<SlotLease> => {
+    invariant(lease.attachment.kind === 'netns', 'only a namespace lease is built again');
+
+    const plan = await readPlan(lease, lease.attachment);
 
     await deps.devices.setupNamespace(plan);
+
+    return lease;
+  };
+
+  // The lease keeps its row, because a release would clear the egress rules, the broker's trust
+  // and the wake proxy's listener. The row names the namespace before the build starts, so a crash
+  // that leaves a veth where the tap was finds a lease that names it.
+  const moveToNamespace = async (lease: SlotLease): Promise<SlotLease> => {
+    const attachment = buildAttachment(lease.slot);
+
+    const isHeld = await writeLeaseAttachment(deps.db, lease.leaseId, attachment);
+
+    if (!isHeld) {
+      throw new Error(`the lease of slot ${String(lease.slot)} is gone`);
+    }
+
+    const moved = { ...lease, attachment };
+
+    const plan = await readPlan(moved, attachment);
+
+    await deps.devices.setupNamespace(plan);
+
+    return moved;
   };
 
   const setup = async (lease: SlotLease): Promise<SlotLease> => {
-    const current = lease.attachment;
+    const isPresent = await probePresent(lease);
 
-    const isPresent =
-      current.kind === 'netns' && deps.devices.probeNamespace(current.netns, current.hostIf);
-
-    const action = pickNamespaceAction(current, isPresent);
-
-    if (action === 'keep') {
-      return lease;
-    }
-
-    if (action === 'build' && current.kind === 'netns') {
-      await createNamespace(lease, current);
-
-      return lease;
-    }
-
-    // The imp keeps its slot, address and link, so the lease keeps its row and only its attachment
-    // changes: a release would clear the egress rules, the broker's trust and the proxy's listener.
-    // The veth's host end has the tap's name, so the build removes the tap.
-    const attachment = buildAttachment(lease.slot);
-
-    await createNamespace(lease, attachment);
-    await writeLeaseAttachment(deps.db, lease.leaseId, attachment);
-
-    return { ...lease, attachment };
+    return match(pickNamespaceAction(lease.attachment, isPresent))
+      .with('keep', () => lease)
+      .with('build', () => setupNamespace(lease))
+      .with('move', () => moveToNamespace(lease))
+      .exhaustive();
   };
 
   return {
     buildAttachment,
     setup,
-    restore: async (lease, isImpRunning) => {
-      if (lease.attachment.kind === 'host-tap') {
-        await hostTaps.restore(lease, isImpRunning);
+    open: async (lease) => {
+      if (lease.attachment.kind === 'netns') {
+        const plan = await readPlan(lease, lease.attachment);
 
-        return;
-      }
-
-      if (lease.state !== 'retiring') {
-        await setup(lease);
+        await deps.devices.writeRuleset(plan);
       }
     },
+    restore: async (lease, isImpRunning) => {
+      await match(lease.attachment.kind)
+        .with('host-tap', () => hostTaps.restore(lease, isImpRunning))
+        .with('netns', async () => {
+          if (lease.state !== 'retiring') {
+            await setup(lease);
+          }
+        })
+        .with('datagram', () => {
+          throw new Error('the netns network cannot restore a datagram lease');
+        })
+        .exhaustive();
+    },
     remove: async (lease) => {
-      if (lease.attachment.kind === 'host-tap') {
-        await hostTaps.remove(lease);
-
-        return;
-      }
-
-      if (lease.attachment.kind === 'netns') {
-        await deps.devices.removeNamespace(lease.attachment.netns, lease.attachment.hostIf);
-
-        return;
-      }
-
-      throw new Error(`the netns network cannot release a ${lease.attachment.kind} lease`);
+      await match(lease.attachment)
+        .with({ kind: 'host-tap' }, () => hostTaps.remove(lease))
+        .with({ kind: 'netns' }, (attachment) =>
+          deps.devices.removeNamespace(attachment.netns, attachment.hostIf),
+        )
+        .with({ kind: 'datagram' }, () => {
+          throw new Error('the netns network cannot release a datagram lease');
+        })
+        .exhaustive();
     },
   };
 }

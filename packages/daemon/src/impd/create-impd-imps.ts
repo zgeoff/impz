@@ -187,7 +187,11 @@ export function createImpdImps(
     db: deps.db,
     taps: deps.taps ?? createTapDevices(),
     ...(deps.netns !== undefined && { netns: deps.netns }),
-    gatewayPorts: { broker: config.brokerPort, resolver: config.egressDnsPort },
+    gatewayPorts: {
+      broker: config.brokerPort,
+      resolver: config.egressDnsPort,
+      hostTcp: config.hostTcpPorts,
+    },
     vms,
     storage: deps.storage,
     identity,

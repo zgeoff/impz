@@ -31,7 +31,8 @@ function setupTest() {
 
       return Promise.resolve();
     },
-    probeNamespace: () => false,
+    probeNamespace: () => Promise.resolve(false),
+    writeRuleset: () => Promise.resolve(),
   };
 
   const address: SlotAddress = {

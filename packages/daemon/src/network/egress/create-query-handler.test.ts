@@ -17,6 +17,7 @@ import {
   createSocketErrorReport,
   startResolverServer,
 } from './create-query-handler';
+import type { QueryHandler } from './create-query-handler';
 
 test('#createQueryHandler admits the CNAME chain and its A records, and nothing off the chain', async () => {
   const egress = buildStubEgressService({
@@ -1155,17 +1156,25 @@ test('#createSocketErrorReport logs an error that carries no code', () => {
   expect(logs).toStrictEqual(['WARNING impd.egress resolver socket: socket closed']);
 });
 
-test('#startResolverServer drainSource returns once its marker datagram and connection are read, and the address is served again', async () => {
-  const egress = buildStubEgressService({
-    subnet: '127.0.0.0/16',
-    verdicts: { 0: { 'github.com': 'answer' } },
-    upstream: { 'github.com': [{ type: 'A', name: 'github.com', ttl: 60, data: '140.82.112.3' }] },
-  });
+test('#startResolverServer drainSource drops the reply of a query that was in flight, and serves the address again after', async () => {
+  const gate = Promise.withResolvers<void>();
+  const entered = Promise.withResolvers<void>();
+
+  // the first query waits for the gate; each reply echoes its query
+  const answerQuery: QueryHandler = async (_source, message) => {
+    if (message[1] === 1) {
+      entered.resolve();
+
+      await gate.promise;
+    }
+
+    return message;
+  };
 
   const server = await startResolverServer(
     claimFreePorts(1).take(),
     parseSubnet('127.0.0.0/16'),
-    createQueryHandler(egress.deps),
+    answerQuery,
     {},
   );
 
@@ -1173,16 +1182,18 @@ test('#startResolverServer drainSource returns once its marker datagram and conn
     server.stop();
   });
 
-  await server.drainSource('127.0.0.2');
-
-  const query = buildMockDnsQuery({ name: 'github.com', type: 'A', id: 9 });
-  const answered = Promise.withResolvers<Buffer>();
+  const replies: number[] = [];
+  const secondReply = Promise.withResolvers<void>();
 
   const client = await Bun.udpSocket({
     hostname: '127.0.0.2',
     socket: {
       data: (_socket, data) => {
-        answered.resolve(Buffer.from(data));
+        replies.push(data[1] ?? 0);
+
+        if (data[1] === 2) {
+          secondReply.resolve();
+        }
       },
     },
   });
@@ -1191,11 +1202,121 @@ test('#startResolverServer drainSource returns once its marker datagram and conn
     client.close();
   });
 
-  client.send(query, server.port, '127.0.0.1');
+  client.send(
+    buildMockDnsQuery({ name: 'github.com', type: 'A', id: 1 }),
+    server.port,
+    '127.0.0.1',
+  );
 
-  const reply = await answered.promise;
+  await entered.promise;
 
-  expect(dnsPacket.decode(reply).answers).toMatchObject([{ type: 'A', data: '140.82.112.3' }]);
+  const draining = server.drainSource('127.0.0.2');
+
+  gate.resolve();
+
+  await draining;
+
+  client.send(
+    buildMockDnsQuery({ name: 'github.com', type: 'A', id: 2 }),
+    server.port,
+    '127.0.0.1',
+  );
+
+  await secondReply.promise;
+
+  expect(replies).toStrictEqual([2]);
+});
+
+test('#startResolverServer reads no query of a guest whose lease is not open', async () => {
+  const handled: string[] = [];
+
+  const answerQuery: QueryHandler = (source, message) => {
+    handled.push(source);
+
+    return Promise.resolve(message);
+  };
+
+  const server = await startResolverServer(
+    claimFreePorts(1).take(),
+    parseSubnet('127.0.0.0/16'),
+    answerQuery,
+    { isSourceOpen: (address) => address === '127.0.0.3' },
+  );
+
+  onTestFinished(() => {
+    server.stop();
+  });
+
+  const answered = Promise.withResolvers<void>();
+
+  const open = await Bun.udpSocket({
+    hostname: '127.0.0.3',
+    socket: {
+      data: () => {
+        answered.resolve();
+      },
+    },
+  });
+
+  const closed = await Bun.udpSocket({ hostname: '127.0.0.2', socket: { data: () => {} } });
+
+  onTestFinished(() => {
+    open.close();
+    closed.close();
+  });
+
+  const query = buildMockDnsQuery({ name: 'github.com', type: 'A', id: 3 });
+
+  closed.send(query, server.port, '127.0.0.1');
+  open.send(query, server.port, '127.0.0.1');
+
+  await answered.promise;
+
+  expect(handled).toStrictEqual(['127.0.0.3']);
+});
+
+test('#startResolverServer drainSource fails when a query of the address is still unanswered at its limit', async () => {
+  const entered = Promise.withResolvers<void>();
+
+  // a handler that never answers
+  const answerQuery: QueryHandler = () => {
+    entered.resolve();
+
+    return new Promise<Uint8Array>(() => {});
+  };
+
+  const server = await startResolverServer(
+    claimFreePorts(1).take(),
+    parseSubnet('127.0.0.0/16'),
+    answerQuery,
+    {
+      startTimer: (fire) => {
+        void entered.promise.then(fire);
+
+        return () => {};
+      },
+    },
+  );
+
+  onTestFinished(() => {
+    server.stop();
+  });
+
+  const client = await Bun.udpSocket({ hostname: '127.0.0.2', socket: { data: () => {} } });
+
+  onTestFinished(() => {
+    client.close();
+  });
+
+  client.send(
+    buildMockDnsQuery({ name: 'github.com', type: 'A', id: 4 }),
+    server.port,
+    '127.0.0.1',
+  );
+
+  await entered.promise;
+
+  expect(server.drainSource('127.0.0.2')).rejects.toThrow(/over its limit/v);
 });
 
 test('#startResolverServer drainSource cuts the open TCP connection of the address', async () => {

@@ -1,4 +1,5 @@
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
+import * as z from 'zod';
 import { buildHostTapLink } from '../../host-net/leases/build-host-tap-link';
 import { createNetnsGuestNetwork } from '../../host-net/leases/create-netns-guest-network';
 import { deriveSlotAddress, parseSubnet } from '../../host-net/net/derive-slot-address';
@@ -30,11 +31,21 @@ const network = createNetnsGuestNetwork({
   mintLeaseId: () => 'lease-1',
   devices: createNetnsDevices(),
   instance: 'lane',
-  ports: { broker: 7000, resolver: 7053 },
+  ports: { broker: 7000, resolver: 7053, hostTcp: [] },
 });
 
 const address = findAddress(1);
-const link = { ...buildHostTapLink(address), ip6: null, gateway6: null };
+
+// a link that differs from the outside address, so a translation shows in what the host sees
+const link = {
+  ...buildHostTapLink(address),
+  ip: '10.0.0.2/30',
+  gateway: '10.0.0.1',
+  ip6: null,
+  gateway6: null,
+};
+
+const guestIp = '10.0.0.2';
 
 const lease = await network.setupSlot({ slot: 1, impId: 'imp-a', link, state: 'open' });
 
@@ -63,45 +74,128 @@ async function runChecked(argv: readonly string[]): Promise<string> {
   return out.trim();
 }
 
+const AnswerSchema = z.object({ flags: z.number().nullable() });
+
 interface Frame {
   readonly source: string;
   readonly destination: string;
+  readonly protocol: string;
   readonly port: number;
 }
 
-// what the host end of the veth sees while the stand-in guest sends one frame
-async function send(source: string, destination: string, port: number): Promise<Frame[]> {
-  const capturing = runChecked(['python3', '-I', STUB_GUEST, 'capture', hostIf, '0.6']);
+const inNamespace = ['ip', 'netns', 'exec', netns, 'python3', '-I', STUB_GUEST];
 
-  await Bun.sleep(150);
+// what the host end of the veth sees while the stand-in guest does something: the capture says
+// when it listens, and stops when told
+async function capture(act: () => Promise<string>): Promise<{ seen: Frame[]; acted: string }> {
+  const child = Bun.spawn(['python3', '-I', STUB_GUEST, 'capture', hostIf], {
+    stdin: 'pipe',
+    stdout: 'pipe',
+    stderr: 'inherit',
+  });
 
-  await runChecked([
-    'ip',
-    'netns',
-    'exec',
-    netns,
-    'python3',
-    '-I',
-    STUB_GUEST,
-    'inject',
-    'tap0',
-    link.gatewayMac,
-    link.mac,
-    source,
-    destination,
-    String(port),
-  ]);
+  const reader = child.stdout.getReader();
 
-  const captured = await capturing;
+  const decoder = new TextDecoder();
 
-  return JSON.parse(captured);
+  let output = '';
+
+  while (!output.includes('ready\n')) {
+    const chunk = await reader.read();
+
+    if (chunk.done) {
+      throw new Error('the capture ended before it listened');
+    }
+
+    output += decoder.decode(chunk.value);
+  }
+
+  const acted = await act();
+
+  child.stdin.write('stop\n');
+
+  await child.stdin.end();
+
+  while (true) {
+    const chunk = await reader.read();
+
+    if (chunk.done) {
+      break;
+    }
+
+    output += decoder.decode(chunk.value);
+  }
+
+  await child.exited;
+
+  return { seen: JSON.parse(output.replace('ready\n', '')), acted };
 }
 
+function sendUdp(source: string, destination: string, port: number): Promise<Frame[]> {
+  return capture(() =>
+    runChecked([
+      ...inNamespace,
+      'inject',
+      'tap0',
+      link.gatewayMac,
+      link.mac,
+      source,
+      destination,
+      String(port),
+    ]),
+  ).then((result) => result.seen);
+}
+
+async function connectTcp(destination: string, port: number) {
+  const result = await capture(() =>
+    runChecked([
+      ...inNamespace,
+      'connect',
+      'tap0',
+      link.gatewayMac,
+      link.mac,
+      guestIp,
+      destination,
+      String(port),
+    ]),
+  );
+
+  return {
+    seen: result.seen.filter((frame) => frame.port === port),
+    answer: AnswerSchema.parse(JSON.parse(result.acted)),
+  };
+}
+
+// the namespace asks the guest's MAC for its address, which the stand-in does not answer
+await runChecked([
+  'ip',
+  '-n',
+  netns,
+  'neigh',
+  'replace',
+  guestIp,
+  'lladdr',
+  link.mac,
+  'dev',
+  'tap0',
+  'nud',
+  'permanent',
+]);
+
+const broker = Bun.listen({
+  hostname: '169.254.0.1',
+  port: 7000,
+  socket: { data: () => {}, open: () => {} },
+});
+
 const route = await runChecked(['ip', 'route', 'show', `${address.guestIp}/32`]);
-const fromLinkAddress = await send(address.guestIp, '203.0.113.9', 5353);
-const spoofed = await send('10.66.0.200', '203.0.113.9', 5353);
-const toBrokerPort = await send(address.guestIp, address.hostIp, 7000);
-const toOtherGatewayPort = await send(address.guestIp, address.hostIp, 22);
+const fromLinkAddress = await sendUdp(guestIp, '203.0.113.9', 5353);
+const spoofed = await sendUdp('10.66.0.200', '203.0.113.9', 5353);
+const spoofedAsOutside = await sendUdp(address.guestIp, '203.0.113.9', 5353);
+const toBrokerPort = await connectTcp(link.gateway, 7000);
+const toOtherGatewayPort = await connectTcp(link.gateway, 22);
+
+broker.stop(true);
 
 await network.releaseSlot(lease);
 
@@ -115,6 +209,7 @@ console.log(
     route,
     fromLinkAddress,
     spoofed,
+    spoofedAsOutside,
     toBrokerPort,
     toOtherGatewayPort,
     after: { namespaces, links: links.split('\n').map((line) => line.split(': ')[1]), routes },

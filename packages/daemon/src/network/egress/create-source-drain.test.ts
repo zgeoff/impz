@@ -7,19 +7,33 @@ function setupTest() {
   const connections: string[] = [];
   const closed: string[] = [];
   const finished: string[] = [];
+  const expiries: (() => void)[] = [];
+  const unsent = { datagram: false };
 
-  const drain = createSourceDrain({
-    sendDatagram: (text) => {
-      datagrams.push(text);
-    },
-    sendConnection: (text) => {
-      connections.push(text);
+  const drain = createSourceDrain(
+    {
+      sendDatagram: (text) => {
+        datagrams.push(text);
 
-      return Promise.resolve(() => {
-        closed.push(text);
-      });
+        return !unsent.datagram;
+      },
+      sendConnection: (text) => {
+        connections.push(text);
+
+        return Promise.resolve(() => {
+          closed.push(text);
+        });
+      },
     },
-  });
+    {
+      startTimer: (fire) => {
+        expiries.push(fire);
+
+        return () => {};
+      },
+      timeoutMs: 5000,
+    },
+  );
 
   // runs the drain and notes when it returns
   const startDrain = async (address: string): Promise<void> => {
@@ -33,6 +47,8 @@ function setupTest() {
 
   return {
     drain,
+    expiries,
+    unsent,
     datagrams,
     connections,
     closed,
@@ -164,4 +180,74 @@ test('#settleMarker ignores an ordinary query', () => {
   const ctx = setupTest();
 
   expect(ctx.drain.settleMarker(new Uint8Array([0, 1, 2, 3]))).toBeFalse();
+});
+
+test('#drain fails when its datagram is not sent, and keeps the address refused', async () => {
+  const ctx = setupTest();
+
+  ctx.unsent.datagram = true;
+
+  const draining = ctx.drain.drain('10.66.0.2');
+
+  expect(draining).rejects.toThrow(/could not send/v);
+
+  await draining.catch(() => {});
+
+  expect(ctx.drain.isRetiring('10.66.0.2')).toBeTrue();
+});
+
+test('#drain fails once its limit passes, and a later drain of the address starts anew and returns', async () => {
+  const ctx = setupTest();
+  const first = ctx.drain.drain('10.66.0.2');
+
+  await waitFor(() => {
+    expect(ctx.connections).toHaveLength(1);
+  });
+
+  ctx.expiries[0]?.();
+  expect(first).rejects.toThrow(/over its limit/v);
+
+  await first.catch(() => {});
+
+  const refusedAfterTimeout = ctx.drain.isRetiring('10.66.0.2');
+  const second = ctx.drain.drain('10.66.0.2');
+
+  await waitFor(() => {
+    expect(ctx.connections).toHaveLength(2);
+  });
+
+  // the markers of the first drain settle nothing now
+  ctx.drain.settleMarker(new TextEncoder().encode(ctx.datagrams[0] ?? ''));
+  ctx.drain.settleMarker(new TextEncoder().encode(ctx.datagrams[1] ?? ''));
+  ctx.drain.settleMarker(new TextEncoder().encode(ctx.connections[1] ?? ''));
+
+  await second;
+
+  expect([refusedAfterTimeout, ctx.drain.isRetiring('10.66.0.2')]).toStrictEqual([true, false]);
+});
+
+test('#settleStream settles a connection marker that arrives in two chunks', async () => {
+  const ctx = setupTest();
+  const connection = {};
+  const draining = ctx.startDrain('10.66.0.2');
+
+  await waitFor(() => {
+    expect(ctx.connections).toHaveLength(1);
+  });
+
+  ctx.drain.settleMarker(ctx.readDatagram());
+
+  const marker = ctx.connections[0] ?? '';
+  const first = ctx.drain.settleStream(connection, new TextEncoder().encode(marker.slice(0, 20)));
+  const second = ctx.drain.settleStream(connection, new TextEncoder().encode(marker.slice(20)));
+
+  await draining;
+
+  expect([first, second]).toStrictEqual([false, true]);
+});
+
+test('#settleStream ignores the bytes of a connection that are no marker', () => {
+  const ctx = setupTest();
+
+  expect(ctx.drain.settleStream({}, new Uint8Array([0, 1, 2, 3]))).toBeFalse();
 });

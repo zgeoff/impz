@@ -125,6 +125,10 @@ export interface BrokerService {
   // forgets the imp's trust and drops its proxy state, whatever its grants say; idempotent
   readonly forgetImp: (impId: string) => Promise<void>;
 
+  // Closes the connections from a guest's address, and returns once those that waited to be
+  // accepted have been; none when the broker is not listening.
+  readonly drainSource: (address: string) => Promise<void>;
+
   readonly isGranted: (impId: string, host: string) => Promise<boolean>;
 
   readonly closeTunnels: (impId: string, keep: (host: string) => boolean) => void;
@@ -156,6 +160,10 @@ export interface BrokerDeps {
   readonly reach: ReachPolicy;
   readonly resolveUpstream: ResolveUpstream;
   readonly secretFiles?: SecretFiles;
+
+  // whether the lease of a slot is open; with namespaces on, the broker front refuses a guest
+  // whose lease is not
+  readonly isLeaseOpen?: (slot: number) => boolean;
 }
 
 const FORK_SKIP_CAUSES: Readonly<Record<GrantNotCopied['reason'], string>> = {
@@ -226,6 +234,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     reach: deps.reach,
     identity,
     refreshAfterRejection: refresher.refreshAfterRejection,
+    isLeaseOpen: deps.isLeaseOpen,
   });
 
   const requireImp = async (name: string): Promise<ImpRecord> => {
@@ -426,6 +435,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
 
     applyGrants,
     forgetImp,
+    drainSource: proxy.drainSource,
 
     readIdentityIssuer: () => identity?.issuer ?? null,
 

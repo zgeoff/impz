@@ -1,6 +1,7 @@
 import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { EgressPolicy } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import type { LeaseOpenCheck } from '../../host-net/leases/types';
 import { buildRangeMatcher } from '../../host-net/net/build-range-matcher';
 import { deriveGuestIp6 } from '../../host-net/net/derive-guest-ip6';
 import { formatSubnet, parseIpv4 } from '../../host-net/net/derive-slot-address';
@@ -73,6 +74,10 @@ export interface EgressDeps {
   readonly now?: () => number;
 
   readonly repeat?: (run: () => void, durationMs: number) => () => void;
+
+  // whether the lease of a guest address is open; with namespaces on, the resolver reads no query
+  // of a lease that is not
+  readonly isLeaseOpen?: LeaseOpenCheck;
 }
 
 export interface EgressService {
@@ -473,7 +478,12 @@ export function createEgressService(deps: EgressDeps): EgressService {
         deps.config.egressDnsPort,
         deps.config.subnet,
         handle,
-        { now },
+        {
+          now,
+          ...(deps.isLeaseOpen !== undefined && {
+            isSourceOpen: (address) => deps.isLeaseOpen?.({ outsideIp: address }) === true,
+          }),
+        },
       );
 
       state.stopSweep = repeat(() => {

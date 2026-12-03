@@ -19,3 +19,11 @@ test.each([
 ])('#pickGuestNic returns the NIC of $name', (row) => {
   expect(pickGuestNic(row.lease, 'imp5')).toStrictEqual(row.expected);
 });
+
+test('#pickGuestNic refuses a datagram lease', () => {
+  const lease = buildMockSlotLease({
+    attachment: { kind: 'datagram', slot: 0, attachSocket: '/run/imp-net.sock' },
+  });
+
+  expect(() => pickGuestNic(lease, 'imp5')).toThrow(/datagram/v);
+});

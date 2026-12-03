@@ -1,3 +1,4 @@
+import { match } from 'ts-pattern';
 import type { NetAttachment } from './types';
 
 export type NamespaceAction = 'keep' | 'build' | 'move';
@@ -8,13 +9,11 @@ export function pickNamespaceAction(
   attachment: Pick<NetAttachment, 'kind'>,
   isNamespacePresent: boolean,
 ): NamespaceAction {
-  if (attachment.kind === 'host-tap') {
-    return 'move';
-  }
-
-  if (attachment.kind === 'netns') {
-    return isNamespacePresent ? 'keep' : 'build';
-  }
-
-  throw new Error(`a ${attachment.kind} lease has no network namespace`);
+  return match(attachment.kind)
+    .with('host-tap', () => 'move' as const)
+    .with('netns', () => (isNamespacePresent ? ('keep' as const) : ('build' as const)))
+    .with('datagram', () => {
+      throw new Error('a datagram lease has no network namespace');
+    })
+    .exhaustive();
 }

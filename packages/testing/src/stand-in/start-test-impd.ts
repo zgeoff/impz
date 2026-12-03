@@ -190,6 +190,9 @@ export async function startTestImpd(
   const tickers = buildStubTickerTimer();
   const reconcilerTimers = createFakeClock();
   const taps: string[] = [];
+
+  // a test sets it to make each tap that impd creates fail
+  const tapFailure = { on: false };
   const removedTaps: string[] = [];
 
   // the namespaces that impd built and removed, by name
@@ -404,6 +407,10 @@ export async function startTestImpd(
       images: { seedRef: null, ...extra.images },
       taps: extra.taps ?? {
         setupTap: (address) => {
+          if (tapFailure.on) {
+            return Promise.reject(new Error(`cannot create tap ${address.tap}`));
+          }
+
           taps.push(address.tap);
 
           return Promise.resolve();
@@ -434,7 +441,8 @@ export async function startTestImpd(
 
           return Promise.resolve();
         },
-        probeNamespace: (netns) => netnsPresent.has(netns),
+        writeRuleset: () => Promise.resolve(),
+        probeNamespace: (plan) => Promise.resolve(netnsPresent.has(plan.netns)),
       },
       broker: {
         installBundle: (_dial, input, imp) => {
@@ -605,8 +613,10 @@ export async function startTestImpd(
     uffdHandler,
     tickers,
     taps,
+    tapFailure,
     removedTaps,
     netnsBuilt,
+    netnsPresent,
     netnsRemoved,
     logs,
     rpcFailures,

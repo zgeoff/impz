@@ -284,13 +284,14 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
     const network = await setupTemplateNetwork(deps, TEMPLATE_ADDRESS);
 
     const snapshotDir = join(work, 'snapshot');
-    const cgroup = deps.cgroups.setup(BUILD_JAIL_ID, BUILD_CPU, shape.memoryMib);
-
-    if (cgroup === null && deps.jail !== null) {
-      throw new Error('a jailed template build needs its own cgroup, and it has none');
-    }
 
     try {
+      const cgroup = deps.cgroups.setup(BUILD_JAIL_ID, BUILD_CPU, shape.memoryMib);
+
+      if (cgroup === null && deps.jail !== null) {
+        throw new Error('a jailed template build needs its own cgroup, and it has none');
+      }
+
       await deps.buildVm({
         firecrackerBin: deps.firecrackerBin,
         kernelPath: deps.kernelPath,

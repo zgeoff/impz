@@ -37,10 +37,19 @@ test.skipIf(!probeUnshare(['nft', 'list', 'ruleset']))(
       seen: {
         attachment: { kind: 'netns', netns: 'imp-lane-1', tap: 'tap0', hostIf: 'imp1' },
         route: '10.66.0.6 via 169.254.0.2 dev imp1 onlink',
-        fromLinkAddress: [{ source: '10.66.0.6', destination: '203.0.113.9', port: 5353 }],
+        fromLinkAddress: [
+          { source: '10.66.0.6', destination: '203.0.113.9', protocol: 'udp', port: 5353 },
+        ],
         spoofed: [],
-        toBrokerPort: [{ source: '10.66.0.6', destination: '169.254.0.1', port: 7000 }],
-        toOtherGatewayPort: [],
+        spoofedAsOutside: [],
+
+        // the SYN leaves for the host end under the outside address, and the broker answers it
+        // with a SYN and ACK
+        toBrokerPort: {
+          seen: [{ source: '10.66.0.6', destination: '169.254.0.1', protocol: 'tcp', port: 7000 }],
+          answer: { flags: 18 },
+        },
+        toOtherGatewayPort: { seen: [], answer: { flags: null } },
         after: { namespaces: '', links: ['lo'], routes: '' },
       },
     });

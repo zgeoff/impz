@@ -682,3 +682,72 @@ test('it records no audit row for a connection from a slot with no imp', async (
 
   expect(recordAudit).not.toHaveBeenCalled();
 });
+
+test('it closes a connection from a slot whose lease is not open, though the slot has an imp', async () => {
+  const ctx = setupTest();
+
+  const front = await startBrokerFront(0, {
+    subnet: parseSubnet('127.0.0.0/16'),
+    recordAudit: () => {},
+    readPeer: () =>
+      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'open', allow: [] } }),
+    isGranted: () => Promise.resolve(false),
+    openTerminator: () => Promise.reject(new Error('no terminator in this test')),
+    resolveTunnelTarget: () => Promise.resolve('127.0.0.1'),
+    isLeaseOpen: () => false,
+  });
+
+  ctx.stack.defer(() => front.stop());
+
+  const guest = await startStubBrokerGuestSocket(ctx.stack, {
+    port: front.port,
+    address: '127.0.0.2',
+  });
+
+  guest.write('CONNECT host.test:443 HTTP/1.1\r\n\r\n');
+
+  expect(guest.reply).resolves.toBe('');
+});
+
+test('#drainSource closes the open connection of the address and returns once the accept queue is read', async () => {
+  const ctx = setupTest();
+
+  const front = await startBrokerFront(0, {
+    subnet: parseSubnet('127.0.0.0/16'),
+    recordAudit: () => {},
+    readPeer: () =>
+      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'open', allow: [] } }),
+    isGranted: () => Promise.resolve(false),
+    openTerminator: () => Promise.reject(new Error('no terminator in this test')),
+    resolveTunnelTarget: () => Promise.resolve('127.0.0.1'),
+  });
+
+  ctx.stack.defer(() => front.stop());
+
+  const guest = await startStubBrokerGuestSocket(ctx.stack, {
+    port: front.port,
+    address: '127.0.0.2',
+  });
+
+  await front.drainSource('127.0.0.2');
+
+  expect(guest.reply).resolves.toBe('');
+});
+
+test('#drainSource fails when its deadline passes before the listener accepts the drain connection', async () => {
+  const ctx = setupTest();
+
+  const front = await startBrokerFront(0, {
+    subnet: parseSubnet('127.0.0.0/16'),
+    recordAudit: () => {},
+    readPeer: () => Promise.resolve(undefined),
+    isGranted: () => Promise.resolve(false),
+    openTerminator: () => Promise.reject(new Error('no terminator in this test')),
+    resolveTunnelTarget: () => Promise.resolve('127.0.0.1'),
+    startHeadDeadline: () => AbortSignal.abort(),
+  });
+
+  ctx.stack.defer(() => front.stop());
+
+  expect(front.drainSource('127.0.0.2')).rejects.toThrow(/in time/v);
+});

@@ -95,7 +95,8 @@ test.each([
     link: buildMockGuestLink(),
     outsideIp: '10.66.0.2',
     outsideIp6: 'fd12:3456:789a::a42:2',
-    ports: { broker: 7000, resolver: 7053 },
+    ports: { broker: 7000, resolver: 7053, hostTcp: [] },
+    isOpen: true,
   });
 
   expect(steps.map((step) => step.argv)).toContainEqual(row.argv);
@@ -109,7 +110,8 @@ test('#buildNamespaceSteps loads the namespace ruleset from stdin', () => {
     link: buildMockGuestLink({ ip6: null, gateway6: null }),
     outsideIp: '10.66.0.2',
     outsideIp6: null,
-    ports: { broker: 7000, resolver: 7053 },
+    ports: { broker: 7000, resolver: 7053, hostTcp: [] },
+    isOpen: true,
   });
 
   const load = steps.find((step) => step.argv.includes('nft'));
@@ -128,7 +130,8 @@ test('#buildNamespaceSteps leaves the tap to root and skips IPv6 for a link with
     link: buildMockGuestLink({ ip6: null, gateway6: null }),
     outsideIp: '10.66.0.2',
     outsideIp6: null,
-    ports: { broker: 7000, resolver: 7053 },
+    ports: { broker: 7000, resolver: 7053, hostTcp: [] },
+    isOpen: true,
   });
 
   expect(
@@ -154,4 +157,28 @@ test('#buildStandaloneSteps builds a namespace that holds only a tap', () => {
     'ip -n imp-dev-tpl addr add 169.254.255.253/30 dev tap0',
     'ip -n imp-dev-tpl link set tap0 up',
   ]);
+});
+
+test.each([
+  { name: 'an IPv4 link', ip6: null, gateway6: null, outsideIp6: null, last: 'ip route replace' },
+  {
+    name: 'a dual-stack link',
+    ip6: 'fd12:3456:789a::a42:2/64',
+    gateway6: 'fd12:3456:789a::a42:1',
+    outsideIp6: 'fd12:3456:789a::a42:2',
+    last: 'ip -6 route replace',
+  },
+])('#buildNamespaceSteps ends with the host route of $name', (row) => {
+  const steps = buildNamespaceSteps({
+    netns: 'imp-dev-0',
+    hostIf: 'imp0',
+    owner: null,
+    link: buildMockGuestLink({ ip6: row.ip6, gateway6: row.gateway6 }),
+    outsideIp: '10.66.0.2',
+    outsideIp6: row.outsideIp6,
+    ports: { broker: 7000, resolver: 7053, hostTcp: [] },
+    isOpen: true,
+  });
+
+  expect(steps.at(-1)?.argv.join(' ')).toStartWith(row.last);
 });
