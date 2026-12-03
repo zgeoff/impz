@@ -117,6 +117,10 @@ export interface ReceivedCheckpoint {
   readonly sizeBytes: number;
 }
 
+// Unique per artifact: a new artifact's ID, so two artifacts with the same bytes never share files.
+// A name that starts with `new-` is a staged artifact that its operation has not committed.
+export type StorageKey = string;
+
 export interface StorageBackend {
   readonly kind: StorageBackendKind;
   readonly start: (live: LiveStorage) => Promise<void>;
@@ -165,6 +169,17 @@ export interface StorageBackend {
     options: BackupCopyOptions,
   ) => Promise<void>;
   readonly openBackupTree: (request: BackupTreeRequest) => Promise<BackupTree>;
+
+  readonly writeArtifactTree: (
+    key: StorageKey,
+    write: (directory: string) => Promise<void>,
+  ) => Promise<number>;
+
+  // the caller holds the imp's freeze, so the copy is crash-consistent
+  readonly captureArtifactDisk: (key: StorageKey, impId: string) => Promise<number>;
+
+  readonly renameArtifact: (from: StorageKey, to: StorageKey) => Promise<void>;
+  readonly removeArtifact: (key: StorageKey) => Promise<void>;
 
   readonly readUsage: () => Promise<StorageUsage>;
   readonly readWarnings: () => readonly string[];

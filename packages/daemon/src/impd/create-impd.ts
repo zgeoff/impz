@@ -26,6 +26,7 @@ import { startRealTimer } from '../platform/process/start-real-timer';
 import { startOtlpExport } from '../platform/telemetry/start-otlp-export';
 import { setupSshDir } from '../surface/ssh/load-or-create-host-key';
 import { checkKsmHost } from '../vm/backends/firecracker/read-ksm-host-stats';
+import { removeStaleOperationHolders } from '../vm/storage/artifacts/remove-stale-operation-holders';
 import { createDataDirs } from '../vm/storage/build-imp-paths';
 import { createStorageBackend } from '../vm/storage/create-storage-backend';
 import { isUsageChange } from '../vm/storage/is-usage-change';
@@ -241,6 +242,10 @@ async function startImpdParts(
   // wake, and the wake needs its guest's namespace; the reconcile then reads the imps it left
   await runStep('reconcile', async () => {
     await imps.restoreNetwork();
+
+    // before the runner resumes anything, so no operation that ended leaves a hold behind
+    await removeStaleOperationHolders(db);
+
     await operations.recover();
     await imps.reconcileImps();
   });
@@ -439,6 +444,7 @@ async function startImpdParts(
       db,
       now,
       operations,
+      storage,
       network: imps.guestNetwork,
       startTimer: deps.reconcilerTimer ?? startRealTimer,
     });

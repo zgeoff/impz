@@ -12,6 +12,7 @@ import { basename, dirname, join } from 'node:path';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { runChecked } from '../../platform/process/run-command';
 import {
+  buildArtifactsDir,
   buildBackupPaths,
   buildImagePaths,
   buildImagesDir,
@@ -20,6 +21,7 @@ import {
 } from './build-imp-paths';
 import { countOwnerBytes } from './count-owner-bytes';
 import type { OwnedFile } from './count-owner-bytes';
+import { countTreeBytes } from './count-tree-bytes';
 import { createReflinkClone } from './create-reflink-clone';
 import { createXfsBackups } from './create-xfs-backups';
 import { printSweep } from './print-sweep';
@@ -27,6 +29,7 @@ import { listFilesUnder, probeHoldingFiles, readDirectoryOrphan } from './probe-
 import { EXTENT_FLAGS, readExtents } from './read-extents';
 import type { Extent } from './read-extents';
 import { readLoopHostFreeBytes } from './read-loop-host-free-bytes';
+import { requireStorageKey } from './require-storage-key';
 import type {
   DiskSource,
   DroppedStorage,
@@ -103,6 +106,18 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     } finally {
       rmSync(staged, { recursive: true, force: true });
     }
+  };
+
+  const buildArtifactDir = (key: string): string =>
+    join(buildArtifactsDir(deps.dataDir), requireStorageKey(key));
+
+  const createArtifactDir = (key: string): string => {
+    const directory = buildArtifactDir(key);
+
+    rmSync(directory, { recursive: true, force: true });
+    mkdirSync(directory, { recursive: true });
+
+    return directory;
   };
 
   const backup = buildBackupPaths(deps.dataDir);
@@ -300,6 +315,41 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
 
       return Promise.resolve();
     },
+
+    writeArtifactTree: async (key, write) => {
+      const directory = createArtifactDir(key);
+
+      await write(directory);
+
+      return countTreeBytes(directory);
+    },
+
+    captureArtifactDisk: async (key, impId) => {
+      const disk = join(createArtifactDir(key), 'disk.ext4');
+
+      await cloneFile(resolveImpPaths(impId).disk, disk);
+
+      // a reflink clone's blocks count the extents it shares in full, so this is an upper bound
+      return statSync(disk).blocks * 512;
+    },
+
+    renameArtifact: (from, to) =>
+      new Promise((resolve) => {
+        const source = buildArtifactDir(from);
+        const target = buildArtifactDir(to);
+
+        if (existsSync(source) || !existsSync(target)) {
+          renameSync(source, target);
+        }
+
+        resolve();
+      }),
+
+    removeArtifact: (key) =>
+      new Promise((resolve) => {
+        rmSync(buildArtifactDir(key), { recursive: true, force: true });
+        resolve();
+      }),
 
     createImpDisk: async (impId, source) => {
       const disk = resolveImpPaths(impId).disk;

@@ -37,6 +37,34 @@ export interface ApiAudit {
   procedure: string;
 }
 
+export interface ArtifactHolders {
+  artifact_id: string;
+  holder: string;
+}
+
+export interface Artifacts {
+  created_at: number;
+  digest: string | null;
+  id: string;
+  kind: "image" | "template" | "checkpoint" | "sleep" | "boot-template";
+  last_used_at: number;
+  meta: string | null;
+  origin_imp_id: string | null;
+  parent_id: string | null;
+  parts: string;
+  seal_error: string | null;
+  size_bytes: number;
+  source_digest: string | null;
+  state: "ready" | "removing";
+  storage_key: string;
+}
+
+export interface ArtifactTags {
+  artifact_id: string;
+  name: string;
+  scope: string;
+}
+
 export interface BrokerAudit {
   at: number;
   duration_ms: number;
@@ -476,6 +504,9 @@ export interface Verification {
 export interface DB {
   account: Account;
   api_audit: ApiAudit;
+  artifact_holders: ArtifactHolders;
+  artifact_tags: ArtifactTags;
+  artifacts: Artifacts;
   broker_audit: BrokerAudit;
   broker_sessions: BrokerSessions;
   checkpoints: Checkpoints;
