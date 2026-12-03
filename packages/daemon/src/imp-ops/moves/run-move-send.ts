@@ -1,5 +1,7 @@
 import { EGRESS_MODE_TRAITS, MOVE_RECEIVE_PATH } from '@impz/api';
 import type { WarmHost } from '@impz/api';
+import { buildHostTapLink } from '../../host-net/leases/build-host-tap-link';
+import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { EgressService } from '../../network/egress/egress-service';
 import { listCheckpoints } from '../../platform/db/create-checkpoint';
 import { readImageById, updateImageReceivedDigest } from '../../platform/db/create-image';
@@ -27,6 +29,7 @@ import type { ConnectMovePeer } from './move-peer';
 import { OfferRefusalError } from './offer-refusal-error';
 import { openMoveParts } from './open-move-parts';
 import type { StreamPart } from './open-move-parts';
+import { pickMoveHeaderVersion } from './pick-move-header-version';
 import { readMovedLeases, requireLeasesKept } from './read-moved-leases';
 import { removeMoveParts } from './remove-move-parts';
 import { requireOk } from './require-ok';
@@ -41,6 +44,7 @@ interface MoveSendDeps {
   readonly egress: Pick<EgressService, 'readPolicy' | 'readAnswers'>;
   readonly readWarmHost: () => WarmHost;
   readonly readTapMac?: (tap: string) => string | null;
+  readonly readNetnsTapMac?: (netns: string, tap: string) => Promise<string | null>;
   readonly connectPeer: ConnectMovePeer;
   readonly fetch?: (request: Request) => Promise<Response>;
   readonly startPeerDeadline?: StartTimer;
@@ -218,8 +222,11 @@ async function readHeader(deps: MoveSendDeps, options: ReadHeaderOptions): Promi
   const grants = await deps.grants.listGrantDetails(imp.name);
   const leases = await readMovedLeases(deps, imp);
 
+  const warmHeader = warm === null ? null : await readWarmHeader(deps, imp, warm);
+  const address = deriveSlotAddress(imp.slot, { subnet: deps.config.subnet, portBase: 0 });
+
   return {
-    version: 1,
+    version: pickMoveHeaderVersion(warmHeader?.link ?? null, buildHostTapLink(address)),
     imp: {
       id: imp.id,
       name: imp.name,
@@ -249,6 +256,7 @@ async function readHeader(deps: MoveSendDeps, options: ReadHeaderOptions): Promi
       sizeBytes: image.sizeBytes,
       source: image.source,
       sourceImp: image.sourceImp,
+      arch: image.arch,
       isIncluded: options.isImageIncluded,
     },
     checkpoints: checkpoints.map((checkpoint) => ({
@@ -257,7 +265,7 @@ async function readHeader(deps: MoveSendDeps, options: ReadHeaderOptions): Promi
       diskBytes: checkpoint.diskBytes,
     })),
     streams: options.streams,
-    warm: warm === null ? null : await readWarmHeader(deps, imp, warm),
+    warm: warmHeader,
   };
 }
 

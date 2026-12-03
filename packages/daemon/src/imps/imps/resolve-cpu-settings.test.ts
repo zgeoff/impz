@@ -6,10 +6,12 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { readImpByName, updateImpActivity } from '../../platform/db/list-imps';
+import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
+import { createCpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
+import { NoJailCgroupError } from '../../vm/runtime/no-jail-cgroup-error';
 import { probeSnapshot } from '../../vm/sleep/snapshot-meta';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
-import { createCpuCgroups } from '../../vm/vmm/cpu-cgroups';
 
 function setupTest(
   options: Pick<TestImpdOptions, 'env' | 'cgroups' | 'hostCpus' | 'frozenClockMs'> = {},
@@ -84,8 +86,11 @@ test('it applies new settings to a sleeping imp at its wake', async () => {
     `memory ${created.id} 2048`,
     `setup ${created.id} 0.5/100`,
     `setup ${created.id} 0.5/100`,
+    `lift ${created.id}`,
     `setup ${created.id} null/300`,
     `memory ${created.id} 2048`,
+    `lift ${created.id}`,
+    `limit ${created.id}`,
   ]);
 });
 
@@ -202,11 +207,11 @@ test('it ends the awake span of a VM found dead at its last activity', async () 
   const awake = await readImpByName(ctx.db, 'dev');
 
   invariant(awake?.awakeSince);
-  invariant(awake.pid !== null);
+  invariant(awake.vmId !== null);
 
   await updateImpActivity(ctx.db, created.id, new Date(awake.awakeSince.getTime() + 2000));
 
-  ctx.fake.alive.delete(awake.pid);
+  ctx.fake.alive.delete(getStubPid(ctx.fake, awake));
 
   const api = await ctx.client.imps.get({ name: 'dev' });
   const repaired = await readImpByName(ctx.db, 'dev');
@@ -279,11 +284,7 @@ test('it refuses to start a jailed VM without its cgroup, and says why', async (
 
   await ctx.createTestImage('ubuntu');
 
-  expect(ctx.imps.createImp({ name: 'dev' })).rejects.toStrictEqual(
-    new Error(
-      'a jailed VM starts only in its own cgroup, and it has none: the cpu controller is not delegated to /sys/fs/cgroup/imps, or the setup of imps/<id> failed (see the log); set IMP_JAILER=false on a host without cgroup delegation',
-    ),
-  );
+  expect(ctx.imps.createImp({ name: 'dev' })).rejects.toStrictEqual(new NoJailCgroupError());
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -318,17 +319,57 @@ test('it leaves a jailed imp asleep, with its memory, when its cgroup cannot be 
   rmSync(groupDir, { recursive: true, force: true });
   writeFileSync(groupDir, '');
 
-  expect(ctx.imps.wakeImp('dev')).rejects.toStrictEqual(
-    new Error(
-      'a jailed VM starts only in its own cgroup, and it has none: the cpu controller is not delegated to /sys/fs/cgroup/imps, or the setup of imps/<id> failed (see the log); set IMP_JAILER=false on a host without cgroup delegation',
-    ),
-  );
+  expect(ctx.imps.wakeImp('dev')).rejects.toStrictEqual(new NoJailCgroupError());
 
   const imp = await readImpByName(ctx.db, 'dev');
 
   expect(imp?.state).toBe('sleeping');
   expect(probeSnapshot(buildImpPaths(ctx.dataDir, created.id))).toBeTrue();
   expect(ctx.fake.wakes).toBeEmpty();
+});
+
+test('it leaves the other imps running when a wake is refused for its cgroup', async () => {
+  const cgroupRoot = mkdtempSync(join(tmpdir(), 'imp-cgroups-'));
+
+  onTestFinished(() => {
+    rmSync(cgroupRoot, { recursive: true, force: true });
+  });
+
+  mkdirSync(join(cgroupRoot, 'imps'));
+  writeFileSync(join(cgroupRoot, 'imps', 'cgroup.subtree_control'), 'cpu');
+
+  const ctx = await setupTest({
+    cgroups: createCpuCgroups({ root: cgroupRoot }),
+    env: {
+      IMP_JAILER: 'true',
+      IMP_RAM_BUDGET_MIB: '1000',
+      IMP_DEFAULT_MEMORY_MIB: '256',
+      IMP_BOOT_RESERVE_PERCENT: '100',
+      IMP_WAKE_RESERVE_MIB: '900',
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.imps.createImp({ name: 'dev' });
+
+  await ctx.imps.sleepImp('dev');
+  await ctx.imps.createImp({ name: 'other', memoryMib: 720 });
+
+  const groupDir = join(cgroupRoot, 'imps', created.id);
+
+  rmSync(groupDir, { recursive: true, force: true });
+  writeFileSync(groupDir, '');
+
+  ctx.advance(30_000);
+
+  const [refused] = await Promise.allSettled([ctx.imps.wakeImp('dev')]);
+  const other = await readImpByName(ctx.db, 'other');
+
+  expect({ refused: refused.status, other: other?.state }).toStrictEqual({
+    refused: 'rejected',
+    other: 'running',
+  });
 });
 
 test('it wakes a jailed imp once its cgroup can be made again', async () => {
@@ -365,9 +406,7 @@ test('it wakes a jailed imp once its cgroup can be made again', async () => {
 
   expect(refused).toStrictEqual({
     status: 'rejected',
-    reason: new Error(
-      'a jailed VM starts only in its own cgroup, and it has none: the cpu controller is not delegated to /sys/fs/cgroup/imps, or the setup of imps/<id> failed (see the log); set IMP_JAILER=false on a host without cgroup delegation',
-    ),
+    reason: new NoJailCgroupError(),
   });
 
   expect(woken.state).toBe('running');

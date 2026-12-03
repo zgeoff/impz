@@ -14,6 +14,7 @@ test('it fills every setting from its default when the env is empty', () => {
     sshAuthorizedKeys: true,
     brokerPort: 7081,
     egressDnsPort: 7053,
+    hostTcpPorts: [],
     egressDeny: [],
     hostAddresses: [],
     brokerTestUpstreams: null,
@@ -41,7 +42,7 @@ test('it fills every setting from its default when the env is empty', () => {
       imageMaxBytes: 8192 * 1024 ** 2,
       imageMaxFiles: 1_000_000,
       image:
-        'ghcr.io/zgeoff/imp-base:0.29.0@sha256:1851f631ea77f3a99b6f1f9af8ca8868434f4cd066158bcf9def8678c29b0c21',
+        'ghcr.io/zgeoff/imp-base:7.15.0@sha256:8382a397b16d38a778e5889b2bf7582c06be75e1520dc8decf3955c112fdd90f',
       testRegistry: null,
     },
     imageEviction: null,
@@ -54,11 +55,14 @@ test('it fills every setting from its default when the env is empty', () => {
     dns: ['1.1.1.1', '8.8.8.8'],
     subnet: { network: 0x0a_42_00_00, prefixLength: 16 },
     ipv6: { kind: 'auto' },
+    guestNetns: null,
+    guestArch: expect.toBeOneOf(['x86_64', 'arm64']),
     firecrackerBin: 'firecracker',
     jailerBin: 'jailer',
     jailDir: '/var/lib/imp/jail',
     ksm: null,
     hugePages: null,
+    isElasticTransparentHugePages: true,
     kernelPath: '/var/lib/imp/system/vmlinux',
     kernelSource: null,
     systemDriveSource: '/var/lib/imp/system/imp-system.squashfs',
@@ -344,6 +348,20 @@ test('it runs Firecracker without the jailer when IMP_JAILER is false', () => {
   expect(loadConfig({ IMP_JAILER: 'false' }).jailerBin).toBeNull();
 });
 
+test('it runs guests in no network namespace by default', () => {
+  expect(loadConfig({}).guestNetns).toBeNull();
+});
+
+test('it names the network namespaces after the host when IMP_GUEST_NETNS is true', () => {
+  expect(loadConfig({ IMP_GUEST_NETNS: 'true' }).guestNetns).toStrictEqual({
+    instance: expect.stringMatching(/^[a-zA-Z0-9\-]+$/v),
+  });
+});
+
+test('it refuses an IMP_GUEST_NETNS that is not true or false', () => {
+  expect(() => loadConfig({ IMP_GUEST_NETNS: 'yes' })).toThrow(/IMP_GUEST_NETNS/v);
+});
+
 test('it runs the jailer from IMP_JAILER_BIN', () => {
   expect(loadConfig({ IMP_JAILER_BIN: '/opt/jailer' }).jailerBin).toBe('/opt/jailer');
 });
@@ -428,6 +446,7 @@ test('it reads the HTTPS settings when IMP_DOMAIN is set', () => {
 
   expect(config.https).toStrictEqual({
     domain: 'imp.example.com',
+    apiHost: 'imp.example.com',
     httpsPort: 443,
     httpPort: 80,
     dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -595,6 +614,50 @@ test.each([
 
 test('it leaves HTTPS off without IMP_DOMAIN, whatever else is set', () => {
   expect(loadConfig({ IMP_DNS_PROVIDER: 'cloudflare' }).https).toBeNull();
+});
+
+test('it serves the API on its own host when IMP_API_HOST is one label below the domain', () => {
+  const https = loadConfig({
+    IMP_DOMAIN: 'imp.example.com',
+    IMP_API_HOST: 'Dash.imp.example.com.',
+    IMP_DNS_PROVIDER: 'cloudflare',
+    IMP_DNS_API_TOKEN: 'cf-token',
+  }).https;
+
+  expect(https).toMatchObject({ domain: 'imp.example.com', apiHost: 'dash.imp.example.com' });
+});
+
+test.each([
+  ['imp.example.com', 'the domain itself'],
+  ['a.dash.imp.example.com', 'two labels below the domain'],
+  ['dash.other.example.com', 'a host under another domain'],
+  ['dashimp.example.com', 'a host that only ends with the domain'],
+])('it refuses IMP_API_HOST %s, %s', (apiHost) => {
+  expect(() =>
+    loadConfig({
+      IMP_DOMAIN: 'imp.example.com',
+      IMP_API_HOST: apiHost,
+      IMP_DNS_PROVIDER: 'cloudflare',
+      IMP_DNS_API_TOKEN: 'cf-token',
+    }),
+  ).toThrow('IMP_API_HOST');
+});
+
+test('it refuses IMP_API_HOST without IMP_DOMAIN', () => {
+  expect(() => loadConfig({ IMP_API_HOST: 'dash.imp.example.com' })).toThrow(
+    'IMP_API_HOST needs IMP_DOMAIN',
+  );
+});
+
+test('it refuses an IMP_API_HOST that is no domain name', () => {
+  expect(() =>
+    loadConfig({
+      IMP_DOMAIN: 'imp.example.com',
+      IMP_API_HOST: 'dash_.imp.example.com',
+      IMP_DNS_PROVIDER: 'cloudflare',
+      IMP_DNS_API_TOKEN: 'cf-token',
+    }),
+  ).toThrow('IMP_API_HOST must be a domain name');
 });
 
 test('it refuses a domain without a DNS provider', () => {
@@ -885,8 +948,64 @@ test('it leaves huge pages off when IMP_HUGE_PAGES is off', () => {
   expect(config.hugePages).toBeNull();
 });
 
+test('it asks for transparent huge pages for elastic imps unless IMP_ELASTIC_TRANSPARENT_HUGE_PAGES is off', () => {
+  expect(loadConfig({}).isElasticTransparentHugePages).toBeTrue();
+
+  expect(
+    loadConfig({ IMP_ELASTIC_TRANSPARENT_HUGE_PAGES: 'on' }).isElasticTransparentHugePages,
+  ).toBeTrue();
+
+  expect(
+    loadConfig({ IMP_ELASTIC_TRANSPARENT_HUGE_PAGES: 'off' }).isElasticTransparentHugePages,
+  ).toBeFalse();
+});
+
+test('it refuses an IMP_ELASTIC_TRANSPARENT_HUGE_PAGES that is neither on nor off', () => {
+  expect(() => loadConfig({ IMP_ELASTIC_TRANSPARENT_HUGE_PAGES: 'maybe' })).toThrow();
+});
+
 test('it leaves KSM off and reads no headroom when IMP_KSM is 0', () => {
   const config = loadConfig({ IMP_KSM: '0', IMP_KSM_HEADROOM_PERCENT: 'lots' });
 
   expect(config.ksm).toBeNull();
+});
+
+test('it reads the host TCP ports as a list of numbers', () => {
+  const config = loadConfig({ IMP_HOST_TCP_PORTS: '9418, 9419' });
+
+  expect(config.hostTcpPorts).toStrictEqual([9418, 9419]);
+});
+
+test('it refuses a host TCP port that is the broker port', () => {
+  expect(() => loadConfig({ IMP_HOST_TCP_PORTS: '9418,7081' })).toThrow(
+    'IMP_HOST_TCP_PORTS lists port 7081, which is IMP_BROKER_PORT',
+  );
+});
+
+test('it refuses a host TCP port that is the resolver port', () => {
+  expect(() => loadConfig({ IMP_HOST_TCP_PORTS: '9418,7053' })).toThrow(
+    'IMP_HOST_TCP_PORTS lists port 7053, which is IMP_EGRESS_DNS_PORT',
+  );
+});
+
+test.each(['9418,,8080', ',', '9418,', ' ,9418'])(
+  'it refuses the host TCP ports %j, which miss an entry, naming the setting',
+  (value) => {
+    expect(() => loadConfig({ IMP_HOST_TCP_PORTS: value })).toThrow('IMP_HOST_TCP_PORTS');
+  },
+);
+
+test.each([
+  { name: 'a subnet that holds the veth addresses', env: { IMP_SUBNET: '169.254.0.0/30' } },
+  { name: 'a wide subnet that holds the veth addresses', env: { IMP_SUBNET: '169.254.0.0/16' } },
+  { name: 'the broker on port 53', env: { IMP_BROKER_PORT: '53' } },
+  { name: 'a host listener on port 53', env: { IMP_HOST_TCP_PORTS: '53' } },
+])('it refuses $name when IMP_GUEST_NETNS is true', (row) => {
+  expect(() => loadConfig({ IMP_GUEST_NETNS: 'true', ...row.env })).toThrow(
+    /IMP_GUEST_NETNS|IMP_SUBNET/v,
+  );
+});
+
+test('it accepts the broker on port 53 when IMP_GUEST_NETNS is false', () => {
+  expect(loadConfig({ IMP_BROKER_PORT: '53' }).brokerPort).toBe(53);
 });

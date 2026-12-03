@@ -94,16 +94,17 @@ export function formatHttps(info: SystemInfo['https']): string[][] {
   }
 
   const token = info.dnsToken;
+  const host = info.apiHost ?? info.domain;
 
   if (token === null) {
-    return [['https', info.domain]];
+    return [['https', host]];
   }
 
   const state = token.isOk
     ? 'DNS token file readable'
     : `ERROR: ${token.error ?? 'the DNS token file fails'}`;
 
-  return [['https', `${info.domain}, ${state}`]];
+  return [['https', `${host}, ${state}`]];
 }
 
 export function formatBootStatus(

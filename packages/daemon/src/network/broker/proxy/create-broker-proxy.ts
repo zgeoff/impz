@@ -41,6 +41,9 @@ interface BrokerProxy {
 
   readonly closeTunnels: (impId: string, keep: (host: string) => boolean) => void;
 
+  // see BrokerFront.drainSource; none when the front is not listening
+  readonly drainSource: (address: string) => Promise<void>;
+
   readonly listen: (port: number) => Promise<number>;
 
   readonly getPort: () => number;
@@ -61,6 +64,7 @@ interface BrokerProxyDeps {
   readonly identity: Identity | null;
 
   readonly refreshAfterRejection?: ForwardDeps['refreshAfterRejection'] | undefined;
+  readonly isLeaseOpen?: ((slot: number) => boolean) | undefined;
 }
 
 const REFUSED_AUDITS_PER_SECOND = 20;
@@ -199,6 +203,10 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
       state.front?.closeTunnels(impId, keep);
     },
 
+    drainSource: async (address) => {
+      await state.front?.drainSource(address);
+    },
+
     listen: async (port) => {
       const front = await startBrokerFront(port, {
         subnet: config.subnet,
@@ -208,6 +216,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
         resolveTunnelTarget: deps.resolveTunnelTarget ?? resolveTarget,
         ...(deps.dialTunnel !== undefined && { dialTunnel: deps.dialTunnel }),
         recordAudit: writeBudgetedAudit,
+        ...(deps.isLeaseOpen !== undefined && { isLeaseOpen: deps.isLeaseOpen }),
       });
 
       const address = front.server.address();

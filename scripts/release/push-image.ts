@@ -1,12 +1,11 @@
-import { appendFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { $ } from 'bun';
 import { formatStepValues } from '../lib/format-step-values.ts';
 import { getStepEnv } from '../lib/get-step-env.ts';
+import { parsePushedDigest } from './parse-pushed-digest.ts';
 
-const digestPattern = /^sha256:[0-9a-f]{64}$/u;
-
-// The digest comes from the registry, after the push, so the attestation names exactly what was
-// pushed.
+// The digest comes from the push itself, so the attestation names exactly what this runner pushed. A step that sets DIGEST_FILE also gets the digest in that file, for a later job.
 async function main(): Promise<void> {
   const image = getStepEnv(process.env, 'IMAGE');
   const builtTag = getStepEnv(process.env, 'BUILT_TAG');
@@ -18,15 +17,14 @@ async function main(): Promise<void> {
     await $`docker tag ${`${image}:${builtTag}`} ${ref}`;
   }
 
-  await $`docker push ${ref}`;
+  const pushed = await $`docker push ${ref}`.text();
 
-  const inspected =
-    await $`docker buildx imagetools inspect ${ref} --format ${'{{.Manifest.Digest}}'}`.text();
+  process.stdout.write(pushed);
 
-  const digest = inspected.trim();
+  const digest = parsePushedDigest(pushed);
 
-  if (!digestPattern.test(digest)) {
-    console.log(`::error::the registry gave no valid digest for ${ref}: ${digest}`);
+  if (digest === null) {
+    console.log(`::error::the push of ${ref} printed no digest`);
 
     process.exitCode = 1;
 
@@ -34,6 +32,13 @@ async function main(): Promise<void> {
   }
 
   appendFileSync(outputs, formatStepValues({ digest }));
+
+  const digestFile = process.env['DIGEST_FILE'];
+
+  if (digestFile !== undefined && digestFile !== '') {
+    mkdirSync(dirname(digestFile), { recursive: true });
+    writeFileSync(digestFile, `${digest}\n`);
+  }
 }
 
 if (import.meta.main) {

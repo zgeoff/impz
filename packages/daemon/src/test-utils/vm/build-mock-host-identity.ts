@@ -6,6 +6,7 @@ export function buildMockHostIdentity(overrides: Partial<HostIdentity> = {}): Ho
     overrides.systemDrive ?? faker.string.hexadecimal({ length: 64, casing: 'lower', prefix: '' });
 
   return {
+    arch: 'x86_64',
     firecrackerVersion: `v${faker.system.semver()}`,
     snapshotVersion: `v${faker.system.semver()}`,
     hostKernel: faker.system.semver(),

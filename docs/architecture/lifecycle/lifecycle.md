@@ -1,18 +1,94 @@
 # The lifecycle
 
-The lifecycle service owns every imp's state and is the one part of impd that starts, sleeps, wakes,
-stops and destroys VMs. Every other part that needs a running guest, such as the API, the wake
-proxy, the SSH gateway or a tunnel, asks the lifecycle for one.
-[Sleep and wake](./sleep-and-wake.md) covers how a sleep and a wake run, and
-[the RAM governor](./ram-governor.md) covers the admission every boot and wake passes.
+The lifecycle service owns every imp's state, and every start, sleep, wake, stop and destroy of a VM
+runs through it. That includes the sleeps that the idle loop, the governor and the watchdog start in
+the background. Every other part that needs a running guest, such as the API, the wake proxy, the
+SSH gateway or a tunnel, asks the lifecycle for one. [Sleep and wake](./sleep-and-wake.md) covers
+how a sleep and a wake run, and [the RAM governor](./ram-governor.md) covers the admission every
+boot and wake passes.
+
+## The VM runtime
+
+Code outside `packages/daemon/src/vm/` boots, wakes, sleeps and stops a VM through `VmRuntime`, in
+`vm/runtime`, and holds only a `VmHandle` for each call. It holds no pid, API socket, vsock path or
+jail path, and it logs the VM ID and never a pid. The Firecracker backend sits in
+`vm/backends/firecracker`: the jailer, the page handler, the cgroups and Firecracker's API client.
+Only the composition root builds a backend, and an import zone in `.oxlintrc.json` fails an import
+of `vm/backends` from any other code outside `vm/`.
+
+The runtime maps a handle to the group record, resolves the imp's paths, jail, cgroup and binaries,
+and calls the backend. A stop through the runtime stops every process of the VM's group and removes
+its jail, and it throws `VmSurvivedError` when a process outlives the kill.
+
+The runtime runs each lifecycle operation as the same steps in a fixed order, and no other code
+calls a step:
+
+| Operation | Steps, in order                                                                                |
+| --------- | ---------------------------------------------------------------------------------------------- |
+| `bootVm`  | `launch`, `configureBoot`, `resume` (starts the VM), `waitForGuest`                            |
+| `wakeVm`  | `launch`, `loadMemory`, `resume`, `waitForGuest`                                               |
+| `sleepVm` | `checkMemory`, `copyMemoryBase`, `pause`, `writeMemory`, `stop`, `commitMemory`, `removeGroup` |
+
+`inspect` reads which phase a VM is in: `gone`, `launched`, `loaded`, `running`, `paused` or
+`unresponsive`. `resume` does nothing for a VM that already runs.
+
+`bootVm` runs as a durable operation of kind `vm.boot`, with the imp's ID as its target. Its params
+are JSON: the VM ID, which `bootVm` mints when it queues the operation, and what the steps need to
+rebuild the launch plan, such as the slot, the CPU and memory settings, the jail uid and the files
+the jail binds. Each step makes the cgroup and the jail again from the params, so a boot that a
+restart cut needs no object from the process that began it. `bootVm` joins the operation's run and
+returns the VM that the last step's result describes, or throws the error of the step that failed.
+The host steps' timings stay in impd's memory.
+
+[Durable work](../durable-work.md#operations) explains the restart rules. A restart treats the steps
+of a boot as follows:
+
+| Step                                      | Rule      | After a restart                                                                           |
+| ----------------------------------------- | --------- | ----------------------------------------------------------------------------------------- |
+| `launch`                                  | `unknown` | `inspect` decides: a VM that is `gone` launches again, and any other phase fails the boot |
+| `configureBoot`, `resume`, `waitForGuest` | `fail`    | the boot fails                                                                            |
+
+A failed boot undoes `launch`, which stops the VM's group and removes its record. A cold boot holds
+no memory worth keeping, so a restart that cuts a boot after `launch` has committed fails it,
+whether it cut a step or fell between two steps. A restart that cuts `launch` itself finds the VM
+`gone`, so the boot launches again and runs every step to the end before the reconcile starts. No
+imp row holds the VM of that boot, because the caller that queued it died with the old process, and
+the reconcile stops it. A caller that creates the imp's disk while the VM launches hands the boot a
+pending disk, which `configureBoot` waits for. After a restart nothing is pending.
+
+A step that fails ends the operation, and what the runtime does next depends on the operation:
+
+- A failed boot or wake stops the VM's group, and removes its record once nothing of the group is
+  left. A group with a survivor keeps its record, and the operation throws `VmSurvivedError` with
+  the VM ID of the group. A wake also applies the cgroup limit again.
+- A failed sleep ends in one of four ways, by how far it got. `checkMemory` changes nothing, so a VM
+  it refuses keeps running. A failed `stop` has begun the teardown, so its undo stops the VM again
+  and never resumes the guest. A failure in `copyMemoryBase`, `pause` or `writeMemory` undoes the
+  steps back to the start: the undo of `writeMemory` drops the partial memory files, the undo of
+  `pause` resumes the VM, and the undo of `copyMemoryBase` applies the cgroup limit again. A failed
+  limit write only logs a warning. When the resume fails, the undo stops the group, and a group that
+  survives is a `VmSurvivedError` that sends the imp to `error` with its VM ID. A failure after
+  `stop` leaves no VM to resume: the imp goes to `stopped`, and an OOM kill that the failure shows
+  is in the row's error
+  ([the sleep as an operation](./sleep-and-wake.md#the-sleep-as-an-operation)).
+
+An import zone in `.oxlintrc.json` fails an import of `VmSteps` from outside `vm/runtime`. The one
+exception to the step table is a boot template restore, which still runs its own sequence in the
+backend.
+
+Code outside `vm/` reaches the guest agent through `VmRuntime.dialAgent`, which takes a handle and
+returns an `AgentDial` that opens a connection to a guest port. The Firecracker backend does the
+vsock handshake inside that call. `ImpPaths` holds the disk and snapshot paths. The sockets, run
+directory, group file and jail paths sit in `vm/storage/vm-paths.ts`, and an import zone fails an
+import of that file from outside `vm/`.
 
 ## States
 
 An imp is in one of five states. A transition table holds the legal moves, and any other move fails
 with `INVALID_STATE`. The database's state write checks the table itself, so nothing moves an imp
-past the table. The lifecycle calls it through a wrapper that takes only a record read under the
-imp's lock. A destroy works from every state and is no transition: it removes the imp. Like every
-other call, it is refused with `MOVING` while the imp is moving between hosts.
+past the table. Every state write but one liveness repair takes a record read under the imp's lock.
+A destroy works from every state and is no transition: it removes the imp. Like every other call, it
+is refused with `MOVING` while the imp is moving between hosts.
 
 ```mermaid
 stateDiagram-v2
@@ -41,8 +117,8 @@ nothing behind. A warm move's commit takes its received copy from `stopped` to `
 memory it brought. The table opens that edge to the commit alone, so a sleep refuses a stopped imp.
 `running` means a VM is up and its agent answered. `sleeping` means the VM is gone and a committed
 memory snapshot is on disk. `stopped` means there is neither, and the next use boots the disk cold.
-`error` holds an imp whose create or boot failed in a way impd could not undo, and a start or a stop
-takes it out of `error`.
+`error` holds an imp whose create or boot failed in a way impd could not undo, or whose VM would not
+stop, and a start or a stop takes it out of `error`.
 
 Anything that needs a VM wakes a sleeping imp and boots a stopped one: an exec, a console, a proxied
 request, an SSH login, a tunnel, a service change, a checkpoint and a lease. A stop frees the imp's
@@ -138,9 +214,11 @@ after a few in an hour, so a guest that hangs on every boot does not loop.
 ## Stop and destroy
 
 A stop asks the agent to shut the guest down, kills Firecracker if it outlives a grace period,
-removes the imp's cgroup and drops its snapshot. A destroy kills the VM, then removes the cgroup,
-the jail, the tap, the slot and the files, and deletes the row last. So a destroy that a crash cuts
-short leaves its row, which records what is left, and the next destroy finishes it.
+removes the jail and the imp's cgroup, and drops its snapshot. A destroy kills the VM and its jail,
+then removes the cgroup, releases the slot's lease (which removes the tap and drains the state
+services keep for it, as [networking](../network/networking.md#slot-leases) says) and removes the
+files, and deletes the row last. So a destroy that a crash cuts short leaves its row, which records
+what is left, and the next destroy finishes it.
 
 A caller names the imp to destroy, and can pass the ID it read for that imp too. Between that read
 and the destroy, another caller can destroy the imp and make a new one under the same name. impd
@@ -174,20 +252,57 @@ takes a process as an imp's VM only when it runs as that imp's jail uid, as root
 or in that imp's cgroup. A jail can change none of those, so it cannot get another imp's VM killed
 or its snapshot dropped.
 
-impd then settles each imp under its lock:
+Each VM has a handle, a VM ID that impd mints before the spawn and stores on the imp row. Impd also
+writes a group record, `run/group.json` in the imp's directory, that names the VM's processes by pid
+and start time, so a pid that comes round again is not taken for the VM.
 
-- A VM that no record owns is killed: a second VM on one imp's socket, a VM on a stopped imp's
-  socket, or a VM of an imp with no row.
-- A running imp with a live VM is adopted as it is. One whose sleep was cut short left its VM
-  paused, and impd resumes it.
+A VM that an older impd started has a pid file and no record, and its imp row holds its pid in place
+of a VM ID. The migration that drops the row's pid keeps that pid in a table only the VM runtime
+reads. At the next start, impd adopts the VM only when it passes the ownership check above and its
+pid matches the kept pid, then gives it a record and a new VM ID, which the imp row takes in the
+write that ends the adoption. Impd empties the table once the startup reconcile ends. A second
+restart reuses the ID in the record.
+
+Impd trusts a record only when it owns the file alone and the record names that imp and its socket,
+because the jail's uid owns the run directory. A template build gets a record too, while it runs.
+Stopping a stray process on an imp's socket leaves the record of the imp's own VM in place.
+
+impd resumes every operation that a restart cut before it settles any imp, and waits for each to
+end. One operation stays open: an undo that finds a VM that will not stop leaves its operation open,
+and the settle below sets that imp to `error` with the VM ID. A cut boot has then either failed and
+stopped its VM, or run to the end with a VM that no imp row holds. impd then finds every group: the
+runtime lists each imp's run directory, so it finds a VM whose imp row never committed, and it stops
+any other process on that imp's socket. impd then settles each imp under its lock:
+
+- A VM that has no record and that the ownership check above does not match to an imp is killed: a
+  second VM on one imp's socket, a VM on a stopped imp's socket, or a VM of an imp with no row.
+- A running imp with a live VM is adopted as it is. A paused VM of a running imp is one that an
+  older impd's cut sleep left, or one whose rolled back sleep found no room for its RAM: impd
+  resumes it once admission has room.
+- A group that a cut boot left runs no guest of any imp. A boot that recovery ran to its end holds a
+  VM that no imp row names, and impd stops it with the rest of the strays above. A group that a boot
+  left beside a sleeping imp goes to `stopped`, with its snapshot removed. A group record beside a
+  sleeping imp with no live process, which a sleep killed between its commit and the record's
+  removal leaves, adopts nothing, so the imp keeps its snapshot.
 - A running imp with no live VM is marked `stopped`, and its next use boots cold. The exception is
   an imp whose snapshot is newer than the last activity on its row: impd died between the snapshot's
   commit and the row's update, so the imp is marked `sleeping` and keeps its memory.
-- A wake cut short is settled from its snapshot's state ([wake](./sleep-and-wake.md#wake)).
+- A wake that a restart cut has run to its end already ([wake](./sleep-and-wake.md#wake)). A wake of
+  an older impd is settled from its snapshot's state, which may keep the snapshot and leave the imp
+  `sleeping` ([spent memory](./sleep-and-wake.md#spent-memory)). A VM that a boot operation launched
+  beside a sleeping imp is no wake's guest: impd stops it, and the imp goes to `stopped`.
+- A VM that an open operation holds in its params stays, whatever its imp's row says. The
+  operation's undo owns it.
 - A `creating` imp goes to `error`, and its VM is killed.
 - Half-written snapshot and identity files go, and so do the jails and cgroups of imps that no
   longer exist.
 
+After it settles the imps, impd stops every group whose VM ID no imp row holds and no open operation
+holds in its params. An operation that is undoing is open, so impd never stops a group that an undo
+still owns. A crash after a boot succeeds and before the imp's row names its VM leaves such a group,
+and this stop removes it. The template build, the template restore and the wake of an adopted VM
+cannot be live at that point, because impd has only just started and only the settle starts a wake.
+
 A VM that will not die never keeps impd from starting: impd logs it and goes on. Where it is a
-running or creating imp's own VM, the record keeps its pid, so the next start or destroy kills it
+running or creating imp's own VM, the record keeps its VM ID, so the next start or destroy kills it
 again. Sleeping imps stay asleep, and each wakes on its next request.

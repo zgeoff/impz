@@ -17,6 +17,15 @@ import (
 const childEnv = "KSM_EXEC_TEST_CHILD"
 
 func TestMain(m *testing.M) {
+	if os.Getenv(childEnv) == "2" {
+		target, err := os.Readlink("/proc/self/ns/net")
+		if err != nil {
+			os.Stdout.WriteString("error " + err.Error())
+			os.Exit(1)
+		}
+		os.Stdout.WriteString(target)
+		os.Exit(0)
+	}
 	if os.Getenv(childEnv) == "1" {
 		flag, err := unix.PrctlRetInt(unix.PR_GET_MEMORY_MERGE, 0, 0, 0, 0)
 		if err != nil {
@@ -126,7 +135,7 @@ func TestRunMergedFailsForAMissingProgram(t *testing.T) {
 	assert.NilError(t, err)
 	t.Cleanup(func() { unix.Prctl(unix.PR_SET_MEMORY_MERGE, uintptr(prev), 0, 0, 0) })
 
-	err = runMerged([]string{"/nonexistent/program"})
+	err = runMerged("", []string{"/nonexistent/program"})
 
 	assert.ErrorIs(t, err, fs.ErrNotExist)
 }
@@ -137,8 +146,68 @@ func TestRunMergedNamesTheMissingKernelFeature(t *testing.T) {
 		t.Skip("this kernel has PR_SET_MEMORY_MERGE")
 	}
 
-	err = runMerged([]string{"/nonexistent/program"})
+	err = runMerged("", []string{"/nonexistent/program"})
 
 	assert.ErrorIs(t, err, unix.EINVAL)
 	assert.ErrorContains(t, err, "needs CONFIG_KSM")
+}
+
+func TestParseArgsSplitsTheNamespaceFromTheProgram(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		netns   string
+		program []string
+		wantErr bool
+	}{
+		{name: "a program", args: []string{"firecracker", "--api-sock", "s"}, program: []string{"firecracker", "--api-sock", "s"}},
+		{name: "a namespace and a program", args: []string{"--netns", "/var/run/netns/a", "jailer", "--id", "x"}, netns: "/var/run/netns/a", program: []string{"jailer", "--id", "x"}},
+		{name: "no arguments", args: nil, wantErr: true},
+		{name: "a namespace and no program", args: []string{"--netns", "/var/run/netns/a"}, wantErr: true},
+		{name: "a lone namespace flag", args: []string{"--netns"}, wantErr: true},
+		{name: "an empty namespace", args: []string{"--netns", "", "firecracker"}, wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			netns, program, err := parseArgs(tc.args)
+
+			assert.Equal(t, err != nil, tc.wantErr)
+			assert.Equal(t, netns, tc.netns)
+			assert.DeepEqual(t, program, tc.program)
+		})
+	}
+}
+
+// The script makes a namespace in a user namespace of its own, where it may join it unprivileged,
+// and prints that namespace before the program prints the one it runs in.
+func TestKsmExecRunsTheProgramInTheNamespaceWhenAskedTo(t *testing.T) {
+	bin, self := buildKsmExec(t)
+	if err := exec.Command("unshare", "-r", "true").Run(); err != nil {
+		t.Skip("this host allows no user namespace")
+	}
+
+	script := `unshare -n sleep 30 & holder=$!
+sleep 0.3
+readlink /proc/$holder/ns/net
+"$0" --netns /proc/$holder/ns/net "$1"
+status=$?
+kill $holder
+exit $status`
+	child := exec.Command("unshare", "-r", "sh", "-c", script, bin, self)
+	child.Env = append(os.Environ(), childEnv+"=2")
+
+	out, err := child.Output()
+
+	assert.NilError(t, err, "ksm-exec: %s", out)
+	lines := strings.SplitN(string(out), "\n", 2)
+	assert.Equal(t, lines[1], lines[0], "the child's network namespace")
+}
+
+func TestKsmExecNamesAMissingNamespace(t *testing.T) {
+	bin, self := buildKsmExec(t)
+	child := exec.Command(bin, "--netns", "/var/run/netns/no-such-namespace", self)
+
+	out, err := child.CombinedOutput()
+
+	assert.ErrorContains(t, err, "exit status 1")
+	assert.Assert(t, strings.Contains(string(out), "no-such-namespace"), "stderr: %s", out)
 }

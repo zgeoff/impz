@@ -4,11 +4,11 @@
 # container's own network namespace.
 set -euo pipefail
 
-# impd's own values, its defaults included, which host/entrypoint exports
+# impd's own values, its defaults included, which host/entrypoint.sh exports
 # from `impd --network-env`, so this script keeps no default of its own
 for name in IMP_SUBNET IMP_BROKER_PORT IMP_EGRESS_DNS_PORT; do
   if [ -z "${!name:-}" ]; then
-    echo "setup-net: $name is unset; host/entrypoint sets it from impd --network-env" >&2
+    echo "setup-net: $name is unset; host/entrypoint.sh sets it from impd --network-env" >&2
     exit 1
   fi
 done
@@ -72,7 +72,9 @@ rule6() {
   ip6tables -t "$table" -C "$chain" "$@" 2> /dev/null || ip6tables -t "$table" -A "$chain" "$@"
 }
 out6=
+have_ip6=
 if ip6tables -S INPUT > /dev/null 2>&1 && [ -d /proc/sys/net/ipv6 ]; then
+  have_ip6=1
   out6=$(ip -6 route show default | awk '{for (i = 1; i < NF; i++) if ($i == "dev") { print $(i + 1); exit }}')
   # A key that holds its value already (docker run --sysctl) is not
   # written, so a read-only /proc/sys works.
@@ -113,6 +115,12 @@ if ip6tables -S INPUT > /dev/null 2>&1 && [ -d /proc/sys/net/ipv6 ]; then
   # (and link-local, which its tap's own fe80::/64 route passes)
   rule6 raw PREROUTING -i imp+ -m rpfilter --invert -j DROP
 else
+  # Host ports need an IPv6 rule pair too: without ip6tables, a namespace
+  # with any IPv6 address, loopback's ::1 included, leaves a wildcard listener open.
+  if [ -n "${IMP_HOST_TCP_PORTS:-}" ] && grep -q . /proc/net/if_inet6 2> /dev/null; then
+    echo "setup-net: IMP_HOST_TCP_PORTS is set and this namespace has IPv6, but ip6tables is unusable; refusing to leave the ports open over IPv6" >&2
+    exit 1
+  fi
   echo "setup-net: no ip6tables; impd gives imps no IPv6, and only impd's nft input chain keeps guests' link-local IPv6 from the host container" >&2
 fi
 
@@ -127,23 +135,94 @@ rule raw PREROUTING -i imp+ -m rpfilter --invert -j DROP
 # INPUT later) can accept it. Both rules carry a comment, so a start with
 # another IMP_BROKER_PORT removes the old ones. The ACCEPT goes first in
 # INPUT: `rule` appends, which would put it under the DROP above.
+# impd's lease drain opens a connection to the broker over loopback, to know it
+# has accepted every connection that queued before (docs/architecture/network/
+# networking.md). An ACCEPT in raw PREROUTING for lo goes first, ahead of the
+# drop. It is tagged on its own, so a start with another IMP_BROKER_PORT
+# removes the old one.
 broker_port=$IMP_BROKER_PORT
 broker_tag=(-m comment --comment imp-broker)
+broker_lo_tag=(-m comment --comment imp-broker-lo)
 # The kept rule per chain: anything else tagged is stale, including the
 # INPUT DROP an older setup-net.sh added.
 for where in "filter INPUT ACCEPT" "raw PREROUTING DROP"; do
   read -r table chain target <<< "$where"
-  stale=$(iptables -t "$table" -S "$chain" | grep -- '--comment imp-broker' |
+  stale=$(iptables -t "$table" -S "$chain" | grep -E -- '--comment imp-broker( |$)' |
     grep -v -- "--dport $broker_port .*-j $target\$" || true)
   while read -r spec; do
     # shellcheck disable=SC2086 # the saved rule is split back into its words
     [ -z "$spec" ] || iptables -t "$table" ${spec/#-A/-D}
   done <<< "$stale"
 done
+# Only with IMP_GUEST_NETNS=true, which impd --network-env exports: the drain
+# runs only then, and a start with it off removes the rule.
+lo_keep_port=NONE
+if [ "${IMP_GUEST_NETNS:-false}" = true ]; then
+  lo_keep_port=$broker_port
+fi
+stale=$(iptables -t raw -S PREROUTING | grep -- '--comment imp-broker-lo' |
+  grep -v -- "--dport $lo_keep_port .*-j ACCEPT\$" || true)
+while read -r spec; do
+  # shellcheck disable=SC2086 # the saved rule is split back into its words
+  [ -z "$spec" ] || iptables -t raw ${spec/#-A/-D}
+done <<< "$stale"
+if [ "$lo_keep_port" != NONE ]; then
+  iptables -t raw -C PREROUTING -i lo -s 127.0.0.1 -d 127.0.0.1 -p tcp --dport "$broker_port" "${broker_lo_tag[@]}" -j ACCEPT 2> /dev/null ||
+    iptables -t raw -I PREROUTING 1 -i lo -s 127.0.0.1 -d 127.0.0.1 -p tcp --dport "$broker_port" "${broker_lo_tag[@]}" -j ACCEPT
+fi
 iptables -C INPUT -i imp+ -p tcp --dport "$broker_port" "${broker_tag[@]}" -j ACCEPT 2> /dev/null ||
   iptables -I INPUT 1 -i imp+ -p tcp --dport "$broker_port" "${broker_tag[@]}" -j ACCEPT
 rule raw PREROUTING ! -i imp+ -p tcp --dport "$broker_port" -m addrtype --dst-type LOCAL \
   "${broker_tag[@]}" -j DROP
+
+# The host ports (IMP_HOST_TCP_PORTS): TCP ports of listeners in this
+# namespace that guests reach, and nothing else does. The broker's pattern,
+# one pair of rules per port: an ACCEPT first in INPUT for the taps, and a raw
+# drop of the port for anything else, for IPv4 and IPv6. Both carry a
+# comment, so a start with another list removes the rules of a port no longer
+# listed. impd's nft input chain accepts guests' IPv4, so iptables decides it;
+# a guest's IPv6 to this namespace gets neighbour discovery only, so IPv6 has
+# the accept here and in impd's nft input chain. Empty, as by default, there
+# are no rules.
+host_tcp_tag=(-m comment --comment imp-host-tcp)
+host_tcp_ports=()
+if [ -n "${IMP_HOST_TCP_PORTS:-}" ]; then
+  IFS=, read -r -a host_tcp_ports <<< "$IMP_HOST_TCP_PORTS"
+fi
+# the ports to keep, for grep; no port matches NONE
+host_tcp_keep=NONE
+if [ "${#host_tcp_ports[@]}" -gt 0 ]; then
+  host_tcp_keep=$(IFS='|' && echo "${host_tcp_ports[*]}")
+fi
+# prune_host_tcp TOOL TABLE CHAIN TARGET: delete the tagged rules of ports that are no longer listed.
+prune_host_tcp() {
+  local tool=$1 table=$2 chain=$3 target=$4 saved stale spec
+  saved=$("$tool" -t "$table" -S "$chain")
+  stale=$(grep -E -- '--comment imp-host-tcp( |$)' <<< "$saved" |
+    grep -v -E -- "--dport ($host_tcp_keep) .*-j $target\$" || true)
+  while read -r spec; do
+    # shellcheck disable=SC2086 # the saved rule is split back into its words
+    [ -z "$spec" ] || "$tool" -t "$table" ${spec/#-A/-D}
+  done <<< "$stale"
+}
+prune_host_tcp iptables filter INPUT ACCEPT
+prune_host_tcp iptables raw PREROUTING DROP
+if [ -n "$have_ip6" ]; then
+  prune_host_tcp ip6tables filter INPUT ACCEPT
+  prune_host_tcp ip6tables raw PREROUTING DROP
+fi
+for port in "${host_tcp_ports[@]}"; do
+  iptables -C INPUT -i imp+ -p tcp --dport "$port" "${host_tcp_tag[@]}" -j ACCEPT 2> /dev/null ||
+    iptables -I INPUT 1 -i imp+ -p tcp --dport "$port" "${host_tcp_tag[@]}" -j ACCEPT
+  rule raw PREROUTING ! -i imp+ -p tcp --dport "$port" -m addrtype --dst-type LOCAL \
+    "${host_tcp_tag[@]}" -j DROP
+  if [ -n "$have_ip6" ]; then
+    ip6tables -C INPUT -i imp+ -p tcp --dport "$port" "${host_tcp_tag[@]}" -j ACCEPT 2> /dev/null ||
+      ip6tables -I INPUT 1 -i imp+ -p tcp --dport "$port" "${host_tcp_tag[@]}" -j ACCEPT
+    rule6 raw PREROUTING ! -i imp+ -p tcp --dport "$port" -m addrtype --dst-type LOCAL \
+      "${host_tcp_tag[@]}" -j DROP
+  fi
+done
 
 # Tailnet identity (docs/guides/tokens.md) names a peer by its source
 # address, so only tailscale0 may bring in Tailscale's ranges. tailscaled's
@@ -172,7 +251,20 @@ for where in "filter INPUT ACCEPT" "raw PREROUTING DROP"; do
     [ -z "$spec" ] || iptables -t "$table" ${spec/#-A/-D}
   done <<< "$stale"
 done
+# impd's lease drain sends the resolver a datagram and opens a connection over loopback, to know
+# it has read every query from before (docs/architecture/network/networking.md). The ACCEPT in raw
+# PREROUTING goes first, ahead of the drop below. Tagged on its own, so a start with another
+# IMP_EGRESS_DNS_PORT removes the old ones.
+dns_lo_tag=(-m comment --comment imp-egress-dns-lo)
+stale=$(iptables -t raw -S PREROUTING | grep -- '--comment imp-egress-dns-lo' |
+  grep -v -- "--dport $dns_port .*-j ACCEPT\$" || true)
+while read -r spec; do
+  # shellcheck disable=SC2086 # the saved rule is split back into its words
+  [ -z "$spec" ] || iptables -t raw ${spec/#-A/-D}
+done <<< "$stale"
 for proto in udp tcp; do
+  iptables -t raw -C PREROUTING -i lo -p "$proto" --dport "$dns_port" "${dns_lo_tag[@]}" -j ACCEPT 2> /dev/null ||
+    iptables -t raw -I PREROUTING 1 -i lo -p "$proto" --dport "$dns_port" "${dns_lo_tag[@]}" -j ACCEPT
   iptables -C INPUT -i imp+ -p "$proto" --dport "$dns_port" "${dns_tag[@]}" -j ACCEPT 2> /dev/null ||
     iptables -I INPUT 1 -i imp+ -p "$proto" --dport "$dns_port" "${dns_tag[@]}" -j ACCEPT
   rule raw PREROUTING ! -i imp+ -p "$proto" --dport "$dns_port" -m addrtype --dst-type LOCAL \
@@ -203,4 +295,4 @@ if [ -n "$out6" ]; then
   done
 fi
 
-echo "setup-net: forwarding imp+ ($subnet) via $out (mss: ${clamp[*]}, broker :$broker_port, dns :$dns_port)${out6:+; IPv6 via $out6}"
+echo "setup-net: forwarding imp+ ($subnet) via $out (mss: ${clamp[*]}, broker :$broker_port, dns :$dns_port${host_tcp_ports[0]:+, host ports ${IMP_HOST_TCP_PORTS}})${out6:+; IPv6 via $out6}"

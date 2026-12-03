@@ -50,14 +50,14 @@ Read a feature's file before you run its journey.
 
 <!-- wringer:features -->
 
-| Feature                 | Summary                                                                                      | File                                                                                           |
-| ----------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| api-lifecycle           | Create, list, sleep and destroy an imp through the API, and follow it in `impz events`       | [references/feature-api-lifecycle.md](references/feature-api-lifecycle.md)                     |
-| mcp-scope               | As a service client, create an imp in its scope and be refused one outside it                | [references/feature-mcp-scope.md](references/feature-mcp-scope.md)                             |
-| mcp-reads               | As a service client on the public MCP route, list the imps, images and events                | [references/feature-mcp-reads.md](references/feature-mcp-reads.md)                             |
-| cli-create-exec         | Create an imp with `impz new` and run `uname -a` in it with `impz exec`, on a real VM        | [references/feature-cli-create-exec.md](references/feature-cli-create-exec.md)                 |
-| sleep-wake              | Write a file in an imp, sleep it, wake it with an exec, and read the file back, on a real VM | [references/feature-sleep-wake.md](references/feature-sleep-wake.md)                           |
-| checkpoint-restore-fork | Checkpoint an imp over MCP, change a file, restore, then fork the checkpoint, on a real VM   | [references/feature-checkpoint-restore-fork.md](references/feature-checkpoint-restore-fork.md) |
+| Feature                 | Summary                                                                                                        | File                                                                                           |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| api-lifecycle           | Create, list, sleep and destroy an imp through the API, and follow it in `impz events`                         | [references/feature-api-lifecycle.md](references/feature-api-lifecycle.md)                     |
+| mcp-scope               | As a service client, create an imp in its scope and be refused one outside it                                  | [references/feature-mcp-scope.md](references/feature-mcp-scope.md)                             |
+| mcp-reads               | As a service client on the public MCP route, list the imps, images and events                                  | [references/feature-mcp-reads.md](references/feature-mcp-reads.md)                             |
+| cli-create-exec         | Create an imp with `impz new` and run `uname -a` in it with `impz exec`, on a real VM                          | [references/feature-cli-create-exec.md](references/feature-cli-create-exec.md)                 |
+| sleep-wake              | Write a file in an imp, sleep it, wake it with an exec, read the file back, and explain the boot, on a real VM | [references/feature-sleep-wake.md](references/feature-sleep-wake.md)                           |
+| checkpoint-restore-fork | Checkpoint an imp over MCP, change a file, restore, then fork the checkpoint, on a real VM                     | [references/feature-checkpoint-restore-fork.md](references/feature-checkpoint-restore-fork.md) |
 
 <!-- /wringer:features -->
 
@@ -178,9 +178,8 @@ Name each imp you create `wv-<name>`, or `wv-mcp-<name>` to reach it over MCP. D
 
 <!-- repo: registry -->
 
-The registry is [create-verify-registry.ts](../../../scripts/verify/create-verify-registry.ts).
-[feature-paths.ts](../../../scripts/verify/feature-paths.ts) holds each feature's `paths` and the
-one `.ignore` list.
+The registry is [create-verify-registry.ts](../../../scripts/verify/create-verify-registry.ts). Read
+[the registry](references/registry.md) before you add a feature or a glob.
 
 <!-- /repo -->
 

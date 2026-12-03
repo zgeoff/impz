@@ -1,9 +1,15 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, onTestFinished, test } from 'bun:test';
+import { readdirSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BUILD_CONTEXT_PATH, BuildContextUploadSchema } from '@impz/api';
+import {
+  defineOperation,
+  queueOperation,
+  readEventsAfter,
+  readOperationsOfKind,
+} from '@impz/durable';
 import { buildStubRepeat } from '@impz/mcp/test-utils/build-stub-repeat';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { readNoTailscale } from '@impz/testing/stand-in/network/read-no-tailscale';
@@ -17,36 +23,47 @@ import invariant from 'tiny-invariant';
 import { loadConfig } from '../config';
 import { DEFAULT_BUILD_IMAGE } from '../imps/docker-contract/default-build-image';
 import { createImage } from '../platform/db/create-image';
-import { createImp, listImps } from '../platform/db/list-imps';
+import { createImp, listImps, readImpByName } from '../platform/db/list-imps';
 import { openDatabase } from '../platform/db/open-database';
 import type { ImpDatabase } from '../platform/db/open-database';
+import { writeMoveTicket } from '../platform/db/read-move-ticket';
+import { readSpentMemoryAt } from '../platform/db/read-spent-memory-at';
+import { runChecked } from '../platform/process/run-command';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
 import { buildStubImageBuilder } from '../test-utils/imps/build-stub-image-builder';
 import { createFilesTar } from '../test-utils/imps/create-files-tar';
 import { createStubOciFetch } from '../test-utils/imps/create-stub-oci-fetch';
+import { getStubPid } from '../test-utils/imps/get-stub-pid';
 import { startBuilderImpd } from '../test-utils/imps/start-builder-impd';
+import { buildOperationKiller } from '../test-utils/platform/build-operation-killer';
 import { buildQueryGate } from '../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
-import { buildSystemDrivePath, buildSystemDrivesDir } from '../vm/storage/build-imp-paths';
+import { buildStubHostResources } from '../test-utils/vm/build-stub-host-resources';
+import { readArtifactHolders } from '../test-utils/vm/read-artifact-holders';
+import { readArtifacts } from '../test-utils/vm/read-artifacts';
+import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
+import { readGroupRecord } from '../vm/backends/firecracker/group-record';
+import { SLEEP_KIND } from '../vm/runtime/sleep-params';
+import { WAKE_KIND } from '../vm/runtime/wake-params';
+import { readSnapshotMeta } from '../vm/sleep/snapshot-meta';
+import {
+  buildArtifactsDir,
+  buildImpPaths,
+  buildSystemDrivePath,
+  buildSystemDrivesDir,
+} from '../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../vm/storage/create-xfs-backend';
-import type { CpuCgroups } from '../vm/vmm/cpu-cgroups';
-import type { KsmHostStats } from '../vm/vmm/read-ksm-host-stats';
+import { buildImpVmPaths } from '../vm/storage/vm-paths';
 import { createImpd } from './create-impd';
 import type { ImpdBoundaries } from './impd-deps';
 
 interface SetupOptions {
   readonly cgroups?: CpuCgroups;
-  readonly readKsmHostStats?: () => KsmHostStats | null;
   readonly boundaries?: Pick<
     ImpdBoundaries,
-    | 'keepaliveMs'
-    | 'keepaliveRepeat'
-    | 'readProcStatus'
-    | 'readCpuInfo'
-    | 'hostKernelRelease'
-    | 'images'
+    'keepaliveMs' | 'keepaliveRepeat' | 'readProcStatus' | 'host' | 'images'
   >;
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
 }
@@ -92,7 +109,7 @@ test('it adopts a running VM through the new runner when it boots again', async 
 
   const [before] = await listImps(ctx.db);
 
-  invariant(typeof before?.pid === 'number');
+  invariant(typeof before?.vmId === 'string');
 
   await ctx.restartImpd();
 
@@ -101,7 +118,7 @@ test('it adopts a running VM through the new runner when it boots again', async 
   expect(slept.state).toBe('sleeping');
   expect(ctx.fake.boots).toHaveLength(1);
   expect(ctx.fake.stops).toStrictEqual([]);
-  expect(ctx.fake.alive.has(before.pid)).toBeFalse();
+  expect(ctx.fake.alive.has(getStubPid(ctx.fake, before))).toBeFalse();
 });
 
 test('it says CPU limits are kept on a host without a cpu controller', async () => {
@@ -135,8 +152,10 @@ test('it warns at start that an image with a file capability fails without CAP_S
 test("it reports the host's kernel and CPU from the readers it was given", async () => {
   const ctx = await setupTest({
     boundaries: {
-      hostKernelRelease: '6.12.9-arm64',
-      readCpuInfo: () => 'model name\t: Ampere Altra\nflags\t\t: fp asimd hypervisor\n',
+      host: {
+        readKernel: () => '6.12.9-arm64',
+        readCpuInfo: () => 'model name\t: Ampere Altra\nflags\t\t: fp asimd hypervisor\n',
+      },
     },
   });
 
@@ -163,7 +182,15 @@ test('it says at start that ksmd does not run when IMP_KSM is on', async () => {
   updateEnv('IMP_KSM', '1');
 
   const ctx = await setupTest({
-    readKsmHostStats: () => ({ running: false, sharedMib: 0, profitMib: 0, zeroMib: 0 }),
+    boundaries: {
+      host: {
+        ksm: {
+          readProfitMib: () => Promise.resolve(0),
+          checkGuestMerge: () => Promise.resolve(null),
+          readHostStats: () => ({ running: false, sharedMib: 0, profitMib: 0, zeroMib: 0 }),
+        },
+      },
+    },
   });
 
   expect(ctx.logs).toContain(
@@ -207,6 +234,69 @@ test('it removes a boot template of another host when it boots', async () => {
   expect(lines).toContain(
     'INFO impd.boot removed boot template abababababab: this host boots something else',
   );
+});
+
+test('it drops the holder of an operation that is not running when it boots, and keeps the other holders', async () => {
+  const ctx = await setupTest();
+
+  const tarPath = join(ctx.dataDir, 'root.tar');
+  const treeDir = join(ctx.dataDir, 'root-tree');
+
+  await mkdir(treeDir, { recursive: true });
+  await writeFile(join(treeDir, 'hello'), 'hi');
+  await runChecked(['tar', '-cf', tarPath, '-C', treeDir, '.']);
+
+  const created = await ctx.artifacts.createArtifact({
+    kind: 'template',
+    origin: null,
+    source: { kind: 'tar', path: tarPath },
+    holder: 'pin:owner',
+  });
+
+  invariant(created.kind === 'created');
+
+  const artifact = created.artifact;
+
+  await ctx.artifacts.holdArtifact(artifact.id, { holder: 'operation:ended' });
+  await ctx.restartImpd();
+
+  const holders = await readArtifactHolders(ctx.db, artifact.id);
+
+  expect(holders).toStrictEqual(['pin:owner']);
+});
+
+test('it removes the row and the files of an unheld artifact once the retention interval passes', async () => {
+  const ctx = await setupTest();
+
+  const tarPath = join(ctx.dataDir, 'root.tar');
+  const treeDir = join(ctx.dataDir, 'root-tree');
+
+  await mkdir(treeDir, { recursive: true });
+  await writeFile(join(treeDir, 'hello'), 'hi');
+  await runChecked(['tar', '-cf', tarPath, '-C', treeDir, '.']);
+
+  const created = await ctx.artifacts.createArtifact({
+    kind: 'template',
+    origin: null,
+    source: { kind: 'tar', path: tarPath },
+  });
+
+  invariant(created.kind === 'created');
+
+  const storedBefore = readdirSync(buildArtifactsDir(ctx.dataDir));
+
+  ctx.advance(30_001);
+
+  await waitFor(async () => {
+    const rows = await readArtifacts(ctx.db);
+
+    expect(rows).toStrictEqual([]);
+  });
+
+  expect({ storedBefore, storedAfter: readdirSync(buildArtifactsDir(ctx.dataDir)) }).toStrictEqual({
+    storedBefore: [created.artifact.storageKey],
+    storedAfter: [],
+  });
 });
 
 test('it leaves no process exit listener behind once it stops', async () => {
@@ -371,23 +461,20 @@ test('it removes a builder that a stopped impd left when it boots', async () => 
 test('it drops a move ticket whose stream never came when it boots', async () => {
   const ctx = await setupTest();
 
-  await ctx.db
-    .insertInto('move_tickets')
-    .values({
-      id: 'ticket',
-      secret_sha256: 'sha',
-      name: 'moved',
-      bytes: 1,
-      imp_id: null,
-      issued_at: 0,
-      stream_by: 0,
-      stream_used_at: null,
-      receipt: null,
-      commit_until: null,
-      committed_at: null,
-      slot: 0,
-    })
-    .execute();
+  await writeMoveTicket(ctx.db, {
+    id: 'ticket',
+    secret_sha256: 'sha',
+    name: 'moved',
+    bytes: 1,
+    imp_id: null,
+    issued_at: 0,
+    stream_by: 0,
+    stream_used_at: null,
+    receipt: null,
+    commit_until: null,
+    committed_at: null,
+    slot: 0,
+  });
 
   await ctx.restartImpd();
 
@@ -458,6 +545,7 @@ test('it closes the database it opened itself when it stops', async () => {
     rootToken: TEST_TOKEN,
     storage: createXfsBackend({ dataDir, cloneFile: (source, target) => copyFile(source, target) }),
     systemFiles: {
+      arch: 'x86_64',
       kernelPath: join(dataDir, 'system', 'vmlinux'),
       systemDrivePath,
       info: {
@@ -467,6 +555,7 @@ test('it closes the database it opened itself when it stops', async () => {
     },
     readDiskSpace: () => Promise.resolve({ usedBytes: 0, availableBytes: 1024 ** 4 }),
     readIdentity: (files, ipv6Prefix) => ({
+      arch: 'x86_64',
       firecrackerVersion: 'v1.17.0',
       snapshotVersion: 'v12.0.0',
       hostKernel: 'test',
@@ -481,7 +570,11 @@ test('it closes the database it opened itself when it stops', async () => {
     readTailscale: readNoTailscale,
     cgroups: buildStubCpuCgroups().cgroups,
     vms: vmm.startGeneration(),
-    taps: { setupTap: () => Promise.resolve(), removeTap: () => Promise.resolve() },
+    taps: {
+      setupTap: () => Promise.resolve(),
+      removeTap: () => Promise.resolve(),
+      readMac: () => null,
+    },
     broker: {
       installBundle: () => Promise.resolve(),
       resolveTunnelTarget: () => Promise.reject(new Error('no network in tests')),
@@ -499,12 +592,20 @@ test('it closes the database it opened itself when it stops', async () => {
       readConnected6: () => Promise.resolve([]),
       readUplinks: () => Promise.resolve({ ipv4: ['eth0'], ipv6: [] }),
     },
-    imps: {
-      readRamMib: (pid) => (vmm.alive.has(pid) ? 300 : null),
-      readRssMib: (pid) => (vmm.alive.has(pid) ? 340 : null),
-      growFilesystem: () => Promise.resolve(false),
-      hostCpus: 8,
-    },
+    host: buildStubHostResources({
+      readVmRam: (handle) => {
+        const ram = vmm.findPid(handle.vmId) === null ? null : { ramMib: 300, hugetlbMib: 0 };
+
+        return Promise.resolve(ram);
+      },
+      readVmMemory: (handle) => {
+        const isAlive = vmm.findPid(handle.vmId) !== null;
+        const memory = isAlive ? { ramMib: 300, rssMib: 340 } : { ramMib: null, rssMib: null };
+
+        return Promise.resolve(memory);
+      },
+    }),
+    imps: { growFilesystem: () => Promise.resolve(false) },
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
     tickerTimer: buildStubTickerTimer().timer,
     proxyPorts: { proxy: 0, slot: () => 0 },
@@ -559,6 +660,7 @@ test('it sets a lease end from the wall clock when no clock is given', async () 
     rootToken: TEST_TOKEN,
     storage: createXfsBackend({ dataDir, cloneFile: (source, target) => copyFile(source, target) }),
     systemFiles: {
+      arch: 'x86_64',
       kernelPath: join(dataDir, 'system', 'vmlinux'),
       systemDrivePath,
       info: {
@@ -568,6 +670,7 @@ test('it sets a lease end from the wall clock when no clock is given', async () 
     },
     readDiskSpace: () => Promise.resolve({ usedBytes: 0, availableBytes: 1024 ** 4 }),
     readIdentity: (files, ipv6Prefix) => ({
+      arch: 'x86_64',
       firecrackerVersion: 'v1.17.0',
       snapshotVersion: 'v12.0.0',
       hostKernel: 'test',
@@ -582,7 +685,11 @@ test('it sets a lease end from the wall clock when no clock is given', async () 
     readTailscale: readNoTailscale,
     cgroups: buildStubCpuCgroups().cgroups,
     vms: vmm.startGeneration(),
-    taps: { setupTap: () => Promise.resolve(), removeTap: () => Promise.resolve() },
+    taps: {
+      setupTap: () => Promise.resolve(),
+      removeTap: () => Promise.resolve(),
+      readMac: () => null,
+    },
     broker: {
       installBundle: () => Promise.resolve(),
       resolveTunnelTarget: () => Promise.reject(new Error('no network in tests')),
@@ -600,12 +707,20 @@ test('it sets a lease end from the wall clock when no clock is given', async () 
       readConnected6: () => Promise.resolve([]),
       readUplinks: () => Promise.resolve({ ipv4: ['eth0'], ipv6: [] }),
     },
-    imps: {
-      readRamMib: (pid) => (vmm.alive.has(pid) ? 300 : null),
-      readRssMib: (pid) => (vmm.alive.has(pid) ? 340 : null),
-      growFilesystem: () => Promise.resolve(false),
-      hostCpus: 8,
-    },
+    host: buildStubHostResources({
+      readVmRam: (handle) => {
+        const ram = vmm.findPid(handle.vmId) === null ? null : { ramMib: 300, hugetlbMib: 0 };
+
+        return Promise.resolve(ram);
+      },
+      readVmMemory: (handle) => {
+        const isAlive = vmm.findPid(handle.vmId) !== null;
+        const memory = isAlive ? { ramMib: 300, rssMib: 340 } : { ramMib: null, rssMib: null };
+
+        return Promise.resolve(memory);
+      },
+    }),
+    imps: { growFilesystem: () => Promise.resolve(false) },
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
     tickerTimer: buildStubTickerTimer().timer,
     proxyPorts: { proxy: 0, slot: () => 0 },
@@ -692,6 +807,7 @@ test('it answers /health without a token, not ready before the default image is 
     rootToken: TEST_TOKEN,
     storage: createXfsBackend({ dataDir, cloneFile: (source, target) => copyFile(source, target) }),
     systemFiles: {
+      arch: 'x86_64',
       kernelPath: join(dataDir, 'system', 'vmlinux'),
       systemDrivePath,
       info: {
@@ -701,6 +817,7 @@ test('it answers /health without a token, not ready before the default image is 
     },
     readDiskSpace: () => Promise.resolve({ usedBytes: 0, availableBytes: 1024 ** 4 }),
     readIdentity: (files, ipv6Prefix) => ({
+      arch: 'x86_64',
       firecrackerVersion: 'v1.17.0',
       snapshotVersion: 'v12.0.0',
       hostKernel: 'test',
@@ -715,7 +832,11 @@ test('it answers /health without a token, not ready before the default image is 
     readTailscale: readNoTailscale,
     cgroups: buildStubCpuCgroups().cgroups,
     vms: vmm.startGeneration(),
-    taps: { setupTap: () => Promise.resolve(), removeTap: () => Promise.resolve() },
+    taps: {
+      setupTap: () => Promise.resolve(),
+      removeTap: () => Promise.resolve(),
+      readMac: () => null,
+    },
     broker: {
       installBundle: () => Promise.resolve(),
       resolveTunnelTarget: () => Promise.reject(new Error('no network in tests')),
@@ -733,12 +854,20 @@ test('it answers /health without a token, not ready before the default image is 
       readConnected6: () => Promise.resolve([]),
       readUplinks: () => Promise.resolve({ ipv4: ['eth0'], ipv6: [] }),
     },
-    imps: {
-      readRamMib: (pid) => (vmm.alive.has(pid) ? 300 : null),
-      readRssMib: (pid) => (vmm.alive.has(pid) ? 340 : null),
-      growFilesystem: () => Promise.resolve(false),
-      hostCpus: 8,
-    },
+    host: buildStubHostResources({
+      readVmRam: (handle) => {
+        const ram = vmm.findPid(handle.vmId) === null ? null : { ramMib: 300, hugetlbMib: 0 };
+
+        return Promise.resolve(ram);
+      },
+      readVmMemory: (handle) => {
+        const isAlive = vmm.findPid(handle.vmId) !== null;
+        const memory = isAlive ? { ramMib: 300, rssMib: 340 } : { ramMib: null, rssMib: null };
+
+        return Promise.resolve(memory);
+      },
+    }),
+    imps: { growFilesystem: () => Promise.resolve(false) },
     freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
     tickerTimer: buildStubTickerTimer().timer,
     proxyPorts: { proxy: 0, slot: () => 0 },
@@ -869,3 +998,310 @@ test('it prunes an event older than 7 days once the hourly prune comes round', a
 
   expect(kind).toBe('reset');
 });
+
+test('it recovers an open operation before the startup reconcile of imps', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const [dev] = await listImps(ctx.db);
+
+  invariant(dev !== undefined);
+
+  const shelf = defineOperation({
+    kind: 'shelf.build',
+    parseParams: () => ({ label: 'oak' }),
+    steps: { cut: { onRestart: 'rerun', run: () => Promise.resolve({}) } },
+  });
+
+  await ctx.db.transaction().execute((trx) =>
+    queueOperation(trx, shelf, {
+      params: { label: 'oak' },
+      principal: 'owner',
+      targetId: null,
+      parentId: null,
+      retryKey: null,
+      now: Date.UTC(2026, 0, 1),
+    }),
+  );
+
+  const before = await readEventsAfter(ctx.db, { after: 0, limit: 1000 });
+
+  invariant(before.kind === 'events');
+
+  const head = before.events.at(-1)?.seq ?? 0;
+
+  ctx.fake.alive.delete(getStubPid(ctx.fake, dev));
+
+  await ctx.restartImpd();
+
+  const after = await readEventsAfter(ctx.db, { after: head, limit: 1000 });
+
+  invariant(after.kind === 'events');
+
+  expect(after.events.map((event) => event.kind)).toStrictEqual(['operation.ended', 'ImpChanged']);
+});
+
+test.each(['before-commit', 'after-commit'] as const)(
+  'it leaves every imp one VM or none, and no VM for a boot that never committed, wherever impd dies %s',
+  async (moment) => {
+    const outcomes: { stopAt: number; state: string; vms: number }[] = [];
+
+    for (let stopAt = 1; ; stopAt += 1) {
+      invariant(stopAt < 40, 'the boot never ran to its end');
+
+      await using stack = new AsyncDisposableStack();
+
+      const killer = buildOperationKiller({ stopAt, moment });
+
+      const ctx = await startTestImpd(stack, {
+        env: readImpEnv(),
+        frozenClockMs: Date.UTC(2026, 0, 1),
+        wrapDatabase: killer.wrap,
+      });
+
+      await ctx.createTestImage('ubuntu');
+
+      const creating = ctx.client.imps.create({ name: 'dev' });
+
+      const ended = await Promise.race([
+        creating.then(() => 'created'),
+        killer.stopped.then(() => 'killed'),
+      ]);
+
+      if (ended === 'created') {
+        break;
+      }
+
+      await ctx.restartImpd();
+
+      const imp = await readImpByName(ctx.db, 'dev');
+
+      outcomes.push({ stopAt, state: imp?.state ?? 'missing', vms: ctx.fake.alive.size });
+    }
+
+    expect(outcomes).toSatisfyAll((outcome: (typeof outcomes)[number]) =>
+      outcome.state === 'running' ? outcome.vms === 1 : outcome.vms === 0,
+    );
+
+    expect(outcomes.map((outcome) => outcome.state)).toIncludeAllMembers(['error']);
+  },
+);
+
+test.each(['before-commit', 'after-commit'] as const)(
+  'it leaves every imp one VM or none, restores no memory that a guest resumed from, and finishes a wake cut in its resume, wherever impd dies %s',
+  async (moment) => {
+    const outcomes: {
+      stopAt: number;
+      state: string;
+      vms: number;
+      isSpentMemoryKept: boolean;
+      loads: number;
+      resumed: number;
+      cutResume: boolean;
+    }[] = [];
+
+    // the writes of the operations that create and sleep the imp, which the death skips
+    await using baselineStack = new AsyncDisposableStack();
+
+    const baseline = buildOperationKiller({ stopAt: Number.MAX_SAFE_INTEGER, moment });
+
+    const baselineCtx = await startTestImpd(baselineStack, {
+      env: readImpEnv(),
+      frozenClockMs: Date.UTC(2026, 0, 1),
+      wrapDatabase: baseline.wrap,
+    });
+
+    await baselineCtx.createTestImage('ubuntu');
+    await baselineCtx.client.imps.create({ name: 'dev' });
+    await baselineCtx.client.imps.sleep({ name: 'dev' });
+
+    const setupWrites = baseline.countWrites();
+
+    for (let stopAt = setupWrites + 1; ; stopAt += 1) {
+      invariant(stopAt < setupWrites + 40, 'the wake never ran to its end');
+
+      await using stack = new AsyncDisposableStack();
+
+      const killer = buildOperationKiller({ stopAt, moment });
+
+      const ctx = await startTestImpd(stack, {
+        env: readImpEnv(),
+        frozenClockMs: Date.UTC(2026, 0, 1),
+        wrapDatabase: killer.wrap,
+      });
+
+      await ctx.createTestImage('ubuntu');
+      await ctx.client.imps.create({ name: 'dev' });
+      await ctx.client.imps.sleep({ name: 'dev' });
+
+      const waking = ctx.client.imps.wake({ name: 'dev' });
+
+      const ended = await Promise.race([
+        waking.then(() => 'woke'),
+        killer.stopped.then(() => 'killed'),
+      ]);
+
+      if (ended === 'woke') {
+        break;
+      }
+
+      const [wake] = await readOperationsOfKind(ctx.db, WAKE_KIND);
+
+      const resume = wake?.steps.find((step) => step.name === 'resume');
+
+      await ctx.restartImpd();
+
+      const imp = await readImpByName(ctx.db, 'dev');
+
+      invariant(imp);
+
+      const meta = readSnapshotMeta(buildImpPaths(ctx.dataDir, imp.id));
+
+      const spentAt = await readSpentMemoryAt(ctx.db, imp.id);
+
+      outcomes.push({
+        stopAt,
+        state: imp.state,
+        vms: ctx.fake.alive.size,
+        isSpentMemoryKept: imp.state === 'sleeping' && meta !== null && meta.createdAt === spentAt,
+        loads: ctx.fake.loads.length,
+        resumed: ctx.fake.usedSnapshots.size,
+        cutResume: resume?.state === 'running',
+      });
+    }
+
+    expect(outcomes).toSatisfyAll((outcome: (typeof outcomes)[number]) =>
+      outcome.state === 'running' ? outcome.vms === 1 : outcome.vms === 0,
+    );
+
+    expect(outcomes).toSatisfyAll(
+      (outcome: (typeof outcomes)[number]) => !outcome.isSpentMemoryKept,
+    );
+
+    // a restart resumes a loaded VM, and never loads the same memory a second time
+    expect(outcomes).toSatisfyAll((outcome: (typeof outcomes)[number]) => outcome.loads <= 1);
+
+    // a running imp has a guest that resumed, so a recovery that skips the resume call fails here
+    expect(outcomes.filter((outcome) => outcome.state === 'running')).toSatisfyAll(
+      (outcome: (typeof outcomes)[number]) => outcome.resumed === 1,
+    );
+
+    expect(outcomes.filter((outcome) => outcome.cutResume)).toSatisfyAll(
+      (outcome: (typeof outcomes)[number]) => outcome.state === 'running',
+    );
+
+    expect(outcomes.map((outcome) => outcome.cutResume)).toContain(true);
+  },
+);
+
+test.each(['before-commit', 'after-commit'] as const)(
+  'it leaves every imp running with its VM or asleep with whole memory, and rolls back only a sleep cut in its memory write, wherever impd dies %s',
+  async (moment) => {
+    const outcomes: {
+      stopAt: number;
+      state: string;
+      vms: number;
+      isMetaWhole: boolean;
+      groups: number;
+      cutStep: string | undefined;
+    }[] = [];
+
+    await using baselineStack = new AsyncDisposableStack();
+
+    const baseline = buildOperationKiller({ stopAt: Number.MAX_SAFE_INTEGER, moment });
+
+    const baselineCtx = await startTestImpd(baselineStack, {
+      env: readImpEnv(),
+      frozenClockMs: Date.UTC(2026, 0, 1),
+      wrapDatabase: baseline.wrap,
+    });
+
+    await baselineCtx.createTestImage('ubuntu');
+    await baselineCtx.client.imps.create({ name: 'dev' });
+
+    const setupWrites = baseline.countWrites();
+
+    for (let stopAt = setupWrites + 1; ; stopAt += 1) {
+      invariant(stopAt < setupWrites + 60, 'the sleep never ran to its end');
+
+      await using stack = new AsyncDisposableStack();
+
+      const killer = buildOperationKiller({ stopAt, moment });
+
+      const ctx = await startTestImpd(stack, {
+        env: readImpEnv(),
+        frozenClockMs: Date.UTC(2026, 0, 1),
+        wrapDatabase: killer.wrap,
+      });
+
+      await ctx.createTestImage('ubuntu');
+      await ctx.client.imps.create({ name: 'dev' });
+
+      const sleeping = ctx.client.imps.sleep({ name: 'dev' });
+
+      const ended = await Promise.race([
+        sleeping.then(() => 'slept'),
+        killer.stopped.then(() => 'killed'),
+      ]);
+
+      if (ended === 'slept') {
+        break;
+      }
+
+      const [sleep] = await readOperationsOfKind(ctx.db, SLEEP_KIND);
+
+      const cut = sleep?.steps.find((step) => step.state === 'running' || step.state === 'queued');
+
+      await ctx.restartImpd();
+
+      const imp = await readImpByName(ctx.db, 'dev');
+
+      invariant(imp);
+
+      const paths = buildImpPaths(ctx.dataDir, imp.id);
+
+      outcomes.push({
+        stopAt,
+        state: imp.state,
+        vms: ctx.fake.alive.size,
+        isMetaWhole: readSnapshotMeta(paths) !== null,
+        groups: readGroupRecord(buildImpVmPaths(paths)) === null ? 0 : 1,
+        cutStep: cut?.state === 'running' ? cut.name : undefined,
+      });
+    }
+
+    expect(outcomes).toSatisfyAll((outcome: (typeof outcomes)[number]) =>
+      outcome.state === 'running'
+        ? outcome.vms === 1 && outcome.groups === 1
+        : outcome.state === 'sleeping' &&
+          outcome.vms === 0 &&
+          outcome.isMetaWhole &&
+          outcome.groups === 0,
+    );
+
+    // a sleep cut in its memory write rolls back, and one cut in any other step finishes
+    expect(outcomes.filter((outcome) => outcome.cutStep === 'writeMemory')).toSatisfyAll(
+      (outcome: (typeof outcomes)[number]) => outcome.state === 'running',
+    );
+
+    expect(
+      outcomes.filter(
+        (outcome) => outcome.cutStep !== undefined && outcome.cutStep !== 'writeMemory',
+      ),
+    ).toSatisfyAll((outcome: (typeof outcomes)[number]) => outcome.state === 'sleeping');
+
+    expect(outcomes.map((outcome) => outcome.cutStep)).toIncludeAllMembers([
+      'checkMemory',
+      'copyMemoryBase',
+      'pause',
+      'writeMemory',
+      'stop',
+      'commitMemory',
+      'removeGroup',
+    ]);
+
+    expect(outcomes.map((outcome) => outcome.state)).toIncludeAllMembers(['running', 'sleeping']);
+  },
+);

@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { availableParallelism } from 'node:os';
+import { readOperation } from '@impz/durable';
+import type { OperationRunner } from '@impz/durable';
+import invariant from 'tiny-invariant';
 import type { Config } from '../config';
+import { pickGuestNic } from '../host-net/leases/pick-guest-nic';
+import { deriveSlotAddress } from '../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
 import { readGuestNetBytes } from '../host-net/net/read-guest-net-bytes';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
@@ -9,6 +13,8 @@ import { buildDeferredAdmission } from '../imp-ops/governor/build-deferred-admis
 import { createRamGovernor } from '../imp-ops/governor/ram-governor';
 import type { RamGovernor } from '../imp-ops/governor/ram-governor';
 import { createImpWatchdog } from '../imp-ops/watchdog/create-imp-watchdog';
+import { writeTarRootfs } from '../imps/images/rootfs/write-tar-rootfs';
+import { findImpHandle } from '../imps/imps/find-imp-handle';
 import { growFilesystem } from '../imps/imps/grow-disk-file';
 import { createImpService } from '../imps/imps/imp-service';
 import type { ImpServiceDeps, Imps } from '../imps/imps/imp-service';
@@ -16,49 +22,64 @@ import { createKernelOopsWatch } from '../imps/imps/kernel-oops-watch';
 import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
 import { countImpsByState, listImps } from '../platform/db/list-imps';
+import { readSlotLease } from '../platform/db/read-slot-lease';
+import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
-import { readHostLoad } from '../platform/process/read-host-load';
-import { readText } from '../platform/process/read-text';
 import { runCommand } from '../platform/process/run-command';
 import { startImpTelemetry } from '../platform/telemetry/start-imp-telemetry';
+import { createFirecrackerBackend } from '../vm/backends/firecracker/create-firecracker-backend';
+import { createGroupIndex } from '../vm/backends/firecracker/create-group-index';
+import { createJails } from '../vm/backends/firecracker/create-jails';
+import { probeTransparentHugePages } from '../vm/backends/firecracker/probe-transparent-huge-pages';
+import { probeUffdDevice } from '../vm/backends/firecracker/probe-uffd-device';
+import { createVmRunner } from '../vm/backends/firecracker/vm-runner';
 import { createMemoryController } from '../vm/memory/memory-controller';
 import type { MemoryController } from '../vm/memory/memory-controller';
+import { NO_MEMORY_LIMIT } from '../vm/memory/memory-limit';
 import { createPluggedSizes } from '../vm/memory/plugged-sizes';
+import { createVmRuntime } from '../vm/runtime/create-vm-runtime';
+import { readLegacyVmPids } from '../vm/runtime/read-legacy-vm-pids';
+import type { WakeDependencies } from '../vm/runtime/types';
+import type { MemoryHotplug } from '../vm/runtime/vm-runtime';
 import { readHostIdentity, readVmIdentity } from '../vm/sleep/vm-identity';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
+import { createArtifactOperation } from '../vm/storage/artifacts/create-artifact-operation';
+import { createArtifactSealer } from '../vm/storage/artifacts/create-artifact-sealer';
+import type { ArtifactSealer } from '../vm/storage/artifacts/create-artifact-sealer';
+import { createArtifactService } from '../vm/storage/artifacts/create-artifact-service';
+import type { ArtifactService } from '../vm/storage/artifacts/types';
 import { buildImpPaths } from '../vm/storage/build-imp-paths';
-import { createCpuCgroups } from '../vm/vmm/cpu-cgroups';
-import { createJails } from '../vm/vmm/create-jails';
-import { probeUffdDevice } from '../vm/vmm/probe-uffd-device';
-import { readHugePagePool } from '../vm/vmm/read-huge-page-pool';
-import { checkGuestMemoryMergeable, readKsmProfitMib } from '../vm/vmm/read-ksm-host-stats';
-import {
-  readHugetlbMibAsync,
-  readOwnedRamAsync,
-  readOwnedRamMib,
-  readResidentRamAsync,
-  readRssMib,
-  readThreadIds,
-  readUnsharedRamMib,
-  readVmMemory,
-} from '../vm/vmm/read-vm-memory';
-import type { VmRam } from '../vm/vmm/read-vm-memory';
-import { createVmRunner } from '../vm/vmm/vm-runner';
+import type { ImpdHost } from './create-impd-host';
 import type { ImpdStorage } from './create-impd-storage';
 import type { ImpBoundaries, ImpdDeps } from './impd-deps';
+import { createImpdOperations } from './register-reconcilers';
 
 export interface GovernedParts {
   readonly storage: ImpdStorage;
+  readonly host: ImpdHost;
   readonly broker: Pick<BrokerService, 'readExecEnv'>;
   readonly egress: EgressService;
   readonly ipv6: Ipv6Plan | null;
   readonly readServiceUrl: (name: string) => string | null;
   readonly readTailscale: () => Promise<TailscaleStatus>;
+
+  // wakes the seal reconciler, which starts after the imps are built
+  readonly triggerSeal: () => void;
 }
+
+const NO_HOTPLUG: MemoryHotplug = {
+  readGuestMemory: () => Promise.reject(new Error('this VM runtime has no memory hotplug')),
+  requestPluggedMib: () => Promise.reject(new Error('this VM runtime has no memory hotplug')),
+};
 
 export interface GovernedImps {
   readonly imps: Imps;
+
+  // the runner of the operations that the VM runtime defines
+  readonly operations: OperationRunner<ImpTransaction>;
   readonly governor: RamGovernor;
+  readonly artifacts: ArtifactService;
+  readonly artifactSealer: ArtifactSealer;
   readonly memory: MemoryController;
   readonly identity: HostIdentity;
 }
@@ -68,9 +89,10 @@ export function createImpdImps(
   deps: Readonly<ImpdDeps>,
   parts: Readonly<GovernedParts>,
 ): GovernedImps {
-  const cgroups = deps.cgroups ?? createCpuCgroups({ root: '/sys/fs/cgroup' });
+  const cgroups = parts.host.cgroups;
+  const host = parts.host.host;
 
-  if (!cgroups.isEnforced) {
+  if (host.cgroups?.isEnforced !== true) {
     const effect =
       config.jailerBin === null
         ? 'CPU limits are kept, not applied'
@@ -85,8 +107,10 @@ export function createImpdImps(
     deps.readIdentity ?? ((files, prefix) => readHostIdentity(config.firecrackerBin, files, prefix))
   )(deps.systemFiles, parts.ipv6?.prefix.text ?? null);
 
+  const groups = createGroupIndex(config.dataDir);
+
   // a VM adopted from a start with the jailer on still needs its jail cleaned up
-  const vms =
+  const runner =
     deps.vms ??
     createVmRunner(
       createJails({
@@ -100,32 +124,120 @@ export function createImpdImps(
         mergeWrapper: config.ksm?.execBin ?? null,
         uffdHandlerBin: config.hugePages?.handlerBin ?? null,
         readFile: readFileSync,
+        groups,
       },
     );
 
-  const {
-    readVmRam,
-    readResidentRam,
-    readKsmProfitMib: readProfitMib,
-    readHugePagePool: readHugePool,
-    readHugetlbMib,
-    ...host
-  } = resolveImpBoundaries(deps.imps ?? {});
+  const slotPlan = {
+    subnet: config.subnet,
+    portBase: config.portBase,
+    prefix6: parts.ipv6?.prefix ?? null,
+  };
 
+  const now = deps.now ?? Date.now;
+  const operationsHolder: { runner: OperationRunner<ImpTransaction> | null } = { runner: null };
+
+  const artifactCreate = createArtifactOperation({
+    db: deps.db,
+    storage: deps.storage,
+    writeTree: writeTarRootfs,
+    now,
+  });
+
+  const artifactSealer = createArtifactSealer({ db: deps.db, storage: deps.storage, now });
+
+  const artifacts = createArtifactService({
+    db: deps.db,
+    now,
+    findRunner: () => {
+      invariant(operationsHolder.runner, 'the VM runtime builds the operation runner');
+
+      return operationsHolder.runner;
+    },
+    createOperation: artifactCreate.definition,
+    markLive: artifactCreate.markLive,
+    forgetLive: artifactCreate.forgetLive,
+    takeRefusal: artifactCreate.takeRefusal,
+    sealer: artifactSealer,
+    triggerSeal: parts.triggerSeal,
+  });
+
+  // the steps of a wake ask the imp service, which is built from the runtime
+  const wakeHolder: { dependencies: WakeDependencies | null } = { dependencies: null };
+
+  const requireWake = (): WakeDependencies => {
+    invariant(wakeHolder.dependencies, 'a wake ran before the imp service was built');
+
+    return wakeHolder.dependencies;
+  };
+
+  const vms = createVmRuntime({
+    wake: {
+      prepareNetwork: (impId, slot, jailUid) => requireWake().prepareNetwork(impId, slot, jailUid),
+      admitImp: (impId, options) => requireWake().admitImp(impId, options),
+      limitGuestMemory: (impId, pluggedMib) => requireWake().limitGuestMemory(impId, pluggedMib),
+      probeRunningVm: (impId, vmId) => requireWake().probeRunningVm(impId, vmId),
+      stopOomKilledImp: (impId, vmId) => requireWake().stopOomKilledImp(impId, vmId),
+      readOomKills: (impId) => requireWake().readOomKills(impId),
+      readSpentMemoryAt: (impId) => requireWake().readSpentMemoryAt(impId),
+    },
+    operations: {
+      now,
+      createRunner: (definitions) => {
+        const created = createImpdOperations({
+          db: deps.db,
+          now,
+          definitions: [...definitions, artifactCreate.definition],
+        });
+
+        operationsHolder.runner = created;
+
+        return created;
+      },
+      readOperation: (id) => readOperation(deps.db, id),
+    },
+    runner,
+    backend: createFirecrackerBackend(identity),
+    groups,
+    cgroups,
+    firecrackerBin: config.firecrackerBin,
+    isJailed: config.jailerBin !== null,
+    dataDir: config.dataDir,
+    findPaths: (impId) => deps.storage.resolveImpPaths(impId),
+    findAddress: (slot) => deriveSlotAddress(slot, slotPlan),
+    readNic: async (slot) => {
+      const lease = await readSlotLease(deps.db, { slot });
+
+      return pickGuestNic(lease, deriveSlotAddress(slot, slotPlan).tap);
+    },
+    readImpRows: async () => {
+      const rows = await listImps(deps.db);
+
+      return new Map(rows.map((imp) => [imp.id, { name: imp.name, jailUid: imp.jailUid }]));
+    },
+    readLegacyPids: () => readLegacyVmPids(deps.db),
+  });
+
+  const boundaries = resolveImpBoundaries(deps.imps ?? {});
   const deferred = buildDeferredAdmission();
   const pluggedSizes = createPluggedSizes();
-  const memoryLimit = deps.imps?.memoryLimit ?? cgroups;
 
   const serviceDeps: ImpServiceDeps = {
     config,
     db: deps.db,
     taps: deps.taps ?? createTapDevices(),
+    ...(deps.netns !== undefined && { netns: deps.netns }),
+    gatewayPorts: {
+      broker: config.brokerPort,
+      resolver: config.egressDnsPort,
+      hostTcp: config.hostTcpPorts,
+    },
     vms,
     storage: deps.storage,
     identity,
     ipv6: parts.ipv6,
     cgroups,
-    memoryLimit,
+    host,
     readExecEnv: parts.broker.readExecEnv,
     runCommand: deps.runCommand ?? runCommand,
     storageGate: parts.storage.storageGate,
@@ -139,26 +251,14 @@ export function createImpdImps(
       return status.hostname;
     },
     ...(deps.now !== undefined && { now: deps.now }),
-    ...host,
+    ...boundaries,
     admission: deferred.admission,
     pluggedSizes,
   };
 
   const imps = createImpService(serviceDeps, createImpWatchdog);
-  const ksm = config.ksm;
 
-  // KSM reports a VM's profit as negative while its metadata outweighs what it merged
-  const readHeadroomMib = async (pids: readonly number[]): Promise<number> => {
-    if (ksm === null) {
-      return 0;
-    }
-
-    const profits = await Promise.all(pids.map((pid) => readProfitMib(pid)));
-
-    const profitMib = profits.reduce<number>((sum, mib) => sum + (mib ?? 0), 0);
-
-    return Math.ceil((Math.max(profitMib, 0) * ksm.headroomPercent) / 100);
-  };
+  wakeHolder.dependencies = imps.wakeDependencies;
 
   const isBusy = (id: string) => imps.isImpBusy(id) || imps.tracker.count(id) > 0;
 
@@ -167,7 +267,14 @@ export function createImpdImps(
       const listed = await listImps(deps.db);
 
       return listed.flatMap((imp) => {
-        if (imp.state !== 'running' || imp.pid === null || imp.maxMemoryMib <= imp.memoryMib) {
+        const handle = findImpHandle(imp);
+
+        if (
+          vms.hotplug === null ||
+          imp.state !== 'running' ||
+          handle === null ||
+          imp.maxMemoryMib <= imp.memoryMib
+        ) {
           return [];
         }
 
@@ -177,23 +284,26 @@ export function createImpdImps(
           {
             id: imp.id,
             name: imp.name,
-            pid: imp.pid,
+            handle,
             memoryMib: imp.memoryMib,
             maxMemoryMib: imp.maxMemoryMib,
-            paths,
             agentVersion: readVmIdentity(paths)?.agentVersion,
           },
         ];
       });
     },
-    vms,
+    hotplug: vms.hotplug ?? NO_HOTPLUG,
     isLocked: (id) => imps.isImpBusy(id),
     isBusy,
     tryWhileRunning: imps.tryWhileRunning,
     admitGrow: deferred.admitGrow,
     releaseGrow: deferred.releaseGrow,
-    limit: memoryLimit,
-    readRamMib: (imp) => host.readRamMib(imp.pid, imp.paths.apiSocket),
+    limit: host.memoryLimit ?? NO_MEMORY_LIMIT,
+    readRamMib: async (imp) => {
+      const ram = await host.readVmRam(imp.handle);
+
+      return ram?.ramMib ?? null;
+    },
     setPluggedMib: pluggedSizes.write,
     shrinkAfterMs: config.memoryShrinkAfterMs,
     ...(deps.now !== undefined && { now: deps.now }),
@@ -206,7 +316,9 @@ export function createImpdImps(
       const listed = await listImps(deps.db);
 
       return listed.flatMap((imp) => {
-        if (imp.state !== 'running' || imp.pid === null) {
+        const handle = findImpHandle(imp);
+
+        if (imp.state !== 'running' || handle === null) {
           return [];
         }
 
@@ -217,8 +329,7 @@ export function createImpdImps(
           {
             id: imp.id,
             name: imp.name,
-            pid: imp.pid,
-            apiSocket: paths.apiSocket,
+            handle,
             lastActiveAt: imp.lastActiveAt.getTime(),
             holdUntil: imp.holdUntil?.getTime() ?? null,
             hugePagesMib: isOnHugePages ? imp.memoryMib : 0,
@@ -226,11 +337,7 @@ export function createImpdImps(
         ];
       });
     },
-    readVmRam,
-    readResidentRam,
-    readHugePool,
-    readHugetlbMib,
-    readHeadroomMib,
+    host,
     readLockedMib: () => imps.bootTemplates?.readLockedMib() ?? 0,
     isBusy,
     trySleepImp: imps.trySleepImp,
@@ -255,63 +362,27 @@ export function createImpdImps(
     },
   });
 
-  return { imps, governor, memory, identity };
+  const operations = operationsHolder.runner;
+
+  invariant(operations !== null, 'the VM runtime builds the operation runner');
+
+  return { imps, operations, governor, artifacts, artifactSealer, memory, identity };
 }
 
 function resolveImpBoundaries(boundaries: Readonly<ImpBoundaries>) {
-  const readRam = boundaries.readRamMib;
-  const readRss = boundaries.readRssMib;
-  const readRamMib = readRam ?? readOwnedRamMib;
-
   return {
-    readRamMib,
-    readRssMib: readRss ?? readRssMib,
-
-    // the real reader reads smaps_rollup once for both values
-    readVmMemory:
-      readRam === undefined && readRss === undefined
-        ? readVmMemory
-        : (pid: number, apiSocket: string) => ({
-            ramMib: readRamMib(pid, apiSocket),
-            rssMib: (readRss ?? readRssMib)(pid, apiSocket),
-          }),
-    readVmRam: readRam === undefined ? readOwnedRamAsync : makeStandInVmRam(readRam),
-
-    // a stand-in for the RAM reading has no KSM, so a VM owns every page it holds resident
-    readResidentRam: readRam === undefined ? readResidentRamAsync : makeStandInVmRam(readRam),
-    readUnsharedRamMib: boundaries.readUnsharedRamMib ?? readUnsharedRamMib,
-    checkGuestMerge: boundaries.checkGuestMerge ?? checkGuestMemoryMergeable,
     probeUffdDevice: boundaries.probeUffdDevice ?? (() => probeUffdDevice()),
-    readKsmProfitMib: boundaries.readKsmProfitMib ?? readKsmProfitMib,
-    readHugePagePool: boundaries.readHugePagePool ?? (() => readHugePagePool()),
-    readHugetlbMib:
-      boundaries.readHugetlbMib ??
-      ((pid: number, apiSocket: string) => readHugetlbMibAsync(pid, apiSocket)),
+    probeTransparentHugePages:
+      boundaries.probeTransparentHugePages ?? (() => probeTransparentHugePages()),
     growFilesystem: boundaries.growFilesystem ?? growFilesystem,
-    hostCpus: boundaries.hostCpus ?? availableParallelism(),
     sleep: boundaries.sleep ?? Bun.sleep,
     sleepTiming: boundaries.sleepTiming ?? { now: () => performance.now(), sleep: Bun.sleep },
     kernelOops: boundaries.kernelOops ?? createKernelOopsWatch(),
-    readThreadIds: boundaries.readThreadIds ?? ((pid: number) => readThreadIds(pid)),
     readNetBytes: boundaries.readNetBytes ?? ((tap: string) => readGuestNetBytes(tap)),
-    readHostLoad:
-      boundaries.readHostLoad ??
-      (() =>
-        readHostLoad({ procRoot: '/proc', readFile: readText, logger: getImpdLogger('imps') })),
     ...(boundaries.openTap !== undefined && { openTap: boundaries.openTap }),
     ...(boundaries.now !== undefined && { now: boundaries.now }),
     ...(boundaries.execStartTimer !== undefined && {
       execStartTimer: boundaries.execStartTimer,
     }),
-  };
-}
-
-// a stand-in for the RAM reading holds no pool pages
-function makeStandInVmRam(readRam: (pid: number, apiSocket: string) => number | null) {
-  return (pid: number, apiSocket: string): Promise<VmRam | null> => {
-    const ramMib = readRam(pid, apiSocket);
-    const reading = ramMib === null ? null : { ramMib, hugetlbMib: 0 };
-
-    return Promise.resolve(reading);
   };
 }

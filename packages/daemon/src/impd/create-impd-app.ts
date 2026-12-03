@@ -11,7 +11,7 @@ import { createApp } from '../surface/create-app';
 import type { AppDeps } from '../surface/create-app';
 import { createBuildContextRoute } from '../surface/images/build-context-route';
 import { readHostInfo } from '../surface/read-host-info';
-import type { HostInfoSources } from '../surface/read-host-info';
+import type { HostResources } from '../vm/host/host-resources';
 import { UNKNOWN_VERSION } from '../vm/sleep/vm-identity';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import type { ImpdServices } from './create-impd-services';
@@ -36,10 +36,9 @@ export interface ImpdAppParts {
   readonly checkDnsToken: AppDeps['checkDnsToken'];
   readonly readTailscale: () => Promise<TailscaleStatus>;
   readonly readTailnetNames: AppDeps['readTailnetNames'];
-  readonly hostReaders: Pick<HostInfoSources, 'readKernel' | 'readCpuInfo' | 'readHugePagePool'>;
+  readonly host: Pick<HostResources, 'readKernel' | 'readCpuInfo' | 'hugePages' | 'ksm'>;
   readonly isReady: () => boolean;
   readonly keepaliveMs?: number;
-  readonly readKsmHostStats?: AppDeps['readKsmHostStats'];
 }
 
 export function createImpdApp(
@@ -73,7 +72,7 @@ export function createImpdApp(
     imps: parts.imps,
     images: parts.storage.images,
     governor: parts.governor,
-    ...(parts.readKsmHostStats !== undefined && { readKsmHostStats: parts.readKsmHostStats }),
+    readKsmHostStats: parts.host.ksm?.readHostStats ?? null,
     checkpoints: parts.services.checkpoints,
     templates: parts.services.templates,
     backups: parts.backups,
@@ -112,7 +111,7 @@ export function createImpdApp(
     readHostInfo: () =>
       readHostInfo({
         isHugePages: config.hugePages !== null,
-        ...parts.hostReaders,
+        host: parts.host,
         readBootTemplateCount: parts.imps.bootTemplates?.readReadyCount ?? null,
       }),
   });

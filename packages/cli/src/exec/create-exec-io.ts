@@ -437,7 +437,6 @@ export function runExec(
       await pRetry(runAttach, {
         retries: Number.POSITIVE_INFINITY,
         minTimeout: 0,
-        // oxlint-disable-next-line zgeoff/verb-contract -- p-retry's option name
         shouldRetry: async (context) => {
           if (!(context.error instanceof SessionAwayError)) {
             return false;

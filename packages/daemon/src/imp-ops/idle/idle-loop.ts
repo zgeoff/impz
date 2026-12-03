@@ -1,8 +1,10 @@
+import { findImpHandle } from '../../imps/imps/find-imp-handle';
 import type { Imps } from '../../imps/imps/imp-service';
 import { listImps, updateImpActivity, updateImpRequest } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { readCpuTicks } from '../../vm/vmm/read-vm-memory';
+import type { HostResources } from '../../vm/host/host-resources';
+import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import type { ImpOpsConfig } from '../imp-ops-config';
 import { checkIdle } from './check-idle';
 
@@ -14,7 +16,7 @@ interface IdleLoopDeps {
   readonly db: ImpDatabase;
   readonly imps: Pick<Imps, 'isImpBusy' | 'readActivity' | 'tracker' | 'trySleepImp' | 'watchdog'>;
   readonly now?: () => number;
-  readonly readCpuTicks?: (pid: number) => number | null;
+  readonly host: Pick<HostResources, 'readCpuTicks'>;
 }
 
 export interface IdleLoop {
@@ -22,13 +24,17 @@ export interface IdleLoop {
 }
 
 export function createIdleLoop(deps: IdleLoopDeps): IdleLoop {
-  const samples = new Map<string, { pid: number; ticks: number; at: number }>();
+  const samples = new Map<string, { vmId: string; ticks: number; at: number }>();
 
   const readNow = deps.now ?? Date.now;
-  const readTicks = deps.readCpuTicks ?? readCpuTicks;
 
-  const readCpuPercent = (imp: ImpRecord, pid: number, now: number): number | null => {
-    const ticks = readTicks(pid);
+  const readCpuPercent = async (
+    imp: ImpRecord,
+    handle: VmHandle,
+    now: number,
+  ): Promise<number | null> => {
+    const ticks = await deps.host.readCpuTicks(handle);
+
     const previous = samples.get(imp.id);
 
     if (ticks === null) {
@@ -37,9 +43,9 @@ export function createIdleLoop(deps: IdleLoopDeps): IdleLoop {
       return null;
     }
 
-    samples.set(imp.id, { pid, ticks, at: now });
+    samples.set(imp.id, { vmId: handle.vmId, ticks, at: now });
 
-    if (previous?.pid !== pid || now <= previous.at) {
+    if (previous?.vmId !== handle.vmId || now <= previous.at) {
       return null;
     }
 
@@ -49,17 +55,17 @@ export function createIdleLoop(deps: IdleLoopDeps): IdleLoop {
   };
 
   const checkImp = async (imp: ImpRecord): Promise<void> => {
-    const pid = imp.pid;
+    const handle = findImpHandle(imp);
 
-    if (imp.state !== 'running' || pid === null || deps.imps.isImpBusy(imp.id)) {
+    if (imp.state !== 'running' || handle === null || deps.imps.isImpBusy(imp.id)) {
       deps.imps.watchdog.forget(imp.id);
 
       return;
     }
 
     const now = readNow();
-    const cpuPercent = readCpuPercent(imp, pid, now);
 
+    const cpuPercent = await readCpuPercent(imp, handle, now);
     const activity = await deps.imps.readActivity(imp);
 
     deps.imps.watchdog.observe(imp, activity !== null);

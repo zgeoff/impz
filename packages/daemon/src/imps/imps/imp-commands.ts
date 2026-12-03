@@ -1,6 +1,7 @@
-import { mkdirSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import type { EgressPolicy, Imp, ImpKind } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { requireGuestArch } from '../../platform/arch/require-guest-arch';
 import { listCheckpoints } from '../../platform/db/create-checkpoint';
 import type { ImageRecord } from '../../platform/db/create-image';
 import {
@@ -18,10 +19,11 @@ import {
 } from '../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { isRamBudgetError } from '../../vm/imps-contract/ram-budget-error';
+import { resolveMaxMemoryMib } from '../../vm/runtime';
 import { buildImagePaths } from '../../vm/storage/build-imp-paths';
-import { resolveMaxMemoryMib } from '../../vm/vmm/resolve-max-memory-mib';
 import { checkLiveness } from './check-liveness';
 import { createImpRecord } from './create-imp-record';
+import { findImpHandle } from './find-imp-handle';
 import { MIB, buildDiskTooSmallError, growDiskFile, readFileBytes } from './grow-disk-file';
 import type { ImpContext, ImpGuest, ImpHost, ImpVms } from './imp-context';
 import type { ImpLeases } from './imp-leases';
@@ -29,6 +31,7 @@ import { toLockedImp } from './imp-lock';
 import type { ImpLock, LockedImp } from './imp-lock';
 import type { ImpPresenter, ImpUrls } from './imp-presenter';
 import type { ImpVmOps } from './imp-vm-ops';
+import { requireFreeName } from './require-free-name';
 import { resolveCpuSettings } from './resolve-cpu-settings';
 
 interface CreateImpInput {
@@ -80,6 +83,9 @@ interface ImpUpdate {
 
 export interface ImpCommands {
   readonly createImp: (input: CreateImpInput) => Promise<Imp>;
+
+  // refuses a name that clashes with the API host, before anything is written
+  readonly requireFreeName: (name: string) => void;
   readonly listImps: () => Promise<Imp[]>;
   readonly readImp: (name: string) => Promise<Imp>;
   readonly listImpRecords: () => Promise<ImpRecord[]>;
@@ -118,20 +124,35 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
   const presenter = parts.presenter;
   const leases = parts.leases;
 
-  const removeLockedImp = async (imp: LockedImp): Promise<void> => {
-    const paths = context.findPaths(imp.id);
+  // The lease's drains clear the slot's per-slot state. An imp that never booted holds no lease,
+  // and only the egress state of its slot is left to clear.
+  const releaseImpSlot = async (imp: Pick<LockedImp, 'id' | 'slot'>): Promise<void> => {
+    const lease = await context.guestNetwork.readImpLease(imp.id);
 
-    await context.memoryWarm?.stop(imp.id, 'destroyed');
+    if (lease === null) {
+      await context.egress.releaseSlot(imp.slot);
 
-    if (imp.pid !== null) {
-      await context.vms.stopVm(imp.pid, paths, false);
+      return;
     }
 
-    // A jail mount would keep a ZFS disk busy, so the jail goes before the disk.
+    await context.guestNetwork.releaseSlot(lease);
+  };
+
+  const removeLockedImp = async (imp: LockedImp): Promise<void> => {
+    await context.memoryWarm?.stop(imp.id, 'destroyed');
+
+    const handle = findImpHandle(imp);
+
+    if (handle !== null) {
+      await context.vms.stopVm(handle, { isGraceful: false });
+    }
+
+    // A jail mount would keep a ZFS disk busy, so the jail goes before the disk, whether or not the
+    // row held a VM: an earlier removal may have failed.
+    await context.vms.removeJail(imp.id);
     await context.cgroups.remove(imp.id);
-    await context.vms.removeJail(paths);
-    await context.taps.removeTap(context.findAddress(imp.slot).tap);
-    await context.egress.releaseSlot(imp.slot);
+
+    await releaseImpSlot(imp);
 
     const checkpoints = await listCheckpoints(context.db, imp.id);
 
@@ -148,9 +169,15 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
   };
 
   return {
+    requireFreeName: (name) => {
+      requireFreeName(context.config.https, name);
+    },
     createImp: async (input) => {
       const received = performance.now();
       const image = input.image;
+
+      requireFreeName(context.config.https, input.name);
+      requireGuestArch(`image ${image.name}`, image.arch, context.config.guestArch);
 
       if (input.policy !== undefined) {
         context.egress.requirePolicy(input.policy);
@@ -173,6 +200,18 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           image,
         );
 
+      // A release that a failed drain left unfinished holds the slot. Finish it through the
+      // release path, so the drains run before the slot is reused; a failure refuses the create.
+      if (input.slot !== undefined) {
+        const retiring = await context.guestNetwork.listRetiringLeases();
+
+        const unfinished = retiring.find((lease) => lease.slot === input.slot);
+
+        if (unfinished !== undefined) {
+          await context.guestNetwork.releaseSlot(unfinished);
+        }
+      }
+
       await context.diskBudget.requireRoom(0);
 
       return lock.withNewImp(id, writeRecord, async (imp) => {
@@ -191,13 +230,11 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           // The slot's firewall is in place before anything can bring its tap up.
           await context.egress.addSlot(imp.slot);
 
-          // A warm move's guest knows its gateway by the slot's MAC, and a tap
-          // that a failed destroy left in the slot may have another MAC.
+          // A warm move's guest knows its gateway by the slot's MAC, and a tap that a failed
+          // destroy left in the slot may have another MAC. A lease would have kept the slot taken.
           if (input.slot !== undefined) {
-            await context.taps.removeTap(context.findAddress(imp.slot).tap);
+            await context.guestNetwork.removeStrayTap(imp.slot);
           }
-
-          mkdirSync(paths.runDir, { recursive: true });
         } catch (error) {
           await ops.writeFailure(imp, error);
 
@@ -303,6 +340,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           if (isRamBudgetError(error)) {
             context.priorityNames.delete(imp.id);
 
+            await releaseImpSlot(imp);
             await removeImpFiles(context, imp.id, []);
             await removeImp(context.db, imp.id);
           }
@@ -455,7 +493,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           .with({ imp: imp.name })
           .info('disk grown to {diskMib} MiB', { diskMib: String(diskMib) });
 
-        if (grown.pid === null && grown.state !== 'sleeping') {
+        if (grown.vmId === null && grown.state !== 'sleeping') {
           await growStoppedFilesystem(context, imp.name, paths.disk);
         }
 
@@ -476,7 +514,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           throw buildInvalidStateError(imp.state, ['stopped'], 'change the vCPU count of');
         }
 
-        const cpu = resolveCpuSettings(change, imp.cpu, context.hostCpus);
+        const cpu = resolveCpuSettings(change, imp.cpu, context.host.hostCpus);
 
         const updated = await updateImpSettings(context.db, imp.id, {
           cpu,

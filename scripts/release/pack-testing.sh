@@ -9,7 +9,9 @@
 # Its source imports each daemon module by its own entry, never the testing
 # barrel, which would pull msw and faker into the bundle.
 # Each other package the bundle imports becomes a dependency on the catalog's
-# version, and @impz/client one on this release's version.
+# exact version, and @impz/client one on this release's version. An exact pin keeps
+# a new upstream release out of an install; an optional peer keeps a caret range,
+# since the consumer installs it.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
@@ -72,7 +74,7 @@ jq --slurpfile workspace "$root/package.json" --argjson imported "$imported" \
   $workspace[0].workspaces.catalog as $catalog
   | ($loaded - $imported | map(select($catalog[.] != null))) as $optional
   | .dependencies = (
-      [$imported[] | select($catalog[.] != null) | { key: ., value: ("^" + $catalog[.]) }]
+      [$imported[] | select($catalog[.] != null) | { key: ., value: $catalog[.] }]
       | from_entries
       | . + { "@impz/client": $version }
     )
@@ -89,6 +91,11 @@ jq --slurpfile workspace "$root/package.json" --argjson imported "$imported" \
 
 if grep -Eq '"(catalog|workspace):' "$stage/package.json"; then
   echo "pack-testing: the packed package.json still has a catalog: or workspace: version" >&2
+  exit 1
+fi
+
+if ! jq -e '.dependencies | all(.[]; type == "string" and test("^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?(\\+[0-9A-Za-z-]+(\\.[0-9A-Za-z-]+)*)?$"))' "$stage/package.json" > /dev/null; then
+  echo "pack-testing: a packed dependency is not an exact version" >&2
   exit 1
 fi
 

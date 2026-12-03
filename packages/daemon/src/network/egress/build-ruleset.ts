@@ -11,7 +11,6 @@ export interface RegistryAddress {
   readonly port: number;
 }
 
-/* @internal */
 export interface FirewallSlot {
   readonly slot: number;
   readonly tap: string;
@@ -48,6 +47,7 @@ export interface RulesetInput {
   readonly uplinks4: readonly string[];
   readonly uplinks6: readonly string[];
   readonly dnsPort: number;
+  readonly hostTcpPorts: readonly number[];
   readonly setSize: number;
 }
 
@@ -133,12 +133,16 @@ export function buildRuleset(input: RulesetInput): string {
     '  }',
 
     // the host's ip6tables INPUT rules may be missing, so a guest's IPv6 to
-    // the host container gets neighbour discovery only; iptables owns IPv4
+    // the host container gets neighbour discovery and the host ports only;
+    // iptables owns IPv4
     '  chain input {',
     '    type filter hook input priority filter - 1; policy accept;',
     '    iifname != "imp*" accept',
     '    meta nfproto ipv4 accept',
     '    icmpv6 type { nd-router-solicit, nd-neighbor-solicit, nd-neighbor-advert } ip6 hoplimit 255 accept',
+    ...(input.hostTcpPorts.length === 0
+      ? []
+      : [`    tcp dport { ${input.hostTcpPorts.join(', ')} } accept`]),
     '    drop',
     '  }',
     '  chain dns {',

@@ -38,11 +38,12 @@ test('it offers no token procedure beyond the known ones', () => {
   ]);
 });
 
-test('it lets a token update change only its grantable list and its image ref prefix', () => {
+test('it lets a token update change only its grantable list and its image ref prefix, and check generations', () => {
   expect(Object.keys(impContract.tokens.update['~orpc'].inputSchema?.shape ?? {})).toStrictEqual([
     'name',
     'grantable',
     'imageRefPrefix',
+    'generations',
   ]);
 });
 

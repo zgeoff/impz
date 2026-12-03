@@ -12,7 +12,11 @@ test('it runs the host container with the deploy privileges, the repo, the data 
         hostImage: 'imp-host:dev-test',
         buildDir: '/w/imp/build',
       },
-      env: { IMP_RAM_BUDGET_MIB: '4096', IMP_URL: 'http://elsewhere:7070' },
+      env: {
+        IMP_RAM_BUDGET_MIB: '4096',
+        IMP_HOST_TCP_PORTS: '9418',
+        IMP_URL: 'http://elsewhere:7070',
+      },
       privileges: ['--cap-drop', 'ALL'],
       hasEnvFile: true,
       tailscale: 'off',
@@ -71,6 +75,8 @@ test('it runs the host container with the deploy privileges, the repo, the data 
     'TAILSCALE_AUTHKEY=',
     '-e',
     'IMP_RAM_BUDGET_MIB=4096',
+    '-e',
+    'IMP_HOST_TCP_PORTS=9418',
     '-e',
     'IMP_BROKER_TEST_UPSTREAMS=/data/broker-test-upstreams.json',
     '-e',
@@ -238,6 +244,31 @@ test('it passes the warm cap of a slept memory file, IMP_WARM_CAP_MIB', () => {
   });
 
   expect(args.join(' ')).toInclude(' -e IMP_WARM_CAP_MIB=96 ');
+});
+
+test('it passes the switch for transparent huge pages of elastic imps', () => {
+  const args = buildHostRunArgs({
+    layout: buildDevLayout({ env: {}, root: '/w/imp', cwd: '/w' }),
+    checkout: {
+      root: '/w/imp',
+      rootPhysical: '/w/imp',
+      hostImage: 'imp-host:dev-test',
+      buildDir: '/w/imp/build',
+    },
+    env: { IMP_ELASTIC_TRANSPARENT_HUGE_PAGES: 'off' },
+    privileges: [],
+    hasEnvFile: false,
+    tailscale: 'none',
+    tailnetOAuthFile: null,
+    acmeCAFile: null,
+    registryCAFile: null,
+    registryHost: null,
+    kernel: '/src/kernel/out/vmlinux',
+    systemDrive: '/src/build/imp-system.squashfs',
+    uplinkMTU: '1500',
+  });
+
+  expect(args.join(' ')).toInclude(' -e IMP_ELASTIC_TRANSPARENT_HUGE_PAGES=off ');
 });
 
 test.each([

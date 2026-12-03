@@ -3,12 +3,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createImpClient } from '@impz/client';
-import {
-  buildImpPaths,
-  buildStubExecGuest,
-  readImpByName,
-  startStubExecAgent,
-} from '@impz/daemon/test-utils';
+import { buildStubExecGuest, readImpByName, startStubExecAgent } from '@impz/daemon/test-utils';
+import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
@@ -262,7 +258,10 @@ test('it runs a command in the guest over stdio', async () => {
 
   invariant(record);
 
-  const agent = await startStubExecAgent(buildImpPaths(ctx.dataDir, record.id).vsockSocket, guest);
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
 
   ctx.stack.defer(() => {
     agent.close();
@@ -333,7 +332,10 @@ test('it stops a command still running in the guest when the client goes away', 
 
   invariant(record);
 
-  const agent = await startStubExecAgent(buildImpPaths(ctx.dataDir, record.id).vsockSocket, guest);
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
 
   ctx.stack.defer(() => {
     agent.close();

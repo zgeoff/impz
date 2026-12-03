@@ -21,6 +21,7 @@ test('it builds a default system info', () => {
     sessionCount: expect.any(Number),
     bootStatus: { coldBoots: 0, outdated: { firecracker: 0, kernel: 0, agent: 0, ipv6: 0 } },
     firecrackerVersion: expect.stringMatching(/^v\d+\.\d+\.\d+$/u),
+    guestArch: 'x86_64',
     guestKernel: {
       version: expect.stringMatching(/^\d+\.\d+\.\d+$/u),
       sha256: expect.stringMatching(/^[0-9a-f]{64}$/u),
@@ -75,6 +76,7 @@ test('it builds a default system info', () => {
       buildContextUpload: true,
       destroyIdCheck: true,
       eventCursor: true,
+      secretGenerations: true,
       secretIdentity: true,
     },
   });
@@ -110,6 +112,7 @@ test('it applies overrides on top of the defaults', () => {
     sessionCount: expect.any(Number),
     bootStatus: { coldBoots: 0, outdated: { firecracker: 0, kernel: 0, agent: 0, ipv6: 0 } },
     firecrackerVersion: expect.stringMatching(/^v\d+\.\d+\.\d+$/u),
+    guestArch: 'x86_64',
     guestKernel: {
       version: expect.stringMatching(/^\d+\.\d+\.\d+$/u),
       sha256: expect.stringMatching(/^[0-9a-f]{64}$/u),
@@ -164,6 +167,7 @@ test('it applies overrides on top of the defaults', () => {
       buildContextUpload: true,
       destroyIdCheck: true,
       eventCursor: true,
+      secretGenerations: true,
       secretIdentity: true,
     },
   });

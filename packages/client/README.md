@@ -25,8 +25,7 @@ const imp = createImpClient({
 
 - `url` is impd's API. A path prefix is kept, so impd can sit behind a proxy at `/impd/`.
 - `token` is the bearer token from `<IMP_DATA_DIR>/token`. It controls every imp on the host, so
-  keep it on a server. In a browser app, leave `token` out and send requests through a proxy that
-  adds the token.
+  keep it on a server. In a browser app, leave `token` out and use a proxy that adds it.
 - `fetch` swaps the transport, for example to call an in-process app in tests.
 
 ## Imps, checkpoints and forks
@@ -66,6 +65,13 @@ have missed what changed before it opened.
 `openReverseForward` listens in the imp and relays each client back. `openToolExec` runs an agent
 tool such as `tar` over `/exec` with acked stdin and stdout. Each takes a `connect` that opens the
 WebSocket, and `resolveImpdWebSocketUrl` gives the URL for an impd endpoint.
+
+`imp.createImage(name, context, options)` builds an image from a Docker build context in a builder
+imp, and `CreateImageOptions` types its options.
+
+`readWithoutIdleLimit(input, init)` calls `fetch` with Bun's idle limit lifted, for a call that may
+stay silent for more than 360 s. `NoIdleLimitInit` is the type of its `init`: `RequestInit` plus
+Bun's `decompress` option.
 
 ## Run commands
 

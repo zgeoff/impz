@@ -13,6 +13,7 @@ import {
   isBrokerRequired,
 } from '../exec/check-broker-ready';
 import { mergeEnv } from '../exec/merge-env';
+import { dialImpAgent } from './dial-imp-agent';
 import type { ImpClock, ImpGuest, ImpHost, ImpMemory, ImpVms } from './imp-context';
 import type { ImpLock } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
@@ -62,11 +63,13 @@ export function openImpExec(parts: ExecParts, options: OpenImpExecOptions): Prom
   if (request.outer === true) {
     requireFeature(paths, 'outer-exec');
 
-    return openExecStream(paths.vsockSocket, request);
+    return openExecStream(dialImpAgent(context.vms, options.imp), request);
   }
 
   const startWithBroker = async (target: ImpRecord): Promise<ExecStream> => {
-    const broker = await context.readExecEnv(target, paths.vsockSocket);
+    const dial = dialImpAgent(context.vms, target);
+
+    const broker = await context.readExecEnv(target, dial);
 
     const base = broker.kind === 'ready' ? broker.env : [];
     const env = mergeEnv(base, request.env ?? []);
@@ -85,7 +88,7 @@ export function openImpExec(parts: ExecParts, options: OpenImpExecOptions): Prom
     const listed: SessionInfo[] = [];
 
     if (requiresBroker && session !== undefined) {
-      const activity = await sendActivity(paths.vsockSocket);
+      const activity = await sendActivity(dial);
 
       listed.push(...activity.sessions);
 
@@ -101,7 +104,7 @@ export function openImpExec(parts: ExecParts, options: OpenImpExecOptions): Prom
       }
     }
 
-    const opening = openExecStream(paths.vsockSocket, {
+    const opening = openExecStream(dial, {
       ...request,
       ...(env.length > 0 && { env }),
     });
@@ -153,7 +156,7 @@ export function openImpExec(parts: ExecParts, options: OpenImpExecOptions): Prom
 async function requireSameBoot(context: ImpHost, imp: ImpRecord): Promise<void> {
   const fresh = await readImpById(context.db, imp.id);
 
-  if (fresh?.state !== 'running' || fresh.pid !== imp.pid) {
+  if (fresh?.state !== 'running' || fresh.vmId !== imp.vmId) {
     throw buildBrokerNotReadyError('the imp booted again after the broker CA step');
   }
 }
@@ -173,7 +176,7 @@ function startNewLogTap(
     output?.continuity === 'offsets' &&
     output.log?.enabled === true
   ) {
-    context.sessionLogs.tapNow(findSessionLogImp(context.findPaths, imp), {
+    context.sessionLogs.tapNow(findSessionLogImp(context, imp), {
       name: stream.session,
       executionGeneration: output.executionGeneration,
       bootId: output.bootId,

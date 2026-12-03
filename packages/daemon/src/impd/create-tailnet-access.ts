@@ -28,7 +28,7 @@ export function createTailnetAccess(
     }),
     knownHosts: createKnownHosts({
       readTailscale,
-      domain: config.https?.domain ?? null,
+      apiHost: config.https?.apiHost ?? null,
     }),
   };
 }

@@ -11,6 +11,7 @@ import { cpCommand } from '../commands/cp-command';
 import { dbCommand } from '../commands/db-command';
 import { diskCommand } from '../commands/disk-command';
 import { eventsCommand } from '../commands/events-command';
+import { explainCommand } from '../commands/explain-command';
 import { exposeCommand, unexposeCommand } from '../commands/expose-command';
 import { gcCommand } from '../commands/gc-command';
 import { hostCommand, hostsCommand, loginCommand } from '../commands/hosts-command';
@@ -94,6 +95,7 @@ export const subCommands = {
   token: tokenCommand,
   events: eventsCommand,
   identity: identityCommand,
+  explain: explainCommand,
   info: infoCommand,
   bench: benchCommand,
   mcp: mcpCommand,

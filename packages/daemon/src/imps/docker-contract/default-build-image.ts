@@ -1,4 +1,4 @@
 export const DEFAULT_BUILD_IMAGE =
-  'ghcr.io/zgeoff/imp-base:0.29.0@sha256:1851f631ea77f3a99b6f1f9af8ca8868434f4cd066158bcf9def8678c29b0c21';
+  'ghcr.io/zgeoff/imp-base:7.15.0@sha256:8382a397b16d38a778e5889b2bf7582c06be75e1520dc8decf3955c112fdd90f';
 
 export const BUILD_IMAGE_PATTERN = /^[\w.\/:\-]+@sha256:[a-f0-9]{64}$/v;

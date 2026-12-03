@@ -1,6 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { release } from 'node:os';
 import { join } from 'node:path';
+import type { ReconcilerRunner } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import packageJson from '../../package.json' with { type: 'json' };
 import type { Config } from '../config';
@@ -12,6 +11,7 @@ import { createBuilders } from '../imps/images/builders/create-builders';
 import { readSetfcapWarning } from '../imps/images/rootfs/assert-unpacked';
 import { createKernelOopsWatch } from '../imps/imps/kernel-oops-watch';
 import { removeUnusedDrives } from '../imps/imps/remove-unused-drives';
+import { requireNoImpNamedLikeApiHost } from '../imps/imps/require-free-name';
 import { createAuthorizedKeys } from '../imps/ssh/authorized-keys';
 import { createSecretFiles } from '../network/broker/secrets/secret-files';
 import { createDnsToken } from '../network/https/dns/dns-token';
@@ -26,16 +26,18 @@ import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import { startOtlpExport } from '../platform/telemetry/start-otlp-export';
 import { setupSshDir } from '../surface/ssh/load-or-create-host-key';
+import { checkKsmHost } from '../vm/backends/firecracker/read-ksm-host-stats';
+import { removeStaleOperationHolders } from '../vm/storage/artifacts/remove-stale-operation-holders';
 import { createDataDirs } from '../vm/storage/build-imp-paths';
 import { createStorageBackend } from '../vm/storage/create-storage-backend';
 import { isUsageChange } from '../vm/storage/is-usage-change';
 import { readLiveStorage } from '../vm/storage/read-live-storage';
 import { setupSystemFiles } from '../vm/storage/setup-system-files';
 import { writeImageFiles } from '../vm/storage/write-image-files';
-import { readHugePagePool } from '../vm/vmm/read-huge-page-pool';
-import { checkKsmHost, readKsmHostStats } from '../vm/vmm/read-ksm-host-stats';
 import { createImpdApp } from './create-impd-app';
 import { createImpdFirewall } from './create-impd-firewall';
+import type { LeaseView } from './create-impd-firewall';
+import { createImpdHost } from './create-impd-host';
 import { createImpdImps } from './create-impd-imps';
 import { createImpdMoves } from './create-impd-moves';
 import { createImpdServices } from './create-impd-services';
@@ -46,6 +48,7 @@ import { createWriteWork } from './create-write-work';
 import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
 import type { ImpdStartupStep, RunImpdStartupStep } from './impd-startup-steps';
 import { loadImpdAccess } from './load-impd-access';
+import { registerLeaseDrains } from './register-lease-drains';
 import { registerReconcilers } from './register-reconcilers';
 import { startImpdListeners } from './start-impd-listeners';
 import { startImpdTickers } from './start-impd-tickers';
@@ -84,15 +87,16 @@ async function startImpdParts(
     getImpdLogger('https').warning('{warning}', { warning });
   }
 
-  const readKsmStats = boundaries.readKsmHostStats ?? readKsmHostStats;
+  const hostParts = createImpdHost(config, boundaries);
+  const host = hostParts.host;
 
   runStep('ksm', () => {
     if (config.ksm === null) {
       return;
     }
 
-    const ksm = readKsmStats();
-    const refusal = checkKsmHost(boundaries.hostKernelRelease ?? release(), ksm);
+    const ksm = host.ksm?.readHostStats() ?? null;
+    const refusal = checkKsmHost(host.readKernel(), ksm);
 
     if (refusal !== null) {
       throw new Error(refusal);
@@ -133,6 +137,8 @@ async function startImpdParts(
 
   plan.db = boundaries.db === undefined ? db : null;
 
+  await requireNoImpNamedLikeApiHost(db, config.https);
+
   const kernelOops = boundaries.imps?.kernelOops ?? createKernelOopsWatch();
 
   const storage =
@@ -164,8 +170,11 @@ async function startImpdParts(
 
   const secretFiles = createSecretFiles(config.dataDir);
 
+  // the guest network exists once the imps do, and the firewall's services read leases from it
+  const leaseView: LeaseView = { network: null };
+
   const firewall = await runStep('firewall', () =>
-    createImpdFirewall(config, deps, secretFiles, plan),
+    createImpdFirewall(config, deps, { secretFiles, plan, leaseView }),
   );
 
   const broker = firewall.broker;
@@ -176,15 +185,18 @@ async function startImpdParts(
   const dnsToken = dnsTokenSource === null ? null : createDnsToken(dnsTokenSource, now);
   const namesHolder: { names: TailnetNames | null } = { names: null };
   const readTailscale = deps.readTailscale ?? (() => readTailscaleStatus(config.tailscaleEnabled));
+  const reconcilerHolder: { runner: ReconcilerRunner | null } = { runner: null };
 
   const governed = runStep('imps', () =>
     createImpdImps(config, deps, {
       storage: stored,
+      host: hostParts,
       broker,
       egress,
       ipv6: firewall.ipv6,
       readServiceUrl: (name) => namesHolder.names?.readUrl(name) ?? null,
       readTailscale,
+      triggerSeal: () => reconcilerHolder.runner?.trigger('artifact-seal'),
     }),
   );
 
@@ -193,6 +205,15 @@ async function startImpdParts(
   const identity = governed.identity;
 
   plan.imps = imps;
+  leaseView.network = imps.guestNetwork;
+
+  registerLeaseDrains({
+    network: imps.guestNetwork,
+    egress,
+    broker,
+    proxyHolder,
+    isNetnsOn: config.guestNetns !== null,
+  });
 
   const writeWork = createWriteWork();
 
@@ -218,7 +239,19 @@ async function startImpdParts(
 
   plan.dbWrites = dbWrites;
 
-  await runStep('reconcile', () => imps.reconcileImps());
+  const operations = governed.operations;
+
+  // the leases and their namespaces come first, as an operation that a restart cut can resume a
+  // wake, and the wake needs its guest's namespace; the reconcile then reads the imps it left
+  await runStep('reconcile', async () => {
+    await imps.restoreNetwork();
+
+    // before the runner resumes anything, so no operation that ended leaves a hold behind
+    await removeStaleOperationHolders(db);
+
+    await operations.recover();
+    await imps.reconcileImps();
+  });
 
   const builders = createBuilders({
     config,
@@ -357,13 +390,8 @@ async function startImpdParts(
     checkDnsToken: dnsToken?.check ?? null,
     readTailscale,
     readTailnetNames: tailnetNames === null ? null : tailnetNames.readStatus,
-    hostReaders: {
-      readKernel: () => deps.hostKernelRelease ?? release(),
-      readCpuInfo: deps.readCpuInfo ?? (() => readFileSync('/proc/cpuinfo', 'utf8')),
-      readHugePagePool: deps.imps?.readHugePagePool ?? (() => readHugePagePool()),
-    },
+    host,
     isReady: () => state.ready,
-    readKsmHostStats: readKsmStats,
     ...(deps.keepaliveMs !== undefined && { keepaliveMs: deps.keepaliveMs }),
   });
 
@@ -390,7 +418,7 @@ async function startImpdParts(
     { runStep, plan },
   );
 
-  const idle = createIdleLoop({ config, db, imps });
+  const idle = createIdleLoop({ config, db, imps, host });
 
   const tickers = runStep('tickers', () =>
     startImpdTickers(
@@ -418,10 +446,16 @@ async function startImpdParts(
     const runner = registerReconcilers({
       db,
       now,
+      operations,
+      storage,
+      artifactSealer: governed.artifactSealer,
+      network: imps.guestNetwork,
       startTimer: deps.reconcilerTimer ?? startRealTimer,
     });
 
     await runner.start();
+
+    reconcilerHolder.runner = runner;
 
     return runner;
   });

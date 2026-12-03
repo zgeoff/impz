@@ -12,12 +12,8 @@ import {
   encodeMessageFrame,
 } from '@impz/agent-protocol';
 import { EXEC_MAX_STDIN_FRAME_BYTES, EXEC_STDIN_WINDOW_BYTES } from '@impz/api';
-import {
-  buildImpPaths,
-  buildStubExecReplies,
-  readVmIdentity,
-  writeVmIdentity,
-} from '@impz/daemon/test-utils';
+import { buildStubExecReplies, readVmIdentity, writeVmIdentity } from '@impz/daemon/test-utils';
+import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { listLocalEntries, writeLocalEntries } from '@impz/local-tar';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
@@ -55,7 +51,7 @@ test('it sends an archive whole through impd to the imp’s tool and returns its
 
   const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
 
-  const paths = buildImpPaths(ctx.dataDir, imp.id);
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
   const identity = readVmIdentity(paths);
 
   invariant(identity);
@@ -249,7 +245,7 @@ test('it acks a tool’s stdout to impd so a download past the window completes'
 
   const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
 
-  const paths = buildImpPaths(ctx.dataDir, imp.id);
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
   const identity = readVmIdentity(paths);
 
   invariant(identity);
@@ -342,7 +338,7 @@ test('it rejects with impd’s message when the imp’s agent drops the exec aft
 
   const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
 
-  const paths = buildImpPaths(ctx.dataDir, imp.id);
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
   const identity = readVmIdentity(paths);
 
   invariant(identity);

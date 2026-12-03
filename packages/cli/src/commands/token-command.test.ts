@@ -291,6 +291,7 @@ test('it creates a grantable token on an impd with the feature', async () => {
       imps: ['agent-*'],
       sshKeys: [],
       grantable: ['gh'],
+      staleGrantable: [],
       imageRefPrefix: null,
       createdAt: expect.toBeValidDate(),
     },
@@ -316,6 +317,7 @@ test('it sends the grantable list on token set to an impd with tokens.update', a
     imps: ['agent-*'],
     sshKeys: [],
     grantable: ['gh'],
+    staleGrantable: [],
     imageRefPrefix: null,
     createdAt: expect.any(String),
   });
@@ -346,6 +348,7 @@ test('it clears the grantable list on token set with an empty --grantable', asyn
     imps: ['agent-*'],
     sshKeys: [],
     grantable: [],
+    staleGrantable: [],
     imageRefPrefix: null,
     createdAt: expect.any(String),
   });
@@ -403,6 +406,7 @@ test('it gives a token an image ref prefix on token set', async () => {
     imps: ['tansy-*'],
     sshKeys: [],
     grantable: [],
+    staleGrantable: [],
     imageRefPrefix: 'ghcr.io/zgeoff/tansy-',
     createdAt: expect.any(String),
   });

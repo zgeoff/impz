@@ -110,6 +110,13 @@
               "null"
             ]
           },
+          "guestArch": {
+            "type": "string",
+            "enum": [
+              "x86_64",
+              "arm64"
+            ]
+          },
           "guestKernel": {
             "type": "object",
             "properties": {
@@ -457,6 +464,9 @@
                   "domain": {
                     "type": "string"
                   },
+                  "apiHost": {
+                    "type": "string"
+                  },
                   "dnsToken": {
                     "anyOf": [
                       {
@@ -588,6 +598,9 @@
                 "type": "boolean"
               },
               "eventCursor": {
+                "type": "boolean"
+              },
+              "secretGenerations": {
                 "type": "boolean"
               }
             },
@@ -939,6 +952,137 @@
           },
           "coldBootReason": {
             "type": "string"
+          },
+          "fallback": {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "const": "none"
+                      }
+                    },
+                    "required": [
+                      "code"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "const": "incompatible"
+                      },
+                      "part": {
+                        "type": "string",
+                        "enum": [
+                          "vmm",
+                          "arch",
+                          "vmmVersion",
+                          "formatVersion",
+                          "hostBuild",
+                          "cpuTemplate",
+                          "cpu",
+                          "guestKernel",
+                          "systemDrive",
+                          "systemDrivePath",
+                          "agentVersion",
+                          "ipv6Prefix",
+                          "pages"
+                        ]
+                      },
+                      "was": {
+                        "type": "string"
+                      },
+                      "now": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "part",
+                      "was",
+                      "now"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "const": "no-room"
+                      },
+                      "detail": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "detail"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "const": "load-failed"
+                      },
+                      "detail": {
+                        "type": "string"
+                      },
+                      "isOomKill": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "detail",
+                      "isOomKill"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "const": "wrong-guest"
+                      },
+                      "detail": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "detail"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              "atMs": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "isMemoryKept": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "reason",
+              "atMs",
+              "isMemoryKept"
+            ],
+            "additionalProperties": false
           },
           "agentSilentSince": {
             "type": "string",
@@ -1335,6 +1479,137 @@
             },
             "coldBootReason": {
               "type": "string"
+            },
+            "fallback": {
+              "type": "object",
+              "properties": {
+                "reason": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "const": "none"
+                        }
+                      },
+                      "required": [
+                        "code"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "const": "incompatible"
+                        },
+                        "part": {
+                          "type": "string",
+                          "enum": [
+                            "vmm",
+                            "arch",
+                            "vmmVersion",
+                            "formatVersion",
+                            "hostBuild",
+                            "cpuTemplate",
+                            "cpu",
+                            "guestKernel",
+                            "systemDrive",
+                            "systemDrivePath",
+                            "agentVersion",
+                            "ipv6Prefix",
+                            "pages"
+                          ]
+                        },
+                        "was": {
+                          "type": "string"
+                        },
+                        "now": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "part",
+                        "was",
+                        "now"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "const": "no-room"
+                        },
+                        "detail": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "detail"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "const": "load-failed"
+                        },
+                        "detail": {
+                          "type": "string"
+                        },
+                        "isOomKill": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "detail",
+                        "isOomKill"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "const": "wrong-guest"
+                        },
+                        "detail": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "code",
+                        "detail"
+                      ],
+                      "additionalProperties": false
+                    }
+                  ]
+                },
+                "atMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "isMemoryKept": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "reason",
+                "atMs",
+                "isMemoryKept"
+              ],
+              "additionalProperties": false
             },
             "agentSilentSince": {
               "type": "string",

@@ -16,3 +16,8 @@ description = "the migration map's keys are migration names, such as 043_merge_s
 condition = "AND"
 paths = ['''packages/daemon/src/platform/db/run-migrations\.ts$''']
 regexes = ['''^\d{3}_[a-z0-9_]+$''']
+
+[[allowlists]]
+targetRules = ["generic-api-key"]
+description = "the signature strings that Pulumi's engine puts in a secret property are public constants"
+paths = ['''packages/pulumi/src/values/constants\.ts$''']

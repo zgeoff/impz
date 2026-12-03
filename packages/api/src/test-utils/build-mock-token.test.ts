@@ -13,6 +13,7 @@ test('it builds a default token', () => {
     imps: null,
     sshKeys: [],
     grantable: [],
+    staleGrantable: [],
     imageRefPrefix: null,
     createdAt: expect.toBeValidDate(),
   });
@@ -29,6 +30,7 @@ test('it applies overrides on top of the defaults', () => {
     imps: ['ci-*'],
     sshKeys: [],
     grantable: [],
+    staleGrantable: [],
     imageRefPrefix: null,
     createdAt: expect.toBeValidDate(),
   });

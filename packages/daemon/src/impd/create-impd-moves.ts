@@ -15,7 +15,10 @@ import type { ImpdDeps } from './impd-deps';
 
 // a caller's commit hook hears each commit after impd's own hook, never in its place
 export type ImpdMoveBoundaries = Partial<
-  Pick<MoveServiceDeps, 'partBytes' | 'readWarmHost' | 'readTapMac' | 'onCommitted'>
+  Pick<
+    MoveServiceDeps,
+    'partBytes' | 'readWarmHost' | 'readTapMac' | 'readNetnsTapMac' | 'onCommitted'
+  >
 > &
   PeerDeps;
 

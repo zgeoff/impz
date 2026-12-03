@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { config } from '@impz/e2e-harness/config';
+import { E2E_IMAGES } from '@impz/e2e-harness/e2e-images';
 import { REPO_ROOT } from '@impz/e2e-harness/instance';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImageIfPresent, removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
@@ -59,7 +60,7 @@ test('it builds an image from a Dockerfile in a builder, and an imp from that im
   const directory = await writeBuildContext(
     ctx.buildRoot,
     'greeting',
-    'FROM alpine\nRUN echo hello-from-a-build > /greeting\n',
+    `FROM ${E2E_IMAGES.alpine}\nRUN echo hello-from-a-build > /greeting\n`,
   );
 
   await runImp('image', 'build', directory, '--name', name);

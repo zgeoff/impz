@@ -23,6 +23,7 @@ export type {
 } from './durable-tables';
 
 export type { JsonValue } from './json-value';
+export { toCanonicalJson } from './to-canonical-json';
 export { durableMigrations } from './migrations/durable-migrations';
 export type { OperationEventKind } from './operations/append-operation-event';
 export { createChangeSignal } from './operations/create-change-signal';
@@ -39,10 +40,13 @@ export { defineOperation } from './operations/define-operation';
 
 export type {
   OperationDefinition,
+  ResolveContext,
   RestartRule,
+  StartContext,
   StepContext,
   StepDefinition,
   StepOutput,
+  StepResolution,
   UndoContext,
 } from './operations/define-operation';
 
@@ -53,6 +57,9 @@ export type { StepState } from './operations/move-step';
 export { pruneOperations } from './operations/prune-operations';
 export { queueOperation } from './operations/queue-operation';
 export type { OperationInput, QueueOutcome } from './operations/queue-operation';
+export { readOpenOperations } from './operations/read-open-operations';
+export type { OpenOperationFilter } from './operations/read-open-operations';
+export { readOperationsOfKind } from './operations/read-operations-of-kind';
 export { readOperation } from './operations/read-operation';
 export type { Operation, OperationError, OperationStep } from './operations/read-operation';
 export { waitForChange } from './operations/wait-for-change';

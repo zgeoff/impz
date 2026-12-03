@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { config } from '@impz/e2e-harness/config';
+import { E2E_IMAGES } from '@impz/e2e-harness/e2e-images';
 import { REPO_ROOT, runChecked, runCommand } from '@impz/e2e-harness/instance';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImageIfPresent } from '@impz/e2e-harness/reset-baseline';
@@ -33,13 +34,13 @@ test('it refuses a RUN step that asks for the host network or insecure mode', as
   const hostNet = await writeBuildContext(
     ctx.buildRoot,
     'host-net',
-    'FROM busybox:1.37\nRUN --network=host true\n',
+    `FROM ${E2E_IMAGES.busybox}\nRUN --network=host true\n`,
   );
 
   const insecure = await writeBuildContext(
     ctx.buildRoot,
     'insecure',
-    'FROM busybox:1.37\nRUN --security=insecure true\n',
+    `FROM ${E2E_IMAGES.busybox}\nRUN --security=insecure true\n`,
   );
 
   registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, name));
@@ -78,7 +79,7 @@ test('it fails the pull of a FROM image that only the host’s Docker has', asyn
   const baseDir = await writeBuildContext(
     ctx.buildRoot,
     'local-base-image',
-    'FROM busybox:1.37\nRUN echo local > /m\n',
+    `FROM ${E2E_IMAGES.busybox}\nRUN echo local > /m\n`,
   );
 
   const directory = await writeBuildContext(

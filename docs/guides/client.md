@@ -180,15 +180,24 @@ To check [imp identity](./imp-identity.md) tokens in a service, import `@impz/cl
 An older impd drops an input field it does not know, and the call succeeds without it. Check its
 features before you send a field that a later impd added:
 
-| Field                                             | Feature           | Since  |
-| ------------------------------------------------- | ----------------- | ------ |
-| `grantable` on `tokens.create`                    | `grantableTokens` | 0.27.0 |
-| `rebind` on `secrets.add` (`replace`)             | `secretRebind`    | 0.27.0 |
-| `require` on `openExec`                           | `execRequire`     | 0.30.0 |
-| `secretFiles`, `removeSecretFiles` on `system.gc` | `secretFilesGc`   | 0.31.0 |
-| `id` on `imps.destroy`                            | `destroyIdCheck`  | 6.10.0 |
-| `identity.jwks`, `identity.stageKey`              | `secretIdentity`  | 6.12.0 |
-| `images.alias`, `images.unalias`                  | `imageAliases`    | 7.8.0  |
+| Field                                                 | Feature             | Since  |
+| ----------------------------------------------------- | ------------------- | ------ |
+| `grantable` on `tokens.create`                        | `grantableTokens`   | 0.27.0 |
+| `rebind` on `secrets.add` (`replace`)                 | `secretRebind`      | 0.27.0 |
+| `require` on `openExec`                               | `execRequire`       | 0.30.0 |
+| `secretFiles`, `removeSecretFiles` on `system.gc`     | `secretFilesGc`     | 0.31.0 |
+| `id` on `imps.destroy`                                | `destroyIdCheck`    | 6.10.0 |
+| `identity.jwks`, `identity.stageKey`                  | `secretIdentity`    | 6.12.0 |
+| `images.alias`, `images.unalias`                      | `imageAliases`      | 7.8.0  |
+| `generation` on a secret, `staleGrantable` on a token | `secretGenerations` | 8.9.0  |
+| `generation`, and `filter: null`, on `grants.add`     | `secretGenerations` | 8.9.0  |
+| `generations` on `tokens.update`                      | `secretGenerations` | 8.9.0  |
+| `create` on `images.alias`                            | `secretGenerations` | 8.9.0  |
+
+An older impd drops `generation`, `generations` and `create` unread, so a call that sends one
+grants, updates or moves without the check. It rejects `filter: null` on `grants.add`. It sends no
+`generation` or `staleGrantable`, so read both as possibly missing. Call `requireFeatures` for
+`secretGenerations` before you send any of them.
 
 `requireFeatures` reads the flags once, from `system.features`, or from `system.info` on an impd
 older than it. It throws a `MissingFeatureError` for the first feature missing, with what that impd

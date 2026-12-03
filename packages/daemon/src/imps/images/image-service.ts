@@ -46,7 +46,11 @@ export type ImageService = ImageAdds &
 
     readonly resolveImage: (name?: string) => Promise<ImageRecord>;
 
-    readonly updateImageAlias: (alias: string, image: string) => Promise<ImageRecord>;
+    readonly updateImageAlias: (
+      alias: string,
+      image: string,
+      create?: boolean,
+    ) => Promise<ImageRecord>;
     readonly removeImageAlias: (alias: string) => Promise<void>;
 
     // each image id's aliases, sorted; an image with none has no entry
@@ -259,8 +263,11 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
       throw buildNotFoundError('image', name);
     },
     resolveImage,
-    updateImageAlias: async (alias, imageName) => {
-      const image = await updateImageAlias(deps.db, alias, imageName, clock.now());
+    updateImageAlias: async (alias, imageName, create) => {
+      const image = await updateImageAlias(deps.db, alias, imageName, {
+        atMs: clock.now(),
+        ...(create !== undefined && { create }),
+      });
 
       if (image !== undefined) {
         return image;

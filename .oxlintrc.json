@@ -16,7 +16,39 @@
           "saveDiscoveryState",
           // Node's EventEmitter method, which the stand-ins for process and
           // stdin implement
-          "on"
+          "on",
+          // Kysely's TransactionBuilder, which a stand-in for a dying process replaces
+          "execute",
+          // the Provider interface of @pulumi/pulumi's provider host
+          "delete"
+        ]
+      }
+    ],
+    "zgeoff/verb-contract": [
+      "error",
+      {
+        // p-retry's option, which decides whether a failed attempt retries
+        "exemptNames": ["shouldRetry"]
+      }
+    ],
+    "zgeoff/no-abbreviated-names": [
+      "error",
+      {
+        "allowedKeys": [
+          // the guest agent protocol's BootStep field, in proto/
+          {
+            "key": "ms",
+            "files": [
+              "packages/daemon/src/test-utils/vm/start-stub-parked-agent.{test.,}ts",
+              "packages/daemon/src/vm/backends/firecracker/vm-runner.test.ts",
+              "packages/daemon/src/vm/runtime/create-vm-runtime.test.ts"
+            ]
+          },
+          // the key of the manifest that stored backups hold
+          {
+            "key": "dir",
+            "files": ["packages/daemon/src/imp-ops/backup/backup-{manifest,service}.{test.,}ts"]
+          }
         ]
       }
     ],
@@ -57,11 +89,12 @@
       {
         "zones": {
           "packages": ["packages/**"],
+          "repo-scripts": ["scripts/**"],
           "shared": ["packages/shared/**"],
           "agent-protocol": ["packages/agent-protocol/**"],
           "client": ["packages/client/**"],
           "durable": ["packages/durable/**"],
-          "above-client": ["packages/{mcp,cli,daemon,dashboard}/**"],
+          "above-client": ["packages/{mcp,cli,daemon,dashboard,pulumi}/**"],
           "test-utils": ["packages/shared/src/test-utils/**"],
           "runtime-neutral": ["packages/{shared,agent-protocol,api,client}/**"],
           // the daemon's own test helpers build queries against real databases
@@ -99,11 +132,17 @@
           "daemon-vm-files": ["packages/daemon/src/vm/files/**"],
           "daemon-vm-imps-contract": ["packages/daemon/src/vm/imps-contract/**"],
           "daemon-vm-storage": ["packages/daemon/src/vm/storage/**"],
+          // the sockets, run directory and group file of a VM, which only vm/ reads
+          "daemon-vm-paths": ["packages/daemon/src/vm/storage/vm-paths.ts"],
           "daemon-vm-agent-client": ["packages/daemon/src/vm/agent-client/**"],
           "daemon-vm-guest-channels": ["packages/daemon/src/vm/guest-channels/**"],
           "daemon-vm-sleep": ["packages/daemon/src/vm/sleep/**"],
-          "daemon-vm-vmm": ["packages/daemon/src/vm/vmm/**"],
+          "daemon-vm-backends": ["packages/daemon/src/vm/backends/**"],
+          "daemon-vm-runtime": ["packages/daemon/src/vm/runtime/**"],
+          // the steps that boot, wake and sleep run, which only the lifecycle operations call
+          "daemon-vm-steps": ["packages/daemon/src/vm/runtime/vm-steps.ts"],
           "daemon-vm-memory": ["packages/daemon/src/vm/memory/**"],
+          "daemon-vm-host": ["packages/daemon/src/vm/host/**"],
           "daemon-vm-watchdog": ["packages/daemon/src/vm/watchdog/**"],
           "daemon-vm-templates": ["packages/daemon/src/vm/templates/**"],
           // the broker's folders from the bottom up, with broker-service.ts above them all
@@ -270,7 +309,7 @@
             ],
             "to": ["daemon-vm"],
             "allow": ["daemon-vm-config"],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, watchdog, templates"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host, watchdog, templates"
           },
           {
             "name": "daemon-vm-folder-files",
@@ -282,7 +321,7 @@
             ],
             "to": ["daemon-vm"],
             "allow": ["daemon-vm-config", "daemon-vm-files"],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, watchdog, templates"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host, watchdog, templates"
           },
           {
             "name": "daemon-vm-folder-imps-contract",
@@ -294,7 +333,7 @@
             ],
             "to": ["daemon-vm"],
             "allow": ["daemon-vm-config", "daemon-vm-files", "daemon-vm-imps-contract"],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, watchdog, templates"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host, watchdog, templates"
           },
           {
             "name": "daemon-vm-folder-storage",
@@ -311,7 +350,7 @@
               "daemon-vm-imps-contract",
               "daemon-vm-storage"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, watchdog, templates"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host, watchdog, templates"
           },
           {
             "name": "daemon-vm-folder-agent-client",
@@ -329,7 +368,7 @@
               "daemon-vm-storage",
               "daemon-vm-agent-client"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, watchdog, templates"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host, watchdog, templates"
           },
           {
             "name": "daemon-vm-folder-guest-channels",
@@ -348,7 +387,7 @@
               "daemon-vm-agent-client",
               "daemon-vm-guest-channels"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, watchdog, templates"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host, watchdog, templates"
           },
           {
             "name": "daemon-vm-folder-sleep",
@@ -368,11 +407,11 @@
               "daemon-vm-guest-channels",
               "daemon-vm-sleep"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, watchdog, templates"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host, watchdog, templates"
           },
           {
-            "name": "daemon-vm-folder-vmm",
-            "from": ["daemon-vm-vmm"],
+            "name": "daemon-vm-folder-backends",
+            "from": ["daemon-vm-backends"],
             "ignore": [
               "**/*.{test,e2e}.{ts,tsx}",
               "**/{test-utils,smoke,mocks}/**",
@@ -387,9 +426,68 @@
               "daemon-vm-agent-client",
               "daemon-vm-guest-channels",
               "daemon-vm-sleep",
-              "daemon-vm-vmm"
+              "daemon-vm-backends"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, watchdog, templates"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host, watchdog, templates"
+          },
+          {
+            "name": "daemon-vm-folder-runtime",
+            "from": ["daemon-vm-runtime"],
+            "ignore": [
+              "**/*.{test,e2e}.{ts,tsx}",
+              "**/{test-utils,smoke,mocks}/**",
+              "**/test-setup.ts"
+            ],
+            "to": ["daemon-vm"],
+            "allow": [
+              "daemon-vm-config",
+              "daemon-vm-files",
+              "daemon-vm-imps-contract",
+              "daemon-vm-storage",
+              "daemon-vm-agent-client",
+              "daemon-vm-guest-channels",
+              "daemon-vm-sleep",
+              "daemon-vm-backends",
+              "daemon-vm-runtime"
+            ],
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host, watchdog, templates"
+          },
+          {
+            "name": "daemon-vm-paths-sealed",
+            "from": ["packages"],
+            "ignore": [
+              "**/*.{test,e2e}.{ts,tsx}",
+              "**/{test-utils,smoke,mocks}/**",
+              "**/test-setup.ts",
+              "packages/daemon/src/vm/**",
+              "packages/testing/src/stand-in/vm/**"
+            ],
+            "to": ["daemon-vm-paths"],
+            "allow": [],
+            "reason": "reach a VM through VmRuntime and its guest agent through dialAgent, never through the paths of its sockets and files in vm/storage/vm-paths.ts: only vm/ holds them"
+          },
+          {
+            "name": "daemon-vm-steps-sealed",
+            "from": ["packages", "repo-scripts"],
+            "ignore": ["packages/daemon/src/vm/runtime/**"],
+            "to": ["daemon-vm-steps"],
+            "allow": [],
+            "reason": "run a VM through the lifecycle operations of VmRuntime (bootVm, wakeVm, sleepVm and stopVm), never through the steps they run in vm/runtime/vm-steps.ts: only vm/runtime calls them"
+          },
+          {
+            "name": "daemon-vm-backends-sealed",
+            "from": ["daemon-src"],
+            "ignore": [
+              "**/*.{test,e2e}.{ts,tsx}",
+              "**/{test-utils,smoke,mocks}/**",
+              "**/test-setup.ts",
+              "packages/daemon/src/vm/**",
+              "packages/daemon/src/main.ts",
+              "packages/daemon/src/impd/**"
+            ],
+            "to": ["daemon-vm-backends"],
+            "allow": [],
+            "reason": "run a VM through VmRuntime in vm/runtime, never through a hypervisor's backend in vm/backends: only the composition root builds a backend"
           },
           {
             "name": "daemon-vm-folder-memory",
@@ -408,10 +506,35 @@
               "daemon-vm-agent-client",
               "daemon-vm-guest-channels",
               "daemon-vm-sleep",
-              "daemon-vm-vmm",
+              "daemon-vm-backends",
+              "daemon-vm-runtime",
               "daemon-vm-memory"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, watchdog, templates"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host, watchdog, templates"
+          },
+          {
+            "name": "daemon-vm-folder-host",
+            "from": ["daemon-vm-host"],
+            "ignore": [
+              "**/*.{test,e2e}.{ts,tsx}",
+              "**/{test-utils,smoke,mocks}/**",
+              "**/test-setup.ts"
+            ],
+            "to": ["daemon-vm"],
+            "allow": [
+              "daemon-vm-config",
+              "daemon-vm-files",
+              "daemon-vm-imps-contract",
+              "daemon-vm-storage",
+              "daemon-vm-agent-client",
+              "daemon-vm-guest-channels",
+              "daemon-vm-sleep",
+              "daemon-vm-backends",
+              "daemon-vm-runtime",
+              "daemon-vm-memory",
+              "daemon-vm-host"
+            ],
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host, watchdog, templates"
           },
           {
             "name": "daemon-vm-folder-watchdog",
@@ -430,11 +553,13 @@
               "daemon-vm-agent-client",
               "daemon-vm-guest-channels",
               "daemon-vm-sleep",
-              "daemon-vm-vmm",
+              "daemon-vm-backends",
+              "daemon-vm-runtime",
               "daemon-vm-memory",
+              "daemon-vm-host",
               "daemon-vm-watchdog"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, watchdog, templates"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host, watchdog, templates"
           },
           {
             "name": "daemon-vm-folder-templates",
@@ -453,12 +578,14 @@
               "daemon-vm-agent-client",
               "daemon-vm-guest-channels",
               "daemon-vm-sleep",
-              "daemon-vm-vmm",
+              "daemon-vm-backends",
+              "daemon-vm-runtime",
               "daemon-vm-memory",
+              "daemon-vm-host",
               "daemon-vm-watchdog",
               "daemon-vm-templates"
             ],
-            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, vmm, memory, watchdog, templates"
+            "reason": "a vm folder imports only itself and the folders below it: vm-config.ts, files, imps-contract, storage, agent-client, guest-channels, sleep, backends, runtime, memory, host, watchdog, templates"
           },
           {
             "name": "daemon-broker-folder-identity",
@@ -556,8 +683,10 @@
               "daemon-vm-agent-client",
               "daemon-vm-guest-channels",
               "daemon-vm-sleep",
-              "daemon-vm-vmm",
+              "daemon-vm-backends",
+              "daemon-vm-runtime",
               "daemon-vm-memory",
+              "daemon-vm-host",
               "daemon-vm-watchdog",
               "daemon-vm-templates"
             ],
@@ -685,6 +814,16 @@
   },
   "overrides": [
     {
+      // kysely-codegen writes this file, one interface per table, so it grows with the schema
+      "files": ["packages/daemon/src/platform/db/db.ts"],
+      "rules": { "max-lines": "off" }
+    },
+    {
+      // @pulumi/pulumi's Provider interface hands update its five parameters
+      "files": ["packages/pulumi/src/provider/create-impz-provider.ts"],
+      "rules": { "max-params": "off" }
+    },
+    {
       // the stand-in for the VM runner answers a whole contract in one module, and the one
       // for impd starts the whole daemon on its stand-ins, so their line counts run past
       // the limit
@@ -693,11 +832,6 @@
         "packages/testing/src/stand-in/start-test-impd.ts"
       ],
       "rules": { "max-lines": "off" }
-    },
-    {
-      // host/entrypoint has no extension, which the rule needs to match a module
-      "files": ["host/entrypoint.test.ts"],
-      "rules": { "zgeoff/test-beside-module": "off" }
     },
     {
       // a release job runs these from a sparse checkout with no install of its own, beside the
@@ -733,6 +867,24 @@
       // the cli keeps every error that main.ts maps to an exit code in one module
       "files": ["packages/cli/src/cli/usage-error.ts"],
       "rules": { "max-classes-per-file": "off" }
+    },
+    {
+      // these calls may stay silent for longer than Bun's fetch allows, and only an end-to-end
+      // journey can show that the limit is lifted, so each goes through the one helper
+      "files": [
+        "packages/client/src/connection/send-long-call.ts",
+        "packages/daemon/src/platform/process/send-long-request.ts",
+        "packages/daemon/src/network/proxy/wake-proxy.ts"
+      ],
+      "rules": {
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "fetch",
+            "message": "call readWithoutIdleLimit from @impz/client, which lifts Bun's limit on a silent answer"
+          }
+        ]
+      }
     }
   ],
   // .claude/** holds the agent hooks' start-up stub, which repo-sync delivers from
@@ -744,6 +896,10 @@
     "kernel/.build/**",
     "kernel/out/**",
     "agent/**",
+    // a throwaway provider and program that the spike runs, not shipped code
+    "docs/design/spikes/pulumi-plugin/**",
+    // generated by bun run gen in packages/pulumi, from its schema
+    "packages/pulumi/sdk/**",
     // protoc-gen-es output (bun run gen:proto)
     "packages/agent-protocol/src/gen/**"
   ]

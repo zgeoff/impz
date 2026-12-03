@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { awaitWithClock } from '@impz/shared/test-utils/await-with-clock';
 import { createFakeClock } from '@zgeoff/testing/clock';
+import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { startStubParkedAgent } from '../../test-utils/vm/start-stub-parked-agent';
 import { waitForAgent } from './wait-for-agent';
 
@@ -19,7 +20,7 @@ function setupTest() {
 
 test('it gives up at the deadline of the injected clock, doubling each wait up to its cap', async () => {
   const ctx = setupTest();
-  const waiting = waitForAgent(ctx.vsockPath, { deadlineMs: 300, clock: ctx.clock });
+  const waiting = waitForAgent(dialStubAgent(ctx.vsockPath), { deadlineMs: 300, clock: ctx.clock });
 
   const error = await awaitWithClock(ctx.clock, waiting).catch((error_: unknown) => error_);
 
@@ -32,7 +33,7 @@ test('it returns the ping of an agent parked in its template when asked for one'
 
   await startStubParkedAgent(ctx.vsockPath);
 
-  const ping = await waitForAgent(ctx.vsockPath, {
+  const ping = await waitForAgent(dialStubAgent(ctx.vsockPath), {
     deadlineMs: 5000,
     isParked: true,
     clock: ctx.clock,
@@ -46,7 +47,7 @@ test('it waits out the deadline on an agent that stays parked when asked for a c
 
   await startStubParkedAgent(ctx.vsockPath);
 
-  const waiting = waitForAgent(ctx.vsockPath, {
+  const waiting = waitForAgent(dialStubAgent(ctx.vsockPath), {
     deadlineMs: 1000,
     firstDelayMs: 400,
     maxDelayMs: 400,

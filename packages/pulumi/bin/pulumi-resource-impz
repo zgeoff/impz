@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Runs the provider from source, for Pulumi's plugins.providers setting in a checkout.
+set -euo pipefail
+
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+exec bun "$here/../src/main.ts" "$@"

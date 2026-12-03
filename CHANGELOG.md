@@ -1,5 +1,276 @@
 # Changelog
 
+## [8.16.1](https://github.com/zgeoff/impz/compare/v8.16.0...v8.16.1) (2026-12-03)
+
+### Bug Fixes
+
+- **pulumi:** ship the sdk as javascript with declaration files
+  ([#1283](https://github.com/zgeoff/impz/issues/1283))
+  ([98ee2aa](https://github.com/zgeoff/impz/commit/98ee2aa0fc4a935f79f943c87ceed116cdd2a973))
+
+## [8.16.0](https://github.com/zgeoff/impz/compare/v8.15.0...v8.16.0) (2026-12-03)
+
+### Features
+
+- **daemon:** seal artifacts in the background and wait for seals
+  ([#1278](https://github.com/zgeoff/impz/issues/1278))
+  ([f35dc73](https://github.com/zgeoff/impz/commit/f35dc73348c784ef71ad0829b630e5bef2784957))
+
+## [8.15.0](https://github.com/zgeoff/impz/compare/v8.14.0...v8.15.0) (2026-12-03)
+
+### Features
+
+- **daemon:** add artifact tables, service, create operation, retention
+  ([#1275](https://github.com/zgeoff/impz/issues/1275))
+  ([3dfaf84](https://github.com/zgeoff/impz/commit/3dfaf84a054878b1b0f65fae0ef4345521eb7628))
+
+## [8.14.0](https://github.com/zgeoff/impz/compare/v8.13.0...v8.14.0) (2026-12-03)
+
+### Features
+
+- **release:** publish the pulumi plugin and @impz/pulumi
+  ([#1274](https://github.com/zgeoff/impz/issues/1274))
+  ([d95914c](https://github.com/zgeoff/impz/commit/d95914cde7752ba6739f63b1da3b0a6394f3d041))
+
+## [8.13.0](https://github.com/zgeoff/impz/compare/v8.12.0...v8.13.0) (2026-12-03)
+
+### Features
+
+- **pulumi:** manage networks, images, aliases and templates from pulumi
+  ([#1271](https://github.com/zgeoff/impz/issues/1271))
+  ([07c7672](https://github.com/zgeoff/impz/commit/07c76720d860a8324a6af2a6acc243d56bfb10ea))
+
+## [8.12.0](https://github.com/zgeoff/impz/compare/v8.11.0...v8.12.0) (2026-12-03)
+
+### Features
+
+- **daemon:** give every cold boot one inside link with namespaces on
+  ([#1270](https://github.com/zgeoff/impz/issues/1270))
+  ([d234f7e](https://github.com/zgeoff/impz/commit/d234f7ec6c51bde54e18fc25fe450126e999245e))
+
+## [8.11.0](https://github.com/zgeoff/impz/compare/v8.10.0...v8.11.0) (2026-12-03)
+
+### Features
+
+- **pulumi:** manage impd's tokens, secrets and grants from pulumi
+  ([#1266](https://github.com/zgeoff/impz/issues/1266))
+  ([e1b3e47](https://github.com/zgeoff/impz/commit/e1b3e471cec19bb32f6dadd04a4ceb75459777f7))
+
+## [8.10.0](https://github.com/zgeoff/impz/compare/v8.9.0...v8.10.0) (2026-12-03)
+
+### Features
+
+- **daemon:** give each imp's tap a network namespace of its own
+  ([#1263](https://github.com/zgeoff/impz/issues/1263))
+  ([10e4eb7](https://github.com/zgeoff/impz/commit/10e4eb700bf9bd631a5509c8db37ca0a63de3d21))
+
+## [8.9.0](https://github.com/zgeoff/impz/compare/v8.8.0...v8.9.0) (2026-12-03)
+
+### Features
+
+- **daemon:** check secret generations on grant, token and alias writes
+  ([#1261](https://github.com/zgeoff/impz/issues/1261))
+  ([e9d0aa5](https://github.com/zgeoff/impz/commit/e9d0aa53c15868b6424724b1097ab474ceef2af0))
+
+## [8.8.0](https://github.com/zgeoff/impz/compare/v8.7.0...v8.8.0) (2026-12-03)
+
+### Features
+
+- **daemon:** hold each imp's slot in a lease that drains on release
+  ([#1253](https://github.com/zgeoff/impz/issues/1253))
+  ([a38a5d8](https://github.com/zgeoff/impz/commit/a38a5d87d6ed34ffdad355904770f34291ec2074))
+
+## [8.7.0](https://github.com/zgeoff/impz/compare/v8.6.0...v8.7.0) (2026-12-02)
+
+### Features
+
+- **cli:** explain an imp's last boot with impz explain
+  ([#1251](https://github.com/zgeoff/impz/issues/1251))
+  ([adafbc4](https://github.com/zgeoff/impz/commit/adafbc4732d98d6dd00db75b38dce13fa3916b04))
+
+## [8.6.0](https://github.com/zgeoff/impz/compare/v8.5.0...v8.6.0) (2026-12-02)
+
+### Features
+
+- **daemon:** run a vm sleep as a durable operation
+  ([#1248](https://github.com/zgeoff/impz/issues/1248))
+  ([121d4ab](https://github.com/zgeoff/impz/commit/121d4ab231d33f118298262c06e99022173be3b2))
+
+### Performance Improvements
+
+- **durable:** end a step and start the next in one commit
+  ([#1250](https://github.com/zgeoff/impz/issues/1250))
+  ([3775c05](https://github.com/zgeoff/impz/commit/3775c0585ebd070eebf89a191f9ce7cc65fabe64))
+
+## [8.5.0](https://github.com/zgeoff/impz/compare/v8.4.0...v8.5.0) (2026-12-02)
+
+### Features
+
+- **daemon:** run a vm wake as a durable operation
+  ([#1246](https://github.com/zgeoff/impz/issues/1246))
+  ([129923b](https://github.com/zgeoff/impz/commit/129923bb8475e87da4761322225ca9af98fd3f2e))
+
+## [8.4.0](https://github.com/zgeoff/impz/compare/v8.3.0...v8.4.0) (2026-12-02)
+
+### Features
+
+- **daemon:** run a vm boot as a durable operation
+  ([#1243](https://github.com/zgeoff/impz/issues/1243))
+  ([6bff08f](https://github.com/zgeoff/impz/commit/6bff08fca5d60f096033190b5a54d9ad2b2161f4))
+
+## [8.3.0](https://github.com/zgeoff/impz/compare/v8.2.0...v8.3.0) (2026-12-02)
+
+### Features
+
+- **durable:** write at a step's start and read open operations
+  ([#1241](https://github.com/zgeoff/impz/issues/1241))
+  ([0301f9e](https://github.com/zgeoff/impz/commit/0301f9e2aa8c011df0f1914ba79f2b0cf2bf2d99))
+
+## [8.2.0](https://github.com/zgeoff/impz/compare/v8.1.0...v8.2.0) (2026-12-02)
+
+### Features
+
+- **daemon:** code each wake fallback by why its memory was unusable
+  ([#1236](https://github.com/zgeoff/impz/issues/1236))
+  ([b772244](https://github.com/zgeoff/impz/commit/b7722441ca845f694473441a8b6dac3aec33b1bf))
+
+## [8.1.0](https://github.com/zgeoff/impz/compare/v8.0.0...v8.1.0) (2026-12-02)
+
+### Features
+
+- **durable:** resolve an unknown step after a restart
+  ([#1233](https://github.com/zgeoff/impz/issues/1233))
+  ([84324f6](https://github.com/zgeoff/impz/commit/84324f613ce9c15df1b6d92395abe5bba18fc3b0))
+
+## [8.0.0](https://github.com/zgeoff/impz/compare/v7.16.1...v8.0.0) (2026-12-01)
+
+### ⚠ BREAKING CHANGES
+
+- **client:** @impz/client renames ImpClient.buildImage to createImage and the exported type
+  BuildImageOptions to CreateImageOptions, with no aliases.
+
+### Code Refactoring
+
+- **client:** rename the image build method, bump oxlint-config
+  ([#1226](https://github.com/zgeoff/impz/issues/1226))
+  ([1d65663](https://github.com/zgeoff/impz/commit/1d65663306d0809c401e5e05edbe65a8046c4df0))
+
+## [7.16.1](https://github.com/zgeoff/impz/compare/v7.16.0...v7.16.1) (2026-12-01)
+
+### Bug Fixes
+
+- **daemon:** pin the build image to the multi-arch imp-base index
+  ([#1221](https://github.com/zgeoff/impz/issues/1221))
+  ([275c40d](https://github.com/zgeoff/impz/commit/275c40d1fc47bc4bc917c3466d1476326e2d053c))
+
+## [7.16.0](https://github.com/zgeoff/impz/compare/v7.15.0...v7.16.0) (2026-12-01)
+
+### Features
+
+- **imp-vz:** add the vz save and restore spike and its results
+  ([#1207](https://github.com/zgeoff/impz/issues/1207))
+  ([75f4c28](https://github.com/zgeoff/impz/commit/75f4c28a5f6cea2fc67938ebe0be3f02cfb1d7a3))
+
+## [7.15.0](https://github.com/zgeoff/impz/compare/v7.14.2...v7.15.0) (2026-12-01)
+
+### Features
+
+- **images:** add busybox-static to the base image
+  ([#1217](https://github.com/zgeoff/impz/issues/1217))
+  ([09576d3](https://github.com/zgeoff/impz/commit/09576d311c70c708ad3ab97178223a006e4cb0bb))
+
+## [7.14.2](https://github.com/zgeoff/impz/compare/v7.14.1...v7.14.2) (2026-12-01)
+
+### Bug Fixes
+
+- **cli:** run the identity test's broker on its frozen clock
+  ([#1214](https://github.com/zgeoff/impz/issues/1214))
+  ([5a3072c](https://github.com/zgeoff/impz/commit/5a3072c3c6a95c3bc7254221d32757ab23822e76))
+- **deps:** update cross-spawn, ignore 1 unfixed advisory
+  ([#1175](https://github.com/zgeoff/impz/issues/1175))
+  ([5554f3e](https://github.com/zgeoff/impz/commit/5554f3ecd256fedacd905bfdd01a8ed3308d754d))
+
+## [7.14.1](https://github.com/zgeoff/impz/compare/v7.14.0...v7.14.1) (2026-12-01)
+
+### Bug Fixes
+
+- **client:** export one archive per build in the alias test
+  ([#1211](https://github.com/zgeoff/impz/issues/1211))
+  ([6a55213](https://github.com/zgeoff/impz/commit/6a55213bf5995f940c5dcf476ff6e934fac32493))
+
+## [7.14.0](https://github.com/zgeoff/impz/compare/v7.13.1...v7.14.0) (2026-12-01)
+
+### Features
+
+- **daemon:** run arm64 guests and publish arm64 release assets
+  ([#1208](https://github.com/zgeoff/impz/issues/1208))
+  ([743ac85](https://github.com/zgeoff/impz/commit/743ac858d4e5178325817d337fdfdbdd335d57f5))
+- **kernel:** build and smoke-boot an arm64 guest in ci
+  ([#1197](https://github.com/zgeoff/impz/issues/1197))
+  ([a2502e0](https://github.com/zgeoff/impz/commit/a2502e07de810802174964fc35ada5e76b57e2ee))
+
+## [7.13.1](https://github.com/zgeoff/impz/compare/v7.13.0...v7.13.1) (2026-11-30)
+
+### Bug Fixes
+
+- **release:** pin packed dependencies to the catalog's exact versions
+  ([#1182](https://github.com/zgeoff/impz/issues/1182))
+  ([93b7bb6](https://github.com/zgeoff/impz/commit/93b7bb6133f1f03afde377d600a338d51017b872))
+
+## [7.13.0](https://github.com/zgeoff/impz/compare/v7.12.0...v7.13.0) (2026-11-30)
+
+### Features
+
+- **host:** open listed host tcp ports to imps only
+  ([#1176](https://github.com/zgeoff/impz/issues/1176))
+  ([17d09da](https://github.com/zgeoff/impz/commit/17d09da51428976c36d8edfc90856bbf04a5b1b1))
+
+## [7.12.0](https://github.com/zgeoff/impz/compare/v7.11.0...v7.12.0) (2026-11-29)
+
+### Features
+
+- **daemon:** serve the api on its own host under the domain
+  ([#1171](https://github.com/zgeoff/impz/issues/1171))
+  ([42ee763](https://github.com/zgeoff/impz/commit/42ee7633f3d2d09b44e2c473d20db6b74e92deab))
+
+## [7.11.0](https://github.com/zgeoff/impz/compare/v7.10.0...v7.11.0) (2026-11-28)
+
+### Features
+
+- **vm:** warm recorded blocks in first-fault order up to the cap
+  ([#1168](https://github.com/zgeoff/impz/issues/1168))
+  ([0e1eb85](https://github.com/zgeoff/impz/commit/0e1eb85e90e9707de76c6932b2469531c749a456))
+
+## [7.10.0](https://github.com/zgeoff/impz/compare/v7.9.0...v7.10.0) (2026-11-28)
+
+### Features
+
+- **daemon:** warm the blocks a wake served, not the whole memory file
+  ([#1165](https://github.com/zgeoff/impz/issues/1165))
+  ([58b2d57](https://github.com/zgeoff/impz/commit/58b2d574d36580c8363e137f469d189b5f7ed2b4))
+
+## [7.9.0](https://github.com/zgeoff/impz/compare/v7.8.1...v7.9.0) (2026-11-28)
+
+### Features
+
+- **imps:** back elastic imps' cold boots with transparent huge pages
+  ([#1164](https://github.com/zgeoff/impz/issues/1164))
+  ([92f7e31](https://github.com/zgeoff/impz/commit/92f7e31b4abe66dade95d7fbd8d2632cd0015f0f))
+
+### Performance Improvements
+
+- **vm:** quiet the guest kernel's serial console at boot
+  ([#1163](https://github.com/zgeoff/impz/issues/1163))
+  ([1164f95](https://github.com/zgeoff/impz/commit/1164f957cae76ff131ccbb472ffe1baece121685))
+
+## [7.8.1](https://github.com/zgeoff/impz/compare/v7.8.0...v7.8.1) (2026-11-28)
+
+### Bug Fixes
+
+- **verify:** flag only the features a change can reach
+  ([#1155](https://github.com/zgeoff/impz/issues/1155))
+  ([0f7a02f](https://github.com/zgeoff/impz/commit/0f7a02fdfc9a08985f1a528fc388ffd38938d9a4))
+
 ## [7.8.0](https://github.com/zgeoff/impz/compare/v7.7.0...v7.8.0) (2026-11-23)
 
 ### Features

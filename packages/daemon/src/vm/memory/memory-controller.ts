@@ -4,15 +4,16 @@ import {
   buildAgentUnknownError,
   hasFeature,
 } from '../agent-client/build-agent-outdated-error';
-import type { GrowRequest } from '../imps-contract/grow-request';
-import type { ImpPaths } from '../storage/build-imp-paths';
 import {
   GROW_STEP_MIB,
   getLowMib,
   getRegionMib,
   getStructPageMib,
-} from '../vmm/resolve-max-memory-mib';
-import type { GuestMemory, VmRunner } from '../vmm/vm-runner';
+} from '../backends/firecracker/resolve-max-memory-mib';
+import type { GuestMemory } from '../backends/firecracker/vm-runner';
+import type { GrowRequest } from '../imps-contract/grow-request';
+import type { VmHandle } from '../imps-contract/vm-handle';
+import type { MemoryHotplug } from '../runtime/vm-runtime';
 import type { MemoryLimit } from './memory-limit';
 import { getShrinkTargetMib, shrinkGuest } from './shrink-guest';
 
@@ -24,20 +25,18 @@ const STALL_MS = 2000;
 // a grow they still miss after this long stops holding back the next one.
 const GROW_UNCOUNTED_MS = 3000;
 
-/* @internal */
 export interface ElasticImp {
   readonly id: string;
   readonly name: string;
-  readonly pid: number;
+  readonly handle: VmHandle;
   readonly memoryMib: number;
   readonly maxMemoryMib: number;
-  readonly paths: ImpPaths;
   readonly agentVersion: string | undefined;
 }
 
 export interface MemoryControllerDeps {
   readonly listElastic: () => Promise<readonly ElasticImp[]>;
-  readonly vms: Pick<VmRunner, 'readGuestMemory' | 'requestPluggedMib'>;
+  readonly hotplug: MemoryHotplug;
   readonly isLocked: (id: string) => boolean;
   readonly isBusy: (id: string) => boolean;
 
@@ -47,7 +46,7 @@ export interface MemoryControllerDeps {
   readonly admitGrow: (request: GrowRequest) => Promise<boolean>;
   readonly releaseGrow: (id: string) => void;
   readonly limit: MemoryLimit;
-  readonly readRamMib: (imp: ElasticImp) => number | null;
+  readonly readRamMib: (imp: ElasticImp) => Promise<number | null>;
   readonly setPluggedMib: (id: string, mib: number | null) => void;
 
   // How long a guest could give back a step before the controller unplugs it.
@@ -107,7 +106,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     return created;
   };
 
-  const applyLowerLimit = (imp: ElasticImp, memory: Readonly<GuestMemory>): void => {
+  const applyLowerLimit = async (imp: ElasticImp, memory: Readonly<GuestMemory>): Promise<void> => {
     const state = readState(imp, memory);
 
     if (state.lowerTo === null || memory.requestedMib > memory.pluggedMib) {
@@ -116,7 +115,13 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
 
     const guestMib = imp.memoryMib + memory.pluggedMib;
 
-    if (memory.pluggedMib > state.lowerTo || (deps.readRamMib(imp) ?? guestMib) > guestMib) {
+    if (memory.pluggedMib > state.lowerTo) {
+      return;
+    }
+
+    const ramMib = await deps.readRamMib(imp);
+
+    if ((ramMib ?? guestMib) > guestMib) {
       return;
     }
 
@@ -126,7 +131,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
   };
 
   const sendLocked = (imp: ElasticImp, mib: number) =>
-    deps.tryWhileRunning(imp.id, () => deps.vms.requestPluggedMib(imp.paths, mib));
+    deps.tryWhileRunning(imp.id, () => deps.hotplug.requestPluggedMib(imp.handle, mib));
 
   const growImp = async (imp: ElasticImp, memory: Readonly<GuestMemory>) => {
     const state = readState(imp, memory);
@@ -221,9 +226,9 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
   // requested size decides, and a guest that cannot be read counts as one where it landed.
   const sendPlug = async (imp: ElasticImp, memory: Readonly<GuestMemory>, pluggedMib: number) => {
     try {
-      await deps.vms.requestPluggedMib(imp.paths, pluggedMib);
+      await deps.hotplug.requestPluggedMib(imp.handle, pluggedMib);
     } catch (error) {
-      const seen = await deps.vms.readGuestMemory(imp.paths).catch(() => null);
+      const seen = await deps.hotplug.readGuestMemory(imp.handle).catch(() => null);
 
       if (seen === null || seen.requestedMib === pluggedMib) {
         return;
@@ -302,7 +307,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
   };
 
   const checkImp = async (imp: ElasticImp): Promise<void> => {
-    const memory = await deps.vms.readGuestMemory(imp.paths);
+    const memory = await deps.hotplug.readGuestMemory(imp.handle);
 
     const state = readState(imp, memory);
     const time = now();
@@ -321,7 +326,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
       state.stalledAtMib = null;
     }
 
-    applyLowerLimit(imp, memory);
+    await applyLowerLimit(imp, memory);
 
     if (state.uncountedGrow !== null) {
       state.uncountedGrow.until ??= time + GROW_UNCOUNTED_MS;
@@ -394,7 +399,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
         const freed = { mib: 0 };
 
         await deps.tryWhileRunning(imp.id, async () => {
-          const shrunk = await shrinkGuest(deps.vms, imp.paths, {
+          const shrunk = await shrinkGuest(deps.hotplug, imp.handle, {
             timeLimitMs: RECLAIM_TIME_LIMIT_MS,
             ...(deps.sleep !== undefined && { sleep: deps.sleep }),
             now,

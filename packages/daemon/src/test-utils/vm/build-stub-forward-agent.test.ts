@@ -7,6 +7,7 @@ import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { openDialStream } from '../../vm/agent-client/dial-stream';
 import { openAccept, openListener } from '../../vm/agent-client/open-listener';
 import { buildStubForwardAgent } from './build-stub-forward-agent';
+import { dialStubAgent } from './dial-stub-agent';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -31,7 +32,11 @@ async function setupTest() {
 
 test('it listens on the unix socket a listen names', async () => {
   const ctx = await setupTest();
-  const listener = await openListener(ctx.vsockPath, { network: 'unix', path: '/tmp/app.sock' });
+
+  const listener = await openListener(dialStubAgent(ctx.vsockPath), {
+    network: 'unix',
+    path: '/tmp/app.sock',
+  });
 
   onTestFinished(() => {
     listener.close();
@@ -46,7 +51,11 @@ test('it listens on the unix socket a listen names', async () => {
 
 test('it makes its own socket for a listen with no path', async () => {
   const ctx = await setupTest();
-  const listener = await openListener(ctx.vsockPath, { network: 'unix', path: null });
+
+  const listener = await openListener(dialStubAgent(ctx.vsockPath), {
+    network: 'unix',
+    path: null,
+  });
 
   onTestFinished(() => {
     listener.close();
@@ -57,7 +66,7 @@ test('it makes its own socket for a listen with no path', async () => {
 
 test('it listens on port 4000 for a tcp listen', async () => {
   const ctx = await setupTest();
-  const listener = await openListener(ctx.vsockPath, { network: 'tcp', port: 0 });
+  const listener = await openListener(dialStubAgent(ctx.vsockPath), { network: 'tcp', port: 0 });
 
   onTestFinished(() => {
     listener.close();
@@ -72,14 +81,22 @@ test('it refuses every listen after refuseListens with its error', async () => {
   ctx.agent.refuseListens({ code: 'LISTEN_FAILED', message: 'address in use' });
 
   expect(
-    openListener(ctx.vsockPath, { network: 'unix', path: '/tmp/app.sock' }),
+    openListener(dialStubAgent(ctx.vsockPath), { network: 'unix', path: '/tmp/app.sock' }),
   ).rejects.toMatchObject({ code: 'LISTEN_FAILED', detail: 'address in use' });
 });
 
 test('it sends a waiting client to the newest listener', async () => {
   const ctx = await setupTest();
-  const older = await openListener(ctx.vsockPath, { network: 'unix', path: '/tmp/a.sock' });
-  const newest = await openListener(ctx.vsockPath, { network: 'unix', path: '/tmp/b.sock' });
+
+  const older = await openListener(dialStubAgent(ctx.vsockPath), {
+    network: 'unix',
+    path: '/tmp/a.sock',
+  });
+
+  const newest = await openListener(dialStubAgent(ctx.vsockPath), {
+    network: 'unix',
+    path: '/tmp/b.sock',
+  });
 
   ctx.agent.connect(3);
   ctx.agent.endListeners();
@@ -95,8 +112,16 @@ test('it sends a waiting client to the newest listener', async () => {
 
 test('it ends every listener on endListeners', async () => {
   const ctx = await setupTest();
-  const first = await openListener(ctx.vsockPath, { network: 'unix', path: '/tmp/a.sock' });
-  const second = await openListener(ctx.vsockPath, { network: 'unix', path: '/tmp/b.sock' });
+
+  const first = await openListener(dialStubAgent(ctx.vsockPath), {
+    network: 'unix',
+    path: '/tmp/a.sock',
+  });
+
+  const second = await openListener(dialStubAgent(ctx.vsockPath), {
+    network: 'unix',
+    path: '/tmp/b.sock',
+  });
 
   ctx.agent.endListeners();
 
@@ -111,7 +136,7 @@ test('it ends every listener on endListeners', async () => {
 
 test('it answers an accepted client with got and the bytes, then closes its side', async () => {
   const ctx = await setupTest();
-  const stream = await openAccept(ctx.vsockPath, 'fwd1', 3);
+  const stream = await openAccept(dialStubAgent(ctx.vsockPath), 'fwd1', 3);
 
   stream.write(new TextEncoder().encode('hello'));
   stream.end();
@@ -126,11 +151,15 @@ test('it answers an accepted client with got and the bytes, then closes its side
 
 test('it records each request it parses', async () => {
   const ctx = await setupTest();
-  const listener = await openListener(ctx.vsockPath, { network: 'unix', path: '/tmp/app.sock' });
+
+  const listener = await openListener(dialStubAgent(ctx.vsockPath), {
+    network: 'unix',
+    path: '/tmp/app.sock',
+  });
 
   listener.close();
 
-  const stream = await openAccept(ctx.vsockPath, 'fwd1', 3);
+  const stream = await openAccept(dialStubAgent(ctx.vsockPath), 'fwd1', 3);
 
   stream.close();
 
@@ -146,6 +175,6 @@ test('it refuses an op it does not know, as an agent from before it does', async
   const ctx = await setupTest();
 
   expect(
-    openDialStream(ctx.vsockPath, { network: 'tcp', address: '127.0.0.1:22' }),
+    openDialStream(dialStubAgent(ctx.vsockPath), { network: 'tcp', address: '127.0.0.1:22' }),
   ).rejects.toMatchObject({ code: 'AGENT_OUTDATED' });
 });

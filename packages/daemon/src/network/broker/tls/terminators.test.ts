@@ -192,6 +192,63 @@ test('it stops the server of a pair the prune does not keep', async () => {
   expect(existsSync(dropped)).toBeFalse();
 });
 
+test('it waits for a request in flight on a dropped pair before the prune returns', async () => {
+  const ctx = await setupTest();
+
+  const arrived = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+
+  const terminators = createTerminators({
+    socketDir: join(ctx.directoryPath, 'run'),
+    issueLeaf: ctx.ca.issueLeaf,
+    isLeafDue: () => false,
+    createHandler: () => async () => {
+      arrived.resolve();
+
+      await finish.promise;
+
+      return new Response('late');
+    },
+  });
+
+  ctx.stack.defer(() => terminators.stop());
+
+  const socket = await terminators.open({ impId: 'imp-1', impName: 'dev', host: 'api.github.com' });
+
+  const request = (async () => {
+    const response = await fetch('https://api.github.com/x', {
+      unix: socket,
+      tls: { ca: [ctx.ca.certPem] },
+    });
+
+    return response.text();
+  })();
+
+  await arrived.promise;
+
+  const state = { pruned: false };
+
+  const pruning = (async () => {
+    await terminators.prune(() => false);
+
+    state.pruned = true;
+  })();
+
+  await new Promise((resolve) => {
+    setImmediate(resolve);
+  });
+
+  const prunedWhileInFlight = state.pruned;
+
+  finish.resolve();
+
+  await pruning;
+
+  const text = await request;
+
+  expect([prunedWhileInFlight, text]).toStrictEqual([false, 'late']);
+});
+
 test('it keeps the server of a pair the prune keeps', async () => {
   const ctx = await setupTest();
 

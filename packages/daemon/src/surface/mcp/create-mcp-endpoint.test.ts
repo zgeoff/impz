@@ -15,8 +15,8 @@ import { listApiCalls } from '../../platform/db/list-api-calls';
 import { readImpByName } from '../../platform/db/list-imps';
 import { buildStubTailscale } from '../../test-utils/network/build-stub-tailscale';
 import { buildStubExecGuest } from '../../test-utils/vm/build-stub-exec-guest';
+import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startStubExecAgent } from '../../test-utils/vm/start-stub-exec-agent';
-import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 
 interface SetupOptions {
   readonly tailscale: Pick<ReturnType<typeof buildStubTailscale>, 'run'>;
@@ -173,7 +173,10 @@ test('it runs a command in an imp its token may touch', async () => {
 
   invariant(record);
 
-  const agent = await startStubExecAgent(buildImpPaths(ctx.dataDir, record.id).vsockSocket, guest);
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
 
   ctx.stack.defer(() => {
     agent.close();
@@ -417,7 +420,10 @@ test.each([
 
   invariant(record);
 
-  const agent = await startStubExecAgent(buildImpPaths(ctx.dataDir, record.id).vsockSocket, guest);
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
 
   ctx.stack.defer(() => {
     agent.close();
@@ -664,7 +670,10 @@ test('it ends the streamed call and running command of a token that is removed',
 
   invariant(record);
 
-  const agent = await startStubExecAgent(buildImpPaths(ctx.dataDir, record.id).vsockSocket, guest);
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
 
   ctx.stack.defer(() => {
     agent.close();
@@ -999,7 +1008,10 @@ test('it answers a long JSON tool call through the wake proxy', async () => {
 
   invariant(record);
 
-  const agent = await startStubExecAgent(buildImpPaths(ctx.dataDir, record.id).vsockSocket, guest);
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
 
   ctx.stack.defer(() => {
     agent.close();
@@ -1091,7 +1103,10 @@ test('it keeps a call answered as server-sent events open through the wake proxy
 
   invariant(record);
 
-  const agent = await startStubExecAgent(buildImpPaths(ctx.dataDir, record.id).vsockSocket, guest);
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
 
   ctx.stack.defer(() => {
     agent.close();

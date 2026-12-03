@@ -14,6 +14,13 @@ export function readStatFields(pid: number, procRoot = '/proc'): string[] | null
   }
 }
 
+// the process's start time in ticks since boot: field 22 of /proc stat
+export function readStartTicks(pid: number, procRoot = '/proc'): number | null {
+  const ticks = Number(readStatFields(pid, procRoot)?.[19]);
+
+  return Number.isSafeInteger(ticks) ? ticks : null;
+}
+
 export function listPids(procRoot = '/proc'): number[] {
   return readdirSync(procRoot)
     .filter((entry) => /^\d+$/v.test(entry))

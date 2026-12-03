@@ -3,8 +3,10 @@ import type { RamGovernor, RamGovernorDeps } from '../../imp-ops/governor/ram-go
 import { makeLockFreeSleep } from '../../imps/imps/lock-free-sleep';
 import type { SleepOutcome } from '../../imps/imps/lock-free-sleep';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
-import type { HugePagePool } from '../../vm/vmm/read-huge-page-pool';
-import type { VmRam } from '../../vm/vmm/read-vm-memory';
+import type { HugePagePool } from '../../vm/backends/firecracker/read-huge-page-pool';
+import type { VmRam } from '../../vm/backends/firecracker/read-vm-memory';
+import type { VmHandle } from '../../vm/imps-contract/vm-handle';
+import { buildStubHostResources } from '../vm/build-stub-host-resources';
 
 interface HostImp {
   awake: boolean;
@@ -144,8 +146,8 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
   );
 
   // The stub has no KSM, so a VM owns every page it holds resident, its pool pages among them.
-  const readRss = (_pid: number, id: string): Promise<VmRam | null> => {
-    const imp = imps.get(id);
+  const readRss = (handle: VmHandle): Promise<VmRam | null> => {
+    const imp = imps.get(handle.vmId);
     const reading = imp?.awake === true ? { ramMib: imp.rssMib, hugetlbMib: imp.hugetlbMib } : null;
 
     return Promise.resolve(reading);
@@ -161,46 +163,48 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
         .map(([id, imp]) => ({
           id,
           name: id,
-          pid: options.ids.indexOf(id) + 1,
-
-          apiSocket: id,
+          handle: { vmm: 'firecracker' as const, vmId: id },
           lastActiveAt: imp.lastActiveAt,
           holdUntil: imp.held ? HELD_FOREVER : null,
           hugePagesMib: imp.hugePagesMib,
         }));
     },
-    readHugePool: (): HugePagePool | null => (pool === null ? null : { ...pool }),
-    readHugetlbMib: (_pid: number, id: string): Promise<number | null> => {
-      const imp = imps.get(id);
+    host: buildStubHostResources({
+      hugePages: {
+        readPool: (): HugePagePool | null => (pool === null ? null : { ...pool }),
+        readHugetlbMib: (handle: VmHandle): Promise<number> => {
+          const imp = imps.get(handle.vmId);
 
-      if (imp?.awake !== true) {
-        return Promise.resolve(null);
-      }
+          if (imp?.awake !== true) {
+            return Promise.resolve(0);
+          }
 
-      const hugetlbMib = imp.hugetlbMib;
+          const hugetlbMib = imp.hugetlbMib;
 
-      if (pool !== null) {
-        pool.freeMib -= imp.faultMibOnRead;
-      }
+          if (pool !== null) {
+            pool.freeMib -= imp.faultMibOnRead;
+          }
 
-      imp.hugetlbMib += imp.faultMibOnRead;
-      imp.faultMibOnRead = 0;
+          imp.hugetlbMib += imp.faultMibOnRead;
+          imp.faultMibOnRead = 0;
 
-      return Promise.resolve(hugetlbMib);
-    },
-    readVmRam: (pid: number, id: string): Promise<VmRam | null> => {
-      const imp = imps.get(id);
-      const dipMib = imp?.awake === true ? imp.dipMib : null;
+          return Promise.resolve(hugetlbMib);
+        },
+      },
+      readVmRam: (handle: VmHandle): Promise<VmRam | null> => {
+        const imp = imps.get(handle.vmId);
+        const dipMib = imp?.awake === true ? imp.dipMib : null;
 
-      if (imp === undefined || dipMib === null) {
-        return readRss(pid, id);
-      }
+        if (imp === undefined || dipMib === null) {
+          return readRss(handle);
+        }
 
-      imp.dipMib = null;
+        imp.dipMib = null;
 
-      return Promise.resolve({ ramMib: dipMib, hugetlbMib: imp.hugetlbMib });
-    },
-    readResidentRam: readRss,
+        return Promise.resolve({ ramMib: dipMib, hugetlbMib: imp.hugetlbMib });
+      },
+      readResidentRam: readRss,
+    }),
     isBusy: (id: string): boolean => getImp(id).busy,
     trySleepImp,
 

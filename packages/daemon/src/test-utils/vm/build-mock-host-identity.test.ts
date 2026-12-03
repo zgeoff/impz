@@ -5,6 +5,7 @@ test('it builds a default host identity', () => {
   const identity = buildMockHostIdentity();
 
   expect(identity).toStrictEqual({
+    arch: 'x86_64',
     firecrackerVersion: expect.toStartWith('v'),
     snapshotVersion: expect.toStartWith('v'),
     hostKernel: expect.toBeString(),
@@ -25,6 +26,7 @@ test('it derives the drive path from an overridden drive', () => {
 
 test('it applies overrides on top of the defaults', () => {
   const identity = buildMockHostIdentity({
+    arch: 'arm64',
     firecrackerVersion: 'v1.17.0',
     snapshotVersion: 'v12.0.0',
     hostKernel: '6.6.87',
@@ -37,6 +39,7 @@ test('it applies overrides on top of the defaults', () => {
   });
 
   expect(identity).toStrictEqual({
+    arch: 'arm64',
     firecrackerVersion: 'v1.17.0',
     snapshotVersion: 'v12.0.0',
     hostKernel: '6.6.87',

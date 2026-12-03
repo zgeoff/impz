@@ -26,6 +26,9 @@ export interface TokenRecord {
 export interface TokenChange {
   readonly readGrantable?: (trx: ImpQueries) => Promise<GrantableSecret[]>;
   readonly imageRefPrefix?: string | null;
+
+  // runs in the update's transaction before any write; a throw rolls the update back
+  readonly check?: (trx: ImpQueries) => Promise<void>;
 }
 
 export interface TokenSshKeyRecord {
@@ -95,6 +98,8 @@ export function updateTokenRecord(
     if (row === undefined) {
       return null;
     }
+
+    await change.check?.(trx);
 
     const old = GrantableSchema.parse(JSON.parse(row.grantable));
     const grantable = change.readGrantable === undefined ? old : await change.readGrantable(trx);

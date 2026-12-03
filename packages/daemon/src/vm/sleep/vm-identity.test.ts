@@ -1,6 +1,11 @@
-import { expect, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { buildMockHostIdentity } from '../../test-utils/vm/build-mock-host-identity';
-import { collectOutdatedParts } from './vm-identity';
+import { buildImpPaths } from '../storage/build-imp-paths';
+import { collectOutdatedParts, readVmIdentity, writeVmIdentity } from './vm-identity';
 
 test('it finds nothing outdated in a VM booted as the host boots now', () => {
   const host = buildMockHostIdentity();
@@ -32,4 +37,48 @@ test('it names no ipv6 when the host has IPv6 off', () => {
   const host = buildMockHostIdentity({ ipv6Prefix: null });
 
   expect(collectOutdatedParts(host, host)).toStrictEqual([]);
+});
+
+async function setupTest() {
+  const directory = await mkdtemp(join(tmpdir(), 'imp-vm-identity-'));
+
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
+
+  return { paths: buildImpPaths(directory, 'imp-1') };
+}
+
+test('#readVmIdentity reads an identity written before guest architectures as x86_64', async () => {
+  const ctx = await setupTest();
+
+  mkdirSync(dirname(ctx.paths.vmIdentity), { recursive: true });
+
+  writeFileSync(
+    ctx.paths.vmIdentity,
+    JSON.stringify({
+      firecrackerVersion: 'v1.17.0',
+      snapshotVersion: 'v12.0.0',
+      hostKernel: '6.8.0',
+      guestKernel: 'kernel-1',
+      systemDrive: 'drive-1',
+      systemDrivePath: '/var/lib/imp/system/drives/drive-1.squashfs',
+      agentVersion: '1.0.0',
+      bootReason: null,
+    }),
+  );
+
+  expect(readVmIdentity(ctx.paths)?.arch).toBe('x86_64');
+});
+
+test('#readVmIdentity reads back the architecture a VM was booted on', async () => {
+  const ctx = await setupTest();
+
+  mkdirSync(dirname(ctx.paths.vmIdentity), { recursive: true });
+
+  writeVmIdentity(ctx.paths, {
+    ...buildMockHostIdentity({ arch: 'arm64' }),
+    agentVersion: '1.0.0',
+    bootReason: null,
+  });
+
+  expect(readVmIdentity(ctx.paths)?.arch).toBe('arm64');
 });

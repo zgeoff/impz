@@ -7,7 +7,7 @@ import { createTestDatabase } from '../../test-utils/platform/create-test-databa
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { createImage } from './create-image';
 import { createImp, readImpById } from './list-imps';
-import { updateImpState } from './update-imp-state';
+import { updateImpState, writeImpStateChange } from './update-imp-state';
 
 test('#updateImpState sets the state and the fields the change names', async () => {
   const ctx = await createTestDatabase();
@@ -17,11 +17,15 @@ test('#updateImpState sets the state and the fields the change names', async () 
   const running = await updateImpState(ctx.db, imp.id, {
     reason: 'booted',
     state: 'running',
-    pid: 4242,
+    vmId: 'v_first',
     firecrackerVersion: 'v1.17.0',
   });
 
-  expect(running).toMatchObject({ state: 'running', pid: 4242, firecrackerVersion: 'v1.17.0' });
+  expect(running).toMatchObject({
+    state: 'running',
+    vmId: 'v_first',
+    firecrackerVersion: 'v1.17.0',
+  });
 });
 
 test('#updateImpState keeps the fields the change leaves out', async () => {
@@ -29,12 +33,16 @@ test('#updateImpState keeps the fields the change leaves out', async () => {
   const image = await createImage(ctx.db, buildMockNewImage());
   const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
 
-  await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running', pid: 42 });
+  await updateImpState(ctx.db, imp.id, {
+    reason: 'booted',
+    state: 'running',
+    vmId: 'v_first',
+  });
 
   await updateImpState(ctx.db, imp.id, {
     reason: 'slept',
     state: 'sleeping',
-    pid: null,
+    vmId: null,
     sleptAt: new Date('2026-10-02T00:00:00Z'),
     firecrackerVersion: 'v1.17.0',
   });
@@ -58,7 +66,11 @@ test('#updateImpState keeps the oops hold through a change that writes no error'
   const image = await createImage(ctx.db, buildMockNewImage());
   const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
 
-  await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running', pid: 42 });
+  await updateImpState(ctx.db, imp.id, {
+    reason: 'booted',
+    state: 'running',
+    vmId: 'v_first',
+  });
 
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
@@ -185,7 +197,7 @@ test('#updateImpState adds no awake time when a repair ends the span before its 
   const running = await updateImpState(ctx.db, imp.id, {
     reason: 'booted',
     state: 'running',
-    pid: 42,
+    vmId: 'v_first',
   });
 
   invariant(running.awakeSince);
@@ -196,30 +208,75 @@ test('#updateImpState adds no awake time when a repair ends the span before its 
     {
       reason: 'repaired',
       state: 'stopped',
-      pid: null,
+      vmId: null,
       awakeUntil: new Date(running.awakeSince.getTime() - 5000),
     },
-    { state: 'running', pid: 42 },
+    { state: 'running', vmId: 'v_first' },
   );
 
   expect(repaired?.awakeMs).toBe(running.awakeMs);
 });
 
-test('#updateImpState leaves an expected row whose pid changed first', async () => {
+test('#updateImpState leaves an expected row whose vmId changed first', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
   const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
 
-  await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running', pid: 42 });
+  await updateImpState(ctx.db, imp.id, {
+    reason: 'booted',
+    state: 'running',
+    vmId: 'v_first',
+  });
 
   const stale = await updateImpState(
     ctx.db,
     imp.id,
-    { reason: 'stopped', state: 'stopped', pid: null },
-    { state: 'running', pid: 41 },
+    { reason: 'stopped', state: 'stopped', vmId: null },
+    { state: 'running', vmId: 'v_other' },
   );
 
   expect(stale).toBeUndefined();
+});
+
+test('#updateImpState leaves an expected row that a new VM took over under the same state', async () => {
+  const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage());
+  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  await updateImpState(ctx.db, imp.id, {
+    reason: 'booted',
+    state: 'running',
+    vmId: 'v_second',
+  });
+
+  const stale = await updateImpState(
+    ctx.db,
+    imp.id,
+    { reason: 'stopped', state: 'stopped', vmId: null },
+    { state: 'running', vmId: 'v_first' },
+  );
+
+  expect(stale).toBeUndefined();
+});
+
+test('#updateImpState clears the vmId when it stops the imp', async () => {
+  const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage());
+  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  await updateImpState(ctx.db, imp.id, {
+    reason: 'booted',
+    state: 'running',
+    vmId: 'v_first',
+  });
+
+  const stopped = await updateImpState(ctx.db, imp.id, {
+    reason: 'stopped',
+    state: 'stopped',
+    vmId: null,
+  });
+
+  expect(stopped).toMatchObject({ vmId: null });
 });
 
 test('#updateImpState applies the change while the row matches what it expects', async () => {
@@ -227,19 +284,23 @@ test('#updateImpState applies the change while the row matches what it expects',
   const image = await createImage(ctx.db, buildMockNewImage());
   const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
 
-  await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running', pid: 42 });
+  await updateImpState(ctx.db, imp.id, {
+    reason: 'booted',
+    state: 'running',
+    vmId: 'v_first',
+  });
 
   const fresh = await updateImpState(
     ctx.db,
     imp.id,
-    { reason: 'stopped', state: 'stopped', pid: null },
-    { state: 'running', pid: 42 },
+    { reason: 'stopped', state: 'stopped', vmId: null },
+    { state: 'running', vmId: 'v_first' },
   );
 
-  expect(fresh).toMatchObject({ state: 'stopped', pid: null });
+  expect(fresh).toMatchObject({ state: 'stopped', vmId: null });
 });
 
-test('#updateImpState matches an expected row with no pid', async () => {
+test('#updateImpState matches an expected row with no VM', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
   const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
@@ -248,7 +309,7 @@ test('#updateImpState matches an expected row with no pid', async () => {
     ctx.db,
     imp.id,
     { reason: 'stopped', state: 'stopped' },
-    { state: 'creating', pid: null },
+    { state: 'creating', vmId: null },
   );
 
   expect(stopped?.state).toBe('stopped');
@@ -264,8 +325,8 @@ test('#updateImpState keeps the firecracker version a compare-and-set write carr
   const running = await updateImpState(
     ctx.db,
     imp.id,
-    { reason: 'booted', state: 'running', pid: 42, firecrackerVersion: 'v1.18.2' },
-    { state: 'stopped', pid: null },
+    { reason: 'booted', state: 'running', vmId: 'v_first', firecrackerVersion: 'v1.18.2' },
+    { state: 'stopped', vmId: null },
   );
 
   expect(running?.firecrackerVersion).toBe('v1.18.2');
@@ -295,7 +356,50 @@ test('#updateImpState refuses a compare-and-set move the lifecycle table does no
       ctx.db,
       imp.id,
       { reason: 'repaired', state: 'sleeping' },
-      { state: 'stopped', pid: null },
+      { state: 'stopped', vmId: null },
     ),
   ).rejects.toMatchObject({ code: 'INVALID_STATE' });
+});
+
+test('#writeImpStateChange writes inside the transaction of the caller, and returns null for an imp that is not as expected', async () => {
+  const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage());
+  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running', vmId: 'v_first' });
+
+  const written = await ctx.db.transaction().execute((trx) =>
+    writeImpStateChange(trx, {
+      id: imp.id,
+      at: 1_800_000_000_000,
+      change: { reason: 'slept', state: 'sleeping', vmId: null },
+      expected: { state: 'sleeping', vmId: null },
+    }),
+  );
+
+  const read = await readImpById(ctx.db, imp.id);
+
+  expect({ written, state: read?.state }).toStrictEqual({ written: null, state: 'running' });
+});
+
+test('#writeImpStateChange appends the event of the change in the same transaction', async () => {
+  const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage());
+  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running', vmId: 'v_first' });
+  await updateImpState(ctx.db, imp.id, { reason: 'slept', state: 'sleeping', vmId: null });
+
+  await ctx.db.transaction().execute((trx) =>
+    writeImpStateChange(trx, {
+      id: imp.id,
+      at: 1_800_000_000_000,
+      change: { reason: 'woke', state: 'running', vmId: 'v_second' },
+      expected: { state: 'sleeping', vmId: null },
+    }),
+  );
+
+  const events = await readLoggedEvents(ctx.db, 0);
+
+  expect(events.at(-1)).toMatchObject({ ev: 'ImpChanged', reason: 'woke' });
 });

@@ -1,0 +1,57 @@
+import type { HostLoad } from '../../platform/process/read-host-load';
+import type { CpuCgroups } from '../backends/firecracker/cpu-cgroups';
+import type { HugePagePool } from '../backends/firecracker/read-huge-page-pool';
+import type { KsmHostStats } from '../backends/firecracker/read-ksm-host-stats';
+import type { VmRam } from '../backends/firecracker/read-vm-memory';
+import type { VmHandle } from '../imps-contract/vm-handle';
+import type { MemoryLimit } from '../memory/memory-limit';
+
+export type { HugePagePool } from '../backends/firecracker/read-huge-page-pool';
+export type { KsmHostStats } from '../backends/firecracker/read-ksm-host-stats';
+export type { VmRam } from '../backends/firecracker/read-vm-memory';
+
+// null: the kernel's ksm_stat and the VM's smaps could not tell
+export type GuestMerge = boolean | null;
+
+export interface HugePageReaders {
+  readonly readPool: () => HugePagePool | null;
+  readonly readHugetlbMib: (handle: VmHandle) => Promise<number>;
+}
+
+export interface KsmReaders {
+  readonly readProfitMib: (handle: VmHandle) => Promise<number>;
+  readonly readHostStats: () => KsmHostStats | null;
+  readonly checkGuestMerge: (handle: VmHandle) => Promise<GuestMerge>;
+}
+
+// Every reading of the host that code outside vm/ takes: RAM, CPU and load. A reading that only
+// some hosts have is null on the others, and a caller checks for null before it reads.
+export interface HostResources {
+  readonly readVmRam: (handle: VmHandle) => Promise<VmRam | null>;
+  readonly readResidentRam: (handle: VmHandle) => Promise<VmRam | null>;
+  readonly readUnsharedRamMib: (handle: VmHandle) => Promise<number | null>;
+
+  // What the resource sampler shows as resident: Rss, which counts the mapped memory file, beside
+  // the RAM the VM owns. Both come from one read of the VM.
+  readonly readVmMemory: (handle: VmHandle) => Promise<VmMemory>;
+
+  // 100 a second
+  readonly readCpuTicks: (handle: VmHandle) => Promise<number | null>;
+  readonly readHeadroomMib: (handles: readonly VmHandle[]) => Promise<number>;
+  readonly readCpuInfo: () => string;
+  readonly readKernel: () => string;
+  readonly hostCpus: number;
+  readonly cgroups: CpuCgroups | null;
+  readonly memoryLimit: MemoryLimit | null;
+  readonly hostLoad: { readonly read: () => HostLoad } | null;
+  readonly threads: {
+    readonly readThreadIds: (handle: VmHandle) => Promise<readonly number[]>;
+  } | null;
+  readonly hugePages: HugePageReaders | null;
+  readonly ksm: KsmReaders | null;
+}
+
+export interface VmMemory {
+  readonly ramMib: number | null;
+  readonly rssMib: number | null;
+}

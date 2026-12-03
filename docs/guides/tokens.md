@@ -129,6 +129,10 @@ the token's cache, and reads it again, with the token, in the transaction that m
 grant. A token removed between the check and the transaction fails with `UNAUTHORIZED`; a secret
 changed in between fails with `not_grantable`.
 
+`tokens.list` shows `staleGrantable`: the names in a token's list whose secret was rebound or
+deleted since the list was set. The token cannot grant those secrets until the host owner sets the
+list again.
+
 The token may not grant a secret's value or change its hosts: secrets, and tokens, stay host-wide.
 
 In this version, such a token may not fork an imp or move one: `imps.fork`, `moves.prepare`,
@@ -158,7 +162,9 @@ impz token set agent --grantable ''              # no list
 
 The API call is `tokens.update` with `name` and `grantable`: the whole new list, 0 to 32 secret
 names, no two the same. The same call takes `imageRefPrefix` ([adding images](#adding-images)), and
-a call with only one of the two leaves the other as it is. It answers with the token, never its
+a call with only one of the two leaves the other as it is. `generations` maps a secret name to the
+generation you last read from `secrets.list`; when any named secret has another generation, or is
+gone, the call fails with `CONFLICT` and changes nothing. It answers with the token, never its
 secret. It refuses what `tokens.create` refuses: `BAD_REQUEST` for a non-empty list on a token
 without `manage` or with no patterns, and `NOT_FOUND` for a missing token or secret. It needs the
 same caller as a host-wide grant, so a token with patterns gets `FORBIDDEN`, whatever its own list.

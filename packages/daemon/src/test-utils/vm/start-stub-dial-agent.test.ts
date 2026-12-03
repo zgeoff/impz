@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FRAME_TYPES } from '@impz/agent-protocol';
 import { openAgentConnection } from '../../vm/agent-client/agent-connection';
+import { dialStubAgent } from './dial-stub-agent';
 import { startStubDialAgent } from './start-stub-dial-agent';
 
 function setupTest() {
@@ -21,7 +22,7 @@ test('it answers the request with an ok response', async () => {
 
   await startStubDialAgent(ctx.vsockPath, (asked) => `got ${asked}`);
 
-  const connection = await openAgentConnection(ctx.vsockPath);
+  const connection = await openAgentConnection(dialStubAgent(ctx.vsockPath));
 
   onTestFinished(() => {
     connection.close();
@@ -46,7 +47,7 @@ test('it sends the answer to every stdin byte, then STDOUT_EOF, and ends the con
 
   await startStubDialAgent(ctx.vsockPath, (asked) => `got ${asked}`);
 
-  const connection = await openAgentConnection(ctx.vsockPath);
+  const connection = await openAgentConnection(dialStubAgent(ctx.vsockPath));
 
   onTestFinished(() => {
     connection.close();

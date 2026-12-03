@@ -41,7 +41,7 @@ async function main(): Promise<void> {
 }
 
 // The release pipeline checks `impd --version` against the tag it publishes, and
-// host/entrypoint runs `impd --network-env`.
+// host/entrypoint.sh runs `impd --network-env`.
 if (process.argv[2] === '--version') {
   process.stdout.write(`${packageJson.version}\n`);
 } else if (process.argv[2] === '--network-env') {

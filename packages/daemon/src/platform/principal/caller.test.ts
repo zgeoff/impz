@@ -14,8 +14,8 @@ import { buildStubTailscale } from '../../test-utils/network/build-stub-tailscal
 import { buildMockNewAuditEntry } from '../../test-utils/platform/build-mock-new-audit-entry';
 import { tryExecSocket, tryTunnelSocket } from '../../test-utils/surface/try-exec-socket';
 import { buildStubExecGuest } from '../../test-utils/vm/build-stub-exec-guest';
+import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startStubExecAgent } from '../../test-utils/vm/start-stub-exec-agent';
-import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { listApiCalls } from '../db/list-api-calls';
 import { writeAuditEntry } from '../db/write-audit-entry';
 
@@ -157,6 +157,7 @@ test('it answers a create with the token and a secret in the token format', asyn
       imps: ['dev-*'],
       sshKeys: [],
       grantable: [],
+      staleGrantable: [],
       imageRefPrefix: null,
       createdAt: expect.any(Date),
     },
@@ -896,7 +897,7 @@ test('it opens an exec socket for a tailnet identity from impd’s own page', as
   const created = await ctx.client.imps.create({ name: 'dev-a' });
 
   const agent = await startStubExecAgent(
-    buildImpPaths(ctx.dataDir, created.id).vsockSocket,
+    buildTestVmPaths(ctx.dataDir, created.id).vsockSocket,
     buildStubExecGuest(),
   );
 

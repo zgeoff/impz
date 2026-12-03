@@ -13,7 +13,7 @@ import {
   encodeMessageFrame,
 } from '@impz/agent-protocol';
 import type { AgentFrame, Request } from '@impz/agent-protocol';
-import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
+import type { StubAgentHandler } from '@impz/testing/stand-in/vm/start-stub-agent';
 import type { TestGuest } from './types';
 
 export interface RelayGuest {
@@ -34,7 +34,10 @@ interface GuestListener {
 // `endConnections` drops every agent connection, as a VM that stops does.
 export async function startRelayGuest(
   stack: Readonly<AsyncDisposableStack>,
-  vsockPath: string,
+  listenAsAgent: (
+    agent: StubAgentHandler,
+    stack: Readonly<AsyncDisposableStack>,
+  ) => Promise<unknown>,
 ): Promise<RelayGuest> {
   const listeners = new Map<string, GuestListener>();
   const ports = new Map<number, GuestListener>();
@@ -137,7 +140,7 @@ export async function startRelayGuest(
     }
   };
 
-  await startStubAgent(vsockPath, readFrame, { stack });
+  await listenAsAgent(readFrame, stack);
 
   const guest: TestGuest = {
     connect: (port) => {

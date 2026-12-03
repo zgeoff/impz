@@ -1,9 +1,12 @@
 import { createHash } from 'node:crypto';
+import type { GuestArch } from '@impz/api';
+import type { HugePages } from '../backends/firecracker/firecracker-client';
+import { VM_DEVICES, pickBaseBootArgs } from '../backends/firecracker/setup-vm';
 import type { HostIdentity } from '../sleep/vm-identity';
-import type { HugePages } from '../vmm/firecracker-client';
-import { BASE_BOOT_ARGS, VM_DEVICES } from '../vmm/setup-vm';
 
-export const TEMPLATE_BOOT_ARGS = [...BASE_BOOT_ARGS, 'imp.template=1'].join(' ');
+export function buildTemplateBootArgs(arch: GuestArch): string {
+  return [...pickBaseBootArgs(arch), 'imp.template=1'].join(' ');
+}
 
 export interface TemplateShape {
   readonly vcpus: number;
@@ -25,7 +28,7 @@ export function buildTemplateKey(identity: Readonly<HostIdentity>, shape: Readon
     // change at a reboot, which faults a restore.
     cpuModel: identity.cpuModel,
     cpuFlags: identity.cpuFlags,
-    bootArgs: TEMPLATE_BOOT_ARGS,
+    bootArgs: buildTemplateBootArgs(identity.arch),
     devices: VM_DEVICES,
     memoryMib: shape.memoryMib,
     vcpus: shape.vcpus,

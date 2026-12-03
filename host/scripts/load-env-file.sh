@@ -3,7 +3,7 @@
 # shell that sources it, read as docker run --env-file reads a file: no
 # expansion, quotes kept, leading space and a trailing CR dropped, blank
 # lines and # comments skipped. A bare KEY line, which docker would take from
-# its own environment, is skipped. host/entrypoint sources it for
+# its own environment, is skipped. host/entrypoint.sh sources it for
 # IMP_ENV_FILE, which the NixOS module mounts from tmpfs, so the settings
 # and secrets never reach Docker's config on the host's disk.
 #

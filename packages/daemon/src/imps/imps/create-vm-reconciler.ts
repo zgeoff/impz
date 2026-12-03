@@ -2,7 +2,10 @@ import { rmSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import { updateImpActivity } from '../../platform/db/list-imps';
+import { readSpentMemoryAt } from '../../platform/db/read-spent-memory-at';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { snapshotTypeFile } from '../../vm/runtime/snapshot-type-file';
+import type { AdoptedVm } from '../../vm/runtime/vm-runtime';
 import {
   readLoadingMeta,
   readSnapshotMeta,
@@ -10,78 +13,52 @@ import {
   removeSnapshotMeta,
   resetSnapshotLoading,
 } from '../../vm/sleep/snapshot-meta';
-import { buildImpPaths, buildImpsDir, buildWatchdogSlot } from '../../vm/storage/build-imp-paths';
+import { buildWatchdogSlot } from '../../vm/storage/build-imp-paths';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
-import { isImpVm } from '../../vm/vmm/start-firecracker';
 import type { ImpHost, ImpMemory, ImpVms } from './imp-context';
+import { toLockedImp } from './imp-lock';
 import type { LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
 
-export interface VmReconciler {
-  readonly reconcileImp: (imp: LockedImp) => Promise<LockedImp>;
-
-  readonly killUnknownVms: (ids: ReadonlySet<string>) => Promise<void>;
+// The VM IDs that operations launched. Held ones belong to an operation that is still open, an undo
+// included. Booted ones belong to a boot in any state. Wakes and sleeps belong to one that is still
+// open after recovery, so its undo could not stop the VM.
+interface OperationVms {
+  readonly held: ReadonlySet<string>;
+  readonly booted: ReadonlySet<string>;
+  readonly wakes: ReadonlySet<string>;
+  readonly sleeps: ReadonlySet<string>;
 }
 
-// Firecracker answers nothing on GET / while it loads a large snapshot.
-const STATE_WAIT_MS = 10_000;
-const STATE_RETRY_MS = 250;
+export interface VmReconciler {
+  readonly reconcileImp: (
+    imp: LockedImp,
+    adopted: AdoptedVm | undefined,
+    operationVms: OperationVms,
+  ) => Promise<LockedImp>;
+
+  // stops every group whose VM ID is not in held
+  readonly killUnknownVms: (
+    held: ReadonlySet<string>,
+    adopted: readonly AdoptedVm[],
+  ) => Promise<void>;
+}
 
 export function createVmReconciler(
   context: ImpHost & ImpVms & ImpMemory,
   ops: ImpVmOps,
 ): VmReconciler {
-  const readVmStateWithin = async (paths: ImpPaths) => {
-    const deadline = Date.now() + STATE_WAIT_MS;
-
-    for (;;) {
-      const state = await context.vms.readVmState(paths);
-
-      if (state !== null || Date.now() >= deadline) {
-        return state;
-      }
-
-      await Bun.sleep(STATE_RETRY_MS);
-    }
-  };
-
-  // impd can die before a start writes its pid file, and a retried start
-  // leaves two VMs, so the socket's processes count as well.
-  const readVms = (imp: LockedImp, paths: ImpPaths): number[] => {
-    const pids = new Set(
-      context.vms
-        .listVms()
-        .filter((vm) => vm.apiSocket === paths.apiSocket && isImpVm(vm.owner, imp.id, imp.jailUid))
-        .map((vm) => vm.pid),
-    );
-
-    const filed = context.vms.readPid(paths);
-
-    if (
-      filed !== null &&
-      context.vms.probeVmAlive(filed, paths) &&
-      isImpVm(context.vms.readVmOwner(filed), imp.id, imp.jailUid)
-    ) {
-      pids.add(filed);
-    }
-
-    return [...pids].toSorted((left, right) => left - right);
-  };
-
-  const stopOrphan = async (name: string, pid: number, paths: ImpPaths): Promise<boolean> => {
+  const stopOrphan = async (name: string, vm: AdoptedVm): Promise<boolean> => {
     try {
-      await context.vms.stopVm(pid, paths, false);
+      await context.vms.stopVm(vm.handle, { isGraceful: false });
 
-      getImpdLogger('imps')
-        .with({ imp: name })
-        .info('killed firecracker pid {pid}, which no record owns', { pid: String(pid) });
+      getImpdLogger('imps').with({ imp: name }).info('killed a firecracker VM that no record owns');
 
       return true;
     } catch (error) {
       getImpdLogger('imps')
         .with({ imp: name })
-        .warning('could not kill pid {pid}: {error}', {
-          pid: String(pid),
+        .warning('could not kill a VM that no record owns: {error}', {
           error: getErrorMessage(error),
         });
 
@@ -89,14 +66,51 @@ export function createVmReconciler(
     }
   };
 
-  const wakeOrphan = async (imp: LockedImp, paths: ImpPaths, pid: number): Promise<LockedImp> => {
-    const state = await readVmStateWithin(paths);
+  // A VM that will not stop may hold the disk, so the imp goes to error and its row names the
+  // survivor: a later stop finds it, even after a second restart.
+  const holdSurvivor = (imp: LockedImp, vm: AdoptedVm, error: string): Promise<LockedImp> => {
+    if (imp.state === 'error' && imp.vmId === vm.handle.vmId) {
+      return Promise.resolve(imp);
+    }
 
+    return ops.updateState(imp, {
+      reason: 'failed',
+      state: 'error',
+      vmId: vm.handle.vmId,
+      error,
+    });
+  };
+
+  const resumeAdmitted = async (imp: LockedImp, vm: AdoptedVm): Promise<void> => {
+    try {
+      await context.admission.admit({
+        id: imp.id,
+        name: imp.name,
+        reserveMib: context.config.wakeReserveMib,
+        memoryMib: imp.maxMemoryMib,
+      });
+    } catch (error) {
+      getImpdLogger('imps')
+        .with({ imp: imp.name })
+        .warning('could not admit its paused VM: {error}; it stays paused', {
+          error: getErrorMessage(error),
+        });
+
+      return;
+    }
+
+    await vm.resume();
+  };
+
+  const wakeOrphan = async (imp: LockedImp, paths: ImpPaths, vm: AdoptedVm): Promise<LockedImp> => {
+    const handle = vm.handle;
     const loading = readLoadingMeta(paths);
 
     // The guest never ran, so its disk is as the snapshot left it.
-    if (state === 'Not started') {
-      await stopOrphan(imp.name, pid, paths);
+    if (vm.phase === 'launched') {
+      if (!(await stopOrphan(imp.name, vm))) {
+        return holdSurvivor(imp, vm, 'could not stop a VM a wake left');
+      }
 
       if (loading !== null) {
         resetSnapshotLoading(paths);
@@ -105,27 +119,42 @@ export function createVmReconciler(
       return imp;
     }
 
-    const meta = loading ?? readSnapshotMeta(paths);
+    // An older impd marked this load, so its guest may have run from the memory and written the
+    // disk. The memory is spent, and the VM goes with it.
+    if (loading !== null) {
+      context.admission.release(imp.id);
 
-    context.vms.watchUffdHandler(pid, paths);
+      if (!(await stopOrphan(imp.name, vm))) {
+        return holdSurvivor(imp, vm, 'could not stop a VM a wake left');
+      }
+
+      removeSnapshot(paths);
+
+      return ops.updateState(imp, {
+        reason: 'repaired',
+        state: 'stopped',
+        vmId: null,
+        nextBootCause: 'wake_fallback',
+      });
+    }
+
+    const meta = readSnapshotMeta(paths);
 
     try {
-      if (state === null) {
+      if (vm.phase === 'unresponsive') {
         throw new Error('its API does not answer');
       }
 
-      if (state === 'Paused') {
-        await context.vms.resumeVm(pid, paths);
-      }
-
-      await context.admission.admit({
-        id: imp.id,
-        name: imp.name,
-        reserveMib: Math.max(meta?.ramMib ?? 0, context.config.wakeReserveMib),
-        memoryMib: imp.maxMemoryMib,
-      });
-
-      const woken = await context.vms.finishWake(paths);
+      // A VM that a cut wake left paused runs again once admission has its RAM: its seal lands
+      // before the guest runs.
+      const woken = await vm.wake(() =>
+        context.admission.admit({
+          id: imp.id,
+          name: imp.name,
+          reserveMib: Math.max(meta?.ramMib ?? 0, context.config.wakeReserveMib),
+          memoryMib: imp.maxMemoryMib,
+        }),
+      );
 
       if (meta?.agentVersion !== undefined && woken.agentVersion !== meta.agentVersion) {
         throw new Error(`the agent answered as ${woken.agentVersion}, not ${meta.agentVersion}`);
@@ -133,7 +162,7 @@ export function createVmReconciler(
 
       getImpdLogger('imps')
         .with({ imp: imp.name })
-        .info('adopted firecracker pid {pid}, which a wake left', { pid: String(pid) });
+        .info('adopted firecracker VM {vmId}, which a wake left', { vmId: handle.vmId });
 
       await updateImpActivity(context.db, imp.id, new Date());
 
@@ -144,7 +173,7 @@ export function createVmReconciler(
       const running = await ops.updateState(imp, {
         reason: 'adopted',
         state: 'running',
-        pid,
+        vmId: handle.vmId,
         error: null,
         sleptAt: null,
         firecrackerVersion: woken.firecrackerVersion,
@@ -162,107 +191,164 @@ export function createVmReconciler(
 
       context.admission.release(imp.id);
 
-      removeSnapshot(paths);
-
-      if (!(await stopOrphan(imp.name, pid, paths))) {
-        return ops.updateState(imp, {
-          reason: 'failed',
-          state: 'error',
-          pid,
-          error: 'could not stop a VM a wake left',
-        });
+      // a VM that won't stop may still hold the disk, so the snapshot stays until it is gone
+      if (!(await stopOrphan(imp.name, vm))) {
+        return holdSurvivor(imp, vm, 'could not stop a VM a wake left');
       }
+
+      removeSnapshot(paths);
 
       return ops.updateState(imp, {
         reason: 'repaired',
         state: 'stopped',
-        pid: null,
+        vmId: null,
         nextBootCause: 'wake_fallback',
       });
     }
   };
 
-  const checkPaused = async (imp: LockedImp, paths: ImpPaths): Promise<void> => {
-    if (imp.pid === null || (await context.vms.readVmState(paths)) !== 'Paused') {
-      return;
-    }
-
-    try {
-      await context.vms.resumeVm(imp.pid, paths);
-
-      getImpdLogger('imps').with({ imp: imp.name }).info('resumed the VM a cut sleep left paused');
-    } catch (error) {
-      getImpdLogger('imps')
-        .with({ imp: imp.name })
-        .warning('could not resume its paused VM: {error}', { error: getErrorMessage(error) });
-    }
-  };
-
   return {
-    reconcileImp: async (imp) => {
-      const paths = context.findPaths(imp.id);
+    reconcileImp: async (found, vm, operationVms) => {
+      const paths = context.findPaths(found.id);
+      const imp = adoptLegacyVm(found, vm);
 
       removePartialFiles(paths);
 
-      const owned = imp.state === 'sleeping' || imp.state === 'stopped' ? null : imp.pid;
-      const orphans = readVms(imp, paths).filter((pid) => pid !== owned);
-      const [only] = orphans;
+      const owned = imp.state === 'sleeping' || imp.state === 'stopped' ? null : imp.vmId;
 
-      if (imp.state === 'sleeping' && only !== undefined && orphans.length === 1) {
-        return wakeOrphan(imp, paths, only);
+      // A sleep that is open after recovery could neither resume nor stop its VM, which may hold the
+      // disk: the row keeps the VM ID in error, and a later stop finds it.
+      if (
+        vm !== undefined &&
+        imp.state === 'running' &&
+        vm.handle.vmId === owned &&
+        operationVms.sleeps.has(vm.handle.vmId)
+      ) {
+        return holdSurvivor(imp, vm, 'could not stop a VM a sleep left');
       }
 
-      for (const pid of orphans) {
-        await stopOrphan(imp.name, pid, paths);
+      // an operation that is undoing owns this VM, and the sweep after the settle agrees
+      if (vm !== undefined && vm.handle.vmId !== owned && operationVms.held.has(vm.handle.vmId)) {
+        // A wake that is open after recovery could not stop its VM, which may hold the disk: the
+        // row names the survivor, as it does for a wake that failed in this process.
+        if (imp.state === 'sleeping' && operationVms.wakes.has(vm.handle.vmId)) {
+          return holdSurvivor(imp, vm, 'could not stop a VM a wake left');
+        }
+
+        return imp;
       }
 
-      if (imp.state === 'sleeping' && orphans.length > 1) {
+      const orphan = vm !== undefined && vm.handle.vmId !== owned ? vm : undefined;
+
+      // Two VMs on one socket: neither is the sleeping imp's guest to trust, so both go, and the
+      // snapshot with them.
+      if (imp.state === 'sleeping' && orphan !== undefined && orphan.hasStrays) {
+        // a VM that won't stop may still hold the disk, so the imp can't boot cold
+        if (!(await stopOrphan(imp.name, orphan))) {
+          // the row names the surviving group, so a later stop tries it again
+          return holdSurvivor(
+            imp,
+            orphan,
+            "impd could not stop the VMs that share this imp's socket",
+          );
+        }
+
         removeSnapshot(paths);
 
         return ops.updateState(imp, {
           reason: 'repaired',
           state: 'stopped',
-          pid: null,
+          vmId: null,
           nextBootCause: 'wake_fallback',
         });
       }
 
-      if (imp.state === 'sleeping' && readLoadingMeta(paths) !== null) {
+      // A boot launched this VM, and it holds no memory of the sleeping imp: a boot that succeeded
+      // before its row committed is no guest that a wake left.
+      if (
+        imp.state === 'sleeping' &&
+        orphan !== undefined &&
+        operationVms.booted.has(orphan.handle.vmId)
+      ) {
+        if (!(await stopOrphan(imp.name, orphan))) {
+          return holdSurvivor(imp, orphan, 'could not stop a VM that a cold boot left');
+        }
+
+        removeSnapshot(paths);
+
+        return ops.updateState(imp, {
+          reason: 'repaired',
+          state: 'stopped',
+          vmId: null,
+          nextBootCause: 'wake_fallback',
+        });
+      }
+
+      if (imp.state === 'sleeping' && orphan !== undefined) {
+        return wakeOrphan(imp, paths, orphan);
+      }
+
+      if (orphan !== undefined && !(await stopOrphan(imp.name, orphan))) {
+        return holdSurvivor(imp, orphan, 'impd could not stop a VM that no record owns');
+      }
+
+      // a second VM on the socket answers for the guest too, so its phase says nothing of the
+      // guest's: while one lives, the imp goes to error with the group in its row
+      if (orphan === undefined && vm?.hasLiveStrays === true && imp.state === 'running') {
+        return holdSurvivor(imp, vm, "impd could not stop the VMs that share this imp's socket");
+      }
+
+      // a cut sleep leaves its VM paused, and only an imp that runs lets a guest run, once
+      // admission has its RAM
+      if (orphan === undefined && vm?.phase === 'paused' && imp.state === 'running') {
+        await resumeAdmitted(imp, vm);
+      }
+
+      // an older impd marked a load that its guest may have run from, and a durable wake marks the
+      // memory as spent when its resume starts: either way the guest may have written the disk
+      const isAsleep = imp.state === 'sleeping';
+      const isSpent = isAsleep ? await probeSpentMemory(context, imp, paths) : false;
+
+      if (isAsleep && (readLoadingMeta(paths) !== null || isSpent)) {
         getImpdLogger('imps')
           .with({ imp: imp.name })
           .info('a wake was cut and its VM is gone; it boots cold next');
 
+        // a recovered wake that was admitted for its RAM and then failed holds that admission
+        context.admission.release(imp.id);
+
         removeSnapshot(paths);
 
         return ops.updateState(imp, {
           reason: 'repaired',
           state: 'stopped',
-          pid: null,
+          vmId: null,
           nextBootCause: 'wake_fallback',
         });
-      }
-
-      if (imp.state === 'running' && imp.pid !== null) {
-        context.vms.watchUffdHandler(imp.pid, paths);
-
-        await checkPaused(imp, paths);
       }
 
       return imp;
     },
 
-    killUnknownVms: async (ids) => {
-      const dataDir = context.config.dataDir;
-
-      for (const vm of context.vms.listVms()) {
-        const id = parseImpId(dataDir, vm.apiSocket);
-
-        if (id !== null && !ids.has(id) && isImpVm(vm.owner, id, null)) {
-          await stopOrphan(id, vm.pid, buildImpPaths(dataDir, id));
+    killUnknownVms: async (held, adopted) => {
+      for (const vm of adopted) {
+        if (!held.has(vm.handle.vmId)) {
+          await stopOrphan(vm.impId, vm);
         }
       }
     },
   };
+}
+
+// A row that an older impd wrote for a running VM has no VM ID. A VM that the row does not name is
+// none that the row's imp started. The row takes the ID of its group record in the write that ends
+// the startup adoption.
+function adoptLegacyVm(imp: LockedImp, adopted: AdoptedVm | undefined): LockedImp {
+  if (imp.state !== 'running' || imp.vmId !== null || adopted?.isNamedByLegacyRow !== true) {
+    return imp;
+  }
+
+  return toLockedImp(imp, { ...imp, vmId: adopted.handle.vmId });
 }
 
 function removePartialFiles(paths: ImpPaths): void {
@@ -271,24 +357,35 @@ function removePartialFiles(paths: ImpPaths): void {
   for (const path of [
     paths.vmstate,
     paths.memFile,
+    paths.memTouched,
     paths.snapshotMeta,
     paths.vmIdentity,
     slot.vmstate,
     slot.memFile,
+    slot.memTouched,
     slot.snapshotMeta,
   ]) {
     rmSync(`${path}.new`, { force: true });
   }
+
+  for (const directory of [paths.snapshotDir, slot.snapshotDir]) {
+    rmSync(snapshotTypeFile.buildPath({ snapshotDir: directory }), { force: true });
+  }
 }
 
-function parseImpId(dataDir: string, apiSocket: string): string | null {
-  const prefix = `${buildImpsDir(dataDir)}/`;
+// whether a guest resumed from the memory that the imp sleeps on
+async function probeSpentMemory(
+  context: ImpHost,
+  imp: LockedImp,
+  paths: ImpPaths,
+): Promise<boolean> {
+  const meta = readSnapshotMeta(paths);
 
-  if (!apiSocket.startsWith(prefix)) {
-    return null;
+  if (meta === null) {
+    return false;
   }
 
-  const [id = ''] = apiSocket.slice(prefix.length).split('/');
+  const spentAt = await readSpentMemoryAt(context.db, imp.id);
 
-  return id !== '' && buildImpPaths(dataDir, id).apiSocket === apiSocket ? id : null;
+  return spentAt === meta.createdAt;
 }

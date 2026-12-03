@@ -7,7 +7,7 @@ import type { RoomLeft } from '../../test-utils/imp-ops/create-stub-governed-hos
 import { buildStubEventWriter } from '../../test-utils/platform/build-stub-event-writer';
 import { buildStubGatedCall } from '../../test-utils/platform/build-stub-gated-call';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
-import type { VmRam } from '../../vm/vmm/read-vm-memory';
+import type { VmRam } from '../../vm/backends/firecracker/read-vm-memory';
 import { ENFORCE_INTERVAL_MS, createRamGovernor } from './ram-governor';
 
 test('it enforces the budget every 5 s, as the docs say', () => {
@@ -24,8 +24,8 @@ test('it admits on the resident counts and walks no VM pages while the budget is
     ],
   });
 
-  const readVmRam = mock(host.deps.readVmRam);
-  const governor = createRamGovernor({ ...host.deps, readVmRam });
+  const readVmRam = mock(host.deps.host.readVmRam);
+  const governor = createRamGovernor({ ...host.deps, host: { ...host.deps.host, readVmRam } });
 
   await governor.admit({ id: 'x', name: 'x', reserveMib: 300, memoryMib: 600 });
 
@@ -231,6 +231,34 @@ test('it refuses a guest on 4 KiB pages that fits the whole budget but not the R
   });
 });
 
+test('it counts an awake elastic guest on transparent huge pages against the RAM outside the pool, and none of the pool', async () => {
+  // transparent huge pages are ordinary memory: the guest holds no hugetlb page and asks for no pool
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['elastic', 'x', 'y'],
+    awake: [{ id: 'elastic', rssMib: 800, hugePagesMib: 0, hugetlbMib: 0 }],
+    hugePool: { totalMib: 3000, freeMib: 3000 },
+  });
+
+  const governor = createRamGovernor({ ...host.deps });
+
+  const refusal = await governor
+    .admit({ id: 'x', name: 'x', reserveMib: 300, memoryMib: 600, maySleepImps: false })
+    .then(
+      () => null,
+      (error: unknown) => error,
+    );
+
+  expect(refusal).toMatchObject({
+    code: 'RAM_BUDGET_EXCEEDED',
+    data: { budgetMib: 1000, usedMib: 800, requestedMib: 300 },
+  });
+
+  expect(
+    governor.admit({ id: 'y', name: 'y', reserveMib: 64, memoryMib: 3000, hugePagesMib: 3000 }),
+  ).resolves.toBeUndefined();
+});
+
 test('it refuses a guest on 4 KiB pages whose memory is larger than the RAM outside the pool', () => {
   const host = createStubGovernedHost({
     budgetMib: 4000,
@@ -319,7 +347,13 @@ test("it takes a guest's pool pages from the reading of its RAM, never from a se
 
   const governor = createRamGovernor({
     ...host.deps,
-    readHugetlbMib: () => Promise.resolve(0),
+    host: {
+      ...host.deps.host,
+      hugePages: {
+        readPool: () => host.deps.host.hugePages?.readPool() ?? null,
+        readHugetlbMib: () => Promise.resolve(0),
+      },
+    },
   });
 
   expect(
@@ -388,8 +422,8 @@ test('it walks every VM and makes room when the resident counts leave too little
     ],
   });
 
-  const readVmRam = mock(host.deps.readVmRam);
-  const governor = createRamGovernor({ ...host.deps, readVmRam });
+  const readVmRam = mock(host.deps.host.readVmRam);
+  const governor = createRamGovernor({ ...host.deps, host: { ...host.deps.host, readVmRam } });
 
   await governor.admit({ id: 'x', name: 'x', reserveMib: 500, memoryMib: 600 });
 
@@ -406,7 +440,7 @@ test('it counts the KSM headroom beside the resident counts and makes room for i
 
   const governor = createRamGovernor({
     ...host.deps,
-    readHeadroomMib: () => Promise.resolve(300),
+    host: { ...host.deps.host, readHeadroomMib: () => Promise.resolve(300) },
   });
 
   await governor.admit({ id: 'x', name: 'x', reserveMib: 200, memoryMib: 600 });
@@ -877,7 +911,7 @@ test('it reports no headroom while KSM saves nothing', async () => {
 
   const governor = createRamGovernor({
     ...host.deps,
-    readHeadroomMib: () => Promise.resolve(0),
+    host: { ...host.deps.host, readHeadroomMib: () => Promise.resolve(0) },
   });
 
   const usage = await governor.readUsage();
@@ -938,12 +972,15 @@ test('it measures every awake imp at once, each read started before any ends', a
 
   const governor = createRamGovernor({
     ...host.deps,
-    readVmRam: (_pid, id) => {
-      const read = Promise.withResolvers<VmRam | null>();
+    host: {
+      ...host.deps.host,
+      readVmRam: (handle) => {
+        const read = Promise.withResolvers<VmRam | null>();
 
-      pending.set(id, read);
+        pending.set(handle.vmId, read);
 
-      return read.promise;
+        return read.promise;
+      },
     },
   });
 
@@ -954,7 +991,7 @@ test('it measures every awake imp at once, each read started before any ends', a
   });
 
   for (const [id, read] of pending) {
-    const ramMib = await host.deps.readVmRam(0, id);
+    const ramMib = await host.deps.host.readVmRam({ vmm: 'firecracker', vmId: id });
 
     read.resolve(ramMib);
   }
@@ -981,7 +1018,7 @@ test('it reports the KSM headroom in the usage', async () => {
 
   const governor = createRamGovernor({
     ...host.deps,
-    readHeadroomMib: () => Promise.resolve(300),
+    host: { ...host.deps.host, readHeadroomMib: () => Promise.resolve(300) },
   });
 
   const usage = await governor.readUsage();
@@ -1037,7 +1074,7 @@ test('it counts the KSM headroom against the budget, so a merged page that split
 
   const governor = createRamGovernor({
     ...host.deps,
-    readHeadroomMib: () => Promise.resolve(300),
+    host: { ...host.deps.host, readHeadroomMib: () => Promise.resolve(300) },
   });
 
   await governor.admit({ id: 'c', name: 'c', reserveMib: 200, memoryMib: 512 });
@@ -1286,10 +1323,13 @@ test('it counts the KSM headroom for a grow, as for a boot or a wake', async () 
 
   const governor = createRamGovernor({
     ...host.deps,
-    readHeadroomMib: (pids) => {
-      const headroomMib = pids.length > 1 ? 300 : 0;
+    host: {
+      ...host.deps.host,
+      readHeadroomMib: (handles) => {
+        const headroomMib = handles.length > 1 ? 300 : 0;
 
-      return Promise.resolve(headroomMib);
+        return Promise.resolve(headroomMib);
+      },
     },
   });
 

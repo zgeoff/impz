@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, onTestFinished, test } from 'bun:test';
 import { mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -18,6 +17,7 @@ import { buildStubHostRoutes } from '../../../test-utils/host-net/build-stub-hos
 import { buildStubBrokerJwt } from '../../../test-utils/network/build-stub-broker-jwt';
 import { createStubBrokerTokenEndpoint } from '../../../test-utils/network/create-stub-broker-token-endpoint';
 import { runSql } from '../../../test-utils/platform/run-sql';
+import { seedGrantGeneration } from '../../../test-utils/platform/seed-grant-generation';
 import { createBroker } from '../broker-service';
 import { resolvePublicUpstream } from '../tls/resolve-public-upstream';
 import { buildValueFile, createSecretFiles } from './secret-files';
@@ -120,6 +120,7 @@ test('it answers a signed-in oauth secret ready, with its account claims only', 
     env: [],
     imps: [],
     createdAt: expect.any(Date),
+    generation: expect.any(String),
     droppedGrants: 0,
     oauth: {
       ...config,
@@ -1300,7 +1301,8 @@ test('it gives no credential for a grant of another generation', async () => {
   });
 
   await ctx.client.grants.add({ name: 'dev', secret: 'api' });
-  await ctx.db.updateTable('grants').set({ secret_generation: 'other' }).execute();
+
+  await seedGrantGeneration(ctx, 'other');
 
   const dev = await readImpByName(ctx.db, 'dev');
 

@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { E2E_IMAGES } from '../e2e-images';
 import type { BootstrapIO } from './types';
 
 // Fully qualified, as podman load names them, so the test container's Podman resolves no short
@@ -13,7 +14,7 @@ export const MOVE_STUB_IMAGE = `${MOVE_REGISTRY}/imp-host-stub:move`;
 
 // Its tailscale reports Running and it saves node state, so bootstrap.sh's tailscale phase (wait,
 // then blank the key) runs as on a server.
-const STUB_DOCKERFILE = `FROM debian:trixie-slim
+const STUB_DOCKERFILE = `FROM ${E2E_IMAGES.debianTrixieSlim}
 LABEL imp.tailscale-keyless="1"
 LABEL imp.host-contract="no-docker"
 COPY --chmod=755 <<'SH' /usr/local/bin/tailscale

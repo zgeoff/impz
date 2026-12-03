@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { create } from '@bufbuild/protobuf';
 import { BootStepSchema, PingSchema } from '@impz/agent-protocol';
 import { sendClaim, sendPing } from '../../vm/agent-client/send-agent-request';
+import { dialStubAgent } from './dial-stub-agent';
 import { startStubParkedAgent } from './start-stub-parked-agent';
 
 async function setupTest() {
@@ -20,7 +21,7 @@ test('it answers a ping as a parked template guest a minute old', async () => {
 
   await startStubParkedAgent(join(ctx.directoryPath, 'v.sock'));
 
-  const ping = await sendPing(join(ctx.directoryPath, 'v.sock'));
+  const ping = await sendPing(dialStubAgent(join(ctx.directoryPath, 'v.sock')));
 
   expect(ping).toStrictEqual(
     create(PingSchema, { ok: true, version: '0.1.0', uptimeMs: 60_000, stage: 'template' }),
@@ -32,7 +33,7 @@ test('it answers a ping as a booted imp once claimed', async () => {
 
   await startStubParkedAgent(join(ctx.directoryPath, 'v.sock'));
 
-  await sendClaim(join(ctx.directoryPath, 'v.sock'), {
+  await sendClaim(dialStubAgent(join(ctx.directoryPath, 'v.sock')), {
     id: 'i1',
     hostname: 'dev',
     ip: '10.66.0.2/30',
@@ -47,7 +48,7 @@ test('it answers a ping as a booted imp once claimed', async () => {
     isIdentityReset: false,
   });
 
-  const ping = await sendPing(join(ctx.directoryPath, 'v.sock'));
+  const ping = await sendPing(dialStubAgent(join(ctx.directoryPath, 'v.sock')));
 
   expect(ping.stage).toBeUndefined();
 });
@@ -57,7 +58,7 @@ test('it reports the steps of its boot after the claim once claimed', async () =
 
   await startStubParkedAgent(join(ctx.directoryPath, 'v.sock'));
 
-  await sendClaim(join(ctx.directoryPath, 'v.sock'), {
+  await sendClaim(dialStubAgent(join(ctx.directoryPath, 'v.sock')), {
     id: 'i1',
     hostname: 'dev',
     ip: '10.66.0.2/30',
@@ -72,13 +73,11 @@ test('it reports the steps of its boot after the claim once claimed', async () =
     isIdentityReset: false,
   });
 
-  const ping = await sendPing(join(ctx.directoryPath, 'v.sock'));
+  const ping = await sendPing(dialStubAgent(join(ctx.directoryPath, 'v.sock')));
 
-  // oxlint-disable zgeoff/no-abbreviated-names -- `ms` is BootStep's field in proto/
   expect(ping.bootSteps).toStrictEqual([
     create(BootStepSchema, { name: 'claim', ms: 3 }),
     create(BootStepSchema, { name: 'mount', ms: 40 }),
     create(BootStepSchema, { name: 'ready', ms: 2 }),
   ]);
-  // oxlint-enable zgeoff/no-abbreviated-names
 });

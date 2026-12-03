@@ -1,0 +1,82 @@
+#!/bin/bash
+# Host container entrypoint: storage, network, then impd under a small
+# supervisor. Run the container with --init so orphaned processes get reaped.
+#
+# The supervisor restarts impd when it exits on its own. Firecracker processes
+# are detached (setsid), so an impd restart keeps the VMs; impd re-adopts them.
+# SIGTERM or SIGINT stops impd and ends the container.
+#
+# Env: IMP_DAEMON (default /src/packages/daemon/src/main.ts) is the impd entry:
+#      a .ts source file runs under bun (dev), anything else is the compiled
+#      impd (the release image sets /usr/local/bin/impd).
+#      IMP_ENV_FILE names a docker --env-file whose lines are exported first,
+#      over the image's env; the NixOS module mounts it from tmpfs.
+set -euo pipefail
+
+# a test points these at its own files
+lib=${IMP_LIB:-/usr/local/lib/imp}
+sock=${IMP_TAILSCALE_SOCKET:-/var/run/tailscale/tailscaled.sock}
+if [ -n "${IMP_ENV_FILE:-}" ]; then
+  # shellcheck source=host/scripts/load-env-file.sh
+  . "$lib/load-env-file.sh" "$IMP_ENV_FILE"
+fi
+daemon=${IMP_DAEMON:-/src/packages/daemon/src/main.ts}
+case $daemon in
+  *.ts) run_daemon=(bun "$daemon") ;;
+  *) run_daemon=("$daemon") ;;
+esac
+
+# impd's values for the settings setup-net.sh reads, its defaults included;
+# a setting impd refuses stops the container here
+network_env=$("${run_daemon[@]}" --network-env)
+while IFS= read -r line; do
+  export "${line?}"
+done <<< "$network_env"
+
+"$lib/setup-cgroups.sh"
+"$lib/setup-storage.sh"
+"$lib/setup-net.sh"
+# no-op without TAILSCALE_AUTHKEY or saved node state; a tailnet failure
+# must not keep impd down. A node that came up has no key in the env when
+# it started from saved state; tell impd it is on the tailnet all the same,
+# for its URLs and impz info. The skip path exits 0 too, but starts no
+# tailscaled, so it leaves no socket.
+if "$lib/tailscale-up.sh"; then
+  if [ -S "$sock" ]; then
+    export IMP_TAILSCALE_NODE=1
+  fi
+else
+  echo "entrypoint: tailscale-up failed; continuing without the tailnet" >&2
+fi
+
+child=
+stopping=
+
+on_signal() {
+  stopping=1
+  if [ -n "$child" ]; then
+    kill -TERM "$child" 2> /dev/null || true
+  fi
+}
+trap on_signal TERM INT
+
+while [ -z "$stopping" ]; do
+  "${run_daemon[@]}" &
+  child=$!
+  # A signal between the fork and the line above found no child to kill.
+  if [ -n "$stopping" ]; then
+    kill -TERM "$child" 2> /dev/null || true
+  fi
+  rc=0
+  wait "$child" || rc=$?
+  # A trapped signal interrupts wait before impd has exited.
+  while kill -0 "$child" 2> /dev/null; do
+    wait "$child" || rc=$?
+  done
+  child=
+  if [ -n "$stopping" ]; then
+    exit 0
+  fi
+  echo "entrypoint: impd exited with $rc; restarting in 1s" >&2
+  sleep 1
+done

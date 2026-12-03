@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import {
   closeSync,
+  linkSync,
   lstatSync,
   mkdtempSync,
   readFileSync,
@@ -13,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   createOwnedFile,
+  readOwnedFile,
   readRegularFile,
   requireSocket,
   setupLogFile,
@@ -118,6 +120,45 @@ test('#readRegularFile refuses to read a FIFO without blocking', () => {
   Bun.spawnSync(['mkfifo', fifo]);
 
   expect(() => readRegularFile(fifo)).toThrowWithMessage(Error, `${fifo} is not a regular file`);
+});
+
+test('#readOwnedFile reads a regular file that the uid owns alone', () => {
+  const ctx = setupTest();
+  const path = join(ctx.directoryPath, 'record');
+
+  writeFileSync(path, 'text');
+
+  expect(readOwnedFile(path, ctx.owner.uid)).toBe('text');
+});
+
+test('#readOwnedFile refuses a file that another uid owns', () => {
+  const ctx = setupTest();
+  const path = join(ctx.directoryPath, 'record');
+
+  writeFileSync(path, 'text');
+
+  expect(() => readOwnedFile(path, ctx.owner.uid + 1)).toThrow(/owns alone/u);
+});
+
+test('#readOwnedFile refuses a file that a hard link also names', () => {
+  const ctx = setupTest();
+  const path = join(ctx.directoryPath, 'record');
+
+  writeFileSync(path, 'text');
+  linkSync(path, join(ctx.directoryPath, 'second-name'));
+
+  expect(() => readOwnedFile(path, ctx.owner.uid)).toThrow(/owns alone/u);
+});
+
+test('#readOwnedFile refuses to read through a symlink', () => {
+  const ctx = setupTest();
+  const target = join(ctx.directoryPath, 'target');
+  const path = join(ctx.directoryPath, 'record');
+
+  writeFileSync(target, 'text');
+  symlinkSync(target, path);
+
+  expect(() => readOwnedFile(path, ctx.owner.uid)).toThrow();
 });
 
 test('#createOwnedFile makes a snapshot file new in place of a planted symlink and leaves its target untouched', () => {

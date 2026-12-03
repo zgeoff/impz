@@ -82,7 +82,10 @@ export interface BackupServiceDeps {
   readonly dataDir: string;
   readonly backup: BackupConfig;
   readonly db: ImpDatabase;
-  readonly imps: Pick<Imps, 'createImp' | 'destroyImp' | 'tryLockImpId'>;
+  readonly imps: Pick<
+    Imps,
+    'createImp' | 'destroyImp' | 'tryLockImpId' | 'requireFreeName' | 'dialImp'
+  >;
   readonly grants: Pick<ImpGrants, 'addGrant'>;
   readonly tokens: Pick<TokenStore, 'createRestored'>;
   readonly networks: Pick<NetworkService, 'writeMissingNetworks' | 'removeEmptyNetworks'>;
@@ -157,10 +160,10 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       return { state: imp.state, synced: imp.state === 'stopped' };
     }
 
-    const vsock = storage.resolveImpPaths(imp.id).vsockSocket;
+    const dial = deps.imps.dialImp(imp);
 
     try {
-      await freezer.freeze(vsock, FREEZE_TIMEOUT_MS);
+      await freezer.freeze(dial, FREEZE_TIMEOUT_MS);
     } catch (error) {
       getImpdLogger('backup')
         .with({ imp: imp.name })
@@ -174,7 +177,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     try {
       await storage.createBackupCopy(imp.id, runId, { isReusable: false });
     } finally {
-      await freezer.thaw(vsock).catch((error: unknown) => {
+      await freezer.thaw(dial).catch((error: unknown) => {
         getImpdLogger('backup')
           .with({ imp: imp.name })
           .warning('thaw failed (the agent thaws on its own): {error}', {
@@ -214,7 +217,6 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
           httpPort: imp.httpPort,
           state: copies.get(imp.id)?.state ?? imp.state,
           synced: copies.get(imp.id)?.synced ?? false,
-          // oxlint-disable-next-line zgeoff/no-abbreviated-names -- a key of the manifest that backups store
           dir: BACKUP_TREE.buildImpDir(imp.id),
           egressPolicy: parseStoredPolicy(imp.egressPolicy, imp.egressAllow).mode,
           egressAllow: parseStoredPolicy(imp.egressPolicy, imp.egressAllow).allow,
@@ -255,8 +257,8 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
           digest: image.digest,
           source: image.source,
           sourceImp: image.sourceImp,
+          arch: image.arch,
           sizeBytes: image.sizeBytes,
-          // oxlint-disable-next-line zgeoff/no-abbreviated-names -- a key of the manifest that backups store
           dir: BACKUP_TREE.buildImageDir(image.digest),
         })),
       database: options.database,

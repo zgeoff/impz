@@ -1,5 +1,8 @@
-import { createFirecrackerClient } from '../../vm/vmm/firecracker-client';
-import type { CreateFirecrackerClient, FirecrackerClient } from '../../vm/vmm/firecracker-client';
+import { createFirecrackerClient } from '../../vm/backends/firecracker/firecracker-client';
+import type {
+  CreateFirecrackerClient,
+  FirecrackerClient,
+} from '../../vm/backends/firecracker/firecracker-client';
 
 export function makeRecordingFirecrackerClient(calls: string[]): CreateFirecrackerClient {
   return (socketPath, timeouts) => {

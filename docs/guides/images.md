@@ -12,11 +12,11 @@ no init system: the guest kernel boots `imp-agent` from the read-only imp system
 stays PID 1 there, and runs the image filesystem in an
 [inner container](../architecture/guest/agent.md#the-inner-container).
 
-| Image                           | What it is                                                                      |
-| ------------------------------- | ------------------------------------------------------------------------------- |
-| `base/` → `imp/base`            | Ubuntu 26.04, Docker engine (dockerd supervised by the agent), git, curl        |
-| `examples/hello/` → `imp/hello` | the published base + a tiny HTTP service on :8080 (bring-your-own)              |
-| `examples/coder/` → `imp/coder` | the published base + Claude Code and gh, for a coding agent ([guide](coder.md)) |
+| Image                           | What it is                                                                               |
+| ------------------------------- | ---------------------------------------------------------------------------------------- |
+| `base/` → `imp/base`            | Ubuntu 26.04, Docker engine (dockerd supervised by the agent), git, curl, busybox-static |
+| `examples/hello/` → `imp/hello` | the published base + a tiny HTTP service on :8080 (bring-your-own)                       |
+| `examples/coder/` → `imp/coder` | the published base + Claude Code and gh, for a coding agent ([guide](coder.md))          |
 
 ```sh
 impz image build images/examples/hello --name hello   # FROM the published base, by digest
@@ -47,7 +47,9 @@ in a builder imp, as it does a build, and the host's Docker engine never has the
    meets the `public` policy's deny list, which `IMP_HOST_ADDRESSES` fills
    ([public](../architecture/network/egress.md#public)).
 3. impd streams `docker export` out of the builder into the host's `tar` unpack, with every limit of
-   an isolated build's step 5, and computes the image's `imp-build-` digest as a build does.
+   an isolated build's step 5. The image's digest is the platform manifest's digest, which the
+   builder reads with `docker manifest inspect` when the ref is an index. When the builder cannot
+   read the manifest, impd computes the `imp-build-` digest as a build does.
 4. impd destroys the builder, on success, failure or a client that goes.
 
 An add costs a builder boot and a cold pull, about 6 to 10 s for a small image. impd logs each add
@@ -66,10 +68,12 @@ way: build it with `impz image build` instead.
 `impz image build <directory> --name <name>` packs the directory on the machine that runs the CLI
 and uploads it to impd, which builds it with BuildKit in a throwaway builder imp
 ([isolated builds](#isolated-builds)) and adds the result as the image `<name>`. `--file <path>`
-names a Dockerfile inside the context. A later build cannot start FROM an image you built this way:
-the builder pulls each image the build names from its registry, and refuses one with no registry
-digest ([#156](https://github.com/zgeoff/impz/issues/156)). Start FROM the published base,
-`ghcr.io/zgeoff/imp-base`, by digest: copy the FROM line of `images/examples/hello/Dockerfile`.
+names a Dockerfile inside the context. A later image can start FROM an image you built this way only
+on Docker's containerd image store, where the image has a content digest that impd pins (Docker 29.8
+builds from that pin, 29.7 does not; see the digest the build uses, below). On the classic store the
+image has no registry digest and the build is refused
+([#156](https://github.com/zgeoff/impz/issues/156)). The published base, `ghcr.io/zgeoff/imp-base`
+by digest as `images/examples/hello` names it, works on both.
 
 - **What goes up.** The CLI sends what `docker buildx build <dir>` would. It reads
   `<Dockerfile>.dockerignore` when there is one, else `.dockerignore`, with Docker's rules. Then
@@ -133,7 +137,8 @@ digest ([#156](https://github.com/zgeoff/impz/issues/156)). Start FROM the publi
   registry digest of the image impd inspected: `FROM busybox:1.37` becomes `FROM busybox@sha256:…`,
   so a tag that moves in the registry after the pull does not change the build. impd picks the
   digest under the image's own repository, else another of its registry digests, which holds the
-  same content. An image with no registry digest is refused:
+  same content. An image with no registry digest, such as one built here on the classic store, is
+  refused:
 
   ```text
   FROM imp/base: this image exists only on this host and has no registry digest, so impd cannot bind the build to it; build FROM a registry image by tag or digest. Local base images are not supported yet (#156).
@@ -147,8 +152,9 @@ digest ([#156](https://github.com/zgeoff/impz/issues/156)). Start FROM the publi
   it, and refuses with `BAD_REQUEST`:
   - an `ADD` from a URL or a git remote (`http://`, `https://`, `git://`, `ssh://`,
     `user@host:path`), which the engine would fetch from the host's network;
-  - a variable (`$`) in `FROM`, in an `ADD` source, in `COPY --from` or in `RUN --mount=from=`. impd
-    passes no build arguments, so write the image or the source literally;
+  - a variable (`$`) in `FROM`, in an `ADD` source, in `COPY --from` or in `RUN --mount=from=`,
+    except the `$BUILDPLATFORM` or `$TARGETPLATFORM` of a `FROM --platform` flag. impd passes no
+    build arguments, so write the image or the source literally;
   - any `ONBUILD`;
   - `FROM --platform` with any value but `$BUILDPLATFORM` or `$TARGETPLATFORM`, written so, and an
     `ARG` of `BUILDPLATFORM`, `BUILDOS`, `BUILDARCH`, `BUILDVARIANT`, `TARGETPLATFORM`, `TARGETOS`,
@@ -234,9 +240,10 @@ impz image alias agent agent-77b01de
 impz image unalias agent
 ```
 
-The second command moves the alias. Only imps made afterwards get the newer image: an imp keeps the
-image it was made from and reports that image's own name. `impz image ls` shows the aliases of each
-image in the ALIASES column. `IMP_DEFAULT_IMAGE` may name an alias.
+The second command moves the alias. The API's `images.alias` with `create: true` fails with
+`CONFLICT`, and moves nothing, when the alias exists. Only imps made afterwards get the newer image:
+an imp keeps the image it was made from and reports that image's own name. `impz image ls` shows the
+aliases of each image in the ALIASES column. `IMP_DEFAULT_IMAGE` may name an alias.
 
 - An alias points at an image name, never at another alias, and one image may hold several aliases.
 - An alias and an image never share a name. `impz image alias` refuses the name of an image, and an
@@ -308,13 +315,14 @@ A build costs about 1.5 s for the builder and its dockerd beyond the build itsel
 which start cold in every builder (about 7.5 s for `busybox` and the frontend on a home link). impd
 logs each build's phases as `pins=… build=… image=…`.
 
-The SDK has the same upload:
-`client.buildImage(name, context, { dockerfile, size, signal, onProgress, onLog })`, where `context`
-is a tar as a `Blob`, bytes or a `ReadableStream`. Give a stream's `size` so impd holds only that
-much disk; without it, impd holds the whole limit. It uploads the context, follows
+From a program, call the same build with the SDK's
+`client.createImage(name, context, { dockerfile, size, signal, onProgress, onLog })`. `context` is a
+tar as a `Blob`, bytes or a `ReadableStream`. Give a stream's `size` so impd holds only that much
+disk; without it, impd holds the whole limit. The call uploads the context, follows
 `images.buildStream`, and calls `onProgress` with each progress event and `onLog` with each line of
 the build's output. It throws an `ORPCError` as a contract call would, and a `MissingFeatureError`,
-before it uploads, for an impd without `buildContextUpload` among its features.
+before it uploads, for an impd without `buildContextUpload` among its features. A build can outlast
+a client's wait: read [Long calls](#long-calls) next.
 
 ## Long calls
 
@@ -430,9 +438,11 @@ them on a running imp, and `impz logs` prints their logs ([services](./services.
 
 ## Make your own
 
-Any image that adds boots. Start FROM the published base to get Docker and the usual tools; impd
-refuses a base you built yourself, such as `FROM imp/base` (#156). Copy the FROM line from
-`images/examples/hello/Dockerfile`, which holds the base's digest:
+Any image boots. Start FROM the published base to get Docker and the usual tools, including a static
+`busybox` with its `httpd` applet. Copy its FROM line from `images/examples/hello/Dockerfile`, which
+names it by digest. `FROM imp/base`, a base you built yourself, builds on the containerd image
+store, where impd pins it by its content digest, and the classic store refuses it
+([#156](https://github.com/zgeoff/impz/issues/156)):
 
 ```dockerfile
 FROM ghcr.io/zgeoff/imp-base:<tag>@sha256:<digest>

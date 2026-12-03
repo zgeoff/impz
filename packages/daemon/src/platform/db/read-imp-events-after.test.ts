@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { appendEvent, pruneEvents } from '@impz/durable';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { createImage } from './create-image';
 import { createImp, removeImp } from './list-imps';
@@ -33,10 +34,10 @@ test('it skips a row it cannot read and moves the cursor past it', async () => {
 
   await appendEvent(ctx.db, {
     at: 1_800_000_000_000,
-    kind: 'operation.started',
+    kind: 'shelf.stocked',
     targetId: null,
-    operationId: 'op-1',
-    payload: { kind: 'create' },
+    operationId: null,
+    payload: { aisle: 4 },
   });
 
   const read = await readImpEventsAfter(ctx.db, { after: 0, limit: 10 });
@@ -83,5 +84,26 @@ test('it reports a reset for a cursor a prune passed', async () => {
   expect(read).toStrictEqual({
     kind: 'reset',
     prunedThrough: 1,
+  });
+});
+
+test('it skips the event of an operation without a warning', async () => {
+  const ctx = await setupTest();
+
+  const lines = captureImpdLogs();
+
+  await appendEvent(ctx.db, {
+    at: 1_800_000_000_000,
+    kind: 'operation.started',
+    targetId: 'imp-1',
+    operationId: 'op-1',
+    payload: { kind: 'vm.boot' },
+  });
+
+  const read = await readImpEventsAfter(ctx.db, { after: 0, limit: 10 });
+
+  expect({ read, lines }).toStrictEqual({
+    read: { kind: 'events', events: [], throughSeq: 1, hasMore: false },
+    lines: [],
   });
 });

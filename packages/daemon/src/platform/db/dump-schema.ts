@@ -20,6 +20,7 @@ const CUSTOM_IMPORTS = {
   ApiActor: '@impz/api',
   AuditRefusal: '@impz/api',
   ColdBootCause: '@impz/api',
+  GuestArch: '@impz/api',
   ImageSource: '@impz/api',
   ImpKind: '@impz/api',
   ImpState: '@impz/api',
@@ -31,8 +32,18 @@ const CUSTOM_IMPORTS = {
 // AST nodes, not strings: kysely-codegen parses a string override with the
 // TypeScript 5 API, which TypeScript 7 does not ship.
 const COLUMN_OVERRIDES = {
+  'artifacts.kind': new UnionExpressionNode(
+    ['image', 'template', 'checkpoint', 'sleep', 'boot-template'].map(
+      (kind) => new LiteralNode(kind),
+    ),
+  ),
+  'artifacts.state': new UnionExpressionNode([
+    new LiteralNode('ready'),
+    new LiteralNode('removing'),
+  ]),
   'api_audit.actor': new IdentifierNode('ApiActor'),
   'broker_audit.reason': new IdentifierNode('AuditRefusal'),
+  'images.arch': new GenericExpressionNode('Generated', [new IdentifierNode('GuestArch')]),
   'images.source': new GenericExpressionNode('Generated', [new IdentifierNode('ImageSource')]),
   'imp_cold_boots.cause': new IdentifierNode('ColdBootCause'),
   'imps.kind': new GenericExpressionNode('Generated', [new IdentifierNode('ImpKind')]),

@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, test } from 'bun:test';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { create } from '@bufbuild/protobuf';
@@ -19,6 +18,7 @@ import { listColdBoots, writeUnknownBoot } from '../../platform/db/list-cold-boo
 import { JAIL_UIDS, readImpByName, updateImpDisk } from '../../platform/db/list-imps';
 import { writeMember, writeNetwork } from '../../platform/db/list-networks';
 import { probeSlotFree } from '../../platform/db/probe-slot-free';
+import { readGuestLink } from '../../platform/db/read-guest-link';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import type { MoveHostsOptions } from '../../test-utils/imp-ops/create-move-hosts';
 import {
@@ -26,17 +26,21 @@ import {
   makeStubMoveStreamRewrite,
 } from '../../test-utils/imp-ops/make-stub-move-stream-rewrite';
 import { buildMockAgentSession } from '../../test-utils/imps/build-mock-agent-session';
+import { seedColdBootAt } from '../../test-utils/platform/seed-cold-boot-at';
+import { seedImpMemory } from '../../test-utils/platform/seed-imp-memory';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubExecReplies } from '../../test-utils/vm/build-stub-exec-replies';
+import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { readSnapshotMeta, writeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { VmIdentitySchema } from '../../vm/sleep/vm-identity';
+import { buildVmPaths } from '../../vm/storage/vm-paths';
 import { MOVE_FRAMES, readJsonPayload } from './move-frames';
 import { MOVE_PART_HEADER, MoveHeaderSchema } from './move-header';
 
 function setupTest(
   config: Pick<
     MoveHostsOptions,
-    'hook' | 'isShared' | 'partBytes' | 'readTapMac' | 'source' | 'target'
+    'hook' | 'isShared' | 'partBytes' | 'readTapMac' | 'readNetnsTapMac' | 'source' | 'target'
   > = {},
 ) {
   return setupMoveHosts(config);
@@ -219,11 +223,7 @@ test('it moves an elastic imp warm with its max memory', async () => {
 
   await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
 
-  await ctx.source.db
-    .updateTable('imps')
-    .set({ memory_mib: 256, max_memory_mib: 1024 })
-    .where('id', '=', created.id)
-    .execute();
+  await seedImpMemory(ctx.source, created.id, { memoryMib: 256, maxMemoryMib: 1024 });
 
   const status = await ctx.runMove('dev');
   const moved = await readImpByName(ctx.target.db, 'dev');
@@ -241,11 +241,7 @@ test('it lets the first wake on the target hold the memory an elastic imp had pl
 
   await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
 
-  await ctx.source.db
-    .updateTable('imps')
-    .set({ memory_mib: 256, max_memory_mib: 1024 })
-    .where('id', '=', created.id)
-    .execute();
+  await seedImpMemory(ctx.source, created.id, { memoryMib: 256, maxMemoryMib: 1024 });
 
   const sourcePaths = ctx.source.storage.resolveImpPaths(created.id);
   const slept = readSnapshotMeta(sourcePaths);
@@ -666,7 +662,12 @@ test("it installs the target's broker CA once at the first wake after a warm mov
 });
 
 test('it keeps the broker CA install pending when the guest fails the push in the first wake after a warm move', async () => {
-  const ctx = await setupTest({ isShared: true, target: { installBundle: runBundleInstall } });
+  const ctx = await setupTest({
+    isShared: true,
+    target: {
+      installBundle: (vsockPath, input) => runBundleInstall(dialStubAgent(vsockPath), input),
+    },
+  });
 
   await createUbuntuImage(ctx.source);
 
@@ -678,7 +679,7 @@ test('it keeps the broker CA install pending when the guest fails the push in th
   await ctx.target.broker.addGrant('dev', 'gh');
 
   await startStubAgent(
-    ctx.target.storage.resolveImpPaths(created.id).vsockSocket,
+    buildVmPaths(ctx.target.storage.resolveImpPaths(created.id).directory).vsockSocket,
     buildStubExecReplies({
       started: [encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 })],
       exited: [encodeMessageFrame(FRAME_TYPES.exit, ExitSchema, { code: 2, signal: 0 })],
@@ -693,13 +694,20 @@ test('it keeps the broker CA install pending when the guest fails the push in th
 });
 
 test('it pushes the broker CA in the next wake after the guest failed the push in the first wake after a warm move', async () => {
-  const ctx = await setupTest({ isShared: true, target: { installBundle: runBundleInstall } });
+  const ctx = await setupTest({
+    isShared: true,
+    target: {
+      installBundle: (vsockPath, input) => runBundleInstall(dialStubAgent(vsockPath), input),
+    },
+  });
 
   await createUbuntuImage(ctx.source);
 
   const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
 
-  const vsockPath = ctx.target.storage.resolveImpPaths(created.id).vsockSocket;
+  const vsockPath = buildVmPaths(
+    ctx.target.storage.resolveImpPaths(created.id).directory,
+  ).vsockSocket;
 
   await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
   await ctx.runMove('dev');
@@ -1172,11 +1180,7 @@ test('it clamps a carried boot whose time is ahead of the target to its now', as
 
   invariant(boot);
 
-  await ctx.source.db
-    .updateTable('imp_cold_boots')
-    .set({ at: ctx.target.now() + 60 * 60 * 1000 })
-    .where('boot_id', '=', boot.bootId)
-    .execute();
+  await seedColdBootAt(ctx.source, boot.bootId, ctx.target.now() + 60 * 60 * 1000);
 
   await ctx.runMove('dev');
 
@@ -1186,4 +1190,108 @@ test('it clamps a carried boot whose time is ahead of the target to its now', as
 
   expect(carried.bootId).toBe(boot.bootId);
   expect(Date.parse(carried.at)).toBeLessThanOrEqual(ctx.target.now());
+});
+
+test('it refuses a warm move of a namespace imp whose tap holds another MAC than its gateway MAC', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    source: { env: { IMP_GUEST_NETNS: 'true' } },
+    readNetnsTapMac: () => Promise.resolve('02:aa:bb:cc:dd:ee'),
+  });
+
+  await createUbuntuImage(ctx.source);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+
+  const facts = await ctx.targetApp.client.moves.facts();
+
+  expect(ctx.sourceApp.client.moves.prepare({ name: 'dev', target: facts })).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+    message: expect.toInclude('not the gateway MAC 06:00:0a:00:00:01'),
+  });
+});
+
+test('it refuses a warm move of a namespace imp whose namespace has no tap', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    source: { env: { IMP_GUEST_NETNS: 'true' } },
+    readNetnsTapMac: () => Promise.resolve(null),
+  });
+
+  await createUbuntuImage(ctx.source);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+
+  const facts = await ctx.targetApp.client.moves.facts();
+
+  expect(ctx.sourceApp.client.moves.prepare({ name: 'dev', target: facts })).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+    message: expect.toInclude('its namespace has no tap tap0'),
+  });
+});
+
+test('it reads the namespace tap, not the host tap, of a namespace imp', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    source: { env: { IMP_GUEST_NETNS: 'true' } },
+    target: { env: { IMP_GUEST_NETNS: 'true' } },
+    readTapMac: () => null,
+  });
+
+  await createUbuntuImage(ctx.source);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+
+  const status = await ctx.runMove('dev');
+
+  expect(status).toMatchObject({ isDone: true, error: null });
+});
+
+test('it hands the inside link of a warm-moved namespace imp to the target, which wakes it on that link', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    source: { env: { IMP_GUEST_NETNS: 'true' } },
+    target: { env: { IMP_GUEST_NETNS: 'true' } },
+  });
+
+  await createUbuntuImage(ctx.source);
+
+  const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+  await ctx.runMove('dev');
+
+  const stored = await readGuestLink(ctx.target.db, created.id);
+
+  expect(stored).toStrictEqual({
+    ip: '10.0.0.2/30',
+    gateway: '10.0.0.1',
+    mac: '06:00:0a:00:00:02',
+    gatewayMac: '06:00:0a:00:00:01',
+    ip6: null,
+    gateway6: null,
+  });
+});
+
+test('it refuses a warm move of a guest on the fixed link to a target with no namespaces', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    source: { env: { IMP_GUEST_NETNS: 'true' } },
+  });
+
+  await createUbuntuImage(ctx.source);
+
+  const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+
+  const status = await ctx.runMove('dev');
+  const landed = await readImpByName(ctx.target.db, 'dev');
+
+  expect(status.error).toInclude('needs network namespaces');
+  expect(landed).toBeUndefined();
+  expect(created.name).toBe('dev');
 });

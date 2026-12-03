@@ -108,6 +108,7 @@ test('it fails the case and boots a fresh impd when the reset fails', async () =
         taps: {
           setupTap: () => Promise.resolve(),
           removeTap: () => Promise.reject(new Error('the tap is busy')),
+          readMac: () => null,
         },
       },
     },

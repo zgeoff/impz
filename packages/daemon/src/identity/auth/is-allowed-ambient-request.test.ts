@@ -89,7 +89,7 @@ test('#createKnownHosts knows loopback, the node’s names and addresses, and th
 
   const hosts = createKnownHosts({
     readTailscale: tailscale.readTailscale,
-    domain: 'imp.example.com',
+    apiHost: 'imp.example.com',
   });
 
   const known = await hosts.read();
@@ -106,12 +106,32 @@ test('#createKnownHosts knows loopback, the node’s names and addresses, and th
   ]);
 });
 
+test('#createKnownHosts knows the API host and never the bare domain behind it', async () => {
+  const tailscale = buildStubTailscale({
+    status: { state: null, hostname: null, dnsName: null, ip: null, ips: [] },
+  });
+
+  const hosts = createKnownHosts({
+    readTailscale: tailscale.readTailscale,
+    apiHost: 'dash.imp.example.com',
+  });
+
+  const known = await hosts.read();
+
+  expect([...known]).toIncludeSameMembers([
+    '127.0.0.1',
+    '[::1]',
+    'localhost',
+    'dash.imp.example.com',
+  ]);
+});
+
 test('#createKnownHosts knows loopback alone with no node and no domain', async () => {
   const tailscale = buildStubTailscale({
     status: { state: null, hostname: null, dnsName: null, ip: null, ips: [] },
   });
 
-  const hosts = createKnownHosts({ readTailscale: tailscale.readTailscale, domain: null });
+  const hosts = createKnownHosts({ readTailscale: tailscale.readTailscale, apiHost: null });
 
   const known = await hosts.read();
 

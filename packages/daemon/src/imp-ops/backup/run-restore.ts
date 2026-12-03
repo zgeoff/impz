@@ -44,7 +44,7 @@ export interface RestoreInput {
 
 export interface RestoreDeps {
   readonly db: ImpDatabase;
-  readonly imps: Pick<Imps, 'createImp' | 'destroyImp'>;
+  readonly imps: Pick<Imps, 'createImp' | 'destroyImp' | 'requireFreeName'>;
   readonly grants: Pick<ImpGrants, 'addGrant'>;
   readonly tokens: Pick<TokenStore, 'createRestored'>;
   readonly networks: Pick<NetworkService, 'writeMissingNetworks' | 'removeEmptyNetworks'>;
@@ -107,6 +107,8 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
 
   for (const imp of chosen) {
     const name = input.as ?? imp.name;
+
+    deps.imps.requireFreeName(name);
 
     if (presentNames.has(name)) {
       throw buildConflictError(
@@ -298,6 +300,7 @@ async function createJoinedImage(
         sizeBytes: image.sizeBytes,
         source: image.source,
         sourceImp: image.sourceImp,
+        arch: image.arch,
         rootfsPath: join(directory, 'rootfs.ext4'),
         configPath: join(directory, 'config.json'),
       },

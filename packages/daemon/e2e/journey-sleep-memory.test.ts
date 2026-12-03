@@ -26,6 +26,7 @@ import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { waitAwakePastIdle } from '@impz/e2e-harness/wait-awake-past-idle';
 import { waitFor } from '@impz/e2e-harness/wait-for';
 import { holdImp, waitForExec } from '@impz/e2e-harness/wait-for-exec';
+import { waitUntilElapsed } from '@impz/e2e-harness/wait-until-elapsed';
 import { writeMetric } from '@impz/e2e-harness/write-metric';
 import invariant from 'tiny-invariant';
 
@@ -148,9 +149,7 @@ test('it sleeps an idle imp by itself, wakes it intact on a request, and keeps i
 
   // The time asleep is the contract: a guest clock that froze while asleep
   // would be this far behind after the wake.
-  // oxlint-disable-next-line zgeoff/no-test-sleep -- the elapsed time is the contract
-  await Bun.sleep(5000);
-
+  await waitUntilElapsed(5000);
   await runImp('wake', name);
 
   const woken = await readState(name);

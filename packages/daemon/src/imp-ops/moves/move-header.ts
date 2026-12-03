@@ -1,12 +1,14 @@
 import {
   ColdBootCauseSchema,
   GrantFilterSchema,
+  GuestArchSchema,
   ImageSourceSchema,
   LeaseLabelSchema,
   SystemDriveSchema,
   WarmMoveSchema,
 } from '@impz/api';
 import * as z from 'zod';
+import { GuestLinkSchema } from '../../platform/db/guest-link-schema';
 import { SnapshotMetaSchema } from '../../vm/sleep/snapshot-meta';
 import { VmIdentitySchema } from '../../vm/sleep/vm-identity';
 
@@ -100,13 +102,17 @@ const WarmSchema = z
     meta: SnapshotMetaSchema.extend({ systemDrive: SystemDriveSchema }),
     vm: VmIdentitySchema.nullable(),
     isDriveIncluded: z.boolean(),
+
+    // the inside link that the guest's memory holds; a sender from before it sends none
+    link: GuestLinkSchema.nullable().default(null),
     answers: z.array(HeldAnswerSchema).readonly(),
   })
   .readonly();
 
 export const MoveHeaderSchema = z
   .object({
-    version: z.literal(1),
+    // 2 when the warm part carries a link that a target from before it would drop
+    version: z.literal([1, 2]),
     imp: ImpSchema,
     image: z.object({
       name: z.string(),
@@ -116,6 +122,9 @@ export const MoveHeaderSchema = z
       sizeBytes: z.int().nonnegative(),
       source: ImageSourceSchema,
       sourceImp: z.string().nullable(),
+
+      // a sender from before guest architectures held x86_64 images only
+      arch: GuestArchSchema.default('x86_64'),
       isIncluded: z.boolean(),
     }),
 

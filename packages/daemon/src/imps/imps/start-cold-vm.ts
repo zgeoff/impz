@@ -1,16 +1,15 @@
 import { randomBytes } from 'node:crypto';
 import { statSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
-import { GATEWAY_IP6 } from '../../host-net/net/derive-guest-ip6';
-import type { SlotAddress } from '../../host-net/net/derive-slot-address';
+import type { GuestLink } from '../../host-net/leases/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { HostLoad } from '../../platform/process/read-host-load';
+import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
+import { TemplateRestoreError } from '../../vm/runtime';
+import type { HugePages } from '../../vm/runtime';
+import type { RunningVm } from '../../vm/runtime/vm-runtime';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
-import type { ImpCgroup } from '../../vm/vmm/cpu-cgroups';
-import { TemplateRestoreError } from '../../vm/vmm/create-template-vm';
-import type { HugePages } from '../../vm/vmm/firecracker-client';
-import type { StartedVm } from '../../vm/vmm/vm-runner';
+import { buildPlacement } from './build-placement';
 import { formatHostStall } from './format-host-stall';
 import { formatTimings } from './format-timings';
 import type { ImpHost, ImpVms } from './imp-context';
@@ -22,28 +21,30 @@ const CLAIM_SEED_BYTES = 64;
 interface ColdVmStart {
   readonly imp: LockedImp;
   readonly paths: ImpPaths;
-  readonly address: SlotAddress;
-  readonly cgroup: ImpCgroup | null;
+
+  // the inside link that the boot gives the guest
+  readonly link: GuestLink;
   readonly hugePages: HugePages;
 
   readonly hostSteps: Readonly<Record<string, number>>;
-  readonly loadBefore: HostLoad;
+  readonly loadBefore: HostLoad | null;
   readonly diskReady: Promise<unknown>;
 }
 
 export async function startColdVm(
   context: ImpHost & ImpVms,
   start: Readonly<ColdVmStart>,
-): Promise<StartedVm> {
+): Promise<RunningVm> {
   const imp = start.imp;
   const paths = start.paths;
-  const address = start.address;
-  const cgroup = start.cgroup;
+  const link = start.link;
   const hostSteps = start.hostSteps;
 
   // A template has no hot-plug region, so an elastic imp boots the kernel.
+  const vmTemplates = context.vms.templates;
+
   const template =
-    imp.maxMemoryMib > imp.memoryMib
+    imp.maxMemoryMib > imp.memoryMib || vmTemplates === null
       ? null
       : context.templates?.requestTemplate({
           vcpus: imp.vcpus,
@@ -68,32 +69,27 @@ export async function startColdVm(
 
   void Promise.allSettled([diskBytes]);
 
-  if (template !== null && template !== undefined) {
+  if (template !== null && template !== undefined && vmTemplates !== null) {
     const restoredBefore = context.templates?.countRestored(template) ?? 0;
 
     try {
-      const vm = await context.vms.loadTemplateVm({
-        firecrackerBin: context.config.firecrackerBin,
-        paths,
+      const vm = await vmTemplates.restore({
+        ...buildPlacement(imp),
         vmstate: template.vmstate,
         memFile: template.memFile,
         hugePages: template.hugePages,
         systemDrivePath: template.systemDrivePath,
         placeholderPath: template.placeholderPath,
-        jail: context.findJailUser(imp),
-        diskPath: resolve(paths.disk),
-        tap: address.tap,
-        cgroup,
         diskReady: diskBytes,
         claim: {
           id: imp.id,
           hostname: imp.name,
-          ip: `${address.guestIp}/${String(address.prefixLength)}`,
-          gw: address.hostIp,
-          ip6: address.guestIp6 === null ? null : `${address.guestIp6}/128`,
-          gw6: address.guestIp6 === null ? null : GATEWAY_IP6,
+          ip: link.ip,
+          gw: link.gateway,
+          ip6: link.ip6,
+          gw6: link.gateway6,
           dns: context.config.dns,
-          mac: address.guestMac,
+          mac: link.mac,
           seed: randomBytes(CLAIM_SEED_BYTES),
           isIdentityReset: imp.isIdentityResetPending,
         },
@@ -103,16 +99,21 @@ export async function startColdVm(
 
       getImpdLogger('imps')
         .with({ imp: imp.name })
-        .info('restored boot template {key} as pid {pid} {timings}{guestSteps}{hostStall}', {
+        .info('restored boot template {key} as VM {vmId} {timings}{guestSteps}{hostStall}', {
           key: template.key.slice(0, 12),
-          pid: String(vm.pid),
+          vmId: vm.handle.vmId,
           timings: formatTimings({ ...hostSteps, ...vm.timings }),
           guestSteps: formatGuestSteps(vm.guestSteps),
-          hostStall: formatHostStall(start.loadBefore, context.readHostLoad()),
+          hostStall: formatHostStall(start.loadBefore, context.host.hostLoad?.read() ?? null),
         });
 
       return vm;
     } catch (error) {
+      // a VM that will not die may hold the disk, so no kernel boots beside it
+      if (error instanceof VmSurvivedError) {
+        throw error;
+      }
+
       if (disk.isFailed) {
         await diskBytes;
       }
@@ -130,33 +131,43 @@ export async function startColdVm(
     }
   }
 
-  await diskBytes;
+  // the boot launches while the disk is made, and its configure step waits for the disk
+  const vm = await context.vms
+    .bootVm({
+      ...buildPlacement(imp),
+      arch: context.identity.arch,
+      kernelPath: context.config.kernelPath,
+      systemDrivePath: context.identity.systemDrivePath,
+      hostname: imp.name,
+      vcpus: imp.vcpus,
+      maxMemoryMib: imp.maxMemoryMib,
+      hugePages: start.hugePages,
+      dns: context.config.dns,
+      isIdentityReset: imp.isIdentityResetPending,
+      link,
+      diskReady: diskBytes,
+    })
+    .catch(async (error: unknown) => {
+      // a VM that will not die may hold the disk, and the row must name it for the next stop
+      if (error instanceof VmSurvivedError) {
+        throw error;
+      }
 
-  const vm = await context.vms.startVm({
-    firecrackerBin: context.config.firecrackerBin,
-    kernelPath: context.config.kernelPath,
-    systemDrivePath: context.identity.systemDrivePath,
-    paths,
-    address,
-    impId: imp.id,
-    hostname: imp.name,
-    vcpus: imp.vcpus,
-    memoryMib: imp.memoryMib,
-    maxMemoryMib: imp.maxMemoryMib,
-    hugePages: start.hugePages,
-    dns: context.config.dns,
-    cgroup,
-    isIdentityReset: imp.isIdentityResetPending,
-    jail: context.findJailUser(imp),
-  });
+      // the disk's own error, as the boot reports it when the disk is what failed
+      if (disk.isFailed) {
+        await diskBytes;
+      }
+
+      throw error;
+    });
 
   getImpdLogger('imps')
     .with({ imp: imp.name })
-    .info('booted pid {pid} {timings}{guestSteps}{hostStall}', {
-      pid: String(vm.pid),
+    .info('booted VM {vmId} {timings}{guestSteps}{hostStall}', {
+      vmId: vm.handle.vmId,
       timings: formatTimings({ ...hostSteps, ...vm.timings }),
       guestSteps: formatGuestSteps(vm.guestSteps),
-      hostStall: formatHostStall(start.loadBefore, context.readHostLoad()),
+      hostStall: formatHostStall(start.loadBefore, context.host.hostLoad?.read() ?? null),
     });
 
   return vm;

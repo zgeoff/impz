@@ -37,7 +37,8 @@ export async function runConntrackFlush(
   guestIp: string,
   run: CommandRunner = runCommand,
 ): Promise<void> {
-  const argv = ['conntrack', '-D', '-s', guestIp];
+  const family = guestIp.includes(':') ? ['-f', 'ipv6'] : [];
+  const argv = ['conntrack', '-D', ...family, '-s', guestIp];
 
   const result = await run(argv);
 

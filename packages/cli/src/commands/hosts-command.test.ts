@@ -6,7 +6,6 @@ import { faker } from '@faker-js/faker';
 import { createImpClient } from '@impz/client';
 import {
   buildImagePaths,
-  buildImpPaths,
   buildMockNewImage,
   buildStubExecGuest,
   createImage,
@@ -14,6 +13,7 @@ import {
   startStubExecAgent,
   writeVmIdentity,
 } from '@impz/daemon/test-utils';
+import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { probeUpdateReadOnly } from '@impz/shared/test-utils/probe-update-read-only';
 import { updateReadOnly } from '@impz/shared/test-utils/update-read-only';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -363,7 +363,7 @@ test('#hostFlag sends the saved token over IMP_TOKEN on exec’s socket', async 
     image: 'ubuntu',
   });
 
-  const paths = buildImpPaths(ctx.dataDir, imp.id);
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
   const identity = readVmIdentity(paths);
 
   invariant(identity);

@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { GuestArchSchema } from './guest-arch-schema';
 import { IdentityIssuerSchema } from './identity-trust-document-schema';
 import { NameSchema } from './name-schema';
 
@@ -29,6 +30,9 @@ const PassStatusSchema = z.object({
 
 const HttpsInfoSchema = z.object({
   domain: z.string(),
+
+  // absent from a daemon older than IMP_API_HOST; read it as the domain
+  apiHost: z.string().optional(),
 
   dnsToken: PassStatusSchema.nullable(),
 });
@@ -109,6 +113,11 @@ const SystemFeaturesSchema = z.object({
 
   // An impd without this drops the stream's cursor unread and starts each stream with a snapshot.
   eventCursor: z.boolean().optional(),
+
+  // An impd without this sends no `generation` on a secret or `staleGrantable` on a token, drops
+  // `generation` on `grants.add`, `generations` on `tokens.update` and `create` on `images.alias`
+  // unread, and rejects `filter: null` on `grants.add`.
+  secretGenerations: z.boolean().optional(),
 });
 
 const GuestInfoSchema = z.object({
@@ -149,6 +158,10 @@ export const SystemInfoSchema = z.object({
 
   bootStatus: BootStatusSchema,
   firecrackerVersion: z.string().nullable(),
+
+  // the architecture of the guests this host boots; an impd older than guest architectures leaves it
+  // out, and boots only x86_64
+  guestArch: GuestArchSchema.optional(),
 
   guestKernel: z.object({ version: z.string().nullable(), sha256: z.string() }),
   systemDrive: z.object({ sha256: z.string() }),

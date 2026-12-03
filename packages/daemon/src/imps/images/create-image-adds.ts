@@ -16,6 +16,7 @@ import { loadGuestImage } from './build/run-guest-build';
 import { BUILDER_IMAGE } from './builders/create-builders';
 import type { Builders } from './builders/create-builders';
 import { deriveImageName } from './derive-image-name';
+import { readPlatformManifestDigest } from './pull/read-platform-manifest-digest';
 import { requireClientImageName } from './require-client-image-name';
 import { requireUnaliasedName } from './require-unaliased-name';
 import { requireDockerImage } from './rootfs/create-image-writer';
@@ -94,7 +95,13 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
 
       options.setPhase?.('unpack');
 
-      const image = await writer.writeGuestImage(exec, imageName, ref, signal);
+      // the image takes its digest from the platform manifest the registry holds for the pull
+      const manifestDigest =
+        pulled === null
+          ? null
+          : await readPlatformManifestDigest(exec, { pulled, platform, signal });
+
+      const image = await writer.writeGuestImage(exec, imageName, { ref, manifestDigest }, signal);
 
       const imageMs = Math.round(deps.clock.now() - started) - pullMs;
 

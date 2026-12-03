@@ -4,7 +4,6 @@ import packageJson from '../../package.json' with { type: 'json' };
 import { countBootStatuses } from '../imps/imps/boot-status';
 import type { RecordsStatus } from '../network/https/https-service';
 import type { ImpRecord } from '../platform/db/list-imps';
-import { readKsmHostStats } from '../vm/vmm/read-ksm-host-stats';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import type { SurfaceConfig } from './surface-config';
@@ -74,6 +73,7 @@ async function readSystemInfo(deps: RouterDeps): Promise<SystemInfo> {
     sessionCount: imps.reduce((sum, imp) => sum + (deps.imps.countSessions(imp) ?? 0), 0),
     bootStatus: countBootStatuses(imps, deps.imps.readBootStatus),
     firecrackerVersion: deps.firecrackerVersion,
+    guestArch: deps.config.guestArch,
     guestKernel: deps.systemFiles.guestKernel,
     systemDrive: deps.systemFiles.systemDrive,
     guest: GUEST_INFO,
@@ -107,7 +107,7 @@ function readKsmInfo(
   running: readonly ImpRecord[],
   headroomMib: number,
 ): SystemInfo['ksm'] {
-  const stats = deps.config.ksm === null ? null : (deps.readKsmHostStats ?? readKsmHostStats)();
+  const stats = deps.config.ksm === null ? null : (deps.readKsmHostStats?.() ?? null);
 
   if (stats === null) {
     return null;
@@ -142,16 +142,17 @@ function readPublicInfo(
 }
 
 async function readHttpsInfo(deps: RouterDeps): Promise<SystemInfo['https']> {
-  const domain = deps.config.https?.domain;
+  const https = deps.config.https;
 
-  if (domain === undefined) {
+  if (https === null) {
     return null;
   }
 
   const token = deps.checkDnsToken === null ? null : await deps.checkDnsToken();
 
   return {
-    domain,
+    domain: https.domain,
+    apiHost: https.apiHost,
     dnsToken:
       token === null ? null : { isOk: token.isOk, error: token.error, at: new Date(token.at) },
   };

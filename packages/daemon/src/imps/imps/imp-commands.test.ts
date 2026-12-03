@@ -1,15 +1,23 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
+import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import { updateImage } from '../../platform/db/create-image';
 import { readImpByName } from '../../platform/db/list-imps';
+import { listSlotLeases } from '../../platform/db/list-slot-leases';
+import { buildStubLeaseDrain } from '../../test-utils/host-net/build-stub-lease-drain';
+import { seedSlotLease } from '../../test-utils/platform/seed-slot-lease';
+import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { startStubSessionAgent } from '../../test-utils/vm/start-stub-session-agent';
+import { buildImpOverBudgetError } from '../../vm/imps-contract/ram-budget-error';
 
-function setupTest() {
+function setupTest(boundaries: TestImpdOptions['boundaries'] = {}) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  return startTestImpd(stack);
+  return startTestImpd(stack, { boundaries });
 }
 
 test('it logs the create of an imp named like an area under the imps area, with the imp', async () => {
@@ -54,6 +62,22 @@ test('it removes the tap an imp booted with when it destroys the imp', async () 
   expect(ctx.removedTaps).toStrictEqual([booted]);
 });
 
+test('it removes the jail of a stopped imp that holds no VM when it destroys the imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.imps.createImp({ name: 'dev' });
+
+  await ctx.imps.stopImp('dev');
+
+  const removedBefore = ctx.fake.removedJails.length;
+
+  await ctx.imps.destroyImp('dev');
+
+  expect(ctx.fake.removedJails.slice(removedBefore)).toStrictEqual([created.id]);
+});
+
 test('it keeps the imp’s id through a sleep and a wake', async () => {
   const ctx = await setupTest();
 
@@ -66,4 +90,223 @@ test('it keeps the imp’s id through a sleep and a wake', async () => {
 
   expect([slept.state, woken.state]).toStrictEqual(['sleeping', 'running']);
   expect([slept.id, woken.id, record?.id]).toStrictEqual([created.id, created.id, created.id]);
+});
+
+test('it refuses to create an imp from an image of another architecture, naming both', async () => {
+  const ctx = await setupTest();
+
+  const host = readHostGuestArch();
+  const other = host === 'x86_64' ? 'arm64' : 'x86_64';
+
+  await ctx.createTestImage('foreign', other);
+
+  expect(ctx.imps.createImp({ name: 'dev', image: 'foreign' })).rejects.toThrowWithMessage(
+    Error,
+    `image foreign is for ${other}, and this host boots ${host} guests`,
+  );
+});
+
+test('it refuses to wake an imp whose disk came from an image of another architecture, naming both', async () => {
+  const ctx = await setupTest();
+
+  const host = readHostGuestArch();
+  const other = host === 'x86_64' ? 'arm64' : 'x86_64';
+
+  await ctx.createTestImage('ubuntu');
+
+  const foreign = await ctx.createTestImage('foreign', other);
+
+  await ctx.imps.createImp({ name: 'dev', imageDigest: foreign.digest });
+  await ctx.imps.sleepImp('dev');
+
+  expect(ctx.imps.wakeImp('dev')).rejects.toThrowWithMessage(
+    Error,
+    `the image of imp dev, foreign is for ${other}, and this host boots ${host} guests`,
+  );
+});
+
+test('it refuses to start a stopped imp whose disk came from an image of another architecture, naming both', async () => {
+  const ctx = await setupTest();
+
+  const host = readHostGuestArch();
+  const other = host === 'x86_64' ? 'arm64' : 'x86_64';
+
+  await ctx.createTestImage('ubuntu');
+
+  const foreign = await ctx.createTestImage('foreign', other);
+
+  await ctx.imps.createImp({ name: 'dev', imageDigest: foreign.digest });
+  await ctx.imps.stopImp('dev');
+
+  expect(ctx.imps.startImp('dev')).rejects.toThrowWithMessage(
+    Error,
+    `the image of imp dev, foreign is for ${other}, and this host boots ${host} guests`,
+  );
+});
+
+test('it wakes an imp whose image row has since taken a new digest and another architecture', async () => {
+  const ctx = await setupTest();
+
+  const host = readHostGuestArch();
+
+  const image = await ctx.createTestImage('ubuntu');
+
+  await ctx.imps.createImp({ name: 'dev' });
+  await ctx.imps.sleepImp('dev');
+
+  await updateImage(ctx.db, image.id, {
+    ref: image.ref,
+    digest: `sha256:${'e'.repeat(64)}`,
+    sizeBytes: image.sizeBytes,
+    arch: host === 'x86_64' ? 'arm64' : 'x86_64',
+  });
+
+  const woken = await ctx.imps.wakeImp('dev');
+
+  expect(woken.state).toBe('running');
+});
+
+test('it holds the slot of a booted imp with an open host-tap lease on the tap it booted with', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.imps.createImp({ name: 'dev' });
+  const leases = await listSlotLeases(ctx.db);
+
+  expect(leases).toMatchObject([
+    {
+      slot: created.slot,
+      impId: created.id,
+      state: 'open',
+      attachment: { kind: 'host-tap', tap: `imp${String(created.slot)}` },
+    },
+  ]);
+});
+
+test('it keeps the lease of an imp through a sleep and a wake, and writes no second one', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dev' });
+
+  const before = await listSlotLeases(ctx.db);
+
+  await ctx.imps.sleepImp('dev');
+  await ctx.imps.wakeImp('dev');
+
+  const after = await listSlotLeases(ctx.db);
+
+  expect(after).toStrictEqual(before);
+});
+
+test('it runs each drain once when it destroys an imp, and frees the slot', async () => {
+  const ctx = await setupTest();
+
+  const egress = buildStubLeaseDrain('test-egress');
+  const broker = buildStubLeaseDrain('test-broker');
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dev' });
+
+  ctx.imps.guestNetwork.registerDrain(egress);
+  ctx.imps.guestNetwork.registerDrain(broker);
+
+  await ctx.imps.destroyImp('dev');
+
+  const leases = await listSlotLeases(ctx.db);
+
+  expect([egress.calls, broker.calls, leases]).toStrictEqual([1, 1, []]);
+});
+
+test('it removes the tap and the lease of an imp when a refusal comes after its tap was set up', async () => {
+  const ctx = await setupTest({
+    host: {
+      memoryLimit: {
+        setGuestMib: () => {
+          throw buildImpOverBudgetError('ordinary', {
+            budgetMib: 128,
+            usedMib: 0,
+            requestedMib: 256,
+          });
+        },
+      },
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+
+  const refused = ctx.client.imps.create({ name: 'dev', memoryMib: 256 });
+
+  expect(refused).rejects.toMatchObject({ code: 'RAM_BUDGET_EXCEEDED' });
+
+  await refused.catch(() => {});
+
+  const leases = await listSlotLeases(ctx.db);
+
+  expect([leases, ctx.taps, ctx.removedTaps]).toStrictEqual([[], ['imp0'], ['imp0']]);
+});
+
+test('it runs the egress, conntrack, broker and wake proxy drains when it releases a lease', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
+
+  const agentStack = new AsyncDisposableStack();
+
+  onTestFinished(() => agentStack.disposeAsync());
+
+  await startStubSessionAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
+    stack: agentStack,
+  });
+
+  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
+  await ctx.broker.addGrant('dev', 'gh');
+
+  const first = await ctx.imps.openExec('dev', { argv: ['true'], tty: false, require: ['broker'] });
+
+  first.close();
+
+  const [lease] = await listSlotLeases(ctx.db);
+
+  invariant(lease !== undefined, 'the imp holds a lease');
+  invariant(ctx.impd.proxy.readImpPort(imp.id) !== null, 'the imp has a wake proxy listener');
+
+  await ctx.imps.guestNetwork.releaseSlot(lease);
+
+  const second = await ctx.imps.openExec('dev', {
+    argv: ['true'],
+    tty: false,
+    require: ['broker'],
+  });
+
+  second.close();
+
+  const lastTable = ctx.nftScripts.findLast((script) => script.startsWith('table'));
+
+  expect([
+    ctx.flushed,
+    lastTable?.includes('slot0'),
+    ctx.bundleInstalls,
+    ctx.impd.proxy.readImpPort(imp.id),
+  ]).toStrictEqual([[lease.outsideIp], false, [expect.any(String), expect.any(String)], null]);
+});
+
+test('it finishes the unfinished release of a slot before an explicit-slot create takes it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await seedSlotLease(ctx, { slot: 0, state: 'retiring' });
+
+  const created = await ctx.imps.createImp({ name: 'moved', slot: 0 });
+  const leases = await listSlotLeases(ctx.db);
+
+  expect([created.slot, ctx.removedTaps, leases.map((lease) => lease.impId)]).toStrictEqual([
+    0,
+    ['imp0', 'imp0'],
+    [created.id],
+  ]);
 });

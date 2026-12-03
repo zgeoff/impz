@@ -4,7 +4,6 @@ import type {
   AuditEntry,
   EgressMode,
   Grant,
-  GrantFilter,
   GrantNotCopied,
   IdentityTrustDocument,
   RefusedRequest,
@@ -26,7 +25,11 @@ import {
   readSecret,
   removeCheckedGrant,
 } from '../../platform/db/create-checked-grant';
-import type { GrantAuthority, GrantClash } from '../../platform/db/create-checked-grant';
+import type {
+  GrantAuthority,
+  GrantClash,
+  GrantOptions,
+} from '../../platform/db/create-checked-grant';
 import { createForkGrants } from '../../platform/db/create-fork-grants';
 import type { ForkAuthority } from '../../platform/db/create-fork-grants';
 import { listImps, readImpByName } from '../../platform/db/list-imps';
@@ -42,6 +45,7 @@ import {
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { TickerTimer } from '../../platform/process/ticker';
+import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import type { NetworkConfig } from '../network-config';
 import {
   buildBrokerEnv,
@@ -85,7 +89,7 @@ export interface BrokerService {
     impName: string,
     secretName: string,
     authority?: Readonly<GrantAuthority> | null,
-    filter?: GrantFilter,
+    options?: Readonly<GrantOptions>,
   ) => Promise<void>;
   readonly removeGrant: (
     impName: string,
@@ -114,9 +118,16 @@ export interface BrokerService {
     authority: Readonly<ForkAuthority> | null,
   ) => Promise<ForkGrantsReport>;
 
-  readonly readExecEnv: (imp: ImpRecord, vsockPath: string) => Promise<BrokerExecEnv>;
+  readonly readExecEnv: (imp: ImpRecord, dial: AgentDial) => Promise<BrokerExecEnv>;
 
   readonly applyGrants: () => Promise<void>;
+
+  // forgets the imp's trust and drops its proxy state, whatever its grants say; idempotent
+  readonly forgetImp: (impId: string) => Promise<void>;
+
+  // Closes the connections from a guest's address, and returns once those that waited to be
+  // accepted have been; none when the broker is not listening.
+  readonly drainSource: (address: string) => Promise<void>;
 
   readonly isGranted: (impId: string, host: string) => Promise<boolean>;
 
@@ -149,6 +160,14 @@ export interface BrokerDeps {
   readonly reach: ReachPolicy;
   readonly resolveUpstream: ResolveUpstream;
   readonly secretFiles?: SecretFiles;
+
+  // whether the lease of a slot is open; with namespaces on, the broker front refuses a guest
+  // whose lease is not
+  readonly isLeaseOpen?: (slot: number) => boolean;
+
+  // the gateway address that a slot's guest knows, or null when no lease holds it; with namespaces
+  // on it is the inside link's, which the namespace maps to the broker
+  readonly findGateway?: (slot: number) => string | null;
 }
 
 const FORK_SKIP_CAUSES: Readonly<Record<GrantNotCopied['reason'], string>> = {
@@ -188,7 +207,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
 
   const trust = createGuestTrust(
     buildInstallInput(ca.certPem),
-    deps.installBundle ?? runBundleInstall,
+    deps.installBundle ?? ((dial, input) => runBundleInstall(dial, input)),
   );
 
   const unwatch = db.log.subscribe((event) => {
@@ -219,6 +238,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     reach: deps.reach,
     identity,
     refreshAfterRejection: refresher.refreshAfterRejection,
+    isLeaseOpen: deps.isLeaseOpen,
   });
 
   const requireImp = async (name: string): Promise<ImpRecord> => {
@@ -249,6 +269,14 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     }
   };
 
+  // Resolves once the proxy has closed the imp's connections and its servers take no more, so a
+  // lease's release waits for that; a request that an upstream still holds open ends on its own.
+  const forgetImp = async (impId: string): Promise<void> => {
+    trust.forget(impId);
+
+    await proxy.prune((key) => key.impId !== impId);
+  };
+
   const secrets = createSecretStore({
     db,
     files,
@@ -271,7 +299,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       return secret?.generation ?? null;
     },
 
-    addGrant: async (impName, secretName, authority, filter) => {
+    addGrant: async (impName, secretName, authority, options) => {
       const imp = await requireImp(impName);
 
       if (imp.moveState === 'sending' || imp.moveState === 'moved') {
@@ -282,7 +310,8 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
         impId: imp.id,
         secretName,
         authority: authority ?? null,
-        filter,
+        filter: options?.filter,
+        generation: options?.generation,
       });
 
       if (outcome.kind === 'granted') {
@@ -292,6 +321,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       throw match(outcome)
         .with({ kind: 'no-secret' }, () => buildNotFoundError('secret', secretName))
         .with({ kind: 'no-token' }, () => buildTokenGoneError())
+        .with({ kind: 'generation-changed' }, () => buildGenerationChangedError(secretName))
         .with({ kind: 'not-grantable' }, () => buildStaleError(secretName))
         .with({ kind: 'clash' }, (refused) => buildClashError(impName, secretName, refused.clash))
         .exhaustive();
@@ -378,25 +408,24 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       }
     },
 
-    readExecEnv: async (imp, vsockPath) => {
+    readExecEnv: async (imp, dial) => {
       const granted = await listGrantedRules(db, imp.id);
 
       if (granted.length === 0) {
         return { kind: 'ungranted' };
       }
 
-      const trusted: TrustedImp = { id: imp.id, name: imp.name, pid: imp.pid };
+      const trusted: TrustedImp = { id: imp.id, name: imp.name, vmId: imp.vmId };
 
-      const outcome = await trust.ensure(trusted, vsockPath);
+      const outcome = await trust.ensure(trusted, dial);
 
       if (!outcome.installed) {
         return { kind: 'untrusted', detail: outcome.detail };
       }
 
-      const gateway = deriveSlotAddress(imp.slot, {
-        subnet: config.subnet,
-        portBase: config.portBase,
-      }).hostIp;
+      const gateway =
+        deps.findGateway?.(imp.slot) ??
+        deriveSlotAddress(imp.slot, { subnet: config.subnet, portBase: config.portBase }).hostIp;
 
       const env = buildBrokerEnv({
         proxyUrl: `http://${gateway}:${String(proxy.getPort())}`,
@@ -408,6 +437,8 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     },
 
     applyGrants,
+    forgetImp,
+    drainSource: proxy.drainSource,
 
     readIdentityIssuer: () => identity?.issuer ?? null,
 
@@ -455,6 +486,14 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
 
 function buildTokenGoneError() {
   return new ImpdError('UNAUTHORIZED', { message: 'the token behind this call was removed' });
+}
+
+function buildGenerationChangedError(secretName: string) {
+  return buildConflictError(
+    'secret',
+    secretName,
+    `secret ${secretName} was rebound or deleted since its generation was read`,
+  );
 }
 
 function buildStaleError(secretName: string) {

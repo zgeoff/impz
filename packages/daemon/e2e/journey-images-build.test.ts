@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { config } from '@impz/e2e-harness/config';
+import { E2E_IMAGES } from '@impz/e2e-harness/e2e-images';
 import {
   REPO_ROOT,
   instance,
@@ -48,61 +49,56 @@ async function setupTest() {
   return { prefix: getSuitePrefix('images'), stack, client, buildRoot };
 }
 
-test(
-  'it builds images/examples/hello from its pinned base in a builder, and the imp serves its page through the proxy',
-  async () => {
-    const ctx = await setupTest();
+test('it builds images/examples/hello from its pinned base in a builder, and the imp serves its page through the proxy', async () => {
+  const ctx = await setupTest();
 
-    const name = `${ctx.prefix}hello`;
-    const helloDir = join(REPO_ROOT, 'images', 'examples', 'hello');
+  const name = `${ctx.prefix}hello`;
+  const helloDir = join(REPO_ROOT, 'images', 'examples', 'hello');
 
-    const dockerfile = await readFile(join(helloDir, 'Dockerfile'), 'utf8');
+  const dockerfile = await readFile(join(helloDir, 'Dockerfile'), 'utf8');
 
-    const ref = /^FROM (?<ref>\S+)$/mv.exec(dockerfile)?.groups?.['ref'] ?? '';
-    const digest = ref.slice(ref.indexOf('@'));
-    const started = Date.now();
+  const ref = /^FROM (?<ref>\S+)$/mv.exec(dockerfile)?.groups?.['ref'] ?? '';
+  const digest = ref.slice(ref.indexOf('@'));
+  const started = Date.now();
 
-    const since = new Date();
+  const since = new Date();
 
-    await runImp('image', 'build', helloDir, '--name', name);
+  await runImp('image', 'build', helloDir, '--name', name);
 
-    registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, name));
-    writeMetric('imageBuildHelloMs', Date.now() - started);
+  registerRemoval(ctx.stack, config.keep, () => removeImageIfPresent(ctx.client, name));
+  writeMetric('imageBuildHelloMs', Date.now() - started);
 
-    const log = await readImpdLogSince(since);
-    const images = await listImageNames();
+  const log = await readImpdLogSince(since);
+  const images = await listImageNames();
 
-    expect(digest).toStartWith('@sha256:');
-    expect(log).toContain(`pinned FROM ${ref} as ghcr.io/zgeoff/imp-base${digest}`);
-    expect(log).toContain(`INFO impd.image image build ${name}: pins=`);
-    expect(images).toContain(name);
+  expect(digest).toStartWith('@sha256:');
+  expect(log).toContain(`pinned FROM ${ref} as ghcr.io/zgeoff/imp-base${digest}`);
+  expect(log).toContain(`INFO impd.image image build ${name}: pins=`);
+  expect(images).toContain(name);
 
-    await runImp('new', name, '--image', name, '--memory', '1024');
+  await runImp('new', name, '--image', name, '--memory', '1024');
 
-    registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
+  registerRemoval(ctx.stack, config.keep, () => removeImpIfPresent(ctx.client, name));
 
-    await waitForExec(name);
+  await waitForExec(name);
 
-    const row = await requireImp(name);
-    const urls = await readImpUrls(name);
-    const page = await readFile(join(helloDir, 'rootfs', 'srv', 'hello', 'index.html'), 'utf8');
+  const row = await requireImp(name);
+  const urls = await readImpUrls(name);
+  const page = await readFile(join(helloDir, 'rootfs', 'srv', 'hello', 'index.html'), 'utf8');
 
-    const body = await waitFor(`${name} to serve its page`, async () => {
-      const served = await readThroughProxy(name);
+  const body = await waitFor(`${name} to serve its page`, async () => {
+    const served = await readThroughProxy(name);
 
-      if (served !== page.trim()) {
-        throw new Error(`not its page yet: ${served.slice(0, 80)}`);
-      }
+    if (served !== page.trim()) {
+      throw new Error(`not its page yet: ${served.slice(0, 80)}`);
+    }
 
-      return served;
-    });
+    return served;
+  });
 
-    expect(urls.local).toBe(row.url);
-    expect(body).toBe(page.trim());
-  },
-  // oxlint-disable-next-line zgeoff/max-test-timeout -- 29-43 s on CI, past 60 s in 2 of 5 runs; floor: a base pin of about 10 s, then a build whose RUN step runs apt-get from the network
-  { timeout: 120_000 },
-);
+  expect(urls.local).toBe(row.url);
+  expect(body).toBe(page.trim());
+});
 
 test('it brings an uploaded context’s files, ENV and WORKDIR into the imp less what .dockerignore drops, and removes the image only once no imp boots it', async () => {
   const ctx = await setupTest();
@@ -112,7 +108,7 @@ test('it brings an uploaded context’s files, ENV and WORKDIR into the imp less
   const directory = await writeBuildContext(
     ctx.buildRoot,
     'upload',
-    'FROM alpine:3.20\nRUN echo built > /etc/e2e-marker\nENV E2E=yes\nWORKDIR /srv\nCOPY . /srv/ctx/\n',
+    `FROM ${E2E_IMAGES.alpine}\nRUN echo built > /etc/e2e-marker\nENV E2E=yes\nWORKDIR /srv\nCOPY . /srv/ctx/\n`,
   );
 
   await writeFile(join(directory, '.dockerignore'), '*.secret\n');
@@ -177,7 +173,7 @@ test('it keeps a file capability through the build: nobody binds port 80 with it
   const directory = await writeBuildContext(
     ctx.buildRoot,
     'caps',
-    'FROM alpine:3.20\nRUN apk add --no-cache libcap && cp /bin/busybox /usr/local/bin/busybox-lowbind && setcap cap_net_bind_service+ep /usr/local/bin/busybox-lowbind\n',
+    `FROM ${E2E_IMAGES.alpine}\nRUN apk add --no-cache libcap && cp /bin/busybox /usr/local/bin/busybox-lowbind && setcap cap_net_bind_service+ep /usr/local/bin/busybox-lowbind\n`,
   );
 
   await runImp('image', 'build', directory, '--name', name);
@@ -217,7 +213,7 @@ test('it leaves out what .dockerignore drops from a build from a host path, as a
   const directory = await writeBuildContext(
     ctx.buildRoot,
     'on-host',
-    'FROM busybox:1.37\nCOPY . /ctx/\n',
+    `FROM ${E2E_IMAGES.busybox}\nCOPY . /ctx/\n`,
   );
 
   await writeFile(join(directory, '.dockerignore'), '*.secret\n');
@@ -246,7 +242,7 @@ test('it builds with the pinned frontend whatever a # syntax= line names', async
   const directory = await writeBuildContext(
     ctx.buildRoot,
     'syntax',
-    '# syntax=example.invalid/not-a-frontend:1\nFROM busybox:1.37\nRUN --mount=type=cache,target=/c true\n',
+    `# syntax=example.invalid/not-a-frontend:1\nFROM ${E2E_IMAGES.busybox}\nRUN --mount=type=cache,target=/c true\n`,
   );
 
   // A frontend from the line would fail to resolve example.invalid.
@@ -270,28 +266,35 @@ test('it still extracts a local ADD of a tar, and builds COPY --from a stage and
 
   const name = `${ctx.prefix}localadd`;
 
-  await runChecked(['docker', 'pull', '--quiet', 'busybox:1.37']);
+  await runChecked(['docker', 'pull', '--quiet', E2E_IMAGES.busybox]);
 
   const inspected = await runChecked([
     'docker',
     'image',
     'inspect',
     '--format',
-    '{{index .RepoDigests 0}}',
-    'busybox:1.37',
+    '{{range .RepoDigests}}{{println .}}{{end}}',
+    E2E_IMAGES.busybox,
   ]);
+
+  // The host's store can list a Docker Hub digest reference beside the mirror's, so pick the mirror's.
+  const mirrorDigest = inspected
+    .split('\n')
+    .find((line) => line.startsWith(`${E2E_IMAGES.busybox.split(':')[0]}@`));
+
+  expect(mirrorDigest).toBeDefined();
 
   const directory = await writeBuildContext(
     ctx.buildRoot,
     'local-add',
     [
-      'FROM busybox:1.37 AS build',
+      `FROM ${E2E_IMAGES.busybox} AS build`,
       'RUN echo staged > /staged',
-      'FROM busybox:1.37',
+      `FROM ${E2E_IMAGES.busybox}`,
       'ADD files.tar /extracted/',
       'COPY --from=build /staged /staged',
-      `COPY --from=${inspected.trim()} /bin/busybox /copied-busybox`,
-      'RUN --mount=type=bind,from=busybox:1.37,target=/m test -x /m/bin/busybox',
+      `COPY --from=${mirrorDigest} /bin/busybox /copied-busybox`,
+      `RUN --mount=type=bind,from=${E2E_IMAGES.busybox},target=/m test -x /m/bin/busybox`,
     ].join('\n'),
   );
 
@@ -322,7 +325,11 @@ test('it builds a raw upload whose only Dockerfile is a lowercase dockerfile, as
   const directory = join(ctx.buildRoot, 'lowercase');
 
   await mkdir(directory);
-  await writeFile(join(directory, 'dockerfile'), 'FROM busybox:1.37\nRUN echo lower > /which\n');
+
+  await writeFile(
+    join(directory, 'dockerfile'),
+    `FROM ${E2E_IMAGES.busybox}\nRUN echo lower > /which\n`,
+  );
 
   const token = await readToken();
 
@@ -359,7 +366,7 @@ test('it applies no ignore file to a raw upload, Dockerfile.dockerignore include
   const directory = await writeBuildContext(
     ctx.buildRoot,
     'ignore-names',
-    'FROM busybox:1.37\nCOPY . /ctx/\n',
+    `FROM ${E2E_IMAGES.busybox}\nCOPY . /ctx/\n`,
   );
 
   await writeFile(join(directory, 'Dockerfile.dockerignore'), 'by-dockerfile.txt\n');

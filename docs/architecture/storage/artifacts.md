@@ -1,0 +1,182 @@
+# Artifacts
+
+An artifact is a set of stored files that impd keeps for as long as something refers to it. It has a
+kind (`image`, `template`, `checkpoint`, `sleep` or `boot-template`), an ID, and tags and holders
+that say why it stays. impd removes an artifact only when no tag and no holder names it.
+
+No code in impd calls `ArtifactService` yet, so the artifact tables stay empty. The kinds name what
+a later change will move onto them. Until then an image is a row of the `images` table, with its
+names in `image_aliases`, and its files sit in `images/<digest>/`. A checkpoint is a row of the
+`checkpoints` table, and its files sit under the imp's own directory on XFS or in a snapshot of the
+imp's disk on ZFS ([images](./images.md), [storage](./storage.md)). The
+[design](../../design/artifacts.md) holds the full contracts.
+
+## The tables
+
+Three tables in impd's database hold every artifact.
+
+- `artifacts` has one row per artifact: its kind, the imp it came from, the parent it was made from,
+  its storage key, its state, its parts and its size. `state` is `ready` or `removing`. `digest` is
+  empty until the seal writes it, and the storage key is unique. Four more columns belong to the
+  [seal](#sealing): `seal_error`, `seal_failures`, `seal_retry_at` and `seal_deferred`.
+- `artifact_tags` maps a scope and a name to one artifact. The scope is `images`, `boot`, or
+  `imp:<id>` for the labels of one imp, so a scope and a name name one artifact at a time.
+- `artifact_holders` has one row per pair of an artifact and a holder. A holder is `imp:<id>`,
+  `artifact:<id>` for a child that needs its parent's files, `pin:<subject>`, or `operation:<id>`
+  for a running operation.
+
+The database refuses a row that breaks these shapes: a missing ID, a scope or a holder outside the
+forms above, and `parts` or `meta` that is not JSON. A row that a tag or a holder names cannot be
+deleted. An artifact keeps the ID of the imp it came from with no foreign key, because the artifact
+outlives the imp.
+
+## Storage keys
+
+A new artifact's storage key is its ID: a UUIDv7 with a prefix for its kind (`img-`, `tpl-`, `cp-`,
+`sl-`, `bt-`). Two artifacts with the same bytes never share files, so removing one never takes
+bytes from the other. On XFS the files sit in `artifacts/<key>/` in the data directory. On ZFS they
+sit in a dataset of that name under the `artifacts` dataset, mounted at the same path. The sweep of
+orphaned storage leaves both alone.
+
+A key is one path segment of letters, digits and hyphens. Each backend call refuses any other key
+before it touches a path, because removal deletes whatever the path resolves to, and a damaged row
+must never point it outside the artifacts folder.
+
+## The service
+
+`ArtifactService` is the one way to create, hold, release and find an artifact. It returns an
+expected refusal as a value, and throws only what a caller cannot plan for.
+
+- `createArtifact` returns `created` with the artifact, or `refused`. It takes no transaction: it
+  runs a durable operation, and that operation commits in transactions of its own. The database has
+  one connection, so a caller that held a transaction open across the call would block the operation
+  for good.
+- A tag that names another artifact refuses the create with `ARTIFACT_TAG_TAKEN`, except a moving
+  tag. An image name and an imp's `sleep` tag move to the new artifact in the same transaction. A
+  checkpoint label never moves. The `sleep` tag is reserved: only a `sleep` artifact can take it,
+  and any other kind is refused with `ARTIFACT_TAG_RESERVED`, whether the tag is free or taken.
+- A holder is a known kind and a name, such as `pin:owner`. A holder with no name is refused with
+  `ARTIFACT_HOLDER_INVALID`, by `createArtifact` and `holdArtifact` alike.
+- A hold that the create's own commit refuses, such as a tag that another artifact took during the
+  capture, comes back from `createArtifact` as `refused`, even when the other artifact has let the
+  tag go since.
+- `holdArtifact` takes an optional transaction. It returns `refused` with `ARTIFACT_REMOVING` for a
+  `removing` row and `ARTIFACT_MISSING` for no row, so nothing starts to use files that are going.
+  It applies the tag rules above to a tag hold.
+- `releaseArtifact` takes an optional transaction. It is idempotent and never removes files. Removal
+  is the retention reconciler's work alone.
+- `readTagged` returns the `ready` artifact that a tag names.
+
+## Creating an artifact
+
+`createArtifact` runs the `artifact-create` durable operation and returns once the row is committed.
+The operation has three steps.
+
+1. Capture stages the files under a name that carries the operation's ID: `new-<operationId>`. A
+   `tar` source unpacks a root filesystem tar into a `.build` folder inside the staged folder,
+   builds `rootfs.ext4` from it and removes the folder, so removing a stage that a restart cut
+   removes the unpacked tree too. An `imp-disk` source copies the disk through the backend while the
+   caller holds the guest's freeze. A restart in this step cannot rerun it, because a rerun would
+   capture a later disk with no freeze held. The step fails and its undo drops the staged files. For
+   the same reason, an `imp-disk` capture starts only for a create that a caller in this process
+   waits on: a create that a restart left queued fails when recovery picks it up, and captures
+   nothing.
+2. Commit renames the staged files to the storage key, then writes the row, its tag or holder and
+   its parent's hold in one transaction that also ends the step. A restart that finds this step
+   running therefore finds no row. The step runs again, and its rename finds the files already
+   moved.
+3. Release drops the operation's holder, except for a create that a caller in this process waits on.
+
+The operation holds each artifact it reads or writes as `operation:<operationId>`: the parent from
+the start of capture, and the new artifact from its commit. Capture writes its undo record before it
+takes the parent hold, so every cut that follows the hold runs the undo.
+
+The holder drops when the operation ends. Undo drops it, after the staged files are gone, so an undo
+that cannot remove them leaves the operation running and the hold in place. Release drops it for an
+operation that recovery resumed. Release leaves it in place for a create that a caller waits on: the
+service reads the committed row first and drops the holder after, because the row may have no tag
+and no holder, and retention would take it in between.
+
+At startup, impd drops every `operation:` holder whose operation is not running, before the runner
+resumes the operations a restart cut. A queued operation has not started and holds nothing.
+
+## Retention
+
+The `artifact-retention` reconciler runs on a timer. In one transaction it marks `removing` each
+`ready` row that has no tag and no holder. From then on a hold on that row fails, so no holder can
+appear while its files go. It then removes each `removing` row's files through the backend by
+storage key, and deletes the row once the files are gone. A failed removal keeps the row `removing`,
+and the next pass retries it.
+
+On XFS a removal deletes the directory. On ZFS it unmounts the dataset and destroys it, and it fails
+while the destroy fails, so the files that remain are never reported gone.
+
+A child holds its parent as `artifact:<childId>`. The child drops that hold when its row goes, which
+is after its own files are gone, so a parent never loses files a child still needs. Retention never
+marks a parent while a child row names it, even when someone releases the child's hold on it
+directly, and it leaves the files of a `removing` parent alone until the child row is gone.
+
+## Sealing
+
+The `artifact-seal` reconciler gives each artifact a content digest, the digest of its OCI image
+manifest. The same bytes get the same digest on any host. It runs in the background, so a create, a
+wake and a sleep never wait for it.
+
+### The manifest
+
+The manifest holds no ID, no time and no retention. All three JSON documents are in canonical form
+([RFC 8785](https://www.rfc-editor.org/rfc/rfc8785)), and the digest is the sha256 of the manifest's
+bytes.
+
+- `artifactType` is `application/vnd.impz.<kind>.v1`.
+- The config blob, `application/vnd.impz.artifact.config.v1+json`, holds the kind, the part names,
+  the parent's digest (or null) and `meta`.
+- Each part is one uncompressed layer, `application/vnd.impz.part.<part>.v1`, with the part's size
+  and sha256.
+
+A `disk` part is the raw ext4 image on every backend. It is `disk.ext4` for a captured imp disk, and
+`rootfs.ext4` for a disk that a tar built.
+
+### Reading the bytes
+
+`openPart(key, part)` on the storage backend returns the path of a part's file. On XFS and on ZFS
+the path sits in the artifact's folder under `artifacts/`. On ZFS the folder is the mount point of
+the artifact's own dataset, so the seal reads the file through the mount and runs no `zfs` command.
+The read takes none of the backend's locks, because the files of a `ready` artifact never change.
+
+### A seal pass
+
+Each pass of the reconciler seals the oldest `ready` row that has no digest, and repeats until no
+row is due. One seal runs at a time.
+
+1. Seal the parent first when it has no digest, because the child's config names the parent's
+   digest. A child whose parent is migrated and not demanded, or is in its backoff, waits: the pass
+   never seals or retries a parent for it.
+2. Read each part's size and hash it in a child process run as `ionice -c3 nice -n19`, at idle I/O
+   priority and the lowest CPU priority. The child prints no file name, so a path with a backslash
+   cannot change its output, and it streams each file, so impd never holds a part in memory. An
+   abort of the reconciler kills the child. The seal holds neither the storage gate nor an imp's
+   lock.
+3. Build the manifest, then write `digest` and clear `seal_error` and the failure count in one
+   update.
+
+The update applies only to a row that is still `ready` and has no digest. A row that turns
+`removing` mid-seal never gets a digest.
+
+A failed seal writes `seal_error`, adds one to `seal_failures` and sets `seal_retry_at`. The wait
+before the retry doubles with each failure up to a cap
+([`build-seal-retry-at-ms.ts`](../../../packages/daemon/src/vm/storage/artifacts/build-seal-retry-at-ms.ts)
+holds the values). The seal logs each success with the artifact ID, its byte count and its duration,
+and each failure.
+
+The seal skips a migrated artifact, which carries `seal_deferred`, until a caller waits for its
+digest.
+
+### Waiting for digests
+
+`waitForSeals(ids, signal)` on `ArtifactService` clears `seal_deferred` for the IDs and their
+parents, wakes the reconciler and resolves with the artifacts, in the order given, once each has a
+digest. It rejects when an artifact is missing or `removing`, when a seal of one has failed 3 times,
+and when the signal aborts. The wait reads its rows again after each seal attempt and each
+reconciler pass, so a row that retention removes during a backoff ends the wait. The reconciler
+keeps retrying after the third failure, so a later wait can succeed once the cause is gone.

@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, onTestFinished, test } from 'bun:test';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,7 +6,11 @@ import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../../../config';
 import { createReachPolicy } from '../../../host-net/net/reach-policy';
-import { listFileRemovals, readSecret } from '../../../platform/db/create-checked-grant';
+import {
+  createFileRemoval,
+  listFileRemovals,
+  readSecret,
+} from '../../../platform/db/create-checked-grant';
 import { openDatabase } from '../../../platform/db/open-database';
 import { writeConsistentCopy } from '../../../platform/db/write-database-copy';
 import { buildStubHostRoutes } from '../../../test-utils/host-net/build-stub-host-routes';
@@ -271,10 +274,7 @@ test('it never removes a recorded file that a row still names', async () => {
 
   invariant(saved);
 
-  await ctx.db
-    .insertInto('secret_file_removals')
-    .values({ value_file: saved.valueFile, created_at: Date.now() })
-    .execute();
+  await createFileRemoval(ctx.db, saved.valueFile);
 
   const restarted = await createBroker({
     config: ctx.config,

@@ -10,6 +10,8 @@ export function renderNetworkEnv(env: Readonly<Record<string, string | undefined
     `IMP_SUBNET=${formatSubnet(parseSubnet(parsed.IMP_SUBNET))}`,
     `IMP_BROKER_PORT=${String(parsed.IMP_BROKER_PORT)}`,
     `IMP_EGRESS_DNS_PORT=${String(parsed.IMP_EGRESS_DNS_PORT)}`,
+    `IMP_HOST_TCP_PORTS=${parsed.IMP_HOST_TCP_PORTS.join(',')}`,
+    `IMP_GUEST_NETNS=${parsed.IMP_GUEST_NETNS}`,
     '',
   ].join('\n');
 }

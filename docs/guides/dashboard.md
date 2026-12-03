@@ -2,8 +2,9 @@
 
 impd serves a web dashboard at `/ui/` on its API port: `http://localhost:7070/ui/` on the host, or
 `http://<tailnet-host>:7070/ui/` on your tailnet. `/` redirects there. With
-[HTTPS on your own domain](./https.md), `https://<IMP_DOMAIN>` opens it. To use it, open that URL
-and [log in](#log-in). To change it, see [Build and run it](#build-and-run-it) and [Tests](#tests).
+[HTTPS on your own domain](./https.md), `https://<IMP_DOMAIN>` opens it, or `https://<IMP_API_HOST>`
+when that is set. To use it, open that URL and [log in](#log-in). To change it, see
+[Build and run it](#build-and-run-it) and [Tests](#tests).
 
 ## What it shows
 

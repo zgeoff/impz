@@ -470,6 +470,18 @@ test('#formatHttps says HTTPS is off without IMP_DOMAIN', () => {
 });
 
 test('#formatHttps names the domain when no DNS token file is read', () => {
+  expect(
+    formatHttps({ domain: 'imp.example.com', apiHost: 'imp.example.com', dnsToken: null }),
+  ).toStrictEqual([['https', 'imp.example.com']]);
+});
+
+test('#formatHttps names the API host, not the domain, when the API has its own host', () => {
+  expect(
+    formatHttps({ domain: 'imp.example.com', apiHost: 'dash.imp.example.com', dnsToken: null }),
+  ).toStrictEqual([['https', 'dash.imp.example.com']]);
+});
+
+test('#formatHttps names the domain when an older daemon sends no API host', () => {
   expect(formatHttps({ domain: 'imp.example.com', dnsToken: null })).toStrictEqual([
     ['https', 'imp.example.com'],
   ]);
@@ -478,6 +490,7 @@ test('#formatHttps names the domain when no DNS token file is read', () => {
 test('#formatHttps says the DNS token file is readable', () => {
   const rows = formatHttps({
     domain: 'imp.example.com',
+    apiHost: 'imp.example.com',
     dnsToken: { isOk: true, error: null, at: new Date(0) },
   });
 
@@ -487,6 +500,7 @@ test('#formatHttps says the DNS token file is readable', () => {
 test('#formatHttps names a DNS token that fails as an error, with its file', () => {
   const rows = formatHttps({
     domain: 'imp.example.com',
+    apiHost: 'imp.example.com',
     dnsToken: {
       isOk: false,
       error: 'cannot read the DNS API token from /etc/imp/dns-api-token: ENOENT',

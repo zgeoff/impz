@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { GrantFilterSchema, ImageSourceSchema } from '@impz/api';
+import { GrantFilterSchema, GuestArchSchema, ImageSourceSchema } from '@impz/api';
 import * as z from 'zod';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { writeConsistentCopy } from '../../platform/db/write-database-copy';
@@ -49,6 +49,7 @@ const CopyImageSchema = z.object({
   digest: z.string(),
   source: ImageSourceSchema,
   sourceImp: z.string().nullable(),
+  arch: GuestArchSchema,
   sizeBytes: z.int(),
 });
 
@@ -102,7 +103,7 @@ export async function readDatabaseCopy(db: ImpDatabase, path: string): Promise<D
 
     const images = copy
       .query(
-        `SELECT id, name, ref, digest, source, source_imp AS sourceImp, size_bytes AS sizeBytes
+        `SELECT id, name, ref, digest, source, source_imp AS sourceImp, arch, size_bytes AS sizeBytes
            FROM images ORDER BY name`,
       )
       .all();

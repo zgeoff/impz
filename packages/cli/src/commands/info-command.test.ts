@@ -4,11 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   buildImagePaths,
-  buildImpPaths,
   buildMockNewImage,
   createImage,
   startStubInnerAgent,
 } from '@impz/daemon/test-utils';
+import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { writeHostConfig } from '../config/read-host-config';
 import { readJsonOutput } from '../test-utils/read-json-output';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
@@ -38,7 +38,7 @@ test('it shows an awake imp’s inner container as down, with its restarts and l
 
   const imp = await box.client.imps.create({ name: 'web' });
 
-  await startStubInnerAgent(buildImpPaths(box.dataDir, imp.id).vsockSocket, {
+  await startStubInnerAgent(buildTestVmPaths(box.dataDir, imp.id).vsockSocket, {
     inner: { up: false, restarts: 3, lastError: 'start inner init: exit status 1' },
     stack: ctx.stack,
   });

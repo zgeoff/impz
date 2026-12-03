@@ -72,7 +72,7 @@ ${lastRun}
 
   return {
     directoryPath: directory,
-    script: new URL('entrypoint', import.meta.url).pathname,
+    script: new URL('entrypoint.sh', import.meta.url).pathname,
     createStubImpd,
   };
 }
@@ -151,13 +151,13 @@ test('it exports impd’s network settings, runs each setup script in order, the
   createStubShellScript(ctx.directoryPath, 'setup-storage');
 
   createStubShellScript(ctx.directoryPath, 'setup-net', {
-    recordEnv: ['IMP_SUBNET', 'IMP_BROKER_PORT'],
+    recordEnv: ['IMP_SUBNET', 'IMP_BROKER_PORT', 'IMP_HOST_TCP_PORTS'],
   });
 
   createStubShellScript(ctx.directoryPath, 'tailscale-up');
 
   ctx.createStubImpd({
-    networkEnv: ['IMP_SUBNET=10.66.0.0/16', 'IMP_BROKER_PORT=7081'],
+    networkEnv: ['IMP_SUBNET=10.66.0.0/16', 'IMP_BROKER_PORT=7081', 'IMP_HOST_TCP_PORTS=9418,9419'],
     recordEnv: ['IMP_TAILSCALE_NODE'],
   });
 
@@ -181,7 +181,7 @@ test('it exports impd’s network settings, runs each setup script in order, the
     'setup-cgroups ',
     'setup-storage ',
     'setup-net ',
-    '  IMP_SUBNET=10.66.0.0/16 IMP_BROKER_PORT=7081',
+    '  IMP_SUBNET=10.66.0.0/16 IMP_BROKER_PORT=7081 IMP_HOST_TCP_PORTS=9418,9419',
     'tailscale-up ',
     'impd ',
     '',

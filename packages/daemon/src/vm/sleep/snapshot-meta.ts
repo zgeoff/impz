@@ -3,18 +3,20 @@ import { toJson } from '@bufbuild/protobuf';
 import type { JsonValue } from '@bufbuild/protobuf';
 import { ServicesListSchema, SessionInfoSchema, decodeAgentMessage } from '@impz/agent-protocol';
 import type { ServicesList } from '@impz/agent-protocol';
+import { GuestArchSchema } from '@impz/api';
 import * as z from 'zod';
 import { writeFileDurably, writeRenamed } from '../../platform/process/write-file-durably';
 import { hasAgentNameForms } from '../agent-client/has-agent-name-forms';
 import type { SeenSession } from '../agent-client/seen-session';
 import { readRegularFile } from '../files/write-regular-file';
 import type { ImpPaths } from '../storage/build-imp-paths';
-import { findCpuChange } from './cpu-identity';
 import type { HostIdentity, VmIdentity } from './vm-identity';
 
 // A Firecracker memory snapshot holds the guest kernel and the page cache of the system drive it
 // reopens by path, so it is tied to the identity of the VM that wrote it.
 const SnapshotIdentitySchema = z.object({
+  // a snapshot written before guest architectures belongs to an x86_64 host
+  arch: GuestArchSchema.optional(),
   firecrackerVersion: z.string(),
   snapshotVersion: z.string(),
   hostKernel: z.string(),
@@ -25,7 +27,7 @@ const SnapshotIdentitySchema = z.object({
   ipv6Prefix: z.string().nullable().optional(),
   cpuModel: z.string().optional(),
   cpuFlags: z.string().optional(),
-  hugePages: z.enum(['None', '2M']).optional(),
+  hugePages: z.enum(['None', '2M', 'Transparent']).optional(),
 });
 
 const AGENT_RECORD_JSON = { useProtoFieldName: true, alwaysEmitImplicit: true } as const;
@@ -80,6 +82,7 @@ export function buildSnapshotIdentity(
 ): SnapshotIdentity {
   if (vm === null) {
     return {
+      arch: host.arch,
       firecrackerVersion: host.firecrackerVersion,
       snapshotVersion: host.snapshotVersion,
       hostKernel: host.hostKernel,
@@ -89,6 +92,7 @@ export function buildSnapshotIdentity(
   }
 
   return {
+    arch: vm.arch,
     firecrackerVersion: vm.firecrackerVersion,
     snapshotVersion: vm.snapshotVersion,
     hostKernel: vm.hostKernel,
@@ -189,43 +193,6 @@ export function readSnapshotMeta(paths: Readonly<ImpPaths>): SnapshotMeta | null
 
 export function probeSnapshot(paths: Readonly<ImpPaths>): boolean {
   return readSnapshotMeta(paths) !== null;
-}
-
-export function readColdBootReason(
-  meta: Readonly<SnapshotIdentity>,
-  host: Readonly<HostIdentity>,
-): string | null {
-  // The guest kernel does not count, because the snapshot holds it in memory.
-  const keys = ['firecrackerVersion', 'snapshotVersion', 'hostKernel'] as const;
-
-  for (const key of keys) {
-    if (meta[key] !== host[key]) {
-      return `${key} changed (${meta[key]} → ${host[key]})`;
-    }
-  }
-
-  if (meta.systemDrivePath === undefined) {
-    return 'the snapshot is from an older impd';
-  }
-
-  const cpuChange = findCpuChange(meta, host);
-
-  if (cpuChange !== null) {
-    return cpuChange;
-  }
-
-  // A guest woken with an address in another prefix would keep sending from it.
-  const hostPrefix = host.ipv6Prefix ?? null;
-
-  if (typeof meta.ipv6Prefix === 'string' && meta.ipv6Prefix !== hostPrefix) {
-    return `the IPv6 prefix changed (${meta.ipv6Prefix} → ${hostPrefix ?? 'off'})`;
-  }
-
-  if (!existsSync(meta.systemDrivePath)) {
-    return `its agent drive ${meta.systemDrive.slice(0, 12)} is gone`;
-  }
-
-  return null;
 }
 
 export function removeSnapshot(paths: Readonly<ImpPaths>): void {

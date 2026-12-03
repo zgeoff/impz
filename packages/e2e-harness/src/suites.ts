@@ -48,7 +48,7 @@ export const SUITES: readonly Suite[] = [
     name: 'images',
     prefix: 'e2e-img-',
     images: ['base'],
-    journeys: ['images-build', 'images-refusals', 'images-isolation'],
+    journeys: ['images-build', 'images-refusals', 'images-isolation', 'long-call-idle'],
   },
 
   {
@@ -156,6 +156,14 @@ export const SUITES: readonly Suite[] = [
   },
   { name: 'networks', prefix: 'e2e-net-', images: ['e2e-tiny'] },
   { name: 'cpu', prefix: 'e2e-cpu-', images: ['e2e-tiny'] },
+  {
+    name: 'guest-link',
+    prefix: 'e2e-gl-',
+    images: ['e2e-tiny'],
+
+    // Every cold boot gives the guest the same inside link only with namespaces on.
+    settings: () => ({ IMP_GUEST_NETNS: 'true' }),
+  },
   { name: 'templates', prefix: 'e2e-tpl-', images: ['e2e-git'] },
   { name: 'boot-templates', prefix: 'e2e-bt-', images: ['e2e-ws'] },
   {
@@ -298,7 +306,7 @@ export const FAST_GROUPS: readonly (readonly string[])[] = [
   ],
   ['sleep', 'reverse', 'jail', 'huge-pages'],
   ['mcp', 'mcp-oauth', 'proxy', 'identity', 'tokens', 'inner', 'memory', 'ksm'],
-  ['tailscale', 'egress', 'cpu', 'moves-tailnet'],
+  ['tailscale', 'egress', 'cpu', 'guest-link', 'moves-tailnet'],
 ];
 
 export const SUITE_SETS: Readonly<Record<string, readonly string[]>> = {

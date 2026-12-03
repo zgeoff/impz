@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import {
   CHAOS_EXEC_S,
+  buildChaosParts,
   collectStrayVms,
   collectUnsettledImps,
   createParkMiller,
@@ -230,3 +231,28 @@ test('#parseFirecrackerVms groups the pids by the imp in their API socket', () =
     ]),
   );
 });
+
+test.each([
+  {
+    totalRounds: 8,
+    parts: [
+      { part: 1, seed: 77, rounds: 3 },
+      { part: 2, seed: 78, rounds: 3 },
+      { part: 3, seed: 79, rounds: 2 },
+    ],
+  },
+  {
+    totalRounds: 4,
+    parts: [
+      { part: 1, seed: 77, rounds: 3 },
+      { part: 2, seed: 78, rounds: 1 },
+    ],
+  },
+  { totalRounds: 2, parts: [{ part: 1, seed: 77, rounds: 2 }] },
+  { totalRounds: 0, parts: [] },
+])(
+  '#buildChaosParts splits $totalRounds rounds into parts of at most 3, each seeded one past the last',
+  (row) => {
+    expect(buildChaosParts(row.totalRounds, 77)).toStrictEqual(row.parts);
+  },
+);

@@ -13,6 +13,7 @@ import {
 } from '@impz/agent-protocol';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import invariant from 'tiny-invariant';
+import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { openAccept, openListener } from './open-listener';
 
 function setupTest() {
@@ -38,7 +39,7 @@ test('#openListener asks the agent for an ssh-agent socket', async () => {
     );
   });
 
-  await openListener(ctx.vsockPath, { network: 'ssh-agent' });
+  await openListener(dialStubAgent(ctx.vsockPath), { network: 'ssh-agent' });
 
   const [request] = agent.received;
 
@@ -63,7 +64,7 @@ test('#openListener answers with its socket, then names each client', async () =
     socket.end(encodeMessageFrame(FRAME_TYPES.connection, ConnectionSchema, { id: 2 }));
   });
 
-  const listener = await openListener(ctx.vsockPath, { network: 'ssh-agent' });
+  const listener = await openListener(dialStubAgent(ctx.vsockPath), { network: 'ssh-agent' });
   const ids = await Array.fromAsync(listener.connections());
 
   expect(listener).toMatchObject({
@@ -86,7 +87,9 @@ test('#openListener rejects with AGENT_OUTDATED for an agent from before agent f
     );
   });
 
-  expect(openListener(ctx.vsockPath, { network: 'ssh-agent' })).rejects.toMatchObject({
+  expect(
+    openListener(dialStubAgent(ctx.vsockPath), { network: 'ssh-agent' }),
+  ).rejects.toMatchObject({
     code: 'AGENT_OUTDATED',
     detail: "the imp's agent has no ssh-agent forwarding yet; stop and start the imp to update it",
   });
@@ -105,7 +108,7 @@ test('#openListener listens on a port the agent picks', async () => {
     );
   });
 
-  const listener = await openListener(ctx.vsockPath, { network: 'tcp', port: 0 });
+  const listener = await openListener(dialStubAgent(ctx.vsockPath), { network: 'tcp', port: 0 });
 
   const [request] = agent.received;
 
@@ -133,7 +136,10 @@ test('#openListener listens on a socket the agent makes for a null path', async 
     );
   });
 
-  const listener = await openListener(ctx.vsockPath, { network: 'unix', path: null });
+  const listener = await openListener(dialStubAgent(ctx.vsockPath), {
+    network: 'unix',
+    path: null,
+  });
 
   const [request] = agent.received;
 
@@ -161,7 +167,7 @@ test('#openListener listens on the socket path it is given', async () => {
     );
   });
 
-  await openListener(ctx.vsockPath, { network: 'unix', path: '/tmp/atc.sock' });
+  await openListener(dialStubAgent(ctx.vsockPath), { network: 'unix', path: '/tmp/atc.sock' });
 
   const [request] = agent.received;
 
@@ -185,7 +191,9 @@ test('#openListener rejects with AGENT_OUTDATED for an agent from before reverse
     );
   });
 
-  expect(openListener(ctx.vsockPath, { network: 'tcp', port: 0 })).rejects.toMatchObject({
+  expect(
+    openListener(dialStubAgent(ctx.vsockPath), { network: 'tcp', port: 0 }),
+  ).rejects.toMatchObject({
     code: 'AGENT_OUTDATED',
     detail: "the imp's agent has no reverse forwards yet; stop and start the imp to update it",
   });
@@ -198,10 +206,9 @@ test('#openListener rejects when the agent closes the connection before it answe
     socket.end();
   });
 
-  expect(openListener(ctx.vsockPath, { network: 'ssh-agent' })).rejects.toThrowWithMessage(
-    Error,
-    'agent closed the listen connection before it answered',
-  );
+  expect(
+    openListener(dialStubAgent(ctx.vsockPath), { network: 'ssh-agent' }),
+  ).rejects.toThrowWithMessage(Error, 'agent closed the listen connection before it answered');
 });
 
 test('#openAccept names its listener and client', async () => {
@@ -211,7 +218,7 @@ test('#openAccept names its listener and client', async () => {
     socket.end(encodeMessageFrame(FRAME_TYPES.response, OKSchema, { ok: true }));
   });
 
-  const stream = await openAccept(ctx.vsockPath, 'ab', 7);
+  const stream = await openAccept(dialStubAgent(ctx.vsockPath), 'ab', 7);
 
   stream.close();
 
@@ -237,7 +244,7 @@ test('#openAccept rejects with NO_CONNECTION for a client that is gone', async (
     );
   });
 
-  expect(openAccept(ctx.vsockPath, 'ab', 7)).rejects.toMatchObject({
+  expect(openAccept(dialStubAgent(ctx.vsockPath), 'ab', 7)).rejects.toMatchObject({
     code: 'NO_CONNECTION',
     detail: 'no waiting connection 7',
   });
@@ -248,8 +255,7 @@ test('#openListener names the guest and the listener answer when the agent never
 
   await startStubAgent(ctx.vsockPath, () => {});
 
-  expect(openListener(ctx.vsockPath, { network: 'ssh-agent' }, 1)).rejects.toThrowWithMessage(
-    Error,
-    `agent at ${ctx.vsockPath} sent no listener answer within 1 ms`,
-  );
+  expect(
+    openListener(dialStubAgent(ctx.vsockPath), { network: 'ssh-agent' }, 1),
+  ).rejects.toThrowWithMessage(Error, 'the agent sent no listener answer within 1 ms');
 });

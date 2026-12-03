@@ -1,5 +1,6 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
-import { buildImpPaths, buildStubExecAgent } from '@impz/daemon/test-utils';
+import { buildStubExecAgent } from '@impz/daemon/test-utils';
+import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { network } from '@impz/shared/test-utils/network';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
@@ -85,7 +86,7 @@ test('it reads a start that impd answers without output as continuity none', asy
 
   const dev = await ctx.client.imps.create({ name: 'dev' });
 
-  await startStubAgent(buildImpPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
+  await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
   });
 
@@ -163,7 +164,7 @@ test('it sends a resize made while the start waits on impd after the start', asy
 
   const dev = await ctx.client.imps.create({ name: 'dev' });
 
-  await startStubAgent(buildImpPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
+  await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
   });
 
@@ -210,7 +211,7 @@ test('it counts stdin held while the start waits on impd toward backpressure', a
 
   const dev = await ctx.client.imps.create({ name: 'dev' });
 
-  await startStubAgent(buildImpPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
+  await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
   });
 
@@ -280,7 +281,7 @@ test('it reports an output handler that throws as a local error with what it thr
 
   const dev = await ctx.client.imps.create({ name: 'dev' });
 
-  await startStubAgent(buildImpPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
+  await startStubAgent(buildTestVmPaths(ctx.dataDir, dev.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
   });
 

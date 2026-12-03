@@ -1,24 +1,14 @@
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
-export interface FirecrackerPaths {
-  readonly apiSocket: string;
-  readonly vsockSocket: string;
-  readonly logFile: string;
-  readonly pidFile: string;
-}
-
-export interface ImpPaths extends FirecrackerPaths {
+export interface ImpPaths {
   readonly impId: string;
   readonly directory: string;
-  readonly runDir: string;
-  readonly uffdSocket: string;
-  readonly uffdPidFile: string;
-  readonly uffdStatsFile: string;
   readonly disk: string;
   readonly snapshotDir: string;
   readonly vmstate: string;
   readonly memFile: string;
+  readonly memTouched: string;
   readonly snapshotMeta: string;
 
   // sits outside the snapshot directory, which a cold boot clears
@@ -33,14 +23,6 @@ export interface ImagePaths {
   readonly config: string;
 }
 
-// A 2 MiB guest's page handler listens, records its pid and counts its faults
-// in the run directory, beside its VM's sockets.
-export const UFFD_RUN_FILES = {
-  socket: 'uffd.sock',
-  pidFile: 'uffd.pid',
-  statsFile: 'uffd.stats',
-} as const;
-
 const DATA_DIRS = ['db', 'system', 'images', 'imps'] as const;
 
 export function createDataDirs(dataDir: string): void {
@@ -53,6 +35,10 @@ export function buildImpsDir(dataDir: string): string {
   return join(dataDir, 'imps');
 }
 
+export function buildArtifactsDir(dataDir: string): string {
+  return join(dataDir, 'artifacts');
+}
+
 export function buildImagesDir(dataDir: string): string {
   return join(dataDir, 'images');
 }
@@ -63,20 +49,11 @@ export function toDigestHex(digest: string): string {
 
 export function buildImpPaths(dataDir: string, impId: string): ImpPaths {
   const directory = join(buildImpsDir(dataDir), impId);
-  const runDir = join(directory, 'run');
 
   return {
     impId,
     directory,
-    runDir,
     disk: join(directory, 'disk.ext4'),
-    apiSocket: join(runDir, 'api.sock'),
-    vsockSocket: join(runDir, 'vsock.sock'),
-    logFile: join(runDir, 'firecracker.log'),
-    pidFile: join(runDir, 'pid'),
-    uffdSocket: join(runDir, UFFD_RUN_FILES.socket),
-    uffdPidFile: join(runDir, UFFD_RUN_FILES.pidFile),
-    uffdStatsFile: join(runDir, UFFD_RUN_FILES.statsFile),
     ...buildSnapshotPaths(join(directory, 'snapshot')),
     vmIdentity: join(directory, 'vm.json'),
     checkpointsDir: join(directory, 'checkpoints'),
@@ -95,6 +72,9 @@ export function buildSnapshotPaths(snapshotDir: string) {
     snapshotDir,
     vmstate: join(snapshotDir, 'vmstate'),
     memFile: join(snapshotDir, 'mem'),
+
+    // the blocks that the page handler served before this memory file's sleep
+    memTouched: join(snapshotDir, 'mem.touched'),
     snapshotMeta: join(snapshotDir, 'meta.json'),
   };
 }

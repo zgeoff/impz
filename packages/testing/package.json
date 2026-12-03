@@ -1,6 +1,6 @@
 {
   "name": "@impz/testing",
-  "version": "7.8.0",
+  "version": "8.16.1",
   "description": "A real impd on stand-ins, for Bun tests of code that drives impd through @impz/client",
   "license": "MIT",
   "repository": {
@@ -22,11 +22,13 @@
     "@impz/agent-protocol": "workspace:*",
     "@impz/api": "workspace:*",
     "@impz/daemon": "workspace:*",
+    "@impz/shared": "workspace:*",
     "@logtape/logtape": "catalog:",
     "@orpc/client": "catalog:",
     "@orpc/contract": "catalog:",
     "kysely": "catalog:",
     "tiny-invariant": "catalog:",
+    "ts-pattern": "catalog:",
     "zod": "catalog:"
   },
   "engines": {

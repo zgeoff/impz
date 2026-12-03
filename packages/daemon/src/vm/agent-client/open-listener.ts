@@ -4,6 +4,7 @@ import {
   ListeningSchema,
   decodeMessageFrame,
 } from '@impz/agent-protocol';
+import type { AgentDial } from '../imps-contract/agent-dial';
 import { openAgentConnection } from './agent-connection';
 import type { AgentConnection } from './agent-connection';
 import { handleUnknownOp } from './build-agent-outdated-error';
@@ -28,20 +29,19 @@ export interface GuestListener {
 }
 
 export async function openListener(
-  vsockPath: string,
+  dial: AgentDial,
   spec: ListenSpec,
   answerTimeoutMs = ANSWER_TIMEOUT_MS,
 ): Promise<GuestListener> {
   const feature = spec.network === 'ssh-agent' ? 'agent-forwarding' : 'reverse-forward';
 
-  const connection = await openAgentConnection(vsockPath);
+  const connection = await openAgentConnection(dial);
 
   try {
     sendRequestFrame(connection, buildListenRequest(spec));
 
     const answer = await readFrameWithin(connection, {
       call: 'listener answer',
-      vsockPath,
       timeoutMs: answerTimeoutMs,
     });
 
@@ -80,12 +80,12 @@ function buildListenRequest(spec: ListenSpec): AgentRequest {
 }
 
 export function openAccept(
-  vsockPath: string,
+  dial: AgentDial,
   listener: string,
   connection: number,
 ): Promise<DialStream> {
   return openRelayStream(
-    vsockPath,
+    dial,
     { op: 'agent.accept', listener, connection },
     'agent-forwarding',
     ANSWER_TIMEOUT_MS,

@@ -49,8 +49,10 @@ type handler struct {
 	pageSize uint64
 	source   *memSource
 	stats    *handlerStats
-	data     map[int64]bool
-	zero     []byte
+	// nil when impd keeps no record of the blocks served
+	touched *touchedBlocks
+	data    map[int64]bool
+	zero    []byte
 	// the ranges the guest gave back, which the kernel zero-fills from then on
 	removed []uffdMsg
 }
@@ -209,6 +211,9 @@ func (h *handler) serveFault(address uint64) (copyResult, error) {
 		src: uint64(uintptr(unsafe.Pointer(&source[0]))),
 		len: h.pageSize,
 	}
+	// the mark comes first: the guest runs from the copy on, so a snapshot can
+	// end this process before any line after it
+	isFirst := h.touched.mark(offset)
 	_, _, errno := unix.Syscall(unix.SYS_IOCTL, uintptr(h.uffd), uffdioCopy, uintptr(unsafe.Pointer(&arg)))
 	switch {
 	case errno == 0:
@@ -216,6 +221,11 @@ func (h *handler) serveFault(address uint64) (copyResult, error) {
 	case errno == unix.EEXIST:
 		return copiedAlready, nil
 	case errno == unix.EAGAIN, arg.copy == -int64(unix.EAGAIN):
+		// the retry may find its range removed and copy nothing, so the block
+		// takes its ordinal from the copy that happens
+		if isFirst {
+			h.touched.unmark(offset)
+		}
 		return copyRetry, nil
 	default:
 		return copyRetry, fmt.Errorf("UFFDIO_COPY at %#x: %w", dst, errno)

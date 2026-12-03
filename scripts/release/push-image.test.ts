@@ -23,12 +23,12 @@ function setupTest() {
   };
 }
 
-test('it pushes a release under its version and outputs the digest the registry gives', async () => {
+test('it pushes a release under its version and outputs the digest the push printed', async () => {
   const ctx = setupTest();
   const digest = `sha256:${'0123456789abcdef'.repeat(4)}`;
 
   createStubBin(ctx.directoryPath, 'docker', {
-    script: buildStubPushDocker({ inspected: digest }),
+    script: buildStubPushDocker({ pushed: `2.0.1: digest: ${digest} size: 1573` }),
   });
 
   const result = await $`bun ${ctx.scriptPath}`
@@ -47,11 +47,7 @@ test('it pushes a release under its version and outputs the digest the registry 
   expect(readFileSync(ctx.outputs, 'utf8')).toBe(`digest=${digest}\n`);
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
-    [
-      'docker push ghcr.io/zgeoff/imp-host:2.0.1',
-      'docker buildx imagetools inspect ghcr.io/zgeoff/imp-host:2.0.1 --format {{.Manifest.Digest}}',
-      '',
-    ].join('\n'),
+    ['docker push ghcr.io/zgeoff/imp-host:2.0.1', ''].join('\n'),
   );
 });
 
@@ -60,7 +56,7 @@ test('it tags a dry run under its push tag before it pushes', async () => {
   const digest = `sha256:${'0123456789abcdef'.repeat(4)}`;
 
   createStubBin(ctx.directoryPath, 'docker', {
-    script: buildStubPushDocker({ inspected: digest }),
+    script: buildStubPushDocker({ pushed: `2.0.1: digest: ${digest} size: 1573` }),
   });
 
   const result = await $`bun ${ctx.scriptPath}`
@@ -81,17 +77,16 @@ test('it tags a dry run under its push tag before it pushes', async () => {
     [
       'docker tag ghcr.io/zgeoff/imp-host:2.0.1 ghcr.io/zgeoff/imp-host:dryrun-0123456789ab',
       'docker push ghcr.io/zgeoff/imp-host:dryrun-0123456789ab',
-      'docker buildx imagetools inspect ghcr.io/zgeoff/imp-host:dryrun-0123456789ab --format {{.Manifest.Digest}}',
       '',
     ].join('\n'),
   );
 });
 
-test('it fails, outputting no digest, when the registry gives no valid digest', async () => {
+test('it fails, outputting no digest, when the push prints no digest', async () => {
   const ctx = setupTest();
 
   createStubBin(ctx.directoryPath, 'docker', {
-    script: buildStubPushDocker({ inspected: '<no value>' }),
+    script: buildStubPushDocker({ pushed: 'the push refers to a repository' }),
   });
 
   const result = await $`bun ${ctx.scriptPath}`
@@ -108,8 +103,9 @@ test('it fails, outputting no digest, when the registry gives no valid digest', 
 
   expect({ exitCode: result.exitCode, stdout: result.stdout.toString() }).toStrictEqual({
     exitCode: 1,
-    stdout:
-      '::error::the registry gave no valid digest for ghcr.io/zgeoff/imp-base:2.0.1: <no value>\n',
+    stdout: expect.stringContaining(
+      '::error::the push of ghcr.io/zgeoff/imp-base:2.0.1 printed no digest\n',
+    ),
   });
 
   expect(readFileSync(ctx.outputs, 'utf8')).toBe('');
@@ -120,7 +116,7 @@ test('it fails, outputting nothing, when the push fails', async () => {
 
   createStubBin(ctx.directoryPath, 'docker', {
     script: buildStubPushDocker({
-      inspected: `sha256:${'0123456789abcdef'.repeat(4)}`,
+      pushed: '',
       isPushRefused: true,
     }),
   });
@@ -143,4 +139,30 @@ test('it fails, outputting nothing, when the push fails', async () => {
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
     'docker push ghcr.io/zgeoff/imp-host:2.0.1\n',
   );
+});
+
+test('it writes the digest to DIGEST_FILE when the step sets one', async () => {
+  const ctx = setupTest();
+  const digest = `sha256:${'0123456789abcdef'.repeat(4)}`;
+  const digestFile = join(ctx.directoryPath, 'x86_64');
+
+  createStubBin(ctx.directoryPath, 'docker', {
+    script: buildStubPushDocker({ pushed: `2.0.1: digest: ${digest} size: 1573` }),
+  });
+
+  const result = await $`bun ${ctx.scriptPath}`
+    .env({
+      ...process.env,
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      IMAGE: 'ghcr.io/zgeoff/imp-base',
+      BUILT_TAG: '2.0.1-x86_64',
+      PUSH_TAG: '2.0.1-x86_64',
+      GITHUB_OUTPUT: ctx.outputs,
+      DIGEST_FILE: digestFile,
+    })
+    .nothrow()
+    .quiet();
+
+  expect(result.exitCode).toBe(0);
+  expect(readFileSync(digestFile, 'utf8')).toBe(`${digest}\n`);
 });

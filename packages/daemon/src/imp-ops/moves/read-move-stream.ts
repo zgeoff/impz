@@ -6,11 +6,14 @@ import invariant from 'tiny-invariant';
 import type { ImageService } from '../../imps/images/image-service';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { EgressService } from '../../network/egress/egress-service';
+import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
+import { requireGuestArch } from '../../platform/arch/require-guest-arch';
 import { writeMovedBoots } from '../../platform/db/list-cold-boots';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { updateMoveTicket } from '../../platform/db/read-move-ticket';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
+import { writeGuestLink } from '../../platform/db/write-guest-link';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
@@ -24,11 +27,17 @@ import { readImageInUse } from '../imp-import/read-image-in-use';
 import { replayCheckpoints } from '../imp-import/replay-checkpoints';
 import { resolveImportedPolicy } from '../imp-import/resolve-imported-policy';
 import { restoreGrants } from '../imp-import/restore-grants';
+import type { ImpOpsConfig } from '../imp-ops-config';
 import { buildOfferedDigests } from './build-offered-digests';
 import { buildReceivedDigest } from './build-received-digest';
 import { buildReceipt, isSameHash } from './build-ticket-header';
 import type { Receipt, ReceiptBody } from './build-ticket-header';
-import { requireOwnDrivePath, requireWarmMove, writeWarmFiles } from './check-warm-move';
+import {
+  requireOwnDrivePath,
+  requireWarmLink,
+  requireWarmMove,
+  writeWarmFiles,
+} from './check-warm-move';
 import { COMMIT_WINDOW_MS } from './commit-window-ms';
 import { createByteCounter } from './create-byte-counter';
 import type { ByteCounter } from './create-byte-counter';
@@ -52,6 +61,7 @@ import { requireTicketedName } from './require-ticketed-name';
 import { writeMoveStreams } from './write-move-streams';
 
 interface ReceiveStreamDeps {
+  readonly config: Pick<ImpOpsConfig, 'subnet' | 'guestNetns'>;
   readonly db: ImpDatabase;
   readonly dataDir: string;
   readonly storage: Pick<
@@ -66,7 +76,7 @@ interface ReceiveStreamDeps {
   readonly storageGate: Pick<StorageGate, 'join'>;
   readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
   readonly images: Pick<ImageService, 'withImagePublisher' | 'removeIdleRootfs' | 'resolveImage'>;
-  readonly imps: Pick<Imps, 'createImp' | 'destroyImp'>;
+  readonly imps: Pick<Imps, 'createImp' | 'destroyImp' | 'requireFreeName'>;
   readonly grants: Pick<ImpGrants, 'addGrant'>;
   readonly egress: Pick<EgressService, 'writeAnswers'>;
   readonly readIdentity: () => HostIdentity;
@@ -102,6 +112,8 @@ export async function readMoveStream(
 
   requireTicketedName(row.name, header.imp.name);
 
+  deps.imps.requireFreeName(header.imp.name);
+
   if ((await readImpById(deps.db, header.imp.id)) !== undefined) {
     throw new MoveRequestError('CONFLICT', `this host has an imp with id ${header.imp.id}`);
   }
@@ -116,6 +128,8 @@ export async function readMoveStream(
         `the ticket keeps slot ${String(row.slot)}, not this one`,
       );
     }
+
+    requireWarmLink(deps, header.warm);
   } else if (row.slot !== null) {
     throw new MoveRequestError('CONFLICT', 'the ticket is for a warm move, and the stream is cold');
   }
@@ -208,6 +222,10 @@ export async function readMoveStream(
       await writeReceivedLeases(deps, header, headerAt);
 
       if (header.warm !== null) {
+        if (header.warm.link !== null) {
+          await writeGuestLink(deps.db, header.imp.id, header.warm.link);
+        }
+
         await writeWarmFiles(deps, {
           impId: header.imp.id,
           warm: header.warm,
@@ -375,6 +393,9 @@ async function requireImage(
     return { name: existing.name, files: [] };
   }
 
+  // before the rootfs is read, so a foreign image costs no transfer
+  requireGuestArch(`image ${header.image.name}`, header.image.arch, readHostGuestArch());
+
   const temps = { rootfs: `${options.tempBase}.rootfs`, config: `${options.tempBase}.config` };
 
   try {
@@ -404,6 +425,7 @@ async function requireImage(
         sizeBytes: header.image.sizeBytes,
         source: header.image.source,
         sourceImp: header.image.sourceImp,
+        arch: header.image.arch,
         rootfsPath: temps.rootfs,
         configPath: temps.config,
       }),

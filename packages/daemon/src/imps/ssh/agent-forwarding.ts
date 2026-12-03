@@ -34,14 +34,14 @@ export function createAgentForwarding(deps: AgentForwardingDeps): AgentForwardin
   const state: {
     listening: Promise<GuestListener> | null;
     generation: number;
-    pid: number | null;
+    vmId: string | null;
     channels: number;
     enabled: boolean;
     stopped: boolean;
   } = {
     listening: null,
     generation: 0,
-    pid: null,
+    vmId: null,
     channels: 0,
     enabled: false,
     stopped: false,
@@ -165,16 +165,16 @@ export function createAgentForwarding(deps: AgentForwardingDeps): AgentForwardin
       }
 
       // impd may learn that a forced sleep reset the listener's agent connection only after the
-      // next session asks, so a new VM pid restarts the listener.
+      // next session asks, so a new VM restarts the listener.
       const running = await deps.backend.requireRunning(deps.impName);
 
-      if (state.listening !== null && state.pid !== running.imp.pid) {
+      if (state.listening !== null && state.vmId !== running.imp.vmId) {
         stopListener();
       }
 
       if (state.listening === null) {
         state.generation += 1;
-        state.pid = running.imp.pid;
+        state.vmId = running.imp.vmId;
         state.listening = openListener(state.generation);
       }
 

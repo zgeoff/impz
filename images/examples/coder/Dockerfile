@@ -3,7 +3,7 @@
 # request (docs/guides/coder.md), so the image holds none.
 #   impz image build images/examples/coder --name coder
 # The published images/base, pinned by digest, which brings git and curl.
-FROM ghcr.io/zgeoff/imp-base:0.29.0@sha256:1851f631ea77f3a99b6f1f9af8ca8868434f4cd066158bcf9def8678c29b0c21
+FROM ghcr.io/zgeoff/imp-base:7.15.0@sha256:8382a397b16d38a778e5889b2bf7582c06be75e1520dc8decf3955c112fdd90f
 
 # Each download is pinned by version and sha256. A bump is a reviewed
 # dependency change: take the new sum from the release's own list, never

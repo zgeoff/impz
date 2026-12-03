@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { release } from 'node:os';
+import { FallbackSchema, GuestArchSchema } from '@impz/api';
 import type { OutdatedPart } from '@impz/api';
 import * as z from 'zod';
 import { writeFileDurably } from '../../platform/process/write-file-durably';
@@ -9,6 +10,8 @@ import { readCpuIdentity } from './cpu-identity';
 import type { CpuIdentity } from './cpu-identity';
 
 export const VmIdentitySchema = z.object({
+  // an identity written before guest architectures belongs to an x86_64 host
+  arch: GuestArchSchema.default('x86_64'),
   firecrackerVersion: z.string(),
   snapshotVersion: z.string(),
   hostKernel: z.string(),
@@ -21,13 +24,20 @@ export const VmIdentitySchema = z.object({
   cpuModel: z.string().optional(),
   cpuFlags: z.string().optional(),
 
-  // a VM on 2 MiB pages restores only through a page handler, and holds pool pages
-  hugePages: z.enum(['None', '2M']).optional(),
+  // a VM on 2 MiB pages restores only through a page handler, and holds pool pages; one on
+  // transparent huge pages wakes on the host's own pages
+  hugePages: z.enum(['None', '2M', 'Transparent']).optional(),
+
+  // why the wake that started this boot could not use its memory; a sleep clears it
+  fallback: FallbackSchema.nullable().optional(),
 });
 
 export type VmIdentity = z.infer<typeof VmIdentitySchema>;
 
-export type HostIdentity = Omit<VmIdentity, 'agentVersion' | 'bootReason' | 'hugePages'> &
+export type HostIdentity = Omit<
+  VmIdentity,
+  'agentVersion' | 'bootReason' | 'hugePages' | 'fallback'
+> &
   CpuIdentity;
 
 export function readHostIdentity(
@@ -37,6 +47,7 @@ export function readHostIdentity(
 ): HostIdentity {
   return {
     ...readCpuIdentity(),
+    arch: systemFiles.arch,
     ipv6Prefix,
     firecrackerVersion: readVersionOutput(firecrackerBin, '--version'),
     snapshotVersion: readVersionOutput(firecrackerBin, '--snapshot-version'),

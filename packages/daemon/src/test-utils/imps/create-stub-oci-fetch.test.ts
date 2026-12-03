@@ -52,7 +52,7 @@ test('it writes the export tar of an image', async () => {
     ],
   });
 
-  const result = await runCommand(['oci-fetch', 'export', 'registry.test/builder@sha256:1'], {
+  const result = await runCommand(['oci-fetch', 'export', 'registry.test/builder@sha256:2'], {
     env: { PATH: ociFetch.path },
   });
 
@@ -143,7 +143,7 @@ test('it holds a stalled export after its tar until the signal ends it', async (
 
   const stop = new AbortController();
 
-  const exporting = runCommand(['oci-fetch', 'export', 'registry.test/builder@sha256:1'], {
+  const exporting = runCommand(['oci-fetch', 'export', 'registry.test/builder@sha256:2'], {
     env: { PATH: ociFetch.path },
     signal: stop.signal,
   });
@@ -177,7 +177,7 @@ test('it records the pid of a stalled export', async () => {
 
   const stop = new AbortController();
 
-  const child = Bun.spawn(['oci-fetch', 'export', 'registry.test/builder@sha256:1'], {
+  const child = Bun.spawn(['oci-fetch', 'export', 'registry.test/builder@sha256:2'], {
     env: { PATH: ociFetch.path },
     stdout: 'ignore',
     signal: stop.signal,
@@ -206,12 +206,12 @@ test('it records each call in order', async () => {
     env: { PATH: ociFetch.path },
   });
 
-  await runCommand(['oci-fetch', 'export', 'registry.test/builder@sha256:1'], {
+  await runCommand(['oci-fetch', 'export', 'registry.test/builder@sha256:2'], {
     env: { PATH: ociFetch.path },
   });
 
   expect(ociFetch.readCalls()).toStrictEqual([
     'config registry.test/builder@sha256:1',
-    'export registry.test/builder@sha256:1',
+    'export registry.test/builder@sha256:2',
   ]);
 });

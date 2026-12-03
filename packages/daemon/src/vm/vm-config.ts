@@ -1,3 +1,4 @@
+import type { GuestArch } from '@impz/api';
 import type { HostNetConfig } from '../host-net/host-net-config';
 
 export type StorageBackendKind = 'xfs' | 'zfs';
@@ -28,6 +29,8 @@ export interface PriorityRam {
 }
 
 export interface VmConfig extends HostNetConfig {
+  // the architecture of the guests this host boots, from the host's own
+  readonly guestArch: GuestArch;
   readonly dataDir: string;
   readonly ramBudgetMib: number;
   readonly priorityRam: PriorityRam | null;
@@ -41,6 +44,9 @@ export interface VmConfig extends HostNetConfig {
   readonly jailDir: string;
   readonly ksm: KsmConfig | null;
   readonly hugePages: HugePagesConfig | null;
+
+  // an elastic imp's cold boot asks the host for transparent huge pages
+  readonly isElasticTransparentHugePages: boolean;
   readonly kernelPath: string;
 
   // impd copies the kernel and system drive in on start, so a rebuild never changes a

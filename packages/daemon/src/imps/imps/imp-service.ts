@@ -3,12 +3,16 @@ import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import type { ResourceDelta } from '../../platform/telemetry/resource-delta';
+import type { AgentDial } from '../../vm/imps-contract/agent-dial';
+import type { WakeDependencies } from '../../vm/runtime/types';
 import { readSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import type { AgentWatchdog } from '../../vm/watchdog/agent-watchdog';
 import { createFileApi } from '../files/file-api';
 import type { FileApi } from '../files/file-api';
 import { readBootStatus } from './boot-status';
 import type { BootStatus } from './boot-status';
+import { createWakeDependencies } from './create-wake-dependencies';
+import { dialImpAgent } from './dial-imp-agent';
 import type { ImpCommands } from './imp-commands';
 import { createImpCommands } from './imp-commands';
 import { createImpContext } from './imp-context';
@@ -55,6 +59,7 @@ export interface ImpCheckpointHooks {
   readonly bootImp: (imp: LockedImp) => Promise<LockedImp>;
 
   readonly requireRunningImp: (imp: LockedImp) => Promise<LockedImp>;
+  readonly dialImp: (imp: Pick<ImpRecord, 'name' | 'vmId'>) => AgentDial;
   readonly toApi: (imp: ImpRecord) => Promise<Imp>;
 }
 
@@ -77,6 +82,9 @@ export type ImpService = ImpCommands &
     readonly countSessions: (imp: ImpRecord) => number | undefined;
     readonly readBootStatus: (imp: ImpRecord) => BootStatus;
 
+    // the network services register a drain of their own on it
+    readonly guestNetwork: ImpVms['guestNetwork'];
+
     readonly isUnmergeable: (id: string) => boolean;
 
     readonly events: ImpEventLog;
@@ -87,6 +95,9 @@ export type ImpService = ImpCommands &
     readonly readCpuHost: () => { readonly hostCpus: number; readonly limitsEnforced: boolean };
 
     readonly readRebootReason: () => string | null;
+
+    // what the steps of a wake ask of impd, which the VM runtime takes when it is built
+    readonly wakeDependencies: WakeDependencies;
   };
 
 export type Imps = ImpService &
@@ -134,6 +145,7 @@ export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImp
     ...createFileApi({ runtime }),
     countSessions: (imp) => countSessions(context, imp),
     readBootStatus: (imp) => readBootStatus(imp, context.findPaths(imp.id), context.identity),
+    guestNetwork: context.guestNetwork,
     isUnmergeable: (id) => context.mergeFlags.isLost(id),
     lockImp: lock.withImp,
     lockImpId: (id, action) => lock.withImpId(id, action, { isMove: true }),
@@ -141,6 +153,7 @@ export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImp
     haltImp: ops.stopImpVm,
     bootImp: (imp) => ops.startImpVm(imp, 'restore'),
     requireRunningImp: ops.requireRunningImp,
+    dialImp: (imp) => dialImpAgent(context.vms, imp),
     toApi: presenter.readApi,
     events,
     sampleResources: async () => {
@@ -151,10 +164,11 @@ export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImp
       }
     },
     readCpuHost: () => ({
-      hostCpus: context.hostCpus,
-      limitsEnforced: context.cgroups.isEnforced,
+      hostCpus: context.host.hostCpus,
+      limitsEnforced: context.host.cgroups?.isEnforced ?? false,
     }),
     readRebootReason: () => (context.kernelOops.isOopsed() ? KERNEL_OOPS_REASON : null),
+    wakeDependencies: createWakeDependencies(context),
     subscribeResources: (listener) => {
       resourceListeners.add(listener);
 

@@ -7,4 +7,7 @@ export interface HostNetConfig {
   readonly dns: readonly string[];
   readonly subnet: Subnet;
   readonly ipv6: Ipv6Setting;
+
+  // each guest runs in a network namespace of its own; the instance names the namespaces
+  readonly guestNetns: { readonly instance: string } | null;
 }

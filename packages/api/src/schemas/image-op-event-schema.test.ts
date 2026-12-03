@@ -47,7 +47,7 @@ test('it accepts an image event', () => {
 
   expect(ImageOpEventSchema.safeParse(payload).data).toStrictEqual({
     ...payload,
-    image: { ...payload.image, aliases: [] },
+    image: { ...payload.image, arch: 'x86_64', aliases: [] },
   });
 });
 

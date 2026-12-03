@@ -15,6 +15,47 @@ and attests them. Every artifact carries the tag's version without the `v`, so a
 a NixOS flake pinned to one tag agree. The workflows' own comments cover each job; this runbook
 holds the steps they do not do.
 
+## What a release publishes for each architecture
+
+The release has two sets of guest assets. The x86_64 kernel `vmlinux` and system drive
+`imp-system.squashfs` keep their names and bytes. The `assets-arm64` job builds the arm64 kernel
+`Image-arm64` and system drive `imp-system-arm64.squashfs` on an `ubuntu-24.04-arm` runner, and the
+`assets` job adds both to `dist/` and to `SHA256SUMS`, which the release attests. A tag from before
+the arm64 guest has no `kernel/config-base-arm64`, so a republish of it builds the assets it always
+had.
+
+`imp-base:X.Y.Z` is one index of two images. The `base` job builds and checks each architecture's
+image on a runner of that architecture, and pushes it under the staging tag `X.Y.Z-x86_64` or
+`X.Y.Z-arm64`, which only the release reads. The `base-index` job joins the two checked digests into
+the index under `X.Y.Z`, and attests the index. Before the tag moves, `base-index` has
+`docker buildx imagetools create --dry-run` print the index it would make, and fails unless that
+index holds those two digests, each for its own linux platform, and nothing else. It checks the
+registry's index again after the join. Each leg takes the digest from its own `docker push`, so a
+staging tag that changes afterwards names nothing the release attests. A tag from before the arm64
+guest has no arm64 base image: its arm64 leg skips, its x86_64 leg checks the image with the
+arguments that tag's `check-base-image.sh` takes, and `base-index` publishes that one image under
+`X.Y.Z`. Once a release has published an index, pin the base image to the index digest that
+`docker buildx imagetools inspect ghcr.io/zgeoff/imp-base:X.Y.Z` prints, and check that digest with
+`gh attestation verify`. `DEFAULT_BUILD_IMAGE` in `default-build-image.ts` stays on the last
+single-architecture image until the first release publishes an index, and a follow-up pull request
+repins it. Until then, an arm64 host refuses its builder image, with a message that names both
+architectures. Delete old staging tags, like the `dryrun-` tags, in the package settings.
+
+## The Pulumi plugin
+
+Every release from the one that added `packages/pulumi` attaches four plugin tarballs, named
+`pulumi-resource-impz-v<version>-<os>-<arch>.tar.gz`, for linux and darwin on amd64 and arm64. The
+`assets` job builds them with `scripts/release/build-pulumi-plugin.sh`, which compiles the plugin
+with `bun build --compile`, and checks them with `scripts/release/check-pulumi-plugin.sh`. That
+check fails the release unless each tarball holds the executable alone at its root, and the one for
+the runner's own os and arch starts. They are in `SHA256SUMS` and the assets' attestation. Pulumi
+finds them through the `pluginDownloadURL` in the SDK, `github://api.github.com/zgeoff/impz`, which
+reads the release tagged `v<version>`, so the plugin of an impd release needs no publish of its own.
+The `client` job in `ci.yml` builds and checks the tarballs on each pull request, and packs
+`@impz/pulumi` the way the release does, without publishing. The release publishes `@impz/pulumi` to
+npm too, behind `NPM_PULUMI_PUBLISH_ENABLED`;
+[Set up a repository for releases](#set-up-a-repository-for-releases) has the steps.
+
 ## Release changes that open no release PR
 
 A `refactor:`, `docs:`, `test:` or `chore:` commit opens no release PR, so it reaches no host until
@@ -126,7 +167,28 @@ title or the body runs the check again.
    ```
 
    Then add its trusted publisher on npmjs.com (workflow `release.yml`), and set the Actions
-   variable `NPM_TESTING_PUBLISH_ENABLED` to `true`.
+   variable `NPM_TESTING_PUBLISH_ENABLED` to `true`. It works only while `NPM_PUBLISH_ENABLED` is
+   `true`.
+
+   `@impz/pulumi` takes the same steps, with three differences. Its check installs the tarball into
+   an empty Bun project and imports the SDK, and needs no client tarball. Publish a placeholder
+   version by hand, never one that a release will ship: the release skips a version that npm has
+   already, so a hand-published release version would stay without provenance. In a throwaway
+   worktree, set `version` in `packages/pulumi/package.json` to `0.0.1`, then run:
+
+   ```sh
+   tarball=$(scripts/release/pack-pulumi.sh)
+   scripts/release/check-pulumi-package.sh "$tarball"
+   npm publish "$tarball" --access public
+   ```
+
+   Then add its trusted publisher on npmjs.com (workflow `release.yml`) with permission to publish
+   directly: a trusted publisher made without `--allow-publish` allows only `npm stage publish`, and
+   the release's `npm publish` fails with `ENEEDAUTH`. An unused trusted publisher expires after 2
+   days, so add it only when the first release that publishes the package is less than 2 days away.
+   Set the Actions variable `NPM_PULUMI_PUBLISH_ENABLED` to `true` at the same time. Each of the two
+   variables works only while `NPM_PUBLISH_ENABLED` is `true`, because one job packs all three
+   packages. After that release publishes, check the provenance badge on the package's npm page.
 
 ## Dry run
 
@@ -171,10 +233,10 @@ needs a new release, not a republish.
 ## An unattested imp-base
 
 A published `imp-base` tag never moves, because consumers pin it by digest. So when `imp-base:X.Y.Z`
-exists before the release pushes it, and carries no attestation from this repository, the `base` job
-fails with an error that names the tag and its digest. This workflow did not vouch for that image:
-someone with a leaked `write:packages` token could have pushed it ahead of the release. Treat it as
-a possible compromise and investigate:
+exists before the release pushes it, and carries no attestation from this repository, the `base` and
+`base-index` jobs fail with an error that names the tag and its digest. This workflow did not vouch
+for that image: someone with a leaked `write:packages` token could have pushed it ahead of the
+release. Treat it as a possible compromise and investigate:
 
 ```sh
 docker buildx imagetools inspect ghcr.io/zgeoff/imp-base:X.Y.Z

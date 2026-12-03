@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -27,6 +26,9 @@ import { createFilesTar } from '../../test-utils/imps/create-files-tar';
 import { createStubOciFetch } from '../../test-utils/imps/create-stub-oci-fetch';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { seedImageAlias } from '../../test-utils/platform/seed-image-alias';
+import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
+import { seedRemovedImageAliases } from '../../test-utils/platform/seed-removed-image-aliases';
 import { buildImagePaths } from '../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../vm/storage/count-tree-bytes';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
@@ -166,6 +168,194 @@ test('#ensureBuilderImage leaves no work directory behind when the export fails'
 
   expect(ensuring).rejects.toThrow('MANIFEST_UNKNOWN');
   expect(readdirSync(join(ctx.dataDir, 'images'))).toStrictEqual([]);
+});
+
+test('#ensureBuilderImage records the architecture of the platform manifest it pulled', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({ IMP_DATA_DIR: ctx.dataDir });
+
+  const ociFetch = createStubOciFetch({
+    directory: ctx.dataDir,
+    images: [
+      {
+        ref: config.build.image,
+        digest: `sha256:${'d'.repeat(64)}`,
+        architecture: { x86_64: 'amd64', arm64: 'arm64' }[config.guestArch],
+        exportTar: createFilesTar(ctx.dataDir, { dockerd: 'builder\n' }),
+      },
+    ],
+  });
+
+  updateEnv('PATH', ociFetch.path);
+  mkdirSync(join(ctx.dataDir, 'images'));
+
+  const images = createImageService({
+    runCommand,
+    startTar: startTarProcess,
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    config,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: createStorageGate(),
+    diskBudget: ctx.diskBudget,
+    readBuilders: () => null,
+  });
+
+  await images.ensureBuilderImage();
+
+  const builder = await readImageByName(ctx.db, BUILDER_IMAGE);
+
+  expect(builder).toMatchObject({
+    digest: `sha256:${'d'.repeat(64)}`,
+    arch: config.guestArch,
+  });
+});
+
+test('#ensureBuilderImage exports the platform manifest whose config it read', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({ IMP_DATA_DIR: ctx.dataDir });
+  const [repository] = config.build.image.split('@');
+
+  const ociFetch = createStubOciFetch({
+    directory: ctx.dataDir,
+    images: [
+      {
+        ref: config.build.image,
+        digest: `sha256:${'d'.repeat(64)}`,
+        exportTar: createFilesTar(ctx.dataDir, { dockerd: 'builder\n' }),
+      },
+    ],
+  });
+
+  updateEnv('PATH', ociFetch.path);
+  mkdirSync(join(ctx.dataDir, 'images'));
+
+  const images = createImageService({
+    runCommand,
+    startTar: startTarProcess,
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    config,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: createStorageGate(),
+    diskBudget: ctx.diskBudget,
+    readBuilders: () => null,
+  });
+
+  await images.ensureBuilderImage();
+
+  expect(ociFetch.readCalls()).toStrictEqual([
+    `config ${config.build.image}`,
+    `export ${repository}@sha256:${'d'.repeat(64)}`,
+  ]);
+});
+
+test('#ensureBuilderImage refuses a builder image of an architecture impd does not boot', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({ IMP_DATA_DIR: ctx.dataDir });
+
+  const ociFetch = createStubOciFetch({
+    directory: ctx.dataDir,
+    images: [
+      {
+        ref: config.build.image,
+        digest: `sha256:${'d'.repeat(64)}`,
+        architecture: '386',
+        exportTar: createFilesTar(ctx.dataDir, { dockerd: 'builder\n' }),
+      },
+    ],
+  });
+
+  updateEnv('PATH', ociFetch.path);
+  mkdirSync(join(ctx.dataDir, 'images'));
+
+  const images = createImageService({
+    runCommand,
+    startTar: startTarProcess,
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    config,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: createStorageGate(),
+    diskBudget: ctx.diskBudget,
+    readBuilders: () => null,
+  });
+
+  const ensuring = images.ensureBuilderImage();
+
+  expect(ensuring).rejects.toMatchObject({
+    code: 'SERVICE_UNAVAILABLE',
+    message: expect.stringContaining(
+      `the builder image ${config.build.image} is for 386, which impd does not boot`,
+    ),
+  });
+
+  await ensuring.catch(() => {});
+
+  const builder = await readImageByName(ctx.db, BUILDER_IMAGE);
+
+  expect(builder).toBeUndefined();
+});
+
+test('#ensureBuilderImage refuses a builder image of another architecture than the hosts, naming both', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({ IMP_DATA_DIR: ctx.dataDir });
+  const foreign = { x86_64: 'arm64', arm64: 'amd64' }[config.guestArch];
+  const foreignName = { x86_64: 'arm64', arm64: 'x86_64' }[config.guestArch];
+
+  const ociFetch = createStubOciFetch({
+    directory: ctx.dataDir,
+    images: [
+      {
+        ref: config.build.image,
+        digest: `sha256:${'d'.repeat(64)}`,
+        architecture: foreign,
+        exportTar: createFilesTar(ctx.dataDir, { dockerd: 'builder\n' }),
+      },
+    ],
+  });
+
+  updateEnv('PATH', ociFetch.path);
+  mkdirSync(join(ctx.dataDir, 'images'));
+
+  const images = createImageService({
+    runCommand,
+    startTar: startTarProcess,
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    config,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: createStorageGate(),
+    diskBudget: ctx.diskBudget,
+    readBuilders: () => null,
+  });
+
+  const ensuring = images.ensureBuilderImage();
+
+  expect(ensuring).rejects.toMatchObject({
+    code: 'SERVICE_UNAVAILABLE',
+    message: expect.stringContaining(
+      `the builder image ${config.build.image} is for ${foreignName}, and this host boots ${config.guestArch} guests`,
+    ),
+  });
+
+  await ensuring.catch(() => {});
+
+  const builder = await readImageByName(ctx.db, BUILDER_IMAGE);
+
+  expect(builder).toBeUndefined();
 });
 
 test('#ensureBuilderImage fails with the error of the given export runner and publishes nothing', async () => {
@@ -309,7 +499,9 @@ test('#ensureBuilderImage ends an export that sends nothing on the given timer',
 
   expect(ensuring).rejects.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
-    message: expect.toEndWith(`: oci-fetch export ${config.build.image} sent nothing in 120 s`),
+    message: expect.toEndWith(
+      `: oci-fetch export ${config.build.image.split('@')[0]}@sha256:${'c'.repeat(64)} sent nothing in 120 s`,
+    ),
   });
 });
 
@@ -786,8 +978,7 @@ test('#addImage evicts an old image under storage pressure, even when the add fa
   });
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-1111111', digest: 'sha256:1' }));
-
-  await ctx.db.updateTable('images').set({ last_used_at: 0 }).execute();
+  await seedImageLastUsed(ctx, { atMs: 0 });
 
   const failure = await images.addImage('--help', 'x').then(
     () => null,
@@ -830,8 +1021,7 @@ test('#runImageBuild evicts an old image under storage pressure, even when the b
   });
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-1111111', digest: 'sha256:1' }));
-
-  await ctx.db.updateTable('images').set({ last_used_at: 0 }).execute();
+  await seedImageLastUsed(ctx, { atMs: 0 });
 
   const failure = await images.runImageBuild('--file=/etc/passwd', 'x').then(
     () => null,
@@ -874,8 +1064,7 @@ test('#buildImageFromContext evicts an old image under storage pressure, even wh
   });
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-1111111', digest: 'sha256:1' }));
-
-  await ctx.db.updateTable('images').set({ last_used_at: 0 }).execute();
+  await seedImageLastUsed(ctx, { atMs: 0 });
 
   const failure = await images
     .buildImageFromContext('/nowhere.tar', BUILDER_IMAGE, undefined, {
@@ -1002,12 +1191,7 @@ test('#resolveImage keeps an old image that an eviction reaches while the lookup
   });
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web-1111111', digest: 'sha256:1' }));
-
-  await ctx.db
-    .updateTable('images')
-    .set({ last_used_at: Date.parse('2026-08-01T00:00:00Z') })
-    .where('name', '=', 'web-1111111')
-    .execute();
+  await seedImageLastUsed(ctx, { name: 'web-1111111', atMs: Date.parse('2026-08-01T00:00:00Z') });
 
   gate.arm();
 
@@ -1560,7 +1744,7 @@ test('#resolveImage answers NOT_FOUND for an alias removed between the image loo
 
   hookSQLiteStatements(ctx.db.sqlite, (statement) => {
     if (statement.includes('image_aliases')) {
-      ctx.db.sqlite.run('DELETE FROM image_aliases');
+      seedRemovedImageAliases(ctx);
     }
   });
 
@@ -1627,14 +1811,11 @@ test('#removeImage answers CONFLICT when an alias set after the check stops the 
     if (statement.startsWith('delete from "images"') && !state.isAliasAdded) {
       state.isAliasAdded = true;
 
-      ctx.db.sqlite.run('INSERT INTO image_aliases (name, image_id, updated_at) VALUES (?, ?, 1)', [
-        'agent',
-        created.id,
-      ]);
+      seedImageAlias(ctx, 'agent', created.id);
     } else if (state.isAliasAdded && !state.isAliasRemoved && statement.includes('image_aliases')) {
       state.isAliasRemoved = true;
 
-      ctx.db.sqlite.run('DELETE FROM image_aliases');
+      seedRemovedImageAliases(ctx);
     }
   });
 

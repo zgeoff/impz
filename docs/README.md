@@ -54,6 +54,8 @@ The parts of impz, what each one owns, and the rules that hold whatever a caller
   sweep of orphaned storage
 - [Images](./architecture/storage/images.md) — pulls and builds, where builds run, and template
   images made from an imp's disk
+- [Artifacts](./architecture/storage/artifacts.md) — the artifact tables, the service, creating an
+  artifact and retention
 - [Backups](./architecture/storage/backups.md) — the restic repository, a backup run, the schedule
   and restores
 - [Moves](./architecture/storage/moves.md) — a move between hosts, tickets, warm moves, and the rule

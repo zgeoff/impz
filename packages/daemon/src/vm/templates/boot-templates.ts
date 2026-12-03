@@ -21,16 +21,18 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { runCommand } from '../../platform/process/run-command';
 import { createSemaphore } from '../../platform/process/semaphore';
 import { createSingleFlight } from '../../platform/process/single-flight';
+import type { CpuCgroups } from '../backends/firecracker/cpu-cgroups';
+import type { JailUser } from '../backends/firecracker/create-jails';
+import type { TemplateBuildPlan, TemplateFault } from '../backends/firecracker/create-template-vm';
+import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { RamAdmission } from '../imps-contract/ram-admission';
 import type { HostIdentity } from '../sleep/vm-identity';
 import type { DiskBudget } from '../storage/disk-budget';
-import type { CpuCgroups } from '../vmm/cpu-cgroups';
-import type { JailUser } from '../vmm/create-jails';
-import type { TemplateBuildPlan, TemplateFault } from '../vmm/create-template-vm';
-import type { HugePages } from '../vmm/firecracker-client';
-import { TEMPLATE_BOOT_ARGS, buildTemplateKey } from './build-template-key';
+import { buildTemplateBootArgs, buildTemplateKey } from './build-template-key';
 import type { TemplateShape } from './build-template-key';
 import { pickRestoreFailureOutcome } from './pick-restore-failure-outcome';
+import { setupTemplateNetwork } from './setup-template-network';
+import type { TemplateNetworkDeps } from './setup-template-network';
 import { createTemplateLocks } from './template-locks';
 import type { TemplateLockDeps } from './template-locks';
 
@@ -61,7 +63,7 @@ const TemplateMetaSchema = z.object({
   buildId: z.string(),
   vcpus: z.int().positive(),
   memoryMib: z.int().positive(),
-  hugePages: z.enum(['None', '2M']).default('None'),
+  hugePages: z.enum(['None', '2M', 'Transparent']).default('None'),
   systemDrivePath: z.string(),
 });
 
@@ -116,6 +118,7 @@ export interface BootTemplateDeps {
   readonly buildVm: (plan: Readonly<TemplateBuildPlan>) => Promise<void>;
   readonly lockMemory: TemplateLockDeps['lockMemory'];
   readonly taps: TapDevices;
+  readonly netns?: TemplateNetworkDeps['netns'];
   readonly jail: JailUser | null;
   readonly cgroups: Pick<CpuCgroups, 'setup' | 'remove'>;
   readonly admission: RamAdmission;
@@ -278,21 +281,22 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
 
     const started = performance.now();
 
-    await deps.taps.setupTap(TEMPLATE_ADDRESS, deps.jail);
+    const network = await setupTemplateNetwork(deps, TEMPLATE_ADDRESS);
 
     const snapshotDir = join(work, 'snapshot');
-    const cgroup = deps.cgroups.setup(BUILD_JAIL_ID, BUILD_CPU, shape.memoryMib);
-
-    if (cgroup === null && deps.jail !== null) {
-      throw new Error('a jailed template build needs its own cgroup, and it has none');
-    }
 
     try {
+      const cgroup = deps.cgroups.setup(BUILD_JAIL_ID, BUILD_CPU, shape.memoryMib);
+
+      if (cgroup === null && deps.jail !== null) {
+        throw new Error('a jailed template build needs its own cgroup, and it has none');
+      }
+
       await deps.buildVm({
         firecrackerBin: deps.firecrackerBin,
         kernelPath: deps.kernelPath,
         systemDrivePath: deps.identity.systemDrivePath,
-        bootArgs: TEMPLATE_BOOT_ARGS,
+        bootArgs: buildTemplateBootArgs(deps.identity.arch),
         vcpus: shape.vcpus,
         memoryMib: shape.memoryMib,
         hugePages: shape.hugePages ?? 'None',
@@ -305,7 +309,8 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
           pidFile: join(runDir, 'pid'),
         },
         placeholderPath: placeholder,
-        tap: TEMPLATE_ADDRESS.tap,
+        tap: network.tap,
+        netns: network.netns,
         guestMac: TEMPLATE_ADDRESS.guestMac,
         jailId: BUILD_JAIL_ID,
         jail: deps.jail,
@@ -316,7 +321,9 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
         memFile: join(snapshotDir, 'mem'),
       });
     } finally {
-      // A throw from finally would replace the build's own error, so this one is only logged.
+      // A throw from finally would replace the build's own error, so these are only logged.
+      await network.remove();
+
       await deps.cgroups.remove(BUILD_JAIL_ID).catch((error: unknown) => {
         getImpdLogger('cgroup').warning('cgroup {id}: {error}', {
           id: BUILD_JAIL_ID,

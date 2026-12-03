@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -14,6 +13,7 @@ import { buildStubDiskTools } from '../../test-utils/imps/build-stub-disk-tools'
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { createStubHostLoad } from '../../test-utils/platform/create-stub-host-load';
+import { seedImpIdentityResetPending } from '../../test-utils/platform/seed-imp-identity-reset-pending';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildTemplateKey } from '../../vm/templates/build-template-key';
 
@@ -91,7 +91,7 @@ test('it builds the template on the second boot of a shape, and the next restore
   expect(second?.state).toBe('running');
 
   expect(ctx.logs).toSatisfyAny((line: string) =>
-    line.startsWith(`INFO impd.imps imp=second restored boot template ${key.slice(0, 12)} as pid `),
+    line.startsWith(`INFO impd.imps imp=second restored boot template ${key.slice(0, 12)} as VM `),
   );
 });
 
@@ -129,6 +129,9 @@ test('it logs the host stall that grew while a restore ran, after its guest step
     ioStallUs: 500_000,
     memoryStallUs: 10_000,
     stealUs: 3_000_000,
+    thpFaultAlloc: 10,
+    thpFaultFallback: 0,
+    compactStall: 1,
   });
 
   const restoring = ctx.fake.hold('restore');
@@ -141,6 +144,9 @@ test('it logs the host stall that grew while a restore ran, after its guest step
     ioStallUs: 504_000,
     memoryStallUs: 10_000,
     stealUs: 3_650_000,
+    thpFaultAlloc: 10,
+    thpFaultFallback: 0,
+    compactStall: 1,
   });
 
   restoring.release();
@@ -151,7 +157,7 @@ test('it logs the host stall that grew while a restore ran, after its guest step
     (line: string) =>
       line.startsWith('INFO impd.imps imp=second restored boot template ') &&
       line.endsWith(
-        '; guest claim=3ms mount=40ms; host stall cpu=412ms io=4ms memory=0ms steal=650ms',
+        '; guest claim=3ms mount=40ms; host stall cpu=412ms io=4ms memory=0ms steal=650ms thp_fault_alloc=0 thp_fault_fallback=0 compact_stall=0',
       ),
   );
 });
@@ -167,7 +173,7 @@ test('it logs the guest steps after the host steps of a kernel boot', async () =
 
   expect(ctx.logs).toSatisfyAny(
     (line: string) =>
-      line.startsWith('INFO impd.imps imp=once booted pid ') &&
+      line.startsWith('INFO impd.imps imp=once booted VM ') &&
       line.endsWith('; guest world=9ms mount=35ms ready=1ms'),
   );
 });
@@ -184,6 +190,9 @@ test('it logs the host stall that grew while a kernel boot ran, after its guest 
     ioStallUs: 120_000,
     memoryStallUs: 0,
     stealUs: 90_000,
+    thpFaultAlloc: 100,
+    thpFaultFallback: 0,
+    compactStall: 1,
   });
 
   const booting = ctx.fake.hold('boot');
@@ -196,6 +205,9 @@ test('it logs the host stall that grew while a kernel boot ran, after its guest 
     ioStallUs: 1_330_000,
     memoryStallUs: 25_000,
     stealUs: 100_000,
+    thpFaultAlloc: 160,
+    thpFaultFallback: 2,
+    compactStall: 3,
   });
 
   booting.release();
@@ -204,9 +216,9 @@ test('it logs the host stall that grew while a kernel boot ran, after its guest 
 
   expect(ctx.logs).toSatisfyAny(
     (line: string) =>
-      line.startsWith('INFO impd.imps imp=once booted pid ') &&
+      line.startsWith('INFO impd.imps imp=once booted VM ') &&
       line.endsWith(
-        '; guest world=9ms mount=35ms; host stall cpu=3ms io=1210ms memory=25ms steal=10ms',
+        '; guest world=9ms mount=35ms; host stall cpu=3ms io=1210ms memory=25ms steal=10ms thp_fault_alloc=60 thp_fault_fallback=2 compact_stall=2',
       ),
   );
 });
@@ -264,6 +276,28 @@ test('it removes a template whose restore fails in it, and boots the kernel', as
   );
 
   expect(readdirSync(join(ctx.dataDir, 'templates'))).not.toContain(key);
+});
+
+test('it boots no kernel beside a restored VM that survives its kill', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+  await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
+
+  ctx.fake.queue('claim', 'fail');
+  ctx.fake.queue('restoreKill', 'fail');
+
+  const creating = ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  await Promise.allSettled([creating]);
+
+  const second = await readImpByName(ctx.db, 'second');
+
+  expect({
+    state: second?.state,
+    boots: ctx.fake.boots.map((boot) => boot.hostname),
+  }).toStrictEqual({ state: 'error', boots: ['first'] });
 });
 
 test('it counts the template a build left ready in the host info', async () => {
@@ -504,14 +538,39 @@ test('it ends the restored VM when the grow after the clone fails, and keeps the
   expect(ctx.fake.restores.map((restore) => restore.hostname)).toStrictEqual(['fifth']);
 });
 
+test('it keeps the handle of a booting VM that will not stop when the disk grow failed too', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  ctx.disk.setCloneEmpty(true);
+  ctx.fake.queue('stop', 'fail');
+
+  const creating = ctx.client.imps.create({ name: 'stuck', vcpus: 1, memoryMib: 256 });
+
+  await Promise.allSettled([creating]);
+
+  const stuck = await readImpByName(ctx.db, 'stuck');
+
+  expect({ state: stuck?.state, vmId: stuck?.vmId, alive: ctx.fake.alive.size }).toStrictEqual({
+    state: 'error',
+    vmId: expect.any(String),
+    alive: 1,
+  });
+});
+
 test('it claims the identity reset an imp owes with a restore, and clears it once done', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  const created = await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
   await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
   await ctx.client.imps.stop({ name: 'first' });
-  await ctx.db.updateTable('imps').set({ identity_reset_pending: 1 }).execute();
+
+  await seedImpIdentityResetPending(ctx, created.id);
+
   await ctx.client.imps.start({ name: 'first' });
 
   const first = await readImpByName(ctx.db, 'first');

@@ -168,6 +168,10 @@ export const SecretSchema = z.object({
   imps: z.array(NameSchema).readonly(),
   createdAt: z.date(),
 
+  // Changes when a rebind changes the secret's binding, and stays when a rotation changes only its
+  // value. An impd older than secret generations sends none, so a client sees it missing.
+  generation: z.string().optional(),
+
   oauth: OAuthStateSchema.optional(),
 });
 

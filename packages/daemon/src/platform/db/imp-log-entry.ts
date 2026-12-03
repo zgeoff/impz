@@ -39,7 +39,7 @@ const StoredImpSchema = z.object({
   error: z.string().nullable(),
   hasOopsHold: z.boolean(),
   oopsBootId: z.string().nullable(),
-  pid: z.int().nullable(),
+  vmId: z.string().nullable().default(null),
   firecrackerVersion: z.string().nullable(),
   httpPort: z.int(),
   diskBytes: z.number(),

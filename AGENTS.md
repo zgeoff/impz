@@ -25,12 +25,11 @@ The rules a task needs are not repeated here. Load the skill for the work before
 
 When you write or edit a skill:
 
-1. Load the `docs-writing`, `skill-writing`, `cold-read` and `deslop` skills from `.agents/skills/`.
-   Install none of them yourself: repo-sync, the job that copies shared files into this repo,
-   delivers them there.
-2. Do every step in the "Check it" section of `.agents/skills/skill-writing/SKILL.md`. In its last
-   step, tick the Deslop and Cold read lines of the PR template's `## Checks` section, each with the
-   short hash of the commit you checked, and leave the chex line for CI.
+1. Load the `docs-writing`, `skill-writing`, `cold-read` and `deslop` skills from your agent's own
+   install. This repo keeps no copy of them.
+2. Do every step in the "Check it" section of the `skill-writing` skill. In its last step, tick the
+   Deslop and Cold read lines of the PR template's `## Checks` section, each with the short hash of
+   the commit you checked, and leave the chex line for CI.
 
 ## Repo structure
 

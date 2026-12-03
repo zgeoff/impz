@@ -9,6 +9,7 @@ import { TEST_TOKEN } from '@impz/testing/test-token';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import packageJson from '../../package.json' with { type: 'json' };
+import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 import { listApiCalls } from '../platform/db/list-api-calls';
 import { MIGRATIONS } from '../platform/db/run-migrations';
 
@@ -22,11 +23,17 @@ async function setupTest() {
   const harness = await startTestImpd(stack, {
     frozenClockMs: Date.UTC(2026, 0, 2, 3, 4, 5),
     boundaries: {
-      imps: {
-        readRamMib: (pid) => {
+      host: {
+        readVmRam: (handle) => {
+          const pid = harness.fake.findPid(handle.vmId);
+
+          invariant(pid !== null);
+
           ramReads.push(pid);
 
-          return harness.fake.alive.has(pid) ? 300 : null;
+          const ram = harness.fake.alive.has(pid) ? { ramMib: 300, hugetlbMib: 0 } : null;
+
+          return Promise.resolve(ram);
         },
       },
     },
@@ -60,6 +67,13 @@ test('it answers no identity in the system info while impd has no issuer', async
   const info = await ctx.client.system.info();
 
   expect(info).not.toHaveProperty('identity');
+});
+
+test('it answers the system info with the architecture of the guests the host boots', async () => {
+  const ctx = await setupTest();
+  const info = await ctx.client.system.info();
+
+  expect(info.guestArch).toBe(readHostGuestArch());
 });
 
 test('it refuses the key set while impd has no issuer', async () => {

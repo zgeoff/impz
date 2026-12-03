@@ -14,6 +14,7 @@ test('#readWarmHost reports the identity, the config and the storage a warm move
       dns: ['1.1.1.1', '8.8.8.8'],
     },
     {
+      arch: 'x86_64',
       firecrackerVersion: 'v1.17.0',
       snapshotVersion: 'v12.0.0',
       hostKernel: '6.8.0',

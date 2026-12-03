@@ -35,7 +35,7 @@ export interface TemplateService {
 interface TemplateServiceDeps {
   readonly config: ImpsConfig;
   readonly db: ImpDatabase;
-  readonly imps: Pick<ImpCheckpointHooks, 'lockImp' | 'requireRunningImp'>;
+  readonly imps: Pick<ImpCheckpointHooks, 'lockImp' | 'requireRunningImp' | 'dialImp'>;
   readonly storage: StorageBackend;
 
   readonly storageGate: StorageGate;
@@ -51,7 +51,6 @@ export function createTemplateService(deps: TemplateServiceDeps): TemplateServic
   const storage = deps.storage;
 
   const withConsistentDisk = createConsistentDisk({
-    storage,
     imps: deps.imps,
     freezer: deps.freezer,
   });
@@ -124,6 +123,7 @@ export function createTemplateService(deps: TemplateServiceDeps): TemplateServic
             ref: `imp:${imp.name}`,
             digest,
             source: 'imp',
+            arch: deps.config.guestArch,
             sourceImp: imp.name,
             sizeBytes: statSync(rootfs).blocks * 512,
           },

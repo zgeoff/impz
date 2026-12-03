@@ -2,7 +2,9 @@ import { expect, mock, onTestFinished, test } from 'bun:test';
 import { faker } from '@faker-js/faker';
 import { RequestSchema, encodeAgentMessage } from '@impz/agent-protocol';
 import { createImpClient } from '@impz/client';
-import { buildImpPaths, sendServicesAdd, startStubServiceAgent } from '@impz/daemon/test-utils';
+import { sendServicesAdd, startStubServiceAgent } from '@impz/daemon/test-utils';
+import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
+import { dialStubAgent } from '@impz/daemon/test-utils/vm/dial-stub-agent';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import { UsageError } from '../cli/usage-error';
@@ -145,7 +147,7 @@ test('#serviceCommand sends the definition to the guest with --env given more th
 
   const imp = await ctx.client.imps.create({ name: 'box' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -188,7 +190,7 @@ test('#serviceCommand adds the service and then sets the imp’s HTTP port for -
 
   const imp = await ctx.client.imps.create({ name: 'box' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });
@@ -236,11 +238,11 @@ test('#serviceCommand sets no HTTP port when the guest refuses the add', async (
 
   const imp = await ctx.client.imps.create({ name: 'box' });
 
-  const vsockPath = buildImpPaths(ctx.dataDir, imp.id).vsockSocket;
+  const vsockPath = buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket;
 
   const agent = await startStubServiceAgent(vsockPath, { knowsServices: true, stack: ctx.stack });
 
-  await sendServicesAdd(vsockPath, { name: 'web', argv: ['httpd'] }, false);
+  await sendServicesAdd(dialStubAgent(vsockPath), { name: 'web', argv: ['httpd'] }, false);
 
   const result = await runCLIInProcess({
     args: ['service', 'add', 'box', 'web', '--cmd', 'httpd -f -p 8081', '--http-port', '8081'],
@@ -276,7 +278,7 @@ test('#serviceCommand says the service runs and how to set the port when an exec
   const imp = await ctx.client.imps.create({ name: 'box' });
   const made = await ctx.client.tokens.create({ name: 'runner', scope: 'exec' });
 
-  const agent = await startStubServiceAgent(buildImpPaths(ctx.dataDir, imp.id).vsockSocket, {
+  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
     knowsServices: true,
     stack: ctx.stack,
   });

@@ -61,6 +61,14 @@ export { EgressModeSchema, EgressPolicySchema } from './schemas/egress-policy-sc
 export type { EgressMode, EgressPolicy } from './schemas/egress-policy-schema';
 
 export {
+  FallbackSchema,
+  MemoryIdentityPartSchema,
+  UnusableMemorySchema,
+} from './schemas/fallback-schema';
+
+export type { Fallback, UnusableMemory } from './schemas/fallback-schema';
+
+export {
   AGENT_EXEC_FIELDS,
   EVENT_VERSION,
   EventCursorSchema,
@@ -101,6 +109,8 @@ export type { DroppedStorage, OrphanStorage, StorageGc } from './schemas/storage
 export { ImageRefSchema } from './schemas/image-ref-schema';
 export { ImageBuildRunSchema, ImageBuildSourceSchema } from './schemas/image-build-run-schema';
 export type { ImageBuildRun, ImageBuildSource } from './schemas/image-build-run-schema';
+export { GuestArchSchema } from './schemas/guest-arch-schema';
+export type { GuestArch } from './schemas/guest-arch-schema';
 export { ImageSchema, ImageSourceSchema } from './schemas/image-schema';
 export type { Image, ImageSource } from './schemas/image-schema';
 export { CheckpointCreateInputSchema, callerContract } from './contract/caller-contract';

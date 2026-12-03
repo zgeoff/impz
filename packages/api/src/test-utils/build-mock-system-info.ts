@@ -82,6 +82,7 @@ export function buildMockSystemInfo(overrides: SystemInfoOverrides = {}): System
     sessionCount: faker.number.int({ min: 0, max: 60 }),
     bootStatus,
     firecrackerVersion: `v${faker.system.semver()}`,
+    guestArch: 'x86_64',
     guestKernel,
     systemDrive,
     guest,

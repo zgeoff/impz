@@ -1,3 +1,4 @@
+import { readWithoutIdleLimit } from '@impz/client';
 import { getErrorMessage } from '@impz/shared';
 import type { Logger } from '@logtape/logtape';
 import type { Server, WebSocketHandler } from 'bun';
@@ -105,6 +106,9 @@ interface UpstreamOptions {
 
 export interface WakeProxy {
   readonly syncListeners: () => Promise<void>;
+
+  // stops the listener on the slot's port and its open connections; idempotent
+  readonly closeSlot: (slot: number) => Promise<void>;
 
   readonly port: number;
 
@@ -300,7 +304,7 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
     }
 
     try {
-      const upstream = await fetch(`http://${target}`, {
+      const upstream = await readWithoutIdleLimit(`http://${target}`, {
         method: request.method,
         headers: upstreamHeaders,
         body: request.body,
@@ -308,10 +312,9 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
         decompress: false,
         keepalive: false,
 
-        // Bun's 360 s limit on a silent answer is lifted: an imp's long poll
-        // or a long API call ends when its client's own deadline does, since
-        // a client that goes away stops the upstream request too
-        timeout: false,
+        // no limit on a silent answer here: an imp's long poll or a long API
+        // call ends when its client's own deadline does, since a client that
+        // goes away stops the upstream request too
         signal: request.signal,
       });
 
@@ -493,8 +496,20 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
       }
     });
 
+  const closeSlot = (slot: number): Promise<void> =>
+    syncSlot.run(async () => {
+      for (const [id, listener] of listeners) {
+        if (listener.slot === slot) {
+          await listener.server.stop(true);
+
+          listeners.delete(id);
+        }
+      }
+    });
+
   return {
     syncListeners: runListenerSync,
+    closeSlot,
     port: main.port ?? ports.proxy,
     readImpPort: (impId) => listeners.get(impId)?.server.port ?? null,
     startListener,

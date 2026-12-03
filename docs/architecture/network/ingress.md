@@ -37,10 +37,10 @@ one wildcard certificate for the domain by ACME's DNS challenge, renews it well 
 and points the domain's wildcard record at the host's tailnet address. The TLS listener binds the
 tailnet address and loopback only, so a port the container engine publishes to the internet never
 reaches it. It hands each request to the wake proxy, and accepts exactly `<name>.<domain>` for an
-imp and `<domain>` for impd's API, so the bare domain never reaches an imp. When impd renews the
-certificate, it starts a second listener beside the old one and lets the old listener's open
-connections finish, because Bun cannot change a running server's certificate. For the setup and the
-records, see the [HTTPS guide](../../guides/https.md).
+imp and `<domain>`, or `IMP_API_HOST` when that is set, for impd's API, so the bare domain never
+reaches an imp. When impd renews the certificate, it starts a second listener beside the old one and
+lets the old listener's open connections finish, because Bun cannot change a running server's
+certificate. For the setup and the records, see the [HTTPS guide](../../guides/https.md).
 
 A public imp is the one route from the internet, and the owner opts each imp in. A second pair of
 listeners, on every address, serves public imps only, behind credentials the owner sets per imp.

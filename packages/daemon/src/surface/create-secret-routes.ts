@@ -18,6 +18,7 @@ export function createSecretRoutes(os: RpcImplementer, deps: RouterDeps) {
         env: secret.env,
         imps: secret.imps.filter((name) => isImpAllowed(patterns, name)),
         createdAt: secret.createdAt,
+        generation: secret.generation,
         oauth: secret.oauth,
       }));
     }),

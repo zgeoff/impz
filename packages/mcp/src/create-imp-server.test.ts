@@ -1,12 +1,12 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
 import {
-  buildImpPaths,
   buildQueryGate,
   buildStubExecGuest,
   readImpByName,
   startStubExecAgent,
 } from '@impz/daemon/test-utils';
+import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { INVALID_PARAMS, METHOD_NOT_FOUND } from '@modelcontextprotocol/server';
 import { waitFor } from '@zgeoff/testing';
@@ -931,7 +931,10 @@ test('it stops reporting progress for a cancelled call', async () => {
 
   invariant(record);
 
-  const agent = await startStubExecAgent(buildImpPaths(ctx.dataDir, record.id).vsockSocket, guest);
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, record.id).vsockSocket,
+    guest,
+  );
 
   ctx.stack.defer(() => {
     agent.close();

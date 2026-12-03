@@ -46,11 +46,20 @@ export interface GrantAuthority {
   readonly generation: string;
 }
 
+export interface GrantOptions {
+  // null clears the grant's filter; left out keeps it
+  readonly filter?: GrantFilter | null | undefined;
+
+  // refuses the grant when the secret's generation differs
+  readonly generation?: string | undefined;
+}
+
 export type GrantOutcome =
   | { readonly kind: 'granted' }
   | { readonly kind: 'no-secret' }
   | { readonly kind: 'no-token' }
   | { readonly kind: 'not-grantable' }
+  | { readonly kind: 'generation-changed' }
   | { readonly kind: 'clash'; readonly clash: GrantClash };
 
 export type RevokeOutcome =
@@ -161,6 +170,20 @@ export async function readSecret(db: ImpQueries, name: string): Promise<SecretRe
   return row === undefined ? undefined : toSecretRecord(row);
 }
 
+// Reads only the generation column, so a row whose other columns are malformed still answers.
+export async function readSecretGeneration(
+  db: ImpQueries,
+  name: string,
+): Promise<string | undefined> {
+  const row = await db
+    .selectFrom('secrets')
+    .select('generation')
+    .where('name', '=', name)
+    .executeTakeFirst();
+
+  return row?.generation;
+}
+
 export async function listSecrets(
   db: ImpDatabase,
 ): Promise<{ readonly secret: SecretRecord; readonly imps: readonly string[] }[]> {
@@ -210,7 +233,12 @@ export interface CreateCheckedGrantOptions {
   readonly impId: string;
   readonly secretName: string;
   readonly authority: Readonly<GrantAuthority> | null;
-  readonly filter?: GrantFilter | undefined;
+
+  // null clears the grant's filter; undefined keeps it
+  readonly filter?: GrantFilter | null | undefined;
+
+  // refuses the grant when the secret's generation differs
+  readonly generation?: string | undefined;
 }
 
 export function createCheckedGrant(
@@ -225,6 +253,10 @@ export function createCheckedGrant(
 
     if (refusal !== null) {
       return { kind: refusal };
+    }
+
+    if (options.generation !== undefined && options.generation !== secret?.generation) {
+      return { kind: 'generation-changed' };
     }
 
     if (secret === undefined) {
@@ -243,10 +275,15 @@ export function createCheckedGrant(
   });
 }
 
-async function createFileRemoval(db: ImpQueries, valueFile: string): Promise<void> {
+/* @internal */
+export async function createFileRemoval(
+  db: ImpQueries,
+  valueFile: string,
+  now: number = Date.now(),
+): Promise<void> {
   await db
     .insertInto('secret_file_removals')
-    .values({ value_file: valueFile, created_at: Date.now() })
+    .values({ value_file: valueFile, created_at: now })
     .onConflict((conflict) => conflict.column('value_file').doNothing())
     .execute();
 }
@@ -404,9 +441,9 @@ export async function writeGrant(
   db: ImpQueries,
   impId: string,
   secret: Readonly<SecretRecord>,
-  filter: GrantFilter | undefined,
+  filter: GrantFilter | null | undefined,
 ): Promise<void> {
-  const stored = filter === undefined ? null : JSON.stringify(filter);
+  const stored = filter === undefined || filter === null ? null : JSON.stringify(filter);
 
   await db
     .insertInto('grants')

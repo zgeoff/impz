@@ -30,20 +30,18 @@ metadata:
 
 ## Departures
 
-- Never run journeys with `rig e2e` or `rig zfs`, the rig run in the testing skill's
-  [Where each test runs](../testing/references/slow-tests.md#where-each-test-runs) section. A
-  journey is one test file under `packages/daemon/e2e/`, and it drives a dev instance: a running
-  impd and its VMs. rig starts no dev instance. Run a suite through
+- Never run journeys with `rig e2e` or `rig zfs`, the rig run in the testing skill's "Where each
+  test runs" section. A journey is one test file under `packages/daemon/e2e/`, and it drives a dev
+  instance: a running impd and its VMs. rig starts no dev instance. Run a suite through
   [`test-e2e.sh`](../../../scripts/test-e2e.sh) or
   [`zfs-host-test.sh`](../../../scripts/zfs-host-test.sh). `test-e2e.sh` brings up this checkout's
   dev instance through [`dev.sh`](../../../scripts/dev/dev.sh) and leaves it running, with or
   without `--keep`. `--keep` also leaves the run's imps in place. To run one journey alone, run its
   suite once with `scripts/test-e2e.sh --only <suite>`, then run the One end-to-end journey command
   in the table below on the instance it left.
-- Keep each `test()` in a journey under 60 s, in place of the 15 s of the e2e lane in
-  [Where each test runs](../testing/references/slow-tests.md#where-each-test-runs). A journey drives
-  a real VM. The `e2e` and `zfs` lanes in `rig.config.ts` exist only to hold the 60 s, which
-  `zgeoff/max-test-timeout` reads.
+- Keep each `test()` in a journey under 60 s, in place of the 15 s of the e2e lane in the `testing`
+  skill's "Where each test runs" section. A journey drives a real VM. The `e2e` and `zfs` lanes in
+  `rig.config.ts` exist only to hold the 60 s, which `zgeoff/max-test-timeout` reads.
 
 ## Commands and what they need
 

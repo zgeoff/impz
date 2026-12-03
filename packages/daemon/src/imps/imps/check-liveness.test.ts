@@ -5,11 +5,23 @@ import { join } from 'node:path';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import { readImpByName } from '../../platform/db/list-imps';
+import { createImp, readImpByName } from '../../platform/db/list-imps';
 import { updateImpState } from '../../platform/db/update-imp-state';
+import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { getStubPid } from '../../test-utils/imps/get-stub-pid';
+import { seedOperation } from '../../test-utils/platform/seed-operation';
+import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
+import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
 import { writeTestSnapshot } from '../../test-utils/vm/write-test-snapshot';
+import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
+import type { VmRuntime } from '../../vm/runtime/vm-runtime';
+import { WAKE_KIND } from '../../vm/runtime/wake-params';
+import { removeSnapshot } from '../../vm/sleep/snapshot-meta';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
+import { checkLiveness } from './check-liveness';
+import { createImpContext } from './imp-context';
+import { NO_KERNEL_OOPS } from './kernel-oops-watch';
 
 async function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();
@@ -36,7 +48,82 @@ async function setupTest(options: TestImpdOptions = {}) {
     ...options,
   });
 
-  return Object.assign(harness, { taintPath, bootIdPath, kmsgPath, procRoot });
+  const createContext = (stopVm: VmRuntime['stopVm']) => {
+    const runtime: VmRuntime = {
+      traits: {
+        vmm: 'firecracker',
+        hasDiffMemory: true,
+        hasHugePages: true,
+        hasJail: true,
+        isRestoreStrict: false,
+      },
+      bootVm: () => Promise.reject(new Error('no boot')),
+      setupCgroup: () => {},
+      removeJail: () => Promise.resolve(),
+      wakeVm: () => Promise.reject(new Error('no wake')),
+      readHostIdentity: () => {
+        throw new Error('no host identity');
+      },
+      findIncompatibility: () => null,
+      sleepVm: () => Promise.reject(new Error('no sleep')),
+      stopVm,
+      adoptVms: () => Promise.resolve([]),
+      probeVm: () => Promise.resolve(false),
+      dialAgent: () => ({ connect: () => Promise.reject(new Error('no dial')) }),
+      probeAgent: () => Promise.resolve(false),
+      readGuestUptimeMs: () => Promise.resolve(null),
+      growDisk: () => Promise.resolve(),
+      hotplug: null,
+      templates: null,
+    };
+
+    return createImpContext({
+      config: harness.config,
+      db: harness.db,
+      taps: {
+        setupTap: () => Promise.resolve(),
+        removeTap: () => Promise.resolve(),
+        readMac: () => null,
+      },
+      admission: { admit: () => Promise.resolve(), release: () => {} },
+      vms: runtime,
+      storage: harness.storage,
+      identity: harness.readIdentity(),
+      storageGate: harness.storageGate,
+      cgroups: buildStubCpuCgroups().cgroups,
+      host: buildStubHostResources(),
+      probeUffdDevice: () => false,
+      probeTransparentHugePages: () => true,
+      growFilesystem: () => Promise.resolve(false),
+      sleep: () => Promise.resolve(),
+      sleepTiming: { now: () => 0, sleep: () => Promise.resolve() },
+      kernelOops: NO_KERNEL_OOPS,
+      readNetBytes: () => null,
+      runCommand: () => Promise.resolve({ exitCode: 127, stdout: '', stderr: 'no command here' }),
+    });
+  };
+
+  // an imp that sleeps and then loses its memory files
+  const createSleepingImpWithoutMemory = async () => {
+    await harness.createTestImage('ubuntu');
+
+    const created = await harness.client.imps.create({ name: 'dev' });
+
+    await harness.client.imps.sleep({ name: 'dev' });
+
+    removeSnapshot(buildImpPaths(harness.dataDir, created.id));
+
+    return created;
+  };
+
+  return Object.assign(harness, {
+    taintPath,
+    bootIdPath,
+    kmsgPath,
+    procRoot,
+    createContext,
+    createSleepingImpWithoutMemory,
+  });
 }
 
 test('it finds a VM that died after its sleep wrote the snapshot asleep, not stopped', async () => {
@@ -337,12 +424,23 @@ test('it holds only the imp whose Firecracker owned the thread a kernel oops kil
   const hit = await readImpByName(ctx.db, 'hit');
   const other = await readImpByName(ctx.db, 'other');
 
-  invariant(typeof hit?.pid === 'number');
-  invariant(typeof other?.pid === 'number');
-  mkdirSync(join(ctx.procRoot, String(hit.pid), 'task', '4242'), { recursive: true });
-  mkdirSync(join(ctx.procRoot, String(hit.pid), 'task', String(hit.pid)), { recursive: true });
-  mkdirSync(join(ctx.procRoot, String(other.pid), 'task', '5151'), { recursive: true });
-  mkdirSync(join(ctx.procRoot, String(other.pid), 'task', String(other.pid)), { recursive: true });
+  invariant(typeof hit?.vmId === 'string');
+  invariant(typeof other?.vmId === 'string');
+
+  const otherPid = getStubPid(ctx.fake, other);
+  const hitPid = getStubPid(ctx.fake, hit);
+
+  mkdirSync(join(ctx.procRoot, String(hitPid), 'task', '4242'), {
+    recursive: true,
+  });
+
+  mkdirSync(join(ctx.procRoot, String(hitPid), 'task', String(hitPid)), { recursive: true });
+
+  mkdirSync(join(ctx.procRoot, String(otherPid), 'task', '5151'), {
+    recursive: true,
+  });
+
+  mkdirSync(join(ctx.procRoot, String(otherPid), 'task', String(otherPid)), { recursive: true });
 
   await ctx.imps.sampleResources();
 
@@ -382,10 +480,19 @@ test('it starts an imp whose VM died after a kernel oops killed a thread of anot
   const hit = await readImpByName(ctx.db, 'hit');
   const other = await readImpByName(ctx.db, 'other');
 
-  invariant(typeof hit?.pid === 'number');
-  invariant(typeof other?.pid === 'number');
-  mkdirSync(join(ctx.procRoot, String(hit.pid), 'task', '4242'), { recursive: true });
-  mkdirSync(join(ctx.procRoot, String(other.pid), 'task', '5151'), { recursive: true });
+  invariant(typeof hit?.vmId === 'string');
+  invariant(typeof other?.vmId === 'string');
+
+  const otherPid = getStubPid(ctx.fake, other);
+  const hitPid = getStubPid(ctx.fake, hit);
+
+  mkdirSync(join(ctx.procRoot, String(hitPid), 'task', '4242'), {
+    recursive: true,
+  });
+
+  mkdirSync(join(ctx.procRoot, String(otherPid), 'task', '5151'), {
+    recursive: true,
+  });
 
   await ctx.imps.sampleResources();
 
@@ -400,12 +507,12 @@ test('it starts an imp whose VM died after a kernel oops killed a thread of anot
 
   writeFileSync(ctx.taintPath, '128\n');
 
-  ctx.fake.alive.delete(hit.pid);
+  ctx.fake.alive.delete(getStubPid(ctx.fake, hit));
 
   await ctx.imps.readImp('hit');
   await ctx.imps.sampleResources();
 
-  ctx.fake.alive.delete(other.pid);
+  ctx.fake.alive.delete(getStubPid(ctx.fake, other));
 
   await ctx.imps.readImp('other');
 
@@ -428,10 +535,19 @@ test('it holds every imp lost after a kernel oops killed a thread that no VM own
   const first = await readImpByName(ctx.db, 'first');
   const second = await readImpByName(ctx.db, 'second');
 
-  invariant(typeof first?.pid === 'number');
-  invariant(typeof second?.pid === 'number');
-  mkdirSync(join(ctx.procRoot, String(first.pid), 'task', '4242'), { recursive: true });
-  mkdirSync(join(ctx.procRoot, String(second.pid), 'task', '5151'), { recursive: true });
+  invariant(typeof first?.vmId === 'string');
+  invariant(typeof second?.vmId === 'string');
+
+  const secondPid = getStubPid(ctx.fake, second);
+  const firstPid = getStubPid(ctx.fake, first);
+
+  mkdirSync(join(ctx.procRoot, String(firstPid), 'task', '4242'), {
+    recursive: true,
+  });
+
+  mkdirSync(join(ctx.procRoot, String(secondPid), 'task', '5151'), {
+    recursive: true,
+  });
 
   await ctx.imps.sampleResources();
 
@@ -479,7 +595,7 @@ test('it starts an imp a kernel oops killed once the host has rebooted', async (
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
     state: 'stopped',
-    pid: null,
+    vmId: null,
     error: 'a kernel oops killed firecracker',
     hasOopsHold: true,
   });
@@ -505,7 +621,7 @@ test('it starts an imp held by an oops of an earlier boot after a new oops in an
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
     state: 'stopped',
-    pid: null,
+    vmId: null,
     error: 'a kernel oops killed firecracker',
     hasOopsHold: true,
   });
@@ -533,7 +649,7 @@ test('it keeps the hold of an imp a kernel oops killed when impd starts with the
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
     state: 'stopped',
-    pid: null,
+    vmId: null,
     error: 'a kernel oops killed firecracker',
     hasOopsHold: true,
   });
@@ -557,7 +673,7 @@ test('it clears the hold of an imp a kernel oops killed when impd starts with fl
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
     state: 'stopped',
-    pid: null,
+    vmId: null,
     error: 'a kernel oops killed firecracker',
     hasOopsHold: true,
   });
@@ -609,7 +725,7 @@ test('it clears the hold of an earlier boot when an oops set flag D before impd 
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
     state: 'stopped',
-    pid: null,
+    vmId: null,
     error: 'a kernel oops killed firecracker',
     hasOopsHold: true,
     oopsBootId: '0e7c5a91-3d2b-4f86-b1a4-9c8e7d6f5a43',
@@ -641,7 +757,7 @@ test('it starts an imp held in an earlier boot when an oops set flag D before im
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
     state: 'stopped',
-    pid: null,
+    vmId: null,
     error: 'a kernel oops killed firecracker',
     hasOopsHold: true,
     oopsBootId: '0e7c5a91-3d2b-4f86-b1a4-9c8e7d6f5a43',
@@ -669,7 +785,7 @@ test('it clears the hold of an earlier boot when impd cannot read the taint flag
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
     state: 'stopped',
-    pid: null,
+    vmId: null,
     error: 'a kernel oops killed firecracker',
     hasOopsHold: true,
     oopsBootId: '0e7c5a91-3d2b-4f86-b1a4-9c8e7d6f5a43',
@@ -697,7 +813,7 @@ test('it keeps the record of a hold of this boot when impd starts again with fla
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
     state: 'stopped',
-    pid: null,
+    vmId: null,
     error: 'a kernel oops killed firecracker',
     hasOopsHold: true,
     oopsBootId: 'd24f8b63-5e1a-4c09-87b2-3a6f1e0c9d58',
@@ -725,7 +841,7 @@ test('it refuses to start an imp held in this boot until the host reboots', asyn
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
     state: 'stopped',
-    pid: null,
+    vmId: null,
     error: 'a kernel oops killed firecracker',
     hasOopsHold: true,
     oopsBootId: 'd24f8b63-5e1a-4c09-87b2-3a6f1e0c9d58',
@@ -751,7 +867,7 @@ test('it keeps the hold of an earlier boot when impd cannot read the boot id', a
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
     state: 'stopped',
-    pid: null,
+    vmId: null,
     error: 'a kernel oops killed firecracker',
     hasOopsHold: true,
     oopsBootId: '0e7c5a91-3d2b-4f86-b1a4-9c8e7d6f5a43',
@@ -778,7 +894,7 @@ test('it keeps the record of a hold when impd starts with flag D set', async () 
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
     state: 'stopped',
-    pid: null,
+    vmId: null,
     error: 'a kernel oops killed firecracker',
     hasOopsHold: true,
   });
@@ -807,7 +923,7 @@ test('it keeps every hold when impd starts without the taint file', async () => 
     await updateImpState(ctx.db, impId, {
       reason: 'repaired',
       state: 'stopped',
-      pid: null,
+      vmId: null,
       error: 'a kernel oops killed firecracker',
       hasOopsHold: true,
     });
@@ -838,7 +954,7 @@ test('it keeps the hold when impd starts with a taint file it cannot read', asyn
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
     state: 'stopped',
-    pid: null,
+    vmId: null,
     error: 'a kernel oops killed firecracker',
     hasOopsHold: true,
   });
@@ -865,7 +981,7 @@ test('it keeps the hold when impd starts with a malformed taint file', async () 
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
     state: 'stopped',
-    pid: null,
+    vmId: null,
     error: 'a kernel oops killed firecracker',
     hasOopsHold: true,
   });
@@ -887,4 +1003,78 @@ test('it logs at start that held imps stay held when it cannot read the taint fl
   expect(ctx.logs).toContain(
     'WARNING impd.imps cannot read the kernel taint flag; imps a kernel oops held stay held',
   );
+});
+
+test('it stops the group of a VM that the runtime reports gone, and marks its imp stopped', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const stops: unknown[] = [];
+
+  const context = ctx.createContext((handle, options) => {
+    stops.push({ handle, options });
+
+    return Promise.resolve();
+  });
+
+  const created = await createImp(ctx.db, buildMockNewImp({ name: 'gone', imageId: image.id }));
+
+  const running = await updateImpState(ctx.db, created.id, {
+    reason: 'booted',
+    state: 'running',
+    vmId: 'v_gone',
+  });
+
+  const repaired = await checkLiveness(context, running, true);
+
+  expect({ state: repaired.state, stops }).toStrictEqual({
+    state: 'stopped',
+    stops: [{ handle: { vmm: 'firecracker', vmId: 'v_gone' }, options: { isGraceful: false } }],
+  });
+});
+
+test('it sends an imp to error, keeping its handle, when a stray outlives the VM the row names', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const context = ctx.createContext(() => Promise.reject(new VmSurvivedError(4343)));
+
+  const created = await createImp(ctx.db, buildMockNewImp({ name: 'gone', imageId: image.id }));
+
+  const running = await updateImpState(ctx.db, created.id, {
+    reason: 'booted',
+    state: 'running',
+    vmId: 'v_gone',
+  });
+
+  const held = await checkLiveness(context, running, true);
+
+  expect(held).toMatchObject({ state: 'error', vmId: 'v_gone' });
+});
+
+test('it finds a sleeping imp whose memory is gone stopped', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createSleepingImpWithoutMemory();
+
+  const found = await ctx.imps.readImp('dev');
+
+  expect(found.state).toBe('stopped');
+});
+
+test('it leaves a sleeping imp whose memory an open wake holds asleep', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.createSleepingImpWithoutMemory();
+
+  await seedOperation(ctx.db, {
+    kind: WAKE_KIND,
+    params: buildMockWakeParams({ impId: created.id }),
+    targetId: created.id,
+    state: 'queued',
+    nowMs: ctx.now(),
+  });
+
+  const found = await ctx.imps.readImp('dev');
+
+  expect(found.state).toBe('sleeping');
 });

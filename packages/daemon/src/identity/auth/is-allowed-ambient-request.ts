@@ -10,7 +10,7 @@ export interface KnownHosts {
 interface KnownHostsDeps {
   readonly readTailscale: () => Promise<TailscaleStatus>;
 
-  readonly domain: string | null;
+  readonly apiHost: string | null;
 }
 
 export function createKnownHosts(deps: Readonly<KnownHostsDeps>): KnownHosts {
@@ -19,7 +19,14 @@ export function createKnownHosts(deps: Readonly<KnownHostsDeps>): KnownHosts {
       const status = await deps.readTailscale();
 
       const addresses = status.ips.map(readAddressHost);
-      const names = [...LOOPBACK_HOSTS, status.hostname, status.dnsName, ...addresses, deps.domain];
+
+      const names = [
+        ...LOOPBACK_HOSTS,
+        status.hostname,
+        status.dnsName,
+        ...addresses,
+        deps.apiHost,
+      ];
 
       return new Set(names.filter((name) => name !== null).map((name) => name.toLowerCase()));
     },

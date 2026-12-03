@@ -50,6 +50,13 @@ import { MIGRATION_044_ADD_IMP_IMAGE_DIGESTS } from './migrations/migration-044-
 import { MIGRATION_045_ADD_IMP_LAST_REQUEST } from './migrations/migration-045-add-imp-last-request';
 import { MIGRATION_046_MOVE_GRANTS_TO_MCP_AUTH } from './migrations/migration-046-move-grants-to-mcp-auth';
 import { MIGRATION_047_ADD_IMAGE_ALIASES } from './migrations/migration-047-add-image-aliases';
+import { MIGRATION_048_ADD_IMAGE_ARCH } from './migrations/migration-048-add-image-arch';
+import { MIGRATION_049_ADD_IMP_VM_ID } from './migrations/migration-049-add-imp-vm-id';
+import { MIGRATION_050_DROP_IMP_PID } from './migrations/migration-050-drop-imp-pid';
+import { MIGRATION_051_ADD_IMP_SPENT_MEMORY } from './migrations/migration-051-add-imp-spent-memory';
+import { MIGRATION_052_ADD_SLOT_LEASES } from './migrations/migration-052-add-slot-leases';
+import { MIGRATION_053_ADD_ARTIFACTS } from './migrations/migration-053-add-artifacts';
+import { MIGRATION_054_ADD_ARTIFACT_SEAL_STATE } from './migrations/migration-054-add-artifact-seal-state';
 import { readNames } from './read-names';
 
 export const MIGRATIONS: Record<string, Migration> = {
@@ -100,6 +107,13 @@ export const MIGRATIONS: Record<string, Migration> = {
   '045_add_imp_last_request': MIGRATION_045_ADD_IMP_LAST_REQUEST,
   '046_move_grants_to_mcp_auth': MIGRATION_046_MOVE_GRANTS_TO_MCP_AUTH,
   '047_add_image_aliases': MIGRATION_047_ADD_IMAGE_ALIASES,
+  '048_add_image_arch': MIGRATION_048_ADD_IMAGE_ARCH,
+  '049_add_imp_vm_id': MIGRATION_049_ADD_IMP_VM_ID,
+  '050_drop_imp_pid': MIGRATION_050_DROP_IMP_PID,
+  '051_add_imp_spent_memory': MIGRATION_051_ADD_IMP_SPENT_MEMORY,
+  '052_add_slot_leases': MIGRATION_052_ADD_SLOT_LEASES,
+  '053_add_artifacts': MIGRATION_053_ADD_ARTIFACTS,
+  '054_add_artifact_seal_state': MIGRATION_054_ADD_ARTIFACT_SEAL_STATE,
 };
 
 // the durable package numbers its migrations apart from impd's, so they keep a table of their own:

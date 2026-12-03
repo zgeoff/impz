@@ -2,7 +2,7 @@
 // `bun run render:db-schema` after a migration, never edit it by hand.
 
 import type { MoveSendStep } from "./move-send-steps";
-import type { ApiActor, AuditRefusal, ColdBootCause, ImageSource, ImpKind, ImpState, MoveState, Scope } from "@impz/api";
+import type { ApiActor, AuditRefusal, ColdBootCause, GuestArch, ImageSource, ImpKind, ImpState, MoveState, Scope } from "@impz/api";
 import type { ColumnType } from "kysely";
 
 export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
@@ -35,6 +35,37 @@ export interface ApiAudit {
   imp_name: string | null;
   outcome: string;
   procedure: string;
+}
+
+export interface ArtifactHolders {
+  artifact_id: string;
+  holder: string;
+}
+
+export interface Artifacts {
+  created_at: number;
+  digest: string | null;
+  id: string;
+  kind: "image" | "template" | "checkpoint" | "sleep" | "boot-template";
+  last_used_at: number;
+  meta: string | null;
+  origin_imp_id: string | null;
+  parent_id: string | null;
+  parts: string;
+  seal_deferred: Generated<number>;
+  seal_error: string | null;
+  seal_failures: Generated<number>;
+  seal_retry_at: number | null;
+  size_bytes: number;
+  source_digest: string | null;
+  state: "ready" | "removing";
+  storage_key: string;
+}
+
+export interface ArtifactTags {
+  artifact_id: string;
+  name: string;
+  scope: string;
 }
 
 export interface BrokerAudit {
@@ -106,6 +137,7 @@ export interface ImageRemovals {
 }
 
 export interface Images {
+  arch: Generated<GuestArch>;
   created_at: number;
   digest: string;
   id: string;
@@ -136,6 +168,11 @@ export interface ImpLeases {
   until: number | null;
 }
 
+export interface ImpLegacyVms {
+  imp_id: string;
+  pid: number;
+}
+
 export interface Imps {
   awake_ms: Generated<number>;
   awake_since: number | null;
@@ -150,6 +187,7 @@ export interface Imps {
   error: string | null;
   exposure: Generated<string>;
   firecracker_version: string | null;
+  guest_link: string | null;
   hold_until: number | null;
   http_port: Generated<number>;
   id: string;
@@ -168,15 +206,16 @@ export interface Imps {
   next_boot_cause: ColdBootCause | null;
   oops_boot_id: string | null;
   oops_hold: Generated<number>;
-  pid: number | null;
   public_auth: string | null;
   public_hash: string | null;
   public_user: string | null;
   slept_at: number | null;
   slot: number;
+  spent_memory_at: number | null;
   state: ImpState;
   trust_pending: Generated<number>;
   vcpus: number;
+  vm_id: string | null;
   wake_count: Generated<number>;
 }
 
@@ -410,6 +449,17 @@ export interface Session {
   userId: string;
 }
 
+export interface SlotLeases {
+  attachment: string;
+  imp_id: string;
+  lease_id: string;
+  link: string;
+  outside_ip: string;
+  outside_ip6: string | null;
+  slot: Generated<number>;
+  state: string;
+}
+
 export interface Tokens {
   created_at: number;
   grantable: Generated<string>;
@@ -457,6 +507,9 @@ export interface Verification {
 export interface DB {
   account: Account;
   api_audit: ApiAudit;
+  artifact_holders: ArtifactHolders;
+  artifact_tags: ArtifactTags;
+  artifacts: Artifacts;
   broker_audit: BrokerAudit;
   broker_sessions: BrokerSessions;
   checkpoints: Checkpoints;
@@ -469,6 +522,7 @@ export interface DB {
   images: Images;
   imp_cold_boots: ImpColdBoots;
   imp_leases: ImpLeases;
+  imp_legacy_vms: ImpLegacyVms;
   imps: Imps;
   move_sends: MoveSends;
   move_tickets: MoveTickets;
@@ -487,6 +541,7 @@ export interface DB {
   secret_file_removals: SecretFileRemovals;
   secrets: Secrets;
   session: Session;
+  slot_leases: SlotLeases;
   token_ssh_keys: TokenSshKeys;
   tokens: Tokens;
   user: User;

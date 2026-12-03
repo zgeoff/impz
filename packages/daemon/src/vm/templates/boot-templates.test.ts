@@ -36,7 +36,11 @@ async function setupTest() {
     ramBudgetMib: 8192,
     buildVm: vm.buildVm,
     lockMemory: mock(() => Promise.resolve({ lock: { lockedBytes: 0, release: () => {} } })),
-    taps: { setupTap: mock(() => Promise.resolve()), removeTap: mock(() => Promise.resolve()) },
+    taps: {
+      setupTap: mock(() => Promise.resolve()),
+      removeTap: mock(() => Promise.resolve()),
+      readMac: () => null,
+    },
     jail: null,
     cgroups: {
       setup: mock((impId: string) => ({
@@ -445,6 +449,49 @@ test('#buildTemplate refuses a jailed build without its cgroup before any VM sta
   );
 
   expect(ctx.vm.builds).toStrictEqual([]);
+});
+
+test.each([
+  { name: 'has no cgroup for a jailed build', cgroups: { setup: () => null }, jail: true },
+  {
+    name: 'fails to set up its cgroup',
+    cgroups: {
+      setup: () => {
+        throw new Error('no cgroup');
+      },
+    },
+    jail: false,
+  },
+])('#buildTemplate removes the namespace of a build whose cgroup $name', async (row) => {
+  const ctx = await setupTest();
+
+  const removed: string[] = [];
+
+  const store = createBootTemplates({
+    ...ctx.deps,
+    identity: buildMockHostIdentity(),
+    bootReservePercent: 50,
+    jail: row.jail ? { uid: 899_999, gid: 899_999 } : null,
+    cgroups: { ...row.cgroups, remove: () => Promise.resolve() },
+    netns: {
+      instance: 'dev',
+      devices: {
+        setupNamespace: () => Promise.resolve(),
+        setupStandalone: () => Promise.resolve(),
+        removeNamespace: (netns) => {
+          removed.push(netns);
+
+          return Promise.resolve();
+        },
+        probeNamespace: () => Promise.resolve(true),
+        writeRuleset: () => Promise.resolve(),
+      },
+    },
+  });
+
+  await store.buildTemplate({ vcpus: 1, memoryMib: 512 }).catch(() => {});
+
+  expect(removed).toStrictEqual(['imp-dev-tpl']);
 });
 
 test('#buildTemplate leaves no template behind a failed build', async () => {

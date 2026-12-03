@@ -2,20 +2,19 @@ import { getErrorMessage } from '@impz/shared';
 import { buildInvalidStateError } from '../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { sendFreeze, sendThaw } from '../../vm/agent-client/send-agent-request';
-import type { StorageBackend } from '../../vm/storage/storage-backend';
+import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import type { LockedImp } from './imp-lock';
 import type { ImpCheckpointHooks } from './imp-service';
 
 export const FREEZE_TIMEOUT_MS = 10_000;
 
 export interface DiskFreezer {
-  readonly freeze: (vsockPath: string, timeoutMs: number) => Promise<void>;
-  readonly thaw: (vsockPath: string) => Promise<void>;
+  readonly freeze: (dial: AgentDial, timeoutMs: number) => Promise<void>;
+  readonly thaw: (dial: AgentDial) => Promise<void>;
 }
 
 interface ConsistentDiskDeps {
-  readonly storage: Pick<StorageBackend, 'resolveImpPaths'>;
-  readonly imps: Pick<ImpCheckpointHooks, 'requireRunningImp'>;
+  readonly imps: Pick<ImpCheckpointHooks, 'requireRunningImp' | 'dialImp'>;
   readonly freezer?: DiskFreezer | undefined;
 }
 
@@ -29,8 +28,6 @@ export function createConsistentDisk(deps: ConsistentDiskDeps): WithConsistentDi
   const freezer = deps.freezer ?? { freeze: sendFreeze, thaw: sendThaw };
 
   return async (found, action, task) => {
-    const paths = deps.storage.resolveImpPaths(found.id);
-
     if (found.state === 'stopped' || found.state === 'error') {
       return task();
     }
@@ -44,12 +41,12 @@ export function createConsistentDisk(deps: ConsistentDiskDeps): WithConsistentDi
     }
 
     try {
-      await freezer.freeze(paths.vsockSocket, FREEZE_TIMEOUT_MS);
+      await freezer.freeze(deps.imps.dialImp(imp), FREEZE_TIMEOUT_MS);
 
       return await task();
     } finally {
       try {
-        await freezer.thaw(paths.vsockSocket);
+        await freezer.thaw(deps.imps.dialImp(imp));
       } catch (error) {
         const message = getErrorMessage(error);
 

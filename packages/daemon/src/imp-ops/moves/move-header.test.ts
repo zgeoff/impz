@@ -55,6 +55,7 @@ test('it fills the defaults of a cold header from a source before boots, leases,
       sizeBytes: 6,
       source: 'oci',
       sourceImp: null,
+      arch: 'x86_64',
       isIncluded: false,
     },
     checkpoints: [],
@@ -171,6 +172,7 @@ test('it reads the dates of a ZFS warm header with boots, leases and checkpoints
       sizeBytes: 6,
       source: 'imp',
       sourceImp: 'base',
+      arch: 'arm64',
       isIncluded: true,
     },
     checkpoints: [{ label: 'before', createdAt: '2026-10-02T00:00:00.000Z', diskBytes: 2048 }],
@@ -210,6 +212,14 @@ test('it reads the dates of a ZFS warm header with boots, leases and checkpoints
       },
       vm: null,
       isDriveIncluded: true,
+      link: {
+        ip: '10.0.0.2/30',
+        gateway: '10.0.0.1',
+        mac: '06:00:0a:00:00:02',
+        gatewayMac: '06:00:0a:00:00:01',
+        ip6: null,
+        gateway6: null,
+      },
       answers: [{ names: ['github.com'], address: '140.82.112.3', ttlS: 60 }],
     },
   });
@@ -256,6 +266,7 @@ test('it reads the dates of a ZFS warm header with boots, leases and checkpoints
       sizeBytes: 6,
       source: 'imp',
       sourceImp: 'base',
+      arch: 'arm64',
       isIncluded: true,
     },
     checkpoints: [
@@ -297,6 +308,14 @@ test('it reads the dates of a ZFS warm header with boots, leases and checkpoints
       },
       vm: null,
       isDriveIncluded: true,
+      link: {
+        ip: '10.0.0.2/30',
+        gateway: '10.0.0.1',
+        mac: '06:00:0a:00:00:02',
+        gatewayMac: '06:00:0a:00:00:01',
+        ip6: null,
+        gateway6: null,
+      },
       answers: [{ names: ['github.com'], address: '140.82.112.3', ttlS: 60 }],
     },
   });
@@ -346,8 +365,39 @@ test.each([
   ]);
 });
 
+test('it accepts the version 2 of a header that carries a fixed link', () => {
+  const result = MoveHeaderSchema.safeParse({
+    version: 2,
+    imp: {
+      id: '0199a000-0000-7000-8000-000000000001',
+      name: 'dev',
+      vcpus: 1,
+      memoryMib: 256,
+      httpPort: 8080,
+      diskBytes: 1024,
+      cpu: { limit: null, weight: 100 },
+      egress: { mode: 'open', allow: [] },
+      grants: [],
+      isIdentityResetPending: false,
+    },
+    image: {
+      name: 'ubuntu',
+      ref: 'ubuntu:latest',
+      digest: 'sha256:ubuntu',
+      sizeBytes: 6,
+      source: 'oci',
+      sourceImp: null,
+      isIncluded: false,
+    },
+    checkpoints: [],
+    streams: null,
+  });
+
+  expect(result.data?.version).toBe(2);
+});
+
 test.each([
-  ['a version other than 1', { version: 2 }, ['version'], 'invalid_value'],
+  ['a version other than 1 or 2', { version: 3 }, ['version'], 'invalid_value'],
   [
     'a stream with a negative dataset',
     { streams: [{ checkpoint: null, dataset: -1, base: null }] },

@@ -36,7 +36,7 @@ test('it unpacks the tree oci-fetch exports into the root', async () => {
     images: [
       {
         ref: 'registry.test/builder@sha256:1',
-        digest: 'sha256:2',
+        digest: 'sha256:1',
         exportTar: createFilesTar(ctx.directoryPath, { dockerd: 'builder\n' }),
       },
     ],
@@ -67,7 +67,7 @@ test("it unpacks through the given tar starter with tar's unpack and listing fla
     images: [
       {
         ref: 'registry.test/builder@sha256:1',
-        digest: 'sha256:2',
+        digest: 'sha256:1',
         exportTar: createFilesTar(ctx.directoryPath, { dockerd: 'builder\n' }),
       },
     ],
@@ -112,7 +112,7 @@ test('it holds disk ahead of the tree in 256 MiB steps', async () => {
     images: [
       {
         ref: 'registry.test/builder@sha256:1',
-        digest: 'sha256:2',
+        digest: 'sha256:1',
         exportTar: createFilesTar(ctx.directoryPath, { dockerd: 'builder\n' }),
       },
     ],
@@ -149,7 +149,7 @@ test('it grows the hold with the written bytes that the given tree counter reads
     images: [
       {
         ref: 'registry.test/builder@sha256:1',
-        digest: 'sha256:2',
+        digest: 'sha256:1',
         exportTar: createFilesTar(ctx.directoryPath, { dockerd: 'builder\n' }),
       },
     ],
@@ -211,7 +211,7 @@ test('it stops a stalled export and fails the write when the signal aborts', asy
     images: [
       {
         ref: 'registry.test/builder@sha256:1',
-        digest: 'sha256:2',
+        digest: 'sha256:1',
         exportTar: createFilesTar(ctx.directoryPath, { dockerd: 'builder\n' }),
         export: 'stall',
       },
@@ -261,7 +261,7 @@ test('it ends an export that sends nothing for its idle limit on the given timer
     images: [
       {
         ref: 'registry.test/builder@sha256:1',
-        digest: 'sha256:2',
+        digest: 'sha256:1',
         exportTar: createFilesTar(ctx.directoryPath, { dockerd: 'builder\n' }),
         export: 'stall',
       },
@@ -304,7 +304,7 @@ test('it refuses a tree of more entries than the file cap', async () => {
     images: [
       {
         ref: 'registry.test/builder@sha256:1',
-        digest: 'sha256:2',
+        digest: 'sha256:1',
         exportTar: createFilesTar(ctx.directoryPath, { one: '1\n', two: '2\n', three: '3\n' }),
       },
     ],

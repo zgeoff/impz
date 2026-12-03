@@ -1,0 +1,184 @@
+import type { GuestArch } from '@impz/api';
+import type { CpuSettings } from '../../platform/db/list-imps';
+import type { GuestLink } from '../../platform/db/slot-lease';
+import type { Claim } from '../agent-client/send-agent-request';
+import type { TemplateBuildPlan } from '../backends/firecracker/create-template-vm';
+import type { HugePages } from '../backends/firecracker/firecracker-client';
+import type { GuestMemory, StartedVm } from '../backends/firecracker/vm-runner';
+import type { AgentDial } from '../imps-contract/agent-dial';
+import type { MemoryIdentity, UnusableMemory } from '../imps-contract/types';
+import type { VmHandle, Vmm } from '../imps-contract/vm-handle';
+import type { SnapshotMetaJson } from '../sleep/snapshot-meta';
+import type { SnapshotPaths } from '../storage/build-imp-paths';
+import type { WakeOutcome, WakeRequest } from './types';
+
+// Facts about a hypervisor that no method sits behind. A feature with methods, such as hotplug, is
+// a null field of the runtime.
+interface VmmTraits {
+  readonly vmm: Vmm;
+  readonly hasDiffMemory: boolean;
+  readonly hasHugePages: boolean;
+  readonly hasJail: boolean;
+  readonly isRestoreStrict: boolean;
+}
+
+export type VmPhase = 'gone' | 'launched' | 'loaded' | 'running' | 'paused' | 'unresponsive';
+
+export type RunningVm = Omit<StartedVm, 'pid'>;
+
+export interface AdoptedVm {
+  readonly handle: VmHandle;
+  readonly impId: string;
+
+  // what the VM was when the adoption found it; the adoption resumes nothing
+  readonly phase: VmPhase;
+
+  // resumes a paused VM and returns its phase after; the reconciler calls it only for an imp
+  // whose row lets a guest run
+  readonly resume: () => Promise<VmPhase>;
+
+  // the imp's socket had other processes of its own, which the adoption tried to stop
+  readonly hasStrays: boolean;
+
+  // a stray of the imp's socket that the adoption could not stop is still running
+  readonly hasLiveStrays: boolean;
+
+  // the VM is the one that a row an older impd wrote, with a pid and no VM ID, names
+  readonly isNamedByLegacyRow: boolean;
+
+  // places the VM in its imp's cgroup, for an imp whose row lets a guest run
+  readonly adoptCgroup: (placement: Pick<VmPlacement, 'cpu' | 'memoryMib'>) => void;
+
+  // finishes a wake that impd did not: admit runs first and must admit the VM's RAM, then a paused
+  // VM resumes, and the call waits for the guest agent
+  readonly wake: (admit: () => Promise<void>) => Promise<FinishedWake>;
+}
+
+interface FinishedWake {
+  readonly agentVersion: string;
+  readonly firecrackerVersion: string;
+  readonly bootId?: string | undefined;
+}
+
+// What the guest is and where its imp sits. The runtime finds the paths, the jail, the cgroup and
+// the binaries from the imp ID and these fields.
+export interface VmPlacement {
+  readonly impId: string;
+  readonly slot: number;
+  readonly cpu: CpuSettings;
+  readonly memoryMib: number;
+
+  // the jail user's uid and gid; null when the imp has no jail
+  readonly jailUid: number | null;
+}
+
+export interface BootPlan extends VmPlacement {
+  readonly arch: GuestArch;
+  readonly kernelPath: string;
+  readonly systemDrivePath: string;
+  readonly hostname: string;
+  readonly vcpus: number;
+  readonly maxMemoryMib: number;
+
+  // the host's own pages when left out
+  readonly hugePages?: HugePages;
+  readonly dns: readonly string[];
+  readonly isIdentityReset: boolean;
+
+  // the inside link that the kernel's boot args and the NIC's MAC carry
+  readonly link: GuestLink;
+
+  // resolves once the imp's disk exists, for a caller that creates it while the VM launches; a boot
+  // without it takes the disk as it is
+  readonly diskReady?: Promise<unknown>;
+}
+
+// What a sleep that puts the imp to sleep commits in the transaction that marks it asleep
+interface SleepCommit {
+  // what asked for the sleep, for the event
+  readonly trigger: string;
+
+  // how long the imps layer prepared the sleep, for the event
+  readonly prepareMs: number;
+
+  // the snapshot meta as JSON, which the sleep stamps with its createdAt and writes
+  readonly meta: Omit<SnapshotMetaJson, 'createdAt'>;
+}
+
+interface SleepPlan extends VmPlacement {
+  readonly target: SnapshotPaths;
+
+  // what the guest holds plugged, which the memory limit of its cgroup allows
+  readonly pluggedMib?: number;
+
+  // without it the sleep only writes the snapshot, and the caller settles the imp's row
+  readonly commit?: SleepCommit;
+}
+
+interface TemplateRestorePlan extends VmPlacement {
+  readonly vmstate: string;
+  readonly memFile: string;
+  readonly hugePages: HugePages;
+  readonly systemDrivePath: string;
+  readonly placeholderPath: string;
+  readonly diskReady: Promise<number>;
+  readonly claim: Omit<Claim, 'unixMs' | 'diskBytes'>;
+}
+
+interface VmTemplates {
+  readonly create: (plan: TemplateBuildPlan) => Promise<void>;
+  readonly restore: (plan: TemplateRestorePlan) => Promise<RunningVm>;
+}
+
+export interface MemoryHotplug {
+  readonly readGuestMemory: (handle: VmHandle) => Promise<GuestMemory>;
+  readonly requestPluggedMib: (handle: VmHandle, mib: number) => Promise<void>;
+}
+
+interface StopOptions {
+  readonly isGraceful: boolean;
+}
+
+// The only VM surface outside vm/.
+export interface VmRuntime {
+  readonly traits: VmmTraits;
+  readonly bootVm: (plan: BootPlan) => Promise<RunningVm>;
+
+  // makes the imp's cgroup ahead of a wake, so a wake that cannot have one is refused before it
+  // costs another imp its RAM; throws NoJailCgroupError when a jailed VM can have none
+  readonly setupCgroup: (placement: VmPlacement) => void;
+
+  // restores the memory, or decides what its failure becomes: a fresh boot when the request allows
+  // one, otherwise a failure that says the memory is unusable. A wake fails without a fallback when
+  // a process of the failed wake survives.
+  readonly wakeVm: (request: WakeRequest) => Promise<WakeOutcome>;
+
+  // the host half of a memory's identity
+  readonly readHostIdentity: () => MemoryIdentity;
+
+  // why the host cannot load a memory, or null when it can
+  readonly findIncompatibility: (
+    memory: MemoryIdentity,
+    host: MemoryIdentity,
+  ) => UnusableMemory | null;
+  readonly sleepVm: (
+    handle: VmHandle,
+    plan: SleepPlan,
+  ) => Promise<Readonly<Record<string, number>>>;
+
+  // removes the jail of an imp that has no VM to stop, such as one that an earlier removal left
+  readonly removeJail: (impId: string) => Promise<void>;
+
+  // stops the whole group and removes its jail; throws VmSurvivedError when a process survives
+  readonly stopVm: (handle: VmHandle, options: StopOptions) => Promise<void>;
+
+  // one entry per group found after a restart
+  readonly adoptVms: () => Promise<readonly AdoptedVm[]>;
+  readonly probeVm: (handle: VmHandle) => Promise<boolean>;
+  readonly probeAgent: (handle: VmHandle, deadlineMs?: number) => Promise<boolean>;
+  readonly dialAgent: (handle: VmHandle) => AgentDial;
+  readonly readGuestUptimeMs: (handle: VmHandle) => Promise<number | null>;
+  readonly growDisk: (handle: VmHandle, bytes: number) => Promise<void>;
+  readonly hotplug: MemoryHotplug | null;
+  readonly templates: VmTemplates | null;
+}

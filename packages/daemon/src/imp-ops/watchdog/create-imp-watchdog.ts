@@ -1,4 +1,5 @@
 import { getErrorMessage } from '@impz/shared';
+import { findImpHandle } from '../../imps/imps/find-imp-handle';
 import type { ImpClock, ImpDisk, ImpHost, ImpVms } from '../../imps/imps/imp-context';
 import type { ImpLock } from '../../imps/imps/imp-lock';
 import type { ImpVmOps } from '../../imps/imps/imp-vm-ops';
@@ -19,17 +20,19 @@ export function createImpWatchdog(
     timeoutMs: context.config.watchdogTimeoutS * 1000,
     action: context.config.watchdogAction,
     now: context.now,
-    confirmSilent: async (imp) =>
-      !(await context.vms.probeAgentReady(context.findPaths(imp.id), CONFIRM_MS)),
+    confirmSilent: async (imp) => {
+      const handle = findImpHandle(imp);
+
+      return handle === null || !(await context.vms.probeAgent(handle, CONFIRM_MS));
+    },
     recover: async (imp, action) => {
       const result = await lock.tryWithImpId(imp.id, async (fresh) => {
-        if (fresh?.state !== 'running' || fresh.pid !== imp.pid) {
+        if (fresh?.state !== 'running' || fresh.vmId !== imp.vmId) {
           return false;
         }
 
-        const paths = context.findPaths(fresh.id);
-
-        const answered = await context.vms.probeAgentReady(paths, RECHECK_MS);
+        const handle = findImpHandle(fresh);
+        const answered = handle === null ? false : await context.vms.probeAgent(handle, RECHECK_MS);
 
         if (answered) {
           getImpdLogger('imps')

@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { readHostGuestArch } from '../platform/arch/read-host-guest-arch';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -31,6 +32,7 @@ test('#images.alias returns the image with its aliases', async () => {
     source: 'oci',
     createdAt: created.createdAt,
     sizeBytes: created.sizeBytes,
+    arch: created.arch,
     pinned: false,
     aliases: ['agent', 'stable'],
   });
@@ -54,6 +56,7 @@ test('#images.list returns the aliases of each image', async () => {
       source: 'oci',
       createdAt: first.createdAt,
       sizeBytes: first.sizeBytes,
+      arch: first.arch,
       pinned: false,
       aliases: ['agent'],
     },
@@ -65,6 +68,7 @@ test('#images.list returns the aliases of each image', async () => {
       source: 'oci',
       createdAt: second.createdAt,
       sizeBytes: second.sizeBytes,
+      arch: second.arch,
       pinned: false,
       aliases: [],
     },
@@ -85,6 +89,7 @@ test('#images.pin returns the aliases of the image it pins', async () => {
     ref: created.ref,
     digest: created.digest,
     source: 'oci',
+    arch: created.arch,
     createdAt: created.createdAt,
     sizeBytes: created.sizeBytes,
     pinned: true,
@@ -110,6 +115,7 @@ test('#images.add of a template again returns the aliases of the image it replac
     source: 'imp',
     createdAt: expect.toBeValidDate(),
     sizeBytes: expect.toBeNumber(),
+    arch: readHostGuestArch(),
     pinned: false,
     aliases: ['agent'],
   });
@@ -179,6 +185,41 @@ test('#images.alias answers CONFLICT for the name of an image', async () => {
   expect(ctx.client.images.alias({ alias: 'base-2', image: 'base-1' })).rejects.toMatchObject({
     code: 'CONFLICT',
   });
+});
+
+test('#images.alias with create refuses an alias that exists and moves nothing', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+  await ctx.createTestImage('base-2');
+  await ctx.client.images.alias({ alias: 'stable', image: 'base-1' });
+
+  const [refused] = await Promise.allSettled([
+    ctx.client.images.alias({ alias: 'stable', image: 'base-2', create: true }),
+  ]);
+
+  expect(refused).toMatchObject({ status: 'rejected', reason: { code: 'CONFLICT' } });
+
+  const images = await ctx.client.images.list();
+
+  expect(images.map((image) => [image.name, image.aliases])).toStrictEqual([
+    ['base-1', ['stable']],
+    ['base-2', []],
+  ]);
+});
+
+test('#images.alias with create sets an alias that is new', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+
+  const image = await ctx.client.images.alias({
+    alias: 'stable',
+    image: 'base-1',
+    create: true,
+  });
+
+  expect(image.aliases).toStrictEqual(['stable']);
 });
 
 test('#images.alias answers NOT_FOUND for an image that does not exist', async () => {

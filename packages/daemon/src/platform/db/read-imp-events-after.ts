@@ -5,6 +5,8 @@ import { ImpLogEntrySchema } from './imp-log-entry';
 import type { LoggedImpEvent } from './imp-log-entry';
 import type { ImpQueries } from './open-database';
 
+const OPERATION_EVENT_PREFIX = 'operation.';
+
 export type ImpEventsAfter =
   | {
       readonly kind: 'events';
@@ -34,6 +36,11 @@ export async function readImpEventsAfter(
   const events: LoggedImpEvent[] = [];
 
   for (const stored of read.events) {
+    // the work of a durable operation shares the log, and is no imp event
+    if (stored.kind.startsWith(OPERATION_EVENT_PREFIX)) {
+      continue;
+    }
+
     const logged = findLoggedEvent(stored);
 
     if (logged === null) {

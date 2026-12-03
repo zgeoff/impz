@@ -1,13 +1,11 @@
 import type { CpuSettings } from '../../platform/db/list-imps';
-import type { CpuCgroups, CpuStat, ImpCgroup } from '../../vm/vmm/cpu-cgroups';
+import type { CpuCgroups, CpuStat, ImpCgroup } from '../../vm/backends/firecracker/cpu-cgroups';
 
 interface StubCgroup {
   cpu: CpuSettings;
   memoryMib: number;
   guestMib: number | null;
   readonly pids: number[];
-
-  oomKillsAtStart: number;
 }
 
 interface StubCpuCgroupsOptions {
@@ -22,17 +20,24 @@ export function buildStubCpuCgroups(options: StubCpuCgroupsOptions = {}) {
 
   const calls: string[] = [];
 
+  // the guest sizes that a real cgroup keeps in memory, which a new process lacks, and every
+  // memory.max that the limit wrote, in MiB
+  const guestMibs = new Map<string, number>();
+  const oomBaselines = new Map<string, number>();
+
+  const memoryMaxWrites: { readonly impId: string; readonly guestMib: number }[] = [];
+
   const oomKills = new Map<string, number>();
   const cpuStats = new Map<string, CpuStat>();
 
   const startGroup = (impId: string, cpu: CpuSettings, memoryMib: number): StubCgroup => {
     const known = groups.get(impId);
-    const group = known ?? { cpu, memoryMib, guestMib: null, pids: [], oomKillsAtStart: 0 };
+    const group = known ?? { cpu, memoryMib, guestMib: null, pids: [] };
 
     group.cpu = cpu;
     group.memoryMib = memoryMib;
-    group.oomKillsAtStart = oomKills.get(impId) ?? 0;
 
+    oomBaselines.set(impId, oomKills.get(impId) ?? 0);
     groups.set(impId, group);
 
     return group;
@@ -49,6 +54,12 @@ export function buildStubCpuCgroups(options: StubCpuCgroupsOptions = {}) {
       }
 
       startGroup(impId, cpu, memoryMib);
+
+      if (!guestMibs.has(impId)) {
+        guestMibs.set(impId, memoryMib);
+      }
+
+      memoryMaxWrites.push({ impId, guestMib: guestMibs.get(impId) ?? memoryMib });
 
       return {
         procsPath: `/sys/fs/cgroup/imps/${impId}/cgroup.procs`,
@@ -79,11 +90,14 @@ export function buildStubCpuCgroups(options: StubCpuCgroupsOptions = {}) {
     remove: (impId) => {
       calls.push(`remove ${impId}`);
       groups.delete(impId);
+      guestMibs.delete(impId);
 
       return Promise.resolve();
     },
     setGuestMib: (impId, guestMib) => {
       calls.push(`memory ${impId} ${String(guestMib)}`);
+      guestMibs.set(impId, guestMib);
+      memoryMaxWrites.push({ impId, guestMib });
 
       const group = groups.get(impId);
 
@@ -106,9 +120,9 @@ export function buildStubCpuCgroups(options: StubCpuCgroupsOptions = {}) {
       groups.has(impId) ? (cpuStats.get(impId) ?? { usageUsec: 0, throttledUsec: 0 }) : null,
     readOomKills: (impId) => (groups.has(impId) ? (oomKills.get(impId) ?? 0) : null),
     probeOomKillSinceStart: (impId) => {
-      const group = groups.get(impId);
+      const baseline = oomBaselines.get(impId);
 
-      return group !== undefined && (oomKills.get(impId) ?? 0) > group.oomKillsAtStart;
+      return baseline !== undefined && (oomKills.get(impId) ?? 0) > baseline;
     },
     kill: (impId) => {
       calls.push(`kill ${impId}`);
@@ -120,6 +134,14 @@ export function buildStubCpuCgroups(options: StubCpuCgroupsOptions = {}) {
     calls,
     oomKills,
     cpuStats,
+    memoryMaxWrites,
+
+    // what a restart does to a real cgroup object: the sizes and the kill counts that it kept in
+    // memory are gone
+    forgetProcessState: () => {
+      guestMibs.clear();
+      oomBaselines.clear();
+    },
 
     listGroups: (): string[] => [...groups.keys()].toSorted(),
 

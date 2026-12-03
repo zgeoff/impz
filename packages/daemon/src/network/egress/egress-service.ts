@@ -1,6 +1,7 @@
 import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { EgressPolicy } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import type { LeaseOpenCheck } from '../../host-net/leases/types';
 import { buildRangeMatcher } from '../../host-net/net/build-range-matcher';
 import { deriveGuestIp6 } from '../../host-net/net/derive-guest-ip6';
 import { formatSubnet, parseIpv4 } from '../../host-net/net/derive-slot-address';
@@ -52,7 +53,7 @@ const OPEN_RATE: BucketSpec = { size: 2000, refillMs: 1 };
 export interface EgressDeps {
   readonly config: Pick<
     NetworkConfig,
-    'subnet' | 'dns' | 'egressDnsPort' | 'egressDeny' | 'hostAddresses'
+    'subnet' | 'dns' | 'egressDnsPort' | 'hostTcpPorts' | 'egressDeny' | 'hostAddresses'
   >;
   readonly db: ImpDatabase;
 
@@ -73,6 +74,10 @@ export interface EgressDeps {
   readonly now?: () => number;
 
   readonly repeat?: (run: () => void, durationMs: number) => () => void;
+
+  // whether the lease of a guest address is open; with namespaces on, the resolver reads no query
+  // of a lease that is not
+  readonly isLeaseOpen?: LeaseOpenCheck;
 }
 
 export interface EgressService {
@@ -85,7 +90,15 @@ export interface EgressService {
 
   readonly addSlot: (slot: number) => Promise<void>;
 
+  // closes the slot's rules and clears its address sets; idempotent
   readonly releaseSlot: (slot: number) => Promise<void>;
+
+  // closes every connection tracked from the guest address
+  readonly flushFlows: (guestIp: string) => Promise<void>;
+
+  // Refuses the resolver queries of the guest address, and returns once those that it sent before
+  // are read; none when the resolver is not running.
+  readonly drainResolver: (guestIp: string) => Promise<void>;
 
   readonly changeNetworks: <T>(change: NetworkChange<T>) => Promise<T>;
   readonly readPolicy: (name: string) => Promise<EgressPolicy>;
@@ -201,6 +214,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
       uplinks4: host.uplinks.ipv4,
       uplinks6: host.uplinks.ipv6,
       dnsPort: deps.config.egressDnsPort,
+      hostTcpPorts: deps.config.hostTcpPorts,
       setSize: SET_SIZE,
       slots: [...views.values()].map((view) => ({
         slot: view.entry.slot,
@@ -346,6 +360,12 @@ export function createEgressService(deps: EgressDeps): EgressService {
       try {
         const answers = await resolveExact(name);
 
+        // The lookup took time, and the slot may have a new occupant by now, whose policy would
+        // admit these answers.
+        if (state.slots.get(slot)?.entry.impId !== view.entry.impId) {
+          return;
+        }
+
         await writeAnswers(slot, [name], answers);
       } catch (error) {
         getImpdLogger('egress')
@@ -444,6 +464,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
             deps.config.subnet,
             { slot, ...query },
           ),
+        readOccupant: (slot) => state.slots.get(slot)?.entry.impId ?? null,
         checkName,
         writeAnswers,
         forward,
@@ -457,7 +478,12 @@ export function createEgressService(deps: EgressDeps): EgressService {
         deps.config.egressDnsPort,
         deps.config.subnet,
         handle,
-        { now },
+        {
+          now,
+          ...(deps.isLeaseOpen !== undefined && {
+            isSourceOpen: (address) => deps.isLeaseOpen?.({ outsideIp: address }) === true,
+          }),
+        },
       );
 
       state.stopSweep = repeat(() => {
@@ -506,9 +532,16 @@ export function createEgressService(deps: EgressDeps): EgressService {
     releaseSlot: (slot) =>
       mutex.runExclusive('policy', async () => {
         state.released.add(slot);
+        sets.clear(slot);
 
         await applyTable();
       }),
+
+    flushFlows: flushConnections,
+
+    drainResolver: async (guestIp) => {
+      await state.server?.drainSource(guestIp);
+    },
 
     changeNetworks,
 

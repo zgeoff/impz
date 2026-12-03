@@ -2,25 +2,34 @@ import { NameSchema } from '@impz/api';
 import { normalizeHost } from '../proxy/normalize-host';
 
 export type DomainRoute =
-  | { readonly kind: 'apex' }
+  | { readonly kind: 'api' }
   | { readonly kind: 'imp'; readonly name: string };
 
-export function parseDomainHost(host: string | null, domain: string): DomainRoute | null {
+export interface DomainNames {
+  readonly domain: string;
+  readonly apiHost: string;
+}
+
+export function parseDomainHost(host: string | null, names: DomainNames): DomainRoute | null {
   const hostname = normalizeHost(host);
 
   if (hostname === null) {
     return null;
   }
 
-  if (hostname === domain) {
-    return { kind: 'apex' };
+  if (hostname === names.apiHost) {
+    return { kind: 'api' };
   }
 
-  if (!hostname.endsWith(`.${domain}`)) {
+  if (hostname === names.domain) {
     return null;
   }
 
-  const label = hostname.slice(0, -(domain.length + 1));
+  if (!hostname.endsWith(`.${names.domain}`)) {
+    return null;
+  }
+
+  const label = hostname.slice(0, -(names.domain.length + 1));
   const parsed = NameSchema.safeParse(label);
 
   return parsed.success && !label.includes('.') ? { kind: 'imp', name: parsed.data } : null;

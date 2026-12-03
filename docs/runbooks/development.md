@@ -165,7 +165,7 @@ a run:
 | `E2E_SCALE_FILL_MIB`    | 256     | tmpfs each scale imp fills                               |
 | `E2E_MAX_NEW_MS`        | 3000    | limit for `impz new` plus the first exec                 |
 | `E2E_MAX_CHECKPOINT_MS` | 500     | limit for a checkpoint of a running imp, as impd logs it |
-| `E2E_CHAOS_ROUNDS`      | 8       | fault rounds of the chaos suite                          |
+| `E2E_CHAOS_ROUNDS`      | 8       | fault rounds of the chaos suite, 3 to a test             |
 | `E2E_CHAOS_SEED`        | random  | seed of the chaos suite; the log shows it                |
 
 The scale suite needs the budget plus 2 GiB of free host memory, and free disk on the data volume
@@ -247,12 +247,12 @@ as CI does.
 
 `dev.sh down` keeps the image, so the next `up` starts at once. Once a worktree is gone, its image
 stays behind. `scripts/dev/dev.sh prune` removes the images whose checkout directory is gone and
-that no container uses, and the untagged images that rebuilds leave. It finds them by two labels:
-the checkout's path (`imp.worktree`) and the machine's `/etc/machine-id` (`imp.machine`), because
-Docker Desktop shares one daemon across WSL distros and devcontainers. Without a machine id, a build
-gets no `imp.machine` label, so prune never removes it, and prune itself stops with an error. For
-each checkout that is gone, prune removes only that checkout's own tag, keeps every live checkout's
-image, and never touches an image without the labels.
+that no container uses, and the untagged images that rebuilds leave, which keep the labels. It finds
+them by two labels: the checkout's path (`imp.worktree`) and the machine's `/etc/machine-id`
+(`imp.machine`), because Docker Desktop shares one daemon across WSL distros and devcontainers.
+Without a machine id, a build gets no `imp.machine` label, so prune never removes it, and prune
+itself stops with an error. For each checkout that is gone, prune removes only that checkout's own
+tag, keeps every live checkout's image, and never touches an image without the labels.
 
 An image built under an `IMP_HOST_IMAGE` override keeps that tag, and an image that `dev.sh` did not
 build, such as CI's `imp-host:dev`, carries no labels, so prune leaves both. Remove such an image by
@@ -283,11 +283,11 @@ same check before you push with `bun x buf breaking --against '.git#branch=main'
 After you change the page handler's stats file layout, `host/uffd-handler/stats-layout.json`, run
 `bun run gen:uffd-stats`. It writes the handler's field numbers to
 `host/uffd-handler/stats_layout.go` and impd's byte offsets to
-`packages/daemon/src/vm/vmm/uffd-stats-layout.ts`, and `bun test` fails while either committed file
-differs. Then rewrite `host/uffd-handler/testdata/stats.golden`, which no command writes. It holds
-the bytes that `TestHandlerStatsWriteTheLayoutImpdReads` writes, and the Go tests and impd's tests
-both compare against it. Make the bytes from that test's counts with the new layout, for example
-with `xxd -r -p`, then run both tests. Expect: both pass.
+`packages/daemon/src/vm/backends/firecracker/uffd-stats-layout.ts`, and `bun test` fails while
+either committed file differs. Then rewrite `host/uffd-handler/testdata/stats.golden`, which no
+command writes. It holds the bytes that `TestHandlerStatsWriteTheLayoutImpdReads` writes, and the Go
+tests and impd's tests both compare against it. Make the bytes from that test's counts with the new
+layout, for example with `xxd -r -p`, then run both tests. Expect: both pass.
 
 The property tests use fast-check. On a failure it prints the seed and the path of the shrunk case.
 Pass both to `fc.assert` as `{ seed, path, endOnFailure: true }` to replay the case.
@@ -333,6 +333,7 @@ Lefthook installs the hooks with `bun install`.
 | `client`     | yes      | Packs `@impz/client`, installs it on the oldest Node it supports, and smokes it under Node, Bun and a compiled Bun binary.                                                                                                                                                |
 | `e2e`        | yes      | Passes only when every `e2e-group` job passed, or when all skipped on a pull request outside their paths, or in the newer-run case (below): the `fast` end-to-end set on real microVMs, in four groups on four runners (below).                                           |
 | `zfs`        | yes      | Passes only when every `zfs-shard` job passed, or when all skipped on a pull request outside their paths, or in the newer-run case (below): real imps on a ZFS pool in three shards, and `scripts/test-zfs.sh` in one (below).                                            |
+| `arm64`      | yes      | Passes only when the `arm64-build` and `arm64-boot` jobs passed, or when both skipped on a pull request outside their paths: the arm64 kernel, agent, busybox and system drive built on an arm64 runner, and the Image booted under QEMU (below).                         |
 | `podman`     | no       | `scripts/run-podman-proof.sh`: the proof that an imp host runs with no Docker engine (below).                                                                                                                                                                             |
 
 The `checks-unit` job runs `bun run test` in two shards of two workers, each capped at 1792 MiB with
@@ -458,7 +459,8 @@ check waits for a status. The nix and bootstrap workflows therefore run on every
 first job compares the files the pull request changes against the workflow's path list. When none
 match, the work jobs skip, and GitHub reports a job skipped by its condition as a success. A push to
 `main` keeps its own path filter. In `ci.yml`, the `changes` job gates the `host-image`,
-`e2e-group`, `zfs-shard` and `podman` jobs the same way, and a push to `main` runs them all.
+`e2e-group`, `zfs-shard`, `podman`, `arm64-build` and `arm64-boot` jobs the same way, and a push to
+`main` runs them all.
 
 `.github/workflows/e2e-images.yml` runs the images suite, which sits outside `FAST_GROUPS`, on a KVM
 runner with the e2e groups' sizes and caches. It runs each day on `main`, and on a pull request that
@@ -469,9 +471,24 @@ hand, then download its `e2e-images-results` artifact:
 gh workflow run e2e-images.yml --ref <branch>
 ```
 
-`.github/workflows/reproducible.yml` runs `scripts/release/check-reproducible.sh` (the guest kernel
-and the system drive rebuild to the same bytes). It takes two cold kernel builds, so it runs by
-hand: `gh workflow run reproducible.yml`.
+The `arm64-build`, `arm64-boot` and `arm64` jobs run on `ubuntu-24.04-arm`, and the `arm64` job is
+the required check over the other two. `arm64-build` builds the arm64 kernel, agent, busybox and
+system drive natively (`scripts/ci/build-arm64-guest.sh`, with the GitHub cache scope
+`system-files-arm64`) and passes them on as an artifact. `arm64-boot` builds and checks the arm64
+base image, builds the user disk from it, and boots the Image under QEMU's `virt` machine with no
+acceleration (`scripts/ci/smoke-boot-arm64.sh`). When the runner's user can open `/dev/vhost-vsock`,
+directly or through passwordless `sudo`, the boot sends the agent the shutdown request and requires
+QEMU to exit with status 0. Without that access, the boot never sends the shutdown request, and
+requires the console to show the user disk mount and QEMU to exit with status 0 by itself, after the
+agent ends the guest. The job summary shows which of the two ran. Either way, a kernel panic on the
+console fails the boot. The `system-files-arm64` job of `reproducible.yml`, which you start by hand,
+runs `scripts/release/check-reproducible.sh arm64` and compares three builds of the kernel and
+drive. To build and boot the arm64 guest by hand, see
+[Guest kernel](./kernel.md#boot-the-arm64-guest).
+
+`.github/workflows/reproducible.yml` runs `scripts/release/check-reproducible.sh` for x86_64 (the
+guest kernel and the system drive rebuild to the same bytes). It takes two cold kernel builds, so it
+runs by hand: `gh workflow run reproducible.yml`.
 
 ### The bench job
 

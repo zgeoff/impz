@@ -41,8 +41,9 @@ so applying an event a second time must do a reader no harm.
 
 The first migration gives each database a random log ID. A reader keeps the log ID beside its
 sequence number, and drops the sequence number when the log ID it reads differs. The program gives
-the log a new ID after a restore, and after another program's write to the tables its events
-describe, so that its readers start again from the program's own rows.
+the log a new ID after a restore, and after a write that no event describes to the tables its events
+describe, such as another program's write or a migration, so that its readers start again from the
+program's own rows.
 
 A program copies its database file for a backup, such as impd's database copy, and an operator may
 later restore that copy in place of the file. A plain copy keeps the log ID of the original, so the
@@ -67,13 +68,13 @@ those changes. Each time the program opens the file, it calls these, in order:
    mark.
 3. `writeNewLogID`.
 
-The program's own writes leave no mark. Another release's connection has no temporary trigger, so
-its writes leave one, and the program's next open gives the log a new ID. That release keeps the log
-ID it reads while it runs, so a release that serves events itself serves a stable ID. A migration
-that changes the described tables leaves a mark too, because the program's migrations run before
-step 1 adds the temporary trigger, and they append no events. `createOutsideWriteTriggers` adds its
-table and triggers without a migration, because an older release refuses a database with a migration
-it does not know. impd passes `imps` and `checkpoints`.
+The program's own writes, made on its connection after step 1, leave no mark. Another release's
+connection has no temporary trigger, so its writes leave one, and the program's next open gives the
+log a new ID. That release keeps the log ID it reads while it runs, so a release that serves events
+itself serves a stable ID. A migration that changes the described tables leaves a mark too, because
+the program's migrations run before step 1 adds the temporary trigger, and they append no events.
+`createOutsideWriteTriggers` adds its table and triggers without a migration, because an older
+release refuses a database with a migration it does not know. impd passes `imps` and `checkpoints`.
 
 ## Operations
 
@@ -96,20 +97,96 @@ stateDiagram-v2
 
 Each step runs its effect outside the database. The runner then commits the step's success, any
 change the step returns for the program's own rows, and its event, in one transaction. A crash
-before that commit leaves the step's effect done or half done. A crash after one step's commit and
-before the next step starts leaves nothing in doubt. At startup the program calls the runner's
-`recover`, which resumes each operation that had not ended, queued ones included. An operation that
-stopped after a step's commit goes on with its next step. For a step that was running, the runner
+before that commit leaves the step's effect done or half done.
+
+Each commit waits for an fsync, so the runner puts these writes in one transaction:
+
+- the operation's move to `running` and the start of its first step;
+- a step's success and the start of the next step;
+- the last step's success and the operation's end.
+
+Every other write is a commit of its own: an undo record, an undo's completion, a failure, a cancel
+and the commits of `recover`. An undo record commits before the effect that it describes, so that an
+undo finds it after a cut. When a cancel is pending, or the step returned a result or a write that
+the next `start` could read, the step's success commits alone, and the next pass starts the next
+step or ends the operation.
+
+When a step's success and the next step's start commit together, a crash never lands between them.
+The restart finds the next step `running`, with an effect that may never have run, and that step's
+restart rule decides what happens: `rerun` runs the effect, `fail` fails the operation, and
+`unknown` calls `resolve`, which must answer right for an effect that never ran.
+
+A `queued` step after a `succeeded` one remains when the success committed alone. A pending cancel
+then ends the operation `cancelled`, and a next step whose `start` threw ends it `failed`. After a
+step that returned a result or a write, a busy database at the shared commit, or a `resolve` that
+succeeded a step, the next pass or `recover` starts the next step. The exception is a next step with
+the `fail` rule when an earlier step ran: the operation then fails before that step starts, and the
+undos run.
+
+At startup the program calls the runner's `recover`, which resumes each operation that had not
+ended, queued ones included. impd calls it once at startup, before its reconcile of imps, so an
+operation resumes before the reconcile reads the imps. For a step that was running, the runner
 follows the restart rule of the step:
 
-| Rule      | Use it for a step that…                                       | After a restart                                                                |
-| --------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| `rerun`   | gives the same result when it runs twice                      | the step runs again, and the operation goes on                                 |
-| `fail`    | can't run twice                                               | the operation fails with the error code `interrupted`, and the undos run       |
-| `unknown` | has an effect nobody can check, such as a command inside a VM | the operation ends `unknown`; the runner never reruns the step or runs an undo |
+| Rule      | Use it for a step that…                                                         | After a restart                                                                                                                                            |
+| --------- | ------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `rerun`   | gives the same result when it runs twice                                        | the step runs again, and the operation goes on                                                                                                             |
+| `fail`    | can't run twice, or can't run in a process that did not run the steps before it | the operation fails with the error code `interrupted`, and the undos run                                                                                   |
+| `unknown` | has an effect that can't run twice blind, such as a command inside a VM         | with no `resolve`, the operation ends `unknown`; the runner never reruns the step or runs an undo. With `resolve`, the runner acts on its answer, as below |
+
+An `unknown` step may give `resolve`, which inspects the effect after a restart. The runner calls it
+with the operation's ID, target, params and the step's undo record. A step with another rule cannot
+give `resolve`, and `defineOperation` throws when it does. The runner acts on the answer:
+
+| Answer      | After a restart                                                                    |
+| ----------- | ---------------------------------------------------------------------------------- |
+| `rerun`     | the step runs again, and the operation goes on                                     |
+| `succeeded` | the step succeeds with no result, and the operation goes on with its next step     |
+| `fail`      | the step fails with the error code `interrupted`, and the undos run, as for `fail` |
+
+When `resolve` throws, the runner logs the error and the operation ends `unknown`, as for a step
+with no `resolve`.
 
 An operation that ends `unknown` needs a check from outside the runner, such as a reconciler of the
 program, to find what the step did.
+
+impd defines its operations in the VM runtime, which shares each definition object with the runner,
+because the runner refuses to start an operation it was not built with. Three of them are the boot,
+the wake and the sleep of a VM ([the VM runtime](./lifecycle/lifecycle.md#the-vm-runtime)). A wake
+uses both transaction hooks of a step: its `resume` step's `start` marks the sleep memory as spent,
+and the write of its `waitForGuest` step sets the imp's row to `running`, so a restart never leaves
+a guest that neither a row nor an open operation holds
+([the wake](./lifecycle/sleep-and-wake.md#the-wake-as-an-operation)). An imp's sleep marks the imp
+`sleeping` in the write of its `commitMemory` step, which puts the snapshot in place, so no restart
+leaves an imp that sleeps with no snapshot, or a snapshot with an imp that still runs; a sleep that
+only writes a snapshot, such as the watchdog's, commits no row; its steps use the `rerun` rule where
+a step can run again and the `fail` rule for the memory write
+([the sleep](./lifecycle/sleep-and-wake.md#the-sleep-as-an-operation)). impd's event log reader
+skips the events of operations, because they are no imp events. The pruner reconciler removes the
+operations that ended before the retention cutoff, in the same transaction as its event prune.
+
+A step may give a `start` function that returns a write on the program's own rows. The runner calls
+`start` just before the step first runs, and commits the write in the same transaction that moves
+the step from `queued` to `running`. That transaction also commits the previous step's success or
+the operation's start, except in the cases above where the success commits alone. The write commits
+at most once, but `start` itself runs again when the program stops after `start` returns and before
+that transaction commits, so make `start` safe to call twice. Use it for a change that must stand or
+fall with the step's start, such as giving up the memory a step is about to replace: a crash never
+leaves the write without the `running` row, or the `running` row without the write. When `start`
+throws, the runner commits no start: the previous step's success or the operation's start commits
+alone, the step stays `queued`, and the operation fails with that error. When the write throws, the
+transaction rolls back, and the runner does the same. A database error on that transaction, such as
+a busy database, does not fail the step: the run stops, the step stays `queued`, and the next run
+calls `start` again. When the operation is cancelled while `start` is pending, the runner commits no
+start, and ends the operation cancelled with the step `queued`. A step already `running` at a
+restart never runs `start` again, because its write is committed.
+
+After a restart, a program finds the operations still open with `readOpenOperations`. It returns
+every operation that is queued or running, an operation that is undoing included, with its kind,
+target, params, current step, the state of each step and each step's undo record. Pass a kind to
+list the open operations of one kind. `readOperationsOfKind` lists the operations of a kind in any
+state, the ended ones included, until the pruner removes them. Read it in the program's reconcile to
+find what a stopped operation still holds.
 
 A step may write an undo record before its effect, such as the name of the file it is about to
 create. The undo then finds what to remove even when the process stopped halfway through the step. A
@@ -184,7 +261,7 @@ The program adds the package's migrations to its own migrator. The migration nam
 | -------------------------- | ----------------------------------------------------------------------- |
 | `events`                   | one row per event, with its sequence number                             |
 | `event_log`                | one row: the log ID and the prune mark                                  |
-| `event_log_outside_writes` | one row, or none: the mark of another program's write                   |
+| `event_log_outside_writes` | one row, or none: the mark of a write that no event describes           |
 | `operations`               | one row per operation: its state, its params, its retry key and its end |
 | `operation_steps`          | one row per step: its state, its undo record and when it was undone     |
 | `reconcilers`              | one row per reconciler: its last saved outcome and summary              |

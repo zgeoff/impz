@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { readImpByName } from '@impz/daemon/test-utils';
+import { getStubPid } from '@impz/daemon/test-utils/imps/get-stub-pid';
 import { within } from '@testing-library/react';
 import invariant from 'tiny-invariant';
 import { renderApp } from '../test-utils/render-app';
@@ -13,7 +14,16 @@ test('it lists imps by the RAM they own, largest first', async () => {
   const ramByPid = new Map<number, number>();
 
   const dashboardImpd = await startDashboardImpd(stack, {
-    boundaries: { imps: { readRamMib: (pid) => ramByPid.get(pid) ?? null } },
+    boundaries: {
+      host: {
+        readVmMemory: (handle) => {
+          const pid = harness.fake.findPid(handle.vmId);
+          const ramMib = pid === null ? null : (ramByPid.get(pid) ?? null);
+
+          return Promise.resolve({ ramMib, rssMib: null });
+        },
+      },
+    },
   });
 
   const harness = dashboardImpd.harness;
@@ -27,10 +37,10 @@ test('it lists imps by the RAM they own, largest first', async () => {
   const small = await readImpByName(harness.db, 'small');
   const big = await readImpByName(harness.db, 'big');
 
-  invariant(typeof small?.pid === 'number' && typeof big?.pid === 'number');
+  invariant(small !== undefined && big !== undefined);
 
-  ramByPid.set(small.pid, 100);
-  ramByPid.set(big.pid, 900);
+  ramByPid.set(getStubPid(harness.fake, small), 100);
+  ramByPid.set(getStubPid(harness.fake, big), 900);
 
   // impd keeps the first sample of each VM, so a restart reads the table afresh
   await harness.restartImpd();

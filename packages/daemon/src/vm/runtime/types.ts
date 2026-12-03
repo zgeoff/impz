@@ -1,0 +1,80 @@
+import type { HugePages } from '../backends/firecracker/firecracker-client';
+import type { Fallback, MemoryIdentity } from '../imps-contract/types';
+import type { RunningVm, VmPlacement } from './vm-runtime';
+
+export type WakeOutcome =
+  | { readonly kind: 'restored'; readonly vm: RunningVm }
+  | { readonly kind: 'booted'; readonly vm: RunningVm; readonly fallback: Fallback };
+
+// What admission says to a wake that asks for its RAM.
+type WakeAdmission =
+  | { readonly kind: 'admitted' }
+  | { readonly kind: 'no-room'; readonly detail: string };
+
+// A wake of one imp's sleep memory. The runtime decides every fallback: the callbacks hold what
+// only the caller can do, at the point in the wake that each names.
+export interface WakeRequest extends VmPlacement {
+  readonly readOnlyFiles: readonly string[];
+
+  // 2M restores through a page handler, None restores a 2 MiB snapshot on the host's pages, and a
+  // request without it restores on the page size the snapshot recorded
+  readonly hugePages?: HugePages;
+
+  // the memory to restore; undefined has nothing to restore, so the wake is a fallback with code
+  // 'none'
+  readonly memory: MemoryIdentity | undefined;
+
+  // the createdAt of the memory's snapshot metadata, which names the memory in the imp's record of
+  // a memory that a guest resumed from
+  readonly memoryCreatedAt: number | undefined;
+  readonly onUnusableMemory: 'boot' | 'fail';
+
+  // the version the agent of the restored guest must answer with; another one is another guest
+  readonly expectedAgentVersion: string | undefined;
+
+  // runs once the memory is compatible, before anything launches: it makes the imp's cgroup and
+  // asks for the RAM. A refusal that the caller reports as no-room is a fallback; one it throws
+  // reaches the wake's caller.
+  readonly admit: () => Promise<WakeAdmission>;
+
+  // boots the guest fresh once the wake has given up on its memory, and the runtime has settled what
+  // becomes of that memory; the caller holds the imp it boots, and a boot may start from a template,
+  // whose folders sit above this one
+  readonly bootFresh: (fallback: Fallback) => Promise<RunningVm>;
+}
+
+// What a wake's steps ask of impd, by imp ID, so a wake that a restart cut finishes without the
+// closures of the process that queued it.
+export interface WakeDependencies {
+  // makes the imp's network ready before a launch
+  readonly prepareNetwork: (impId: string, slot: number, jailUid: number | null) => Promise<void>;
+
+  // asks admission for the RAM that the resume gives the guest; an imp that is admitted already
+  // stays admitted. A refusal throws.
+  readonly admitImp: (impId: string, options: AdmitImpOptions) => Promise<void>;
+
+  // lets the memory limit of the imp's cgroup hold what the guest held plugged: the given size, or
+  // the one in the imp's snapshot meta when none is given
+  readonly limitGuestMemory: (impId: string, pluggedMib?: number) => Promise<void>;
+
+  // the count of processes that the memory limit of the imp's cgroup killed, or null when unread
+  readonly readOomKills: (impId: string) => number | null;
+
+  // whether the imp's row says that this VM is the guest of a running imp, which a sleep's undo
+  // resumes only for: an imp in error keeps its VM paused, so no guest writes the disk
+  readonly probeRunningVm: (impId: string, vmId: string) => Promise<boolean>;
+
+  // ends the imp as stopped with the out-of-memory error, for a sleep that a restart cut and that
+  // found its VM killed by the memory limit; the imp's row must still name the VM
+  readonly stopOomKilledImp: (impId: string, vmId: string) => Promise<void>;
+
+  // the createdAt of the memory that a guest of the imp resumed from, or null
+  readonly readSpentMemoryAt: (impId: string) => Promise<number | null>;
+}
+
+interface AdmitImpOptions {
+  readonly hugePages: HugePages | null;
+
+  // whether admission may sleep other imps to make room
+  readonly maySleepImps: boolean;
+}

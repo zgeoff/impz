@@ -10,6 +10,7 @@ import { findTreeScript } from './find-tree-script.ts';
 async function main(): Promise<void> {
   const isClientPlanned = getStepEnv(process.env, 'CLIENT') === 'true';
   const isTestingPlanned = getStepEnv(process.env, 'TESTING') === 'true';
+  const isPulumiPlanned = getStepEnv(process.env, 'PULUMI') === 'true';
   const tree = getStepEnv(process.env, 'GITHUB_WORKSPACE');
   const outputs = getStepEnv(process.env, 'GITHUB_OUTPUT');
   const tarballs = join(tree, 'npm-tarball');
@@ -18,6 +19,7 @@ async function main(): Promise<void> {
     'pack-client.sh',
     'check-client-package.sh',
     ...(isTestingPlanned ? ['pack-testing.sh', 'check-testing-package.sh'] : []),
+    ...(isPulumiPlanned ? ['pack-pulumi.sh', 'check-pulumi-package.sh'] : []),
   ];
 
   const scripts = new Map(
@@ -66,6 +68,17 @@ async function main(): Promise<void> {
 
     copyFileSync(testing, join(tarballs, basename(testing)));
     appendFileSync(outputs, formatStepValues({ testing_tarball: basename(testing) }));
+  }
+
+  if (isPulumiPlanned) {
+    const packedPulumi = await runTreeScript('pack-pulumi.sh', []).text();
+
+    const pulumi = packedPulumi.trim();
+
+    await runTreeScript('check-pulumi-package.sh', [pulumi]);
+
+    copyFileSync(pulumi, join(tarballs, basename(pulumi)));
+    appendFileSync(outputs, formatStepValues({ pulumi_tarball: basename(pulumi) }));
   }
 }
 

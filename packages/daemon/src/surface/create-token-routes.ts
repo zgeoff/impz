@@ -4,7 +4,7 @@ import type { RouterDeps } from './create-router';
 
 export function createTokenRoutes(os: RpcImplementer, deps: RouterDeps) {
   return {
-    list: os.tokens.list.handler(() => deps.tokens.list()),
+    list: os.tokens.list.handler(() => deps.tokens.readTokens()),
     create: os.tokens.create.handler((context) =>
       deps.tokens.create({
         name: context.input.name,
@@ -23,6 +23,7 @@ export function createTokenRoutes(os: RpcImplementer, deps: RouterDeps) {
         ...(context.input.imageRefPrefix !== undefined && {
           imageRefPrefix: context.input.imageRefPrefix,
         }),
+        ...(context.input.generations !== undefined && { generations: context.input.generations }),
       });
 
       if (updated.droppedGrants > 0) {

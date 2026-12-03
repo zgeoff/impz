@@ -1,4 +1,4 @@
-import { GrantFilterSchema, ImageSourceSchema } from '@impz/api';
+import { GrantFilterSchema, GuestArchSchema, ImageSourceSchema } from '@impz/api';
 import * as z from 'zod';
 import { LEGACY_DISK_BYTES } from '../../platform/process/legacy-disk-bytes';
 
@@ -31,7 +31,6 @@ const ManifestImpSchema = z
     state: z.string(),
     synced: z.boolean(),
 
-    // oxlint-disable-next-line zgeoff/no-abbreviated-names -- stored backups hold this key
     dir: z.string(),
     disk: z.string(),
 
@@ -58,9 +57,11 @@ const ManifestImageSchema = z
     digest: z.string(),
     source: ImageSourceSchema.default('oci'),
     sourceImp: z.string().nullable().default(null),
+
+    // a manifest from before guest architectures holds x86_64 images only
+    arch: GuestArchSchema.default('x86_64'),
     sizeBytes: z.int(),
 
-    // oxlint-disable-next-line zgeoff/no-abbreviated-names -- stored backups hold this key
     dir: z.string(),
   })
   .readonly();

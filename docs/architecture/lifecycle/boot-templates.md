@@ -17,6 +17,10 @@ flags, the template's kernel command line, the devices, and the vCPU count and m
 whether the guest runs on [huge pages](./huge-pages.md). The image is not in the key, because a
 template never opens a user disk.
 
+The key holds no guest address, gateway or MAC. The claim sets them, so a template serves a guest on
+any inside link, and a change of link, such as the fixed link of a
+[namespace](../network/networking.md#the-inside-link), rebuilds nothing.
+
 An elastic imp never restores a template: its guest needs a hot-plug region from its boot on, and a
 template has none ([elastic memory](./elastic-memory.md#limits)). At start, impd removes every
 template whose key this host no longer makes, and whatever a build left half done.
@@ -53,11 +57,12 @@ template's memory file ([huge pages](./huge-pages.md#the-page-handler)). Meanwhi
 imp's disk. Once the parked agent answers and the disk is ready, impd points the guest's root drive
 at the imp's disk, which also tells the guest its new size, and sends `claim`.
 
-The claim carries the imp's id, hostname, addresses, gateway, DNS servers, MAC, the host's clock and
-a random seed. The agent sets the clock first, so nothing after it stamps the template's time. It
-credits the seed to the entropy pool and reseeds the kernel's random generator at once, sets its
-MAC, waits for the disk to report the claimed size, and goes on as a cold boot does, in the same
-process. It never reads the kernel command line again, since a restored guest's is the template's.
+The claim carries the imp's id, hostname, the addresses, gateway and MAC of its inside link, DNS
+servers, the host's clock and a random seed. The agent sets the clock first, so nothing after it
+stamps the template's time. It credits the seed to the entropy pool and reseeds the kernel's random
+generator at once, sets its MAC, waits for the disk to report the claimed size, and goes on as a
+cold boot does, in the same process. It never reads the kernel command line again, since a restored
+guest's is the template's.
 
 From there the imp is an ordinary cold-booted imp. When the load, the resume or the parked ping
 fails, impd removes that build of the template and boots the kernel, and a later cold boot of the

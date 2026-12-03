@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { buildMockOperation } from '../test-utils/build-mock-operation';
 import { buildMockOperationStep } from '../test-utils/build-mock-operation-step';
-import { pickRecoveryMove } from './pick-recovery-move';
+import { pickRecoveryMove, pickResolutionMove } from './pick-recovery-move';
 
 test.each([
   { label: 'a queued operation', state: 'queued', ending: null, stepState: 'queued', rule: 'fail' },
@@ -50,6 +50,27 @@ test('it picks resume for a running step of a kind with no restart rule', () => 
 });
 
 test.each([
+  { rule: 'fail', kind: 'fail-between-steps' },
+  { rule: 'rerun', kind: 'resume' },
+  { rule: 'unknown', kind: 'resume' },
+] as const)(
+  'it picks $kind for a queued step with the $rule rule after a step that succeeded',
+  (row) => {
+    const queued = buildMockOperationStep({ name: 'cut', state: 'queued', position: 1 });
+
+    const move = pickRecoveryMove(
+      buildMockOperation({
+        state: 'running',
+        steps: [buildMockOperationStep({ name: 'measure', state: 'succeeded' }), queued],
+      }),
+      new Map([['cut', row.rule]]),
+    );
+
+    expect(move.kind).toBe(row.kind);
+  },
+);
+
+test.each([
   { rule: 'fail', kind: 'fail-step' },
   { rule: 'unknown', kind: 'unknown-step' },
 ] as const)('it picks $kind for a running step with the $rule rule', (row) => {
@@ -61,4 +82,15 @@ test.each([
   );
 
   expect(move).toStrictEqual({ kind: row.kind, step: cut });
+});
+
+test.each([
+  { answer: 'rerun', kind: 'resume' },
+  { answer: 'succeeded', kind: 'succeed-step' },
+  { answer: 'fail', kind: 'fail-step' },
+] as const)('it picks $kind for the $answer answer', (row) => {
+  const cut = buildMockOperationStep({ name: 'cut', state: 'running' });
+  const move = pickResolutionMove(cut, row.answer);
+
+  expect(move.kind).toBe(row.kind);
 });

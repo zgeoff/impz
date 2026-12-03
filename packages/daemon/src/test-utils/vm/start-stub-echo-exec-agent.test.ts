@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FRAME_TYPES } from '@impz/agent-protocol';
 import { openAgentConnection } from '../../vm/agent-client/agent-connection';
+import { dialStubAgent } from './dial-stub-agent';
 import { startStubEchoExecAgent } from './start-stub-echo-exec-agent';
 
 function setupTest() {
@@ -25,7 +26,7 @@ test('it answers the request with STARTED carrying the pid', async () => {
     exit: { code: 3, signal: 0 },
   });
 
-  const connection = await openAgentConnection(ctx.vsockPath);
+  const connection = await openAgentConnection(dialStubAgent(ctx.vsockPath));
 
   onTestFinished(() => {
     connection.close();
@@ -50,7 +51,7 @@ test('it sends each stdin frame back as its own stdout frame', async () => {
     exit: { code: 3, signal: 0 },
   });
 
-  const connection = await openAgentConnection(ctx.vsockPath);
+  const connection = await openAgentConnection(dialStubAgent(ctx.vsockPath));
 
   onTestFinished(() => {
     connection.close();
@@ -78,7 +79,7 @@ test('it sends the stderr, then the exit, and ends the connection on stdin EOF',
     exit: { code: 3, signal: 0 },
   });
 
-  const connection = await openAgentConnection(ctx.vsockPath);
+  const connection = await openAgentConnection(dialStubAgent(ctx.vsockPath));
 
   onTestFinished(() => {
     connection.close();

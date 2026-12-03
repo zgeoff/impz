@@ -32,6 +32,9 @@ export interface StubImageBuilderOptions {
   readonly onExport?: () => Promise<void>;
   readonly isExportStalled?: boolean;
   readonly config?: string;
+
+  // what `docker manifest inspect` prints; a plain manifest, the pulled image's own, when left out
+  readonly manifest?: { readonly stdout: string } | { readonly stderr: string };
   readonly architecture?: string;
   readonly failures?: Readonly<Partial<Record<StubBuilderStep, string>>>;
   readonly buildLog?: string;
@@ -126,6 +129,12 @@ export function buildStubImageBuilder(options: Readonly<StubImageBuilderOptions>
 
     if (argv.startsWith('pull ')) {
       return answerPull(run, ref);
+    }
+
+    if (argv.startsWith('manifest inspect ')) {
+      const manifest = options.manifest ?? { stdout: '{"schemaVersion":2}\n' };
+
+      return 'stderr' in manifest ? { code: 1, stderr: `${manifest.stderr}\n` } : manifest;
     }
 
     if (argv.startsWith('tag ')) {

@@ -13,8 +13,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildStubFiemap } from '../../test-utils/vm/build-stub-fiemap';
+import { buildArtifactsDir } from './build-imp-paths';
 import { createXfsBackend } from './create-xfs-backend';
 import { readExtents } from './read-extents';
+import { buildVmPaths } from './vm-paths';
 
 async function setupTest(
   options: Readonly<{
@@ -143,7 +145,11 @@ test('#start keeps every imp and image a lost database leaves', async () => {
   writeFileSync(join(ctx.dataDir, 'images', 'half', 'config.json'), '{}');
   mkdirSync(ctx.backend.resolveImpPaths('sleeper').snapshotDir, { recursive: true });
   writeFileSync(ctx.backend.resolveImpPaths('sleeper').vmstate, 'vmstate');
-  mkdirSync(ctx.backend.resolveImpPaths('done').runDir, { recursive: true });
+
+  mkdirSync(buildVmPaths(ctx.backend.resolveImpPaths('done').directory).runDir, {
+    recursive: true,
+  });
+
   mkdirSync(join(ctx.dataDir, 'images', 'empty'), { recursive: true });
 
   const before = readdirSync(ctx.dataDir, { recursive: true, encoding: 'utf8' }).toSorted();
@@ -178,7 +184,11 @@ test('#start logs each orphan it keeps and each leftover it removes', async () =
   writeFileSync(join(ctx.dataDir, 'images', 'half', 'config.json'), '{}');
   mkdirSync(ctx.backend.resolveImpPaths('sleeper').snapshotDir, { recursive: true });
   writeFileSync(ctx.backend.resolveImpPaths('sleeper').vmstate, 'vmstate');
-  mkdirSync(ctx.backend.resolveImpPaths('done').runDir, { recursive: true });
+
+  mkdirSync(buildVmPaths(ctx.backend.resolveImpPaths('done').directory).runDir, {
+    recursive: true,
+  });
+
   mkdirSync(join(ctx.dataDir, 'images', 'empty'), { recursive: true });
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
@@ -230,7 +240,11 @@ test('#dropUnnamed removes what is provably nothing and keeps each orphan with i
   writeFileSync(join(ctx.dataDir, 'images', 'half', 'config.json'), '{}');
   mkdirSync(ctx.backend.resolveImpPaths('sleeper').snapshotDir, { recursive: true });
   writeFileSync(ctx.backend.resolveImpPaths('sleeper').vmstate, 'vmstate');
-  mkdirSync(ctx.backend.resolveImpPaths('done').runDir, { recursive: true });
+
+  mkdirSync(buildVmPaths(ctx.backend.resolveImpPaths('done').directory).runDir, {
+    recursive: true,
+  });
+
   mkdirSync(join(ctx.dataDir, 'images', 'empty'), { recursive: true });
 
   const before = readdirSync(ctx.dataDir, { recursive: true, encoding: 'utf8' }).toSorted();
@@ -1028,4 +1042,181 @@ test('#readUsage reports the used and available bytes of the data dir', async ()
     stats.bavail * stats.bsize - 64 * 1024 ** 2,
     stats.bavail * stats.bsize + 64 * 1024 ** 2,
   );
+});
+
+test('#writeArtifactTree stores the files in the artifact directory', async () => {
+  const ctx = await setupTest();
+
+  await ctx.backend.writeArtifactTree('new-op1', async (directory) => {
+    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
+  });
+
+  const stored = join(buildArtifactsDir(ctx.dataDir), 'new-op1', 'rootfs.ext4');
+
+  expect(readFileSync(stored, 'utf8')).toBe('rootfs');
+});
+
+test('#writeArtifactTree returns the bytes it stored', async () => {
+  const ctx = await setupTest();
+
+  const bytes = await ctx.backend.writeArtifactTree('new-op1', async (directory) => {
+    await Bun.write(join(directory, 'rootfs.ext4'), 'x'.repeat(5000));
+  });
+
+  expect(bytes).toBeGreaterThanOrEqual(5000);
+});
+
+test('#writeArtifactTree starts from an empty directory when a crash left files under the key', async () => {
+  const ctx = await setupTest();
+
+  mkdirSync(join(buildArtifactsDir(ctx.dataDir), 'new-op1'), { recursive: true });
+  writeFileSync(join(buildArtifactsDir(ctx.dataDir), 'new-op1', 'stale'), 'stale');
+
+  await ctx.backend.writeArtifactTree('new-op1', () => Promise.resolve());
+
+  const staged = join(buildArtifactsDir(ctx.dataDir), 'new-op1');
+
+  expect(readdirSync(staged)).toStrictEqual([]);
+});
+
+test('#captureArtifactDisk copies the imp disk into the artifact directory', async () => {
+  const ctx = await setupTest();
+
+  const disk = ctx.backend.resolveImpPaths('a').disk;
+
+  mkdirSync(dirname(disk), { recursive: true });
+  writeFileSync(disk, 'disk of a');
+
+  await ctx.backend.captureArtifactDisk('new-op1', 'a');
+
+  writeFileSync(disk, 'disk after');
+
+  const stored = join(buildArtifactsDir(ctx.dataDir), 'new-op1', 'disk.ext4');
+
+  expect(readFileSync(stored, 'utf8')).toBe('disk of a');
+});
+
+test('#renameArtifact moves the files to the key', async () => {
+  const ctx = await setupTest();
+
+  await ctx.backend.writeArtifactTree('new-op1', async (directory) => {
+    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
+  });
+
+  await ctx.backend.renameArtifact('new-op1', 'img-one');
+
+  expect(readdirSync(buildArtifactsDir(ctx.dataDir))).toStrictEqual(['img-one']);
+});
+
+test('#renameArtifact finds the files moved when it runs again', async () => {
+  const ctx = await setupTest();
+
+  await ctx.backend.writeArtifactTree('new-op1', () => Promise.resolve());
+  await ctx.backend.renameArtifact('new-op1', 'img-one');
+
+  const repeated = ctx.backend.renameArtifact('new-op1', 'img-one');
+
+  expect(repeated).resolves.toBeUndefined();
+});
+
+test('#renameArtifact refuses files that exist under neither name', async () => {
+  const ctx = await setupTest();
+
+  mkdirSync(buildArtifactsDir(ctx.dataDir), { recursive: true });
+
+  expect(ctx.backend.renameArtifact('new-none', 'img-one')).rejects.toThrow();
+});
+
+test('#removeArtifact removes the files of one artifact and leaves the others', async () => {
+  const ctx = await setupTest();
+
+  await ctx.backend.writeArtifactTree('img-one', () => Promise.resolve());
+  await ctx.backend.writeArtifactTree('img-two', () => Promise.resolve());
+  await ctx.backend.removeArtifact('img-one');
+
+  expect(readdirSync(buildArtifactsDir(ctx.dataDir))).toStrictEqual(['img-two']);
+});
+
+test('#removeArtifact does nothing for files that are already gone', async () => {
+  const ctx = await setupTest();
+
+  expect(ctx.backend.removeArtifact('img-one')).resolves.toBeUndefined();
+});
+
+test.each([{ key: '../victim' }, { key: '..' }, { key: 'a/b' }, { key: '/etc' }, { key: '' }])(
+  '#removeArtifact refuses the key $key and removes nothing outside the folder',
+  async (row) => {
+    const ctx = await setupTest();
+
+    mkdirSync(join(ctx.dataDir, 'victim'), { recursive: true });
+    writeFileSync(join(ctx.dataDir, 'victim', 'keep'), 'keep');
+
+    expect(ctx.backend.removeArtifact(row.key)).rejects.toThrow(/is not a storage key/u);
+    expect(readFileSync(join(ctx.dataDir, 'victim', 'keep'), 'utf8')).toBe('keep');
+  },
+);
+
+test('#writeArtifactTree refuses a key outside the artifacts folder', async () => {
+  const ctx = await setupTest();
+
+  expect(ctx.backend.writeArtifactTree('../x', () => Promise.resolve())).rejects.toThrow(
+    /is not a storage key/u,
+  );
+});
+
+test('#captureArtifactDisk refuses a key outside the artifacts folder', async () => {
+  const ctx = await setupTest();
+
+  expect(ctx.backend.captureArtifactDisk('../x', 'a')).rejects.toThrow(/is not a storage key/u);
+});
+
+test('#openPart returns the path of a captured disk', async () => {
+  const ctx = await setupTest();
+
+  const disk = ctx.backend.resolveImpPaths('a').disk;
+
+  mkdirSync(dirname(disk), { recursive: true });
+  writeFileSync(disk, 'disk of a');
+
+  await ctx.backend.captureArtifactDisk('img-one', 'a');
+
+  const path = await ctx.backend.openPart('img-one', 'disk');
+
+  expect({ path, content: readFileSync(path, 'utf8') }).toStrictEqual({
+    path: join(buildArtifactsDir(ctx.dataDir), 'img-one', 'disk.ext4'),
+    content: 'disk of a',
+  });
+});
+
+test('#openPart returns the path of the root filesystem that a tar built', async () => {
+  const ctx = await setupTest();
+
+  await ctx.backend.writeArtifactTree('img-one', async (directory) => {
+    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
+  });
+
+  const path = await ctx.backend.openPart('img-one', 'disk');
+
+  expect(path).toBe(join(buildArtifactsDir(ctx.dataDir), 'img-one', 'rootfs.ext4'));
+});
+
+test('#openPart refuses a key outside the artifacts folder', async () => {
+  const ctx = await setupTest();
+
+  expect(ctx.backend.openPart('../x', 'disk')).rejects.toThrow(/is not a storage key/u);
+});
+
+test('#renameArtifact refuses a key outside the artifacts folder', async () => {
+  const ctx = await setupTest();
+
+  expect(ctx.backend.renameArtifact('new-op1', '../x')).rejects.toThrow(/is not a storage key/u);
+});
+
+test('#start keeps the artifact files that no image row names', async () => {
+  const ctx = await setupTest();
+
+  await ctx.backend.writeArtifactTree('img-one', () => Promise.resolve());
+  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+
+  expect(readdirSync(buildArtifactsDir(ctx.dataDir))).toStrictEqual(['img-one']);
 });

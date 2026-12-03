@@ -1,6 +1,6 @@
 import { faker } from '@faker-js/faker';
-import { buildImpPaths } from '../../vm/storage/build-imp-paths';
-import type { TemplateRestorePlan } from '../../vm/vmm/create-template-vm';
+import type { TemplateRestorePlan } from '../../vm/backends/firecracker/create-template-vm';
+import { buildTestVmPaths } from './build-test-vm-paths';
 
 type TemplateRestorePlanOverrides = Partial<Omit<TemplateRestorePlan, 'paths' | 'claim'>> & {
   readonly paths?: Partial<TemplateRestorePlan['paths']>;
@@ -12,7 +12,7 @@ export function buildMockTemplateRestorePlan(
 ): TemplateRestorePlan {
   const { paths: pathOverrides, claim: claimOverrides, ...rest } = overrides;
   const impId = pathOverrides?.impId ?? faker.string.alphanumeric({ length: 12, casing: 'lower' });
-  const paths = { ...buildImpPaths('/data', impId), ...pathOverrides };
+  const paths = { ...buildTestVmPaths('/data', impId), ...pathOverrides };
   const templateDir = `/data/templates/${faker.string.hexadecimal({ length: 12, casing: 'lower', prefix: '' })}`;
 
   return {

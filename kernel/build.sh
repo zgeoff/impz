@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
-# Build the imp guest kernel (uncompressed vmlinux for Firecracker x86_64).
+# Build the imp guest kernel: an uncompressed vmlinux for x86_64, or an
+# uncompressed arm64 Image.
 #
 #   kernel/build.sh              -> kernel/out/vmlinux, kernel/out/config
 #   kernel/build.sh --fetch      only download, check and unpack the source
 #   kernel/build.sh --in-builder build inside the kernel-builder stage itself
+#
+# GUEST_ARCH=arm64 builds the arm64 guest instead: kernel/out/arm64/Image and
+# kernel/out/arm64/config, in a linux/arm64 container (native on an arm64
+# host, emulated elsewhere). GUEST_ARCH is x86_64 by default, in a linux/amd64
+# container.
 #
 # The build runs as the calling user in the kernel-builder stage of
 # host/Dockerfile, the same pinned toolchain the host image build uses; that
@@ -29,7 +35,16 @@ source "$here/version"
 KVER=${env_kver:-$KVER}
 KSHA256=${env_ksha256:-$KSHA256}
 JOBS="${JOBS:-$(nproc)}"
+GUEST_ARCH=${GUEST_ARCH:-x86_64}
 BUILDER_IMAGE="imp-kernel-builder:dev"
+case "$GUEST_ARCH" in
+  x86_64) platform=(--platform linux/amd64) built=vmlinux objdir=obj ;;
+  arm64) platform=(--platform linux/arm64) built=arm64/Image objdir=obj-arm64 BUILDER_IMAGE="imp-kernel-builder:dev-arm64" ;;
+  *)
+    echo "kernel/build.sh: GUEST_ARCH is $GUEST_ARCH, want x86_64 or arm64" >&2
+    exit 2
+    ;;
+esac
 
 build="$here/.build"
 out="$here/out"
@@ -57,18 +72,18 @@ fi
 case "$mode" in
   --fetch) exit 0 ;;
   --in-builder)
-    JOBS="$JOBS" "$here/make-vmlinux.sh" "$src" "$build/obj" "$out"
+    JOBS="$JOBS" "$here/make-vmlinux.sh" "$src" "$build/$objdir" "$out" "$GUEST_ARCH"
     exit 0
     ;;
 esac
 
-docker build -q -t "$BUILDER_IMAGE" --target kernel-builder \
+docker build -q -t "$BUILDER_IMAGE" "${platform[@]}" --target kernel-builder \
   -f "$here/../host/Dockerfile" "$here/.." > /dev/null
 
-docker run --rm \
+docker run --rm "${platform[@]}" \
   --user "$(id -u):$(id -g)" \
   -v "$here:/k" \
   -e JOBS="$JOBS" \
-  "$BUILDER_IMAGE" /k/make-vmlinux.sh "/k/.build/linux-$KVER" /k/.build/obj /k/out
+  "$BUILDER_IMAGE" /k/make-vmlinux.sh "/k/.build/linux-$KVER" "/k/.build/$objdir" /k/out "$GUEST_ARCH"
 
-ls -l "$out/vmlinux"
+ls -l "$out/$built"

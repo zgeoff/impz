@@ -50,6 +50,7 @@ let
     services.imp.environmentFile = "/run/secrets/imp-host.env";
     services.imp.backupPasswordFile = "/run/secrets/backup-password";
     services.imp.settings.IMP_TAILSCALE_HOSTNAME = "imp-test";
+    services.imp.settings.IMP_HOST_TCP_PORTS = "9418,8080";
   };
   xfsHost = host {
     services.imp.storage = "xfs";
@@ -757,6 +758,7 @@ in
     grep -qx IMP_STORAGE_BACKEND=zfs "$zfs"
     grep -qx IMP_ZFS_ROOT=tank/imp "$zfs"
     grep -qx IMP_TAILSCALE_HOSTNAME=imp-test "$zfs"
+    grep -qx IMP_HOST_TCP_PORTS=9418,8080 "$zfs"
     grep -qx IMP_STORAGE_BACKEND=xfs "$xfs"
     grep -qx IMP_ZFS_ROOT= "$xfs"
     # Secrets are named by path, read at start, and never in the store.

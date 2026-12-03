@@ -1,6 +1,5 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, onTestFinished, test } from 'bun:test';
-import { access, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { createConnection } from 'node:net';
 import type { Socket } from 'node:net';
 import { join } from 'node:path';
@@ -28,6 +27,8 @@ import { startStubBrokerGuestSocket } from '../../test-utils/network/start-stub-
 import { startStubBrokerReplyTarget } from '../../test-utils/network/start-stub-broker-reply-target';
 import { buildMockNewAuditEntry } from '../../test-utils/platform/build-mock-new-audit-entry';
 import { runSql } from '../../test-utils/platform/run-sql';
+import { seedSecretEnv } from '../../test-utils/platform/seed-secret-env';
+import { buildStubDial } from '../../test-utils/vm/build-stub-dial';
 import { createBroker } from './broker-service';
 import { resolvePublicUpstream } from './tls/resolve-public-upstream';
 
@@ -38,17 +39,21 @@ async function setupTest() {
 
   const installs: string[] = [];
 
+  const unreachable = new Set<string>();
+
   const harness = await startTestImpd(stack, {
     env: { IMP_SUBNET: '127.0.0.0/16' },
 
     installBundle: (vsockPath) => {
       installs.push(vsockPath);
 
-      return access(vsockPath);
+      return unreachable.has(vsockPath)
+        ? Promise.reject(new Error('ENOENT: no such file or directory'))
+        : Promise.resolve();
     },
   });
 
-  return Object.assign(harness, { stack, installs });
+  return Object.assign(harness, { stack, installs, unreachable });
 }
 
 test('it stores a secret value in an owner-only file the row names', async () => {
@@ -89,6 +94,7 @@ test('it answers an added secret with its hosts and no value', async () => {
     env: ['GH_TOKEN', 'GITHUB_TOKEN'],
     imps: [],
     createdAt: expect.any(Date),
+    generation: expect.any(String),
     droppedGrants: 0,
   });
 });
@@ -134,6 +140,7 @@ test('it lists a secret with the imps it is granted to', async () => {
       env: ['GH_TOKEN', 'GITHUB_TOKEN'],
       imps: ['dev'],
       createdAt: expect.any(Date),
+      generation: expect.any(String),
     },
   ]);
 });
@@ -478,6 +485,31 @@ test('it replaces a grant’s filter with the one a new grant call gives', async
   expect(grants).toStrictEqual([{ secret: 'gh', filter: { paths: ['/user'] } }]);
 });
 
+test('it clears a grant’s filter when the grant is made again with a null filter', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.client.secrets.add({
+    name: 'gh',
+    kind: 'github',
+    value: 'ghp_SECRETVALUE0123456789',
+  });
+
+  await ctx.client.grants.add({
+    name: 'dev',
+    secret: 'gh',
+    filter: { methods: ['GET'] },
+  });
+
+  await ctx.client.grants.add({ name: 'dev', secret: 'gh', filter: null });
+
+  const grants = await ctx.client.grants.details({ name: 'dev' });
+
+  expect(grants).toStrictEqual([{ secret: 'gh', filter: null }]);
+});
+
 test('it refuses a grant whose filter names neither methods nor paths', async () => {
   const ctx = await setupTest();
 
@@ -538,11 +570,7 @@ test('it gives an imp without a grant no broker variables and installs nothing',
 
   invariant(imp);
 
-  const vsock = join(ctx.dataDir, 'vsock');
-
-  await writeFile(vsock, '');
-
-  const env = await ctx.impd.broker.readExecEnv(imp, vsock);
+  const env = await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
 
   expect(env).toStrictEqual({ kind: 'ungranted' });
   expect(ctx.installs).toStrictEqual([]);
@@ -560,17 +588,65 @@ test('it gives a granted imp the broker variables once the CA is in its boot', a
 
   invariant(imp);
 
-  const vsock = join(ctx.dataDir, 'vsock');
-
-  await writeFile(vsock, '');
-
-  const env = await ctx.impd.broker.readExecEnv(imp, vsock);
+  const env = await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
 
   expect(env).toStrictEqual({
     kind: 'ready',
     env: [
       `HTTPS_PROXY=http://127.0.0.1:${String(ctx.config.brokerPort)}`,
       `https_proxy=http://127.0.0.1:${String(ctx.config.brokerPort)}`,
+      'NO_PROXY=localhost,127.0.0.1,::1',
+      'no_proxy=localhost,127.0.0.1,::1',
+      'NODE_USE_ENV_PROXY=1',
+      'SSL_CERT_FILE=/etc/imp/broker-ca.pem',
+      'NODE_EXTRA_CA_CERTS=/etc/imp/broker-ca.pem',
+      'GIT_SSL_CAINFO=/etc/imp/broker-ca.pem',
+      'REQUESTS_CA_BUNDLE=/etc/imp/broker-ca.pem',
+      'CURL_CA_BUNDLE=/etc/imp/broker-ca.pem',
+      'GH_TOKEN=imp-broker-placeholder',
+      'GITHUB_TOKEN=imp-broker-placeholder',
+    ],
+  });
+});
+
+test('it points a granted imp at the gateway that its lease holds', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
+  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  invariant(imp);
+
+  const broker = await createBroker({
+    config: ctx.config,
+    db: ctx.db,
+    timer: ctx.tickers.timer,
+    resolveUpstream: resolvePublicUpstream,
+    reach: createReachPolicy({
+      subnet: ctx.config.subnet,
+      deny: [],
+      ipv6: null,
+      now: Date.now,
+      ...buildStubHostRoutes().deps,
+    }),
+    installBundle: () => Promise.resolve(),
+    findGateway: () => '10.0.0.1',
+  });
+
+  ctx.stack.defer(() => broker.stop());
+
+  const port = await broker.listen(0);
+  const env = await broker.readExecEnv(imp, buildStubDial('reachable'));
+
+  expect(env).toStrictEqual({
+    kind: 'ready',
+    env: [
+      `HTTPS_PROXY=http://10.0.0.1:${String(port)}`,
+      `https_proxy=http://10.0.0.1:${String(port)}`,
       'NO_PROXY=localhost,127.0.0.1,::1',
       'no_proxy=localhost,127.0.0.1,::1',
       'NODE_USE_ENV_PROXY=1',
@@ -608,11 +684,7 @@ test.each([
 
     invariant(imp);
 
-    const vsock = join(ctx.dataDir, 'vsock');
-
-    await writeFile(vsock, '');
-
-    const env = await ctx.impd.broker.readExecEnv(imp, vsock);
+    const env = await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
 
     expect(env).toStrictEqual({
       kind: 'ready',
@@ -653,11 +725,7 @@ test('it gives an imp granted a static secret the variables the secret names', a
 
   invariant(imp);
 
-  const vsock = join(ctx.dataDir, 'vsock');
-
-  await writeFile(vsock, '');
-
-  const env = await ctx.impd.broker.readExecEnv(imp, vsock);
+  const env = await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
 
   expect(env).toStrictEqual({
     kind: 'ready',
@@ -703,11 +771,7 @@ test('it gives an imp granted an oauth secret the variables the secret names', a
 
   invariant(imp);
 
-  const vsock = join(ctx.dataDir, 'vsock');
-
-  await writeFile(vsock, '');
-
-  const env = await ctx.impd.broker.readExecEnv(imp, vsock);
+  const env = await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
 
   expect(env).toStrictEqual({
     kind: 'ready',
@@ -735,21 +799,13 @@ test('it sets the placeholders of a granted secret’s stored env list, not its 
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
   await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
 
-  await ctx.db
-    .updateTable('secrets')
-    .set({ env: JSON.stringify(['CUSTOM_TOKEN']) })
-    .where('name', '=', 'gh')
-    .execute();
+  await seedSecretEnv(ctx, 'gh', ['CUSTOM_TOKEN']);
 
   const imp = await readImpByName(ctx.db, 'dev');
 
   invariant(imp);
 
-  const vsock = join(ctx.dataDir, 'vsock');
-
-  await writeFile(vsock, '');
-
-  const env = await ctx.impd.broker.readExecEnv(imp, vsock);
+  const env = await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
 
   expect(env).toStrictEqual({
     kind: 'ready',
@@ -782,11 +838,7 @@ test('it points an imp in another slot at that slot’s gateway', async () => {
 
   invariant(imp);
 
-  const vsock = join(ctx.dataDir, 'vsock');
-
-  await writeFile(vsock, '');
-
-  const env = await ctx.impd.broker.readExecEnv(imp, vsock);
+  const env = await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
 
   expect(env).toStrictEqual({
     kind: 'ready',
@@ -819,14 +871,16 @@ test('it installs the CA once per boot however many execs ask', async () => {
 
   invariant(imp);
 
-  const vsock = join(ctx.dataDir, 'vsock');
+  const dial = buildStubDial('reachable');
 
-  await writeFile(vsock, '');
+  await ctx.impd.broker.readExecEnv(imp, dial);
+  await ctx.impd.broker.readExecEnv(imp, dial);
 
-  await ctx.impd.broker.readExecEnv(imp, vsock);
-  await ctx.impd.broker.readExecEnv(imp, vsock);
+  const vsockPath = ctx.fake.findVsockPath(imp.id);
 
-  expect(ctx.installs).toStrictEqual([vsock]);
+  invariant(vsockPath !== null);
+
+  expect(ctx.installs).toStrictEqual([vsockPath]);
 });
 
 test('it gives a new boot whose install fails no broker variables, and logs why', async () => {
@@ -839,17 +893,19 @@ test('it gives a new boot whose install fails no broker variables, and logs why'
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  invariant(typeof imp?.pid === 'number');
+  invariant(typeof imp?.vmId === 'string');
 
-  const vsock = join(ctx.dataDir, 'vsock');
+  await ctx.impd.broker.readExecEnv(imp, buildStubDial('reachable'));
 
-  await writeFile(vsock, '');
+  const vsockPath = ctx.fake.findVsockPath(imp.id);
 
-  await ctx.impd.broker.readExecEnv(imp, vsock);
+  invariant(vsockPath !== null);
+
+  ctx.unreachable.add(vsockPath);
 
   const env = await ctx.impd.broker.readExecEnv(
-    { ...imp, pid: imp.pid + 1 },
-    join(ctx.dataDir, 'gone'),
+    { ...imp, vmId: `${imp.vmId}-next` },
+    buildStubDial('gone'),
   );
 
   expect(env).toStrictEqual({ kind: 'untrusted', detail: expect.toStartWith('ENOENT') });
@@ -861,7 +917,7 @@ test('it gives a new boot whose install fails no broker variables, and logs why'
   );
 });
 
-test('it installs again for the same pid after the imp stops', async () => {
+test('it installs again for the same VM ID after the imp stops', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
@@ -873,15 +929,17 @@ test('it installs again for the same pid after the imp stops', async () => {
 
   invariant(imp);
 
-  const vsock = join(ctx.dataDir, 'vsock');
+  const dial = buildStubDial('reachable');
 
-  await writeFile(vsock, '');
-
-  await ctx.impd.broker.readExecEnv(imp, vsock);
+  await ctx.impd.broker.readExecEnv(imp, dial);
   await ctx.client.imps.stop({ name: 'dev' });
-  await ctx.impd.broker.readExecEnv(imp, vsock);
+  await ctx.impd.broker.readExecEnv(imp, dial);
 
-  expect(ctx.installs).toStrictEqual([vsock, vsock]);
+  const vsockPath = ctx.fake.findVsockPath(imp.id);
+
+  invariant(vsockPath !== null);
+
+  expect(ctx.installs).toStrictEqual([vsockPath, vsockPath]);
 });
 
 test('it keeps the newest audit rows of each imp', async () => {

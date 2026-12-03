@@ -1,4 +1,3 @@
-// oxlint-disable zgeoff/seed-only -- seeds its rows with direct writes until each owner module has a test-utils seed
 import { expect, jest, mock, onTestFinished, test } from 'bun:test';
 import { join } from 'node:path';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
@@ -12,6 +11,7 @@ import {
   readImpByName,
   removeImp,
   updateImpActivity,
+  updateImpAddress,
   updateImpMove,
 } from '../../platform/db/list-imps';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
@@ -19,7 +19,6 @@ import { startStubBrokerSocketUpstream } from '../../test-utils/network/start-st
 import { startStubCutStream } from '../../test-utils/network/start-stub-cut-stream';
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
 import { startStubPausedSocketGuest } from '../../test-utils/network/start-stub-paused-socket-guest';
-import { startStubSilentOrigin } from '../../test-utils/network/start-stub-silent-origin';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { PEER_HEADER, createForwardedPeers } from './forwarded-peers';
 import { startWakeProxy } from './wake-proxy';
@@ -165,7 +164,8 @@ test('it keeps the dashboard session cookie from an imp over HTTP', async () => 
 
   const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: upstream.port });
 
-  await ctx.db.updateTable('imps').set({ ip: '127.0.0.1' }).where('id', '=', imp.id).execute();
+  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
+
   await proxy.syncListeners();
 
   const response = await fetch(`http://127.0.0.1:${String(proxy.readImpPort(imp.id))}/`, {
@@ -211,7 +211,8 @@ test('it keeps the dashboard session cookie from an imp over a WebSocket', async
 
   const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: upstream.port });
 
-  await ctx.db.updateTable('imps').set({ ip: '127.0.0.1' }).where('id', '=', imp.id).execute();
+  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
+
   await proxy.syncListeners();
 
   const socket = new WebSocket(`ws://127.0.0.1:${String(proxy.readImpPort(imp.id))}/`, {
@@ -258,7 +259,8 @@ test('it closes a WebSocket whose client stops reading once the backlog passes 1
 
   const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: upstream.port });
 
-  await ctx.db.updateTable('imps').set({ ip: '127.0.0.1' }).where('id', '=', imp.id).execute();
+  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
+
   await proxy.syncListeners();
 
   const port = proxy.readImpPort(imp.id);
@@ -310,7 +312,8 @@ test('it relays WebSocket messages both ways', async () => {
 
   const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: upstream.port });
 
-  await ctx.db.updateTable('imps').set({ ip: '127.0.0.1' }).where('id', '=', imp.id).execute();
+  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
+
   await proxy.syncListeners();
 
   const socket = new WebSocket(`ws://127.0.0.1:${String(proxy.readImpPort(imp.id))}/`);
@@ -502,45 +505,6 @@ test('it passes the first line of a streamed API answer on while the API holds t
   expect(first.value).toBe('first\n');
 });
 
-// Bun reads its fetch idle limit (360 s by default) only at startup, so the
-// proxy runs in a child Bun with 1 s; the child's plain fetch is the control
-// that the limit expires, after about 8 s
-test('it passes on an API answer that stays silent past Bun’s idle limit, where a plain fetch gives up', async () => {
-  const ctx = await setupTest();
-
-  const origin = startStubSilentOrigin(ctx.stack);
-
-  const child = Bun.spawn(
-    [
-      process.execPath,
-      join(import.meta.dir, '../../test-utils/surface/run-idle-limited-requests.ts'),
-      JSON.stringify({ origin: origin.origin, via: 'wake-proxy' }),
-    ],
-    {
-      env: { ...process.env, BUN_CONFIG_HTTP_IDLE_TIMEOUT: '1' },
-      stdout: 'pipe',
-      stderr: 'inherit',
-    },
-  );
-
-  ctx.stack.defer(() => {
-    child.kill();
-  });
-
-  const output = await new Response(child.stdout).text();
-
-  const lines = output
-    .trim()
-    .split('\n')
-    .map((line): unknown => JSON.parse(line));
-
-  expect(lines).toIncludeSameMembers([
-    { kind: 'control', isOk: false, error: 'TimeoutError' },
-    { kind: 'long', isOk: true, status: 200, body: 'the long answer' },
-  ]);
-  // oxlint-disable-next-line zgeoff/max-test-timeout -- 8.2 s on CI; floor: Bun's fetch idle limit fires at 8.0 s for BUN_CONFIG_HTTP_IDLE_TIMEOUT 1 or 2, and a fraction turns it off
-}, 16_000);
-
 test('it passes on an API answer that comes after 400 s of fake time', async () => {
   const ctx = await setupTest();
 
@@ -714,7 +678,8 @@ test.each([['box.tail1234.ts.net'], ['imp.example.com'], ['imp.tail1234.ts.net']
 
     const imp = await ctx.impd.imps.createImp({ name: 'box', httpPort: upstream.port });
 
-    await ctx.db.updateTable('imps').set({ ip: '127.0.0.1' }).where('id', '=', imp.id).execute();
+    await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
+
     await proxy.syncListeners();
 
     const response = await fetch(
@@ -762,7 +727,8 @@ test('it passes tailscale serve’s headers on to the imp, with the session and 
 
   const imp = await ctx.impd.imps.createImp({ name: 'box', httpPort: upstream.port });
 
-  await ctx.db.updateTable('imps').set({ ip: '127.0.0.1' }).where('id', '=', imp.id).execute();
+  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
+
   await proxy.syncListeners();
 
   const response = await fetch(`http://127.0.0.1:${String(proxy.readImpPort(imp.id))}/`, {
@@ -818,7 +784,7 @@ test('it routes the Host-named imp on the proxy port', async () => {
 
   const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: upstream.port });
 
-  await ctx.db.updateTable('imps').set({ ip: '127.0.0.1' }).where('id', '=', imp.id).execute();
+  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
 
   const response = await fetch(`http://127.0.0.1:${String(proxy.port)}/`, {
     headers: { host: 'web.imp.localhost' },
@@ -1132,7 +1098,8 @@ test('it wakes a sleeping imp and says how long the wake took', async () => {
 
   const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: upstream.port });
 
-  await ctx.db.updateTable('imps').set({ ip: '127.0.0.1' }).where('id', '=', imp.id).execute();
+  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
+
   await ctx.impd.imps.sleepImp('web');
   await proxy.syncListeners();
 
@@ -1191,7 +1158,8 @@ test('it stops the request to the imp when the client goes away', async () => {
 
   const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: upstream.port });
 
-  await ctx.db.updateTable('imps').set({ ip: '127.0.0.1' }).where('id', '=', imp.id).execute();
+  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
+
   await proxy.syncListeners();
 
   const client = new AbortController();
@@ -1266,7 +1234,8 @@ test('it warns through its logger, naming the imp, when the imp’s server close
 
   const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: upstream.port });
 
-  await ctx.db.updateTable('imps').set({ ip: '127.0.0.1' }).where('id', '=', imp.id).execute();
+  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
+
   await proxy.syncListeners();
 
   const response = await fetch(
@@ -1315,7 +1284,8 @@ test('it keeps serving an imp after the imp’s server closes a stream', async (
 
   const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: upstream.port });
 
-  await ctx.db.updateTable('imps').set({ ip: '127.0.0.1' }).where('id', '=', imp.id).execute();
+  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
+
   await proxy.syncListeners();
 
   const url = `http://127.0.0.1:${String(proxy.readImpPort(imp.id))}/rpc/records/follow`;
@@ -1363,7 +1333,8 @@ test('it answers a 502 that names the port when nothing answers on the imp’s H
 
   const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: 1 });
 
-  await ctx.db.updateTable('imps').set({ ip: '127.0.0.1' }).where('id', '=', imp.id).execute();
+  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
+
   await proxy.syncListeners();
 
   const response = await fetch(`http://127.0.0.1:${String(proxy.readImpPort(imp.id))}/`);
@@ -1392,7 +1363,8 @@ test('it answers a 502 when the imp’s WebSocket cannot be reached', async () =
 
   const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: 1 });
 
-  await ctx.db.updateTable('imps').set({ ip: '127.0.0.1' }).where('id', '=', imp.id).execute();
+  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
+
   await proxy.syncListeners();
 
   const response = await fetch(`http://127.0.0.1:${String(proxy.readImpPort(imp.id))}/socket`, {
@@ -1444,7 +1416,8 @@ test('it answers a 502 when the imp’s WebSocket does not open in time', async 
 
   const imp = await ctx.impd.imps.createImp({ name: 'web', httpPort: silent.port });
 
-  await ctx.db.updateTable('imps').set({ ip: '127.0.0.1' }).where('id', '=', imp.id).execute();
+  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
+
   await proxy.syncListeners();
 
   const responding = fetch(`http://127.0.0.1:${String(proxy.readImpPort(imp.id))}/socket`, {
@@ -1538,9 +1511,7 @@ test('it warns again about a slot that could not listen once a new imp holds it'
   ctx.stack.defer(() => proxy.stop());
 
   await proxy.syncListeners();
-
-  await removeImp(ctx.db, first.id);
-
+  await ctx.impd.imps.destroyImp('first');
   await proxy.syncListeners();
   await ctx.impd.imps.createImp({ name: 'second' });
   await proxy.syncListeners();

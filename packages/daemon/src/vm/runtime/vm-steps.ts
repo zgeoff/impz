@@ -1,0 +1,210 @@
+import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
+import type { GroupIndex } from '../backends/firecracker/create-group-index';
+import type { JailUser } from '../backends/firecracker/create-jails';
+import { isImpVm } from '../backends/firecracker/start-firecracker';
+import type {
+  BootConfig,
+  GuestExpectation,
+  GuestReady,
+  LoadPlan,
+  MemoryBase,
+  StepTimings,
+} from '../backends/firecracker/types';
+import type { VmRunner } from '../backends/firecracker/vm-runner';
+import type { VmHandle } from '../imps-contract/vm-handle';
+import { VmSurvivedError } from '../imps-contract/vm-survived-error';
+import type { SnapshotPaths } from '../storage/build-imp-paths';
+import type { ImpVmPaths } from '../storage/vm-paths';
+import { createGroupFinder } from './create-group-finder';
+import type { Group } from './create-group-finder';
+import { pickPhase } from './pick-phase';
+import { STATE_WAIT_MS, readStateWithin } from './read-state-within';
+import type { VmPhase } from './vm-runtime';
+
+interface VmLaunchPlan {
+  readonly vmId: string;
+  readonly impId: string;
+  readonly firecrackerBin: string;
+  readonly cgroup: ImpCgroup | null;
+  readonly jail: JailUser | null;
+  readonly readOnlyFiles: readonly string[];
+  readonly hasPageHandler: boolean;
+  readonly purpose: 'boot' | 'wake';
+  readonly netns?: string | null;
+}
+
+interface StopOptions {
+  readonly isGraceful: boolean;
+}
+
+// The steps that boot, wake and sleep run, each on one VM. Only the lifecycle operations in
+// vm/runtime call them, and an import zone fails any import of this file from outside vm/runtime.
+export interface VmSteps {
+  readonly launch: (plan: VmLaunchPlan) => Promise<StepTimings>;
+
+  // a pure read
+  readonly inspect: (handle: VmHandle) => Promise<VmPhase>;
+  readonly configureBoot: (handle: VmHandle, config: BootConfig) => Promise<void>;
+  readonly loadMemory: (handle: VmHandle, plan: LoadPlan) => Promise<void>;
+
+  // starts a launched VM or resumes a loaded or paused one; does nothing for one that runs
+  readonly resume: (handle: VmHandle) => Promise<void>;
+  readonly waitForGuest: (handle: VmHandle, expect: GuestExpectation) => Promise<GuestReady>;
+
+  // refuses a VM whose page handler is gone, and changes nothing
+  readonly checkMemory: (handle: VmHandle) => Promise<void>;
+
+  // makes the files of the snapshot and copies its base into them, while the guest runs
+  readonly copyMemoryBase: (handle: VmHandle, target: SnapshotPaths) => Promise<MemoryBase>;
+  readonly pause: (handle: VmHandle) => Promise<void>;
+
+  // snapshots the paused VM into the files that copyMemoryBase made
+  readonly writeMemory: (
+    handle: VmHandle,
+    target: SnapshotPaths,
+    snapshotType: MemoryBase['snapshotType'],
+  ) => Promise<void>;
+
+  // puts the snapshot in place of the target, once stop has ended the VM
+  readonly commitMemory: (handle: VmHandle, target: SnapshotPaths) => Promise<StepTimings>;
+
+  // stops every process of the group; leaves its jail and its record to the caller. Throws
+  // VmSurvivedError when a process survives
+  readonly stop: (handle: VmHandle, options: StopOptions) => Promise<void>;
+}
+
+export interface VmStepsDeps {
+  readonly runner: VmRunner;
+  readonly groups: GroupIndex;
+  readonly findVmPaths: (impId: string) => ImpVmPaths;
+
+  // a launch makes the VM's run directory first
+  readonly prepareLaunchPaths: (impId: string) => ImpVmPaths;
+  readonly stateWaitMs?: number;
+}
+
+export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
+  const runner = deps.runner;
+  const stateWaitMs = deps.stateWaitMs ?? STATE_WAIT_MS;
+  const finder = createGroupFinder(deps);
+  const requireGroup = finder.requireGroup;
+
+  // The processes of the imp's own socket that its record does not name. A stop of one leaves the
+  // mounts of the VM that the record names.
+  const listStrays = (group: Group): number[] =>
+    runner
+      .listVms()
+      .filter(
+        (vm) =>
+          vm.apiSocket === group.paths.apiSocket &&
+          vm.pid !== group.pid &&
+          isImpVm(vm.owner, group.record.impId, group.record.jailUid),
+      )
+      .map((vm) => vm.pid);
+
+  return {
+    launch: async (plan) => {
+      const { impId, ...rest } = plan;
+
+      const launched = await runner.launch({ ...rest, paths: deps.prepareLaunchPaths(impId) });
+
+      return launched.timings;
+    },
+    inspect: async (handle) => {
+      const group = finder.findGroup(handle);
+
+      if (group === null || !finder.probeGroupVm(group)) {
+        return 'gone';
+      }
+
+      const state = await readStateWithin(runner, group.paths, stateWaitMs);
+
+      // the process can exit while the read waits on it
+      if (state === null && !finder.probeGroupVm(group)) {
+        return 'gone';
+      }
+
+      const phase = pickPhase(state);
+
+      return phase === 'paused' && group.record.stage === 'loaded' ? 'loaded' : phase;
+    },
+    configureBoot: (handle, config) => {
+      const group = requireGroup(handle);
+
+      return runner.configureBoot(group.record, group.paths, config);
+    },
+    loadMemory: (handle, plan) => {
+      const group = requireGroup(handle);
+
+      return runner.loadMemory(group.record, group.paths, plan);
+    },
+    resume: (handle) => {
+      const group = requireGroup(handle);
+
+      return runner.resume(group.record, group.paths);
+    },
+    waitForGuest: (handle, expect) => {
+      const group = requireGroup(handle);
+
+      return runner.waitForGuest(group.record, group.paths, expect);
+    },
+    checkMemory: (handle) => {
+      const group = requireGroup(handle);
+
+      runner.checkMemory(group.paths);
+
+      return Promise.resolve();
+    },
+    copyMemoryBase: (handle, target) => {
+      const group = requireGroup(handle);
+
+      return runner.copyMemoryBase(group.paths, target);
+    },
+    pause: (handle) => {
+      const group = requireGroup(handle);
+
+      return runner.pause(group.record, group.paths);
+    },
+    writeMemory: (handle, target, snapshotType) => {
+      const group = requireGroup(handle);
+
+      return runner.writeMemory(group.paths, target, snapshotType);
+    },
+    commitMemory: (handle, target) => {
+      const group = requireGroup(handle);
+
+      return runner.commitMemory(group.paths, target);
+    },
+    stop: async (handle, options) => {
+      const group = finder.findGroup(handle);
+
+      if (group === null) {
+        return;
+      }
+
+      const failures: unknown[] = [];
+
+      const collectFailure = (error: unknown): void => {
+        failures.push(error);
+      };
+
+      // every process gets its stop, so one survivor leaves no other process of the group running
+      for (const stray of listStrays(group)) {
+        await runner.stopVm(stray, group.paths, options.isGraceful, true).catch(collectFailure);
+      }
+
+      // a recycled pid that a jail forged is alive, but it is not this imp's VM, and its stop
+      // would kill another jail's process
+      await (
+        group.pid !== null && finder.probeGroupVm(group)
+          ? runner.stopVm(group.pid, group.paths, options.isGraceful)
+          : runner.releaseVm(group.paths)
+      ).catch(collectFailure);
+
+      // a survivor outranks the other failures: the caller must not boot a second VM on its disk
+      if (failures.length > 0) {
+        throw failures.find((failure) => failure instanceof VmSurvivedError) ?? failures[0];
+      }
+    },
+  };
+}

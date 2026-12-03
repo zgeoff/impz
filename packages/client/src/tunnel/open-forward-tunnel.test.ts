@@ -7,12 +7,8 @@ import {
   encodeMessageFrame,
 } from '@impz/agent-protocol';
 import { TUNNEL_MAX_FRAME_BYTES, TUNNEL_WINDOW_BYTES } from '@impz/api';
-import {
-  buildImpPaths,
-  readVmIdentity,
-  startStubDialAgent,
-  writeVmIdentity,
-} from '@impz/daemon/test-utils';
+import { readVmIdentity, startStubDialAgent, writeVmIdentity } from '@impz/daemon/test-utils';
+import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
@@ -49,7 +45,7 @@ test('it relays bytes and the eof both ways to the port in the imp', async () =>
 
   const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
 
-  const paths = buildImpPaths(ctx.dataDir, imp.id);
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
   const identity = readVmIdentity(paths);
 
   invariant(identity);
@@ -100,7 +96,7 @@ test('it holds bytes past the window until impd acks them', async () => {
 
   const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
 
-  const paths = buildImpPaths(ctx.dataDir, imp.id);
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
   const identity = readVmIdentity(paths);
 
   invariant(identity);
@@ -155,7 +151,7 @@ test('it ends as failed with impd’s code when the dial in the imp fails', asyn
 
   const imp = await ctx.client.imps.create({ name: 'box', image: 'ubuntu' });
 
-  const paths = buildImpPaths(ctx.dataDir, imp.id);
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
   const identity = readVmIdentity(paths);
 
   invariant(identity);

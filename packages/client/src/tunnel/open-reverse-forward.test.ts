@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { TUNNEL_CLOSE_RESTARTING } from '@impz/api';
-import { buildImpPaths, buildStubForwardAgent } from '@impz/daemon/test-utils';
+import { buildStubForwardAgent } from '@impz/daemon/test-utils';
+import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { startStubAgent } from '@impz/testing/stand-in/vm/start-stub-agent';
 import { waitFor } from '@zgeoff/testing';
@@ -44,7 +45,7 @@ test('it listens where impd answers', async () => {
 
   const box = await ctx.client.imps.create({ name: 'box' });
 
-  await startStubAgent(buildImpPaths(ctx.dataDir, box.id).vsockSocket, ctx.agent.readFrame, {
+  await startStubAgent(buildTestVmPaths(ctx.dataDir, box.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
   });
 
@@ -73,7 +74,7 @@ test('it relays a client in the imp that it accepts', async () => {
 
   const box = await ctx.client.imps.create({ name: 'box' });
 
-  await startStubAgent(buildImpPaths(ctx.dataDir, box.id).vsockSocket, ctx.agent.readFrame, {
+  await startStubAgent(buildTestVmPaths(ctx.dataDir, box.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
   });
 
@@ -126,7 +127,7 @@ test('it ends as lost when its listener in the imp ends', async () => {
 
   const box = await ctx.client.imps.create({ name: 'box' });
 
-  await startStubAgent(buildImpPaths(ctx.dataDir, box.id).vsockSocket, ctx.agent.readFrame, {
+  await startStubAgent(buildTestVmPaths(ctx.dataDir, box.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
   });
 
@@ -159,7 +160,7 @@ test('it ends as failed with the refusal of a listen impd refused', async () => 
 
   const box = await ctx.client.imps.create({ name: 'box' });
 
-  await startStubAgent(buildImpPaths(ctx.dataDir, box.id).vsockSocket, ctx.agent.readFrame, {
+  await startStubAgent(buildTestVmPaths(ctx.dataDir, box.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
   });
 
@@ -191,7 +192,7 @@ test('it ends as stopped on stop', async () => {
 
   const box = await ctx.client.imps.create({ name: 'box' });
 
-  await startStubAgent(buildImpPaths(ctx.dataDir, box.id).vsockSocket, ctx.agent.readFrame, {
+  await startStubAgent(buildTestVmPaths(ctx.dataDir, box.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
   });
 
@@ -222,7 +223,7 @@ test('it ends as closed with the code and reason of a tunnel impd closes as it r
 
   const box = await ctx.client.imps.create({ name: 'box' });
 
-  await startStubAgent(buildImpPaths(ctx.dataDir, box.id).vsockSocket, ctx.agent.readFrame, {
+  await startStubAgent(buildTestVmPaths(ctx.dataDir, box.id).vsockSocket, ctx.agent.readFrame, {
     stack: ctx.stack,
   });
 

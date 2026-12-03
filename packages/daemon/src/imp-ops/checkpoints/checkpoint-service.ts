@@ -33,7 +33,6 @@ import { CheckpointIdTakenError } from '../../vm/storage/storage-backend';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpOpsConfig } from '../imp-ops-config';
 
-/* @internal */
 export const CHECKPOINT_ID_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';
 const CHECKPOINT_ID_PREFIX = 'cp-';
 const ID_ATTEMPTS = 3;
@@ -105,7 +104,6 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
   const storage = deps.storage;
 
   const withConsistentDisk = createConsistentDisk({
-    storage,
     imps: deps.imps,
     freezer: deps.freezer,
   });

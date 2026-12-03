@@ -54,7 +54,7 @@ impz runs on one Linux machine, in one host container, as the release image or a
    TAILSCALE_AUTHKEY=tskey-auth-…
    ```
 
-4. Start impd. `up` builds the host image and the system drive when they are missing, starts the
+4. Start impd. `up` builds the host image, rebuilds the system drive from `agent/`, starts the
    container, and waits until impd reports ready.
 
    ```sh
@@ -114,7 +114,7 @@ the server and run it as root. Take it from a release tag: it runs the image of 
 <!-- x-release-please-start-version -->
 
 ```sh
-curl -fsSLO https://raw.githubusercontent.com/zgeoff/impz/v7.8.0/deploy/bootstrap.sh
+curl -fsSLO https://raw.githubusercontent.com/zgeoff/impz/v8.16.1/deploy/bootstrap.sh
 install -m 0600 /dev/null /root/ts-key && vi /root/ts-key        # the auth key, one line
 bash bootstrap.sh --dry-run --data-device /dev/nvme1n1 --tailscale-authkey-file /root/ts-key
 bash bootstrap.sh --yes --data-device /dev/nvme1n1 --tailscale-authkey-file /root/ts-key
@@ -423,8 +423,9 @@ drive from `/usr/local/share/imp`. `impz info` shows the kernel version and the 
 Each release pushes the image to `ghcr.io/zgeoff/imp-host`, tagged with its version and `latest`,
 for linux/amd64 only. The GitHub release has the CLI for Linux and macOS (`impz-linux-x64`,
 `impz-linux-arm64`, `impz-darwin-x64`, `impz-darwin-arm64`), the guest kernel `vmlinux` and the
-system drive `imp-system.squashfs`, both x86_64 and the same bytes as in the image, and `SHA256SUMS`
-over all of them. Check an asset or the image against them:
+system drive `imp-system.squashfs`, both x86_64 and the same bytes as in the image, the arm64 guest
+kernel `Image-arm64` and system drive `imp-system-arm64.squashfs`, and `SHA256SUMS` over all of
+them. Check an asset or the image against them:
 
 ```sh
 sha256sum -c SHA256SUMS
@@ -435,7 +436,7 @@ gh attestation verify oci://ghcr.io/zgeoff/imp-host:<version> -R zgeoff/impz
 <!-- x-release-please-start-version -->
 
 ```sh
-podman pull ghcr.io/zgeoff/imp-host:7.8.0
+podman pull ghcr.io/zgeoff/imp-host:8.16.1
 gh release download -R zgeoff/impz -p 'impz-linux-x64' -p SHA256SUMS
 sha256sum -c --ignore-missing SHA256SUMS && install -m 0755 impz-linux-x64 ~/.local/bin/impz
 ```

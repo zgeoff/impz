@@ -2,7 +2,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
-import type { ImpContract } from '@impz/api';
+import type { GuestArch, ImpContract } from '@impz/api';
 import { loadConfig } from '@impz/daemon/host/config';
 import type { Config } from '@impz/daemon/host/config';
 import type { Ipv6Plan } from '@impz/daemon/host/host-net/net/ipv6-plan';
@@ -15,7 +15,6 @@ import {
   NO_KERNEL_OOPS,
   createKernelOopsWatch,
 } from '@impz/daemon/host/imps/imps/kernel-oops-watch';
-import type { InstallBundle } from '@impz/daemon/host/network/broker/guest/guest-trust';
 import type { OAuthFetch } from '@impz/daemon/host/network/broker/secrets/oauth-refresher';
 import { createImage } from '@impz/daemon/host/platform/db/create-image';
 import type { ImageRecord } from '@impz/daemon/host/platform/db/create-image';
@@ -23,6 +22,15 @@ import type { ImpDatabase } from '@impz/daemon/host/platform/db/open-database';
 import { getImpdLogger } from '@impz/daemon/host/platform/process/get-impd-logger';
 import { readHostLoad } from '@impz/daemon/host/platform/process/read-host-load';
 import { readText } from '@impz/daemon/host/platform/process/read-text';
+import { createCpuCgroups } from '@impz/daemon/host/vm/backends/firecracker/cpu-cgroups';
+import type { CpuCgroups } from '@impz/daemon/host/vm/backends/firecracker/cpu-cgroups';
+import type { Jails } from '@impz/daemon/host/vm/backends/firecracker/create-jails';
+import type { HugePagePool } from '@impz/daemon/host/vm/backends/firecracker/read-huge-page-pool';
+import type { KsmHostStats } from '@impz/daemon/host/vm/backends/firecracker/read-ksm-host-stats';
+import { readThreadIds } from '@impz/daemon/host/vm/backends/firecracker/read-vm-memory';
+import type { VmRunner } from '@impz/daemon/host/vm/backends/firecracker/vm-runner';
+import type { HostResources } from '@impz/daemon/host/vm/host/host-resources';
+import type { VmHandle } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import type { HostIdentity } from '@impz/daemon/host/vm/sleep/vm-identity';
 import {
   buildSystemDrivePath,
@@ -31,12 +39,6 @@ import {
 import type { ImpPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import { createXfsBackend } from '@impz/daemon/host/vm/storage/create-xfs-backend';
 import type { StorageBackend } from '@impz/daemon/host/vm/storage/storage-backend';
-import { createCpuCgroups } from '@impz/daemon/host/vm/vmm/cpu-cgroups';
-import type { CpuCgroups } from '@impz/daemon/host/vm/vmm/cpu-cgroups';
-import type { Jails } from '@impz/daemon/host/vm/vmm/create-jails';
-import type { KsmHostStats } from '@impz/daemon/host/vm/vmm/read-ksm-host-stats';
-import { readThreadIds } from '@impz/daemon/host/vm/vmm/read-vm-memory';
-import type { VmRunner } from '@impz/daemon/host/vm/vmm/vm-runner';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { ContractRouterClient } from '@orpc/contract';
@@ -68,7 +70,10 @@ export interface TestImpdOptions {
   readonly cloneDisk?: (source: string, target: string) => Promise<void>;
   readonly growFilesystem?: (disk: string) => Promise<boolean>;
   readonly onLog?: (message: string) => void;
-  readonly installBundle?: InstallBundle;
+
+  // runs when impd installs its CA bundle in a guest; the path is the socket where that guest's
+  // agent listens
+  readonly installBundle?: (vsockPath: string, input: string) => Promise<void>;
   readonly resolveTunnelTarget?: (host: string) => Promise<string>;
   readonly dialTunnel?: (address: string, port: number) => Socket;
   readonly oauthFetch?: OAuthFetch;
@@ -95,9 +100,14 @@ export interface TestImpdOptions {
   readonly checkGuestMerge?: (pid: number) => Promise<boolean | null>;
   readonly readKsmProfitMib?: (pid: number) => Promise<number | null>;
   readonly readKsmHostStats?: () => KsmHostStats | null;
+  readonly readHugePagePool?: () => HugePagePool | null;
   readonly jails?: Jails;
   readonly rootToken?: string;
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
+
+  // opens the database in place of a copy of the migrated template, such as an older one that
+  // opening migrates
+  readonly openDatabase?: (now: () => number) => Promise<ImpDatabase>;
   readonly boundaries?: Partial<ImpdBoundaries>;
 }
 
@@ -144,7 +154,7 @@ export async function startTestImpd(
 
   const readClock = () => (clock.frozenAt ?? Date.now()) + clock.offsetMs;
 
-  const db = await openMigratedCopy(readClock);
+  const db = await (options.openDatabase ?? openMigratedCopy)(readClock);
 
   stack.defer(async () => {
     await db.destroy();
@@ -180,7 +190,17 @@ export async function startTestImpd(
   const tickers = buildStubTickerTimer();
   const reconcilerTimers = createFakeClock();
   const taps: string[] = [];
+
+  // a test sets it to make each tap that impd creates fail
+  const tapFailure = { on: false };
   const removedTaps: string[] = [];
+
+  // the namespaces that impd built and removed, by name
+  const netnsBuilt: string[] = [];
+  const netnsRemoved: string[] = [];
+
+  const netnsPresent = new Set<string>();
+
   const logs: string[] = [];
   const filesystemGrows: string[] = [];
 
@@ -246,6 +266,102 @@ export async function startTestImpd(
   const cgroups = options.cgroups ?? createCpuCgroups({ root: '/nonexistent' });
   const extra = options.boundaries ?? {};
   const procRoot = options.procRoot;
+  const findPid = (handle: VmHandle): number | null => fake.findPid(handle.vmId);
+
+  const isAlive = (handle: VmHandle): boolean => {
+    const pid = findPid(handle);
+
+    return pid !== null && fake.alive.has(pid);
+  };
+
+  const readProfitMib = async (handle: VmHandle): Promise<number> => {
+    const pid = findPid(handle);
+    const profitMib = pid === null ? null : await options.readKsmProfitMib?.(pid);
+
+    return profitMib ?? 0;
+  };
+
+  // the fake VMs hold fixed memory; a test replaces any reading through its boundaries
+  const buildHost = (): Partial<HostResources> => ({
+    readVmRam: (handle) => {
+      const ram = isAlive(handle) ? { ramMib: FAKE_VM_RAM_MIB, hugetlbMib: 0 } : null;
+
+      return Promise.resolve(ram);
+    },
+    readResidentRam: (handle) => {
+      const ram = isAlive(handle) ? { ramMib: FAKE_VM_RAM_MIB, hugetlbMib: 0 } : null;
+
+      return Promise.resolve(ram);
+    },
+    readUnsharedRamMib: (handle) => {
+      const pid = findPid(handle);
+      const unsharedMib = pid === null ? null : (options.readUnsharedRamMib?.(pid) ?? null);
+
+      return Promise.resolve(unsharedMib);
+    },
+    readVmMemory: (handle) => {
+      const memory = isAlive(handle)
+        ? { ramMib: FAKE_VM_RAM_MIB, rssMib: FAKE_VM_RSS_MIB }
+        : { ramMib: null, rssMib: null };
+
+      return Promise.resolve(memory);
+    },
+    readCpuTicks: () => Promise.resolve(null),
+    readHeadroomMib: async (handles) => {
+      const percent = config.ksm?.headroomPercent ?? null;
+
+      if (percent === null) {
+        return 0;
+      }
+
+      const profits = await Promise.all(handles.map((handle) => readProfitMib(handle)));
+
+      const profitMib = profits.reduce((sum, mib) => sum + mib, 0);
+
+      return Math.ceil((Math.max(profitMib, 0) * percent) / 100);
+    },
+    readKernel: () => KSM_KERNEL,
+    hostCpus: options.hostCpus ?? 8,
+    memoryLimit: {
+      setGuestMib: (impId, guestMib) => {
+        memoryLimits.push({ impId, guestMib });
+        options.cgroups?.setGuestMib(impId, guestMib);
+      },
+    },
+    hostLoad: {
+      read: () =>
+        readHostLoad({
+          procRoot: procRoot ?? '/proc',
+          readFile: readText,
+          logger: getImpdLogger('imps'),
+        }),
+    },
+    threads: {
+      readThreadIds: (handle) => {
+        const pid = findPid(handle);
+
+        const ids =
+          pid === null || procRoot === undefined ? [] : (readThreadIds(pid, procRoot) ?? []);
+
+        return Promise.resolve(ids);
+      },
+    },
+    hugePages: {
+      readPool: options.readHugePagePool ?? (() => null),
+      readHugetlbMib: () => Promise.resolve(0),
+    },
+    ksm: {
+      readProfitMib,
+      readHostStats: options.readKsmHostStats ?? (() => IDLE_KSM),
+      checkGuestMerge: (handle) => {
+        const pid = findPid(handle);
+
+        return pid === null || options.checkGuestMerge === undefined
+          ? Promise.resolve(null)
+          : options.checkGuestMerge(pid);
+      },
+    },
+  });
 
   const buildBoundaries = (
     identity: HostIdentity,
@@ -260,6 +376,7 @@ export async function startTestImpd(
       rootToken: options.rootToken ?? TEST_TOKEN,
       storage,
       systemFiles: {
+        arch: identity.arch,
         kernelPath: `${dataDir}/system/vmlinux`,
         systemDrivePath: identity.systemDrivePath,
         info: TEST_SYSTEM_FILES,
@@ -276,12 +393,11 @@ export async function startTestImpd(
           ? runner
           : {
               ...runner,
-              releaseVm: (paths: ImpPaths) => jails.release(paths.impId),
-              removeJail: (paths: ImpPaths) => jails.remove(paths.impId),
+              releaseVm: (paths: Pick<ImpPaths, 'impId'>) => jails.release(paths.impId),
+              removeJail: (paths: Pick<ImpPaths, 'impId'>) => jails.remove(paths.impId),
             },
       freezer: extra.freezer ?? NO_FREEZER,
-      hostKernelRelease: extra.hostKernelRelease ?? KSM_KERNEL,
-      readKsmHostStats: options.readKsmHostStats ?? (() => IDLE_KSM),
+      host: { ...buildHost(), ...extra.host },
       tickerTimer: tickers.timer,
       reconcilerTimer: reconcilerTimers.schedule,
       proxyPorts: extra.proxyPorts ?? { proxy: 0, slot: () => 0 },
@@ -291,6 +407,10 @@ export async function startTestImpd(
       images: { seedRef: null, ...extra.images },
       taps: extra.taps ?? {
         setupTap: (address) => {
+          if (tapFailure.on) {
+            return Promise.reject(new Error(`cannot create tap ${address.tap}`));
+          }
+
           taps.push(address.tap);
 
           return Promise.resolve();
@@ -300,15 +420,44 @@ export async function startTestImpd(
 
           return Promise.resolve();
         },
+        readMac: () => null,
+      },
+      netns: {
+        setupNamespace: (plan) => {
+          netnsBuilt.push(plan.netns);
+          netnsPresent.add(plan.netns);
+
+          return Promise.resolve();
+        },
+        setupStandalone: (plan) => {
+          netnsBuilt.push(plan.netns);
+          netnsPresent.add(plan.netns);
+
+          return Promise.resolve();
+        },
+        removeNamespace: (netns) => {
+          netnsRemoved.push(netns);
+          netnsPresent.delete(netns);
+
+          return Promise.resolve();
+        },
+        writeRuleset: () => Promise.resolve(),
+        probeNamespace: (plan) => Promise.resolve(netnsPresent.has(plan.netns)),
       },
       broker: {
-        installBundle:
-          options.installBundle ??
-          ((vsockPath) => {
-            bundleInstalls.push(vsockPath);
+        installBundle: (_dial, input, imp) => {
+          const vsockPath = fake.findVsockPath(imp.id);
 
-            return Promise.resolve();
-          }),
+          invariant(vsockPath !== null, `no VM of imp ${imp.id} has a vsock socket`);
+
+          if (options.installBundle !== undefined) {
+            return options.installBundle(vsockPath, input);
+          }
+
+          bundleInstalls.push(vsockPath);
+
+          return Promise.resolve();
+        },
         resolveTunnelTarget:
           options.resolveTunnelTarget ??
           ((name) => Promise.reject(new TunnelRefusedError(`${name}: no network in tests`))),
@@ -352,41 +501,14 @@ export async function startTestImpd(
         ...extra.reach,
       },
       imps: {
-        readRamMib: (pid) => (fake.alive.has(pid) ? FAKE_VM_RAM_MIB : null),
-        readRssMib: (pid) => (fake.alive.has(pid) ? FAKE_VM_RSS_MIB : null),
-        readHugePagePool: () => null,
         probeUffdDevice: () => true,
-        readHugetlbMib: (pid) => {
-          const hugetlbMib = fake.alive.has(pid) ? 0 : null;
-
-          return Promise.resolve(hugetlbMib);
-        },
+        probeTransparentHugePages: () => true,
         growFilesystem: (disk) => {
           filesystemGrows.push(disk);
 
           return options.growFilesystem?.(disk) ?? Promise.resolve(true);
         },
-        memoryLimit: {
-          setGuestMib: (impId, guestMib) => {
-            memoryLimits.push({ impId, guestMib });
-            options.cgroups?.setGuestMib(impId, guestMib);
-          },
-        },
-        hostCpus: options.hostCpus ?? 8,
         kernelOops,
-        readThreadIds: (pid) =>
-          options.procRoot === undefined ? null : readThreadIds(pid, options.procRoot),
-        ...(procRoot !== undefined && {
-          readHostLoad: () =>
-            readHostLoad({ procRoot, readFile: readText, logger: getImpdLogger('imps') }),
-        }),
-        ...(options.readUnsharedRamMib !== undefined && {
-          readUnsharedRamMib: options.readUnsharedRamMib,
-        }),
-        ...(options.checkGuestMerge !== undefined && { checkGuestMerge: options.checkGuestMerge }),
-        ...(options.readKsmProfitMib !== undefined && {
-          readKsmProfitMib: options.readKsmProfitMib,
-        }),
         ...(options.frozenClockMs !== undefined && {
           sleepTiming: {
             now: readClock,
@@ -470,10 +592,17 @@ export async function startTestImpd(
     }),
   );
 
-  const createTestImage = async (name: string): Promise<ImageRecord> => {
+  // the host's own architecture unless the test names another
+  const createTestImage = async (name: string, arch?: GuestArch): Promise<ImageRecord> => {
     await Bun.write(`${dataDir}/images/${name}/rootfs.ext4`, 'rootfs');
 
-    return createImage(db, { name, ref: `${name}:latest`, digest: `sha256:${name}`, sizeBytes: 6 });
+    return createImage(db, {
+      name,
+      ref: `${name}:latest`,
+      digest: `sha256:${name}`,
+      sizeBytes: 6,
+      ...(arch !== undefined && { arch }),
+    });
   };
 
   return {
@@ -484,7 +613,11 @@ export async function startTestImpd(
     uffdHandler,
     tickers,
     taps,
+    tapFailure,
     removedTaps,
+    netnsBuilt,
+    netnsPresent,
+    netnsRemoved,
     logs,
     rpcFailures,
     logRpcFailure: printRpcFailure,
@@ -529,6 +662,9 @@ export async function startTestImpd(
     },
     get memory() {
       return current.impd.governed.memory;
+    },
+    get artifacts() {
+      return current.impd.governed.artifacts;
     },
     get images() {
       return current.impd.images;
@@ -584,6 +720,7 @@ export type TestImpd = Awaited<ReturnType<typeof startTestImpd>>;
 
 function buildTestIdentity(dataDir: string, drive: string): HostIdentity {
   return {
+    arch: 'x86_64',
     firecrackerVersion: 'v1.17.0',
     snapshotVersion: 'v12.0.0',
     hostKernel: 'test',

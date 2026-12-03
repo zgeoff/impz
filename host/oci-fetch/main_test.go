@@ -162,6 +162,42 @@ func TestConfigPrintsTheImageDigestAndItsRuntimeConfig(t *testing.T) {
 	assert.DeepEqual(t, printed.Config.Env, []string{"PATH=/usr/bin"})
 }
 
+func TestConfigOfAMultiPlatformRefPrintsThePlatformManifestDigestAndArchitecture(t *testing.T) {
+	host := startRegistry(t)
+	layer := buildLayer(t, []entry{{name: "own", typeflag: tar.TypeReg, body: "own\n"}})
+	other := withArchitecture(t, buildImage(t, nil, layer), "not-"+runtime.GOARCH)
+	own := withArchitecture(t, buildImage(t, nil, layer), runtime.GOARCH)
+	index := mutate.AppendManifests(empty.Index,
+		mutate.IndexAddendum{Add: other, Descriptor: v1.Descriptor{Platform: &v1.Platform{OS: "linux", Architecture: "not-" + runtime.GOARCH}}},
+		mutate.IndexAddendum{Add: own, Descriptor: v1.Descriptor{Platform: &v1.Platform{OS: "linux", Architecture: runtime.GOARCH}}},
+	)
+	indexDigest, err := index.Digest()
+	assert.NilError(t, err)
+	ref, err := name.ParseReference(host + "/builder@" + indexDigest.String())
+	assert.NilError(t, err)
+	assert.NilError(t, remote.WriteIndex(ref, index))
+	ownDigest, err := own.Digest()
+	assert.NilError(t, err)
+	var out bytes.Buffer
+
+	assert.NilError(t, run([]string{"config", ref.String()}, &out))
+
+	var printed struct{ Digest, Architecture string }
+	assert.NilError(t, json.Unmarshal(out.Bytes(), &printed))
+	assert.Equal(t, printed.Digest, ownDigest.String())
+	assert.Equal(t, printed.Architecture, runtime.GOARCH)
+}
+
+func withArchitecture(t *testing.T, img v1.Image, architecture string) v1.Image {
+	t.Helper()
+	file, err := img.ConfigFile()
+	assert.NilError(t, err)
+	file.Architecture = architecture
+	img, err = mutate.ConfigFile(img, file)
+	assert.NilError(t, err)
+	return img
+}
+
 func TestExportPicksTheHostPlatformFromAMultiPlatformRef(t *testing.T) {
 	host := startRegistry(t)
 	own := buildImage(t, nil, buildLayer(t, []entry{{name: "own", typeflag: tar.TypeReg, body: "own\n"}}))

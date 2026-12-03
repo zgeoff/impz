@@ -1,14 +1,17 @@
+import { getErrorMessage } from '@impz/shared';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import type { ImpStateChange } from '../../platform/db/update-imp-state';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import type { VmHandle } from '../../vm/imps-contract/vm-handle';
+import { probeOpenWake } from '../../vm/runtime/read-open-wakes';
 import { probeSnapshot, readLoadingMeta, readSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
-import { isImpVm } from '../../vm/vmm/start-firecracker';
+import { findImpHandle } from './find-imp-handle';
 import type { ImpHost, ImpMemory, ImpVms } from './imp-context';
 import { KERNEL_OOPS_TRIGGER } from './kernel-oops-watch';
-import { OOM_KILL_TRIGGER } from './start-oom-watch';
+import { OOM_KILL_TRIGGER } from './oom-kill-trigger';
 
 export async function checkLiveness(
   context: ImpHost & ImpVms & ImpMemory,
@@ -17,18 +20,31 @@ export async function checkLiveness(
 ): Promise<ImpRecord> {
   const paths = context.findPaths(imp.id);
 
+  // a wake that is open holds the memory it restores, as the marker of an older impd's wake did
   const lostSnapshot =
-    imp.state === 'sleeping' && !probeSnapshot(paths) && readLoadingMeta(paths) === null;
+    imp.state === 'sleeping' &&
+    !probeSnapshot(paths) &&
+    readLoadingMeta(paths) === null &&
+    !(await probeOpenWake(context.db, imp.id));
 
-  // A recycled pid whose argv a jail forged is alive, but it is not this imp's VM.
+  const handle = findImpHandle(imp) ?? context.adoptedHandles.get(imp.id) ?? null;
+
   const lostVm =
-    imp.state === 'running' &&
-    (imp.pid === null ||
-      !context.vms.probeVmAlive(imp.pid, paths) ||
-      !isImpVm(context.vms.readVmOwner(imp.pid), imp.id, imp.jailUid));
+    imp.state === 'running' && (handle === null || !(await context.vms.probeVm(handle)));
 
   if ((!lostSnapshot && !lostVm) || !canRepair) {
     return imp;
+  }
+
+  // A stray can outlive the VM the row names, so the group stops before the row lets go of its
+  // handle: a stop that fails leaves the imp in error with the handle where a later stop finds it.
+  // The imp comes back as it is, so a listing or a startup goes on with the others.
+  if (lostVm && handle !== null) {
+    const held = await stopLostGroup(context, imp, handle);
+
+    if (held !== null) {
+      return held;
+    }
   }
 
   const trigger = lostVm ? readLostVmTrigger(context, imp) : null;
@@ -48,7 +64,7 @@ export async function checkLiveness(
     change ?? {
       reason: 'repaired',
       state: 'stopped',
-      pid: null,
+      vmId: null,
       awakeUntil: readLastSeenAlive(context, imp),
 
       nextBootCause: lostVm ? 'recovery' : 'wake_fallback',
@@ -59,7 +75,7 @@ export async function checkLiveness(
         oopsBootId,
       }),
     },
-    { state: imp.state, pid: imp.pid },
+    { state: imp.state, vmId: imp.vmId },
   );
 
   if (repaired === undefined) {
@@ -77,10 +93,6 @@ export async function checkLiveness(
     .with({ imp: imp.name })
     .info('{what}; marked it {state}{hold}', { what, state: repaired.state, hold });
 
-  if (lostVm) {
-    await context.vms.releaseVm(paths);
-  }
-
   if (repaired.state === 'stopped') {
     await context.cgroups.remove(imp.id);
   }
@@ -88,8 +100,48 @@ export async function checkLiveness(
   return repaired;
 }
 
-function readLostVmTrigger(context: ImpVms & ImpMemory, imp: Readonly<ImpRecord>): string | null {
-  if (context.cgroups.probeOomKillSinceStart(imp.id)) {
+async function stopLostGroup(
+  context: ImpHost & ImpVms & ImpMemory,
+  imp: ImpRecord,
+  handle: VmHandle,
+): Promise<ImpRecord | null> {
+  try {
+    await context.vms.stopVm(handle, { isGraceful: false });
+
+    return null;
+  } catch (error) {
+    getImpdLogger('imps')
+      .with({ imp: imp.name })
+      .warning('could not stop its lost VM: {error}', { error: getErrorMessage(error) });
+
+    // a process that survives may still hold the disk
+    const held = await updateImpState(
+      context.db,
+      imp.id,
+      {
+        reason: 'failed',
+        state: 'error',
+        vmId: handle.vmId,
+        error: `could not stop its VM: ${getErrorMessage(error)}`,
+      },
+      { state: imp.state, vmId: imp.vmId },
+    );
+
+    if (held !== undefined) {
+      return held;
+    }
+
+    const current = await readImpById(context.db, imp.id);
+
+    return current ?? imp;
+  }
+}
+
+function readLostVmTrigger(
+  context: ImpHost & ImpVms & ImpMemory,
+  imp: Readonly<ImpRecord>,
+): string | null {
+  if (context.host.cgroups?.probeOomKillSinceStart(imp.id) === true) {
     return OOM_KILL_TRIGGER;
   }
 
@@ -114,7 +166,13 @@ function readSleptChange(imp: ImpRecord, paths: ImpPaths): ImpStateChange | null
 
   const sleptAt = new Date(meta.createdAt);
 
-  return { reason: 'repaired', state: 'sleeping', pid: null, sleptAt, awakeUntil: sleptAt };
+  return {
+    reason: 'repaired',
+    state: 'sleeping',
+    vmId: null,
+    sleptAt,
+    awakeUntil: sleptAt,
+  };
 }
 
 function readLastSeenAlive(context: ImpMemory, imp: Readonly<ImpRecord>): Date {

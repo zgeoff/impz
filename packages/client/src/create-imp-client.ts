@@ -22,7 +22,7 @@ import type { ExecSocket } from './exec/open-exec-session';
 import { checkServer } from './features/check-server';
 import type { CheckServerOptions, ServerCheck } from './features/check-server';
 import { runImageBuild } from './images/run-image-build';
-import type { BuildContext, BuildImageOptions } from './images/run-image-build';
+import type { BuildContext, CreateImageOptions } from './images/run-image-build';
 import { requireAwake } from './require-awake';
 import type { RequireAwakeOptions } from './require-awake';
 
@@ -41,10 +41,10 @@ export interface ImpClientOptions {
 export interface ImpClient extends RpcClient {
   readonly requireAwake: (name: string, options?: RequireAwakeOptions) => Promise<Imp>;
   readonly checkServer: (options?: CheckServerOptions) => Promise<ServerCheck>;
-  readonly buildImage: (
+  readonly createImage: (
     name: string,
     context: BuildContext,
-    options?: BuildImageOptions,
+    options?: CreateImageOptions,
   ) => Promise<Image>;
   readonly openExec: (
     name: string,
@@ -142,8 +142,7 @@ export function createImpClient(options: Readonly<ImpClientOptions>): ImpClient 
       openAttach(execDeps, name, session, attachOptions),
     requireAwake: (name, awakeOptions) => requireAwake(rpc, name, awakeOptions),
     checkServer: (checkOptions) => checkServer(rpc, checkOptions),
-    // oxlint-disable-next-line zgeoff/verb-contract -- a method of the published client
-    buildImage: (name, context, buildOptions) =>
+    createImage: (name, context, buildOptions) =>
       runImageBuild(execDeps, name, context, buildOptions),
   };
 }

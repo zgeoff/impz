@@ -5,6 +5,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpd, TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { GUEST_LINK } from '../../host-net/leases/guest-link';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import { readWarmHost } from '../../imp-ops/moves/read-warm-host';
 import { createImage } from '../../platform/db/create-image';
@@ -18,7 +19,7 @@ const SOURCE_URL = 'http://100.100.0.1:7070';
 const TARGET_PEER = '100.100.0.2';
 
 interface MoveHookHosts {
-  readonly target: Readonly<Pick<TestImpd, 'advance'>>;
+  readonly target: Readonly<Pick<TestImpd, 'advance' | 'config' | 'db'>>;
   readonly sourceApp: Readonly<Pick<TestImpd, 'client'>>;
 }
 
@@ -33,6 +34,7 @@ export interface MoveHostsOptions {
   readonly startPeerDeadline?: StartTimer;
   readonly partBytes?: number;
   readonly readTapMac?: (tap: string) => string | null;
+  readonly readNetnsTapMac?: (netns: string, tap: string) => Promise<string | null>;
 
   // Two impds in one process cannot share a data dir as a warm move needs, so both hosts
   // report the target's warm facts and the source's VMs open the target's system drive path.
@@ -108,6 +110,7 @@ export async function createMoveHosts(
         readTapMac:
           options.readTapMac ??
           ((tap) => deriveSlotAddress(Number(tap.slice('imp'.length)), slotPlan).hostMac),
+        readNetnsTapMac: options.readNetnsTapMac ?? (() => Promise.resolve(GUEST_LINK.gatewayMac)),
         fetch: sendSourceRequest,
         ...(options.startPeerDeadline !== undefined && {
           startPeerDeadline: options.startPeerDeadline,

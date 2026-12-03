@@ -50,6 +50,7 @@ test('it serves nothing until the first certificate arrives', async () => {
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -98,6 +99,7 @@ test('it serves the certificate on loopback once it arrives', async () => {
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -160,6 +162,7 @@ test('it logs the certificate it got', async () => {
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -201,6 +204,7 @@ test('it says the domain answers only inside the host container when there is no
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -248,6 +252,7 @@ test('it serves an expired certificate on disk at start while renewal fails', as
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -304,6 +309,7 @@ test('it says it serves an expired certificate until a renewal succeeds', async 
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -347,6 +353,7 @@ test('it logs Cloudflare’s refusal of a bad DNS token', async () => {
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'x' }, apiUrl: null },
@@ -406,6 +413,7 @@ test('it keeps a bad DNS token out of the log', async () => {
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'x' }, apiUrl: null },
@@ -469,6 +477,7 @@ test('it serves nothing on any port without a DNS token file', async () => {
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort,
       httpPort,
       dns: { provider: 'cloudflare', token: { kind: 'file', path: tokenPath }, apiUrl: null },
@@ -553,6 +562,7 @@ test('it sends Cloudflare no call without a DNS token file', async () => {
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'file', path: tokenPath }, apiUrl: null },
@@ -613,6 +623,7 @@ test('it names the missing DNS token file in the log', async () => {
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'file', path: tokenPath }, apiUrl: null },
@@ -679,6 +690,7 @@ test('it logs a records failure that repeats once, until it changes', async () =
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -744,6 +756,7 @@ test('it points the domain and its wildcard at the tailnet IP', async () => {
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -787,6 +800,71 @@ test('it points the domain and its wildcard at the tailnet IP', async () => {
   ]);
 });
 
+test('it points the API host and the wildcard at the tailnet IP, and leaves the bare domain alone', async () => {
+  const ctx = await setupTest();
+
+  const api = createStubCloudflareApi({ tokens: ['cf-token'] });
+
+  network.use(...api.handlers);
+
+  await api.zones.create({ id: 'z1', name: 'imp.test' });
+
+  await api.records.create({
+    zone_id: 'z1',
+    name: 'imp.test',
+    type: 'CNAME',
+    content: 'tunnel.invalid',
+    comment: 'a tunnel',
+  });
+
+  const service = createHttpsService({
+    config: {
+      domain: 'imp.test',
+      apiHost: 'dash.imp.test',
+      httpsPort: 0,
+      httpPort: 0,
+      dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
+      acmeDirectory: 'https://acme.invalid/directory',
+      acmeEmail: null,
+      acmeCaFile: null,
+      public: null,
+    },
+    store: ctx.store,
+    issue: () => Promise.reject(new Error('the CA is down')),
+    dns: createCloudflareProvider({ readToken: () => Promise.resolve('cf-token') }),
+    proxy: ctx.proxy,
+    readTailscale: () =>
+      Promise.resolve({
+        state: 'Running',
+        hostname: 'imp',
+        dnsName: null,
+        ip: '127.0.0.2',
+        ips: ['127.0.0.2'],
+      }),
+    readServePorts: () => Promise.resolve([]),
+    now: Date.now,
+    listPublicImps: () => Promise.resolve([]),
+    readPublicImpByName: () => Promise.resolve(undefined),
+    timer: ctx.timer.timer,
+  });
+
+  onTestFinished(() => service.stop());
+
+  service.start();
+
+  await waitFor(() => {
+    expect(ctx.logs).toContain('INFO impd.https dash.imp.test and *.imp.test point at 127.0.0.2');
+  });
+
+  expect(
+    api.readRecords().map((record) => [record.name, record.type, record.content, record.comment]),
+  ).toIncludeSameMembers([
+    ['imp.test', 'CNAME', 'tunnel.invalid', 'a tunnel'],
+    ['dash.imp.test', 'A', '127.0.0.2', 'managed by impd'],
+    ['*.imp.test', 'A', '127.0.0.2', 'managed by impd'],
+  ]);
+});
+
 test('it serves the domain on the tailnet IP', async () => {
   const ctx = await setupTest();
 
@@ -803,6 +881,7 @@ test('it serves the domain on the tailnet IP', async () => {
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -881,6 +960,7 @@ test('it keeps the public records in line with the public imps, and leaves the r
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -936,6 +1016,7 @@ test('it removes the record of an imp that is no longer public, and says so', as
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -981,6 +1062,7 @@ test('it serves the public listener on its own port', async () => {
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -1041,6 +1123,7 @@ test('it takes the public records impd left when public mode is off', async () =
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -1093,6 +1176,7 @@ test('it logs a DNS failure on the public records', async () => {
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -1148,6 +1232,7 @@ test('it reports a failed pass over the public records', async () => {
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -1208,6 +1293,7 @@ test('it writes the public records on the pass after one that failed', async () 
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -1257,6 +1343,7 @@ test('it warns that tailscale serve holds the tailnet HTTPS port', async () => {
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 8443,
       httpPort: 8080,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -1312,6 +1399,7 @@ test('it keeps the tailnet listener and its connections when a tailscale status 
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -1372,6 +1460,7 @@ test('it logs an address pass that fails', async () => {
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -1411,6 +1500,7 @@ test('it runs renewal and the public records every 10 minutes, and the addresses
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -1454,6 +1544,7 @@ test('it asks for a certificate again on each renewal tick', async () => {
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -1506,6 +1597,7 @@ test('it writes the public records again on each public records tick', async () 
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -1554,6 +1646,7 @@ test('it cancels every pending tick when it stops', async () => {
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
@@ -1602,6 +1695,7 @@ test('it starts no listener for a certificate that arrives after it stopped', as
   const service = createHttpsService({
     config: {
       domain: 'imp.test',
+      apiHost: 'imp.test',
       httpsPort: 0,
       httpPort: 0,
       dns: { provider: 'cloudflare', token: { kind: 'value', value: 'cf-token' }, apiUrl: null },
