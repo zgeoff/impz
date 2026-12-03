@@ -101,7 +101,7 @@ fetches the asset from that tag's asset list.
 | `bun build --target node` bundle | 2.4 MB      | `node` on `PATH`     | works; exit 127 with no node (sections 3, 5, 7) |
 | `bun build --compile` executable | 73 to 93 MB | nothing              | works with no node (sections 4, 8)              |
 
-The compiled executable's tarball is 42 MB for linux amd64: section 8 lists it at 42382772 bytes.
+The compiled executable's tarball is 42 MB for linux amd64: section 8 lists it at 42382802 bytes.
 One host builds the executable for linux and darwin, on amd64 and arm64, with `--target` (section
 10). The spike built the other targets and ran only linux amd64.
 

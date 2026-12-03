@@ -232,8 +232,8 @@ and reads `images.buildStream`.
 
 ### Plugin and delivery
 
-The [spike](./spikes/pulumi-plugin/results.md) shows the first two rules, and the third on a local
-file server only.
+The [spike](./spikes/pulumi-plugin/results.md) shows the first two rules. It did not show the third
+rule's schema-driven delivery.
 
 - The plugin runs on Bun, and imports `@impz/client` as source.
 - The release attaches the plugin as one executable per os and arch, built with

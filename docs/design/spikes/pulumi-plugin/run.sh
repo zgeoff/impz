@@ -121,9 +121,15 @@ up() {
 
 yaml() { printf '%s\n' "$@" > "$PROG/Pulumi.yaml"; }
 
-# serve <folder> <file>: a file server on the port, which must answer with <file> from <folder>
+# serve <folder>: a file server on the port. It writes a probe file with a fresh random text into
+# <folder>, and the server counts as ours only when the port is free first and then answers with
+# that text, so another run's listener on the port never passes.
 serve() {
-  local dir="$1" file="$2" i
+  local dir="$1" i
+  if (exec 3<> "/dev/tcp/127.0.0.1/$PORT") 2> /dev/null; then
+    die "port $PORT is already in use; stop the other listener or set SPIKE_PORT"
+  fi
+  head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$dir/probe"
   setsid bash -c 'cd "$1" && exec python3 -m http.server "$2" --bind 127.0.0.1' _ "$dir" "$PORT" \
     > "$WORK/http.log" 2>&1 &
   HTTP_PID=$!
@@ -131,7 +137,7 @@ serve() {
     if ! kill -0 "$HTTP_PID" 2> /dev/null; then
       die "the file server exited, so port $PORT is taken or the server failed: $(tail -n 3 "$WORK/http.log")"
     fi
-    if curl -sf "http://127.0.0.1:$PORT/probe" | cmp -s - "$dir/probe"; then
+    if curl -sf "http://127.0.0.1:$PORT/probe" | cmp -s - "$dir/probe" && kill -0 "$HTTP_PID" 2> /dev/null; then
       return 0
     fi
     sleep 0.1
@@ -199,8 +205,7 @@ TARBALL="pulumi-resource-impz-v$VERSION-$OS-$ARCH.tar.gz"
 mkdir -p "$WORK/serve"
 show tar -czf "$WORK/serve/$TARBALL" -C "$WORK/node-plugin" pulumi-resource-impz
 show bash -o pipefail -c "tar -tzvf '$WORK/serve/$TARBALL' | sed 's/ [^ ]*:[^ ]* / /'"
-echo spike-probe > "$WORK/serve/probe"
-serve "$WORK/serve" probe
+serve "$WORK/serve"
 fresh download
 yaml 'name: impz-spike' 'runtime: bun'
 echo "PULUMI_HOME is new, and holds no plugins folder:"
@@ -227,8 +232,7 @@ mkdir -p "$WORK/serve2"
 tar -czf "$WORK/serve2/$TARBALL" -C "$WORK/compiled-plugin" pulumi-resource-impz
 show bash -o pipefail -c "ls -l '$WORK/serve2' | sed 1d"
 stop_group "$HTTP_PID"
-echo spike-probe > "$WORK/serve2/probe"
-serve "$WORK/serve2" probe
+serve "$WORK/serve2"
 fresh no-node-compiled
 yaml 'name: impz-spike' 'runtime: bun'
 up "<no-node-bin>" "$NONODE_BIN" SPIKE_PLUGIN_URL="http://127.0.0.1:$PORT"
