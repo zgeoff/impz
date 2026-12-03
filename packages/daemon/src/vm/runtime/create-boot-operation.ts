@@ -260,5 +260,6 @@ function buildBootConfig(params: BootParams, address: SlotAddress, tap: string):
     ...(params.hugePages !== null && { hugePages: params.hugePages }),
     dns: params.dns,
     isIdentityReset: params.isIdentityReset,
+    link: params.link,
   };
 }

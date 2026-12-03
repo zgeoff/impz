@@ -21,6 +21,7 @@ import { buildImpVmPaths } from '../storage/vm-paths';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import { BootResultSchema } from './boot-params';
 import type { BootParams } from './boot-params';
+import { buildBootParams } from './build-boot-params';
 import { createBootOperation } from './create-boot-operation';
 import { createGroupFinder } from './create-group-finder';
 import { createSleepOperation } from './create-sleep-operation';
@@ -377,25 +378,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
       // launch step takes the cgroup that this made
       preparedCgroups.set(plan.impId, setupCgroup(plan));
 
-      const params: BootParams = {
-        vmId: buildVmId(),
-        impId: plan.impId,
-        slot: plan.slot,
-        cpu: { limit: plan.cpu.limit, weight: plan.cpu.weight },
-        memoryMib: plan.memoryMib,
-        jailUid: plan.jailUid,
-        readOnlyFiles: [plan.kernelPath, plan.systemDrivePath],
-        purpose: 'boot',
-        arch: plan.arch,
-        kernelPath: plan.kernelPath,
-        systemDrivePath: plan.systemDrivePath,
-        hostname: plan.hostname,
-        vcpus: plan.vcpus,
-        maxMemoryMib: plan.maxMemoryMib,
-        hugePages: plan.hugePages ?? null,
-        dns: [...plan.dns],
-        isIdentityReset: plan.isIdentityReset,
-      };
+      const params = buildBootParams(plan, buildVmId());
 
       if (plan.diskReady !== undefined) {
         pendingDisks.set(plan.impId, plan.diskReady);
@@ -447,7 +430,7 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
         vmId: handle.vmId,
         impId: plan.impId,
         slot: plan.slot,
-        cpu: { limit: plan.cpu.limit, weight: plan.cpu.weight },
+        cpu: plan.cpu,
         memoryMib: plan.memoryMib,
         jailUid: plan.jailUid,
         target: plan.target,

@@ -1,8 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
-import { GATEWAY_IP6 } from '../../host-net/net/derive-guest-ip6';
-import type { SlotAddress } from '../../host-net/net/derive-slot-address';
+import type { GuestLink } from '../../host-net/leases/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { HostLoad } from '../../platform/process/read-host-load';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
@@ -22,7 +21,9 @@ const CLAIM_SEED_BYTES = 64;
 interface ColdVmStart {
   readonly imp: LockedImp;
   readonly paths: ImpPaths;
-  readonly address: SlotAddress;
+
+  // the inside link that the boot gives the guest
+  readonly link: GuestLink;
   readonly hugePages: HugePages;
 
   readonly hostSteps: Readonly<Record<string, number>>;
@@ -36,7 +37,7 @@ export async function startColdVm(
 ): Promise<RunningVm> {
   const imp = start.imp;
   const paths = start.paths;
-  const address = start.address;
+  const link = start.link;
   const hostSteps = start.hostSteps;
 
   // A template has no hot-plug region, so an elastic imp boots the kernel.
@@ -83,12 +84,12 @@ export async function startColdVm(
         claim: {
           id: imp.id,
           hostname: imp.name,
-          ip: `${address.guestIp}/${String(address.prefixLength)}`,
-          gw: address.hostIp,
-          ip6: address.guestIp6 === null ? null : `${address.guestIp6}/128`,
-          gw6: address.guestIp6 === null ? null : GATEWAY_IP6,
+          ip: link.ip,
+          gw: link.gateway,
+          ip6: link.ip6,
+          gw6: link.gateway6,
           dns: context.config.dns,
-          mac: address.guestMac,
+          mac: link.mac,
           seed: randomBytes(CLAIM_SEED_BYTES),
           isIdentityReset: imp.isIdentityResetPending,
         },
@@ -143,6 +144,7 @@ export async function startColdVm(
       hugePages: start.hugePages,
       dns: context.config.dns,
       isIdentityReset: imp.isIdentityResetPending,
+      link,
       diskReady: diskBytes,
     })
     .catch(async (error: unknown) => {

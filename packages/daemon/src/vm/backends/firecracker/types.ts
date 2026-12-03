@@ -1,5 +1,6 @@
 import type { GuestArch } from '@impz/api';
 import type { SlotAddress } from '../../../host-net/net/derive-slot-address';
+import type { GuestLink } from '../../../platform/db/slot-lease';
 import type { ImpVmPaths } from '../../storage/vm-paths';
 import type { ImpCgroup } from './cpu-cgroups';
 import type { JailUser } from './create-jails';
@@ -56,6 +57,9 @@ export interface BootConfig {
   readonly hugePages?: HugePages;
   readonly dns: readonly string[];
   readonly isIdentityReset: boolean;
+
+  // the inside link: the kernel's boot args and the NIC's MAC carry it
+  readonly link: GuestLink;
 }
 
 export interface LoadPlan {

@@ -1,5 +1,6 @@
 import type { GuestArch } from '@impz/api';
 import type { CpuSettings } from '../../platform/db/list-imps';
+import type { GuestLink } from '../../platform/db/slot-lease';
 import type { Claim } from '../agent-client/send-agent-request';
 import type { TemplateBuildPlan } from '../backends/firecracker/create-template-vm';
 import type { HugePages } from '../backends/firecracker/firecracker-client';
@@ -71,7 +72,7 @@ export interface VmPlacement {
   readonly jailUid: number | null;
 }
 
-interface BootPlan extends VmPlacement {
+export interface BootPlan extends VmPlacement {
   readonly arch: GuestArch;
   readonly kernelPath: string;
   readonly systemDrivePath: string;
@@ -83,6 +84,9 @@ interface BootPlan extends VmPlacement {
   readonly hugePages?: HugePages;
   readonly dns: readonly string[];
   readonly isIdentityReset: boolean;
+
+  // the inside link that the kernel's boot args and the NIC's MAC carry
+  readonly link: GuestLink;
 
   // resolves once the imp's disk exists, for a caller that creates it while the VM launches; a boot
   // without it takes the disk as it is
