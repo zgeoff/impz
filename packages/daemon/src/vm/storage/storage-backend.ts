@@ -182,6 +182,10 @@ export interface StorageBackend {
   readonly openPart: (key: StorageKey, part: PartName) => Promise<string>;
   readonly removeArtifact: (key: StorageKey) => Promise<void>;
 
+  // the keys of the new artifacts' files that start with the prefix, so a caller that stages under
+  // a prefix finds its staging with no list of its own
+  readonly readArtifactKeys: (prefix: string) => Promise<string[]>;
+
   readonly readUsage: () => Promise<StorageUsage>;
   readonly readWarnings: () => readonly string[];
   readonly measureUsage: (

@@ -339,6 +339,11 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
         resolve();
       }),
 
+    readArtifactKeys: (prefix) =>
+      Promise.resolve(
+        listEntries(buildArtifactsDir(deps.dataDir)).filter((name) => name.startsWith(prefix)),
+      ),
+
     createImpDisk: async (impId, source) => {
       const disk = resolveImpPaths(impId).disk;
 

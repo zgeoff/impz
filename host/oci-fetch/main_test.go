@@ -132,7 +132,7 @@ func TestExportWritesTheFlattenedTreeWithoutWhiteouts(t *testing.T) {
 	))
 	var out bytes.Buffer
 
-	assert.NilError(t, run([]string{"export", ref}, &out))
+	assert.NilError(t, run([]string{"export", ref}, nil, &out))
 
 	assert.DeepEqual(t, readTree(t, out.Bytes()), map[string]string{
 		"dev":      "",
@@ -151,7 +151,7 @@ func TestConfigPrintsTheImageDigestAndItsRuntimeConfig(t *testing.T) {
 	assert.NilError(t, err)
 	var out bytes.Buffer
 
-	assert.NilError(t, run([]string{"config", ref}, &out))
+	assert.NilError(t, run([]string{"config", ref}, nil, &out))
 
 	var printed struct {
 		Digest string
@@ -180,7 +180,7 @@ func TestConfigOfAMultiPlatformRefPrintsThePlatformManifestDigestAndArchitecture
 	assert.NilError(t, err)
 	var out bytes.Buffer
 
-	assert.NilError(t, run([]string{"config", ref.String()}, &out))
+	assert.NilError(t, run([]string{"config", ref.String()}, nil, &out))
 
 	var printed struct{ Digest, Architecture string }
 	assert.NilError(t, json.Unmarshal(out.Bytes(), &printed))
@@ -213,7 +213,7 @@ func TestExportPicksTheHostPlatformFromAMultiPlatformRef(t *testing.T) {
 	assert.NilError(t, remote.WriteIndex(ref, index))
 	var out bytes.Buffer
 
-	assert.NilError(t, run([]string{"export", ref.String()}, &out))
+	assert.NilError(t, run([]string{"export", ref.String()}, nil, &out))
 
 	assert.DeepEqual(t, readTree(t, out.Bytes()), map[string]string{
 		"own":  "own\n",
@@ -227,7 +227,7 @@ func TestFetchOfAnImageTheRegistryLacksFails(t *testing.T) {
 	host := startRegistry(t)
 	var stdout, stderr bytes.Buffer
 
-	code := runMain([]string{"config", host + "/builder@sha256:" + strings.Repeat("a", 64)}, &stdout, &stderr)
+	code := runMain([]string{"config", host + "/builder@sha256:" + strings.Repeat("a", 64)}, nil, &stdout, &stderr)
 
 	assert.Equal(t, code, 1)
 	assert.Assert(t, strings.HasPrefix(stderr.String(), "oci-fetch: fetch "+host+"/builder@sha256:"), stderr.String())
@@ -248,10 +248,10 @@ func TestACommandLineTheCommandsDoNotAcceptExitsWithAUsageError(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 
-			code := runMain(tc.args, &stdout, &stderr)
+			code := runMain(tc.args, nil, &stdout, &stderr)
 
 			assert.Equal(t, code, 2)
-			assert.Equal(t, stderr.String(), "oci-fetch: "+tc.reason+"\nusage: oci-fetch config REF\n       oci-fetch export REF\n")
+			assert.Equal(t, stderr.String(), "oci-fetch: "+tc.reason+"\nusage: oci-fetch config REF\n       oci-fetch export REF\n"+registryUsage)
 			assert.Equal(t, stdout.String(), "")
 		})
 	}
@@ -270,7 +270,7 @@ func TestExportKeepsALowerLinkToAFileAnUpperLayerReplaced(t *testing.T) {
 	))
 	var out bytes.Buffer
 
-	assert.NilError(t, run([]string{"export", ref}, &out))
+	assert.NilError(t, run([]string{"export", ref}, nil, &out))
 
 	assert.DeepEqual(t, readEntries(t, out.Bytes()), []entry{
 		{name: "a", typeflag: tar.TypeReg, body: "upper\n"},
@@ -294,7 +294,7 @@ func TestExportKeepsALowerLinkToAFileAnUpperLayerDeleted(t *testing.T) {
 	))
 	var out bytes.Buffer
 
-	assert.NilError(t, run([]string{"export", ref}, &out))
+	assert.NilError(t, run([]string{"export", ref}, nil, &out))
 
 	assert.DeepEqual(t, readEntries(t, out.Bytes()), []entry{
 		{name: "b", typeflag: tar.TypeReg, body: "lower\n"},
@@ -318,7 +318,7 @@ func TestExportLinksTheOtherLowerLinksToTheFirstOneThatKeepsTheFile(t *testing.T
 	))
 	var out bytes.Buffer
 
-	assert.NilError(t, run([]string{"export", ref}, &out))
+	assert.NilError(t, run([]string{"export", ref}, nil, &out))
 
 	assert.DeepEqual(t, readEntries(t, out.Bytes()), []entry{
 		{name: "a", typeflag: tar.TypeReg, body: "upper\n"},
@@ -345,7 +345,7 @@ func TestExportKeepsAMiddleLinkToALowerFileAnUpperLayerReplaced(t *testing.T) {
 	))
 	var out bytes.Buffer
 
-	assert.NilError(t, run([]string{"export", ref}, &out))
+	assert.NilError(t, run([]string{"export", ref}, nil, &out))
 
 	assert.DeepEqual(t, readEntries(t, out.Bytes()), []entry{
 		{name: "a", typeflag: tar.TypeReg, body: "upper\n"},
@@ -368,7 +368,7 @@ func TestExportWritesAnUpperLinkAfterItsLowerTarget(t *testing.T) {
 	))
 	var out bytes.Buffer
 
-	assert.NilError(t, run([]string{"export", ref}, &out))
+	assert.NilError(t, run([]string{"export", ref}, nil, &out))
 
 	assert.DeepEqual(t, readEntries(t, out.Bytes()), []entry{
 		{name: "a", typeflag: tar.TypeReg, body: "lower\n"},
@@ -394,7 +394,7 @@ func TestGNUTarExtractsAnUpperLinkToALowerFile(t *testing.T) {
 		}),
 	))
 	var out bytes.Buffer
-	assert.NilError(t, run([]string{"export", ref}, &out))
+	assert.NilError(t, run([]string{"export", ref}, nil, &out))
 	dir := t.TempDir()
 	extract := exec.Command(tarPath, "-xf", "-", "-C", dir)
 	extract.Stdin = &out
@@ -430,7 +430,7 @@ func TestExportOfAnImageWithACorruptLowerLayerFails(t *testing.T) {
 	t.Cleanup(corruptServer.Close)
 	var out bytes.Buffer
 
-	err = run([]string{"export", strings.TrimPrefix(corruptServer.URL, "http://") + "/builder@" + imageDigest.String()}, &out)
+	err = run([]string{"export", strings.TrimPrefix(corruptServer.URL, "http://") + "/builder@" + imageDigest.String()}, nil, &out)
 
 	assert.ErrorContains(t, err, "layer 0: ")
 }
@@ -450,7 +450,7 @@ func TestExportWritesALinkToALowerLayersLinkAfterThatLink(t *testing.T) {
 	))
 	var out bytes.Buffer
 
-	assert.NilError(t, run([]string{"export", ref}, &out))
+	assert.NilError(t, run([]string{"export", ref}, nil, &out))
 
 	assert.DeepEqual(t, readEntries(t, out.Bytes()), []entry{
 		{name: "a", typeflag: tar.TypeReg, body: "lower\n"},
@@ -498,7 +498,7 @@ func TestGNUTarExtractsAChainOfLinks(t *testing.T) {
 			}
 			ref := pushImage(t, host, buildImage(t, nil, layers...))
 			var out bytes.Buffer
-			assert.NilError(t, run([]string{"export", ref}, &out))
+			assert.NilError(t, run([]string{"export", ref}, nil, &out))
 			dir := t.TempDir()
 			extract := exec.Command(tarPath, "-xf", "-", "-C", dir)
 			extract.Stdin = &out
@@ -543,7 +543,7 @@ func TestExportKeepsAFileThatReplacesItsOwnLayersWhiteout(t *testing.T) {
 			))
 			var out bytes.Buffer
 
-			assert.NilError(t, run([]string{"export", ref}, &out))
+			assert.NilError(t, run([]string{"export", ref}, nil, &out))
 
 			assert.DeepEqual(t, readTree(t, out.Bytes()), map[string]string{
 				"foo":  "new\n",
@@ -596,7 +596,7 @@ func TestExportKeepsADirectoryThatReplacesItsOwnLayersWhiteoutAndHidesTheLowerCh
 			))
 			var out bytes.Buffer
 
-			assert.NilError(t, run([]string{"export", ref}, &out))
+			assert.NilError(t, run([]string{"export", ref}, nil, &out))
 
 			assert.DeepEqual(t, readTree(t, out.Bytes()), map[string]string{
 				"foo":     "",
@@ -622,7 +622,7 @@ func TestExportHidesALowerDirectoryAndItsChildrenUnderAnUpperWhiteout(t *testing
 	))
 	var out bytes.Buffer
 
-	assert.NilError(t, run([]string{"export", ref}, &out))
+	assert.NilError(t, run([]string{"export", ref}, nil, &out))
 
 	assert.DeepEqual(t, readTree(t, out.Bytes()), map[string]string{
 		"dev":  "",
@@ -641,7 +641,7 @@ func TestExportKeepsASymlinkToANameThatStartsWithTwoDots(t *testing.T) {
 	))
 	var out bytes.Buffer
 
-	assert.NilError(t, run([]string{"export", ref}, &out))
+	assert.NilError(t, run([]string{"export", ref}, nil, &out))
 
 	assert.DeepEqual(t, readEntries(t, out.Bytes()), []entry{
 		{name: "..data", typeflag: tar.TypeDir},
@@ -670,7 +670,7 @@ func TestExportDropsASymlinkThatLeavesTheTree(t *testing.T) {
 			))
 			var out bytes.Buffer
 
-			assert.NilError(t, run([]string{"export", ref}, &out))
+			assert.NilError(t, run([]string{"export", ref}, nil, &out))
 
 			assert.DeepEqual(t, readTree(t, out.Bytes()), map[string]string{
 				"srv":  "",
@@ -689,7 +689,7 @@ func TestExportOfAnEntryThatLeavesTheTreeFails(t *testing.T) {
 	))
 	var out bytes.Buffer
 
-	err := run([]string{"export", ref}, &out)
+	err := run([]string{"export", ref}, nil, &out)
 
 	assert.ErrorContains(t, err, `unsafe tar path "../outside"`)
 }
@@ -709,7 +709,7 @@ func TestExportKeepsAnOpaqueDirectorysOwnChildrenAndHidesTheLowerOnes(t *testing
 	))
 	var out bytes.Buffer
 
-	assert.NilError(t, run([]string{"export", ref}, &out))
+	assert.NilError(t, run([]string{"export", ref}, nil, &out))
 
 	assert.DeepEqual(t, readTree(t, out.Bytes()), map[string]string{
 		"srv":     "",
@@ -719,3 +719,9 @@ func TestExportKeepsAnOpaqueDirectorysOwnChildrenAndHidesTheLowerOnes(t *testing
 		"sys":     "",
 	})
 }
+
+const registryUsage = "       oci-fetch blob-has REPOSITORY DIGEST MEDIA-TYPE\n" +
+	"       oci-fetch blob-put REPOSITORY DIGEST SIZE MEDIA-TYPE < BYTES\n" +
+	"       oci-fetch blob-get REPOSITORY DIGEST MEDIA-TYPE > BYTES\n" +
+	"       oci-fetch index-put REPOSITORY NAME < INDEX\n" +
+	"       oci-fetch index-get REPOSITORY NAME > INDEX\n"

@@ -12,7 +12,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createOperationRunner } from '@impz/durable';
-import type { JsonValue, OperationRunner } from '@impz/durable';
+import type { JsonValue, OperationDefinition, OperationRunner } from '@impz/durable';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../../config';
@@ -52,19 +52,27 @@ interface StackOptions {
 
   readonly hashParts?: RunPartHashes;
   readonly triggerSeal?: () => void;
+
+  // more operations for the runner, such as the sets' publish and fetch
+  readonly definitions?: readonly OperationDefinition<JsonValue, ImpTransaction>[];
 }
 
 // impd's own limits, so a test's image tree passes where production's would.
 const DEFAULT_BUILD = loadConfig({}).build;
 
 export async function createTestArtifacts(
-  options: Readonly<{ buildStorage?: (dataDir: string) => StorageBackend }> = {},
+  options: Readonly<{
+    buildStorage?: (dataDir: string) => StorageBackend;
+
+    // the folder that holds the data directory, such as a small real filesystem
+    parentDir?: string;
+  }> = {},
 ) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  const dataDir = await mkdtemp(join(tmpdir(), 'impd-artifacts-test-'));
+  const dataDir = await mkdtemp(join(options.parentDir ?? tmpdir(), 'impd-artifacts-test-'));
 
   stack.defer(() => rm(dataDir, { recursive: true, force: true }));
 
@@ -108,7 +116,7 @@ export async function createTestArtifacts(
 
     const runner = createOperationRunner({
       withTransaction: stackOptions.withTransaction ?? ((run) => db.transaction().execute(run)),
-      definitions: [operation.definition],
+      definitions: [operation.definition, ...(stackOptions.definitions ?? [])],
       changes: db.log.changes,
       now: clock.now,
       log: { warning: () => {} },

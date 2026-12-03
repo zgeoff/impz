@@ -404,6 +404,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
       removeDataset,
       startReclaim: reclaim.startReclaim,
       buildDiskName,
+      artifactsDataset: datasets.artifacts,
     }),
 
     ...createZfsBackups({

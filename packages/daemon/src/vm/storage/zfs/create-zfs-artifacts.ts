@@ -18,11 +18,19 @@ interface ZfsArtifactContext {
   readonly removeDataset: (name: string) => Promise<void>;
   readonly startReclaim: () => void;
   readonly buildDiskName: (impId: string) => string;
+
+  // the dataset that holds one child dataset per new artifact
+  readonly artifactsDataset: string;
 }
 
 type ZfsArtifacts = Pick<
   StorageBackend,
-  'writeArtifactTree' | 'captureArtifactDisk' | 'renameArtifact' | 'openPart' | 'removeArtifact'
+  | 'writeArtifactTree'
+  | 'captureArtifactDisk'
+  | 'renameArtifact'
+  | 'openPart'
+  | 'removeArtifact'
+  | 'readArtifactKeys'
 >;
 
 // A removal marks `@base` for deferred destroy: an imp's disk cloned from it keeps the snapshot,
@@ -147,6 +155,23 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
       }
 
       ctx.startReclaim();
+    },
+
+    readArtifactKeys: async (prefix) => {
+      const entries = await ctx.listAll();
+
+      const parent = `${ctx.artifactsDataset}/`;
+
+      return entries.flatMap((entry) => {
+        const key = entry.name.slice(parent.length);
+
+        return entry.type === 'filesystem' &&
+          entry.name.startsWith(parent) &&
+          !key.includes('/') &&
+          key.startsWith(prefix)
+          ? [key]
+          : [];
+      });
     },
   };
 }

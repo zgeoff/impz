@@ -7,8 +7,8 @@ in the section for what reads it, set it (on a server, in the env file, or in
 impd, the host container scripts, the deploy files, the dev instance and the CLI each read their
 settings from environment variables, and each has a section below. The variables that the deploy
 scripts and the NixOS module set for themselves are in [Not covered here](#not-covered-here). No
-config file sets them; the CLI keeps only its saved hosts in a file ([CLI](#cli)). A server keeps
-the variables in an env file, `/etc/imp/imp-host.env`
+config file sets them. The CLI keeps only its saved hosts and their tokens in files ([CLI](#cli)). A
+server keeps the variables in an env file, `/etc/imp/imp-host.env`
 ([`deploy/imp-host.env.example`](../../deploy/imp-host.env.example)), which the systemd unit passes
 to the container. The [NixOS module](./nixos.md#the-env-file) writes its env file to tmpfs and
 mounts it into the container instead. An empty variable counts as unset.
@@ -91,6 +91,7 @@ error.
 | `IMP_TAILNET_OAUTH_FILE`             | `<data>/tailnet-names/oauth.json`         | The OAuth client for per-imp names: JSON with `clientId` and `clientSecret`, mode 0600.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `IMP_TAILNET_IDENTITIES`             | none                                      | JSON rules that give tailnet members a scope without a token ([tokens](./tokens.md#tailnet-identity)). Unset, every caller needs a token.                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `IMP_PEER_URL`                       | the tailnet IP and `IMP_API_PORT`         | The URL a source uses to [move](./hosts.md#moves) an imp here. It must name a literal tailnet address; impd refuses to start otherwise.                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `IMP_ARTIFACT_REGISTRY`              | none                                      | The OCI repository that impd publishes artifact sets to and fetches them from, such as `registry.example/impz/artifacts`. Write a host, an optional port and a lowercase path, with no scheme, tag or digest. Unset, impd has no registry repository. impd reads credentials from the Docker config file that `DOCKER_CONFIG` names, and speaks plain HTTP only to a loopback host.                                                                                                                                                                                           |
 | `IMP_MOVE_TEST_CIDR`                 | none                                      | Tests only, with `IMP_E2E=1`: one more private range, /16 or narrower, that moves may come from and go to, off the tailnet ([moves](../architecture/storage/moves.md#the-steps)). impd logs a warning at start.                                                                                                                                                                                                                                                                                                                                                               |
 | `IMP_BUILD_TEST_REGISTRY`            | none                                      | Tests only, with `IMP_E2E=1`: a registry as `<name>:<port>` that builders may reach at the private address impd resolves the name to at start ([public](../architecture/network/egress.md#public)). impd logs a warning at start.                                                                                                                                                                                                                                                                                                                                             |
 | `IMP_BUILD_TEST_REGISTRY_CA`         | none                                      | Tests only, with `IMP_BUILD_TEST_REGISTRY`: the PEM file of that registry's CA, which impd copies into each builder.                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -336,14 +337,14 @@ test tailnet's auth-keys client, from `IMP_E2E_TAILSCALE_AUTHKEY` or else
 `IMP_HOST_TCP_PORTS`, `IMP_KSM`, `IMP_KSM_HEADROOM_PERCENT`, `IMP_HUGE_PAGES`,
 `IMP_ELASTIC_TRANSPARENT_HUGE_PAGES`, `IMP_WARM_CAP_MIB`, `IMP_SSH_AUTHORIZED_KEYS`,
 `IMP_STORAGE_BACKEND`, `IMP_ZFS_ROOT`, `IMP_ZFS_ALLOW_UIOMOVE_BUG`, `IMP_SUBNET6`,
-`IMP_GUEST_NETNS`, `IMP_JAILER`, `IMP_JAILER_BIN`, `IMP_PEER_URL`, `IMP_MOVE_TEST_CIDR`,
-`IMP_BUILD_TEST_REGISTRY` and `IMP_HOST_ADDRESSES` to impd, the `IMP_BACKUP_*` variables, and the
-HTTPS settings except the token: `IMP_DOMAIN`, `IMP_API_HOST`, `IMP_DNS_PROVIDER`,
-`IMP_DNS_API_URL`, `IMP_ACME_DIRECTORY`, `IMP_ACME_EMAIL`, `IMP_HTTPS_PORT`, `IMP_HTTP_PORT`,
-`IMP_PUBLIC_IP`, `IMP_PUBLIC_HTTPS_PORT`, `IMP_PUBLIC_HTTP_PORT`, and `IMP_ACME_CA_FILE` and
-`IMP_BUILD_TEST_REGISTRY_CA` as paths under the repo. Set any other impd variable in `.env`, which
-`dev.sh` passes whole. A variable set only in your shell never reaches the dev container, and impd
-uses its default.
+`IMP_GUEST_NETNS`, `IMP_JAILER`, `IMP_JAILER_BIN`, `IMP_PEER_URL`, `IMP_ARTIFACT_REGISTRY`,
+`IMP_MOVE_TEST_CIDR`, `IMP_BUILD_TEST_REGISTRY` and `IMP_HOST_ADDRESSES` to impd, the `IMP_BACKUP_*`
+variables, and the HTTPS settings except the token: `IMP_DOMAIN`, `IMP_API_HOST`,
+`IMP_DNS_PROVIDER`, `IMP_DNS_API_URL`, `IMP_ACME_DIRECTORY`, `IMP_ACME_EMAIL`, `IMP_HTTPS_PORT`,
+`IMP_HTTP_PORT`, `IMP_PUBLIC_IP`, `IMP_PUBLIC_HTTPS_PORT`, `IMP_PUBLIC_HTTP_PORT`, and
+`IMP_ACME_CA_FILE` and `IMP_BUILD_TEST_REGISTRY_CA` as paths under the repo. Set any other impd
+variable in `.env`, which `dev.sh` passes whole. A variable set only in your shell never reaches the
+dev container, and impd uses its default.
 
 `IMP_E2E=1` lets impd use the `challtestsrv` DNS provider. With `IMP_BUILD_TEST_REGISTRY` set, the
 container resolves the registry's name to the address your machine resolves it to. With

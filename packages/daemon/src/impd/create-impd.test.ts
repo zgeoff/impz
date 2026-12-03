@@ -21,6 +21,8 @@ import { updateEnv, waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
 import { loadConfig } from '../config';
+import { ARTIFACT_PUBLISH_KIND } from '../imp-ops/artifact-sets/constants';
+import { createArtifactSets } from '../imp-ops/artifact-sets/create-artifact-sets';
 import { DEFAULT_BUILD_IMAGE } from '../imps/docker-contract/default-build-image';
 import { createImage } from '../platform/db/create-image';
 import { createImp, listImps, readImpByName } from '../platform/db/list-imps';
@@ -48,6 +50,7 @@ import { readGroupRecord } from '../vm/backends/firecracker/group-record';
 import { SLEEP_KIND } from '../vm/runtime/sleep-params';
 import { WAKE_KIND } from '../vm/runtime/wake-params';
 import { readSnapshotMeta } from '../vm/sleep/snapshot-meta';
+import { runPartHashes } from '../vm/storage/artifacts/run-part-hashes';
 import {
   buildArtifactsDir,
   buildImpPaths,
@@ -298,6 +301,19 @@ test('it removes the row and the files of an unheld artifact once the retention 
     storedBefore: [created.artifact.storageKey],
     storedAfter: [],
   });
+});
+
+test('it removes the staging of a fetch that left no operation, and leaves the files at an ID', async () => {
+  const ctx = await setupTest();
+
+  await ctx.storage.writeArtifactTree('fetch-0197a2b4c6d87e9f8a1b2c3d4e5f6071-img-one', () =>
+    Promise.resolve(),
+  );
+
+  await ctx.storage.writeArtifactTree('img-two', () => Promise.resolve());
+  await ctx.restartImpd();
+
+  expect(readdirSync(buildArtifactsDir(ctx.dataDir))).toStrictEqual(['img-two']);
 });
 
 test('it leaves no process exit listener behind once it stops', async () => {
@@ -1054,6 +1070,59 @@ test('it recovers an open operation before the startup reconcile of imps', async
   invariant(after.kind === 'events');
 
   expect(after.events.map((event) => event.kind)).toStrictEqual(['operation.ended', 'ImpChanged']);
+});
+
+test('it finishes the startup recovery of a publish that waits for a seal, with no reconciler running yet', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const [image] = await readArtifacts(ctx.db);
+
+  invariant(image !== undefined);
+
+  // only the shape of the operation is read, to queue it; impd's own runner runs it
+  const [publish] = createArtifactSets({
+    db: ctx.db,
+    storage: ctx.storage,
+    now: ctx.now,
+    hashParts: runPartHashes,
+    diskBudget: ctx.diskBudget,
+    findRunner: () => {
+      throw new Error('this definition only queues the operation');
+    },
+    findArtifacts: () => ctx.artifacts,
+    repositories: {},
+  }).definitions;
+
+  invariant(publish !== undefined);
+
+  await ctx.db.transaction().execute((trx) =>
+    queueOperation(trx, publish, {
+      params: {
+        requestId: 'request-1',
+        name: 'set-1',
+        repositoryKind: 'registry',
+        artifactIds: [image.id],
+        annotations: {},
+      },
+      principal: 'impd',
+      targetId: null,
+      parentId: null,
+      retryKey: null,
+      now: Date.UTC(2026, 0, 1),
+    }),
+  );
+
+  await ctx.restartImpd();
+
+  const [operation] = await readOperationsOfKind(ctx.db, ARTIFACT_PUBLISH_KIND);
+  const [sealed] = await readArtifacts(ctx.db);
+
+  expect({ state: operation?.state, hasDigest: sealed?.digest !== null }).toStrictEqual({
+    state: 'failed',
+    hasDigest: true,
+  });
 });
 
 test.each(['before-commit', 'after-commit'] as const)(

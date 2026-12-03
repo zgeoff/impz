@@ -14,6 +14,7 @@ import { parseIpv6Setting } from './host-net/net/ipv6-plan';
 import { readNetnsInstance } from './host-net/net/read-netns-instance';
 import { parseTailnetRules } from './identity/auth/parse-tailnet-rules';
 import { PublicMcpEnvSchema, parsePublicMcpConfig } from './identity/oauth/public-mcp-config';
+import { ArtifactRegistrySchema } from './imp-ops/artifact-sets/artifact-registry-schema';
 import { loadBackupConfig } from './imp-ops/backup/backup-config';
 import { buildPeerRanges, parsePeerUrlAddress } from './imp-ops/moves/build-peer-ranges';
 import {
@@ -157,6 +158,7 @@ const EnvSchema = z.object({
   IMP_DASHBOARD_DIR: z.string().optional(),
   IMP_TAILNET_IDENTITIES: z.string().optional(),
   IMP_PEER_URL: z.url().optional(),
+  IMP_ARTIFACT_REGISTRY: ArtifactRegistrySchema.optional(),
   IMP_MOVE_TEST_CIDR: z.cidrv4().optional(),
   ...HttpsEnvSchema.shape,
   ...TailnetNamesEnvSchema.shape,
@@ -430,6 +432,7 @@ export function loadConfig(env: Readonly<Record<string, string | undefined>>): C
     https,
     publicMcp,
     tailnetNames: parseTailnetNamesConfig(parsed, parsed.IMP_DATA_DIR, isTailnetNode),
+    artifactRegistry: parsed.IMP_ARTIFACT_REGISTRY ?? null,
     moves: { peerUrl: parsed.IMP_PEER_URL ?? null, testCidr: parsed.IMP_MOVE_TEST_CIDR ?? null },
     warnings: listHttpsWarnings(parsed),
   };

@@ -78,6 +78,7 @@ test('it fills every setting from its default when the env is empty', () => {
     https: null,
     publicMcp: null,
     tailnetNames: null,
+    artifactRegistry: null,
     moves: { peerUrl: null, testCidr: null },
     warnings: [],
   });
@@ -1008,4 +1009,20 @@ test.each([
 
 test('it accepts the broker on port 53 when IMP_GUEST_NETNS is false', () => {
   expect(loadConfig({ IMP_BROKER_PORT: '53' }).brokerPort).toBe(53);
+});
+
+test('it reads the artifact registry setting as an OCI repository', () => {
+  const config = loadConfig({ IMP_ARTIFACT_REGISTRY: 'registry.example:5000/impz/artifacts' });
+
+  expect(config.artifactRegistry).toBe('registry.example:5000/impz/artifacts');
+});
+
+test.each([
+  ['a scheme', 'https://registry.example/impz/artifacts'],
+  ['a tag', 'registry.example/impz/artifacts:v1'],
+  ['a digest', `registry.example/impz/artifacts@sha256:${'a'.repeat(64)}`],
+  ['no path', 'registry.example'],
+  ['an upper-case path', 'registry.example/Impz'],
+])('it refuses an artifact registry with %s', (_name, value) => {
+  expect(() => loadConfig({ IMP_ARTIFACT_REGISTRY: value })).toThrow('IMP_ARTIFACT_REGISTRY');
 });

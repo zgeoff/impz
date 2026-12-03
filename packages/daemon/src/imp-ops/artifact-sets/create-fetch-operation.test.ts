@@ -1,0 +1,382 @@
+import { expect, test } from 'bun:test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { waitFor } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
+import { createMemoryArtifactRepository } from '../../test-utils/imp-ops/create-memory-artifact-repository';
+import { createTestArtifactSets } from '../../test-utils/imp-ops/create-test-artifact-sets';
+import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
+import { readArtifacts } from '../../test-utils/vm/read-artifacts';
+import { buildArtifactManifest } from '../../vm/storage/artifacts/build-artifact-manifest';
+import { buildImagePaths } from '../../vm/storage/build-imp-paths';
+import { createDiskBudget } from '../../vm/storage/disk-budget';
+
+async function setupTest() {
+  const memory = createMemoryArtifactRepository();
+  const options = { repositories: { registry: memory.repository } };
+
+  const source = await createTestArtifactSets(options);
+  const target = await createTestArtifactSets(options);
+
+  const signal = new AbortController().signal;
+
+  const request = {
+    name: 'set-1',
+    repository: 'registry',
+    holder: 'pin:fetched',
+    tags: 'keep',
+  } as const;
+
+  const publish = async (artifactIds: readonly string[]) => {
+    await source.sets.publishSet({
+      name: 'set-1',
+      repository: 'registry',
+      artifactIds,
+      annotations: {},
+    });
+  };
+
+  // a set that a conforming host would never publish: one image whose config names these parts
+  const putCraftedSet = async (id: string, parts: readonly 'disk'[]) => {
+    const layers = parts.map((part, at) => ({ part, bytes: `${part} ${String(at)}` }));
+
+    const built = buildArtifactManifest({
+      kind: 'image',
+      parts: layers.map((layer) => ({
+        part: layer.part,
+        sizeBytes: Buffer.byteLength(layer.bytes),
+        sha256: new Bun.CryptoHasher('sha256').update(layer.bytes).digest('hex'),
+      })),
+      parentDigest: null,
+      meta: null,
+    });
+
+    const blobs = [
+      { mediaType: 'application/vnd.impz.artifact.config.v1+json', text: built.config },
+      ...layers.map((layer) => ({
+        mediaType: `application/vnd.impz.part.${layer.part}.v1`,
+        text: layer.bytes,
+      })),
+      { mediaType: 'application/vnd.oci.image.manifest.v1+json', text: built.manifest },
+    ];
+
+    for (const blob of blobs) {
+      const digest = `sha256:${new Bun.CryptoHasher('sha256').update(blob.text).digest('hex')}`;
+
+      await memory.repository.putBlob(
+        { mediaType: blob.mediaType, digest, sizeBytes: Buffer.byteLength(blob.text) },
+        new Response(blob.text).body ?? new ReadableStream(),
+        signal,
+      );
+    }
+
+    await memory.repository.putIndex(
+      'set-1',
+      {
+        schemaVersion: 2,
+        mediaType: 'application/vnd.oci.image.index.v1+json',
+        manifests: [
+          {
+            mediaType: 'application/vnd.oci.image.manifest.v1+json',
+            digest: built.digest,
+            size: Buffer.byteLength(built.manifest),
+            artifactType: 'application/vnd.impz.image.v1',
+            annotations: {
+              'dev.impz.artifact.id': id,
+              'dev.impz.artifact.kind': 'image',
+              'dev.impz.artifact.tags': '[]',
+            },
+          },
+        ],
+        annotations: {},
+      },
+      signal,
+    );
+  };
+
+  return { memory, source, target, request, publish, putCraftedSet, signal };
+}
+
+test.each([
+  ['an image with no part', 'img-0197a2b4c6d87e9f8a1b2c3d4e5f6071', [], 'names no disk part'],
+  [
+    'an image with two disk layers',
+    'img-0197a2b4c6d87e9f8a1b2c3d4e5f6072',
+    ['disk', 'disk'],
+    'names a part twice',
+  ],
+] as const)(
+  'it refuses a set with %s before it commits a row',
+  async (_name, id, parts, message) => {
+    const ctx = await setupTest();
+
+    await ctx.putCraftedSet(id, parts);
+
+    const fetching = ctx.target.sets.fetchSet(ctx.request);
+
+    expect(fetching).rejects.toThrow(message);
+
+    expect({
+      rows: await readArtifacts(ctx.target.db),
+      keys: ctx.target.readStoredKeys(),
+    }).toStrictEqual({ rows: [], keys: [] });
+  },
+);
+
+test('it refuses an ID that reads as a legacy image key and leaves the files of a legacy image alone', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.source.createImage('imp-a', 'a disk');
+
+  await ctx.publish([image.id]);
+
+  const index = await ctx.memory.repository.readIndex('set-1', ctx.signal);
+
+  invariant(index, 'the set was published');
+
+  const [entry] = index.manifests;
+
+  invariant(entry, 'the set names the image');
+
+  await ctx.memory.repository.putIndex(
+    'set-1',
+    {
+      ...index,
+      manifests: [
+        { ...entry, annotations: { ...entry.annotations, 'dev.impz.artifact.id': 'imp-example' } },
+      ],
+    },
+    ctx.signal,
+  );
+
+  const legacy = buildImagePaths(ctx.target.dataDir, 'imp-example').directory;
+
+  mkdirSync(legacy, { recursive: true });
+  writeFileSync(join(legacy, 'rootfs.ext4'), 'a live legacy image');
+
+  const fetching = ctx.target.sets.fetchSet(ctx.request);
+
+  expect(fetching).rejects.toThrow('"imp-example" cannot name an artifact');
+
+  const kept = await Bun.file(join(legacy, 'rootfs.ext4')).text();
+
+  expect(kept).toBe('a live legacy image');
+});
+
+test('it refuses a fetch whose image tag names another artifact here, and leaves that tag and its files', async () => {
+  const ctx = await setupTest();
+  const published = await ctx.source.createImage('imp-a', 'the published disk', 'base');
+  const local = await ctx.target.createImage('imp-b', 'a local disk', 'base');
+
+  await ctx.publish([published.id]);
+
+  const fetching = ctx.target.sets.fetchSet(ctx.request);
+
+  expect(fetching).rejects.toThrow('ARTIFACT_TAG_TAKEN');
+
+  const tags = await ctx.target.db
+    .selectFrom('artifact_tags')
+    .select(['scope', 'name', 'artifact_id'])
+    .execute();
+
+  const rows = await readArtifacts(ctx.target.db);
+
+  expect({
+    tags,
+    ids: rows.map((artifact) => artifact.id),
+    keys: ctx.target.readStoredKeys(),
+  }).toStrictEqual({
+    tags: [{ scope: 'images', name: 'base', artifact_id: local.id }],
+    ids: [local.id],
+    keys: [local.id],
+  });
+});
+
+test('it refuses a fetch whose sleep tag names another artifact here, and leaves that tag and its files', async () => {
+  const ctx = await setupTest();
+
+  await ctx.source.seed.impDisk('imp-a', 'the published disk');
+  await ctx.target.seed.impDisk('imp-a', 'a local disk');
+
+  const publishedResult = await ctx.source.artifacts.createArtifact({
+    kind: 'sleep',
+    origin: { impId: 'imp-a' },
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+    tag: { scope: { imp: 'imp-a' }, name: 'sleep' },
+  });
+
+  const localResult = await ctx.target.artifacts.createArtifact({
+    kind: 'sleep',
+    origin: { impId: 'imp-a' },
+    source: { kind: 'imp-disk', impId: 'imp-a' },
+    tag: { scope: { imp: 'imp-a' }, name: 'sleep' },
+  });
+
+  const published = ctx.source.requireCreated(publishedResult);
+  const local = ctx.target.requireCreated(localResult);
+
+  await ctx.publish([published.id]);
+
+  const fetching = ctx.target.sets.fetchSet(ctx.request);
+
+  expect(fetching).rejects.toThrow('ARTIFACT_TAG_TAKEN');
+
+  const tags = await ctx.target.db
+    .selectFrom('artifact_tags')
+    .select(['scope', 'name', 'artifact_id'])
+    .execute();
+
+  expect({ tags, keys: ctx.target.readStoredKeys() }).toStrictEqual({
+    tags: [{ scope: 'imp:imp-a', name: 'sleep', artifact_id: local.id }],
+    keys: [local.id],
+  });
+});
+
+test('it refuses a fetch that would eat into the disk reserve before it stages a file', async () => {
+  const memory = createMemoryArtifactRepository();
+  const options = { repositories: { registry: memory.repository } };
+
+  const source = await createTestArtifactSets(options);
+
+  const target = await createTestArtifactSets({
+    ...options,
+    diskBudget: createDiskBudget({
+      storage: { readUsage: () => Promise.resolve({ usedBytes: 0, availableBytes: 1024 ** 3 }) },
+      reserveBytes: 1024 ** 3,
+    }),
+  });
+
+  const image = await source.createImage('imp-a', 'a disk');
+
+  await source.sets.publishSet({
+    name: 'set-1',
+    repository: 'registry',
+    artifactIds: [image.id],
+    annotations: {},
+  });
+
+  const fetching = target.sets.fetchSet({
+    name: 'set-1',
+    repository: 'registry',
+    holder: 'pin:fetched',
+    tags: 'keep',
+  });
+
+  expect(fetching).rejects.toThrow('not enough free disk');
+
+  expect({ rows: await readArtifacts(target.db), keys: target.readStoredKeys() }).toStrictEqual({
+    rows: [],
+    keys: [],
+  });
+});
+
+test('it commits one row and readable files when two fetches of the same absent ID commit together', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.source.createImage('imp-a', 'a disk');
+
+  await ctx.publish([image.id]);
+
+  // the second fetch holds its commit until the first has moved its files to their key; impd's one
+  // database connection runs the two commits one after the other, so the second finds the row
+  const moved = Promise.withResolvers<void>();
+  const readAfterMove: { bytes: string | null } = { bytes: null };
+
+  const first = ctx.target.createHost({
+    repositories: { registry: ctx.memory.repository },
+    storage: {
+      ...ctx.target.storage,
+      renameArtifact: async (from, to) => {
+        await ctx.target.storage.renameArtifact(from, to);
+
+        readAfterMove.bytes = ctx.target.readStoredFile(image.id, 'disk.ext4');
+
+        moved.resolve();
+      },
+    },
+  });
+
+  const secondRenames: string[] = [];
+
+  const second = ctx.target.createHost({
+    repositories: { registry: ctx.memory.repository },
+    storage: {
+      ...ctx.target.storage,
+      writeArtifactTree: async (key, write) => {
+        const bytes = await ctx.target.storage.writeArtifactTree(key, write);
+
+        await moved.promise;
+
+        return bytes;
+      },
+      renameArtifact: async (from, to) => {
+        secondRenames.push(to);
+
+        await ctx.target.storage.renameArtifact(from, to);
+      },
+    },
+  });
+
+  const results = await Promise.allSettled([
+    first.sets.fetchSet({ ...ctx.request, holder: 'pin:first' }),
+    second.sets.fetchSet({ ...ctx.request, holder: 'pin:second' }),
+  ]);
+
+  const rows = await readArtifacts(ctx.target.db);
+
+  expect({
+    statuses: results.map((result) => result.status),
+    readAfterMove: readAfterMove.bytes,
+    secondRenames,
+    ids: rows.map((artifact) => artifact.id),
+    keys: ctx.target.readStoredKeys(),
+    bytes: ctx.target.readStoredFile(image.id, 'disk.ext4'),
+    holders: await readArtifactHolders(ctx.target.db, image.id),
+  }).toStrictEqual({
+    statuses: ['fulfilled', 'fulfilled'],
+    readAfterMove: 'a disk',
+    secondRenames: [],
+    ids: [image.id],
+    keys: [image.id],
+    bytes: 'a disk',
+    holders: ['pin:first', 'pin:second'],
+  });
+});
+
+test('it releases the staging of an ID that another fetch committed first', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.source.createImage('imp-a', 'a disk');
+
+  await ctx.publish([image.id]);
+
+  const resume = Promise.withResolvers<void>();
+
+  const waiting = ctx.target.createHost({
+    repositories: { registry: ctx.memory.repository },
+    storage: {
+      ...ctx.target.storage,
+      writeArtifactTree: async (key, write) => {
+        const bytes = await ctx.target.storage.writeArtifactTree(key, write);
+
+        await resume.promise;
+
+        return bytes;
+      },
+    },
+  });
+
+  const fetching = waiting.sets.fetchSet({ ...ctx.request, holder: 'pin:waiting' });
+
+  await waitFor(() => {
+    expect(ctx.target.readStoredKeys().some((key) => key.startsWith('fetch-'))).toBe(true);
+  });
+
+  await ctx.target.sets.fetchSet({ ...ctx.request, holder: 'pin:other' });
+
+  resume.resolve();
+
+  await fetching;
+
+  expect({
+    keys: ctx.target.readStoredKeys(),
+    holders: await readArtifactHolders(ctx.target.db, image.id),
+  }).toStrictEqual({ keys: [image.id], holders: ['pin:other', 'pin:waiting'] });
+});
