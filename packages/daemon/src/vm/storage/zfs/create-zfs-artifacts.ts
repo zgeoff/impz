@@ -2,6 +2,7 @@ import { join } from 'node:path';
 import { buildArtifactsDir } from '../build-imp-paths';
 import { countTreeBytes } from '../count-tree-bytes';
 import { requireStorageKey } from '../require-storage-key';
+import { resolveArtifactPartPath } from '../resolve-artifact-part-path';
 import type { StorageBackend } from '../storage-backend';
 import type { ZfsCommands, ZfsEntry } from './zfs-commands';
 
@@ -22,7 +23,7 @@ interface ZfsArtifactContext {
 
 type ZfsArtifacts = Pick<
   StorageBackend,
-  'writeArtifactTree' | 'captureArtifactDisk' | 'renameArtifact' | 'removeArtifact'
+  'writeArtifactTree' | 'captureArtifactDisk' | 'renameArtifact' | 'openPart' | 'removeArtifact'
 >;
 
 // A removal destroys the dataset outright and fails while the destroy fails, so the files that
@@ -103,6 +104,12 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
 
         await ctx.zfs.rename(buildName(from), buildName(to));
         await ctx.setupMount(buildName(to), buildDir(to));
+      }),
+
+    // the dataset is mounted at the key's folder, so a read needs neither lock
+    openPart: (key, part) =>
+      new Promise((resolve) => {
+        resolve(resolveArtifactPartPath(buildDir(key), part));
       }),
 
     removeArtifact: (key) => ctx.runSerial(() => removeDataset(key)),

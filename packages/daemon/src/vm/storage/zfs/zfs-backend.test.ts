@@ -684,6 +684,54 @@ test.skipIf(readZfsTestPool() === null)(
   },
 );
 
+test('#openPart returns the disk file at the dataset mount point', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+
+  await ctx.backend.writeArtifactTree('img-one', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'rootfs');
+
+    return Promise.resolve();
+  });
+
+  const path = await ctx.backend.openPart('img-one', 'disk');
+
+  expect({ path, content: readFileSync(path, 'utf8') }).toStrictEqual({
+    path: join(ctx.dataDir, 'artifacts', 'img-one', 'rootfs.ext4'),
+    content: 'rootfs',
+  });
+});
+
+test.skipIf(readZfsTestPool() === null)(
+  'it reads the disk of an artifact at the mount point of its dataset on a real pool',
+  async () => {
+    const ctx = setupTest();
+
+    const pool = await ctx.createPoolBackend();
+
+    await pool.backend.start({
+      impIds: new Set(),
+      checkpointIds: new Set(),
+      imageDigests: new Set(),
+    });
+
+    await pool.backend.createImpDisk('a', { kind: 'empty' });
+
+    writeFileSync(pool.backend.resolveImpPaths('a').disk, 'disk of a');
+
+    await pool.backend.captureArtifactDisk('new-op1', 'a');
+    await pool.backend.renameArtifact('new-op1', 'img-one');
+
+    const path = await pool.backend.openPart('img-one', 'disk');
+
+    expect({ path, content: readFileSync(path, 'utf8') }).toStrictEqual({
+      path: join(pool.dataDir, 'artifacts', 'img-one', 'disk.ext4'),
+      content: 'disk of a',
+    });
+  },
+);
+
 test('#createImpDisk makes an imp disk a mounted clone of the image', async () => {
   const ctx = setupTest();
 

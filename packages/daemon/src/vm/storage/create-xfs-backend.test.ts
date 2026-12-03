@@ -1170,6 +1170,42 @@ test('#captureArtifactDisk refuses a key outside the artifacts folder', async ()
   expect(ctx.backend.captureArtifactDisk('../x', 'a')).rejects.toThrow(/is not a storage key/u);
 });
 
+test('#openPart returns the path of a captured disk', async () => {
+  const ctx = await setupTest();
+
+  const disk = ctx.backend.resolveImpPaths('a').disk;
+
+  mkdirSync(dirname(disk), { recursive: true });
+  writeFileSync(disk, 'disk of a');
+
+  await ctx.backend.captureArtifactDisk('img-one', 'a');
+
+  const path = await ctx.backend.openPart('img-one', 'disk');
+
+  expect({ path, content: readFileSync(path, 'utf8') }).toStrictEqual({
+    path: join(buildArtifactsDir(ctx.dataDir), 'img-one', 'disk.ext4'),
+    content: 'disk of a',
+  });
+});
+
+test('#openPart returns the path of the root filesystem that a tar built', async () => {
+  const ctx = await setupTest();
+
+  await ctx.backend.writeArtifactTree('img-one', async (directory) => {
+    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
+  });
+
+  const path = await ctx.backend.openPart('img-one', 'disk');
+
+  expect(path).toBe(join(buildArtifactsDir(ctx.dataDir), 'img-one', 'rootfs.ext4'));
+});
+
+test('#openPart refuses a key outside the artifacts folder', async () => {
+  const ctx = await setupTest();
+
+  expect(ctx.backend.openPart('../x', 'disk')).rejects.toThrow(/is not a storage key/u);
+});
+
 test('#renameArtifact refuses a key outside the artifacts folder', async () => {
   const ctx = await setupTest();
 

@@ -30,6 +30,7 @@ import { EXTENT_FLAGS, readExtents } from './read-extents';
 import type { Extent } from './read-extents';
 import { readLoopHostFreeBytes } from './read-loop-host-free-bytes';
 import { requireStorageKey } from './require-storage-key';
+import { resolveArtifactPartPath } from './resolve-artifact-part-path';
 import type {
   DiskSource,
   DroppedStorage,
@@ -343,6 +344,11 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
         }
 
         resolve();
+      }),
+
+    openPart: (key, part) =>
+      new Promise((resolve) => {
+        resolve(resolveArtifactPartPath(buildArtifactDir(key), part));
       }),
 
     removeArtifact: (key) =>
