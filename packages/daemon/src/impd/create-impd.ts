@@ -8,7 +8,7 @@ import { token } from '../identity/token';
 import { createBackupService } from '../imp-ops/backup/backup-service';
 import { createIdleLoop } from '../imp-ops/idle/idle-loop';
 import { createBuilders } from '../imps/images/builders/create-builders';
-import { readSetfcapWarning } from '../imps/images/rootfs/assert-unpacked';
+import { readMke2fsTarFailure } from '../imps/images/rootfs/read-mke2fs-tar-failure';
 import { createKernelOopsWatch } from '../imps/imps/kernel-oops-watch';
 import { removeUnusedDrives } from '../imps/imps/remove-unused-drives';
 import { requireNoImpNamedLikeApiHost } from '../imps/imps/require-free-name';
@@ -120,11 +120,10 @@ async function startImpdParts(
     createDataDirs(config.dataDir);
 
     const files = await (boundaries.systemFiles ?? setupSystemFiles(config));
+    const mke2fsFailure = await (boundaries.readMke2fsTarFailure ?? readMke2fsTarFailure)();
 
-    const setfcapWarning = readSetfcapWarning(boundaries.readProcStatus?.());
-
-    if (setfcapWarning !== null) {
-      getImpdLogger('image').warning('{setfcapWarning}', { setfcapWarning });
+    if (mke2fsFailure !== null) {
+      throw new Error(mke2fsFailure);
     }
 
     return files;

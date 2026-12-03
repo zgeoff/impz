@@ -1,37 +1,49 @@
-import { mkdirSync, rmSync } from 'node:fs';
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { UNPACK_TAR_ARGS, assertUnpacked } from './assert-unpacked';
+import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { planRootfs } from './plan-rootfs';
-import { readTreeUsage } from './read-tree-usage';
+import { startTarProcess } from './start-tar-process';
 import { writeExt4Image } from './write-ext4-image';
+import { writeStreamedTar } from './write-streamed-tar';
+import type { TreeLimits } from './write-streamed-tar';
 
-export async function writeTarRootfs(tarPath: string, directory: string): Promise<void> {
-  const work = join(directory, '.build');
-  const root = join(work, 'root');
-
-  // inside the staged directory, so recovery that removes the stage removes the unpacked tree too,
-  // and this function removes it before the stage is published; 0700 because its setuid and
-  // capability files are live
-  mkdirSync(root, { recursive: true, mode: 0o700 });
+// The tar is copied into the staged directory as tar lists it, under the same limits as an image
+// build, and mke2fs reads that copy, so the archive cannot change between the listing and the
+// write. The copy goes before the stage is published.
+export async function writeTarRootfs(
+  tarPath: string,
+  directory: string,
+  limits: Readonly<TreeLimits>,
+): Promise<void> {
+  const staged = join(directory, 'root.tar');
 
   try {
-    const tar = Bun.spawn([...UNPACK_TAR_ARGS, '-C', root], {
-      stdin: Bun.file(tarPath),
-      stdout: 'pipe',
-      stderr: 'pipe',
-      env: { ...process.env, LC_ALL: 'C' },
+    const usage = await writeStreamedTar({
+      tarPath: staged,
+      limits,
+      signal: new AbortController().signal,
+      source: 'the tar',
+      startTar: startTarProcess,
+      countTreeBytes: () => Promise.resolve(0),
+      startTimer: startRealTimer,
+      runExport: async (onStdout, signal) => {
+        for await (const chunk of Bun.file(tarPath).stream()) {
+          signal.throwIfAborted();
+
+          await onStdout(chunk);
+        }
+
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
     });
 
-    const [stderr, exitCode] = await Promise.all([new Response(tar.stderr).text(), tar.exited]);
-
-    assertUnpacked({ exitCode, stdout: '', stderr });
-
-    const usage = await readTreeUsage(root);
-
-    const plan = planRootfs(usage);
-
-    await writeExt4Image(root, join(directory, 'rootfs.ext4'), plan);
+    await writeExt4Image(
+      staged,
+      join(directory, 'rootfs.ext4'),
+      planRootfs({ bytes: usage.allocatedBytes, inodes: usage.inodes }),
+      usage,
+    );
   } finally {
-    rmSync(work, { recursive: true, force: true });
+    rmSync(staged, { force: true });
   }
 }

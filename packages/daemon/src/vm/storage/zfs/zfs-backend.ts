@@ -15,7 +15,8 @@ import {
   toDigestHex,
 } from '../build-imp-paths';
 import { printSweep } from '../print-sweep';
-import type { DiskSource, StorageBackend } from '../storage-backend';
+import { resolveImageDigest } from '../resolve-image-digest';
+import type { DiskSource, ImageDigest, StorageBackend } from '../storage-backend';
 import { checkZfsVersions } from './check-zfs-versions';
 import { createZfsArtifacts } from './create-zfs-artifacts';
 import { createZfsBackups } from './create-zfs-backups';
@@ -251,7 +252,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
   };
 
   const createImageFromStaging = async (
-    digest: string,
+    digest: ImageDigest,
     staged: string,
     write: (directory: string) => Promise<void>,
   ): Promise<void> => {
@@ -272,17 +273,26 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     }
 
     await runSerial(async () => {
-      const name = buildImageName(digest);
+      const published = resolveImageDigest(digest);
+      const name = buildImageName(published);
 
       await removeMount(directory);
 
       removeMountDir(directory);
 
+      const existing = await listAll();
+
+      if (existing.some((entry) => entry.name === name)) {
+        await zfs.destroy(staged);
+
+        return;
+      }
+
       // ZFS moves a snapshot with its dataset's rename, so no image is ever without its `@base`.
       await zfs.snapshot(`${staged}@base`);
       await zfs.rename(staged, name);
 
-      await setupMount(name, buildImageDir(digest));
+      await setupMount(name, buildImageDir(published));
     });
   };
 

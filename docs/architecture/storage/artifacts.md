@@ -6,7 +6,7 @@ that say why it stays. impd removes an artifact only when no tag and no holder n
 
 No code in impd calls `ArtifactService` yet, so the artifact tables stay empty. The kinds name what
 a later change will move onto them. Until then an image is a row of the `images` table, with its
-names in `image_aliases`, and its files sit in `images/<digest>/`. A checkpoint is a row of the
+names in `image_aliases`, and its files sit in `images/<image ID>/`. A checkpoint is a row of the
 `checkpoints` table, and its files sit under the imp's own directory on XFS or in a snapshot of the
 imp's disk on ZFS ([images](./images.md), [storage](./storage.md)). The
 [design](../../design/artifacts.md) holds the full contracts.
@@ -73,14 +73,13 @@ expected refusal as a value, and throws only what a caller cannot plan for.
 The operation has three steps.
 
 1. Capture stages the files under a name that carries the operation's ID: `new-<operationId>`. A
-   `tar` source unpacks a root filesystem tar into a `.build` folder inside the staged folder,
-   builds `rootfs.ext4` from it and removes the folder, so removing a stage that a restart cut
-   removes the unpacked tree too. An `imp-disk` source copies the disk through the backend while the
-   caller holds the guest's freeze. A restart in this step cannot rerun it, because a rerun would
-   capture a later disk with no freeze held. The step fails and its undo drops the staged files. For
-   the same reason, an `imp-disk` capture starts only for a create that a caller in this process
-   waits on: a create that a restart left queued fails when recovery picks it up, and captures
-   nothing.
+   `tar` source writes `rootfs.ext4` into the staged folder with `mke2fs -d` straight from the root
+   filesystem tar, so impd unpacks no tree and a stage that a restart cut holds only the image file.
+   An `imp-disk` source copies the disk through the backend while the caller holds the guest's
+   freeze. A restart in this step cannot rerun it, because a rerun would capture a later disk with
+   no freeze held. The step fails and its undo drops the staged files. For the same reason, an
+   `imp-disk` capture starts only for a create that a caller in this process waits on: a create that
+   a restart left queued fails when recovery picks it up, and captures nothing.
 2. Commit renames the staged files to the storage key, then writes the row, its tag or holder and
    its parent's hold in one transaction that also ends the step. A restart that finds this step
    running therefore finds no row. The step runs again, and its rename finds the files already

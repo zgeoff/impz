@@ -46,7 +46,7 @@ in a builder imp, as it does a build, and the host's Docker engine never has the
    private address fails in the builder's resolver; one that resolves to the host's public address
    meets the `public` policy's deny list, which `IMP_HOST_ADDRESSES` fills
    ([public](../architecture/network/egress.md#public)).
-3. impd streams `docker export` out of the builder into the host's `tar` unpack, with every limit of
+3. impd streams `docker export` out of the builder into a tar file on the host, with every limit of
    an isolated build's step 5. The image's digest is the platform manifest's digest, which the
    builder reads with `docker manifest inspect` when the ref is an index. When the builder cannot
    read the manifest, impd computes the `imp-build-` digest as a build does.
@@ -114,10 +114,9 @@ by digest as `images/examples/hello` names it, works on both.
   fifth upload gets `TOO_MANY_REQUESTS` before it sends a byte. impd answers each refused upload
   with its HTTP status and `{ "code": "...", "message": "..." }`, with the code an oRPC call would
   give. The disk budget holds room for the tar, its rewrite, and, as the export streams, twice what
-  it has written so far for the unpacked image and its ext4 file, in 256 MiB steps; a disk that
-  fills stops the export with `DISK_FULL`
-  ([storage](../architecture/storage/disk-space.md#the-budget)). Each build's builder imp takes a
-  slot, its memory and its disk like any imp.
+  it has written so far for the staged tar and its ext4 file, in 256 MiB steps; a disk that fills
+  stops the export with `DISK_FULL` ([storage](../architecture/storage/disk-space.md#the-budget)).
+  Each build's builder imp takes a slot, its memory and its disk like any imp.
 - **Who may build.** A token with `manage` scope and no imp patterns, as for `images.build`. Every
   build leaves an audit row.
 - **What the build may do.** impd runs one fixed BuildKit build in the builder, `docker build -`
@@ -287,20 +286,20 @@ A build goes:
    not pull, and a registry name that resolves to a private address fails in the builder's resolver.
 4. The pinned context goes in on the builder's stdin to `docker build`. A failed build returns the
    last 8000 characters of its log, `RUN` output included.
-5. impd streams `docker export` of the result out of the builder into the same `tar` unpack every
-   `impz image add` uses, as root, and computes the image's digest itself: `imp-build-` and a sha256
-   over a fixed domain string, the config with its length, and the export, so it never equals a
-   Docker image ID or a template's. No host engine reads what the build made, and no Docker tag on
-   the host changes. An export fails with `BAD_REQUEST` when its stream, or the disk its entries
-   take, is over `IMP_BUILD_IMAGE_MAX_MIB` (8192). impd counts the disk of each entry, as `tar`
-   lists it, at its full logical size in whole 4 KiB blocks, so a sparse file or many small files
-   cannot pass a small archive off as a small image. An export with more entries than
-   `IMP_BUILD_IMAGE_MAX_FILES` (1,000,000) also fails. The directories `tar` makes for a member's
-   missing parents count as entries and blocks too. impd ends the export at once when a limit trips
-   or `tar` fails, and after 120 s in which the builder sends nothing, so a builder that holds its
-   export open still goes. When the client goes before impd writes the image row, or impd cannot
-   write the row, such as when a template took the name meanwhile, impd leaves no row and no rootfs
-   from the build. It keeps a rootfs that another build of the same digest is still writing.
+5. impd streams `docker export` of the result out of the builder into the same staged tar every
+   `impz image add` uses, and computes the image's digest itself: `imp-build-` and a sha256 over a
+   fixed domain string, the config with its length, and the export, so it never equals a Docker
+   image ID or a template's. No host engine reads what the build made, and no Docker tag on the host
+   changes. An export fails with `BAD_REQUEST` when its stream, or the disk its entries take, is
+   over `IMP_BUILD_IMAGE_MAX_MIB` (8192). impd counts the disk of each entry, as `tar` lists it, at
+   its full logical size in whole 4 KiB blocks, so a sparse file or many small files cannot pass a
+   small archive off as a small image. An export with more entries than `IMP_BUILD_IMAGE_MAX_FILES`
+   (1,000,000) also fails. The directories `tar` makes for a member's missing parents count as
+   entries and blocks too. impd ends the export at once when a limit trips or `tar` fails, and after
+   120 s in which the builder sends nothing, so a builder that holds its export open still goes.
+   When the client goes before impd writes the image row, or impd cannot write the row, such as when
+   a template took the name meanwhile, impd leaves no row and no rootfs from the build. It keeps a
+   rootfs that another build of the same digest is still writing.
 6. impd destroys the builder, on success, failure or a client that goes. impd destroys a builder it
    finds at start, which a stop cut short. When impd cannot remove a builder, the build still
    succeeds, with its image written: impd logs an `ERROR`, tries again every 30 s until the builder
@@ -352,8 +351,8 @@ answer lifted. The dashboard calls `images.add`.
 When the client goes, impd stops what it can:
 
 - a build stops and frees its disk room;
-- an add stops its pull, but an unpack that has started runs to its end, since another add of the
-  same image may wait on it, and the image is added;
+- an add stops its pull, but a write of the ext4 file that has started runs to its end, since
+  another add of the same image may wait on it, and the image is added;
 - a template copy runs to its end, as it does for `images.add`
   ([templates](./templates.md#making-a-template)).
 
@@ -363,11 +362,15 @@ When the client goes, impd stops what it can:
   boot, the agent rewrites `/etc/resolv.conf`, `/etc/hostname` and an empty `/etc/hosts`.
 - **File capabilities and `user.*` attributes.** Of a file's extended attributes, the image keeps
   `security.capability` (what `setcap` writes, such as `cap_net_bind_service+ep` on a server that
-  binds a port below 1024 without root) and `user.*`; every other one is dropped. impd needs
-  `CAP_SETFCAP` for the first ([host contract](../architecture/host.md#privileges)): without it, an
-  image with a file capability fails to add or build. An image added by impd 0.25.1 or older lost
-  its file capabilities, and impd keeps that rootfs for the same image ID: run
-  `impz image rm <name>`, then add or build it again.
+  binds a port below 1024 without root), `gnu.translator` and `user.*`. Every other one is dropped.
+  impd writes the image with `mke2fs -d`, which needs no privilege
+  ([host contract](../architecture/host.md#privileges)) and reads only the first two from the tar,
+  so impd sets each `user.*` attribute from the tar's headers once the file system exists. An image
+  added by impd 0.25.1 or older lost its file capabilities, and impd keeps that rootfs for the same
+  image ID: run `impz image rm <name>`, then add or build it again.
+- **Links and long names.** A hard link keeps the owner and mode of the file it points at. An image
+  with a symlink whose target is a multiple of 1024 bytes long fails to add or build, because
+  `mke2fs` 1.47.2 writes past its buffer on one.
 - **`Env`, `WorkingDir`, `User`** from the OCI config. impd writes them to `/etc/imp/image.json`, in
   place of any file the image has there. `/etc` and `/etc/imp` must be directories: an image with a
   symlink or a file at either fails to add or build.

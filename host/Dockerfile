@@ -62,7 +62,7 @@ ARG RESTIC_SHA256=f415415624dcc452f2a02b8c33641791a8c6d6d3b65bbb3543fcf9a2515158
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl gnupg \
-      xfsprogs e2fsprogs squashfs-tools \
+      xfsprogs e2fsprogs libarchive13t64 squashfs-tools \
       iproute2 iptables nftables conntrack procps util-linux kmod jq bzip2 \
  && rm -rf /var/lib/apt/lists/*
 
@@ -80,11 +80,13 @@ RUN echo "deb [check-valid-until=no] https://snapshot.debian.org/archive/debian/
  && apt-get install -y --no-install-recommends -t trixie-backports "zfsutils-linux=${ZFS_VERSION}" \
  && rm -rf /var/lib/apt/lists/*
 
-# Tailscale from its upstream apt repo.
+# Tailscale from its upstream apt repo, at a pinned version: 1.106.3 breaks the e2e tailnet, where a
+# member on 1.104 cannot reach the host (no relay, ping gets no answer).
+ARG TAILSCALE_VERSION=1.104.7
 RUN curl -fsSL https://pkgs.tailscale.com/stable/debian/trixie.noarmor.gpg -o /usr/share/keyrings/tailscale-archive-keyring.gpg \
  && curl -fsSL https://pkgs.tailscale.com/stable/debian/trixie.tailscale-keyring.list -o /etc/apt/sources.list.d/tailscale.list \
  && apt-get update \
- && apt-get install -y --no-install-recommends tailscale \
+ && apt-get install -y --no-install-recommends "tailscale=${TAILSCALE_VERSION}" \
  && rm -rf /var/lib/apt/lists/*
 
 # the pipe feeds echo into `sha256sum -c`, where only the check can fail

@@ -1,5 +1,4 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
-import { mkdirSync, readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,6 +6,7 @@ import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
+import { runChecked } from '../../../platform/process/run-command';
 import { runStreamed } from '../../../platform/process/run-streamed';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { createFilesTar } from '../../../test-utils/imps/create-files-tar';
@@ -14,21 +14,17 @@ import { createStubOciFetch } from '../../../test-utils/imps/create-stub-oci-fet
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
 import { ImageLimitError } from '../build/image-limit-error';
 import { startTarProcess } from './start-tar-process';
-import { writeOciTree } from './write-oci-tree';
+import { writeOciTar } from './write-oci-tar';
 
 async function setupTest() {
-  const directory = await mkdtemp(join(tmpdir(), 'write-oci-tree-'));
+  const directory = await mkdtemp(join(tmpdir(), 'write-oci-tar-'));
 
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
 
-  const root = join(directory, 'root');
-
-  mkdirSync(root);
-
-  return { directoryPath: directory, root };
+  return { directoryPath: directory, tarPath: join(directory, 'root.tar') };
 }
 
-test('it unpacks the tree oci-fetch exports into the root', async () => {
+test('it writes the tar oci-fetch exports to the staged file and reads its usage', async () => {
   const ctx = await setupTest();
 
   const ociFetch = createStubOciFetch({
@@ -44,9 +40,9 @@ test('it unpacks the tree oci-fetch exports into the root', async () => {
 
   updateEnv('PATH', ociFetch.path);
 
-  await writeOciTree({
+  const usage = await writeOciTar({
     ref: 'registry.test/builder@sha256:1',
-    root: ctx.root,
+    tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,
     grow: () => Promise.resolve(),
@@ -56,10 +52,25 @@ test('it unpacks the tree oci-fetch exports into the root', async () => {
     countTreeBytes,
   });
 
-  expect(readFileSync(join(ctx.root, 'dockerd'), 'utf8')).toBe('builder\n');
+  const names = await runChecked(['tar', '-tf', ctx.tarPath]);
+
+  expect({ names, usage }).toStrictEqual({
+    names: 'dockerd\n',
+    usage: {
+      bytes: 4096,
+      allocatedBytes: 4096,
+      inodes: 1,
+      etc: 'missing',
+      etcImp: 'missing',
+      imageConfig: 'missing',
+      implicitDirectories: [],
+      linkFixes: [],
+      attributeFixes: [],
+    },
+  });
 });
 
-test("it unpacks through the given tar starter with tar's unpack and listing flags", async () => {
+test("it lists through the given tar starter with tar's listing flags", async () => {
   const ctx = await setupTest();
 
   const ociFetch = createStubOciFetch({
@@ -77,9 +88,9 @@ test("it unpacks through the given tar starter with tar's unpack and listing fla
 
   updateEnv('PATH', ociFetch.path);
 
-  await writeOciTree({
+  await writeOciTar({
     ref: 'registry.test/builder@sha256:1',
-    root: ctx.root,
+    tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,
     grow: () => Promise.resolve(),
@@ -91,16 +102,11 @@ test("it unpacks through the given tar starter with tar's unpack and listing fla
 
   expect(startTar).toHaveBeenCalledExactlyOnceWith([
     'tar',
+    '-tvvR',
     '--numeric-owner',
-    '--xattrs',
-    '--xattrs-include=security.capability',
-    '--xattrs-include=user.*',
-    '-xpf',
+    '--quoting-style=c',
+    '-f',
     '-',
-    '-vv',
-    '--quoting-style=escape',
-    '-C',
-    ctx.root,
   ]);
 });
 
@@ -122,9 +128,9 @@ test('it holds disk ahead of the tree in 256 MiB steps', async () => {
 
   updateEnv('PATH', ociFetch.path);
 
-  await writeOciTree({
+  await writeOciTar({
     ref: 'registry.test/builder@sha256:1',
-    root: ctx.root,
+    tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,
     grow: (totalBytes) => {
@@ -159,9 +165,9 @@ test('it grows the hold with the written bytes that the given tree counter reads
 
   updateEnv('PATH', ociFetch.path);
 
-  await writeOciTree({
+  await writeOciTar({
     ref: 'registry.test/builder@sha256:1',
-    root: ctx.root,
+    tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,
     grow: (totalBytes, writtenBytes) => {
@@ -186,9 +192,9 @@ test('it fails with the stderr of an export that fails', async () => {
   updateEnv('PATH', ociFetch.path);
 
   expect(
-    writeOciTree({
+    writeOciTar({
       ref: 'registry.test/builder@sha256:1',
-      root: ctx.root,
+      tarPath: ctx.tarPath,
       limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
       signal: new AbortController().signal,
       grow: () => Promise.resolve(),
@@ -222,9 +228,9 @@ test('it stops a stalled export and fails the write when the signal aborts', asy
 
   const stop = new AbortController();
 
-  const writing = writeOciTree({
+  const writing = writeOciTar({
     ref: 'registry.test/builder@sha256:1',
-    root: ctx.root,
+    tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: stop.signal,
     grow: () => Promise.resolve(),
@@ -272,9 +278,9 @@ test('it ends an export that sends nothing for its idle limit on the given timer
 
   const timers = createFakeClock();
 
-  const writing = writeOciTree({
+  const writing = writeOciTar({
     ref: 'registry.test/builder@sha256:1',
-    root: ctx.root,
+    tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,
     grow: () => Promise.resolve(),
@@ -313,9 +319,9 @@ test('it refuses a tree of more entries than the file cap', async () => {
   updateEnv('PATH', ociFetch.path);
 
   expect(
-    writeOciTree({
+    writeOciTar({
       ref: 'registry.test/builder@sha256:1',
-      root: ctx.root,
+      tarPath: ctx.tarPath,
       limits: { maxBytes: 1024 ** 3, maxFiles: 2 },
       signal: new AbortController().signal,
       grow: () => Promise.resolve(),

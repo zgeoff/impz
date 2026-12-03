@@ -31,7 +31,7 @@ The disk budget is one ledger in impd. Each large write takes its estimate off t
 a lock, until it ends, so two writes never pass on the same reading. A write that would cut into the
 reserve fails with `DISK_FULL` before it touches anything. The ledger covers the writes that can be
 large: a sleep's memory file, written at full size before its holes are dug; a watchdog snapshot; an
-image build, which holds the unpacked tree and the ext4 file at once; an upload while it arrives; a
+image build, which holds the staged tar and the ext4 file at once; an upload while it arrives; a
 backup restore; and each new segment of a session log. A create and a fork take nothing, because a
 thin clone writes nothing. A checkpoint or a resize is refused only once the reserve is already
 reached.

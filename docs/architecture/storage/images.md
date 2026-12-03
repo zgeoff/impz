@@ -10,14 +10,16 @@ image, see the [images guide](../../guides/images.md).
 1. impd gets the image: a pull for an add, or a BuildKit build of an uploaded context or a host
    directory.
 2. It creates a container from the image in the builder imp ([where builds run](#where-builds-run))
-   and exports its filesystem as a tar, then unpacks it on the host with owners, modes, file
-   capabilities and user extended attributes, which ext4 keeps.
-3. It writes the image's config, its environment, working directory and user, into the tree, where
-   the agent reads it as the default for every exec and service.
-4. It writes the tree into a sparse ext4 file with room to spare, and puts it in place under the
-   image's ID: a hidden directory renamed into place on XFS, or a staging dataset with a base
-   snapshot renamed into place on ZFS. A crash during a build leaves only a staging name, which the
-   next start removes.
+   and streams its filesystem as a tar into a file in a staging directory, counting bytes and
+   entries against the limits as it goes.
+3. It appends the image's config, its environment, working directory and user, to the tar as
+   `/etc/imp/image.json`, where the agent reads it as the default for every exec and service.
+4. It writes the tar into a sparse ext4 file with `mke2fs -d`, with room to spare. ext4 keeps the
+   owners, modes and file capabilities the tar's headers hold, and impd unpacks no tree and needs no
+   privilege to set them. impd puts the file in place in `images/<image ID>/`, where the image ID is
+   the hex of the image's digest: a hidden directory renamed into place on XFS, or a staging dataset
+   with a base snapshot renamed into place on ZFS. A crash during a build leaves only a staging
+   name, which the next start removes.
 
 Two names for the same image ID share one file. Each imp records the digest of the file its disk was
 cloned from, so an add that points a name at a new digest leaves the lineage of the older imps as it
@@ -54,17 +56,18 @@ egress policy ([egress](../network/egress.md#public)), which impd destroys when 
 at start if a stop cut it short. A `RUN` step, a pull and the build frontend's fetch then reach the
 internet only, never the host, impd, other imps, the tailnet or private networks. The governor and
 the disk budget admit a builder as any imp, and a refusal fails the build rather than fall back to
-the host. impd streams the builder's export out of the guest into the same unpack every add uses,
-and computes the image's digest itself, so no engine on the host reads what the build made. impd
-owns each builder: it refuses every call on a builder except a removal, never puts one to sleep in
-the background, and leaves builders out of backups.
+the host. impd streams the builder's export out of the guest into the same staged tar every add
+uses. impd keeps that tar in the image's staging directory or dataset, so the start that removes a
+leftover stage removes its tar too. impd computes the image's digest itself, so no engine on the
+host reads what the build made. impd owns each builder: it refuses every call on a builder except a
+removal, never puts one to sleep in the background, and leaves builders out of backups.
 
 impd fetches the builder image itself, with no Docker engine. oci-fetch, a Go program in imp-host,
 reads the image set in `IMP_BUILD_IMAGE` from its registry, picks the host's platform from a
 multi-platform index, and writes the image's tree as one tar, with each layer's deletions applied.
-impd streams that tar into the same unpack, under the same limits, as a builder's export, and keys
-the rootfs by the image's manifest digest. impd passes oci-fetch no other reference, so a client
-cannot steer what the host fetches. No build engine runs on the host.
+impd streams that tar into the same staged file, under the same limits, as a builder's export, and
+keys the rootfs by the image's manifest digest. impd passes oci-fetch no other reference, so a
+client cannot steer what the host fetches. No build engine runs on the host.
 
 impd checks the build's input on the host before any build step runs. It parses the Dockerfile with
 a port of the pinned frontend's parser and refuses what the engine would fetch on its own, such as

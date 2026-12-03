@@ -140,7 +140,11 @@ export function createImpdImps(
   const artifactCreate = createArtifactOperation({
     db: deps.db,
     storage: deps.storage,
-    writeTree: writeTarRootfs,
+    writeTree: (tarPath, directory) =>
+      writeTarRootfs(tarPath, directory, {
+        maxBytes: config.build.imageMaxBytes,
+        maxFiles: config.build.imageMaxFiles,
+      }),
     now,
   });
 

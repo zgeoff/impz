@@ -88,7 +88,10 @@ export async function createTestArtifacts(
     const operation = createArtifactOperation({
       db,
       storage: stackStorage,
-      writeTree: stackOptions.writeTree ?? writeTarRootfs,
+      writeTree:
+        stackOptions.writeTree ??
+        ((tarPath, directory) =>
+          writeTarRootfs(tarPath, directory, { maxBytes: 1024 ** 3, maxFiles: 10_000 })),
       now: clock.now,
     });
 
