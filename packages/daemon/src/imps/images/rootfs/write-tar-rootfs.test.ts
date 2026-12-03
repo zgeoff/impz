@@ -1,8 +1,9 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { updateEnv } from '@zgeoff/testing';
 import { runChecked } from '../../../platform/process/run-command';
 import { buildTarArchive } from '../../../test-utils/imps/build-tar-archive';
 import type { TarArchiveEntry } from '../../../test-utils/imps/build-tar-archive';
@@ -30,7 +31,20 @@ async function setupTest() {
   const image = join(staged, 'rootfs.ext4');
   const debugfs = (request: string) => runChecked(['debugfs', '-R', request, image]);
 
-  return { directory, staged, writeTar, limits, debugfs };
+  // a mkfs.ext4 that leaves a file where it ran, and writes nothing
+  const stubMkfs = () => {
+    const bin = join(directory, 'bin');
+    const marker = join(directory, 'mkfs-ran');
+
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'mkfs.ext4'), `#!/bin/sh\ntouch ${marker}\n`);
+    chmodSync(join(bin, 'mkfs.ext4'), 0o755);
+    updateEnv('PATH', `${bin}:${process.env['PATH'] ?? ''}`);
+
+    return () => existsSync(marker);
+  };
+
+  return { directory, staged, writeTar, limits, debugfs, stubMkfs };
 }
 
 test('it writes an ext4 image that holds the files of the tar', async () => {
@@ -165,4 +179,121 @@ test("it keeps the owner and mode of a hard link's target when the link's header
     user: /User:\s+(?<value>\d+)/v.exec(stat)?.groups?.['value'],
     group: /Group:\s+(?<value>\d+)/v.exec(stat)?.groups?.['value'],
   }).toStrictEqual({ mode: '04750', user: '1000', group: '1001' });
+});
+
+test("it keeps the owner and mode of a hard link's target when the link's own name holds the words that join a link to its target", async () => {
+  const ctx = await setupTest();
+
+  const tar = ctx.writeTar([
+    { name: 'real', type: 'file', mode: 0o4750, uid: 1000, gid: 1001, content: 'x\n' },
+    {
+      name: 'alias link to real',
+      type: 'hardlink',
+      mode: 0o644,
+      uid: 0,
+      gid: 0,
+      linkName: 'real',
+    },
+  ]);
+
+  await writeTarRootfs(tar, ctx.staged, ctx.limits);
+
+  const stat = await ctx.debugfs('stat /real');
+
+  expect({
+    mode: /Mode:\s+(?<value>\d+)/v.exec(stat)?.groups?.['value'],
+    user: /User:\s+(?<value>\d+)/v.exec(stat)?.groups?.['value'],
+    group: /Group:\s+(?<value>\d+)/v.exec(stat)?.groups?.['value'],
+  }).toStrictEqual({ mode: '04750', user: '1000', group: '1001' });
+});
+
+test('it keeps the user attributes of a file, which mke2fs does not read', async () => {
+  const ctx = await setupTest();
+
+  const tar = ctx.writeTar([
+    {
+      name: 'note',
+      type: 'file',
+      mode: 0o644,
+      uid: 0,
+      gid: 0,
+      content: 'x\n',
+      xattrs: { 'user.note': new TextEncoder().encode('kept') },
+    },
+  ]);
+
+  await writeTarRootfs(tar, ctx.staged, ctx.limits);
+
+  const attribute = await ctx.debugfs('ea_get /note user.note');
+
+  expect(attribute.trim()).toBe('user.note (4) = "kept"');
+});
+
+test('it keeps the user attributes that the last entry of a name holds and no earlier one', async () => {
+  const ctx = await setupTest();
+
+  const tar = ctx.writeTar([
+    {
+      name: 'note',
+      type: 'file',
+      mode: 0o644,
+      uid: 0,
+      gid: 0,
+      content: 'old\n',
+      xattrs: { 'user.old': new TextEncoder().encode('gone') },
+    },
+    { name: 'note', type: 'file', mode: 0o644, uid: 0, gid: 0, content: 'new\n' },
+  ]);
+
+  await writeTarRootfs(tar, ctx.staged, ctx.limits);
+
+  const attributes = await ctx.debugfs('ea_list /note');
+
+  expect(attributes).not.toContain('user.old');
+});
+
+test.each([
+  { title: 'a target of 1024 bytes', length: 1024 },
+  { title: 'a target of 2048 bytes', length: 2048 },
+])('it refuses a symlink with $title before mkfs.ext4 reads the tar', async (row) => {
+  const ctx = await setupTest();
+
+  const hasMkfsRun = ctx.stubMkfs();
+
+  const tar = ctx.writeTar([
+    {
+      name: 'link',
+      type: 'symlink',
+      mode: 0o777,
+      uid: 0,
+      gid: 0,
+      linkName: 'a'.repeat(row.length),
+    },
+  ]);
+
+  await expect(writeTarRootfs(tar, ctx.staged, ctx.limits)).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+  });
+
+  expect({ hasMkfsRun: hasMkfsRun(), staged: readdirSync(ctx.staged) }).toStrictEqual({
+    hasMkfsRun: false,
+    staged: [],
+  });
+});
+
+test('it writes a symlink whose target is one byte short of the length mke2fs overflows on', async () => {
+  const ctx = await setupTest();
+
+  const tar = ctx.writeTar([
+    { name: 'link', type: 'symlink', mode: 0o777, uid: 0, gid: 0, linkName: 'a'.repeat(1023) },
+  ]);
+
+  await writeTarRootfs(tar, ctx.staged, { maxBytes: 1024 ** 3, maxFiles: 1000 });
+
+  const stat = await ctx.debugfs('stat /link');
+
+  expect({
+    type: /Type:\s+(?<value>\w+)/v.exec(stat)?.groups?.['value'],
+    size: /Size:\s+(?<value>\d+)/v.exec(stat)?.groups?.['value'],
+  }).toStrictEqual({ type: 'symlink', size: '1023' });
 });

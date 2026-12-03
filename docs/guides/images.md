@@ -360,13 +360,14 @@ When the client goes, impd stops what it can:
 
 - **The filesystem.** Everything in the image, as it is, except `/run`, which is a fresh tmpfs. At
   boot, the agent rewrites `/etc/resolv.conf`, `/etc/hostname` and an empty `/etc/hosts`.
-- **File capabilities.** Of a file's extended attributes, the image keeps `security.capability`
-  (what `setcap` writes, such as `cap_net_bind_service+ep` on a server that binds a port below 1024
-  without root) and `gnu.translator`. Every other one, `user.*` included, is dropped, because
-  `mke2fs -d` reads only those two from the tar. impd writes the image with `mke2fs -d`, which needs
-  no privilege ([host contract](../architecture/host.md#privileges)). An image added by impd 0.25.1
-  or older lost its file capabilities, and impd keeps that rootfs for the same image ID: run
-  `impz image rm <name>`, then add or build it again.
+- **File capabilities and `user.*` attributes.** Of a file's extended attributes, the image keeps
+  `security.capability` (what `setcap` writes, such as `cap_net_bind_service+ep` on a server that
+  binds a port below 1024 without root), `gnu.translator` and `user.*`. Every other one is dropped.
+  impd writes the image with `mke2fs -d`, which needs no privilege
+  ([host contract](../architecture/host.md#privileges)) and reads only the first two from the tar,
+  so impd sets each `user.*` attribute from the tar's headers once the file system exists. An image
+  added by impd 0.25.1 or older lost its file capabilities, and impd keeps that rootfs for the same
+  image ID: run `impz image rm <name>`, then add or build it again.
 - **Links and long names.** A hard link keeps the owner and mode of the file it points at. An image
   with a symlink whose target is a multiple of 1024 bytes long fails to add or build, because
   `mke2fs` 1.47.2 writes past its buffer on one.

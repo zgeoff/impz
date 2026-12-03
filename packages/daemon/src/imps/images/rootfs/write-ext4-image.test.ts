@@ -121,29 +121,66 @@ test('it keeps what the tar says of a file: its setuid bit, owner, group and fil
   });
 });
 
-test('it drops the user attributes of a file, which mke2fs does not read', async () => {
+test('it sets the user attributes that the fixes name, whatever their name and bytes', async () => {
   const ctx = await setupTest();
 
   writeFileSync(
     ctx.tarPath,
     buildTarArchive([
-      {
-        name: 'note',
-        type: 'file',
-        mode: 0o644,
-        uid: 0,
-        gid: 0,
-        content: 'x\n',
-        xattrs: { 'user.note': new TextEncoder().encode('kept?') },
-      },
+      { name: 'my "note"', type: 'file', mode: 0o644, uid: 0, gid: 0, content: 'x\n' },
     ]),
   );
 
-  await writeExt4Image(ctx.tarPath, ctx.image, { bytes: 64 * 1024 ** 2, inodes: null });
+  await writeExt4Image(
+    ctx.tarPath,
+    ctx.image,
+    { bytes: 64 * 1024 ** 2, inodes: null },
+    {
+      linkFixes: [],
+      attributeFixes: [
+        {
+          path: 'my "note"',
+          attributes: [
+            { name: 'user.kept note', value: new Uint8Array([0x6b, 0x0a, 0x00, 0xff]) },
+            { name: 'user.second', value: new TextEncoder().encode('two') },
+          ],
+        },
+      ],
+    },
+  );
 
-  const attributes = await ctx.debugfs('ea_list /note');
+  const [first, second] = await Promise.all([
+    ctx.debugfs('ea_get -x "/my ""note""" "user.kept note"'),
+    ctx.debugfs('ea_get "/my ""note""" user.second'),
+  ]);
 
-  expect(attributes).not.toContain('user.note');
+  expect({ first: first.trim().replaceAll(/\s+/gv, ' '), second: second.trim() }).toStrictEqual({
+    first: 'user.kept note (4) = 6b 0a 00 ff',
+    second: 'user.second (3) = "two"',
+  });
+});
+
+test('it refuses to set a user attribute whose name has a newline', async () => {
+  const ctx = await setupTest();
+
+  writeFileSync(
+    ctx.tarPath,
+    buildTarArchive([{ name: 'note', type: 'file', mode: 0o644, uid: 0, gid: 0, content: 'x\n' }]),
+  );
+
+  expect(
+    writeExt4Image(
+      ctx.tarPath,
+      ctx.image,
+      { bytes: 64 * 1024 ** 2, inodes: null },
+      {
+        linkFixes: [],
+        attributeFixes: [
+          { path: 'note', attributes: [{ name: 'user.a\nb', value: new Uint8Array([1]) }] },
+        ],
+      },
+    ),
+  ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });
 
 test("it gives a hard link's file the owner and mode that the fix names", async () => {
@@ -157,9 +194,15 @@ test("it gives a hard link's file the owner and mode that the fix names", async 
     ]),
   );
 
-  await writeExt4Image(ctx.tarPath, ctx.image, { bytes: 64 * 1024 ** 2, inodes: null }, [
-    { path: 'my "hard" link', mode: 0o10_4750, uid: 1000, gid: 1001 },
-  ]);
+  await writeExt4Image(
+    ctx.tarPath,
+    ctx.image,
+    { bytes: 64 * 1024 ** 2, inodes: null },
+    {
+      linkFixes: [{ path: 'my "hard" link', mode: 0o10_4750, uid: 1000, gid: 1001 }],
+      attributeFixes: [],
+    },
+  );
 
   const stat = await ctx.debugfs('stat /real');
 
@@ -176,9 +219,15 @@ test('it refuses to restore a hard link whose name has a newline', async () => {
   writeFileSync(ctx.tarPath, buildTarArchive([]));
 
   expect(
-    writeExt4Image(ctx.tarPath, ctx.image, { bytes: 64 * 1024 ** 2, inodes: null }, [
-      { path: 'a\nb', mode: 0o10_0644, uid: 0, gid: 0 },
-    ]),
+    writeExt4Image(
+      ctx.tarPath,
+      ctx.image,
+      { bytes: 64 * 1024 ** 2, inodes: null },
+      {
+        linkFixes: [{ path: 'a\nb', mode: 0o10_0644, uid: 0, gid: 0 }],
+        attributeFixes: [],
+      },
+    ),
   ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });
 

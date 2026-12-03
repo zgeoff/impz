@@ -327,17 +327,6 @@ test('#start refuses a memory dir that holds another dataset', async () => {
   );
 });
 
-test('#start removes the staged tar of an image add that a crash cut short', async () => {
-  const ctx = setupTest();
-
-  mkdirSync(join(ctx.dataDir, 'images', '.build-crashed'), { recursive: true });
-  writeFileSync(join(ctx.dataDir, 'images', '.build-crashed', 'root.tar'), 'tar');
-
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-
-  expect(existsSync(join(ctx.dataDir, 'images', '.build-crashed'))).toBeFalse();
-});
-
 test('#start makes the datasets it needs and mounts the memory dataset', async () => {
   const ctx = setupTest();
 
@@ -418,6 +407,40 @@ test('#createImage leaves no dataset behind when the build fails', async () => {
   ).rejects.toThrowWithMessage(Error, 'mkfs failed');
 
   expect(ctx.fake.listDatasets().filter((name) => name.includes('/staging/'))).toStrictEqual([]);
+});
+
+test('#createImage keeps the dataset of an image of the same digest and drops the staged one', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
+  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
+
+  expect(
+    ctx.fake
+      .listDatasets()
+      .filter((name) => name.includes('/images/') || name.includes('/staging/')),
+  ).toStrictEqual(['tank/imp/images/9f2c']);
+});
+
+test('#createImage names the image by the digest its write decides', async () => {
+  const ctx = setupTest();
+  const decided = { digest: '' };
+
+  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+
+  await ctx.backend.createImage(
+    () => decided.digest,
+    () => {
+      decided.digest = 'sha256:7a1d';
+
+      return Promise.resolve();
+    },
+  );
+
+  expect(ctx.fake.listDatasets().filter((name) => name.includes('/images/'))).toStrictEqual([
+    'tank/imp/images/7a1d',
+  ]);
 });
 
 test('#writeArtifactTree stores the files in a dataset under the artifacts dataset', async () => {

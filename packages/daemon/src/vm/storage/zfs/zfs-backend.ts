@@ -1,12 +1,4 @@
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  rmdirSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createStreamRunner } from '../../../platform/process/create-stream-runner';
 import type { StreamRunner } from '../../../platform/process/create-stream-runner';
@@ -18,13 +10,13 @@ import type { CommandRunner } from '../../../platform/process/run-command';
 import {
   buildArtifactsDir,
   buildImagePaths,
-  buildImagesDir,
   buildImpPaths,
   buildSnapshotPaths,
   toDigestHex,
 } from '../build-imp-paths';
 import { printSweep } from '../print-sweep';
-import type { DiskSource, StorageBackend } from '../storage-backend';
+import { resolveImageDigest } from '../resolve-image-digest';
+import type { DiskSource, ImageDigest, StorageBackend } from '../storage-backend';
 import { checkZfsVersions } from './check-zfs-versions';
 import { createZfsArtifacts } from './create-zfs-artifacts';
 import { createZfsBackups } from './create-zfs-backups';
@@ -167,20 +159,6 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     return getCheckpointSnapshot(entries, source.checkpointId);
   };
 
-  // An image add or build stages its tar in a dot folder of the images folder, and a crash leaves
-  // it there. The folders of the published images are mounts and have no dot in front.
-  const removeImageBuilds = (): void => {
-    const images = buildImagesDir(deps.dataDir);
-
-    if (!existsSync(images)) {
-      return;
-    }
-
-    for (const name of readdirSync(images).filter((entry) => entry.startsWith('.'))) {
-      rmSync(join(images, name), { recursive: true, force: true });
-    }
-  };
-
   const createMissingDatasets = async (): Promise<void> => {
     const entries = await listAll();
 
@@ -274,7 +252,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
   };
 
   const createImageFromStaging = async (
-    digest: string,
+    digest: ImageDigest,
     staged: string,
     write: (directory: string) => Promise<void>,
   ): Promise<void> => {
@@ -295,17 +273,26 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     }
 
     await runSerial(async () => {
-      const name = buildImageName(digest);
+      const published = resolveImageDigest(digest);
+      const name = buildImageName(published);
 
       await removeMount(directory);
 
       removeMountDir(directory);
 
+      const existing = await listAll();
+
+      if (existing.some((entry) => entry.name === name)) {
+        await zfs.destroy(staged);
+
+        return;
+      }
+
       // ZFS moves a snapshot with its dataset's rename, so no image is ever without its `@base`.
       await zfs.snapshot(`${staged}@base`);
       await zfs.rename(staged, name);
 
-      await setupMount(name, buildImageDir(digest));
+      await setupMount(name, buildImageDir(published));
     });
   };
 
@@ -326,8 +313,6 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
             `zfs: ${deps.root} is not mounted on ${deps.dataDir} (host/scripts/setup-storage.sh mounts it)`,
           );
         }
-
-        removeImageBuilds();
 
         await createMissingDatasets();
         await setupMount(datasets.mem, join(deps.dataDir, 'mem'));

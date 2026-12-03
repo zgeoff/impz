@@ -40,6 +40,25 @@ export interface LinkFix extends TarOwner {
   readonly path: string;
 }
 
+// A user attribute of a file, as the tar holds it. The name is bytes, one character each.
+export interface TarAttribute {
+  readonly name: string;
+  readonly value: Uint8Array;
+}
+
+// What the headers say of the entry that starts at a block, and the listing does not: the user
+// attributes, and for a sparse file the bytes its blocks take on disk.
+export interface ScannedEntry {
+  readonly attributes: readonly TarAttribute[];
+  readonly sparseBytes: number | null;
+}
+
+// mke2fs reads only security.capability from the tar, so impd sets the user attributes after.
+export interface AttributeFix {
+  readonly path: string;
+  readonly attributes: readonly TarAttribute[];
+}
+
 export interface TarUsage {
   // the size of each entry in whole blocks, as a sparse file's full length: what the limit counts
   readonly bytes: number;
@@ -57,4 +76,5 @@ export interface TarUsage {
   // the directories that entries name below and the archive has no entry for, shallowest first
   readonly implicitDirectories: readonly string[];
   readonly linkFixes: readonly LinkFix[];
+  readonly attributeFixes: readonly AttributeFix[];
 }

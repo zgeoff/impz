@@ -31,9 +31,11 @@ import type { Extent } from './read-extents';
 import { readLoopHostFreeBytes } from './read-loop-host-free-bytes';
 import { requireStorageKey } from './require-storage-key';
 import { resolveArtifactPartPath } from './resolve-artifact-part-path';
+import { resolveImageDigest } from './resolve-image-digest';
 import type {
   DiskSource,
   DroppedStorage,
+  ImageDigest,
   LiveStorage,
   OrphanStorage,
   StorageBackend,
@@ -90,8 +92,7 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     throw new Error('xfs: an empty disk has no source file');
   };
 
-  const createImage = async (digest: string, write: (directory: string) => Promise<void>) => {
-    const paths = buildImagePaths(deps.dataDir, digest);
+  const createImage = async (digest: ImageDigest, write: (directory: string) => Promise<void>) => {
     const staged = join(buildImagesDir(deps.dataDir), `${STAGING_PREFIX}${Bun.randomUUIDv7()}`);
 
     mkdirSync(staged, { recursive: true });
@@ -99,10 +100,13 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     try {
       await write(staged);
 
-      if (!existsSync(paths.rootfs)) {
-        rmSync(paths.directory, { recursive: true, force: true });
+      const paths = buildImagePaths(deps.dataDir, resolveImageDigest(digest));
+
+      if (existsSync(paths.rootfs)) {
+        return;
       }
 
+      rmSync(paths.directory, { recursive: true, force: true });
       renameSync(staged, paths.directory);
     } finally {
       rmSync(staged, { recursive: true, force: true });

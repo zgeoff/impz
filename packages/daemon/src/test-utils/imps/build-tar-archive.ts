@@ -6,7 +6,7 @@ export interface TarArchiveEntry {
   readonly gid: number;
   readonly content?: string;
 
-  // the target of a link
+  // the target of a link; one longer than 100 bytes goes in a PAX linkpath record
   readonly linkName?: string;
   readonly major?: number;
   readonly minor?: number;
@@ -32,10 +32,10 @@ export function buildTarArchive(entries: readonly TarArchiveEntry[]): Uint8Array
   const blocks = entries.flatMap((entry) => {
     const content = new TextEncoder().encode(entry.content ?? '');
 
-    const xattrs = Object.entries(entry.xattrs ?? {});
+    const records = buildPaxRecords(entry);
 
     return [
-      ...(xattrs.length === 0 ? [] : buildPaxHeader(entry.name, xattrs)),
+      ...(records.length === 0 ? [] : buildPaxHeader(entry.name, records)),
       buildHeader(entry, TYPE_FLAGS[entry.type], content.byteLength),
       ...padToBlock(content),
     ];
@@ -44,14 +44,29 @@ export function buildTarArchive(entries: readonly TarArchiveEntry[]): Uint8Array
   return concat([...blocks, new Uint8Array(BLOCK * 2)]);
 }
 
+const LINK_NAME_BYTES = 100;
+
+function buildPaxRecords(entry: TarArchiveEntry): (readonly [string, Uint8Array])[] {
+  const encoder = new TextEncoder();
+
+  const linkName = encoder.encode(entry.linkName ?? '');
+
+  return [
+    ...(linkName.byteLength > LINK_NAME_BYTES ? [['linkpath', linkName] as const] : []),
+    ...Object.entries(entry.xattrs ?? {}).map(
+      ([key, value]) => [`SCHILY.xattr.${key}`, value] as const,
+    ),
+  ];
+}
+
 function buildPaxHeader(
   name: string,
-  xattrs: readonly (readonly [string, Uint8Array])[],
+  pairs: readonly (readonly [string, Uint8Array])[],
 ): Uint8Array[] {
   const encoder = new TextEncoder();
 
-  const records = xattrs.map(([key, value]) => {
-    const body = concat([encoder.encode(` SCHILY.xattr.${key}=`), value, encoder.encode('\n')]);
+  const records = pairs.map(([key, value]) => {
+    const body = concat([encoder.encode(` ${key}=`), value, encoder.encode('\n')]);
 
     // the record's length counts its own digits
     const digits = String(body.byteLength + String(body.byteLength).length).length;

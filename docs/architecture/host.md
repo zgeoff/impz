@@ -75,9 +75,9 @@ without the mount capability, which the jailer's mounts need.
 The container has neither the capability to write file capabilities nor the one that keeps setuid
 bits across a write. impd never unpacks an image as root: it writes each image's tar into an ext4
 file with `mke2fs -d`, which takes owners, modes and file capabilities from the tar's headers, so an
-image with `ping` or a privileged server needs no privilege to add. The host image carries
-libarchive, which `mke2fs -d` needs to read a tar, and impd refuses to start when `mke2fs -d` cannot
-read one.
+image with `ping` or a privileged server needs no privilege to add. impd sets the `user.*`
+attributes itself afterwards, from the same headers. The host image carries libarchive, which
+`mke2fs -d` needs to read a tar, and impd refuses to start when `mke2fs -d` cannot read one.
 
 ## The Docker socket
 

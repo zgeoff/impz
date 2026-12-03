@@ -1,11 +1,12 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runChecked } from '../../../platform/process/run-command';
 import { buildTarArchive } from '../../../test-utils/imps/build-tar-archive';
 import type { TarArchiveEntry } from '../../../test-utils/imps/build-tar-archive';
+import { createTarHeaderScanner } from './create-tar-header-scanner';
 import { createTarUsageCounter } from './create-tar-usage-counter';
 import { writeExt4Image } from './write-ext4-image';
 import { writeImageConfig } from './write-image-config';
@@ -26,12 +27,15 @@ async function setupTest() {
       'tar',
       '-tvvR',
       '--numeric-owner',
-      '--quoting-style=escape',
+      '--quoting-style=c',
       '-f',
       tarPath,
     ]);
 
-    const counter = createTarUsageCounter();
+    const scanner = createTarHeaderScanner();
+    const counter = createTarUsageCounter(scanner.findEntry);
+
+    scanner.add(readFileSync(tarPath));
 
     for (const line of listing.split('\n').filter((text) => text !== '')) {
       counter.add(line);

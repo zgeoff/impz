@@ -3,6 +3,7 @@ import { buildExitError } from '../../../platform/process/run-command';
 import type { CommandResult } from '../../../platform/process/run-command';
 import type { StartTimer } from '../../../platform/process/start-timer';
 import { ImageLimitError } from '../build/image-limit-error';
+import { createTarHeaderScanner } from './create-tar-header-scanner';
 import { createTarUsageCounter } from './create-tar-usage-counter';
 import type { TarUsageCounter } from './create-tar-usage-counter';
 import { planRootfsOverhead } from './plan-rootfs';
@@ -47,7 +48,8 @@ const GROW_STEP_BYTES = 256 * 1024 ** 2;
 const TAR_STOPPED = new Error('tar stopped before the export ended');
 
 // The stream goes to a file and through `tar -t`, which lists each entry as it passes. The
-// listing gives the limits and the usage that sizes the image, and the file is what mke2fs reads.
+// listing and the archive's own headers give the limits and the usage that sizes the image, and
+// the file is what mke2fs reads.
 export async function writeStreamedTar(
   options: Readonly<WriteStreamedTarOptions>,
 ): Promise<TarUsage> {
@@ -56,16 +58,7 @@ export async function writeStreamedTar(
   const grow = options.grow ?? (() => Promise.resolve());
   const startTimer = options.startTimer;
   const maxBytes = limits.maxBytes;
-
-  const tar = options.startTar([
-    'tar',
-    '-tvvR',
-    '--numeric-owner',
-    '--quoting-style=escape',
-    '-f',
-    '-',
-  ]);
-
+  const tar = options.startTar(['tar', '-tvvR', '--numeric-owner', '--quoting-style=c', '-f', '-']);
   const sink = Bun.file(options.tarPath).writer();
   const sent = { bytes: 0 };
   const listed: { over?: 'bytes' | 'files'; ended?: boolean; unreadable?: Error } = {};
@@ -92,7 +85,8 @@ export async function writeStreamedTar(
     }
   };
 
-  const counter = createTarUsageCounter();
+  const scanner = createTarHeaderScanner();
+  const counter = createTarUsageCounter(scanner.findEntry);
 
   const counting = countListed({
     stdout: tar.stdout,
@@ -165,6 +159,7 @@ export async function writeStreamedTar(
 
         await growHold();
 
+        scanner.add(chunk);
         sink.write(chunk);
 
         await sink.flush();

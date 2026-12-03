@@ -1,8 +1,9 @@
-import { existsSync, mkdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { GuestArch } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { Clock } from '@zgeoff/std';
+import invariant from 'tiny-invariant';
 import { requireGuestArch } from '../../../platform/arch/require-guest-arch';
 import type { ImageRecord, NewImage } from '../../../platform/db/create-image';
 import type { ImpDatabase } from '../../../platform/db/open-database';
@@ -12,8 +13,7 @@ import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
 import type { CommandRunner } from '../../../platform/process/run-command';
 import type { StreamedRunner } from '../../../platform/process/run-streamed';
-import { createSingleFlight } from '../../../platform/process/single-flight';
-import { buildImagePaths, buildImagesDir } from '../../../vm/storage/build-imp-paths';
+import { buildImagePaths } from '../../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../../vm/storage/storage-backend';
 import type { StorageGate } from '../../../vm/storage/storage-gate';
@@ -94,12 +94,16 @@ export interface ImageWriterDeps {
   readonly startTimer: WriteStreamedTarOptions['startTimer'];
 }
 
-interface GuestRootfs {
-  readonly tarPath: string;
+interface StagedTar {
   readonly usage: TarUsage;
   readonly digest: string;
-  readonly arch: GuestArch;
   readonly config: unknown;
+}
+
+interface GuestRootfs {
+  // streams the image's tar to the file, and says what the stream held
+  readonly writeTar: (tarPath: string) => Promise<StagedTar>;
+  readonly arch: GuestArch;
   readonly imageName: string;
   readonly ref: string;
   readonly signal: AbortSignal;
@@ -108,55 +112,11 @@ interface GuestRootfs {
 export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
   const storageGate = deps.storageGate;
   const logger = getImpdLogger('image');
-  const building = createSingleFlight<number>();
 
   const publishers = new Map<string, number>();
   const freshRootfs = new Set<string>();
 
   const guestRootfsLock = buildKeyedMutex();
-
-  // The staged tar sits in a dot folder of its own under the images folder, which a start of impd
-  // removes on either storage backend, a crash included. 0700 because the image's contents are
-  // private until it is published.
-  const makeWorkDir = (): { work: string; tarPath: string } => {
-    const images = buildImagesDir(deps.config.dataDir);
-    const work = join(images, `.build-${Bun.randomUUIDv7()}`);
-
-    mkdirSync(images, { recursive: true });
-    mkdirSync(work, { mode: 0o700 });
-
-    return { work, tarPath: join(work, 'root.tar') };
-  };
-
-  const writeRootfs = async (
-    tarPath: string,
-    usage: TarUsage,
-    digest: string,
-    ociConfig: unknown,
-  ): Promise<number> => {
-    await writeImageConfig({
-      tarPath,
-      contents: JSON.stringify(buildImageRuntimeConfig(ociConfig)),
-      usage,
-    });
-
-    const plan = planRootfs({ bytes: usage.allocatedBytes, inodes: usage.inodes });
-
-    await deps.storage.createImage(digest, async (directory) => {
-      const image = join(directory, 'rootfs.ext4');
-
-      await writeExt4Image(tarPath, image, plan, usage.linkFixes);
-
-      writeFileSync(join(directory, 'config.json'), JSON.stringify(ociConfig ?? {}, null, 2));
-    });
-
-    rmSync(tarPath, { force: true });
-
-    return readDiskUsage(buildImagePaths(deps.config.dataDir, digest).rootfs);
-  };
-
-  const createRootfsOnce = (digest: string, create: () => Promise<number>) =>
-    building.run(digest, create);
 
   const writeDockerImageRow = async (
     imageName: string,
@@ -250,34 +210,57 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
     });
 
   const writeGuestRootfsAndRow = async (guest: Readonly<GuestRootfs>): Promise<ImageRecord> => {
-    const digest = guest.digest;
-    const rootfs = buildImagePaths(deps.config.dataDir, digest).rootfs;
-
-    await holdPublisher(digest);
+    const written: { tar: StagedTar | null; isHeld: boolean } = { tar: null, isHeld: false };
 
     try {
+      await deps.storage.createImage(
+        () => {
+          invariant(written.tar !== null, 'the image is named once its tar is written');
+
+          return written.tar.digest;
+        },
+        async (directory) => {
+          const tarPath = join(directory, 'root.tar');
+
+          writeFileSync(tarPath, '', { mode: 0o600 });
+
+          const staged = await guest.writeTar(tarPath);
+
+          written.tar = staged;
+
+          guest.signal.throwIfAborted();
+
+          await holdPublisher(staged.digest);
+
+          written.isHeld = true;
+
+          // A rootfs of this digest that exists already stays, and the storage drops this stage.
+          if (existsSync(buildImagePaths(deps.config.dataDir, staged.digest).rootfs)) {
+            return;
+          }
+
+          // A ZFS mount can fail after the rootfs is published, so the rootfs is marked before
+          // the write and the cleanup still removes it.
+          freshRootfs.add(staged.digest);
+
+          await writeRootfs(directory, tarPath, staged);
+        },
+      );
+
       guest.signal.throwIfAborted();
 
-      const sizeBytes = await createRootfsOnce(digest, () => {
-        if (existsSync(rootfs)) {
-          return Promise.resolve(readDiskUsage(rootfs));
-        }
+      invariant(written.tar !== null, 'the image is named once its tar is written');
 
-        // A ZFS mount can fail after the rootfs is published, so the rootfs is marked before
-        // the write and the cleanup still removes it.
-        freshRootfs.add(digest);
-
-        return writeRootfs(guest.tarPath, guest.usage, digest, guest.config);
-      });
-
-      guest.signal.throwIfAborted();
+      const digest = written.tar.digest;
 
       return await writeDockerImageRow(guest.imageName, guest.ref, digest, {
-        sizeBytes,
+        sizeBytes: readDiskUsage(buildImagePaths(deps.config.dataDir, digest).rootfs),
         arch: guest.arch,
       });
     } finally {
-      await releasePublisher(digest, guest.imageName);
+      if (written.isHeld && written.tar !== null) {
+        await releasePublisher(written.tar.digest, guest.imageName);
+      }
     }
   };
 
@@ -290,38 +273,34 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
     const maxBytes = deps.config.build.imageMaxBytes;
 
     return deps.diskBudget.withGrowingRoom((grow) =>
-      storageGate.join(async () => {
-        const workDir = makeWorkDir();
-        const tarPath = workDir.tarPath;
+      storageGate.join(() =>
+        writeGuestRootfsAndRow({
+          writeTar: async (tarPath) => {
+            const exported = await writeGuestTar({
+              exec,
+              tarPath,
+              limits: { maxBytes, maxFiles: deps.config.build.imageMaxFiles },
+              signal,
+              grow,
+              startTar: deps.startTar,
+              countTreeBytes: deps.countTreeBytes,
+              startTimer: deps.startTimer,
+            });
 
-        try {
-          const exported = await writeGuestTar({
-            exec,
-            tarPath,
-            limits: { maxBytes, maxFiles: deps.config.build.imageMaxFiles },
-            signal,
-            grow,
-            startTar: deps.startTar,
-            countTreeBytes: deps.countTreeBytes,
-            startTimer: deps.startTimer,
-          });
+            return {
+              usage: exported.usage,
+              digest: source.manifestDigest ?? exported.digest,
+              config: exported.config,
+            };
+          },
 
-          return await writeGuestRootfsAndRow({
-            tarPath,
-            usage: exported.usage,
-            digest: source.manifestDigest ?? exported.digest,
-
-            // the builder boots on the host's own architecture
-            arch: deps.config.guestArch,
-            config: exported.config,
-            imageName,
-            ref: source.ref,
-            signal,
-          });
-        } finally {
-          rmSync(workDir.work, { recursive: true, force: true });
-        }
-      }),
+          // the builder boots on the host's own architecture
+          arch: deps.config.guestArch,
+          imageName,
+          ref: source.ref,
+          signal,
+        }),
+      ),
     );
   };
 
@@ -339,39 +318,31 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
     const arch = requireBuilderArch(ref, image.architecture, deps.config.guestArch);
 
     return deps.diskBudget.withGrowingRoom((grow) =>
-      storageGate.join(async () => {
-        const workDir = makeWorkDir();
-        const tarPath = workDir.tarPath;
+      storageGate.join(() =>
+        writeGuestRootfsAndRow({
+          writeTar: async (tarPath) => {
+            const usage = await writeOciTar({
+              ref: buildPinnedOCIRef(ref, image.digest),
+              tarPath,
+              limits,
+              signal,
+              grow,
+              runStreamed: deps.runStreamed,
+              startTar: deps.startTar,
+              countTreeBytes: deps.countTreeBytes,
+              startTimer: deps.startTimer,
+            });
 
-        try {
-          const usage = await writeOciTar({
-            ref: buildPinnedOCIRef(ref, image.digest),
-            tarPath,
-            limits,
-            signal,
-            grow,
-            runStreamed: deps.runStreamed,
-            startTar: deps.startTar,
-            countTreeBytes: deps.countTreeBytes,
-            startTimer: deps.startTimer,
-          });
+            options.onFetched();
 
-          options.onFetched();
-
-          return await writeGuestRootfsAndRow({
-            tarPath,
-            usage,
-            digest: image.digest,
-            arch,
-            config: image.config,
-            imageName,
-            ref,
-            signal: new AbortController().signal,
-          });
-        } finally {
-          rmSync(workDir.work, { recursive: true, force: true });
-        }
-      }),
+            return { usage, digest: image.digest, config: image.config };
+          },
+          arch,
+          imageName,
+          ref,
+          signal: new AbortController().signal,
+        }),
+      ),
     );
   };
 
@@ -390,6 +361,27 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
   };
 
   return { createBuilderImage, writeGuestImage, removeIdleRootfs, removeIdleImage, withPublisher };
+}
+
+// The tar is written next to the image in the stage of the image's storage, so a start of impd
+// that removes the stage removes the tar. Both are private until the stage is published.
+async function writeRootfs(
+  directory: string,
+  tarPath: string,
+  staged: Readonly<StagedTar>,
+): Promise<void> {
+  const fixes = await writeImageConfig({
+    tarPath,
+    contents: JSON.stringify(buildImageRuntimeConfig(staged.config)),
+    usage: staged.usage,
+  });
+
+  const plan = planRootfs({ bytes: staged.usage.allocatedBytes, inodes: staged.usage.inodes });
+
+  await writeExt4Image(tarPath, join(directory, 'rootfs.ext4'), plan, fixes);
+
+  writeFileSync(join(directory, 'config.json'), JSON.stringify(staged.config ?? {}, null, 2));
+  rmSync(tarPath, { force: true });
 }
 
 export function requireDockerImage(existing: ImageRecord | undefined): void {

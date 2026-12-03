@@ -122,6 +122,8 @@ export interface ReceivedCheckpoint {
 // A name that starts with `new-` is a staged artifact that its operation has not committed.
 export type StorageKey = string;
 
+export type ImageDigest = string | (() => string);
+
 export interface StorageBackend {
   readonly kind: StorageBackendKind;
   readonly start: (live: LiveStorage) => Promise<void>;
@@ -138,8 +140,12 @@ export interface StorageBackend {
     readStep: (index: number) => ReadableStream<Uint8Array>,
     buildId: () => string,
   ) => Promise<ReceivedCheckpoint[]>;
+
+  // A digest the write decides, such as one of the content it writes, is given as a function that
+  // the backend calls after the write. An image of that digest that exists already stays, and the
+  // staged one goes.
   readonly createImage: (
-    digest: string,
+    digest: ImageDigest,
     write: (directory: string) => Promise<void>,
   ) => Promise<void>;
   readonly createImageFromImp: (

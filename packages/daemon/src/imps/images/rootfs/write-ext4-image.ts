@@ -1,19 +1,23 @@
-import { rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { runChecked, runCommand } from '../../../platform/process/run-command';
 import type { planRootfs } from './plan-rootfs';
 import { readMkfsEnv } from './read-mkfs-env';
-import type { LinkFix } from './types';
+import type { AttributeFix, LinkFix, TarUsage } from './types';
 
-// mke2fs -d takes owners, modes and extended attributes from the tar's headers, so impd needs no
-// privilege to set them, and the default features keep resize_inode, which an online grow needs.
-// A hard link's header lands on the file it shares, so the target's owner and mode go back after.
+type ImageFixes = Readonly<Pick<TarUsage, 'linkFixes' | 'attributeFixes'>>;
+
+const NO_FIXES: ImageFixes = { linkFixes: [], attributeFixes: [] };
+
+// mke2fs -d takes owners and modes from the tar's headers, so impd needs no privilege to set them.
+// Two things go in after: the owner and mode of a hard link's target, which the link's header
+// overwrites, and the user attributes, because mke2fs reads only security.capability.
 export async function writeExt4Image(
   tarPath: string,
   image: string,
   plan: ReturnType<typeof planRootfs>,
-  linkFixes: readonly LinkFix[] = [],
+  fixes: ImageFixes = NO_FIXES,
 ): Promise<void> {
   await runChecked(['truncate', '-s', String(plan.bytes), image]);
 
@@ -32,23 +36,37 @@ export async function writeExt4Image(
     { env: readMkfsEnv() },
   );
 
-  await writeLinkFixes(image, linkFixes);
+  await writeImageFixes(image, fixes);
 }
 
-async function writeLinkFixes(image: string, fixes: readonly LinkFix[]): Promise<void> {
-  if (fixes.length === 0) {
+async function writeImageFixes(image: string, fixes: ImageFixes): Promise<void> {
+  if (fixes.linkFixes.length === 0 && fixes.attributeFixes.length === 0) {
     return;
   }
 
-  const commands = join(dirname(image), 'link-fixes');
+  const directory = dirname(image);
+  const commands = join(directory, 'image-fixes');
+  const values = join(directory, 'attribute-values');
+
+  rmSync(values, { recursive: true, force: true });
+  mkdirSync(values, { mode: 0o700 });
 
   writeFileSync(
     commands,
-    Buffer.from(fixes.flatMap((fix) => formatLinkFix(fix)).join(''), 'latin1'),
+    Buffer.concat([
+      ...fixes.linkFixes.flatMap((fix) => formatLinkFix(fix)),
+      ...fixes.attributeFixes.flatMap((fix, index) => formatAttributeFix(fix, values, index)),
+    ]),
     { mode: 0o600 },
   );
 
   try {
+    for (const [index, fix] of fixes.attributeFixes.entries()) {
+      for (const [at, attribute] of fix.attributes.entries()) {
+        writeFileSync(join(values, `${String(index)}-${String(at)}`), attribute.value);
+      }
+    }
+
     const result = await runCommand(['debugfs', '-w', '-f', commands, image]);
 
     // debugfs exits 0 when a command fails, and its banner is on stderr too
@@ -57,26 +75,50 @@ async function writeLinkFixes(image: string, fixes: readonly LinkFix[]): Promise
       .filter((line) => line.trim() !== '' && !/^debugfs \d/v.test(line));
 
     if (result.exitCode !== 0 || failures.length > 0) {
-      throw new Error(`debugfs could not restore a hard link's owner: ${failures.join('; ')}`);
+      throw new Error(`debugfs could not restore a file's attributes: ${failures.join('; ')}`);
     }
   } finally {
     rmSync(commands, { force: true });
+    rmSync(values, { recursive: true, force: true });
   }
 }
 
-// debugfs reads one command a line, and a name in double quotes, with `""` for a quote.
-function formatLinkFix(fix: Readonly<LinkFix>): string[] {
-  if (fix.path.includes('\n')) {
+// debugfs reads one command a line. A name goes in double quotes, with `""` for a quote.
+function formatLinkFix(fix: Readonly<LinkFix>): Buffer[] {
+  const path = quoteName(`/${fix.path}`, 'latin1');
+
+  return [
+    formatCommand(['sif', path, 'mode', `0${fix.mode.toString(8)}`]),
+    formatCommand(['sif', path, 'uid', String(fix.uid)]),
+    formatCommand(['sif', path, 'gid', String(fix.gid)]),
+  ];
+}
+
+// A name from the tar is bytes, one character each.
+function quoteName(name: string, encoding: 'latin1' | 'utf8'): Buffer {
+  if (name.includes('\n')) {
     throw new ImpdError('BAD_REQUEST', {
-      message: 'the image has a hard link with a newline in its name, which impd cannot restore',
+      message: 'the image has a name with a newline in it, which impd cannot restore',
     });
   }
 
-  const path = `"/${fix.path.replaceAll('"', '""')}"`;
+  return Buffer.from(`"${name.replaceAll('"', '""')}"`, encoding);
+}
 
-  return [
-    `sif ${path} mode 0${fix.mode.toString(8)}\n`,
-    `sif ${path} uid ${String(fix.uid)}\n`,
-    `sif ${path} gid ${String(fix.gid)}\n`,
-  ];
+function formatCommand(words: readonly (string | Buffer)[]): Buffer {
+  const parts = words.map((word) => Buffer.from(word));
+  const line = parts.flatMap((part, index) => (index === 0 ? [part] : [Buffer.from(' '), part]));
+
+  return Buffer.concat([...line, Buffer.from('\n')]);
+}
+
+// Each value is read from a file of its own, which holds it byte for byte.
+function formatAttributeFix(fix: Readonly<AttributeFix>, values: string, index: number): Buffer[] {
+  const path = quoteName(`/${fix.path}`, 'latin1');
+
+  return fix.attributes.map((attribute, at) => {
+    const file = quoteName(join(values, `${String(index)}-${String(at)}`), 'utf8');
+
+    return formatCommand(['ea_set', '-f', file, path, quoteName(attribute.name, 'latin1')]);
+  });
 }

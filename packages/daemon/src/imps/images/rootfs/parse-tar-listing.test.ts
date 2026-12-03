@@ -4,7 +4,7 @@ import { parseTarListing } from './parse-tar-listing';
 test.each([
   {
     title: 'a file takes its size rounded up to whole blocks',
-    line: 'block 3: -rw-r--r-- 0/0 5000 2026-12-03 20:03 usr/bin/tool',
+    line: 'block 3: -rw-r--r-- 0/0 5000 2026-12-03 20:03 "usr/bin/tool"',
     listing: {
       kind: 'entry',
       entry: {
@@ -20,7 +20,7 @@ test.each([
   },
   {
     title: 'an empty file takes one block',
-    line: 'block 0: -rw-r--r-- 0/0 0 2026-12-03 20:03 ./etc/empty',
+    line: 'block 0: -rw-r--r-- 0/0 0 2026-12-03 20:03 "./etc/empty"',
     listing: {
       kind: 'entry',
       entry: {
@@ -36,7 +36,7 @@ test.each([
   },
   {
     title: 'a hard link takes one block and names its own path and its target',
-    line: 'block 7: hrw-r--r-- 1000/1001 0 2026-12-03 20:03 ./f link to ./hl',
+    line: 'block 7: hrw-r--r-- 1000/1001 0 2026-12-03 20:03 "./f" link to "./hl"',
     listing: {
       kind: 'entry',
       entry: {
@@ -52,7 +52,7 @@ test.each([
   },
   {
     title: 'a symlink names its own path, not its target',
-    line: 'block 1: lrwxrwxrwx 0/0 0 2026-12-03 20:03 ./etc -> usr/etc',
+    line: 'block 1: lrwxrwxrwx 0/0 0 2026-12-03 20:03 "./etc" -> "usr/etc"',
     listing: {
       kind: 'entry',
       entry: {
@@ -68,7 +68,7 @@ test.each([
   },
   {
     title: 'a symlink target one byte short of the overflow length',
-    line: `block 1: lrwxrwxrwx 0/0 0 2026-12-03 20:03 ./far -> ${'a'.repeat(1023)}`,
+    line: `block 1: lrwxrwxrwx 0/0 0 2026-12-03 20:03 "./far" -> "${'a'.repeat(1023)}"`,
     listing: {
       kind: 'entry',
       entry: {
@@ -84,7 +84,7 @@ test.each([
   },
   {
     title: 'a directory drops its trailing slash and keeps its sticky bit',
-    line: 'block 2: drwxrwxrwt 0/0 0 2026-12-03 20:03 ./etc/imp/',
+    line: 'block 2: drwxrwxrwt 0/0 0 2026-12-03 20:03 "./etc/imp/"',
     listing: {
       kind: 'entry',
       entry: {
@@ -100,7 +100,7 @@ test.each([
   },
   {
     title: 'a setuid file keeps its bit and its execute bit',
-    line: 'block 2: -rwsr-x--- 1000/1001 5 2026-12-03 20:03 bin/tool',
+    line: 'block 2: -rwsr-x--- 1000/1001 5 2026-12-03 20:03 "bin/tool"',
     listing: {
       kind: 'entry',
       entry: {
@@ -116,7 +116,7 @@ test.each([
   },
   {
     title: 'a file with the special bits and no execute bits keeps the bits',
-    line: 'block 2: -rwSr--r-T 0/0 5 2026-12-03 20:03 bin/odd',
+    line: 'block 2: -rwSr--r-T 0/0 5 2026-12-03 20:03 "bin/odd"',
     listing: {
       kind: 'entry',
       entry: {
@@ -132,7 +132,7 @@ test.each([
   },
   {
     title: 'a sparse file takes its full length',
-    line: 'block 4: -rw-r--r-- 1000/1000 3145730 2026-12-03 20:03 ./sp',
+    line: 'block 4: -rw-r--r-- 1000/1000 3145730 2026-12-03 20:03 "./sp"',
     listing: {
       kind: 'entry',
       entry: {
@@ -148,7 +148,7 @@ test.each([
   },
   {
     title: 'an entry dated after year 9999 takes its full length',
-    line: 'block 9: -rw-r--r-- 0/0 8192 10000-01-01 00:00 pax-header-entry',
+    line: 'block 9: -rw-r--r-- 0/0 8192 10000-01-01 00:00 "pax-header-entry"',
     listing: {
       kind: 'entry',
       entry: {
@@ -164,7 +164,7 @@ test.each([
   },
   {
     title: 'a name of spaces keeps them',
-    line: 'block 5: -rw-r--r-- 1000/1000 10 2026-12-03 20:03 ./sp ace/file name',
+    line: 'block 5: -rw-r--r-- 1000/1000 10 2026-12-03 20:03 "./sp ace/file name"',
     listing: {
       kind: 'entry',
       entry: {
@@ -180,7 +180,7 @@ test.each([
   },
   {
     title: 'a device node, which lists major and minor in place of a size, takes one block',
-    line: 'block 6: crw-rw-rw- 0/0 1,3 2026-12-03 20:03 dev/null',
+    line: 'block 6: crw-rw-rw- 0/0 1,3 2026-12-03 20:03 "dev/null"',
     listing: {
       kind: 'entry',
       entry: {
@@ -196,7 +196,7 @@ test.each([
   },
   {
     title: 'a path with a leading slash as the same path without it',
-    line: 'block 2: drwx------ 0/0 0 2026-12-03 20:03 /etc/',
+    line: 'block 2: drwx------ 0/0 0 2026-12-03 20:03 "/etc/"',
     listing: {
       kind: 'entry',
       entry: {
@@ -212,7 +212,7 @@ test.each([
   },
   {
     title: 'the octal and letter escapes of a name as its bytes',
-    line: String.raw`block 2: -rw-r--r-- 0/0 1 2026-12-03 20:03 caf\303\251/a\nb`,
+    line: String.raw`block 2: -rw-r--r-- 0/0 1 2026-12-03 20:03 "caf\303\251/a\nb"`,
     listing: {
       kind: 'entry',
       entry: {
@@ -220,6 +220,55 @@ test.each([
         bytes: 4096,
         dataBytes: 1,
         path: 'cafÃ©/a\nb',
+        kind: 'other',
+        linkTarget: null,
+        owner: { mode: 0o10_0644, uid: 0, gid: 0 },
+      },
+    },
+  },
+  {
+    title: 'a hard link whose own name holds the words that join a name to its target',
+    line: 'block 7: hrw-r--r-- 0/0 0 2026-12-03 20:03 "alias link to real" link to "real"',
+    listing: {
+      kind: 'entry',
+      entry: {
+        block: 7,
+        bytes: 4096,
+        dataBytes: 0,
+        path: 'alias link to real',
+        kind: 'other',
+        linkTarget: 'real',
+        owner: { mode: 0o10_0644, uid: 0, gid: 0 },
+      },
+    },
+  },
+  {
+    title:
+      'a symlink whose own name holds an arrow and whose target is one byte short of the overflow length',
+    line: `block 1: lrwxrwxrwx 0/0 0 2026-12-03 20:03 "a -> b" -> "${'a'.repeat(1023)}"`,
+    listing: {
+      kind: 'entry',
+      entry: {
+        block: 1,
+        bytes: 4096,
+        dataBytes: 0,
+        path: 'a -> b',
+        kind: 'symlink',
+        linkTarget: null,
+        owner: { mode: 0o12_0777, uid: 0, gid: 0 },
+      },
+    },
+  },
+  {
+    title: 'a name with an escaped quote',
+    line: String.raw`block 2: -rw-r--r-- 0/0 1 2026-12-03 20:03 "say \"hi\""`,
+    listing: {
+      kind: 'entry',
+      entry: {
+        block: 2,
+        bytes: 4096,
+        dataBytes: 1,
+        path: 'say "hi"',
         kind: 'other',
         linkTarget: null,
         owner: { mode: 0o10_0644, uid: 0, gid: 0 },
@@ -242,15 +291,23 @@ test.each([
   },
   {
     title: 'an entry with a name that climbs out of the image',
-    line: 'block 2: -rw-r--r-- 0/0 1 2026-12-03 20:03 etc/../../outside',
+    line: 'block 2: -rw-r--r-- 0/0 1 2026-12-03 20:03 "etc/../../outside"',
+  },
+  {
+    title: 'a name that is not in quotes',
+    line: 'block 2: -rw-r--r-- 0/0 1 2026-12-03 20:03 plain',
+  },
+  {
+    title: 'a hard link that tar prints with the arrow of a symlink',
+    line: 'block 2: hrw-r--r-- 0/0 0 2026-12-03 20:03 "a" -> "b"',
   },
   {
     title: 'a symlink whose target is 1024 bytes long',
-    line: `block 2: lrwxrwxrwx 0/0 0 2026-12-03 20:03 link -> ${'a'.repeat(1024)}`,
+    line: `block 2: lrwxrwxrwx 0/0 0 2026-12-03 20:03 "link" -> "${'a'.repeat(1024)}"`,
   },
   {
-    title: 'a symlink whose name holds the separator so that the target splits to 2048 bytes',
-    line: `block 2: lrwxrwxrwx 0/0 0 2026-12-03 20:03 odd -> x -> ${'a'.repeat(2048)}`,
+    title: 'a symlink whose target is 2048 bytes long',
+    line: `block 2: lrwxrwxrwx 0/0 0 2026-12-03 20:03 "odd" -> "${'a'.repeat(2048)}"`,
   },
 ])('#parseTarListing refuses $title', (row) => {
   expect(() => parseTarListing(row.line)).toThrow();

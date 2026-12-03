@@ -65,6 +65,7 @@ test('it writes the tar oci-fetch exports to the staged file and reads its usage
       imageConfig: 'missing',
       implicitDirectories: [],
       linkFixes: [],
+      attributeFixes: [],
     },
   });
 });
@@ -103,7 +104,7 @@ test("it lists through the given tar starter with tar's listing flags", async ()
     'tar',
     '-tvvR',
     '--numeric-owner',
-    '--quoting-style=escape',
+    '--quoting-style=c',
     '-f',
     '-',
   ]);

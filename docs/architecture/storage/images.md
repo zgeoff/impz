@@ -56,9 +56,10 @@ at start if a stop cut it short. A `RUN` step, a pull and the build frontend's f
 internet only, never the host, impd, other imps, the tailnet or private networks. The governor and
 the disk budget admit a builder as any imp, and a refusal fails the build rather than fall back to
 the host. impd streams the builder's export out of the guest into the same staged tar every add
-uses, and computes the image's digest itself, so no engine on the host reads what the build made.
-impd owns each builder: it refuses every call on a builder except a removal, never puts one to sleep
-in the background, and leaves builders out of backups.
+uses. impd keeps that tar in the image's staging directory or dataset, so the start that removes a
+leftover stage removes its tar too. impd computes the image's digest itself, so no engine on the
+host reads what the build made. impd owns each builder: it refuses every call on a builder except a
+removal, never puts one to sleep in the background, and leaves builders out of backups.
 
 impd fetches the builder image itself, with no Docker engine. oci-fetch, a Go program in imp-host,
 reads the image set in `IMP_BUILD_IMAGE` from its registry, picks the host's platform from a

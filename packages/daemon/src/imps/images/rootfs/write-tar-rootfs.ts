@@ -41,7 +41,7 @@ export async function writeTarRootfs(
       staged,
       join(directory, 'rootfs.ext4'),
       planRootfs({ bytes: usage.allocatedBytes, inodes: usage.inodes }),
-      usage.linkFixes,
+      usage,
     );
   } finally {
     rmSync(staged, { force: true });

@@ -62,6 +62,40 @@ test('#createImage replaces a directory a crash left with no rootfs', async () =
   expect(readFileSync(join(ctx.dataDir, 'images', 'abc', 'config.json'), 'utf8')).toBe('{}');
 });
 
+test('#createImage names the image by the digest its write decides', async () => {
+  const ctx = await setupTest();
+
+  const decided = { digest: '' };
+
+  await ctx.backend.createImage(
+    () => decided.digest,
+    async (directory) => {
+      decided.digest = 'sha256:def';
+
+      await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
+    },
+  );
+
+  expect(readdirSync(join(ctx.dataDir, 'images'))).toStrictEqual(['def']);
+});
+
+test('#createImage keeps an image of the same digest and drops the staged one', async () => {
+  const ctx = await setupTest();
+
+  await ctx.backend.createImage('sha256:abc', async (directory) => {
+    await Bun.write(join(directory, 'rootfs.ext4'), 'first');
+  });
+
+  await ctx.backend.createImage('sha256:abc', async (directory) => {
+    await Bun.write(join(directory, 'rootfs.ext4'), 'second');
+  });
+
+  expect({
+    entries: readdirSync(join(ctx.dataDir, 'images')),
+    rootfs: readFileSync(join(ctx.dataDir, 'images', 'abc', 'rootfs.ext4'), 'utf8'),
+  }).toStrictEqual({ entries: ['abc'], rootfs: 'first' });
+});
+
 test('#createImage removes its staging dir when the write fails', async () => {
   const ctx = await setupTest();
 
@@ -121,17 +155,6 @@ test('#start removes image builds a crash cut short', async () => {
   });
 
   expect(readdirSync(join(ctx.dataDir, 'images'))).toStrictEqual(['abc']);
-});
-
-test('#start removes the staged tar of an image add that a crash cut short', async () => {
-  const ctx = await setupTest();
-
-  mkdirSync(join(ctx.dataDir, 'images', '.build-crashed'), { recursive: true });
-  writeFileSync(join(ctx.dataDir, 'images', '.build-crashed', 'root.tar'), 'tar');
-
-  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-
-  expect(readdirSync(join(ctx.dataDir, 'images'))).toStrictEqual([]);
 });
 
 test('#start keeps every imp and image a lost database leaves', async () => {

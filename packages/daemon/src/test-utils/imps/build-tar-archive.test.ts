@@ -34,3 +34,22 @@ test('#buildTarArchive writes a tar that GNU tar lists with each entry owner, mo
     ['drwxr-xr-x 0/0 0', '-rwsr-x--- 1000/1001 6', ''],
   );
 });
+
+test('#buildTarArchive writes a symlink target longer than 100 bytes that GNU tar reads whole', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'build-tar-archive-'));
+
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
+
+  const path = join(directory, 'a.tar');
+
+  await writeFile(
+    path,
+    buildTarArchive([
+      { name: 'far', type: 'symlink', mode: 0o777, uid: 0, gid: 0, linkName: 'a'.repeat(300) },
+    ]),
+  );
+
+  const listing = await runChecked(['tar', '-tvv', '--numeric-owner', '-f', path]);
+
+  expect(listing.trim().endsWith(`far -> ${'a'.repeat(300)}`)).toBeTrue();
+});

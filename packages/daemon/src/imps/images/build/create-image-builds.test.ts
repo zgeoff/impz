@@ -1911,6 +1911,62 @@ test('it leaves no row, rootfs or hold when the client goes while mkfs.ext4 runs
   expect(status.pendingBytes).toBe(0);
 });
 
+test('it writes the tar of an image into the stage that the storage makes, and none beside it', async () => {
+  const ctx = await setupTest();
+
+  const mkfs = createStubImageMkfs(ctx.directoryPath);
+
+  updateEnv('PATH', `${mkfs.bin}:${process.env['PATH'] ?? ''}`);
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.directoryPath, { hello: 'from the builder\n' })],
+    repoDigest: `sha256:${'a'.repeat(64)}`,
+  });
+
+  const images = createImageService({
+    runCommand,
+    startTar: startTarProcess,
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: createStorageGate(),
+    diskBudget: ctx.recordedBudget,
+    readBuilders: () => builder.builders,
+  });
+
+  await Bun.write(
+    join(ctx.directoryPath, 'context.tar'),
+    createFilesTar(ctx.directoryPath, { Dockerfile: 'FROM base.test/a:1\nRUN true\n' }),
+  );
+
+  const building = images.buildImageFromContext(
+    join(ctx.directoryPath, 'context.tar'),
+    'web',
+    undefined,
+    {
+      signal: new AbortController().signal,
+    },
+  );
+
+  await mkfs.waitForStart();
+
+  const imagesDir = join(ctx.dataDir, 'images');
+
+  const staged = readdirSync(imagesDir).map((name) => ({
+    folder: name.replace(/^(?<prefix>\.[a-z]+-).*$/v, '$<prefix>'),
+    files: readdirSync(join(imagesDir, name)),
+  }));
+
+  mkfs.release();
+
+  await building;
+
+  expect(staged).toStrictEqual([{ folder: '.new-', files: ['root.tar', 'rootfs.ext4'] }]);
+});
+
 test('it ends a stalled export over a limit at once, with its builder and its disk hold', async () => {
   const ctx = await setupTest();
 

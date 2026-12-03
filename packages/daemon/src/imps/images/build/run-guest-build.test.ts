@@ -296,7 +296,7 @@ test("#writeGuestTar lists through the given tar starter with tar's listing flag
     'tar',
     '-tvvR',
     '--numeric-owner',
-    '--quoting-style=escape',
+    '--quoting-style=c',
     '-f',
     '-',
   ]);

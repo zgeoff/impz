@@ -8,14 +8,20 @@ export interface WriteImageConfigOptions {
   readonly tarPath: string;
   readonly contents: string;
 
-  // what the tar's listing found of /etc and /etc/imp
-  readonly usage: Readonly<Pick<TarUsage, 'etc' | 'etcImp' | 'imageConfig'>>;
+  // what the tar's listing found of /etc and /etc/imp, and the fixes its entries ask for
+  readonly usage: Readonly<
+    Pick<TarUsage, 'etc' | 'etcImp' | 'imageConfig' | 'linkFixes' | 'attributeFixes'>
+  >;
 }
+
+const IMAGE_CONFIG_PATH = 'etc/imp/image.json';
 
 // A later tar entry replaces an earlier file or link of its name, and mke2fs makes no parent folder,
 // so a missing /etc or /etc/imp goes in as an entry. A link at either folder, or a directory at the
-// file, is refused: impd's file would land where the link points, or could not replace it.
-export async function writeImageConfig(options: Readonly<WriteImageConfigOptions>): Promise<void> {
+// file, is refused. The fixes it returns leave out those for the file it replaces.
+export async function writeImageConfig(
+  options: Readonly<WriteImageConfigOptions>,
+): Promise<Pick<TarUsage, 'linkFixes' | 'attributeFixes'>> {
   const tarPath = options.tarPath;
   const usage = options.usage;
 
@@ -27,12 +33,12 @@ export async function writeImageConfig(options: Readonly<WriteImageConfigOptions
 
   rmSync(staging, { recursive: true, force: true });
   mkdirSync(join(staging, 'etc', 'imp'), { recursive: true, mode: 0o755 });
-  writeFileSync(join(staging, 'etc', 'imp', 'image.json'), options.contents, { mode: 0o644 });
+  writeFileSync(join(staging, IMAGE_CONFIG_PATH), options.contents, { mode: 0o644 });
 
   const names = [
     ...(usage.etc === 'missing' ? ['etc'] : []),
     ...(usage.etcImp === 'missing' ? ['etc/imp'] : []),
-    'etc/imp/image.json',
+    IMAGE_CONFIG_PATH,
   ];
 
   try {
@@ -53,6 +59,11 @@ export async function writeImageConfig(options: Readonly<WriteImageConfigOptions
   } finally {
     rmSync(staging, { recursive: true, force: true });
   }
+
+  return {
+    linkFixes: usage.linkFixes.filter((fix) => fix.path !== IMAGE_CONFIG_PATH),
+    attributeFixes: usage.attributeFixes.filter((fix) => fix.path !== IMAGE_CONFIG_PATH),
+  };
 }
 
 function requireDirectory(kind: TarPathKind, name: string): void {
