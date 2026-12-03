@@ -210,11 +210,8 @@ test('#runAdmittedBoot replaces the lease of a stopped imp that holds an old lin
 
   const [replaced] = await listSlotLeases(ctx.db);
 
-  expect(replaced).toStrictEqual({
-    ...created,
-    leaseId: expect.not.stringMatching('old-lease'),
-  });
-
+  expect(replaced?.leaseId).not.toBe('old-lease');
+  expect({ ...replaced, leaseId: created.leaseId }).toStrictEqual(created);
   expect(ctx.fake.bootPlans.at(-1)?.link).toStrictEqual(created.link);
 });
 
