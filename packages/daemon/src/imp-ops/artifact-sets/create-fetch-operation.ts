@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { defineOperation, readOperation } from '@impz/durable';
-import type { Operation, OperationDefinition } from '@impz/durable';
+import type { OperationDefinition } from '@impz/durable';
 import * as z from 'zod';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -31,6 +31,7 @@ import { isFetchableArtifactID } from './is-fetchable-artifact-id';
 import { OciIndexSchema } from './oci-index-schema';
 import { readDocumentBlob } from './read-document-blob';
 import { TagsAnnotationSchema } from './tags-annotation-schema';
+import { toFetchStagePrefix } from './to-fetch-stage-prefix';
 import { toPartMediaType } from './to-part-media-type';
 import type { ArtifactRepository, ArtifactRepositoryKind } from './types';
 import { writeBlobFile } from './write-blob-file';
@@ -44,8 +45,6 @@ const FetchParamsSchema = z.object({
 });
 
 export type FetchParams = z.infer<typeof FetchParamsSchema>;
-
-const StageUndoSchema = z.object({ ids: z.array(z.string()) });
 
 type StagedStep = FetchPlan['artifacts'][number];
 
@@ -63,7 +62,7 @@ interface FetchOperationDeps {
   readonly db: ImpDatabase;
   readonly storage: Pick<
     StorageBackend,
-    'writeArtifactTree' | 'renameArtifact' | 'removeArtifact' | 'openPart'
+    'writeArtifactTree' | 'renameArtifact' | 'removeArtifact' | 'openPart' | 'readArtifactKeys'
   >;
   readonly artifacts: () => Pick<ArtifactService, 'waitForSeals'>;
   readonly now: () => number;
@@ -90,9 +89,11 @@ export function createFetchOperation(
 
   // Only the staging goes. The files at an artifact's own key are never this operation's to
   // remove here: the commit removes the ones it moved when it fails, and no other path owns them.
-  const removeStaging = async (operationId: string, ids: readonly string[]): Promise<void> => {
-    for (const id of ids) {
-      await deps.storage.removeArtifact(toFetchStageKey(operationId, id));
+  const removeStaging = async (operationId: string): Promise<void> => {
+    const keys = await deps.storage.readArtifactKeys(toFetchStagePrefix(operationId));
+
+    for (const key of keys) {
+      await deps.storage.removeArtifact(key);
     }
   };
 
@@ -100,7 +101,6 @@ export function createFetchOperation(
     operationId: string,
     params: FetchParams,
     signal: AbortSignal,
-    writeIds: (ids: readonly string[]) => Promise<void>,
   ): Promise<FetchPlan> => {
     const repository = deps.resolveRepository(params.repositoryKind);
 
@@ -184,8 +184,6 @@ export function createFetchOperation(
     if (new Set(described.map((item) => item.id)).size !== described.length) {
       throw new ArtifactSetError('SET_INVALID', `set ${params.name} names an artifact twice`);
     }
-
-    await writeIds(described.map((item) => item.id));
 
     const inSet = new Map(described.map((item) => [item.digest, item.id]));
 
@@ -450,29 +448,19 @@ export function createFetchOperation(
     parseParams: (value) => FetchParamsSchema.parse(value),
     steps: {
       // Writes nothing but staging and holders, so a cut leaves no row. The undo record comes first:
-      // every cut after it runs the undo.
+      // every cut after it runs the undo, which finds the staging by the operation's ID alone.
       stage: {
         onRestart: 'rerun',
         run: (ctx) =>
           guard(ctx.params.requestId, async () => {
-            // a rerun after a restart keeps the IDs that the cut run named, so its undo finds
-            // their staging
-            const previous = StageUndoSchema.safeParse(ctx.undoRecord);
-            const named = previous.success ? previous.data.ids : [];
+            await ctx.writeUndo({});
 
-            await ctx.writeUndo({ ids: named });
-
-            const plan = await stage(ctx.operationId, ctx.params, ctx.signal, (ids) =>
-              ctx.writeUndo({ ids: [...new Set([...named, ...ids])] }),
-            );
+            const plan = await stage(ctx.operationId, ctx.params, ctx.signal);
 
             return { result: plan };
           }),
         undo: async (ctx) => {
-          const record = StageUndoSchema.safeParse(ctx.undoRecord);
-          const ids = record.success ? record.data.ids : [];
-
-          await removeStaging(ctx.operationId, ids);
+          await removeStaging(ctx.operationId);
           await removeOperationHolder(deps.db, ctx.operationId);
         },
       },
@@ -496,15 +484,12 @@ export function createFetchOperation(
           }),
       },
 
-      // Every artifact that the stage named has left staging by now, or never had files there: an
-      // ID that a rerun found stored here, or that another fetch committed first, keeps its
-      // staging until this step removes it.
+      // Every artifact that the commit moved has left staging by now: an ID that another fetch
+      // committed first keeps its staging until this step removes it.
       release: {
         onRestart: 'rerun',
         run: async (ctx) => {
-          const operation = await readOperation(deps.db, ctx.operationId);
-
-          await removeStaging(ctx.operationId, collectStagedIds(operation));
+          await removeStaging(ctx.operationId);
           await removeOperationHolder(deps.db, ctx.operationId);
 
           logger.info('fetched set {name}', { name: ctx.params.name });
@@ -517,12 +502,5 @@ export function createFetchOperation(
 }
 
 function toFetchStageKey(operationId: string, artifactId: string): string {
-  return `fetch-${operationId}-${artifactId}`;
-}
-
-function collectStagedIds(operation: Readonly<Operation> | null): string[] {
-  const step = operation?.steps.find((candidate) => candidate.name === 'stage');
-  const record = StageUndoSchema.safeParse(step?.undoRecord);
-
-  return record.success ? record.data.ids : [];
+  return `${toFetchStagePrefix(operationId)}${artifactId}`;
 }

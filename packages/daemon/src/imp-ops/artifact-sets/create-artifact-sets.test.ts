@@ -1,10 +1,11 @@
 import { expect, test } from 'bun:test';
-import { readOperationsOfKind } from '@impz/durable';
+import { readOperation, readOperationsOfKind } from '@impz/durable';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { createMemoryArtifactRepository } from '../../test-utils/imp-ops/create-memory-artifact-repository';
 import { createStoppingArtifactRepository } from '../../test-utils/imp-ops/create-stopping-artifact-repository';
+import { createStubRegistry } from '../../test-utils/imp-ops/create-stub-registry';
 import { createTestArtifactSets } from '../../test-utils/imp-ops/create-test-artifact-sets';
 import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
 import { readArtifacts } from '../../test-utils/vm/read-artifacts';
@@ -685,6 +686,76 @@ test('it finishes a fetch that a restart cut while it streamed a blob, with no s
     bytes: 'a disk',
   });
 });
+
+test.each([
+  ['an index read', { command: 'index-get' }],
+  ['a part that streams', { command: 'blob-get', mediaType: 'application/vnd.impz.part.' }],
+] as const)(
+  'it ends the oci-fetch process of a fetch that stalls on %s when the operation is cancelled, and leaves no staging, row or holder',
+  async (_name, stall) => {
+    const registry = createStubRegistry();
+
+    const source = await createTestArtifactSets({
+      repositories: { registry: registry.createRepository() },
+    });
+
+    const target = await createTestArtifactSets({
+      repositories: { registry: registry.createRepository(stall) },
+    });
+
+    const image = await source.createImage('imp-a', 'a disk');
+
+    await source.sets.publishSet({
+      name: 'set-1',
+      repository: 'registry',
+      artifactIds: [image.id],
+      annotations: {},
+    });
+
+    const fetching = Promise.allSettled([
+      target.sets.fetchSet({
+        name: 'set-1',
+        repository: 'registry',
+        holder: 'pin:fetched',
+        tags: 'keep',
+      }),
+    ]);
+
+    await waitFor(() => {
+      expect(registry.probeStalled()).toBe(true);
+    });
+
+    const pid = registry.readPid();
+
+    const [operation] = await readOperationsOfKind(target.db, ARTIFACT_FETCH_KIND);
+
+    invariant(operation, 'the fetch started its operation');
+
+    await target.runner.cancel(operation.id);
+
+    const [outcome] = await fetching;
+
+    await waitFor(() => {
+      expect(() => process.kill(pid, 0)).toThrow();
+    });
+
+    const ended = await readOperation(target.db, operation.id);
+
+    expect({
+      outcome: outcome.status,
+      state: ended?.state,
+      rows: await readArtifacts(target.db),
+      keys: target.readStoredKeys(),
+      holders: await readArtifactHolders(target.db, image.id),
+    }).toStrictEqual({
+      outcome: 'rejected',
+      state: 'cancelled',
+      rows: [],
+      keys: [],
+      holders: [],
+    });
+  },
+);
 
 test('it undoes a fetch that a restart cut while it streamed when the set is gone, leaving no staged file and no row', async () => {
   const ctx = await setupTest();

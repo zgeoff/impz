@@ -275,35 +275,36 @@ test('it commits one row and readable files when two fetches of the same absent 
 
   await ctx.publish([image.id]);
 
-  // each fetch waits after it has staged, so the two reach their commits together
-  const staged = { count: 0 };
-  const together = Promise.withResolvers<void>();
-
-  const buildStorage = () => ({
-    ...ctx.target.storage,
-    writeArtifactTree: async (key: string, write: (directory: string) => Promise<void>) => {
-      const bytes = await ctx.target.storage.writeArtifactTree(key, write);
-
-      staged.count += 1;
-
-      if (staged.count === 2) {
-        together.resolve();
-      }
-
-      await together.promise;
-
-      return bytes;
-    },
-  });
+  // the second fetch holds its commit until the first has moved its files to their key
+  const moved = Promise.withResolvers<void>();
+  const readAfterMove: { bytes: string | null } = { bytes: null };
 
   const first = ctx.target.createHost({
     repositories: { registry: ctx.memory.repository },
-    storage: buildStorage(),
+    storage: {
+      ...ctx.target.storage,
+      renameArtifact: async (from, to) => {
+        await ctx.target.storage.renameArtifact(from, to);
+
+        readAfterMove.bytes = ctx.target.readStoredFile(image.id, 'disk.ext4');
+
+        moved.resolve();
+      },
+    },
   });
 
   const second = ctx.target.createHost({
     repositories: { registry: ctx.memory.repository },
-    storage: buildStorage(),
+    storage: {
+      ...ctx.target.storage,
+      writeArtifactTree: async (key, write) => {
+        const bytes = await ctx.target.storage.writeArtifactTree(key, write);
+
+        await moved.promise;
+
+        return bytes;
+      },
+    },
   });
 
   const results = await Promise.allSettled([
@@ -315,12 +316,14 @@ test('it commits one row and readable files when two fetches of the same absent 
 
   expect({
     statuses: results.map((result) => result.status),
+    readAfterMove: readAfterMove.bytes,
     ids: rows.map((artifact) => artifact.id),
     keys: ctx.target.readStoredKeys(),
     bytes: ctx.target.readStoredFile(image.id, 'disk.ext4'),
     holders: await readArtifactHolders(ctx.target.db, image.id),
   }).toStrictEqual({
     statuses: ['fulfilled', 'fulfilled'],
+    readAfterMove: 'a disk',
     ids: [image.id],
     keys: [image.id],
     bytes: 'a disk',

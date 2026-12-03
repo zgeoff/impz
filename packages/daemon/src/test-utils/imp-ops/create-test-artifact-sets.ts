@@ -24,10 +24,17 @@ interface HostOptions {
   readonly storage?: StorageBackend;
 }
 
+interface SetsOptions extends HostOptions {
+  // the folder that holds the data directory, such as a small real filesystem
+  readonly parentDir?: string;
+}
+
 // One host's artifact stack with the sets on it. Each call makes a host of its own, so two calls
 // that share a repository stand for two hosts that share a registry.
-export async function createTestArtifactSets(options: Readonly<HostOptions> = {}) {
-  const base = await createTestArtifacts();
+export async function createTestArtifactSets(options: Readonly<SetsOptions> = {}) {
+  const baseOptions = options.parentDir === undefined ? {} : { parentDir: options.parentDir };
+
+  const base = await createTestArtifacts(baseOptions);
 
   const seals = new Set<Promise<unknown>>();
 

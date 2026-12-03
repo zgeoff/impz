@@ -243,9 +243,11 @@ Every step reruns after a restart.
   gets the caller's holder, and `keep` also writes the index's tags. A tag that names another
   artifact here refuses the fetch, whatever its scope: the fetch never moves an image tag or a sleep
   tag.
-- A fetch that fails or is cut leaves no row. The undo of `stage` removes the staged folders and
-  never the files at an ID. The `release` step removes the staged folder of every ID that the stage
-  named, so one that a rerun found stored here leaves nothing behind.
+- A fetch that fails or is cut leaves no row. The undo of `stage` removes every staged folder whose
+  key starts with `fetch-<operation ID>-`, and never the files at an ID. The `release` step does the
+  same, so an ID that a rerun found stored here leaves nothing behind. At startup, before the runner
+  resumes anything, impd also removes each staged folder of a fetch whose operation is not queued or
+  running, so a crash before the undo record leaves nothing behind either.
 
 A host stores only a `disk` part today, so a fetch refuses a set whose artifact has another part.
 

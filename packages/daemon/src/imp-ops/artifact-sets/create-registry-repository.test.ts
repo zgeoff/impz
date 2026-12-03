@@ -1,57 +1,15 @@
-import { expect, onTestFinished, test } from 'bun:test';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { expect, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
-import { createRegistryRepository } from './create-registry-repository';
+import { createStubRegistry } from '../../test-utils/imp-ops/create-stub-registry';
 import type { OciIndex } from './types';
 
-function setupTest(options: { readonly isStalled?: boolean } = {}) {
-  const directory = mkdtempSync(join(tmpdir(), 'registry-repository-test-'));
-
-  onTestFinished(() => {
-    rmSync(directory, { recursive: true, force: true });
-  });
-
-  // a stand-in for oci-fetch that keeps each blob and index in a folder, and exits 3 for one it lacks
-  const stub = `#!/bin/sh
-store="$STUB_STORE"
-echo "$@" >> "$store/calls.log"
-command="$1"
-shift 2
-if [ -n "$STUB_STALL" ]; then
-  echo $$ > "$store/pid"
-  [ "$command" = blob-get ] && printf part
-  exec sleep 30
-fi
-case "$command" in
-  blob-has) [ -f "$store/blob-$1" ] || exit 3 ;;
-  blob-put) cat > "$store/blob-$1" ;;
-  blob-get) [ -f "$store/blob-$1" ] || exit 3; cat "$store/blob-$1" ;;
-  index-put) cat > "$store/index-$1" ;;
-  index-get) [ -f "$store/index-$1" ] || exit 3; cat "$store/index-$1" ;;
-  *) echo "unknown command $command" >&2; exit 2 ;;
-esac
-`;
-
-  const bin = join(directory, 'oci-fetch');
-
-  writeFileSync(bin, stub);
-  chmodSync(bin, 0o755);
-
-  const repository = createRegistryRepository({
-    repository: 'registry.example/impz/artifacts',
-    bin,
-    env: { STUB_STORE: directory, ...(options.isStalled === true && { STUB_STALL: '1' }) },
-  });
-
-  const readPid = (): number => Number(readFileSync(join(directory, 'pid'), 'utf8'));
+function setupTest() {
+  const registry = createStubRegistry();
 
   return {
-    repository,
+    registry,
+    repository: registry.createRepository(),
     signal: new AbortController().signal,
-    readPid,
-    probePidFile: (): boolean => existsSync(join(directory, 'pid')),
     blob: {
       mediaType: 'application/vnd.impz.part.disk.v1',
       digest: `sha256:${'ab'.repeat(32)}`,
@@ -59,8 +17,6 @@ esac
     },
     toStream: (text: string): ReadableStream<Uint8Array> =>
       new Response(text).body ?? new ReadableStream(),
-    readCalls: (): string[] =>
-      readFileSync(join(directory, 'calls.log'), 'utf8').trim().split('\n'),
   };
 }
 
@@ -78,7 +34,7 @@ test('it stores a blob and reads back its bytes, naming the repository of the se
 
   const target = `registry.example/impz/artifacts ${ctx.blob.digest}`;
 
-  expect({ before, after, text, calls: ctx.readCalls() }).toStrictEqual({
+  expect({ before, after, text, calls: ctx.registry.readCalls() }).toStrictEqual({
     before: false,
     after: true,
     text: 'bytes',
@@ -136,7 +92,9 @@ test.each([
 
   await ctx.repository.putIndex(name, index, ctx.signal);
 
-  expect(ctx.readCalls()).toStrictEqual([`index-put registry.example/impz/artifacts ${tag}`]);
+  expect(ctx.registry.readCalls()).toStrictEqual([
+    `index-put registry.example/impz/artifacts ${tag}`,
+  ]);
 });
 
 test('it refuses an index name that cannot be a tag', async () => {
@@ -157,17 +115,18 @@ test('it refuses an index name that cannot be a tag', async () => {
 });
 
 test('it ends the oci-fetch process of an index read that stalls when the operation aborts', async () => {
-  const ctx = setupTest({ isStalled: true });
+  const ctx = setupTest();
 
   const controller = new AbortController();
 
-  const reading = ctx.repository.readIndex('set-1', controller.signal);
+  const stalled = ctx.registry.createRepository({ command: 'index-get' });
+  const reading = stalled.readIndex('set-1', controller.signal);
 
   await waitFor(() => {
-    expect(ctx.probePidFile()).toBe(true);
+    expect(ctx.registry.probeStalled()).toBe(true);
   });
 
-  const pid = ctx.readPid();
+  const pid = ctx.registry.readPid();
 
   controller.abort();
 
@@ -179,19 +138,21 @@ test('it ends the oci-fetch process of an index read that stalls when the operat
 });
 
 test('it ends the oci-fetch process of a blob that stalls mid-stream when the operation aborts', async () => {
-  const ctx = setupTest({ isStalled: true });
+  const ctx = setupTest();
 
   const controller = new AbortController();
 
-  const stream = await ctx.repository.openBlob(ctx.blob, controller.signal);
+  const stalled = ctx.registry.createRepository({ command: 'blob-get' });
+
+  const stream = await stalled.openBlob(ctx.blob, controller.signal);
 
   const reading = new Response(stream).text();
 
   await waitFor(() => {
-    expect(ctx.probePidFile()).toBe(true);
+    expect(ctx.registry.probeStalled()).toBe(true);
   });
 
-  const pid = ctx.readPid();
+  const pid = ctx.registry.readPid();
 
   controller.abort();
 

@@ -23,7 +23,7 @@ export interface ArtifactSetsDeps {
   readonly db: ImpDatabase;
   readonly storage: Pick<
     StorageBackend,
-    'openPart' | 'writeArtifactTree' | 'renameArtifact' | 'removeArtifact'
+    'openPart' | 'writeArtifactTree' | 'renameArtifact' | 'removeArtifact' | 'readArtifactKeys'
   >;
   readonly now: () => number;
   readonly hashParts: RunPartHashes;

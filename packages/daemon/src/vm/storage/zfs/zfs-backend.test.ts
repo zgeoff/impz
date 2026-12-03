@@ -474,6 +474,17 @@ test('#removeArtifact destroys the dataset and unmounts it', async () => {
   }).toStrictEqual({ datasets: [], isStored: false });
 });
 
+test('#readArtifactKeys lists the datasets of the artifacts that start with the prefix', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+  await ctx.backend.writeArtifactTree('fetch-aa-img-one', () => Promise.resolve());
+  await ctx.backend.writeArtifactTree('fetch-bb-img-two', () => Promise.resolve());
+  await ctx.backend.writeArtifactTree('img-three', () => Promise.resolve());
+
+  expect(ctx.backend.readArtifactKeys('fetch-aa-')).resolves.toStrictEqual(['fetch-aa-img-one']);
+});
+
 test('#removeArtifact does nothing for an artifact that is already gone', async () => {
   const ctx = setupTest();
 

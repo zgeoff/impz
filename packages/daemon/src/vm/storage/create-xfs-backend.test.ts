@@ -969,6 +969,22 @@ test('#removeArtifact removes the files of one artifact and leaves the others', 
   expect(readdirSync(buildArtifactsDir(ctx.dataDir))).toStrictEqual(['img-two']);
 });
 
+test('#readArtifactKeys lists the keys that start with the prefix', async () => {
+  const ctx = await setupTest();
+
+  await ctx.backend.writeArtifactTree('fetch-aa-img-one', () => Promise.resolve());
+  await ctx.backend.writeArtifactTree('fetch-bb-img-two', () => Promise.resolve());
+  await ctx.backend.writeArtifactTree('img-three', () => Promise.resolve());
+
+  expect(ctx.backend.readArtifactKeys('fetch-aa-')).resolves.toStrictEqual(['fetch-aa-img-one']);
+});
+
+test('#readArtifactKeys lists nothing when no artifact was ever written', async () => {
+  const ctx = await setupTest();
+
+  expect(ctx.backend.readArtifactKeys('fetch-')).resolves.toStrictEqual([]);
+});
+
 test('#removeArtifact does nothing for files that are already gone', async () => {
   const ctx = await setupTest();
 

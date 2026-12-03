@@ -61,13 +61,18 @@ interface StackOptions {
 const DEFAULT_BUILD = loadConfig({}).build;
 
 export async function createTestArtifacts(
-  options: Readonly<{ buildStorage?: (dataDir: string) => StorageBackend }> = {},
+  options: Readonly<{
+    buildStorage?: (dataDir: string) => StorageBackend;
+
+    // the folder that holds the data directory, such as a small real filesystem
+    parentDir?: string;
+  }> = {},
 ) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  const dataDir = await mkdtemp(join(tmpdir(), 'impd-artifacts-test-'));
+  const dataDir = await mkdtemp(join(options.parentDir ?? tmpdir(), 'impd-artifacts-test-'));
 
   stack.defer(() => rm(dataDir, { recursive: true, force: true }));
 

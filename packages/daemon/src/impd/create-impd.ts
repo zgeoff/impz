@@ -5,6 +5,7 @@ import packageJson from '../../package.json' with { type: 'json' };
 import type { Config } from '../config';
 import { readTailscaleStatus } from '../host-net/net/tailscale-status';
 import { token } from '../identity/token';
+import { removeStaleFetchStaging } from '../imp-ops/artifact-sets/remove-stale-fetch-staging';
 import { createBackupService } from '../imp-ops/backup/backup-service';
 import { createIdleLoop } from '../imp-ops/idle/idle-loop';
 import { createBuilders } from '../imps/images/builders/create-builders';
@@ -262,6 +263,7 @@ async function startImpdParts(
 
     // before the runner resumes anything, so no operation that ended leaves a hold behind
     await removeStaleOperationHolders(db);
+    await removeStaleFetchStaging(db, storage);
 
     // A recovered operation can wait for a seal, and the full runner starts after this step, so a
     // runner of the seal reconciler alone serves the recovery.
