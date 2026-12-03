@@ -39,6 +39,7 @@ async function setupTest() {
       findPaths: harness.storage.resolveImpPaths,
     }),
     storage: harness.storage,
+    artifacts: harness.artifacts,
     identity: harness.readIdentity(),
     storageGate: harness.storageGate,
     cgroups,
@@ -63,7 +64,11 @@ async function setupTest() {
 test('it moves a creating imp to stopped', async () => {
   const ctx = await setupTest();
   const image = await ctx.createTestImage('ubuntu');
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   const stopped = await ctx.lock.withImpId(imp.id, (locked) => {
     invariant(locked);
@@ -77,7 +82,11 @@ test('it moves a creating imp to stopped', async () => {
 test('it refuses a move the lifecycle table does not list', async () => {
   const ctx = await setupTest();
   const image = await ctx.createTestImage('ubuntu');
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpState(ctx.db, imp.id, { reason: 'stopped', state: 'stopped' });
 
@@ -96,7 +105,12 @@ test('it refuses a move the lifecycle table does not list', async () => {
 test('it refuses a record kept past the callback that held its lock', async () => {
   const ctx = await setupTest();
   const image = await ctx.createTestImage('ubuntu');
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const kept = await ctx.lock.withImpId(imp.id, (locked) => Promise.resolve(locked));
 
   invariant(kept);
@@ -109,7 +123,12 @@ test('it refuses a record kept past the callback that held its lock', async () =
 test('it refuses a plain imp record that carries no lock, and leaves the database as it was', async () => {
   const ctx = await setupTest();
   const image = await ctx.createTestImage('ubuntu');
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const plain = await readImpById(ctx.db, imp.id);
 
   invariant(plain);

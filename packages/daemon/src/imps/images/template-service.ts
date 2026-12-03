@@ -1,8 +1,8 @@
-import { copyFileSync, existsSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { Clock } from '@zgeoff/std';
 import { systemClock } from '@zgeoff/std';
-import { readImageById } from '../../platform/db/create-image';
+import { readImageArtifact, readImageByName } from '../../platform/db/create-image';
 import type { ImageRecord } from '../../platform/db/create-image';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import {
@@ -11,7 +11,8 @@ import {
   buildNotBackedUpError,
 } from '../../platform/errors/build-not-found-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
-import { buildImagePaths } from '../../vm/storage/build-imp-paths';
+import type { ArtifactService } from '../../vm/storage/artifacts/types';
+import { buildImageTarsDir } from '../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { StorageGate } from '../../vm/storage/storage-gate';
@@ -22,8 +23,7 @@ import type { ImpCheckpointHooks } from '../imps/imp-service';
 import { readHeldImage } from './read-held-image';
 import { requireClientImageName } from './require-client-image-name';
 import { requireUnaliasedName } from './require-unaliased-name';
-import { removeUnusedRootfs } from './rootfs/remove-unused-rootfs';
-import { writeImageRow } from './write-image-row';
+import { throwImageRefusal } from './throw-image-refusal';
 
 // No Docker image ID starts with this prefix, so a template's digest never collides with one.
 const TEMPLATE_DIGEST_PREFIX = 'imp-';
@@ -36,7 +36,8 @@ interface TemplateServiceDeps {
   readonly config: ImpsConfig;
   readonly db: ImpDatabase;
   readonly imps: Pick<ImpCheckpointHooks, 'lockImp' | 'requireRunningImp' | 'dialImp'>;
-  readonly storage: StorageBackend;
+  readonly storage: Pick<StorageBackend, 'openPart'>;
+  readonly findArtifacts: () => Pick<ArtifactService, 'createArtifact'>;
 
   readonly storageGate: StorageGate;
 
@@ -48,26 +49,33 @@ interface TemplateServiceDeps {
 
 export function createTemplateService(deps: TemplateServiceDeps): TemplateService {
   const clock = deps.clock ?? systemClock;
-  const storage = deps.storage;
 
   const withConsistentDisk = createConsistentDisk({
     imps: deps.imps,
     freezer: deps.freezer,
   });
 
-  const writeConfig = async (imageId: string, directory: string): Promise<void> => {
-    const image = await readImageById(deps.db, imageId);
+  // The imp's image keeps its OCI config beside its disk; the template keeps a copy of it. An imp
+  // whose image is gone has none, and the template's is empty.
+  const writeConfigFile = async (artifactId: string | null): Promise<string> => {
+    const directory = buildImageTarsDir(deps.config.dataDir);
+    const target = join(directory, `${Bun.randomUUIDv7()}.config.json`);
 
-    const target = join(directory, 'config.json');
+    mkdirSync(directory, { recursive: true });
 
-    const config =
-      image === undefined ? undefined : buildImagePaths(deps.config.dataDir, image.digest).config;
+    const image = artifactId === null ? undefined : await readImageArtifact(deps.db, artifactId);
 
-    if (config !== undefined && existsSync(config)) {
-      copyFileSync(config, target);
-    } else {
-      writeFileSync(target, '{}');
-    }
+    const diskPath =
+      image === undefined ? undefined : await deps.storage.openPart(image.storageKey, 'disk');
+
+    const config = diskPath === undefined ? undefined : join(dirname(diskPath), 'config.json');
+
+    const configText =
+      config !== undefined && existsSync(config) ? await Bun.file(config).text() : '{}';
+
+    writeFileSync(target, configText);
+
+    return target;
   };
 
   const writeTemplate = async (impName: string, name: string): Promise<ImageRecord> => {
@@ -107,35 +115,37 @@ export function createTemplateService(deps: TemplateServiceDeps): TemplateServic
 
         const started = clock.now();
         const digest = `${TEMPLATE_DIGEST_PREFIX}${Bun.randomUUIDv7()}`;
+        const ref = `imp:${imp.name}`;
 
-        await storage.createImageFromImp(digest, imp.id, {
-          hold: (clone) => withConsistentDisk(imp, 'template', clone),
-          write: (directory) => writeConfig(imp.imageId, directory),
-        });
+        const configPath = await writeConfigFile(imp.imageArtifactId);
 
-        const rootfs = buildImagePaths(deps.config.dataDir, digest).rootfs;
+        try {
+          const created = await withConsistentDisk(imp, 'template', () =>
+            deps.findArtifacts().createArtifact({
+              kind: 'template',
 
-        const image = await writeImageRow(
-          deps.db,
-          existing,
-          {
-            name,
-            ref: `imp:${imp.name}`,
-            digest,
-            source: 'imp',
-            arch: deps.config.guestArch,
-            sourceImp: imp.name,
-            sizeBytes: statSync(rootfs).blocks * 512,
-          },
-          clock.now(),
-        ).catch(async (error: unknown) => {
-          await storage.removeImage(digest);
+              // the imp's name, which the template's access check reads
+              origin: { impId: imp.name },
+              source: { kind: 'imp-disk', impId: imp.id },
+              meta: { ref, source: 'imp', arch: deps.config.guestArch },
+              sourceDigest: digest,
+              configPath,
+              tag: { scope: 'images', name },
+              tagRef: ref,
+            }),
+          );
 
-          throw error;
-        });
+          if (created.kind === 'refused') {
+            return throwImageRefusal(created.refusal, name);
+          }
+        } finally {
+          rmSync(configPath, { force: true });
+        }
 
-        if (existing !== undefined) {
-          await removeUnusedRootfs(deps.db, storage, existing.digest);
+        const image = await readImageByName(deps.db, name);
+
+        if (image === undefined) {
+          throw new Error(`template ${name} was written and is gone`);
         }
 
         const durationMs = Math.round(clock.now() - started);

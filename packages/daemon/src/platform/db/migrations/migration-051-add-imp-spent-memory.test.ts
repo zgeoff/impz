@@ -32,15 +32,11 @@ test('it keeps the memory that a later write names', async () => {
 
   await runMigrations(db);
 
-  await sql`
-    INSERT INTO images (id, name, ref, digest, size_bytes, created_at)
-    VALUES ('img-new', 'new', 'ubuntu:24.04', 'sha256:bbbb', 1024, 1)
-  `.execute(db);
-
   await createImp(db, {
     id: 'imp-new',
     name: 'new',
-    imageId: 'img-new',
+    imageName: 'new',
+    imageArtifactId: null,
     imageDigest: 'sha256:bbbb',
     vcpus: 1,
     memoryMib: 256,

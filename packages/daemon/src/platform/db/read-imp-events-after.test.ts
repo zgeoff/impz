@@ -15,7 +15,11 @@ function setupTest() {
 test('it reads each event after the cursor back with its seq and time', async () => {
   const ctx = await setupTest();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await removeImp(ctx.db, imp.id);
 
@@ -54,11 +58,25 @@ test('it reports more to read when the read fills its limit', async () => {
   const ctx = await setupTest();
   const image = await createImage(ctx.db, buildMockNewImage());
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'first-imp', imageId: image.id, slot: 0 }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({
+      name: 'first-imp',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      slot: 0,
+    }),
+  );
 
   await createImp(
     ctx.db,
-    buildMockNewImp({ name: 'second-imp', imageId: image.id, slot: 1, ip: '10.66.0.6' }),
+    buildMockNewImp({
+      name: 'second-imp',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      slot: 1,
+      ip: '10.66.0.6',
+    }),
   );
 
   const read = await readImpEventsAfter(ctx.db, { after: 0, limit: 1 });
@@ -75,7 +93,7 @@ test('it reports a reset for a cursor a prune passed', async () => {
   const ctx = await setupTest();
   const image = await createImage(ctx.db, buildMockNewImage());
 
-  await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+  await createImp(ctx.db, buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }));
 
   await ctx.db.transaction().execute((trx) => pruneEvents(trx, Date.now() + 8 * 86_400_000));
 

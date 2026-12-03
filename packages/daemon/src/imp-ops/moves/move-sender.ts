@@ -5,7 +5,7 @@ import { match } from 'ts-pattern';
 import type { LockedImp } from '../../imps/imps/imp-lock';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { EgressService } from '../../network/egress/egress-service';
-import { listCheckpoints } from '../../platform/db/create-checkpoint';
+import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { listImps, readImpById, readImpByName, updateImpMove } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { MoveSendStep } from '../../platform/db/move-send-steps';
@@ -58,7 +58,10 @@ export interface MoveSenderDeps {
   readonly config: Pick<ImpOpsConfig, 'subnet'>;
   readonly db: ImpDatabase;
   readonly dataDir: string;
-  readonly storage: Pick<StorageBackend, 'kind' | 'openMoveSource' | 'resolveImpPaths'>;
+  readonly storage: Pick<
+    StorageBackend,
+    'kind' | 'openMoveSource' | 'resolveImpPaths' | 'openPart'
+  >;
   readonly imps: Pick<
     Imps,
     | 'lockImp'

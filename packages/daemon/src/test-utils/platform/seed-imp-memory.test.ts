@@ -9,7 +9,11 @@ import { seedImpMemory } from './seed-imp-memory';
 test('it sets the memory and the memory ceiling of the imp', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await seedImpMemory(ctx, imp.id, { memoryMib: 256, maxMemoryMib: 1024 });
 

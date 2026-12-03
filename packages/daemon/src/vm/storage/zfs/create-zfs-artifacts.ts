@@ -1,23 +1,22 @@
-import { join } from 'node:path';
-import { buildArtifactsDir } from '../build-imp-paths';
 import { countTreeBytes } from '../count-tree-bytes';
-import { requireStorageKey } from '../require-storage-key';
+import { parseStorageKey } from '../parse-storage-key';
 import { resolveArtifactPartPath } from '../resolve-artifact-part-path';
 import type { StorageBackend } from '../storage-backend';
+import type { ZfsKeys } from './create-zfs-keys';
+import { listCheckpointSnapshots } from './zfs-commands';
 import type { ZfsCommands, ZfsEntry } from './zfs-commands';
 
 interface ZfsArtifactContext {
   readonly zfs: ZfsCommands;
-  readonly dataDir: string;
-
-  // the dataset that holds one child per artifact
-  readonly parent: string;
+  readonly keys: ZfsKeys;
   readonly runSerial: <T>(task: () => Promise<T>) => Promise<T>;
   readonly runSnapshot: <T>(task: () => Promise<T>) => Promise<T>;
   readonly listAll: () => Promise<ZfsEntry[]>;
   readonly setupMount: (name: string, directory: string) => Promise<void>;
   readonly removeMount: (directory: string) => Promise<void>;
   readonly removeMountDir: (directory: string) => void;
+  readonly removeDataset: (name: string) => Promise<void>;
+  readonly startReclaim: () => void;
   readonly buildDiskName: (impId: string) => string;
 }
 
@@ -26,46 +25,52 @@ type ZfsArtifacts = Pick<
   'writeArtifactTree' | 'captureArtifactDisk' | 'renameArtifact' | 'openPart' | 'removeArtifact'
 >;
 
-// A removal destroys the dataset outright and fails while the destroy fails, so the files that
-// remain are never reported gone.
+// A removal marks `@base` for deferred destroy: an imp's disk cloned from it keeps the snapshot,
+// and the reclaim destroys the dataset once the last clone is gone. A migrated checkpoint is a
+// snapshot of an imp's disk, and its removal marks that snapshot.
 export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
-  const buildName = (key: string): string => `${ctx.parent}/${requireStorageKey(key)}`;
+  const keys = ctx.keys;
 
-  const buildDir = (key: string): string =>
-    join(buildArtifactsDir(ctx.dataDir), requireStorageKey(key));
-
-  const removeDataset = async (key: string): Promise<void> => {
+  const removeDatasetOf = async (name: string, directory: string): Promise<void> => {
     const entries = await ctx.listAll();
 
-    if (!entries.some((entry) => entry.name === buildName(key))) {
+    if (!entries.some((entry) => entry.name === name)) {
       return;
     }
 
-    await ctx.removeMount(buildDir(key));
+    await ctx.removeMount(directory);
 
-    ctx.removeMountDir(buildDir(key));
+    ctx.removeMountDir(directory);
 
-    await ctx.zfs.destroy(buildName(key));
+    if (entries.some((entry) => entry.name === `${name}@base` && !entry.deferDestroy)) {
+      await ctx.zfs.destroyDeferred(`${name}@base`);
+    }
+
+    await ctx.removeDataset(name);
+  };
+
+  const removeStaged = async (key: string): Promise<void> => {
+    await removeDatasetOf(keys.buildArtifactName(key), keys.buildArtifactDir(key));
   };
 
   return {
     writeArtifactTree: async (key, write) => {
       await ctx.runSerial(async () => {
-        await removeDataset(key);
+        await removeStaged(key);
 
-        await ctx.zfs.create(buildName(key));
-        await ctx.setupMount(buildName(key), buildDir(key));
+        await ctx.zfs.create(keys.buildArtifactName(key));
+        await ctx.setupMount(keys.buildArtifactName(key), keys.buildArtifactDir(key));
       });
 
-      await write(buildDir(key));
+      await write(keys.buildArtifactDir(key));
 
-      return countTreeBytes(buildDir(key));
+      return countTreeBytes(keys.buildArtifactDir(key));
     },
 
     // The caller holds the guest's freeze, so the capture takes the snapshot lane only and never
     // waits on a restore or a removal.
     captureArtifactDisk: async (key, impId) => {
-      const name = buildName(key);
+      const name = keys.buildArtifactName(key);
       const snapshot = `${ctx.buildDiskName(impId)}@fork-${Bun.randomUUIDv7()}`;
 
       await ctx.runSnapshot(async () => {
@@ -78,10 +83,10 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
           await ctx.zfs.destroyDeferred(snapshot);
         }
 
-        await ctx.setupMount(name, buildDir(key));
+        await ctx.setupMount(name, keys.buildArtifactDir(key));
       });
 
-      return countTreeBytes(buildDir(key));
+      return countTreeBytes(keys.buildArtifactDir(key));
     },
 
     renameArtifact: (from, to) =>
@@ -90,28 +95,58 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
 
         const names = new Set(entries.map((entry) => entry.name));
 
-        if (!names.has(buildName(from))) {
-          if (names.has(buildName(to))) {
+        if (!names.has(keys.buildArtifactName(from))) {
+          if (names.has(keys.buildArtifactName(to))) {
             return;
           }
 
           throw new Error(`zfs: no artifact ${from} to rename`);
         }
 
-        await ctx.removeMount(buildDir(from));
+        await ctx.removeMount(keys.buildArtifactDir(from));
 
-        ctx.removeMountDir(buildDir(from));
+        ctx.removeMountDir(keys.buildArtifactDir(from));
 
-        await ctx.zfs.rename(buildName(from), buildName(to));
-        await ctx.setupMount(buildName(to), buildDir(to));
+        await ctx.zfs.rename(keys.buildArtifactName(from), keys.buildArtifactName(to));
+        await ctx.setupMount(keys.buildArtifactName(to), keys.buildArtifactDir(to));
       }),
 
     // the dataset is mounted at the key's folder, so a read needs neither lock
     openPart: (key, part) =>
       new Promise((resolve) => {
-        resolve(resolveArtifactPartPath(buildDir(key), part));
+        resolve(resolveArtifactPartPath(keys.resolveKeyDirectory(key), part));
       }),
 
-    removeArtifact: (key) => ctx.runSerial(() => removeDataset(key)),
+    removeArtifact: async (key) => {
+      const parsed = parseStorageKey(key);
+
+      if (parsed.kind === 'legacy-checkpoint') {
+        await ctx.runSerial(async () => {
+          const entries = await ctx.listAll();
+
+          const snapshots = listCheckpointSnapshots(entries, parsed.checkpointId);
+
+          if (snapshots.length > 1) {
+            throw new Error(
+              `zfs: ${String(snapshots.length)} snapshots are named ${parsed.checkpointId}`,
+            );
+          }
+
+          const [snapshot] = snapshots;
+
+          if (snapshot !== undefined && !snapshot.deferDestroy) {
+            await ctx.zfs.destroyDeferred(snapshot.name);
+          }
+        });
+      } else if (parsed.kind === 'legacy-image') {
+        await ctx.runSerial(() =>
+          removeDatasetOf(keys.buildImageName(parsed.digest), keys.buildImageDir(parsed.digest)),
+        );
+      } else {
+        await ctx.runSerial(() => removeStaged(key));
+      }
+
+      ctx.startReclaim();
+    },
   };
 }

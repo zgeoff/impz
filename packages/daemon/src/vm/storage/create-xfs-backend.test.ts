@@ -13,6 +13,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildStubFiemap } from '../../test-utils/vm/build-stub-fiemap';
+import { seedLegacyCheckpointFiles } from '../../test-utils/vm/seed-legacy-checkpoint-files';
+import { seedLegacyImageFiles } from '../../test-utils/vm/seed-legacy-image-files';
 import { buildArtifactsDir } from './build-imp-paths';
 import { createXfsBackend } from './create-xfs-backend';
 import { readExtents } from './read-extents';
@@ -47,101 +49,6 @@ async function setupTest(
   return { dataDir, logs, backend };
 }
 
-test('#createImage replaces a directory a crash left with no rootfs', async () => {
-  const ctx = await setupTest();
-
-  mkdirSync(join(ctx.dataDir, 'images', 'abc'), { recursive: true });
-  writeFileSync(join(ctx.dataDir, 'images', 'abc', 'config.json'), '{"old":true}');
-
-  await ctx.backend.createImage('sha256:abc', async (directory) => {
-    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-    await Bun.write(join(directory, 'config.json'), '{}');
-  });
-
-  expect(readFileSync(join(ctx.dataDir, 'images', 'abc', 'rootfs.ext4'), 'utf8')).toBe('rootfs');
-  expect(readFileSync(join(ctx.dataDir, 'images', 'abc', 'config.json'), 'utf8')).toBe('{}');
-});
-
-test('#createImage names the image by the digest its write decides', async () => {
-  const ctx = await setupTest();
-
-  const decided = { digest: '' };
-
-  await ctx.backend.createImage(
-    () => decided.digest,
-    async (directory) => {
-      decided.digest = 'sha256:def';
-
-      await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-    },
-  );
-
-  expect(readdirSync(join(ctx.dataDir, 'images'))).toStrictEqual(['def']);
-});
-
-test('#createImage keeps an image of the same digest and drops the staged one', async () => {
-  const ctx = await setupTest();
-
-  await ctx.backend.createImage('sha256:abc', async (directory) => {
-    await Bun.write(join(directory, 'rootfs.ext4'), 'first');
-  });
-
-  await ctx.backend.createImage('sha256:abc', async (directory) => {
-    await Bun.write(join(directory, 'rootfs.ext4'), 'second');
-  });
-
-  expect({
-    entries: readdirSync(join(ctx.dataDir, 'images')),
-    rootfs: readFileSync(join(ctx.dataDir, 'images', 'abc', 'rootfs.ext4'), 'utf8'),
-  }).toStrictEqual({ entries: ['abc'], rootfs: 'first' });
-});
-
-test('#createImage removes its staging dir when the write fails', async () => {
-  const ctx = await setupTest();
-
-  const created = ctx.backend.createImage('sha256:abc', async (directory) => {
-    await Bun.write(join(directory, 'rootfs.ext4'), 'half');
-
-    throw new Error('the export failed');
-  });
-
-  expect(created).rejects.toThrowWithMessage(Error, 'the export failed');
-  expect(readdirSync(join(ctx.dataDir, 'images'))).toStrictEqual([]);
-});
-
-test('#createImageFromImp makes a clone of the disk the rootfs of the image', async () => {
-  const ctx = await setupTest();
-
-  await ctx.backend.createImpDisk('a', { kind: 'empty' });
-
-  writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'template disk');
-
-  await ctx.backend.createImageFromImp('sha256:tpl', 'a', {
-    hold: (clone) => clone(),
-    write: async (directory) => {
-      await Bun.write(join(directory, 'config.json'), '{}');
-    },
-  });
-
-  expect(readFileSync(join(ctx.dataDir, 'images', 'tpl', 'rootfs.ext4'), 'utf8')).toBe(
-    'template disk',
-  );
-
-  expect(readFileSync(join(ctx.dataDir, 'images', 'tpl', 'config.json'), 'utf8')).toBe('{}');
-});
-
-test('#removeImage removes the image directory', async () => {
-  const ctx = await setupTest();
-
-  await ctx.backend.createImage('sha256:abc', async (directory) => {
-    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-  });
-
-  await ctx.backend.removeImage('sha256:abc');
-
-  expect(existsSync(join(ctx.dataDir, 'images', 'abc'))).toBeFalse();
-});
-
 test('#start removes image builds a crash cut short', async () => {
   const ctx = await setupTest();
 
@@ -160,19 +67,14 @@ test('#start removes image builds a crash cut short', async () => {
 test('#start keeps every imp and image a lost database leaves', async () => {
   const ctx = await setupTest();
 
-  await ctx.backend.createImage('sha256:abc', async (directory) => {
-    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-  });
+  seedLegacyImageFiles(ctx.dataDir, 'sha256:abc');
+  seedLegacyImageFiles(ctx.dataDir, 'sha256:old');
 
-  await ctx.backend.createImage('sha256:old', async (directory) => {
-    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-  });
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:abc' });
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:old' });
 
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:abc' });
-  await ctx.backend.createImpDisk('b', { kind: 'image', digest: 'sha256:old' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
-  await ctx.backend.createCheckpoint('a', 'cp-2');
-
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-2');
   mkdirSync(dirname(ctx.backend.resolveImpPaths('a').memFile), { recursive: true });
   writeFileSync(ctx.backend.resolveImpPaths('a').memFile, 'memory');
   mkdirSync(join(ctx.dataDir, 'images', 'half'), { recursive: true });
@@ -201,19 +103,14 @@ test('#start keeps every imp and image a lost database leaves', async () => {
 test('#start logs each orphan it keeps and each leftover it removes', async () => {
   const ctx = await setupTest();
 
-  await ctx.backend.createImage('sha256:abc', async (directory) => {
-    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-  });
+  seedLegacyImageFiles(ctx.dataDir, 'sha256:abc');
+  seedLegacyImageFiles(ctx.dataDir, 'sha256:old');
 
-  await ctx.backend.createImage('sha256:old', async (directory) => {
-    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-  });
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:abc' });
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:old' });
 
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:abc' });
-  await ctx.backend.createImpDisk('b', { kind: 'image', digest: 'sha256:old' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
-  await ctx.backend.createCheckpoint('a', 'cp-2');
-
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-2');
   mkdirSync(join(ctx.dataDir, 'images', 'half'), { recursive: true });
   writeFileSync(join(ctx.dataDir, 'images', 'half', 'config.json'), '{}');
   mkdirSync(ctx.backend.resolveImpPaths('sleeper').snapshotDir, { recursive: true });
@@ -257,19 +154,14 @@ test('#start logs each orphan it keeps and each leftover it removes', async () =
 test('#dropUnnamed removes what is provably nothing and keeps each orphan with its size and age', async () => {
   const ctx = await setupTest();
 
-  await ctx.backend.createImage('sha256:abc', async (directory) => {
-    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-  });
+  seedLegacyImageFiles(ctx.dataDir, 'sha256:abc');
+  seedLegacyImageFiles(ctx.dataDir, 'sha256:old');
 
-  await ctx.backend.createImage('sha256:old', async (directory) => {
-    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-  });
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:abc' });
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:old' });
 
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:abc' });
-  await ctx.backend.createImpDisk('b', { kind: 'image', digest: 'sha256:old' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
-  await ctx.backend.createCheckpoint('a', 'cp-2');
-
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-2');
   mkdirSync(join(ctx.dataDir, 'images', 'half'), { recursive: true });
   writeFileSync(join(ctx.dataDir, 'images', 'half', 'config.json'), '{}');
   mkdirSync(ctx.backend.resolveImpPaths('sleeper').snapshotDir, { recursive: true });
@@ -353,18 +245,13 @@ test('#dropUnnamed removes what is provably nothing and keeps each orphan with i
 test('#dropUnnamed lists each orphan as dropped in a dry run with orphans, and removes nothing', async () => {
   const ctx = await setupTest();
 
-  await ctx.backend.createImage('sha256:abc', async (directory) => {
-    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-  });
+  seedLegacyImageFiles(ctx.dataDir, 'sha256:abc');
+  seedLegacyImageFiles(ctx.dataDir, 'sha256:old');
 
-  await ctx.backend.createImage('sha256:old', async (directory) => {
-    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-  });
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:abc' });
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:old' });
 
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:abc' });
-  await ctx.backend.createImpDisk('b', { kind: 'image', digest: 'sha256:old' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
-
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
   mkdirSync(join(ctx.dataDir, 'images', 'half'), { recursive: true });
   writeFileSync(join(ctx.dataDir, 'images', 'half', 'config.json'), '{}');
   mkdirSync(ctx.backend.resolveImpPaths('sleeper').snapshotDir, { recursive: true });
@@ -397,13 +284,11 @@ test('#dropUnnamed lists each orphan as dropped in a dry run with orphans, and r
 test('#dropUnnamed removes each orphan when asked for orphans', async () => {
   const ctx = await setupTest();
 
-  await ctx.backend.createImage('sha256:abc', async (directory) => {
-    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-  });
+  seedLegacyImageFiles(ctx.dataDir, 'sha256:abc');
 
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:abc' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:abc' });
 
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
   mkdirSync(join(ctx.dataDir, 'images', 'half'), { recursive: true });
   writeFileSync(join(ctx.dataDir, 'images', 'half', 'config.json'), '{}');
   mkdirSync(ctx.backend.resolveImpPaths('sleeper').snapshotDir, { recursive: true });
@@ -432,16 +317,15 @@ test('#dropUnnamed keeps the checkpoints and imps an older database does not nam
   const ctx = await setupTest();
 
   for (const digest of ['sha256:abc', 'sha256:old']) {
-    await ctx.backend.createImage(digest, async (directory) => {
-      await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-    });
+    seedLegacyImageFiles(ctx.dataDir, digest);
   }
 
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:abc' });
-  await ctx.backend.createImpDisk('gone', { kind: 'image', digest: 'sha256:abc' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
-  await ctx.backend.createCheckpoint('a', 'cp-new');
-  await ctx.backend.createCheckpoint('gone', 'cp-gone');
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:abc' });
+  await ctx.backend.createImpDisk('gone', { kind: 'artifact', key: 'sha256:abc' });
+
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-new');
+  seedLegacyCheckpointFiles(ctx.backend, 'gone', 'cp-gone');
 
   const swept = await ctx.backend.dropUnnamed(
     {
@@ -472,16 +356,14 @@ test('#dropUnnamed removes what an older database does not name when asked for o
   const ctx = await setupTest();
 
   for (const digest of ['sha256:abc', 'sha256:old']) {
-    await ctx.backend.createImage(digest, async (directory) => {
-      await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-    });
+    seedLegacyImageFiles(ctx.dataDir, digest);
   }
 
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:abc' });
-  await ctx.backend.createImpDisk('gone', { kind: 'image', digest: 'sha256:abc' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
-  await ctx.backend.createCheckpoint('a', 'cp-new');
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:abc' });
+  await ctx.backend.createImpDisk('gone', { kind: 'artifact', key: 'sha256:abc' });
 
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-new');
   mkdirSync(join(ctx.dataDir, 'images', '.build-now'), { recursive: true });
 
   const removed = await ctx.backend.dropUnnamed(
@@ -530,12 +412,10 @@ test('#createImpDisk clones a checkpoint of another imp', async () => {
   await ctx.backend.createImpDisk('a', { kind: 'empty' });
 
   writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'at cp-1');
-
-  await ctx.backend.createCheckpoint('a', 'cp-1');
-
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
   writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'since cp-1');
 
-  await ctx.backend.createImpDisk('fork', { kind: 'checkpoint', impId: 'a', checkpointId: 'cp-1' });
+  await ctx.backend.createImpDisk('fork', { kind: 'artifact', key: 'a/cp-1' });
 
   expect(readFileSync(ctx.backend.resolveImpPaths('fork').disk, 'utf8')).toBe('at cp-1');
 });
@@ -544,64 +424,27 @@ test('#removeImpDisk removes the disk and its checkpoints', async () => {
   const ctx = await setupTest();
 
   await ctx.backend.createImpDisk('a', { kind: 'empty' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
+
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
+
   await ctx.backend.removeImpDisk('a', ['cp-1']);
 
   expect(existsSync(ctx.backend.resolveImpPaths('a').disk)).toBeFalse();
   expect(existsSync(ctx.backend.resolveImpPaths('a').checkpointsDir)).toBeFalse();
 });
 
-test('#createCheckpoint returns the bytes its clone holds', async () => {
-  const ctx = await setupTest();
-
-  await ctx.backend.createImpDisk('a', { kind: 'empty' });
-
-  writeFileSync(ctx.backend.resolveImpPaths('a').disk, Buffer.alloc(65_536, 1));
-
-  const bytes = await ctx.backend.createCheckpoint('a', 'cp-1');
-
-  const clone = join(ctx.backend.resolveImpPaths('a').checkpointsDir, 'cp-1', 'disk.ext4');
-
-  expect(bytes).toBe(statSync(clone).blocks * 512);
-});
-
-test('#createCheckpoint removes the half-made checkpoint when its clone fails', async () => {
-  const ctx = await setupTest();
-
-  const created = ctx.backend.createCheckpoint('a', 'cp-1');
-  const checkpointsDir = ctx.backend.resolveImpPaths('a').checkpointsDir;
-
-  expect(created).rejects.toThrow(/ENOENT/u);
-  expect(existsSync(join(checkpointsDir, 'cp-1'))).toBeFalse();
-});
-
-test('#removeCheckpoint removes the checkpoint and leaves the disk', async () => {
-  const ctx = await setupTest();
-
-  await ctx.backend.createImpDisk('a', { kind: 'empty' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
-  await ctx.backend.removeCheckpoint('a', 'cp-1');
-
-  const checkpointsDir = ctx.backend.resolveImpPaths('a').checkpointsDir;
-
-  expect(existsSync(join(checkpointsDir, 'cp-1'))).toBeFalse();
-  expect(existsSync(ctx.backend.resolveImpPaths('a').disk)).toBeTrue();
-});
-
-test('#restoreCheckpoint swaps the checkpoint in once halt returns, and returns what halt did', async () => {
+test('#restoreImpDisk swaps the checkpoint in once halt returns, and returns what halt did', async () => {
   const ctx = await setupTest();
 
   await ctx.backend.createImpDisk('a', { kind: 'empty' });
 
   writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'at cp-1');
-
-  await ctx.backend.createCheckpoint('a', 'cp-1');
-
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
   writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'since cp-1');
 
   const seen: string[] = [];
 
-  const halted = await ctx.backend.restoreCheckpoint('a', 'cp-1', () => {
+  const halted = await ctx.backend.restoreImpDisk('a', 'a/cp-1', () => {
     seen.push(readFileSync(ctx.backend.resolveImpPaths('a').disk, 'utf8'));
 
     return Promise.resolve('stopped');
@@ -613,18 +456,16 @@ test('#restoreCheckpoint swaps the checkpoint in once halt returns, and returns 
   expect(existsSync(`${ctx.backend.resolveImpPaths('a').disk}.new`)).toBeFalse();
 });
 
-test('#restoreCheckpoint keeps the disk and removes the staged copy when halt fails', async () => {
+test('#restoreImpDisk keeps the disk and removes the staged copy when halt fails', async () => {
   const ctx = await setupTest();
 
   await ctx.backend.createImpDisk('a', { kind: 'empty' });
 
   writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'at cp-1');
-
-  await ctx.backend.createCheckpoint('a', 'cp-1');
-
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
   writeFileSync(ctx.backend.resolveImpPaths('a').disk, 'since cp-1');
 
-  const restored = ctx.backend.restoreCheckpoint('a', 'cp-1', () =>
+  const restored = ctx.backend.restoreImpDisk('a', 'a/cp-1', () =>
     Promise.reject(new Error('the VM would not stop')),
   );
 
@@ -635,7 +476,20 @@ test('#restoreCheckpoint keeps the disk and removes the staged copy when halt fa
 
 test('#openMoveSource names the disk and the checkpoints a files move sends', async () => {
   const ctx = await setupTest();
-  const source = await ctx.backend.openMoveSource('a', ['cp-1', 'cp-2'], 'files');
+
+  await ctx.backend.createImpDisk('a', { kind: 'empty' });
+
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-2');
+
+  const source = await ctx.backend.openMoveSource(
+    'a',
+    [
+      { id: 'cp-1', key: 'a/cp-1' },
+      { id: 'cp-2', key: 'a/cp-2' },
+    ],
+    'files',
+  );
 
   expect(source).toStrictEqual({
     kind: 'files',
@@ -729,13 +583,12 @@ test('#openBackupTree clones the checkpoints and images it names and drops what 
 
   const tree = join(ctx.dataDir, 'backup', 'tree');
 
-  await ctx.backend.createImage('sha256:abc', async (directory) => {
-    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-    await Bun.write(join(directory, 'config.json'), '{}');
-  });
+  seedLegacyImageFiles(ctx.dataDir, 'sha256:abc', { 'rootfs.ext4': 'rootfs', 'config.json': '{}' });
 
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:abc' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:abc' });
+
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
+
   await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
 
   mkdirSync(join(tree, 'imps', 'destroyed', 'disk'), { recursive: true });
@@ -743,10 +596,19 @@ test('#openBackupTree clones the checkpoints and images it names and drops what 
   const opened = await ctx.backend.openBackupTree({
     runId: 'r1',
     imps: [
-      { impId: 'a', checkpointIds: ['cp-1', 'cp-deleted'] },
-      { impId: 'never-copied', checkpointIds: [] },
+      {
+        impId: 'a',
+        checkpoints: [
+          { id: 'cp-1', key: 'a/cp-1' },
+          { id: 'cp-deleted', key: 'a/cp-deleted' },
+        ],
+      },
+      { impId: 'never-copied', checkpoints: [] },
     ],
-    imageDigests: ['sha256:abc', 'sha256:removed'],
+    images: [
+      { digest: 'sha256:abc', key: 'sha256:abc' },
+      { digest: 'sha256:removed', key: 'sha256:removed' },
+    ],
   });
 
   expect(opened.impIds).toStrictEqual(new Set(['a']));
@@ -763,19 +625,18 @@ test('#openBackupTree keeps a clone it made in an earlier run, and drops an imag
   const tree = join(ctx.dataDir, 'backup', 'tree');
   const checkpoint = join(tree, 'imps', 'a', 'checkpoints', 'cp-1', 'rootfs.ext4');
 
-  await ctx.backend.createImage('sha256:abc', async (directory) => {
-    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-    await Bun.write(join(directory, 'config.json'), '{}');
-  });
+  seedLegacyImageFiles(ctx.dataDir, 'sha256:abc', { 'rootfs.ext4': 'rootfs', 'config.json': '{}' });
 
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:abc' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:abc' });
+
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
+
   await ctx.backend.createBackupCopy('a', 'r1', { isReusable: true });
 
   const earlier = await ctx.backend.openBackupTree({
     runId: 'r1',
-    imps: [{ impId: 'a', checkpointIds: ['cp-1'] }],
-    imageDigests: ['sha256:abc'],
+    imps: [{ impId: 'a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] }],
+    images: [{ digest: 'sha256:abc', key: 'sha256:abc' }],
   });
 
   await earlier.close();
@@ -784,8 +645,8 @@ test('#openBackupTree keeps a clone it made in an earlier run, and drops an imag
 
   await ctx.backend.openBackupTree({
     runId: 'r2',
-    imps: [{ impId: 'a', checkpointIds: ['cp-1'] }],
-    imageDigests: [],
+    imps: [{ impId: 'a', checkpoints: [{ id: 'cp-1', key: 'a/cp-1' }] }],
+    images: [],
   });
 
   expect(statSync(checkpoint).ino).toBe(first);
@@ -805,10 +666,10 @@ test("#openBackupTree removes a running disk's copy when it closes, and keeps a 
   const opened = await ctx.backend.openBackupTree({
     runId: 'r1',
     imps: [
-      { impId: 'a', checkpointIds: [] },
-      { impId: 'b', checkpointIds: [] },
+      { impId: 'a', checkpoints: [] },
+      { impId: 'b', checkpoints: [] },
     ],
-    imageDigests: [],
+    images: [],
   });
 
   const whileOpen = existsSync(join(tree, 'imps', 'a', 'disk', 'rootfs.ext4'));
@@ -857,16 +718,13 @@ test('#measureUsage counts the blocks of each imp and its checkpoints through FI
   // a tmpfs /tmp has no extents for FIEMAP to map, and /var/tmp is disk-backed
   const ctx = await setupTest({ parentDir: '/var/tmp' });
 
-  await ctx.backend.createImage('sha256:abc', async (directory) => {
-    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-  });
+  seedLegacyImageFiles(ctx.dataDir, 'sha256:abc');
 
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:abc' });
-  await ctx.backend.createImpDisk('b', { kind: 'image', digest: 'sha256:abc' });
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:abc' });
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:abc' });
 
   writeFileSync(ctx.backend.resolveImpPaths('a').disk, Buffer.alloc(1_048_576, 1));
-
-  await ctx.backend.createCheckpoint('a', 'cp-1');
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
 
   const report = await ctx.backend.measureUsage([
     { impId: 'a', checkpointIds: ['cp-1'] },
@@ -893,13 +751,11 @@ test('#measureUsage leaves out the imp a pass cut short at, and the imps after i
 
   const ctx = await setupTest({ readFileExtents: fiemap.readFileExtents });
 
-  await ctx.backend.createImage('sha256:abc', async (directory) => {
-    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-  });
+  seedLegacyImageFiles(ctx.dataDir, 'sha256:abc');
 
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:abc' });
-  await ctx.backend.createImpDisk('b', { kind: 'image', digest: 'sha256:abc' });
-  await ctx.backend.createImpDisk('c', { kind: 'image', digest: 'sha256:abc' });
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:abc' });
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:abc' });
+  await ctx.backend.createImpDisk('c', { kind: 'artifact', key: 'sha256:abc' });
 
   fiemap.setCut(ctx.backend.resolveImpPaths('b').disk, true);
 
@@ -924,13 +780,11 @@ test('#measureUsage starts the next pass at the imp the last one cut short at', 
 
   const ctx = await setupTest({ readFileExtents: fiemap.readFileExtents });
 
-  await ctx.backend.createImage('sha256:abc', async (directory) => {
-    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-  });
+  seedLegacyImageFiles(ctx.dataDir, 'sha256:abc');
 
-  await ctx.backend.createImpDisk('a', { kind: 'image', digest: 'sha256:abc' });
-  await ctx.backend.createImpDisk('b', { kind: 'image', digest: 'sha256:abc' });
-  await ctx.backend.createImpDisk('c', { kind: 'image', digest: 'sha256:abc' });
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:abc' });
+  await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'sha256:abc' });
+  await ctx.backend.createImpDisk('c', { kind: 'artifact', key: 'sha256:abc' });
 
   fiemap.setCut(ctx.backend.resolveImpPaths('b').disk, true);
 
@@ -965,7 +819,8 @@ test('#measureUsage counts a checkpoint removed during the pass as empty', async
   const ctx = await setupTest({ readFileExtents: fiemap.readFileExtents });
 
   await ctx.backend.createImpDisk('a', { kind: 'empty' });
-  await ctx.backend.createCheckpoint('a', 'cp-1');
+
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
 
   fiemap.setExtents(ctx.backend.resolveImpPaths('a').disk, [
     { logical: 0, physical: 1_048_576, length: 4096, flags: 0 },
@@ -1001,63 +856,6 @@ test('#measureUsage rethrows a FIEMAP failure on a file that still exists', asyn
     Error,
     'EIO: i/o error',
   );
-});
-
-test('#measureImages counts the bytes of an image that no other file shares as freed', async () => {
-  const fiemap = buildStubFiemap();
-
-  const ctx = await setupTest({ readFileExtents: fiemap.readFileExtents });
-
-  await ctx.backend.createImage('sha256:abc', async (directory) => {
-    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-  });
-
-  fiemap.setExtents(join(ctx.dataDir, 'images', 'abc', 'rootfs.ext4'), [
-    { logical: 0, physical: 1_048_576, length: 8192, flags: 0 },
-    { logical: 8192, physical: 4_194_304, length: 4096, flags: 0x4 | 0x20_00 },
-  ]);
-
-  const report = await ctx.backend.measureImages(['sha256:abc']);
-
-  expect(report).toStrictEqual({
-    images: new Map([['sha256:abc', { freedBytes: 12_288, isShared: false }]]),
-    freeingBytes: 0,
-  });
-});
-
-test('#measureImages marks an image that an imp disk reflinks as shared', async () => {
-  const fiemap = buildStubFiemap();
-
-  const ctx = await setupTest({ readFileExtents: fiemap.readFileExtents });
-
-  await ctx.backend.createImage('sha256:abc', async (directory) => {
-    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-  });
-
-  fiemap.setExtents(join(ctx.dataDir, 'images', 'abc', 'rootfs.ext4'), [
-    { logical: 0, physical: 1_048_576, length: 8192, flags: 0x20_00 },
-    { logical: 8192, physical: 2_097_152, length: 4096, flags: 0 },
-  ]);
-
-  const report = await ctx.backend.measureImages(['sha256:abc']);
-
-  expect(report.images.get('sha256:abc')).toStrictEqual({ freedBytes: 4096, isShared: true });
-});
-
-test('#measureImages leaves out an image whose read is cut short and an image with no files', async () => {
-  const fiemap = buildStubFiemap();
-
-  const ctx = await setupTest({ readFileExtents: fiemap.readFileExtents });
-
-  await ctx.backend.createImage('sha256:abc', async (directory) => {
-    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-  });
-
-  fiemap.setCut(join(ctx.dataDir, 'images', 'abc', 'rootfs.ext4'), true);
-
-  const report = await ctx.backend.measureImages(['sha256:abc', 'sha256:gone']);
-
-  expect(report.images).toStrictEqual(new Map());
 });
 
 test('#readUsage reports the used and available bytes of the data dir', async () => {
@@ -1177,7 +975,7 @@ test('#removeArtifact does nothing for files that are already gone', async () =>
   expect(ctx.backend.removeArtifact('img-one')).resolves.toBeUndefined();
 });
 
-test.each([{ key: '../victim' }, { key: '..' }, { key: 'a/b' }, { key: '/etc' }, { key: '' }])(
+test.each([{ key: '../victim' }, { key: '..' }, { key: '/etc' }, { key: '' }])(
   '#removeArtifact refuses the key $key and removes nothing outside the folder',
   async (row) => {
     const ctx = await setupTest();

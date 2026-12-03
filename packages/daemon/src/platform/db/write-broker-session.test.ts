@@ -9,7 +9,11 @@ import { probeBrokerSession, writeBrokerSession } from './write-broker-session';
 test('it keeps an earlier session that the agent still lists', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await writeBrokerSession(ctx.db, imp.id, 'gen-a', []);
   await writeBrokerSession(ctx.db, imp.id, 'gen-b', ['gen-a']);
@@ -22,7 +26,11 @@ test('it keeps an earlier session that the agent still lists', async () => {
 test('it drops an earlier session that the agent no longer lists', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await writeBrokerSession(ctx.db, imp.id, 'gen-a', []);
   await writeBrokerSession(ctx.db, imp.id, 'gen-b', ['gen-a']);
@@ -36,7 +44,11 @@ test('it drops an earlier session that the agent no longer lists', async () => {
 test('it keeps the new session and the listed one', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await writeBrokerSession(ctx.db, imp.id, 'gen-a', []);
   await writeBrokerSession(ctx.db, imp.id, 'gen-b', ['gen-a']);
@@ -53,7 +65,11 @@ test('it keeps the new session and the listed one', async () => {
 test('it removes the sessions with their imp', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await writeBrokerSession(ctx.db, imp.id, 'gen-a', []);
   await removeImp(ctx.db, imp.id);

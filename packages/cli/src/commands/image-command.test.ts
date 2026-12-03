@@ -273,7 +273,7 @@ test('#imageCommand unpins a pinned image', async () => {
   });
 
   await createImage(harness.db, buildMockNewImage({ name: 'ubuntu' }));
-  await updateImagePin(harness.db, 'ubuntu', true);
+  await updateImagePin(harness.db, 'ubuntu', { isPinned: true, subject: 'tester' });
 
   const result = await runCLIInProcess({
     args: ['image', 'unpin', 'ubuntu'],

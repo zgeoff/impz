@@ -12,6 +12,7 @@ test('it builds a default checkpoint record', () => {
     createdAt: expect.toBeValidDate(),
     sizeBytes: expect.toBeWithin(1, 1024 ** 3 + 1),
     diskBytes: expect.toBeWithin(1024 ** 3, 64 * 1024 ** 3 + 1),
+    storageKey: expect.toBeString(),
   });
 });
 
@@ -32,5 +33,6 @@ test('it applies overrides on top of the defaults', () => {
     createdAt: new Date(1_800_000_000_000),
     sizeBytes: null,
     diskBytes: 1_048_576,
+    storageKey: expect.toBeString(),
   });
 });

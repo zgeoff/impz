@@ -8,9 +8,22 @@ test('it points the alias at the image', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
-  seedImageAlias(ctx, 'agent', image.id);
+  seedImageAlias(ctx, 'agent', image);
 
-  const rows = await ctx.db.selectFrom('image_aliases').selectAll().execute();
+  const rows = await ctx.db
+    .selectFrom('artifact_tags')
+    .selectAll()
+    .where('alias_of', 'is not', null)
+    .execute();
 
-  expect(rows).toMatchObject([{ name: 'agent', image_id: image.id }]);
+  expect(rows).toStrictEqual([
+    {
+      scope: 'images',
+      name: 'agent',
+      artifact_id: image.id,
+      alias_of: image.name,
+      ref: null,
+      created_at: 1,
+    },
+  ]);
 });

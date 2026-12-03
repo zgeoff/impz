@@ -2,7 +2,7 @@ import { rmSync } from 'node:fs';
 import type { EgressPolicy, Imp, ImpKind } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
-import { listCheckpoints } from '../../platform/db/create-checkpoint';
+import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import type { ImageRecord } from '../../platform/db/create-image';
 import {
   listImps,
@@ -20,7 +20,6 @@ import {
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { isRamBudgetError } from '../../vm/imps-contract/ram-budget-error';
 import { resolveMaxMemoryMib } from '../../vm/runtime';
-import { buildImagePaths } from '../../vm/storage/build-imp-paths';
 import { checkLiveness } from './check-liveness';
 import { createImpRecord } from './create-imp-record';
 import { findImpHandle } from './find-imp-handle';
@@ -53,6 +52,12 @@ interface CreateImpInput {
   readonly prepareDisk?: (impId: string) => Promise<void>;
 
   readonly imageDigest?: string;
+
+  // the artifact whose files the imp's disk is cloned from, when it is not the image's own
+  readonly imageArtifactId?: string | null;
+
+  // more artifacts the imp holds from its first moment, such as the checkpoint a fork reads
+  readonly holdArtifactIds?: readonly string[];
 
   readonly start?: boolean;
 
@@ -156,10 +161,13 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
     const checkpoints = await listCheckpoints(context.db, imp.id);
 
+    // a checkpoint of a migrated key is a snapshot or a folder under the imp, and goes with it
     await removeImpFiles(
       context,
       imp.id,
-      checkpoints.map((checkpoint) => checkpoint.id),
+      checkpoints
+        .filter((checkpoint) => checkpoint.storageKey.includes('/'))
+        .map((checkpoint) => checkpoint.id),
     );
 
     context.admission.release(imp.id);
@@ -183,7 +191,8 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
         context.egress.requirePolicy(input.policy);
       }
 
-      const diskBytes = resolveDiskBytes(context, input, image);
+      const diskBytes = await resolveDiskBytes(context, input, image);
+
       const memoryMib = input.memoryMib ?? context.config.defaultMemoryMib;
       const maxMemoryMib = resolveMaxMemoryMib(memoryMib, input.maxMemoryMib);
       const id = input.id ?? Bun.randomUUIDv7();
@@ -247,7 +256,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           await (
             input.prepareDisk ??
             ((impId) =>
-              context.storage.createImpDisk(impId, { kind: 'image', digest: image.digest }))
+              context.storage.createImpDisk(impId, { kind: 'artifact', key: image.storageKey }))
           )(imp.id);
 
           timing.cloneMs = Math.round(performance.now() - started);
@@ -548,18 +557,20 @@ async function removeImpFiles(
   rmSync(paths.snapshotDir, { recursive: true, force: true });
 }
 
-function resolveDiskBytes(
-  context: ImpHost,
+async function resolveDiskBytes(
+  context: ImpHost & ImpVms,
   input: CreateImpInput,
   image: ImageRecord,
-): number | undefined {
+): Promise<number | undefined> {
   const requested = input.diskMib === undefined ? undefined : input.diskMib * MIB;
 
   if (input.prepareDisk !== undefined) {
     return requested;
   }
 
-  const floor = readFileBytes(buildImagePaths(context.config.dataDir, image.digest).rootfs);
+  const diskPath = await context.storage.openPart(image.storageKey, 'disk');
+
+  const floor = readFileBytes(diskPath);
 
   if (requested !== undefined && requested < floor) {
     const what =

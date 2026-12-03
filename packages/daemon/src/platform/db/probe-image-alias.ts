@@ -1,10 +1,12 @@
-import type { ImpDatabase } from './open-database';
+import type { ImpQueries } from './open-database';
 
-export async function probeImageAlias(db: ImpDatabase, name: string): Promise<boolean> {
+export async function probeImageAlias(db: ImpQueries, name: string): Promise<boolean> {
   const row = await db
-    .selectFrom('image_aliases')
+    .selectFrom('artifact_tags')
     .select('name')
+    .where('scope', '=', 'images')
     .where('name', '=', name)
+    .where('alias_of', 'is not', null)
     .executeTakeFirst();
 
   return row !== undefined;

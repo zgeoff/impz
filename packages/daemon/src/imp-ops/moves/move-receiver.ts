@@ -34,12 +34,12 @@ import { hashSecret } from '../../platform/secrets/hash-secret';
 import { mintOpaqueToken } from '../../platform/secrets/mint-opaque-token';
 import { readSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
+import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { buildSystemDrivePath } from '../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { StorageGate } from '../../vm/storage/storage-gate';
 import type { ImpGrants } from '../imp-grants';
-import type { ImageImportDeps } from '../imp-import/create-image-from-file';
 import { readImageInUse } from '../imp-import/read-image-in-use';
 import type { ImpOpsConfig } from '../imp-ops-config';
 import { buildOfferedDigests } from './build-offered-digests';
@@ -85,16 +85,12 @@ export interface MoveReceiverDeps {
   readonly dataDir: string;
   readonly storage: Pick<
     StorageBackend,
-    | 'kind'
-    | 'resolveImpPaths'
-    | 'createImpDisk'
-    | 'createCheckpoint'
-    | 'createImage'
-    | 'receiveMoveSnapshots'
+    'kind' | 'resolveImpPaths' | 'createImpDisk' | 'receiveMoveSnapshots'
   >;
+  readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact'>;
   readonly storageGate: Pick<StorageGate, 'join'>;
   readonly diskBudget: Pick<DiskBudget, 'requireRoom' | 'withRoom'>;
-  readonly images: Pick<ImageService, 'withImagePublisher' | 'removeIdleRootfs' | 'resolveImage'>;
+  readonly images: Pick<ImageService, 'resolveImage'>;
   readonly imps: Pick<Imps, 'createImp' | 'destroyImp' | 'lockImpId' | 'requireFreeName'>;
   readonly grants: Pick<ImpGrants, 'addGrant'>;
   readonly egress: Pick<EgressService, 'writeAnswers'>;
@@ -104,7 +100,6 @@ export interface MoveReceiverDeps {
   readonly readPeerUrl: () => Promise<string>;
   readonly onCommitted: (name: string) => void;
   readonly now: () => number;
-  readonly writeImageFiles: ImageImportDeps['writeImageFiles'];
 }
 
 type StreamOutcome = { readonly receipt: Receipt } | { readonly error: Error };

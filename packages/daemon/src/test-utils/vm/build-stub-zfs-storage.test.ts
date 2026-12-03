@@ -76,11 +76,11 @@ test('it writes a disk file where a clone of an image lands', async () => {
   const storage = zfs.createStorage(ctx.dataDir);
 
   await storage.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
-  await storage.createImage('sha256:ubuntu', () => Promise.resolve());
+  await storage.writeArtifactTree('img-ubuntu', () => Promise.resolve());
 
   await storage.createImpDisk('8d3c3b1e-4c1a-4b8e-9f00-000000000001', {
-    kind: 'image',
-    digest: 'sha256:ubuntu',
+    kind: 'artifact',
+    key: 'img-ubuntu',
   });
 
   expect(

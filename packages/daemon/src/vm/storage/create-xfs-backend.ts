@@ -24,18 +24,16 @@ import type { OwnedFile } from './count-owner-bytes';
 import { countTreeBytes } from './count-tree-bytes';
 import { createReflinkClone } from './create-reflink-clone';
 import { createXfsBackups } from './create-xfs-backups';
+import { parseStorageKey } from './parse-storage-key';
 import { printSweep } from './print-sweep';
 import { listFilesUnder, probeHoldingFiles, readDirectoryOrphan } from './probe-holding-files';
-import { EXTENT_FLAGS, readExtents } from './read-extents';
-import type { Extent } from './read-extents';
+import { readExtents } from './read-extents';
 import { readLoopHostFreeBytes } from './read-loop-host-free-bytes';
 import { requireStorageKey } from './require-storage-key';
 import { resolveArtifactPartPath } from './resolve-artifact-part-path';
-import { resolveImageDigest } from './resolve-image-digest';
 import type {
   DiskSource,
   DroppedStorage,
-  ImageDigest,
   LiveStorage,
   OrphanStorage,
   StorageBackend,
@@ -43,7 +41,6 @@ import type {
 } from './storage-backend';
 
 const USAGE_DEADLINE_MS = 20_000;
-const STAGING_PREFIX = '.new-';
 
 interface OrphanEntry {
   readonly kind: 'imp' | 'image' | 'checkpoint';
@@ -76,41 +73,32 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
   const buildCheckpointDisk = (impId: string, checkpointId: string): string =>
     join(resolveImpPaths(impId).checkpointsDir, checkpointId, 'disk.ext4');
 
+  // A migrated key names the files where the old layout keeps them, and a new key is a folder of
+  // the artifacts folder.
+  const resolveKeyDirectory = (key: string): string => {
+    const parsed = parseStorageKey(key);
+
+    if (parsed.kind === 'legacy-image') {
+      return buildImagePaths(deps.dataDir, parsed.digest).directory;
+    }
+
+    if (parsed.kind === 'legacy-checkpoint') {
+      return dirname(buildCheckpointDisk(parsed.impId, parsed.checkpointId));
+    }
+
+    return join(buildArtifactsDir(deps.dataDir), parsed.key);
+  };
+
   const getSourceFile = (source: DiskSource): string => {
-    if (source.kind === 'image') {
-      return buildImagePaths(deps.dataDir, source.digest).rootfs;
+    if (source.kind === 'artifact') {
+      return resolveArtifactPartPath(resolveKeyDirectory(source.key), 'disk');
     }
 
     if (source.kind === 'imp') {
       return resolveImpPaths(source.impId).disk;
     }
 
-    if (source.kind === 'checkpoint') {
-      return buildCheckpointDisk(source.impId, source.checkpointId);
-    }
-
     throw new Error('xfs: an empty disk has no source file');
-  };
-
-  const createImage = async (digest: ImageDigest, write: (directory: string) => Promise<void>) => {
-    const staged = join(buildImagesDir(deps.dataDir), `${STAGING_PREFIX}${Bun.randomUUIDv7()}`);
-
-    mkdirSync(staged, { recursive: true });
-
-    try {
-      await write(staged);
-
-      const paths = buildImagePaths(deps.dataDir, resolveImageDigest(digest));
-
-      if (existsSync(paths.rootfs)) {
-        return;
-      }
-
-      rmSync(paths.directory, { recursive: true, force: true });
-      renameSync(staged, paths.directory);
-    } finally {
-      rmSync(staged, { recursive: true, force: true });
-    }
   };
 
   const buildArtifactDir = (key: string): string =>
@@ -223,7 +211,14 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
 
     const tree = listFilesUnder(backup.tree).map((path) => ({ owner: 'backup', path }));
 
-    return [...images, ...tree].filter((file) => existsSync(file.path));
+    const artifacts = listEntries(buildArtifactsDir(deps.dataDir)).flatMap((name) =>
+      listFilesUnder(join(buildArtifactsDir(deps.dataDir), name)).map((path) => ({
+        owner: `artifact:${name}`,
+        path,
+      })),
+    );
+
+    return [...images, ...tree, ...artifacts].filter((file) => existsSync(file.path));
   };
 
   const usageState: { resumeImpId: string | null } = { resumeImpId: null };
@@ -287,15 +282,15 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     resolveImpPaths,
 
     // sends the files in place, since the move's fence keeps every writer off them
-    openMoveSource: (impId, checkpointIds, mode) => {
+    openMoveSource: (impId, checkpoints, mode) => {
       if (mode !== 'files') {
         return Promise.reject(new Error('xfs: a move from an XFS host sends files'));
       }
 
       return Promise.resolve({
         kind: 'files',
-        checkpointPaths: checkpointIds.map((checkpointId) =>
-          buildCheckpointDisk(impId, checkpointId),
+        checkpointPaths: checkpoints.map((checkpoint) =>
+          resolveArtifactPartPath(resolveKeyDirectory(checkpoint.key), 'disk'),
         ),
         diskPath: resolveImpPaths(impId).disk,
         close: () => Promise.resolve(),
@@ -303,23 +298,6 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     },
     receiveMoveSnapshots: () =>
       Promise.reject(new Error('xfs: only a ZFS host receives ZFS streams')),
-
-    createImage,
-
-    createImageFromImp: (digest, impId, steps) =>
-      createImage(digest, async (directory) => {
-        await steps.hold(() =>
-          cloneFile(resolveImpPaths(impId).disk, join(directory, 'rootfs.ext4')),
-        );
-
-        await steps.write(directory);
-      }),
-
-    removeImage: (digest) => {
-      rmSync(buildImagePaths(deps.dataDir, digest).directory, { recursive: true, force: true });
-
-      return Promise.resolve();
-    },
 
     writeArtifactTree: async (key, write) => {
       const directory = createArtifactDir(key);
@@ -352,12 +330,12 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
 
     openPart: (key, part) =>
       new Promise((resolve) => {
-        resolve(resolveArtifactPartPath(buildArtifactDir(key), part));
+        resolve(resolveArtifactPartPath(resolveKeyDirectory(key), part));
       }),
 
     removeArtifact: (key) =>
       new Promise((resolve) => {
-        rmSync(buildArtifactDir(key), { recursive: true, force: true });
+        rmSync(resolveKeyDirectory(key), { recursive: true, force: true });
         resolve();
       }),
 
@@ -384,36 +362,16 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
       return Promise.resolve();
     },
 
-    createCheckpoint: async (impId, checkpointId) => {
-      const disk = buildCheckpointDisk(impId, checkpointId);
+    readDiskOrigins: () => Promise.resolve([]),
 
-      mkdirSync(dirname(disk), { recursive: true });
-
-      try {
-        await cloneFile(resolveImpPaths(impId).disk, disk);
-
-        // a reflink clone's blocks count the extents it shares in full, so this is an upper bound
-        return statSync(disk).blocks * 512;
-      } catch (error) {
-        rmSync(dirname(disk), { recursive: true, force: true });
-        throw error;
-      }
-    },
-
-    removeCheckpoint: (impId, checkpointId) => {
-      rmSync(dirname(buildCheckpointDisk(impId, checkpointId)), { recursive: true, force: true });
-
-      return Promise.resolve();
-    },
-
-    restoreCheckpoint: async (impId, checkpointId, halt) => {
+    restoreImpDisk: async (impId, key, halt) => {
       const disk = resolveImpPaths(impId).disk;
       const staged = `${disk}.new`;
 
       rmSync(staged, { force: true });
 
       try {
-        await cloneFile(buildCheckpointDisk(impId, checkpointId), staged);
+        await cloneFile(getSourceFile({ kind: 'artifact', key }), staged);
 
         const halted = await halt();
 
@@ -429,7 +387,8 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
       dataDir: deps.dataDir,
       cloneFile,
       resolveImpPaths,
-      buildCheckpointDisk,
+      resolveKeyFile: (key) => resolveArtifactPartPath(resolveKeyDirectory(key), 'disk'),
+      resolveKeyDirectory,
     }),
 
     stop: () => Promise.resolve(),
@@ -484,38 +443,6 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
       return { imps: report, isPartial };
     },
 
-    measureImages: async (digests) => {
-      const deadline = Date.now() + USAGE_DEADLINE_MS;
-
-      const images = new Map<string, { freedBytes: number; isShared: boolean }>();
-
-      for (const digest of digests.filter((found) =>
-        existsSync(buildImagePaths(deps.dataDir, found).directory),
-      )) {
-        const extents: Extent[] = [];
-        let isComplete = true;
-
-        for (const path of listFilesUnder(buildImagePaths(deps.dataDir, digest).directory)) {
-          const read = await readOwnedExtents(readFileExtents, path, deadline);
-
-          extents.push(...read.extents);
-
-          isComplete &&= read.isComplete;
-        }
-
-        if (isComplete) {
-          images.set(digest, {
-            freedBytes: extents
-              .filter((extent) => !isSharedExtent(extent))
-              .reduce((sum, extent) => sum + extent.length, 0),
-            isShared: extents.some((extent) => isSharedExtent(extent)),
-          });
-        }
-      }
-
-      return { images, freeingBytes: 0 };
-    },
-
     readUsage: () => {
       const stats = statfsSync(deps.dataDir);
       const available = stats.bavail * stats.bsize;
@@ -554,9 +481,4 @@ async function readOwnedExtents(
 
     return { extents: [], isComplete: true };
   }
-}
-
-// FIEMAP gives a delayed allocation no physical address yet, so no other file shares it.
-function isSharedExtent(extent: Readonly<Extent>): boolean {
-  return (extent.flags & EXTENT_FLAGS.shared) !== 0 && (extent.flags & EXTENT_FLAGS.delalloc) === 0;
 }

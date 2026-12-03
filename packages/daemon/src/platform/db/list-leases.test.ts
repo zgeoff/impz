@@ -3,7 +3,6 @@ import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-rec
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
-import { createUnmigratedDatabase } from '../../test-utils/platform/create-unmigrated-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { createImage } from './create-image';
 import { createImp, readImpById, removeImp } from './list-imps';
@@ -14,12 +13,15 @@ import {
   writeLease,
   writeMovedLeases,
 } from './list-leases';
-import { runMigrations, runMigrationsTo } from './run-migrations';
 
 test('#writeLease sets the hold to the lease’s end', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   const held = await writeLease(
     ctx.db,
@@ -33,7 +35,11 @@ test('#writeLease sets the hold to the lease’s end', async () => {
 test('#writeLease sets the hold to the latest end of the live leases', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await writeLease(
     ctx.db,
@@ -53,7 +59,11 @@ test('#writeLease sets the hold to the latest end of the live leases', async () 
 test('#writeLease holds past every end for a lease with no end', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await writeLease(
     ctx.db,
@@ -72,7 +82,11 @@ test('#writeLease holds past every end for a lease with no end', async () => {
 test('#writeLease moves the end and keeps when the lease was made', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await writeLease(
     ctx.db,
@@ -117,7 +131,12 @@ test('#writeLease moves the end and keeps when the lease was made', async () => 
 test('#writeLease emits nothing for a renew', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const head = await ctx.db.log.readHead();
 
   await writeLease(ctx.db, buildMockLeaseRecord({ impId: imp.id }), {
@@ -133,7 +152,12 @@ test('#writeLease emits nothing for a renew', async () => {
 test('#writeLease emits ImpChanged with its reason', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const head = await ctx.db.log.readHead();
 
   const held = await writeLease(ctx.db, buildMockLeaseRecord({ impId: imp.id }), {
@@ -151,7 +175,11 @@ test('#writeLease emits ImpChanged with its reason', async () => {
 test('#writeLease writes an ended lease anew, with a new start', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await writeLease(
     ctx.db,
@@ -185,7 +213,11 @@ test('#writeLease writes an ended lease anew, with a new start', async () => {
 test('#listLeases lists a lease until just before its end', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await writeLease(
     ctx.db,
@@ -201,7 +233,11 @@ test('#listLeases lists a lease until just before its end', async () => {
 test('#listLeases leaves out a lease past its end', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await writeLease(
     ctx.db,
@@ -217,11 +253,15 @@ test('#listLeases leaves out a lease past its end', async () => {
 test('#listLeases lists only the leases of the imps it names', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const dev = await createImp(ctx.db, buildMockNewImp({ imageId: image.id, slot: 0 }));
+
+  const dev = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 0 }),
+  );
 
   const other = await createImp(
     ctx.db,
-    buildMockNewImp({ imageId: image.id, slot: 1, ip: '10.66.0.3' }),
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 1, ip: '10.66.0.3' }),
   );
 
   await writeLease(ctx.db, buildMockLeaseRecord({ impId: dev.id }), {
@@ -242,7 +282,11 @@ test('#listLeases lists only the leases of the imps it names', async () => {
 test('#listLeases lists nothing for an empty set of imps', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await writeLease(ctx.db, buildMockLeaseRecord({ impId: imp.id }), {
     at: 1_800_000_000_000,
@@ -257,7 +301,11 @@ test('#listLeases lists nothing for an empty set of imps', async () => {
 test('#removeLeases sets the hold back to the latest remaining end', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await writeLease(
     ctx.db,
@@ -288,7 +336,11 @@ test('#removeLeases sets the hold back to the latest remaining end', async () =>
 test('#removeLeases removes only the named owner’s lease', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await writeLease(
     ctx.db,
@@ -316,7 +368,11 @@ test('#removeLeases removes only the named owner’s lease', async () => {
 test('#removeLeases reports a removal that took nothing', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await writeLease(
     ctx.db,
@@ -335,7 +391,12 @@ test('#removeLeases reports a removal that took nothing', async () => {
 test('#removeLeases emits nothing for a removal that took nothing', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const head = await ctx.db.log.readHead();
 
   await removeLeases(ctx.db, imp.id, [{ principal: 'token:b', label: 'job' }], {
@@ -351,7 +412,12 @@ test('#removeLeases emits nothing for a removal that took nothing', async () => 
 test('#removeLeases emits for a removal that took nothing when told to', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const head = await ctx.db.log.readHead();
 
   const removed = await removeLeases(ctx.db, imp.id, [], {
@@ -370,7 +436,11 @@ test('#removeLeases emits for a removal that took nothing when told to', async (
 test('#removeLeases takes only the leases made through leases.* on a forced clear', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   for (const lease of [
     buildMockLeaseRecord({ impId: imp.id, principal: 'token:a', label: 'job' }),
@@ -399,7 +469,11 @@ test('#removeLeases takes only the leases made through leases.* on a forced clea
 test('#removeLeases emits how many leases a forced clear released', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await writeLease(
     ctx.db,
@@ -431,7 +505,11 @@ test('#removeLeases emits how many leases a forced clear released', async () => 
 test('#writeMovedLeases writes a moved imp’s leases and its hold', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await writeMovedLeases(ctx.db, imp.id, [
     {
@@ -451,7 +529,11 @@ test('#writeMovedLeases writes a moved imp’s leases and its hold', async () =>
 test('#writeMovedLeases keeps the last of a pair the header names twice', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await writeMovedLeases(ctx.db, imp.id, [
     {
@@ -487,7 +569,12 @@ test('#writeMovedLeases keeps the last of a pair the header names twice', async 
 test('#writeMovedLeases emits nothing', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const head = await ctx.db.log.readHead();
 
   await writeMovedLeases(ctx.db, imp.id, [
@@ -520,7 +607,11 @@ test.each([
 test('#removeImp takes the imp’s leases with it', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await writeLease(ctx.db, buildMockLeaseRecord({ impId: imp.id }), {
     at: 1_800_000_000_000,
@@ -532,101 +623,4 @@ test('#removeImp takes the imp’s leases with it', async () => {
   const leases = await listLeases(ctx.db, 1_800_000_000_000);
 
   expect(leases).toStrictEqual([]);
-});
-
-test('#runMigrations moves a live hold to a legacy lease in the lease migration', async () => {
-  const db = createUnmigratedDatabase();
-
-  await runMigrationsTo(db, '012_add_networks');
-
-  await db
-    .insertInto('images')
-    .values({ id: 'i', name: 'base', ref: 'r', digest: 'd', size_bytes: 1, created_at: 0 })
-    .execute();
-
-  const live = Date.now() + 3_600_000;
-
-  for (const [slot, holdUntil] of [
-    [0, live],
-    [1, Date.now() - 1000],
-    [2, null],
-  ] as const) {
-    await db
-      .insertInto('imps')
-      .values({
-        id: `imp-${String(slot)}`,
-        name: `imp-${String(slot)}`,
-        image_id: 'i',
-        state: 'running',
-        vcpus: 1,
-        memory_mib: 512,
-        slot,
-        ip: `10.66.0.${String(slot * 4 + 2)}`,
-        created_at: 0,
-        last_active_at: 0,
-        hold_until: holdUntil,
-      })
-      .execute();
-  }
-
-  await runMigrations(db);
-
-  const leases = await listLeases(db, Date.now());
-
-  expect(leases).toStrictEqual([
-    {
-      impId: 'imp-0',
-      principal: 'legacy',
-      label: 'hold',
-      display: 'legacy',
-      until: new Date(live),
-      createdAt: expect.toBeValidDate(),
-    },
-  ]);
-});
-
-test('#runMigrations clears every hold but a live one in the lease migration', async () => {
-  const db = createUnmigratedDatabase();
-
-  await runMigrationsTo(db, '012_add_networks');
-
-  await db
-    .insertInto('images')
-    .values({ id: 'i', name: 'base', ref: 'r', digest: 'd', size_bytes: 1, created_at: 0 })
-    .execute();
-
-  const live = Date.now() + 3_600_000;
-
-  for (const [slot, holdUntil] of [
-    [0, live],
-    [1, Date.now() - 1000],
-    [2, null],
-  ] as const) {
-    await db
-      .insertInto('imps')
-      .values({
-        id: `imp-${String(slot)}`,
-        name: `imp-${String(slot)}`,
-        image_id: 'i',
-        state: 'running',
-        vcpus: 1,
-        memory_mib: 512,
-        slot,
-        ip: `10.66.0.${String(slot * 4 + 2)}`,
-        created_at: 0,
-        last_active_at: 0,
-        hold_until: holdUntil,
-      })
-      .execute();
-  }
-
-  await runMigrations(db);
-
-  const holds = await db.selectFrom('imps').select(['id', 'hold_until']).orderBy('id').execute();
-
-  expect(holds).toStrictEqual([
-    { id: 'imp-0', hold_until: live },
-    { id: 'imp-1', hold_until: null },
-    { id: 'imp-2', hold_until: null },
-  ]);
 });

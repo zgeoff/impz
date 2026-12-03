@@ -1,3 +1,4 @@
+import invariant from 'tiny-invariant';
 import type { Config } from '../config';
 import type { Builders } from '../imps/images/builders/create-builders';
 import { createImageService } from '../imps/images/image-service';
@@ -6,6 +7,7 @@ import { startTarProcess } from '../imps/images/rootfs/start-tar-process';
 import { runCommand } from '../platform/process/run-command';
 import { runStreamed } from '../platform/process/run-streamed';
 import { startRealTimer } from '../platform/process/start-real-timer';
+import type { ArtifactService } from '../vm/storage/artifacts/types';
 import { countTreeBytes } from '../vm/storage/count-tree-bytes';
 import { createDiskBudget } from '../vm/storage/disk-budget';
 import type { DiskBudget } from '../vm/storage/disk-budget';
@@ -19,6 +21,11 @@ export interface ImpdStorage {
   readonly storageGate: StorageGate;
   readonly diskBudget: DiskBudget;
   readonly setBuilders: (builders: Builders) => void;
+
+  // the artifact service and the retention pass are built with the VM runtime
+  readonly setArtifacts: (artifacts: ArtifactService) => void;
+  readonly readRetention: () => () => Promise<void>;
+  readonly setRetention: (run: () => Promise<void>) => void;
   readonly images: ImageService;
   readonly diskUsage: DiskUsageCache;
 }
@@ -35,6 +42,14 @@ export function createImpdStorage(config: Config, deps: Readonly<ImpdDeps>): Imp
   });
 
   const buildersHolder: { builders: Builders | null } = { builders: null };
+  const artifactsHolder: { artifacts: ArtifactService | null } = { artifacts: null };
+  const retentionHolder: { run: (() => Promise<void>) | null } = { run: null };
+
+  const readRetention = (): (() => Promise<void>) => {
+    invariant(retentionHolder.run, 'the retention pass is built with the VM runtime');
+
+    return retentionHolder.run;
+  };
 
   const images = createImageService({
     config,
@@ -42,6 +57,12 @@ export function createImpdStorage(config: Config, deps: Readonly<ImpdDeps>): Imp
     storage,
     storageGate,
     diskBudget,
+    findArtifacts: () => {
+      invariant(artifactsHolder.artifacts, 'the artifact service is built with the VM runtime');
+
+      return artifactsHolder.artifacts;
+    },
+    readRetention,
     readBuilders: () => buildersHolder.builders,
     runCommand,
     runStreamed,
@@ -59,6 +80,13 @@ export function createImpdStorage(config: Config, deps: Readonly<ImpdDeps>): Imp
     diskBudget,
     setBuilders: (builders) => {
       buildersHolder.builders = builders;
+    },
+    readRetention,
+    setArtifacts: (artifacts) => {
+      artifactsHolder.artifacts = artifacts;
+    },
+    setRetention: (run) => {
+      retentionHolder.run = run;
     },
     images,
     diskUsage,

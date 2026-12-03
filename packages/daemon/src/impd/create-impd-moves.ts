@@ -9,7 +9,7 @@ import { createMovePeerHandler } from '../surface/moves/create-move-peer-handler
 import type { MovePeerHandler } from '../surface/moves/create-move-peer-handler';
 import { makeConnectMovePeer } from '../surface/moves/make-connect-move-peer';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
-import { writeImageFiles } from '../vm/storage/write-image-files';
+import type { ArtifactService } from '../vm/storage/artifacts/types';
 import type { ImpdStorage } from './create-impd-storage';
 import type { ImpdDeps } from './impd-deps';
 
@@ -29,6 +29,7 @@ export function createImpdMoves(
   deps: Readonly<ImpdDeps>,
   parts: Readonly<{
     storage: Pick<ImpdStorage, 'storageGate' | 'diskBudget' | 'images'>;
+    artifacts: ArtifactService;
     imps: Imps;
     broker: MoveServiceDeps['grants'];
     egress: EgressService;
@@ -56,8 +57,8 @@ export function createImpdMoves(
     imps: parts.imps,
     grants: parts.broker,
     egress: parts.egress,
+    artifacts: parts.artifacts,
     readIdentity: parts.readIdentity,
-    writeImageFiles,
     ...hooks,
     ...boundaries,
     ...peerDeps,

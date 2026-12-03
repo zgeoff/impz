@@ -1,15 +1,14 @@
 import { getErrorMessage } from '@impz/shared';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
-import { CheckpointIdTakenError } from '../storage-backend';
 import type { StorageBackend } from '../storage-backend';
-import { getCheckpointSnapshot, listCheckpointSnapshots } from './zfs-commands';
+import { CHECKPOINT_SNAPSHOT, getChildId, getSnapshotId, listChildren } from './zfs-commands';
 import type { ZfsCommands, ZfsEntry } from './zfs-commands';
 
 interface ZfsCheckpointContext {
   readonly zfs: ZfsCommands;
   readonly runSerial: <T>(task: () => Promise<T>) => Promise<T>;
-  readonly runSnapshot: <T>(task: () => Promise<T>) => Promise<T>;
   readonly listAll: () => Promise<ZfsEntry[]>;
+  readonly readOrigin: (key: string) => Promise<string>;
   readonly setupMount: (name: string, directory: string, isReadOnly?: boolean) => Promise<void>;
   readonly removeMount: (directory: string) => Promise<void>;
   readonly removeDataset: (name: string) => Promise<void>;
@@ -17,11 +16,12 @@ interface ZfsCheckpointContext {
   readonly buildDiskName: (impId: string) => string;
   readonly buildDiskDir: (impId: string) => string;
   readonly buildRestoreName: (impId: string) => string;
+  readonly disksDataset: string;
 }
 
 export function createZfsCheckpoints(
   ctx: ZfsCheckpointContext,
-): Pick<StorageBackend, 'createCheckpoint' | 'removeCheckpoint' | 'restoreCheckpoint'> {
+): Pick<StorageBackend, 'restoreImpDisk' | 'readDiskOrigins'> {
   const resolveFailedSwap = async (impId: string): Promise<void> => {
     try {
       const entries = await ctx.listAll();
@@ -44,55 +44,29 @@ export function createZfsCheckpoints(
   };
 
   return {
-    createCheckpoint: (impId, checkpointId) =>
-      ctx.runSnapshot(async () => {
+    // a promote moves a snapshot to another dataset, so the listing is serial
+    readDiskOrigins: () =>
+      ctx.runSerial(async () => {
         const entries = await ctx.listAll();
 
-        // ZFS keeps a deleted checkpoint's snapshot while a fork's clone depends on it.
-        if (listCheckpointSnapshots(entries, checkpointId).length > 0) {
-          throw new CheckpointIdTakenError(checkpointId);
-        }
-
-        const snapshot = `${ctx.buildDiskName(impId)}@${checkpointId}`;
-
-        await ctx.zfs.snapshot(snapshot);
-
-        try {
-          return await ctx.zfs.readWritten(snapshot);
-        } catch (error) {
-          await ctx.zfs.destroy(snapshot);
-
-          throw error;
-        }
+        return listChildren(entries, ctx.disksDataset).flatMap((disk) =>
+          disk.origin !== null && CHECKPOINT_SNAPSHOT.test(disk.origin)
+            ? [
+                {
+                  impId: getChildId(disk.name, ctx.disksDataset),
+                  checkpointId: getSnapshotId(disk.origin),
+                },
+              ]
+            : [],
+        );
       }),
 
-    removeCheckpoint: async (_impId, checkpointId) => {
-      await ctx.runSerial(async () => {
-        const entries = await ctx.listAll();
-
-        const snapshots = listCheckpointSnapshots(entries, checkpointId);
-
-        if (snapshots.length > 1) {
-          throw new Error(`zfs: ${String(snapshots.length)} snapshots are named ${checkpointId}`);
-        }
-
-        const [snapshot] = snapshots;
-
-        if (snapshot !== undefined && !snapshot.deferDestroy) {
-          await ctx.zfs.destroyDeferred(snapshot.name);
-        }
-      });
-
-      ctx.startReclaim();
-    },
-
-    restoreCheckpoint: async (impId, checkpointId, halt) => {
+    restoreImpDisk: async (impId, key, halt) => {
       const staged = ctx.buildRestoreName(impId);
 
       await ctx.runSerial(async () => {
+        const snapshot = await ctx.readOrigin(key);
         const entries = await ctx.listAll();
-
-        const snapshot = getCheckpointSnapshot(entries, checkpointId);
 
         if (entries.some((entry) => entry.name === staged)) {
           await ctx.zfs.destroy(staged);

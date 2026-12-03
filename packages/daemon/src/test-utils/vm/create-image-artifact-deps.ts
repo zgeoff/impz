@@ -1,0 +1,77 @@
+import { createOperationRunner } from '@impz/durable';
+import type { OperationRunner } from '@impz/durable';
+import { loadConfig } from '../../config';
+import { writeTarRootfs } from '../../imps/images/rootfs/write-tar-rootfs';
+import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
+import { createArtifactOperation } from '../../vm/storage/artifacts/create-artifact-operation';
+import { createArtifactSealer } from '../../vm/storage/artifacts/create-artifact-sealer';
+import { createArtifactService } from '../../vm/storage/artifacts/create-artifact-service';
+import type { ArtifactService } from '../../vm/storage/artifacts/types';
+import type { StorageBackend } from '../../vm/storage/storage-backend';
+import { writeDiskPart } from '../../vm/storage/write-disk-part';
+import { runArtifactRetention } from './run-artifact-retention';
+
+type ArtifactStorage = Pick<
+  StorageBackend,
+  'writeArtifactTree' | 'captureArtifactDisk' | 'renameArtifact' | 'openPart' | 'removeArtifact'
+>;
+
+// impd's own limits, so a test's image tree passes where production's would.
+const DEFAULT_BUILD = loadConfig({}).build;
+
+interface ImageArtifactDepsOptions {
+  readonly db: ImpDatabase;
+  readonly storage: ArtifactStorage;
+  readonly now: () => number;
+}
+
+// The artifact service and the retention pass that an image service reaches late, over a database
+// and a storage the test already opened.
+export function createImageArtifactDeps(options: Readonly<ImageArtifactDepsOptions>) {
+  const operation = createArtifactOperation({
+    db: options.db,
+    storage: options.storage,
+    writeTree: (tarPath, directory, config) =>
+      writeTarRootfs(
+        tarPath,
+        directory,
+        { maxBytes: DEFAULT_BUILD.imageMaxBytes, maxFiles: DEFAULT_BUILD.imageMaxFiles },
+        config,
+      ),
+    writeFiles: writeDiskPart,
+    now: options.now,
+  });
+
+  const runner: OperationRunner<ImpTransaction> = createOperationRunner({
+    withTransaction: (run) => options.db.transaction().execute(run),
+    definitions: [operation.definition],
+    changes: options.db.log.changes,
+    now: options.now,
+    log: { warning: () => {} },
+  });
+
+  const sealer = createArtifactSealer({
+    db: options.db,
+    storage: options.storage,
+    now: options.now,
+  });
+
+  const artifacts: ArtifactService = createArtifactService({
+    db: options.db,
+    now: options.now,
+    findRunner: () => runner,
+    createOperation: operation.definition,
+    markLive: operation.markLive,
+    forgetLive: operation.forgetLive,
+    takeRefusal: operation.takeRefusal,
+    takeFailure: operation.takeFailure,
+    sealer,
+    triggerSeal: () => {},
+  });
+
+  return {
+    findArtifacts: () => artifacts,
+    readRetention: () => () => runArtifactRetention(options),
+  };
+}

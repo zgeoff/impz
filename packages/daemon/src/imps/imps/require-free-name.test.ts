@@ -87,7 +87,12 @@ test('it starts when only an abandoned incoming move holds the name of the API h
 
   await createImp(
     ctx.db,
-    buildMockNewImp({ name: 'dash', imageId: image.id, moveState: 'receiving' }),
+    buildMockNewImp({
+      name: 'dash',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      moveState: 'receiving',
+    }),
   );
 
   const outcome = await requireNoImpNamedLikeApiHost(ctx.db, ctx.https).then(() => 'started');

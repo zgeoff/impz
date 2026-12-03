@@ -10,7 +10,10 @@ test('#probeSlotFree reports a slot an imp holds as taken', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
-  await createImp(ctx.db, buildMockNewImp({ imageId: image.id, slot: 3 }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 3 }),
+  );
 
   const isFree = await probeSlotFree(ctx.db, 3, Date.now());
 
@@ -21,7 +24,10 @@ test('#probeSlotFree reports a slot no imp or ticket holds as free', async () =>
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
-  await createImp(ctx.db, buildMockNewImp({ imageId: image.id, slot: 3 }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 3 }),
+  );
 
   const isFree = await probeSlotFree(ctx.db, 2, Date.now());
 

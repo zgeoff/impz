@@ -9,7 +9,7 @@ import { removeMoveParts } from './remove-move-parts';
 interface MoveBytesDeps {
   readonly db: ImpDatabase;
   readonly dataDir: string;
-  readonly storage: Pick<StorageBackend, 'openMoveSource' | 'resolveImpPaths'>;
+  readonly storage: Pick<StorageBackend, 'openMoveSource' | 'resolveImpPaths' | 'openPart'>;
 }
 
 // `zfs send -nP` only estimates a stream's size, so the ticket allows this

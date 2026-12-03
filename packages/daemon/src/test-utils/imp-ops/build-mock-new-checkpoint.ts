@@ -1,5 +1,5 @@
 import { faker } from '@faker-js/faker';
-import type { NewCheckpoint } from '../../platform/db/create-checkpoint';
+import type { NewCheckpoint } from '../../platform/db/checkpoint-record';
 
 export function buildMockNewCheckpoint(overrides: Partial<NewCheckpoint> = {}): NewCheckpoint {
   return {

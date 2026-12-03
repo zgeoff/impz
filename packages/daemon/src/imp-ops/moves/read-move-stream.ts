@@ -16,13 +16,13 @@ import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import { writeGuestLink } from '../../platform/db/write-guest-link';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
+import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { StorageGate } from '../../vm/storage/storage-gate';
 import { writeChangedBlocks } from '../../vm/storage/write-changed-blocks';
 import type { ImpGrants } from '../imp-grants';
 import { createImageFromFile } from '../imp-import/create-image-from-file';
-import type { ImageImportDeps } from '../imp-import/create-image-from-file';
 import { readImageInUse } from '../imp-import/read-image-in-use';
 import { replayCheckpoints } from '../imp-import/replay-checkpoints';
 import { resolveImportedPolicy } from '../imp-import/resolve-imported-policy';
@@ -66,23 +66,18 @@ interface ReceiveStreamDeps {
   readonly dataDir: string;
   readonly storage: Pick<
     StorageBackend,
-    | 'kind'
-    | 'resolveImpPaths'
-    | 'createImpDisk'
-    | 'createCheckpoint'
-    | 'createImage'
-    | 'receiveMoveSnapshots'
+    'kind' | 'resolveImpPaths' | 'createImpDisk' | 'receiveMoveSnapshots'
   >;
+  readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact'>;
   readonly storageGate: Pick<StorageGate, 'join'>;
   readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
-  readonly images: Pick<ImageService, 'withImagePublisher' | 'removeIdleRootfs' | 'resolveImage'>;
+  readonly images: Pick<ImageService, 'resolveImage'>;
   readonly imps: Pick<Imps, 'createImp' | 'destroyImp' | 'requireFreeName'>;
   readonly grants: Pick<ImpGrants, 'addGrant'>;
   readonly egress: Pick<EgressService, 'writeAnswers'>;
   readonly readIdentity: () => HostIdentity;
   readonly readWarmHost: () => WarmHost;
   readonly now: () => number;
-  readonly writeImageFiles: ImageImportDeps['writeImageFiles'];
 }
 
 type ReceivedFile = ReceiptBody['files'][number];
@@ -422,7 +417,7 @@ async function requireImage(
         name: header.image.name,
         ref: header.image.ref,
         digest,
-        sizeBytes: header.image.sizeBytes,
+        receivedDigest: header.image.digest,
         source: header.image.source,
         sourceImp: header.image.sourceImp,
         arch: header.image.arch,

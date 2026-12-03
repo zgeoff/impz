@@ -9,7 +9,7 @@ import {
   PublicAuthSchema,
 } from '@impz/api';
 import * as z from 'zod';
-import type { CheckpointRecord } from './create-checkpoint';
+import type { CheckpointRecord } from './checkpoint-record';
 import type { ImpRecord } from './list-imps';
 
 // epoch milliseconds: z.iso.datetime refuses the six-digit year of a lease with no end
@@ -22,7 +22,8 @@ const StoredDateSchema = z.codec(z.number(), z.date(), {
 const StoredImpSchema = z.object({
   id: z.string(),
   name: z.string(),
-  imageId: z.string(),
+  imageName: z.string().nullable().default(null),
+  imageArtifactId: z.string().nullable().default(null),
   imageDigest: z.string(),
   state: ImpStateSchema,
   kind: ImpKindSchema,
@@ -63,6 +64,7 @@ const StoredCheckpointSchema = z.object({
   createdAt: StoredDateSchema,
   sizeBytes: z.number().nullable(),
   diskBytes: z.number(),
+  storageKey: z.string().default(''),
 }) satisfies z.ZodType<CheckpointRecord>;
 
 export const ImpLogEntrySchema = z.discriminatedUnion('ev', [

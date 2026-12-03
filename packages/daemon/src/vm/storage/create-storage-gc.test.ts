@@ -152,15 +152,13 @@ test('it keeps every orphan of a lost database through start, the hourly pass an
     storageGate: ctx.impd.storageGate,
   });
 
-  await ctx.storage.createImage('sha256:old', async (directory) => {
-    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
-  });
+  await Bun.write(join(ctx.dataDir, 'images', 'old', 'rootfs.ext4'), 'rootfs');
 
   for (const impId of ['a', 'b']) {
     const paths = ctx.storage.resolveImpPaths(impId);
 
     await ctx.storage.createImpDisk(impId, { kind: 'empty' });
-    await ctx.storage.createCheckpoint(impId, `cp-${impId}`);
+    await Bun.write(join(paths.checkpointsDir, `cp-${impId}`, 'disk.ext4'), 'checkpoint');
     await Bun.write(paths.vmstate, 'vmstate');
     await Bun.write(paths.snapshotMeta, '{}');
   }
@@ -226,9 +224,9 @@ test('it keeps what a lost database leaves on ZFS through the hourly pass and im
   const live = await readLiveStorage(database.db);
 
   await backend.start(live);
-  await backend.createImage('sha256:old', () => Promise.resolve());
+  await backend.writeArtifactTree('old', () => Promise.resolve());
   await backend.createImpDisk('a', { kind: 'empty' });
-  await backend.createCheckpoint('a', 'cp-1');
+  await backend.captureArtifactDisk('cp-1', 'a');
   await Bun.write(backend.resolveImpPaths('a').vmstate, 'vmstate');
 
   const gc = createStorageGc({
@@ -244,17 +242,22 @@ test('it keeps what a lost database leaves on ZFS through the hourly pass and im
   await backend.waitForReclaim();
 
   expect(manual.dropped).toStrictEqual([]);
-  expect(zfs.listDatasets()).toIncludeAllMembers(['tank/imp/disks/a', 'tank/imp/images/old']);
-  expect(zfs.listSnapshots()).toStrictEqual(['tank/imp/disks/a@cp-1', 'tank/imp/images/old@base']);
-  expect(zfs.isDeferred('tank/imp/disks/a@cp-1')).toBeFalse();
+
+  expect(zfs.listDatasets()).toIncludeAllMembers([
+    'tank/imp/disks/a',
+    'tank/imp/artifacts/old',
+    'tank/imp/artifacts/cp-1',
+  ]);
+
+  expect(zfs.listSnapshots()).toStrictEqual([expect.stringMatching(/^tank\/imp\/disks\/a@fork-/u)]);
   expect(existsSync(backend.resolveImpPaths('a').vmstate)).toBeTrue();
 
   const lines = logs.filter((line) => line.startsWith('INFO impd.gc '));
 
-  expect(lines).toHaveLength(3);
+  expect(lines).toHaveLength(2);
 
   expect(lines[0]).toMatch(
-    /^INFO impd\.gc kept orphan imp a \(tank\/imp\/disks\/a\): .+snapshots: cp-1$/u,
+    /^INFO impd\.gc kept orphan imp a \(tank\/imp\/disks\/a\): .+snapshots: fork-.+$/u,
   );
 });
 

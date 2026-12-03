@@ -63,8 +63,11 @@ export interface Artifacts {
 }
 
 export interface ArtifactTags {
+  alias_of: string | null;
   artifact_id: string;
+  created_at: number | null;
   name: string;
+  ref: string | null;
   scope: string;
 }
 
@@ -192,8 +195,10 @@ export interface Imps {
   http_port: Generated<number>;
   id: string;
   identity_reset_pending: Generated<number>;
+  image_artifact_id: string | null;
   image_digest: Generated<string>;
-  image_id: string;
+  image_id: string | null;
+  image_name: string | null;
   ip: string;
   jail_uid: number | null;
   kind: Generated<ImpKind>;

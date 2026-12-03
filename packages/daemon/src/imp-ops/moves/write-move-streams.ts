@@ -1,4 +1,4 @@
-import { createCheckpoint } from '../../platform/db/create-checkpoint';
+import { adoptCheckpoint } from '../../platform/db/checkpoint-record';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import { buildCheckpointId } from '../checkpoints/checkpoint-service';
@@ -72,7 +72,7 @@ export async function writeMoveStreams(
       throw new MoveRequestError('BAD_REQUEST', 'a stream names no checkpoint of the header');
     }
 
-    await createCheckpoint(deps.db, {
+    await adoptCheckpoint(deps.db, {
       id: made.id,
       impId,
       label: checkpoint.label,

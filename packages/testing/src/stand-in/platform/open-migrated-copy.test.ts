@@ -1,11 +1,9 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createImage, listImages } from '@impz/daemon/host/platform/db/create-image';
-import { createImp } from '@impz/daemon/host/platform/db/list-imps';
 import { openDatabase } from '@impz/daemon/host/platform/db/open-database';
 import { readNames } from '@impz/daemon/host/platform/db/read-names';
 import { MIGRATIONS } from '@impz/daemon/host/platform/db/run-migrations';
 import { buildMockNewImage } from '@impz/daemon/test-utils/imps/build-mock-new-image';
-import { buildMockNewImp } from '@impz/daemon/test-utils/imps/build-mock-new-imp';
 import { sql } from 'kysely';
 import { openMigratedCopy } from './open-migrated-copy';
 
@@ -38,16 +36,6 @@ test('it opens a copy with the schema of a database migrated on open', async () 
   const freshSchema = await readSchema.execute(fresh);
 
   expect(copySchema.rows).toStrictEqual(freshSchema.rows);
-});
-
-test('it refuses an imp whose image does not exist', async () => {
-  const db = await openMigratedCopy();
-
-  onTestFinished(() => db.destroy());
-
-  expect(createImp(db, buildMockNewImp({ imageId: 'img_missing' }))).rejects.toThrow(
-    'FOREIGN KEY constraint failed',
-  );
 });
 
 test('it opens an independent copy on each call', async () => {

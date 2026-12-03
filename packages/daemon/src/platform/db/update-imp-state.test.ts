@@ -12,7 +12,11 @@ import { updateImpState, writeImpStateChange } from './update-imp-state';
 test('#updateImpState sets the state and the fields the change names', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   const running = await updateImpState(ctx.db, imp.id, {
     reason: 'booted',
@@ -31,7 +35,11 @@ test('#updateImpState sets the state and the fields the change names', async () 
 test('#updateImpState keeps the fields the change leaves out', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpState(ctx.db, imp.id, {
     reason: 'booted',
@@ -64,7 +72,11 @@ test('#updateImpState keeps the fields the change leaves out', async () => {
 test('#updateImpState keeps the oops hold through a change that writes no error', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpState(ctx.db, imp.id, {
     reason: 'booted',
@@ -87,7 +99,11 @@ test('#updateImpState keeps the oops hold through a change that writes no error'
 test('#updateImpState ends the oops hold with an error write that does not set it', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
@@ -108,7 +124,12 @@ test('#updateImpState ends the oops hold with an error write that does not set i
 test('#updateImpState logs the change with its reason', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const head = await ctx.db.log.readHead();
   const running = await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running' });
   const logged = await readLoggedEvents(ctx.db, head);
@@ -121,7 +142,11 @@ test('#updateImpState logs the change with its reason', async () => {
 test('#updateImpState leaves the imp as it was when its event fails to write', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await sql`
     CREATE TRIGGER fail_point BEFORE INSERT ON events
@@ -140,7 +165,12 @@ test('#updateImpState leaves the imp as it was when its event fails to write', a
 test('#updateImpState counts a wake', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const woken = await updateImpState(ctx.db, imp.id, { reason: 'woke', state: 'running' });
 
   expect(woken.wakeCount).toBe(1);
@@ -149,7 +179,12 @@ test('#updateImpState counts a wake', async () => {
 test('#updateImpState adds the awake span to the awake time when the imp stops', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const running = await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running' });
 
   invariant(running.awakeSince);
@@ -166,7 +201,11 @@ test('#updateImpState adds the awake span to the awake time when the imp stops',
 test('#updateImpState keeps the awake span of a running imp marked running again as adopted', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   const awakeSince = Date.now() - 3_600_000;
 
@@ -192,7 +231,11 @@ test('#updateImpState throws for an imp that is not there', async () => {
 test('#updateImpState adds no awake time when a repair ends the span before its start', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   const running = await updateImpState(ctx.db, imp.id, {
     reason: 'booted',
@@ -220,7 +263,11 @@ test('#updateImpState adds no awake time when a repair ends the span before its 
 test('#updateImpState leaves an expected row whose vmId changed first', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpState(ctx.db, imp.id, {
     reason: 'booted',
@@ -241,7 +288,11 @@ test('#updateImpState leaves an expected row whose vmId changed first', async ()
 test('#updateImpState leaves an expected row that a new VM took over under the same state', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpState(ctx.db, imp.id, {
     reason: 'booted',
@@ -262,7 +313,11 @@ test('#updateImpState leaves an expected row that a new VM took over under the s
 test('#updateImpState clears the vmId when it stops the imp', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpState(ctx.db, imp.id, {
     reason: 'booted',
@@ -282,7 +337,11 @@ test('#updateImpState clears the vmId when it stops the imp', async () => {
 test('#updateImpState applies the change while the row matches what it expects', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpState(ctx.db, imp.id, {
     reason: 'booted',
@@ -303,7 +362,11 @@ test('#updateImpState applies the change while the row matches what it expects',
 test('#updateImpState matches an expected row with no VM', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   const stopped = await updateImpState(
     ctx.db,
@@ -318,7 +381,11 @@ test('#updateImpState matches an expected row with no VM', async () => {
 test('#updateImpState keeps the firecracker version a compare-and-set write carries', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpState(ctx.db, imp.id, { reason: 'stopped', state: 'stopped' });
 
@@ -335,7 +402,11 @@ test('#updateImpState keeps the firecracker version a compare-and-set write carr
 test('#updateImpState refuses a move the lifecycle table does not list', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpState(ctx.db, imp.id, { reason: 'stopped', state: 'stopped' });
 
@@ -347,7 +418,11 @@ test('#updateImpState refuses a move the lifecycle table does not list', async (
 test('#updateImpState refuses a compare-and-set move the lifecycle table does not list', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpState(ctx.db, imp.id, { reason: 'stopped', state: 'stopped' });
 
@@ -364,7 +439,11 @@ test('#updateImpState refuses a compare-and-set move the lifecycle table does no
 test('#writeImpStateChange writes inside the transaction of the caller, and returns null for an imp that is not as expected', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running', vmId: 'v_first' });
 
@@ -385,7 +464,11 @@ test('#writeImpStateChange writes inside the transaction of the caller, and retu
 test('#writeImpStateChange appends the event of the change in the same transaction', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running', vmId: 'v_first' });
   await updateImpState(ctx.db, imp.id, { reason: 'slept', state: 'sleeping', vmId: null });

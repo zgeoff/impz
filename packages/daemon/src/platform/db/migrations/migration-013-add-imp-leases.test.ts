@@ -1,0 +1,101 @@
+import { expect, test } from 'bun:test';
+import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
+import { listLeases } from '../list-leases';
+import { runMigrations, runMigrationsTo } from '../run-migrations';
+
+test('it moves a live hold to a legacy lease', async () => {
+  const db = createUnmigratedDatabase();
+
+  await runMigrationsTo(db, '012_add_networks');
+
+  await db
+    .insertInto('images')
+    .values({ id: 'i', name: 'base', ref: 'r', digest: 'd', size_bytes: 1, created_at: 0 })
+    .execute();
+
+  const live = Date.now() + 3_600_000;
+
+  for (const [slot, holdUntil] of [
+    [0, live],
+    [1, Date.now() - 1000],
+    [2, null],
+  ] as const) {
+    await db
+      .insertInto('imps')
+      .values({
+        id: `imp-${String(slot)}`,
+        name: `imp-${String(slot)}`,
+        image_id: 'i',
+        state: 'running',
+        vcpus: 1,
+        memory_mib: 512,
+        slot,
+        ip: `10.66.0.${String(slot * 4 + 2)}`,
+        created_at: 0,
+        last_active_at: 0,
+        hold_until: holdUntil,
+      })
+      .execute();
+  }
+
+  await runMigrations(db);
+
+  const leases = await listLeases(db, Date.now());
+
+  expect(leases).toStrictEqual([
+    {
+      impId: 'imp-0',
+      principal: 'legacy',
+      label: 'hold',
+      display: 'legacy',
+      until: new Date(live),
+      createdAt: expect.toBeValidDate(),
+    },
+  ]);
+});
+
+test('it clears every hold but a live one', async () => {
+  const db = createUnmigratedDatabase();
+
+  await runMigrationsTo(db, '012_add_networks');
+
+  await db
+    .insertInto('images')
+    .values({ id: 'i', name: 'base', ref: 'r', digest: 'd', size_bytes: 1, created_at: 0 })
+    .execute();
+
+  const live = Date.now() + 3_600_000;
+
+  for (const [slot, holdUntil] of [
+    [0, live],
+    [1, Date.now() - 1000],
+    [2, null],
+  ] as const) {
+    await db
+      .insertInto('imps')
+      .values({
+        id: `imp-${String(slot)}`,
+        name: `imp-${String(slot)}`,
+        image_id: 'i',
+        state: 'running',
+        vcpus: 1,
+        memory_mib: 512,
+        slot,
+        ip: `10.66.0.${String(slot * 4 + 2)}`,
+        created_at: 0,
+        last_active_at: 0,
+        hold_until: holdUntil,
+      })
+      .execute();
+  }
+
+  await runMigrations(db);
+
+  const holds = await db.selectFrom('imps').select(['id', 'hold_until']).orderBy('id').execute();
+
+  expect(holds).toStrictEqual([
+    { id: 'imp-0', hold_until: live },
+    { id: 'imp-1', hold_until: null },
+    { id: 'imp-2', hold_until: null },
+  ]);
+});

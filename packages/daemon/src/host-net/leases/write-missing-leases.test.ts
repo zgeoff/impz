@@ -24,7 +24,8 @@ async function setupTest() {
     buildMockNewImp({
       id: 'imp-old-1',
       name: 'old-1',
-      imageId: image.id,
+      imageName: image.name,
+      imageArtifactId: image.id,
       slot: 1,
       ip: '10.66.0.6',
     }),
@@ -35,7 +36,8 @@ async function setupTest() {
     buildMockNewImp({
       id: 'imp-old-2',
       name: 'old-2',
-      imageId: image.id,
+      imageName: image.name,
+      imageArtifactId: image.id,
       slot: 4,
       ip: '10.66.0.18',
     }),

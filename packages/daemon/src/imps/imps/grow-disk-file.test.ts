@@ -179,7 +179,10 @@ test('it refuses to resize the disk of an imp still being created', async () => 
   const ctx = await setupTest();
   const image = await ctx.createTestImage('base');
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'dev', imageId: image.id }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   expect(ctx.client.imps.resizeDisk({ name: 'dev', diskMib: 4096 })).rejects.toMatchObject({
     code: 'INVALID_STATE',

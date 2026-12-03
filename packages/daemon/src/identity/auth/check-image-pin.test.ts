@@ -1,15 +1,11 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import {
-  createImage,
-  readImageByName,
-  updateImage,
-  updateImagePin,
-} from '../../platform/db/create-image';
+import { createImage, readImageByName, updateImagePin } from '../../platform/db/create-image';
 import { buildMockCaller } from '../../test-utils/identity/build-mock-caller';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
+import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { checkImagePin } from './check-image-pin';
 
 async function setupTest() {
@@ -212,7 +208,7 @@ test.each([
       }),
     );
 
-    await updateImagePin(ctx.db, 'tansy-x', isPinned);
+    await updateImagePin(ctx.db, 'tansy-x', { isPinned, subject: 'tester' });
 
     const made = await ctx.client.tokens.create({
       name: 'tansy',
@@ -229,7 +225,7 @@ test.each([
 
     await ctx.gate.reached;
 
-    await updateImage(ctx.db, image.id, {
+    await seedImageContent(ctx, image.id, {
       ref: `docker.io/zgeoff/tansy-x@sha256:${'f'.repeat(64)}`,
       digest: `sha256:${'f'.repeat(64)}`,
       sizeBytes: 1,

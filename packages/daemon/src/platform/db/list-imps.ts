@@ -4,6 +4,7 @@ import { sql } from 'kysely';
 import { allocateSlot } from './allocate-slot';
 import { appendImpChange } from './append-imp-change';
 import { appendImpEvent } from './append-imp-event';
+import { buildImpDiskHolder } from './build-imp-disk-holder';
 import { ImpClashError } from './imp-clash-error';
 import { MOVE_TRANSITIONS } from './move-transitions';
 import type { ImpDatabase, ImpQueries } from './open-database';
@@ -11,6 +12,7 @@ import { requireTransition } from './require-transition';
 import { SlotTakenError } from './slot-taken-error';
 import { toImpRecord } from './to-imp-record';
 import { withImpTransaction } from './with-imp-transaction';
+import type { ImpTransaction } from './with-imp-transaction';
 
 export interface CpuSettings {
   readonly limit: number | null;
@@ -20,7 +22,12 @@ export interface CpuSettings {
 export interface ImpRecord {
   readonly id: string;
   readonly name: string;
-  readonly imageId: string;
+
+  // the name the imp was made from; null when the imp predates names
+  readonly imageName: string | null;
+
+  // the artifact whose files the imp's disk was cloned from; null when none matched its digest
+  readonly imageArtifactId: string | null;
   readonly imageDigest: string;
   readonly state: ImpState;
   readonly kind: ImpKind;
@@ -69,7 +76,8 @@ export interface ImpRecord {
 export interface NewImp {
   readonly id?: string;
   readonly name: string;
-  readonly imageId: string;
+  readonly imageName: string;
+  readonly imageArtifactId: string | null;
   readonly imageDigest: string;
   readonly vcpus: number;
   readonly memoryMib: number;
@@ -134,7 +142,12 @@ export function createImp(db: ImpDatabase, imp: NewImp): Promise<ImpRecord> {
   return withImpTransaction(db, (trx, at) => writeImpRow(trx, imp, at));
 }
 
-async function writeImpRow(db: ImpQueries, imp: NewImp, at: number): Promise<ImpRecord> {
+async function writeImpRow(
+  db: ImpTransaction,
+  imp: NewImp,
+  at: number,
+  onInserted?: FreeSlots['onInserted'],
+): Promise<ImpRecord> {
   const now = Date.now();
 
   const jailUid = await allocateJailUid(db);
@@ -144,7 +157,8 @@ async function writeImpRow(db: ImpQueries, imp: NewImp, at: number): Promise<Imp
     .values({
       id: imp.id ?? Bun.randomUUIDv7(),
       name: imp.name,
-      image_id: imp.imageId,
+      image_name: imp.imageName,
+      image_artifact_id: imp.imageArtifactId,
       image_digest: imp.imageDigest,
       state: 'creating',
       vcpus: imp.vcpus,
@@ -185,6 +199,7 @@ async function writeImpRow(db: ImpQueries, imp: NewImp, at: number): Promise<Imp
 
   const created = toImpRecord(row);
 
+  await onInserted?.(db, created);
   await appendImpEvent(db, { ev: 'ImpAdded', imp: created }, at);
 
   return created;
@@ -206,6 +221,9 @@ function toImpClash(error: unknown): ImpClashError | null {
 
 interface FreeSlots {
   readonly count: number;
+
+  // runs in the transaction that inserts the row, so the holds on the imp's artifacts commit with it
+  readonly onInserted?: (trx: ImpTransaction, imp: ImpRecord) => Promise<void>;
   readonly findIp: (slot: number) => string;
 
   readonly slot?: number | undefined;
@@ -222,7 +240,7 @@ export function createImpInFreeSlot(
     if (slots.slot === undefined) {
       const slot = await allocateSlot(trx, slots.count, (slots.now ?? Date.now)());
 
-      return writeImpRow(trx, { ...imp, slot, ip: slots.findIp(slot) }, at);
+      return writeImpRow(trx, { ...imp, slot, ip: slots.findIp(slot) }, at, slots.onInserted);
     }
 
     const holder = await trx
@@ -241,7 +259,12 @@ export function createImpInFreeSlot(
       throw new SlotTakenError(slots.slot);
     }
 
-    return writeImpRow(trx, { ...imp, slot: slots.slot, ip: slots.findIp(slots.slot) }, at);
+    return writeImpRow(
+      trx,
+      { ...imp, slot: slots.slot, ip: slots.findIp(slots.slot) },
+      at,
+      slots.onInserted,
+    );
   });
 }
 
@@ -501,6 +524,15 @@ export function removeImp(db: ImpDatabase, id: string): Promise<boolean> {
       return false;
     }
 
+    // the imp's labels and its holds go with its row, so retention takes each artifact that
+    // nothing else keeps
+    await trx.deleteFrom('artifact_tags').where('scope', '=', `imp:${id}`).execute();
+
+    await trx
+      .deleteFrom('artifact_holders')
+      .where('holder', 'in', [`imp:${id}`, buildImpDiskHolder(id)])
+      .execute();
+
     await appendImpEvent(trx, { ev: 'ImpRemoved', imp: toImpRecord(row) }, at);
 
     return true;
@@ -516,14 +548,4 @@ export async function removeIdentityReset(db: ImpDatabase, id: string): Promise<
     .executeTakeFirstOrThrow();
 
   return toImpRecord(row);
-}
-
-export async function countImpsUsingImage(db: ImpDatabase, imageId: string): Promise<number> {
-  const row = await db
-    .selectFrom('imps')
-    .select((eb) => eb.fn.countAll<number>().as('count'))
-    .where('image_id', '=', imageId)
-    .executeTakeFirstOrThrow();
-
-  return row.count;
 }

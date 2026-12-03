@@ -11,7 +11,7 @@ import {
 import { basename, dirname, join } from 'node:path';
 import * as z from 'zod';
 import { writeFileDurably } from '../../platform/process/write-file-durably';
-import { BACKUP_TREE, buildBackupPaths, buildImagePaths } from './build-imp-paths';
+import { BACKUP_TREE, buildBackupPaths } from './build-imp-paths';
 import type { ImpPaths } from './build-imp-paths';
 import type { StorageBackend } from './storage-backend';
 
@@ -19,7 +19,8 @@ interface XfsBackupContext {
   readonly dataDir: string;
   readonly cloneFile: (source: string, target: string) => Promise<void>;
   readonly resolveImpPaths: (impId: string) => ImpPaths;
-  readonly buildCheckpointDisk: (impId: string, checkpointId: string) => string;
+  readonly resolveKeyFile: (key: string) => string;
+  readonly resolveKeyDirectory: (key: string) => string;
 }
 
 // an unchanged disk keeps last run's copy, so restic finds the same file and skips rereading it
@@ -115,33 +116,40 @@ export function createXfsBackups(
 
         impIds.add(imp.impId);
 
-        for (const checkpointId of imp.checkpointIds) {
+        for (const checkpoint of imp.checkpoints) {
           const isCopied = await createTreeClone(
-            ctx.buildCheckpointDisk(imp.impId, checkpointId),
-            join(backup.tree, BACKUP_TREE.buildCheckpointDisk(imp.impId, checkpointId)),
+            ctx.resolveKeyFile(checkpoint.key),
+            join(backup.tree, BACKUP_TREE.buildCheckpointDisk(imp.impId, checkpoint.id)),
           );
 
           if (isCopied) {
-            checkpointIds.add(checkpointId);
+            checkpointIds.add(checkpoint.id);
           }
         }
 
         removeUnlisted(
           join(backup.tree, BACKUP_TREE.buildImpDir(imp.impId), 'checkpoints'),
-          new Set(imp.checkpointIds.filter((id) => checkpointIds.has(id))),
+          new Set(
+            imp.checkpoints
+              .map((checkpoint) => checkpoint.id)
+              .filter((id) => checkpointIds.has(id)),
+          ),
         );
       }
 
-      for (const digest of request.imageDigests) {
-        const source = buildImagePaths(ctx.dataDir, digest);
-        const directory = join(backup.tree, BACKUP_TREE.buildImageDir(digest));
+      for (const image of request.images) {
+        const sourceDirectory = ctx.resolveKeyDirectory(image.key);
+        const directory = join(backup.tree, BACKUP_TREE.buildImageDir(image.digest));
 
-        const isCopied = await createTreeClone(source.rootfs, join(directory, 'rootfs.ext4'));
+        const isCopied = await createTreeClone(
+          ctx.resolveKeyFile(image.key),
+          join(directory, 'rootfs.ext4'),
+        );
 
         if (isCopied) {
-          copyFileSync(source.config, join(directory, 'config.json'));
+          copyFileSync(join(sourceDirectory, 'config.json'), join(directory, 'config.json'));
 
-          imageDigests.add(digest);
+          imageDigests.add(image.digest);
         }
       }
 

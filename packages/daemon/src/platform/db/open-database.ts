@@ -18,7 +18,12 @@ export type ImpDatabase = Kysely<DB> & { readonly log: ImpEventLog; readonly sql
 
 export type ImpQueries = Kysely<DB>;
 
-const LOGGED_TABLES = ['imps', 'checkpoints'] as const satisfies readonly (keyof DB)[];
+const LOGGED_TABLES = [
+  'imps',
+  'artifacts',
+  'artifact_tags',
+  'artifact_holders',
+] as const satisfies readonly (keyof DB)[];
 
 export async function openDatabase(
   source: string | Database,

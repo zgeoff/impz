@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
 export interface ImpPaths {
@@ -29,6 +29,9 @@ export function createDataDirs(dataDir: string): void {
   for (const name of DATA_DIRS) {
     mkdirSync(join(dataDir, name), { recursive: true });
   }
+
+  // a start of impd runs no image write, so any tar here is one that a crash left
+  rmSync(buildImageTarsDir(dataDir), { recursive: true, force: true });
 }
 
 export function buildImpsDir(dataDir: string): string {
@@ -87,6 +90,11 @@ export function buildImagePaths(dataDir: string, digest: string): ImagePaths {
     rootfs: join(directory, 'rootfs.ext4'),
     config: join(directory, 'config.json'),
   };
+}
+
+// the root filesystem tars of image adds and builds, which the create operation reads
+export function buildImageTarsDir(dataDir: string): string {
+  return join(dataDir, 'image-tars');
 }
 
 export function buildUploadsDir(dataDir: string): string {

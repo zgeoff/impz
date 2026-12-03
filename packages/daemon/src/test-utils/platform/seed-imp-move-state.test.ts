@@ -9,7 +9,11 @@ import { seedImpMoveState } from './seed-imp-move-state';
 test('it sets a move mark that updateImpMove refuses', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id, moveState: 'moved' }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, moveState: 'moved' }),
+  );
 
   expect(updateImpMove(ctx.db, imp.id, 'sending')).rejects.toThrow(/cannot go from moved/u);
 

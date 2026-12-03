@@ -10,7 +10,11 @@ import { seedGrantGeneration } from './seed-grant-generation';
 test('it gives every grant the generation', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   await createSecret(ctx.db, { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' });
   await createCheckedGrant(ctx.db, { impId: imp.id, secretName: 'npm', authority: null });

@@ -80,6 +80,7 @@ async function setupTest() {
     admission: { admit: () => Promise.resolve(), release: () => {} },
     vms: runtime,
     storage: harness.storage,
+    artifacts: harness.artifacts,
     identity: harness.readIdentity(),
     storageGate: harness.storageGate,
     cgroups: buildStubCpuCgroups().cgroups,

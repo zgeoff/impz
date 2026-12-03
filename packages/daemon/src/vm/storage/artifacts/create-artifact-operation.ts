@@ -1,5 +1,7 @@
+import { copyFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { defineOperation, readOperation } from '@impz/durable';
-import type { OperationDefinition } from '@impz/durable';
+import type { JsonValue, OperationDefinition } from '@impz/durable';
 import { match } from 'ts-pattern';
 import * as z from 'zod';
 import type { ImpDatabase } from '../../../platform/db/open-database';
@@ -22,10 +24,15 @@ interface ArtifactOperationDeps {
   readonly db: ImpDatabase;
   readonly storage: Pick<
     StorageBackend,
-    'writeArtifactTree' | 'captureArtifactDisk' | 'renameArtifact' | 'removeArtifact'
+    'writeArtifactTree' | 'captureArtifactDisk' | 'renameArtifact' | 'removeArtifact' | 'openPart'
   >;
 
-  readonly writeTree: (path: string, directory: string) => Promise<void>;
+  // writes the root filesystem of a tar into the staged folder, with the image's OCI config when
+  // the tar is an image's
+  readonly writeTree: (path: string, directory: string, config: JsonValue | null) => Promise<void>;
+
+  // writes finished files into the staged folder
+  readonly writeFiles: (disk: string, directory: string) => Promise<void>;
 
   readonly now: () => number;
 }
@@ -40,6 +47,10 @@ interface ArtifactOperation {
 
   // Hands over, once, the refusal that the artifact's last failed write hit.
   readonly takeRefusal: (artifactId: string) => ArtifactRefusal | null;
+
+  // Hands over, once, the error that the artifact's capture threw, so the caller that waits on it
+  // in this process gets the error itself, with its code.
+  readonly takeFailure: (artifactId: string) => unknown;
 }
 
 const SLOW_CAPTURE_MS = 1000;
@@ -49,6 +60,7 @@ const CaptureResultSchema = z.object({ sizeBytes: z.number() });
 export function createArtifactOperation(deps: Readonly<ArtifactOperationDeps>): ArtifactOperation {
   const live = new Set<string>();
   const refusals = new Map<string, ArtifactRefusal>();
+  const failures = new Map<string, unknown>();
 
   const requireHeld = (artifactId: string, result: HoldArtifactResult): void => {
     if (result.kind === 'refused') {
@@ -78,7 +90,14 @@ export function createArtifactOperation(deps: Readonly<ArtifactOperationDeps>): 
     return match(params.source)
       .with({ kind: 'imp-disk' }, (disk) => deps.storage.captureArtifactDisk(stage, disk.impId))
       .with({ kind: 'tar' }, (tar) =>
-        deps.storage.writeArtifactTree(stage, (directory) => deps.writeTree(tar.path, directory)),
+        deps.storage.writeArtifactTree(stage, (directory) =>
+          deps.writeTree(tar.path, directory, tar.config),
+        ),
+      )
+      .with({ kind: 'files' }, (files) =>
+        deps.storage.writeArtifactTree(stage, (directory) =>
+          deps.writeFiles(files.parts.disk, directory),
+        ),
       )
       .exhaustive();
   };
@@ -116,7 +135,16 @@ export function createArtifactOperation(deps: Readonly<ArtifactOperationDeps>): 
 
           const startedAtMs = performance.now();
 
-          const sizeBytes = await captureSource(ctx.operationId, params);
+          const sizeBytes = await captureSource(ctx.operationId, params).catch((error: unknown) => {
+            failures.set(params.artifactId, error);
+            throw error;
+          });
+
+          if (params.configPath !== null) {
+            const disk = await deps.storage.openPart(toStageKey(ctx.operationId), 'disk');
+
+            await copyFile(params.configPath, join(dirname(disk), 'config.json'));
+          }
 
           const durationMs = Math.round(performance.now() - startedAtMs);
 
@@ -147,7 +175,8 @@ export function createArtifactOperation(deps: Readonly<ArtifactOperationDeps>): 
 
           await deps.storage.renameArtifact(toStageKey(ctx.operationId), params.artifactId);
 
-          const at = deps.now();
+          const at = params.createdAtMs ?? deps.now();
+          const tagAt = deps.now();
 
           return {
             write: async (trx) => {
@@ -161,7 +190,7 @@ export function createArtifactOperation(deps: Readonly<ArtifactOperationDeps>): 
                   storage_key: params.artifactId,
                   digest: null,
                   seal_error: null,
-                  source_digest: null,
+                  source_digest: params.sourceDigest,
                   state: 'ready',
                   parts: JSON.stringify(['disk']),
                   meta: params.meta === null ? null : JSON.stringify(params.meta),
@@ -190,7 +219,10 @@ export function createArtifactOperation(deps: Readonly<ArtifactOperationDeps>): 
               }
 
               if (params.tag !== null) {
-                const tagHold = await writeTag(trx, params.artifactId, parseStoredTag(params.tag));
+                const tagHold = await writeTag(trx, params.artifactId, parseStoredTag(params.tag), {
+                  ref: params.tag.ref,
+                  atMs: tagAt,
+                });
 
                 requireHeld(params.artifactId, tagHold);
               }
@@ -234,6 +266,13 @@ export function createArtifactOperation(deps: Readonly<ArtifactOperationDeps>): 
       refusals.delete(artifactId);
 
       return refusal;
+    },
+    takeFailure: (artifactId) => {
+      const failure = failures.get(artifactId);
+
+      failures.delete(artifactId);
+
+      return failure;
     },
   };
 }

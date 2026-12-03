@@ -11,8 +11,15 @@ test('#allocateSlot takes the lowest free slot, reusing a gap', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
-  await createImp(ctx.db, buildMockNewImp({ imageId: image.id, slot: 0 }));
-  await createImp(ctx.db, buildMockNewImp({ imageId: image.id, slot: 2, ip: '10.66.0.4' }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 0 }),
+  );
+
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 2, ip: '10.66.0.4' }),
+  );
 
   const slot = await allocateSlot(ctx.db, 16);
 
@@ -27,7 +34,14 @@ test('#allocateSlot gives concurrent creates distinct slots', async () => {
     ['a', 'b', 'c', 'd'].map((name) =>
       createImpInFreeSlot(
         ctx.db,
-        { name, imageId: image.id, imageDigest: image.digest, vcpus: 1, memoryMib: 512 },
+        {
+          name,
+          imageName: image.name,
+          imageArtifactId: image.id,
+          imageDigest: image.digest,
+          vcpus: 1,
+          memoryMib: 512,
+        },
         { count: 16, findIp: (slot) => `10.66.0.${String(slot + 2)}` },
       ),
     ),
@@ -40,8 +54,15 @@ test('#allocateSlot throws when every slot is taken', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());
 
-  await createImp(ctx.db, buildMockNewImp({ imageId: image.id, slot: 0 }));
-  await createImp(ctx.db, buildMockNewImp({ imageId: image.id, slot: 1, ip: '10.66.0.3' }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 0 }),
+  );
+
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, slot: 1, ip: '10.66.0.3' }),
+  );
 
   expect(allocateSlot(ctx.db, 2)).rejects.toThrowWithMessage(
     Error,

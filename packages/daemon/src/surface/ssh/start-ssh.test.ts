@@ -126,7 +126,10 @@ test('it logs a key from authorized_keys in to an imp in the database', async ()
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'dev', imageId: image.id }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   writeFileSync(join(ctx.sshDir, 'authorized_keys'), `${key.public}\n`, { mode: 0o600 });
 
@@ -157,7 +160,10 @@ test('it audits a command an ssh login opens as the key that logged in', async (
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'dev', imageId: image.id }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   ctx.ssh.putImp(buildMockImpRecord({ name: 'dev' }));
 
@@ -218,7 +224,10 @@ test('it refuses a key from authorized_keys when IMP_SSH_AUTHORIZED_KEYS is fals
 
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
 
-  await createImp(ctx.db, buildMockNewImp({ name: 'dev', imageId: image.id }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   writeFileSync(join(ctx.sshDir, 'authorized_keys'), `${key.public}\n`, { mode: 0o600 });
 

@@ -10,5 +10,5 @@ export function writeHold(
 ): Promise<HoldArtifactResult> {
   return 'holder' in by
     ? writeHolder(trx, artifactId, by.holder)
-    : writeTag(trx, artifactId, by.tag);
+    : writeTag(trx, artifactId, by.tag, by.detail);
 }

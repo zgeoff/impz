@@ -8,12 +8,8 @@ import type {
   SendStep,
   StorageBackend,
 } from '../storage-backend';
-import {
-  buildReceiveArgv,
-  buildSendArgv,
-  getCheckpointSnapshot,
-  listCheckpointSnapshots,
-} from './zfs-commands';
+import type { ZfsKeys } from './create-zfs-keys';
+import { buildReceiveArgv, buildSendArgv, listCheckpointSnapshots } from './zfs-commands';
 import type { ZfsCommands, ZfsEntry } from './zfs-commands';
 
 interface ZfsMoveContext {
@@ -30,6 +26,7 @@ interface ZfsMoveContext {
   readonly buildDiskName: (impId: string) => string;
   readonly buildDiskDir: (impId: string) => string;
   readonly buildStagingDir: (name: string) => string;
+  readonly keys: Pick<ZfsKeys, 'ensureBases' | 'resolveSnapshot'>;
   readonly rootfsFile: string;
 }
 
@@ -250,7 +247,7 @@ export function createZfsMoves(
   };
 
   return {
-    openMoveSource: async (impId, checkpointIds, mode) => {
+    openMoveSource: async (impId, checkpoints, mode) => {
       const disk = `${ctx.buildDiskName(impId)}@mv-${Bun.randomUUIDv7()}`;
 
       await ctx.runSnapshot(() => ctx.zfs.snapshot(disk));
@@ -264,10 +261,17 @@ export function createZfsMoves(
       };
 
       try {
-        const entries = await ctx.runSerial(ctx.listAll);
+        const entries = await ctx.runSerial(async () => {
+          await ctx.keys.ensureBases(checkpoints.map((checkpoint) => checkpoint.key));
+
+          return ctx.listAll();
+        });
 
         const wanted = new Map<string, string | null>([
-          ...checkpointIds.map((id): [string, string] => [getCheckpointSnapshot(entries, id), id]),
+          ...checkpoints.map((checkpoint): [string, string] => [
+            ctx.keys.resolveSnapshot(entries, checkpoint.key),
+            checkpoint.id,
+          ]),
           [disk, null],
         ]);
 

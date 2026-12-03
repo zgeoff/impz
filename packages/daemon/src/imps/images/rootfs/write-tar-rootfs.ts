@@ -1,19 +1,23 @@
-import { rmSync } from 'node:fs';
+import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { JsonValue } from '@impz/durable';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
+import { buildImageRuntimeConfig } from '../derive-image-name';
 import { planRootfs } from './plan-rootfs';
 import { startTarProcess } from './start-tar-process';
 import { writeExt4Image } from './write-ext4-image';
+import { writeImageConfig } from './write-image-config';
 import { writeStreamedTar } from './write-streamed-tar';
 import type { TreeLimits } from './write-streamed-tar';
 
-// The tar is copied into the staged directory as tar lists it, under the same limits as an image
-// build, and mke2fs reads that copy, so the archive cannot change between the listing and the
-// write. The copy goes before the stage is published.
+// The tar is copied into the staged directory under the same limits as an image build, and mke2fs
+// reads that copy, so the archive cannot change between the listing and the write. The stage keeps
+// the image's OCI config as `config.json`.
 export async function writeTarRootfs(
   tarPath: string,
   directory: string,
   limits: Readonly<TreeLimits>,
+  config: JsonValue | null = null,
 ): Promise<void> {
   const staged = join(directory, 'root.tar');
 
@@ -37,12 +41,25 @@ export async function writeTarRootfs(
       },
     });
 
+    const fixes =
+      config === null
+        ? usage
+        : await writeImageConfig({
+            tarPath: staged,
+            contents: JSON.stringify(buildImageRuntimeConfig(config)),
+            usage,
+          });
+
     await writeExt4Image(
       staged,
       join(directory, 'rootfs.ext4'),
       planRootfs({ bytes: usage.allocatedBytes, inodes: usage.inodes }),
-      usage,
+      fixes,
     );
+
+    if (config !== null) {
+      writeFileSync(join(directory, 'config.json'), JSON.stringify(config, null, 2));
+    }
   } finally {
     rmSync(staged, { force: true });
   }

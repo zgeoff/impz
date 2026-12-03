@@ -25,7 +25,11 @@ export interface StoredTag {
   readonly name: string;
 }
 
-export type Hold = { readonly holder: ArtifactHolder } | { readonly tag: Tag };
+export type Hold =
+  | { readonly holder: ArtifactHolder }
+
+  // `detail` is an image name's ref and the time it was first written
+  | { readonly tag: Tag; readonly detail?: TagDetail };
 
 export interface Artifact {
   readonly id: string;
@@ -62,6 +66,11 @@ export type ArtifactRefusal =
   | { readonly code: 'ARTIFACT_TAG_RESERVED'; readonly tag: StoredTag }
   | { readonly code: 'ARTIFACT_HOLDER_INVALID'; readonly holder: string };
 
+export interface TagDetail {
+  readonly ref: string | null;
+  readonly atMs: number;
+}
+
 export type TagWrite =
   | { readonly kind: 'insert' }
   | { readonly kind: 'keep' }
@@ -70,7 +79,10 @@ export type TagWrite =
 
 type ArtifactSource =
   | { readonly kind: 'imp-disk'; readonly impId: string }
-  | { readonly kind: 'tar'; readonly path: string };
+  | { readonly kind: 'tar'; readonly path: string; readonly config?: JsonValue }
+
+  // finished files, such as an image that a move or a restore brings
+  | { readonly kind: 'files'; readonly parts: { readonly disk: string } };
 
 export interface CreateArtifactRequest {
   readonly kind: ArtifactKind;
@@ -79,7 +91,19 @@ export interface CreateArtifactRequest {
   readonly source: ArtifactSource;
   readonly meta?: JsonValue;
 
+  // a registry's digest or a build hash; never the identity
+  readonly sourceDigest?: string;
+
+  // kept as the artifact's `config.json`, beside its parts
+  readonly configPath?: string;
+
+  // the creation time, when a replay writes an artifact that already had one
+  readonly createdAtMs?: number;
+
   readonly tag?: Tag;
+
+  // an image's name tag takes this ref
+  readonly tagRef?: string;
   readonly holder?: ArtifactHolder;
 }
 

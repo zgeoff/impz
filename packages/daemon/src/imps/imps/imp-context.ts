@@ -28,6 +28,7 @@ import { createMemoryWarm } from '../../vm/runtime';
 import type { CpuCgroups, JailUser, MemoryWarm } from '../../vm/runtime';
 import type { VmRuntime } from '../../vm/runtime/vm-runtime';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
+import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { createDiskBudget } from '../../vm/storage/disk-budget';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
@@ -85,6 +86,7 @@ export interface ImpServiceDeps {
   readonly gatewayPorts?: GatewayPorts;
   readonly vms: VmRuntime;
   readonly storage: StorageBackend;
+  readonly artifacts: Pick<ArtifactService, 'holdArtifact' | 'releaseArtifact'>;
 
   readonly admission: RamAdmission;
 
@@ -195,6 +197,8 @@ export interface ImpGuest {
 }
 
 export interface ImpDisk {
+  // an imp holds the artifact it was cloned from, and drops it with its row
+  readonly artifacts: Pick<ArtifactService, 'holdArtifact' | 'releaseArtifact'>;
   readonly storageGate: StorageGate;
   readonly diskBudget: DiskBudget;
   readonly readDiskUsage: (impId: string) => CachedDiskUsage | undefined;
@@ -304,6 +308,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
   };
 
   const disk: ImpDisk = {
+    artifacts: deps.artifacts,
     storageGate: deps.storageGate ?? createStorageGate(),
     diskBudget,
     readDiskUsage: deps.readDiskUsage ?? (() => {}),

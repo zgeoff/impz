@@ -395,14 +395,24 @@ test('#ls lists every host’s builders under --all --builders', async () => {
 
   await createImp(
     box.db,
-    buildMockNewImp({ name: 'box-builder', imageId: boxImage.id, kind: 'builder' }),
+    buildMockNewImp({
+      name: 'box-builder',
+      imageName: boxImage.name,
+      imageArtifactId: boxImage.id,
+      kind: 'builder',
+    }),
   );
 
   const laptopImage = await createImage(laptop.db, buildMockNewImage({ name: 'base' }));
 
   await createImp(
     laptop.db,
-    buildMockNewImp({ name: 'laptop-builder', imageId: laptopImage.id, kind: 'builder' }),
+    buildMockNewImp({
+      name: 'laptop-builder',
+      imageName: laptopImage.name,
+      imageArtifactId: laptopImage.id,
+      kind: 'builder',
+    }),
   );
 
   writeHostConfig(ctx.home, {
@@ -442,14 +452,24 @@ test('#ls lists no builder under plain --all', async () => {
 
   await createImp(
     box.db,
-    buildMockNewImp({ name: 'box-builder', imageId: boxImage.id, kind: 'builder' }),
+    buildMockNewImp({
+      name: 'box-builder',
+      imageName: boxImage.name,
+      imageArtifactId: boxImage.id,
+      kind: 'builder',
+    }),
   );
 
   const laptopImage = await createImage(laptop.db, buildMockNewImage({ name: 'base' }));
 
   await createImp(
     laptop.db,
-    buildMockNewImp({ name: 'laptop-builder', imageId: laptopImage.id, kind: 'builder' }),
+    buildMockNewImp({
+      name: 'laptop-builder',
+      imageName: laptopImage.name,
+      imageArtifactId: laptopImage.id,
+      kind: 'builder',
+    }),
   );
 
   writeHostConfig(ctx.home, {

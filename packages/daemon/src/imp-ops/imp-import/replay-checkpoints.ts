@@ -1,12 +1,12 @@
-import { createCheckpoint } from '../../platform/db/create-checkpoint';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { CheckpointIdTakenError } from '../../vm/storage/storage-backend';
+import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
-import { buildCheckpointId } from '../checkpoints/checkpoint-service';
+import { createCheckpointArtifact } from '../checkpoints/create-checkpoint-artifact';
 
 export interface CheckpointReplayDeps {
   readonly db: ImpDatabase;
-  readonly storage: Pick<StorageBackend, 'createImpDisk' | 'resolveImpPaths' | 'createCheckpoint'>;
+  readonly storage: Pick<StorageBackend, 'createImpDisk' | 'resolveImpPaths'>;
+  readonly artifacts: Pick<ArtifactService, 'createArtifact'>;
 }
 
 interface ReplayedCheckpoint {
@@ -20,6 +20,10 @@ interface ReplayCheckpointsOptions<T extends ReplayedCheckpoint> {
   readonly checkpoints: readonly T[];
   readonly writeCheckpoint: (checkpoint: T, index: number, disk: string) => Promise<void>;
 }
+
+// The label that artifacts keep for a sleep is not free to a checkpoint now, and a checkpoint that
+// carried it before is replayed without a label.
+const RESERVED_LABEL = 'sleep';
 
 // Each checkpoint goes over the one empty disk in turn, oldest first, so the checkpoints share every
 // block they shared where they came from. The caller writes the last disk over the path it returns.
@@ -36,34 +40,13 @@ export async function replayCheckpoints<T extends ReplayedCheckpoint>(
   for (const [index, checkpoint] of options.checkpoints.entries()) {
     await options.writeCheckpoint(checkpoint, index, disk);
 
-    const made = await createCheckpointDisk(deps, impId);
-
-    await createCheckpoint(deps.db, {
-      id: made.id,
+    await createCheckpointArtifact(deps, {
       impId,
-      label: checkpoint.label,
-      sizeBytes: made.sizeBytes,
+      label: checkpoint.label === RESERVED_LABEL ? null : checkpoint.label,
       createdAt: checkpoint.createdAt,
       diskBytes: checkpoint.diskBytes,
     });
   }
 
   return disk;
-}
-
-const ID_ATTEMPTS = 5;
-
-// ZFS can still hold a deleted checkpoint's id in a snapshot a fork needs.
-async function createCheckpointDisk(deps: CheckpointReplayDeps, impId: string) {
-  for (let attempt = 1; ; attempt += 1) {
-    const id = buildCheckpointId();
-
-    try {
-      return { id, sizeBytes: await deps.storage.createCheckpoint(impId, id) };
-    } catch (error) {
-      if (!(error instanceof CheckpointIdTakenError) || attempt >= ID_ATTEMPTS) {
-        throw error;
-      }
-    }
-  }
 }

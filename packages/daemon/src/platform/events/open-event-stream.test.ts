@@ -549,7 +549,7 @@ test('it sends a reset to a cursor from before an impd that logs no events chang
 
   const imp = await createImp(
     upgraded,
-    buildMockNewImp({ name: 'quiet-heron', imageId: image.id }),
+    buildMockNewImp({ name: 'quiet-heron', imageName: image.name, imageArtifactId: image.id }),
   );
 
   const cursor = { after: await upgraded.log.readHead(), logId: await upgraded.log.readLogID() };

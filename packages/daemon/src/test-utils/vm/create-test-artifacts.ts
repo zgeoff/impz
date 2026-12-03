@@ -12,9 +12,10 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createOperationRunner } from '@impz/durable';
-import type { OperationRunner } from '@impz/durable';
+import type { JsonValue, OperationRunner } from '@impz/durable';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
+import { loadConfig } from '../../config';
 import { writeTarRootfs } from '../../imps/images/rootfs/write-tar-rootfs';
 import { openDatabase } from '../../platform/db/open-database';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
@@ -32,6 +33,7 @@ import type {
 import { buildArtifactsDir } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
+import { writeDiskPart } from '../../vm/storage/write-disk-part';
 import { seedMigratedArtifact } from './seed-migrated-artifact';
 import { seedRemovingArtifact } from './seed-removing-artifact';
 
@@ -42,7 +44,7 @@ type ArtifactStorage = Pick<
 
 interface StackOptions {
   readonly storage?: ArtifactStorage;
-  readonly writeTree?: (path: string, directory: string) => Promise<void>;
+  readonly writeTree?: (path: string, directory: string, config: JsonValue | null) => Promise<void>;
 
   readonly withTransaction?: <T>(run: (trx: ImpTransaction) => Promise<T>) => Promise<T>;
 
@@ -51,6 +53,9 @@ interface StackOptions {
   readonly hashParts?: RunPartHashes;
   readonly triggerSeal?: () => void;
 }
+
+// impd's own limits, so a test's image tree passes where production's would.
+const DEFAULT_BUILD = loadConfig({}).build;
 
 export async function createTestArtifacts(
   options: Readonly<{ buildStorage?: (dataDir: string) => StorageBackend }> = {},
@@ -90,8 +95,14 @@ export async function createTestArtifacts(
       storage: stackStorage,
       writeTree:
         stackOptions.writeTree ??
-        ((tarPath, directory) =>
-          writeTarRootfs(tarPath, directory, { maxBytes: 1024 ** 3, maxFiles: 10_000 })),
+        ((tarPath, directory, config) =>
+          writeTarRootfs(
+            tarPath,
+            directory,
+            { maxBytes: DEFAULT_BUILD.imageMaxBytes, maxFiles: DEFAULT_BUILD.imageMaxFiles },
+            config,
+          )),
+      writeFiles: writeDiskPart,
       now: clock.now,
     });
 
@@ -128,6 +139,7 @@ export async function createTestArtifacts(
       markLive: operation.markLive,
       forgetLive: operation.forgetLive,
       takeRefusal: operation.takeRefusal,
+      takeFailure: operation.takeFailure,
       sealer,
       triggerSeal: stackOptions.triggerSeal ?? (() => {}),
     });

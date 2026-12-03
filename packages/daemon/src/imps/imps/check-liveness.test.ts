@@ -88,6 +88,7 @@ async function setupTest(options: TestImpdOptions = {}) {
       admission: { admit: () => Promise.resolve(), release: () => {} },
       vms: runtime,
       storage: harness.storage,
+      artifacts: harness.artifacts,
       identity: harness.readIdentity(),
       storageGate: harness.storageGate,
       cgroups: buildStubCpuCgroups().cgroups,
@@ -1017,7 +1018,10 @@ test('it stops the group of a VM that the runtime reports gone, and marks its im
     return Promise.resolve();
   });
 
-  const created = await createImp(ctx.db, buildMockNewImp({ name: 'gone', imageId: image.id }));
+  const created = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'gone', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   const running = await updateImpState(ctx.db, created.id, {
     reason: 'booted',
@@ -1039,7 +1043,10 @@ test('it sends an imp to error, keeping its handle, when a stray outlives the VM
 
   const context = ctx.createContext(() => Promise.reject(new VmSurvivedError(4343)));
 
-  const created = await createImp(ctx.db, buildMockNewImp({ name: 'gone', imageId: image.id }));
+  const created = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'gone', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   const running = await updateImpState(ctx.db, created.id, {
     reason: 'booted',

@@ -3,8 +3,8 @@ import type { WarmHost } from '@impz/api';
 import { buildHostTapLink } from '../../host-net/leases/build-host-tap-link';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { EgressService } from '../../network/egress/egress-service';
-import { listCheckpoints } from '../../platform/db/create-checkpoint';
-import { readImageById, updateImageReceivedDigest } from '../../platform/db/create-image';
+import { listCheckpoints } from '../../platform/db/checkpoint-record';
+import { readImageArtifact, updateImageReceivedDigest } from '../../platform/db/create-image';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import { updateImpMove } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -39,7 +39,7 @@ interface MoveSendDeps {
   readonly config: Pick<ImpOpsConfig, 'subnet'>;
   readonly db: ImpDatabase;
   readonly dataDir: string;
-  readonly storage: Pick<StorageBackend, 'openMoveSource' | 'resolveImpPaths'>;
+  readonly storage: Pick<StorageBackend, 'openMoveSource' | 'resolveImpPaths' | 'openPart'>;
   readonly grants: Pick<ImpGrants, 'listGrantDetails'>;
   readonly egress: Pick<EgressService, 'readPolicy' | 'readAnswers'>;
   readonly readWarmHost: () => WarmHost;
@@ -77,7 +77,10 @@ export async function runMoveSend(
   const secret = parseOpaqueToken(MOVE_TICKET_PREFIX, ticket)?.secret ?? '';
   const signal = progress.signal;
 
-  const image = await readImageById(deps.db, imp.imageId);
+  const image =
+    imp.imageArtifactId === null
+      ? undefined
+      : await readImageArtifact(deps.db, imp.imageArtifactId);
 
   const meta = target.isWarm ? requireSnapshotMeta(deps, imp) : null;
 
@@ -208,7 +211,10 @@ async function readHeader(deps: MoveSendDeps, options: ReadHeaderOptions): Promi
   const imp = options.imp;
   const warm = options.warm;
 
-  const image = await readImageById(deps.db, imp.imageId);
+  const image =
+    imp.imageArtifactId === null
+      ? undefined
+      : await readImageArtifact(deps.db, imp.imageArtifactId);
 
   if (image === undefined) {
     throw new Error(`${imp.name} has no image row`);
@@ -249,7 +255,7 @@ async function readHeader(deps: MoveSendDeps, options: ReadHeaderOptions): Promi
       leases,
     },
     image: {
-      name: image.name,
+      name: imp.imageName ?? image.ref,
       ref: image.ref,
       digest: image.digest,
       receivedDigest: image.receivedDigest,

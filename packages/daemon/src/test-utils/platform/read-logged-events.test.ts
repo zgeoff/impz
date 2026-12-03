@@ -13,7 +13,12 @@ function setupTest() {
 test('it returns the events after the seq, in order', async () => {
   const ctx = await setupTest();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ name: 'tidy-heron', imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'tidy-heron', imageName: image.name, imageArtifactId: image.id }),
+  );
+
   const head = await ctx.db.log.readHead();
 
   await removeImp(ctx.db, imp.id);

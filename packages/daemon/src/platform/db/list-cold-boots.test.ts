@@ -32,7 +32,11 @@ async function setupTest() {
 test('it lists two boots of the same millisecond in the order they were written, newest first', async () => {
   const ctx = await setupTest();
   const image = await createImage(ctx.db, buildMockNewImage());
-  const imp = await createImp(ctx.db, buildMockNewImp({ imageId: image.id }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
 
   const at = new Date('2026-10-02T12:00:00Z');
 
