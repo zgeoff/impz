@@ -130,6 +130,7 @@ serve() {
     die "port $PORT is already in use; stop the other listener or set SPIKE_PORT"
   fi
   head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$dir/probe"
+  # shellcheck disable=SC2016 # the inner shell expands the arguments
   setsid bash -c 'cd "$1" && exec python3 -m http.server "$2" --bind 127.0.0.1' _ "$dir" "$PORT" \
     > "$WORK/http.log" 2>&1 &
   HTTP_PID=$!
@@ -151,16 +152,18 @@ show bun --version
 show node --version
 
 section "Stand-in impd"
+# shellcheck disable=SC2016 # the inner shell expands the arguments
 setsid bash -c 'cd "$1" && exec bun stand-in-impd.ts' _ "$HERE/provider" > "$WORK/impd.json" 2>&1 &
 IMPD_PID=$!
-for i in $(seq 100); do
+for _ in $(seq 100); do
   jq -e .url "$WORK/impd.json" > /dev/null 2>&1 && break
   kill -0 "$IMPD_PID" 2> /dev/null || die "the stand-in impd exited: $(cat "$WORK/impd.json")"
   sleep 0.1
 done
 jq -e .url "$WORK/impd.json" > /dev/null 2>&1 || die "the stand-in impd printed no url"
 IMP_URL="$(jq -r .url "$WORK/impd.json")"
-export IMP_URL IMP_TOKEN="$(jq -r .token "$WORK/impd.json")"
+IMP_TOKEN="$(jq -r .token "$WORK/impd.json")"
+export IMP_URL IMP_TOKEN
 echo "impd on stand-ins from @impz/testing, at $IMP_URL"
 
 section "1. The plugin on Bun, with @impz/client imported as source, from a local path"
