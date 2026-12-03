@@ -2,11 +2,14 @@ import { expect, test } from 'bun:test';
 import { createImage } from '../../platform/db/create-image';
 import { createImp } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
+import { readGuestLink } from '../../platform/db/read-guest-link';
+import { writeGuestLink } from '../../platform/db/write-guest-link';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { parsePrefix64 } from '../net/derive-guest-ip6';
 import { deriveSlotAddress, parseSubnet } from '../net/derive-slot-address';
+import { GUEST_LINK } from './guest-link';
 import { writeMissingLeases } from './write-missing-leases';
 
 // Imps that hold no lease: the state of every imp that an impd from before slot leases stored.
@@ -137,4 +140,17 @@ test('it stores the MAC of a tap that exists as the gateway MAC, as its guest kn
     '02:aa:bb:cc:dd:ee',
     '06:01:0a:42:00:11',
   ]);
+});
+
+test('it keeps the stored link of a sleeping imp that holds no lease', async () => {
+  const ctx = await setupTest();
+
+  await writeGuestLink(ctx.db, 'imp-old-1', GUEST_LINK);
+
+  const written = await ctx.writeLeases(null);
+  const leases = await listSlotLeases(ctx.db);
+  const stored = await readGuestLink(ctx.db, 'imp-old-1');
+
+  expect([written, leases.map((lease) => lease.impId)]).toStrictEqual([1, ['imp-old-2']]);
+  expect(stored).toStrictEqual(GUEST_LINK);
 });

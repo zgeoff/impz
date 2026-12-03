@@ -1,6 +1,7 @@
 import { listImps } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { readGuestLink } from '../../platform/db/read-guest-link';
 import { writeSlotLease } from '../../platform/db/write-slot-lease';
 import type { SlotAddress } from '../net/derive-slot-address';
 import { buildHostTapLink } from './build-host-tap-link';
@@ -14,9 +15,9 @@ interface MissingLeaseDeps {
   readonly readTapMac: (tap: string) => string | null;
 }
 
-// Gives each imp from before slot leases an open `host-tap` lease on the tap it uses. A tap that
-// exists keeps its own MAC, which its guest knows as the gateway's, so the link carries that one.
-// The link needs the subnet plan, which a migration cannot read. Returns how many it wrote.
+// Gives each imp from before slot leases an open `host-tap` lease on the tap it uses, with its own
+// MAC as the gateway's. An imp whose row stores a link keeps it: its first wake leases that link.
+// Returns how many it wrote.
 export async function writeMissingLeases(deps: Readonly<MissingLeaseDeps>): Promise<number> {
   const imps = await listImps(deps.db);
   const leases = await listSlotLeases(deps.db);
@@ -28,6 +29,10 @@ export async function writeMissingLeases(deps: Readonly<MissingLeaseDeps>): Prom
 
   for (const imp of imps) {
     if (heldImps.has(imp.id) || heldSlots.has(imp.slot)) {
+      continue;
+    }
+
+    if ((await readGuestLink(deps.db, imp.id)) !== null) {
       continue;
     }
 
