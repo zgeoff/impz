@@ -11754,7 +11754,6 @@
             "format": "date-time"
           },
           "generation": {
-            "default": "",
             "type": "string"
           },
           "oauth": {
@@ -11857,7 +11856,6 @@
           "env",
           "imps",
           "createdAt",
-          "generation",
           "droppedGrants"
         ],
         "additionalProperties": false
@@ -11947,7 +11945,6 @@
               "format": "date-time"
             },
             "generation": {
-              "default": "",
               "type": "string"
             },
             "oauth": {
@@ -12043,8 +12040,7 @@
             "rules",
             "env",
             "imps",
-            "createdAt",
-            "generation"
+            "createdAt"
           ],
           "additionalProperties": false
         }
@@ -12143,7 +12139,6 @@
             "format": "date-time"
           },
           "generation": {
-            "default": "",
             "type": "string"
           },
           "oauth": {
@@ -12239,8 +12234,7 @@
           "rules",
           "env",
           "imps",
-          "createdAt",
-          "generation"
+          "createdAt"
         ],
         "additionalProperties": false
       },
@@ -19007,7 +19001,6 @@
               }
             },
             "staleGrantable": {
-              "default": [],
               "readOnly": true,
               "type": "array",
               "items": {
@@ -19039,7 +19032,6 @@
             "imps",
             "sshKeys",
             "grantable",
-            "staleGrantable",
             "imageRefPrefix",
             "createdAt"
           ],
@@ -19170,7 +19162,6 @@
                 }
               },
               "staleGrantable": {
-                "default": [],
                 "readOnly": true,
                 "type": "array",
                 "items": {
@@ -19202,7 +19193,6 @@
               "imps",
               "sshKeys",
               "grantable",
-              "staleGrantable",
               "imageRefPrefix",
               "createdAt"
             ],
@@ -19327,7 +19317,6 @@
             }
           },
           "staleGrantable": {
-            "default": [],
             "readOnly": true,
             "type": "array",
             "items": {
@@ -19359,7 +19348,6 @@
           "imps",
           "sshKeys",
           "grantable",
-          "staleGrantable",
           "imageRefPrefix",
           "createdAt"
         ],
