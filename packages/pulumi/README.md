@@ -12,12 +12,9 @@ need the `pulumi` CLI and `bun`.
 1. Check out the repo and install its dependencies, which applies the patch that the plugin needs:
 
    ```sh
-   git clone -b feat/pulumi-provider https://github.com/zgeoff/impz
+   git clone https://github.com/zgeoff/impz
    cd impz && bun install && cd ..
    ```
-
-   The `-b feat/pulumi-provider` check-out is for as long as the provider is not on `main`. Once it
-   merges, drop the flag, because the default branch then holds `bin/pulumi-resource-impz`.
 
 2. Make the program's folder, and add the Pulumi SDK at the version that the repo pins:
 
