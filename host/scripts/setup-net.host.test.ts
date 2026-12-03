@@ -54,12 +54,48 @@ iptables -t raw -S PREROUTING | grep imp-broker
     expect(run).toStrictEqual({
       stdout: [
         '-A INPUT -i imp+ -p tcp -m tcp --dport 7081 -m comment --comment imp-broker -j ACCEPT',
+        '-A PREROUTING -s 127.0.0.1/32 -d 127.0.0.1/32 -i lo -p tcp -m tcp --dport 7081 -m comment --comment imp-broker-lo -j ACCEPT',
         '-A PREROUTING ! -i imp+ -p tcp -m tcp --dport 7081 -m addrtype --dst-type LOCAL -m comment --comment imp-broker -j DROP',
         '',
       ].join('\n'),
       stderr: '',
       exitCode: 0,
     });
+  },
+);
+
+test.skipIf(!gates.fullRun)(
+  'it accepts a connection to the broker port over loopback, as the lease drain makes',
+  () => {
+    // Waits on the listener and prints the probe's exit: 0 connected, 124 timed
+    // out (a drop), 1 refused.
+    const run = runInNetns({
+      script: `
+ip link add up0 type dummy
+ip link set up0 up
+ip addr add 192.0.2.2/24 dev up0
+ip route add default via 192.0.2.1
+ip link set lo up
+bash "$SETUP_NET" >/dev/null
+iptables -I INPUT 1 -j ACCEPT
+coproc LISTENER { exec "$BUN" -e 'Bun.listen({ hostname: "0.0.0.0", port: 7081, socket: { data() {} } }); console.log("listening")'; }
+read -r _ <&"\${LISTENER[0]}"
+code=0
+timeout 1 bash -c "exec 3<>/dev/tcp/127.0.0.1/7081" 2>/dev/null || code=$?
+echo "$code"
+kill "$LISTENER_PID"
+`,
+      env: {
+        SETUP_NET: join(import.meta.dir, 'setup-net.sh'),
+        BUN: process.execPath,
+        IMP_SUBNET: '10.66.0.0/16',
+        IMP_BROKER_PORT: '7081',
+        IMP_EGRESS_DNS_PORT: '7053',
+      },
+      mount: false,
+    });
+
+    expect(run).toStrictEqual({ stdout: '0\n', stderr: '', exitCode: 0 });
   },
 );
 

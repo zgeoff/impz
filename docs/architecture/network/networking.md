@@ -51,7 +51,8 @@ connection's bytes arrive in pieces, which every query queued before them preced
 the queries it was serving. The broker's drain closes the connections from the address and opens one
 connection over loopback, and returns once the broker has accepted it, which every connection queued
 before it precedes. A drain that takes over its limit fails, and its retry starts a new one. The
-setup script lets loopback through its drop of the resolver's port for this.
+setup script lets loopback through its drop of the resolver's port and of the broker's port for
+this.
 
 A release that fails leaves its lease `retiring` and its slot unusable. impd resumes every such
 release when it starts, before it accepts work, and a reconciler retries one that still fails on a

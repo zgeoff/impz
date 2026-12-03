@@ -135,19 +135,33 @@ rule raw PREROUTING -i imp+ -m rpfilter --invert -j DROP
 # INPUT later) can accept it. Both rules carry a comment, so a start with
 # another IMP_BROKER_PORT removes the old ones. The ACCEPT goes first in
 # INPUT: `rule` appends, which would put it under the DROP above.
+# impd's lease drain opens a connection to the broker over loopback, to know it
+# has accepted every connection that queued before (docs/architecture/network/
+# networking.md). An ACCEPT in raw PREROUTING for lo goes first, ahead of the
+# drop. It is tagged on its own, so a start with another IMP_BROKER_PORT
+# removes the old one.
 broker_port=$IMP_BROKER_PORT
 broker_tag=(-m comment --comment imp-broker)
+broker_lo_tag=(-m comment --comment imp-broker-lo)
 # The kept rule per chain: anything else tagged is stale, including the
 # INPUT DROP an older setup-net.sh added.
 for where in "filter INPUT ACCEPT" "raw PREROUTING DROP"; do
   read -r table chain target <<< "$where"
-  stale=$(iptables -t "$table" -S "$chain" | grep -- '--comment imp-broker' |
+  stale=$(iptables -t "$table" -S "$chain" | grep -E -- '--comment imp-broker( |$)' |
     grep -v -- "--dport $broker_port .*-j $target\$" || true)
   while read -r spec; do
     # shellcheck disable=SC2086 # the saved rule is split back into its words
     [ -z "$spec" ] || iptables -t "$table" ${spec/#-A/-D}
   done <<< "$stale"
 done
+stale=$(iptables -t raw -S PREROUTING | grep -- '--comment imp-broker-lo' |
+  grep -v -- "--dport $broker_port .*-j ACCEPT\$" || true)
+while read -r spec; do
+  # shellcheck disable=SC2086 # the saved rule is split back into its words
+  [ -z "$spec" ] || iptables -t raw ${spec/#-A/-D}
+done <<< "$stale"
+iptables -t raw -C PREROUTING -i lo -s 127.0.0.1 -d 127.0.0.1 -p tcp --dport "$broker_port" "${broker_lo_tag[@]}" -j ACCEPT 2> /dev/null ||
+  iptables -t raw -I PREROUTING 1 -i lo -s 127.0.0.1 -d 127.0.0.1 -p tcp --dport "$broker_port" "${broker_lo_tag[@]}" -j ACCEPT
 iptables -C INPUT -i imp+ -p tcp --dport "$broker_port" "${broker_tag[@]}" -j ACCEPT 2> /dev/null ||
   iptables -I INPUT 1 -i imp+ -p tcp --dport "$broker_port" "${broker_tag[@]}" -j ACCEPT
 rule raw PREROUTING ! -i imp+ -p tcp --dport "$broker_port" -m addrtype --dst-type LOCAL \
