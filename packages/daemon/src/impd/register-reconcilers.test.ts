@@ -55,9 +55,14 @@ test('it finishes an operation whose transaction waits for the gate while a swee
   });
 
   const expired = Promise.withResolvers<void>();
-  const timer = setTimeout(() => expired.resolve(), 1000);
 
-  onTestFinished(() => clearTimeout(timer));
+  const timer = setTimeout(() => {
+    expired.resolve();
+  }, 1000);
+
+  onTestFinished(() => {
+    clearTimeout(timer);
+  });
 
   const sweepStarted = Promise.withResolvers<void>();
 
