@@ -60,7 +60,7 @@ export interface IdentityTrustDocument {
  */
 export interface ImageBuild {
     /**
-     * The folder, as an absolute path or one from the provider's working directory.
+     * The folder's absolute path.
      */
     context: string;
     /**

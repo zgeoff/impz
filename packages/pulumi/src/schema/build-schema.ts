@@ -155,8 +155,7 @@ export function buildSchema(version: string): Record<string, unknown> {
         properties: {
           context: {
             type: 'string',
-            description:
-              "The folder, as an absolute path or one from the provider's working directory.",
+            description: "The folder's absolute path.",
           },
           dockerfile: { type: 'string', description: "The Dockerfile's path in the context." },
         },

@@ -30,7 +30,7 @@ export interface GrantFilterArgs {
  */
 export interface ImageBuildArgs {
     /**
-     * The folder, as an absolute path or one from the provider's working directory.
+     * The folder's absolute path.
      */
     context: pulumi.Input<string>;
     /**
