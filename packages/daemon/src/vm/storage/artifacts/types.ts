@@ -44,6 +44,11 @@ export interface Artifact {
   readonly lastUsedAt: Date;
 }
 
+export interface PartHash {
+  readonly sizeBytes: number;
+  readonly sha256: string;
+}
+
 export type ArtifactCreateParams = z.infer<typeof ArtifactCreateParamsSchema>;
 
 export type ArtifactRefusal =

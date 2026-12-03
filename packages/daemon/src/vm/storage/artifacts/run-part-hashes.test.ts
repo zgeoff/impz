@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runPartHashes } from './run-part-hashes';
@@ -9,7 +9,7 @@ async function setupTest() {
 
   onTestFinished(() => rm(directory, { recursive: true, force: true }));
 
-  return { directory };
+  return { directory, signal: new AbortController().signal };
 }
 
 test('#runPartHashes returns the size and sha256 of each file in order', async () => {
@@ -18,7 +18,10 @@ test('#runPartHashes returns the size and sha256 of each file in order', async (
   await writeFile(join(ctx.directory, 'one'), 'abc');
   await writeFile(join(ctx.directory, 'two'), '');
 
-  const hashes = await runPartHashes([join(ctx.directory, 'one'), join(ctx.directory, 'two')]);
+  const hashes = await runPartHashes(
+    [join(ctx.directory, 'one'), join(ctx.directory, 'two')],
+    ctx.signal,
+  );
 
   expect(hashes).toStrictEqual([
     {
@@ -32,10 +35,50 @@ test('#runPartHashes returns the size and sha256 of each file in order', async (
   ]);
 });
 
+test('#runPartHashes hashes a file whose path holds a backslash', async () => {
+  const ctx = await setupTest();
+
+  const folder = join(ctx.directory, String.raw`a\b`);
+
+  await mkdir(folder);
+  await writeFile(join(folder, 'one'), 'abc');
+
+  const hashes = await runPartHashes([join(folder, 'one')], ctx.signal);
+
+  expect(hashes).toStrictEqual([
+    {
+      sizeBytes: 3,
+      sha256: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad',
+    },
+  ]);
+});
+
 test('#runPartHashes rejects a file that does not exist', async () => {
   const ctx = await setupTest();
 
-  expect(runPartHashes([join(ctx.directory, 'missing')])).rejects.toThrow();
+  expect(runPartHashes([join(ctx.directory, 'missing')], ctx.signal)).rejects.toThrow();
+});
+
+test('#runPartHashes stops the child when the signal aborts', async () => {
+  const ctx = await setupTest();
+
+  const controller = new AbortController();
+
+  const fifo = join(ctx.directory, 'stuck');
+
+  // a named pipe that nobody writes to holds the child open until it is killed
+  const made = Bun.spawnSync(['mkfifo', fifo]);
+
+  expect(made.exitCode).toBe(0);
+
+  const hashing = runPartHashes([fifo], controller.signal);
+  const settling = Promise.allSettled([hashing]);
+
+  controller.abort(new Error('stopped'));
+
+  const settled = await settling;
+
+  expect(settled.map((result) => result.status)).toStrictEqual(['rejected']);
 });
 
 test('#runPartHashes runs the hash at idle I/O priority and the lowest CPU priority', async () => {
@@ -47,15 +90,17 @@ test('#runPartHashes runs the hash at idle I/O priority and the lowest CPU prior
 
   const argvs: (readonly string[])[] = [];
 
-  await runPartHashes([path], (argv) => {
+  await runPartHashes([path], ctx.signal, (argv) => {
     argvs.push(argv);
 
     return Promise.resolve({
       exitCode: 0,
-      stdout: `${'a'.repeat(64)}  ${path}\n`,
+      stdout: `3 ${'a'.repeat(64)}\n`,
       stderr: '',
     });
   });
 
-  expect(argvs).toStrictEqual([['ionice', '-c3', 'nice', '-n19', 'sha256sum', '--', path]]);
+  expect(argvs.map((argv) => [argv.slice(0, 4), argv.at(-1)])).toStrictEqual([
+    [['ionice', '-c3', 'nice', '-n19'], path],
+  ]);
 });

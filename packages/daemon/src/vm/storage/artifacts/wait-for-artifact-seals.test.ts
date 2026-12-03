@@ -4,7 +4,7 @@ import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifact
 import { readArtifacts } from '../../../test-utils/vm/read-artifacts';
 import { runPartHashes } from './run-part-hashes';
 
-async function setupTest(options: Readonly<{ isFailing?: boolean }> = {}) {
+async function setupTest(options: Readonly<{ isFailing?: boolean; onTrigger?: () => void }> = {}) {
   const triggers: string[] = [];
 
   const base = await createTestArtifacts();
@@ -12,11 +12,12 @@ async function setupTest(options: Readonly<{ isFailing?: boolean }> = {}) {
   const stack = base.createStack({
     triggerSeal: () => {
       triggers.push('artifact-seal');
+      options.onTrigger?.();
     },
-    hashParts: (paths) =>
+    hashParts: (paths, signal) =>
       options.isFailing === true
         ? Promise.reject(new Error('the disk is unreadable'))
-        : runPartHashes(paths),
+        : runPartHashes(paths, signal),
   });
 
   await base.seed.impDisk('imp-a', 'abc');
@@ -41,9 +42,6 @@ async function setupTest(options: Readonly<{ isFailing?: boolean }> = {}) {
     base.clock.advance(600_000);
   };
 
-  const defer = (id: string) =>
-    base.db.updateTable('artifacts').set({ seal_deferred: 1 }).where('id', '=', id).execute();
-
   return {
     ...stack,
     db: base.db,
@@ -52,7 +50,9 @@ async function setupTest(options: Readonly<{ isFailing?: boolean }> = {}) {
     createImage,
     seal,
     sealRound,
-    defer,
+    seed: base.seed,
+    refusedRetention: base.refusedRetention,
+    reconcilerContext: base.reconcilerContext,
   };
 }
 
@@ -76,9 +76,8 @@ test('#waitForSeals resolves with the artifacts once they have digests, in the o
 
 test('#waitForSeals starts the seal of a migrated artifact', async () => {
   const ctx = await setupTest();
-  const migrated = await ctx.createImage('one');
+  const migrated = await ctx.seed.migratedArtifact();
 
-  await ctx.defer(migrated.id);
   await ctx.seal();
 
   const waiting = ctx.artifacts.waitForSeals([migrated.id], new AbortController().signal);
@@ -176,4 +175,41 @@ test('#waitForSeals resolves with nothing for no ids', async () => {
   const sealed = await ctx.artifacts.waitForSeals([], new AbortController().signal);
 
   expect(sealed).toStrictEqual([]);
+});
+
+test('#waitForSeals rejects when retention removes the artifact during its backoff', async () => {
+  const ctx = await setupTest({ isFailing: true });
+  const created = await ctx.createImage('one');
+
+  await ctx.seal();
+
+  const waiting = ctx.artifacts.waitForSeals([created.id], new AbortController().signal);
+  const settling = Promise.allSettled([waiting]);
+
+  await waitFor(() => expect(ctx.triggers).toStrictEqual(['artifact-seal']));
+
+  await ctx.artifacts.releaseArtifact(created.id, { holder: 'pin:one' });
+  await ctx.retention.reconcile(ctx.reconcilerContext);
+
+  // the backoff has not passed, so the pass seals nothing
+  await ctx.seal();
+
+  const settled = await settling;
+
+  expect(settled).toStrictEqual([
+    { status: 'rejected', reason: new Error(`artifact ${created.id} does not exist`) },
+  ]);
+});
+
+test('#waitForSeals rejects when the signal aborts during its last read of a sealed row', async () => {
+  const controller = new AbortController();
+
+  const ctx = await setupTest({ onTrigger: () => controller.abort(new Error('stopped waiting')) });
+  const created = await ctx.createImage('one');
+
+  await ctx.seal();
+
+  const waiting = ctx.artifacts.waitForSeals([created.id], controller.signal);
+
+  expect(waiting).rejects.toThrowWithMessage(Error, 'stopped waiting');
 });

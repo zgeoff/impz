@@ -38,13 +38,14 @@ export async function waitForArtifactSeals(
     deps.triggerSeal();
 
     for (;;) {
-      signal.throwIfAborted();
-
       const rows = await deps.db
         .selectFrom('artifacts')
         .selectAll()
         .where('id', 'in', [...ids])
         .execute();
+
+      // after the read, so an abort that lands during it never returns a result
+      signal.throwIfAborted();
 
       const wait = pickSealWait(ids, rows);
 

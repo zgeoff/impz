@@ -150,10 +150,13 @@ Each pass of the reconciler seals the oldest `ready` row that has no digest, and
 row is due. One seal runs at a time.
 
 1. Seal the parent first when it has no digest, because the child's config names the parent's
-   digest.
-2. Hash every part in a child process, `ionice -c3 nice -n19 sha256sum`, so the hash runs at idle
-   I/O priority and the lowest CPU priority. The child streams each file, so impd never holds a part
-   in memory. The seal holds neither the storage gate nor an imp's lock.
+   digest. A child whose parent is migrated and not demanded, or is in its backoff, waits: the pass
+   never seals or retries a parent for it.
+2. Read each part's size and hash it in a child process, `ionice -c3 nice -n19`, so the work runs at
+   idle I/O priority and the lowest CPU priority. The child prints no file name, so a path with a
+   backslash cannot change its output, and it streams each file, so impd never holds a part in
+   memory. An abort of the reconciler kills the child. The seal holds neither the storage gate nor
+   an imp's lock.
 3. Build the manifest, then write `digest` and clear `seal_error` and the failure count in one
    update.
 
@@ -169,8 +172,9 @@ digest.
 
 ### Waiting for digests
 
-`waitForSeals(ids, signal)` on `ArtifactService` clears `seal_deferred` for the IDs, wakes the
-reconciler and resolves with the artifacts, in the order given, once each has a digest. It rejects
-when an artifact is missing or `removing`, when a seal of one has failed 3 times, and when the
-signal aborts. The reconciler keeps retrying after the third failure, so a later wait can succeed
-once the cause is gone.
+`waitForSeals(ids, signal)` on `ArtifactService` clears `seal_deferred` for the IDs and their
+parents, wakes the reconciler and resolves with the artifacts, in the order given, once each has a
+digest. It rejects when an artifact is missing or `removing`, when a seal of one has failed 3 times,
+and when the signal aborts. The wait reads its rows again after each seal attempt and each
+reconciler pass, so a row that retention removes during a backoff ends the wait. The reconciler
+keeps retrying after the third failure, so a later wait can succeed once the cause is gone.

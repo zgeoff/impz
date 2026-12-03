@@ -25,10 +25,11 @@ export interface ArtifactSealerDeps {
 export interface ArtifactSealer {
   readonly reconciler: ReconcilerDefinition<ImpTransaction>;
 
-  // lets the seal pick up artifacts that it skipped until something waited for their digest
+  // lets the seal pick up artifacts that it skipped until something waited for their digest, and
+  // the parents whose digests theirs name
   readonly demandSeals: (ids: readonly string[]) => Promise<void>;
 
-  // calls back after each seal attempt, whatever its outcome; returns the way to stop
+  // calls back after each seal attempt and each pass, whatever its outcome; returns the way to stop
   readonly subscribe: (listener: () => void) => () => void;
 }
 
@@ -53,12 +54,34 @@ export function createArtifactSealer(deps: Readonly<ArtifactSealerDeps>): Artifa
       .where((eb) =>
         eb.or([eb('seal_retry_at', 'is', null), eb('seal_retry_at', '<=', deps.now())]),
       )
+
+      // a child waits for a parent that nobody asked for, or that is in its backoff
+      .where((eb) =>
+        eb.not(
+          eb.exists(
+            eb
+              .selectFrom('artifacts as parent')
+              .select('parent.id')
+              .whereRef('parent.id', '=', 'artifacts.parent_id')
+              .where('parent.digest', 'is', null)
+              .where((parentEb) =>
+                parentEb.or([
+                  parentEb('parent.seal_deferred', '=', 1),
+                  parentEb('parent.seal_retry_at', '>', deps.now()),
+                ]),
+              ),
+          ),
+        ),
+      )
       .orderBy('created_at', 'asc')
       .orderBy('id', 'asc')
       .limit(1)
       .executeTakeFirst();
 
-  const readParentDigest = async (row: Readonly<ArtifactRow>): Promise<string | null> => {
+  const readParentDigest = async (
+    row: Readonly<ArtifactRow>,
+    signal: AbortSignal,
+  ): Promise<string | null> => {
     if (row.parent_id === null) {
       return null;
     }
@@ -73,8 +96,9 @@ export function createArtifactSealer(deps: Readonly<ArtifactSealerDeps>): Artifa
       return parent.digest;
     }
 
-    // the child's digest names the parent's, so the parent seals first
-    const sealed = await attempt(parent);
+    // the child's digest names the parent's, so the parent seals first. The next row that the
+    // reconciler picks has a parent that is due, so a parent here is due too.
+    const sealed = await attempt(parent, signal);
 
     if (sealed === null) {
       throw new Error(`parent ${row.parent_id} is not sealed`);
@@ -84,11 +108,14 @@ export function createArtifactSealer(deps: Readonly<ArtifactSealerDeps>): Artifa
   };
 
   // null when the row went away, or its seal failed
-  const attempt = async (row: Readonly<ArtifactRow>): Promise<string | null> => {
+  const attempt = async (
+    row: Readonly<ArtifactRow>,
+    signal: AbortSignal,
+  ): Promise<string | null> => {
     const startedAtMs = performance.now();
 
     try {
-      const parentDigest = await readParentDigest(row);
+      const parentDigest = await readParentDigest(row, signal);
 
       const artifact = toArtifact(row);
 
@@ -96,7 +123,7 @@ export function createArtifactSealer(deps: Readonly<ArtifactSealerDeps>): Artifa
         artifact.parts.map((part) => deps.storage.openPart(artifact.storageKey, part)),
       );
 
-      const hashes = await hashParts(paths);
+      const hashes = await hashParts(paths, signal);
 
       const built = buildArtifactManifest({
         kind: artifact.kind,
@@ -136,13 +163,22 @@ export function createArtifactSealer(deps: Readonly<ArtifactSealerDeps>): Artifa
 
       return built.digest;
     } catch (error) {
+      // an abort ends the pass, and the row stays due: it did not fail
+      if (signal.aborted) {
+        return null;
+      }
+
       await writeFailure(row, getErrorMessage(error));
 
       return null;
     } finally {
-      for (const listener of listeners) {
-        listener();
-      }
+      notifyListeners();
+    }
+  };
+
+  const notifyListeners = (): void => {
+    for (const listener of listeners) {
+      listener();
     }
   };
 
@@ -174,19 +210,30 @@ export function createArtifactSealer(deps: Readonly<ArtifactSealerDeps>): Artifa
       let sealed = 0;
       let failed = 0;
 
-      // one seal at a time: the next row waits for this one's hash
-      while (!ctx.signal.aborted) {
-        const row = await readNextRow();
+      try {
+        // one seal at a time: the next row waits for this one's hash
+        while (!ctx.signal.aborted) {
+          const row = await readNextRow();
 
-        if (row === undefined) {
-          break;
-        }
+          if (row === undefined) {
+            break;
+          }
 
-        if ((await attempt(row)) === null) {
-          failed += 1;
-        } else {
-          sealed += 1;
+          const digest = await attempt(row, ctx.signal);
+
+          if (ctx.signal.aborted) {
+            break;
+          }
+
+          if (digest === null) {
+            failed += 1;
+          } else {
+            sealed += 1;
+          }
         }
+      } finally {
+        // a waiter re-reads its rows after each pass, so it sees a row that retention removed
+        notifyListeners();
       }
 
       return {
@@ -204,11 +251,31 @@ export function createArtifactSealer(deps: Readonly<ArtifactSealerDeps>): Artifa
         return;
       }
 
-      await deps.db
-        .updateTable('artifacts')
-        .set({ seal_deferred: 0 })
-        .where('id', 'in', [...ids])
-        .execute();
+      const demanded = new Set<string>();
+
+      let pending = [...ids];
+
+      while (pending.length > 0) {
+        await deps.db
+          .updateTable('artifacts')
+          .set({ seal_deferred: 0 })
+          .where('id', 'in', pending)
+          .execute();
+
+        for (const id of pending) {
+          demanded.add(id);
+        }
+
+        const rows = await deps.db
+          .selectFrom('artifacts')
+          .select('parent_id')
+          .where('id', 'in', pending)
+          .execute();
+
+        pending = rows.flatMap((row) =>
+          row.parent_id === null || demanded.has(row.parent_id) ? [] : [row.parent_id],
+        );
+      }
     },
 
     subscribe: (listener) => {

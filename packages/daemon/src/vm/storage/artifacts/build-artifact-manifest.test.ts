@@ -61,3 +61,18 @@ test('#buildArtifactManifest gives another digest to a changed part', () => {
 
   expect(second.digest).not.toBe(first.digest);
 });
+
+// The expected digest comes from sha256sum over the manifest text, with the config's metadata keys
+// in UTF-16 order: "10" before "2".
+test('#buildArtifactManifest sorts integer-like metadata keys as text', () => {
+  const result = buildArtifactManifest({
+    kind: 'image',
+    parts: [{ part: 'disk', sizeBytes: 3, sha256: 'ab'.repeat(32) }],
+    parentDigest: null,
+    meta: { '2': 'b', '10': 'a' },
+  });
+
+  expect(result.digest).toBe(
+    'sha256:69545ab7b2ea20083aa948a306e17ac590beefa858ce2906e8603cd94db3bfd3',
+  );
+});

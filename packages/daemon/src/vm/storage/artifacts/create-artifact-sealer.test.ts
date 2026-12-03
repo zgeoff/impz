@@ -4,8 +4,6 @@ import { readArtifacts } from '../../../test-utils/vm/read-artifacts';
 import { runPartHashes } from './run-part-hashes';
 import type { RunPartHashes } from './run-part-hashes';
 
-const IS_ROOT = process.getuid?.() === 0;
-
 // Every disk holds the bytes `abc`. The digests below come from sha256sum over the canonical
 // manifest text of each artifact, so the test does not reuse the code it checks.
 async function setupTest() {
@@ -36,9 +34,6 @@ async function setupTest() {
       .orderBy('id')
       .execute();
 
-  const defer = (id: string) =>
-    base.db.updateTable('artifacts').set({ seal_deferred: 1 }).where('id', '=', id).execute();
-
   const sealWith = (hashParts: RunPartHashes) => {
     const stack = base.createStack({ hashParts });
 
@@ -47,7 +42,7 @@ async function setupTest() {
 
   const seal = sealWith(runPartHashes);
 
-  return { ...base, create, readSealRows, defer, sealWith, seal };
+  return { ...base, create, readSealRows, sealWith, seal };
 }
 
 test('it writes the manifest digest of an artifact and clears its seal error', async () => {
@@ -92,20 +87,17 @@ test('it gives the same digest to the same bytes in two artifacts with other IDs
   });
 });
 
-test('it seals an unsealed parent before its child and names the parent in the child', async () => {
+test('it seals a parent before its child and names the parent in the child', async () => {
   const hashed: string[] = [];
 
   const ctx = await setupTest();
   const parent = await ctx.create('checkpoint', 'parent');
   const child = await ctx.create('checkpoint', 'child', parent.id);
 
-  // the seal leaves a deferred parent alone, so it picks the child first
-  await ctx.defer(parent.id);
-
-  const seal = ctx.sealWith((paths) => {
+  const seal = ctx.sealWith((paths, signal) => {
     hashed.push(...paths.map((path) => path.split('/').at(-2) ?? ''));
 
-    return runPartHashes(paths);
+    return runPartHashes(paths, signal);
   });
 
   await seal();
@@ -124,16 +116,79 @@ test('it seals an unsealed parent before its child and names the parent in the c
   });
 });
 
+test('it leaves a child unsealed while its parent is migrated and nobody waits for it', async () => {
+  const ctx = await setupTest();
+  const parent = await ctx.seed.migratedArtifact({ kind: 'checkpoint' });
+  const child = await ctx.create('checkpoint', 'child', parent.id);
+  const result = await ctx.seal();
+  const sealed = await readArtifacts(ctx.db);
+
+  expect({
+    result,
+    digests: sealed.map((artifact) => [artifact.id, artifact.digest]),
+  }).toStrictEqual({
+    result: { outcome: 'unchanged', summary: 'sealed 0 and failed 0 artifact(s)' },
+    digests: [
+      [parent.id, null],
+      [child.id, null],
+    ],
+  });
+});
+
+test('it seals a migrated parent and its child once the child is demanded', async () => {
+  const ctx = await setupTest();
+  const parent = await ctx.seed.migratedArtifact({ kind: 'checkpoint' });
+  const child = await ctx.create('checkpoint', 'child', parent.id);
+
+  await ctx.sealer.demandSeals([child.id]);
+
+  const result = await ctx.seal();
+  const sealed = await readArtifacts(ctx.db);
+
+  expect({
+    result,
+    digests: sealed.map((artifact) => [artifact.id, artifact.digest]),
+  }).toStrictEqual({
+    result: { outcome: 'changed', summary: 'sealed 2 and failed 0 artifact(s)' },
+    digests: [
+      [parent.id, expect.stringMatching(/^sha256:[0-9a-f]{64}$/u)],
+      [child.id, expect.stringMatching(/^sha256:[0-9a-f]{64}$/u)],
+    ],
+  });
+});
+
+test('it does not retry a parent that is in its backoff when its child comes due', async () => {
+  let calls = 0;
+
+  const ctx = await setupTest();
+  const parent = await ctx.create('checkpoint', 'parent');
+
+  await ctx.create('checkpoint', 'child', parent.id);
+
+  const seal = ctx.sealWith(() => {
+    calls += 1;
+
+    return Promise.reject(new Error('the disk is unreadable'));
+  });
+
+  await seal();
+  await seal();
+
+  expect(calls).toBe(1);
+});
+
 test('it records a failed seal and retries it only after the backoff', async () => {
   let calls = 0;
 
   const ctx = await setupTest();
   const created = await ctx.create('image', 'a');
 
-  const seal = ctx.sealWith((paths) => {
+  const seal = ctx.sealWith((paths, signal) => {
     calls += 1;
 
-    return calls === 1 ? Promise.reject(new Error('the disk is unreadable')) : runPartHashes(paths);
+    return calls === 1
+      ? Promise.reject(new Error('the disk is unreadable'))
+      : runPartHashes(paths, signal);
   });
 
   const failed = await seal();
@@ -205,10 +260,7 @@ test('it counts each failure and doubles the wait', async () => {
 
 test('it skips a migrated artifact until something demands its digest', async () => {
   const ctx = await setupTest();
-  const created = await ctx.create('image', 'a');
-
-  await ctx.defer(created.id);
-
+  const created = await ctx.seed.migratedArtifact();
   const skipped = await ctx.seal();
 
   await ctx.sealer.demandSeals([created.id]);
@@ -223,42 +275,30 @@ test('it skips a migrated artifact until something demands its digest', async ()
   });
 });
 
-test.skipIf(IS_ROOT)(
-  'it writes no digest for a row that turns removing while it hashes',
-  async () => {
-    const ctx = await setupTest();
-    const created = await ctx.create('image', 'a');
-
-    // retention marks the row removing, and its files stay because the removal is refused
-    const seal = ctx.sealWith(async (paths) => {
-      await ctx.artifacts.releaseArtifact(created.id, { holder: 'pin:a' });
-
-      ctx.blockRemoval();
-
-      await ctx.retention.reconcile(ctx.reconcilerContext).catch(() => {});
-
-      return runPartHashes(paths);
-    });
-
-    await seal();
-
-    const artifacts = await readArtifacts(ctx.db);
-
-    expect(artifacts).toStrictEqual([
-      { ...created, state: 'removing', digest: null, sealError: null },
-    ]);
-  },
-);
-
-test('it skips a removing row', async () => {
+test('it writes no digest for a row that turns removing while it hashes', async () => {
   const ctx = await setupTest();
   const created = await ctx.create('image', 'a');
 
-  await ctx.db
-    .updateTable('artifacts')
-    .set({ state: 'removing' })
-    .where('id', '=', created.id)
-    .execute();
+  const seal = ctx.sealWith(async (paths, signal) => {
+    await ctx.artifacts.releaseArtifact(created.id, { holder: 'pin:a' });
+    await ctx.refusedRetention.reconcile(ctx.reconcilerContext).catch(() => null);
+
+    return runPartHashes(paths, signal);
+  });
+
+  await seal();
+
+  const artifacts = await readArtifacts(ctx.db);
+
+  expect(artifacts).toStrictEqual([
+    { ...created, state: 'removing', digest: null, sealError: null },
+  ]);
+});
+
+test('it skips a removing row', async () => {
+  const ctx = await setupTest();
+
+  await ctx.seed.removingArtifact();
 
   const result = await ctx.seal();
   const artifacts = await readArtifacts(ctx.db);
@@ -277,12 +317,12 @@ test('it does not block a create while a seal hashes', async () => {
 
   await ctx.create('image', 'a');
 
-  const seal = ctx.sealWith(async (paths) => {
+  const seal = ctx.sealWith(async (paths, signal) => {
     started.resolve();
 
     await hashing.promise;
 
-    return runPartHashes(paths);
+    return runPartHashes(paths, signal);
   });
 
   const sealing = seal();

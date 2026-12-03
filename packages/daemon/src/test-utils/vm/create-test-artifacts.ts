@@ -24,10 +24,16 @@ import { createArtifactRetention } from '../../vm/storage/artifacts/create-artif
 import { createArtifactSealer } from '../../vm/storage/artifacts/create-artifact-sealer';
 import { createArtifactService } from '../../vm/storage/artifacts/create-artifact-service';
 import type { RunPartHashes } from '../../vm/storage/artifacts/run-part-hashes';
-import type { Artifact, CreateArtifactResult } from '../../vm/storage/artifacts/types';
+import type {
+  Artifact,
+  CreateArtifactRequest,
+  CreateArtifactResult,
+} from '../../vm/storage/artifacts/types';
 import { buildArtifactsDir } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
+import { seedMigratedArtifact } from './seed-migrated-artifact';
+import { seedRemovingArtifact } from './seed-removing-artifact';
 
 type ArtifactStorage = Pick<
   StorageBackend,
@@ -137,14 +143,37 @@ export async function createTestArtifacts(
     };
   };
 
+  const base = createStack();
+
+  // retention on a disk that refuses each removal, so a row that it marks `removing` stays
+  const refusedRetention = createArtifactRetention({
+    db,
+    storage: { removeArtifact: () => Promise.reject(new Error('the removal is refused')) },
+  });
+
   return {
     db,
     dataDir,
     clock,
     storage,
-    ...createStack(),
+    ...base,
     createStack,
+    refusedRetention,
     seed: {
+      migratedArtifact: (input?: Partial<CreateArtifactRequest>) =>
+        seedMigratedArtifact({ db, artifacts: base.artifacts }, input),
+
+      removingArtifact: (input?: Partial<CreateArtifactRequest>) =>
+        seedRemovingArtifact(
+          {
+            db,
+            artifacts: base.artifacts,
+            retention: refusedRetention,
+            reconcilerContext: base.reconcilerContext,
+          },
+          input,
+        ),
+
       impDisk: async (impId: string, content: string) => {
         await storage.createImpDisk(impId, { kind: 'empty' });
 
