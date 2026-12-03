@@ -249,6 +249,9 @@ rule's schema-driven delivery.
   did not try this route: its program passed `pluginDownloadURL` and `version` as resource options,
   to a local file server, and its one request to GitHub stopped at the lookup of a tag that does not
   exist. A generated SDK and a real release settle it.
+- The package ships the SDK as JavaScript with `.d.ts` files, and no `.ts` source. A consumer's
+  compiler checks a shipped `.ts` file under the consumer's own flags, such as `noImplicitOverride`,
+  and the generated source fails them.
 - A Bun program needs the `pulumi` CLI, `bun` on `PATH`, `runtime: bun` in `Pulumi.yaml` and
   `@pulumi/pulumi`. The README asks for nothing else.
 

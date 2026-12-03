@@ -3,11 +3,14 @@
 #
 #   scripts/release/pack-pulumi.sh
 #
-# The package is the generated SDK, shipped as TypeScript for a Bun program, which runs it as it
-# is. The plugin the SDK talks to is no part of it: Pulumi downloads that from the release, by the
-# pluginDownloadURL in the SDK, so the packed manifest carries no dependency of the plugin. The
-# SDK's own package.json stays in the tarball, because its utilities read the version from it, and
-# the `pulumi` section of that file tells Pulumi which plugin the package needs.
+# The package is the generated SDK, compiled to JavaScript with .d.ts files. A consumer's compiler
+# checks any .ts file it resolves under the consumer's own flags, such as noImplicitOverride and
+# noUnusedLocals, which the generated source fails, and skipLibCheck covers only .d.ts files. So the
+# tarball holds no .ts source. The plugin the SDK talks to is no part of it: Pulumi downloads that
+# from the release, by the pluginDownloadURL in the SDK, so the packed manifest carries no
+# dependency of the plugin. The SDK's own package.json stays in the tarball, because its utilities
+# read the version from it, and the `pulumi` section of that file tells Pulumi which plugin the
+# package needs.
 #
 # Env: IMP_NPM_DIR (default build/npm in the repo) is the output directory.
 set -euo pipefail
@@ -22,7 +25,37 @@ stage=$out/imp-pulumi
 
 rm -rf "$stage"
 mkdir -p "$stage"
-cp -R "$package/sdk" "$root/LICENSE" "$stage/"
+cp "$root/LICENSE" "$stage/"
+
+# compile a copy of the SDK, with @pulumi/pulumi resolved from the workspace's install
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cp -R "$package/sdk" "$work/src"
+pulumi_dir=$(cd "$package/node_modules/@pulumi/pulumi" && pwd -P)
+cat > "$work/tsconfig.json" << JSON
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "declaration": true,
+    "strict": false,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "types": [],
+    "typeRoots": ["$root/node_modules/@types"],
+    "paths": {
+      "@pulumi/pulumi": ["$pulumi_dir"],
+      "@pulumi/pulumi/*": ["$pulumi_dir/*"]
+    },
+    "rootDir": "$work/src",
+    "outDir": "$stage/sdk"
+  },
+  "include": ["$work/src/**/*.ts"]
+}
+JSON
+"$root/node_modules/.bin/tsc" -p "$work/tsconfig.json"
+cp "$package/sdk/package.json" "$stage/sdk/package.json"
 
 # an installed copy has no repo around it, so the README's links into the repo point at GitHub
 sed 's#](\.\./\.\./#](https://github.com/zgeoff/impz/blob/main/#g' "$package/README.md" > "$stage/README.md"
@@ -37,7 +70,7 @@ jq --slurpfile workspace "$root/package.json" --slurpfile sdk "$package/sdk/pack
     license,
     repository: { type: "git", url: "git+https://github.com/zgeoff/impz.git", directory: "packages/pulumi" },
     type,
-    exports: { ".": "./sdk/index.ts" },
+    exports: { ".": { types: "./sdk/index.d.ts", default: "./sdk/index.js" } },
     files: ["sdk", "README.md", "LICENSE"],
     dependencies: { "@pulumi/pulumi": $workspace[0].workspaces.catalog["@pulumi/pulumi"] },
     engines,

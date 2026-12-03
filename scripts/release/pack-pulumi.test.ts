@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { $ } from 'bun';
@@ -21,6 +21,30 @@ function setupTest() {
         .nothrow()
         .quiet(),
     readEntry: (tarball: string, entry: string) => $`tar -xzOf ${tarball} ${entry}`.text(),
+
+    // a project with the tarball unpacked as an installed copy, and @pulumi/pulumi linked from the
+    // workspace's install, so no network is needed
+    installTarball: async (tarball: string) => {
+      const project = join(directory, 'project');
+      const installed = join(project, 'node_modules/@impz/pulumi');
+
+      mkdirSync(installed, { recursive: true });
+      mkdirSync(join(project, 'node_modules/@pulumi'), { recursive: true });
+
+      await $`tar -xzf ${tarball} -C ${installed} --strip-components=1`.quiet();
+
+      symlinkSync(
+        join(import.meta.dir, '../../packages/pulumi/node_modules/@pulumi/pulumi'),
+        join(project, 'node_modules/@pulumi/pulumi'),
+      );
+
+      symlinkSync(
+        join(import.meta.dir, '../../node_modules/@types'),
+        join(project, 'node_modules/@types'),
+      );
+
+      return project;
+    },
     listEntries: async (tarball: string) => {
       const listing = await $`tar -tzf ${tarball}`.text();
 
@@ -44,9 +68,10 @@ test('it packs the SDK, its manifest and the README, and nothing of the plugin',
     'package/LICENSE',
     'package/README.md',
     'package/package.json',
-    'package/sdk/index.ts',
+    'package/sdk/index.d.ts',
+    'package/sdk/index.js',
     'package/sdk/package.json',
-    'package/sdk/utilities.ts',
+    'package/sdk/utilities.js',
   ]);
 
   expect(entries).toSatisfyAll((entry: string) =>
@@ -125,7 +150,7 @@ test('it packs a manifest that an install resolves and that names the release pl
     license: 'MIT',
     repository: own.repository,
     type: 'module',
-    exports: { '.': './sdk/index.ts' },
+    exports: { '.': { types: './sdk/index.d.ts', default: './sdk/index.js' } },
     files: ['sdk', 'README.md', 'LICENSE'],
     dependencies: { '@pulumi/pulumi': workspace.workspaces.catalog['@pulumi/pulumi'] },
     engines: own.engines,
@@ -137,4 +162,73 @@ test('it packs a manifest that an install resolves and that names the release pl
     },
     publishConfig: { access: 'public' },
   });
+});
+
+test('it packs only compiled JavaScript and declaration files', async () => {
+  const ctx = setupTest();
+
+  const result = await ctx.runScript();
+  const entries = await ctx.listEntries(result.stdout.toString().trim());
+
+  const sources = entries.filter((entry) => entry.endsWith('.ts') && !entry.endsWith('.d.ts'));
+
+  expect({ sources, hasJs: entries.includes('package/sdk/index.js') }).toStrictEqual({
+    sources: [],
+    hasJs: true,
+  });
+
+  expect(entries).toContain('package/sdk/index.d.ts');
+});
+
+test('it packs an SDK that a strict consumer type-checks and a Bun program imports', async () => {
+  const ctx = setupTest();
+
+  const result = await ctx.runScript();
+  const project = await ctx.installTarball(result.stdout.toString().trim());
+
+  writeFileSync(
+    join(project, 'tsconfig.json'),
+    JSON.stringify({
+      compilerOptions: {
+        strict: true,
+        noImplicitOverride: true,
+        noUnusedLocals: true,
+        noUnusedParameters: true,
+        skipLibCheck: false,
+        noEmit: true,
+        target: 'ES2022',
+        module: 'ESNext',
+        moduleResolution: 'Bundler',
+      },
+      include: ['main.ts'],
+    }),
+  );
+
+  writeFileSync(
+    join(project, 'main.ts'),
+    [
+      "import { Secret, Token } from '@impz/pulumi';",
+      'export type SecretClass = typeof Secret;',
+      'export type TokenClass = typeof Token;',
+      '',
+    ].join('\n'),
+  );
+
+  const typeCheck =
+    await $`${join(import.meta.dir, '../../node_modules/.bin/tsc')} -p tsconfig.json`
+      .cwd(project)
+      .nothrow()
+      .quiet();
+
+  const importResult =
+    await $`bun -e ${'import("@impz/pulumi").then(m => console.log(typeof m.Secret))'}`
+      .cwd(project)
+      .nothrow()
+      .quiet();
+
+  expect({
+    typeCheck: typeCheck.stdout.toString(),
+    typeCheckExit: typeCheck.exitCode,
+    secretType: importResult.stdout.toString().trim(),
+  }).toStrictEqual({ typeCheck: '', typeCheckExit: 0, secretType: 'function' });
 });
