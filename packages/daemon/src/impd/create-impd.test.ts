@@ -44,6 +44,7 @@ import { readGroupRecord } from '../vm/backends/firecracker/group-record';
 import { SLEEP_KIND } from '../vm/runtime/sleep-params';
 import { WAKE_KIND } from '../vm/runtime/wake-params';
 import { readSnapshotMeta } from '../vm/sleep/snapshot-meta';
+import { readArtifactHolders } from '../vm/storage/artifacts/read-artifact-holders';
 import {
   buildImpPaths,
   buildSystemDrivePath,
@@ -229,6 +230,28 @@ test('it removes a boot template of another host when it boots', async () => {
   expect(lines).toContain(
     'INFO impd.boot removed boot template abababababab: this host boots something else',
   );
+});
+
+test('it drops the holder of an operation that is not running when it boots, and keeps the other holders', async () => {
+  const ctx = await setupTest();
+
+  const tarPath = join(ctx.dataDir, 'root.tar');
+
+  await writeFile(tarPath, 'rootfs');
+
+  const artifact = await ctx.artifacts.createArtifact({
+    kind: 'template',
+    origin: null,
+    source: { kind: 'tar', path: tarPath },
+    holder: 'pin:owner',
+  });
+
+  await ctx.artifacts.holdArtifact(artifact.id, { holder: 'operation:ended' });
+  await ctx.restartImpd();
+
+  const holders = await readArtifactHolders(ctx.db, artifact.id);
+
+  expect(holders).toStrictEqual(['pin:owner']);
 });
 
 test('it leaves no process exit listener behind once it stops', async () => {

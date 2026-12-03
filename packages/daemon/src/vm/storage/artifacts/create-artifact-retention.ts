@@ -1,0 +1,103 @@
+import { defineReconciler } from '@impz/durable';
+import type { ReconcilerDefinition } from '@impz/durable';
+import { getErrorMessage } from '@impz/shared';
+import type { ImpDatabase } from '../../../platform/db/open-database';
+import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
+import type { StorageBackend } from '../storage-backend';
+
+const RETENTION_INTERVAL_MS = 30_000;
+
+export interface ArtifactRetentionDeps {
+  readonly db: ImpDatabase;
+  readonly storage: Pick<StorageBackend, 'removeArtifact'>;
+}
+
+// Removes an artifact only when no tag and no holder names it. A failed removal leaves the row
+// `removing`, and the next pass retries it. A child's hold on its parent drops with the child's row.
+export function createArtifactRetention(
+  deps: Readonly<ArtifactRetentionDeps>,
+): ReconcilerDefinition<ImpTransaction> {
+  const markOrphans = (): Promise<number> =>
+    deps.db.transaction().execute(async (trx) => {
+      const marked = await trx
+        .updateTable('artifacts')
+        .set({ state: 'removing' })
+        .where('state', '=', 'ready')
+        .where((eb) =>
+          eb.not(
+            eb.exists(
+              eb
+                .selectFrom('artifact_tags')
+                .select('artifact_tags.artifact_id')
+                .whereRef('artifact_tags.artifact_id', '=', 'artifacts.id'),
+            ),
+          ),
+        )
+        .where((eb) =>
+          eb.not(
+            eb.exists(
+              eb
+                .selectFrom('artifact_holders')
+                .select('artifact_holders.artifact_id')
+                .whereRef('artifact_holders.artifact_id', '=', 'artifacts.id'),
+            ),
+          ),
+        )
+        .executeTakeFirst();
+
+      return Number(marked.numUpdatedRows);
+    });
+
+  const removeRow = (row: Readonly<{ id: string; parent_id: string | null }>): Promise<void> =>
+    deps.db.transaction().execute(async (trx) => {
+      await trx.deleteFrom('artifacts').where('id', '=', row.id).execute();
+
+      if (row.parent_id !== null) {
+        await trx
+          .deleteFrom('artifact_holders')
+          .where('artifact_id', '=', row.parent_id)
+          .where('holder', '=', `artifact:${row.id}`)
+          .execute();
+      }
+    });
+
+  return defineReconciler<ImpTransaction>({
+    name: 'artifact-retention',
+    intervalMs: RETENTION_INTERVAL_MS,
+    reconcile: async () => {
+      const marked = await markOrphans();
+
+      const removing = await deps.db
+        .selectFrom('artifacts')
+        .select(['id', 'storage_key', 'parent_id'])
+        .where('state', '=', 'removing')
+        .orderBy('created_at', 'desc')
+        .orderBy('id', 'desc')
+        .execute();
+
+      const failures: string[] = [];
+      let removed = 0;
+
+      for (const row of removing) {
+        try {
+          await deps.storage.removeArtifact(row.storage_key);
+
+          await removeRow(row);
+
+          removed += 1;
+        } catch (error) {
+          failures.push(`${row.id}: ${getErrorMessage(error)}`);
+        }
+      }
+
+      if (failures.length > 0) {
+        throw new Error(failures.join('; '));
+      }
+
+      return {
+        outcome: marked + removed > 0 ? 'changed' : 'unchanged',
+        summary: `marked ${String(marked)} and removed ${String(removed)} artifact(s)`,
+      };
+    },
+  });
+}

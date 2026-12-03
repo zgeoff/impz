@@ -42,6 +42,10 @@ import type { WakeDependencies } from '../vm/runtime/types';
 import type { MemoryHotplug } from '../vm/runtime/vm-runtime';
 import { readHostIdentity, readVmIdentity } from '../vm/sleep/vm-identity';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
+import { createArtifactOperation } from '../vm/storage/artifacts/create-artifact-operation';
+import { createArtifactService } from '../vm/storage/artifacts/create-artifact-service';
+import type { ArtifactService } from '../vm/storage/artifacts/types';
+import { writeRootfsFile } from '../vm/storage/artifacts/write-rootfs-file';
 import { buildImpPaths } from '../vm/storage/build-imp-paths';
 import type { ImpdHost } from './create-impd-host';
 import type { ImpdStorage } from './create-impd-storage';
@@ -69,6 +73,7 @@ export interface GovernedImps {
   // the runner of the operations that the VM runtime defines
   readonly operations: OperationRunner<ImpTransaction>;
   readonly governor: RamGovernor;
+  readonly artifacts: ArtifactService;
   readonly memory: MemoryController;
   readonly identity: HostIdentity;
 }
@@ -126,6 +131,24 @@ export function createImpdImps(
   const now = deps.now ?? Date.now;
   const operationsHolder: { runner: OperationRunner<ImpTransaction> | null } = { runner: null };
 
+  const artifactCreate = createArtifactOperation({
+    db: deps.db,
+    storage: deps.storage,
+    writeTree: writeRootfsFile,
+    now,
+  });
+
+  const artifacts = createArtifactService({
+    db: deps.db,
+    now,
+    findRunner: () => {
+      invariant(operationsHolder.runner, 'the VM runtime builds the operation runner');
+
+      return operationsHolder.runner;
+    },
+    createOperation: artifactCreate.definition,
+  });
+
   // the steps of a wake ask the imp service, which is built from the runtime
   const wakeHolder: { dependencies: WakeDependencies | null } = { dependencies: null };
 
@@ -148,7 +171,11 @@ export function createImpdImps(
     operations: {
       now,
       createRunner: (definitions) => {
-        const created = createImpdOperations({ db: deps.db, now, definitions });
+        const created = createImpdOperations({
+          db: deps.db,
+          now,
+          definitions: [...definitions, artifactCreate.definition],
+        });
 
         operationsHolder.runner = created;
 
@@ -326,7 +353,7 @@ export function createImpdImps(
 
   invariant(operations !== null, 'the VM runtime builds the operation runner');
 
-  return { imps, operations, governor, memory, identity };
+  return { imps, operations, governor, artifacts, memory, identity };
 }
 
 function resolveImpBoundaries(boundaries: Readonly<ImpBoundaries>) {

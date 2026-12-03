@@ -663,6 +663,9 @@ export async function startTestImpd(
     get memory() {
       return current.impd.governed.memory;
     },
+    get artifacts() {
+      return current.impd.governed.artifacts;
+    },
     get images() {
       return current.impd.images;
     },
