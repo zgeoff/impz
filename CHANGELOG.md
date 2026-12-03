@@ -2,10 +2,11 @@
 
 ## [8.10.0](https://github.com/zgeoff/impz/compare/v8.9.0...v8.10.0) (2026-12-03)
 
-
 ### Features
 
-* **daemon:** give each imp's tap a network namespace of its own ([#1263](https://github.com/zgeoff/impz/issues/1263)) ([10e4eb7](https://github.com/zgeoff/impz/commit/10e4eb700bf9bd631a5509c8db37ca0a63de3d21))
+- **daemon:** give each imp's tap a network namespace of its own
+  ([#1263](https://github.com/zgeoff/impz/issues/1263))
+  ([10e4eb7](https://github.com/zgeoff/impz/commit/10e4eb700bf9bd631a5509c8db37ca0a63de3d21))
 
 ## [8.9.0](https://github.com/zgeoff/impz/compare/v8.8.0...v8.9.0) (2026-12-03)
 
