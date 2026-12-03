@@ -72,8 +72,9 @@ redirected whatever server the guest asks ([egress](./egress.md#the-resolver)).
 ## A guest's namespace
 
 With `IMP_GUEST_NETNS=true`, impd builds a network namespace for each guest when it creates the
-slot's lease, and removes it when it releases the lease. A sleep and a wake leave it. A wake or a
-cold boot sets the slot up only for a lease that moves from a host tap. A container restart removes
+slot's lease, and removes it when it releases the lease. A sleep and a wake leave it. A wake sets
+the slot up only for a lease that moves from a host tap, and a cold boot only for a lease that holds
+another link than the boot's ([the inside link](#the-inside-link)). A container restart removes
 every namespace, so impd rebuilds each lease's namespace when it starts, before it resumes any wake.
 A namespace counts as built when the host's route to its outside address stands, which is the last
 step of a build, so a build that a crash cut is built again.
@@ -103,17 +104,50 @@ lease's link. A packet from the guest crosses the namespace's table in this orde
 4. The packet leaves by the veth, and the host's rules treat it as they treated a packet from the
    tap.
 
-An imp that ran before namespaces keeps its `host-tap` lease while it runs. Its next wake, or its
-next cold boot if it is stopped, moves the lease to a namespace with the imp's stored link. The move
-writes the lease's new attachment before it builds the namespace, so a crash that leaves a veth
-where the tap was finds a lease that names the namespace, and keeps its row. It runs no drain,
-because a drain would clear the egress rules, the broker's trust and the wake proxy's listener of an
-imp that keeps its slot and address. The host carries host taps and veths side by side while any
-`host-tap` lease exists. impd refuses to start with `IMP_GUEST_NETNS=false` while a lease holds a
-namespace.
+An imp that ran before namespaces keeps its `host-tap` lease while it runs. Its next wake moves the
+lease to a namespace with the imp's stored link, and its next cold boot, if it is stopped, replaces
+the lease ([the inside link](#the-inside-link)). The move writes the lease's new attachment before
+it builds the namespace, so a crash that leaves a veth where the tap was finds a lease that names
+the namespace, and keeps its row. It runs no drain, because a drain would clear the egress rules,
+the broker's trust and the wake proxy's listener of an imp that keeps its slot and address. The host
+carries host taps and veths side by side while any `host-tap` lease exists. impd refuses to start
+with `IMP_GUEST_NETNS=false` while a lease holds a namespace.
 
 The template build's guest runs in a namespace of its own with no lease and no veth. It keeps its
 link-local address.
+
+### The inside link
+
+With `IMP_GUEST_NETNS=true`, every cold boot gives the guest the same inside link, the same for
+every imp: address `10.0.0.2/30`, gateway `10.0.0.1`, MAC `06:00:0a:00:00:02`, gateway MAC
+`06:00:0a:00:00:01`, and, on a host with IPv6, address `fd00:696d:70::2/64` and gateway
+`fd00:696d:70::1`. The namespace maps it one to one to the slot's outside address, so `imps.ip`, the
+private networks, DNS, the egress source checks, the broker's trust, the wake proxy and the API keep
+the outside address. The kernel's boot args, Firecracker's `guest_mac` and the template claim take
+the link from the imp's lease, and the boot operation keeps it in its params, so a boot that a
+restart resumed uses the same link
+([`pick-cold-boot-link.ts`](../../../packages/daemon/src/host-net/leases/pick-cold-boot-link.ts)).
+With the setting off, the link is the slot's host tap link and the boot is as it was.
+
+A cold boot sets its slot up by what the imp's lease holds:
+
+- With no lease, it sets the slot up with the boot's link.
+- With a lease that holds that link in an open namespace, it does nothing.
+- With a lease that holds another link, a `host-tap` lease or a namespace lease from before the
+  fixed link, it releases that lease first, so its drains run, and then sets the slot up with the
+  boot's link. The release runs the drains once, and `setupSlot` stores the link in the imp's row
+  ([`pick-cold-boot-setup.ts`](../../../packages/daemon/src/host-net/leases/pick-cold-boot-setup.ts)).
+
+A wake never changes the link, because the guest's memory holds it. When a wake sets the slot up, it
+uses the link of the imp's lease, or the link in the imp's row when the lease is gone, and the
+slot's host tap link only for an imp from before leases
+([`pick-wake-link.ts`](../../../packages/daemon/src/host-net/leases/pick-wake-link.ts)).
+
+A warm move carries the link in its header, and the target stores it in the imp's row. Before the
+move, impd reads the MAC of `tap0` inside the namespace, with `ip -n <netns> -j link show tap0`, and
+refuses when it is not the lease's gateway MAC. An imp with a `host-tap` lease keeps the check of
+its host tap. A target without namespaces refuses a guest whose link is not the target's host tap
+link, because only a namespace answers on the fixed link.
 
 ## The base firewall
 
