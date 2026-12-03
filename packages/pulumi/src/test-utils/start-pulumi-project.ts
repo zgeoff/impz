@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-export interface PulumiRun {
+interface PulumiRun {
   readonly exitCode: number;
   readonly stdout: string;
   readonly stderr: string;

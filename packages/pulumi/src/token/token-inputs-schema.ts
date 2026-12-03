@@ -22,5 +22,3 @@ export const TokenInputsSchema = z.object({
   imageRefPrefix: ImageRefPrefixSchema.optional(),
   sshKeys: z.array(SshKeyLineSchema).max(MAX_SSH_KEYS).optional(),
 });
-
-export type TokenInputs = z.infer<typeof TokenInputsSchema>;

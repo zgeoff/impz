@@ -21,8 +21,7 @@
     "@impz/shared": "workspace:*",
     "@impz/testing": "workspace:*",
     "@zgeoff/testing": "catalog:",
-    "msw": "catalog:",
-    "tiny-invariant": "catalog:"
+    "msw": "catalog:"
   },
   "engines": {
     "bun": ">=1.4.3"

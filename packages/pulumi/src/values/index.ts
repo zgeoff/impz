@@ -3,7 +3,6 @@ export { buildSecretValue } from './build-secret-value';
 export { collectFailures } from './collect-failures';
 export type { CheckFailure } from './collect-failures';
 export { hasUnknown } from './has-unknown';
-export { isRecord } from './is-record';
 export { isSameSet } from './is-same-set';
 export { parseProps } from './parse-props';
 export type { Props } from './parse-props';

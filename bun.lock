@@ -288,7 +288,6 @@
         "@impz/testing": "workspace:*",
         "@zgeoff/testing": "catalog:",
         "msw": "catalog:",
-        "tiny-invariant": "catalog:",
       },
     },
     "packages/shared": {

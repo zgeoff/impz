@@ -7,5 +7,3 @@ export const GrantInputsSchema = z.object({
   secret: SecretRefSchema,
   filter: GrantFilterSchema.optional(),
 });
-
-export type GrantInputs = z.infer<typeof GrantInputsSchema>;
