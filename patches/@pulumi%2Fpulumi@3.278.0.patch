@@ -1,0 +1,104 @@
+diff --git a/node_modules/@pulumi/pulumi/.bun-tag-325264f81db5993e b/.bun-tag-325264f81db5993e
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/provider/provider.d.ts b/provider/provider.d.ts
+index 2efef5f429a3377a6ddd7c3338292c75fc0e33c4..7f76d20d38423339f722f2075266f705245e2b03 100644
+--- a/provider/provider.d.ts
++++ b/provider/provider.d.ts
+@@ -158,6 +158,21 @@ export interface Provider {
+      * @returns A promise that resolves to the JSON-encoded schema string.
+      */
+     getSchema?: () => Promise<string>;
++    /**
++     * Patched in: receives the provider's own config, as the engine passes it, before the engine
++     * sends any resource call. A secret arrives in its serialized wrapper, and an unknown as its
++     * sentinel string. A throw fails the configure call.
++     *
++     * @param inputs
++     *  The provider's config properties.
++     */
++    configure?: (inputs: any) => Promise<void>;
++    /**
++     * Patched in: true when create and update answer a preview themselves, from the preview flag
++     * they get as a last argument, and return the outputs they expect with unknown values for what
++     * only a real call tells. The engine then asks them for a preview.
++     */
++    supportsPreview?: boolean;
+     /**
+      * Validates that the given property bag is valid for a resource of the
+      * given type.
+@@ -187,7 +202,7 @@ export interface Provider {
+      * @param inputs
+      *  The properties to set during creation.
+      */
+-    create?: (urn: resource.URN, inputs: any) => Promise<CreateResult>;
++    create?: (urn: resource.URN, inputs: any, preview?: boolean) => Promise<CreateResult>;
+     /**
+      * Reads the current live state associated with a resource. Enough state
+      * must be included in the inputs to uniquely identify the resource; this is
+@@ -204,7 +219,7 @@ export interface Provider {
+      * @param news
+      *  The new values of properties to update.
+      */
+-    update?: (id: resource.ID, urn: resource.URN, olds: any, news: any) => Promise<UpdateResult>;
++    update?: (id: resource.ID, urn: resource.URN, olds: any, news: any, preview?: boolean) => Promise<UpdateResult>;
+     /**
+      * Tears down an existing resource with the given ID.  If it fails, the
+      * resource is assumed to still exist.
+diff --git a/provider/server.js b/provider/server.js
+index fdbf45b3b5d5655ba3932f10a225c5e94e58c02c..301745f408feb8ffa4b9b41023ec09f22040d327 100644
+--- a/provider/server.js
++++ b/provider/server.js
+@@ -117,12 +117,28 @@ class Server {
+             details: "Not yet implemented: DiffConfig",
+         }, undefined);
+     }
+-    configure(call, callback) {
+-        const resp = new provproto.ConfigureResponse();
+-        resp.setAcceptsecrets(true);
+-        resp.setAcceptresources(true);
+-        resp.setAcceptoutputs(true);
+-        callback(undefined, resp);
++    // patched: the stock host answers without reading the request, so a provider never saw its
++    // own config. This one hands the request's args to the provider's optional configure, and
++    // answers after it settles. It also tells the engine that a provider which sets
++    // supportsPreview answers a preview itself: create and update get the preview flag.
++    async configure(call, callback) {
++        try {
++            const req = call.request;
++            if (this.provider.configure) {
++                const args = req.getArgs();
++                await this.provider.configure(args ? args.toJavaScript() : {});
++            }
++            const resp = new provproto.ConfigureResponse();
++            resp.setAcceptsecrets(true);
++            resp.setAcceptresources(true);
++            resp.setAcceptoutputs(true);
++            resp.setSupportspreview(this.provider.supportsPreview === true);
++            callback(undefined, resp);
++        }
++        catch (e) {
++            const response = grpcResponseFromError(e);
++            callback(response, null, response.metadata);
++        }
+     }
+     async parameterize(call, callback) {
+         let res = null;
+@@ -226,7 +242,7 @@ class Server {
+             }
+             const resp = new provproto.CreateResponse();
+             const props = req.getProperties().toJavaScript();
+-            const result = await this.provider.create(req.getUrn(), props);
++            const result = await this.provider.create(req.getUrn(), props, req.getPreview());
+             resp.setId(result.id);
+             resp.setProperties(structproto.Struct.fromJavaScript(result.outs));
+             callback(undefined, resp);
+@@ -274,7 +290,7 @@ class Server {
+             const news = req.getNews().toJavaScript();
+             let result = {};
+             if (this.provider.update) {
+-                result = (await this.provider.update(req.getId(), req.getUrn(), olds, news)) || {};
++                result = (await this.provider.update(req.getId(), req.getUrn(), olds, news, req.getPreview())) || {};
+             }
+             resp.setProperties(structproto.Struct.fromJavaScript(result.outs));
+             callback(undefined, resp);
