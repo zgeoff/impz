@@ -34,7 +34,17 @@ async function main(): Promise<void> {
 
   await $`tar -xJf ${archive} -C ${work}`;
 
-  await $`${join(source, 'configure')} --prefix=${prefix} --disable-nls`.cwd(source).quiet();
+  // the cron, udev and systemd files install under /etc, which the runner's user cannot write
+  const systemFiles = [
+    '--with-crond-dir=no',
+    '--with-udev-rules-dir=no',
+    '--with-systemd-unit-dir=no',
+  ];
+
+  await $`${join(source, 'configure')} --prefix=${prefix} --disable-nls ${systemFiles}`
+    .cwd(source)
+    .quiet();
+
   await $`make -j${String(availableParallelism())}`.cwd(source).quiet();
   await $`make install`.cwd(source).quiet();
 
