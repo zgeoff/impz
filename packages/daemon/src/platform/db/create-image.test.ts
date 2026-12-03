@@ -321,6 +321,31 @@ test('#updateImagePin unpins a pinned image and drops every pin holder', async (
   expect(unpinned?.isPinned).toBeFalse();
 });
 
+test('#updateImagePin keeps a pin that a scoped unpin of a name sharing the artifact does not own', async () => {
+  const ctx = await createTestDatabase();
+
+  await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'open', digest: 'sha256:shared', ref: 'ghcr.io/acme/app:1' }),
+  );
+
+  await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'closed', digest: 'sha256:shared', ref: 'docker.io/other/app:1' }),
+  );
+
+  await updateImagePin(ctx.db, 'closed', { isPinned: true, subject: 'admin' });
+
+  const unpinned = await updateImagePin(
+    ctx.db,
+    'open',
+    { isPinned: false, subject: 'scoped' },
+    'ghcr.io/acme/',
+  );
+
+  expect(unpinned?.isPinned).toBeTrue();
+});
+
 test('#updateImagePin pins an image whose ref starts with the prefix', async () => {
   const ctx = await createTestDatabase();
 

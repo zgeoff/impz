@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { existsSync, readdirSync, symlinkSync } from 'node:fs';
+import { existsSync, symlinkSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,8 +22,8 @@ import { createStubImageMkfs } from '../../test-utils/imps/create-stub-image-mkf
 import { createStubOciFetch } from '../../test-utils/imps/create-stub-oci-fetch';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import type { StubAnswer } from '../../test-utils/vm/build-stub-guest';
+import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
-import { toDigestHex } from '../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../vm/storage/count-tree-bytes';
 import { BUILDER_IMAGE, createBuilders } from './builders/create-builders';
 import { createImageService } from './image-service';
@@ -115,9 +115,7 @@ test('it adds an image through a builder for one platform, with no host engine c
 
   const imps = await listImps(ctx.db);
 
-  const workDirs = readdirSync(join(ctx.dataDir, 'images')).filter((entry) =>
-    entry.startsWith('.build-'),
-  );
+  const stored = readStoredArtifactKeys(ctx.dataDir);
 
   expect(image).toStrictEqual({
     id: expect.toBeString(),
@@ -140,7 +138,7 @@ test('it adds an image through a builder for one platform, with no host engine c
 
   expect(existsSync(diskPath)).toBeTrue();
   expect(ctx.docker.readCalls()).toStrictEqual([]);
-  expect(workDirs).toStrictEqual([]);
+  expect(stored).toStrictEqual([image.storageKey]);
   expect(imps).toStrictEqual([]);
 
   expect(builder.guest.runs.map((run) => run.argv.slice(1).join(' '))).toIncludeAllMembers([
@@ -153,6 +151,55 @@ test('it adds an image through a builder for one platform, with no host engine c
       `INFO impd.image image add box: busybox:latest for linux/amd64 (busybox@sha256:${'b'.repeat(64)}), digest ${image.digest}; pull=`,
     ),
   );
+});
+
+test('it makes a new image of a name that is added again with the same digest', async () => {
+  const ctx = await setupTest();
+
+  const config = loadConfig({
+    IMP_DATA_DIR: ctx.dataDir,
+    IMP_BUILD_MEMORY_MIB: '512',
+    IMP_BUILD_DISK_GIB: '4',
+  });
+
+  await createBuilderImage({ db: ctx.db, dataDir: ctx.dataDir, ref: config.build.image });
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.dataDir, { hello: 'pulled\n' })],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  const images = createImageService({
+    findArtifacts: () => ctx.artifacts,
+    readRetention: () => () => runArtifactRetention(ctx),
+    config,
+    runCommand,
+    startTar: startTarProcess,
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    diskBudget: ctx.impd.diskBudget,
+    readBuilders: () => builders,
+  });
+
+  const builders = createBuilders({
+    config,
+    db: ctx.db,
+    imps: { ...ctx.impd.imps, openBuilderExec: (_name, request) => builder.guest.open(request) },
+    images: ctx.impd.images,
+    ensureImage: (signal) => images.ensureBuilderImage(signal),
+  });
+
+  const first = await images.addImage('busybox', 'box');
+  const second = await images.addImage('busybox', 'box');
+  const current = await readImageByName(ctx.db, 'box');
+
+  expect(second.digest).toBe(first.digest);
+  expect(second.id).not.toBe(first.id);
+  expect(current?.id).toBe(second.id);
 });
 
 test('it logs the pull and image times of an add on its clock', async () => {
@@ -505,13 +552,11 @@ test('it leaves no builder, row or work directory after a failed pull', async ()
   const imps = await listImps(ctx.db);
   const box = await readImageByName(ctx.db, 'box');
 
-  const workDirs = readdirSync(join(ctx.dataDir, 'images')).filter((entry) =>
-    entry.startsWith('.build-'),
-  );
+  const stored = readStoredArtifactKeys(ctx.dataDir);
 
   expect(imps).toStrictEqual([]);
   expect(box).toBe(undefined);
-  expect(workDirs).toStrictEqual([]);
+  expect(stored).toStrictEqual([]);
   expect(ctx.docker.readCalls()).toStrictEqual([]);
 });
 
@@ -615,13 +660,11 @@ test('it leaves no builder, row or work directory after an export over the limit
   const imps = await listImps(ctx.db);
   const box = await readImageByName(ctx.db, 'box');
 
-  const workDirs = readdirSync(join(ctx.dataDir, 'images')).filter((entry) =>
-    entry.startsWith('.build-'),
-  );
+  const stored = readStoredArtifactKeys(ctx.dataDir);
 
   expect(imps).toStrictEqual([]);
   expect(box).toBe(undefined);
-  expect(workDirs).toStrictEqual([]);
+  expect(stored).toStrictEqual([]);
 });
 
 test("it changes no host file through an added image's image.json link", async () => {
@@ -1847,7 +1890,7 @@ test('it leaves no new row and no rootfs when a template takes the name during a
     IMP_BUILD_DISK_GIB: '4',
   });
 
-  const builderImage = await createBuilderImage({
+  await createBuilderImage({
     db: ctx.db,
     dataDir: ctx.dataDir,
     ref: config.build.image,
@@ -1905,12 +1948,10 @@ test('it leaves no new row and no rootfs when a template takes the name during a
   const box = await readImageByName(ctx.db, 'box');
   const status = await ctx.impd.diskBudget.readStatus();
 
-  const built = readdirSync(join(ctx.dataDir, 'images')).filter(
-    (entry) => entry !== toDigestHex(builderImage.digest) && /^[0-9a-f]{64}$/u.test(entry),
-  );
+  const stored = readStoredArtifactKeys(ctx.dataDir);
 
   expect(box?.source).toBe('imp');
-  expect(built).toStrictEqual([]);
+  expect(stored).toStrictEqual([]);
   expect(status.pendingBytes).toBe(0);
 });
 
@@ -1923,7 +1964,7 @@ test('it leaves no new row and no rootfs when an alias takes the name during an 
     IMP_BUILD_DISK_GIB: '4',
   });
 
-  const builderImage = await createBuilderImage({
+  await createBuilderImage({
     db: ctx.db,
     dataDir: ctx.dataDir,
     ref: config.build.image,
@@ -1982,11 +2023,9 @@ test('it leaves no new row and no rootfs when an alias takes the name during an 
   const box = await readImageByName(ctx.db, 'box');
   const status = await ctx.impd.diskBudget.readStatus();
 
-  const built = readdirSync(join(ctx.dataDir, 'images')).filter(
-    (entry) => entry !== toDigestHex(builderImage.digest) && /^[0-9a-f]{64}$/u.test(entry),
-  );
+  const stored = readStoredArtifactKeys(ctx.dataDir);
 
   expect(box).toBeUndefined();
-  expect(built).toStrictEqual([]);
+  expect(stored).toStrictEqual([]);
   expect(status.pendingBytes).toBe(0);
 });

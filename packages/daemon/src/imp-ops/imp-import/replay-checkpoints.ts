@@ -21,6 +21,10 @@ interface ReplayCheckpointsOptions<T extends ReplayedCheckpoint> {
   readonly writeCheckpoint: (checkpoint: T, index: number, disk: string) => Promise<void>;
 }
 
+// The label that artifacts keep for a sleep is not free to a checkpoint now, and a checkpoint that
+// carried it before is replayed without a label.
+const RESERVED_LABEL = 'sleep';
+
 // Each checkpoint goes over the one empty disk in turn, oldest first, so the checkpoints share every
 // block they shared where they came from. The caller writes the last disk over the path it returns.
 export async function replayCheckpoints<T extends ReplayedCheckpoint>(
@@ -38,7 +42,7 @@ export async function replayCheckpoints<T extends ReplayedCheckpoint>(
 
     await createCheckpointArtifact(deps, {
       impId,
-      label: checkpoint.label,
+      label: checkpoint.label === RESERVED_LABEL ? null : checkpoint.label,
       createdAt: checkpoint.createdAt,
       diskBytes: checkpoint.diskBytes,
     });

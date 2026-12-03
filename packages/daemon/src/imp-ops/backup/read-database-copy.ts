@@ -107,10 +107,16 @@ export async function readDatabaseCopy(db: ImpDatabase, path: string): Promise<D
              AND artifact_tags.scope LIKE 'imp:%'
            WHERE artifacts.kind = 'checkpoint' AND artifacts.state = 'ready'
              AND artifacts.origin_imp_id IS NOT NULL
+             AND EXISTS (
+               SELECT 1 FROM artifact_holders
+               WHERE artifact_holders.artifact_id = artifacts.id
+                 AND artifact_holders.holder = 'imp:' || artifacts.origin_imp_id)
            ORDER BY artifacts.created_at, artifacts.id`,
       )
       .all();
 
+    // An image that a re-add took the last name from stays for the imps that hold it, and is
+    // restored under its own ID.
     const images = copy
       .query(
         `SELECT artifacts.id AS id, artifact_tags.name AS name,
@@ -119,13 +125,31 @@ export async function readDatabaseCopy(db: ImpDatabase, path: string): Promise<D
            COALESCE(json_extract(artifacts.meta, '$.source'),
              CASE artifacts.kind WHEN 'template' THEN 'imp' ELSE 'oci' END) AS source,
            artifacts.origin_imp_id AS sourceImp,
-           COALESCE(json_extract(artifacts.meta, '$.arch'), ?) AS arch,
+           COALESCE(json_extract(artifacts.meta, '$.arch'), ?1) AS arch,
            artifacts.size_bytes AS sizeBytes, artifacts.storage_key AS key
            FROM artifacts
            JOIN artifact_tags ON artifact_tags.artifact_id = artifacts.id
              AND artifact_tags.scope = 'images' AND artifact_tags.alias_of IS NULL
            WHERE artifacts.kind IN ('image', 'template') AND artifacts.state = 'ready'
-           ORDER BY artifact_tags.name`,
+         UNION ALL
+         SELECT artifacts.id AS id, artifacts.id AS name,
+           COALESCE(json_extract(artifacts.meta, '$.ref'), '') AS ref,
+           COALESCE(artifacts.source_digest, artifacts.storage_key) AS digest,
+           COALESCE(json_extract(artifacts.meta, '$.source'),
+             CASE artifacts.kind WHEN 'template' THEN 'imp' ELSE 'oci' END) AS source,
+           artifacts.origin_imp_id AS sourceImp,
+           COALESCE(json_extract(artifacts.meta, '$.arch'), ?1) AS arch,
+           artifacts.size_bytes AS sizeBytes, artifacts.storage_key AS key
+           FROM artifacts
+           WHERE artifacts.kind IN ('image', 'template') AND artifacts.state = 'ready'
+             AND NOT EXISTS (
+               SELECT 1 FROM artifact_tags
+               WHERE artifact_tags.artifact_id = artifacts.id
+                 AND artifact_tags.scope = 'images' AND artifact_tags.alias_of IS NULL)
+             AND EXISTS (
+               SELECT 1 FROM imps
+               WHERE imps.image_artifact_id = artifacts.id AND imps.kind = 'user')
+         ORDER BY name`,
       )
       .all(readHostGuestArch());
 

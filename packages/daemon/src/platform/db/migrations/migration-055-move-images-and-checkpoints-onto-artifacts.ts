@@ -231,6 +231,15 @@ async function rebuildImps(trx: Kysely<NoTables>): Promise<void> {
     )
   `.execute(trx);
 
+  // an imp with an empty or unknown clone digest still has the image row it was made from, which
+  // the move and the presenter read through `image_id` before
+  await sql`
+    UPDATE imps SET image_artifact_id = (
+      SELECT m.artifact_id FROM migrated_images m WHERE m.image_id = imps.image_id
+    )
+    WHERE image_artifact_id IS NULL
+  `.execute(trx);
+
   await sql`CREATE INDEX imps_image_artifact_id ON imps (image_artifact_id)`.execute(trx);
   await sql`CREATE INDEX imps_image_name ON imps (image_name)`.execute(trx);
 }

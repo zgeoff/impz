@@ -3,6 +3,7 @@ import { chmodSync } from 'node:fs';
 import { join } from 'node:path';
 import { readOperationsOfKind } from '@impz/durable';
 import invariant from 'tiny-invariant';
+import { updateImageAlias } from '../../../platform/db/update-image-alias';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holders';
@@ -366,6 +367,43 @@ test('#createArtifact moves an image name to the new artifact', async () => {
   const tagged = await ctx.artifacts.readTagged(tag);
 
   expect(tagged).toStrictEqual(newer);
+});
+
+test('#createArtifact moves the aliases of an image name with it and leaves its other names', async () => {
+  const ctx = await setupTest();
+  const path = await ctx.seed.tarArchive('root.tar', { hello: 'hi' });
+
+  const request = {
+    kind: 'image' as const,
+    origin: null,
+    source: { kind: 'tar' as const, path },
+    tag: { scope: 'images' as const, name: 'ubuntu' },
+  };
+
+  const olderResult = await ctx.artifacts.createArtifact(request);
+
+  const older = ctx.requireCreated(olderResult);
+
+  await ctx.artifacts.holdArtifact(older.id, { tag: { scope: 'images', name: 'other' } });
+
+  await updateImageAlias(ctx.db, 'agent', 'ubuntu', {});
+
+  const newerResult = await ctx.artifacts.createArtifact(request);
+
+  const newer = ctx.requireCreated(newerResult);
+
+  const tags = await ctx.db
+    .selectFrom('artifact_tags')
+    .select(['name', 'artifact_id', 'alias_of'])
+    .where('scope', '=', 'images')
+    .orderBy('name')
+    .execute();
+
+  expect(tags).toStrictEqual([
+    { name: 'agent', artifact_id: newer.id, alias_of: 'ubuntu' },
+    { name: 'other', artifact_id: older.id, alias_of: null },
+    { name: 'ubuntu', artifact_id: newer.id, alias_of: null },
+  ]);
 });
 
 test('#createArtifact moves the sleep tag of an imp to the new sleep artifact', async () => {

@@ -1,5 +1,5 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
-import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -25,6 +25,7 @@ import { seedImageAlias } from '../../test-utils/platform/seed-image-alias';
 import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
 import { seedRemovedImageAliases } from '../../test-utils/platform/seed-removed-image-aliases';
 import { createImageArtifactDeps } from '../../test-utils/vm/create-image-artifact-deps';
+import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { countTreeBytes } from '../../vm/storage/count-tree-bytes';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
@@ -160,7 +161,6 @@ test('#ensureBuilderImage leaves no work directory behind when the export fails'
   });
 
   updateEnv('PATH', ociFetch.path);
-  mkdirSync(join(ctx.dataDir, 'images'));
 
   const images = createImageService({
     ...ctx.artifactDeps,
@@ -182,7 +182,7 @@ test('#ensureBuilderImage leaves no work directory behind when the export fails'
   await ensuring.catch(() => {});
 
   expect(ensuring).rejects.toThrow('MANIFEST_UNKNOWN');
-  expect(readdirSync(join(ctx.dataDir, 'images'))).toStrictEqual([]);
+  expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
 });
 
 test('#ensureBuilderImage records the architecture of the platform manifest it pulled', async () => {
@@ -203,7 +203,6 @@ test('#ensureBuilderImage records the architecture of the platform manifest it p
   });
 
   updateEnv('PATH', ociFetch.path);
-  mkdirSync(join(ctx.dataDir, 'images'));
 
   const images = createImageService({
     ...ctx.artifactDeps,
@@ -248,7 +247,6 @@ test('#ensureBuilderImage exports the platform manifest whose config it read', a
   });
 
   updateEnv('PATH', ociFetch.path);
-  mkdirSync(join(ctx.dataDir, 'images'));
 
   const images = createImageService({
     ...ctx.artifactDeps,
@@ -291,7 +289,6 @@ test('#ensureBuilderImage refuses a builder image of an architecture impd does n
   });
 
   updateEnv('PATH', ociFetch.path);
-  mkdirSync(join(ctx.dataDir, 'images'));
 
   const images = createImageService({
     ...ctx.artifactDeps,
@@ -344,7 +341,6 @@ test('#ensureBuilderImage refuses a builder image of another architecture than t
   });
 
   updateEnv('PATH', ociFetch.path);
-  mkdirSync(join(ctx.dataDir, 'images'));
 
   const images = createImageService({
     ...ctx.artifactDeps,
@@ -394,7 +390,6 @@ test('#ensureBuilderImage fails with the error of the given export runner and pu
   });
 
   updateEnv('PATH', ociFetch.path);
-  mkdirSync(join(ctx.dataDir, 'images'));
 
   const images = createImageService({
     ...ctx.artifactDeps,
@@ -425,7 +420,7 @@ test('#ensureBuilderImage fails with the error of the given export runner and pu
   });
 
   expect(builder).toBeUndefined();
-  expect(readdirSync(join(ctx.dataDir, 'images'))).toStrictEqual([]);
+  expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
   expect(disk.pendingBytes).toBe(0);
 });
 
@@ -433,8 +428,6 @@ test('#ensureBuilderImage reads the builder config through the given command run
   const ctx = await setupTest();
 
   const config = loadConfig({ IMP_DATA_DIR: ctx.dataDir });
-
-  mkdirSync(join(ctx.dataDir, 'images'));
 
   const run = mock(() =>
     Promise.resolve({ exitCode: 1, stdout: '', stderr: 'oci-fetch: the mirror is offline' }),
@@ -492,7 +485,6 @@ test('#ensureBuilderImage ends an export that sends nothing on the given timer',
   });
 
   updateEnv('PATH', ociFetch.path);
-  mkdirSync(join(ctx.dataDir, 'images'));
 
   const timers = createFakeClock();
 
@@ -544,7 +536,6 @@ test('#ensureBuilderImage unpacks the export through the given tar starter', asy
   });
 
   updateEnv('PATH', ociFetch.path);
-  mkdirSync(join(ctx.dataDir, 'images'));
 
   const images = createImageService({
     ...ctx.artifactDeps,
@@ -576,7 +567,7 @@ test('#ensureBuilderImage unpacks the export through the given tar starter', asy
   });
 
   expect(builder).toBeUndefined();
-  expect(readdirSync(join(ctx.dataDir, 'images'))).toStrictEqual([]);
+  expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
 });
 
 test('#ensureBuilderImage refuses an export over IMP_BUILD_IMAGE_MAX_MIB and publishes nothing', async () => {
@@ -596,7 +587,6 @@ test('#ensureBuilderImage refuses an export over IMP_BUILD_IMAGE_MAX_MIB and pub
   });
 
   updateEnv('PATH', ociFetch.path);
-  mkdirSync(join(ctx.dataDir, 'images'));
 
   const images = createImageService({
     ...ctx.artifactDeps,
@@ -629,7 +619,7 @@ test('#ensureBuilderImage refuses an export over IMP_BUILD_IMAGE_MAX_MIB and pub
   });
 
   expect(builder).toBeUndefined();
-  expect(readdirSync(join(ctx.dataDir, 'images'))).toStrictEqual([]);
+  expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
   expect(disk.pendingBytes).toBe(0);
 });
 
@@ -650,7 +640,6 @@ test('#ensureBuilderImage refuses an export over IMP_BUILD_IMAGE_MAX_FILES and p
   });
 
   updateEnv('PATH', ociFetch.path);
-  mkdirSync(join(ctx.dataDir, 'images'));
 
   const images = createImageService({
     ...ctx.artifactDeps,
@@ -683,7 +672,7 @@ test('#ensureBuilderImage refuses an export over IMP_BUILD_IMAGE_MAX_FILES and p
   });
 
   expect(builder).toBeUndefined();
-  expect(readdirSync(join(ctx.dataDir, 'images'))).toStrictEqual([]);
+  expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
   expect(disk.pendingBytes).toBe(0);
 });
 
@@ -1378,6 +1367,31 @@ test('#removeImage drops the name only, and retention removes the files once not
 
   expect(named).toBeUndefined();
   expect(keptUntilRetention).toBeTrue();
+  expect(existsSync(rootfs)).toBeFalse();
+});
+
+test('#removeImage keeps the files of an image that an imp holds after its last name goes, until the imp lets go', async () => {
+  const ctx = await setupTest();
+
+  await Bun.write(join(ctx.dataDir, 'images', 'dddd', 'rootfs.ext4'), 'rootfs');
+
+  const web = await createImage(ctx.db, buildMockNewImage({ name: 'web', digest: 'sha256:dddd' }));
+  const rootfs = await ctx.storage.openPart(web.storageKey, 'disk');
+
+  const artifacts = ctx.artifactDeps.findArtifacts();
+
+  await artifacts.holdArtifact(web.id, { holder: 'imp:imp-a' });
+  await ctx.images.removeImage('web');
+
+  await runArtifactRetention(ctx);
+
+  const keptWhileHeld = existsSync(rootfs);
+
+  await artifacts.releaseArtifact(web.id, { holder: 'imp:imp-a' });
+
+  await runArtifactRetention(ctx);
+
+  expect(keptWhileHeld).toBeTrue();
   expect(existsSync(rootfs)).toBeFalse();
 });
 

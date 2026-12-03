@@ -211,10 +211,25 @@ export function updateImagePin(
         .onConflict((conflict) => conflict.doNothing())
         .execute();
     } else {
+      // A name the caller may not touch can share the artifact, and its pin is not the caller's to
+      // clear, so a scoped caller drops only its own.
+      const names = await trx
+        .selectFrom('artifact_tags')
+        .select('ref')
+        .where('artifact_id', '=', image.id)
+        .where('scope', '=', 'images')
+        .where('alias_of', 'is', null)
+        .execute();
+
+      const isShared =
+        refPrefix !== null && names.some((held) => !(held.ref ?? '').startsWith(refPrefix));
+
       await trx
         .deleteFrom('artifact_holders')
         .where('artifact_id', '=', image.id)
-        .where('holder', 'like', 'pin:%')
+        .where((eb) =>
+          isShared ? eb('holder', '=', `pin:${pin.subject}`) : eb('holder', 'like', 'pin:%'),
+        )
         .execute();
     }
 

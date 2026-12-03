@@ -157,7 +157,7 @@ test('it makes a template artifact of each imp-sourced row, an alias tag of each
   ]);
 });
 
-test('it holds the artifact of an imp by the digest it was cloned from, not by the image row', async () => {
+test('it holds the artifact of an imp by the digest it was cloned from, and by the image row when the digest is empty', async () => {
   const ctx = await setupTest();
 
   await ctx.insertImage({ id: 'img-row', name: 'base', digest: 'sha256:new', createdAt: 20 });
@@ -184,12 +184,13 @@ test('it holds the artifact of an imp by the digest it was cloned from, not by t
   expect([holders, imps]).toStrictEqual([
     [
       { storage_key: 'sha256:new', holder: 'imp:b' },
+      { storage_key: 'sha256:new', holder: 'imp:c' },
       { storage_key: 'sha256:old', holder: 'imp:a' },
     ],
     [
       { id: 'a', image_name: 'base', has_artifact: 1, image_id: 'img-row' },
       { id: 'b', image_name: 'base', has_artifact: 1, image_id: 'img-row' },
-      { id: 'c', image_name: 'base', has_artifact: 0, image_id: 'img-row' },
+      { id: 'c', image_name: 'base', has_artifact: 1, image_id: 'img-row' },
     ],
   ]);
 });
@@ -303,6 +304,19 @@ test('it keeps every row that has a key to imps through the rebuild, and turns t
 
   await sql`INSERT INTO imp_legacy_vms (imp_id, pid) VALUES ('a', 5)`.execute(ctx.db);
 
+  await sql`
+    INSERT INTO secrets (name, kind, rules, created_at) VALUES ('token', 'bearer', '[]', 1)
+  `.execute(ctx.db);
+
+  await sql`INSERT INTO grants (imp_id, secret_name) VALUES ('a', 'token')`.execute(ctx.db);
+  await sql`INSERT INTO networks (id, name, created_at) VALUES ('n1', 'net', 1)`.execute(ctx.db);
+  await sql`INSERT INTO network_members (network_id, imp_id) VALUES ('n1', 'a')`.execute(ctx.db);
+
+  const referencing = await ctx.read(sql`
+    SELECT m.name AS name FROM sqlite_master m, pragma_foreign_key_list(m.name) f
+    WHERE m.type = 'table' AND f."table" = 'imps' ORDER BY m.name
+  `);
+
   await runMigrations(ctx.db);
 
   const counts = await ctx.read(sql`
@@ -313,13 +327,24 @@ test('it keeps every row that has a key to imps through the rebuild, and turns t
       (SELECT count(*) FROM imp_leases) AS imp_leases,
       (SELECT count(*) FROM imp_cold_boots) AS imp_cold_boots,
       (SELECT count(*) FROM broker_sessions) AS broker_sessions,
-      (SELECT count(*) FROM imp_legacy_vms) AS imp_legacy_vms
+      (SELECT count(*) FROM imp_legacy_vms) AS imp_legacy_vms,
+      (SELECT count(*) FROM grants) AS grants,
+      (SELECT count(*) FROM network_members) AS network_members
   `);
 
   const keys = await ctx.read(sql`PRAGMA foreign_keys`);
   const violations = await ctx.read(sql`PRAGMA foreign_key_check`);
 
-  expect([counts, keys, violations]).toStrictEqual([
+  expect([referencing, counts, keys, violations]).toStrictEqual([
+    [
+      { name: 'broker_sessions' },
+      { name: 'checkpoints' },
+      { name: 'grants' },
+      { name: 'imp_cold_boots' },
+      { name: 'imp_leases' },
+      { name: 'imp_legacy_vms' },
+      { name: 'network_members' },
+    ],
     [
       {
         imps: 1,
@@ -329,6 +354,8 @@ test('it keeps every row that has a key to imps through the rebuild, and turns t
         imp_cold_boots: 1,
         broker_sessions: 1,
         imp_legacy_vms: 1,
+        grants: 1,
+        network_members: 1,
       },
     ],
     [{ foreign_keys: 1 }],

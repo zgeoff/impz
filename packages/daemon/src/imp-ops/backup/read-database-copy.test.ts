@@ -13,6 +13,8 @@ import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { seedCheckpointForkHeld } from '../../test-utils/platform/seed-checkpoint-fork-held';
+import { seedImageUnnamed } from '../../test-utils/platform/seed-image-unnamed';
 import { readDatabaseCopy } from './read-database-copy';
 
 async function setupTest() {
@@ -174,6 +176,53 @@ test('it copies two names of one digest as two images of one id', async () => {
     ['one', one.id, 'sha256:1111'],
     ['two', one.id, 'sha256:1111'],
   ]);
+});
+
+test('it copies an image that lost its last name but an imp still holds, under its own id', async () => {
+  const ctx = await setupTest();
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'old' }));
+
+  await createImp(ctx.db, buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }));
+  await seedImageUnnamed(ctx, { artifactId: image.id });
+
+  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'));
+
+  expect(copy.images.map((held) => [held.id, held.name, held.digest])).toStrictEqual([
+    [image.id, image.id, image.digest],
+  ]);
+});
+
+test('it leaves out an image that lost its last name and no imp holds', async () => {
+  const ctx = await setupTest();
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'old' }));
+
+  await seedImageUnnamed(ctx, { artifactId: image.id });
+
+  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'));
+
+  expect(copy.images).toStrictEqual([]);
+});
+
+test('it leaves out a deleted checkpoint that only a fork holds', async () => {
+  const ctx = await setupTest();
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  const checkpoint = await adoptCheckpoint(ctx.db, buildMockNewCheckpoint({ impId: imp.id }));
+
+  await seedCheckpointForkHeld(ctx, {
+    checkpointId: checkpoint.id,
+    impId: imp.id,
+    forkId: 'fork',
+  });
+
+  const copy = await readDatabaseCopy(ctx.db, join(ctx.directoryPath, 'copy.sqlite'));
+
+  expect(copy.checkpoints).toStrictEqual([]);
 });
 
 test('it leaves out an alias, which no host takes with an image', async () => {

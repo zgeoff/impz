@@ -1334,6 +1334,77 @@ test('it files a received image under the digest of what arrived, and records th
   expect(claimed).toBeUndefined();
 });
 
+test('it sends the image header in the format a host from before artifacts reads', async () => {
+  const headers: unknown[] = [];
+
+  const ctx = await setupTest({
+    hook: makeStubMoveStreamRewrite((frames) => {
+      for (const frame of frames) {
+        if (frame.type === MOVE_FRAMES.header) {
+          headers.push(readJsonPayload(frame.payload));
+        }
+      }
+
+      return frames;
+    }),
+  });
+
+  await createUbuntuImage(ctx.source);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+  await ctx.runMove('dev');
+
+  expect(headers).toStrictEqual([
+    expect.objectContaining({
+      image: {
+        name: 'ubuntu',
+        ref: expect.toBeString(),
+        digest: 'sha256:ubuntu',
+        receivedDigest: null,
+        sizeBytes: expect.toBeNumber(),
+        source: 'oci',
+        sourceImp: null,
+        arch: readHostGuestArch(),
+        isIncluded: true,
+      },
+    }),
+  ]);
+});
+
+test('it files the image of a header from a host that sends no received digest, no architecture and no cloned digest', async () => {
+  const ctx = await setupTest({
+    hook: makeStubMoveStreamRewrite((frames) =>
+      frames.map((frame) => {
+        if (frame.type !== MOVE_FRAMES.header) {
+          return frame;
+        }
+
+        const header = MoveHeaderSchema.parse(readJsonPayload(frame.payload));
+        const { clonedDigest: _cloned, ...imp } = header.imp;
+        const { receivedDigest: _received, arch: _arch, ...image } = header.image;
+
+        return buildJsonMoveFrame(frame.type, { ...header, imp, image });
+      }),
+    ),
+  });
+
+  await createUbuntuImage(ctx.source);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const status = await ctx.runMove('dev');
+  const image = await readImageByName(ctx.target.db, 'ubuntu');
+  const sent = await readImageByDigest(ctx.target.db, ['sha256:ubuntu']);
+
+  invariant(image);
+
+  expect(status).toMatchObject({ isDone: true, error: null });
+  expect(image.arch).toBe(readHostGuestArch());
+  expect(sent?.id).toBe(image.id);
+});
+
 test('it refuses a move whose image is of another architecture than the target boots, and files no image', async () => {
   const host = readHostGuestArch();
   const other = host === 'x86_64' ? 'arm64' : 'x86_64';

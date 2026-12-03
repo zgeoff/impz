@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -15,6 +15,7 @@ import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
 import { buildStubPressureSwitch } from '../../test-utils/vm/build-stub-pressure-switch';
+import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { buildImagePaths, buildImpPaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
@@ -641,7 +642,9 @@ test('it removes a template no imp uses, and its disk', async () => {
 
   await ctx.impd.images.removeImage('tools');
 
-  expect(existsSync(buildImagePaths(ctx.dataDir, image.digest).directory)).toBeFalse();
+  await runArtifactRetention(ctx);
+
+  expect(existsSync(join(ctx.dataDir, 'artifacts', image.storageKey))).toBeFalse();
 });
 
 test('it resets a fork of a template copy that never booted', async () => {
@@ -815,7 +818,7 @@ test('it leaves no template image when the clone fails', async () => {
 
   expect(creating).rejects.toMatchObject({ code: 'ENOENT' });
   expect(tools).toBeUndefined();
-  expect(readdirSync(join(ctx.dataDir, 'images'))).toStrictEqual(['base']);
+  expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
 });
 
 test('it fails with the clone error when the clone fails', async () => {
@@ -857,5 +860,5 @@ test('it removes the cloned disk and rethrows when the image row fails to write'
   const creating = ctx.impd.templates.createTemplate('dev', 'tools');
 
   expect(creating).rejects.toThrowWithMessage(Error, /template rows refused/u);
-  expect(readdirSync(join(ctx.dataDir, 'images'))).toStrictEqual(['base']);
+  expect(readStoredArtifactKeys(ctx.dataDir)).toStrictEqual([]);
 });

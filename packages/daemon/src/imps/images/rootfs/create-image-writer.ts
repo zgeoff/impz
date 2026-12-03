@@ -112,10 +112,6 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
 
       requireDockerImage(existing);
 
-      if (existing?.digest === staged.digest) {
-        return existing;
-      }
-
       return await writeImageArtifact(
         { db: deps.db, artifacts: deps.findArtifacts() },
         {
