@@ -4,11 +4,12 @@ An artifact is a set of stored files that impd keeps for as long as something re
 kind (`image`, `template`, `checkpoint`, `sleep` or `boot-template`), an ID, and tags and holders
 that say why it stays. impd removes an artifact only when no tag and no holder names it.
 
-Images and checkpoints are not on artifacts. An image is a row of the `images` table, with its names
-in `image_aliases`, and its files sit in `images/<digest>/`. A checkpoint is a row of the
+No code in impd calls `ArtifactService` yet, so the artifact tables stay empty. The kinds name what
+a later change will move onto them. Until then an image is a row of the `images` table, with its
+names in `image_aliases`, and its files sit in `images/<digest>/`. A checkpoint is a row of the
 `checkpoints` table, and its files sit under the imp's own directory on XFS or in a snapshot of the
-imp's disk on ZFS ([images](./images.md), [storage](./storage.md)). No code in impd creates, holds
-or reads an artifact yet, so the artifact tables stay empty.
+imp's disk on ZFS ([images](./images.md), [storage](./storage.md)). The
+[design](../../design/artifacts.md) holds the full contracts.
 
 ## The tables
 
