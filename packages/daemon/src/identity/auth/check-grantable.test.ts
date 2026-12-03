@@ -2237,7 +2237,7 @@ test('it reports each secret’s generation, which a rebind changes and a rotati
   await ctx.client.secrets.add({
     name: 'gh',
     kind: 'static',
-    value: 'sk-synthetic-126-2',
+    value: 'sk-synthetic-126-1',
     rules: [{ host: 'api.github.com', header: 'authorization', scheme: 'bearer' }],
     env: ['GH_PAT'],
     replace: true,
