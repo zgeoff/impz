@@ -2,10 +2,11 @@
 
 ## [8.15.0](https://github.com/zgeoff/impz/compare/v8.14.0...v8.15.0) (2026-12-03)
 
-
 ### Features
 
-* **daemon:** add artifact tables, service, create operation, retention ([#1275](https://github.com/zgeoff/impz/issues/1275)) ([3dfaf84](https://github.com/zgeoff/impz/commit/3dfaf84a054878b1b0f65fae0ef4345521eb7628))
+- **daemon:** add artifact tables, service, create operation, retention
+  ([#1275](https://github.com/zgeoff/impz/issues/1275))
+  ([3dfaf84](https://github.com/zgeoff/impz/commit/3dfaf84a054878b1b0f65fae0ef4345521eb7628))
 
 ## [8.14.0](https://github.com/zgeoff/impz/compare/v8.13.0...v8.14.0) (2026-12-03)
 
