@@ -42,7 +42,7 @@ test('it hands the cpu controller down to the containers, and shows what one get
       'grep -qw cpu /sys/fs/cgroup/system.slice/cgroup.subtree_control',
       'sudo tee /sys/fs/cgroup/system.slice/cgroup.subtree_control',
       '< +cpu',
-      'docker run --rm --cgroupns=private debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a cat /sys/fs/cgroup/cgroup.controllers',
+      'docker run --rm --cgroupns=private ghcr.io/zgeoff/impz-mirror/library/debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a cat /sys/fs/cgroup/cgroup.controllers',
       '',
     ].join('\n'),
   );

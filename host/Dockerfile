@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.28@sha256:bb22d9815c728170f72750f4e5b0d672e06176142e1d602c7e66c050100b7e5b
+# syntax=ghcr.io/zgeoff/impz-mirror/docker/dockerfile:1.28@sha256:bb22d9815c728170f72750f4e5b0d672e06176142e1d602c7e66c050100b7e5b
 # imp host container: impd, Firecracker and tailscaled. It needs no Docker
 # engine: oci-fetch reads the builder image from its registry.
 # Run with the privileges of deploy/imp-host.args.json, not --privileged
@@ -15,11 +15,11 @@
 # Every input is pinned by version and digest, so a rebuild gets the same
 # bits. To bump one, change the version and its digest together. Bun matches
 # packageManager in package.json.
-FROM oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS bun
+FROM ghcr.io/zgeoff/impz-mirror/oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d AS bun
 
 # --- ksm-exec: starts Firecracker so KSM may merge its guest memory, when
 # IMP_KSM is on (docs/architecture/lifecycle/ram-governor.md#ksm) ---
-FROM golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0b558957e0f2997379 AS ksm-exec
+FROM ghcr.io/zgeoff/impz-mirror/library/golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0b558957e0f2997379 AS ksm-exec
 WORKDIR /src/ksm-exec
 COPY host/ksm-exec/go.mod host/ksm-exec/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
@@ -29,7 +29,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 
 # --- uffd-handler: serves a 2 MiB guest's memory on demand, when
 # IMP_HUGE_PAGES is 2M (docs/architecture/lifecycle/huge-pages.md) ---
-FROM golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0b558957e0f2997379 AS uffd-handler
+FROM ghcr.io/zgeoff/impz-mirror/library/golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0b558957e0f2997379 AS uffd-handler
 WORKDIR /src/uffd-handler
 COPY host/uffd-handler/go.mod host/uffd-handler/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
@@ -39,7 +39,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
 
 # --- oci-fetch: reads impd's builder image from its registry, with no
 # Docker engine (docs/architecture/storage/images.md) ---
-FROM golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0b558957e0f2997379 AS oci-fetch
+FROM ghcr.io/zgeoff/impz-mirror/library/golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0b558957e0f2997379 AS oci-fetch
 WORKDIR /src/oci-fetch
 COPY host/oci-fetch/go.mod host/oci-fetch/go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
@@ -48,7 +48,7 @@ RUN --mount=type=cache,target=/go/pkg/mod --mount=type=cache,target=/root/.cache
     CGO_ENABLED=0 go build -buildvcs=false -trimpath -ldflags='-s -w' -o /out/oci-fetch .
 
 # --- runtime: what every host container needs, dev or release ---
-FROM debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS runtime
+FROM ghcr.io/zgeoff/impz-mirror/library/debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS runtime
 
 ARG FIRECRACKER_VERSION=v1.17.0
 # sha256 of firecracker-${FIRECRACKER_VERSION}-x86_64.tgz, as in the release's .sha256.txt
@@ -132,7 +132,7 @@ COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 # Ubuntu 22.04 gives gcc 11, the same compiler as Firecracker's CI config. The
 # apt sources point at a dated snapshot, so the toolchain stays the same
 # until UBUNTU_SNAPSHOT changes, and so does the kernel it builds.
-FROM ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11 AS kernel-builder
+FROM ghcr.io/zgeoff/impz-mirror/library/ubuntu:22.04@sha256:076e7bf82319619f28dd0aa9c02ab34b055ad37100395b4f49a2ffba04fb5e11 AS kernel-builder
 
 ARG UBUNTU_SNAPSHOT=20261001T000000Z
 ARG DEBIAN_FRONTEND=noninteractive
@@ -171,7 +171,7 @@ RUN if [ "$TARGETARCH" = arm64 ]; then arch=arm64 from=arm64/Image to=Image-arm6
 # --- agent: the static guest agent and the system drive that holds it.
 # scripts/release/build-system-drive.sh builds the same stage for the dev
 # instance. ---
-FROM golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0b558957e0f2997379 AS agent
+FROM ghcr.io/zgeoff/impz-mirror/library/golang:1.26.8-trixie@sha256:eae2aaa6add2936cbf350dd0d2628b363461542f0c4b3c0b558957e0f2997379 AS agent
 
 ARG DEBIAN_SNAPSHOT=20261001T000000Z
 ARG DEBIAN_FRONTEND=noninteractive

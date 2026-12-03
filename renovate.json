@@ -19,15 +19,81 @@
       "allowedVersions": "<0.42"
     },
     {
-      "description": "Look up images/base's Ubuntu on Docker Hub, though its FROM pulls from mirror.gcr.io. Only Docker Hub gives Renovate a release date, and without one minimumReleaseAge holds every update. The FROM keeps the mirror name, because Renovate writes the line from depName.",
+      "description": "Look up each image of the ghcr.io/zgeoff/impz-mirror/ mirror on Docker Hub, which it copies. Only Docker Hub gives Renovate a release date, and without one minimumReleaseAge holds every update. A reference keeps the mirror name, because Renovate writes the line from depName. After Renovate bumps a reference, run mirror-images.yml on its branch to fill the mirror.",
       "matchDatasources": ["docker"],
-      "matchPackageNames": ["mirror.gcr.io/library/ubuntu"],
+      "matchPackageNames": ["ghcr.io/zgeoff/impz-mirror/library/ubuntu"],
       "overridePackageName": "ubuntu"
+    },
+    {
+      "description": "The mirror's library/busybox, looked up on Docker Hub as the first mirror rule says.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/zgeoff/impz-mirror/library/busybox"],
+      "overridePackageName": "busybox"
+    },
+    {
+      "description": "The mirror's library/alpine, looked up on Docker Hub as the first mirror rule says.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/zgeoff/impz-mirror/library/alpine"],
+      "overridePackageName": "alpine"
+    },
+    {
+      "description": "The mirror's library/debian, looked up on Docker Hub as the first mirror rule says.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/zgeoff/impz-mirror/library/debian"],
+      "overridePackageName": "debian"
+    },
+    {
+      "description": "The mirror's library/golang, looked up on Docker Hub as the first mirror rule says.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/zgeoff/impz-mirror/library/golang"],
+      "overridePackageName": "golang"
+    },
+    {
+      "description": "The mirror's library/hello-world, looked up on Docker Hub as the first mirror rule says.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/zgeoff/impz-mirror/library/hello-world"],
+      "overridePackageName": "hello-world"
+    },
+    {
+      "description": "The mirror's library/nginx, looked up on Docker Hub as the first mirror rule says.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/zgeoff/impz-mirror/library/nginx"],
+      "overridePackageName": "nginx"
+    },
+    {
+      "description": "The mirror's library/registry, looked up on Docker Hub as the first mirror rule says.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/zgeoff/impz-mirror/library/registry"],
+      "overridePackageName": "registry"
+    },
+    {
+      "description": "The mirror's oven/bun, looked up on Docker Hub as the first mirror rule says.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/zgeoff/impz-mirror/oven/bun"],
+      "overridePackageName": "oven/bun"
+    },
+    {
+      "description": "The mirror's headscale/headscale, looked up on Docker Hub as the first mirror rule says.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/zgeoff/impz-mirror/headscale/headscale"],
+      "overridePackageName": "headscale/headscale"
+    },
+    {
+      "description": "The mirror's tailscale/tailscale, looked up on Docker Hub as the first mirror rule says.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/zgeoff/impz-mirror/tailscale/tailscale"],
+      "overridePackageName": "tailscale/tailscale"
+    },
+    {
+      "description": "The mirror's docker/dockerfile, looked up on Docker Hub as the first mirror rule says.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["ghcr.io/zgeoff/impz-mirror/docker/dockerfile"],
+      "overridePackageName": "docker/dockerfile"
     },
     {
       "description": "Hold the kernel-builder stage of host/Dockerfile on Ubuntu 22.04. Its gcc 11 is the compiler kernel/config-base records, its apt sources name jammy, and a new compiler changes the guest kernel's bytes. Digest updates of 22.04 still come.",
       "matchFileNames": ["host/Dockerfile"],
-      "matchDepNames": ["ubuntu"],
+      "matchDepNames": ["ghcr.io/zgeoff/impz-mirror/library/ubuntu"],
       "allowedVersions": "/^22\\.04$/"
     },
     {

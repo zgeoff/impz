@@ -279,7 +279,7 @@ export async function readBusyboxDigest(): Promise<string> {
     E2E_IMAGES.busybox,
   ]);
 
-  return getRepoDigest(digests, 'mirror.gcr.io/library/busybox');
+  return getRepoDigest(digests, 'ghcr.io/zgeoff/impz-mirror/library/busybox');
 }
 
 export async function createPushedImage(
