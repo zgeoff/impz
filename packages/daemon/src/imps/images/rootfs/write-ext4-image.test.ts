@@ -1,0 +1,165 @@
+import { expect, onTestFinished, test } from 'bun:test';
+import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { updateEnv } from '@zgeoff/testing';
+import { runChecked } from '../../../platform/process/run-command';
+import { buildTarArchive } from '../../../test-utils/imps/build-tar-archive';
+import { writeExt4Image } from './write-ext4-image';
+
+async function setupTest() {
+  const directory = await mkdtemp(join(tmpdir(), 'imp-write-ext4-'));
+
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
+
+  const tarPath = join(directory, 'root.tar');
+  const image = join(directory, 'rootfs.ext4');
+
+  // a mkfs.ext4 that records its arguments and writes nothing
+  const recordMkfs = () => {
+    const bin = join(directory, 'bin');
+    const record = join(directory, 'argv');
+
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'mkfs.ext4'), `#!/bin/sh\nprintf '%s\\n' "$@" > ${record}\n`);
+    chmodSync(join(bin, 'mkfs.ext4'), 0o755);
+    updateEnv('PATH', `${bin}:${process.env['PATH'] ?? ''}`);
+
+    return () => readFileSync(record, 'utf8').trim().split('\n');
+  };
+
+  const debugfs = (request: string) => runChecked(['debugfs', '-R', request, image]);
+
+  return { tarPath, image, recordMkfs, debugfs };
+}
+
+test('it sizes the image file and writes it from the tar with the root label', async () => {
+  const ctx = await setupTest();
+
+  const readArgv = ctx.recordMkfs();
+
+  writeFileSync(ctx.tarPath, buildTarArchive([]));
+
+  await writeExt4Image(ctx.tarPath, ctx.image, { bytes: 4 * 1024 ** 2, inodes: 50_000 });
+
+  expect({ argv: readArgv(), bytes: statSync(ctx.image).size }).toStrictEqual({
+    argv: ['-q', '-F', '-L', 'imp-root', '-N', '50000', '-d', ctx.tarPath, ctx.image],
+    bytes: 4 * 1024 ** 2,
+  });
+});
+
+test('it leaves the inode count to mkfs when the plan sets none', async () => {
+  const ctx = await setupTest();
+
+  const readArgv = ctx.recordMkfs();
+
+  writeFileSync(ctx.tarPath, buildTarArchive([]));
+
+  await writeExt4Image(ctx.tarPath, ctx.image, { bytes: 4 * 1024 ** 2, inodes: null });
+
+  expect(readArgv()).toStrictEqual(['-q', '-F', '-L', 'imp-root', '-d', ctx.tarPath, ctx.image]);
+});
+
+test('it keeps what the tar says of a file: its setuid bit, owner, group and file capability', async () => {
+  const ctx = await setupTest();
+
+  const capability = new Uint8Array([
+    3,
+    0,
+    0,
+    1,
+    0,
+    4,
+    0,
+    0,
+    ...Array.from({ length: 12 }, () => 0),
+  ]);
+
+  writeFileSync(
+    ctx.tarPath,
+    buildTarArchive([
+      { name: 'bin/', type: 'directory', mode: 0o755, uid: 0, gid: 0 },
+      {
+        name: 'bin/tool',
+        type: 'file',
+        mode: 0o4750,
+        uid: 1000,
+        gid: 1001,
+        content: 'tool\n',
+        xattrs: { 'security.capability': capability },
+      },
+    ]),
+  );
+
+  await writeExt4Image(ctx.tarPath, ctx.image, { bytes: 64 * 1024 ** 2, inodes: null });
+
+  const stat = await ctx.debugfs('stat /bin/tool');
+  const attributes = await ctx.debugfs('ea_list /bin/tool');
+
+  expect({
+    mode: /Mode:\s+(?<value>\d+)/v.exec(stat)?.groups?.['value'],
+    user: /User:\s+(?<value>\d+)/v.exec(stat)?.groups?.['value'],
+    group: /Group:\s+(?<value>\d+)/v.exec(stat)?.groups?.['value'],
+    hasCapability: attributes.includes('security.capability'),
+  }).toStrictEqual({ mode: '04750', user: '1000', group: '1001', hasCapability: true });
+});
+
+test('it keeps a symlink, a hard link and a device node', async () => {
+  const ctx = await setupTest();
+
+  writeFileSync(
+    ctx.tarPath,
+    buildTarArchive([
+      { name: 'etc/', type: 'directory', mode: 0o755, uid: 0, gid: 0 },
+      { name: 'dev/', type: 'directory', mode: 0o755, uid: 0, gid: 0 },
+      { name: 'etc/real', type: 'file', mode: 0o644, uid: 0, gid: 0, content: 'x\n' },
+      { name: 'etc/soft', type: 'symlink', mode: 0o777, uid: 0, gid: 0, linkName: 'real' },
+      { name: 'etc/hard', type: 'hardlink', mode: 0o644, uid: 0, gid: 0, linkName: 'etc/real' },
+      { name: 'dev/null', type: 'chardev', mode: 0o666, uid: 0, gid: 0, major: 1, minor: 3 },
+    ]),
+  );
+
+  await writeExt4Image(ctx.tarPath, ctx.image, { bytes: 64 * 1024 ** 2, inodes: null });
+
+  const [soft, real, hard, device] = await Promise.all([
+    ctx.debugfs('stat /etc/soft'),
+    ctx.debugfs('stat /etc/real'),
+    ctx.debugfs('stat /etc/hard'),
+    ctx.debugfs('stat /dev/null'),
+  ]);
+
+  expect({
+    soft: /Type:\s+(?<value>\w+)/v.exec(soft)?.groups?.['value'],
+    realLinks: /Links:\s+(?<value>\d+)/v.exec(real)?.groups?.['value'],
+    hardInode:
+      /Inode:\s+(?<value>\d+)/v.exec(hard)?.groups?.['value'] ===
+      /Inode:\s+(?<value>\d+)/v.exec(real)?.groups?.['value'],
+    device: /Type:\s+(?<value>\w+)/v.exec(device)?.groups?.['value'],
+    deviceNumbers: /Device major\/minor number:\s+(?<value>\S+)/v.exec(device)?.groups?.['value'],
+  }).toStrictEqual({
+    soft: 'symlink',
+    realLinks: '2',
+    hardInode: true,
+    device: 'character',
+    deviceNumbers: '01:03',
+  });
+});
+
+test('it writes a journaled ext4 with the root label that keeps resize_inode', async () => {
+  const ctx = await setupTest();
+
+  writeFileSync(ctx.tarPath, buildTarArchive([]));
+
+  await writeExt4Image(ctx.tarPath, ctx.image, { bytes: 64 * 1024 ** 2, inodes: null });
+
+  const header = await runChecked(['dumpe2fs', '-h', ctx.image]);
+
+  expect({
+    label: /Filesystem volume name:\s+(?<value>\S+)/v.exec(header)?.groups?.['value'],
+    features: /Filesystem features:\s+(?<value>.*)/v.exec(header)?.groups?.['value']?.split(/\s+/v),
+  }).toStrictEqual({
+    label: 'imp-root',
+    features: expect.arrayContaining(['has_journal', 'resize_inode', 'ext_attr']),
+  });
+});

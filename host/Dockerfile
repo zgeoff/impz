@@ -62,7 +62,7 @@ ARG RESTIC_SHA256=f415415624dcc452f2a02b8c33641791a8c6d6d3b65bbb3543fcf9a2515158
 RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       ca-certificates curl gnupg \
-      xfsprogs e2fsprogs squashfs-tools \
+      xfsprogs e2fsprogs libarchive13t64 squashfs-tools \
       iproute2 iptables nftables conntrack procps util-linux kmod jq bzip2 \
  && rm -rf /var/lib/apt/lists/*
 

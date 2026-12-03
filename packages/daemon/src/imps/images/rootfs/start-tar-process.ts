@@ -1,4 +1,4 @@
-import type { TarProcess } from './write-streamed-tree';
+import type { TarProcess } from './write-streamed-tar';
 
 // LC_ALL=C keeps tar's listing and warnings in English, the form their parsers read.
 export function startTarProcess(argv: readonly string[]): TarProcess {

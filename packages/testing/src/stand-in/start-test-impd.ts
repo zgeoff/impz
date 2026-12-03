@@ -383,6 +383,7 @@ export async function startTestImpd(
       },
       logRpcFailure: printRpcFailure,
       now: readClock,
+      readMke2fsTarFailure: extra.readMke2fsTarFailure ?? (() => Promise.resolve(null)),
       readTailscale: extra.readTailscale ?? readNoTailscale,
       readDiskSpace: extra.readDiskSpace ?? (() => Promise.resolve({ ...diskUsage })),
       resolveIpv6: () => Promise.resolve(options.ipv6 ?? null),

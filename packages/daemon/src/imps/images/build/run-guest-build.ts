@@ -6,8 +6,9 @@ import type { GuestExec } from '../builders/guest-exec';
 import { formatFailureTail } from '../pull/format-failure-tail';
 import { pickRepoDigest, requireImagePlatform } from '../pull/pick-repo-digest';
 import { readImageInspect } from '../pull/read-image-inspect';
-import { writeStreamedTree } from '../rootfs/write-streamed-tree';
-import type { TreeLimits, WriteStreamedTreeOptions } from '../rootfs/write-streamed-tree';
+import type { TarUsage } from '../rootfs/types';
+import { writeStreamedTar } from '../rootfs/write-streamed-tar';
+import type { TreeLimits, WriteStreamedTarOptions } from '../rootfs/write-streamed-tar';
 import { toEngineRun } from './build-engine';
 import type { BuildOutput } from './create-build-steps';
 import { createPlainLines } from './create-plain-lines';
@@ -110,20 +111,21 @@ export interface ExportedImage {
   // impd hashes the export as it reads it, so the builder names nothing on the host.
   readonly digest: string;
   readonly config: z.infer<typeof OciConfigSchema>;
+  readonly usage: TarUsage;
 }
 
-interface WriteGuestTreeOptions {
+interface WriteGuestTarOptions {
   readonly exec: GuestExec;
-  readonly root: string;
+  readonly tarPath: string;
   readonly limits: Readonly<TreeLimits>;
   readonly signal: AbortSignal;
   readonly grow?: (totalBytes: number, writtenBytes: number) => Promise<void>;
   readonly startTimer: StartTimer;
-  readonly startTar: WriteStreamedTreeOptions['startTar'];
-  readonly countTreeBytes: WriteStreamedTreeOptions['countTreeBytes'];
+  readonly startTar: WriteStreamedTarOptions['startTar'];
+  readonly countTreeBytes: WriteStreamedTarOptions['countTreeBytes'];
 }
 
-export async function writeGuestTree(options: WriteGuestTreeOptions): Promise<ExportedImage> {
+export async function writeGuestTar(options: WriteGuestTarOptions): Promise<ExportedImage> {
   const exec = options.exec;
   const signal = options.signal;
 
@@ -148,8 +150,8 @@ export async function writeGuestTree(options: WriteGuestTreeOptions): Promise<Ex
   const containerId = ContainerIdSchema.parse(created.stdout.trim());
   const hash = createImageHash(configText);
 
-  await writeStreamedTree({
-    root: options.root,
+  const usage = await writeStreamedTar({
+    tarPath: options.tarPath,
     limits: options.limits,
     signal,
     source: 'docker export in the builder',
@@ -168,7 +170,7 @@ export async function writeGuestTree(options: WriteGuestTreeOptions): Promise<Ex
       }),
   });
 
-  return { digest: `${DIGEST_PREFIX}${hash.digest('hex')}`, config };
+  return { digest: `${DIGEST_PREFIX}${hash.digest('hex')}`, config, usage };
 }
 
 function createImageHash(configText: string): Bun.CryptoHasher {

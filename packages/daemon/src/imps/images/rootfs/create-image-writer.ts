@@ -18,7 +18,7 @@ import type { DiskBudget } from '../../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../../vm/storage/storage-backend';
 import type { StorageGate } from '../../../vm/storage/storage-gate';
 import type { ImpsConfig } from '../../imps-config';
-import { writeGuestTree } from '../build/run-guest-build';
+import { writeGuestTar } from '../build/run-guest-build';
 import type { GuestExec } from '../builders/guest-exec';
 import { buildImageRuntimeConfig } from '../derive-image-name';
 import { readHeldImage } from '../read-held-image';
@@ -27,12 +27,12 @@ import { buildPinnedOCIRef } from './build-pinned-oci-ref';
 import { pickOCIGuestArch } from './pick-oci-guest-arch';
 import { planRootfs } from './plan-rootfs';
 import { readOciConfig } from './read-oci-config';
-import { readTreeUsage } from './read-tree-usage';
 import { removeUnusedRootfs } from './remove-unused-rootfs';
+import type { TarUsage } from './types';
 import { writeExt4Image } from './write-ext4-image';
 import { writeImageConfig } from './write-image-config';
-import { writeOciTree } from './write-oci-tree';
-import type { WriteStreamedTreeOptions } from './write-streamed-tree';
+import { writeOciTar } from './write-oci-tar';
+import type { WriteStreamedTarOptions } from './write-streamed-tar';
 
 interface BuilderImageOptions {
   readonly signal: AbortSignal;
@@ -87,15 +87,16 @@ export interface ImageWriterDeps {
 
   readonly runCommand: CommandRunner;
 
-  readonly startTar: WriteStreamedTreeOptions['startTar'];
+  readonly startTar: WriteStreamedTarOptions['startTar'];
 
-  readonly countTreeBytes: WriteStreamedTreeOptions['countTreeBytes'];
+  readonly countTreeBytes: WriteStreamedTarOptions['countTreeBytes'];
 
-  readonly startTimer: WriteStreamedTreeOptions['startTimer'];
+  readonly startTimer: WriteStreamedTarOptions['startTimer'];
 }
 
 interface GuestRootfs {
-  readonly root: string;
+  readonly tarPath: string;
+  readonly usage: TarUsage;
   readonly digest: string;
   readonly arch: GuestArch;
   readonly config: unknown;
@@ -114,34 +115,42 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
 
   const guestRootfsLock = buildKeyedMutex();
 
-  // 0700 because the tree's setuid and capability files are live while it is unpacked, and no
-  // host user may reach them.
-  const makeWorkDir = (): { work: string; root: string } => {
+  // The staged tar sits in a folder of its own under the images folder, so recovery that removes
+  // the stage removes the tar too. 0700 because the image's contents are private until it is
+  // published.
+  const makeWorkDir = (): { work: string; tarPath: string } => {
     const images = buildImagesDir(deps.config.dataDir);
     const work = join(images, `.build-${Bun.randomUUIDv7()}`);
-    const root = join(work, 'root');
 
     mkdirSync(images, { recursive: true });
     mkdirSync(work, { mode: 0o700 });
-    mkdirSync(root, { mode: 0o755 });
 
-    return { work, root };
+    return { work, tarPath: join(work, 'root.tar') };
   };
 
-  const writeRootfs = async (root: string, digest: string, ociConfig: unknown): Promise<number> => {
-    writeImageConfig(root, JSON.stringify(buildImageRuntimeConfig(ociConfig)));
-
-    const usage = await readTreeUsage(root);
+  const writeRootfs = async (
+    tarPath: string,
+    usage: TarUsage,
+    digest: string,
+    ociConfig: unknown,
+  ): Promise<number> => {
+    await writeImageConfig({
+      tarPath,
+      contents: JSON.stringify(buildImageRuntimeConfig(ociConfig)),
+      usage,
+    });
 
     const plan = planRootfs(usage);
 
     await deps.storage.createImage(digest, async (directory) => {
       const image = join(directory, 'rootfs.ext4');
 
-      await writeExt4Image(root, image, plan);
+      await writeExt4Image(tarPath, image, plan);
 
       writeFileSync(join(directory, 'config.json'), JSON.stringify(ociConfig ?? {}, null, 2));
     });
+
+    rmSync(tarPath, { force: true });
 
     return readDiskUsage(buildImagePaths(deps.config.dataDir, digest).rootfs);
   };
@@ -258,7 +267,7 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
         // the write and the cleanup still removes it.
         freshRootfs.add(digest);
 
-        return writeRootfs(guest.root, digest, guest.config);
+        return writeRootfs(guest.tarPath, guest.usage, digest, guest.config);
       });
 
       guest.signal.throwIfAborted();
@@ -283,12 +292,12 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
     return deps.diskBudget.withGrowingRoom((grow) =>
       storageGate.join(async () => {
         const workDir = makeWorkDir();
-        const root = workDir.root;
+        const tarPath = workDir.tarPath;
 
         try {
-          const exported = await writeGuestTree({
+          const exported = await writeGuestTar({
             exec,
-            root,
+            tarPath,
             limits: { maxBytes, maxFiles: deps.config.build.imageMaxFiles },
             signal,
             grow,
@@ -298,7 +307,8 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
           });
 
           return await writeGuestRootfsAndRow({
-            root,
+            tarPath,
+            usage: exported.usage,
             digest: source.manifestDigest ?? exported.digest,
 
             // the builder boots on the host's own architecture
@@ -331,12 +341,12 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
     return deps.diskBudget.withGrowingRoom((grow) =>
       storageGate.join(async () => {
         const workDir = makeWorkDir();
-        const root = workDir.root;
+        const tarPath = workDir.tarPath;
 
         try {
-          await writeOciTree({
+          const usage = await writeOciTar({
             ref: buildPinnedOCIRef(ref, image.digest),
-            root,
+            tarPath,
             limits,
             signal,
             grow,
@@ -349,7 +359,8 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
           options.onFetched();
 
           return await writeGuestRootfsAndRow({
-            root,
+            tarPath,
+            usage,
             digest: image.digest,
             arch,
             config: image.config,

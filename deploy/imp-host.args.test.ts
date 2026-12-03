@@ -21,3 +21,15 @@ test('it gives imp-host no Docker socket', () => {
 
   expect(hostWords.filter((word) => /docker/v.test(word))).toStrictEqual([]);
 });
+
+test('it adds neither the capability to write file capabilities nor the one that keeps setuid bits', () => {
+  const args = parseHostArgs(readFileSync(new URL('imp-host.args.json', import.meta.url), 'utf8'));
+  const unit = readFileSync(new URL('imp-host.service', import.meta.url), 'utf8');
+
+  const added = new Set(args.privileges.flat());
+
+  expect({
+    setfcap: added.has('SETFCAP') || unit.includes('SETFCAP'),
+    fsetid: added.has('FSETID') || unit.includes('FSETID'),
+  }).toStrictEqual({ setfcap: false, fsetid: false });
+});

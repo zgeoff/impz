@@ -1,9 +1,11 @@
 import { runChecked } from '../../../platform/process/run-command';
 import type { planRootfs } from './plan-rootfs';
 
-// the default features keep resize_inode, which an online grow needs
+// mke2fs -d takes owners, modes and extended attributes from the tar's headers, so impd
+// unpacks nothing and needs no privilege to set them. The default features keep resize_inode,
+// which an online grow needs.
 export async function writeExt4Image(
-  root: string,
+  tarPath: string,
   image: string,
   plan: ReturnType<typeof planRootfs>,
 ): Promise<void> {
@@ -17,7 +19,7 @@ export async function writeExt4Image(
     'imp-root',
     ...(plan.inodes === null ? [] : ['-N', String(plan.inodes)]),
     '-d',
-    root,
+    tarPath,
     image,
   ]);
 }

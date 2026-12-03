@@ -1,22 +1,23 @@
 import type { StreamedRunner } from '../../../platform/process/run-streamed';
-import { writeStreamedTree } from './write-streamed-tree';
-import type { TreeLimits, WriteStreamedTreeOptions } from './write-streamed-tree';
+import type { TarUsage } from './types';
+import { writeStreamedTar } from './write-streamed-tar';
+import type { TreeLimits, WriteStreamedTarOptions } from './write-streamed-tar';
 
-export interface WriteOciTreeOptions {
+export interface WriteOciTarOptions {
   readonly ref: string;
-  readonly root: string;
+  readonly tarPath: string;
   readonly limits: Readonly<TreeLimits>;
   readonly signal: AbortSignal;
   readonly grow: (totalBytes: number, writtenBytes: number) => Promise<void>;
   readonly runStreamed: StreamedRunner;
-  readonly startTar: WriteStreamedTreeOptions['startTar'];
-  readonly countTreeBytes: WriteStreamedTreeOptions['countTreeBytes'];
-  readonly startTimer: WriteStreamedTreeOptions['startTimer'];
+  readonly startTar: WriteStreamedTarOptions['startTar'];
+  readonly countTreeBytes: WriteStreamedTarOptions['countTreeBytes'];
+  readonly startTimer: WriteStreamedTarOptions['startTimer'];
 }
 
-export function writeOciTree(options: Readonly<WriteOciTreeOptions>): Promise<void> {
-  return writeStreamedTree({
-    root: options.root,
+export function writeOciTar(options: Readonly<WriteOciTarOptions>): Promise<TarUsage> {
+  return writeStreamedTar({
+    tarPath: options.tarPath,
     limits: options.limits,
     signal: options.signal,
     source: `oci-fetch export ${options.ref}`,

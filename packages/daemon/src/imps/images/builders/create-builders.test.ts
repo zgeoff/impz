@@ -26,7 +26,7 @@ import { makeStubCommandAnswer } from '../../../test-utils/vm/make-stub-command-
 import { AgentWaitError } from '../../../vm/agent-client/agent-wait-error';
 import { buildImagePaths } from '../../../vm/storage/build-imp-paths';
 import { countTreeBytes } from '../../../vm/storage/count-tree-bytes';
-import { writeGuestTree } from '../build/run-guest-build';
+import { writeGuestTar } from '../build/run-guest-build';
 import { startTarProcess } from '../rootfs/start-tar-process';
 import { createBuilders } from './create-builders';
 
@@ -845,14 +845,7 @@ test('it ends an export over its file limit and removes its builder, with no cli
   await writeFile(join(tree, 'tree', parents, 'f'), 'x');
   await mkdir(join(tree, 'root'));
 
-  const deep = Bun.spawnSync([
-    'tar',
-    '-C',
-    join(tree, 'tree'),
-    '--no-recursion',
-    '-c',
-    `${parents}/f`,
-  ]);
+  const deep = Bun.spawnSync(['tar', '-C', join(tree, 'tree'), '-c', '.']);
 
   const engine = buildStubImageBuilder({
     exported: [deep.stdout],
@@ -876,9 +869,9 @@ test('it ends an export over its file limit and removes its builder, with no cli
   const exporting = builders.withBuilder(
     { signal: new AbortController().signal, imageName: 'box' },
     (exec) =>
-      writeGuestTree({
+      writeGuestTar({
         exec,
-        root: join(tree, 'root'),
+        tarPath: join(tree, 'root.tar'),
         limits: { maxBytes: 1024 ** 3, maxFiles: 1 },
         signal: new AbortController().signal,
         startTar: startTarProcess,
@@ -939,9 +932,9 @@ test('it ends an export stopped while its exec opens, closes the exec and remove
   const exporting = builders.withBuilder(
     { signal: new AbortController().signal, imageName: 'box' },
     (exec) =>
-      writeGuestTree({
+      writeGuestTar({
         exec,
-        root: join(tree, 'root'),
+        tarPath: join(tree, 'root.tar'),
         limits: { maxBytes: 1024 ** 3, maxFiles: 1000 },
         signal: new AbortController().signal,
         grow: () => Promise.resolve(),

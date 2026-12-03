@@ -1,8 +1,12 @@
+import { dirname } from 'node:path';
+import { buildExitError } from '../../../platform/process/run-command';
 import type { CommandResult } from '../../../platform/process/run-command';
 import type { StartTimer } from '../../../platform/process/start-timer';
 import { ImageLimitError } from '../build/image-limit-error';
-import { UNPACK_TAR_ARGS, assertUnpacked } from './assert-unpacked';
+import { createTarUsageCounter } from './create-tar-usage-counter';
+import type { TarUsageCounter } from './create-tar-usage-counter';
 import { planRootfsOverhead } from './plan-rootfs';
+import type { TarUsage } from './types';
 
 export interface TreeLimits {
   readonly maxBytes: number;
@@ -15,8 +19,9 @@ export type TarProcess = Bun.Subprocess<'pipe', 'pipe', 'pipe'>;
 
 type StartTar = (argv: readonly string[]) => TarProcess;
 
-export interface WriteStreamedTreeOptions {
-  readonly root: string;
+export interface WriteStreamedTarOptions {
+  // the file the stream is written to; its folder holds nothing else that grows
+  readonly tarPath: string;
   readonly limits: Readonly<TreeLimits>;
   readonly signal: AbortSignal;
 
@@ -40,17 +45,29 @@ const GROW_STEP_BYTES = 256 * 1024 ** 2;
 
 const TAR_STOPPED = new Error('tar stopped before the export ended');
 
-export async function writeStreamedTree(
-  options: Readonly<WriteStreamedTreeOptions>,
-): Promise<void> {
-  const root = options.root;
+// The stream goes to a file and through `tar -t`, which lists each entry as it passes. The
+// listing gives the limits and the usage that sizes the image, and the file is what mke2fs reads.
+export async function writeStreamedTar(
+  options: Readonly<WriteStreamedTarOptions>,
+): Promise<TarUsage> {
+  const directory = dirname(options.tarPath);
   const limits = options.limits;
   const grow = options.grow ?? (() => Promise.resolve());
   const startTimer = options.startTimer;
   const maxBytes = limits.maxBytes;
-  const tar = options.startTar([...UNPACK_TAR_ARGS, '-vv', '--quoting-style=escape', '-C', root]);
+
+  const tar = options.startTar([
+    'tar',
+    '-tvv',
+    '--numeric-owner',
+    '--quoting-style=escape',
+    '-f',
+    '-',
+  ]);
+
+  const sink = Bun.file(options.tarPath).writer();
   const sent = { bytes: 0 };
-  const unpacked: { over?: 'bytes' | 'files'; ended?: boolean } = {};
+  const listed: { over?: 'bytes' | 'files'; ended?: boolean } = {};
 
   const stopExport = new AbortController();
 
@@ -58,39 +75,45 @@ export async function writeStreamedTree(
 
   // tar's listing can arrive only as tar exits, after the end of the archive and before the
   // end of the export.
-  const listed = { bytes: 0 };
+  const seen = { bytes: 0 };
   const held = { bytes: 0 };
 
   const growHold = async () => {
-    const tree = Math.max(sent.bytes, listed.bytes);
+    const tree = Math.max(sent.bytes, seen.bytes);
     const needed = 2 * tree + planRootfsOverhead(tree);
 
     if (needed > held.bytes) {
       held.bytes = (Math.floor(needed / GROW_STEP_BYTES) + 1) * GROW_STEP_BYTES;
 
-      const writtenBytes = await options.countTreeBytes(root);
+      const writtenBytes = await options.countTreeBytes(directory);
 
       await grow(held.bytes, writtenBytes);
     }
   };
 
-  const onCounted = (bytes: number) => {
-    listed.bytes = bytes;
-  };
+  const counter = createTarUsageCounter();
 
-  const counting = countUnpacked(tar.stdout, limits, onCounted, (limit) => {
-    unpacked.over = limit;
+  const counting = countListed({
+    stdout: tar.stdout,
+    counter,
+    limits,
+    onCounted: (bytes) => {
+      seen.bytes = bytes;
+    },
+    onOver: (limit) => {
+      listed.over = limit;
 
-    const max = readMax(limit);
+      const max = readMax(limit);
 
-    tar.kill();
-    stopExport.abort(new ImageLimitError(limit, max));
+      tar.kill();
+      stopExport.abort(new ImageLimitError(limit, max));
+    },
   });
 
   const waitForTar = async () => {
     const code = await tar.exited;
 
-    if (code !== 0 && unpacked.ended !== true) {
+    if (code !== 0 && listed.ended !== true) {
       stopExport.abort(TAR_STOPPED);
     }
   };
@@ -98,7 +121,7 @@ export async function writeStreamedTree(
   void waitForTar();
 
   const assertWithinLimits = () => {
-    const over = unpacked.over;
+    const over = listed.over;
 
     if (over !== undefined) {
       throw new ImageLimitError(over, readMax(over));
@@ -131,6 +154,9 @@ export async function writeStreamedTree(
 
         await growHold();
 
+        sink.write(chunk);
+
+        await sink.flush();
         await tar.stdin.write(chunk);
         await tar.stdin.flush();
       },
@@ -141,25 +167,30 @@ export async function writeStreamedTree(
       throw new Error(`${options.source}: ${exported.stderr.trim()}`);
     }
 
-    unpacked.ended = true;
+    listed.ended = true;
 
     await tar.stdin.end();
+    await sink.end();
 
     const [exitCode, stderr] = await Promise.all([tar.exited, stderrText, counting]);
 
     assertWithinLimits();
-    assertUnpacked({ exitCode, stdout: '', stderr });
+    assertListed({ exitCode, stdout: '', stderr });
 
     await growHold();
+
+    return counter.read();
   } catch (error) {
     tar.kill();
+
+    await sink.end();
 
     assertWithinLimits();
 
     if (stopExport.signal.reason === TAR_STOPPED) {
       const [exitCode, stderr] = await Promise.all([tar.exited, stderrText]);
 
-      assertUnpacked({ exitCode, stdout: '', stderr });
+      assertListed({ exitCode, stdout: '', stderr });
     }
 
     throw error;
@@ -168,37 +199,45 @@ export async function writeStreamedTree(
   }
 }
 
-// tar -vv prints one line per entry it unpacks, and a "Creating directory:" line for each
-// parent a member names that the archive lacks.
-async function countUnpacked(
-  stdout: ReadableStream<Uint8Array>,
-  limits: Readonly<TreeLimits>,
-  onCounted: (bytes: number) => void,
-  onOver: (limit: 'bytes' | 'files') => void,
-): Promise<void> {
+interface CountListedOptions {
+  readonly stdout: ReadableStream<Uint8Array>;
+  readonly counter: TarUsageCounter;
+  readonly limits: Readonly<TreeLimits>;
+  readonly onCounted: (bytes: number) => void;
+  readonly onOver: (limit: 'bytes' | 'files') => void;
+}
+
+// tar -tvv prints one line per entry of the archive.
+async function countListed(options: Readonly<CountListedOptions>): Promise<void> {
+  const counter = options.counter;
+  const limits = options.limits;
+  const onCounted = options.onCounted;
+  const onOver = options.onOver;
+
   const decoder = new TextDecoder();
 
-  const counted = { lines: 0, bytes: 0, rest: '' };
+  const rest = { text: '' };
 
-  for await (const chunk of stdout) {
-    const lines = `${counted.rest}${decoder.decode(chunk, { stream: true })}`.split('\n');
+  for await (const chunk of options.stdout) {
+    const lines = `${rest.text}${decoder.decode(chunk, { stream: true })}`.split('\n');
 
-    counted.rest = lines.pop() ?? '';
+    rest.text = lines.pop() ?? '';
 
     for (const line of lines) {
-      counted.lines += 1;
-      counted.bytes += readAllocatedBytes(line);
+      counter.add(line);
     }
 
-    onCounted(counted.bytes);
+    const usage = counter.read();
 
-    if (counted.bytes > limits.maxBytes) {
+    onCounted(usage.bytes);
+
+    if (usage.bytes > limits.maxBytes) {
       onOver('bytes');
 
       return;
     }
 
-    if (counted.lines > limits.maxFiles) {
+    if (usage.inodes > limits.maxFiles) {
       onOver('files');
 
       return;
@@ -206,13 +245,8 @@ async function countUnpacked(
   }
 }
 
-const BLOCK_BYTES = 4096;
-
-// The third field of a `tar -vv` line is the entry's logical size, a sparse file's full
-// length.
-function readAllocatedBytes(line: string): number {
-  const size = line.trim().split(/\s+/v)[2] ?? '';
-  const bytes = /^\d+$/v.test(size) ? Number(size) : 0;
-
-  return Math.max(1, Math.ceil(bytes / BLOCK_BYTES)) * BLOCK_BYTES;
+function assertListed(result: CommandResult): void {
+  if (result.exitCode !== 0) {
+    throw buildExitError(['tar'], result);
+  }
 }

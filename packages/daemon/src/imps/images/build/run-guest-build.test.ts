@@ -1,5 +1,5 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,7 +20,7 @@ import { PIN_INSPECT_FORMAT } from '../pull/pick-repo-digest';
 import { startTarProcess } from '../rootfs/start-tar-process';
 import { DockerBuildError } from './docker-build-error';
 import { ImageLimitError } from './image-limit-error';
-import { loadGuestImage, runGuestBuild, writeGuestTree } from './run-guest-build';
+import { loadGuestImage, runGuestBuild, writeGuestTar } from './run-guest-build';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -31,27 +31,25 @@ async function setupTest() {
 
   stack.defer(() => rm(directory, { recursive: true, force: true }));
 
-  const root = join(directory, 'root');
-
-  mkdirSync(root);
-
-  return { directoryPath: directory, root };
+  return { directoryPath: directory, tarPath: join(directory, 'root.tar') };
 }
 
-test('#writeGuestTree unpacks the builder export into the root', async () => {
+test('#writeGuestTar writes the builder export to the staged tar', async () => {
   const ctx = await setupTest();
 
   mkdirSync(join(ctx.directoryPath, 'tree', 'etc'), { recursive: true });
   writeFileSync(join(ctx.directoryPath, 'tree', 'etc', 'hello'), 'hi\n'.repeat(100_000));
 
+  const exported = Bun.spawnSync(['tar', '-C', join(ctx.directoryPath, 'tree'), '-c', '.']).stdout;
+
   const builder = buildStubImageBuilder({
-    exported: [Bun.spawnSync(['tar', '-C', join(ctx.directoryPath, 'tree'), '-c', '.']).stdout],
+    exported: [exported],
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  await writeGuestTree({
+  await writeGuestTar({
     exec: createGuestExec(builder.guest.open),
-    root: ctx.root,
+    tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,
     startTar: startTarProcess,
@@ -59,10 +57,10 @@ test('#writeGuestTree unpacks the builder export into the root', async () => {
     countTreeBytes,
   });
 
-  expect(readFileSync(join(ctx.root, 'etc', 'hello'), 'utf8')).toBe('hi\n'.repeat(100_000));
+  expect(Bun.file(ctx.tarPath).size).toBe(exported.byteLength);
 });
 
-test('#writeGuestTree gives the image config the builder inspected', async () => {
+test('#writeGuestTar gives the image config the builder inspected', async () => {
   const ctx = await setupTest();
 
   mkdirSync(join(ctx.directoryPath, 'tree'));
@@ -74,9 +72,9 @@ test('#writeGuestTree gives the image config the builder inspected', async () =>
     config: '{"Cmd":["sh"],"Env":["A=1"]}\n',
   });
 
-  const image = await writeGuestTree({
+  const image = await writeGuestTar({
     exec: createGuestExec(builder.guest.open),
-    root: ctx.root,
+    tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,
     startTar: startTarProcess,
@@ -87,7 +85,7 @@ test('#writeGuestTree gives the image config the builder inspected', async () =>
   expect(image.config).toStrictEqual({ Cmd: ['sh'], Env: ['A=1'] });
 });
 
-test('#writeGuestTree gives a build digest of 64 hex characters', async () => {
+test('#writeGuestTar gives a build digest of 64 hex characters', async () => {
   const ctx = await setupTest();
 
   mkdirSync(join(ctx.directoryPath, 'tree'));
@@ -98,9 +96,9 @@ test('#writeGuestTree gives a build digest of 64 hex characters', async () => {
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  const image = await writeGuestTree({
+  const image = await writeGuestTar({
     exec: createGuestExec(builder.guest.open),
-    root: ctx.root,
+    tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,
     startTar: startTarProcess,
@@ -111,7 +109,7 @@ test('#writeGuestTree gives a build digest of 64 hex characters', async () => {
   expect(image.digest).toMatch(/^imp-build-[0-9a-f]{64}$/v);
 });
 
-test('#writeGuestTree gives the same digest for the same config and export', async () => {
+test('#writeGuestTar gives the same digest for the same config and export', async () => {
   const ctx = await setupTest();
 
   mkdirSync(join(ctx.directoryPath, 'tree'));
@@ -127,9 +125,9 @@ test('#writeGuestTree gives the same digest for the same config and export', asy
 
   const signal = new AbortController().signal;
 
-  const first = await writeGuestTree({
+  const first = await writeGuestTar({
     exec: createGuestExec(builder.guest.open),
-    root: ctx.root,
+    tarPath: ctx.tarPath,
     limits,
     signal,
     startTar: startTarProcess,
@@ -137,9 +135,9 @@ test('#writeGuestTree gives the same digest for the same config and export', asy
     countTreeBytes,
   });
 
-  const second = await writeGuestTree({
+  const second = await writeGuestTar({
     exec: createGuestExec(builder.guest.open),
-    root: join(ctx.directoryPath, 'again'),
+    tarPath: join(ctx.directoryPath, 'again.tar'),
     limits,
     signal,
     startTar: startTarProcess,
@@ -150,7 +148,7 @@ test('#writeGuestTree gives the same digest for the same config and export', asy
   expect(second.digest).toBe(first.digest);
 });
 
-test('#writeGuestTree gives another digest for another config of the same export', async () => {
+test('#writeGuestTar gives another digest for another config of the same export', async () => {
   const ctx = await setupTest();
 
   mkdirSync(join(ctx.directoryPath, 'tree'));
@@ -175,9 +173,9 @@ test('#writeGuestTree gives another digest for another config of the same export
 
   const signal = new AbortController().signal;
 
-  const first = await writeGuestTree({
+  const first = await writeGuestTar({
     exec: createGuestExec(shell.guest.open),
-    root: ctx.root,
+    tarPath: ctx.tarPath,
     limits,
     signal,
     startTar: startTarProcess,
@@ -185,9 +183,9 @@ test('#writeGuestTree gives another digest for another config of the same export
     countTreeBytes,
   });
 
-  const second = await writeGuestTree({
+  const second = await writeGuestTar({
     exec: createGuestExec(bash.guest.open),
-    root: join(ctx.directoryPath, 'again'),
+    tarPath: join(ctx.directoryPath, 'again.tar'),
     limits,
     signal,
     startTar: startTarProcess,
@@ -198,7 +196,7 @@ test('#writeGuestTree gives another digest for another config of the same export
   expect(second.digest).not.toBe(first.digest);
 });
 
-test('#writeGuestTree gives another digest for another export of the same config', async () => {
+test('#writeGuestTar gives another digest for another export of the same config', async () => {
   const ctx = await setupTest();
 
   mkdirSync(join(ctx.directoryPath, 'tree'));
@@ -221,9 +219,9 @@ test('#writeGuestTree gives another digest for another export of the same config
 
   const signal = new AbortController().signal;
 
-  const first = await writeGuestTree({
+  const first = await writeGuestTar({
     exec: createGuestExec(hello.guest.open),
-    root: ctx.root,
+    tarPath: ctx.tarPath,
     limits,
     signal,
     startTar: startTarProcess,
@@ -231,9 +229,9 @@ test('#writeGuestTree gives another digest for another export of the same config
     countTreeBytes,
   });
 
-  const second = await writeGuestTree({
+  const second = await writeGuestTar({
     exec: createGuestExec(bye.guest.open),
-    root: join(ctx.directoryPath, 'again'),
+    tarPath: join(ctx.directoryPath, 'again.tar'),
     limits,
     signal,
     startTar: startTarProcess,
@@ -244,7 +242,7 @@ test('#writeGuestTree gives another digest for another export of the same config
   expect(second.digest).not.toBe(first.digest);
 });
 
-test('#writeGuestTree inspects, creates and exports the built image in the builder', async () => {
+test('#writeGuestTar inspects, creates and exports the built image in the builder', async () => {
   const ctx = await setupTest();
 
   mkdirSync(join(ctx.directoryPath, 'tree'));
@@ -254,9 +252,9 @@ test('#writeGuestTree inspects, creates and exports the built image in the build
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  await writeGuestTree({
+  await writeGuestTar({
     exec: createGuestExec(builder.guest.open),
-    root: ctx.root,
+    tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,
     startTar: startTarProcess,
@@ -271,7 +269,7 @@ test('#writeGuestTree inspects, creates and exports the built image in the build
   ]);
 });
 
-test("#writeGuestTree unpacks through the given tar starter with tar's unpack and listing flags", async () => {
+test("#writeGuestTar lists through the given tar starter with tar's listing flags", async () => {
   const ctx = await setupTest();
 
   mkdirSync(join(ctx.directoryPath, 'tree'));
@@ -284,9 +282,9 @@ test("#writeGuestTree unpacks through the given tar starter with tar's unpack an
 
   const startTar = mock(startTarProcess);
 
-  await writeGuestTree({
+  await writeGuestTar({
     exec: createGuestExec(builder.guest.open),
-    root: ctx.root,
+    tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,
     startTar,
@@ -296,20 +294,15 @@ test("#writeGuestTree unpacks through the given tar starter with tar's unpack an
 
   expect(startTar).toHaveBeenCalledExactlyOnceWith([
     'tar',
+    '-tvv',
     '--numeric-owner',
-    '--xattrs',
-    '--xattrs-include=security.capability',
-    '--xattrs-include=user.*',
-    '-xpf',
-    '-',
-    '-vv',
     '--quoting-style=escape',
-    '-C',
-    ctx.root,
+    '-f',
+    '-',
   ]);
 });
 
-test('#writeGuestTree holds disk ahead of the export in 256 MiB steps', async () => {
+test('#writeGuestTar holds disk ahead of the export in 256 MiB steps', async () => {
   const ctx = await setupTest();
 
   mkdirSync(join(ctx.directoryPath, 'tree'));
@@ -322,9 +315,9 @@ test('#writeGuestTree holds disk ahead of the export in 256 MiB steps', async ()
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  await writeGuestTree({
+  await writeGuestTar({
     exec: createGuestExec(builder.guest.open),
-    root: ctx.root,
+    tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,
     grow: (totalBytes) => {
@@ -340,7 +333,7 @@ test('#writeGuestTree holds disk ahead of the export in 256 MiB steps', async ()
   expect(holds).toStrictEqual([256 * 1024 ** 2]);
 });
 
-test('#writeGuestTree grows the hold with the written bytes that the given tree counter reads', async () => {
+test('#writeGuestTar grows the hold with the written bytes that the given tree counter reads', async () => {
   const ctx = await setupTest();
 
   mkdirSync(join(ctx.directoryPath, 'tree'));
@@ -353,9 +346,9 @@ test('#writeGuestTree grows the hold with the written bytes that the given tree 
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  await writeGuestTree({
+  await writeGuestTar({
     exec: createGuestExec(builder.guest.open),
-    root: ctx.root,
+    tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
     signal: new AbortController().signal,
     grow: (totalBytes, writtenBytes) => {
@@ -371,7 +364,7 @@ test('#writeGuestTree grows the hold with the written bytes that the given tree 
   expect(grows).toStrictEqual([[256 * 1024 ** 2, 4096]]);
 });
 
-test('#writeGuestTree refuses an export past the byte cap', async () => {
+test('#writeGuestTar refuses an export past the byte cap', async () => {
   const ctx = await setupTest();
 
   mkdirSync(join(ctx.directoryPath, 'tree'));
@@ -387,9 +380,9 @@ test('#writeGuestTree refuses an export past the byte cap', async () => {
   });
 
   expect(
-    writeGuestTree({
+    writeGuestTar({
       exec: createGuestExec(builder.guest.open),
-      root: ctx.root,
+      tarPath: ctx.tarPath,
       limits: { maxBytes: 2 * 65_536, maxFiles: 100 },
       signal: new AbortController().signal,
       startTar: startTarProcess,
@@ -402,7 +395,7 @@ test('#writeGuestTree refuses an export past the byte cap', async () => {
   );
 });
 
-test('#writeGuestTree ends the export exec at the byte cap', async () => {
+test('#writeGuestTar ends the export exec at the byte cap', async () => {
   const ctx = await setupTest();
 
   mkdirSync(join(ctx.directoryPath, 'tree'));
@@ -417,9 +410,9 @@ test('#writeGuestTree ends the export exec at the byte cap', async () => {
     repoDigest: `sha256:${'b'.repeat(64)}`,
   });
 
-  const writing = writeGuestTree({
+  const writing = writeGuestTar({
     exec: createGuestExec(builder.guest.open),
-    root: ctx.root,
+    tarPath: ctx.tarPath,
     limits: { maxBytes: 2 * 65_536, maxFiles: 100 },
     signal: new AbortController().signal,
     startTar: startTarProcess,
@@ -431,7 +424,7 @@ test('#writeGuestTree ends the export exec at the byte cap', async () => {
   expect(builder.guest.runs.at(-1)?.closed).toBeTrue();
 });
 
-test('#writeGuestTree refuses an export of more entries than the file cap', async () => {
+test('#writeGuestTar refuses an export of more entries than the file cap', async () => {
   const ctx = await setupTest();
 
   mkdirSync(join(ctx.directoryPath, 'tree'));
@@ -448,9 +441,9 @@ test('#writeGuestTree refuses an export of more entries than the file cap', asyn
   });
 
   expect(
-    writeGuestTree({
+    writeGuestTar({
       exec: createGuestExec(builder.guest.open),
-      root: ctx.root,
+      tarPath: ctx.tarPath,
       limits: { maxBytes: 1024 ** 3, maxFiles: 10 },
       signal: new AbortController().signal,
       startTar: startTarProcess,
@@ -463,7 +456,7 @@ test('#writeGuestTree refuses an export of more entries than the file cap', asyn
   );
 });
 
-test('#writeGuestTree counts a sparse file at its full size against the cap', async () => {
+test('#writeGuestTar counts a sparse file at its full size against the cap', async () => {
   const ctx = await setupTest();
 
   mkdirSync(join(ctx.directoryPath, 'tree'));
@@ -478,9 +471,9 @@ test('#writeGuestTree counts a sparse file at its full size against the cap', as
   });
 
   expect(
-    writeGuestTree({
+    writeGuestTar({
       exec: createGuestExec(builder.guest.open),
-      root: ctx.root,
+      tarPath: ctx.tarPath,
       limits: { maxBytes: 1024 ** 2, maxFiles: 1000 },
       signal: new AbortController().signal,
       startTar: startTarProcess,
@@ -493,7 +486,7 @@ test('#writeGuestTree counts a sparse file at its full size against the cap', as
   );
 });
 
-test('#writeGuestTree counts a block for each small file against the cap', async () => {
+test('#writeGuestTar counts a block for each small file against the cap', async () => {
   const ctx = await setupTest();
 
   mkdirSync(join(ctx.directoryPath, 'tree'));
@@ -510,9 +503,9 @@ test('#writeGuestTree counts a block for each small file against the cap', async
   });
 
   expect(
-    writeGuestTree({
+    writeGuestTar({
       exec: createGuestExec(builder.guest.open),
-      root: ctx.root,
+      tarPath: ctx.tarPath,
       limits: { maxBytes: 1024 ** 2, maxFiles: 1000 },
       signal: new AbortController().signal,
       startTar: startTarProcess,
@@ -525,108 +518,22 @@ test('#writeGuestTree counts a block for each small file against the cap', async
   );
 });
 
-test('#writeGuestTree counts the directories tar makes for a member as entries', async () => {
+test('#writeGuestTar ends an export that stalls past a limit', async () => {
   const ctx = await setupTest();
 
-  const parents = Array.from({ length: 80 }, (_, index) => `d${String(index)}`).join('/');
-
-  mkdirSync(join(ctx.directoryPath, 'deep', parents), { recursive: true });
-  writeFileSync(join(ctx.directoryPath, 'deep', parents, 'f'), 'x');
-
-  const builder = buildStubImageBuilder({
-    exported: [
-      Bun.spawnSync([
-        'tar',
-        '-C',
-        join(ctx.directoryPath, 'deep'),
-        '--no-recursion',
-        '-c',
-        `${parents}/f`,
-      ]).stdout,
-    ],
-    repoDigest: `sha256:${'b'.repeat(64)}`,
-  });
-
-  expect(
-    writeGuestTree({
-      exec: createGuestExec(builder.guest.open),
-      root: ctx.root,
-      limits: { maxBytes: 1024 ** 3, maxFiles: 1 },
-      signal: new AbortController().signal,
-      startTar: startTarProcess,
-      startTimer: startRealTimer,
-      countTreeBytes,
-    }),
-  ).rejects.toThrowWithMessage(
-    ImageLimitError,
-    "the built image's filesystem is over 1 files (IMP_BUILD_IMAGE_MAX_FILES)",
-  );
-});
-
-test('#writeGuestTree counts the directories tar makes for a member as blocks', async () => {
-  const ctx = await setupTest();
-
-  const parents = Array.from({ length: 80 }, (_, index) => `d${String(index)}`).join('/');
-
-  mkdirSync(join(ctx.directoryPath, 'deep', parents), { recursive: true });
-  writeFileSync(join(ctx.directoryPath, 'deep', parents, 'f'), 'x');
+  mkdirSync(join(ctx.directoryPath, 'tree'));
+  writeFileSync(join(ctx.directoryPath, 'tree', 'one'), '1');
+  writeFileSync(join(ctx.directoryPath, 'tree', 'two'), '2');
 
   const builder = buildStubImageBuilder({
-    exported: [
-      Bun.spawnSync([
-        'tar',
-        '-C',
-        join(ctx.directoryPath, 'deep'),
-        '--no-recursion',
-        '-c',
-        `${parents}/f`,
-      ]).stdout,
-    ],
-    repoDigest: `sha256:${'b'.repeat(64)}`,
-  });
-
-  expect(
-    writeGuestTree({
-      exec: createGuestExec(builder.guest.open),
-      root: ctx.root,
-      limits: { maxBytes: 64 * 1024, maxFiles: 1000 },
-      signal: new AbortController().signal,
-      startTar: startTarProcess,
-      startTimer: startRealTimer,
-      countTreeBytes,
-    }),
-  ).rejects.toThrowWithMessage(
-    ImageLimitError,
-    "the built image's filesystem is over 0 MiB (IMP_BUILD_IMAGE_MAX_MIB)",
-  );
-});
-
-test('#writeGuestTree ends an export that stalls past a limit', async () => {
-  const ctx = await setupTest();
-
-  const parents = Array.from({ length: 80 }, (_, index) => `d${String(index)}`).join('/');
-
-  mkdirSync(join(ctx.directoryPath, 'deep', parents), { recursive: true });
-  writeFileSync(join(ctx.directoryPath, 'deep', parents, 'f'), 'x');
-
-  const builder = buildStubImageBuilder({
-    exported: [
-      Bun.spawnSync([
-        'tar',
-        '-C',
-        join(ctx.directoryPath, 'deep'),
-        '--no-recursion',
-        '-c',
-        `${parents}/f`,
-      ]).stdout,
-    ],
+    exported: [Bun.spawnSync(['tar', '-C', join(ctx.directoryPath, 'tree'), '-c', '.']).stdout],
     repoDigest: `sha256:${'b'.repeat(64)}`,
     isExportStalled: true,
   });
 
-  const writing = writeGuestTree({
+  const writing = writeGuestTar({
     exec: createGuestExec(builder.guest.open),
-    root: ctx.root,
+    tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 1 },
     signal: new AbortController().signal,
     startTar: startTarProcess,
@@ -642,7 +549,7 @@ test('#writeGuestTree ends an export that stalls past a limit', async () => {
   expect(builder.guest.runs.at(-1)?.closed).toBeTrue();
 });
 
-test('#writeGuestTree ends an export that sends nothing for its idle limit', async () => {
+test('#writeGuestTar ends an export that sends nothing for its idle limit', async () => {
   const ctx = await setupTest();
 
   const builder = buildStubImageBuilder({
@@ -653,9 +560,9 @@ test('#writeGuestTree ends an export that sends nothing for its idle limit', asy
 
   const timers = createFakeClock();
 
-  const writing = writeGuestTree({
+  const writing = writeGuestTar({
     exec: createGuestExec(builder.guest.open),
-    root: ctx.root,
+    tarPath: ctx.tarPath,
     limits: { maxBytes: 1024 ** 3, maxFiles: 1000 },
     signal: new AbortController().signal,
     grow: () => Promise.resolve(),
@@ -679,7 +586,7 @@ test('#writeGuestTree ends an export that sends nothing for its idle limit', asy
   expect(builder.guest.runs.at(-1)?.closed).toBeTrue();
 });
 
-test("#writeGuestTree refuses a builder's config that is not one JSON object", async () => {
+test("#writeGuestTar refuses a builder's config that is not one JSON object", async () => {
   const ctx = await setupTest();
 
   const builder = buildStubImageBuilder({
@@ -688,9 +595,9 @@ test("#writeGuestTree refuses a builder's config that is not one JSON object", a
     config: '["not", "a", "config"]\n',
   });
 
-  const writing = writeGuestTree({
+  const writing = writeGuestTar({
     exec: createGuestExec(builder.guest.open),
-    root: ctx.root,
+    tarPath: ctx.tarPath,
     limits: { maxBytes: 1024, maxFiles: 100 },
     signal: new AbortController().signal,
     startTar: startTarProcess,
@@ -702,7 +609,7 @@ test("#writeGuestTree refuses a builder's config that is not one JSON object", a
   expect(builder.guest.runs).toHaveLength(1);
 });
 
-test('#writeGuestTree fails when the inspect in the builder exits non-zero', async () => {
+test('#writeGuestTar fails when the inspect in the builder exits non-zero', async () => {
   const ctx = await setupTest();
 
   const builder = buildStubImageBuilder({
@@ -712,9 +619,9 @@ test('#writeGuestTree fails when the inspect in the builder exits non-zero', asy
   });
 
   expect(
-    writeGuestTree({
+    writeGuestTar({
       exec: createGuestExec(builder.guest.open),
-      root: ctx.root,
+      tarPath: ctx.tarPath,
       limits: { maxBytes: 1024, maxFiles: 100 },
       signal: new AbortController().signal,
       startTar: startTarProcess,
@@ -727,7 +634,7 @@ test('#writeGuestTree fails when the inspect in the builder exits non-zero', asy
   );
 });
 
-test('#writeGuestTree fails when the create in the builder exits non-zero', async () => {
+test('#writeGuestTar fails when the create in the builder exits non-zero', async () => {
   const ctx = await setupTest();
 
   const builder = buildStubImageBuilder({
@@ -737,9 +644,9 @@ test('#writeGuestTree fails when the create in the builder exits non-zero', asyn
   });
 
   expect(
-    writeGuestTree({
+    writeGuestTar({
       exec: createGuestExec(builder.guest.open),
-      root: ctx.root,
+      tarPath: ctx.tarPath,
       limits: { maxBytes: 1024, maxFiles: 100 },
       signal: new AbortController().signal,
       startTar: startTarProcess,
@@ -749,7 +656,7 @@ test('#writeGuestTree fails when the create in the builder exits non-zero', asyn
   ).rejects.toThrowWithMessage(Error, 'docker create in the builder: no space left on device');
 });
 
-test('#writeGuestTree fails when the export in the builder exits non-zero', async () => {
+test('#writeGuestTar fails when the export in the builder exits non-zero', async () => {
   const ctx = await setupTest();
 
   const builder = buildStubImageBuilder({
@@ -759,9 +666,9 @@ test('#writeGuestTree fails when the export in the builder exits non-zero', asyn
   });
 
   expect(
-    writeGuestTree({
+    writeGuestTar({
       exec: createGuestExec(builder.guest.open),
-      root: ctx.root,
+      tarPath: ctx.tarPath,
       limits: { maxBytes: 1024 ** 3, maxFiles: 100 },
       signal: new AbortController().signal,
       startTar: startTarProcess,

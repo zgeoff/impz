@@ -63,7 +63,7 @@ interface SetupOptions {
   readonly cgroups?: CpuCgroups;
   readonly boundaries?: Pick<
     ImpdBoundaries,
-    'keepaliveMs' | 'keepaliveRepeat' | 'readProcStatus' | 'host' | 'images'
+    'keepaliveMs' | 'keepaliveRepeat' | 'readMke2fsTarFailure' | 'host' | 'images'
   >;
   readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
 }
@@ -139,14 +139,15 @@ test('it says no jailed VM can start on a jailed host without a cpu controller',
   );
 });
 
-test('it warns at start that an image with a file capability fails without CAP_SETFCAP', async () => {
-  const ctx = await setupTest({
-    boundaries: { readProcStatus: () => 'CapEff:\t00000000082810fb\n' },
-  });
-
-  expect(ctx.logs).toContain(
-    'WARNING impd.image no CAP_SETFCAP, so an image add or build fails on an image with a file capability; imp-host needs CAP_SETFCAP (docs/architecture/host.md#privileges)',
-  );
+test('it refuses to start when mke2fs cannot read a tar', () => {
+  expect(
+    setupTest({
+      boundaries: {
+        readMke2fsTarFailure: () =>
+          Promise.resolve('mke2fs -d cannot read a tar: you need libarchive'),
+      },
+    }),
+  ).rejects.toThrow('mke2fs -d cannot read a tar: you need libarchive');
 });
 
 test("it reports the host's kernel and CPU from the readers it was given", async () => {

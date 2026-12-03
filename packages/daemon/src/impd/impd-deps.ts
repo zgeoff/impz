@@ -93,7 +93,9 @@ export interface ImpdDeps {
   readonly freezer?: DiskFreezer;
   readonly keepaliveMs?: number;
   readonly keepaliveRepeat?: Repeat;
-  readonly readProcStatus?: () => string;
+
+  // why mke2fs -d cannot read a tar, or null; impd refuses to start on a failure
+  readonly readMke2fsTarFailure?: () => Promise<string | null>;
   readonly tickerTimer?: TickerTimer;
   readonly buildUploadTimer?: StartTimer;
   readonly reconcilerTimer?: StartTimer;
