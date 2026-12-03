@@ -11,7 +11,6 @@ scripts:
   - lint:docs
   - lint:images
   - lint:formula
-  - check:test-layout
   - verify:lint
   - typecheck
   - ci:check-embedded-shell

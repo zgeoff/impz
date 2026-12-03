@@ -712,7 +712,7 @@ jobs:
           retention-days: 7
 
   # The only job with the OIDC token: no checkout, no install, no build.
-  npm-publish:
+  npm-publish: # chex-allow publish-outside-release: publishes @impz/testing and @impz/pulumi, which main.yml does not
     needs: npm-pack
     if: needs.npm-pack.outputs.publish == 'true'
     runs-on: ubuntu-latest

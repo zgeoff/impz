@@ -1011,6 +1011,9 @@ jobs:
   # the next passed push run tries again.
   publish:
     needs: [release]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && needs.release.result == 'success' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: release
