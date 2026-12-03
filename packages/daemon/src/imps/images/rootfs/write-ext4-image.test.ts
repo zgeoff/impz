@@ -22,7 +22,7 @@ async function setupTest() {
     const record = join(directory, 'argv');
 
     mkdirSync(bin);
-    writeFileSync(join(bin, 'mkfs.ext4'), `#!/bin/sh\nprintf '%s\\n' "$@" > ${record}\n`);
+    writeFileSync(join(bin, 'mkfs.ext4'), `#!/bin/sh\nprintf '%s\\n' "$LC_ALL" "$@" > ${record}\n`);
     chmodSync(join(bin, 'mkfs.ext4'), 0o755);
     updateEnv('PATH', `${bin}:${process.env['PATH'] ?? ''}`);
 
@@ -44,7 +44,7 @@ test('it sizes the image file and writes it from the tar with the root label', a
   await writeExt4Image(ctx.tarPath, ctx.image, { bytes: 4 * 1024 ** 2, inodes: 50_000 });
 
   expect({ argv: readArgv(), bytes: statSync(ctx.image).size }).toStrictEqual({
-    argv: ['-q', '-F', '-L', 'imp-root', '-N', '50000', '-d', ctx.tarPath, ctx.image],
+    argv: ['C.UTF-8', '-q', '-F', '-L', 'imp-root', '-N', '50000', '-d', ctx.tarPath, ctx.image],
     bytes: 4 * 1024 ** 2,
   });
 });
@@ -58,7 +58,16 @@ test('it leaves the inode count to mkfs when the plan sets none', async () => {
 
   await writeExt4Image(ctx.tarPath, ctx.image, { bytes: 4 * 1024 ** 2, inodes: null });
 
-  expect(readArgv()).toStrictEqual(['-q', '-F', '-L', 'imp-root', '-d', ctx.tarPath, ctx.image]);
+  expect(readArgv()).toStrictEqual([
+    'C.UTF-8',
+    '-q',
+    '-F',
+    '-L',
+    'imp-root',
+    '-d',
+    ctx.tarPath,
+    ctx.image,
+  ]);
 });
 
 test('it keeps what the tar says of a file: its setuid bit, owner, group and file capability', async () => {
@@ -162,4 +171,25 @@ test('it writes a journaled ext4 with the root label that keeps resize_inode', a
     label: 'imp-root',
     features: expect.arrayContaining(['has_journal', 'resize_inode', 'ext_attr']),
   });
+});
+
+test('it writes a tar whose link target is not ASCII when impd runs in the C locale', async () => {
+  const ctx = await setupTest();
+
+  updateEnv('LC_ALL', 'C');
+  updateEnv('LANG', 'C');
+
+  writeFileSync(
+    ctx.tarPath,
+    buildTarArchive([
+      { name: 'usr/', type: 'directory', mode: 0o755, uid: 0, gid: 0 },
+      { name: 'usr/link', type: 'symlink', mode: 0o777, uid: 0, gid: 0, linkName: 'café' },
+    ]),
+  );
+
+  await writeExt4Image(ctx.tarPath, ctx.image, { bytes: 64 * 1024 ** 2, inodes: null });
+
+  const target = await ctx.debugfs('stat /usr/link');
+
+  expect(target).toContain('café');
 });
