@@ -31,6 +31,7 @@ import {
 
 interface SetupOptions {
   readonly storage: 'xfs' | 'zfs';
+  readonly env?: Readonly<Record<string, string>>;
 }
 
 async function setupTest(options: SetupOptions) {
@@ -86,6 +87,7 @@ async function setupTest(options: SetupOptions) {
     dataDir,
     wrapDatabase: gate.wrap,
     createStorage: storages[options.storage],
+    ...(options.env !== undefined && { env: options.env }),
     boundaries: { freezer },
   });
 
@@ -961,4 +963,80 @@ test('it gives a fork an id of its own, and leaves the source its id', async () 
   expect(forked.imp.id).not.toBe(source.id);
   expect(forked.imp.id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/u);
   expect(record?.id).toBe(source.id);
+});
+
+test('it refuses the checkpoint one past the count budget and leaves the others', async () => {
+  const ctx = await setupTest({ storage: 'xfs', env: { IMP_CHECKPOINT_MAX_COUNT: '2' } });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint('dev', 'one');
+  await ctx.impd.checkpoints.createCheckpoint('dev', 'two');
+
+  const refused = ctx.impd.checkpoints.createCheckpoint('dev', 'three');
+  const seen = ctx.events.length;
+
+  expect(refused).rejects.toMatchObject({
+    code: 'CHECKPOINT_BUDGET_EXCEEDED',
+    status: 409,
+    data: { budget: 'count', limit: 2, used: 2, requested: 1 },
+  });
+
+  await refused.catch(() => {});
+
+  expect(ctx.events.slice(seen)).toStrictEqual([]);
+
+  const kept = await ctx.impd.checkpoints.listCheckpoints('dev');
+
+  expect(kept).toHaveLength(2);
+});
+
+test('it refuses the checkpoint whose disk passes the bytes budget before it captures', async () => {
+  const ctx = await setupTest({ storage: 'xfs', env: { IMP_CHECKPOINT_MAX_BYTES: '100' } });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  await runSql(ctx.db, 'update imps set disk_bytes = 60 where id = ?', [imp.id]);
+
+  await ctx.impd.checkpoints.createCheckpoint('dev', 'one');
+
+  const refused = ctx.impd.checkpoints.createCheckpoint('dev', 'two');
+  const seen = ctx.events.length;
+
+  expect(refused).rejects.toMatchObject({
+    code: 'CHECKPOINT_BUDGET_EXCEEDED',
+    data: { budget: 'bytes', limit: 100, used: 60, requested: 60 },
+  });
+
+  await refused.catch(() => {});
+
+  expect(ctx.events.slice(seen)).toStrictEqual([]);
+});
+
+test('it takes any number of checkpoints when both budgets are 0', async () => {
+  const ctx = await setupTest({
+    storage: 'xfs',
+    env: { IMP_CHECKPOINT_MAX_COUNT: '0', IMP_CHECKPOINT_MAX_BYTES: '0' },
+  });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  for (const label of ['one', 'two', 'three']) {
+    await ctx.impd.checkpoints.createCheckpoint('dev', label);
+  }
+
+  const listed = await ctx.impd.checkpoints.listCheckpoints('dev');
+
+  expect(listed).toHaveLength(3);
 });

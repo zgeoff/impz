@@ -35,6 +35,7 @@ import type { DiskBudget } from '../../vm/storage/disk-budget';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpOpsConfig } from '../imp-ops-config';
 import { createCheckpointArtifact } from './create-checkpoint-artifact';
+import { pickCheckpointBudgetRefusal } from './pick-checkpoint-budget-refusal';
 
 export const CHECKPOINT_ID_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';
 const CHECKPOINT_ID_PREFIX = 'cp-';
@@ -61,7 +62,7 @@ interface ForkedImp {
 }
 
 export interface CheckpointServiceDeps {
-  readonly config: ImpOpsConfig;
+  readonly config: Pick<ImpOpsConfig, 'checkpointMaxCount' | 'checkpointMaxBytes'>;
   readonly db: ImpDatabase;
   readonly imps: ImpCheckpointHooks;
   readonly images: Pick<ImageService, 'resolveImage'>;
@@ -183,6 +184,26 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           if (taken !== undefined) {
             throw buildConflictError('checkpoint', label);
           }
+        }
+
+        // under the imp's lock, so two creates never both pass at the limit
+        const held = await listCheckpoints(deps.db, imp.id);
+
+        const refusal = pickCheckpointBudgetRefusal(
+          {
+            count: held.length,
+            bytes: held.reduce((sum, checkpoint) => sum + checkpoint.diskBytes, 0),
+          },
+          { maxCount: deps.config.checkpointMaxCount, maxBytes: deps.config.checkpointMaxBytes },
+          imp.diskBytes,
+        );
+
+        if (refusal !== null) {
+          throw new ImpdError('CHECKPOINT_BUDGET_EXCEEDED', {
+            status: 409,
+            message: `${imp.name} holds ${String(refusal.used)} of ${String(refusal.limit)} ${refusal.budget === 'count' ? 'checkpoints' : 'checkpoint bytes'}; delete one first (IMP_CHECKPOINT_MAX_${refusal.budget.toUpperCase()})`,
+            data: refusal,
+          });
         }
 
         const started = performance.now();

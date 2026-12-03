@@ -522,9 +522,37 @@ test('#IMP_ERRORS declares exactly these error codes, in this order', () => {
     'INVALID_STATE',
     'INVALID_RESUME',
     'DISK_FULL',
+    'CHECKPOINT_BUDGET_EXCEEDED',
     'LEASED',
     'LEASE_NOT_HELD',
     'AGENT_OUTDATED',
     'MOVING',
   ]);
+});
+
+test('#CHECKPOINT_BUDGET_EXCEEDED carries its message, status 409 and a data schema', () => {
+  const error: unknown = IMP_ERRORS.CHECKPOINT_BUDGET_EXCEEDED;
+
+  expect(error).toStrictEqual({
+    message: 'The imp holds as many checkpoints as its budget allows',
+    status: 409,
+    data: expect.any(z.ZodType),
+  });
+});
+
+test.each(['count', 'bytes'])('#CHECKPOINT_BUDGET_EXCEEDED accepts the %s budget', (budget) => {
+  const payload = { budget, limit: 64, used: 64, requested: 1 };
+
+  expect(IMP_ERRORS.CHECKPOINT_BUDGET_EXCEEDED.data.safeParse(payload).data).toStrictEqual(payload);
+});
+
+test('#CHECKPOINT_BUDGET_EXCEEDED rejects a budget it does not know', () => {
+  const result = IMP_ERRORS.CHECKPOINT_BUDGET_EXCEEDED.data.safeParse({
+    budget: 'imps',
+    limit: 1,
+    used: 1,
+    requested: 1,
+  });
+
+  expect(result.success).toBeFalse();
 });

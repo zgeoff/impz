@@ -102,6 +102,17 @@ export const IMP_ERRORS = defineErrors({
     }),
   },
 
+  CHECKPOINT_BUDGET_EXCEEDED: {
+    message: 'The imp holds as many checkpoints as its budget allows',
+    status: 409,
+    data: z.object({
+      budget: z.enum(['count', 'bytes']),
+      limit: z.int().nonnegative(),
+      used: z.int().nonnegative(),
+      requested: z.int().nonnegative(),
+    }),
+  },
+
   LEASED: {
     message: 'The imp is leased',
     status: 409,
