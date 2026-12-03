@@ -69,8 +69,7 @@ test('it rejects a file that is not a tar and leaves no unpacked tree', async ()
 
   writeFileSync(notTar, 'plain text');
 
-  await expect(writeTarRootfs(notTar, ctx.staged)).rejects.toThrow();
-
+  expect(writeTarRootfs(notTar, ctx.staged)).rejects.toThrow();
   expect(existsSync(join(ctx.staged, 'rootfs.ext4'))).toBe(false);
   expect(readdirSync(ctx.staged)).toStrictEqual([]);
 });

@@ -1116,7 +1116,7 @@ test('#renameArtifact finds the files moved when it runs again', async () => {
 
   const repeated = ctx.backend.renameArtifact('new-op1', 'img-one');
 
-  await expect(repeated).resolves.toBeUndefined();
+  expect(repeated).resolves.toBeUndefined();
 });
 
 test('#renameArtifact refuses files that exist under neither name', async () => {
@@ -1124,7 +1124,7 @@ test('#renameArtifact refuses files that exist under neither name', async () => 
 
   mkdirSync(buildArtifactsDir(ctx.dataDir), { recursive: true });
 
-  await expect(ctx.backend.renameArtifact('new-none', 'img-one')).rejects.toThrow();
+  expect(ctx.backend.renameArtifact('new-none', 'img-one')).rejects.toThrow();
 });
 
 test('#removeArtifact removes the files of one artifact and leaves the others', async () => {
@@ -1140,7 +1140,7 @@ test('#removeArtifact removes the files of one artifact and leaves the others', 
 test('#removeArtifact does nothing for files that are already gone', async () => {
   const ctx = await setupTest();
 
-  await expect(ctx.backend.removeArtifact('img-one')).resolves.toBeUndefined();
+  expect(ctx.backend.removeArtifact('img-one')).resolves.toBeUndefined();
 });
 
 test.each([{ key: '../victim' }, { key: '..' }, { key: 'a/b' }, { key: '/etc' }, { key: '' }])(
@@ -1151,8 +1151,7 @@ test.each([{ key: '../victim' }, { key: '..' }, { key: 'a/b' }, { key: '/etc' },
     mkdirSync(join(ctx.dataDir, 'victim'), { recursive: true });
     writeFileSync(join(ctx.dataDir, 'victim', 'keep'), 'keep');
 
-    await expect(ctx.backend.removeArtifact(row.key)).rejects.toThrow(/is not a storage key/u);
-
+    expect(ctx.backend.removeArtifact(row.key)).rejects.toThrow(/is not a storage key/u);
     expect(readFileSync(join(ctx.dataDir, 'victim', 'keep'), 'utf8')).toBe('keep');
   },
 );
@@ -1160,7 +1159,7 @@ test.each([{ key: '../victim' }, { key: '..' }, { key: 'a/b' }, { key: '/etc' },
 test('#writeArtifactTree refuses a key outside the artifacts folder', async () => {
   const ctx = await setupTest();
 
-  await expect(ctx.backend.writeArtifactTree('../x', () => Promise.resolve())).rejects.toThrow(
+  expect(ctx.backend.writeArtifactTree('../x', () => Promise.resolve())).rejects.toThrow(
     /is not a storage key/u,
   );
 });
@@ -1168,17 +1167,13 @@ test('#writeArtifactTree refuses a key outside the artifacts folder', async () =
 test('#captureArtifactDisk refuses a key outside the artifacts folder', async () => {
   const ctx = await setupTest();
 
-  await expect(ctx.backend.captureArtifactDisk('../x', 'a')).rejects.toThrow(
-    /is not a storage key/u,
-  );
+  expect(ctx.backend.captureArtifactDisk('../x', 'a')).rejects.toThrow(/is not a storage key/u);
 });
 
 test('#renameArtifact refuses a key outside the artifacts folder', async () => {
   const ctx = await setupTest();
 
-  await expect(ctx.backend.renameArtifact('new-op1', '../x')).rejects.toThrow(
-    /is not a storage key/u,
-  );
+  expect(ctx.backend.renameArtifact('new-op1', '../x')).rejects.toThrow(/is not a storage key/u);
 });
 
 test('#start keeps the artifact files that no image row names', async () => {

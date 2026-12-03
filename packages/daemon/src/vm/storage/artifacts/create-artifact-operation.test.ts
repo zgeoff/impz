@@ -48,7 +48,9 @@ test('it undoes a capture that a restart cut, dropping the staged files and the 
     holder: 'imp:imp-a',
   });
 
-  await waitFor(() => expect(ctx.readStoredKeys()).toHaveLength(2));
+  await waitFor(() => {
+    expect(ctx.readStoredKeys()).toHaveLength(2);
+  });
 
   await ctx.createStack().runner.recover();
 
@@ -91,9 +93,9 @@ test('it commits a create that a restart cut after its rename, with one row and 
     tag: { scope: { imp: 'imp-a' }, name: 'before-upgrade' },
   });
 
-  await waitFor(() =>
-    expect(ctx.readStoredKeys().some((key) => !key.startsWith('new-'))).toBe(true),
-  );
+  await waitFor(() => {
+    expect(ctx.readStoredKeys().some((key) => !key.startsWith('new-'))).toBe(true);
+  });
 
   await ctx.createStack().runner.recover();
 

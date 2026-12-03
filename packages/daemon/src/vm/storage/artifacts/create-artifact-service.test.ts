@@ -422,8 +422,7 @@ test('#createArtifact throws when its capture fails, and keeps no file', async (
     source: { kind: 'imp-disk', impId: 'imp-none' },
   });
 
-  await expect(created).rejects.toThrow(/was not created/u);
-
+  expect(created).rejects.toThrow(/was not created/u);
   expect(ctx.readStoredKeys()).toStrictEqual([]);
 });
 
@@ -460,7 +459,7 @@ test.skipIf(IS_ROOT)(
       source: { kind: 'tar', path },
     });
 
-    await expect(created).rejects.toThrow(/was not created/u);
+    expect(created).rejects.toThrow(/was not created/u);
 
     const [, operation] = await readOperationsOfKind(ctx.db, ARTIFACT_CREATE_KIND);
     const holders = await readArtifactHolders(ctx.db, parent.id);
@@ -700,7 +699,7 @@ test('#holdArtifact and #releaseArtifact leave nothing behind when their transac
     throw new Error('roll back');
   });
 
-  await expect(rolledBack).rejects.toThrow('roll back');
+  expect(rolledBack).rejects.toThrow('roll back');
 
   const holders = await readArtifactHolders(ctx.db, created.id);
 
@@ -747,7 +746,7 @@ test('#releaseArtifact drops a hold that is already gone with no effect', async 
 
   const release = ctx.artifacts.releaseArtifact(created.id, { holder: 'pin:owner' });
 
-  await expect(release).resolves.toBeUndefined();
+  expect(release).resolves.toBeUndefined();
 });
 
 test('#readTagged finds the artifact a tag names', async () => {

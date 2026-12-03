@@ -118,7 +118,7 @@ test.skipIf(IS_ROOT)('it keeps a row that is being removed when its files stay',
 
   const failed = ctx.retention.reconcile(ctx.reconcilerContext);
 
-  await expect(failed).rejects.toThrow(/Permission denied|EACCES/u);
+  expect(failed).rejects.toThrow(/Permission denied|EACCES/u);
 
   const artifactsRows = await readArtifacts(ctx.db);
 

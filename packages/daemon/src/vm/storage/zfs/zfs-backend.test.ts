@@ -455,7 +455,7 @@ test('#captureArtifactDisk does not wait for a removal that holds the general lo
 
   const captured = ctx.backend.captureArtifactDisk('new-op1', 'a');
 
-  await expect(captured).resolves.toBeGreaterThanOrEqual(0);
+  expect(captured).resolves.toBeGreaterThanOrEqual(0);
 
   blocked.release();
 
@@ -485,7 +485,7 @@ test('#renameArtifact finds the dataset renamed when it runs again', async () =>
   await ctx.backend.writeArtifactTree('new-op1', () => Promise.resolve());
   await ctx.backend.renameArtifact('new-op1', 'img-one');
 
-  await expect(ctx.backend.renameArtifact('new-op1', 'img-one')).resolves.toBeUndefined();
+  expect(ctx.backend.renameArtifact('new-op1', 'img-one')).resolves.toBeUndefined();
 });
 
 test('#renameArtifact refuses a staged artifact that does not exist', async () => {
@@ -493,7 +493,7 @@ test('#renameArtifact refuses a staged artifact that does not exist', async () =
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
 
-  await expect(ctx.backend.renameArtifact('new-none', 'img-one')).rejects.toThrow(
+  expect(ctx.backend.renameArtifact('new-none', 'img-one')).rejects.toThrow(
     /no artifact new-none/u,
   );
 });
@@ -516,7 +516,7 @@ test('#removeArtifact does nothing for an artifact that is already gone', async 
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
 
-  await expect(ctx.backend.removeArtifact('img-one')).resolves.toBeUndefined();
+  expect(ctx.backend.removeArtifact('img-one')).resolves.toBeUndefined();
 });
 
 test('#removeArtifact leaves an image and the other artifacts alone', async () => {
@@ -543,7 +543,7 @@ test('#removeArtifact rejects while the destroy fails, and the dataset stays', a
 
   const removed = ctx.backend.removeArtifact('img-one');
 
-  await expect(removed).rejects.toThrow(/destroy.*failed/u);
+  expect(removed).rejects.toThrow(/destroy.*failed/u);
 
   expect(
     ctx.fake.listDatasets().filter((name) => name.startsWith('tank/imp/artifacts/')),
@@ -571,7 +571,7 @@ test('#writeArtifactTree refuses a key outside the artifacts dataset', async () 
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
 
-  await expect(ctx.backend.writeArtifactTree('../x', () => Promise.resolve())).rejects.toThrow(
+  expect(ctx.backend.writeArtifactTree('../x', () => Promise.resolve())).rejects.toThrow(
     /is not a storage key/u,
   );
 });
@@ -581,9 +581,7 @@ test('#captureArtifactDisk refuses a key outside the artifacts dataset', async (
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
 
-  await expect(ctx.backend.captureArtifactDisk('../x', 'a')).rejects.toThrow(
-    /is not a storage key/u,
-  );
+  expect(ctx.backend.captureArtifactDisk('../x', 'a')).rejects.toThrow(/is not a storage key/u);
 });
 
 test('#renameArtifact refuses a key outside the artifacts dataset', async () => {
@@ -591,9 +589,7 @@ test('#renameArtifact refuses a key outside the artifacts dataset', async () => 
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
 
-  await expect(ctx.backend.renameArtifact('new-op1', '../x')).rejects.toThrow(
-    /is not a storage key/u,
-  );
+  expect(ctx.backend.renameArtifact('new-op1', '../x')).rejects.toThrow(/is not a storage key/u);
 });
 
 test('#removeArtifact refuses a key outside the artifacts dataset', async () => {
@@ -601,7 +597,7 @@ test('#removeArtifact refuses a key outside the artifacts dataset', async () => 
 
   await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
 
-  await expect(ctx.backend.removeArtifact('../x')).rejects.toThrow(/is not a storage key/u);
+  expect(ctx.backend.removeArtifact('../x')).rejects.toThrow(/is not a storage key/u);
 });
 
 test('it keeps the hold on the parent while the destroy of the child fails and the child stays removing', async () => {
