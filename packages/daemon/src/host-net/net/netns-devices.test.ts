@@ -66,23 +66,25 @@ test('#probeNamespace misses a namespace that has its IPv4 route and no IPv6 one
   expect(found).toBe(false);
 });
 
-test('#setupNamespace removes what stands, then builds, and removes what it built when a step fails', async () => {
+test('#setupNamespace removes what stands, then builds, and removes what it built when a batch fails', async () => {
+  const ctx = setupTest([]);
   const commands: string[] = [];
 
   const devices = createNetnsDevices((argv) => {
     commands.push(argv.join(' '));
 
+    const isNamespaceBatch = argv.includes('-n') && argv.includes('-batch');
+
     return Promise.resolve({
-      exitCode: argv.includes('tuntap') ? 1 : 0,
+      exitCode: isNamespaceBatch ? 1 : 0,
       stdout: '',
-      stderr: 'no tun',
+      stderr: isNamespaceBatch ? 'Command failed -:2\n' : '',
     });
   });
 
-  const ctx = setupTest([]);
   const setting = devices.setupNamespace(ctx.plan);
 
-  expect(setting).rejects.toThrow(/no tun/v);
+  expect(setting).rejects.toThrow(/Command failed/v);
 
   await setting.catch(() => {});
 
@@ -91,5 +93,45 @@ test('#setupNamespace removes what stands, then builds, and removes what it buil
     'ip netns del imp-dev-7',
     'ip link del imp7',
     'ip netns del imp-dev-7',
+  ]);
+});
+
+test('#setupNamespace names the failed line of a batch in its error', async () => {
+  const ctx = setupTest([]);
+
+  const devices = createNetnsDevices((argv) => {
+    const isNamespaceBatch = argv.includes('-n') && argv.includes('-batch');
+
+    return Promise.resolve({
+      exitCode: isNamespaceBatch ? 1 : 0,
+      stdout: '',
+      stderr: isNamespaceBatch ? 'Command failed -:2\n' : '',
+    });
+  });
+
+  const setting = devices.setupNamespace(ctx.plan);
+
+  expect(setting).rejects.toThrow(/line 2: tuntap add tap0 mode tap/v);
+
+  await setting.catch(() => {});
+});
+
+test('#setupNamespace builds in five commands, the batches fed on stdin', async () => {
+  const ctx = setupTest([]);
+
+  const devices = createNetnsDevices((argv) => {
+    ctx.commands.push(argv.join(' ').slice(0, 24));
+
+    return Promise.resolve({ exitCode: 0, stdout: '', stderr: '' });
+  });
+
+  await devices.setupNamespace(ctx.plan);
+
+  expect(ctx.commands.filter((command) => !command.includes(' del '))).toStrictEqual([
+    'ip -batch -',
+    'ip -n imp-dev-7 -batch -',
+    'ip netns exec imp-dev-7 ',
+    'sh -c for pair in "$@"; ',
+    'ip -batch -',
   ]);
 });

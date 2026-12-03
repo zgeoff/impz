@@ -46,20 +46,14 @@ export function hasNamespaceIpv6(plan: Pick<NamespacePlan, 'link' | 'outsideIp6'
   return plan.link.ip6 !== null && plan.link.gateway6 !== null && plan.outsideIp6 !== null;
 }
 
-// The commands that build a guest's namespace: its tap, a veth to the host, its firewall, and the
-// host's routes to its outside addresses, which come last. Each step is an argv, and a step with a
-// stdin is a script for the command.
+// The commands that build a guest's namespace, in five subprocesses: an `ip` batch for the
+// namespace and the veth, one inside the namespace, its sysctls and firewall, the host end's
+// sysctls, and a last batch for the host end, whose routes come last. A stdin is a script.
 export function buildNamespaceSteps(plan: Readonly<NamespacePlan>): readonly NamespaceStep[] {
   const link = plan.link;
   const netns = plan.netns;
   const hasIpv6 = hasNamespaceIpv6(plan);
   const prefix = link.ip.split('/')[1] ?? '30';
-
-  const inNs = (...argv: readonly string[]): NamespaceStep => ({
-    argv: ['ip', '-n', netns, ...argv],
-  });
-
-  const ownerArgs = buildOwnerArgs(plan.owner);
 
   const namespaceSysctls = [
     'net.ipv4.ip_forward=1',
@@ -72,35 +66,64 @@ export function buildNamespaceSteps(plan: Readonly<NamespacePlan>): readonly Nam
       : []),
   ];
 
-  return [
-    onHost('netns', 'add', netns),
-    onHost('link', 'add', plan.hostIf, 'type', 'veth', 'peer', 'name', VETH_IF, 'netns', netns),
-    inNs('link', 'set', 'lo', 'up'),
-    inNs('tuntap', 'add', GUEST_TAP, 'mode', 'tap', ...ownerArgs),
+  const inNamespaceLines = [
+    'link set lo up',
+    `tuntap add ${GUEST_TAP} mode tap${buildOwnerWords(plan.owner)}`,
 
     // the guest's ARP entry for its gateway holds this MAC
-    inNs('link', 'set', GUEST_TAP, 'address', link.gatewayMac),
-    inNs('addr', 'add', `${link.gateway}/${prefix}`, 'dev', GUEST_TAP),
+    `link set ${GUEST_TAP} address ${link.gatewayMac}`,
+    `addr add ${link.gateway}/${prefix} dev ${GUEST_TAP}`,
     ...(hasIpv6
       ? [
-          inNs('-6', 'addr', 'add', `${link.gateway6 ?? ''}/64`, 'dev', GUEST_TAP, 'nodad'),
-          inNs('-6', 'addr', 'add', `${NAMESPACE_V6}/64`, 'dev', VETH_IF, 'nodad'),
+          `addr add ${link.gateway6 ?? ''}/64 dev ${GUEST_TAP} nodad`,
+          `addr add ${NAMESPACE_V6}/64 dev ${VETH_IF} nodad`,
         ]
       : []),
-    inNs('addr', 'add', `${NAMESPACE_V4}/32`, 'peer', `${GATEWAY_V4}/32`, 'dev', VETH_IF),
+    `addr add ${NAMESPACE_V4}/32 peer ${GATEWAY_V4}/32 dev ${VETH_IF}`,
+    `link set ${GUEST_TAP} up`,
+    `link set ${VETH_IF} up`,
+    `route add default via ${GATEWAY_V4} dev ${VETH_IF} onlink`,
+    ...(hasIpv6
+      ? [
+          `route add default via ${GATEWAY_V6} dev ${VETH_IF}`,
+          `route replace ${toHostRoute(link.ip6 ?? '')} dev ${GUEST_TAP}`,
+        ]
+      : []),
+  ];
+
+  const hostLines = [
+    `addr add ${GATEWAY_V4}/32 peer ${NAMESPACE_V4}/32 dev ${plan.hostIf}`,
+    ...(hasIpv6 ? [`addr add ${GATEWAY_V6}/64 dev ${plan.hostIf} nodad`] : []),
+    `link set ${plan.hostIf} up`,
+    `route replace ${plan.outsideIp}/32 via ${NAMESPACE_V4} dev ${plan.hostIf} onlink`,
+    ...(hasIpv6 && plan.outsideIp6 !== null
+      ? [`route replace ${plan.outsideIp6}/128 via ${NAMESPACE_V6} dev ${plan.hostIf}`]
+      : []),
+  ];
+
+  return [
+    buildBatchStep(
+      ['ip'],
+      [
+        `netns add ${netns}`,
+        `link add ${plan.hostIf} type veth peer name ${VETH_IF} netns ${netns}`,
+      ],
+    ),
+    buildBatchStep(['ip', '-n', netns], inNamespaceLines),
     {
-      argv: ['ip', 'netns', 'exec', netns, 'sh', '-c', SYSCTL_SCRIPT, 'sh', ...namespaceSysctls],
+      argv: [
+        'ip',
+        'netns',
+        'exec',
+        netns,
+        'sh',
+        '-c',
+        `${SYSCTL_SCRIPT}\nnft -f -`,
+        'sh',
+        ...namespaceSysctls,
+      ],
+      stdin: buildRuleset(plan),
     },
-    inNs('link', 'set', GUEST_TAP, 'up'),
-    inNs('link', 'set', VETH_IF, 'up'),
-    inNs('route', 'add', 'default', 'via', GATEWAY_V4, 'dev', VETH_IF, 'onlink'),
-    ...(hasIpv6
-      ? [
-          inNs('-6', 'route', 'add', 'default', 'via', GATEWAY_V6, 'dev', VETH_IF),
-          inNs('-6', 'route', 'replace', toHostRoute(link.ip6 ?? ''), 'dev', GUEST_TAP),
-        ]
-      : []),
-    buildRulesetStep(plan),
     {
       argv: [
         'sh',
@@ -111,62 +134,45 @@ export function buildNamespaceSteps(plan: Readonly<NamespacePlan>): readonly Nam
         `net.ipv6.conf.${plan.hostIf}.accept_redirects=0`,
       ],
     },
-    onHost('addr', 'add', `${GATEWAY_V4}/32`, 'peer', `${NAMESPACE_V4}/32`, 'dev', plan.hostIf),
-    ...(hasIpv6
-      ? [onHost('-6', 'addr', 'add', `${GATEWAY_V6}/64`, 'dev', plan.hostIf, 'nodad')]
-      : []),
-    onHost('link', 'set', plan.hostIf, 'up'),
-    onHost(
-      'route',
-      'replace',
-      `${plan.outsideIp}/32`,
-      'via',
-      NAMESPACE_V4,
-      'dev',
-      plan.hostIf,
-      'onlink',
-    ),
-    ...(hasIpv6 && plan.outsideIp6 !== null
-      ? [
-          onHost(
-            '-6',
-            'route',
-            'replace',
-            `${plan.outsideIp6}/128`,
-            'via',
-            NAMESPACE_V6,
-            'dev',
-            plan.hostIf,
-          ),
-        ]
-      : []),
+    buildBatchStep(['ip'], hostLines),
   ];
 }
 
-// loads the namespace's table, which replaces the one that stands
-export function buildRulesetStep(plan: Readonly<NamespacePlan>): NamespaceStep {
-  return {
-    argv: ['ip', 'netns', 'exec', plan.netns, 'nft', '-f', '-'],
-    stdin: buildNetnsRuleset({
-      link: plan.link,
-      outsideIp: plan.outsideIp,
-      outsideIp6: plan.outsideIp6,
-      ports: plan.ports,
-      isOpen: plan.isOpen,
-    }),
-  };
+function buildOwnerWords(owner: Readonly<NamespaceOwner> | null): string {
+  return buildOwnerArgs(owner)
+    .map((word) => ` ${word}`)
+    .join('');
 }
 
 function buildOwnerArgs(owner: Readonly<NamespaceOwner> | null): readonly string[] {
   return owner === null ? [] : ['user', String(owner.uid), 'group', String(owner.gid)];
 }
 
-function onHost(...argv: readonly string[]): NamespaceStep {
-  return { argv: ['ip', ...argv] };
-}
-
 function toHostRoute(cidr: string): string {
   return `${stripPrefix(cidr)}/128`;
+}
+
+// one `ip` that reads its commands from stdin, one to a line, and stops at the first that fails
+function buildBatchStep(prefix: readonly string[], lines: readonly string[]): NamespaceStep {
+  return { argv: [...prefix, '-batch', '-'], stdin: `${lines.join('\n')}\n` };
+}
+
+function buildRuleset(plan: Readonly<NamespacePlan>): string {
+  return buildNetnsRuleset({
+    link: plan.link,
+    outsideIp: plan.outsideIp,
+    outsideIp6: plan.outsideIp6,
+    ports: plan.ports,
+    isOpen: plan.isOpen,
+  });
+}
+
+// loads the namespace's table, which replaces the one that stands
+export function buildRulesetStep(plan: Readonly<NamespacePlan>): NamespaceStep {
+  return {
+    argv: ['ip', 'netns', 'exec', plan.netns, 'nft', '-f', '-'],
+    stdin: buildRuleset(plan),
+  };
 }
 
 export interface StandalonePlan {
