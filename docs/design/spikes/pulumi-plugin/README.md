@@ -46,6 +46,7 @@ lists the versions.
 
 - [results.md](./results.md): each answer with the output that shows it.
 - [results/run.txt](./results/run.txt): the output of `run.sh`.
+- [The Pulumi provider design](../../pulumi-provider.md): the design that these answers shape.
 
 ## Untested
 

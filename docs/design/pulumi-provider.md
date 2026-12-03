@@ -209,9 +209,11 @@ and reads `images.buildStream`.
 
 - The provider calls impd only through `@impz/client`.
 - The provider ships at the same imp release as impd.
-- At configure, the provider refuses an impd that lacks the feature `secretGenerations`.
-- At configure, the provider refuses a token whose `imps` isn't `null`, because a token for some
-  imps sees only some of impd's state.
+- Before the first call that it makes to impd in a run, the provider refuses an impd that lacks the
+  feature `secretGenerations`. The provider host has no configure hook (see the first open
+  question), so the first call stands in for it.
+- At that first call, the provider also refuses a token whose `imps` isn't `null`, because a token
+  for some imps sees only some of impd's state.
 - A change of an input that is part of the ID replaces the resource, deleting the old one first,
   because the new one takes the same name in impd. These inputs are each resource's `name`, a
   Grant's `imp` and secret name, a NetworkMember's `network` and `imp`, and an ImageAlias's `alias`.
@@ -364,6 +366,7 @@ rule's schema-driven delivery.
   `@pulumi/pulumi` ignores provider config, so the plugin sees only its environment. The
   [spike](./spikes/pulumi-plugin/results.md#does-the-plugin-run-on-bun) shows a provider resource's
   `url` has no effect. The owner chooses between the `IMP_URL` and `IMP_TOKEN` fallbacks only, and a
-  gRPC server that the provider writes in place of the host.
+  gRPC server that the provider writes in place of the host. Either way, the provider checks impd's
+  features and the token's `imps` at its first call, because the host gives it no configure hook.
 - **Do Image and Template stay as they are once the [artifacts](./artifacts.md) design lands?** The
   owner settles it when artifacts reach the API. Until then, both call `images.*`.
