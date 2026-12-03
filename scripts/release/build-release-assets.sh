@@ -1,6 +1,6 @@
 #!/bin/bash
-# Build every file a release attaches into dist/: the imp CLI for each
-# platform, the guest kernel and the system drive, and SHA256SUMS over them.
+# Build every file a release attaches into dist/: the imp CLI and the Pulumi plugin tarball for
+# each platform, the guest kernel and the system drive, and SHA256SUMS over them.
 # The release workflow runs this; run it locally for the same set. Nothing
 # is pushed or published.
 #
@@ -22,6 +22,12 @@ rm -rf "$dist"
 mkdir -p "$dist"
 
 IMP_DIST=$dist "$root/scripts/release/build-cli.sh"
+
+# a tag from before the provider has no plugin to build
+if [ -d "$root/packages/pulumi/src" ]; then
+  IMP_DIST=$dist "$root/scripts/release/build-pulumi-plugin.sh"
+  "$root/scripts/release/check-pulumi-plugin.sh" "$(jq -r .version "$root/packages/pulumi/package.json")" "$dist"
+fi
 
 docker buildx build \
   -f "$root/host/Dockerfile" --target system-files --platform linux/amd64 \

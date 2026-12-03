@@ -436,6 +436,8 @@ jobs:
   # tarball into an empty project on the oldest Node it supports, and smokes
   # it against impd's app under Node, Bun and a compiled Bun binary.
   # Then packs @impz/testing the same way and runs its smoke under bun test.
+  # Then packs @impz/pulumi and imports it from an empty project, and builds
+  # the Pulumi plugin tarballs a release attaches and starts the linux one.
   client:
     concurrency:
       group: ci-${{ github.ref }}-client
@@ -486,6 +488,15 @@ jobs:
           TARBALL: ${{ steps.pack-testing.outputs.tarball }}
           CLIENT: ${{ steps.pack.outputs.tarball }}
         run: scripts/release/check-testing-package.sh "$TARBALL" "$CLIENT"
+
+      - name: Pack and check @impz/pulumi
+        run: bun run --silent ci:check-pulumi-package
+
+      - name: Build the Pulumi plugin tarballs
+        run: bun run --silent ci:build-pulumi-plugin
+
+      - name: Check the Pulumi plugin tarballs
+        run: bun run --silent ci:check-pulumi-plugin
 
   # Whether the pull request changes what the VM legs (e2e-group, podman,
   # zfs-shard) and their host image read. Only a 'false' skips them, so a

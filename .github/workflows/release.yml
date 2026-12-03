@@ -633,10 +633,11 @@ jobs:
           VERSION: ${{ needs.assets.outputs.version }}
         run: bun run --silent --cwd .release-tools release:update-formula
 
-  # Packs and checks @impz/client and @impz/testing for npm, once the release
-  # itself is out. Each is off until the owner sets its Actions variable,
-  # NPM_PUBLISH_ENABLED or NPM_TESTING_PUBLISH_ENABLED, to true, after its first
-  # publish by hand (docs/runbooks/releasing.md). Building runs here, without
+  # Packs and checks @impz/client, @impz/testing and @impz/pulumi for npm, once
+  # the release itself is out. Each is off until the owner sets its Actions
+  # variable, NPM_PUBLISH_ENABLED, NPM_TESTING_PUBLISH_ENABLED or
+  # NPM_PULUMI_PUBLISH_ENABLED, to true, after its first publish by hand
+  # (docs/runbooks/releasing.md). Building runs here, without
   # the OIDC token; npm-publish only uploads the checked tarballs.
   npm-pack:
     needs: [assets, latest]
@@ -650,6 +651,7 @@ jobs:
       dist_tag: ${{ steps.plan.outputs.dist_tag }}
       client_tarball: ${{ steps.pack.outputs.client_tarball }}
       testing_tarball: ${{ steps.pack.outputs.testing_tarball }}
+      pulumi_tarball: ${{ steps.pack.outputs.pulumi_tarball }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -678,6 +680,7 @@ jobs:
           VERSION: ${{ needs.assets.outputs.version }}
           IS_NEWEST: ${{ needs.latest.outputs.is_newest }}
           TESTING_ENABLED: ${{ vars.NPM_TESTING_PUBLISH_ENABLED }}
+          PULUMI_ENABLED: ${{ vars.NPM_PULUMI_PUBLISH_ENABLED }}
         run: bun run --silent --cwd .release-tools release:plan-npm
 
       - name: Setup Node
@@ -696,6 +699,7 @@ jobs:
         env:
           CLIENT: ${{ steps.plan.outputs.client }}
           TESTING: ${{ steps.plan.outputs.testing }}
+          PULUMI: ${{ steps.plan.outputs.pulumi }}
         run: bun run --silent --cwd .release-tools release:pack-npm
 
       - name: Upload tarballs
@@ -743,4 +747,11 @@ jobs:
         env:
           DIST_TAG: ${{ needs.npm-pack.outputs.dist_tag }}
           TARBALL: ./npm-tarball/${{ needs.npm-pack.outputs.testing_tarball }}
+        run: npm publish "$TARBALL" --provenance --access public --tag "$DIST_TAG"
+
+      - name: Publish @impz/pulumi
+        if: needs.npm-pack.outputs.pulumi_tarball != ''
+        env:
+          DIST_TAG: ${{ needs.npm-pack.outputs.dist_tag }}
+          TARBALL: ./npm-tarball/${{ needs.npm-pack.outputs.pulumi_tarball }}
         run: npm publish "$TARBALL" --provenance --access public --tag "$DIST_TAG"
