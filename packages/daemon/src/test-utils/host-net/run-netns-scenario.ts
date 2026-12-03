@@ -1,7 +1,7 @@
 import { openMigratedCopy } from '@impz/testing/stand-in/platform/open-migrated-copy';
 import * as z from 'zod';
-import { buildHostTapLink } from '../../host-net/leases/build-host-tap-link';
 import { createNetnsGuestNetwork } from '../../host-net/leases/create-netns-guest-network';
+import { GUEST_LINK } from '../../host-net/leases/guest-link';
 import { deriveSlotAddress, parseSubnet } from '../../host-net/net/derive-slot-address';
 import { createNetnsDevices } from '../../host-net/net/netns-devices';
 
@@ -36,15 +36,9 @@ const network = createNetnsGuestNetwork({
 
 const address = findAddress(1);
 
-// a link that differs from the outside address, so a translation shows in what the host sees
-const link = {
-  ...buildHostTapLink(address),
-  ip: '10.0.0.2/30',
-  gateway: '10.0.0.1',
-  ip6: null,
-  gateway6: null,
-};
-
+// the inside link of every guest, which differs from the outside address, so a translation shows
+// in what the host sees; the host has no IPv6
+const link = { ...GUEST_LINK, ip6: null, gateway6: null };
 const guestIp = '10.0.0.2';
 
 const lease = await network.setupSlot({ slot: 1, impId: 'imp-a', link, state: 'open' });
@@ -190,14 +184,22 @@ const broker = Bun.listen({
   socket: { data: () => {}, open: () => {} },
 });
 
+const resolver = Bun.listen({
+  hostname: '169.254.0.1',
+  port: 7053,
+  socket: { data: () => {}, open: () => {} },
+});
+
 const route = await runChecked(['ip', 'route', 'show', `${address.guestIp}/32`]);
 const fromLinkAddress = await sendUdp(guestIp, '203.0.113.9', 5353);
 const spoofed = await sendUdp('10.66.0.200', '203.0.113.9', 5353);
 const spoofedAsOutside = await sendUdp(address.guestIp, '203.0.113.9', 5353);
 const toBrokerPort = await connectTcp(link.gateway, 7000);
+const toResolverPort = await connectTcp(link.gateway, 7053);
 const toOtherGatewayPort = await connectTcp(link.gateway, 22);
 
 broker.stop(true);
+resolver.stop(true);
 
 await network.releaseSlot(lease);
 
@@ -213,6 +215,7 @@ console.log(
     spoofed,
     spoofedAsOutside,
     toBrokerPort,
+    toResolverPort,
     toOtherGatewayPort,
     after: { namespaces, links: links.split('\n').map((line) => line.split(': ')[1]), routes },
   }),

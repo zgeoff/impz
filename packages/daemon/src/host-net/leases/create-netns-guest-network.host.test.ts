@@ -49,6 +49,10 @@ test.skipIf(!probeUnshare(['nft', 'list', 'ruleset']))(
           seen: [{ source: '10.66.0.6', destination: '169.254.0.1', protocol: 'tcp', port: 7000 }],
           answer: { flags: 18 },
         },
+        toResolverPort: {
+          seen: [{ source: '10.66.0.6', destination: '169.254.0.1', protocol: 'tcp', port: 7053 }],
+          answer: { flags: 18 },
+        },
         toOtherGatewayPort: { seen: [], answer: { flags: null } },
         after: { namespaces: '', links: ['lo'], routes: '' },
       },
