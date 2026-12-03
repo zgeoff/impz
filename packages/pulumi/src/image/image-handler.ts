@@ -12,6 +12,8 @@ import { probeSourceChanged } from './probe-source-changed';
 import { putImage } from './put-image';
 import type { ImageChange } from './types';
 
+const BUILD_DIGEST_PREFIX = 'imp-build-';
+
 export const imageHandler: ResourceHandler = {
   check: checkImage,
   diff: diffImage,
@@ -122,7 +124,11 @@ async function readImage(
   }
 
   const prior = ImageStateSchema.partial().safeParse(props).data ?? {};
-  const isBuilt = found.ref === `imp/${found.name}:latest`;
+
+  // impd tags a build `imp/<name>:latest` and gives it a digest of its own, with this prefix; an
+  // OCI pull of the same ref holds the registry's digest instead
+  const isBuilt =
+    found.ref === `imp/${found.name}:latest` && found.digest.startsWith(BUILD_DIGEST_PREFIX);
 
   // impd keeps no record of a build's context, so a build's inputs stay as state holds them
   if (prior.source === undefined && isBuilt) {
@@ -150,7 +156,8 @@ async function readImage(
       ...inputs,
       digest: found.digest,
       ...(priorBuild !== null &&
-        prior.contextDigest !== undefined && { contextDigest: prior.contextDigest }),
+        prior.contextDigest !== undefined &&
+        found.digest === prior.digest && { contextDigest: prior.contextDigest }),
     },
   };
 }

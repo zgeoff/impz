@@ -483,3 +483,22 @@ test('it shows an image that someone replaced by an OCI pull as a pull, with no 
     digest: expect.toBeString(),
   });
 });
+
+test('it shows an image pulled from the ref of its build tag as a pull, with no context digest', async () => {
+  const ctx = await setupTest();
+
+  const created = await ctx.provider.create(ctx.urn, {
+    name: 'web',
+    source: { build: { context: ctx.context } },
+  });
+
+  await ctx.harness.client.images.add({ ref: 'imp/web:latest', name: 'web' });
+
+  const read = await ctx.provider.read('web', ctx.urn, created.outs);
+
+  expect(read.props).toStrictEqual({
+    name: 'web',
+    source: { ref: 'imp/web:latest' },
+    digest: expect.toBeString(),
+  });
+});

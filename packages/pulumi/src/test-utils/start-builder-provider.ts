@@ -20,6 +20,10 @@ export async function startBuilderProvider() {
         Id: `sha256:${'2'.repeat(64)}`,
         RepoDigests: [`busybox@sha256:${'b'.repeat(64)}`],
       },
+      'imp/web:latest': {
+        Id: `sha256:${'3'.repeat(64)}`,
+        RepoDigests: [`imp/web@sha256:${'c'.repeat(64)}`],
+      },
     },
   });
 

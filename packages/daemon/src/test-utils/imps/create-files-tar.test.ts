@@ -60,3 +60,14 @@ test('it throws with tar exit code and stderr when tar fails', async () => {
     /^tar exited 64: tar: unrecognized option '--no-such-option'/v,
   );
 });
+
+// a name in a folder that does not exist makes the write fail after the tree is made
+test('it leaves nothing in the directory when writing a file throws', async () => {
+  const ctx = await setupTest();
+
+  expect(() => createFilesTar(ctx.directoryPath, { 'missing/hello': 'x\n' })).toThrow('ENOENT');
+
+  const left = await readdir(ctx.directoryPath);
+
+  expect(left).toStrictEqual([]);
+});
