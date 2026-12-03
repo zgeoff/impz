@@ -4,7 +4,12 @@ import { pickColdBootLink } from '../../host-net/leases/pick-cold-boot-link';
 import { pickColdBootSetup } from '../../host-net/leases/pick-cold-boot-setup';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import { removeNextBootCause, writeColdBoot } from '../../platform/db/list-cold-boots';
-import { removeIdentityReset, updateImpActivity, updateImpDisk } from '../../platform/db/list-imps';
+import {
+  removeIdentityReset,
+  updateImpActivity,
+  updateImpAddress,
+  updateImpDisk,
+} from '../../platform/db/list-imps';
 import { requireTransition } from '../../platform/db/require-transition';
 import type { ImpStateChange } from '../../platform/db/update-imp-state';
 import {
@@ -203,8 +208,19 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     const setup = pickColdBootSetup(isNetnsOn, lease, link, admitted.address);
 
     if (setup === 'replace' && lease !== null) {
-      // The drains clear the slot's egress rules, so the slot's firewall goes up again.
       await context.guestNetwork.releaseSlot(lease);
+    }
+
+    // The guest boots on the slot's address, which a changed IMP_SUBNET moves; the host's egress
+    // rules read the row's.
+    const hasOldAddress = imp.ip !== admitted.address.guestIp;
+
+    if (hasOldAddress) {
+      await updateImpAddress(context.db, imp.id, admitted.address.guestIp);
+    }
+
+    // The drains clear the slot's egress rules, so the slot's firewall goes up again.
+    if (setup === 'replace' || hasOldAddress) {
       await context.egress.addSlot(imp.slot);
     }
 

@@ -129,6 +129,14 @@ const IDLE_KSM: KsmHostStats = { running: true, sharedMib: 0, profitMib: 0, zero
 
 type SeededImpd = Omit<Impd, 'imps'> & { readonly imps: SeedImps<Impd['imps']> };
 
+type NamespacePlan = Parameters<NonNullable<ImpdBoundaries['netns']>['setupNamespace']>[0];
+
+// what a restart changes, as an operator's edit to impd's settings before a restart does
+interface RestartChanges {
+  readonly env?: Readonly<Record<string, string>>;
+  readonly ipv6?: Ipv6Plan | null;
+}
+
 export async function startTestImpd(
   stack: Readonly<AsyncDisposableStack>,
   options: TestImpdOptions = {},
@@ -166,27 +174,35 @@ export async function startTestImpd(
 
   stack.defer(ports.release);
 
+  // unjailed unless a test asks, because the fake VMs have no cgroups
+  const env: Readonly<Record<string, string>> = {
+    IMP_DATA_DIR: dataDir,
+    IMP_BOOT_TEMPLATES: 'false',
+    IMP_JAILER: 'false',
+    IMP_API_PORT: String(ports.take()),
+    IMP_BROKER_PORT: String(ports.take()),
+    IMP_EGRESS_DNS_PORT: String(ports.take()),
+    IMP_SSH_PORT: '0',
+
+    // a test impd has no root to make namespaces; a test that wants them sets it back to true
+    IMP_GUEST_NETNS: 'false',
+
+    // the claimed ports run from 10000 to 32767, which the default imp ports overlap
+    IMP_PORT_BASE: '40000',
+    IMP_UFFD_HANDLER: uffdHandler.path,
+    ...options.env,
+  };
+
   // a new disk stays the size of its image, because the fake clone copies every byte
-  const config: Config = {
-    // unjailed unless a test asks, because the fake VMs have no cgroups
-    ...loadConfig({
-      IMP_DATA_DIR: dataDir,
-      IMP_BOOT_TEMPLATES: 'false',
-      IMP_JAILER: 'false',
-      IMP_API_PORT: String(ports.take()),
-      IMP_BROKER_PORT: String(ports.take()),
-      IMP_EGRESS_DNS_PORT: String(ports.take()),
-      IMP_SSH_PORT: '0',
-
-      // a test impd has no root to make namespaces; a test that wants them sets it back to true
-      IMP_GUEST_NETNS: 'false',
-
-      // the claimed ports run from 10000 to 32767, which the default imp ports overlap
-      IMP_PORT_BASE: '40000',
-      IMP_UFFD_HANDLER: uffdHandler.path,
-      ...options.env,
-    }),
+  const buildTestConfig = (changes: Readonly<Record<string, string>>): Config => ({
+    ...loadConfig({ ...env, ...changes }),
     defaultDiskBytes: 0,
+  });
+
+  // a restart can change the settings, as an operator's edit before a restart does
+  const settings: { config: Config; ipv6: Ipv6Plan | null } = {
+    config: buildTestConfig({}),
+    ipv6: options.ipv6 ?? null,
   };
 
   const fake = buildStubVmm();
@@ -201,6 +217,9 @@ export async function startTestImpd(
   // the namespaces that impd built and removed, by name
   const netnsBuilt: string[] = [];
   const netnsRemoved: string[] = [];
+
+  // the plan of each namespace that a slot's setup built
+  const netnsPlans: NamespacePlan[] = [];
 
   const netnsPresent = new Set<string>();
 
@@ -311,7 +330,7 @@ export async function startTestImpd(
     },
     readCpuTicks: () => Promise.resolve(null),
     readHeadroomMib: async (handles) => {
-      const percent = config.ksm?.headroomPercent ?? null;
+      const percent = settings.config.ksm?.headroomPercent ?? null;
 
       if (percent === null) {
         return 0;
@@ -389,7 +408,7 @@ export async function startTestImpd(
       readMke2fsTarFailure: extra.readMke2fsTarFailure ?? (() => Promise.resolve(null)),
       readTailscale: extra.readTailscale ?? readNoTailscale,
       readDiskSpace: extra.readDiskSpace ?? (() => Promise.resolve({ ...diskUsage })),
-      resolveIpv6: () => Promise.resolve(options.ipv6 ?? null),
+      resolveIpv6: () => Promise.resolve(settings.ipv6),
       readIdentity: () => identity,
       cgroups,
       vms:
@@ -429,6 +448,7 @@ export async function startTestImpd(
       netns: {
         setupNamespace: (plan) => {
           netnsBuilt.push(plan.netns);
+          netnsPlans.push(plan);
           netnsPresent.add(plan.netns);
 
           return Promise.resolve();
@@ -536,7 +556,10 @@ export async function startTestImpd(
   };
 
   const startImpd = async (identity: HostIdentity, runner: VmRunner): Promise<Impd> => {
-    const impd = await createImpd(config, buildBoundaries(identity, runner, createStorage()));
+    const impd = await createImpd(
+      settings.config,
+      buildBoundaries(identity, runner, createStorage()),
+    );
 
     // a template build still running would write into the data dir after
     // its removal. A hung build is released first; one a replacement parked
@@ -610,7 +633,9 @@ export async function startTestImpd(
   };
 
   return {
-    config,
+    get config(): Config {
+      return settings.config;
+    },
     db,
     dataDir,
     fake,
@@ -620,6 +645,7 @@ export async function startTestImpd(
     tapFailure,
     removedTaps,
     netnsBuilt,
+    netnsPlans,
     netnsPresent,
     netnsRemoved,
     logs,
@@ -705,13 +731,21 @@ export async function startTestImpd(
     },
 
     // the old impd stops as a crash would leave it
-    restartImpd: async (identity: HostIdentity = host.identity): Promise<SeededImpd> => {
+    restartImpd: async (
+      identity: HostIdentity = host.identity,
+      changes: RestartChanges = {},
+    ): Promise<SeededImpd> => {
       // first, so a hung call the stop releases parks instead of finishing
       const runner = fake.startGeneration();
 
       await stopImpd(current.impd);
 
       host.identity = identity;
+      settings.config = buildTestConfig(changes.env ?? {});
+
+      if (changes.ipv6 !== undefined) {
+        settings.ipv6 = changes.ipv6;
+      }
 
       current.impd = await startImpd(identity, runner);
 

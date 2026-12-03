@@ -4,24 +4,27 @@ import type { GuestLink, SlotLease } from './types';
 
 export type ColdBootSetup = 'keep' | 'setup' | 'replace';
 
-// What a cold boot does to its imp's slot, as the networking doc says. A lease whose IPv4 outside
-// address is not the slot's stays, because the imp's row and the host's egress rules keep it.
+// What a cold boot does to its imp's slot, as the networking doc says. A lease whose outside
+// addresses are not the slot's, after a change of IMP_SUBNET or of the IPv6 prefix, is released
+// first, so its drains run, with namespaces on or off. So is a namespace lease with another link.
 export function pickColdBootSetup(
   isNetnsOn: boolean,
   lease: Pick<SlotLease, 'attachment' | 'state' | 'link' | 'outsideIp' | 'outsideIp6'> | null,
   link: Readonly<GuestLink>,
   address: Pick<SlotAddress, 'guestIp' | 'guestIp6'>,
 ): ColdBootSetup {
-  if (!isNetnsOn || lease === null) {
+  if (lease === null) {
     return 'setup';
   }
 
-  // Another IPv4 address gives another IPv6 one, so the prefix is compared only on the same IPv4.
-  const hasOldPrefix = lease.outsideIp === address.guestIp && lease.outsideIp6 !== address.guestIp6;
+  const hasOldAddress =
+    lease.outsideIp !== address.guestIp || lease.outsideIp6 !== address.guestIp6;
 
-  if (!isDeepStrictEqual(lease.link, link) || hasOldPrefix) {
+  if (hasOldAddress || (isNetnsOn && !isDeepStrictEqual(lease.link, link))) {
     return 'replace';
   }
 
-  return lease.attachment.kind === 'netns' && lease.state === 'open' ? 'keep' : 'setup';
+  return isNetnsOn && lease.attachment.kind === 'netns' && lease.state === 'open'
+    ? 'keep'
+    : 'setup';
 }

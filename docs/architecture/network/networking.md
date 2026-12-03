@@ -137,13 +137,17 @@ A cold boot sets its slot up by what the imp's lease holds:
 - With a lease that holds that link and the slot's outside addresses in an open namespace, it does
   nothing.
 - With a lease that holds another link, such as a `host-tap` lease or a namespace lease from before
-  the fixed link, or an IPv6 outside address the slot no longer has, such as one of a prefix the
-  host has left, it releases that lease first, so its drains run, and then sets the slot up with the
-  boot's link and the slot's addresses. A lease whose IPv4 outside address is not the slot's stays,
-  because the imp's row, and so the host's egress rules, keep that address, and a namespace that
-  translated to another would fail their source check. The release runs the drains once, and
-  `setupSlot` stores the link in the imp's row
+  the fixed link, it releases that lease first, so its drains run, and then sets the slot up with
+  the boot's link and the slot's addresses. The release runs the drains once, and `setupSlot` stores
+  the link in the imp's row
   ([`pick-cold-boot-setup.ts`](../../../packages/daemon/src/host-net/leases/pick-cold-boot-setup.ts)).
+
+A cold boot gives the imp the slot's outside addresses as `IMP_SUBNET` and the IPv6 prefix derive
+them now, with namespaces on or off. The container source-NATs only `IMP_SUBNET`, so an address from
+an older subnet never gets out. When the lease holds other outside addresses, the boot releases it
+and sets the slot up again, as for another link. When `imps.ip` holds another address, the boot
+writes the slot's address to it and writes the host's egress rules again, so the namespace, the
+guest's boot args and the egress source checks hold the same address.
 
 A wake never changes the link, because the guest's memory holds it. When a wake sets the slot up, it
 uses the link of the imp's lease, or the link in the imp's row when the lease is gone, and the

@@ -145,6 +145,19 @@ test('it re-adopts a running VM in the impd that restartImpd starts', async () =
   expect(after).toMatchObject({ state: 'running', vmId: before.vmId });
 });
 
+test('it starts the impd that restartImpd starts with the settings the restart changes, and records the namespace each slot setup builds', async () => {
+  const ctx = await setupTest();
+
+  await ctx.restartImpd(undefined, {
+    env: { IMP_GUEST_NETNS: 'true', IMP_SUBNET: '10.77.0.0/16' },
+  });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dev' });
+
+  expect(ctx.netnsPlans.map((plan) => plan.outsideIp)).toStrictEqual(['10.77.0.2']);
+});
+
 test('it serves the impd that restartImpd starts on the port of the one it replaced', async () => {
   const ctx = await setupTest();
 
