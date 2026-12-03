@@ -100,12 +100,15 @@ test('it writes the tarball to a relative output directory, and prints its real 
   expect(isWritten).toBe(true);
 });
 
-test('it packs into an output directory whose name holds a double quote', async () => {
+test.each([
+  ['a double quote', 'packed"files'],
+  ['a backslash', String.raw`packed\files`],
+])('it packs into an output directory whose name holds %s', async (_label, name) => {
   const ctx = setupTest();
-  const quoted = join(ctx.directory, 'packed"files');
+  const special = join(ctx.directory, name);
 
   const result = await $`bash ${join(import.meta.dir, 'pack-pulumi.sh')}`
-    .env({ ...process.env, IMP_NPM_DIR: quoted })
+    .env({ ...process.env, IMP_NPM_DIR: special })
     .nothrow()
     .quiet();
 

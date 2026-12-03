@@ -19,17 +19,18 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 package=$root/packages/pulumi
 out=${IMP_NPM_DIR:-$root/build/npm}
 mkdir -p "$out"
-# npm pack runs inside the stage, so a relative output directory would resolve from there
+# the script prints the tarball path, so it is absolute whatever IMP_NPM_DIR was
 out=$(cd "$out" && pwd)
-stage=$out/imp-pulumi
 
-rm -rf "$stage"
+# tsc and npm both read a backslash in a path as a separator, so everything they touch sits in a
+# temp directory, whose name is safe, and only the tarball moves to the output directory
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+stage=$work/stage
 mkdir -p "$stage"
 cp "$root/LICENSE" "$stage/"
 
 # compile a copy of the SDK, with @pulumi/pulumi resolved from the workspace's install
-work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
 cp -R "$package/sdk" "$work/src"
 pulumi_dir=$(cd "$package/node_modules/@pulumi/pulumi" && pwd -P)
 # jq writes the paths as JSON strings, so a quote or backslash in one cannot break the file
@@ -86,5 +87,7 @@ if grep -Eq '"(catalog|workspace):' "$stage/package.json"; then
   exit 1
 fi
 
-name=$(cd "$stage" && npm pack --silent --pack-destination "$out")
+mkdir "$work/packed"
+name=$(cd "$stage" && npm pack --silent --pack-destination "$work/packed")
+mv "$work/packed/$name" "$out/$name"
 echo "$out/$name"
