@@ -446,7 +446,11 @@ test('it builds again after a refresh finds a built image whose digest is not th
 
   const created = await ctx.provider.create(ctx.urn, inputs);
 
-  const stale = { ...created.outs, digest: `imp-build-${'0'.repeat(64)}` };
+  const stale = {
+    ...inputs,
+    digest: `imp-build-${'0'.repeat(64)}`,
+    contextDigest: findOut(created.outs, 'contextDigest'),
+  };
 
   const read = await ctx.provider.read('web', ctx.urn, stale);
   const diff = await ctx.provider.diff('web', ctx.urn, read.props, inputs);
