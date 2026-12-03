@@ -102,6 +102,9 @@ export const SUITES: readonly Suite[] = [
   { name: 'sessions', prefix: 'e2e-ses-', images: ['e2e-bare'] },
   { name: 'offsets', prefix: 'e2e-off-', images: ['e2e-bare'] },
   { name: 'session-logs', prefix: 'e2e-slog-', images: ['e2e-bare'] },
+
+  // out of FAST_GROUPS: the read after log-rm once failed in group 1 and no rerun showed why
+  { name: 'session-logs-rm', prefix: 'e2e-slogrm-', images: ['e2e-bare'] },
   { name: 'services', prefix: 'e2e-svc-', images: ['e2e-bare'] },
   { name: 'ssh', prefix: 'e2e-ssh-', images: ['e2e-tiny'] },
   { name: 'ssh-wake', prefix: 'e2e-sshw-', images: ['e2e-tiny'] },
