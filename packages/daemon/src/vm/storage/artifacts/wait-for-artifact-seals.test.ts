@@ -63,7 +63,9 @@ test('#waitForSeals resolves with the artifacts once they have digests, in the o
 
   const waiting = ctx.artifacts.waitForSeals([second.id, first.id], new AbortController().signal);
 
-  await waitFor(() => expect(ctx.triggers).toStrictEqual(['artifact-seal']));
+  await waitFor(() => {
+    expect(ctx.triggers).toStrictEqual(['artifact-seal']);
+  });
 
   await ctx.seal();
 
@@ -82,7 +84,9 @@ test('#waitForSeals starts the seal of a migrated artifact', async () => {
 
   const waiting = ctx.artifacts.waitForSeals([migrated.id], new AbortController().signal);
 
-  await waitFor(() => expect(ctx.triggers).toStrictEqual(['artifact-seal']));
+  await waitFor(() => {
+    expect(ctx.triggers).toStrictEqual(['artifact-seal']);
+  });
 
   await ctx.seal();
 
@@ -137,7 +141,9 @@ test('#waitForSeals rejects when the signal aborts', async () => {
   const waiting = ctx.artifacts.waitForSeals([created.id], controller.signal);
   const settling = Promise.allSettled([waiting]);
 
-  await waitFor(() => expect(ctx.triggers).toStrictEqual(['artifact-seal']));
+  await waitFor(() => {
+    expect(ctx.triggers).toStrictEqual(['artifact-seal']);
+  });
 
   controller.abort(new Error('stopped waiting'));
 
@@ -186,7 +192,9 @@ test('#waitForSeals rejects when retention removes the artifact during its backo
   const waiting = ctx.artifacts.waitForSeals([created.id], new AbortController().signal);
   const settling = Promise.allSettled([waiting]);
 
-  await waitFor(() => expect(ctx.triggers).toStrictEqual(['artifact-seal']));
+  await waitFor(() => {
+    expect(ctx.triggers).toStrictEqual(['artifact-seal']);
+  });
 
   await ctx.artifacts.releaseArtifact(created.id, { holder: 'pin:one' });
   await ctx.retention.reconcile(ctx.reconcilerContext);
@@ -204,7 +212,12 @@ test('#waitForSeals rejects when retention removes the artifact during its backo
 test('#waitForSeals rejects when the signal aborts during its last read of a sealed row', async () => {
   const controller = new AbortController();
 
-  const ctx = await setupTest({ onTrigger: () => controller.abort(new Error('stopped waiting')) });
+  const ctx = await setupTest({
+    onTrigger: () => {
+      controller.abort(new Error('stopped waiting'));
+    },
+  });
+
   const created = await ctx.createImage('one');
 
   await ctx.seal();
