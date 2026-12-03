@@ -114,11 +114,11 @@ the broker never sends it upstream. The refusal is in `impz audit --kind refused
 `outside-filter`. The broker reads the filter with the grant on each request, so a changed filter
 applies from the next request.
 
-`impz grant` with a filter replaces the grant's filter, and without one it keeps the filter the
-grant has, so a client that knows no filters cannot widen a grant by granting it again. To widen a
-filtered grant to the whole host, revoke it and grant it again. A fork copies each grant with its
-filter, and a move and a backup carry it. A filtered grant travels apart from the others, so an impd
-from before filters drops it on a move or a restore rather than grant the whole host.
+A client that knows no filters cannot widen a grant by granting it again, because leaving `filter`
+out keeps the grant's filter. To widen a filtered grant to the whole host, send `filter: null`. A
+fork copies each grant with its filter, and a move and a backup carry it. A filtered grant travels
+apart from the others, so an impd from before filters drops it on a move or a restore rather than
+grant the whole host.
 
 Filters need an impd with `features.grantFilters`. An older impd drops the filter unread and grants
 the whole host, so a client checks `system.info()` before it sends one. `impz grant` does that check
