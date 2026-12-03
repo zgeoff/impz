@@ -342,8 +342,8 @@ HTTPS settings except the token: `IMP_DOMAIN`, `IMP_API_HOST`, `IMP_DNS_PROVIDER
 `IMP_DNS_API_URL`, `IMP_ACME_DIRECTORY`, `IMP_ACME_EMAIL`, `IMP_HTTPS_PORT`, `IMP_HTTP_PORT`,
 `IMP_PUBLIC_IP`, `IMP_PUBLIC_HTTPS_PORT`, `IMP_PUBLIC_HTTP_PORT`, and `IMP_ACME_CA_FILE` and
 `IMP_BUILD_TEST_REGISTRY_CA` as paths under the repo. Set any other impd variable in `.env`, which
-`dev.sh` passes whole. Set only in your shell, it never reaches the dev container, and impd uses its
-default.
+`dev.sh` passes whole. A variable set only in your shell never reaches the dev container, and impd
+uses its default.
 
 `IMP_E2E=1` lets impd use the `challtestsrv` DNS provider. With `IMP_BUILD_TEST_REGISTRY` set, the
 container resolves the registry's name to the address your machine resolves it to. With

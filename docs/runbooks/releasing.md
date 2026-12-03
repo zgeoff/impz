@@ -101,9 +101,9 @@ rules:
   changed type, a looser bound, or a variant of a tagged union that impd stops sending breaks a
   client. A new field, a new value of an enum, and a new variant of a tagged union do not, because a
   client passes over what it does not know. The union's tag is its discriminator: the property each
-  variant fixes to its own value, such as `type`. A client passes over an unknown event kind only
-  from the release that added `Position` on. An older client fails on one, so impd sends a new kind
-  to it only behind an input it could not have sent, such as the event stream's cursor.
+  variant fixes to its own value, such as `type`. Only a client from the release that added
+  `Position` or later passes over an unknown event kind. An older client fails on one, so impd sends
+  a new kind to it only behind an input it could not have sent, such as the event stream's cursor.
 - A removed procedure, message, error code or constant, a changed error status, and a procedure that
   changes between one answer and an event stream all break a client.
 
