@@ -162,7 +162,7 @@ COMMANDS
        expose    Serve an imp to the internet at https://<name>.<domain>, with optional auth
      unexpose    Take an imp off the internet: tailnet only again
           net    Manage private networks between imps
-   checkpoint    Checkpoint an imp's disk (impz checkpoint rm <name> <checkpoint> deletes one)
+   checkpoint    Checkpoint an imp's disk (impz checkpoint rm|pin|unpin <name> <checkpoint> deletes, pins or unpins one)
   checkpoints    List an imp's checkpoints, newest first
       restore    Roll an imp's disk back to a checkpoint; an awake imp reboots
          fork    Create an imp from another imp's disk or checkpoint

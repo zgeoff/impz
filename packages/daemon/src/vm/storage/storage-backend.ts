@@ -14,6 +14,11 @@ export interface KeyedId {
   readonly key: StorageKey;
 }
 
+// A checkpoint of the imp that a removal looks at. A pinned one outlives the imp's disk.
+export interface RemovedCheckpoint extends KeyedId {
+  readonly isPinned: boolean;
+}
+
 export interface KeyedDigest {
   readonly digest: string;
   readonly key: StorageKey;
@@ -151,8 +156,13 @@ export interface StorageBackend {
 
   readonly createImpDisk: (impId: string, source: DiskSource) => Promise<void>;
 
-  // moves out the checkpoints of the imp that a migrated key names, the ids of which are given
-  readonly removeImpDisk: (impId: string, checkpointIds: readonly string[]) => Promise<void>;
+  // Takes the imp's disk and every checkpoint of a migrated key that it holds; a new artifact's
+  // files are the retention's to remove. A pinned checkpoint of a migrated key stays readable at
+  // its key.
+  readonly removeImpDisk: (
+    impId: string,
+    checkpoints: readonly RemovedCheckpoint[],
+  ) => Promise<void>;
 
   // The checkpoints that imps' disks were cloned from, as the backend knows them. A disk that
   // cloned its files has no origin to name.

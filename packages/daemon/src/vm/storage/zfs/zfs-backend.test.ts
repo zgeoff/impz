@@ -1481,7 +1481,7 @@ test('#removeImpDisk retires a fork source and its checkpoint while the fork liv
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
   await ctx.backend.createImpDisk('b', { kind: 'imp', impId: 'a' });
-  await ctx.backend.removeImpDisk('a', ['cp-one']);
+  await ctx.backend.removeImpDisk('a', [{ id: 'cp-one', key: 'a/cp-one', isPinned: false }]);
   await ctx.backend.waitForReclaim();
 
   expect(
@@ -1510,7 +1510,7 @@ test('#removeImpDisk frees every snapshot once the fork goes after its source', 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-one');
 
   await ctx.backend.createImpDisk('b', { kind: 'imp', impId: 'a' });
-  await ctx.backend.removeImpDisk('a', ['cp-one']);
+  await ctx.backend.removeImpDisk('a', [{ id: 'cp-one', key: 'a/cp-one', isPinned: false }]);
   await ctx.backend.waitForReclaim();
   await ctx.backend.removeImpDisk('b', []);
   await ctx.backend.waitForReclaim();
@@ -1644,7 +1644,7 @@ test('#removeArtifact of a legacy image reclaims a template, its source and the 
 
   const cloneOrigin = ctx.fake.readOrigin('tank/imp/disks/c');
 
-  await ctx.backend.removeImpDisk('a', ['cp-one']);
+  await ctx.backend.removeImpDisk('a', [{ id: 'cp-one', key: 'a/cp-one', isPinned: false }]);
   await ctx.backend.waitForReclaim();
   await ctx.backend.removeArtifact('tpl-1');
   await ctx.backend.waitForReclaim();
@@ -2738,7 +2738,7 @@ test('#removeImpDisk holds back the reclaim of an imp that restic reads until th
 
   ctx.stack.defer(() => tree.close());
 
-  await ctx.backend.removeImpDisk('a', ['cp-1']);
+  await ctx.backend.removeImpDisk('a', [{ id: 'cp-1', key: 'a/cp-1', isPinned: false }]);
   await ctx.backend.waitForReclaim();
 
   const retiredWhileOpen = ctx.fake
@@ -3939,7 +3939,11 @@ test.skipIf(readZfsTestPool() === null)(
     await pool.backend.restoreImpDisk('a', 'a/cp-two', () => Promise.resolve());
     await pool.backend.createImpDisk('b', { kind: 'imp', impId: 'a' });
     await pool.backend.createImpDisk('c', { kind: 'artifact', key: 'a/cp-one' });
-    await pool.backend.removeImpDisk('a', ['cp-one', 'cp-two']);
+
+    await pool.backend.removeImpDisk('a', [
+      { id: 'cp-one', key: 'a/cp-one', isPinned: false },
+      { id: 'cp-two', key: 'a/cp-two', isPinned: false },
+    ]);
 
     expect(readFileSync(pool.backend.resolveImpPaths('b').disk, 'utf8')).toBe('two');
     expect(readFileSync(pool.backend.resolveImpPaths('c').disk, 'utf8')).toBe('one');
@@ -3975,7 +3979,12 @@ test.skipIf(readZfsTestPool() === null)(
     await pool.backend.restoreImpDisk('a', 'a/cp-one', () => Promise.resolve());
     await pool.backend.createImpDisk('b', { kind: 'imp', impId: 'a' });
     await pool.backend.createImpDisk('c', { kind: 'artifact', key: 'a/cp-one' });
-    await pool.backend.removeImpDisk('a', ['cp-one', 'cp-two']);
+
+    await pool.backend.removeImpDisk('a', [
+      { id: 'cp-one', key: 'a/cp-one', isPinned: false },
+      { id: 'cp-two', key: 'a/cp-two', isPinned: false },
+    ]);
+
     await pool.backend.removeImpDisk('b', []);
     await pool.backend.removeImpDisk('c', []);
     await pool.backend.waitForReclaim();
@@ -4041,7 +4050,7 @@ test.skipIf(readZfsTestPool() === null)(
 
     await pool.backend.createImpDisk('b', { kind: 'artifact', key: 'tpl-1' });
     await pool.backend.createImpDisk('c', { kind: 'artifact', key: 'tpl-1' });
-    await pool.backend.removeImpDisk('a', ['cp-one']);
+    await pool.backend.removeImpDisk('a', [{ id: 'cp-one', key: 'a/cp-one', isPinned: false }]);
     await pool.backend.waitForReclaim();
     await pool.backend.removeArtifact('tpl-1');
     await pool.backend.waitForReclaim();
@@ -4079,7 +4088,7 @@ test.skipIf(readZfsTestPool() === null)(
     await pool.backend.captureArtifactDisk('tpl-1', 'a');
     await pool.backend.createImpDisk('b', { kind: 'artifact', key: 'tpl-1' });
     await pool.backend.createImpDisk('c', { kind: 'artifact', key: 'tpl-1' });
-    await pool.backend.removeImpDisk('a', ['cp-one']);
+    await pool.backend.removeImpDisk('a', [{ id: 'cp-one', key: 'a/cp-one', isPinned: false }]);
     await pool.backend.waitForReclaim();
     await pool.backend.removeArtifact('tpl-1');
     await pool.backend.waitForReclaim();
@@ -4505,7 +4514,7 @@ test.skipIf(readZfsTestPool() === null)(
 
     ctx.stack.defer(() => tree.close());
 
-    await pool.backend.removeImpDisk('b', ['cp-one']);
+    await pool.backend.removeImpDisk('b', [{ id: 'cp-one', key: 'b/cp-one', isPinned: false }]);
     await pool.backend.waitForReclaim();
 
     expect(
@@ -4552,7 +4561,7 @@ test.skipIf(readZfsTestPool() === null)(
 
     ctx.stack.defer(() => tree.close());
 
-    await pool.backend.removeImpDisk('b', ['cp-one']);
+    await pool.backend.removeImpDisk('b', [{ id: 'cp-one', key: 'b/cp-one', isPinned: false }]);
     await pool.backend.waitForReclaim();
     await tree.close();
     await pool.backend.waitForReclaim();
@@ -4603,7 +4612,7 @@ test.skipIf(readZfsTestPool() === null)(
     await seedLegacyZfsCheckpoint(pool.host, 'a', 'cp-one');
 
     await pool.backend.createImpDisk('b', { kind: 'artifact', key: 'a/cp-one' });
-    await pool.backend.removeImpDisk('a', ['cp-one']);
+    await pool.backend.removeImpDisk('a', [{ id: 'cp-one', key: 'a/cp-one', isPinned: false }]);
     await pool.backend.createBackupCopy('b', 'r1', { isReusable: true });
 
     const tree = await pool.backend.openBackupTree({
@@ -4946,4 +4955,113 @@ test('#dropUnnamed keeps an artifact dataset that no row names unless it takes o
   expect(
     ctx.fake.listDatasets().filter((name) => name.startsWith('tank/imp/artifacts/')),
   ).toStrictEqual(['tank/imp/artifacts/img-named']);
+});
+
+test('#removeImpDisk keeps the snapshot and the retired dataset of a pinned checkpoint of the legacy layout', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-pinned');
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-loose');
+
+  await ctx.backend.removeImpDisk('a', [
+    { id: 'cp-pinned', key: 'a/cp-pinned', isPinned: true },
+    { id: 'cp-loose', key: 'a/cp-loose', isPinned: false },
+  ]);
+
+  await ctx.backend.waitForReclaim();
+
+  const retired = ctx.fake.listDatasets().filter((name) => name.startsWith('tank/imp/retired/'));
+
+  expect(retired).toHaveLength(1);
+  expect(ctx.fake.listSnapshots()).toContain(`${retired[0]}@cp-pinned`);
+  expect(ctx.fake.listSnapshots()).not.toContain(`${retired[0]}@cp-loose`);
+});
+
+test('#removeArtifact lets the reclaim take the retired dataset of a pinned checkpoint of the legacy layout', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-pinned');
+
+  await ctx.backend.removeImpDisk('a', [{ id: 'cp-pinned', key: 'a/cp-pinned', isPinned: true }]);
+  await ctx.backend.removeArtifact('a/cp-pinned');
+  await ctx.backend.waitForReclaim();
+
+  expect(
+    ctx.fake.listDatasets().filter((name) => name.startsWith('tank/imp/retired/')),
+  ).toStrictEqual([]);
+});
+
+test('#removeImpDisk keeps a pinned checkpoint of a new key and the reclaim takes the retired disk', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+  await ctx.backend.captureArtifactDisk('cp-new', 'a');
+  await ctx.backend.removeImpDisk('a', [{ id: 'cp-new', key: 'cp-new', isPinned: true }]);
+  await ctx.backend.waitForReclaim();
+
+  expect(ctx.fake.listDatasets()).toContain('tank/imp/artifacts/cp-new');
+
+  expect(
+    ctx.fake.listDatasets().filter((name) => name.startsWith('tank/imp/retired/')),
+  ).toStrictEqual([]);
+
+  expect(ctx.fake.listDatasets()).not.toContain('tank/imp/disks/a');
+});
+
+test('#removeArtifact takes a checkpoint of a new key that outlived its imp', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+  await ctx.backend.captureArtifactDisk('cp-new', 'a');
+  await ctx.backend.removeImpDisk('a', [{ id: 'cp-new', key: 'cp-new', isPinned: true }]);
+  await ctx.backend.removeArtifact('cp-new');
+  await ctx.backend.waitForReclaim();
+
+  const left = ctx.fake.listDatasets().filter((name) => /\/(?:artifacts|retired)\/./u.test(name));
+
+  expect(left).toStrictEqual([]);
 });

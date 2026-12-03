@@ -77,6 +77,10 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
   const buildCheckpointDisk = (impId: string, checkpointId: string): string =>
     join(resolveImpPaths(impId).checkpointsDir, checkpointId, 'disk.ext4');
 
+  // where a pinned checkpoint of a destroyed imp's folder goes
+  const buildRetiredCheckpointDirectory = (impId: string, checkpointId: string): string =>
+    join(buildArtifactsDir(deps.dataDir), RETIRED_DIRECTORY, impId, checkpointId);
+
   // A migrated key names the files where the old layout keeps them, and a new key is a folder of
   // the artifacts folder.
   const resolveKeyDirectory = (key: string): string => {
@@ -87,7 +91,10 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     }
 
     if (parsed.kind === 'legacy-checkpoint') {
-      return dirname(buildCheckpointDisk(parsed.impId, parsed.checkpointId));
+      const kept = buildRetiredCheckpointDirectory(parsed.impId, parsed.checkpointId);
+      const directory = dirname(buildCheckpointDisk(parsed.impId, parsed.checkpointId));
+
+      return !existsSync(directory) && existsSync(kept) ? kept : directory;
     }
 
     return join(buildArtifactsDir(deps.dataDir), parsed.key);
@@ -368,6 +375,19 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     removeArtifact: (key) =>
       new Promise((resolve) => {
         rmSync(resolveKeyDirectory(key), { recursive: true, force: true });
+
+        const parsed = parseStorageKey(key);
+
+        if (parsed.kind === 'legacy-checkpoint') {
+          const parent = dirname(
+            buildRetiredCheckpointDirectory(parsed.impId, parsed.checkpointId),
+          );
+
+          if (existsSync(parent) && readdirSync(parent).length === 0) {
+            rmSync(parent, { recursive: true, force: true });
+          }
+        }
+
         resolve();
       }),
 
@@ -390,8 +410,20 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
       await cloneFile(getSourceFile(source), disk);
     },
 
-    removeImpDisk: (impId) => {
+    removeImpDisk: (impId, checkpoints) => {
       const paths = resolveImpPaths(impId);
+
+      for (const checkpoint of checkpoints) {
+        const parsed = parseStorageKey(checkpoint.key);
+        const directory = dirname(buildCheckpointDisk(impId, checkpoint.id));
+
+        if (parsed.kind === 'legacy-checkpoint' && checkpoint.isPinned && existsSync(directory)) {
+          const kept = buildRetiredCheckpointDirectory(impId, checkpoint.id);
+
+          mkdirSync(dirname(kept), { recursive: true });
+          renameSync(directory, kept);
+        }
+      }
 
       rmSync(paths.disk, { force: true });
       rmSync(paths.checkpointsDir, { recursive: true, force: true });

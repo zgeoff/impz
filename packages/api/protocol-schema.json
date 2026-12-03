@@ -8549,6 +8549,189 @@
       },
       "stream": false
     },
+    "checkpoints.pin": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "checkpoint": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "name",
+          "checkpoint"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "checkpoints.unpin": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "checkpoint": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "name",
+          "checkpoint"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "stream": false
+    },
+    "checkpoints.listDetails": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "output": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "sizeBytes": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "diskMib": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "pinned": {
+              "type": "boolean"
+            },
+            "digest": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "id",
+            "createdAt",
+            "diskMib",
+            "pinned",
+            "digest"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "stream": false
+    },
+    "checkpoints.listKept": {
+      "input": {},
+      "output": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            },
+            "createdAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "sizeBytes": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "diskMib": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "pinned": {
+              "type": "boolean"
+            },
+            "digest": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "originImpId": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "createdAt",
+            "diskMib",
+            "pinned",
+            "digest",
+            "originImpId"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "stream": false
+    },
+    "checkpoints.unpinKept": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "checkpoint": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "checkpoint"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "stream": false
+    },
     "backups.run": {
       "input": {},
       "output": {
@@ -18270,6 +18453,7 @@
                     "image",
                     "snapshot",
                     "memory",
+                    "artifact",
                     "secrets"
                   ]
                 },
@@ -18298,6 +18482,7 @@
                     "image",
                     "memory",
                     "checkpoint",
+                    "artifact",
                     "secrets"
                   ]
                 },
@@ -20759,6 +20944,43 @@
           "availableBytes",
           "reserveBytes",
           "requestedBytes"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "CHECKPOINT_BUDGET_EXCEEDED": {
+      "status": 409,
+      "data": {
+        "type": "object",
+        "properties": {
+          "budget": {
+            "type": "string",
+            "enum": [
+              "count",
+              "bytes"
+            ]
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "used": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "requested": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "budget",
+          "limit",
+          "used",
+          "requested"
         ],
         "additionalProperties": false
       }

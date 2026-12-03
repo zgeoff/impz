@@ -21,7 +21,7 @@ export type {
   ImageBuildProgress,
 } from './schemas/image-op-event-schema';
 
-export type { Checkpoint } from './schemas/checkpoint-schema';
+export type { Checkpoint, CheckpointDetail, KeptCheckpoint } from './schemas/checkpoint-schema';
 
 export {
   DETACH_REASONS,

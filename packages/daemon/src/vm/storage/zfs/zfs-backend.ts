@@ -13,6 +13,7 @@ import {
   buildImpPaths,
   buildSnapshotPaths,
 } from '../build-imp-paths';
+import { parseStorageKey } from '../parse-storage-key';
 import { printSweep } from '../print-sweep';
 import type { DiskSource, StorageBackend } from '../storage-backend';
 import { checkZfsVersions } from './check-zfs-versions';
@@ -351,14 +352,20 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
       });
     },
 
-    removeImpDisk: async (impId, checkpointIds) => {
+    removeImpDisk: async (impId, checkpoints) => {
+      // a pinned checkpoint's snapshot stays unmarked, so the reclaim keeps the retired dataset
+      const removed = checkpoints.filter(
+        (checkpoint) =>
+          !checkpoint.isPinned && parseStorageKey(checkpoint.key).kind === 'legacy-checkpoint',
+      );
+
       await runSerial(async () => {
         const entries = await listAll();
 
         const names = new Set(entries.map((entry) => entry.name));
 
-        for (const checkpointId of checkpointIds) {
-          for (const snapshot of listCheckpointSnapshots(entries, checkpointId)) {
+        for (const checkpoint of removed) {
+          for (const snapshot of listCheckpointSnapshots(entries, checkpoint.id)) {
             if (!snapshot.deferDestroy) {
               await zfs.destroyDeferred(snapshot.name);
             }

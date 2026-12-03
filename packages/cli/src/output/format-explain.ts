@@ -1,6 +1,6 @@
 import type { Fallback } from '@impz/api';
 import { match } from 'ts-pattern';
-import type { Explanation } from './build-explanation';
+import type { ExplainedCheckpoint, Explanation } from './build-explanation';
 
 const LABEL_WIDTH = 12;
 
@@ -15,6 +15,7 @@ export function formatExplain(explanation: Explanation): string {
     ...(explanation.nextBootReason === undefined
       ? []
       : [['next boot', `cold boot: ${escapeText(explanation.nextBootReason)}`]]),
+    ...formatCheckpoints(explanation.checkpoints ?? []),
   ];
 
   return lines.map(([label = '', value = '']) => `${label.padEnd(LABEL_WIDTH)}${value}`).join('\n');
@@ -73,4 +74,36 @@ function formatTime(atMs: number): string {
   const date = new Date(atMs);
 
   return Number.isNaN(date.getTime()) ? String(atMs) : date.toISOString();
+}
+
+function formatCheckpoints(checkpoints: readonly ExplainedCheckpoint[]): string[][] {
+  if (checkpoints.length === 0) {
+    return [];
+  }
+
+  const rows = checkpoints.map((checkpoint, index) => [
+    index === 0 ? 'checkpoints' : '',
+    formatCheckpoint(checkpoint),
+  ]);
+
+  return [...rows, ['destroying', formatDestroy(checkpoints)]];
+}
+
+function formatCheckpoint(checkpoint: Readonly<ExplainedCheckpoint>): string {
+  const label = checkpoint.label === undefined ? '' : ` (${escapeText(checkpoint.label)})`;
+  const pin = checkpoint.isPinned ? 'pinned' : 'not pinned';
+
+  return `${checkpoint.id}${label}, ${pin}, ${checkpoint.digest ?? 'sealing'}`;
+}
+
+// what destroying the imp takes with it, and what it leaves for the host operator
+function formatDestroy(checkpoints: readonly ExplainedCheckpoint[]): string {
+  const deleted = checkpoints.filter((checkpoint) => !checkpoint.isPinned);
+  const kept = checkpoints.filter((checkpoint) => checkpoint.isPinned);
+  const deletes = ['the disk', ...deleted.map((checkpoint) => checkpoint.id)];
+
+  const keeps =
+    kept.length === 0 ? 'no checkpoint' : kept.map((checkpoint) => checkpoint.id).join(', ');
+
+  return `deletes ${deletes.join(', ')}; keeps ${keeps}`;
 }

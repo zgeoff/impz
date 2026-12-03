@@ -246,3 +246,40 @@ test.each<[string, Fallback, string[]]>([
     ...rows,
   ]);
 });
+
+test.each([
+  {
+    name: 'a pinned and an unpinned checkpoint, one still sealing',
+    checkpoints: [
+      { id: 'cp-b', isPinned: false, digest: null },
+      { id: 'cp-a', label: 'clean', isPinned: true, digest: 'sha256:abc' },
+    ],
+    expected: [
+      'checkpoints cp-b, not pinned, sealing',
+      '            cp-a (clean), pinned, sha256:abc',
+      'destroying  deletes the disk, cp-b; keeps cp-a',
+    ],
+  },
+  {
+    name: 'only unpinned checkpoints',
+    checkpoints: [{ id: 'cp-b', isPinned: false, digest: 'sha256:def' }],
+    expected: [
+      'checkpoints cp-b, not pinned, sha256:def',
+      'destroying  deletes the disk, cp-b; keeps no checkpoint',
+    ],
+  },
+  {
+    name: 'only a pinned checkpoint',
+    checkpoints: [{ id: 'cp-a', isPinned: true, digest: 'sha256:abc' }],
+    expected: ['checkpoints cp-a, pinned, sha256:abc', 'destroying  deletes the disk; keeps cp-a'],
+  },
+])('#formatExplain lists $name after the boot', (row) => {
+  const explanation: Explanation = {
+    name: 'web',
+    state: 'running',
+    lastBoot: { cause: 'restored' },
+    checkpoints: row.checkpoints,
+  };
+
+  expect(formatExplain(explanation).split('\n').slice(3)).toStrictEqual([...row.expected]);
+});

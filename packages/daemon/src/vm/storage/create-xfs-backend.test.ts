@@ -463,7 +463,7 @@ test('#removeImpDisk removes the disk and its checkpoints', async () => {
 
   seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
 
-  await ctx.backend.removeImpDisk('a', ['cp-1']);
+  await ctx.backend.removeImpDisk('a', [{ id: 'cp-1', key: 'a/cp-1', isPinned: false }]);
 
   expect(existsSync(ctx.backend.resolveImpPaths('a').disk)).toBeFalse();
   expect(existsSync(ctx.backend.resolveImpPaths('a').checkpointsDir)).toBeFalse();
@@ -1212,4 +1212,65 @@ test('#dropUnnamed keeps an artifact key that no row names unless it takes orpha
 
   expect(taken).toStrictEqual({ dropped: [{ kind: 'artifact', id: 'img-unknown' }], kept: [] });
   expect(readdirSync(buildArtifactsDir(ctx.dataDir))).toStrictEqual(['img-named']);
+});
+
+test('#removeImpDisk keeps a pinned checkpoint of the legacy layout readable at its key', async () => {
+  const ctx = await setupTest();
+
+  await ctx.backend.createImpDisk('a', { kind: 'empty' });
+
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-pinned');
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-loose');
+
+  await ctx.backend.removeImpDisk('a', [
+    { id: 'cp-pinned', key: 'a/cp-pinned', isPinned: true },
+    { id: 'cp-loose', key: 'a/cp-loose', isPinned: false },
+  ]);
+
+  const kept = await ctx.backend.openPart('a/cp-pinned', 'disk');
+
+  expect(existsSync(kept)).toBeTrue();
+
+  const loose = await ctx.backend.openPart('a/cp-loose', 'disk');
+
+  expect(existsSync(loose)).toBeFalse();
+  expect(existsSync(ctx.backend.resolveImpPaths('a').checkpointsDir)).toBeFalse();
+});
+
+test('#removeArtifact removes a pinned checkpoint of the legacy layout that outlived its imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.backend.createImpDisk('a', { kind: 'empty' });
+
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-pinned');
+
+  await ctx.backend.removeImpDisk('a', [{ id: 'cp-pinned', key: 'a/cp-pinned', isPinned: true }]);
+
+  const kept = await ctx.backend.openPart('a/cp-pinned', 'disk');
+
+  await ctx.backend.removeArtifact('a/cp-pinned');
+
+  expect(existsSync(kept)).toBeFalse();
+
+  const retiredDir = join(buildArtifactsDir(ctx.dataDir), 'retired', 'a');
+
+  expect(existsSync(retiredDir)).toBeFalse();
+});
+
+test('#removeImpDisk leaves the files of a pinned checkpoint of a new key where they are', async () => {
+  const ctx = await setupTest();
+
+  await ctx.backend.createImpDisk('a', { kind: 'empty' });
+
+  await ctx.backend.writeArtifactTree('cp-new', (directory) => {
+    writeFileSync(join(directory, 'disk.ext4'), 'bytes');
+
+    return Promise.resolve();
+  });
+
+  await ctx.backend.removeImpDisk('a', [{ id: 'cp-new', key: 'cp-new', isPinned: true }]);
+
+  const part = await ctx.backend.openPart('cp-new', 'disk');
+
+  expect(readFileSync(part, 'utf8')).toBe('bytes');
 });

@@ -8,7 +8,8 @@ import { formatCheckpoints, formatOutput } from '../output/format-output';
 
 export const checkpointCommand = defineCommand({
   name: 'checkpoint',
-  description: "Checkpoint an imp's disk (impz checkpoint rm <name> <checkpoint> deletes one)",
+  description:
+    "Checkpoint an imp's disk (impz checkpoint rm|pin|unpin <name> <checkpoint> deletes, pins or unpins one)",
   args: {
     name: nameArg,
     label: { type: 'positional', description: 'label for the checkpoint', required: false },
@@ -19,6 +20,16 @@ export const checkpointCommand = defineCommand({
       dispatchVerb(
         listOperands(ctx),
         {
+          pin: async (operands) => {
+            const [name, checkpoint] = readCheckpointOperands('pin', operands);
+
+            await client.checkpoints.pin({ name, checkpoint });
+          },
+          unpin: async (operands) => {
+            const [name, checkpoint] = readCheckpointOperands('unpin', operands);
+
+            await client.checkpoints.unpin({ name, checkpoint });
+          },
           rm: async (operands) => {
             const [name, checkpoint] = operands;
 
@@ -73,3 +84,13 @@ export const restoreCommand = defineCommand({
       ctx.extensions.impz.io.print(formatOutput(imp, ctx.values.json, formatImp));
     }),
 });
+
+function readCheckpointOperands(verb: string, operands: readonly string[]): [string, string] {
+  const [name, checkpoint] = operands;
+
+  if (operands.length !== 2 || name === undefined || checkpoint === undefined) {
+    throw new UsageError(`usage: impz checkpoint ${verb} <name> <checkpoint>`);
+  }
+
+  return [name, checkpoint];
+}

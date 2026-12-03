@@ -251,8 +251,8 @@ At start and every hour, impd sweeps up what a crash leaves
 removes only what the cleanup doc lists. `impz gc` runs the same sweep now.
 
 - `impz gc --dry-run` lists what would go, and removes nothing.
-- A disk, image, checkpoint or memory snapshot that no row names is an orphan. impd keeps it, with
-  its snapshots, and logs `INFO impd.storage kept orphan …` at start and
+- A disk, image, checkpoint, artifact or memory snapshot that no row names is an orphan. impd keeps
+  it, with its snapshots, and logs `INFO impd.storage kept orphan …` at start and
   `INFO impd.gc kept orphan …` on the hourly pass when the set changed: its dataset, snapshot or
   directory, size, creation time and snapshots. `impz gc` lists them under `kept`.
 - Orphans come from a create or a checkpoint that crashed before its row, or from a lost or replaced
@@ -263,9 +263,9 @@ removes only what the cleanup doc lists. `impz gc` runs the same sweep now.
   restore they may hold the only copy of a value.
 - `impz gc --orphans --dry-run` lists what `impz gc --orphans` would retire.
 
-**CAUTION:** `impz gc --orphans` deletes every disk, image, checkpoint and memory snapshot the
-database does not name. It cannot be undone. Run it with `--dry-run` first, and only when no orphan
-holds data you need.
+**CAUTION:** `impz gc --orphans` deletes every disk, image, checkpoint, artifact and memory snapshot
+the database does not name. It cannot be undone. Run it with `--dry-run` first, and only when no
+orphan holds data you need.
 
 **CAUTION:** `impz gc --orphans --secret-files` also deletes every directory of secret values kept
 aside. It cannot be undone. Recover the values you need with `impz secret add` first; `--orphans`
