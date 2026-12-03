@@ -2,7 +2,10 @@ import { createConnection } from 'node:net';
 
 export interface AcceptFence {
   // called with each connection the server accepts, so a fence in flight sees its own
-  readonly noteAccepted: (remotePort: number | undefined) => void;
+  readonly noteAccepted: (
+    remoteAddress: string | undefined,
+    remotePort: number | undefined,
+  ) => void;
 
   // Returns once the server has accepted the connection that this call opens, and so every
   // connection that waited in its accept queue before: the queue is first in, first out. Fails
@@ -11,28 +14,30 @@ export interface AcceptFence {
 }
 
 export function createAcceptFence(): AcceptFence {
-  // the ports of loopback connections accepted while a flush runs, which cover a connection that
-  // the server accepts before its client says it is connected
-  const accepted = new Set<number>();
-  const waiting = new Map<number, () => void>();
+  // the loopback endpoints (address and port) of connections accepted while a flush runs, which
+  // cover a connection that the server accepts before its client says it is connected; a guest's
+  // connection from another address may use the same port, so the port alone is no match
+  const accepted = new Set<string>();
+  const waiting = new Map<string, () => void>();
 
   let running = 0;
 
   return {
-    noteAccepted: (remotePort) => {
-      if (running === 0 || remotePort === undefined) {
+    noteAccepted: (remoteAddress, remotePort) => {
+      if (running === 0 || remoteAddress === undefined || remotePort === undefined) {
         return;
       }
 
-      const resolve = waiting.get(remotePort);
+      const key = buildEndpointKey(remoteAddress, remotePort);
+      const resolve = waiting.get(key);
 
       if (resolve === undefined) {
-        accepted.add(remotePort);
+        accepted.add(key);
 
         return;
       }
 
-      waiting.delete(remotePort);
+      waiting.delete(key);
 
       resolve();
     },
@@ -58,15 +63,24 @@ export function createAcceptFence(): AcceptFence {
       marker.once('error', arrived.reject);
 
       marker.once('connect', () => {
+        const localAddress = marker.localAddress;
         const localPort = marker.localPort;
 
-        if (localPort === undefined || accepted.has(localPort)) {
+        if (localAddress === undefined || localPort === undefined) {
           arrived.resolve();
 
           return;
         }
 
-        waiting.set(localPort, arrived.resolve);
+        const key = buildEndpointKey(localAddress, localPort);
+
+        if (accepted.has(key)) {
+          arrived.resolve();
+
+          return;
+        }
+
+        waiting.set(key, arrived.resolve);
       });
 
       try {
@@ -75,9 +89,11 @@ export function createAcceptFence(): AcceptFence {
         signal.removeEventListener('abort', abort);
         marker.destroy();
 
-        if (marker.localPort !== undefined) {
-          waiting.delete(marker.localPort);
-          accepted.delete(marker.localPort);
+        if (marker.localAddress !== undefined && marker.localPort !== undefined) {
+          const key = buildEndpointKey(marker.localAddress, marker.localPort);
+
+          waiting.delete(key);
+          accepted.delete(key);
         }
 
         running -= 1;
@@ -88,4 +104,8 @@ export function createAcceptFence(): AcceptFence {
       }
     },
   };
+}
+
+function buildEndpointKey(address: string, port: number): string {
+  return `${address}:${String(port)}`;
 }

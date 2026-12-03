@@ -65,7 +65,7 @@ export function startBrokerFront(port: number, deps: BrokerFrontDeps): Promise<B
   const fence = createAcceptFence();
 
   const server = createServer((socket) => {
-    fence.noteAccepted(socket.remotePort);
+    fence.noteAccepted(socket.remoteAddress, socket.remotePort);
 
     // two pipelines and the bookkeeping here pass Node's default of 10
     // close listeners, which would only warn

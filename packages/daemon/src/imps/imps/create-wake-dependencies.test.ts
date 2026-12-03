@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { writeLeaseAttachment } from '../../platform/db/write-lease-attachment';
@@ -123,4 +124,38 @@ test('it builds at start the namespace of a sleeping imp that a container restar
   await ctx.restartImpd();
 
   expect(ctx.netnsBuilt).toStrictEqual([`imp-${ctx.config.guestNetns?.instance}-0`]);
+});
+
+test('it rebuilds the namespace of an imp before the wake that a restart cut reaches the VM runner', async () => {
+  const ctx = await setupTest();
+  const imp = await ctx.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
+
+  await ctx.imps.sleepImp('dev');
+
+  // the first impd stops in the middle of the wake
+  ctx.fake.queue('wake', 'hang');
+
+  // the stopped impd never answers this call
+  void ctx.imps.wakeImp('dev');
+
+  await waitFor(() => {
+    expect(ctx.fake.countHungCalls()).toBe(1);
+  });
+
+  ctx.netnsPresent.clear();
+
+  const gate = ctx.fake.hold('guestResume');
+  const restarted = ctx.restartImpd();
+
+  await gate.reached;
+
+  const presentAtWake = [...ctx.netnsPresent];
+
+  gate.release();
+
+  await restarted;
+
+  expect(presentAtWake).toStrictEqual([
+    `imp-${ctx.config.guestNetns?.instance}-${String(imp.slot)}`,
+  ]);
 });
