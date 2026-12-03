@@ -154,8 +154,9 @@ for where in "filter INPUT ACCEPT" "raw PREROUTING DROP"; do
     [ -z "$spec" ] || iptables -t "$table" ${spec/#-A/-D}
   done <<< "$stale"
 done
-# Only with IMP_GUEST_NETNS=true, which impd --network-env exports: the drain
-# runs only then, and a start with it off removes the rule.
+# Unless IMP_GUEST_NETNS=false (it is true by default), which impd --network-env
+# exports: the drain runs only with namespaces on, and a start with it off
+# removes the rule.
 lo_keep_port=NONE
 if [ "${IMP_GUEST_NETNS:-true}" = true ]; then
   lo_keep_port=$broker_port

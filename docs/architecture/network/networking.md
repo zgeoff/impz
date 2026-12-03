@@ -105,10 +105,10 @@ lease's link. A packet from the guest crosses the namespace's table in this orde
 4. The packet leaves by the veth, and the host's rules treat it as they treated a packet from the
    tap.
 
-An imp whose lease is a `host-tap` lease keeps it while it runs. Such an imp ran with
-`IMP_GUEST_NETNS=false`, and the lease stays until an operator turns namespaces on: this includes an
-imp that was created after namespaces became the default. Its next wake moves the lease to a
-namespace with the imp's stored link, and its next cold boot, if it is stopped, replaces the lease
+An imp whose lease is a `host-tap` lease keeps it while it runs. Such an imp was created before
+namespaces were the default, or with `IMP_GUEST_NETNS=false`. While the setting is `false`, impd
+leaves the lease as it is. With namespaces on, the imp's next wake moves the lease to a namespace
+with the imp's stored link, and its next cold boot, if it is stopped, replaces the lease
 ([the inside link](#the-inside-link)). The move writes the lease's new attachment before it builds
 the namespace, so a crash that leaves a veth where the tap was finds a lease that names the
 namespace, and keeps its row. It runs no drain, because a drain would clear the egress rules, the

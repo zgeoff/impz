@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { join } from 'node:path';
 import type { CommandResult } from './instance';
 import { REPO_ROOT, instance, runChecked, runCommand, runInContainer } from './instance';
-import { readImpTap } from './start-v6-topology';
+import { readImpNetns } from './start-v6-topology';
 import { waitFor } from './wait-for';
 
 export const SSH_HOST = 'imp-e2e';
@@ -281,10 +281,28 @@ async function waitForSocket(path: string): Promise<void> {
   );
 }
 
-// The host's end of the imp's link: the tap, or with a namespace the veth that routes its address.
+// The link-local address of the imp's tap0 in its namespace, the one end of the link that a guest
+// reaches over IPv6 link-local.
 export async function readTapLinkLocal(name: string): Promise<string> {
-  const tap = await readImpTap(name);
-  const v6 = await runInContainer(['ip', '-o', '-6', 'addr', 'show', 'dev', tap, 'scope', 'link']);
+  const netns = await readImpNetns(name);
+
+  const tap = 'tap0';
+
+  const v6 = await runInContainer([
+    'ip',
+    'netns',
+    'exec',
+    netns,
+    'ip',
+    '-o',
+    '-6',
+    'addr',
+    'show',
+    'dev',
+    tap,
+    'scope',
+    'link',
+  ]);
 
   const linkLocal = /inet6 (?<ip>[\da-f:]+)/u.exec(v6.stdout)?.groups?.['ip'];
 

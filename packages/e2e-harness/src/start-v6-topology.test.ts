@@ -7,7 +7,6 @@ import {
   buildV6Plan,
   parseGlobalAddress,
   parseRaCounts,
-  parseRouteDevice,
   parseRsAccepts,
   parseSlotNetns,
   parseUlaNetwork,
@@ -139,12 +138,6 @@ test('#parseRsAccepts throws when the RS rule is missing', () => {
   expect(() => parseRsAccepts('Chain INPUT (policy ACCEPT 0 packets, 0 bytes)')).toThrowWithMessage(
     Error,
     'no RS ACCEPT rule for the taps in INPUT',
-  );
-});
-
-test('#parseRouteDevice reads the device of a route', () => {
-  expect(parseRouteDevice(String.raw`10.66.0.6 dev imp3 src 10.66.0.5 uid 0 \    cache`)).toBe(
-    'imp3',
   );
 });
 

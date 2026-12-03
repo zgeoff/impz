@@ -118,10 +118,6 @@ export function parseSlotNetns(listing: string, slot: number): string | undefine
     .find((netns) => netns.startsWith('imp-') && netns.endsWith(`-${String(slot)}`));
 }
 
-export function parseRouteDevice(route: string): string {
-  return /\bdev (?<dev>\S+)/v.exec(route)?.groups?.['dev'] ?? '';
-}
-
 export interface V6Names {
   readonly near: string;
   readonly far: string;
@@ -286,13 +282,6 @@ export async function readRsAccepts(): Promise<number> {
   const result = await runInContainer(['ip6tables', '-w', '-vnxL', 'INPUT']);
 
   return parseRsAccepts(result.stdout);
-}
-
-export async function readImpTap(name: string): Promise<string> {
-  const row = await requireImp(name);
-  const route = await runInContainer(['ip', '-o', 'route', 'get', row.ip]);
-
-  return parseRouteDevice(route.stdout);
 }
 
 // The guest's namespace, which holds its tap0 and drops a router advertisement before the veth.
