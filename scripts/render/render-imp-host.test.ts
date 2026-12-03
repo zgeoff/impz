@@ -181,7 +181,9 @@ test('#renderImpHost leaves the checked-in unit, host-env.sh and bootstrap.sh as
 test('#renderImpHost runs bootstrap.sh in the order of BOOTSTRAP_PARTS, with every part of deploy/bootstrap/', () => {
   const partsDir = new URL('../../deploy/bootstrap/', import.meta.url).pathname;
 
-  const parts = readdirSync(partsDir).map((name) => `deploy/bootstrap/${name}`);
+  const parts = readdirSync(partsDir)
+    .filter((name) => name.endsWith('.sh'))
+    .map((name) => `deploy/bootstrap/${name}`);
 
   expect(BOOTSTRAP_PARTS).toIncludeSameMembers([...parts, 'deploy/lib/host-env.sh']);
 });

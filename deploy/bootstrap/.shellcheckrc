@@ -1,0 +1,6 @@
+# Each file here is one part of deploy/bootstrap.sh. A part uses variables that
+# other parts set, and sets variables that other parts use. Checked alone,
+# shellcheck reports them as never set (SC2154), unused (SC2034) or a possible
+# misspelling of a local name (SC2153). The joined deploy/bootstrap.sh, one
+# folder up, keeps all three checks.
+disable=SC2154,SC2034,SC2153

@@ -2580,6 +2580,45 @@ test('#health refuses imp-host publishing a port beyond loopback', () => {
   });
 });
 
+test('#unexpected_ports accepts the container ports that IMP_PUBLIC_PORTS publishes', () => {
+  const ctx = setupTest();
+  const envFile = join(ctx.directoryPath, 'imp-host.env');
+
+  writeFileSync(envFile, 'IMP_PUBLIC_PORTS=-p443:7443 "--publish=0.0.0.0:80:7480/tcp,8443:8443"\n');
+
+  expect(
+    runSourcedFunction({
+      script: new URL('bootstrap.sh', import.meta.url).pathname,
+      fn: 'unexpected_ports',
+      args: [
+        [
+          '7070/tcp -> 127.0.0.1:7070',
+          '7443/tcp -> 0.0.0.0:443',
+          '7480/tcp -> [::]:80',
+          '8443/tcp -> 0.0.0.0:8443',
+          '7081/tcp -> 0.0.0.0:7081',
+        ].join('\n'),
+        envFile,
+      ],
+    }),
+  ).toStrictEqual({ exitCode: 0, stdout: '7081/tcp -> 0.0.0.0:7081\n', stderr: '' });
+});
+
+test('#unexpected_ports refuses a public port when the env file publishes none', () => {
+  const ctx = setupTest();
+  const envFile = join(ctx.directoryPath, 'imp-host.env');
+
+  writeFileSync(envFile, 'IMP_PUBLIC_PORTS=\n');
+
+  expect(
+    runSourcedFunction({
+      script: new URL('bootstrap.sh', import.meta.url).pathname,
+      fn: 'unexpected_ports',
+      args: ['7070/tcp -> 127.0.0.1:7070\n7443/tcp -> 0.0.0.0:443', envFile],
+    }),
+  ).toStrictEqual({ exitCode: 0, stdout: '7443/tcp -> 0.0.0.0:443\n', stderr: '' });
+});
+
 test('#health asks imp in an image from before the CLI was impz', () => {
   const ctx = setupTest();
 
