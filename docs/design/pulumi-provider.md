@@ -209,9 +209,11 @@ and reads `images.buildStream`.
 
 - The provider calls impd only through `@impz/client`.
 - The provider ships at the same imp release as impd.
-- At configure, the provider refuses an impd that lacks the feature `secretGenerations`.
-- At configure, the provider refuses a token whose `imps` isn't `null`, because a token for some
-  imps sees only some of impd's state.
+- Before the first call that it makes to impd in a run, the provider refuses an impd that lacks the
+  feature `secretGenerations`. The provider host has no configure hook (see the first open
+  question), so the first call stands in for it.
+- At that first call, the provider also refuses a token whose `imps` isn't `null`, because a token
+  for some imps sees only some of impd's state.
 - A change of an input that is part of the ID replaces the resource, deleting the old one first,
   because the new one takes the same name in impd. These inputs are each resource's `name`, a
   Grant's `imp` and secret name, a NetworkMember's `network` and `imp`, and an ImageAlias's `alias`.
@@ -229,6 +231,23 @@ and reads `images.buildStream`.
 - `check` passes an unknown input through unchanged, and `diff` reports an update for it.
 - A Secret's preview of a rebind returns `ref.generation` as unknown, so each Grant and Token that
   holds the `ref` shows an update in the plan.
+
+### Plugin and delivery
+
+The [spike](./spikes/pulumi-plugin/results.md) shows the first two rules. It did not show the third
+rule's schema-driven delivery.
+
+- The plugin runs on Bun, and imports `@impz/client` as source.
+- The release attaches the plugin as one executable per os and arch, built with
+  `bun build --compile` and named `pulumi-resource-impz-v<version>-<os>-<arch>.tar.gz`. The
+  executable sits at the tarball's root, and needs no runtime on the machine.
+- The package's schema sets `pluginDownloadURL` to `github://api.github.com/zgeoff/impz`, so Pulumi
+  reads the release tagged `v<version>`, and a program needs no `plugins.providers` entry. The spike
+  did not try this route: its program passed `pluginDownloadURL` and `version` as resource options,
+  to a local file server, and its one request to GitHub stopped at the lookup of a tag that does not
+  exist. A generated SDK and a real release settle it.
+- A Bun program needs the `pulumi` CLI, `bun` on `PATH`, `runtime: bun` in `Pulumi.yaml` and
+  `@pulumi/pulumi`. The README asks for nothing else.
 
 ### Import
 
@@ -343,11 +362,11 @@ and reads `images.buildStream`.
 
 ## Open questions
 
-- **Does the plugin run on Bun, or as a bundled Node program?** Settle it with a spike. Pulumi's
-  TypeScript provider guide requires Node 20 or later and `google-protobuf` 3.21.4. Until the spike,
-  the plan is a Node bundle.
-- **How does the plugin reach a program?** Settle it with a spike, starting with Pulumi's
-  `pluginDownloadURL` against a GitHub release asset. Until then, a program points
-  `plugins.providers` in its `Pulumi.yaml` at a local path.
+- **How does the plugin read the provider's `url` and `token`?** The provider host of
+  `@pulumi/pulumi` ignores provider config, so the plugin sees only its environment. The
+  [spike](./spikes/pulumi-plugin/results.md#does-the-plugin-run-on-bun) shows a provider resource's
+  `url` has no effect. The owner chooses between the `IMP_URL` and `IMP_TOKEN` fallbacks only, and a
+  gRPC server that the provider writes in place of the host. Either way, the provider checks impd's
+  features and the token's `imps` at its first call, because the host gives it no configure hook.
 - **Do Image and Template stay as they are once the [artifacts](./artifacts.md) design lands?** The
   owner settles it when artifacts reach the API. Until then, both call `images.*`.
