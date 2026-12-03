@@ -64,35 +64,35 @@ new impz.Grant('worker-relay', { imp: 'worker', secret: relay.ref }, opts);
 
 ## Networks, images and templates
 
-`Grant`, `NetworkMember` and `Template` are for long-lived imps that an operator keeps.
+A `Grant`, a `NetworkMember` and a `Template` each name an imp that already exists, such as one an
+operator keeps for a long time. Create that imp outside Pulumi.
 
 ```ts
 const net = new impz.Network('backend', { name: 'backend' }, opts);
 new impz.NetworkMember('worker', { network: net.name, imp: 'worker' }, opts);
 
-const web = new impz.Image(
-  'web',
-  { name: 'web', source: { build: { context: '/srv/web' } } }, // or { ref: 'busybox:1.37' }
-  opts,
-);
+const web = new impz.Image('web', { name: 'web', source: { ref: 'busybox:1.37' } }, opts);
 new impz.ImageAlias('stable', { alias: 'stable', image: web.name }, opts);
 new impz.Template('toolchain', { name: 'toolchain', imp: 'builder', triggers: ['v1'] }, opts);
 
 const trust = impz.getIdentityJwksOutput({ provider: host }); // trust.document
 ```
 
-- A build uploads its folder again only when a file or the Dockerfile changes. Give `context` as an
-  absolute path. A change of `source` adds or builds the image again under the same name, and its
-  aliases and imps keep it.
+- To build an image from a folder, set `source` to `{ build: { context: '/srv/web' } }`, with an
+  absolute path. Each `up` uploads the folder again only when a file or the Dockerfile changes.
+- A change of `source` adds or builds the image again under the same name, and its aliases and imps
+  keep it.
 - An `ImageAlias` create fails when the alias exists. impd refuses to delete an image that an imp or
   an alias uses. A change of a template's `imp` or `triggers` takes a fresh copy of the imp's disk.
-  An image from a build cannot be imported.
 
 ## Import
 
 Give a resource an `import` option with its ID: its name, or `<imp>/<secret>` for a `Grant` and
 `<network>/<imp>` for a `NetworkMember`, such as `{ ...opts, import: 'worker/relay-key' }`. impd
 never returns a secret's value, so the first `up` after an import writes the program's `value`.
+
+You can't import an `Image` that impd built from a folder, because impd keeps no record of the
+build's context. Declare it with its `build` source, and the first `up` builds it again.
 
 ## More
 
