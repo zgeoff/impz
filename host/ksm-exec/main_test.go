@@ -164,6 +164,8 @@ func TestParseArgsSplitsTheNamespaceFromTheProgram(t *testing.T) {
 		{name: "a namespace and a program", args: []string{"--netns", "/var/run/netns/a", "jailer", "--id", "x"}, netns: "/var/run/netns/a", program: []string{"jailer", "--id", "x"}},
 		{name: "no arguments", args: nil, wantErr: true},
 		{name: "a namespace and no program", args: []string{"--netns", "/var/run/netns/a"}, wantErr: true},
+		{name: "a lone namespace flag", args: []string{"--netns"}, wantErr: true},
+		{name: "an empty namespace", args: []string{"--netns", "", "firecracker"}, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			netns, program, err := parseArgs(tc.args)

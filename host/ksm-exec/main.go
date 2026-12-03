@@ -27,7 +27,10 @@ func main() {
 // parseArgs splits the optional network namespace, a path such as /var/run/netns/NAME, from the
 // program that follows it.
 func parseArgs(args []string) (netns string, program []string, err error) {
-	if len(args) >= 2 && args[0] == "--netns" {
+	if len(args) > 0 && args[0] == "--netns" {
+		if len(args) < 2 || args[1] == "" {
+			return "", nil, errors.New(usage)
+		}
 		netns, args = args[1], args[2:]
 	}
 	if len(args) == 0 {
