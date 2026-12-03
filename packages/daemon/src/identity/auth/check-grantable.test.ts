@@ -2344,7 +2344,7 @@ test('it refuses a token update whose generations differ and changes nothing', a
 
   const gh = secrets.find((secret) => secret.name === 'gh');
 
-  invariant(gh?.generation);
+  invariant(gh?.generation !== undefined);
 
   const [refused] = await Promise.allSettled([
     ctx.client.tokens.update({
@@ -2387,7 +2387,7 @@ test('it updates a token whose generations match', async () => {
 
   const npm = secrets.find((secret) => secret.name === 'npm');
 
-  invariant(npm?.generation);
+  invariant(npm?.generation !== undefined);
 
   const updated = await ctx.client.tokens.update({
     name: 'agent',
@@ -2412,7 +2412,7 @@ test('it refuses a grant whose generation differs from the secret’s and grants
 
   const [secret] = await ctx.client.secrets.list();
 
-  invariant(secret?.generation);
+  invariant(secret !== undefined);
 
   await ctx.client.secrets.add({
     name: 'gh',
@@ -2448,7 +2448,7 @@ test('it refuses a grant with a generation for a secret deleted since it was rea
 
   const [secret] = await ctx.client.secrets.list();
 
-  invariant(secret?.generation);
+  invariant(secret !== undefined);
 
   await ctx.client.secrets.delete({ name: 'gh' });
 
@@ -2473,7 +2473,7 @@ test('it grants a secret when the generation matches', async () => {
 
   const [secret] = await ctx.client.secrets.list();
 
-  invariant(secret?.generation);
+  invariant(secret !== undefined);
 
   await ctx.client.grants.add({
     name: 'dev-a',
