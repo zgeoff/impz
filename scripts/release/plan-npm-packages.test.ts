@@ -25,7 +25,7 @@ function setupTest() {
   };
 }
 
-test('it plans both packages of the newest release under latest', async () => {
+test('it plans testing and not the client for the newest release under latest', async () => {
   const ctx = setupTest();
 
   createStubBin(ctx.directoryPath, 'npm', {
@@ -52,11 +52,11 @@ test('it plans both packages of the newest release under latest', async () => {
   expect(result.exitCode).toBe(0);
 
   expect(readFileSync(ctx.outputs, 'utf8')).toBe(
-    'client=true\ntesting=true\npulumi=false\ndist_tag=latest\npublish=true\n',
+    'testing=true\npulumi=false\ndist_tag=latest\npublish=true\n',
   );
 
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
-    'npm view @impz/client@2.0.1 version\nnpm view @impz/testing@2.0.1 version\n',
+    'npm view @impz/testing@2.0.1 version\n',
   );
 });
 
@@ -64,6 +64,8 @@ test('it plans a republish of an older release under previous', async () => {
   const ctx = setupTest();
 
   createStubBin(ctx.directoryPath, 'npm', { script: '#!/bin/bash\nexit 1' });
+  mkdirSync(join(ctx.tree, 'packages', 'testing'), { recursive: true });
+  writeFileSync(join(ctx.tree, 'packages', 'testing', 'package.json'), '{}\n');
 
   const result = await $`bun ${ctx.scriptPath}`
     .env({
@@ -71,7 +73,7 @@ test('it plans a republish of an older release under previous', async () => {
       PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
       VERSION: '2.0.0',
       IS_NEWEST: 'false',
-      TESTING_ENABLED: 'false',
+      TESTING_ENABLED: 'true',
       PULUMI_ENABLED: 'false',
       GITHUB_WORKSPACE: ctx.tree,
       GITHUB_OUTPUT: ctx.outputs,
@@ -82,11 +84,11 @@ test('it plans a republish of an older release under previous', async () => {
   expect(result.exitCode).toBe(0);
 
   expect(readFileSync(ctx.outputs, 'utf8')).toBe(
-    'client=true\ntesting=false\npulumi=false\ndist_tag=previous\npublish=true\n',
+    'testing=true\npulumi=false\ndist_tag=previous\npublish=true\n',
   );
 });
 
-test('it plans the client alone for a tag with no packages/testing', async () => {
+test('it plans nothing for a tag with no packages/testing', async () => {
   const ctx = setupTest();
 
   createStubBin(ctx.directoryPath, 'npm', { script: '#!/bin/bash\nexit 1' });
@@ -106,21 +108,14 @@ test('it plans the client alone for a tag with no packages/testing', async () =>
     .quiet();
 
   expect(result.exitCode).toBe(0);
-
-  expect(readFileSync(ctx.outputs, 'utf8')).toBe(
-    'client=true\ntesting=false\npulumi=false\ndist_tag=latest\npublish=true\n',
-  );
-
-  expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
-    'npm view @impz/client@1.6.0 version\n',
-  );
+  expect(readFileSync(ctx.outputs, 'utf8')).toBe('testing=false\npulumi=false\npublish=false\n');
 });
 
 test('it skips a package whose version is on npm already', async () => {
   const ctx = setupTest();
 
   createStubBin(ctx.directoryPath, 'npm', {
-    script: buildStubNpmView(['@impz/client@2.0.1']),
+    script: buildStubNpmView(['@impz/testing@2.0.1']),
   });
 
   mkdirSync(join(ctx.tree, 'packages', 'testing'), { recursive: true });
@@ -142,12 +137,10 @@ test('it skips a package whose version is on npm already', async () => {
 
   expect({ exitCode: result.exitCode, stderr: result.stderr.toString() }).toStrictEqual({
     exitCode: 0,
-    stderr: '@impz/client@2.0.1 is on npm already\n',
+    stderr: '@impz/testing@2.0.1 is on npm already\n',
   });
 
-  expect(readFileSync(ctx.outputs, 'utf8')).toBe(
-    'client=false\ntesting=true\npulumi=false\ndist_tag=latest\npublish=true\n',
-  );
+  expect(readFileSync(ctx.outputs, 'utf8')).toBe('testing=false\npulumi=false\npublish=false\n');
 });
 
 test('it publishes nothing when every planned version is on npm already', async () => {
@@ -170,17 +163,14 @@ test('it publishes nothing when every planned version is on npm already', async 
     .quiet();
 
   expect(result.exitCode).toBe(0);
-
-  expect(readFileSync(ctx.outputs, 'utf8')).toBe(
-    'client=false\ntesting=false\npulumi=false\npublish=false\n',
-  );
+  expect(readFileSync(ctx.outputs, 'utf8')).toBe('testing=false\npulumi=false\npublish=false\n');
 });
 
 test('it plans the pulumi package when it is enabled and not on npm yet', async () => {
   const ctx = setupTest();
 
   createStubBin(ctx.directoryPath, 'npm', {
-    script: buildStubNpmView(['@impz/client@2.0.1']),
+    script: buildStubNpmView([]),
   });
 
   mkdirSync(join(ctx.tree, 'packages', 'pulumi'), { recursive: true });
@@ -206,7 +196,7 @@ test('it plans the pulumi package when it is enabled and not on npm yet', async 
   expect(result.exitCode).toBe(0);
 
   expect(readFileSync(ctx.outputs, 'utf8')).toBe(
-    'client=false\ntesting=false\npulumi=true\ndist_tag=latest\npublish=true\n',
+    'testing=false\npulumi=true\ndist_tag=latest\npublish=true\n',
   );
 });
 
@@ -232,16 +222,13 @@ test('it plans no pulumi package for a tag that has none', async () => {
     .quiet();
 
   expect(result.exitCode).toBe(0);
-
-  expect(readFileSync(ctx.outputs, 'utf8')).toBe(
-    'client=true\ntesting=false\npulumi=false\ndist_tag=latest\npublish=true\n',
-  );
+  expect(readFileSync(ctx.outputs, 'utf8')).toBe('testing=false\npulumi=false\npublish=false\n');
 });
 
 test('it plans no pulumi package while its publish variable is off', async () => {
   const ctx = setupTest();
 
-  createStubBin(ctx.directoryPath, 'npm', { script: buildStubNpmView(['@impz/client@2.0.1']) });
+  createStubBin(ctx.directoryPath, 'npm', { script: buildStubNpmView([]) });
   mkdirSync(join(ctx.tree, 'packages', 'pulumi'), { recursive: true });
   writeFileSync(join(ctx.tree, 'packages', 'pulumi', 'package.json'), '{}\n');
   mkdirSync(join(ctx.tree, 'scripts', 'release'), { recursive: true });
@@ -263,17 +250,14 @@ test('it plans no pulumi package while its publish variable is off', async () =>
     .quiet();
 
   expect(result.exitCode).toBe(0);
-
-  expect(readFileSync(ctx.outputs, 'utf8')).toBe(
-    'client=false\ntesting=false\npulumi=false\npublish=false\n',
-  );
+  expect(readFileSync(ctx.outputs, 'utf8')).toBe('testing=false\npulumi=false\npublish=false\n');
 });
 
 test('it plans no pulumi package whose version is on npm already', async () => {
   const ctx = setupTest();
 
   createStubBin(ctx.directoryPath, 'npm', {
-    script: buildStubNpmView(['@impz/client@2.0.1', '@impz/pulumi@2.0.1']),
+    script: buildStubNpmView(['@impz/pulumi@2.0.1']),
   });
 
   mkdirSync(join(ctx.tree, 'packages', 'pulumi'), { recursive: true });
@@ -297,10 +281,7 @@ test('it plans no pulumi package whose version is on npm already', async () => {
     .quiet();
 
   expect(result.exitCode).toBe(0);
-
-  expect(readFileSync(ctx.outputs, 'utf8')).toBe(
-    'client=false\ntesting=false\npulumi=false\npublish=false\n',
-  );
+  expect(readFileSync(ctx.outputs, 'utf8')).toBe('testing=false\npulumi=false\npublish=false\n');
 });
 
 test('it plans no pulumi package for a tag that holds the package without its scripts', async () => {
@@ -325,8 +306,5 @@ test('it plans no pulumi package for a tag that holds the package without its sc
     .quiet();
 
   expect(result.exitCode).toBe(0);
-
-  expect(readFileSync(ctx.outputs, 'utf8')).toBe(
-    'client=true\ntesting=false\npulumi=false\ndist_tag=previous\npublish=true\n',
-  );
+  expect(readFileSync(ctx.outputs, 'utf8')).toBe('testing=false\npulumi=false\npublish=false\n');
 });

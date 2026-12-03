@@ -3,8 +3,8 @@ name: Release
 # Builds a release and publishes it (docs/runbooks/releasing.md): the host image
 # and the base image, an index of an x86_64 and an arm64 image, to GHCR, the CLI
 # binaries, the x86_64 and arm64 guest kernels and system drives and SHA256SUMS to
-# the GitHub release, the Homebrew formula to the tap, and @impz/client to npm,
-# the last two once they are turned on.
+# the GitHub release, the Homebrew formula to the tap, and @impz/testing and @impz/pulumi to npm,
+# the last two once they are turned on. main.yml's publish job publishes @impz/client.
 #
 # - Run by hand with the tag that main.yml's release job created, for what main.yml does not
 #   build: the images, the kernels, the Homebrew formula and the npm packages besides @impz/client.
@@ -503,14 +503,41 @@ jobs:
     if: inputs.tag != ''
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # the release environment admits main alone, so a dispatch from another ref attaches nothing
+    environment: release
     permissions:
       contents: write
     steps:
+      - name: Checkout the release scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .release-tools
+          sparse-checkout: |
+            scripts/lib
+            scripts/release
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .release-tools/.bun-version
+          no-cache: true
+
       - name: Download assets
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-assets
           path: dist
+
+      # main.yml's publish job attached the CLI binaries that its run tested and attested, so a
+      # rebuild that made other bytes fails here and replaces nothing
+      - name: Check the attached CLI binaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: bun run --silent --cwd .release-tools release:check-attached-cli
 
       # --clobber replaces what a failed run left behind
       - name: Attach assets to the release
@@ -634,15 +661,17 @@ jobs:
           VERSION: ${{ needs.assets.outputs.version }}
         run: bun run --silent --cwd .release-tools release:update-formula
 
-  # Packs and checks @impz/client, @impz/testing and @impz/pulumi for npm, once
-  # the release itself is out. Each is off until the owner sets its Actions
-  # variable, NPM_PUBLISH_ENABLED, NPM_TESTING_PUBLISH_ENABLED or
-  # NPM_PULUMI_PUBLISH_ENABLED, to true, after its first publish by hand
-  # (docs/runbooks/releasing.md). Building runs here, without
-  # the OIDC token; npm-publish only uploads the checked tarballs.
+  # Packs and checks @impz/testing and @impz/pulumi for npm, once the release itself is out.
+  # main.yml's publish job publishes @impz/client, so this job packs the client only for the
+  # testing package's check. Each package is off until the owner sets its Actions variable,
+  # NPM_TESTING_PUBLISH_ENABLED or NPM_PULUMI_PUBLISH_ENABLED, to true, after its first publish by
+  # hand (docs/runbooks/releasing.md). Building runs here, without the OIDC token; npm-publish only
+  # uploads the checked tarballs.
   npm-pack:
     needs: [assets, latest]
-    if: inputs.tag != '' && vars.NPM_PUBLISH_ENABLED == 'true'
+    if: >-
+      ${{ inputs.tag != '' && (vars.NPM_TESTING_PUBLISH_ENABLED == 'true' ||
+      vars.NPM_PULUMI_PUBLISH_ENABLED == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -650,7 +679,6 @@ jobs:
     outputs:
       publish: ${{ steps.plan.outputs.publish }}
       dist_tag: ${{ steps.plan.outputs.dist_tag }}
-      client_tarball: ${{ steps.pack.outputs.client_tarball }}
       testing_tarball: ${{ steps.pack.outputs.testing_tarball }}
       pulumi_tarball: ${{ steps.pack.outputs.pulumi_tarball }}
     steps:
@@ -698,7 +726,6 @@ jobs:
         id: pack
         if: steps.plan.outputs.publish == 'true'
         env:
-          CLIENT: ${{ steps.plan.outputs.client }}
           TESTING: ${{ steps.plan.outputs.testing }}
           PULUMI: ${{ steps.plan.outputs.pulumi }}
         run: bun run --silent --cwd .release-tools release:pack-npm
@@ -712,12 +739,14 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # The only job with the OIDC token: no checkout, no install, no build.
+  # The only job with the OIDC token: no checkout, no install, no build. It runs in the release
+  # environment, which admits main alone, so a dispatch from another ref cannot publish.
   npm-publish: # chex-allow publish-outside-release: publishes @impz/testing and @impz/pulumi, which main.yml does not
     needs: npm-pack
     if: needs.npm-pack.outputs.publish == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    environment: release
     permissions:
       id-token: write
     steps:
@@ -734,15 +763,7 @@ jobs:
           name: npm-tarball
           path: npm-tarball
 
-      # ./ keeps npm from reading dir/file.tgz as a GitHub user/repo. The
-      # client goes first, because @impz/testing depends on it.
-      - name: Publish @impz/client
-        if: needs.npm-pack.outputs.client_tarball != ''
-        env:
-          DIST_TAG: ${{ needs.npm-pack.outputs.dist_tag }}
-          TARBALL: ./npm-tarball/${{ needs.npm-pack.outputs.client_tarball }}
-        run: npm publish "$TARBALL" --provenance --access public --tag "$DIST_TAG"
-
+      # ./ keeps npm from reading dir/file.tgz as a GitHub user/repo
       - name: Publish @impz/testing
         if: needs.npm-pack.outputs.testing_tarball != ''
         env:

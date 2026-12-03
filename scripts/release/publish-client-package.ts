@@ -1,10 +1,11 @@
 import { join } from 'node:path';
+import { pickClientDistTag } from './pick-client-dist-tag.ts';
 import { readClientVersion } from './read-client-version.ts';
 import { verifyDigests } from './verify-digests.ts';
 
 // Publishes the client package that this run's release-build job packed, when npm lacks its
-// version, so a failed publish is retried by the next passed run. The tarball is the only thing
-// that runs: --ignore-scripts keeps its lifecycle scripts off the runner that holds the token.
+// version, under `previous` when npm's `latest` is newer. --ignore-scripts keeps the tarball's
+// lifecycle scripts off the runner that holds the token.
 function main(): void {
   const directory = process.env['CLIENT_DIR'];
 
@@ -27,6 +28,15 @@ function main(): void {
     return;
   }
 
+  const latest = Bun.spawnSync(['npm', 'view', '@impz/client', 'dist-tags.latest']);
+
+  // only a missing package leaves latest to this version; any other failure could hide a newer one
+  if (latest.exitCode !== 0 && !latest.stderr.toString().includes('E404')) {
+    throw new Error(`cannot read the latest @impz/client: ${latest.stderr.toString()}`);
+  }
+
+  const tag = pickClientDistTag(version, latest.stdout.toString().trim());
+
   // an absolute path, so npm does not read it as a GitHub user/repo
   const publish = Bun.spawnSync(
     [
@@ -38,7 +48,7 @@ function main(): void {
       '--access',
       'public',
       '--tag',
-      'latest',
+      tag,
     ],
     { stdout: 'inherit', stderr: 'inherit' },
   );

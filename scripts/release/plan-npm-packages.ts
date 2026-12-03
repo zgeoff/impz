@@ -9,6 +9,7 @@ const pulumiScripts = ['pack-pulumi.sh', 'check-pulumi-package.sh'];
 
 // A version already on npm is skipped, so a republish is safe. npm's `latest` moves only to the
 // newest release, as the image's does, and a republish of an older one goes out under `previous`.
+// The client is not planned here: main.yml's publish job owns it.
 async function main(): Promise<void> {
   const version = getStepEnv(process.env, 'VERSION');
   const isNewest = getStepEnv(process.env, 'IS_NEWEST') === 'true';
@@ -16,9 +17,8 @@ async function main(): Promise<void> {
   const isPulumiEnabled = getStepEnv(process.env, 'PULUMI_ENABLED') === 'true';
   const tree = getStepEnv(process.env, 'GITHUB_WORKSPACE');
   const outputs = getStepEnv(process.env, 'GITHUB_OUTPUT');
-  const client = !(await probePublished('@impz/client', version));
 
-  // an older tag has no packages/testing, so it plans the client alone
+  // an older tag has no packages/testing
   const testing =
     isTestingEnabled &&
     existsSync(join(tree, 'packages', 'testing', 'package.json')) &&
@@ -34,12 +34,9 @@ async function main(): Promise<void> {
     ) &&
     !(await probePublished('@impz/pulumi', version));
 
-  appendFileSync(
-    outputs,
-    formatStepValues({ client: String(client), testing: String(testing), pulumi: String(pulumi) }),
-  );
+  appendFileSync(outputs, formatStepValues({ testing: String(testing), pulumi: String(pulumi) }));
 
-  if (!client && !testing && !pulumi) {
+  if (!testing && !pulumi) {
     appendFileSync(outputs, formatStepValues({ publish: 'false' }));
 
     return;

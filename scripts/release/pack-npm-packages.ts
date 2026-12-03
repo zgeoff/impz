@@ -6,9 +6,8 @@ import { getStepEnv } from '../lib/get-step-env.ts';
 import { findTreeScript } from './find-tree-script.ts';
 
 // @impz/testing's check installs the client tarball of the same release, so the client is packed
-// even when only the testing package goes out.
+// and checked here. It is never handed on: main.yml's publish job publishes the client.
 async function main(): Promise<void> {
-  const isClientPlanned = getStepEnv(process.env, 'CLIENT') === 'true';
   const isTestingPlanned = getStepEnv(process.env, 'TESTING') === 'true';
   const isPulumiPlanned = getStepEnv(process.env, 'PULUMI') === 'true';
   const tree = getStepEnv(process.env, 'GITHUB_WORKSPACE');
@@ -53,11 +52,6 @@ async function main(): Promise<void> {
   await runTreeScript('check-client-package.sh', [client]);
 
   mkdirSync(tarballs, { recursive: true });
-
-  if (isClientPlanned) {
-    copyFileSync(client, join(tarballs, basename(client)));
-    appendFileSync(outputs, formatStepValues({ client_tarball: basename(client) }));
-  }
 
   if (isTestingPlanned) {
     const packedTesting = await runTreeScript('pack-testing.sh', []).text();
