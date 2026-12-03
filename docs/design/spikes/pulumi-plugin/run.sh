@@ -125,7 +125,7 @@ yaml() { printf '%s\n' "$@" > "$PROG/Pulumi.yaml"; }
 # <folder>, and the server counts as ours only when the port is free first and then answers with
 # that text, so another run's listener on the port never passes.
 serve() {
-  local dir="$1" i
+  local dir="$1"
   if (exec 3<> "/dev/tcp/127.0.0.1/$PORT") 2> /dev/null; then
     die "port $PORT is already in use; stop the other listener or set SPIKE_PORT"
   fi
