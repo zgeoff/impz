@@ -8,6 +8,7 @@ import { readMounts as readHostMounts } from '../../../platform/process/read-mou
 import { runCommand } from '../../../platform/process/run-command';
 import type { CommandRunner } from '../../../platform/process/run-command';
 import {
+  buildArtifactsDir,
   buildImagePaths,
   buildImpPaths,
   buildSnapshotPaths,
@@ -16,6 +17,7 @@ import {
 import { printSweep } from '../print-sweep';
 import type { DiskSource, StorageBackend } from '../storage-backend';
 import { checkZfsVersions } from './check-zfs-versions';
+import { createZfsArtifacts } from './create-zfs-artifacts';
 import { createZfsBackups } from './create-zfs-backups';
 import { createZfsCheckpoints } from './create-zfs-checkpoints';
 import { createZfsMoves } from './create-zfs-moves';
@@ -74,6 +76,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     mem: `${deps.root}/mem`,
     disks: `${deps.root}/disks`,
     images: `${deps.root}/images`,
+    artifacts: `${deps.root}/artifacts`,
     retired: `${deps.root}/retired`,
     staging: `${deps.root}/staging`,
     reserve: `${deps.root}/reserve`,
@@ -166,6 +169,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
       [datasets.mem, {}],
       [datasets.disks, blocks],
       [datasets.images, blocks],
+      [datasets.artifacts, blocks],
       [datasets.staging, blocks],
       [datasets.retired, {}],
       [datasets.reserve, { refreservation: RESERVE_SIZE }],
@@ -236,6 +240,13 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
 
     for (const image of listChildren(entries, datasets.images)) {
       await setupMount(image.name, buildImageDir(getChildId(image.name, datasets.images)));
+    }
+
+    for (const artifact of listChildren(entries, datasets.artifacts)) {
+      await setupMount(
+        artifact.name,
+        join(buildArtifactsDir(deps.dataDir), getChildId(artifact.name, datasets.artifacts)),
+      );
     }
   };
 
@@ -468,6 +479,22 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
       buildDiskName,
       buildDiskDir,
       buildRestoreName,
+    }),
+
+    ...createZfsArtifacts({
+      zfs,
+      dataDir: deps.dataDir,
+      parent: datasets.artifacts,
+      runSerial,
+      runSnapshot,
+      listAll,
+      setupMount,
+      removeMount,
+      removeMountDir,
+      removeDataset,
+      startReclaim: reclaim.startReclaim,
+      buildDiskName,
+      rootfsFile: ROOTFS_FILE,
     }),
 
     ...createZfsBackups({

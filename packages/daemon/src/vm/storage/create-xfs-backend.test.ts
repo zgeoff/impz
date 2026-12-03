@@ -1042,3 +1042,85 @@ test('#readUsage reports the used and available bytes of the data dir', async ()
     stats.bavail * stats.bsize + 64 * 1024 ** 2,
   );
 });
+
+test('#writeArtifactTree stores the files in the artifact directory and returns their bytes', async () => {
+  const ctx = await setupTest();
+
+  const bytes = await ctx.backend.writeArtifactTree('new-op1', async (directory) => {
+    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
+  });
+
+  expect([
+    bytes > 0,
+    readFileSync(join(ctx.dataDir, 'artifacts', 'new-op1', 'rootfs.ext4'), 'utf8'),
+  ]).toStrictEqual([true, 'rootfs']);
+});
+
+test('#writeArtifactTree starts from an empty directory when a crash left files under the key', async () => {
+  const ctx = await setupTest();
+
+  mkdirSync(join(ctx.dataDir, 'artifacts', 'new-op1'), { recursive: true });
+  writeFileSync(join(ctx.dataDir, 'artifacts', 'new-op1', 'stale'), 'stale');
+
+  await ctx.backend.writeArtifactTree('new-op1', () => Promise.resolve());
+
+  expect(readdirSync(join(ctx.dataDir, 'artifacts', 'new-op1'))).toStrictEqual([]);
+});
+
+test('#captureArtifactDisk copies the imp disk into the artifact directory', async () => {
+  const ctx = await setupTest();
+
+  const disk = ctx.backend.resolveImpPaths('a').disk;
+
+  mkdirSync(dirname(disk), { recursive: true });
+  writeFileSync(disk, 'disk of a');
+
+  await ctx.backend.captureArtifactDisk('new-op1', 'a');
+
+  writeFileSync(disk, 'disk after');
+
+  expect(readFileSync(join(ctx.dataDir, 'artifacts', 'new-op1', 'disk.ext4'), 'utf8')).toBe(
+    'disk of a',
+  );
+});
+
+test('#renameArtifact moves the files to the key, and a repeat finds them moved', async () => {
+  const ctx = await setupTest();
+
+  await ctx.backend.writeArtifactTree('new-op1', async (directory) => {
+    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
+  });
+
+  await ctx.backend.renameArtifact('new-op1', 'img-one');
+  await ctx.backend.renameArtifact('new-op1', 'img-one');
+
+  expect(readdirSync(join(ctx.dataDir, 'artifacts'))).toStrictEqual(['img-one']);
+});
+
+test('#renameArtifact refuses files that exist under neither name', async () => {
+  const ctx = await setupTest();
+
+  mkdirSync(join(ctx.dataDir, 'artifacts'), { recursive: true });
+
+  expect(ctx.backend.renameArtifact('new-none', 'img-one')).rejects.toThrow();
+});
+
+test('#removeArtifact removes the files of one artifact, and a repeat does nothing', async () => {
+  const ctx = await setupTest();
+
+  await ctx.backend.writeArtifactTree('img-one', () => Promise.resolve());
+  await ctx.backend.writeArtifactTree('img-two', () => Promise.resolve());
+  await ctx.backend.removeArtifact('img-one');
+  await ctx.backend.removeArtifact('img-one');
+
+  expect(readdirSync(join(ctx.dataDir, 'artifacts'))).toStrictEqual(['img-two']);
+});
+
+test('#start keeps the artifact files that no image row names', async () => {
+  const ctx = await setupTest();
+
+  await ctx.backend.writeArtifactTree('img-one', () => Promise.resolve());
+  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+
+  expect(readdirSync(join(ctx.dataDir, 'artifacts'))).toStrictEqual(['img-one']);
+});

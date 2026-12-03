@@ -333,6 +333,7 @@ test('#start makes the datasets it needs and mounts the memory dataset', async (
     'zfs create tank/imp/mem',
     'zfs create -o recordsize=16K tank/imp/disks',
     'zfs create -o recordsize=16K tank/imp/images',
+    'zfs create -o recordsize=16K tank/imp/artifacts',
     'zfs create -o recordsize=16K tank/imp/staging',
     'zfs create tank/imp/retired',
     'zfs create -o refreservation=1G tank/imp/reserve',
@@ -404,6 +405,111 @@ test('#createImage leaves no dataset behind when the build fails', async () => {
 
   expect(ctx.fake.listDatasets().filter((name) => name.includes('/staging/'))).toStrictEqual([]);
 });
+
+test('#writeArtifactTree stores the files in a dataset under the artifacts dataset, mounted at the key', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+
+  const bytes = await ctx.backend.writeArtifactTree('new-op1', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'rootfs');
+
+    return Promise.resolve();
+  });
+
+  expect([
+    bytes > 0,
+    ctx.fake.readMountedAt(join(ctx.dataDir, 'artifacts', 'new-op1')),
+    readFileSync(join(ctx.dataDir, 'artifacts', 'new-op1', 'rootfs.ext4'), 'utf8'),
+  ]).toStrictEqual([true, 'tank/imp/artifacts/new-op1', 'rootfs']);
+});
+
+test('#renameArtifact renames the dataset and mounts it at the new key, and a repeat does nothing', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+  await ctx.backend.writeArtifactTree('new-op1', () => Promise.resolve());
+  await ctx.backend.renameArtifact('new-op1', 'img-one');
+  await ctx.backend.renameArtifact('new-op1', 'img-one');
+
+  expect([
+    ctx.fake.listDatasets().filter((name) => name.startsWith('tank/imp/artifacts/')),
+    ctx.fake.readMountedAt(join(ctx.dataDir, 'artifacts', 'img-one')),
+  ]).toStrictEqual([['tank/imp/artifacts/img-one'], 'tank/imp/artifacts/img-one']);
+});
+
+test('#renameArtifact refuses a staged artifact that does not exist', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+
+  expect(ctx.backend.renameArtifact('new-none', 'img-one')).rejects.toThrow(
+    /no artifact new-none/u,
+  );
+});
+
+test('#removeArtifact unmounts and retires the dataset, and a repeat does nothing', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+  await ctx.backend.writeArtifactTree('img-one', () => Promise.resolve());
+  await ctx.backend.removeArtifact('img-one');
+  await ctx.backend.removeArtifact('img-one');
+  await ctx.backend.waitForReclaim();
+
+  expect([
+    ctx.fake.listDatasets().filter((name) => name.startsWith('tank/imp/artifacts/')),
+    existsSync(join(ctx.dataDir, 'artifacts', 'img-one')),
+  ]).toStrictEqual([[], false]);
+});
+
+test('#removeArtifact leaves an image and the other artifacts alone', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+  await ctx.backend.createImage('sha256:9f2c', () => Promise.resolve());
+  await ctx.backend.writeArtifactTree('img-one', () => Promise.resolve());
+  await ctx.backend.writeArtifactTree('img-two', () => Promise.resolve());
+  await ctx.backend.removeArtifact('img-one');
+  await ctx.backend.waitForReclaim();
+
+  expect(
+    ctx.fake.listDatasets().filter((name) => /\/(?:images|artifacts)\//u.test(name)),
+  ).toStrictEqual(['tank/imp/artifacts/img-two', 'tank/imp/images/9f2c']);
+});
+
+test.skipIf(readZfsTestPool() === null)(
+  'it removes the files of an artifact from a real pool, and again with no effect',
+  async () => {
+    const ctx = setupTest();
+
+    const pool = await ctx.createPoolBackend();
+
+    await pool.backend.start({
+      impIds: new Set(),
+      checkpointIds: new Set(),
+      imageDigests: new Set(),
+    });
+
+    await pool.backend.writeArtifactTree('new-op1', (directory) => {
+      writeFileSync(join(directory, 'rootfs.ext4'), 'rootfs');
+
+      return Promise.resolve();
+    });
+
+    await pool.backend.renameArtifact('new-op1', 'img-one');
+
+    const stored = readFileSync(join(pool.dataDir, 'artifacts', 'img-one', 'rootfs.ext4'), 'utf8');
+
+    await pool.backend.removeArtifact('img-one');
+    await pool.backend.removeArtifact('img-one');
+
+    expect([stored, existsSync(join(pool.dataDir, 'artifacts', 'img-one'))]).toStrictEqual([
+      'rootfs',
+      false,
+    ]);
+  },
+);
 
 test('#createImpDisk makes an imp disk a mounted clone of the image', async () => {
   const ctx = setupTest();

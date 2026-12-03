@@ -35,6 +35,10 @@ export function buildImpsDir(dataDir: string): string {
   return join(dataDir, 'imps');
 }
 
+export function buildArtifactsDir(dataDir: string): string {
+  return join(dataDir, 'artifacts');
+}
+
 export function buildImagesDir(dataDir: string): string {
   return join(dataDir, 'images');
 }
