@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.16.0](https://github.com/zgeoff/impz/compare/v8.15.0...v8.16.0) (2026-12-03)
+
+### Features
+
+- **daemon:** seal artifacts in the background and wait for seals
+  ([#1278](https://github.com/zgeoff/impz/issues/1278))
+  ([f35dc73](https://github.com/zgeoff/impz/commit/f35dc73348c784ef71ad0829b630e5bef2784957))
+
 ## [8.15.0](https://github.com/zgeoff/impz/compare/v8.14.0...v8.15.0) (2026-12-03)
 
 ### Features
