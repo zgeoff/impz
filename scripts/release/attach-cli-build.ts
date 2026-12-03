@@ -51,6 +51,12 @@ function main(): void {
 
   const plan = pickCLIAttachment(tagged.stdout, sha, assets.stdout.split('\n'));
 
+  if (plan.isStranded) {
+    throw new Error(
+      `${tag} holds CLI binaries but no SHA256SUMS, and it tags ${tagged.stdout}, not ${sha}; rerun the publish job of that commit's main run`,
+    );
+  }
+
   if (plan.shouldUpload) {
     for (const files of [names, ['SHA256SUMS']]) {
       const paths = files.map((name) => join(directory, name));

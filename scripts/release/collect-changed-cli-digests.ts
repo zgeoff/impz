@@ -1,3 +1,5 @@
+import { isCLIBinaryName } from './is-cli-binary-name.ts';
+
 // The CLI binaries that two SHA256SUMS files list with different digests, such as the sums that a
 // main run attached and the sums that a rebuild of the same tag made.
 export function collectChangedCLIDigests(attachedSums: string, rebuiltSums: string): string[] {
@@ -12,15 +14,13 @@ export function collectChangedCLIDigests(attachedSums: string, rebuiltSums: stri
     .map(([name]) => name);
 }
 
-const cliPattern = /^impz?-(?:linux|darwin)-/u;
-
 function parseCLIDigests(sums: string): Map<string, string> {
   const digests = new Map<string, string>();
 
   for (const line of sums.split('\n')) {
     const [digest, name] = line.split('  ');
 
-    if (digest !== undefined && name !== undefined && cliPattern.test(name)) {
+    if (digest !== undefined && name !== undefined && isCLIBinaryName(name)) {
       digests.set(name, digest);
     }
   }

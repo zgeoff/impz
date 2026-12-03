@@ -61,6 +61,21 @@ test('it passes when the release holds no SHA256SUMS yet', async () => {
   });
 });
 
+test('it fails when the release holds a CLI binary but no SHA256SUMS', async () => {
+  const ctx = setupTest();
+
+  ctx.writeRebuiltSums('aaa  impz-linux-x64\n');
+
+  createStubBin(ctx.stubs, 'gh', {
+    answers: [{ args: ['release', 'view'], stdout: 'impz-linux-x64\n' }],
+  });
+
+  const result = await ctx.run();
+
+  expect(result.exitCode).not.toBe(0);
+  expect(result.stderr.toString()).toContain('holds CLI binaries but no SHA256SUMS');
+});
+
 test('it fails, naming the binary, when a rebuilt binary differs from the attached one', async () => {
   const ctx = setupTest();
 

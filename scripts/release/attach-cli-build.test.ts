@@ -160,3 +160,21 @@ test('it uploads nothing when a binary differs from its digest', async () => {
   expect(result.stderr.toString()).toContain('impz-linux-x64 has the SHA-256');
   expect(gh.readCalls().map((call) => call.argv[1])).not.toContain('upload');
 });
+
+test('it fails when a release that tags another commit holds binaries without SHA256SUMS', async () => {
+  const ctx = setupTest();
+
+  const gh = createStubBin(ctx.directory, 'gh', {
+    answers: [
+      { args: ['release', 'view', '--repo'], stdout: 'v1.2.3\n' },
+      { args: ['api', 'repos/zgeoff/impz/commits/v1.2.3'], stdout: 'def456\n' },
+      { args: ['release', 'view', 'v1.2.3'], stdout: 'impz-linux-x64\n' },
+    ],
+  });
+
+  const result = await ctx.run();
+
+  expect(result.exitCode).not.toBe(0);
+  expect(result.stderr.toString()).toContain('holds CLI binaries but no SHA256SUMS');
+  expect(gh.readCalls().map((call) => call.argv[1])).not.toContain('upload');
+});

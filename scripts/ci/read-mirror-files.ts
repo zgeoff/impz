@@ -12,6 +12,8 @@ const mirrorFilePatterns = [
   'packages/e2e-harness/src/e2e-images.ts',
   'scripts/dev/headscale-images.ts',
   'scripts/ci/set-up-runner.ts',
+  '.github/actions/e2e-build/action.yml',
+  '.github/workflows/main.yml',
 ];
 
 // Reads each tracked file of those patterns under the root.

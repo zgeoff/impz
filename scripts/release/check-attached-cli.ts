@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getStepEnv } from '../lib/get-step-env.ts';
 import { collectChangedCLIDigests } from './collect-changed-cli-digests.ts';
+import { isCLIBinaryName } from './is-cli-binary-name.ts';
 
 // Fails when the release already holds CLI binaries, attached by the main run that tested them,
 // and this workflow's rebuild of the tag made different bytes, so the release workflow never
@@ -25,7 +26,15 @@ function main(): void {
     throw new Error(`cannot read the assets of ${tag}: ${assets.stderr.toString()}`);
   }
 
-  if (!assets.stdout.toString().split('\n').includes('SHA256SUMS')) {
+  const names = assets.stdout.toString().split('\n');
+
+  if (!names.includes('SHA256SUMS')) {
+    if (names.some((name) => isCLIBinaryName(name))) {
+      throw new Error(
+        `${tag} holds CLI binaries but no SHA256SUMS; rerun the publish job of its commit's main run to finish the upload before this workflow replaces them`,
+      );
+    }
+
     console.log(`${tag} holds no SHA256SUMS yet; nothing to compare`);
 
     return;
