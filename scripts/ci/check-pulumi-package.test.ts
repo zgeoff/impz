@@ -49,8 +49,9 @@ test('it fails when the pack fails, and runs no check', async () => {
     { mode: 0o755 },
   );
 
-  await expect(checkPulumiPackage(ctx.directory)).rejects.toThrow();
+  const error = await checkPulumiPackage(ctx.directory).catch((error_: unknown) => error_);
 
+  expect(error).toBeInstanceOf(Error);
   expect(existsSync(ctx.checked)).toBe(false);
 });
 
@@ -65,8 +66,10 @@ test('it fails when the pack prints no path', async () => {
     { mode: 0o755 },
   );
 
-  await expect(checkPulumiPackage(ctx.directory)).rejects.toThrow('printed no tarball path');
+  const error = await checkPulumiPackage(ctx.directory).catch((error_: unknown) => error_);
 
+  expect(error).toBeInstanceOf(Error);
+  expect(String(error)).toContain('printed no tarball path');
   expect(existsSync(ctx.checked)).toBe(false);
 });
 
@@ -81,5 +84,7 @@ test('it fails when the check fails', async () => {
     mode: 0o755,
   });
 
-  await expect(checkPulumiPackage(ctx.directory)).rejects.toThrow();
+  const error = await checkPulumiPackage(ctx.directory).catch((error_: unknown) => error_);
+
+  expect(error).toBeInstanceOf(Error);
 });
