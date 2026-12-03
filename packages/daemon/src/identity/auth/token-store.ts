@@ -52,7 +52,13 @@ interface NewToken {
 interface TokenUpdate {
   readonly grantable?: readonly string[];
   readonly imageRefPrefix?: string | null;
+
+  // each secret's generation as the caller last read it
+  readonly generations?: Readonly<Record<string, string>>;
 }
+
+// a token as the store keeps it: the names in staleGrantable need the secrets' current generations
+export type StoredToken = Omit<Token, 'staleGrantable'>;
 
 export interface BoundSshKey {
   readonly key: AuthorizedKey;
@@ -71,14 +77,17 @@ interface RestoredTokens {
 }
 
 export interface TokenStore {
-  readonly list: () => Token[];
+  readonly list: () => StoredToken[];
 
-  readonly create: (token: Readonly<NewToken>) => Promise<{ token: Token; secret: string }>;
+  // the names in the token's grantable whose secret was rebound or deleted since it set them
+  readonly readStaleGrantable: (name: string) => Promise<string[]>;
+
+  readonly create: (token: Readonly<NewToken>) => Promise<{ token: StoredToken; secret: string }>;
 
   readonly update: (
     name: string,
     change: Readonly<TokenUpdate>,
-  ) => Promise<{ token: Token; droppedGrants: number }>;
+  ) => Promise<{ token: StoredToken; droppedGrants: number }>;
 
   readonly remove: (name: string) => Promise<void>;
 
@@ -180,7 +189,7 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
     }
   };
 
-  const toFullToken = (record: Readonly<TokenRecord>): Token => ({
+  const toFullToken = (record: Readonly<TokenRecord>): StoredToken => ({
     ...toToken(record),
     sshKeys: listKeys(record.id).map((entry) => toSshKey(entry)),
   });
@@ -223,6 +232,20 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
       [...byId.values()]
         .map((record) => toFullToken(record))
         .toSorted((left, right) => left.name.localeCompare(right.name)),
+    readStaleGrantable: async (name) => {
+      const record = requireByName(name);
+      const stale: string[] = [];
+
+      for (const entry of record.grantable) {
+        const secret = await readSecret(deps.db, entry.name);
+
+        if (secret?.generation !== entry.generation) {
+          stale.push(entry.name);
+        }
+      }
+
+      return stale;
+    },
     create: async (token) => {
       if (token.name === ROOT_NAME || findByName(token.name) !== null) {
         throw buildConflictError('token', token.name);
@@ -271,7 +294,10 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
         requireImageScope(change.imageRefPrefix, record);
       }
 
+      const generations = change.generations;
+
       const written = await updateTokenRecord(deps.db, record.id, {
+        ...(generations !== undefined && { check: (trx) => checkGenerations(trx, generations) }),
         ...(names !== undefined && { readGrantable: (trx) => readGrantable(trx, names, record) }),
         ...(change.imageRefPrefix !== undefined && { imageRefPrefix: change.imageRefPrefix }),
       });
@@ -460,6 +486,23 @@ async function readGrantable(
   return grantable;
 }
 
+async function checkGenerations(
+  db: ImpQueries,
+  generations: Readonly<Record<string, string>>,
+): Promise<void> {
+  for (const [name, generation] of Object.entries(generations)) {
+    const secret = await readSecret(db, name);
+
+    if (secret?.generation !== generation) {
+      throw buildConflictError(
+        'secret',
+        name,
+        `secret ${name} was rebound or deleted since its generation was read`,
+      );
+    }
+  }
+}
+
 function requireImageScope(
   imageRefPrefix: string | null,
   token: Readonly<Pick<NewToken, 'scope' | 'imps'>>,
@@ -491,7 +534,7 @@ export function findBearer(header: string | null): string | null {
   return header !== null && header.startsWith('Bearer ') ? header.slice('Bearer '.length) : null;
 }
 
-function toToken(record: Readonly<TokenRecord>): Omit<Token, 'sshKeys'> {
+function toToken(record: Readonly<TokenRecord>): Omit<StoredToken, 'sshKeys'> {
   return {
     name: record.name,
     scope: record.scope,

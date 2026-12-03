@@ -165,6 +165,7 @@ test('#TokenSchema accepts a token limited to some imps', () => {
     imps: ['ci-*'],
     sshKeys: [{ fingerprint: 'SHA256:abc', type: 'ssh-ed25519', comment: 'ci@runner' }],
     grantable: ['github-token'],
+    staleGrantable: ['old-token'],
     imageRefPrefix: 'ghcr.io/zgeoff/tansy-',
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
   } as const;
@@ -189,6 +190,7 @@ test('#TokenSchema defaults grantable and the image ref prefix to none for an ol
     imps: null,
     sshKeys: [],
     grantable: [],
+    staleGrantable: [],
     imageRefPrefix: null,
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
   });

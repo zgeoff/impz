@@ -570,7 +570,7 @@ test('#createImage refuses a name an alias holds', async () => {
   const ctx = await createTestDatabase();
 
   await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
-  await updateImageAlias(ctx.db, 'agent', 'base', 100);
+  await updateImageAlias(ctx.db, 'agent', 'base', { atMs: 100 });
 
   expect(createImage(ctx.db, buildMockNewImage({ name: 'agent' }))).rejects.toMatchObject({
     code: 'CONFLICT',
@@ -581,7 +581,7 @@ test('#removeImage a raw delete of an aliased image fails on the foreign key', a
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
 
-  await updateImageAlias(ctx.db, 'agent', 'base', 100);
+  await updateImageAlias(ctx.db, 'agent', 'base', { atMs: 100 });
 
   const deleting = ctx.db.deleteFrom('images').where('id', '=', image.id).execute();
 
@@ -592,7 +592,7 @@ test('#removeUnusedImage keeps an aliased image', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage({ name: 'base' }), 100);
 
-  await updateImageAlias(ctx.db, 'agent', 'base', 200);
+  await updateImageAlias(ctx.db, 'agent', 'base', { atMs: 200 });
 
   const isRemoved = await removeUnusedImage(ctx.db, image.id, 100);
 
@@ -608,7 +608,7 @@ test('#listImageUses marks an image an alias points at', async () => {
 
   await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
   await createImage(ctx.db, buildMockNewImage({ name: 'tools' }));
-  await updateImageAlias(ctx.db, 'agent', 'base', 100);
+  await updateImageAlias(ctx.db, 'agent', 'base', { atMs: 100 });
 
   const uses = await listImageUses(ctx.db);
 

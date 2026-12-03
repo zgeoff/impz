@@ -661,6 +661,7 @@ test('it exits 1 for a refreshed oauth secret that is not ready', async () => {
     env: [],
     imps: [],
     createdAt: expect.any(String),
+    generation: expect.any(String),
     oauth: {
       tokenUrl: 'https://auth.example.com/oauth/token',
       clientId: 'fake-client',
@@ -755,6 +756,7 @@ test('it sends a secret upstream in the rule to an impd that knows it', async ()
       env: [],
       imps: [],
       createdAt: expect.toBeValidDate(),
+      generation: expect.any(String),
     },
   ]);
 });
@@ -780,6 +782,7 @@ test('it stores a preset as a static secret with the preset’s hosts and variab
       env: ['NPM_TOKEN'],
       imps: [],
       createdAt: expect.toBeValidDate(),
+      generation: expect.any(String),
     },
   ]);
 });
@@ -805,6 +808,7 @@ test('it stores a secret given an older kind name in the new shape', async () =>
       env: ['ANTHROPIC_API_KEY'],
       imps: [],
       createdAt: expect.toBeValidDate(),
+      generation: expect.any(String),
     },
   ]);
 });

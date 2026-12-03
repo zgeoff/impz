@@ -54,6 +54,10 @@ export const TokenSchema = z.object({
 
   grantable: z.array(SecretNameSchema).readonly().default([]),
 
+  // The names in grantable whose secret was rebound or deleted since the token set the list. An
+  // impd older than secret generations sends none.
+  staleGrantable: z.array(SecretNameSchema).readonly().default([]),
+
   imageRefPrefix: ImageRefPrefixSchema.nullable().default(null),
   createdAt: z.date(),
 });

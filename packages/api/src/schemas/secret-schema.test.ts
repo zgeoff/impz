@@ -284,6 +284,7 @@ test('#SecretSchema accepts a secret with its rules and grants', () => {
     env: ['GH_TOKEN'],
     imps: ['dev'],
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
+    generation: 'g1',
   } as const;
 
   const result = SecretSchema.safeParse(payload);
@@ -299,6 +300,7 @@ test('#SecretSchema accepts an oauth secret with its state', () => {
     env: [],
     imps: [],
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
+    generation: 'g1',
     oauth: {
       tokenUrl: 'https://auth.example.com/token',
       clientId: 'imp-client',
@@ -324,6 +326,7 @@ test('#SecretSchema rejects an env name that is not upper case', () => {
     env: ['gh_token'],
     imps: ['dev'],
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
+    generation: 'g1',
   });
 
   expect(result.error?.issues).toPartiallyContain({ path: ['env', 0], code: 'invalid_format' });
@@ -349,6 +352,7 @@ test('#SecretSchema rejects a name that is not a secret name', () => {
     env: ['GH_TOKEN'],
     imps: ['dev'],
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
+    generation: 'g1',
   });
 
   expect(result.error?.issues).toPartiallyContain({ path: ['name'], code: 'invalid_format' });
@@ -362,6 +366,7 @@ test('#SecretSchema rejects an unknown kind', () => {
     env: ['GH_TOKEN'],
     imps: ['dev'],
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
+    generation: 'g1',
   });
 
   expect(result.error?.issues).toPartiallyContain({ path: ['kind'], code: 'invalid_value' });
@@ -374,6 +379,7 @@ test('#SecretSchema rejects a rule whose host is not a hostname', () => {
     rules: [{ host: '10.0.0.1', header: 'authorization', scheme: 'bearer' }],
     imps: ['dev'],
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
+    generation: 'g1',
   });
 
   expect(result.error?.issues).toPartiallyContain({
@@ -390,6 +396,7 @@ test('#SecretSchema rejects a grant to an imp name that is not a name', () => {
     env: ['GH_TOKEN'],
     imps: ['Dev'],
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
+    generation: 'g1',
   });
 
   expect(result.error?.issues).toPartiallyContain({ path: ['imps', 0], code: 'invalid_format' });
@@ -403,6 +410,7 @@ test('#SecretSchema rejects an oauth state of an unknown status', () => {
     env: [],
     imps: [],
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
+    generation: 'g1',
     oauth: {
       tokenUrl: 'https://auth.example.com/token',
       clientId: 'imp-client',
@@ -429,6 +437,7 @@ test('#SecretAddedSchema defaults the dropped grants to none', () => {
     env: ['GH_TOKEN'],
     imps: ['dev'],
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
+    generation: 'g1',
   });
 
   expect(result.data).toStrictEqual({
@@ -438,6 +447,7 @@ test('#SecretAddedSchema defaults the dropped grants to none', () => {
     env: ['GH_TOKEN'],
     imps: ['dev'],
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
+    generation: 'g1',
     droppedGrants: 0,
   });
 });
@@ -450,6 +460,7 @@ test('#SecretAddedSchema accepts the grants a rebind dropped', () => {
     env: ['GH_TOKEN'],
     imps: ['dev'],
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
+    generation: 'g1',
     droppedGrants: 2,
   } as const;
 
@@ -469,6 +480,7 @@ test.each([
     env: ['GH_TOKEN'],
     imps: ['dev'],
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
+    generation: 'g1',
     droppedGrants,
   });
 

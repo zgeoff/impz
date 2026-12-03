@@ -90,7 +90,7 @@ test('#resolveImportedImageName import falls back to the digest-suffixed name wh
   const ctx = await setupTest();
 
   await createImage(ctx.db, buildMockNewImage({ name: 'base-1' }));
-  await updateImageAlias(ctx.db, 'web', 'base-1', 100);
+  await updateImageAlias(ctx.db, 'web', 'base-1', { atMs: 100 });
 
   const name = await resolveImportedImageName(ctx.db, 'web', `sha256:${'a1'.repeat(32)}`);
 
@@ -101,7 +101,7 @@ test('it refuses an import whose digest-suffixed name an alias holds', async () 
   const ctx = await setupTest();
 
   await createImage(ctx.db, buildMockNewImage({ name: 'web' }));
-  await updateImageAlias(ctx.db, 'web-a1a1a1a1', 'web', 100);
+  await updateImageAlias(ctx.db, 'web-a1a1a1a1', 'web', { atMs: 100 });
 
   expect(
     resolveImportedImageName(ctx.db, 'web', `sha256:${'a1'.repeat(32)}`),

@@ -792,6 +792,7 @@ test('#loadTokenStore offers no change to a token’s scope or imps in place', a
 
   expect(Object.keys(tokens)).toIncludeSameMembers([
     'list',
+    'readStaleGrantable',
     'create',
     'update',
     'remove',

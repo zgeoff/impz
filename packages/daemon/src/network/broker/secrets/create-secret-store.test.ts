@@ -120,6 +120,7 @@ test('it answers a signed-in oauth secret ready, with its account claims only', 
     env: [],
     imps: [],
     createdAt: expect.any(Date),
+    generation: expect.any(String),
     droppedGrants: 0,
     oauth: {
       ...config,

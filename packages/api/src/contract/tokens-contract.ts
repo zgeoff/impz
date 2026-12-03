@@ -2,6 +2,7 @@ import * as z from 'zod';
 import { EmptySchema } from '../schemas/empty-schema';
 import { NameInputSchema } from '../schemas/name-input-schema';
 import { NameSchema } from '../schemas/name-schema';
+import { SecretNameSchema } from '../schemas/secret-schema';
 import {
   GrantableSchema,
   GrantableUpdateSchema,
@@ -16,6 +17,8 @@ import {
 } from '../schemas/token-schema';
 import { ACCESS } from './access';
 import { contractBase as base } from './contract-base';
+
+const GenerationsSchema = z.record(SecretNameSchema, z.string());
 
 export const tokensContract = {
   list: base.meta(ACCESS.manageHost).output(z.array(TokenSchema)),
@@ -46,6 +49,9 @@ export const tokensContract = {
           grantable: GrantableUpdateSchema.optional(),
 
           imageRefPrefix: ImageRefPrefixSchema.nullable().optional(),
+
+          // each secret's generation as the caller last read it; fails with CONFLICT when one differs
+          generations: GenerationsSchema.optional(),
         })
         .refine(
           (input) => input.grantable !== undefined || input.imageRefPrefix !== undefined,

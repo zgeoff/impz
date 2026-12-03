@@ -46,11 +46,20 @@ export interface GrantAuthority {
   readonly generation: string;
 }
 
+export interface GrantOptions {
+  // null clears the grant's filter; left out keeps it
+  readonly filter?: GrantFilter | null | undefined;
+
+  // refuses the grant when the secret's generation differs
+  readonly generation?: string | undefined;
+}
+
 export type GrantOutcome =
   | { readonly kind: 'granted' }
   | { readonly kind: 'no-secret' }
   | { readonly kind: 'no-token' }
   | { readonly kind: 'not-grantable' }
+  | { readonly kind: 'generation-changed' }
   | { readonly kind: 'clash'; readonly clash: GrantClash };
 
 export type RevokeOutcome =
@@ -210,7 +219,12 @@ export interface CreateCheckedGrantOptions {
   readonly impId: string;
   readonly secretName: string;
   readonly authority: Readonly<GrantAuthority> | null;
-  readonly filter?: GrantFilter | undefined;
+
+  // null clears the grant's filter; undefined keeps it
+  readonly filter?: GrantFilter | null | undefined;
+
+  // refuses the grant when the secret's generation differs
+  readonly generation?: string | undefined;
 }
 
 export function createCheckedGrant(
@@ -235,6 +249,10 @@ export function createCheckedGrant(
 
     if (clash !== null) {
       return { kind: 'clash', clash };
+    }
+
+    if (options.generation !== undefined && options.generation !== secret.generation) {
+      return { kind: 'generation-changed' };
     }
 
     await writeGrant(trx, impId, secret, options.filter);
@@ -409,9 +427,9 @@ export async function writeGrant(
   db: ImpQueries,
   impId: string,
   secret: Readonly<SecretRecord>,
-  filter: GrantFilter | undefined,
+  filter: GrantFilter | null | undefined,
 ): Promise<void> {
-  const stored = filter === undefined ? null : JSON.stringify(filter);
+  const stored = filter === undefined || filter === null ? null : JSON.stringify(filter);
 
   await db
     .insertInto('grants')

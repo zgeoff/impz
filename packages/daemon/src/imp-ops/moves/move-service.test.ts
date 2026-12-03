@@ -1796,7 +1796,11 @@ test('it carries each grant’s filter to the target', async () => {
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
   await ctx.source.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
   await ctx.source.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
-  await ctx.source.broker.addGrant('dev', 'gh', null, { methods: ['GET'], paths: ['/user'] });
+
+  await ctx.source.broker.addGrant('dev', 'gh', null, {
+    filter: { methods: ['GET'], paths: ['/user'] },
+  });
+
   await ctx.source.broker.addGrant('dev', 'npm');
   await ctx.target.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_other' });
   await ctx.target.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_other' });

@@ -10278,6 +10278,9 @@
           "image": {
             "type": "string",
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
+          },
+          "create": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -11750,6 +11753,10 @@
             "type": "string",
             "format": "date-time"
           },
+          "generation": {
+            "default": "",
+            "type": "string"
+          },
           "oauth": {
             "type": "object",
             "properties": {
@@ -11850,6 +11857,7 @@
           "env",
           "imps",
           "createdAt",
+          "generation",
           "droppedGrants"
         ],
         "additionalProperties": false
@@ -11937,6 +11945,10 @@
             "createdAt": {
               "type": "string",
               "format": "date-time"
+            },
+            "generation": {
+              "default": "",
+              "type": "string"
             },
             "oauth": {
               "type": "object",
@@ -12031,7 +12043,8 @@
             "rules",
             "env",
             "imps",
-            "createdAt"
+            "createdAt",
+            "generation"
           ],
           "additionalProperties": false
         }
@@ -12129,6 +12142,10 @@
             "type": "string",
             "format": "date-time"
           },
+          "generation": {
+            "default": "",
+            "type": "string"
+          },
           "oauth": {
             "type": "object",
             "properties": {
@@ -12222,7 +12239,8 @@
           "rules",
           "env",
           "imps",
-          "createdAt"
+          "createdAt",
+          "generation"
         ],
         "additionalProperties": false
       },
@@ -12479,30 +12497,40 @@
             "pattern": "^[a-z][a-z0-9-]{0,30}$"
           },
           "filter": {
-            "type": "object",
-            "properties": {
-              "methods": {
-                "readOnly": true,
-                "minItems": 1,
-                "maxItems": 16,
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "pattern": "^[A-Z]{1,16}$"
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "methods": {
+                    "readOnly": true,
+                    "minItems": 1,
+                    "maxItems": 16,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "pattern": "^[A-Z]{1,16}$"
+                    }
+                  },
+                  "paths": {
+                    "readOnly": true,
+                    "minItems": 1,
+                    "maxItems": 64,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "maxLength": 512,
+                      "pattern": "^(?:\\/(?:\\*|[A-Za-z0-9._~!$&'()+,;=:@-]*))*(?:\\/\\*\\*)?$"
+                    }
+                  }
                 }
               },
-              "paths": {
-                "readOnly": true,
-                "minItems": 1,
-                "maxItems": 64,
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "maxLength": 512,
-                  "pattern": "^(?:\\/(?:\\*|[A-Za-z0-9._~!$&'()+,;=:@-]*))*(?:\\/\\*\\*)?$"
-                }
+              {
+                "type": "null"
               }
-            }
+            ]
+          },
+          "generation": {
+            "type": "string"
           }
         },
         "required": [
@@ -17977,6 +18005,9 @@
               },
               "eventCursor": {
                 "type": "boolean"
+              },
+              "secretGenerations": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -18184,6 +18215,9 @@
                 "type": "boolean"
               },
               "eventCursor": {
+                "type": "boolean"
+              },
+              "secretGenerations": {
                 "type": "boolean"
               }
             },
@@ -18972,6 +19006,15 @@
                 "pattern": "^[a-z][a-z0-9-]{0,30}$"
               }
             },
+            "staleGrantable": {
+              "default": [],
+              "readOnly": true,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,30}$"
+              }
+            },
             "imageRefPrefix": {
               "default": null,
               "anyOf": [
@@ -18996,6 +19039,7 @@
             "imps",
             "sshKeys",
             "grantable",
+            "staleGrantable",
             "imageRefPrefix",
             "createdAt"
           ],
@@ -19125,6 +19169,15 @@
                   "pattern": "^[a-z][a-z0-9-]{0,30}$"
                 }
               },
+              "staleGrantable": {
+                "default": [],
+                "readOnly": true,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z][a-z0-9-]{0,30}$"
+                }
+              },
               "imageRefPrefix": {
                 "default": null,
                 "anyOf": [
@@ -19149,6 +19202,7 @@
               "imps",
               "sshKeys",
               "grantable",
+              "staleGrantable",
               "imageRefPrefix",
               "createdAt"
             ],
@@ -19193,6 +19247,16 @@
                 "type": "null"
               }
             ]
+          },
+          "generations": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            },
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -19262,6 +19326,15 @@
               "pattern": "^[a-z][a-z0-9-]{0,30}$"
             }
           },
+          "staleGrantable": {
+            "default": [],
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9-]{0,30}$"
+            }
+          },
           "imageRefPrefix": {
             "default": null,
             "anyOf": [
@@ -19286,6 +19359,7 @@
           "imps",
           "sshKeys",
           "grantable",
+          "staleGrantable",
           "imageRefPrefix",
           "createdAt"
         ],
