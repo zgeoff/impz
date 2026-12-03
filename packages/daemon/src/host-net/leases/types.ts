@@ -1,7 +1,7 @@
 import type { Duplex } from 'node:stream';
 import type { GuestLink, SlotLease } from '../../platform/db/slot-lease';
 
-export type { GuestLink, SlotLease } from '../../platform/db/slot-lease';
+export type { GuestLink, NetAttachment, SlotLease } from '../../platform/db/slot-lease';
 
 export interface SlotClaim {
   readonly slot: number;
@@ -40,3 +40,5 @@ export interface GuestNetwork {
   ) => SlotLease | null;
   readonly dialGuest: (lease: SlotLease, port: number) => Promise<Duplex>;
 }
+
+export type { GatewayPorts } from '../net/build-netns-ruleset';

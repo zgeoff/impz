@@ -12,13 +12,19 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { StartTimer } from '../../platform/process/start-timer';
 import type { SlotAddress } from '../net/derive-slot-address';
 import type { TapDevices } from '../net/tap-devices';
+import type { AttachmentDriver } from './attachment-driver';
 import { canDeleteLease } from './can-delete-lease';
 import type { DrainOutcome } from './can-delete-lease';
+import { createHostTapDriver } from './create-host-tap-driver';
 import { pickSetupAction } from './pick-setup-action';
 import type { GuestNetwork, LeaseDrain } from './types';
 import { writeMissingLeases } from './write-missing-leases';
 
 const DRAIN_TIMEOUT_MS = 10_000;
+
+type ImpOwnerReader = (
+  impId: string,
+) => Promise<{ readonly uid: number; readonly gid: number } | null>;
 
 export interface HostTapGuestNetworkDeps {
   readonly db: ImpDatabase;
@@ -28,6 +34,9 @@ export interface HostTapGuestNetworkDeps {
   readonly startTimer: StartTimer;
   readonly mintLeaseId: () => string;
   readonly drainTimeoutMs?: number;
+
+  // what a lease's devices are; host taps when left out
+  readonly makeDriver?: (readOwner: ImpOwnerReader) => AttachmentDriver;
 }
 
 export interface HostTapGuestNetwork extends GuestNetwork {
@@ -75,11 +84,9 @@ export function createHostTapGuestNetwork(
     return { uid: imp.jailUid, gid: imp.jailUid };
   };
 
-  const setupTap = async (lease: SlotLease): Promise<void> => {
-    const owner = await readOwner(lease.impId);
-
-    await deps.taps.setupTap(deps.findAddress(lease.slot), owner);
-  };
+  const driver = (
+    deps.makeDriver ?? ((owner) => createHostTapDriver({ ...deps, readOwner: owner }))
+  )(readOwner);
 
   const runDrain = async (drain: LeaseDrain, lease: SlotLease): Promise<DrainOutcome> => {
     const timedOut = Promise.withResolvers<DrainOutcome>();
@@ -105,11 +112,7 @@ export function createHostTapGuestNetwork(
       return;
     }
 
-    if (lease.attachment.kind !== 'host-tap') {
-      throw new Error(`the host-tap network cannot release a ${lease.attachment.kind} lease`);
-    }
-
-    await deps.taps.removeTap(lease.attachment.tap);
+    await driver.remove(lease);
 
     const outcomes = await Promise.all(drains.map((drain) => runDrain(drain, lease)));
 
@@ -172,7 +175,7 @@ export function createHostTapGuestNetwork(
           outsideIp: address.guestIp,
           outsideIp6: address.guestIp6,
           link: claim.link,
-          attachment: { kind: 'host-tap', tap: address.tap },
+          attachment: driver.buildAttachment(claim.slot),
         };
 
         await writeSlotLease(trx, lease);
@@ -184,9 +187,13 @@ export function createHostTapGuestNetwork(
         openLeases.set(written.lease.leaseId, written.lease);
       }
 
-      await setupTap(written.lease);
+      const ready = await driver.setup(written.lease);
 
-      return written.lease;
+      if (ready.state === 'open') {
+        openLeases.set(ready.leaseId, ready);
+      }
+
+      return ready;
     },
 
     ensureSlots: async () => {
@@ -203,9 +210,7 @@ export function createHostTapGuestNetwork(
       for (const lease of leases) {
         const imp = await readImpById(deps.db, lease.impId);
 
-        if (lease.state === 'open' && imp?.state === 'running') {
-          await setupTap(lease);
-        }
+        await driver.restore(lease, imp?.state === 'running');
       }
     },
 

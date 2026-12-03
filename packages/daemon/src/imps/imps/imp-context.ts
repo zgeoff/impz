@@ -1,9 +1,14 @@
 import type { EgressPolicy } from '@impz/api';
+import invariant from 'tiny-invariant';
 import { createHostTapGuestNetwork } from '../../host-net/leases/create-host-tap-guest-network';
 import type { HostTapGuestNetwork } from '../../host-net/leases/create-host-tap-guest-network';
+import { createNetnsGuestNetwork } from '../../host-net/leases/create-netns-guest-network';
+import type { GatewayPorts } from '../../host-net/leases/types';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '../../host-net/net/ipv6-plan';
+import { createNetnsDevices } from '../../host-net/net/netns-devices';
+import type { NetnsDevices } from '../../host-net/net/netns-devices';
 import type { GuestNetBytes } from '../../host-net/net/read-guest-net-bytes';
 import type { TapDevices } from '../../host-net/net/tap-devices';
 import { TEMPLATE_BUILD_UID } from '../../platform/db/list-imps';
@@ -72,6 +77,12 @@ export interface ImpServiceDeps {
   readonly config: ImpsConfig;
   readonly db: ImpDatabase;
   readonly taps: TapDevices;
+
+  // the devices of a guest's namespace, when namespaces are on
+  readonly netns?: NetnsDevices;
+
+  // the host ports that a guest reaches at its gateway
+  readonly gatewayPorts?: GatewayPorts;
   readonly vms: VmRuntime;
   readonly storage: StorageBackend;
 
@@ -231,14 +242,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
   const findAddress = (slot: number) => deriveSlotAddress(slot, slotPlan);
 
   const vms: ImpVms = {
-    guestNetwork: createHostTapGuestNetwork({
-      db: deps.db,
-      taps: deps.taps,
-      findAddress,
-      isJailed: deps.config.jailerBin !== null,
-      startTimer: deps.execStartTimer ?? startRealTimer,
-      mintLeaseId: () => Bun.randomUUIDv7(),
-    }),
+    guestNetwork: createGuestNetwork(deps, findAddress),
     vms: deps.vms,
     storage: deps.storage,
     cgroups,
@@ -312,6 +316,33 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
   };
 
   return { ...records, ...clock, ...vms, ...memory, ...guest, ...disk, ...network };
+}
+
+function createGuestNetwork(
+  deps: Readonly<ImpServiceDeps>,
+  findAddress: (slot: number) => SlotAddress,
+): HostTapGuestNetwork {
+  const shared = {
+    db: deps.db,
+    taps: deps.taps,
+    findAddress,
+    isJailed: deps.config.jailerBin !== null,
+    startTimer: deps.execStartTimer ?? startRealTimer,
+    mintLeaseId: () => Bun.randomUUIDv7(),
+  };
+
+  if (deps.config.guestNetns === null) {
+    return createHostTapGuestNetwork(shared);
+  }
+
+  invariant(deps.gatewayPorts, 'namespaces need the gateway ports');
+
+  return createNetnsGuestNetwork({
+    ...shared,
+    devices: deps.netns ?? createNetnsDevices(),
+    instance: deps.config.guestNetns.instance,
+    ports: deps.gatewayPorts,
+  });
 }
 
 function createDefaultTemplates(

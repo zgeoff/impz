@@ -191,6 +191,13 @@ export async function startTestImpd(
   const reconcilerTimers = createFakeClock();
   const taps: string[] = [];
   const removedTaps: string[] = [];
+
+  // the namespaces that impd built and removed, by name
+  const netnsBuilt: string[] = [];
+  const netnsRemoved: string[] = [];
+
+  const netnsPresent = new Set<string>();
+
   const logs: string[] = [];
   const filesystemGrows: string[] = [];
 
@@ -408,6 +415,27 @@ export async function startTestImpd(
         },
         readMac: () => null,
       },
+      netns: {
+        setupNamespace: (plan) => {
+          netnsBuilt.push(plan.netns);
+          netnsPresent.add(plan.netns);
+
+          return Promise.resolve();
+        },
+        setupStandalone: (plan) => {
+          netnsBuilt.push(plan.netns);
+          netnsPresent.add(plan.netns);
+
+          return Promise.resolve();
+        },
+        removeNamespace: (netns) => {
+          netnsRemoved.push(netns);
+          netnsPresent.delete(netns);
+
+          return Promise.resolve();
+        },
+        probeNamespace: (netns) => netnsPresent.has(netns),
+      },
       broker: {
         installBundle: (_dial, input, imp) => {
           const vsockPath = fake.findVsockPath(imp.id);
@@ -578,6 +606,8 @@ export async function startTestImpd(
     tickers,
     taps,
     removedTaps,
+    netnsBuilt,
+    netnsRemoved,
     logs,
     rpcFailures,
     logRpcFailure: printRpcFailure,
