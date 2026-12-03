@@ -135,6 +135,59 @@ test('it leaves a child unsealed while its parent is migrated and nobody waits f
   });
 });
 
+test('it leaves a grandchild unsealed while its grandparent is migrated and nobody waits for it', async () => {
+  let hashed = 0;
+
+  const ctx = await setupTest();
+  const grandparent = await ctx.seed.migratedArtifact({ kind: 'checkpoint' });
+  const parent = await ctx.create('checkpoint', 'parent', grandparent.id);
+  const child = await ctx.create('checkpoint', 'child', parent.id);
+
+  const seal = ctx.sealWith((paths, signal) => {
+    hashed += 1;
+
+    return runPartHashes(paths, signal);
+  });
+
+  const result = await seal();
+  const sealed = await readArtifacts(ctx.db);
+
+  expect({
+    hashed,
+    result,
+    digests: sealed.map((artifact) => [artifact.id, artifact.digest]),
+  }).toStrictEqual({
+    hashed: 0,
+    result: { outcome: 'unchanged', summary: 'sealed 0 and failed 0 artifact(s)' },
+    digests: [
+      [grandparent.id, null],
+      [parent.id, null],
+      [child.id, null],
+    ],
+  });
+});
+
+test('it does not retry a grandparent that is in its backoff when its grandchild comes due', async () => {
+  let calls = 0;
+
+  const ctx = await setupTest();
+  const grandparent = await ctx.create('checkpoint', 'grandparent');
+  const parent = await ctx.create('checkpoint', 'parent', grandparent.id);
+
+  await ctx.create('checkpoint', 'child', parent.id);
+
+  const seal = ctx.sealWith(() => {
+    calls += 1;
+
+    return Promise.reject(new Error('the disk is unreadable'));
+  });
+
+  await seal();
+  await seal();
+
+  expect(calls).toBe(1);
+});
+
 test('it seals a migrated parent and its child once the child is demanded', async () => {
   const ctx = await setupTest();
   const parent = await ctx.seed.migratedArtifact({ kind: 'checkpoint' });

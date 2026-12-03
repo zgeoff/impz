@@ -9,6 +9,7 @@ import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { StorageBackend } from '../storage-backend';
 import { buildArtifactManifest } from './build-artifact-manifest';
 import { buildSealRetryAtMs } from './build-seal-retry-at-ms';
+import { pickNextSealId } from './pick-next-seal-id';
 import { runPartHashes } from './run-part-hashes';
 import type { RunPartHashes } from './run-part-hashes';
 import { toArtifact } from './to-artifact';
@@ -44,39 +45,19 @@ export function createArtifactSealer(deps: Readonly<ArtifactSealerDeps>): Artifa
   const readRow = (id: string): Promise<ArtifactRow | undefined> =>
     deps.db.selectFrom('artifacts').selectAll().where('id', '=', id).executeTakeFirst();
 
-  const readNextRow = (): Promise<ArtifactRow | undefined> =>
-    deps.db
+  const readNextRow = async (): Promise<ArtifactRow | undefined> => {
+    const candidates = await deps.db
       .selectFrom('artifacts')
-      .selectAll()
-      .where('state', '=', 'ready')
+      .select(['id', 'parent_id', 'state', 'seal_deferred', 'seal_retry_at'])
       .where('digest', 'is', null)
-      .where('seal_deferred', '=', 0)
-      .where((eb) =>
-        eb.or([eb('seal_retry_at', 'is', null), eb('seal_retry_at', '<=', deps.now())]),
-      )
-
-      // a child waits for a parent that nobody asked for, or that is in its backoff
-      .where((eb) =>
-        eb.not(
-          eb.exists(
-            eb
-              .selectFrom('artifacts as parent')
-              .select('parent.id')
-              .whereRef('parent.id', '=', 'artifacts.parent_id')
-              .where('parent.digest', 'is', null)
-              .where((parentEb) =>
-                parentEb.or([
-                  parentEb('parent.seal_deferred', '=', 1),
-                  parentEb('parent.seal_retry_at', '>', deps.now()),
-                ]),
-              ),
-          ),
-        ),
-      )
       .orderBy('created_at', 'asc')
       .orderBy('id', 'asc')
-      .limit(1)
-      .executeTakeFirst();
+      .execute();
+
+    const id = pickNextSealId(candidates, deps.now());
+
+    return id === undefined ? undefined : readRow(id);
+  };
 
   const readParentDigest = async (
     row: Readonly<ArtifactRow>,
@@ -97,7 +78,7 @@ export function createArtifactSealer(deps: Readonly<ArtifactSealerDeps>): Artifa
     }
 
     // the child's digest names the parent's, so the parent seals first. The next row that the
-    // reconciler picks has a parent that is due, so a parent here is due too.
+    // reconciler picks has no ancestor that is deferred or in backoff, so a parent here is due too.
     const sealed = await attempt(parent, signal);
 
     if (sealed === null) {

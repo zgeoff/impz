@@ -1,7 +1,8 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, open, readdir, readlink, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { waitFor } from '@zgeoff/testing';
 import { runPartHashes } from './run-part-hashes';
 
 async function setupTest() {
@@ -59,26 +60,56 @@ test('#runPartHashes rejects a file that does not exist', async () => {
   expect(runPartHashes([join(ctx.directory, 'missing')], ctx.signal)).rejects.toThrow();
 });
 
-test('#runPartHashes stops the child when the signal aborts', async () => {
+test('#runPartHashes kills the running hash and settles when the signal aborts', async () => {
   const ctx = await setupTest();
 
   const controller = new AbortController();
 
   const fifo = join(ctx.directory, 'stuck');
-
-  // a named pipe that nobody writes to holds the child open until it is killed
   const made = Bun.spawnSync(['mkfifo', fifo]);
 
   expect(made.exitCode).toBe(0);
 
+  // a writer that stays open keeps sha256sum blocked on its read until something kills it
+  const writer = await open(fifo, 'r+');
+
+  onTestFinished(() => writer.close());
+
+  // the processes that hold the fifo as their stdin
+  const readReaders = async (): Promise<string[]> => {
+    const entries = await readdir('/proc');
+
+    const readers = await Promise.all(
+      entries
+        .filter((entry) => /^\d+$/u.test(entry))
+        .map(async (entry) => {
+          const target = await readlink(`/proc/${entry}/fd/0`).catch(() => null);
+
+          return target === fifo ? entry : null;
+        }),
+    );
+
+    return readers.filter((entry) => entry !== null);
+  };
+
   const hashing = runPartHashes([fifo], controller.signal);
   const settling = Promise.allSettled([hashing]);
+
+  await waitFor(async () => {
+    const running = await readReaders();
+
+    expect(running).toHaveLength(1);
+  });
 
   controller.abort(new Error('stopped'));
 
   const settled = await settling;
 
   expect(settled.map((result) => result.status)).toStrictEqual(['rejected']);
+
+  const readers = await readReaders();
+
+  expect(readers).toStrictEqual([]);
 });
 
 test('#runPartHashes runs the hash at idle I/O priority and the lowest CPU priority', async () => {
@@ -95,7 +126,7 @@ test('#runPartHashes runs the hash at idle I/O priority and the lowest CPU prior
 
     return Promise.resolve({
       exitCode: 0,
-      stdout: `3 ${'a'.repeat(64)}\n`,
+      stdout: `${'a'.repeat(64)}  -\n`,
       stderr: '',
     });
   });
