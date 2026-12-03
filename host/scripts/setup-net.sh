@@ -157,7 +157,7 @@ done
 # Only with IMP_GUEST_NETNS=true, which impd --network-env exports: the drain
 # runs only then, and a start with it off removes the rule.
 lo_keep_port=NONE
-if [ "${IMP_GUEST_NETNS:-false}" = true ]; then
+if [ "${IMP_GUEST_NETNS:-true}" = true ]; then
   lo_keep_port=$broker_port
 fi
 stale=$(iptables -t raw -S PREROUTING | grep -- '--comment imp-broker-lo' |

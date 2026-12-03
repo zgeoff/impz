@@ -178,6 +178,9 @@ export async function startTestImpd(
       IMP_EGRESS_DNS_PORT: String(ports.take()),
       IMP_SSH_PORT: '0',
 
+      // a test impd has no root to make namespaces; a test that wants them sets it back to true
+      IMP_GUEST_NETNS: 'false',
+
       // the claimed ports run from 10000 to 32767, which the default imp ports overlap
       IMP_PORT_BASE: '40000',
       IMP_UFFD_HANDLER: uffdHandler.path,

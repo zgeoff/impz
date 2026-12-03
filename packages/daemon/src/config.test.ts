@@ -57,7 +57,7 @@ test('it fills every setting from its default when the env is empty', () => {
     dns: ['1.1.1.1', '8.8.8.8'],
     subnet: { network: 0x0a_42_00_00, prefixLength: 16 },
     ipv6: { kind: 'auto' },
-    guestNetns: null,
+    guestNetns: { instance: expect.stringMatching(/^[a-zA-Z0-9\-]+$/v) },
     guestArch: expect.toBeOneOf(['x86_64', 'arm64']),
     firecrackerBin: 'firecracker',
     jailerBin: 'jailer',
@@ -351,14 +351,14 @@ test('it runs Firecracker without the jailer when IMP_JAILER is false', () => {
   expect(loadConfig({ IMP_JAILER: 'false' }).jailerBin).toBeNull();
 });
 
-test('it runs guests in no network namespace by default', () => {
-  expect(loadConfig({}).guestNetns).toBeNull();
-});
-
-test('it names the network namespaces after the host when IMP_GUEST_NETNS is true', () => {
-  expect(loadConfig({ IMP_GUEST_NETNS: 'true' }).guestNetns).toStrictEqual({
+test('it names the network namespaces after the host by default', () => {
+  expect(loadConfig({}).guestNetns).toStrictEqual({
     instance: expect.stringMatching(/^[a-zA-Z0-9\-]+$/v),
   });
+});
+
+test('it runs guests in no network namespace when IMP_GUEST_NETNS is false', () => {
+  expect(loadConfig({ IMP_GUEST_NETNS: 'false' }).guestNetns).toBeNull();
 });
 
 test('it refuses an IMP_GUEST_NETNS that is not true or false', () => {
@@ -1003,14 +1003,12 @@ test.each([
   { name: 'a wide subnet that holds the veth addresses', env: { IMP_SUBNET: '169.254.0.0/16' } },
   { name: 'the broker on port 53', env: { IMP_BROKER_PORT: '53' } },
   { name: 'a host listener on port 53', env: { IMP_HOST_TCP_PORTS: '53' } },
-])('it refuses $name when IMP_GUEST_NETNS is true', (row) => {
-  expect(() => loadConfig({ IMP_GUEST_NETNS: 'true', ...row.env })).toThrow(
-    /IMP_GUEST_NETNS|IMP_SUBNET/v,
-  );
+])('it refuses $name by default', (row) => {
+  expect(() => loadConfig(row.env)).toThrow(/IMP_GUEST_NETNS|IMP_SUBNET/v);
 });
 
 test('it accepts the broker on port 53 when IMP_GUEST_NETNS is false', () => {
-  expect(loadConfig({ IMP_BROKER_PORT: '53' }).brokerPort).toBe(53);
+  expect(loadConfig({ IMP_GUEST_NETNS: 'false', IMP_BROKER_PORT: '53' }).brokerPort).toBe(53);
 });
 
 test('it reads the artifact registry setting as an OCI repository', () => {

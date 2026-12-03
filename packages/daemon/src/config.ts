@@ -149,7 +149,7 @@ const EnvSchema = z.object({
   IMP_SUBNET: z.cidrv4().default('10.66.0.0/16'),
   IMP_SUBNET6: z.string().default('auto'),
   IMP_FIRECRACKER_BIN: z.string().default('firecracker'),
-  IMP_GUEST_NETNS: z.enum(['true', 'false']).default('false'),
+  IMP_GUEST_NETNS: z.enum(['true', 'false']).default('true'),
   IMP_JAILER: z.enum(['true', 'false']).default('true'),
   IMP_JAILER_BIN: z.string().default('jailer'),
   IMP_KERNEL: z.string().optional(),
