@@ -89,6 +89,17 @@ jobs:
       - name: Install squashfs-tools
         run: sudo apt-get install -y --no-install-recommends squashfs-tools
 
+      # the tests that write an image with mke2fs -d <tar>, which the runner's
+      # e2fsprogs (1.47.0) cannot do; libarchive-dev is what the build links
+      - name: Install libarchive
+        run: sudo apt-get install -y --no-install-recommends libarchive-dev
+
+      - name: Install e2fsprogs
+        env:
+          E2FSPROGS_VERSION: 1.47.2
+          E2FSPROGS_SHA256: 08242e64ca0e8194d9c1caad49762b19209a06318199b63ce74ae4ef2d74e63c
+        run: bun run --silent ci:install-e2fsprogs
+
       # this shard's files, under diet's cgroup cap below an imp's 2 GiB with no
       # swap, so a test fails here before it outgrows the imps it runs on.
       # The tests' temp dirs go on tmpfs, so a test impd's data dir and its
@@ -141,6 +152,20 @@ jobs:
       # Homebrew formula's Ruby and types, as package.json's check:static script lists them
       - name: Check
         run: bun run check:static
+
+      # the image builds of the small-filesystem lane write images with
+      # mke2fs -d <tar>, which the runner's e2fsprogs (1.47.0) cannot do
+      - name: Update the package lists
+        run: sudo apt-get update
+
+      - name: Install libarchive
+        run: sudo apt-get install -y --no-install-recommends libarchive-dev
+
+      - name: Install e2fsprogs
+        env:
+          E2FSPROGS_VERSION: 1.47.2
+          E2FSPROGS_SHA256: 08242e64ca0e8194d9c1caad49762b19209a06318199b63ce74ae4ef2d74e63c
+        run: bun run --silent ci:install-e2fsprogs
 
       # an image build's disk hold against what it really takes, the disk
       # sampler that measures it, and a moved disk's data blocks

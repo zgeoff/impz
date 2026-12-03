@@ -7,6 +7,7 @@ import { createTarUsageCounter } from './create-tar-usage-counter';
 import type { TarUsageCounter } from './create-tar-usage-counter';
 import { planRootfsOverhead } from './plan-rootfs';
 import type { TarUsage } from './types';
+import { writeImplicitDirectories } from './write-implicit-directories';
 
 export interface TreeLimits {
   readonly maxBytes: number;
@@ -58,7 +59,7 @@ export async function writeStreamedTar(
 
   const tar = options.startTar([
     'tar',
-    '-tvv',
+    '-tvvR',
     '--numeric-owner',
     '--quoting-style=escape',
     '-f',
@@ -67,7 +68,7 @@ export async function writeStreamedTar(
 
   const sink = Bun.file(options.tarPath).writer();
   const sent = { bytes: 0 };
-  const listed: { over?: 'bytes' | 'files'; ended?: boolean } = {};
+  const listed: { over?: 'bytes' | 'files'; ended?: boolean; unreadable?: Error } = {};
 
   const stopExport = new AbortController();
 
@@ -108,6 +109,12 @@ export async function writeStreamedTar(
       tar.kill();
       stopExport.abort(new ImageLimitError(limit, max));
     },
+    onUnreadable: (error) => {
+      listed.unreadable = error;
+
+      tar.kill();
+      stopExport.abort(error);
+    },
   });
 
   const waitForTar = async () => {
@@ -121,6 +128,10 @@ export async function writeStreamedTar(
   void waitForTar();
 
   const assertWithinLimits = () => {
+    if (listed.unreadable !== undefined) {
+      throw listed.unreadable;
+    }
+
     const over = listed.over;
 
     if (over !== undefined) {
@@ -179,7 +190,11 @@ export async function writeStreamedTar(
 
     await growHold();
 
-    return counter.read();
+    const usage = counter.read();
+
+    await writeImplicitDirectories(options.tarPath, usage.implicitDirectories);
+
+    return usage;
   } catch (error) {
     tar.kill();
 
@@ -205,14 +220,16 @@ interface CountListedOptions {
   readonly limits: Readonly<TreeLimits>;
   readonly onCounted: (bytes: number) => void;
   readonly onOver: (limit: 'bytes' | 'files') => void;
+  readonly onUnreadable: (error: Error) => void;
 }
 
-// tar -tvv prints one line per entry of the archive.
+// tar -tvvR prints one line per entry of the archive, and one for its end.
 async function countListed(options: Readonly<CountListedOptions>): Promise<void> {
   const counter = options.counter;
   const limits = options.limits;
   const onCounted = options.onCounted;
   const onOver = options.onOver;
+  const onUnreadable = options.onUnreadable;
 
   const decoder = new TextDecoder();
 
@@ -223,8 +240,16 @@ async function countListed(options: Readonly<CountListedOptions>): Promise<void>
 
     rest.text = lines.pop() ?? '';
 
-    for (const line of lines) {
-      counter.add(line);
+    try {
+      for (const line of lines) {
+        counter.add(line);
+      }
+    } catch (error) {
+      const failure = error instanceof Error ? error : new Error(String(error));
+
+      onUnreadable(failure);
+
+      return;
     }
 
     const usage = counter.read();

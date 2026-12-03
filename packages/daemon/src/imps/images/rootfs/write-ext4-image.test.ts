@@ -73,11 +73,12 @@ test('it leaves the inode count to mkfs when the plan sets none', async () => {
 test('it keeps what the tar says of a file: its setuid bit, owner, group and file capability', async () => {
   const ctx = await setupTest();
 
+  // a revision 2 value of 20 bytes, the effective flag, and CAP_NET_BIND_SERVICE permitted
   const capability = new Uint8Array([
-    3,
-    0,
-    0,
     1,
+    0,
+    0,
+    2,
     0,
     4,
     0,
@@ -104,14 +105,81 @@ test('it keeps what the tar says of a file: its setuid bit, owner, group and fil
   await writeExt4Image(ctx.tarPath, ctx.image, { bytes: 64 * 1024 ** 2, inodes: null });
 
   const stat = await ctx.debugfs('stat /bin/tool');
-  const attributes = await ctx.debugfs('ea_list /bin/tool');
+  const value = await ctx.debugfs('ea_get -x /bin/tool security.capability');
 
   expect({
     mode: /Mode:\s+(?<value>\d+)/v.exec(stat)?.groups?.['value'],
     user: /User:\s+(?<value>\d+)/v.exec(stat)?.groups?.['value'],
     group: /Group:\s+(?<value>\d+)/v.exec(stat)?.groups?.['value'],
-    hasCapability: attributes.includes('security.capability'),
-  }).toStrictEqual({ mode: '04750', user: '1000', group: '1001', hasCapability: true });
+    capability: value.trim().replaceAll(/\s+/gv, ' '),
+  }).toStrictEqual({
+    mode: '04750',
+    user: '1000',
+    group: '1001',
+    capability:
+      'security.capability (20) = 01 00 00 02 00 04 00 00 00 00 00 00 00 00 00 00 00 00 00 00',
+  });
+});
+
+test('it drops the user attributes of a file, which mke2fs does not read', async () => {
+  const ctx = await setupTest();
+
+  writeFileSync(
+    ctx.tarPath,
+    buildTarArchive([
+      {
+        name: 'note',
+        type: 'file',
+        mode: 0o644,
+        uid: 0,
+        gid: 0,
+        content: 'x\n',
+        xattrs: { 'user.note': new TextEncoder().encode('kept?') },
+      },
+    ]),
+  );
+
+  await writeExt4Image(ctx.tarPath, ctx.image, { bytes: 64 * 1024 ** 2, inodes: null });
+
+  const attributes = await ctx.debugfs('ea_list /note');
+
+  expect(attributes).not.toContain('user.note');
+});
+
+test("it gives a hard link's file the owner and mode that the fix names", async () => {
+  const ctx = await setupTest();
+
+  writeFileSync(
+    ctx.tarPath,
+    buildTarArchive([
+      { name: 'real', type: 'file', mode: 0o4750, uid: 1000, gid: 1001, content: 'x\n' },
+      { name: 'my "hard" link', type: 'hardlink', mode: 0o644, uid: 0, gid: 0, linkName: 'real' },
+    ]),
+  );
+
+  await writeExt4Image(ctx.tarPath, ctx.image, { bytes: 64 * 1024 ** 2, inodes: null }, [
+    { path: 'my "hard" link', mode: 0o10_4750, uid: 1000, gid: 1001 },
+  ]);
+
+  const stat = await ctx.debugfs('stat /real');
+
+  expect({
+    mode: /Mode:\s+(?<value>\d+)/v.exec(stat)?.groups?.['value'],
+    user: /User:\s+(?<value>\d+)/v.exec(stat)?.groups?.['value'],
+    group: /Group:\s+(?<value>\d+)/v.exec(stat)?.groups?.['value'],
+  }).toStrictEqual({ mode: '04750', user: '1000', group: '1001' });
+});
+
+test('it refuses to restore a hard link whose name has a newline', async () => {
+  const ctx = await setupTest();
+
+  writeFileSync(ctx.tarPath, buildTarArchive([]));
+
+  expect(
+    writeExt4Image(ctx.tarPath, ctx.image, { bytes: 64 * 1024 ** 2, inodes: null }, [
+      { path: 'a\nb', mode: 0o10_0644, uid: 0, gid: 0 },
+    ]),
+  ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });
 
 test('it keeps a symlink, a hard link and a device node', async () => {

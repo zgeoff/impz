@@ -123,6 +123,17 @@ test('#start removes image builds a crash cut short', async () => {
   expect(readdirSync(join(ctx.dataDir, 'images'))).toStrictEqual(['abc']);
 });
 
+test('#start removes the staged tar of an image add that a crash cut short', async () => {
+  const ctx = await setupTest();
+
+  mkdirSync(join(ctx.dataDir, 'images', '.build-crashed'), { recursive: true });
+  writeFileSync(join(ctx.dataDir, 'images', '.build-crashed', 'root.tar'), 'tar');
+
+  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+
+  expect(readdirSync(join(ctx.dataDir, 'images'))).toStrictEqual([]);
+});
+
 test('#start keeps every imp and image a lost database leaves', async () => {
   const ctx = await setupTest();
 

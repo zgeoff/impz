@@ -327,6 +327,17 @@ test('#start refuses a memory dir that holds another dataset', async () => {
   );
 });
 
+test('#start removes the staged tar of an image add that a crash cut short', async () => {
+  const ctx = setupTest();
+
+  mkdirSync(join(ctx.dataDir, 'images', '.build-crashed'), { recursive: true });
+  writeFileSync(join(ctx.dataDir, 'images', '.build-crashed', 'root.tar'), 'tar');
+
+  await ctx.backend.start({ impIds: new Set(), checkpointIds: new Set(), imageDigests: new Set() });
+
+  expect(existsSync(join(ctx.dataDir, 'images', '.build-crashed'))).toBeFalse();
+});
+
 test('#start makes the datasets it needs and mounts the memory dataset', async () => {
   const ctx = setupTest();
 

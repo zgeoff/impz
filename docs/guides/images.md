@@ -362,11 +362,14 @@ When the client goes, impd stops what it can:
   boot, the agent rewrites `/etc/resolv.conf`, `/etc/hostname` and an empty `/etc/hosts`.
 - **File capabilities.** Of a file's extended attributes, the image keeps `security.capability`
   (what `setcap` writes, such as `cap_net_bind_service+ep` on a server that binds a port below 1024
-  without root); every other one is dropped. impd writes the image with `mke2fs -d`, which reads the
-  capability from the tar and needs no privilege
-  ([host contract](../architecture/host.md#privileges)). An image added by impd 0.25.1 or older lost
-  its file capabilities, and impd keeps that rootfs for the same image ID: run
+  without root) and `gnu.translator`. Every other one, `user.*` included, is dropped, because
+  `mke2fs -d` reads only those two from the tar. impd writes the image with `mke2fs -d`, which needs
+  no privilege ([host contract](../architecture/host.md#privileges)). An image added by impd 0.25.1
+  or older lost its file capabilities, and impd keeps that rootfs for the same image ID: run
   `impz image rm <name>`, then add or build it again.
+- **Links and long names.** A hard link keeps the owner and mode of the file it points at. An image
+  with a symlink whose target is a multiple of 1024 bytes long fails to add or build, because
+  `mke2fs` 1.47.2 writes past its buffer on one.
 - **`Env`, `WorkingDir`, `User`** from the OCI config. impd writes them to `/etc/imp/image.json`, in
   place of any file the image has there. `/etc` and `/etc/imp` must be directories: an image with a
   symlink or a file at either fails to add or build.

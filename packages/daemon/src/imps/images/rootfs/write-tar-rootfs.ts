@@ -1,37 +1,49 @@
+import { rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildExitError } from '../../../platform/process/run-command';
-import { createTarUsageCounter } from './create-tar-usage-counter';
+import { startRealTimer } from '../../../platform/process/start-real-timer';
 import { planRootfs } from './plan-rootfs';
+import { startTarProcess } from './start-tar-process';
 import { writeExt4Image } from './write-ext4-image';
+import { writeStreamedTar } from './write-streamed-tar';
+import type { TreeLimits } from './write-streamed-tar';
 
-export async function writeTarRootfs(tarPath: string, directory: string): Promise<void> {
-  const argv = ['tar', '-tvv', '--numeric-owner', '--quoting-style=escape', '-f', tarPath];
+// The tar is copied into the staged directory as tar lists it, under the same limits as an image
+// build, and mke2fs reads that copy, so the archive cannot change between the listing and the
+// write. The copy goes before the stage is published.
+export async function writeTarRootfs(
+  tarPath: string,
+  directory: string,
+  limits: Readonly<TreeLimits>,
+): Promise<void> {
+  const staged = join(directory, 'root.tar');
 
-  // LC_ALL=C keeps tar's listing in English, the form its parser reads.
-  const tar = Bun.spawn(argv, {
-    stdin: 'ignore',
-    stdout: 'pipe',
-    stderr: 'pipe',
-    env: { ...process.env, LC_ALL: 'C' },
-  });
+  try {
+    const usage = await writeStreamedTar({
+      tarPath: staged,
+      limits,
+      signal: new AbortController().signal,
+      source: 'the tar',
+      startTar: startTarProcess,
+      countTreeBytes: () => Promise.resolve(0),
+      startTimer: startRealTimer,
+      runExport: async (onStdout, signal) => {
+        for await (const chunk of Bun.file(tarPath).stream()) {
+          signal.throwIfAborted();
 
-  const [listing, stderr, exitCode] = await Promise.all([
-    new Response(tar.stdout).text(),
-    new Response(tar.stderr).text(),
-    tar.exited,
-  ]);
+          await onStdout(chunk);
+        }
 
-  if (exitCode !== 0) {
-    throw buildExitError(argv, { exitCode, stderr });
+        return { exitCode: 0, stdout: '', stderr: '' };
+      },
+    });
+
+    await writeExt4Image(
+      staged,
+      join(directory, 'rootfs.ext4'),
+      planRootfs({ bytes: usage.allocatedBytes, inodes: usage.inodes }),
+      usage.linkFixes,
+    );
+  } finally {
+    rmSync(staged, { force: true });
   }
-
-  const counter = createTarUsageCounter();
-
-  for (const line of listing.split('\n')) {
-    if (line !== '') {
-      counter.add(line);
-    }
-  }
-
-  await writeExt4Image(tarPath, join(directory, 'rootfs.ext4'), planRootfs(counter.read()));
 }

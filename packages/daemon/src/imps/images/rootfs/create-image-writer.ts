@@ -115,9 +115,9 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
 
   const guestRootfsLock = buildKeyedMutex();
 
-  // The staged tar sits in a folder of its own under the images folder, so recovery that removes
-  // the stage removes the tar too. 0700 because the image's contents are private until it is
-  // published.
+  // The staged tar sits in a dot folder of its own under the images folder, which a start of impd
+  // removes on either storage backend, a crash included. 0700 because the image's contents are
+  // private until it is published.
   const makeWorkDir = (): { work: string; tarPath: string } => {
     const images = buildImagesDir(deps.config.dataDir);
     const work = join(images, `.build-${Bun.randomUUIDv7()}`);
@@ -140,12 +140,12 @@ export function createImageWriter(deps: ImageWriterDeps): ImageWriter {
       usage,
     });
 
-    const plan = planRootfs(usage);
+    const plan = planRootfs({ bytes: usage.allocatedBytes, inodes: usage.inodes });
 
     await deps.storage.createImage(digest, async (directory) => {
       const image = join(directory, 'rootfs.ext4');
 
-      await writeExt4Image(tarPath, image, plan);
+      await writeExt4Image(tarPath, image, plan, usage.linkFixes);
 
       writeFileSync(join(directory, 'config.json'), JSON.stringify(ociConfig ?? {}, null, 2));
     });

@@ -56,7 +56,16 @@ test('it writes the tar oci-fetch exports to the staged file and reads its usage
 
   expect({ names, usage }).toStrictEqual({
     names: 'dockerd\n',
-    usage: { bytes: 4096, inodes: 1, etc: 'missing', etcImp: 'missing' },
+    usage: {
+      bytes: 4096,
+      allocatedBytes: 4096,
+      inodes: 1,
+      etc: 'missing',
+      etcImp: 'missing',
+      imageConfig: 'missing',
+      implicitDirectories: [],
+      linkFixes: [],
+    },
   });
 });
 
@@ -92,7 +101,7 @@ test("it lists through the given tar starter with tar's listing flags", async ()
 
   expect(startTar).toHaveBeenCalledExactlyOnceWith([
     'tar',
-    '-tvv',
+    '-tvvR',
     '--numeric-owner',
     '--quoting-style=escape',
     '-f',

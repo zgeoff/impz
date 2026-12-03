@@ -9,18 +9,19 @@ export interface WriteImageConfigOptions {
   readonly contents: string;
 
   // what the tar's listing found of /etc and /etc/imp
-  readonly usage: Readonly<Pick<TarUsage, 'etc' | 'etcImp'>>;
+  readonly usage: Readonly<Pick<TarUsage, 'etc' | 'etcImp' | 'imageConfig'>>;
 }
 
-// A later tar entry replaces an earlier one of its name when mke2fs writes the image, and mke2fs
-// makes no parent folder itself, so a missing /etc or /etc/imp goes in as an entry too. A link at
-// either name is refused, because impd's file would land where the link points.
+// A later tar entry replaces an earlier file or link of its name, and mke2fs makes no parent folder,
+// so a missing /etc or /etc/imp goes in as an entry. A link at either folder, or a directory at the
+// file, is refused: impd's file would land where the link points, or could not replace it.
 export async function writeImageConfig(options: Readonly<WriteImageConfigOptions>): Promise<void> {
   const tarPath = options.tarPath;
   const usage = options.usage;
 
   requireDirectory(usage.etc, '/etc');
   requireDirectory(usage.etcImp, '/etc/imp');
+  requireNotDirectory(usage.imageConfig);
 
   const staging = join(dirname(tarPath), 'image-config');
 
@@ -58,6 +59,15 @@ function requireDirectory(kind: TarPathKind, name: string): void {
   if (kind === 'symlink' || kind === 'other') {
     throw new ImpdError('BAD_REQUEST', {
       message: `the image's ${name} is ${kind === 'symlink' ? 'a symlink' : 'not a directory'}; impd writes /etc/imp/image.json there, so it must be a directory`,
+    });
+  }
+}
+
+function requireNotDirectory(kind: TarPathKind): void {
+  if (kind === 'directory') {
+    throw new ImpdError('BAD_REQUEST', {
+      message:
+        "the image's /etc/imp/image.json is a directory; impd writes its config there, so it must be a file or absent",
     });
   }
 }

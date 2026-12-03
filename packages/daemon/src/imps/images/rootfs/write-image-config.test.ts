@@ -4,6 +4,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runChecked } from '../../../platform/process/run-command';
+import { buildTarArchive } from '../../../test-utils/imps/build-tar-archive';
+import type { TarArchiveEntry } from '../../../test-utils/imps/build-tar-archive';
 import { createTarUsageCounter } from './create-tar-usage-counter';
 import { writeExt4Image } from './write-ext4-image';
 import { writeImageConfig } from './write-image-config';
@@ -19,10 +21,15 @@ async function setupTest() {
 
   mkdirSync(root);
 
-  const writeConfig = async (contents: string) => {
-    await runChecked(['tar', '-cf', tarPath, '-C', root, '.']);
-
-    const listing = await runChecked(['tar', '-tvv', '--numeric-owner', '-f', tarPath]);
+  const writeConfigToTar = async (contents: string) => {
+    const listing = await runChecked([
+      'tar',
+      '-tvvR',
+      '--numeric-owner',
+      '--quoting-style=escape',
+      '-f',
+      tarPath,
+    ]);
 
     const counter = createTarUsageCounter();
 
@@ -33,13 +40,26 @@ async function setupTest() {
     await writeImageConfig({ tarPath, contents, usage: counter.read() });
   };
 
+  const writeConfig = async (contents: string) => {
+    await runChecked(['tar', '-cf', tarPath, '-C', root, '.']);
+    await writeConfigToTar(contents);
+  };
+
+  const writeConfigAfter = async (entries: readonly TarArchiveEntry[], contents: string) => {
+    writeFileSync(tarPath, buildTarArchive(entries));
+
+    await writeConfigToTar(contents);
+  };
+
   const readImageFile = async (path: string) => {
     await writeExt4Image(tarPath, image, { bytes: 64 * 1024 ** 2, inodes: null });
 
     return runChecked(['debugfs', '-R', `cat ${path}`, image]);
   };
 
-  return { root, writeConfig, readImageFile };
+  const debugfs = (request: string) => runChecked(['debugfs', '-R', request, image]);
+
+  return { root, writeConfig, writeConfigAfter, readImageFile, debugfs };
 }
 
 test('it makes etc/imp and the file in a tree that has neither', async () => {
@@ -128,4 +148,34 @@ test('it refuses an image whose etc is a file', async () => {
     message:
       "the image's /etc is not a directory; impd writes /etc/imp/image.json there, so it must be a directory",
   });
+});
+
+test('it refuses an image whose image.json is a directory', async () => {
+  const ctx = await setupTest();
+
+  mkdirSync(join(ctx.root, 'etc', 'imp', 'image.json'), { recursive: true });
+
+  expect(ctx.writeConfig('{"env":["A=1"]}')).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message:
+      "the image's /etc/imp/image.json is a directory; impd writes its config there, so it must be a file or absent",
+  });
+});
+
+test('it keeps the mode of an etc that the tar names with a leading slash', async () => {
+  const ctx = await setupTest();
+
+  await ctx.writeConfigAfter(
+    [{ name: '/etc/', type: 'directory', mode: 0o700, uid: 1000, gid: 1001 }],
+    '{"env":["A=1"]}',
+  );
+
+  await ctx.readImageFile('/etc/imp/image.json');
+
+  const stat = await ctx.debugfs('stat /etc');
+
+  expect({
+    mode: /Mode:\s+(?<value>\d+)/v.exec(stat)?.groups?.['value'],
+    user: /User:\s+(?<value>\d+)/v.exec(stat)?.groups?.['value'],
+  }).toStrictEqual({ mode: '0700', user: '1000' });
 });

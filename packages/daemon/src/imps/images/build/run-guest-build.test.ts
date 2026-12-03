@@ -294,7 +294,7 @@ test("#writeGuestTar lists through the given tar starter with tar's listing flag
 
   expect(startTar).toHaveBeenCalledExactlyOnceWith([
     'tar',
-    '-tvv',
+    '-tvvR',
     '--numeric-owner',
     '--quoting-style=escape',
     '-f',
@@ -515,6 +515,80 @@ test('#writeGuestTar counts a block for each small file against the cap', async 
   ).rejects.toThrowWithMessage(
     ImageLimitError,
     "the built image's filesystem is over 1 MiB (IMP_BUILD_IMAGE_MAX_MIB)",
+  );
+});
+
+test('#writeGuestTar counts the directories that a member lies in as entries', async () => {
+  const ctx = await setupTest();
+
+  mkdirSync(join(ctx.directoryPath, 'deep', 'a', 'b', 'c'), { recursive: true });
+  writeFileSync(join(ctx.directoryPath, 'deep', 'a', 'b', 'c', 'f'), 'x');
+
+  const builder = buildStubImageBuilder({
+    exported: [
+      Bun.spawnSync([
+        'tar',
+        '-C',
+        join(ctx.directoryPath, 'deep'),
+        '--no-recursion',
+        '-c',
+        'a/b/c/f',
+      ]).stdout,
+    ],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  expect(
+    writeGuestTar({
+      exec: createGuestExec(builder.guest.open),
+      tarPath: ctx.tarPath,
+      limits: { maxBytes: 1024 ** 3, maxFiles: 3 },
+      signal: new AbortController().signal,
+      startTar: startTarProcess,
+      startTimer: startRealTimer,
+      countTreeBytes,
+    }),
+  ).rejects.toThrowWithMessage(
+    ImageLimitError,
+    "the built image's filesystem is over 3 files (IMP_BUILD_IMAGE_MAX_FILES)",
+  );
+});
+
+test('#writeGuestTar counts the directories that a member lies in as blocks', async () => {
+  const ctx = await setupTest();
+
+  const parents = Array.from({ length: 80 }, (_, index) => `d${String(index)}`).join('/');
+
+  mkdirSync(join(ctx.directoryPath, 'deep', parents), { recursive: true });
+  writeFileSync(join(ctx.directoryPath, 'deep', parents, 'f'), 'x');
+
+  const builder = buildStubImageBuilder({
+    exported: [
+      Bun.spawnSync([
+        'tar',
+        '-C',
+        join(ctx.directoryPath, 'deep'),
+        '--no-recursion',
+        '-c',
+        `${parents}/f`,
+      ]).stdout,
+    ],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+  });
+
+  expect(
+    writeGuestTar({
+      exec: createGuestExec(builder.guest.open),
+      tarPath: ctx.tarPath,
+      limits: { maxBytes: 64 * 1024, maxFiles: 1000 },
+      signal: new AbortController().signal,
+      startTar: startTarProcess,
+      startTimer: startRealTimer,
+      countTreeBytes,
+    }),
+  ).rejects.toThrowWithMessage(
+    ImageLimitError,
+    "the built image's filesystem is over 0 MiB (IMP_BUILD_IMAGE_MAX_MIB)",
   );
 });
 

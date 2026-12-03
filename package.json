@@ -137,6 +137,7 @@
     "ci:collect-e2e-logs": "bun scripts/ci/collect-e2e-logs.ts",
     "ci:zfs-summary": "bun scripts/ci/write-zfs-summary.ts",
     "ci:small-fs-tests": "bun scripts/ci/run-small-fs-tests.ts",
+    "ci:install-e2fsprogs": "bun scripts/ci/install-e2fsprogs.ts",
     "ci:check-generated-protocol": "bun scripts/ci/check-generated-protocol.ts",
     "ci:check-embedded-shell": "bun scripts/ci/check-embedded-shell.ts",
     "ci:build-arm64-guest": "./scripts/ci/build-arm64-guest.sh",
