@@ -52,7 +52,14 @@ test.each([
   },
   {
     path: 'packages/cli/src/output/format-explain.ts',
-    flagged: ['api-lifecycle', 'mcp-scope', 'mcp-reads', 'cli-create-exec', 'sleep-wake'],
+    flagged: [
+      'api-lifecycle',
+      'mcp-scope',
+      'mcp-reads',
+      'cli-create-exec',
+      'sleep-wake',
+      'checkpoint-restore-fork',
+    ],
   },
   {
     path: 'packages/cli/src/commands/token-command.ts',

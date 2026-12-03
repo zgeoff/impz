@@ -26,6 +26,7 @@ import { createServiceClient } from './create-service-client.ts';
 import { featurePaths, ignoredPaths, sharedPaths } from './feature-paths.ts';
 import { listImages } from './list-images.ts';
 import { listImps } from './list-imps.ts';
+import { listKeptCheckpoints } from './list-kept-checkpoints.ts';
 import { makeLaunchCommand } from './make-launch-command.ts';
 import { parseProdEndpoints } from './parse-prod-endpoints.ts';
 import { readGuestArch } from './read-guest-arch.ts';
@@ -34,13 +35,24 @@ import { removeImp } from './remove-imp.ts';
 import { parseRunEndpoints } from './run-endpoints.ts';
 import { runImpCommand } from './run-imp-command.ts';
 import { sleepImp } from './sleep-imp.ts';
+import { unpinKeptCheckpoint } from './unpin-kept-checkpoint.ts';
 
 const impName = z.string().regex(/^wv-[a-z0-9-]+$/u, 'Name a verify imp wv-<name>.');
 const nameInput = z.strictObject({ name: impName });
+const checkpointInput = z.strictObject({ checkpoint: z.string().min(1) });
 const commandInput = z.strictObject({ name: impName, command: z.string().min(1) });
 const noInput = z.strictObject({});
 const impData = z.strictObject({ name: z.string(), state: z.string() });
 const removedData = z.strictObject({ removed: z.string(), existed: z.boolean() });
+const releasedData = z.strictObject({ released: z.string(), existed: z.boolean() });
+
+const keptCheckpoint = z.strictObject({
+  id: z.string(),
+  originImpId: z.string(),
+  pinned: z.boolean(),
+});
+
+const keptData = z.strictObject({ checkpoints: z.array(keptCheckpoint) });
 const impsData = z.strictObject({ imps: z.array(impData) });
 const imageData = z.strictObject({ name: z.string(), arch: z.string() });
 const imagesData = z.strictObject({ images: z.array(imageData) });
@@ -142,6 +154,16 @@ export function createVerifyRegistry(): Wringer {
       run: (input, ctx) => removeImp(ctx.endpoints, input.name),
     })
     .action({
+      name: 'unpin-kept-checkpoint',
+      summary:
+        'Drop every pin of a checkpoint that outlived its imp, as an operator with the root token; one already gone is a no-op',
+      effect: 'write',
+      targets: LAUNCH_TARGETS,
+      input: checkpointInput,
+      data: releasedData,
+      run: (input, ctx) => unpinKeptCheckpoint(ctx.endpoints, input.checkpoint),
+    })
+    .action({
       name: 'exec-imp',
       summary: 'Run `sh -c` with the command in the imp, which wakes it; needs local-kvm',
       effect: 'write',
@@ -157,6 +179,15 @@ export function createVerifyRegistry(): Wringer {
       args: noInput,
       data: impsData,
       run: makeLaunchCommand((_args, ctx) => listImps(ctx.endpoints)),
+    })
+    .command({
+      path: ['checkpoints', 'kept'],
+      summary:
+        'List the checkpoints that a pin keeps after their imp was destroyed, as an operator with the root token',
+      effect: 'read',
+      args: noInput,
+      data: keptData,
+      run: makeLaunchCommand((_args, ctx) => listKeptCheckpoints(ctx.endpoints)),
     })
     .command({
       path: ['images', 'list'],
@@ -257,7 +288,7 @@ export function createVerifyRegistry(): Wringer {
       {
         name: 'checkpoint-restore-fork',
         summary:
-          'Checkpoint an imp over MCP, change a file, restore, then fork the checkpoint, on a real VM',
+          'Checkpoint an imp over MCP, change a file, restore, fork the checkpoint, then pin it and release it after the imp is gone, on a real VM',
         paths: featurePaths['checkpoint-restore-fork'],
       },
     )

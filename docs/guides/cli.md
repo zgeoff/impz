@@ -65,11 +65,13 @@ fallback: the reason's code (`none`, `incompatible`, `no-room`, `load-failed` or
 detail, when it happened, and whether the saved memory is still on disk. impd reads the last boot
 from its event log, which it prunes after seven days, so an imp with no boot in the log shows
 `not in impd's event log`. `--json` prints the same facts as one object, with the fallback as impd
-sends it. An imp with checkpoints also shows them: each one's label, whether it is pinned, and its
-digest or `sealing`, then a `destroying` line that says what a destroy deletes (the disk and each
-unpinned checkpoint) and keeps (each pinned checkpoint). `impz checkpoint pin <name> <checkpoint>`
-pins one, and `impz checkpoint unpin <name> <checkpoint>` lets it go. A pinned checkpoint of a
-destroyed imp stays until the host operator releases it. Read
+sends it.
+
+An imp with checkpoints also shows them: each one's label, whether it is pinned, and its digest or
+`sealing`, then a `destroying` line that says what a destroy deletes (the disk and each unpinned
+checkpoint) and keeps (each pinned checkpoint). `impz checkpoint pin <name> <checkpoint>` pins one,
+and `impz checkpoint unpin <name> <checkpoint>` lets it go. A pinned checkpoint of a destroyed imp
+stays until the host operator releases it. Read
 [`format-explain.ts`](../../packages/cli/src/output/format-explain.ts) for the exact lines and
 [`fallback-schema.ts`](../../packages/api/src/schemas/fallback-schema.ts) for the fallback codes.
 
