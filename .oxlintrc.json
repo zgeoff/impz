@@ -814,6 +814,11 @@
   },
   "overrides": [
     {
+      // kysely-codegen writes this file, one interface per table, so it grows with the schema
+      "files": ["packages/daemon/src/platform/db/db.ts"],
+      "rules": { "max-lines": "off" }
+    },
+    {
       // @pulumi/pulumi's Provider interface hands update its five parameters
       "files": ["packages/pulumi/src/provider/create-impz-provider.ts"],
       "rules": { "max-params": "off" }
