@@ -13,6 +13,7 @@ import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { updateMoveTicket } from '../../platform/db/read-move-ticket';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
+import { writeGuestLink } from '../../platform/db/write-guest-link';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
@@ -26,11 +27,17 @@ import { readImageInUse } from '../imp-import/read-image-in-use';
 import { replayCheckpoints } from '../imp-import/replay-checkpoints';
 import { resolveImportedPolicy } from '../imp-import/resolve-imported-policy';
 import { restoreGrants } from '../imp-import/restore-grants';
+import type { ImpOpsConfig } from '../imp-ops-config';
 import { buildOfferedDigests } from './build-offered-digests';
 import { buildReceivedDigest } from './build-received-digest';
 import { buildReceipt, isSameHash } from './build-ticket-header';
 import type { Receipt, ReceiptBody } from './build-ticket-header';
-import { requireOwnDrivePath, requireWarmMove, writeWarmFiles } from './check-warm-move';
+import {
+  requireOwnDrivePath,
+  requireWarmLink,
+  requireWarmMove,
+  writeWarmFiles,
+} from './check-warm-move';
 import { COMMIT_WINDOW_MS } from './commit-window-ms';
 import { createByteCounter } from './create-byte-counter';
 import type { ByteCounter } from './create-byte-counter';
@@ -54,6 +61,7 @@ import { requireTicketedName } from './require-ticketed-name';
 import { writeMoveStreams } from './write-move-streams';
 
 interface ReceiveStreamDeps {
+  readonly config: Pick<ImpOpsConfig, 'subnet' | 'guestNetns'>;
   readonly db: ImpDatabase;
   readonly dataDir: string;
   readonly storage: Pick<
@@ -120,6 +128,8 @@ export async function readMoveStream(
         `the ticket keeps slot ${String(row.slot)}, not this one`,
       );
     }
+
+    requireWarmLink(deps, header.warm);
   } else if (row.slot !== null) {
     throw new MoveRequestError('CONFLICT', 'the ticket is for a warm move, and the stream is cold');
   }
@@ -212,6 +222,10 @@ export async function readMoveStream(
       await writeReceivedLeases(deps, header, headerAt);
 
       if (header.warm !== null) {
+        if (header.warm.link !== null) {
+          await writeGuestLink(deps.db, header.imp.id, header.warm.link);
+        }
+
         await writeWarmFiles(deps, {
           impId: header.imp.id,
           warm: header.warm,

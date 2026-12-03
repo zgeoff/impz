@@ -212,6 +212,14 @@ test('it reads the dates of a ZFS warm header with boots, leases and checkpoints
       },
       vm: null,
       isDriveIncluded: true,
+      link: {
+        ip: '10.0.0.2/30',
+        gateway: '10.0.0.1',
+        mac: '06:00:0a:00:00:02',
+        gatewayMac: '06:00:0a:00:00:01',
+        ip6: null,
+        gateway6: null,
+      },
       answers: [{ names: ['github.com'], address: '140.82.112.3', ttlS: 60 }],
     },
   });
@@ -300,6 +308,14 @@ test('it reads the dates of a ZFS warm header with boots, leases and checkpoints
       },
       vm: null,
       isDriveIncluded: true,
+      link: {
+        ip: '10.0.0.2/30',
+        gateway: '10.0.0.1',
+        mac: '06:00:0a:00:00:02',
+        gatewayMac: '06:00:0a:00:00:01',
+        ip6: null,
+        gateway6: null,
+      },
       answers: [{ names: ['github.com'], address: '140.82.112.3', ttlS: 60 }],
     },
   });

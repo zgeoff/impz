@@ -74,6 +74,7 @@ export interface MoveSenderDeps {
   readonly ranges: PeerRanges;
   readonly readWarmHost: () => WarmHost;
   readonly readTapMac?: (tap: string) => string | null;
+  readonly readNetnsTapMac?: (netns: string, tap: string) => Promise<string | null>;
   readonly releaseName: () => Promise<void>;
   readonly connectPeer: ConnectMovePeer;
   readonly fetch?: (request: Request) => Promise<Response>;

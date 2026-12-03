@@ -3,12 +3,18 @@ import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { WarmHost, WarmMove } from '@impz/api';
+import { buildHostTapLink } from '../../host-net/leases/build-host-tap-link';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
+import type { SlotAddress } from '../../host-net/net/derive-slot-address';
+import { readNetnsTapMac } from '../../host-net/net/read-netns-tap-mac';
 import { readTapMac } from '../../host-net/net/tap-devices';
 import type { EgressService } from '../../network/egress/egress-service';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { listNetworkMembers } from '../../platform/db/list-networks';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { readGuestLink } from '../../platform/db/read-guest-link';
+import { readSlotLease } from '../../platform/db/read-slot-lease';
+import type { SlotLease } from '../../platform/db/slot-lease';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { readColdBootReason } from '../../vm/runtime';
 import { readSnapshotMeta, writeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
@@ -22,6 +28,8 @@ import { isSameHash } from './build-ticket-header';
 import type { ReceiptBody } from './build-ticket-header';
 import type { MoveHeader } from './move-header';
 import { MoveRequestError } from './move-request-error';
+import { pickGatewayTapMismatch } from './pick-gateway-tap-mismatch';
+import { pickWarmLinkRefusal } from './pick-warm-link-refusal';
 import { buildWarmMove, collectWarmMismatches } from './read-warm-host';
 
 interface WarmSendDeps {
@@ -31,6 +39,7 @@ interface WarmSendDeps {
   readonly egress: Pick<EgressService, 'readPolicy' | 'readAnswers'>;
   readonly readWarmHost: () => WarmHost;
   readonly readTapMac?: (tap: string) => string | null;
+  readonly readNetnsTapMac?: (netns: string, tap: string) => Promise<string | null>;
 }
 
 export async function checkWarmMove(
@@ -51,12 +60,14 @@ export async function checkWarmMove(
   // The guest knows its gateway by this tap's MAC, so the target's tap for
   // the slot must carry the same one.
   const address = deriveSlotAddress(imp.slot, { subnet: deps.config.subnet, portBase: 0 });
-  const tapMac = (deps.readTapMac ?? readTapMac)(address.tap);
 
-  if (tapMac === null) {
-    mismatches.push(`it has no tap ${address.tap} since a restart; wake it once first`);
-  } else if (tapMac !== address.hostMac) {
-    mismatches.push(`its tap ${address.tap} has a MAC from before slot MACs (${tapMac})`);
+  const lease = await readSlotLease(deps.db, { impId: imp.id });
+  const tap = await readGatewayTap(deps, lease, address);
+
+  const tapMismatch = pickGatewayTapMismatch(tap);
+
+  if (tapMismatch !== null) {
+    mismatches.push(tapMismatch);
   }
 
   const members = await listNetworkMembers(deps.db);
@@ -76,6 +87,30 @@ export async function checkWarmMove(
   }
 
   return move;
+}
+
+// The tap that carries the guest's gateway MAC: the one in its namespace when its lease has one,
+// and the slot's host tap otherwise.
+async function readGatewayTap(
+  deps: Pick<WarmSendDeps, 'readTapMac' | 'readNetnsTapMac'>,
+  lease: Readonly<SlotLease> | null,
+  address: Readonly<SlotAddress>,
+): Promise<Parameters<typeof pickGatewayTapMismatch>[0]> {
+  if (lease?.attachment.kind === 'netns') {
+    const mac = await (deps.readNetnsTapMac ?? readNetnsTapMac)(
+      lease.attachment.netns,
+      lease.attachment.tap,
+    );
+
+    return { place: 'netns', name: lease.attachment.tap, mac, gatewayMac: lease.link.gatewayMac };
+  }
+
+  return {
+    place: 'host',
+    name: address.tap,
+    mac: (deps.readTapMac ?? readTapMac)(address.tap),
+    gatewayMac: address.hostMac,
+  };
 }
 
 export function requireSnapshotMeta(
@@ -102,17 +137,21 @@ export async function readWarmHeader(
   warm: WarmParts,
 ): Promise<NonNullable<MoveHeader['warm']>> {
   const egress = await deps.egress.readPolicy(imp.name);
+  const lease = await readSlotLease(deps.db, { impId: imp.id });
+  const storedLink = await readGuestLink(deps.db, imp.id);
 
   return {
     move: buildWarmMove(imp.slot, egress.mode, warm.meta, deps.readWarmHost()),
     meta: warm.meta,
     vm: readVmIdentity(deps.storage.resolveImpPaths(imp.id)),
     isDriveIncluded: warm.isDriveIncluded,
+    link: lease?.link ?? storedLink,
     answers: EGRESS_MODE_TRAITS[egress.mode].hasAllowList ? deps.egress.readAnswers(imp.slot) : [],
   };
 }
 
 interface WarmReceiveDeps {
+  readonly config: Pick<ImpOpsConfig, 'subnet' | 'guestNetns'>;
   readonly dataDir: string;
   readonly storage: Pick<StorageBackend, 'resolveImpPaths'>;
   readonly egress: Pick<EgressService, 'writeAnswers'>;
@@ -128,6 +167,25 @@ export function requireWarmMove(deps: Pick<WarmReceiveDeps, 'readWarmHost'>, mov
       'CONFLICT',
       `this host cannot load the memory: ${mismatches.join('; ')}`,
     );
+  }
+}
+
+// A guest on the fixed inside link answers only behind a namespace, so a target without them
+// refuses it.
+export function requireWarmLink(
+  deps: Pick<WarmReceiveDeps, 'config'>,
+  warm: NonNullable<MoveHeader['warm']>,
+): void {
+  const address = deriveSlotAddress(warm.move.slot, { subnet: deps.config.subnet, portBase: 0 });
+
+  const refusal = pickWarmLinkRefusal(
+    warm.link,
+    deps.config.guestNetns !== null,
+    buildHostTapLink(address),
+  );
+
+  if (refusal !== null) {
+    throw new MoveRequestError('CONFLICT', `this host cannot take the guest: ${refusal}`);
   }
 }
 

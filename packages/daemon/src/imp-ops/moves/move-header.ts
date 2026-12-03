@@ -8,6 +8,7 @@ import {
   WarmMoveSchema,
 } from '@impz/api';
 import * as z from 'zod';
+import { GuestLinkSchema } from '../../platform/db/guest-link-schema';
 import { SnapshotMetaSchema } from '../../vm/sleep/snapshot-meta';
 import { VmIdentitySchema } from '../../vm/sleep/vm-identity';
 
@@ -101,6 +102,9 @@ const WarmSchema = z
     meta: SnapshotMetaSchema.extend({ systemDrive: SystemDriveSchema }),
     vm: VmIdentitySchema.nullable(),
     isDriveIncluded: z.boolean(),
+
+    // the inside link that the guest's memory holds; a sender from before it sends none
+    link: GuestLinkSchema.nullable().default(null),
     answers: z.array(HeldAnswerSchema).readonly(),
   })
   .readonly();

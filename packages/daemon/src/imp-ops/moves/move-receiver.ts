@@ -41,6 +41,7 @@ import type { StorageGate } from '../../vm/storage/storage-gate';
 import type { ImpGrants } from '../imp-grants';
 import type { ImageImportDeps } from '../imp-import/create-image-from-file';
 import { readImageInUse } from '../imp-import/read-image-in-use';
+import type { ImpOpsConfig } from '../imp-ops-config';
 import { buildOfferedDigests } from './build-offered-digests';
 import type { PeerRanges } from './build-peer-ranges';
 import { MOVE_TICKET_PREFIX } from './build-ticket-header';
@@ -79,6 +80,7 @@ export interface MoveReceiver {
 }
 
 export interface MoveReceiverDeps {
+  readonly config: Pick<ImpOpsConfig, 'subnet' | 'guestNetns'>;
   readonly db: ImpDatabase;
   readonly dataDir: string;
   readonly storage: Pick<
