@@ -8,7 +8,7 @@ async function setupTest() {
 
   onTestFinished(started.impd.stop);
 
-  await started.provider.configure({});
+  await started.provider.configure({ url: started.impd.url });
   await started.impd.seedImage('base');
   await started.impd.client.imps.create({ name: 'worker', image: 'base' });
 

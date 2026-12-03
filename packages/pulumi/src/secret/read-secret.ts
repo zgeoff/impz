@@ -35,12 +35,16 @@ export async function readSecret(
       ? props['binding']
       : buildBinding(found);
 
+  // a secret that someone recreated outside Pulumi holds a value that state has lost track of, so
+  // the value is dropped and the next plan shows an update that sends the program's value again
+  const isRecreated = prior.ref !== undefined && prior.ref.generation !== found.generation;
+
   const inputs: Props = {
     name: found.name,
     binding,
 
     // impd never returns a value, so the one in state is all there is
-    ...(prior.value !== undefined && { value: buildSecretValue(prior.value) }),
+    ...(prior.value !== undefined && !isRecreated && { value: buildSecretValue(prior.value) }),
   };
 
   return {

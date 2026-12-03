@@ -35,7 +35,8 @@ export function buildSchema(version: string): Record<string, unknown> {
   const providerInputs = {
     url: {
       type: 'string',
-      description: "impd's URL. Falls back to the IMP_URL environment variable.",
+      description:
+        "impd's URL. The provider needs it in its config, so that a change of it replaces what the provider made.",
     },
     token: {
       type: 'string',

@@ -23,7 +23,7 @@ const PACKAGE_DIR = fileURLToPath(new URL('../../', import.meta.url));
 
 // A Pulumi project on a file backend in a temporary folder, with a stack named dev and a Bun
 // program that imports @impz/pulumi. The engine runs the provider from this checkout, and its
-// environment holds no IMP_URL or IMP_TOKEN unless a run adds them.
+// environment holds no IMP_TOKEN unless a run adds them.
 export async function startPulumiProject(program: string): Promise<PulumiProject> {
   const root = await mkdtemp(join(tmpdir(), 'impz-pulumi-'));
 

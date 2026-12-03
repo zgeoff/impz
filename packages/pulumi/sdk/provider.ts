@@ -51,7 +51,7 @@ export interface ProviderArgs {
      */
     token?: pulumi.Input<string | undefined>;
     /**
-     * impd's URL. Falls back to the IMP_URL environment variable.
+     * impd's URL. The provider needs it in its config, so that a change of it replaces what the provider made.
      */
     url?: pulumi.Input<string | undefined>;
 }

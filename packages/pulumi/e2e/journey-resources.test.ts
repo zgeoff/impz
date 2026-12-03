@@ -269,6 +269,26 @@ test.skipIf(isPulumiMissing)(
 );
 
 test.skipIf(isPulumiMissing)(
+  'it previews a rotation as an update of the secret alone, which the provider answers itself',
+  async () => {
+    const ctx = await setupTest();
+
+    await ctx.writeBody(buildRelayBody('dummy-first-value', 'github'));
+    await ctx.project.run(['up', '--yes', '--skip-preview']);
+    await ctx.writeBody(buildRelayBody('dummy-second-value', 'github'));
+
+    const preview = await ctx.project.run(['preview', '--diff']);
+
+    // Had the engine skipped the provider's preview, the secret would give no ref, and the grant
+    // and the token would plan an update on unknown inputs.
+    expect(preview.exitCode).toBe(0);
+    expect(preview.stdout).toMatch(/~ impz:index:Secret/u);
+    expect(preview.stdout).not.toMatch(/~ impz:index:Grant/u);
+    expect(preview.stdout).not.toMatch(/~ impz:index:Token/u);
+  },
+);
+
+test.skipIf(isPulumiMissing)(
   'it keeps a binding that the program marked secret out of the plain state',
   async () => {
     const ctx = await setupTest();
@@ -393,7 +413,9 @@ test.skipIf(isPulumiMissing)(
       preset: 'github',
     });
 
-    const env = { IMP_URL: ctx.impd.url, IMP_TOKEN: TEST_TOKEN };
+    const env = { IMP_TOKEN: TEST_TOKEN };
+
+    await ctx.project.run(['config', 'set', 'impz:url', ctx.impd.url]);
 
     const imported = await ctx.project.run(
       ['import', '--yes', '--generate-code=false', 'impz:index:Secret', 'relay', 'relay-key'],

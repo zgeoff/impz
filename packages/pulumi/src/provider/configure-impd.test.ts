@@ -14,7 +14,7 @@ async function setupTest(options: Parameters<typeof startTestProvider>[0] = {}) 
 test('it reaches impd at the url and token of the provider config, ahead of the environment', async () => {
   const ctx = await setupTest();
 
-  const env = { IMP_URL: 'http://127.0.0.1:1', IMP_TOKEN: 'wrong-token' };
+  const env = { IMP_TOKEN: 'wrong-token' };
 
   const client = await configureImpd(
     { url: ctx.impd.url, token: buildSecretValue(ctx.token) },
@@ -27,20 +27,19 @@ test('it reaches impd at the url and token of the provider config, ahead of the 
   expect(authorizations).toStrictEqual(new Set([`Bearer ${ctx.token}`]));
 });
 
-test('it falls back to IMP_URL and IMP_TOKEN for what the config leaves out', async () => {
+test('it falls back to IMP_TOKEN for a token the config leaves out', async () => {
   const ctx = await setupTest();
-
-  const env = { IMP_URL: ctx.impd.url, IMP_TOKEN: ctx.token };
-
-  const client = await configureImpd({}, env);
+  const client = await configureImpd({ url: ctx.impd.url }, { IMP_TOKEN: ctx.token });
 
   expect(client).not.toBeNull();
 });
 
-test('it refuses a provider with no url', async () => {
+test('it refuses a provider with no url, whatever IMP_URL holds', async () => {
   const ctx = await setupTest();
 
-  expect(configureImpd({ token: ctx.token }, {})).rejects.toThrow('IMP_URL');
+  expect(configureImpd({ token: ctx.token }, { IMP_URL: ctx.impd.url })).rejects.toThrow(
+    "set the provider's url",
+  );
 });
 
 test('it refuses a provider with no token', async () => {

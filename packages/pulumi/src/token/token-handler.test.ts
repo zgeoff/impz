@@ -11,7 +11,7 @@ async function setupTest() {
 
   onTestFinished(started.impd.stop);
 
-  await started.provider.configure({});
+  await started.provider.configure({ url: started.impd.url });
 
   return started;
 }

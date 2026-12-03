@@ -12,9 +12,12 @@ need the `pulumi` CLI and `bun`.
 1. Check out the repo and install its dependencies, which applies the patch that the plugin needs:
 
    ```sh
-   git clone https://github.com/zgeoff/impz
+   git clone -b feat/pulumi-provider https://github.com/zgeoff/impz
    cd impz && bun install && cd ..
    ```
+
+   The `-b feat/pulumi-provider` check-out is for as long as the provider is not on `main`. Once it
+   merges, drop the flag, because the default branch then holds `bin/pulumi-resource-impz`.
 
 2. Make the program's folder, and add the Pulumi SDK at the version that the repo pins:
 
@@ -72,8 +75,9 @@ const relay = new impz.Secret(
 new impz.Grant('worker-relay', { imp: 'worker', secret: relay.ref }, opts);
 ```
 
-A value that the provider's config leaves out comes from the environment: `IMP_URL` for `url` and
-`IMP_TOKEN` for `token`. With both set, a program needs no explicit provider.
+The provider reads `url` from its config alone, so that a change of it replaces the resources made
+through the provider. A token that the config leaves out comes from `IMP_TOKEN`. A program with no
+explicit provider sets `url` with `pulumi config set impz:url <url>`.
 
 At configure, the provider refuses an impd that lacks the `secretGenerations` feature, and a token
 whose `imps` is not `null`, because a token for some imps sees only some of impd's state.

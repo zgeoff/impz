@@ -11,8 +11,8 @@ const ConfigSchema = z.object({
 
 export type ImpzEnv = Readonly<Record<string, string | undefined>>;
 
-// Builds the client from the provider's config, with IMP_URL and IMP_TOKEN for what it leaves out.
-// A token for some imps sees only some of impd's state, so the token must reach every imp.
+// Builds the client from the provider's config, with IMP_TOKEN for a token it leaves out. The url
+// has no fallback, because the engine sees a change of url only in the config.
 // Returns null when a preview doesn't know the config yet.
 export async function configureImpd(inputs: unknown, env: ImpzEnv): Promise<ImpClient | null> {
   const props = parseProps(inputs);
@@ -27,11 +27,11 @@ export async function configureImpd(inputs: unknown, env: ImpzEnv): Promise<ImpC
     throw new Error('the provider config takes a url and a token, both strings');
   }
 
-  const url = pickSet(config.data.url, env['IMP_URL']);
+  const url = config.data.url;
   const token = pickSet(config.data.token, env['IMP_TOKEN']);
 
-  if (url === undefined) {
-    throw new Error("the provider has no impd URL: set the provider's url, or IMP_URL");
+  if (url === undefined || url === '') {
+    throw new Error("the provider has no impd URL: set the provider's url");
   }
 
   if (token === undefined) {

@@ -110,7 +110,7 @@ Grant and NetworkMember, whose ID joins two names with `/`. A name in impd never
 ```ts
 // provider config
 interface ProviderArgs {
-  url: string; // falls back to IMP_URL
+  url: string; // config only, so a change of it replaces the resources
   token: Secret<string>; // falls back to IMP_TOKEN
 }
 
@@ -210,8 +210,10 @@ and reads `images.buildStream`.
 - The provider calls impd only through `@impz/client`.
 - The provider ships at the same imp release as impd.
 - The provider reads its `url` and `token` from the provider resource's config, and falls back to
-  `IMP_URL` and `IMP_TOKEN` for a value the config leaves out. A patch of `@pulumi/pulumi`'s
-  provider host passes the config to the provider's `configure`, which the stock host ignores.
+  `IMP_TOKEN` for a token the config leaves out. The `url` has no fallback: the engine can tell a
+  change of url, which replaces every resource, only when the config holds it. A patch of
+  `@pulumi/pulumi`'s provider host passes the config to the provider's `configure`, which the stock
+  host ignores.
 - At configure, the provider refuses an impd that lacks the feature `secretGenerations`.
 - At configure, the provider also refuses a token whose `imps` isn't `null`, because a token for
   some imps sees only some of impd's state.

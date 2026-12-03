@@ -12,7 +12,7 @@ async function setupTest() {
 
   onTestFinished(started.impd.stop);
 
-  await started.provider.configure({});
+  await started.provider.configure({ url: started.impd.url });
 
   return started;
 }
@@ -347,6 +347,28 @@ test('it reads a secret that someone rebound outside pulumi with its new generat
     binding: { kind: 'static', rules: BINDING_FIXTURES.otherRules },
     ref: { name: 'relay-key', generation: secrets[0]?.generation },
   });
+});
+
+test('it plans an update for a secret that someone recreated outside pulumi with the same binding and value', async () => {
+  const ctx = await setupTest();
+
+  const inputs = buildSecretInputs('dummy-one', { preset: 'npm' });
+
+  const created = await ctx.provider.create(buildUrn('Secret', 'relay-key'), inputs);
+
+  await ctx.impd.client.secrets.delete({ name: 'relay-key' });
+  await ctx.impd.client.secrets.add({ name: 'relay-key', value: 'dummy-one', preset: 'npm' });
+
+  const read = await ctx.provider.read('relay-key', buildUrn('Secret', 'relay-key'), created.outs);
+
+  const diff = await ctx.provider.diff(
+    'relay-key',
+    buildUrn('Secret', 'relay-key'),
+    read.props,
+    inputs,
+  );
+
+  expect(diff.changes).toBe(true);
 });
 
 test('it reports a secret that was deleted outside pulumi as gone', async () => {
