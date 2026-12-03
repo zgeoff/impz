@@ -200,41 +200,53 @@ export function updateImagePin(
   return db.transaction().execute(async (trx) => {
     const image = await readImageByName(trx, name);
 
-    if (image === undefined || (refPrefix !== null && !image.ref.startsWith(refPrefix))) {
-      return;
+    const isAllowed =
+      image !== undefined && (refPrefix === null || image.ref.startsWith(refPrefix));
+
+    if (isAllowed) {
+      await writeImagePin(trx, image, pin, refPrefix);
     }
 
-    if (pin.isPinned) {
-      await trx
-        .insertInto('artifact_holders')
-        .values({ artifact_id: image.id, holder: `pin:${pin.subject}` })
-        .onConflict((conflict) => conflict.doNothing())
-        .execute();
-    } else {
-      // A name the caller may not touch can share the artifact, and its pin is not the caller's to
-      // clear, so a scoped caller drops only its own.
-      const names = await trx
-        .selectFrom('artifact_tags')
-        .select('ref')
-        .where('artifact_id', '=', image.id)
-        .where('scope', '=', 'images')
-        .where('alias_of', 'is', null)
-        .execute();
-
-      const isShared =
-        refPrefix !== null && names.some((held) => !(held.ref ?? '').startsWith(refPrefix));
-
-      await trx
-        .deleteFrom('artifact_holders')
-        .where('artifact_id', '=', image.id)
-        .where((eb) =>
-          isShared ? eb('holder', '=', `pin:${pin.subject}`) : eb('holder', 'like', 'pin:%'),
-        )
-        .execute();
-    }
-
-    return readImageByNameOrThrow(trx, name);
+    return isAllowed ? readImageByNameOrThrow(trx, name) : undefined;
   });
+}
+
+async function writeImagePin(
+  trx: ImpQueries,
+  image: ImageRecord,
+  pin: Readonly<{ isPinned: boolean; subject: string }>,
+  refPrefix: string | null,
+): Promise<void> {
+  if (pin.isPinned) {
+    await trx
+      .insertInto('artifact_holders')
+      .values({ artifact_id: image.id, holder: `pin:${pin.subject}` })
+      .onConflict((conflict) => conflict.doNothing())
+      .execute();
+
+    return;
+  }
+
+  // A name the caller may not touch can share the artifact, and its pin is not the caller's to
+  // clear, so a scoped caller drops only its own.
+  const names = await trx
+    .selectFrom('artifact_tags')
+    .select('ref')
+    .where('artifact_id', '=', image.id)
+    .where('scope', '=', 'images')
+    .where('alias_of', 'is', null)
+    .execute();
+
+  const isShared =
+    refPrefix !== null && names.some((held) => !(held.ref ?? '').startsWith(refPrefix));
+
+  await trx
+    .deleteFrom('artifact_holders')
+    .where('artifact_id', '=', image.id)
+    .where((eb) =>
+      isShared ? eb('holder', '=', `pin:${pin.subject}`) : eb('holder', 'like', 'pin:%'),
+    )
+    .execute();
 }
 
 // the images that name an artifact the imp was made from

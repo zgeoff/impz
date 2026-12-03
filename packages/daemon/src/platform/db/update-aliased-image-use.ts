@@ -18,16 +18,16 @@ export function updateAliasedImageUse(
       .where('alias_of', 'is not', null)
       .executeTakeFirst();
 
-    if (tag === undefined || tag.alias_of === null) {
-      return;
+    const target = tag?.alias_of ?? null;
+
+    if (tag !== undefined && target !== null) {
+      await trx
+        .updateTable('artifacts')
+        .set((eb) => ({ last_used_at: eb.fn<number>('max', ['last_used_at', eb.val(atMs)]) }))
+        .where('id', '=', tag.artifact_id)
+        .execute();
     }
 
-    await trx
-      .updateTable('artifacts')
-      .set((eb) => ({ last_used_at: eb.fn<number>('max', ['last_used_at', eb.val(atMs)]) }))
-      .where('id', '=', tag.artifact_id)
-      .execute();
-
-    return readImageByName(trx, tag.alias_of);
+    return target === null ? undefined : readImageByName(trx, target);
   });
 }

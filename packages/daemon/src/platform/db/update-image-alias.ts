@@ -26,11 +26,10 @@ export function updateImageAlias(
 
     const target = await readImageByName(trx, imageName);
 
-    if (target === undefined || (existing !== undefined && existing.alias_of === null)) {
-      return;
-    }
+    const isSettable =
+      target !== undefined && (existing === undefined || existing.alias_of !== null);
 
-    if (existing === undefined) {
+    if (isSettable && existing === undefined) {
       await trx
         .insertInto('artifact_tags')
         .values({
@@ -42,7 +41,7 @@ export function updateImageAlias(
           created_at: null,
         })
         .execute();
-    } else {
+    } else if (isSettable) {
       await trx
         .updateTable('artifact_tags')
         .set({ artifact_id: target.id, alias_of: imageName })
@@ -51,6 +50,6 @@ export function updateImageAlias(
         .execute();
     }
 
-    return target;
+    return isSettable ? target : undefined;
   });
 }

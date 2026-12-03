@@ -374,7 +374,7 @@ test('it lets an imp insert with no image row', async () => {
     VALUES ('a', 'a', 'running', 1, 256, 1, '10.0.0.1', 1, 1, 'img-new')
   `.execute(ctx.db);
 
-  expect(inserted).toResolve();
+  await expect(inserted).toResolve();
 });
 
 test('it still cascades the checkpoints of an imp that is deleted afterwards', async () => {
