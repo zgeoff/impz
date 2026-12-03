@@ -4,6 +4,7 @@ import { HttpResponse, http } from 'msw';
 import { BINDING_FIXTURES } from '../test-utils/binding-fixtures';
 import { buildSecretInputs } from '../test-utils/build-secret-inputs';
 import { buildUrn } from '../test-utils/build-urn';
+import { findOut } from '../test-utils/find-out';
 import { startTestProvider } from '../test-utils/start-test-provider';
 import { UNKNOWN, buildSecretValue } from '../values';
 
@@ -83,7 +84,7 @@ test('it rotates the value in place, and keeps the generation and the grants', a
 
   const call = ctx.impd.calls.findLast((entry) => entry.procedure === 'secrets/add');
 
-  expect(updated.outs?.['ref']).toStrictEqual(created.outs['ref']);
+  expect(findOut(updated.outs, 'ref')).toStrictEqual(findOut(created.outs, 'ref'));
   expect(grants.map((grant) => grant.secret)).toStrictEqual(['relay-key']);
   expect(call?.input).toMatchObject({ replace: true, value: 'dummy-two' });
   expect(call?.input).not.toHaveProperty('rebind');
@@ -112,12 +113,12 @@ test('it rebinds the secret with a new generation, which drops its grants', asyn
   const grants = await ctx.impd.client.grants.details({ name: 'worker' });
   const secrets = await ctx.impd.client.secrets.list();
 
-  expect(updated.outs?.['ref']).toStrictEqual({
+  expect(findOut(updated.outs, 'ref')).toStrictEqual({
     name: 'relay-key',
     generation: secrets[0]?.generation,
   });
 
-  expect(updated.outs?.['ref']).not.toStrictEqual(created.outs['ref']);
+  expect(findOut(updated.outs, 'ref')).not.toStrictEqual(findOut(created.outs, 'ref'));
   expect(grants).toStrictEqual([]);
 });
 
@@ -142,7 +143,7 @@ test('it rotates in place when only the binding env changes', async () => {
 
   const secrets = await ctx.impd.client.secrets.list();
 
-  expect(updated.outs?.['ref']).toStrictEqual(created.outs['ref']);
+  expect(findOut(updated.outs, 'ref')).toStrictEqual(findOut(created.outs, 'ref'));
   expect(secrets[0]?.env).toStrictEqual(['RELAY_TOKEN']);
 });
 
@@ -231,7 +232,7 @@ test('it holds the value of a secret that arrives without its Pulumi marking in 
     { name: 'relay-key', value: 'dummy-plain', binding: { preset: 'npm' } },
   );
 
-  expect(checked.inputs?.['value']).toStrictEqual(buildSecretValue('dummy-plain'));
+  expect(findOut(checked.inputs, 'value')).toStrictEqual(buildSecretValue('dummy-plain'));
 });
 
 test('it fails check on the older binding forms, which the provider leaves out', async () => {
@@ -295,12 +296,12 @@ test('it changes only the value on the first update after an import', async () =
 
   expect(diff).toStrictEqual({ changes: true, replaces: [], deleteBeforeReplace: true });
 
-  expect(updated.outs?.['ref']).toStrictEqual({
+  expect(findOut(updated.outs, 'ref')).toStrictEqual({
     name: 'relay-key',
     generation: after[0]?.generation,
   });
 
-  expect(read.props?.['ref']).toStrictEqual(updated.outs?.['ref']);
+  expect(findOut(read.props, 'ref')).toStrictEqual(findOut(updated.outs, 'ref'));
 });
 
 test('it reads the value from state and never a change of the value', async () => {
@@ -455,7 +456,7 @@ test('it returns an unknown generation from a preview of a rebind', async () => 
     true,
   );
 
-  expect(preview.outs?.['ref']).toStrictEqual({ name: 'relay-key', generation: UNKNOWN });
+  expect(findOut(preview.outs, 'ref')).toStrictEqual({ name: 'relay-key', generation: UNKNOWN });
   expect(ctx.impd.calls.length).toBe(before);
 });
 
@@ -475,7 +476,7 @@ test('it keeps the generation in a preview of a rotation', async () => {
     true,
   );
 
-  expect(preview.outs?.['ref']).toStrictEqual(created.outs['ref']);
+  expect(findOut(preview.outs, 'ref')).toStrictEqual(findOut(created.outs, 'ref'));
 });
 
 test('it calls no procedure in a preview of a create', async () => {
@@ -489,7 +490,7 @@ test('it calls no procedure in a preview of a create', async () => {
     true,
   );
 
-  expect(preview.outs?.['ref']).toBe(UNKNOWN);
+  expect(findOut(preview.outs, 'ref')).toBe(UNKNOWN);
   expect(ctx.impd.calls.length).toBe(before);
 });
 
@@ -530,7 +531,7 @@ test('it creates an oauth secret and sets the ready status that impd reports', a
     }),
   );
 
-  expect(created.outs['status']).toBe('ready');
+  expect(findOut(created.outs, 'status')).toBe('ready');
 });
 
 test('it creates an oauth secret that impd cannot refresh, and sets its needs_login status', async () => {
@@ -551,7 +552,7 @@ test('it creates an oauth secret that impd cannot refresh, and sets its needs_lo
     }),
   );
 
-  expect(created.outs['status']).toBe('needs_login');
+  expect(findOut(created.outs, 'status')).toBe('needs_login');
 });
 
 test('it keeps the secret value and the token out of the error when impd refuses a create', async () => {

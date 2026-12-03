@@ -74,7 +74,7 @@ export function isSameBinding(left: CanonicalBinding, right: CanonicalBinding): 
 
 // A rebind changes what impd sends and where. The `env` list alone is a rotation.
 export function isRebind(left: CanonicalBinding, right: CanonicalBinding): boolean {
-  return isSameBinding({ ...left, env: [] }, { ...right, env: [] }) === false;
+  return !isSameBinding({ ...left, env: [] }, { ...right, env: [] });
 }
 
 function buildCanonicalRules(rules: readonly BrokerRule[]): CanonicalRule[] {

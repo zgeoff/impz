@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import * as z from 'zod';
 import { buildSSHKey } from '../test-utils/build-ssh-key';
 import { buildUrn } from '../test-utils/build-urn';
+import { findOut } from '../test-utils/find-out';
 import { SSH_KEY_FIXTURES } from '../test-utils/ssh-key-fixtures';
 import { startTestProvider } from '../test-utils/start-test-provider';
 import { UNKNOWN, buildSecretValue } from '../values';
@@ -51,7 +52,9 @@ test('it creates a token with its SSH keys and reports impd fingerprints', async
     sshKeys: [SSH_KEY_FIXTURES.relay.key],
   });
 
-  expect(created.outs['sshKeyFingerprints']).toStrictEqual([SSH_KEY_FIXTURES.relay.fingerprint]);
+  expect(findOut(created.outs, 'sshKeyFingerprints')).toStrictEqual([
+    SSH_KEY_FIXTURES.relay.fingerprint,
+  ]);
 });
 
 test('it creates a token that may grant the secrets of its refs', async () => {
@@ -122,7 +125,7 @@ test('it reads the secret from state again on a refresh', async () => {
 
   const read = await ctx.provider.read('dispatcher', buildUrn('Token', 'dispatcher'), created.outs);
 
-  expect(read.props?.['secret']).toStrictEqual(created.outs['secret']);
+  expect(findOut(read.props, 'secret')).toStrictEqual(findOut(created.outs, 'secret'));
 });
 
 test('it reports a token that was deleted outside pulumi as gone', async () => {
@@ -165,7 +168,7 @@ test('it reads a grantable list that someone changed outside pulumi', async () =
 
   const read = await ctx.provider.read('dispatcher', buildUrn('Token', 'dispatcher'), created.outs);
 
-  expect(read.props?.['grantable']).toStrictEqual([
+  expect(findOut(read.props, 'grantable')).toStrictEqual([
     'relay-key',
     { name: 'build-key', generation: build.generation },
   ]);
@@ -426,7 +429,9 @@ test('it adds and removes only the SSH keys whose fingerprints differ', async ()
     SSH_KEY_FIXTURES.ci.fingerprint,
   ]);
 
-  expect(updated.outs?.['sshKeyFingerprints']).toStrictEqual([SSH_KEY_FIXTURES.ci.fingerprint]);
+  expect(findOut(updated.outs, 'sshKeyFingerprints')).toStrictEqual([
+    SSH_KEY_FIXTURES.ci.fingerprint,
+  ]);
 });
 
 test('it compares the SSH keys of an imported token with those of the program by fingerprint', async () => {
@@ -518,7 +523,7 @@ test('it reads the current generation of each secret that an imported token may 
     grantable: [{ name: 'relay-key', generation: added.generation }],
   });
 
-  expect(read.props?.['grantable']).toStrictEqual([
+  expect(findOut(read.props, 'grantable')).toStrictEqual([
     { name: 'relay-key', generation: added.generation },
   ]);
 
@@ -601,10 +606,13 @@ test('it rotates one SSH key of a token that holds the most keys', async () => {
 
   const held = tokens.find((token) => token.name === 'dispatcher');
   const fingerprints = held?.sshKeys.map((key) => key.fingerprint).toSorted();
-  const [dropped = '', ...kept] = z.array(z.string()).parse(created.outs['sshKeyFingerprints']);
+
+  const [dropped = '', ...kept] = z
+    .array(z.string())
+    .parse(findOut(created.outs, 'sshKeyFingerprints'));
 
   expect(fingerprints).toHaveLength(16);
   expect(fingerprints).toIncludeAllMembers(kept);
   expect(fingerprints).not.toContain(dropped);
-  expect(updated.outs?.['sshKeyFingerprints']).toIncludeAllMembers(kept);
+  expect(findOut(updated.outs, 'sshKeyFingerprints')).toIncludeAllMembers(kept);
 });
