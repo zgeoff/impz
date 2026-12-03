@@ -23,6 +23,7 @@ export type {
 } from './durable-tables';
 
 export type { JsonValue } from './json-value';
+export { toCanonicalJson } from './to-canonical-json';
 export { durableMigrations } from './migrations/durable-migrations';
 export type { OperationEventKind } from './operations/append-operation-event';
 export { createChangeSignal } from './operations/create-change-signal';

@@ -1,5 +1,6 @@
 import type { StreamedCommand } from '../../platform/process/create-stream-runner';
 import type { StorageBackendKind } from '../vm-config';
+import type { PartName } from './artifacts/types';
 import type { ImpPaths } from './build-imp-paths';
 
 export type DiskSource =
@@ -179,6 +180,9 @@ export interface StorageBackend {
   readonly captureArtifactDisk: (key: StorageKey, impId: string) => Promise<number>;
 
   readonly renameArtifact: (from: StorageKey, to: StorageKey) => Promise<void>;
+
+  // the path of a part's file, read at the artifact's own mount point on every backend
+  readonly openPart: (key: StorageKey, part: PartName) => Promise<string>;
   readonly removeArtifact: (key: StorageKey) => Promise<void>;
 
   readonly readUsage: () => Promise<StorageUsage>;

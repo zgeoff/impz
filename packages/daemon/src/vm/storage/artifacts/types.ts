@@ -5,7 +5,7 @@ import type { ArtifactCreateParamsSchema } from './artifact-create-params-schema
 
 export type ArtifactKind = 'image' | 'template' | 'checkpoint' | 'sleep' | 'boot-template';
 
-type PartName = 'disk' | 'config' | 'vmstate' | 'mem';
+export type PartName = 'disk' | 'config' | 'vmstate' | 'mem';
 
 export type ArtifactHolder =
   | `imp:${string}`
@@ -42,6 +42,11 @@ export interface Artifact {
   readonly sizeBytes: number;
   readonly createdAt: Date;
   readonly lastUsedAt: Date;
+}
+
+export interface PartHash {
+  readonly sizeBytes: number;
+  readonly sha256: string;
 }
 
 export type ArtifactCreateParams = z.infer<typeof ArtifactCreateParamsSchema>;
@@ -98,4 +103,9 @@ export interface ArtifactService {
   ) => Promise<HoldArtifactResult>;
   readonly releaseArtifact: (id: string, by: Hold, trx?: ImpTransaction) => Promise<void>;
   readonly readTagged: (tag: Tag, trx?: ImpTransaction) => Promise<Artifact | undefined>;
+
+  // Starts any seal not yet run, a migrated artifact's included. Resolves with the artifacts in
+  // the order given, once each has a digest. Rejects when an artifact is gone or removing, when a
+  // seal has failed 3 times, and when the signal aborts.
+  readonly waitForSeals: (ids: readonly string[], signal: AbortSignal) => Promise<Artifact[]>;
 }

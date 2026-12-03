@@ -19,3 +19,15 @@ test('it writes a scalar as JSON', () => {
 
   expect(text).toBe('"plain"');
 });
+
+test('it sorts keys by UTF-16 code unit, so "10" comes before "2"', () => {
+  const text = toCanonicalJson({ '2': 'b', '10': 'a', other: { '9': 1, '80': 2 } });
+
+  expect(text).toBe('{"10":"a","2":"b","other":{"80":2,"9":1}}');
+});
+
+test('it sorts a key outside the basic plane by its surrogate pair', () => {
+  const text = toCanonicalJson({ '\u{1F600}': 1, '～': 2 });
+
+  expect(text).toBe('{"\u{1F600}":1,"～":2}');
+});

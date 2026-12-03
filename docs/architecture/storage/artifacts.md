@@ -17,7 +17,8 @@ Three tables in impd's database hold every artifact.
 
 - `artifacts` has one row per artifact: its kind, the imp it came from, the parent it was made from,
   its storage key, its state, its parts and its size. `state` is `ready` or `removing`. `digest` is
-  empty until a content digest exists, and the storage key is unique.
+  empty until the seal writes it, and the storage key is unique. Four more columns belong to the
+  [seal](#sealing): `seal_error`, `seal_failures`, `seal_retry_at` and `seal_deferred`.
 - `artifact_tags` maps a scope and a name to one artifact. The scope is `images`, `boot`, or
   `imp:<id>` for the labels of one imp, so a scope and a name name one artifact at a time.
 - `artifact_holders` has one row per pair of an artifact and a holder. A holder is `imp:<id>`,
@@ -84,7 +85,7 @@ The operation has three steps.
    its parent's hold in one transaction that also ends the step. A restart that finds this step
    running therefore finds no row. The step runs again, and its rename finds the files already
    moved.
-3. Release drops the operation's holder.
+3. Release drops the operation's holder, except for a create that a caller in this process waits on.
 
 The operation holds each artifact it reads or writes as `operation:<operationId>`: the parent from
 the start of capture, and the new artifact from its commit. Capture writes its undo record before it
@@ -92,9 +93,9 @@ takes the parent hold, so every cut that follows the hold runs the undo.
 
 The holder drops when the operation ends. Undo drops it, after the staged files are gone, so an undo
 that cannot remove them leaves the operation running and the hold in place. Release drops it for an
-operation that recovery resumed. For a create that a caller waits on, the service reads the
-committed row first and drops the holder after, because the row may have no tag and no holder, and
-retention would take it in between.
+operation that recovery resumed. Release leaves it in place for a create that a caller waits on: the
+service reads the committed row first and drops the holder after, because the row may have no tag
+and no holder, and retention would take it in between.
 
 At startup, impd drops every `operation:` holder whose operation is not running, before the runner
 resumes the operations a restart cut. A queued operation has not started and holds nothing.
@@ -114,3 +115,68 @@ A child holds its parent as `artifact:<childId>`. The child drops that hold when
 is after its own files are gone, so a parent never loses files a child still needs. Retention never
 marks a parent while a child row names it, even when someone releases the child's hold on it
 directly, and it leaves the files of a `removing` parent alone until the child row is gone.
+
+## Sealing
+
+The `artifact-seal` reconciler gives each artifact a content digest, the digest of its OCI image
+manifest. The same bytes get the same digest on any host. It runs in the background, so a create, a
+wake and a sleep never wait for it.
+
+### The manifest
+
+The manifest holds no ID, no time and no retention. All three JSON documents are in canonical form
+([RFC 8785](https://www.rfc-editor.org/rfc/rfc8785)), and the digest is the sha256 of the manifest's
+bytes.
+
+- `artifactType` is `application/vnd.impz.<kind>.v1`.
+- The config blob, `application/vnd.impz.artifact.config.v1+json`, holds the kind, the part names,
+  the parent's digest (or null) and `meta`.
+- Each part is one uncompressed layer, `application/vnd.impz.part.<part>.v1`, with the part's size
+  and sha256.
+
+A `disk` part is the raw ext4 image on every backend. It is `disk.ext4` for a captured imp disk, and
+`rootfs.ext4` for a disk that a tar built.
+
+### Reading the bytes
+
+`openPart(key, part)` on the storage backend returns the path of a part's file. On XFS and on ZFS
+the path sits in the artifact's folder under `artifacts/`. On ZFS the folder is the mount point of
+the artifact's own dataset, so the seal reads the file through the mount and runs no `zfs` command.
+The read takes none of the backend's locks, because the files of a `ready` artifact never change.
+
+### A seal pass
+
+Each pass of the reconciler seals the oldest `ready` row that has no digest, and repeats until no
+row is due. One seal runs at a time.
+
+1. Seal the parent first when it has no digest, because the child's config names the parent's
+   digest. A child whose parent is migrated and not demanded, or is in its backoff, waits: the pass
+   never seals or retries a parent for it.
+2. Read each part's size and hash it in a child process run as `ionice -c3 nice -n19`, at idle I/O
+   priority and the lowest CPU priority. The child prints no file name, so a path with a backslash
+   cannot change its output, and it streams each file, so impd never holds a part in memory. An
+   abort of the reconciler kills the child. The seal holds neither the storage gate nor an imp's
+   lock.
+3. Build the manifest, then write `digest` and clear `seal_error` and the failure count in one
+   update.
+
+The update applies only to a row that is still `ready` and has no digest. A row that turns
+`removing` mid-seal never gets a digest.
+
+A failed seal writes `seal_error`, adds one to `seal_failures` and sets `seal_retry_at`. The wait
+before the retry doubles with each failure up to a cap
+([`build-seal-retry-at-ms.ts`](../../../packages/daemon/src/vm/storage/artifacts/build-seal-retry-at-ms.ts)
+holds the values). The seal logs each success with the artifact ID, its byte count and its duration,
+and each failure.
+
+The seal skips a migrated artifact, which carries `seal_deferred`, until a caller waits for its
+digest.
+
+### Waiting for digests
+
+`waitForSeals(ids, signal)` on `ArtifactService` clears `seal_deferred` for the IDs and their
+parents, wakes the reconciler and resolves with the artifacts, in the order given, once each has a
+digest. It rejects when an artifact is missing or `removing`, when a seal of one has failed 3 times,
+and when the signal aborts. The wait reads its rows again after each seal attempt and each
+reconciler pass, so a row that retention removes during a backoff ends the wait. The reconciler
+keeps retrying after the third failure, so a later wait can succeed once the cause is gone.

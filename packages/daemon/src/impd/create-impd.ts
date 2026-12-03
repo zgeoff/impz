@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import type { ReconcilerRunner } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import packageJson from '../../package.json' with { type: 'json' };
 import type { Config } from '../config';
@@ -184,6 +185,7 @@ async function startImpdParts(
   const dnsToken = dnsTokenSource === null ? null : createDnsToken(dnsTokenSource, now);
   const namesHolder: { names: TailnetNames | null } = { names: null };
   const readTailscale = deps.readTailscale ?? (() => readTailscaleStatus(config.tailscaleEnabled));
+  const reconcilerHolder: { runner: ReconcilerRunner | null } = { runner: null };
 
   const governed = runStep('imps', () =>
     createImpdImps(config, deps, {
@@ -194,6 +196,7 @@ async function startImpdParts(
       ipv6: firewall.ipv6,
       readServiceUrl: (name) => namesHolder.names?.readUrl(name) ?? null,
       readTailscale,
+      triggerSeal: () => reconcilerHolder.runner?.trigger('artifact-seal'),
     }),
   );
 
@@ -445,11 +448,14 @@ async function startImpdParts(
       now,
       operations,
       storage,
+      artifactSealer: governed.artifactSealer,
       network: imps.guestNetwork,
       startTimer: deps.reconcilerTimer ?? startRealTimer,
     });
 
     await runner.start();
+
+    reconcilerHolder.runner = runner;
 
     return runner;
   });
