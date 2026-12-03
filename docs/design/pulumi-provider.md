@@ -210,8 +210,8 @@ and reads `images.buildStream`.
 - The provider calls impd only through `@impz/client`.
 - The provider ships at the same imp release as impd.
 - The provider reads its `url` and `token` from the provider resource's config, and falls back to
-  `IMP_TOKEN` for a token the config leaves out. The `url` has no fallback: the engine can tell a
-  change of url, which replaces every resource, only when the config holds it. A patch of
+  `IMP_TOKEN` for a token the config leaves out. The `url` has no fallback, because the engine sees
+  a change of url, which replaces every resource, only when the config holds it. A patch of
   `@pulumi/pulumi`'s provider host passes the config to the provider's `configure`, which the stock
   host ignores.
 - At configure, the provider refuses an impd that lacks the feature `secretGenerations`.
