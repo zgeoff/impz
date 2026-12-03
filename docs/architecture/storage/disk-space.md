@@ -91,4 +91,6 @@ ZFS. A create stages its files as `new-<operation ID>`, and a fetch as
 or running, because staging never holds a committed artifact, and leaves a running operation's
 alone. It keeps any other key that no artifact row names as an orphan. The same pass runs at start,
 before the runner resumes an operation. Each step that writes an artifact's files before its row
-commits, the capture or import, the rename, and a fetch's staging writes, runs in the gate.
+commits, the capture or import, the rename, and a fetch's staging writes, runs in the gate. So does
+each transaction of the operation runner, because a fetch's commit renames files inside its
+transaction, and a sweep that holds the gate alone waits on the database.

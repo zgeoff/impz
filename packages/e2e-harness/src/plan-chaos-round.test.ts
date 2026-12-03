@@ -1,4 +1,8 @@
-import { expect, test } from 'bun:test';
+import { expect, onTestFinished, test } from 'bun:test';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { createImpClient } from '@impz/client';
+import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import {
   CHAOS_EXEC_S,
   buildChaosParts,
@@ -12,6 +16,7 @@ import {
   pickFaultVictim,
   pickOne,
   planChaosRound,
+  readLostCheckpoints,
 } from './plan-chaos-round';
 
 test('#createParkMiller gives the minimal standard sequence from state 1 for seed 0', () => {
@@ -271,3 +276,45 @@ test.each([
     expect(buildChaosParts(row.totalRounds, 77)).toStrictEqual(row.parts);
   },
 );
+
+async function setupTest() {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const harness = await startTestImpd(stack, { rootToken: 'chaos-token' });
+
+  const client = createImpClient({
+    url: 'http://impd.test',
+    token: 'chaos-token',
+    fetch: (request) => harness.impd.api.app.handle(request),
+  });
+
+  await harness.createTestImage('ubuntu');
+  await client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  return { client, dataDir: harness.dataDir };
+}
+
+test('#readLostCheckpoints reports no checkpoint that a fork can open and leaves no fork behind', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.checkpoints.create({ name: 'dev' });
+
+  const lost = await readLostCheckpoints(ctx.client, ['dev']);
+  const imps = await ctx.client.imps.list();
+
+  expect(lost).toStrictEqual([]);
+  expect(imps.map((imp) => imp.name)).toStrictEqual(['dev']);
+});
+
+test('#readLostCheckpoints reports a listed checkpoint whose files are gone', async () => {
+  const ctx = await setupTest();
+  const checkpoint = await ctx.client.checkpoints.create({ name: 'dev' });
+
+  rmSync(join(ctx.dataDir, 'artifacts', checkpoint.id), { recursive: true, force: true });
+
+  const lost = await readLostCheckpoints(ctx.client, ['dev']);
+
+  expect(lost).toStrictEqual([`dev ${checkpoint.id}`]);
+});

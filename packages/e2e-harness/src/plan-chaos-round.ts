@@ -1,6 +1,5 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { ORPCError } from '@impz/client';
 import type { ImpClient } from '@impz/client';
 import {
   checkHealthReady,
@@ -405,8 +404,8 @@ export function readSettledImps(names: readonly string[]): Promise<readonly ImpV
   });
 }
 
-// The checkpoints that an imp lists and that its restore, delete or pin then cannot find. An unpin
-// looks the checkpoint up as a restore does and changes nothing for a checkpoint nobody pinned.
+// The checkpoints that an imp lists and that a fork cannot clone the disk of. A fork opens the
+// checkpoint's disk as a restore does, and leaves the imp and its memory as they were.
 export async function readLostCheckpoints(
   client: ImpClient,
   names: readonly string[],
@@ -417,15 +416,16 @@ export async function readLostCheckpoints(
     const listed = await client.checkpoints.list({ name });
 
     for (const checkpoint of listed) {
-      try {
-        await client.checkpoints.unpin({ name, checkpoint: checkpoint.id });
-      } catch (error) {
-        if (!(error instanceof ORPCError) || error.code !== 'NOT_FOUND') {
-          throw error;
-        }
+      const probe = `${name}-probe`;
 
+      try {
+        await client.imps.fork({ source: name, name: probe, checkpoint: checkpoint.id });
+      } catch {
         lost.push(`${name} ${checkpoint.id}`);
+        continue;
       }
+
+      await client.imps.destroy({ name: probe });
     }
   }
 

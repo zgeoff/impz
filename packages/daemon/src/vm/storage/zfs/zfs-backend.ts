@@ -225,7 +225,6 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     removeDataset,
     buildDiskDir,
     buildImageDir,
-    buildArtifactDir: keys.buildArtifactDir,
     removeMountDir,
   });
 

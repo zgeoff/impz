@@ -11,6 +11,7 @@ import {
 import { basename, dirname, join } from 'node:path';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { runChecked } from '../../platform/process/run-command';
+import { RETIRED_DIRECTORY } from './artifacts/constants';
 import {
   buildArtifactsDir,
   buildBackupPaths,
@@ -42,9 +43,6 @@ import type {
 } from './storage-backend';
 
 const USAGE_DEADLINE_MS = 20_000;
-
-// where a destroyed imp's pinned checkpoints of the legacy layout are kept
-const RETIRED_DIRECTORY = 'retired';
 
 interface OrphanEntry {
   readonly kind: 'imp' | 'image' | 'checkpoint' | 'artifact';

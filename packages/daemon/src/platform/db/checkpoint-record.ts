@@ -272,8 +272,11 @@ export async function readCheckpointDetails(
 }
 
 // The checkpoints that a pin keeps and no imp holds any longer: their imp was destroyed, or let
-// the checkpoint go.
-export async function listKeptCheckpoints(db: ImpQueries): Promise<CheckpointDetailRecord[]> {
+// the checkpoint go. Names an imp to list only the ones that imp took.
+export async function listKeptCheckpoints(
+  db: ImpQueries,
+  impId: string | null,
+): Promise<CheckpointDetailRecord[]> {
   const rows = await db
     .selectFrom('artifacts')
     .select([
@@ -288,6 +291,7 @@ export async function listKeptCheckpoints(db: ImpQueries): Promise<CheckpointDet
     .where('artifacts.kind', '=', 'checkpoint')
     .where('artifacts.state', '=', 'ready')
     .where('artifacts.origin_imp_id', 'is not', null)
+    .$if(impId !== null, (query) => query.where('artifacts.origin_imp_id', '=', impId))
     .where((eb) =>
       eb.exists(
         eb

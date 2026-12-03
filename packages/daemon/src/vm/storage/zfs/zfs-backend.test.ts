@@ -4869,6 +4869,8 @@ test.skipIf(readZfsTestPool() === null)(
 
 test('#dropUnnamed removes the staging dataset of an operation that ended and keeps a running one', async () => {
   const ctx = setupTest();
+  const deadOperation = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
+  const runningOperation = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef9';
 
   await ctx.backend.start({
     impIds: new Set(),
@@ -4878,7 +4880,11 @@ test('#dropUnnamed removes the staging dataset of an operation that ended and ke
     openOperationIds: new Set(),
   });
 
-  for (const key of ['new-dead', 'new-running', 'fetch-dead-img-1']) {
+  for (const key of [
+    `new-${deadOperation}`,
+    `new-${runningOperation}`,
+    `fetch-${deadOperation}-img-1`,
+  ]) {
     await ctx.backend.writeArtifactTree(key, () => Promise.resolve());
   }
 
@@ -4888,7 +4894,7 @@ test('#dropUnnamed removes the staging dataset of an operation that ended and ke
       checkpointIds: new Set(),
       imageDigests: new Set(),
       artifactKeys: new Set(),
-      openOperationIds: new Set(['running']),
+      openOperationIds: new Set([runningOperation]),
     },
     { isDryRun: false, isOrphans: false },
   );
@@ -4897,15 +4903,15 @@ test('#dropUnnamed removes the staging dataset of an operation that ended and ke
 
   expect(swept).toStrictEqual({
     dropped: [
-      { kind: 'artifact', id: 'new-dead' },
-      { kind: 'artifact', id: 'fetch-dead-img-1' },
+      { kind: 'artifact', id: `new-${deadOperation}` },
+      { kind: 'artifact', id: `fetch-${deadOperation}-img-1` },
     ],
     kept: [],
   });
 
   expect(
     ctx.fake.listDatasets().filter((name) => name.startsWith('tank/imp/artifacts/')),
-  ).toStrictEqual(['tank/imp/artifacts/new-running']);
+  ).toStrictEqual([`tank/imp/artifacts/new-${runningOperation}`]);
 });
 
 test('#dropUnnamed keeps an artifact dataset that no row names unless it takes orphans', async () => {
@@ -4955,6 +4961,40 @@ test('#dropUnnamed keeps an artifact dataset that no row names unless it takes o
   expect(
     ctx.fake.listDatasets().filter((name) => name.startsWith('tank/imp/artifacts/')),
   ).toStrictEqual(['tank/imp/artifacts/img-named']);
+});
+
+test('#dropUnnamed with orphans removes an artifact dataset named like a legacy key as its dry run lists it', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
+
+  await ctx.fake.run(['zfs', 'create', 'tank/imp/artifacts/imp-orphan']);
+
+  const live = {
+    impIds: new Set<string>(),
+    checkpointIds: new Set<string>(),
+    imageDigests: new Set<string>(),
+    artifactKeys: new Set<string>(),
+    openOperationIds: new Set<string>(),
+  };
+
+  const listed = await ctx.backend.dropUnnamed(live, { isDryRun: true, isOrphans: true });
+  const removed = await ctx.backend.dropUnnamed(live, { isDryRun: false, isOrphans: true });
+
+  await ctx.backend.waitForReclaim();
+
+  expect(listed).toStrictEqual({ dropped: [{ kind: 'artifact', id: 'imp-orphan' }], kept: [] });
+  expect(removed).toStrictEqual(listed);
+
+  expect(
+    ctx.fake.listDatasets().filter((name) => name.startsWith('tank/imp/artifacts/')),
+  ).toStrictEqual([]);
 });
 
 test('#removeImpDisk keeps the snapshot and the retired dataset of a pinned checkpoint of the legacy layout', async () => {

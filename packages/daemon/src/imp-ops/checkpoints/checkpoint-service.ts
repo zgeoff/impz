@@ -274,7 +274,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
     },
 
     listKeptCheckpoints: async () => {
-      const kept = await listKeptCheckpoints(deps.db);
+      const kept = await listKeptCheckpoints(deps.db, null);
 
       return kept.map((detail) => toApiKeptCheckpoint(detail));
     },
@@ -299,7 +299,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       }),
 
     unpinKeptCheckpoint: async (checkpointId) => {
-      const kept = await listKeptCheckpoints(deps.db);
+      const kept = await listKeptCheckpoints(deps.db, null);
 
       if (!kept.some((detail) => detail.checkpoint.id === checkpointId)) {
         throw buildNotFoundError('checkpoint', checkpointId);

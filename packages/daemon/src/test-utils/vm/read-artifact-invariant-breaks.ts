@@ -1,11 +1,14 @@
 import { existsSync } from 'node:fs';
+import * as z from 'zod';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { collectArtifactLeftovers } from '../../vm/storage/collect-artifact-leftovers';
 import { readLiveStorage } from '../../vm/storage/read-live-storage';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 
+const PartsSchema = z.array(z.enum(['disk', 'config', 'vmstate', 'mem']));
+
 // What a crash and a restart must never leave: a `ready` artifact that a tag or a holder names
-// with no files, or, after one sweep that takes orphans, a folder or dataset that no row and no
+// with a declared part missing, or, after one sweep that takes orphans, a folder or dataset that no row and no
 // queued or running operation names. The sweep runs, so read this when the test is done.
 export async function readArtifactInvariantBreaks(
   host: Readonly<{
@@ -13,9 +16,13 @@ export async function readArtifactInvariantBreaks(
     storage: Pick<StorageBackend, 'openPart' | 'readArtifactKeys' | 'dropUnnamed'>;
   }>,
 ): Promise<string[]> {
+  const live = await readLiveStorage(host.db);
+
+  await host.storage.dropUnnamed(live, { isDryRun: false, isOrphans: true });
+
   const named = await host.db
     .selectFrom('artifacts')
-    .select(['id', 'storage_key'])
+    .select(['id', 'storage_key', 'parts'])
     .where('state', '=', 'ready')
     .where((eb) =>
       eb.or([
@@ -38,16 +45,15 @@ export async function readArtifactInvariantBreaks(
   const breaks: string[] = [];
 
   for (const row of named) {
-    const path = await host.storage.openPart(row.storage_key, 'disk');
+    for (const part of PartsSchema.parse(JSON.parse(row.parts))) {
+      // a part that the backend cannot open has no files either
+      const path = await host.storage.openPart(row.storage_key, part).catch(() => null);
 
-    if (!existsSync(path)) {
-      breaks.push(`artifact ${row.id} is tagged or held and its files are gone`);
+      if (path === null || !existsSync(path)) {
+        breaks.push(`artifact ${row.id} is tagged or held and its ${part} part is gone`);
+      }
     }
   }
-
-  const live = await readLiveStorage(host.db);
-
-  await host.storage.dropUnnamed(live, { isDryRun: false, isOrphans: true });
 
   const keys = await host.storage.readArtifactKeys('');
 

@@ -224,6 +224,7 @@ export function createImpdImps(
         const created = createImpdOperations({
           db: deps.db,
           now,
+          storageGate: parts.storage.storageGate,
           definitions: [...definitions, artifactCreate.definition, ...artifactSets.definitions],
         });
 

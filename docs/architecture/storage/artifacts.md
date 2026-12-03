@@ -244,11 +244,13 @@ Every step reruns after a restart.
   each artifact whose ID is already stored here, and refuses the set when the stored digest differs
   from the set's. When the digests match, it leaves the stored artifact as it is. A fetched
   artifact's files sit at its ID, so it refuses an ID that has the form of a migrated key, such as
-  an image's digest. It also refuses an artifact whose config names no disk or names a part twice.
-  It asks the disk budget for room for every part that it will stage, so a fetch that would eat into
-  the host's reserve fails before it writes a byte. It then streams each part of an artifact not
-  stored here into a staged folder, `fetch-<operation ID>-<artifact ID>`, hashes the bytes as they
-  arrive, and refuses the fetch on a mismatch.
+  an image's digest, an ID that starts with `new-` or `fetch-`, which a staged folder carries, and
+  the ID `retired`, the folder of the retired checkpoints. It also refuses an artifact whose config
+  names no disk or names a part twice. It asks the disk budget for room for every part that it will
+  stage, so a fetch that would eat into the host's reserve fails before it writes a byte. It then
+  streams each part of an artifact not stored here into a staged folder,
+  `fetch-<operation ID>-<artifact ID>`, hashes the bytes as they arrive, and refuses the fetch on a
+  mismatch.
 - `commit` writes the rows, the tags and the holders in one transaction, and, inside that
   transaction, moves each staged folder to the artifact's ID right after it inserts the row. The
   database lets one writer in at a time, so a row that is absent stays absent while the transaction

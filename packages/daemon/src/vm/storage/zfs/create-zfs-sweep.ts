@@ -1,6 +1,6 @@
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { buildImpPaths, buildImpsDir, toDigestHex } from '../build-imp-paths';
+import { buildArtifactsDir, buildImpPaths, buildImpsDir, toDigestHex } from '../build-imp-paths';
 import { collectArtifactLeftovers } from '../collect-artifact-leftovers';
 import { probeHoldingFiles, readDirectoryOrphan } from '../probe-holding-files';
 import type { DroppedStorage, LiveStorage, OrphanStorage, SweepResult } from '../storage-backend';
@@ -29,7 +29,6 @@ interface ZfsSweepContext {
   readonly removeDataset: (name: string) => Promise<void>;
   readonly buildDiskDir: (impId: string) => string;
   readonly buildImageDir: (digest: string) => string;
-  readonly buildArtifactDir: (key: string) => string;
   readonly removeMountDir: (directory: string) => void;
 }
 
@@ -266,7 +265,9 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
 
     for (const artifact of plan.artifacts) {
       const key = getChildId(artifact.name, ctx.datasets.artifacts);
-      const directory = ctx.buildArtifactDir(key);
+
+      // the dataset's own name, so a name that reads as a legacy key is removed as it was listed
+      const directory = join(buildArtifactsDir(ctx.dataDir), key);
 
       await ctx.removeMount(directory);
 

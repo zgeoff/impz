@@ -3,6 +3,7 @@ import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { createTestArtifacts } from './create-test-artifacts';
 import { readArtifactInvariantBreaks } from './read-artifact-invariant-breaks';
+import { seedDeclaredParts } from './seed-declared-parts';
 
 async function setupTest() {
   const ctx = await createTestArtifacts();
@@ -44,7 +45,17 @@ test('it reports a held artifact whose files are gone', async () => {
   const breaks = await readArtifactInvariantBreaks(ctx);
 
   expect(breaks).toStrictEqual([
-    `artifact ${artifact.id} is tagged or held and its files are gone`,
+    `artifact ${artifact.id} is tagged or held and its disk part is gone`,
+  ]);
+});
+
+test('it reports a held artifact whose declared memory part is missing', async () => {
+  const ctx = await setupTest();
+  const artifact = await seedDeclaredParts(ctx, ['disk', 'mem']);
+  const breaks = await readArtifactInvariantBreaks(ctx);
+
+  expect(breaks).toStrictEqual([
+    `artifact ${artifact.id} is tagged or held and its mem part is gone`,
   ]);
 });
 

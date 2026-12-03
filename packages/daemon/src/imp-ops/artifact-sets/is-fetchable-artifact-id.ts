@@ -1,8 +1,20 @@
+import {
+  CREATE_STAGE_PREFIX,
+  FETCH_STAGE_PREFIX,
+  RETIRED_DIRECTORY,
+} from '../../vm/storage/artifacts/constants';
 import { isStorageKey } from '../../vm/storage/is-storage-key';
 import { parseStorageKey } from '../../vm/storage/parse-storage-key';
 
-// A fetched artifact's ID is its storage key. An ID that reads as a legacy key, such as `imp-` and
-// a name, would name the files of an image that this host already holds, so a set never brings one.
+// A fetched artifact's ID is its storage key, so a set never brings an ID that reads as a legacy
+// key, starts like an operation's staging or names the folder of the retired checkpoints: each
+// would share files with what this host already holds.
 export function isFetchableArtifactID(id: string): boolean {
-  return isStorageKey(id) && parseStorageKey(id).kind === 'artifact';
+  return (
+    isStorageKey(id) &&
+    parseStorageKey(id).kind === 'artifact' &&
+    !id.startsWith(CREATE_STAGE_PREFIX) &&
+    !id.startsWith(FETCH_STAGE_PREFIX) &&
+    id !== RETIRED_DIRECTORY
+  );
 }

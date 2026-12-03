@@ -307,8 +307,8 @@ test('it removes the staging of a fetch and of a create that left no operation, 
   const ctx = await setupTest();
 
   const keys = [
-    'fetch-0197a2b4c6d87e9f8a1b2c3d4e5f6071-img-one',
-    'new-0197a2b4c6d87e9f8a1b2c3d4e5f6072',
+    'fetch-0197a2b4-c6d8-7e9f-8a1b-2c3d4e5f6071-img-one',
+    'new-0197a2b4-c6d8-7e9f-8a1b-2c3d4e5f6072',
     'img-two',
   ];
 

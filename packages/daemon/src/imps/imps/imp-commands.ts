@@ -2,7 +2,11 @@ import { rmSync } from 'node:fs';
 import type { EgressPolicy, Imp, ImpKind } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
-import { listCheckpoints, readCheckpointDetails } from '../../platform/db/checkpoint-record';
+import {
+  listCheckpoints,
+  listKeptCheckpoints,
+  readCheckpointDetails,
+} from '../../platform/db/checkpoint-record';
 import type { ImageRecord } from '../../platform/db/create-image';
 import {
   listImps,
@@ -161,7 +165,12 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
     await releaseImpSlot(imp);
 
     const checkpoints = await listCheckpoints(context.db, imp.id);
-    const details = await readCheckpointDetails(context.db, checkpoints);
+    const held = await readCheckpointDetails(context.db, checkpoints);
+
+    // a pin may keep a checkpoint that the imp let go, which is still a folder under the imp
+    const kept = await listKeptCheckpoints(context.db, imp.id);
+
+    const details = [...held, ...kept];
 
     // a checkpoint of a migrated key is a snapshot or a folder under the imp, and goes with it
     // unless a pin keeps it

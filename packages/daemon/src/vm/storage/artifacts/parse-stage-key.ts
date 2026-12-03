@@ -1,21 +1,18 @@
 import { CREATE_STAGE_PREFIX, FETCH_STAGE_PREFIX } from './constants';
 
-// An operation ID is hex with no hyphen, so the first hyphen after a prefix ends it.
+// An operation's ID is a UUID of hyphenated hex, so its fixed shape ends it inside a key.
+const OPERATION_ID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+
+const CREATE_STAGE = new RegExp(`^${CREATE_STAGE_PREFIX}(${OPERATION_ID})$`, 'u');
+
+const FETCH_STAGE = new RegExp(
+  `^${FETCH_STAGE_PREFIX}(${OPERATION_ID})-[A-Za-z0-9][A-Za-z0-9-]*$`,
+  'u',
+);
+
 // A key that is not an operation's staging returns null.
 export function parseStageKey(key: string): { readonly operationId: string } | null {
-  for (const prefix of [CREATE_STAGE_PREFIX, FETCH_STAGE_PREFIX]) {
-    if (key.startsWith(prefix)) {
-      const [operationId, ...rest] = key.slice(prefix.length).split('-');
-      const isFetchWithArtifact = prefix === FETCH_STAGE_PREFIX && rest.join('-') !== '';
-      const isCreateAlone = prefix === CREATE_STAGE_PREFIX && rest.length === 0;
+  const operationId = (CREATE_STAGE.exec(key) ?? FETCH_STAGE.exec(key))?.[1];
 
-      return operationId !== undefined &&
-        operationId !== '' &&
-        (isFetchWithArtifact || isCreateAlone)
-        ? { operationId }
-        : null;
-    }
-  }
-
-  return null;
+  return operationId === undefined ? null : { operationId };
 }

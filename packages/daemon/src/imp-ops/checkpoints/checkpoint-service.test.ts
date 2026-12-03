@@ -995,6 +995,43 @@ test('it refuses the checkpoint one past the count budget and leaves the others'
   expect(kept).toHaveLength(2);
 });
 
+test('it admits one of two concurrent checkpoints at a count budget of one and captures once', async () => {
+  const ctx = await setupTest({ storage: 'xfs', env: { IMP_CHECKPOINT_MAX_COUNT: '1' } });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const seen = ctx.events.length;
+
+  const settled = await Promise.allSettled([
+    ctx.impd.checkpoints.createCheckpoint('dev', 'one'),
+    ctx.impd.checkpoints.createCheckpoint('dev', 'two'),
+  ]);
+
+  const listed = await ctx.impd.checkpoints.listCheckpoints('dev');
+
+  expect(settled.map((result) => result.status).toSorted()).toStrictEqual([
+    'fulfilled',
+    'rejected',
+  ]);
+
+  expect(settled).toContainEqual(
+    expect.objectContaining({
+      status: 'rejected',
+      reason: expect.objectContaining({
+        code: 'CHECKPOINT_BUDGET_EXCEEDED',
+        data: { budget: 'count', limit: 1, used: 1, requested: 1 },
+      }),
+    }),
+  );
+
+  expect(ctx.events.slice(seen).filter((event) => event.startsWith('clone '))).toHaveLength(1);
+  expect(listed).toHaveLength(1);
+});
+
 test('it refuses the checkpoint whose disk passes the bytes budget before it captures', async () => {
   const ctx = await setupTest({ storage: 'xfs', env: { IMP_CHECKPOINT_MAX_BYTES: '100' } });
 
@@ -1088,6 +1125,33 @@ test.each([
   expect(details.map((detail) => detail.pinned)).toStrictEqual([row.pinnedAfter]);
 });
 
+test('it leaves a checkpoint unpinned once each scoped caller has dropped its own pin', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint('dev', 'clean');
+  await ctx.impd.checkpoints.pinCheckpoint('dev', 'clean', 'token:ci');
+  await ctx.impd.checkpoints.pinCheckpoint('dev', 'clean', 'token:other');
+
+  await ctx.impd.checkpoints.unpinCheckpoint('dev', 'clean', {
+    subject: 'token:ci',
+    isScoped: true,
+  });
+
+  await ctx.impd.checkpoints.unpinCheckpoint('dev', 'clean', {
+    subject: 'token:other',
+    isScoped: true,
+  });
+
+  const details = await ctx.impd.checkpoints.listCheckpointDetails('dev');
+
+  expect(details.map((detail) => detail.pinned)).toStrictEqual([false]);
+});
+
 test('it keeps a pinned checkpoint of a new key through a destroy and drops it on unpinKept', async () => {
   const ctx = await setupTest({ storage: 'xfs' });
 
@@ -1162,6 +1226,36 @@ test('it keeps a pinned checkpoint of the legacy layout through a destroy and dr
   expect(keptBytes).toBe('rootfs');
   expect(existsSync(looseFiles)).toBeFalse();
   expect(existsSync(pinnedFiles)).toBeFalse();
+});
+
+test('it keeps the files of a pinned legacy checkpoint that its imp let go through a destroy', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  const imp = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  seedLegacyCheckpointFiles(ctx.storage, imp.id, 'cp-pinned');
+
+  await adoptCheckpoint(
+    ctx.db,
+    buildMockNewCheckpoint({ id: 'cp-pinned', impId: imp.id, label: 'pinned', sizeBytes: 6 }),
+  );
+
+  await ctx.impd.checkpoints.pinCheckpoint('dev', 'pinned', 'token:ci');
+  await ctx.impd.checkpoints.removeCheckpoint('dev', 'pinned');
+  await ctx.impd.imps.destroyImp('dev');
+
+  const kept = await ctx.impd.checkpoints.listKeptCheckpoints();
+  const pinnedFiles = await ctx.storage.openPart(`${imp.id}/cp-pinned`, 'disk');
+
+  expect(kept).toStrictEqual([
+    expect.objectContaining({ id: 'cp-pinned', pinned: true, originImpId: imp.id }),
+  ]);
+
+  expect(readFileSync(pinnedFiles, 'utf8')).toBe('rootfs');
 });
 
 test('it keeps the dataset of a pinned checkpoint of a new key through a destroy and drops it on unpinKept', async () => {

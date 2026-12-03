@@ -16,20 +16,26 @@ export const checkpointCommand = defineCommand({
     json: jsonArg,
   },
   run: (ctx) =>
-    runAction(ctx.extensions.impz, (client) =>
-      dispatchVerb(
+    runAction(ctx.extensions.impz, (client) => {
+      // A create takes at most a name and a label, so `pin` or `unpin` with fewer than a verb, a
+      // name and a checkpoint names an imp.
+      const isPinForm = listOperands(ctx).length > 2;
+
+      return dispatchVerb(
         listOperands(ctx),
         {
-          pin: async (operands) => {
-            const [name, checkpoint] = readCheckpointOperands('pin', operands);
+          ...(isPinForm && {
+            pin: async (operands: readonly string[]) => {
+              const [name, checkpoint] = readCheckpointOperands('pin', operands);
 
-            await client.checkpoints.pin({ name, checkpoint });
-          },
-          unpin: async (operands) => {
-            const [name, checkpoint] = readCheckpointOperands('unpin', operands);
+              await client.checkpoints.pin({ name, checkpoint });
+            },
+            unpin: async (operands: readonly string[]) => {
+              const [name, checkpoint] = readCheckpointOperands('unpin', operands);
 
-            await client.checkpoints.unpin({ name, checkpoint });
-          },
+              await client.checkpoints.unpin({ name, checkpoint });
+            },
+          }),
           rm: async (operands) => {
             const [name, checkpoint] = operands;
 
@@ -50,8 +56,8 @@ export const checkpointCommand = defineCommand({
             formatOutput(checkpoint, ctx.values.json, (one) => formatCheckpoints([one])),
           );
         },
-      ),
-    ),
+      );
+    }),
 });
 
 export const checkpointsCommand = defineCommand({

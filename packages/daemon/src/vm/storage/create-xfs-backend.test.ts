@@ -1143,7 +1143,14 @@ test('#start keeps the artifact files that no image row names', async () => {
 test('#dropUnnamed removes the staging of an operation that ended and keeps a running one', async () => {
   const ctx = await setupTest();
 
-  for (const key of ['new-dead', 'new-running', 'fetch-dead-img-1']) {
+  const deadOperation = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
+  const runningOperation = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef9';
+
+  for (const key of [
+    `new-${deadOperation}`,
+    `new-${runningOperation}`,
+    `fetch-${deadOperation}-img-1`,
+  ]) {
     await ctx.backend.writeArtifactTree(key, (directory) => {
       writeFileSync(join(directory, 'disk.ext4'), 'bytes');
 
@@ -1157,20 +1164,20 @@ test('#dropUnnamed removes the staging of an operation that ended and keeps a ru
       checkpointIds: new Set(),
       imageDigests: new Set(),
       artifactKeys: new Set(),
-      openOperationIds: new Set(['running']),
+      openOperationIds: new Set([runningOperation]),
     },
     { isDryRun: false, isOrphans: false },
   );
 
   expect(swept).toStrictEqual({
     dropped: [
-      { kind: 'artifact', id: 'fetch-dead-img-1' },
-      { kind: 'artifact', id: 'new-dead' },
+      { kind: 'artifact', id: `fetch-${deadOperation}-img-1` },
+      { kind: 'artifact', id: `new-${deadOperation}` },
     ],
     kept: [],
   });
 
-  expect(readdirSync(buildArtifactsDir(ctx.dataDir))).toStrictEqual(['new-running']);
+  expect(readdirSync(buildArtifactsDir(ctx.dataDir))).toStrictEqual([`new-${runningOperation}`]);
 });
 
 test('#dropUnnamed keeps an artifact key that no row names unless it takes orphans', async () => {

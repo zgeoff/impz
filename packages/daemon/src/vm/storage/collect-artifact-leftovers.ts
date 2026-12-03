@@ -17,14 +17,17 @@ export function collectArtifactLeftovers(
   const unknown: string[] = [];
 
   for (const key of keys) {
+    // a key that a row names holds a committed artifact, whatever the key looks like
+    if (live.artifactKeys.has(key)) {
+      continue;
+    }
+
     const stage = parseStageKey(key);
 
-    if (stage !== null) {
-      if (!live.openOperationIds.has(stage.operationId)) {
-        staging.push(key);
-      }
-    } else if (!live.artifactKeys.has(key)) {
+    if (stage === null) {
       unknown.push(key);
+    } else if (!live.openOperationIds.has(stage.operationId)) {
+      staging.push(key);
     }
   }
 
