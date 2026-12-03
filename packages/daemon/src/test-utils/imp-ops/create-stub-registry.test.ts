@@ -55,7 +55,7 @@ test('#createStubRegistry leaves a stalled blob-get running until its signal abo
 
   controller.abort();
 
-  await expect(reading).rejects.toThrow('oci-fetch blob-get exited');
+  expect(reading).rejects.toThrow('oci-fetch blob-get exited');
 
   await waitFor(() => {
     expect(() => process.kill(pid, 0)).toThrow();

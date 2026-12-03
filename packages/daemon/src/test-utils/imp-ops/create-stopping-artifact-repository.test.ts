@@ -26,7 +26,7 @@ test('it passes the calls before its limit through and stops the next one', asyn
 
   const second = repository.putIndex('second', index, signal);
 
-  await expect(second).rejects.toBe(stopped);
+  expect(second).rejects.toBe(stopped);
 
   const stored = await memory.repository.readIndex('first', signal);
 

@@ -51,7 +51,7 @@ interface ArtifactSetsStack extends ArtifactSets {
 }
 
 export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSetsStack {
-  const failures = new Map<string, unknown>();
+  const failures = new Map<string, Error>();
 
   const resolveRepository = (kind: ArtifactRepositoryKind): ArtifactRepository => {
     const repository = deps.repositories[kind];
@@ -64,7 +64,9 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
   };
 
   const rememberFailure = (requestId: string, error: unknown): void => {
-    failures.set(requestId, error);
+    const failure = error instanceof Error ? error : new Error(String(error));
+
+    failures.set(requestId, failure);
   };
 
   const publish = createPublishOperation({
@@ -141,7 +143,7 @@ export function createArtifactSets(deps: Readonly<ArtifactSetsDeps>): ArtifactSe
 
     fetchSet: async (request) => {
       if (!isArtifactHolder(request.holder)) {
-        throw new ArtifactSetError('HOLD_REFUSED', `${request.holder} is not a holder`);
+        throw new ArtifactSetError('HOLD_REFUSED', `${String(request.holder)} is not a holder`);
       }
 
       const result = await runToEnd(fetch, {

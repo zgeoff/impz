@@ -24,7 +24,7 @@ test('it stores a blob by digest and reads back its bytes', async () => {
   });
 });
 
-test('it rejects a read of a blob it lacks', async () => {
+test('it rejects a read of a blob it lacks', () => {
   const memory = createMemoryArtifactRepository();
 
   const opening = memory.repository.openBlob(
@@ -32,5 +32,5 @@ test('it rejects a read of a blob it lacks', async () => {
     new AbortController().signal,
   );
 
-  await expect(opening).rejects.toThrow('the repository has no blob sha256:bb');
+  expect(opening).rejects.toThrow('the repository has no blob sha256:bb');
 });

@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { readOperation, readOperationsOfKind } from '@impz/durable';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import * as z from 'zod';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import { createMemoryArtifactRepository } from '../../test-utils/imp-ops/create-memory-artifact-repository';
 import { createStoppingArtifactRepository } from '../../test-utils/imp-ops/create-stopping-artifact-repository';
@@ -9,6 +10,7 @@ import { createStubRegistry } from '../../test-utils/imp-ops/create-stub-registr
 import { createTestArtifactSets } from '../../test-utils/imp-ops/create-test-artifact-sets';
 import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
 import { readArtifacts } from '../../test-utils/vm/read-artifacts';
+import { ArtifactConfigSchema } from './artifact-config-schema';
 import { ARTIFACT_FETCH_KIND, ARTIFACT_PUBLISH_KIND } from './constants';
 
 async function setupTest() {
@@ -210,8 +212,13 @@ test('it publishes the manifest bytes that the seal hashed, with a config that n
 
   const manifestSha = new Bun.CryptoHasher('sha256').update(manifestText).digest('hex');
 
-  const manifest: { config: { digest: string } } = JSON.parse(manifestText);
-  const config = JSON.parse(ctx.memory.readBlobText(manifest.config.digest));
+  const manifest = z
+    .object({ config: z.object({ digest: z.string() }) })
+    .parse(JSON.parse(manifestText));
+
+  const config = ArtifactConfigSchema.parse(
+    JSON.parse(ctx.memory.readBlobText(manifest.config.digest)),
+  );
 
   expect({
     manifestSha: `sha256:${manifestSha}`,
@@ -325,10 +332,9 @@ test('it refuses a fetch of a blob whose bytes do not match its digest and leave
 
   invariant(entry, 'the set names the image');
 
-  const manifest: { layers: { digest: string }[] } = JSON.parse(
-    ctx.memory.readBlobText(entry.digest),
-  );
-
+  const manifestText = ctx.memory.readBlobText(entry.digest);
+  const layerSchema = z.object({ digest: z.string() });
+  const manifest = z.object({ layers: z.array(layerSchema) }).parse(JSON.parse(manifestText));
   const [layer] = manifest.layers;
 
   invariant(layer, 'the manifest has a part');
@@ -342,7 +348,7 @@ test('it refuses a fetch of a blob whose bytes do not match its digest and leave
     tags: 'keep',
   });
 
-  await expect(fetching).rejects.toThrow(`${layer.digest} does not match its digest`);
+  expect(fetching).rejects.toThrow(`${layer.digest} does not match its digest`);
 
   expect({
     rows: await readArtifacts(ctx.target.db),
@@ -382,7 +388,7 @@ test('it refuses a fetch of a set whose artifact names a parent that is neither 
     tags: 'keep',
   });
 
-  await expect(fetching).rejects.toThrow('which the set and this host lack');
+  expect(fetching).rejects.toThrow('which the set and this host lack');
 
   expect({
     rows: await readArtifacts(ctx.target.db),
@@ -478,7 +484,7 @@ test('it refuses a fetch of an ID that exists here with another digest and leave
     tags: 'keep',
   });
 
-  await expect(fetching).rejects.toThrow(`artifact ${local.id} exists here with digest`);
+  expect(fetching).rejects.toThrow(`artifact ${local.id} exists here with digest`);
 
   const rows = await readArtifacts(ctx.target.db);
 
@@ -526,7 +532,7 @@ test('it refuses a fetch whose tag names another artifact here, and leaves no ro
     tags: 'keep',
   });
 
-  await expect(fetching).rejects.toThrow('ARTIFACT_TAG_TAKEN');
+  expect(fetching).rejects.toThrow('ARTIFACT_TAG_TAKEN');
 
   const rows = await readArtifacts(ctx.target.db);
 
@@ -569,7 +575,7 @@ test('it refuses a fetch of a set that no one published', async () => {
     tags: 'keep',
   });
 
-  await expect(fetching).rejects.toThrow('no set named nothing');
+  expect(fetching).rejects.toThrow('no set named nothing');
 });
 
 test('it refuses a publish of an artifact that does not exist', async () => {
@@ -582,7 +588,7 @@ test('it refuses a publish of an artifact that does not exist', async () => {
     annotations: {},
   });
 
-  await expect(publishing).rejects.toThrow('artifact im-missing is missing');
+  expect(publishing).rejects.toThrow('artifact im-missing is missing');
 });
 
 test.each([

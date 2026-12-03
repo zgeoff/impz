@@ -183,13 +183,9 @@ function requireOk(command: string, finished: Readonly<Finished>): void {
 // An OCI tag takes letters, digits, `.`, `-` and `_`, up to 128 characters. Any other character,
 // and `_`, becomes `_` and the hex of its UTF-8 bytes, so two names never share a tag.
 function toRegistryTag(name: string): string {
-  const tag = [...name]
-    .map((char) =>
-      /^[A-Za-z0-9.\-]$/v.test(char)
-        ? char
-        : [...Buffer.from(char)].map((byte) => `_${byte.toString(16).padStart(2, '0')}`).join(''),
-    )
-    .join('');
+  const tag = name.replaceAll(/[^A-Za-z0-9.-]/gu, (char) =>
+    [...Buffer.from(char)].map((byte) => `_${byte.toString(16).padStart(2, '0')}`).join(''),
+  );
 
   if (tag === '' || tag.length > 128 || tag.startsWith('.') || tag.startsWith('-')) {
     throw new ArtifactSetError('SET_INVALID', `${JSON.stringify(name)} cannot name a registry tag`);

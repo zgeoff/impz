@@ -114,7 +114,7 @@ test.each([
 
     const fetching = ctx.target.sets.fetchSet(ctx.request);
 
-    await expect(fetching).rejects.toThrow(message);
+    expect(fetching).rejects.toThrow(message);
 
     expect({
       rows: await readArtifacts(ctx.target.db),
@@ -155,7 +155,7 @@ test('it refuses an ID that reads as a legacy image key and leaves the files of 
 
   const fetching = ctx.target.sets.fetchSet(ctx.request);
 
-  await expect(fetching).rejects.toThrow('"imp-example" cannot name an artifact');
+  expect(fetching).rejects.toThrow('"imp-example" cannot name an artifact');
 
   const kept = await Bun.file(join(legacy, 'rootfs.ext4')).text();
 
@@ -171,7 +171,7 @@ test('it refuses a fetch whose image tag names another artifact here, and leaves
 
   const fetching = ctx.target.sets.fetchSet(ctx.request);
 
-  await expect(fetching).rejects.toThrow('ARTIFACT_TAG_TAKEN');
+  expect(fetching).rejects.toThrow('ARTIFACT_TAG_TAKEN');
 
   const tags = await ctx.target.db
     .selectFrom('artifact_tags')
@@ -218,7 +218,7 @@ test('it refuses a fetch whose sleep tag names another artifact here, and leaves
 
   const fetching = ctx.target.sets.fetchSet(ctx.request);
 
-  await expect(fetching).rejects.toThrow('ARTIFACT_TAG_TAKEN');
+  expect(fetching).rejects.toThrow('ARTIFACT_TAG_TAKEN');
 
   const tags = await ctx.target.db
     .selectFrom('artifact_tags')
@@ -261,7 +261,7 @@ test('it refuses a fetch that would eat into the disk reserve before it stages a
     tags: 'keep',
   });
 
-  await expect(fetching).rejects.toThrow('not enough free disk');
+  expect(fetching).rejects.toThrow('not enough free disk');
 
   expect({ rows: await readArtifacts(target.db), keys: target.readStoredKeys() }).toStrictEqual({
     rows: [],

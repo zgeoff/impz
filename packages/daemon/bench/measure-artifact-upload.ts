@@ -47,7 +47,9 @@ async function hashFile(path: string): Promise<string> {
   const hash = createHash('sha256');
 
   for await (const chunk of createReadStream(path)) {
-    hash.update(chunk);
+    if (typeof chunk === 'string' || Buffer.isBuffer(chunk)) {
+      hash.update(chunk);
+    }
   }
 
   return `sha256:${hash.digest('hex')}`;
