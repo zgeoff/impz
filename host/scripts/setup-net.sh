@@ -229,7 +229,20 @@ for where in "filter INPUT ACCEPT" "raw PREROUTING DROP"; do
     [ -z "$spec" ] || iptables -t "$table" ${spec/#-A/-D}
   done <<< "$stale"
 done
+# impd's lease drain sends the resolver a datagram and opens a connection over loopback, to know
+# it has read every query from before (docs/architecture/network/networking.md). The ACCEPT in raw
+# PREROUTING goes first, ahead of the drop below. Tagged on its own, so a start with another
+# IMP_EGRESS_DNS_PORT removes the old ones.
+dns_lo_tag=(-m comment --comment imp-egress-dns-lo)
+stale=$(iptables -t raw -S PREROUTING | grep -- '--comment imp-egress-dns-lo' |
+  grep -v -- "--dport $dns_port .*-j ACCEPT\$" || true)
+while read -r spec; do
+  # shellcheck disable=SC2086 # the saved rule is split back into its words
+  [ -z "$spec" ] || iptables -t raw ${spec/#-A/-D}
+done <<< "$stale"
 for proto in udp tcp; do
+  iptables -t raw -C PREROUTING -i lo -p "$proto" --dport "$dns_port" "${dns_lo_tag[@]}" -j ACCEPT 2> /dev/null ||
+    iptables -t raw -I PREROUTING 1 -i lo -p "$proto" --dport "$dns_port" "${dns_lo_tag[@]}" -j ACCEPT
   iptables -C INPUT -i imp+ -p "$proto" --dport "$dns_port" "${dns_tag[@]}" -j ACCEPT 2> /dev/null ||
     iptables -I INPUT 1 -i imp+ -p "$proto" --dport "$dns_port" "${dns_tag[@]}" -j ACCEPT
   rule raw PREROUTING ! -i imp+ -p "$proto" --dport "$dns_port" -m addrtype --dst-type LOCAL \

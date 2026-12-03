@@ -9,6 +9,8 @@ import type { BucketSpec } from '../../platform/process/create-token-buckets';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { normalizeName } from './build-allow-rules';
 import type { DnsForward } from './create-dns-forward';
+import { createSourceDrain } from './create-source-drain';
+import type { SourceDrain } from './create-source-drain';
 import type { AddressAnswer } from './egress-sets';
 import { EDE_PROHIBITED, RCODE, buildEmptyReply, buildLocalReply, readQuery } from './read-query';
 import type { LocalAnswer } from './resolve-network-name';
@@ -264,6 +266,10 @@ function makeLimitedLog(now: () => number): (error: string) => void {
 export interface ResolverServer {
   readonly port: number;
   readonly stop: () => void;
+
+  // Refuses every query from the address, and returns once every query it sent before the call has
+  // been read and answered or dropped.
+  readonly drainSource: (address: string) => Promise<void>;
 }
 
 export async function startResolverServer(
@@ -284,23 +290,63 @@ export async function startResolverServer(
     port,
     socket: {
       data: (socket, data, remotePort, address) => {
-        void sendUdpReply(handle, { socket, data, remotePort, address }, reportError);
+        if (drain.settleMarker(data) || drain.isRetiring(address)) {
+          return;
+        }
+
+        drain.trackWork(
+          address,
+          sendUdpReply(handle, { socket, data, remotePort, address }, { reportError, drain }),
+        );
       },
       error: reportError,
     },
   });
 
-  const tcp = Bun.listen<{ buffered: Buffer; release: (() => void) | null }>({
+  // The drain's own datagram and connection come over loopback, where the host's firewall lets
+  // them through to the resolver's port.
+  const drain = createSourceDrain({
+    sendDatagram: (text) => {
+      udp.send(text, udp.port, '127.0.0.1');
+    },
+    sendConnection: async (text) => {
+      const client = await Bun.connect({
+        hostname: '127.0.0.1',
+        port: udp.port,
+        socket: {
+          open: (opened) => {
+            opened.write(text);
+          },
+          data: () => {},
+          error: () => {},
+        },
+      });
+
+      return () => {
+        client.end();
+      };
+    },
+  });
+
+  const tcp = Bun.listen<{
+    buffered: Buffer;
+    release: (() => void) | null;
+    untrack: () => void;
+  }>({
     hostname: '0.0.0.0',
     port: udp.port,
     socket: {
       open: (socket) => {
         const slot = findGuestSlot(socket.remoteAddress, subnet);
         const release = slot === null ? null : open.tryClaim(String(slot));
+        const untrack = drain.trackSocket(socket);
 
-        socket.data = { buffered: Buffer.alloc(0), release };
+        socket.data = { buffered: Buffer.alloc(0), release, untrack };
 
-        if (release === null) {
+        // a connection from the host itself may be a drain's marker, which sends its text first
+        const isHost = slot === null && isLoopback(socket.remoteAddress);
+
+        if (drain.isRetiring(socket.remoteAddress) || (release === null && !isHost)) {
           socket.end();
 
           return;
@@ -313,9 +359,16 @@ export async function startResolverServer(
       },
       close: (socket) => {
         socket.data.release?.();
+        socket.data.untrack();
       },
       data: (socket, chunk) => {
-        if (socket.data.release === null) {
+        if (drain.settleMarker(chunk)) {
+          socket.end();
+
+          return;
+        }
+
+        if (socket.data.release === null || drain.isRetiring(socket.remoteAddress)) {
           return;
         }
 
@@ -332,7 +385,11 @@ export async function startResolverServer(
           const message = new Uint8Array(buffered.subarray(2, 2 + length));
 
           socket.data.buffered = buffered.subarray(2 + length);
-          void sendTcpReply(handle, socket, message, reportError);
+
+          drain.trackWork(
+            socket.remoteAddress,
+            sendTcpReply(handle, socket, message, { reportError, drain }),
+          );
         }
       },
     },
@@ -344,7 +401,17 @@ export async function startResolverServer(
       udp.close();
       tcp.stop(true);
     },
+    drainSource: drain.drain,
   };
+}
+
+function isLoopback(address: string): boolean {
+  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
+}
+
+interface ReplyHooks {
+  readonly reportError: (error: unknown) => void;
+  readonly drain: Pick<SourceDrain, 'isRetiring'>;
 }
 
 interface UdpQuery {
@@ -359,14 +426,19 @@ interface UdpQuery {
 async function sendUdpReply(
   handle: QueryHandler,
   query: UdpQuery,
-  reportError: (error: unknown) => void,
+  hooks: ReplyHooks,
 ): Promise<void> {
   try {
     const reply = await handle(query.address, new Uint8Array(query.data));
 
+    // a reply to a lease that is going must not reach the lease that takes its address
+    if (hooks.drain.isRetiring(query.address)) {
+      return;
+    }
+
     query.socket.send(reply, query.remotePort, query.address);
   } catch (error) {
-    reportError(error);
+    hooks.reportError(error);
   }
 }
 
@@ -380,10 +452,14 @@ async function sendTcpReply(
   handle: QueryHandler,
   socket: TcpClient,
   message: Uint8Array,
-  reportError: (error: unknown) => void,
+  hooks: ReplyHooks,
 ): Promise<void> {
   try {
     const reply = await handle(socket.remoteAddress, message);
+
+    if (hooks.drain.isRetiring(socket.remoteAddress)) {
+      return;
+    }
 
     const framed = Buffer.alloc(2 + reply.byteLength);
 
@@ -391,6 +467,6 @@ async function sendTcpReply(
     framed.set(reply, 2);
     socket.write(framed);
   } catch (error) {
-    reportError(error);
+    hooks.reportError(error);
   }
 }

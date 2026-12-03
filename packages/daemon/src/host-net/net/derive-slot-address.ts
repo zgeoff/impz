@@ -1,5 +1,6 @@
 import { toPlainOctets } from '@impz/shared';
 import { IPv4 } from 'ipaddr.js';
+import { GATEWAY_V4 } from './constants';
 import { deriveGuestIp6 } from './derive-guest-ip6';
 import type { Prefix64 } from './derive-guest-ip6';
 import { parseAddress } from './parse-address';
@@ -112,6 +113,7 @@ export function parseIpv4(text: string, allowMapped = false): number | null {
     : null;
 }
 
+// The slot of the guest that connected, when it connected to its gateway.
 export function findPeerSlot(peer: string, local: string, subnet: Subnet): number | null {
   const peerIp = parseIpv4(peer, true);
   const localIp = parseIpv4(local, true);
@@ -126,7 +128,11 @@ export function findPeerSlot(peer: string, local: string, subnet: Subnet): numbe
     return null;
   }
 
-  return localIp === peerIp - 1 ? (offset - 2) / SLOT_SIZE : null;
+  // a guest on a host tap reaches the gateway at its slot's host address; a guest in a namespace
+  // reaches the host at the end of its veth, which is the same address for every slot
+  const isOnLink = localIp === peerIp - 1 || localIp === parseIpv4(GATEWAY_V4);
+
+  return isOnLink ? (offset - 2) / SLOT_SIZE : null;
 }
 
 export function findGuestSlot(address: string, subnet: Subnet): number | null {

@@ -5,7 +5,7 @@ import type { WakeProxy } from '../network/proxy/wake-proxy';
 
 interface LeaseDrainParts {
   readonly network: Pick<HostTapGuestNetwork, 'registerDrain'>;
-  readonly egress: Pick<EgressService, 'releaseSlot' | 'flushFlows'>;
+  readonly egress: Pick<EgressService, 'releaseSlot' | 'flushFlows' | 'drainResolver'>;
   readonly broker: Pick<BrokerService, 'forgetImp'>;
   readonly proxyHolder: { readonly proxy: Pick<WakeProxy, 'closeSlot'> | null };
 }
@@ -27,6 +27,12 @@ export function registerLeaseDrains(parts: Readonly<LeaseDrainParts>): void {
         await parts.egress.flushFlows(lease.outsideIp6);
       }
     },
+  });
+
+  // after the namespace is gone, so no new query carries the address
+  parts.network.registerDrain({
+    name: 'resolver',
+    drain: (lease) => parts.egress.drainResolver(lease.outsideIp),
   });
 
   parts.network.registerDrain({

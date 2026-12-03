@@ -91,6 +91,10 @@ export interface EgressService {
   // closes every connection tracked from the guest address
   readonly flushFlows: (guestIp: string) => Promise<void>;
 
+  // Refuses the resolver queries of the guest address, and returns once those that it sent before
+  // are read; none when the resolver is not running.
+  readonly drainResolver: (guestIp: string) => Promise<void>;
+
   readonly changeNetworks: <T>(change: NetworkChange<T>) => Promise<T>;
   readonly readPolicy: (name: string) => Promise<EgressPolicy>;
   readonly setPolicy: (name: string, policy: EgressPolicy) => Promise<EgressPolicy>;
@@ -524,6 +528,10 @@ export function createEgressService(deps: EgressDeps): EgressService {
       }),
 
     flushFlows: flushConnections,
+
+    drainResolver: async (guestIp) => {
+      await state.server?.drainSource(guestIp);
+    },
 
     changeNetworks,
 

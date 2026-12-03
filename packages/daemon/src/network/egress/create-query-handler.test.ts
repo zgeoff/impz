@@ -1154,3 +1154,85 @@ test('#createSocketErrorReport logs an error that carries no code', () => {
 
   expect(logs).toStrictEqual(['WARNING impd.egress resolver socket: socket closed']);
 });
+
+test('#startResolverServer drainSource returns once its marker datagram and connection are read, and the address is served again', async () => {
+  const egress = buildStubEgressService({
+    subnet: '127.0.0.0/16',
+    verdicts: { 0: { 'github.com': 'answer' } },
+    upstream: { 'github.com': [{ type: 'A', name: 'github.com', ttl: 60, data: '140.82.112.3' }] },
+  });
+
+  const server = await startResolverServer(
+    claimFreePorts(1).take(),
+    parseSubnet('127.0.0.0/16'),
+    createQueryHandler(egress.deps),
+    {},
+  );
+
+  onTestFinished(() => {
+    server.stop();
+  });
+
+  await server.drainSource('127.0.0.2');
+
+  const query = buildMockDnsQuery({ name: 'github.com', type: 'A', id: 9 });
+  const answered = Promise.withResolvers<Buffer>();
+
+  const client = await Bun.udpSocket({
+    hostname: '127.0.0.2',
+    socket: {
+      data: (_socket, data) => {
+        answered.resolve(Buffer.from(data));
+      },
+    },
+  });
+
+  onTestFinished(() => {
+    client.close();
+  });
+
+  client.send(query, server.port, '127.0.0.1');
+
+  const reply = await answered.promise;
+
+  expect(dnsPacket.decode(reply).answers).toMatchObject([{ type: 'A', data: '140.82.112.3' }]);
+});
+
+test('#startResolverServer drainSource cuts the open TCP connection of the address', async () => {
+  const egress = buildStubEgressService({ subnet: '127.0.0.0/16', verdicts: {} });
+
+  const server = await startResolverServer(
+    claimFreePorts(1).take(),
+    parseSubnet('127.0.0.0/16'),
+    createQueryHandler(egress.deps),
+    {},
+  );
+
+  onTestFinished(() => {
+    server.stop();
+  });
+
+  const closed = Promise.withResolvers<void>();
+  const opened = Promise.withResolvers<void>();
+
+  const socket = connect(
+    { host: '127.0.0.1', port: server.port, localAddress: '127.0.0.2' },
+    () => {
+      opened.resolve();
+    },
+  );
+
+  onTestFinished(() => {
+    socket.destroy();
+  });
+
+  socket.on('close', () => {
+    closed.resolve();
+  });
+
+  await opened.promise;
+
+  await server.drainSource('127.0.0.2');
+
+  await expect(closed.promise).toResolve();
+});
