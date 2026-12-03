@@ -17,3 +17,8 @@ node_modules/
 
 # verify CLI state and evidence
 .wringer/
+
+# The Go binaries that `go build` writes in a host program folder
+/host/ksm-exec/ksm-exec
+/host/oci-fetch/oci-fetch
+/host/uffd-handler/uffd-handler
