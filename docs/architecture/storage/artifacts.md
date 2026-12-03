@@ -27,6 +27,12 @@ Three tables in impd's database hold every artifact.
 - `artifact_holders` has one row per pair of an artifact and a holder. A holder is `imp:<id>`,
   `artifact:<id>` for a child that needs its parent's files, `pin:<subject>`, or `operation:<id>`
   for a running operation.
+- An imp whose disk is a ZFS clone of a checkpoint's snapshot holds that checkpoint as
+  `imp:<id>:disk`, apart from the `imp:<id>` holder on its own checkpoints. Deleting the checkpoint
+  drops only `imp:<id>`, so the checkpoint leaves the list while its files stay until the disk goes.
+  A restore moves the disk hold to the new checkpoint, and destroying the imp drops both. At
+  startup, impd asks the backend which checkpoint each disk was cloned from and records a hold for
+  each.
 
 The database refuses a row that breaks these shapes: a missing ID, a scope or a holder outside the
 forms above, and `parts` or `meta` that is not JSON. A row that a tag or a holder names cannot be
