@@ -2,10 +2,9 @@
 
 A Pulumi provider for the host-wide state of [impd](https://github.com/zgeoff/impz). It manages a
 `Token`, `Secret`, `Grant`, `Network`, `NetworkMember`, `Image`, `ImageAlias` and `Template`, and a
-data source, `getIdentityJwks`. It manages no imp. The plugin runs on Bun, and the package holds its
-SDK, as JavaScript with `.d.ts` files. The
-[Pulumi provider design](../../docs/design/pulumi-provider.md) gives each resource's contract and
-how a release delivers the plugin.
+data source, `getIdentityJwks`. It manages no imp. The plugin runs on Bun, and the SDK is JavaScript
+with `.d.ts` files. The [Pulumi provider design](../../docs/design/pulumi-provider.md) gives each
+resource's contract and how a release delivers the plugin.
 
 ## Install
 
