@@ -1860,23 +1860,28 @@ host_cli() {
 # --publish word in the last IMP_PUBLIC_PORTS of ENV_FILE (default $ENV_FILE),
 # one per line. The unit splits the value into words the same way.
 public_container_ports() {
-  local words word value="" want=""
+  local words word value="" want="" mapping
   words=$(trim_lines "${1:-$ENV_FILE}" | sed -n 's/^IMP_PUBLIC_PORTS=//p' | tail -n 1)
   set -f
   # shellcheck disable=SC2086 # split into words, as systemd does for the unit
   for word in $words; do
+    word=${word//[\"\']/}
     if [ -n "$want" ]; then
       value=$word
       want=
     else
       case $word in
         -p | --publish) want=1 && continue ;;
-        -p=* | --publish=*) value=${word#*=} ;;
+        --publish=* | -p=*) value=${word#*=} ;;
+        -p?*) value=${word#-p} ;;
         *) continue ;;
       esac
     fi
-    value=${value%/*}
-    echo "${value##*:}"
+    # a value may list several mappings, comma-separated
+    while IFS= read -r mapping; do
+      mapping=${mapping%/*}
+      echo "${mapping##*:}"
+    done <<< "${value//,/$'\n'}"
   done
   set +f
 }

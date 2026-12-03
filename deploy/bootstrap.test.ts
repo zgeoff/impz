@@ -2584,7 +2584,7 @@ test('#unexpected_ports accepts the container ports that IMP_PUBLIC_PORTS publis
   const ctx = setupTest();
   const envFile = join(ctx.directoryPath, 'imp-host.env');
 
-  writeFileSync(envFile, 'IMP_PUBLIC_PORTS=-p 443:7443 --publish=0.0.0.0:80:7480/tcp\n');
+  writeFileSync(envFile, 'IMP_PUBLIC_PORTS=-p443:7443 "--publish=0.0.0.0:80:7480/tcp,8443:8443"\n');
 
   expect(
     runSourcedFunction({
@@ -2595,6 +2595,7 @@ test('#unexpected_ports accepts the container ports that IMP_PUBLIC_PORTS publis
           '7070/tcp -> 127.0.0.1:7070',
           '7443/tcp -> 0.0.0.0:443',
           '7480/tcp -> [::]:80',
+          '8443/tcp -> 0.0.0.0:8443',
           '7081/tcp -> 0.0.0.0:7081',
         ].join('\n'),
         envFile,
