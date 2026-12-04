@@ -7,6 +7,7 @@ import { buildKeyedMutex } from '../../../platform/process/keyed-mutex';
 import { readMounts as readHostMounts } from '../../../platform/process/read-mounts';
 import { runCommand } from '../../../platform/process/run-command';
 import type { CommandRunner } from '../../../platform/process/run-command';
+import { writeToDisk } from '../../../platform/process/write-file-durably';
 import {
   buildArtifactsDir,
   buildImagePaths,
@@ -49,6 +50,9 @@ export interface ZfsBackendDeps {
   readonly readModuleVersion?: () => string | null;
   readonly isUiomoveBugAllowed?: boolean;
   readonly isKernelOopsed?: () => boolean;
+
+  // flushes files and folders to the disk
+  readonly writeToDisk?: (paths: readonly string[]) => void;
 }
 
 export interface ZfsBackend extends StorageBackend {
@@ -419,6 +423,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
       startReclaim: reclaim.startReclaim,
       buildDiskName,
       artifactsDataset: datasets.artifacts,
+      writeToDisk: deps.writeToDisk ?? writeToDisk,
     }),
 
     ...createZfsBackups({
@@ -445,6 +450,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
       datasets,
       buildDiskName,
       resolveImpPaths,
+      buildArtifactName: keys.buildArtifactName,
     }),
 
     readUsage: async () => {

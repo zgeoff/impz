@@ -136,9 +136,9 @@ test('#resolveKeyDirectory puts the sleep memory and a sleep stage in the imp sn
 
   expect({
     sleep: ctx.keys.resolveKeyDirectory('imp-a/sleep'),
-    stage: ctx.keys.resolveKeyDirectory('imp-a/stage-0193'),
+    stage: ctx.keys.resolveKeyDirectory('imp-a/new-0193'),
   }).toStrictEqual({
     sleep: `${ctx.dataDir}/mem/imp-a`,
-    stage: `${ctx.dataDir}/mem/imp-a/stage-0193`,
+    stage: `${ctx.dataDir}/mem/imp-a/new-0193`,
   });
 });

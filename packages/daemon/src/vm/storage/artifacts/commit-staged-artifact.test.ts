@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
 import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holders';
-import { buildSleepStageKey } from '../parse-storage-key';
+import { buildSleepStageKey } from '../build-sleep-stage-key';
 
 async function setupTest() {
   const ctx = await createTestArtifacts();

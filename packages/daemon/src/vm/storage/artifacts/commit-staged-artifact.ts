@@ -9,7 +9,7 @@ import type { Artifact, CommitStagedRequest, HoldArtifactResult } from './types'
 import { writeHolder } from './write-holder';
 import { writeTag } from './write-tag';
 
-export interface CommitStagedDeps {
+interface CommitStagedDeps {
   readonly db: ImpDatabase;
   readonly storage: Pick<StorageBackend, 'renameArtifact' | 'openPart'>;
   readonly now: () => number;

@@ -55,11 +55,13 @@ the imp's snapshot folder, and each part of it must be one path segment with no 
 call refuses any other key before it touches a path, because removal deletes whatever the path
 resolves to, and a damaged row must never point it outside the folder that holds the files.
 
-A sleep writes into a staging folder, `<imp ID>/stage-<operation ID>`, inside the imp's snapshot
+A sleep writes into a staging folder, `<imp ID>/new-<operation ID>`, inside the imp's snapshot
 folder on XFS and its `mem` folder on ZFS, because the jail sees only the imp's own folders. The
 service's `commitStaged` call makes that folder a new artifact by a rename, or on ZFS by a clone
 into a new dataset, and writes the row, the tag and the holders in one transaction. It is idempotent
-per operation, because the commit step reruns after a cut.
+per operation, because the commit step reruns after a cut. The rename on XFS and the copies on ZFS
+reach the disk before the call returns, so a power loss never leaves a row without its files. At
+startup, impd removes the staging folder of each operation that is no longer open.
 
 ## The service
 

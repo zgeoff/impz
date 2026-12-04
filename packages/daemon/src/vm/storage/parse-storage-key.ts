@@ -1,8 +1,9 @@
+import { LEGACY_SLEEP_NAME, SLEEP_STAGE_PREFIX } from './constants';
 import { isStorageKey } from './is-storage-key';
 
 // A key that a migrated artifact carries names files where today's layout keeps them: an image's
 // digest, `<impId>/<checkpointId>`, `<impId>/sleep` for an imp's sleep memory, or
-// `<impId>/stage-<operationId>` for the folder that a sleep writes into. A new key is its ID.
+// `<impId>/new-<operationId>` for the folder that a sleep writes into. A new key is its ID.
 export type ParsedStorageKey =
   | { readonly kind: 'artifact'; readonly key: string }
   | { readonly kind: 'legacy-image'; readonly digest: string }
@@ -19,18 +20,7 @@ export type ParsedStorageKey =
   // jail can reach it, until the sleep commits it as an artifact.
   | { readonly kind: 'sleep-stage'; readonly impId: string; readonly operationId: string };
 
-// a checkpoint's ID always carries a prefix, so no checkpoint takes either name
-const LEGACY_SLEEP_NAME = 'sleep';
-const SLEEP_STAGE_PREFIX = 'stage-';
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
-
-export function buildLegacySleepKey(impId: string): string {
-  return `${impId}/${LEGACY_SLEEP_NAME}`;
-}
-
-export function buildSleepStageKey(impId: string, operationId: string): string {
-  return `${impId}/${SLEEP_STAGE_PREFIX}${operationId}`;
-}
 
 // A digest is `sha256:<hex>` or `imp-<id>`, and a build hash or a template digest starts `imp-`.
 // Each part that becomes a path segment is checked, so no key reaches outside the folder that holds it.

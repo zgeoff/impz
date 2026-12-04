@@ -11,13 +11,15 @@ import {
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { writeToDisk } from '../../platform/process/write-file-durably';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildStubFiemap } from '../../test-utils/vm/build-stub-fiemap';
 import { seedLegacyCheckpointFiles } from '../../test-utils/vm/seed-legacy-checkpoint-files';
 import { seedLegacyImageFiles } from '../../test-utils/vm/seed-legacy-image-files';
 import { buildArtifactsDir, buildImpPaths } from './build-imp-paths';
+import { buildLegacySleepKey } from './build-legacy-sleep-key';
+import { buildSleepStageKey } from './build-sleep-stage-key';
 import { createXfsBackend } from './create-xfs-backend';
-import { buildLegacySleepKey, buildSleepStageKey } from './parse-storage-key';
 import { readExtents } from './read-extents';
 import { buildVmPaths } from './vm-paths';
 
@@ -28,6 +30,9 @@ async function setupTest(
     readFileExtents?: typeof readExtents;
   }> = {},
 ) {
+  // what each flush to the disk found in place when it ran
+  const flushes: { path: string; isPresent: boolean }[] = [];
+
   const dataDir = await mkdtemp(join(options.parentDir ?? tmpdir(), 'impd-xfs-test-'));
 
   onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
@@ -45,9 +50,16 @@ async function setupTest(
     },
     reserveFileBytes: options.reserveFileBytes ?? 0,
     readFileExtents: options.readFileExtents ?? readExtents,
+    writeToDisk: (paths) => {
+      for (const path of paths) {
+        flushes.push({ path, isPresent: existsSync(path) });
+      }
+
+      writeToDisk(paths);
+    },
   });
 
-  return { dataDir, logs, backend };
+  return { dataDir, logs, backend, flushes };
 }
 
 test('#start removes image builds a crash cut short', async () => {
@@ -788,8 +800,8 @@ test('#measureUsage counts the blocks of each imp and its checkpoints through FI
   seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
 
   const report = await ctx.backend.measureUsage([
-    { impId: 'a', checkpointIds: ['cp-1'] },
-    { impId: 'b', checkpointIds: [] },
+    { impId: 'a', checkpointIds: ['cp-1'], sleepKeys: [] },
+    { impId: 'b', checkpointIds: [], sleepKeys: [] },
   ]);
 
   expect(report.isPartial).toBeFalse();
@@ -821,9 +833,9 @@ test('#measureUsage leaves out the imp a pass cut short at, and the imps after i
   fiemap.setCut(ctx.backend.resolveImpPaths('b').disk, true);
 
   const report = await ctx.backend.measureUsage([
-    { impId: 'a', checkpointIds: [] },
-    { impId: 'b', checkpointIds: [] },
-    { impId: 'c', checkpointIds: [] },
+    { impId: 'a', checkpointIds: [], sleepKeys: [] },
+    { impId: 'b', checkpointIds: [], sleepKeys: [] },
+    { impId: 'c', checkpointIds: [], sleepKeys: [] },
   ]);
 
   expect(fiemap.reads).toStrictEqual([
@@ -850,9 +862,9 @@ test('#measureUsage starts the next pass at the imp the last one cut short at', 
   fiemap.setCut(ctx.backend.resolveImpPaths('b').disk, true);
 
   const imps = [
-    { impId: 'a', checkpointIds: [] },
-    { impId: 'b', checkpointIds: [] },
-    { impId: 'c', checkpointIds: [] },
+    { impId: 'a', checkpointIds: [], sleepKeys: [] },
+    { impId: 'b', checkpointIds: [], sleepKeys: [] },
+    { impId: 'c', checkpointIds: [], sleepKeys: [] },
   ];
 
   await ctx.backend.measureUsage(imps);
@@ -893,7 +905,9 @@ test('#measureUsage counts a checkpoint removed during the pass as empty', async
 
   fiemap.removeBefore(join(ctx.backend.resolveImpPaths('a').checkpointsDir, 'cp-1', 'disk.ext4'));
 
-  const report = await ctx.backend.measureUsage([{ impId: 'a', checkpointIds: ['cp-1'] }]);
+  const report = await ctx.backend.measureUsage([
+    { impId: 'a', checkpointIds: ['cp-1'], sleepKeys: [] },
+  ]);
 
   expect(report.isPartial).toBeFalse();
 
@@ -913,10 +927,9 @@ test('#measureUsage rethrows a FIEMAP failure on a file that still exists', asyn
 
   fiemap.failAt(ctx.backend.resolveImpPaths('a').disk, new Error('EIO: i/o error'));
 
-  expect(ctx.backend.measureUsage([{ impId: 'a', checkpointIds: [] }])).rejects.toThrowWithMessage(
-    Error,
-    'EIO: i/o error',
-  );
+  expect(
+    ctx.backend.measureUsage([{ impId: 'a', checkpointIds: [], sleepKeys: [] }]),
+  ).rejects.toThrowWithMessage(Error, 'EIO: i/o error');
 });
 
 test('#readUsage reports the used and available bytes of the data dir', async () => {
@@ -1287,7 +1300,7 @@ test('#openStage makes the staging folder of a sleep in the snapshot folder of i
   const ctx = await setupTest();
   const directory = await ctx.backend.openStage(buildSleepStageKey('imp-a', 'op1'));
 
-  expect(directory).toBe(join(buildImpPaths(ctx.dataDir, 'imp-a').snapshotDir, 'stage-op1'));
+  expect(directory).toBe(join(buildImpPaths(ctx.dataDir, 'imp-a').snapshotDir, 'new-op1'));
   expect(existsSync(directory)).toBeTrue();
 });
 
@@ -1317,7 +1330,7 @@ test('#renameArtifact moves a sleep stage to the artifact key, with its files', 
   await ctx.backend.renameArtifact(key, 'sl-op1');
 
   const storedFile = join(buildArtifactsDir(ctx.dataDir), 'sl-op1', 'mem');
-  const stageDir = join(buildImpPaths(ctx.dataDir, 'imp-a').snapshotDir, 'stage-op1');
+  const stageDir = join(buildImpPaths(ctx.dataDir, 'imp-a').snapshotDir, 'new-op1');
 
   expect({
     stored: readFileSync(storedFile, 'utf8'),
@@ -1334,6 +1347,66 @@ test('#renameArtifact finds a sleep stage moved when it runs again', async () =>
   await ctx.backend.renameArtifact(key, 'sl-op1');
 
   expect(ctx.backend.renameArtifact(key, 'sl-op1')).resolves.toBeUndefined();
+});
+
+test('#renameArtifact flushes the artifact folder and the folder it left before it returns', async () => {
+  const ctx = await setupTest();
+
+  const key = buildSleepStageKey('imp-a', 'op1');
+
+  await ctx.backend.openStage(key);
+  await ctx.backend.renameArtifact(key, 'sl-op1');
+
+  expect(ctx.flushes).toStrictEqual([
+    { path: buildArtifactsDir(ctx.dataDir), isPresent: true },
+    { path: buildImpPaths(ctx.dataDir, 'imp-a').snapshotDir, isPresent: true },
+  ]);
+});
+
+test('#cloneMemory copies the memory of an artifact into a sleep stage', async () => {
+  const ctx = await setupTest();
+
+  const firstKey = buildSleepStageKey('imp-a', 'op1');
+
+  const first = await ctx.backend.openStage(firstKey);
+
+  writeFileSync(join(first, 'mem'), 'memory');
+
+  await ctx.backend.renameArtifact(firstKey, 'sl-op1');
+
+  const secondKey = buildSleepStageKey('imp-a', 'op2');
+
+  const second = await ctx.backend.openStage(secondKey);
+
+  writeFileSync(join(second, 'mem'), '');
+
+  await ctx.backend.cloneMemory('sl-op1', secondKey);
+
+  expect(readFileSync(join(second, 'mem'), 'utf8')).toBe('memory');
+});
+
+test('#measureUsage counts the memory of the sleep artifact of an imp for that imp alone', async () => {
+  // a tmpfs /tmp has no extents for FIEMAP to map, and /var/tmp is disk-backed
+  const ctx = await setupTest({ parentDir: '/var/tmp' });
+
+  const key = buildSleepStageKey('a', 'op1');
+
+  const stage = await ctx.backend.openStage(key);
+
+  writeFileSync(join(stage, 'vmstate'), Buffer.alloc(1_048_576, 1));
+  writeFileSync(join(stage, 'mem'), Buffer.alloc(1_048_576, 2));
+
+  await ctx.backend.renameArtifact(key, 'sl-op1');
+
+  const report = await ctx.backend.measureUsage([
+    { impId: 'a', checkpointIds: [], sleepKeys: ['sl-op1'] },
+    { impId: 'b', checkpointIds: [], sleepKeys: [] },
+  ]);
+
+  expect([...report.imps.entries()]).toStrictEqual([
+    ['a', { exclusiveBytes: 2_097_152, sharedBytes: 0, isUpperBound: false }],
+    ['b', { exclusiveBytes: 0, sharedBytes: 0, isUpperBound: false }],
+  ]);
 });
 
 test('#removeArtifact removes a sleep stage and leaves the other files of the snapshot folder', async () => {

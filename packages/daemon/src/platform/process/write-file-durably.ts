@@ -104,11 +104,6 @@ export function writeCopyDurably(from: string, to: string): void {
   writeToDisk([dirname(to)]);
 }
 
-export function writeRenamed(from: string, to: string): void {
-  renameSync(from, to);
-  writeToDisk([dirname(to)]);
-}
-
 export function writeToDisk(
   paths: readonly string[],
   sync: (fd: number) => void = fsyncSync,

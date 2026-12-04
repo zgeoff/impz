@@ -14,7 +14,7 @@ test.each([
   },
   { key: 'imp-id-1/sleep', parsed: { kind: 'legacy-sleep', impId: 'imp-id-1' } },
   {
-    key: 'imp-id-1/stage-0193aaaa',
+    key: 'imp-id-1/new-0193aaaa',
     parsed: { kind: 'sleep-stage', impId: 'imp-id-1', operationId: '0193aaaa' },
   },
 ])('#parseStorageKey reads $key as $parsed.kind', (row) => {

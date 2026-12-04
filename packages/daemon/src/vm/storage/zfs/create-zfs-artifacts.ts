@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { cloneMemoryFile } from '../clone-memory-file';
+import { LEGACY_SLEEP_FILES } from '../constants';
 import { countTreeBytes } from '../count-tree-bytes';
 import { parseStorageKey } from '../parse-storage-key';
 import { resolveArtifactPartPath } from '../resolve-artifact-part-path';
-import { LEGACY_SLEEP_FILES } from '../resolve-sleep-key-directory';
 import type { StorageBackend } from '../storage-backend';
 import type { ZfsKeys } from './create-zfs-keys';
 import { listCheckpointSnapshots } from './zfs-commands';
@@ -25,6 +25,7 @@ interface ZfsArtifactContext {
 
   // the dataset that holds one child dataset per new artifact
   readonly artifactsDataset: string;
+  readonly writeToDisk: (paths: readonly string[]) => void;
 }
 
 type ZfsArtifacts = Pick<
@@ -33,6 +34,7 @@ type ZfsArtifacts = Pick<
   | 'captureArtifactDisk'
   | 'renameArtifact'
   | 'openStage'
+  | 'cloneMemory'
   | 'openPart'
   | 'removeArtifact'
   | 'readArtifactKeys'
@@ -93,6 +95,9 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
       for (const part of ['vmstate', 'mem'] as const) {
         await cloneMemoryFile(join(stage, part), join(directory, part));
       }
+
+      // The row that names the artifact follows, so the copies must reach the disk first.
+      ctx.writeToDisk([join(directory, 'vmstate'), join(directory, 'mem'), directory]);
     });
 
     rmSync(stage, { recursive: true, force: true });
@@ -159,6 +164,12 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
         await ctx.setupMount(keys.buildArtifactName(to), keys.buildArtifactDir(to));
       });
     },
+
+    cloneMemory: (from, to) =>
+      cloneMemoryFile(
+        resolveArtifactPartPath(keys.resolveKeyDirectory(from), 'mem'),
+        resolveArtifactPartPath(keys.resolveKeyDirectory(to), 'mem'),
+      ),
 
     // the dataset is mounted at the key's folder, so a read needs neither lock
     openPart: (key, part) =>

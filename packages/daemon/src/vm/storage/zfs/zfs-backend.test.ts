@@ -18,6 +18,7 @@ import { dirname, join } from 'node:path';
 import invariant from 'tiny-invariant';
 import { runChecked, runCommand } from '../../../platform/process/run-command';
 import type { CommandRunner } from '../../../platform/process/run-command';
+import { writeToDisk } from '../../../platform/process/write-file-durably';
 import { buildStubMoveStream } from '../../../test-utils/imp-ops/build-stub-move-stream';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { writeSyncedFile } from '../../../test-utils/platform/write-synced-file';
@@ -30,8 +31,9 @@ import { readZfsTestPool } from '../../../test-utils/vm/read-zfs-test-pool';
 import { seedLegacyZfsCheckpoint } from '../../../test-utils/vm/seed-legacy-zfs-checkpoint';
 import { seedLegacyZfsImage } from '../../../test-utils/vm/seed-legacy-zfs-image';
 import { buildWatchdogSlot } from '../build-imp-paths';
+import { buildLegacySleepKey } from '../build-legacy-sleep-key';
+import { buildSleepStageKey } from '../build-sleep-stage-key';
 import { countTreeBytes } from '../count-tree-bytes';
-import { buildLegacySleepKey, buildSleepStageKey } from '../parse-storage-key';
 import { CheckpointIdTakenError } from '../storage-backend';
 import { createZfsBackend } from './zfs-backend';
 
@@ -52,6 +54,17 @@ function setupTest() {
   const peerFake = buildStubZfs({ root: 'tank/imp', rootDir: peerDir });
   const logs = captureImpdLogs();
 
+  // what each flush to the disk found in place when it ran
+  const flushes: { path: string; isPresent: boolean }[] = [];
+
+  const flushToDisk = (paths: readonly string[]) => {
+    for (const path of paths) {
+      flushes.push({ path, isPresent: existsSync(path) });
+    }
+
+    writeToDisk(paths);
+  };
+
   const startBackend = () => {
     const backend = createZfsBackend({
       dataDir,
@@ -60,6 +73,7 @@ function setupTest() {
       streams: fake.streams,
       readMounts: fake.readMounts,
       readModuleVersion: () => '2.4.4',
+      writeToDisk: flushToDisk,
     });
 
     stack.defer(() => backend.waitForReclaim());
@@ -114,6 +128,7 @@ function setupTest() {
     fake,
     host: { run: fake.run, dataDir, root: 'tank/imp' },
     logs,
+    flushes,
     backend: startBackend(),
     startBackend,
     peer: {
@@ -2971,8 +2986,8 @@ test('#measureUsage counts the checkpoints a restore retired against the imp', a
   await ctx.backend.createImpDisk('c', { kind: 'artifact', key: 'sha256:9f2c' });
 
   const usage = await ctx.backend.measureUsage([
-    { impId: 'a', checkpointIds: ['cp-old', 'cp-new'] },
-    { impId: 'c', checkpointIds: [] },
+    { impId: 'a', checkpointIds: ['cp-old', 'cp-new'], sleepKeys: [] },
+    { impId: 'c', checkpointIds: [], sleepKeys: [] },
   ]);
 
   expect(usage.imps.get('a')).toStrictEqual({
@@ -3011,8 +3026,8 @@ test('#measureUsage gives an upper bound for an imp a fork shares blocks with', 
   await ctx.backend.createImpDisk('b', { kind: 'artifact', key: 'a/cp-new' });
 
   const usage = await ctx.backend.measureUsage([
-    { impId: 'a', checkpointIds: ['cp-old', 'cp-new'] },
-    { impId: 'c', checkpointIds: [] },
+    { impId: 'a', checkpointIds: ['cp-old', 'cp-new'], sleepKeys: [] },
+    { impId: 'c', checkpointIds: [], sleepKeys: [] },
   ]);
 
   expect(usage.imps.get('a')?.isUpperBound).toBeTrue();
@@ -5120,7 +5135,7 @@ test('#openStage makes the staging folder of a sleep in the memory folder of its
 
   const directory = await ctx.backend.openStage(buildSleepStageKey('imp-a', 'op1'));
 
-  expect(directory).toBe(join(ctx.dataDir, 'mem', 'imp-a', 'stage-op1'));
+  expect(directory).toBe(join(ctx.dataDir, 'mem', 'imp-a', 'new-op1'));
   expect(existsSync(directory)).toBeTrue();
 });
 
@@ -5176,6 +5191,104 @@ test('#renameArtifact finds a sleep stage made a dataset when it runs again', as
   await ctx.backend.renameArtifact(key, 'sl-op1');
 
   expect(ctx.backend.renameArtifact(key, 'sl-op1')).resolves.toBeUndefined();
+});
+
+test('#renameArtifact flushes the copied memory of a sleep stage to the disk before it returns', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
+
+  const key = buildSleepStageKey('imp-a', 'op1');
+
+  const stage = await ctx.backend.openStage(key);
+
+  writeFileSync(join(stage, 'vmstate'), 'state');
+  writeFileSync(join(stage, 'mem'), 'memory');
+
+  await ctx.backend.renameArtifact(key, 'sl-op1');
+
+  const directory = join(ctx.dataDir, 'artifacts', 'sl-op1');
+
+  expect(ctx.flushes).toStrictEqual([
+    { path: join(directory, 'vmstate'), isPresent: true },
+    { path: join(directory, 'mem'), isPresent: true },
+    { path: directory, isPresent: true },
+  ]);
+});
+
+test('#cloneMemory copies the memory of an artifact into a sleep stage', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
+
+  const firstKey = buildSleepStageKey('imp-a', 'op1');
+
+  const first = await ctx.backend.openStage(firstKey);
+
+  writeFileSync(join(first, 'vmstate'), 'state');
+  writeFileSync(join(first, 'mem'), 'memory');
+
+  await ctx.backend.renameArtifact(firstKey, 'sl-op1');
+
+  const secondKey = buildSleepStageKey('imp-a', 'op2');
+
+  const second = await ctx.backend.openStage(secondKey);
+
+  writeFileSync(join(second, 'mem'), '');
+
+  await ctx.backend.cloneMemory('sl-op1', secondKey);
+
+  expect(readFileSync(join(second, 'mem'), 'utf8')).toBe('memory');
+});
+
+test('#measureUsage counts the dataset of the sleep artifact of an imp for that imp', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  const key = buildSleepStageKey('a', 'op1');
+
+  const stage = await ctx.backend.openStage(key);
+
+  writeFileSync(join(stage, 'vmstate'), 'state');
+  writeFileSync(join(stage, 'mem'), 'memory');
+
+  await ctx.backend.renameArtifact(key, 'sl-op1');
+
+  const withSleep = await ctx.backend.measureUsage([
+    { impId: 'a', checkpointIds: [], sleepKeys: ['sl-op1'] },
+  ]);
+
+  const withoutSleep = await ctx.backend.measureUsage([
+    { impId: 'a', checkpointIds: [], sleepKeys: [] },
+  ]);
+
+  expect(
+    (withSleep.imps.get('a')?.exclusiveBytes ?? 0) -
+      (withoutSleep.imps.get('a')?.exclusiveBytes ?? 0),
+  ).toBe(1_048_576);
 });
 
 test('#removeArtifact removes a sleep stage', async () => {
