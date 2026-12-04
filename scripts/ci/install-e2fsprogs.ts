@@ -24,19 +24,7 @@ async function main(): Promise<void> {
 
   mkdirSync(work, { recursive: true });
 
-  if (!(await probeDownload(urls, archive))) {
-    console.error(`e2fsprogs ${version} failed to download from ${urls.join(' and ')}`);
-
-    process.exitCode = 1;
-
-    return;
-  }
-
-  const downloaded = new Bun.CryptoHasher('sha256').update(readFileSync(archive)).digest('hex');
-
-  if (downloaded !== sum) {
-    console.error(`e2fsprogs ${version} has sha256 ${downloaded}, want ${sum}`);
-
+  if (!(await probeDownload(urls, archive, `e2fsprogs ${version}`, sum))) {
     process.exitCode = 1;
 
     return;
@@ -63,16 +51,30 @@ async function main(): Promise<void> {
   await $`${join(prefix, 'sbin', 'mke2fs')} -V`;
 }
 
-async function probeDownload(urls: readonly string[], archive: string): Promise<boolean> {
+// true once a host's file has the pinned sum: curl can exit 0 with an error page, so the sum
+// decides whether to move to the next host
+async function probeDownload(
+  urls: readonly string[],
+  archive: string,
+  name: string,
+  sum: string,
+): Promise<boolean> {
   for (const url of urls) {
     const result =
       await $`curl --fail --silent --show-error --location --connect-timeout 30 --max-time 120 --retry 2 --retry-all-errors --retry-max-time 240 --output ${archive} ${url}`.nothrow();
 
-    if (result.exitCode === 0) {
+    if (result.exitCode !== 0) {
+      console.error(`${name} download from ${url} failed with exit ${result.exitCode}`);
+      continue;
+    }
+
+    const downloaded = new Bun.CryptoHasher('sha256').update(readFileSync(archive)).digest('hex');
+
+    if (downloaded === sum) {
       return true;
     }
 
-    console.error(`e2fsprogs download from ${url} failed with exit ${result.exitCode}`);
+    console.error(`${name} from ${url} has sha256 ${downloaded}, want ${sum}`);
   }
 
   return false;
