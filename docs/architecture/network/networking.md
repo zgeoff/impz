@@ -151,8 +151,9 @@ A cold boot gives the imp the outside addresses that `IMP_SUBNET` and the IPv6 p
 with namespaces on or off. The container source-NATs only `IMP_SUBNET`, so an address from an older
 subnet never gets out. When the lease holds other outside addresses, the boot releases it and sets
 the slot up again, as for another link. When `imps.ip` holds another address, the boot writes the
-slot's address to it and writes the host's egress rules again, so the namespace, the guest's boot
-args and the egress source checks hold the same address.
+slot's address to it and writes the host's egress rules again, so the namespace's outside address
+and the egress source checks match. With namespaces off, the guest's boot args carry that address
+too; with namespaces on, they carry the fixed inside link.
 
 A wake after an `IMP_SUBNET` change depends on the namespaces. With namespaces on, the guest's
 memory holds only the fixed inside link, so the wake keeps the memory: it moves the lease to the
