@@ -1254,7 +1254,7 @@ test('#sleepVm removes the memory file a woken VM woke from when its snapshot fa
 
   expect(sleeping).rejects.toThrow('refused PUT /snapshot/create');
   expect(existsSync(paths.memFile)).toBeFalse();
-  expect(existsSync(`${paths.memFile}`)).toBeFalse();
+  expect(existsSync(paths.memFile)).toBeFalse();
   expect(probeProcessAlive(vm.pid, paths.apiSocket)).toBeTrue();
 });
 

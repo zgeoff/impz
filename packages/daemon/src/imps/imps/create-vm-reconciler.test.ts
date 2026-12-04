@@ -1700,7 +1700,7 @@ test('it sends a running imp to error, with the VM of a sleep from an earlier im
   const created = await ctx.client.imps.create({ name: 'dev' });
   const running = await readImpByName(ctx.db, 'dev');
 
-  invariant(running?.vmId);
+  invariant(typeof running?.vmId === 'string');
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -1987,7 +1987,7 @@ test('it commits the sleep of an imp whose restart cut it after its staged files
 
   const stage = readdirSync(paths.snapshotDir).find((name) => name.startsWith('new-'));
 
-  invariant(stage);
+  invariant(typeof stage === 'string');
 
   // the cut fell between the move and the row
   await ctx.storage.renameArtifact(

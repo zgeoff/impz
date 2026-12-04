@@ -466,7 +466,7 @@ test('it binds the system drive and the memory files of the sleep into the jail 
   const meta = await readSleepMeta(ctx.db, created.id);
   const memory = await readSleepFiles(ctx, created.id);
 
-  invariant(meta?.systemDrivePath);
+  invariant(typeof meta?.systemDrivePath === 'string');
   invariant(memory);
 
   await ctx.client.imps.wake({ name: 'dev' });

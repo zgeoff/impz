@@ -35,8 +35,8 @@ import type {
 } from './firecracker-client';
 import { readGroupRecord } from './group-record';
 import type { GroupRecord } from './group-record';
+import { makeMemoryCheck } from './make-memory-check';
 import { pickResumeAction } from './pick-resume-action';
-import { requireReadableMemory } from './require-readable-memory';
 import { BLOCK_MIB, SLOT_MIB, getRegionMib } from './resolve-max-memory-mib';
 import { VM_DEVICES, createMarks, setupVm } from './setup-vm';
 import type { FoundVm, VmOwner } from './start-firecracker';
@@ -456,7 +456,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     },
     waitForGuest: (_group, paths, expect) =>
       waitForGuest({ createClient, clock, readFile, bootVersions }, paths, expect),
-    checkMemory: (paths) => requireReadableMemory(paths, procRoot),
+    checkMemory: makeMemoryCheck(procRoot),
     copyMemoryBase: (paths, target, cloneBase) =>
       copyMemoryBase({ createClient, procRoot }, { paths, target, cloneBase }),
     pause: async (group, paths) => {
