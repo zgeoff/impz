@@ -1,5 +1,4 @@
-import { existsSync, readdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { rmSync } from 'node:fs';
 import { getErrorMessage } from '@impz/shared';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import { updateImpActivity } from '../../platform/db/list-imps';
@@ -8,7 +7,6 @@ import { snapshotTypeFile } from '../../vm/runtime/snapshot-type-file';
 import type { AdoptedVm } from '../../vm/runtime/vm-runtime';
 import { buildWatchdogSlot } from '../../vm/storage/build-imp-paths';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
-import { SLEEP_STAGE_PREFIX } from '../../vm/storage/constants';
 import { dropSleepMemory } from './drop-sleep-memory';
 import type { ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
 import { toLockedImp } from './imp-lock';
@@ -23,9 +21,6 @@ interface OperationVms {
   readonly booted: ReadonlySet<string>;
   readonly wakes: ReadonlySet<string>;
   readonly sleeps: ReadonlySet<string>;
-
-  // the operations that are queued or running, whose staging folders recovery leaves alone
-  readonly openOperationIds: ReadonlySet<string>;
 }
 
 export interface VmReconciler {
@@ -194,7 +189,7 @@ export function createVmReconciler(
       const paths = context.findPaths(found.id);
       const imp = adoptLegacyVm(found, vm);
 
-      removePartialFiles(paths, operationVms.openOperationIds);
+      removePartialFiles(paths);
 
       const owned = imp.state === 'sleeping' || imp.state === 'stopped' ? null : imp.vmId;
 
@@ -338,7 +333,7 @@ function adoptLegacyVm(imp: LockedImp, adopted: AdoptedVm | undefined): LockedIm
   return toLockedImp(imp, { ...imp, vmId: adopted.handle.vmId });
 }
 
-function removePartialFiles(paths: ImpPaths, openOperationIds: ReadonlySet<string>): void {
+function removePartialFiles(paths: ImpPaths): void {
   const slot = buildWatchdogSlot(paths.directory);
 
   for (const path of [paths.memTouched, paths.vmIdentity, slot.memTouched]) {
@@ -347,20 +342,6 @@ function removePartialFiles(paths: ImpPaths, openOperationIds: ReadonlySet<strin
 
   for (const directory of [paths.snapshotDir, slot.snapshotDir]) {
     rmSync(snapshotTypeFile.buildPath({ snapshotDir: directory }), { force: true });
-  }
-
-  if (!existsSync(paths.snapshotDir)) {
-    return;
-  }
-
-  // a sleep's staging folder lives as long as its operation, which an undo that has not finished
-  // still owns
-  for (const name of readdirSync(paths.snapshotDir).filter((entry) =>
-    entry.startsWith(SLEEP_STAGE_PREFIX),
-  )) {
-    if (!openOperationIds.has(name.slice(SLEEP_STAGE_PREFIX.length))) {
-      rmSync(join(paths.snapshotDir, name), { recursive: true, force: true });
-    }
   }
 }
 

@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { SLEEP_STAGE_PREFIX } from './constants';
-import type { ParsedStorageKey } from './parse-storage-key';
+import type { ParsedStorageKey } from './types';
 
 type SleepKey = Extract<ParsedStorageKey, { kind: 'legacy-sleep' | 'sleep-stage' }>;
 

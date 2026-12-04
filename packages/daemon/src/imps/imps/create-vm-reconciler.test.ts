@@ -127,9 +127,20 @@ test('it resumes a VM that an older impd’s cut sleep left paused, and removes 
 
   invariant(typeof running?.vmId === 'string');
   mkdirSync(paths.snapshotDir, { recursive: true });
-  mkdirSync(join(paths.snapshotDir, 'new-cut'), { recursive: true });
-  writeFileSync(join(paths.snapshotDir, 'new-cut', 'vmstate'), 'partial');
-  writeFileSync(join(paths.snapshotDir, 'new-cut', 'mem'), 'partial');
+
+  mkdirSync(join(paths.snapshotDir, 'new-01a23d77-ae04-73ab-9ed9-a7fc5be64efa'), {
+    recursive: true,
+  });
+
+  writeFileSync(
+    join(paths.snapshotDir, 'new-01a23d77-ae04-73ab-9ed9-a7fc5be64efa', 'vmstate'),
+    'partial',
+  );
+
+  writeFileSync(
+    join(paths.snapshotDir, 'new-01a23d77-ae04-73ab-9ed9-a7fc5be64efa', 'mem'),
+    'partial',
+  );
 
   const paused = ctx.fake.readState(getStubPid(ctx.fake, running));
   const lines = captureImpdLogs();
@@ -147,35 +158,10 @@ test('it resumes a VM that an older impd’s cut sleep left paused, and removes 
   expect(paused).toBe('Paused');
   expect(ctx.fake.readState(getStubPid(ctx.fake, running))).toBe('Running');
   expect(imp).toMatchObject({ state: 'running', vmId: running.vmId });
-  expect(existsSync(join(paths.snapshotDir, 'new-cut'))).toBeFalse();
-});
 
-test('it keeps the staging folder of an operation that is still open, and removes the folder of one that is not', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const created = await ctx.client.imps.create({ name: 'dev' });
-
-  const paths = buildTestVmPaths(ctx.dataDir, created.id);
-
-  const operationId = await seedOperation(ctx.db, {
-    kind: 'vm.boot',
-    params: { vmId: 'v_other' },
-    targetId: created.id,
-    state: 'queued',
-    nowMs: ctx.now(),
-  });
-
-  mkdirSync(join(paths.snapshotDir, `new-${operationId}`), { recursive: true });
-  mkdirSync(join(paths.snapshotDir, 'new-cut'), { recursive: true });
-
-  await ctx.imps.reconcileImps();
-
-  expect({
-    isOpenKept: existsSync(join(paths.snapshotDir, `new-${operationId}`)),
-    isClosedKept: existsSync(join(paths.snapshotDir, 'new-cut')),
-  }).toStrictEqual({ isOpenKept: true, isClosedKept: false });
+  expect(
+    existsSync(join(paths.snapshotDir, 'new-01a23d77-ae04-73ab-9ed9-a7fc5be64efa')),
+  ).toBeFalse();
 });
 
 test('it rolls back a sleep that impd died in the memory write, which resumes its VM and removes the half-written files', async () => {
@@ -196,9 +182,20 @@ test('it rolls back a sleep that impd died in the memory write, which resumes it
 
   invariant(typeof running?.vmId === 'string');
   mkdirSync(paths.snapshotDir, { recursive: true });
-  mkdirSync(join(paths.snapshotDir, 'new-cut'), { recursive: true });
-  writeFileSync(join(paths.snapshotDir, 'new-cut', 'vmstate'), 'partial');
-  writeFileSync(join(paths.snapshotDir, 'new-cut', 'mem'), 'partial');
+
+  mkdirSync(join(paths.snapshotDir, 'new-01a23d77-ae04-73ab-9ed9-a7fc5be64efa'), {
+    recursive: true,
+  });
+
+  writeFileSync(
+    join(paths.snapshotDir, 'new-01a23d77-ae04-73ab-9ed9-a7fc5be64efa', 'vmstate'),
+    'partial',
+  );
+
+  writeFileSync(
+    join(paths.snapshotDir, 'new-01a23d77-ae04-73ab-9ed9-a7fc5be64efa', 'mem'),
+    'partial',
+  );
 
   const paused = ctx.fake.readState(getStubPid(ctx.fake, running));
 
@@ -209,7 +206,10 @@ test('it rolls back a sleep that impd died in the memory write, which resumes it
   expect(paused).toBe('Paused');
   expect(ctx.fake.readState(getStubPid(ctx.fake, running))).toBe('Running');
   expect(imp).toMatchObject({ state: 'running', vmId: running.vmId });
-  expect(existsSync(join(paths.snapshotDir, 'new-cut'))).toBeFalse();
+
+  expect(
+    existsSync(join(paths.snapshotDir, 'new-01a23d77-ae04-73ab-9ed9-a7fc5be64efa')),
+  ).toBeFalse();
 });
 
 test('it stops the VM of a rolled back sleep when it will not resume', async () => {

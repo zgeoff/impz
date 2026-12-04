@@ -236,6 +236,7 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     buildDiskDir,
     buildImageDir,
     removeMountDir,
+    resolveSnapshotDir: (impId) => resolveImpPaths(impId).snapshotDir,
   });
 
   const setupMounts = async (): Promise<void> => {

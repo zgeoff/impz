@@ -23,6 +23,7 @@ import {
 } from './build-imp-paths';
 import { cloneMemoryFile } from './clone-memory-file';
 import { collectArtifactLeftovers } from './collect-artifact-leftovers';
+import { collectSleepStageLeftovers } from './collect-sleep-stage-leftovers';
 import { LEGACY_SLEEP_FILES } from './constants';
 import { countOwnerBytes } from './count-owner-bytes';
 import type { OwnedFile } from './count-owner-bytes';
@@ -189,6 +190,18 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
 
     const unknownArtifacts = leftovers.unknown.map((key) => toArtifact(key));
 
+    // a sleep stages in the snapshot folder of its imp, which the sweep reads for each imp it keeps
+    const sleepStages = collectSleepStageLeftovers(
+      new Map(
+        [...live.impIds].map((impId) => [impId, listEntries(resolveImpPaths(impId).snapshotDir)]),
+      ),
+      live,
+    ).map((key): OrphanEntry => ({
+      kind: 'artifact',
+      id: key,
+      directory: resolveKeyDirectory(key),
+    }));
+
     const unknown: OrphanEntry[] = [
       ...unknownImages,
       ...unknownImps,
@@ -201,6 +214,7 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     return {
       dropped: [
         ...leftovers.staging.map((key) => toStorage(toArtifact(key))),
+        ...sleepStages.map((entry) => toStorage(entry)),
         ...unknown.filter((entry) => probeDropped(entry)).map((entry) => toStorage(entry)),
       ],
       orphans: unknown.filter((entry) => !probeDropped(entry)),
@@ -220,7 +234,13 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     }
 
     if (dropped.kind === 'artifact') {
-      rmSync(join(buildArtifactsDir(deps.dataDir), dropped.id), { recursive: true, force: true });
+      // a sleep's stage names its folder in the snapshot folder of its imp
+      const directory =
+        parseStorageKey(dropped.id).kind === 'sleep-stage'
+          ? resolveKeyDirectory(dropped.id)
+          : join(buildArtifactsDir(deps.dataDir), dropped.id);
+
+      rmSync(directory, { recursive: true, force: true });
     }
 
     if (dropped.kind === 'imp') {
@@ -393,12 +413,12 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
         if (existsSync(source) || !existsSync(target)) {
           mkdirSync(dirname(target), { recursive: true });
           renameSync(source, target);
-
-          // The row that names the artifact follows this call, so the new folder and the one it
-          // left must reach the disk first: a power loss then never leaves a row with no files.
-          flushToDisk([dirname(target), dirname(source)]);
         }
 
+        // The row that names the artifact follows this call, so the new folder and the one it left
+        // must reach the disk first: a power loss then never leaves a row with no files. A rerun
+        // after a cut flushes again, because the cut may have come before the first flush.
+        flushToDisk([dirname(target), dirname(source)]);
         resolve();
       }),
 

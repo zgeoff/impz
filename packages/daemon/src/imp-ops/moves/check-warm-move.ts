@@ -21,7 +21,6 @@ import { readColdBootReason } from '../../vm/runtime';
 import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { encodeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import type { SnapshotMeta } from '../../vm/sleep/snapshot-meta';
-import type { SleepMemory, SleepMemoryRecord } from '../../vm/sleep/types';
 import { readVmIdentity, writeVmIdentity } from '../../vm/sleep/vm-identity';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
@@ -41,7 +40,6 @@ interface WarmSendDeps {
   readonly config: Pick<ImpOpsConfig, 'subnet'>;
   readonly db: ImpDatabase;
   readonly storage: Pick<StorageBackend, 'resolveImpPaths'>;
-  readonly sleepMemory: Pick<SleepMemory, 'read'>;
   readonly egress: Pick<EgressService, 'readPolicy' | 'readAnswers'>;
   readonly readWarmHost: () => WarmHost;
   readonly readTapMac?: (tap: string) => string | null;
@@ -117,19 +115,6 @@ async function readGatewayTap(
     mac: (deps.readTapMac ?? readTapMac)(address.tap),
     gatewayMac: address.hostMac,
   };
-}
-
-export async function requireSleepMemory(
-  deps: Pick<WarmSendDeps, 'sleepMemory'>,
-  imp: ImpRecord,
-): Promise<SleepMemoryRecord> {
-  const memory = await deps.sleepMemory.read(imp.id);
-
-  if (memory === null) {
-    throw new Error(`${imp.name} has no memory snapshot to move`);
-  }
-
-  return memory;
 }
 
 export interface WarmParts {

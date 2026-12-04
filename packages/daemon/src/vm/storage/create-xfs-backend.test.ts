@@ -275,6 +275,37 @@ test('#dropUnnamed removes what is provably nothing and keeps each orphan with i
   );
 });
 
+test('#dropUnnamed removes the stage of a sleep whose operation ended and keeps one that runs', async () => {
+  const ctx = await setupTest();
+
+  const ended = '01a23d77-ae04-73ab-9ed9-a7fc5be64efa';
+  const running = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
+
+  const endedStage = await ctx.backend.openStage(buildSleepStageKey('imp-a', ended));
+  const runningStage = await ctx.backend.openStage(buildSleepStageKey('imp-a', running));
+
+  const swept = await ctx.backend.dropUnnamed(
+    {
+      impIds: new Set(['imp-a']),
+      checkpointIds: new Set(),
+      imageDigests: new Set(),
+      artifactKeys: new Set(),
+      openOperationIds: new Set([running]),
+    },
+    { isDryRun: false, isOrphans: false },
+  );
+
+  expect({
+    dropped: swept.dropped,
+    isEndedKept: existsSync(endedStage),
+    isRunningKept: existsSync(runningStage),
+  }).toStrictEqual({
+    dropped: [{ kind: 'artifact', id: `imp-a/new-${ended}` }],
+    isEndedKept: false,
+    isRunningKept: true,
+  });
+});
+
 test('#dropUnnamed lists each orphan as dropped in a dry run with orphans, and removes nothing', async () => {
   const ctx = await setupTest();
 
@@ -1355,6 +1386,24 @@ test('#renameArtifact flushes the artifact folder and the folder it left before 
   const key = buildSleepStageKey('imp-a', 'op1');
 
   await ctx.backend.openStage(key);
+  await ctx.backend.renameArtifact(key, 'sl-op1');
+
+  expect(ctx.flushes).toStrictEqual([
+    { path: buildArtifactsDir(ctx.dataDir), isPresent: true },
+    { path: buildImpPaths(ctx.dataDir, 'imp-a').snapshotDir, isPresent: true },
+  ]);
+});
+
+test('#renameArtifact flushes the folders again when the stage already moved', async () => {
+  const ctx = await setupTest();
+
+  const key = buildSleepStageKey('imp-a', 'op1');
+
+  await ctx.backend.openStage(key);
+  await ctx.backend.renameArtifact(key, 'sl-op1');
+
+  ctx.flushes.length = 0;
+
   await ctx.backend.renameArtifact(key, 'sl-op1');
 
   expect(ctx.flushes).toStrictEqual([

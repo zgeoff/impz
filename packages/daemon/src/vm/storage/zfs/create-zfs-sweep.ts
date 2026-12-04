@@ -1,8 +1,12 @@
 import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import invariant from 'tiny-invariant';
 import { buildArtifactsDir, buildImpPaths, buildImpsDir, toDigestHex } from '../build-imp-paths';
 import { collectArtifactLeftovers } from '../collect-artifact-leftovers';
+import { collectSleepStageLeftovers } from '../collect-sleep-stage-leftovers';
+import { parseStorageKey } from '../parse-storage-key';
 import { probeHoldingFiles, readDirectoryOrphan } from '../probe-holding-files';
+import { resolveSleepKeyDirectory } from '../resolve-sleep-key-directory';
 import type { DroppedStorage, LiveStorage, OrphanStorage, SweepResult } from '../storage-backend';
 import {
   CHECKPOINT_SNAPSHOT,
@@ -30,6 +34,7 @@ interface ZfsSweepContext {
   readonly buildDiskDir: (impId: string) => string;
   readonly buildImageDir: (digest: string) => string;
   readonly removeMountDir: (directory: string) => void;
+  readonly resolveSnapshotDir: (impId: string) => string;
 }
 
 const FORK_SNAPSHOT = /@fork-[^@]+$/u;
@@ -47,6 +52,9 @@ interface LeftoverPlan {
   readonly disks: readonly ZfsEntry[];
   readonly images: readonly ZfsEntry[];
   readonly artifacts: readonly ZfsEntry[];
+
+  // the keys of the staging folders of sleeps that ended, in the snapshot folders of their imps
+  readonly sleepStages: readonly string[];
   readonly impDirs: readonly string[];
   readonly memDirs: readonly string[];
   readonly orphans: readonly ZfsEntry[];
@@ -81,6 +89,17 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
       artifactEntries.filter((artifact) =>
         keys.includes(getChildId(artifact.name, ctx.datasets.artifacts)),
       );
+
+    const sleepStages = collectSleepStageLeftovers(
+      new Map(
+        [...live.impIds].map((impId) => {
+          const directory = ctx.resolveSnapshotDir(impId);
+
+          return [impId, existsSync(directory) ? readdirSync(directory) : []];
+        }),
+      ),
+      live,
+    );
 
     const stagedArtifacts = toArtifactEntries(leftovers.staging);
     const unknownArtifacts = toArtifactEntries(leftovers.unknown);
@@ -139,6 +158,7 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
       disks: isOrphans ? unknownDisks : [],
       images: isOrphans ? unknownImages : [],
       artifacts: isOrphans ? [...stagedArtifacts, ...unknownArtifacts] : stagedArtifacts,
+      sleepStages,
       impDirs: droppedDirs.filter((entry) => entry.kind === 'imp').map((entry) => entry.id),
       memDirs: droppedDirs.filter((entry) => entry.kind === 'memory').map((entry) => entry.id),
       orphans: isOrphans ? [] : orphans,
@@ -161,6 +181,7 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
       kind: 'artifact' as const,
       id: getChildId(artifact.name, ctx.datasets.artifacts),
     })),
+    ...plan.sleepStages.map((key) => ({ kind: 'artifact' as const, id: key })),
     ...[
       ...new Set([
         ...plan.disks.map((disk) => getChildId(disk.name, ctx.datasets.disks)),
@@ -278,6 +299,17 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
       }
 
       await ctx.removeDataset(artifact.name);
+    }
+
+    for (const key of plan.sleepStages) {
+      const parsed = parseStorageKey(key);
+
+      invariant(parsed.kind === 'sleep-stage');
+
+      rmSync(resolveSleepKeyDirectory(parsed, ctx.resolveSnapshotDir(parsed.impId)), {
+        recursive: true,
+        force: true,
+      });
     }
 
     const mounted = [...parseZfsMounts(ctx.readMounts()).keys()];

@@ -2091,6 +2091,36 @@ test('#dropUnnamed without orphans keeps every orphan of a lost database and cha
   ).toStrictEqual([]);
 });
 
+test('#dropUnnamed removes the stage of a sleep whose operation ended and keeps one that runs', async () => {
+  const ctx = setupTest();
+  const ended = '01a23d77-ae04-73ab-9ed9-a7fc5be64efa';
+  const running = '01a23d77-ae04-73ab-9ed9-a7fc5be64ef8';
+
+  const endedStage = await ctx.backend.openStage(buildSleepStageKey('imp-a', ended));
+  const runningStage = await ctx.backend.openStage(buildSleepStageKey('imp-a', running));
+
+  const swept = await ctx.backend.dropUnnamed(
+    {
+      impIds: new Set(['imp-a']),
+      checkpointIds: new Set(),
+      imageDigests: new Set(),
+      artifactKeys: new Set(),
+      openOperationIds: new Set([running]),
+    },
+    { isDryRun: false, isOrphans: false },
+  );
+
+  expect({
+    dropped: swept.dropped,
+    isEndedKept: existsSync(endedStage),
+    isRunningKept: existsSync(runningStage),
+  }).toStrictEqual({
+    dropped: [{ kind: 'artifact', id: `imp-a/new-${ended}` }],
+    isEndedKept: false,
+    isRunningKept: true,
+  });
+});
+
 test('#dropUnnamed with orphans in a dry run lists each orphan of a lost database and changes nothing', async () => {
   const ctx = setupTest();
 
