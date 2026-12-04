@@ -43,7 +43,7 @@ async function setupTest() {
   return { prefix: getSuitePrefix('boot-templates'), stack, client };
 }
 
-test('it makes the template of a shape on its second boot and restores it as imps with their own name, MAC, address, disk and CRNG', async () => {
+test('it makes the template of a shape on its second boot and restores it as imps with their own name, disk and CRNG, and the namespace link’s MAC', async () => {
   const ctx = await setupTest();
 
   const image = resolveImageName('e2e-ws');
@@ -109,7 +109,10 @@ test('it makes the template of a shape on its second boot and restores it as imp
   expect(hostname).toBe(second);
   expect(secondMac).not.toBe('06:00:a9:fe:ff:fe');
   expect(thirdMac).not.toBe('06:00:a9:fe:ff:fe');
-  expect(secondMac).not.toBe(thirdMac);
+
+  // each guest holds the namespace link's MAC, which every imp shares
+  expect(secondMac).toBe('06:00:0a:00:00:02');
+  expect(thirdMac).toBe('06:00:0a:00:00:02');
 
   // ext4 keeps some of the 6 GiB for itself.
   expect(sizeKib / (1024 * 1024)).toBeGreaterThan(5.8);

@@ -1,4 +1,5 @@
 import { VmIdentitySchema, buildTemplateKey } from '@impz/daemon/test-utils';
+import { buildTapOwnerScript } from './build-tap-owner-script';
 import { runInContainer } from './instance';
 import { requireImp } from './run-imp';
 
@@ -98,7 +99,13 @@ export async function readJailState(name: string): Promise<JailState> {
     `grep -h '^Seccomp:' /proc/${vm.pid}/task/*/status | awk '{print $2}'`,
   ]);
 
-  const tapOwner = await readContainerText(`/sys/class/net/imp${String(row.slot)}/owner`);
+  const tapOwnerResult = await runInContainer(['sh', '-c', buildTapOwnerScript(row.slot)]);
+
+  if (tapOwnerResult.exitCode !== 0) {
+    throw new Error(`${name}'s tap owner: ${tapOwnerResult.stderr.trim()}`);
+  }
+
+  const tapOwner = tapOwnerResult.stdout.trim();
 
   const sealed = await runInContainer([
     'stat',

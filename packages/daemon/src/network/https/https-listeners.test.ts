@@ -28,7 +28,17 @@ async function setupTest() {
   const proxy = startWakeProxy({
     config: { ...harness.config, apiPort: echo.port },
     db,
-    imps: impd.imps,
+    imps: {
+      tracker: impd.imps.tracker,
+      recordRequest: impd.imps.recordRequest,
+
+      // a wake sets the row's address back to the slot's, and the echo listens on loopback
+      requireRunning: async (name, onOpen) => {
+        const running = await impd.imps.requireRunning(name, onOpen);
+
+        return { ...running, imp: { ...running.imp, ip: '127.0.0.1' } };
+      },
+    },
     peers: createForwardedPeers(Date.now),
     ports: { proxy: 0, slot: () => 0 },
   });
