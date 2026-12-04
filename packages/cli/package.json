@@ -1,6 +1,6 @@
 {
   "name": "@impz/cli",
-  "version": "8.20.0",
+  "version": "8.20.1",
   "private": true,
   "description": "impz: the command-line client for impd",
   "bin": {

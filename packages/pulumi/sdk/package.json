@@ -1,6 +1,6 @@
 {
     "name": "@impz/pulumi",
-    "version": "8.20.0",
+    "version": "8.20.1",
     "repository": "https://github.com/zgeoff/impz",
     "license": "MIT",
     "dependencies": {
@@ -9,7 +9,7 @@
     "pulumi": {
         "resource": true,
         "name": "impz",
-        "version": "8.20.0",
+        "version": "8.20.1",
         "server": "github://api.github.com/zgeoff/impz"
     }
 }
