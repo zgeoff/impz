@@ -1,23 +1,25 @@
-import { expect, mock, onTestFinished, test } from 'bun:test';
+import { expect, mock, test } from 'bun:test';
 import { existsSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildMockHostIdentity } from '../../test-utils/vm/build-mock-host-identity';
 import { buildStubTemplateVm } from '../../test-utils/vm/build-stub-template-vm';
+import { createTestArtifacts } from '../../test-utils/vm/create-test-artifacts';
+import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
+import { readBootTemplates } from '../storage/artifacts/read-boot-templates';
 import { createDiskBudget } from '../storage/disk-budget';
 import { createBootTemplates } from './boot-templates';
 import type { BootTemplateDeps } from './boot-templates';
 import { buildTemplateKey } from './build-template-key';
+import { buildTemplateTag } from './build-template-tag';
 import type { MemoryLockResult } from './create-memory-lock';
 
 async function setupTest() {
-  const dataDir = await mkdtemp(join(tmpdir(), 'boot-templates-'));
+  const stack = await createTestArtifacts();
 
-  onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
-
+  const dataDir = stack.dataDir;
   const logs = captureImpdLogs();
   const clock = { durationMs: Date.UTC(2026, 0, 1) };
 
@@ -30,6 +32,9 @@ async function setupTest() {
 
   const deps = {
     dataDir,
+    db: stack.db,
+    artifacts: stack.artifacts,
+    storage: stack.storage,
     firecrackerBin: 'firecracker',
     kernelPath: 'vmlinux',
     minGuestUptimeMs: 1500,
@@ -57,6 +62,7 @@ async function setupTest() {
 
   return {
     dataDir,
+    stack,
     deps,
     diskBudget,
     vm,
@@ -93,7 +99,9 @@ test('#requestTemplate answers no 4 KiB template for a 2M shape', async () => {
 
   await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-  expect(store.requestTemplate({ vcpus: 1, memoryMib: 512, hugePages: '2M' })).toBeNull();
+  const requested = await store.requestTemplate({ vcpus: 1, memoryMib: 512, hugePages: '2M' });
+
+  expect(requested).toBeNull();
 });
 
 test('#requestTemplate answers null and starts no build on the first miss of a shape', async () => {
@@ -105,7 +113,7 @@ test('#requestTemplate answers null and starts no build on the first miss of a s
     bootReservePercent: 50,
   });
 
-  const found = store.requestTemplate({ vcpus: 1, memoryMib: 512 });
+  const found = await store.requestTemplate({ vcpus: 1, memoryMib: 512 });
 
   await store.stop();
 
@@ -122,10 +130,9 @@ test('#requestTemplate starts one build on the second miss of a shape, shared by
     bootReservePercent: 50,
   });
 
-  store.requestTemplate({ vcpus: 1, memoryMib: 512 });
-  store.requestTemplate({ vcpus: 1, memoryMib: 512 });
-  store.requestTemplate({ vcpus: 1, memoryMib: 512 });
-
+  await store.requestTemplate({ vcpus: 1, memoryMib: 512 });
+  await store.requestTemplate({ vcpus: 1, memoryMib: 512 });
+  await store.requestTemplate({ vcpus: 1, memoryMib: 512 });
   await store.stop();
 
   expect(ctx.vm.builds).toHaveLength(1);
@@ -141,8 +148,9 @@ test('#requestTemplate answers the template a build made', async () => {
   });
 
   const files = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
+  const requested = await store.requestTemplate({ vcpus: 1, memoryMib: 512 });
 
-  expect(store.requestTemplate({ vcpus: 1, memoryMib: 512 })).toStrictEqual(files);
+  expect(requested).toStrictEqual(files);
 });
 
 test('#readReadyCount counts each template a build left ready', async () => {
@@ -157,7 +165,9 @@ test('#readReadyCount counts each template a build left ready', async () => {
   await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
   await store.buildTemplate({ vcpus: 2, memoryMib: 1024 });
 
-  expect(store.readReadyCount()).toBe(2);
+  const readyCount = await store.readReadyCount();
+
+  expect(readyCount).toBe(2);
 });
 
 test('#readReadyCount counts no template before any build', async () => {
@@ -169,7 +179,9 @@ test('#readReadyCount counts no template before any build', async () => {
     bootReservePercent: 50,
   });
 
-  expect(store.readReadyCount()).toBe(0);
+  const readyCount = await store.readReadyCount();
+
+  expect(readyCount).toBe(0);
 });
 
 test('#readReadyCount leaves out a template whose memory file is gone', async () => {
@@ -187,7 +199,9 @@ test('#readReadyCount leaves out a template whose memory file is gone', async ()
 
   rmSync(broken.memFile);
 
-  expect(store.readReadyCount()).toBe(1);
+  const readyCount = await store.readReadyCount();
+
+  expect(readyCount).toBe(1);
 });
 
 test('#buildTemplate names the template by its key', async () => {
@@ -280,7 +294,7 @@ test('#buildTemplate holds disk room for its whole memory through the build only
   expect(after.pendingBytes).toBe(0);
 });
 
-test('#buildTemplate leaves only the template and the placeholder disk', async () => {
+test('#buildTemplate leaves the template in its artifact and only the placeholder disk beside it', async () => {
   const ctx = await setupTest();
 
   const store = createBootTemplates({
@@ -291,10 +305,8 @@ test('#buildTemplate leaves only the template and the placeholder disk', async (
 
   const files = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-  expect(readdirSync(join(ctx.dataDir, 'templates'))).toIncludeSameMembers([
-    'placeholder.ext4',
-    files.key,
-  ]);
+  expect(readdirSync(join(ctx.dataDir, 'templates'))).toStrictEqual(['placeholder.ext4']);
+  expect(ctx.stack.readStoredKeys()).toStrictEqual([files.artifactId]);
 });
 
 test('#buildTemplate names the same placeholder disk in every build', async () => {
@@ -524,14 +536,11 @@ test('#requestTemplate starts no build while a failed build backs off', async ()
     buildVm,
   });
 
-  store.requestTemplate({ vcpus: 1, memoryMib: 512 });
-  store.requestTemplate({ vcpus: 1, memoryMib: 512 });
-
+  await store.requestTemplate({ vcpus: 1, memoryMib: 512 });
+  await store.requestTemplate({ vcpus: 1, memoryMib: 512 });
   await store.stop();
-
-  store.requestTemplate({ vcpus: 1, memoryMib: 512 });
-  store.requestTemplate({ vcpus: 1, memoryMib: 512 });
-
+  await store.requestTemplate({ vcpus: 1, memoryMib: 512 });
+  await store.requestTemplate({ vcpus: 1, memoryMib: 512 });
   await store.stop();
 
   expect(buildVm).toHaveBeenCalledOnce();
@@ -569,14 +578,13 @@ test('#requestTemplate builds again once the backoff after a failed build has pa
     buildVm,
   });
 
-  store.requestTemplate({ vcpus: 1, memoryMib: 512 });
-  store.requestTemplate({ vcpus: 1, memoryMib: 512 });
-
+  await store.requestTemplate({ vcpus: 1, memoryMib: 512 });
+  await store.requestTemplate({ vcpus: 1, memoryMib: 512 });
   await store.stop();
 
   ctx.advance(60_000);
-  store.requestTemplate({ vcpus: 1, memoryMib: 512 });
 
+  await store.requestTemplate({ vcpus: 1, memoryMib: 512 });
   await store.stop();
 
   expect(buildVm).toHaveBeenCalledTimes(2);
@@ -661,9 +669,9 @@ test('#requestTemplate starts no build for a key that is off', async () => {
   await store.buildTemplate({ vcpus: 1, memoryMib: 512 }).catch(() => null);
 
   ctx.advance(3_600_000);
-  store.requestTemplate({ vcpus: 1, memoryMib: 512 });
-  store.requestTemplate({ vcpus: 1, memoryMib: 512 });
 
+  await store.requestTemplate({ vcpus: 1, memoryMib: 512 });
+  await store.requestTemplate({ vcpus: 1, memoryMib: 512 });
   await store.stop();
 
   expect(buildVm).toHaveBeenCalledTimes(3);
@@ -782,7 +790,7 @@ test('#reportFailure keeps a template whose restore failed in the imp', async ()
 
   const files = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-  store.reportFailure(files, { fault: null, restoredBefore: 0 });
+  await store.reportFailure(files, { fault: null, restoredBefore: 0 });
 
   expect(existsSync(files.memFile)).toBeTrue();
 });
@@ -798,7 +806,9 @@ test('#reportFailure removes a template whose restore failed in the template', a
 
   const files = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-  store.reportFailure(files, { fault: 'load', restoredBefore: 0 });
+  await store.reportFailure(files, { fault: 'load', restoredBefore: 0 });
+
+  await runArtifactRetention(ctx.stack);
 
   expect(existsSync(files.memFile)).toBeFalse();
 });
@@ -817,7 +827,8 @@ test('#reportFailure keeps a template whose agent timed out while another restor
   const restoredBefore = store.countRestored(files);
 
   store.reportRestored(files);
-  store.reportFailure(files, { fault: 'agent', restoredBefore });
+
+  await store.reportFailure(files, { fault: 'agent', restoredBefore });
 
   expect(existsSync(files.memFile)).toBeTrue();
 });
@@ -837,7 +848,9 @@ test('#reportFailure removes a template whose agent timed out with no restore of
 
   const restoredBefore = store.countRestored(files);
 
-  store.reportFailure(files, { fault: 'agent', restoredBefore });
+  await store.reportFailure(files, { fault: 'agent', restoredBefore });
+
+  await runArtifactRetention(ctx.stack);
 
   expect(existsSync(files.memFile)).toBeFalse();
 });
@@ -856,7 +869,10 @@ test('#reportFailure removes a template whose load failed, though another restor
   const restoredBefore = store.countRestored(files);
 
   store.reportRestored(files);
-  store.reportFailure(files, { fault: 'load', restoredBefore });
+
+  await store.reportFailure(files, { fault: 'load', restoredBefore });
+
+  await runArtifactRetention(ctx.stack);
 
   expect(existsSync(files.memFile)).toBeFalse();
 });
@@ -872,11 +888,11 @@ test('#reportFailure for an older build leaves the rebuilt template', async () =
 
   const first = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-  store.reportFailure(first, { fault: 'load', restoredBefore: 0 });
+  await store.reportFailure(first, { fault: 'load', restoredBefore: 0 });
 
   const rebuilt = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-  store.reportFailure(first, { fault: 'load', restoredBefore: 0 });
+  await store.reportFailure(first, { fault: 'load', restoredBefore: 0 });
 
   expect(existsSync(rebuilt.memFile)).toBeTrue();
 });
@@ -893,12 +909,12 @@ test('#reportFailure turns a key off at its third template fault in a row', asyn
   for (let count = 0; count < 2; count += 1) {
     const files = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-    store.reportFailure(files, { fault: 'load', restoredBefore: 0 });
+    await store.reportFailure(files, { fault: 'load', restoredBefore: 0 });
   }
 
   const files = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-  store.reportFailure(files, { fault: 'load', restoredBefore: 0 });
+  await store.reportFailure(files, { fault: 'load', restoredBefore: 0 });
 
   expect(ctx.logs.at(-1)).toInclude('off until impd restarts: 3 restores failed');
 });
@@ -915,7 +931,7 @@ test('#buildTemplate refuses a key its restore faults turned off', async () => {
   for (let count = 0; count < 3; count += 1) {
     const files = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-    store.reportFailure(files, { fault: 'load', restoredBefore: 0 });
+    await store.reportFailure(files, { fault: 'load', restoredBefore: 0 });
   }
 
   const building = store.buildTemplate({ vcpus: 1, memoryMib: 512 });
@@ -938,16 +954,18 @@ test('#reportFailure counts no fault in the imp toward turning the key off', asy
   for (let count = 0; count < 2; count += 1) {
     const files = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-    store.reportFailure(files, { fault: 'load', restoredBefore: 0 });
+    await store.reportFailure(files, { fault: 'load', restoredBefore: 0 });
   }
 
   const files = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
   for (let count = 0; count < 5; count += 1) {
-    store.reportFailure(files, { fault: null, restoredBefore: 0 });
+    await store.reportFailure(files, { fault: null, restoredBefore: 0 });
   }
 
-  expect(store.requestTemplate({ vcpus: 1, memoryMib: 512 })).toStrictEqual(files);
+  const requested = await store.requestTemplate({ vcpus: 1, memoryMib: 512 });
+
+  expect(requested).toStrictEqual(files);
 });
 
 test('#reportRestored starts the count of template faults again', async () => {
@@ -962,17 +980,18 @@ test('#reportRestored starts the count of template faults again', async () => {
   for (let count = 0; count < 2; count += 1) {
     const files = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-    store.reportFailure(files, { fault: 'load', restoredBefore: 0 });
+    await store.reportFailure(files, { fault: 'load', restoredBefore: 0 });
   }
 
   const restored = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
   store.reportRestored(restored);
-  store.reportFailure(restored, { fault: 'load', restoredBefore: 0 });
+
+  await store.reportFailure(restored, { fault: 'load', restoredBefore: 0 });
 
   const rebuilt = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-  store.reportFailure(rebuilt, { fault: 'load', restoredBefore: 0 });
+  await store.reportFailure(rebuilt, { fault: 'load', restoredBefore: 0 });
 
   expect(ctx.logs.join('\n')).not.toInclude('restores failed');
 });
@@ -989,14 +1008,17 @@ test('#reportFailure counts no failure for a template evicted before it', async 
   for (let count = 0; count < 3; count += 1) {
     const files = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-    rmSync(join(ctx.dataDir, 'templates', files.key), { recursive: true });
+    await ctx.stack.artifacts.releaseArtifact(files.artifactId, {
+      tag: buildTemplateTag(files.key),
+    });
 
-    store.reportFailure(files, { fault: 'load', restoredBefore: 0 });
+    await store.reportFailure(files, { fault: 'load', restoredBefore: 0 });
   }
 
   const rebuilt = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
+  const requested = await store.requestTemplate({ vcpus: 1, memoryMib: 512 });
 
-  expect(store.requestTemplate({ vcpus: 1, memoryMib: 512 })).toStrictEqual(rebuilt);
+  expect(requested).toStrictEqual(rebuilt);
 });
 
 test('#buildTemplate removes the least recently used template past four', async () => {
@@ -1014,15 +1036,27 @@ test('#buildTemplate removes the least recently used template past four', async 
     ctx.advance(1000);
   }
 
-  store.requestTemplate({ vcpus: 1, memoryMib: 256 });
+  await store.requestTemplate({ vcpus: 1, memoryMib: 256 });
+
   ctx.advance(1000);
 
   await store.buildTemplate({ vcpus: 2, memoryMib: 256 });
 
-  expect(store.requestTemplate({ vcpus: 1, memoryMib: 512 })).toBeNull();
-  expect(store.requestTemplate({ vcpus: 1, memoryMib: 256 })).not.toBeNull();
-  expect(store.requestTemplate({ vcpus: 1, memoryMib: 768 })).not.toBeNull();
-  expect(store.requestTemplate({ vcpus: 1, memoryMib: 1024 })).not.toBeNull();
+  const requested = await store.requestTemplate({ vcpus: 1, memoryMib: 512 });
+
+  expect(requested).toBeNull();
+
+  const requested2 = await store.requestTemplate({ vcpus: 1, memoryMib: 256 });
+
+  expect(requested2).not.toBeNull();
+
+  const requested3 = await store.requestTemplate({ vcpus: 1, memoryMib: 768 });
+
+  expect(requested3).not.toBeNull();
+
+  const requested4 = await store.requestTemplate({ vcpus: 1, memoryMib: 1024 });
+
+  expect(requested4).not.toBeNull();
 });
 
 test('#buildTemplate logs the template it removes as least recently used', async () => {
@@ -1072,8 +1106,9 @@ test('#removeStale removes the templates of another host identity', async () => 
   });
 
   const stale = await old.buildTemplate({ vcpus: 1, memoryMib: 512 });
+  const removed = await store.removeStale();
 
-  expect(store.removeStale()).toStrictEqual([stale.key]);
+  expect(removed).toStrictEqual([stale.key]);
 });
 
 test('#removeStale removes what a cut-short build left', async () => {
@@ -1089,12 +1124,12 @@ test('#removeStale removes what a cut-short build left', async () => {
 
   mkdirSync(join(ctx.dataDir, 'templates', '.build-cut-short'));
 
-  store.removeStale();
+  await store.removeStale();
 
   expect(existsSync(join(ctx.dataDir, 'templates', '.build-cut-short'))).toBeFalse();
 });
 
-test('#removeStale never removes a current template or the placeholder disk', async () => {
+test('#removeStale keeps a current template and drops the tag of another host identity', async () => {
   const ctx = await setupTest();
 
   const identity = buildMockHostIdentity();
@@ -1109,13 +1144,12 @@ test('#removeStale never removes a current template or the placeholder disk', as
   });
 
   await old.buildTemplate({ vcpus: 1, memoryMib: 512 });
+  await store.removeStale();
 
-  store.removeStale();
+  const tagged = await readBootTemplates(ctx.stack.db);
 
-  expect(readdirSync(join(ctx.dataDir, 'templates'))).toIncludeSameMembers([
-    'placeholder.ext4',
-    current.key,
-  ]);
+  expect(tagged.map((template) => template.key)).toStrictEqual([current.key]);
+  expect(readdirSync(join(ctx.dataDir, 'templates'))).toStrictEqual(['placeholder.ext4']);
 });
 
 test('#removeStale answers no keys before any template exists', async () => {
@@ -1127,7 +1161,9 @@ test('#removeStale answers no keys before any template exists', async () => {
     bootReservePercent: 50,
   });
 
-  expect(store.removeStale()).toStrictEqual([]);
+  const removed = await store.removeStale();
+
+  expect(removed).toStrictEqual([]);
 });
 
 test('#listDrivePaths lists the system drive of every template', async () => {
@@ -1146,10 +1182,9 @@ test('#listDrivePaths lists the system drive of every template', async () => {
 
   await old.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-  expect(store.listDrivePaths()).toIncludeSameMembers([
-    '/data/system/drives/d1',
-    '/data/system/drives/d0',
-  ]);
+  const drivePaths = await store.listDrivePaths();
+
+  expect(drivePaths).toIncludeSameMembers(['/data/system/drives/d1', '/data/system/drives/d0']);
 });
 
 test('#listDrivePaths drops the drive of a stale template once it is removed', async () => {
@@ -1167,10 +1202,11 @@ test('#listDrivePaths drops the drive of a stale template once it is removed', a
   });
 
   await old.buildTemplate({ vcpus: 1, memoryMib: 512 });
+  await store.removeStale();
 
-  store.removeStale();
+  const drivePaths = await store.listDrivePaths();
 
-  expect(store.listDrivePaths()).toStrictEqual(['/data/system/drives/d1']);
+  expect(drivePaths).toStrictEqual(['/data/system/drives/d1']);
 });
 
 test('#buildTemplate locks the memory file of the template it built', async () => {
@@ -1209,7 +1245,7 @@ test('#buildTemplate locks a rebuilt template apart from the lock its removed bu
 
   const removed = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-  store.reportFailure(removed, { fault: 'load', restoredBefore: 0 });
+  await store.reportFailure(removed, { fault: 'load', restoredBefore: 0 });
 
   const rebuilt = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
@@ -1235,6 +1271,11 @@ test('#stop starts no lock of a kept template after it is called', async () => {
   const lockMemory = mock(() => first.promise);
   const store = createBootTemplates({ ...ctx.deps, lockMemory, identity, bootReservePercent: 50 });
   const keeping = store.lockKept();
+
+  await waitFor(() => {
+    expect(lockMemory).toHaveBeenCalledOnce();
+  });
+
   const stopping = store.stop();
 
   first.resolve({ errno: 12 });
@@ -1279,8 +1320,7 @@ test('#reportFailure releases the lock of the template it removes', async () => 
   const files = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
   await store.lockKept();
-
-  store.reportFailure(files, { fault: 'load', restoredBefore: 0 });
+  await store.reportFailure(files, { fault: 'load', restoredBefore: 0 });
 
   expect(release).toHaveBeenCalledOnce();
   expect(store.readLockedMib()).toBe(0);
@@ -1301,7 +1341,8 @@ test('#reportFailure releases a lock that finishes after it removed the template
 
   const files = await store.buildTemplate({ vcpus: 1, memoryMib: 512 });
 
-  store.reportFailure(files, { fault: 'load', restoredBefore: 0 });
+  await store.reportFailure(files, { fault: 'load', restoredBefore: 0 });
+
   pending.resolve({ lock: { lockedBytes: 4096, release } });
 
   await store.stop();
@@ -1351,7 +1392,10 @@ test('#lockKept leaves a template unlocked and restorable when its lock fails', 
 
   expect(ctx.logs.at(-1)).toInclude('memory not locked (errno 12)');
   expect(store.readLockedMib()).toBe(0);
-  expect(store.requestTemplate({ vcpus: 1, memoryMib: 512 })).toStrictEqual(files);
+
+  const requested = await store.requestTemplate({ vcpus: 1, memoryMib: 512 });
+
+  expect(requested).toStrictEqual(files);
 });
 
 test('#stop releases the lock of every template', async () => {
@@ -1371,4 +1415,88 @@ test('#stop releases the lock of every template', async () => {
 
   expect(release).toHaveBeenCalledOnce();
   expect(store.readLockedMib()).toBe(0);
+});
+
+test('#buildTemplate returns the files of a boot-template artifact that the key tags', async () => {
+  const ctx = await setupTest();
+
+  const store = createBootTemplates({
+    ...ctx.deps,
+    identity: buildMockHostIdentity(),
+    bootReservePercent: 50,
+  });
+
+  const files = await store.buildTemplate({ vcpus: 2, memoryMib: 512 });
+  const tagged = await ctx.stack.artifacts.readTagged(buildTemplateTag(files.key));
+
+  expect(tagged).toMatchObject({
+    id: files.artifactId,
+    kind: 'boot-template',
+    origin: null,
+    parts: ['vmstate', 'mem'],
+    meta: { buildId: files.buildId, vcpus: 2, memoryMib: 512, hugePages: 'None' },
+  });
+
+  const mounted = await ctx.stack.storage.openPart(files.artifactId, 'mem');
+
+  expect(files.memFile).toBe(mounted);
+});
+
+test('#hold keeps a template that the least-used rule drops until the imp lets go', async () => {
+  const ctx = await setupTest();
+
+  const store = createBootTemplates({
+    ...ctx.deps,
+    identity: buildMockHostIdentity(),
+    bootReservePercent: 50,
+  });
+
+  const oldest = await store.buildTemplate({ vcpus: 1, memoryMib: 256 });
+
+  ctx.advance(1000);
+
+  const isHeld = await store.hold(oldest, 'imp-a');
+
+  for (const memoryMib of [512, 768, 1024, 1280]) {
+    ctx.advance(1000);
+
+    await store.buildTemplate({ vcpus: 1, memoryMib });
+  }
+
+  await runArtifactRetention(ctx.stack);
+
+  const whileHeld = existsSync(oldest.memFile);
+
+  await store.release(oldest, 'imp-a');
+
+  await runArtifactRetention(ctx.stack);
+
+  const tagged = await readBootTemplates(ctx.stack.db);
+
+  expect({
+    isHeld,
+    isTagged: tagged.some((template) => template.key === oldest.key),
+    whileHeld,
+    afterRelease: existsSync(oldest.memFile),
+  }).toStrictEqual({ isHeld: true, isTagged: false, whileHeld: true, afterRelease: false });
+});
+
+test('#hold refuses a template that retention already removed', async () => {
+  const ctx = await setupTest();
+
+  const store = createBootTemplates({
+    ...ctx.deps,
+    identity: buildMockHostIdentity(),
+    bootReservePercent: 50,
+  });
+
+  const files = await store.buildTemplate({ vcpus: 1, memoryMib: 256 });
+
+  await ctx.stack.artifacts.releaseArtifact(files.artifactId, { tag: buildTemplateTag(files.key) });
+
+  await runArtifactRetention(ctx.stack);
+
+  const isHeld = await store.hold(files, 'imp-a');
+
+  expect(isHeld).toBeFalse();
 });

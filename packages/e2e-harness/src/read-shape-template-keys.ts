@@ -8,8 +8,25 @@ import { waitFor } from './wait-for';
 export function parseTemplateKeys(listing: string): string[] {
   return listing
     .split('\n')
-    .map((line) => /\/templates\/(?<key>[^\/]+)\/meta\.json$/v.exec(line.trim())?.groups?.['key'])
-    .filter((key) => key !== undefined);
+    .map((line) => line.trim())
+    .filter((line) => line !== '');
+}
+
+// A boot template is a `boot-template` artifact under a `boot` tag named by its key, so the
+// database is the one place that lists the templates and their memory sizes.
+export function buildTemplateScript(memoryMib: number, statement: 'SELECT' | 'DELETE'): string {
+  const select = `SELECT t.name AS name FROM artifact_tags t JOIN artifacts a ON a.id = t.artifact_id WHERE t.scope = 'boot' AND json_extract(a.meta, '$.memoryMib') = ${String(memoryMib)}`;
+
+  return [
+    "const { Database } = require('bun:sqlite');",
+    "const db = new Database('/var/lib/imp/db/imp.sqlite');",
+    "db.exec('PRAGMA busy_timeout = 10000');",
+    `const names = db.query(${JSON.stringify(select)}).all().map((row) => row.name);`,
+    statement === 'DELETE'
+      ? 'for (const name of names) db.query("DELETE FROM artifact_tags WHERE scope = \'boot\' AND name = ?").run(name);'
+      : '',
+    String.raw`console.log(names.join('\n'));`,
+  ].join('\n');
 }
 
 export function checkNoShapeTemplate(memoryMib: number, keys: readonly string[]): void {
@@ -49,11 +66,7 @@ export async function readSessionOutput(name: string): Promise<SessionOutput> {
 }
 
 export async function readShapeTemplateKeys(memoryMib: number): Promise<string[]> {
-  const found = await runInContainer([
-    'sh',
-    '-c',
-    `grep -l '"memoryMib": ${String(memoryMib)}' /var/lib/imp/templates/*/meta.json || true`,
-  ]);
+  const found = await runInContainer(['bun', '-e', buildTemplateScript(memoryMib, 'SELECT')]);
 
   return parseTemplateKeys(found.stdout);
 }
@@ -80,10 +93,8 @@ export function waitForShapeTemplate(memoryMib: number): Promise<string> {
   );
 }
 
+// Takes the tag off each template of the size, so impd's retention removes the files once no imp
+// holds them.
 export async function removeShapeTemplates(memoryMib: number): Promise<void> {
-  const keys = await readShapeTemplateKeys(memoryMib);
-
-  for (const key of keys) {
-    await runInContainer(['rm', '-rf', `/var/lib/imp/templates/${key}`]);
-  }
+  await runInContainer(['bun', '-e', buildTemplateScript(memoryMib, 'DELETE')]);
 }

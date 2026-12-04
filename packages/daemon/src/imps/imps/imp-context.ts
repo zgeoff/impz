@@ -88,7 +88,10 @@ export interface ImpServiceDeps {
   readonly gatewayPorts?: GatewayPorts;
   readonly vms: VmRuntime;
   readonly storage: StorageBackend;
-  readonly artifacts: Pick<ArtifactService, 'holdArtifact' | 'releaseArtifact' | 'readTagged'>;
+  readonly artifacts: Pick<
+    ArtifactService,
+    'holdArtifact' | 'releaseArtifact' | 'readTagged' | 'commitStaged'
+  >;
 
   readonly admission: RamAdmission;
 
@@ -370,6 +373,9 @@ function createDefaultTemplates(
 
   return createBootTemplates({
     dataDir: deps.config.dataDir,
+    db: deps.db,
+    artifacts: deps.artifacts,
+    storage: deps.storage,
     identity: deps.identity,
     firecrackerBin: deps.config.firecrackerBin,
     kernelPath: deps.config.kernelPath,

@@ -2,8 +2,8 @@ import { expect, test } from 'bun:test';
 import { buildStubHostResources } from '../test-utils/vm/build-stub-host-resources';
 import { isNestedCpu, readHostInfo } from './read-host-info';
 
-test('it reads the kernel, the CPU, its nesting, the pool and the boot templates', () => {
-  const info = readHostInfo({
+test('it reads the kernel, the CPU, its nesting, the pool and the boot templates', async () => {
+  const info = await readHostInfo({
     isHugePages: true,
     host: buildStubHostResources({
       readKernel: () => '6.12.40-imp',
@@ -14,7 +14,7 @@ test('it reads the kernel, the CPU, its nesting, the pool and the boot templates
         readHugetlbMib: () => Promise.resolve(0),
       },
     }),
-    readBootTemplateCount: () => 3,
+    readBootTemplateCount: () => Promise.resolve(3),
   });
 
   expect(info).toStrictEqual({
@@ -27,8 +27,8 @@ test('it reads the kernel, the CPU, its nesting, the pool and the boot templates
   });
 });
 
-test('it reads no boot templates when impd keeps none, and no pool the host lacks', () => {
-  const info = readHostInfo({
+test('it reads no boot templates when impd keeps none, and no pool the host lacks', async () => {
+  const info = await readHostInfo({
     isHugePages: false,
     host: buildStubHostResources({
       readKernel: () => '6.1.0-arm',
@@ -41,8 +41,8 @@ test('it reads no boot templates when impd keeps none, and no pool the host lack
   expect(info).toMatchObject({ hugePages: 'off', hugePool: null, bootTemplates: null });
 });
 
-test('it reads a host it cannot read the CPU of as not nested', () => {
-  const info = readHostInfo({
+test('it reads a host it cannot read the CPU of as not nested', async () => {
+  const info = await readHostInfo({
     isHugePages: false,
     host: buildStubHostResources({
       readKernel: () => '6.1.0-arm',

@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -231,7 +231,23 @@ test('it removes a boot template of another host when it boots', async () => {
 
   const ctx = await setupTest();
 
-  await mkdir(join(ctx.dataDir, 'templates', 'ab'.repeat(32)), { recursive: true });
+  // a whole template folder of an older impd, named by a key that this host does not make
+  const folder = join(ctx.dataDir, 'templates', 'ab'.repeat(32));
+
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, 'vmstate'), 'vmstate');
+  await writeFile(join(folder, 'mem'), 'mem');
+
+  await writeFile(
+    join(folder, 'meta.json'),
+    JSON.stringify({
+      buildId: 'build-1',
+      vcpus: 1,
+      memoryMib: 256,
+      hugePages: 'None',
+      systemDrivePath: '/data/system/drives/old.squashfs',
+    }),
+  );
 
   const lines = captureImpdLogs();
 
@@ -240,6 +256,21 @@ test('it removes a boot template of another host when it boots', async () => {
   expect(lines).toContain(
     'INFO impd.boot removed boot template abababababab: this host boots something else',
   );
+});
+
+test('it removes a boot template folder with no whole meta.json when it boots', async () => {
+  updateEnv('IMP_BOOT_TEMPLATES', 'true');
+
+  const ctx = await setupTest();
+
+  const folder = join(ctx.dataDir, 'templates', 'cd'.repeat(32));
+
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, 'mem'), 'mem');
+
+  await ctx.restartImpd();
+
+  expect(existsSync(folder)).toBeFalse();
 });
 
 test('it drops the holder of an operation that is not running when it boots, and keeps the other holders', async () => {

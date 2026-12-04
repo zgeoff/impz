@@ -34,6 +34,7 @@ export interface SleepMemory {
   // lets go of every hold the imp has on a sleep, so retention takes what no tag names
   readonly release: (impId: string) => Promise<void>;
 
-  // the imp has no memory: no tag and no hold, whatever state it was in
+  // The imp has no memory: no tag and no hold, whatever state it was in. A boot template that its
+  // guest restored from goes too, because the guest it mapped for is gone.
   readonly drop: (impId: string) => Promise<void>;
 }

@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { formatRunPrefix } from '@impz/testing/stand-in/platform/format-run-prefix';
@@ -15,6 +15,8 @@ import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { createStubHostLoad } from '../../test-utils/platform/create-stub-host-load';
 import { seedImpIdentityResetPending } from '../../test-utils/platform/seed-imp-identity-reset-pending';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
+import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
+import { readBootTemplates } from '../../vm/storage/artifacts/read-boot-templates';
 import { buildTemplateKey } from '../../vm/templates/build-template-key';
 
 async function setupTest(
@@ -51,7 +53,33 @@ async function setupTest(
 
   invariant(templates, 'IMP_BOOT_TEMPLATES is on, but impd has no templates');
 
-  return Object.assign(harness, { templates, disk, stack, procRoot });
+  const readTemplateKeys = async (): Promise<string[]> => {
+    const tagged = await readBootTemplates(harness.db);
+
+    return tagged.map((template) => template.key);
+  };
+
+  const readTemplateFiles = async (key: string) => {
+    const tagged = await readBootTemplates(harness.db);
+
+    const template = tagged.find((found) => found.key === key);
+
+    invariant(template, `no boot template is tagged ${key}`);
+
+    return {
+      vmstate: await harness.storage.openPart(template.artifact.storageKey, 'vmstate'),
+      memFile: await harness.storage.openPart(template.artifact.storageKey, 'mem'),
+    };
+  };
+
+  return Object.assign(harness, {
+    templates,
+    disk,
+    stack,
+    procRoot,
+    readTemplateKeys,
+    readTemplateFiles,
+  });
 }
 
 test('it boots the kernel for the first boot of a shape and builds no template', async () => {
@@ -80,11 +108,13 @@ test('it builds the template on the second boot of a shape, and the next restore
   expect(ctx.fake.templateBuilds).toStrictEqual([{ vcpus: 1, memoryMib: 256 }]);
   expect(ctx.fake.boots.map((boot) => boot.hostname)).toStrictEqual(['once', 'first']);
 
+  const secondFiles = await ctx.readTemplateFiles(key);
+
   expect(ctx.fake.restores).toStrictEqual([
     {
       hostname: 'second',
       isIdentityReset: false,
-      memFile: join(ctx.dataDir, 'templates', key, 'mem'),
+      memFile: secondFiles.memFile,
     },
   ]);
 
@@ -275,7 +305,9 @@ test('it removes a template whose restore fails in it, and boots the kernel', as
       line.includes('failed, booting the kernel') && line.includes(key.slice(0, 12)),
   );
 
-  expect(readdirSync(join(ctx.dataDir, 'templates'))).not.toContain(key);
+  const keys = await ctx.readTemplateKeys();
+
+  expect(keys).not.toContain(key);
 });
 
 test('it boots no kernel beside a restored VM that survives its kill', async () => {
@@ -326,7 +358,10 @@ test('it removes a template whose parked agent never answers, though an earlier 
   const key = buildTemplateKey(ctx.readIdentity(), { vcpus: 1, memoryMib: 256 });
 
   expect(ctx.fake.boots.map((boot) => boot.hostname)).toStrictEqual(['first', 'third']);
-  expect(readdirSync(join(ctx.dataDir, 'templates'))).not.toContain(key);
+
+  const keys = await ctx.readTemplateKeys();
+
+  expect(keys).not.toContain(key);
 });
 
 test('it keeps a template whose parked agent timed out while another restore of it succeeded', async () => {
@@ -354,7 +389,10 @@ test('it keeps a template whose parked agent timed out while another restore of 
   const key = buildTemplateKey(ctx.readIdentity(), { vcpus: 1, memoryMib: 256 });
 
   expect(ctx.fake.boots.map((boot) => boot.hostname)).toStrictEqual(['first', 'slow']);
-  expect(readdirSync(join(ctx.dataDir, 'templates'))).toContain(key);
+
+  const keys = await ctx.readTemplateKeys();
+
+  expect(keys).toContain(key);
 });
 
 test('it keeps the template for the next imp after a restore fails past the claim', async () => {
@@ -451,7 +489,10 @@ test('it keeps the template through more failed clones than turn a key off', asy
   expect(plansAfterFailures).toBeEmpty();
   expect(ctx.fake.alive.size).toBe(aliveBefore + 1);
   expect(ctx.fake.boots.map((boot) => boot.hostname)).toStrictEqual(['first']);
-  expect(readdirSync(join(ctx.dataDir, 'templates'))).toContain(key);
+
+  const keys = await ctx.readTemplateKeys();
+
+  expect(keys).toContain(key);
   expect(ctx.fake.restores.map((restore) => restore.hostname)).toStrictEqual(['fifth']);
 });
 
@@ -534,7 +575,10 @@ test('it ends the restored VM when the grow after the clone fails, and keeps the
 
   expect(ctx.fake.alive.size).toBe(aliveBefore + 1);
   expect(ctx.fake.boots.map((boot) => boot.hostname)).toStrictEqual(['first']);
-  expect(readdirSync(join(ctx.dataDir, 'templates'))).toContain(key);
+
+  const keys = await ctx.readTemplateKeys();
+
+  expect(keys).toContain(key);
   expect(ctx.fake.restores.map((restore) => restore.hostname)).toStrictEqual(['fifth']);
 });
 
@@ -611,8 +655,7 @@ test('it runs a jailed restore as the imp, with the template and its drive bound
   const key = buildTemplateKey(ctx.readIdentity(), { vcpus: 1, memoryMib: 256 });
 
   const second = await readImpByName(ctx.db, 'second');
-
-  const directory = join(ctx.dataDir, 'templates');
+  const files = await ctx.readTemplateFiles(key);
 
   invariant(typeof second?.jailUid === 'number');
 
@@ -621,10 +664,10 @@ test('it runs a jailed restore as the imp, with the template and its drive bound
 
   expect(ctx.fake.restorePlans[0]).toMatchObject({
     jail: { uid: second.jailUid, gid: second.jailUid },
-    vmstate: join(directory, key, 'vmstate'),
-    memFile: join(directory, key, 'mem'),
+    vmstate: files.vmstate,
+    memFile: files.memFile,
     systemDrivePath: ctx.readIdentity().systemDrivePath,
-    placeholderPath: join(directory, 'placeholder.ext4'),
+    placeholderPath: join(ctx.dataDir, 'templates', 'placeholder.ext4'),
     cgroup: { procsPath: `/sys/fs/cgroup/imps/${second.id}/cgroup.procs` },
   });
 });
@@ -802,4 +845,89 @@ test('it holds a fifth template restore until one of four running restores ends'
   expect(pendingWhileHeld).toHaveLength(5);
   expect(restoresOnceFreed).toBe(5);
   expect(created).toStrictEqual(['done', 'done', 'done', 'done', 'done']);
+});
+
+test('it holds the template for the imp that restored from it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+  await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
+
+  const second = await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  const key = buildTemplateKey(ctx.readIdentity(), { vcpus: 1, memoryMib: 256 });
+
+  const tagged = await readBootTemplates(ctx.db);
+
+  const template = tagged.find((found) => found.key === key)?.artifact;
+
+  invariant(template, 'the template is gone');
+
+  const holders = await readArtifactHolders(ctx.db, template.id);
+
+  expect(holders).toStrictEqual([`imp:${second.id}`]);
+});
+
+test('it lets the template go when the imp that restored from it sleeps', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+  await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
+  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  const key = buildTemplateKey(ctx.readIdentity(), { vcpus: 1, memoryMib: 256 });
+
+  const tagged = await readBootTemplates(ctx.db);
+
+  const template = tagged.find((found) => found.key === key)?.artifact;
+
+  invariant(template, 'the template is gone');
+
+  await ctx.client.imps.sleep({ name: 'second' });
+
+  const holders = await readArtifactHolders(ctx.db, template.id);
+
+  expect(holders).toStrictEqual([]);
+});
+
+test('it lets the template go when the imp that restored from it stops', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+  await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
+  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  const key = buildTemplateKey(ctx.readIdentity(), { vcpus: 1, memoryMib: 256 });
+
+  const tagged = await readBootTemplates(ctx.db);
+
+  const template = tagged.find((found) => found.key === key)?.artifact;
+
+  invariant(template, 'the template is gone');
+
+  await ctx.client.imps.stop({ name: 'second' });
+
+  const holders = await readArtifactHolders(ctx.db, template.id);
+
+  expect(holders).toStrictEqual([]);
+});
+
+test('it lets the template go when its restore fails and the kernel boots', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  const built = await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
+
+  ctx.fake.queue('restore', 'fail');
+
+  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  const holders = await readArtifactHolders(ctx.db, built.artifactId);
+
+  expect(holders).toStrictEqual([]);
 });

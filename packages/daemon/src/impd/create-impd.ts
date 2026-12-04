@@ -9,6 +9,7 @@ import { createBackupService } from '../imp-ops/backup/backup-service';
 import { createIdleLoop } from '../imp-ops/idle/idle-loop';
 import { createBuilders } from '../imps/images/builders/create-builders';
 import { readMke2fsTarFailure } from '../imps/images/rootfs/read-mke2fs-tar-failure';
+import { importBootTemplates } from '../imps/imps/import-boot-templates';
 import { importSleepSnapshots } from '../imps/imps/import-sleep-snapshots';
 import { createKernelOopsWatch } from '../imps/imps/kernel-oops-watch';
 import { removeUnusedDrives } from '../imps/imps/remove-unused-drives';
@@ -157,6 +158,9 @@ async function startImpdParts(
 
   // on ZFS this mounts the disks, so it runs before any VM is re-adopted or woken
   await runStep('storage', async () => {
+    // before the sweep, so it finds a row for each template folder that an older impd built
+    await importBootTemplates({ db, dataDir: config.dataDir });
+
     const live = await readLiveStorage(db);
 
     await storage.start(live);
@@ -306,8 +310,10 @@ async function startImpdParts(
   await runStep('builders', () => builders.removeLeftovers());
 
   // stale templates go first, so the drive sweep can remove their drives
-  runStep('boot-templates', () => {
-    for (const key of imps.bootTemplates?.removeStale() ?? []) {
+  await runStep('boot-templates', async () => {
+    const stale = await imps.bootTemplates?.removeStale();
+
+    for (const key of stale ?? []) {
       getImpdLogger('boot').info('removed boot template {key}: this host boots something else', {
         key: key.slice(0, 12),
       });
@@ -318,11 +324,13 @@ async function startImpdParts(
 
   // runs before anything can boot or sleep an imp, so the set of drives in use holds still
   await runStep('system-drives', async () => {
+    const listedDrives = await imps.bootTemplates?.listDrivePaths();
+
     const removed = await removeUnusedDrives(db, {
       dataDir: config.dataDir,
       findPaths: storage.resolveImpPaths,
       currentDrivePath: systemFiles.systemDrivePath,
-      templateDrivePaths: imps.bootTemplates?.listDrivePaths() ?? [],
+      templateDrivePaths: listedDrives ?? [],
     });
 
     for (const name of removed) {
