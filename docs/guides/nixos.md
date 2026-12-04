@@ -50,7 +50,7 @@ Use a kernel that the system's ZFS builds for. The module's checks use nixpkgs' 
 ## The Pulumi plugin
 
 The plugin that Pulumi downloads for the impz provider can't start on NixOS. Build it with the
-flake's `lib.mkPulumiPlugin`, as [the provider's README](../../packages/pulumi/README.md#install)
+flake's `lib.mkPulumiPlugin`, as [the provider's README](../../packages/pulumi/README.md#nixos)
 shows.
 
 ## What it sets
