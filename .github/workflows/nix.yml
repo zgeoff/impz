@@ -1,7 +1,8 @@
 name: Nix
 
-# `nix flake check`: the NixOS module's eval check, and a NixOS VM that runs
-# it on a ZFS pool with a stand-in image (docs/guides/nixos.md#test-it).
+# `nix flake check`: the NixOS module's eval check, a check that the Pulumi
+# plugin starts, and a NixOS VM that runs the module on a ZFS pool with a
+# stand-in image (docs/guides/nixos.md#test-it).
 # eval and vm are required checks in .github/rulesets/main.json: rename both
 # together. They run on every pull request, and skip their work, reporting
 # success, unless the pull request changes a path that push lists below.
@@ -58,7 +59,7 @@ jobs:
             .github/workflows/nix.yml
             .github/actions/paths-changed/**
 
-  # The module's eval check and the format; no KVM. Only a 'false' skips it,
+  # The module's eval check, the plugin check and the format; no KVM. Only a 'false' skips it,
   # so a failed changes job runs the work rather than pass it.
   eval:
     needs: changes
@@ -80,6 +81,9 @@ jobs:
 
       - name: Eval check
         run: nix build -L --no-link .#checks.x86_64-linux.eval
+
+      - name: Pulumi plugin check
+        run: nix build -L --no-link .#checks.x86_64-linux.pulumi-plugin
 
   # The NixOS VM test. It needs /dev/kvm, and nested KVM inside the VMs.
   vm:
