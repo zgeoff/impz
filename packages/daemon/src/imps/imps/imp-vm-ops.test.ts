@@ -2138,7 +2138,7 @@ test('it restores the egress chain of a stopped imp in a namespace when its firs
 
   const failed = ctx.imps.startImp('dev');
 
-  await expect(failed).rejects.toThrow();
+  await expect(failed).toReject();
 
   await ctx.imps.startImp('dev');
 
