@@ -298,8 +298,10 @@ podman exec imp-host impz rm check
 
 ## Test it
 
-`nix flake check` runs two checks:
+`nix flake check` runs three checks:
 
+- `pulumi-plugin` builds a released Pulumi plugin with `lib.mkPulumiPlugin` and starts it in the
+  build sandbox, which has no `/lib64` loader. It needs no KVM.
 - `eval` evaluates the module for ZFS and XFS hosts and checks the units, the kernel settings and
   the refusals as named [nix-unit](https://nix-community.github.io/nix-unit/) cases (the flake's
   `tests` output; nix-unit comes from the pinned nixpkgs). Then it builds the generated files and
