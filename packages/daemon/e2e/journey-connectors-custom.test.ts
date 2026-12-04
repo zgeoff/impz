@@ -134,7 +134,7 @@ test('it signs an oauth secret in, rotates its tokens on a forced refresh, refus
 
   await runImp('sleep', name);
 
-  const memoryPath = await readSleepMemoryPath();
+  const memoryPath = await readSleepMemoryPath(name);
 
   const inMemory = await Promise.all(
     tokens.map(async (value) => {

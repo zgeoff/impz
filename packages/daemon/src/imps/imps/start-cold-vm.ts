@@ -122,6 +122,10 @@ export async function startColdVm(
         throw error;
       }
 
+      // the restored guest is gone whether or not the disk failed, so the imp lets the template go
+      // before the disk's own error ends the start
+      await context.templates?.release(template, imp.id);
+
       if (disk.isFailed) {
         await diskBytes;
       }
@@ -135,7 +139,6 @@ export async function startColdVm(
 
       const fault = error instanceof TemplateRestoreError ? error.fault : null;
 
-      await context.templates?.release(template, imp.id);
       await context.templates?.reportFailure(template, { fault, restoredBefore });
     }
   }

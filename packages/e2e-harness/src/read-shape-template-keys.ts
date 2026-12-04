@@ -1,8 +1,8 @@
-import { runInContainer } from './instance';
 import { openSessionSocket, requireOutput } from './open-session-socket';
 import type { SessionOutput } from './open-session-socket';
 import { parseWholeNumber } from './parse-whole-number';
 import { runInImp } from './run-imp';
+import { runImpdScript } from './run-impd-script';
 import { waitFor } from './wait-for';
 
 export function parseTemplateKeys(listing: string): string[] {
@@ -12,20 +12,24 @@ export function parseTemplateKeys(listing: string): string[] {
     .filter((line) => line !== '');
 }
 
-// A boot template is a `boot-template` artifact under a `boot` tag named by its key, so the
-// database is the one place that lists the templates and their memory sizes.
-export function buildTemplateScript(memoryMib: number, statement: 'SELECT' | 'DELETE'): string {
-  const select = `SELECT t.name AS name FROM artifact_tags t JOIN artifacts a ON a.id = t.artifact_id WHERE t.scope = 'boot' AND json_extract(a.meta, '$.memoryMib') = ${String(memoryMib)}`;
-
+// A boot template is a `boot-template` artifact under a `boot` tag named by its key, so impd's
+// own modules list the templates and their memory sizes, and take a tag off.
+export function buildTemplateScript(memoryMib: number, action: 'read' | 'remove'): string {
   return [
-    "const { Database } = require('bun:sqlite');",
-    "const db = new Database('/var/lib/imp/db/imp.sqlite');",
-    "db.exec('PRAGMA busy_timeout = 10000');",
-    `const names = db.query(${JSON.stringify(select)}).all().map((row) => row.name);`,
-    statement === 'DELETE'
-      ? 'for (const name of names) db.query("DELETE FROM artifact_tags WHERE scope = \'boot\' AND name = ?").run(name);'
+    "const { readBootTemplates } = await load('vm/storage/artifacts/read-boot-templates');",
+    "const { parseTemplateMeta } = await load('vm/templates/template-meta');",
+    `const found = (await readBootTemplates(db)).filter((template) => parseTemplateMeta(template.artifact.meta)?.memoryMib === ${String(memoryMib)});`,
+    action === 'remove'
+      ? [
+          "const { withImpTransaction } = await load('platform/db/with-imp-transaction');",
+          "const { removeHold } = await load('vm/storage/artifacts/remove-hold');",
+          "const { buildTemplateTag } = await load('vm/templates/build-template-tag');",
+          'await withImpTransaction(db, async (trx) => {',
+          '  for (const template of found) await removeHold(trx, template.artifact.id, { tag: buildTemplateTag(template.key) });',
+          '});',
+        ].join('\n')
       : '',
-    String.raw`console.log(names.join('\n'));`,
+    String.raw`console.log(found.map((template) => template.key).join('\n'));`,
   ].join('\n');
 }
 
@@ -66,9 +70,9 @@ export async function readSessionOutput(name: string): Promise<SessionOutput> {
 }
 
 export async function readShapeTemplateKeys(memoryMib: number): Promise<string[]> {
-  const found = await runInContainer(['bun', '-e', buildTemplateScript(memoryMib, 'SELECT')]);
+  const found = await runImpdScript(buildTemplateScript(memoryMib, 'read'));
 
-  return parseTemplateKeys(found.stdout);
+  return parseTemplateKeys(found);
 }
 
 export async function checkShapeTemplateAbsent(memoryMib: number): Promise<void> {
@@ -96,5 +100,5 @@ export function waitForShapeTemplate(memoryMib: number): Promise<string> {
 // Takes the tag off each template of the size, so impd's retention removes the files once no imp
 // holds them.
 export async function removeShapeTemplates(memoryMib: number): Promise<void> {
-  await runInContainer(['bun', '-e', buildTemplateScript(memoryMib, 'DELETE')]);
+  await runImpdScript(buildTemplateScript(memoryMib, 'remove'));
 }

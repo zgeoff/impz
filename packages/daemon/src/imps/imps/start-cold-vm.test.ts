@@ -931,3 +931,20 @@ test('it lets the template go when its restore fails and the kernel boots', asyn
 
   expect(holders).toStrictEqual([]);
 });
+
+test('it lets the template go when the disk grow after its restore fails', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  const built = await ctx.templates.buildTemplate({ vcpus: 1, memoryMib: 256 });
+
+  ctx.disk.setCloneEmpty(true);
+
+  await Promise.allSettled([ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 })]);
+
+  const holders = await readArtifactHolders(ctx.db, built.artifactId);
+
+  expect(holders).toStrictEqual([]);
+});

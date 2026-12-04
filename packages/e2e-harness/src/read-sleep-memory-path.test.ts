@@ -1,12 +1,10 @@
 import { expect, test } from 'bun:test';
-import { pickNewestMemoryPath } from './read-sleep-memory-path';
+import { toSleepMemoryPath } from './read-sleep-memory-path';
 
-test('#pickNewestMemoryPath returns the first line of a newest-first listing', () => {
-  const listing = '/var/lib/imp/artifacts/a-2/mem\n/var/lib/imp/artifacts/a-1/mem\n';
-
-  expect(pickNewestMemoryPath(listing)).toBe('/var/lib/imp/artifacts/a-2/mem');
+test('#toSleepMemoryPath names the mem part of the artifact under the sleep tag', () => {
+  expect(toSleepMemoryPath('dev', 'sl-0193')).toBe('/var/lib/imp/artifacts/sl-0193/mem');
 });
 
-test('#pickNewestMemoryPath throws when the listing is empty', () => {
-  expect(() => pickNewestMemoryPath('')).toThrow('no sleep memory file found');
+test('#toSleepMemoryPath throws when the imp has no sleep memory', () => {
+  expect(() => toSleepMemoryPath('dev', '')).toThrow('dev has no sleep memory');
 });

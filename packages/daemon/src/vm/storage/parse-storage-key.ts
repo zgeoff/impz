@@ -9,6 +9,9 @@ import type { ParsedStorageKey } from './types';
 
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
 
+// a folder of the templates folder may start with a dot, as the work folder of a build does
+const TEMPLATE_SEGMENT = /^\.?[A-Za-z0-9][A-Za-z0-9._-]*$/u;
+
 // A digest is `sha256:<hex>` or `imp-<id>`, and a build hash or a template digest starts `imp-`.
 // Each part that becomes a path segment is checked, so no key reaches outside the folder that holds it.
 export function parseStorageKey(key: string): ParsedStorageKey {
@@ -20,7 +23,7 @@ export function parseStorageKey(key: string): ParsedStorageKey {
       checkpointId === undefined ||
       rest.length > 0 ||
       !SEGMENT.test(impId) ||
-      !SEGMENT.test(checkpointId) ||
+      !(impId === TEMPLATES_NAME ? TEMPLATE_SEGMENT : SEGMENT).test(checkpointId) ||
       impId.includes('..') ||
       checkpointId.includes('..')
     ) {

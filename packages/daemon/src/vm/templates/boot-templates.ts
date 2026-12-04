@@ -24,6 +24,7 @@ import { buildTemplateStageKey } from '../storage/build-template-stage-key';
 import { TEMPLATE_PLACEHOLDER_NAME } from '../storage/constants';
 import type { DiskBudget } from '../storage/disk-budget';
 import type { StorageBackend } from '../storage/storage-backend';
+import type { StorageGate } from '../storage/storage-gate';
 import { buildTemplateBootArgs, buildTemplateKey } from './build-template-key';
 import type { TemplateShape } from './build-template-key';
 import { buildTemplateTag } from './build-template-tag';
@@ -111,6 +112,9 @@ export interface BootTemplateDeps {
     'commitStaged' | 'readTagged' | 'holdArtifact' | 'releaseArtifact'
   >;
   readonly storage: Pick<StorageBackend, 'openPart'>;
+
+  // a build's work folder is storage that no row names yet, so a build runs in the gate's `join`
+  readonly gate: Pick<StorageGate, 'join'>;
   readonly identity: HostIdentity;
   readonly firecrackerBin: string;
   readonly kernelPath: string;
@@ -342,7 +346,7 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
     const writeAdmitted = (): Promise<TemplateFiles> => {
       progress.isBuilding = true;
 
-      return writeTemplate(shape, key, work, buildId);
+      return deps.gate.join(() => writeTemplate(shape, key, work, buildId));
     };
 
     try {

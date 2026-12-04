@@ -302,7 +302,7 @@ test('it leaves no secret in the memory of a slept guest, which still gets the b
 
   await runImp('sleep', name);
 
-  const memoryPath = await readSleepMemoryPath();
+  const memoryPath = await readSleepMemoryPath(name);
   const found = await runInContainer(['grep', '-c', '-a', token, memoryPath]);
 
   await holdImp(name);

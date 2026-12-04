@@ -1,23 +1,28 @@
-import { runInContainer } from './instance';
+import { requireImp } from './run-imp';
+import { runImpdScript } from './run-impd-script';
 
-export function pickNewestMemoryPath(listing: string): string {
-  const newest = listing.split('\n').find((line) => line !== '');
-
-  if (newest === undefined) {
-    throw new Error('no sleep memory file found under /var/lib/imp/artifacts');
-  }
-
-  return newest;
+export function buildSleepKeyScript(impId: string): string {
+  return [
+    "const { readTaggedArtifact } = await load('vm/storage/artifacts/read-tagged-artifact');",
+    "const { buildSleepTag } = await load('vm/sleep/build-sleep-tag');",
+    `const artifact = await readTaggedArtifact(db, buildSleepTag(${JSON.stringify(impId)}));`,
+    "console.log(artifact?.storageKey ?? '');",
+  ].join('\n');
 }
 
-// A sleep keeps its memory as the `mem` part of a `sleep` artifact in `/var/lib/imp/artifacts`, on
-// both storage backends. Call it right after the imp's sleep: the newest `mem` file is that one.
-export async function readSleepMemoryPath(): Promise<string> {
-  const result = await runInContainer([
-    'sh',
-    '-c',
-    'ls -t /var/lib/imp/artifacts/*/mem 2>/dev/null || true',
-  ]);
+export function toSleepMemoryPath(name: string, storageKey: string): string {
+  if (storageKey === '') {
+    throw new Error(`${name} has no sleep memory under its sleep tag`);
+  }
 
-  return pickNewestMemoryPath(result.stdout);
+  return `/var/lib/imp/artifacts/${storageKey}/mem`;
+}
+
+// A sleep keeps its memory as the `mem` part of the `sleep` artifact under the imp's tag, in
+// `/var/lib/imp/artifacts` on both storage backends. Call it right after the imp's sleep.
+export async function readSleepMemoryPath(name: string): Promise<string> {
+  const imp = await requireImp(name);
+  const storageKey = await runImpdScript(buildSleepKeyScript(imp.id));
+
+  return toSleepMemoryPath(name, storageKey.trim());
 }

@@ -94,6 +94,8 @@ export function createSleepMemory(deps: Readonly<SleepMemoryDeps>): SleepMemory 
 
     release,
 
+    releaseTemplates,
+
     drop: async (impId) => {
       const tagged = await deps.artifacts.readTagged(buildSleepTag(impId));
 

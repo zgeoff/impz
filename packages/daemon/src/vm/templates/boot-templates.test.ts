@@ -35,6 +35,7 @@ async function setupTest() {
     db: stack.db,
     artifacts: stack.artifacts,
     storage: stack.storage,
+    gate: stack.gate,
     firecrackerBin: 'firecracker',
     kernelPath: 'vmlinux',
     minGuestUptimeMs: 1500,

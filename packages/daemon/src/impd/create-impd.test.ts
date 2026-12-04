@@ -46,6 +46,7 @@ import { buildStubHostResources } from '../test-utils/vm/build-stub-host-resourc
 import { readArtifactHolders } from '../test-utils/vm/read-artifact-holders';
 import { readArtifacts } from '../test-utils/vm/read-artifacts';
 import { readSleepMeta } from '../test-utils/vm/read-sleep-meta';
+import { seedLegacyTemplateFolder } from '../test-utils/vm/seed-legacy-template-folder';
 import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import { readGroupRecord } from '../vm/backends/firecracker/group-record';
 import { SLEEP_KIND } from '../vm/runtime/sleep-params';
@@ -271,6 +272,28 @@ test('it removes a boot template folder with no whole meta.json when it boots', 
   await ctx.restartImpd();
 
   expect(existsSync(folder)).toBeFalse();
+});
+
+test('it restores an imp from the template folder of an older impd after it boots', async () => {
+  updateEnv('IMP_BOOT_TEMPLATES', 'true');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  const built = await ctx.imps.bootTemplates?.buildTemplate({ vcpus: 1, memoryMib: 256 });
+
+  invariant(built);
+
+  const folder = await seedLegacyTemplateFolder(ctx, built.key);
+
+  await ctx.restartImpd();
+  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  expect(ctx.fake.restores).toStrictEqual([
+    { hostname: 'second', isIdentityReset: false, memFile: join(folder, 'mem') },
+  ]);
 });
 
 test('it drops the holder of an operation that is not running when it boots, and keeps the other holders', async () => {

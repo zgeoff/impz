@@ -1517,7 +1517,7 @@ test('#dropUnnamed keeps a template folder that a row names and reports one that
 
   const templates = buildTemplatesDir(ctx.dataDir);
 
-  for (const name of ['named', 'unnamed', '.build-cut-short']) {
+  for (const name of ['named', 'unnamed']) {
     mkdirSync(join(templates, name), { recursive: true });
     writeFileSync(join(templates, name, 'mem'), 'memory');
   }
@@ -1549,7 +1549,7 @@ test('#dropUnnamed keeps a template folder that a row names and reports one that
         },
       ],
     },
-    folders: ['.build-cut-short', 'named', 'placeholder.ext4', 'unnamed'],
+    folders: ['named', 'placeholder.ext4', 'unnamed'],
   });
 });
 
@@ -1576,6 +1576,39 @@ test('#dropUnnamed removes a template folder that no row names when it takes orp
 
   expect({ swept, folders: readdirSync(templates) }).toStrictEqual({
     swept: { dropped: [{ kind: 'artifact', id: 'templates/unnamed' }], kept: [] },
+    folders: ['named'],
+  });
+});
+
+test('#dropUnnamed removes the work folder of a template build or removal that a restart cut', async () => {
+  const ctx = await setupTest();
+
+  const templates = buildTemplatesDir(ctx.dataDir);
+
+  for (const name of ['named', '.build-cut-short', '.gone-cut-short']) {
+    mkdirSync(join(templates, name), { recursive: true });
+    writeFileSync(join(templates, name, 'mem'), 'memory');
+  }
+
+  const live = {
+    impIds: new Set<string>(),
+    checkpointIds: new Set<string>(),
+    imageDigests: new Set<string>(),
+    artifactKeys: new Set<string>(),
+    openOperationIds: new Set<string>(),
+    templateKeys: new Set(['named']),
+  };
+
+  const swept = await ctx.backend.dropUnnamed(live, { isDryRun: false, isOrphans: true });
+
+  expect({ swept, folders: readdirSync(templates) }).toStrictEqual({
+    swept: {
+      dropped: [
+        { kind: 'artifact', id: 'templates/.build-cut-short' },
+        { kind: 'artifact', id: 'templates/.gone-cut-short' },
+      ],
+      kept: [],
+    },
     folders: ['named'],
   });
 });

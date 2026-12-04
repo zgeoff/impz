@@ -30,6 +30,7 @@ async function setupTest() {
     db: stack.db,
     artifacts: stack.artifacts,
     storage: stack.storage,
+    gate: stack.gate,
     identity,
     firecrackerBin: 'firecracker',
     kernelPath: 'vmlinux',
@@ -72,6 +73,21 @@ test('it makes a template folder with a whole meta.json a tagged boot-template a
   });
 
   expect(existsSync(join(directory, 'mem'))).toBeTrue();
+});
+
+test('it defers the seal of the artifact that it imports', async () => {
+  const ctx = await setupTest();
+  const built = await ctx.store.buildTemplate({ vcpus: 1, memoryMib: 512 });
+
+  await seedLegacyTemplateFolder(ctx.stack, built.key);
+  await importBootTemplates({ db: ctx.stack.db, dataDir: ctx.stack.dataDir });
+
+  const rows = await ctx.stack.db
+    .selectFrom('artifacts')
+    .select(['kind', 'seal_deferred', 'digest'])
+    .execute();
+
+  expect(rows).toStrictEqual([{ kind: 'boot-template', seal_deferred: 1, digest: null }]);
 });
 
 test('it lets a restore use the template that it imported, from where the folder lies', async () => {

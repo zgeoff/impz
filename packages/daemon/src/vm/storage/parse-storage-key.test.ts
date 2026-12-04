@@ -19,6 +19,10 @@ test.each([
   },
   { key: 'templates/abc123', parsed: { kind: 'legacy-template', key: 'abc123' } },
   {
+    key: 'templates/.build-0193aaaa',
+    parsed: { kind: 'legacy-template', key: '.build-0193aaaa' },
+  },
+  {
     key: 'templates/new-0193aaaa',
     parsed: { kind: 'template-stage', buildId: '0193aaaa' },
   },
@@ -32,6 +36,10 @@ test.each([
   { key: '../victim' },
   { key: 'a/../b' },
   { key: 'a/b/c' },
+  { key: 'templates/..' },
+  { key: 'templates/.' },
+  { key: 'templates/..hidden' },
+  { key: 'imp-id-1/.cp-hidden' },
   { key: '/etc' },
   { key: 'a/' },
   { key: 'sha256:../x' },

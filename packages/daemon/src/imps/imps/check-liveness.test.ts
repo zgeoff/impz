@@ -8,16 +8,19 @@ import invariant from 'tiny-invariant';
 import { createImp, readImpByName } from '../../platform/db/list-imps';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { buildStubDiskTools } from '../../test-utils/imps/build-stub-disk-tools';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
+import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
 import { seedSleepMemory } from '../../test-utils/vm/seed-sleep-memory';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import type { VmRuntime } from '../../vm/runtime/vm-runtime';
 import { WAKE_KIND } from '../../vm/runtime/wake-params';
 import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
+import { readBootTemplates } from '../../vm/storage/artifacts/read-boot-templates';
 import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
 import { checkLiveness } from './check-liveness';
 import { createImpContext } from './imp-context';
@@ -1025,6 +1028,36 @@ test('it stops the group of a VM that the runtime reports gone, and marks its im
     state: 'stopped',
     stops: [{ handle: { vmm: 'firecracker', vmId: 'v_gone' }, options: { isGraceful: false } }],
   });
+});
+
+test('it lets go of the boot template that a lost VM restored from', async () => {
+  const disk = buildStubDiskTools();
+
+  const ctx = await setupTest({
+    env: { IMP_BOOT_TEMPLATES: 'true' },
+    cloneDisk: disk.cloneDisk,
+    growFilesystem: disk.growFilesystem,
+  });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+  await ctx.imps.bootTemplates?.buildTemplate({ vcpus: 1, memoryMib: 256 });
+  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  const [template] = await readBootTemplates(ctx.db);
+
+  invariant(template);
+
+  const context = ctx.createContext(() => Promise.resolve());
+
+  const running = await readImpByName(ctx.db, 'second');
+
+  invariant(running);
+
+  const repaired = await checkLiveness(context, running, true);
+  const holders = await readArtifactHolders(ctx.db, template.artifact.id);
+
+  expect({ state: repaired.state, holders }).toStrictEqual({ state: 'stopped', holders: [] });
 });
 
 test('it sends an imp to error, keeping its handle, when a stray outlives the VM the row names', async () => {

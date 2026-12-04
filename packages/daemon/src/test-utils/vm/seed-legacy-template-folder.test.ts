@@ -25,6 +25,7 @@ async function setupTest() {
     db: stack.db,
     artifacts: stack.artifacts,
     storage: stack.storage,
+    gate: stack.gate,
     identity: buildMockHostIdentity(),
     firecrackerBin: 'firecracker',
     kernelPath: 'vmlinux',
