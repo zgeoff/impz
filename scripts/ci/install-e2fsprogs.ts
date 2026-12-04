@@ -18,8 +18,8 @@ async function main(): Promise<void> {
   const source = join(work, `e2fsprogs-${version}`);
   const path = `pub/linux/kernel/people/tytso/e2fsprogs/v${version}/e2fsprogs-${version}.tar.xz`;
 
-  // the mirror can take minutes to accept a connection, so each host gets a bounded try, and the
-  // second host serves the same file
+  // a mirror can take minutes to connect, stall mid-transfer or ask for a long Retry-After, so each
+  // host gets a bounded try, and the second host serves the same file
   const urls = [`https://mirrors.edge.kernel.org/${path}`, `https://cdn.kernel.org/${path}`];
 
   mkdirSync(work, { recursive: true });
@@ -66,7 +66,7 @@ async function main(): Promise<void> {
 async function probeDownload(urls: readonly string[], archive: string): Promise<boolean> {
   for (const url of urls) {
     const result =
-      await $`curl --fail --silent --show-error --location --connect-timeout 30 --retry 2 --retry-all-errors --output ${archive} ${url}`.nothrow();
+      await $`curl --fail --silent --show-error --location --connect-timeout 30 --max-time 120 --retry 2 --retry-all-errors --retry-max-time 240 --output ${archive} ${url}`.nothrow();
 
     if (result.exitCode === 0) {
       return true;

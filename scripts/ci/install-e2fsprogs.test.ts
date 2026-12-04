@@ -156,12 +156,28 @@ test('it downloads the release from the second host when the first fails', async
 test('it installs nothing when every host fails', async () => {
   const ctx = await setupTest();
 
-  writeFileSync(join(ctx.bin, 'curl'), '#!/bin/sh\nexit 28\n');
+  writeFileSync(
+    join(ctx.bin, 'curl'),
+    [
+      '#!/bin/sh',
+      'for argument in "$@"; do case "$argument" in http*) url="$argument" ;; esac; done',
+      `printf '%s\\n' "$url" >> ${ctx.calls}`,
+      'exit 28',
+      '',
+    ].join('\n'),
+  );
 
   const result = await ctx.install(ctx.archiveSum());
 
-  expect({ exitCode: result.exitCode, path: readFileSync(ctx.githubPath, 'utf8') }).toStrictEqual({
+  expect({
+    exitCode: result.exitCode,
+    urls: readFileSync(ctx.calls, 'utf8'),
+    path: readFileSync(ctx.githubPath, 'utf8'),
+  }).toStrictEqual({
     exitCode: 1,
+    urls:
+      'https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.2/e2fsprogs-1.47.2.tar.xz\n' +
+      'https://cdn.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.2/e2fsprogs-1.47.2.tar.xz\n',
     path: '',
   });
 });
