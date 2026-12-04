@@ -27,6 +27,11 @@ Each release attaches `pulumi-resource-impz-v<version>-<os>-<arch>.tar.gz` for l
 amd64 and arm64. The executable inside needs no Bun on the machine. The
 [releasing runbook](../../docs/runbooks/releasing.md#the-pulumi-plugin) says how tarballs are built.
 
+## NixOS
+
+The downloaded plugin can't start on NixOS: build it with `imp.lib.mkPulumiPlugin`, as
+[the NixOS guide](../../docs/guides/nixos.md#the-pulumi-plugin) shows.
+
 ## Configure
 
 Create an explicit provider with impd's URL and a token, and pass it to each resource:
@@ -88,12 +93,8 @@ const trust = impz.getIdentityJwksOutput({ provider: host }); // trust.document
 
 Give a resource an `import` option with its ID: its name, or `<imp>/<secret>` for a `Grant` and
 `<network>/<imp>` for a `NetworkMember`, such as `{ ...opts, import: 'worker/relay-key' }`. impd
-never returns a secret's value, so the first `up` after an import writes the program's `value`.
+never returns a secret's value, so the first `up` after an import writes the program's `value`. An
+`Image` that impd built from a folder has no record to import: declare it with its `build` source.
 
-You can't import an `Image` that impd built from a folder, because impd keeps no record of its
-context. Declare it with its `build` source, and the first `up` builds it again.
-
-## More
-
-- `bun run gen` writes `schema.json` and `sdk/` from `src/schema/`, and needs the `pulumi` CLI.
-- Read [tokens](../../docs/guides/tokens.md) and [connectors](../../docs/guides/connectors.md).
+`bun run gen` writes `schema.json` and `sdk/` from `src/schema/`, and needs the `pulumi` CLI. Read
+[tokens](../../docs/guides/tokens.md) and [connectors](../../docs/guides/connectors.md).
