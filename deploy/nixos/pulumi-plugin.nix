@@ -1,4 +1,4 @@
-# pulumi-resource-impz from a GitHub release (packages/pulumi/README.md#nixos).
+# pulumi-resource-impz from a GitHub release (docs/guides/nixos.md#the-pulumi-plugin).
 # The release's executable is a `bun build --compile` binary linked against
 # glibc, with /lib64/ld-linux-x86-64.so.2 as its ELF interpreter, which NixOS
 # does not have. Only that interpreter changes, to the store's loader. A

@@ -18,7 +18,7 @@
 
       # The Pulumi plugin of a release, patched to start on NixOS. A flake at a
       # commit can't pin the hash of the asset built from it, so this takes the
-      # version and hash (packages/pulumi/README.md#nixos).
+      # version and hash (docs/guides/nixos.md#the-pulumi-plugin).
       lib.mkPulumiPlugin = mkPulumiPlugin;
 
       # The module's nix-unit cases, which checks.eval runs.

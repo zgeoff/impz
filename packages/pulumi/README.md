@@ -24,32 +24,8 @@ pulumi plugin install resource impz <version> --server github://api.github.com/z
 ```
 
 Each release attaches `pulumi-resource-impz-v<version>-<os>-<arch>.tar.gz` for linux and darwin on
-amd64 and arm64. The executable inside needs no Bun on the machine. The
-[releasing runbook](../../docs/runbooks/releasing.md#the-pulumi-plugin) says how tarballs are built.
-
-### NixOS
-
-The downloaded plugin can't start on NixOS. Build it with the flake's `lib.mkPulumiPlugin`, with
-`version` set to the `@impz/pulumi` version that the program pins:
-
-```nix
-imp.lib.mkPulumiPlugin {
-  inherit pkgs;
-  version = "<version>";
-  hash = "<sri>";
-}
-```
-
-Get `hash` by running `nix store prefetch-file` on the release's `linux-amd64` tarball:
-
-```sh
-nix store prefetch-file --json \
-  https://github.com/zgeoff/impz/releases/download/v<version>/pulumi-resource-impz-v<version>-linux-amd64.tar.gz
-```
-
-Put the result's `bin` on the `PATH` of whatever runs `pulumi`, such as
-`environment.systemPackages = [ plugin ];`. Pulumi then finds `pulumi-resource-impz` there and
-downloads nothing.
+amd64 and arm64. The executable inside needs no Bun on the machine. On NixOS, build it from imp's
+flake, as [the NixOS guide](../../docs/guides/nixos.md#the-pulumi-plugin) shows.
 
 ## Configure
 
