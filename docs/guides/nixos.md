@@ -49,28 +49,9 @@ Use a kernel that the system's ZFS builds for. The module's checks use nixpkgs' 
 
 ## The Pulumi plugin
 
-Pulumi downloads the [provider's](../../packages/pulumi/README.md#nixos) plugin,
-`pulumi-resource-impz`, from the GitHub release. On NixOS that executable can't start, because it
-asks for a loader at `/lib64/ld-linux-x86-64.so.2`, and NixOS has only a stub there. The flake's
-`lib.mkPulumiPlugin` builds the release's plugin with the loader of the Nix store:
-
-```nix
-imp.lib.mkPulumiPlugin {
-  inherit pkgs;
-  version = "X.Y.Z"; # the version of @impz/pulumi that the program pins
-  hash = "sha256-..."; # SRI, from the nix store prefetch-file command below
-}
-```
-
-Put its `bin` on the `PATH` of whatever runs `pulumi`, which starts a `pulumi-resource-impz` it
-finds there before it downloads one. Get the hash with:
-
-```sh
-nix store prefetch-file https://github.com/zgeoff/impz/releases/download/vX.Y.Z/pulumi-resource-impz-vX.Y.Z-linux-amd64.tar.gz
-```
-
-The flake can't pin that hash itself, because the release asset is built from a commit after the one
-that the flake sits at. The plugin builds on `x86_64-linux` only.
+The plugin that Pulumi downloads for the impz provider can't start on NixOS. Build it with the
+flake's `lib.mkPulumiPlugin`, as [the provider's README](../../packages/pulumi/README.md#install)
+shows.
 
 ## What it sets
 
