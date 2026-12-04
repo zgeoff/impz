@@ -3,12 +3,12 @@
 - **Status:** draft
 
 Images, templates and checkpoints become one record, the artifact, and sleep snapshots and boot
-templates have joined them, now that the vm runtime moves memory onto artifacts. An artifact gets a
-stable ID when it is created, and a background seal records its content digest after, so a
-checkpoint takes no longer than it does now. impd keeps every artifact's tags and holders in its
-references tables, and removes an artifact only when it has no tag and no holder. To share images
-across the fleet, and for [moves](./moves.md) once the `peer` repository passes its upload test,
-impd publishes a set of artifacts in the OCI layout to a peer or a registry. Backups stay on restic.
+templates join once the vm runtime moves memory onto artifacts. An artifact gets a stable ID when it
+is created, and a background seal records its content digest after, so a checkpoint takes no longer
+than it does now. impd keeps every artifact's tags and holders in its references tables, and removes
+an artifact only when it has no tag and no holder. To share images across the fleet, and for
+[moves](./moves.md) once the `peer` repository passes its upload test, impd publishes a set of
+artifacts in the OCI layout to a peer or a registry. Backups stay on restic.
 
 ## Shape
 
@@ -47,8 +47,8 @@ await artifacts.releaseArtifact(checkpoint.id, {
 // runs a durable operation that commits on its own, so it takes none: the request's tag or holder
 // keeps the new artifact until the caller commits its own row and holds.
 interface ArtifactService {
-  readonly createArtifact: (request: CreateArtifactRequest) => Promise<CreateArtifactResult>; // `created` with the artifact, or `refused`; returns once the row is committed
-  readonly holdArtifact: (id: string, by: Hold, trx?: Transaction) => Promise<HoldArtifactResult>; // `held`, or `refused` with ARTIFACT_REMOVING or ARTIFACT_MISSING
+  readonly createArtifact: (request: CreateArtifactRequest) => Promise<Artifact>; // returns once the row is committed
+  readonly holdArtifact: (id: string, by: Hold, trx?: Transaction) => Promise<void>; // refused with ARTIFACT_REMOVING
   readonly releaseArtifact: (id: string, by: Hold, trx?: Transaction) => Promise<void>; // idempotent; never removes files
   readonly readTagged: (tag: Tag) => Promise<Artifact | undefined>;
   readonly waitForSeals: (ids: readonly string[], signal: AbortSignal) => Promise<Artifact[]>; // starts any seal not yet run
@@ -106,7 +106,7 @@ interface StorageBackend {
   readonly kind: 'xfs' | 'zfs' | 'apfs';
   readonly captureDisk: (key: StorageKey, impId: string) => Promise<CapturedDisk>;
   readonly importDisk: (key: StorageKey, path: string) => Promise<CapturedDisk>; // a finished ext4 image
-  readonly openPart: (key: StorageKey, part: PartName) => Promise<string>; // the path of the part's file
+  readonly openPart: (key: StorageKey, part: PartName) => Promise<ReadableStream<Uint8Array>>;
   readonly writePart: (
     key: StorageKey,
     part: PartName,
@@ -262,8 +262,8 @@ interface ArtifactRepository {
 - The migration keeps the old tables, unread, for one release.
 - Every caller that writes images or checkpoints today moves onto `ArtifactService` in the same
   part.
-- Sleep snapshots and boot templates have joined the tables, now that the vm runtime moves memory
-  onto artifacts. `sweep` reads `snapshotDir` and `vm/templates` as it reads the artifacts folder.
+- Sleep snapshots and boot templates join the tables when the vm runtime moves memory onto
+  artifacts. Until then, `sweep` leaves `snapshotDir` and `vm/templates` alone.
 - Each old `StorageBackend` method stays until its last caller moves. The move and backup methods go
   when moves use sets.
 - The `tar` source feeds today's tree writer until the `mke2fs -d` writer lands, in its own part.
