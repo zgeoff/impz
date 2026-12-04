@@ -90,8 +90,10 @@ The sweep also lists the artifacts folder on XFS, and the children of the `artif
 ZFS. A create stages its files as `new-<operation ID>`, and a fetch as
 `fetch-<operation ID>-<artifact ID>`. The sweep removes a staged name whose operation is not queued
 or running, because staging never holds a committed artifact, and leaves a running operation's
-alone. It keeps any other key that no artifact row names as an orphan. The same pass runs at start,
-before the runner resumes an operation. Each step that writes an artifact's files before its row
-commits, the capture or import, the rename, and a fetch's staging writes, runs in the gate. So does
-each transaction of the operation runner, because a fetch's commit renames files inside its
-transaction, and a sweep that holds the gate alone waits on the database.
+alone. It keeps any other key that no artifact row names as an orphan. It reads the `templates/`
+folder the same way: a template folder that no row names is an orphan, and a work folder that starts
+with a dot belongs to a build that runs or that a restart cut, which the template store removes at
+start. The same pass runs at start, before the runner resumes an operation. Each step that writes an
+artifact's files before its row commits, the capture or import, the rename, and a fetch's staging
+writes, runs in the gate. So does each transaction of the operation runner, because a fetch's commit
+renames files inside its transaction, and a sweep that holds the gate alone waits on the database.

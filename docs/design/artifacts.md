@@ -262,8 +262,8 @@ interface ArtifactRepository {
 - The migration keeps the old tables, unread, for one release.
 - Every caller that writes images or checkpoints today moves onto `ArtifactService` in the same
   part.
-- Sleep snapshots and boot templates join the tables when the vm runtime moves memory onto
-  artifacts. Until then, `sweep` leaves `snapshotDir` and `vm/templates` alone.
+- Sleep snapshots and boot templates joined the tables when the vm runtime moved memory onto
+  artifacts. `sweep` reads `snapshotDir` and `vm/templates` as it reads the artifacts folder.
 - Each old `StorageBackend` method stays until its last caller moves. The move and backup methods go
   when moves use sets.
 - The `tar` source feeds today's tree writer until the `mke2fs -d` writer lands, in its own part.
