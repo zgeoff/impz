@@ -18,9 +18,11 @@ other process can use it. Set the pool's size in the host's own config
 ## Which imps run on huge pages
 
 impd decides at each cold boot. With huge pages on, an imp of fixed memory whose memory is a whole
-number of huge pages boots on them; any other imp boots on ordinary pages. impd records the choice
-in the imp's VM identity and in each snapshot it takes, because a wake back onto huge pages needs a
-page handler, and a wake from a snapshot on ordinary pages starts none.
+number of huge pages boots on the pool. Any other fixed imp boots on ordinary pages, and an elastic
+imp boots on transparent huge pages ([below](#transparent-huge-pages-for-elastic-imps)). impd
+records whether the imp runs on the pool in the imp's VM identity and in each snapshot it takes,
+because a wake back onto pool pages needs a page handler, and a wake from a snapshot on other pages
+starts none.
 
 A boot template carries the choice in its key, so an imp on huge pages restores only a template
 built on huge pages ([boot templates](./boot-templates.md#the-key)). A template on ordinary pages

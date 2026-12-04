@@ -12,9 +12,9 @@ and wake under the imp's lock.
 A snapshot is a `sleep` artifact: the VM state and the memory file as its parts, and a `meta` record
 of the snapshot's identity, sessions and services. The imp's `sleep` tag names the artifact that a
 wake loads, and the tag moves to a new artifact in the same transaction that creates it, so a crash
-leaves the imp with the old snapshot or the new one, never a mix. A wake that resumes its guest
-takes the tag off ([Wake](#wake)). A sleep sets no parent, because each sleep's memory file is whole
-and shares blocks with the previous one when the filesystem can.
+leaves the imp with the old snapshot or the new one, never a mix. A wake takes the tag off when its
+`resume` step starts ([Wake](#wake)). A sleep sets no parent, because each sleep's memory file is
+whole and shares blocks with the previous one when the filesystem can.
 
 1. Under the imp's lock, impd first holds room on the disk for the whole memory, since the memory
    file is written at full size before its zero pages become holes. When the disk cannot take it,
@@ -150,7 +150,8 @@ If the load, the jail's seal or the agent fails, impd kills the new VM and boots
 the failure came after the resume started, impd drops the snapshot: the guest may have run and
 written its disk, so the snapshot no longer matches it. The disk is always the truth, and a lost
 memory is the cost. When the failure came before the resume, no guest ran from the snapshot, so it
-stays, and when the budget turns the cold boot away, the imp stays asleep with it.
+stays until the cold boot runs, and when the budget turns the cold boot away, the imp stays asleep
+with it.
 
 ### The wake as an operation
 
