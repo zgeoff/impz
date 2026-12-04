@@ -60,6 +60,7 @@ test.each([
   ['ipv6Prefix', { ipv6Prefix: '' }, '', 'fd12:3456:789a::/64'],
   ['ipv6Prefix', { ipv6Prefix: 'fd00:1::/64' }, 'fd00:1::/64', 'fd12:3456:789a::/64'],
   ['subnet', { subnet: '10.77.0.0/16' }, '10.77.0.0/16', '10.66.0.0/16'],
+  ['subnet', { subnet: '' }, '', '10.66.0.0/16'],
 ] as const)('#findIncompatibility finds the %s changed', (part, change, was, now) => {
   const ctx = setupTest();
 

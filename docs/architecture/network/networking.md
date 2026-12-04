@@ -157,7 +157,8 @@ slot's outside addresses, writes the slot's address to `imps.ip` and writes the 
 again, as a cold boot does
 ([`should-replace-wake-lease.ts`](../../../packages/daemon/src/host-net/leases/should-replace-wake-lease.ts)).
 With namespaces off, the snapshot holds the guest's old address, so the imp boots cold on its next
-wake, with the fallback reason `IMP_SUBNET changed`.
+wake, with the fallback reason `IMP_SUBNET changed`. A snapshot from before impd recorded the subnet
+does the same on a host with namespaces off.
 
 A wake never changes the link, because the guest's memory holds it. When a wake sets the slot up, it
 uses the link of the imp's lease, or the link in the imp's row when the lease is gone, and the

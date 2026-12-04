@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import type { GuestArch, ImpContract } from '@impz/api';
 import { loadConfig } from '@impz/daemon/host/config';
 import type { Config } from '@impz/daemon/host/config';
+import { formatSubnet } from '@impz/daemon/host/host-net/net/derive-slot-address';
 import type { Ipv6Plan } from '@impz/daemon/host/host-net/net/ipv6-plan';
 import type { Uplinks } from '@impz/daemon/host/host-net/net/read-uplinks';
 import { TunnelRefusedError } from '@impz/daemon/host/host-net/net/resolve-tunnel-target';
@@ -199,8 +200,10 @@ export async function startTestImpd(
     defaultDiskBytes: 0,
   });
 
-  // a restart can change the settings, as an operator's edit before a restart does
-  const settings: { config: Config; ipv6: Ipv6Plan | null } = {
+  // a restart can change the settings, as an operator's edit before a restart does, and a later
+  // restart keeps the edit
+  const settings: { env: Record<string, string>; config: Config; ipv6: Ipv6Plan | null } = {
+    env: {},
     config: buildTestConfig({}),
     ipv6: options.ipv6 ?? null,
   };
@@ -674,7 +677,12 @@ export async function startTestImpd(
     },
     createSystemDrive,
     createTestImage,
-    readIdentity: () => host.identity,
+
+    // the identity a snapshot of the running impd records
+    readIdentity: () => ({
+      ...host.identity,
+      subnet: settings.config.guestNetns === null ? formatSubnet(settings.config.subnet) : null,
+    }),
     client,
     buildClient,
     uncheckedClient,
@@ -741,7 +749,8 @@ export async function startTestImpd(
       await stopImpd(current.impd);
 
       host.identity = identity;
-      settings.config = buildTestConfig(changes.env ?? {});
+      settings.env = { ...settings.env, ...changes.env };
+      settings.config = buildTestConfig(settings.env);
 
       if (changes.ipv6 !== undefined) {
         settings.ipv6 = changes.ipv6;

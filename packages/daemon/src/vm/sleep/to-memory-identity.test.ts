@@ -92,7 +92,7 @@ test('#toMemoryIdentity reads a file from before the memory identity as Firecrac
     systemDrivePath: null,
     agentVersion: 'unknown',
     ipv6Prefix: null,
-    subnet: null,
+    subnet: '',
     pages: 'host',
   });
 });

@@ -47,19 +47,20 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
         await updateImpAddress(context.db, impId, address.guestIp);
       }
 
-      // The drains clear the slot's egress rules, so the slot's firewall goes up again.
-      if (isReplaced || hasOldAddress) {
+      const keptLease = isReplaced ? null : lease;
+
+      // The drains clear the slot's egress rules, so the slot's firewall goes up again. A slot with
+      // no lease may be one whose earlier wake released it and failed before this write.
+      if (keptLease === null || hasOldAddress) {
         await context.egress.addSlot(slot);
       }
 
-      if (!isReplaced && !shouldSetUpSlot(isNetnsOn, lease)) {
+      if (!shouldSetUpSlot(isNetnsOn, keptLease)) {
         return;
       }
 
       // The released lease's link is the one the guest's memory holds, and the row keeps it.
       const storedLink = await readGuestLink(context.db, impId);
-
-      const keptLease = isReplaced ? null : lease;
 
       await context.guestNetwork.setupSlot({
         slot,

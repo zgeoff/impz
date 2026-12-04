@@ -219,8 +219,9 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
       await updateImpAddress(context.db, imp.id, admitted.address.guestIp);
     }
 
-    // The drains clear the slot's egress rules, so the slot's firewall goes up again.
-    if (setup === 'replace' || hasOldAddress) {
+    // The drains clear the slot's egress rules, so the slot's firewall goes up again. A slot with
+    // no lease may be one whose earlier boot released it and failed before this write.
+    if (lease === null || setup === 'replace' || hasOldAddress) {
       await context.egress.addSlot(imp.slot);
     }
 
