@@ -1,4 +1,4 @@
-import { rmSync, statSync } from 'node:fs';
+import { existsSync, rmSync, statSync } from 'node:fs';
 import { defineOperation } from '@impz/durable';
 import type { OperationDefinition } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
@@ -12,13 +12,12 @@ import { createMarks } from '../backends/firecracker/setup-vm';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import { VmSurvivedError } from '../imps-contract/vm-survived-error';
-import { buildSleepTag } from '../sleep/create-sleep-memory';
+import { buildSleepTag } from '../sleep/build-sleep-tag';
 import { SnapshotMetaSchema } from '../sleep/snapshot-meta';
 import type { ArtifactService } from '../storage/artifacts/types';
 import { buildSnapshotPaths } from '../storage/build-imp-paths';
 import type { SnapshotPaths } from '../storage/build-imp-paths';
-import { cloneMemoryFile } from '../storage/clone-memory-file';
-import { buildSleepStageKey } from '../storage/parse-storage-key';
+import { buildSleepStageKey } from '../storage/build-sleep-stage-key';
 import type { StorageBackend } from '../storage/storage-backend';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import { baseLostFile } from './base-lost-file';
@@ -34,7 +33,10 @@ export interface SleepOperationDeps {
   readonly steps: VmSteps;
 
   // the staging folder of a sleep that commits an artifact, and the artifact's commit
-  readonly storage: Pick<StorageBackend, 'openStage' | 'openPart' | 'removeArtifact'>;
+  readonly storage: Pick<
+    StorageBackend,
+    'openStage' | 'openPart' | 'removeArtifact' | 'cloneMemory'
+  >;
   readonly artifacts: Pick<ArtifactService, 'commitStaged'>;
   readonly findVmPaths: (impId: string) => ImpVmPaths;
 
@@ -259,11 +261,11 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
               memory === null ||
               baseLostFile.probe(deps.findVmPaths(params.impId).snapshotDir, memory.artifactId)
                 ? null
-                : async () => {
-                    const baseFile = await deps.storage.openPart(memory.storageKey, 'mem');
-
-                    await cloneMemoryFile(baseFile, target.memFile);
-                  };
+                : () =>
+                    deps.storage.cloneMemory(
+                      memory.storageKey,
+                      buildStageKey(ctx.operationId, params),
+                    );
 
             const base = await deps.steps.copyMemoryBase(
               buildFirecrackerHandle(params.vmId),
@@ -425,15 +427,26 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
             const params = ctx.params;
             const timer = readTimer(ctx.operationId);
 
-            const target = await openTarget(ctx.operationId, params);
-
-            const committed = await deps.steps.commitMemory(
-              buildFirecrackerHandle(params.vmId),
-              target,
+            // A rerun after the staged folder became the artifact finds the folder gone, and the
+            // flush behind it done: opening the folder again would only make an empty one.
+            const stagedMem = await deps.storage.openPart(
+              buildStageKey(ctx.operationId, params),
+              'mem',
             );
 
-            timer.addMarks(committed);
-            snapshotTypeFile.remove(target);
+            const isStaged = params.commit === null || existsSync(stagedMem);
+
+            if (isStaged) {
+              const target = await openTarget(ctx.operationId, params);
+
+              const committed = await deps.steps.commitMemory(
+                buildFirecrackerHandle(params.vmId),
+                target,
+              );
+
+              timer.addMarks(committed);
+              snapshotTypeFile.remove(target);
+            }
 
             const commit = params.commit;
 
@@ -441,14 +454,12 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
               return {};
             }
 
-            const memFileMib = readDiskMib(target.memFile);
-
             // the meta parses as the snapshot meta that every reader reads it as
             const meta = { ...commit.meta, createdAt: Date.now() };
 
             SnapshotMetaSchema.parse(meta);
 
-            await deps.artifacts.commitStaged({
+            const artifact = await deps.artifacts.commitStaged({
               kind: 'sleep',
               origin: { impId: params.impId },
               operationId: ctx.operationId,
@@ -462,6 +473,9 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
                   : [{ artifactId: params.base.artifactId, holder: `imp:${params.impId}` }],
             });
 
+            const committedMem = await deps.storage.openPart(artifact.storageKey, 'mem');
+
+            const memFileMib = readDiskMib(committedMem);
             const marks = { ...timer.marks };
 
             return {
@@ -545,6 +559,7 @@ function buildStageKey(operationId: string, params: SleepParams): string {
 function dropFiles(target: SnapshotPaths): void {
   for (const file of [target.vmstate, target.memFile]) {
     rmSync(file, { force: true });
+    rmSync(`${file}.new`, { force: true });
   }
 
   snapshotTypeFile.remove(target);

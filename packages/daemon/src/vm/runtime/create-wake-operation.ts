@@ -14,7 +14,7 @@ import type { VmRunner } from '../backends/firecracker/vm-runner';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import { VmSurvivedError } from '../imps-contract/vm-survived-error';
-import { buildSleepTag } from '../sleep/create-sleep-memory';
+import { buildSleepTag } from '../sleep/build-sleep-tag';
 import { removeHold } from '../storage/artifacts/remove-hold';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import type { Group } from './create-group-finder';
@@ -141,6 +141,7 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
   };
 
   const launchVm = async (operationId: string, params: WakeParams): Promise<void> => {
+    const memory = requireMemory(params);
     const placement = toPlacement(params);
 
     await deps.wake.prepareNetwork(params.impId, params.slot, params.jailUid);
@@ -163,8 +164,8 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
         firecrackerBin: deps.firecrackerBin,
         cgroup,
         jail: deps.findJail(placement),
-        readOnlyFiles: [...params.readOnlyFiles, params.memory.vmstate, params.memory.memFile],
-        memory: { vmstate: params.memory.vmstate, memFile: params.memory.memFile },
+        readOnlyFiles: [...params.readOnlyFiles, memory.vmstate, memory.memFile],
+        memory: { vmstate: memory.vmstate, memFile: memory.memFile },
         hasPageHandler: params.hugePages === '2M',
         purpose: 'wake',
         netns: nic.netns,
@@ -304,10 +305,11 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
             const nic = await deps.readNic(params.slot);
 
             const tapPlan = nic.netns === null ? {} : { tap: nic.tap };
+            const memory = requireMemory(params);
 
             const plan = {
-              vmstate: params.memory.vmstate,
-              memFile: params.memory.memFile,
+              vmstate: memory.vmstate,
+              memFile: memory.memFile,
               ...tapPlan,
               ...(params.hugePages !== null && { hugePages: params.hugePages }),
             };
@@ -346,7 +348,9 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
         // base until the next sleep commits.
         start: (ctx) =>
           Promise.resolve(async (trx) => {
-            await removeHold(trx, ctx.params.memory.artifactId, {
+            const memory = requireMemory(ctx.params);
+
+            await removeHold(trx, memory.artifactId, {
               tag: buildSleepTag(ctx.params.impId),
             });
           }),
@@ -482,6 +486,15 @@ function toPlacement(params: WakeParams): VmPlacement {
     memoryMib: params.memoryMib,
     jailUid: params.jailUid,
   };
+}
+
+// A wake that an older impd queued names no memory file, so its recovery fails it and undoes it.
+function requireMemory(params: WakeParams): NonNullable<WakeParams['memory']> {
+  if (params.memory === null) {
+    throw new Error('a wake that an earlier impd queued cannot load its memory');
+  }
+
+  return params.memory;
 }
 
 function sumMarks(marks: Readonly<Record<string, number>>): number {

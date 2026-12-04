@@ -57,7 +57,10 @@ export interface VmRuntimeDeps {
   readonly findPaths: (impId: string) => ImpPaths;
 
   // the sleep's staging folder and its commit as an artifact
-  readonly storage: Pick<StorageBackend, 'openStage' | 'openPart' | 'removeArtifact'>;
+  readonly storage: Pick<
+    StorageBackend,
+    'openStage' | 'openPart' | 'removeArtifact' | 'cloneMemory'
+  >;
   readonly artifacts: Pick<ArtifactService, 'commitStaged'>;
   readonly findAddress: (slot: number) => SlotAddress;
 

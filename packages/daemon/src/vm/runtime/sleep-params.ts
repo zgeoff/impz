@@ -36,9 +36,10 @@ export const SleepParamsSchema = z.object({
     })
     .nullable(),
 
-  // the sleep artifact that the guest woke from, which the diff builds on; null for a guest that
-  // booted cold, whose snapshot is a Full one
-  base: z.object({ artifactId: z.string(), storageKey: z.string() }).nullable(),
+  // The sleep artifact that the guest woke from, which the diff builds on; null for a guest that
+  // booted cold, whose snapshot is a Full one. A sleep that an older impd queued has none, and its
+  // recovery builds on nothing.
+  base: z.object({ artifactId: z.string(), storageKey: z.string() }).nullable().default(null),
 
   // what the guest holds plugged, which the memory limit of its cgroup allows; null leaves the
   // limit to the snapshot's own record

@@ -1,56 +1,17 @@
 import { existsSync } from 'node:fs';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readHeldArtifacts } from '../storage/artifacts/read-held-artifacts';
-import type { Artifact, ArtifactService, Tag } from '../storage/artifacts/types';
+import type { Artifact, ArtifactService } from '../storage/artifacts/types';
 import type { StorageBackend } from '../storage/storage-backend';
+import { buildSleepTag } from './build-sleep-tag';
 import { SnapshotMetaSchema } from './snapshot-meta';
 import type { SnapshotMeta } from './snapshot-meta';
-
-// The memory that an imp sleeps on, or that its running guest woke from
-export interface SleepMemoryRecord {
-  readonly artifact: Artifact;
-
-  // the identity, sessions and services that the sleep recorded
-  readonly meta: SnapshotMeta;
-  readonly vmstate: string;
-  readonly memFile: string;
-}
-
-export interface SleepMemory {
-  // the memory under the imp's `sleep` tag, or null when it has none whole
-  readonly read: (impId: string) => Promise<SleepMemoryRecord | null>;
-  readonly readMeta: (impId: string) => Promise<SnapshotMeta | null>;
-
-  // the memory that a wake loads or has loaded: under the tag until a guest resumes from it, and
-  // after that the one that the wake holds
-  readonly readLoaded: (impId: string) => Promise<SleepMemoryRecord | null>;
-
-  // The memory that the imp's running guest woke from, which a sleep builds its diff on, or null
-  // for an imp that booted cold.
-  readonly readBase: (impId: string) => Promise<SleepMemoryRecord | null>;
-
-  // keeps the memory for the imp's wake, so retention never takes it while the guest runs on it
-  readonly hold: (impId: string, record: SleepMemoryRecord) => Promise<void>;
-
-  // Takes the `sleep` tag off the memory that a guest resumed from, so no wake loads it again. The
-  // hold stays, as the guest's base.
-  readonly spend: (impId: string, artifactId: string) => Promise<void>;
-
-  // lets go of every hold the imp has on a sleep, so retention takes what no tag names
-  readonly release: (impId: string) => Promise<void>;
-
-  // the imp has no memory: no tag and no hold, whatever state it was in
-  readonly drop: (impId: string) => Promise<void>;
-}
+import type { SleepMemory, SleepMemoryRecord } from './types';
 
 interface SleepMemoryDeps {
   readonly db: ImpDatabase;
   readonly artifacts: Pick<ArtifactService, 'readTagged' | 'holdArtifact' | 'releaseArtifact'>;
   readonly storage: Pick<StorageBackend, 'openPart'>;
-}
-
-export function buildSleepTag(impId: string): Tag {
-  return { scope: { imp: impId }, name: 'sleep' };
 }
 
 export function createSleepMemory(deps: Readonly<SleepMemoryDeps>): SleepMemory {

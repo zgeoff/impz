@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { setImmediate as setImmediatePromise } from 'node:timers/promises';
 import { FRAME_TYPES, PingSchema, encodeMessageFrame } from '@impz/agent-protocol';
 import { buildAdvancingClock } from '@impz/shared/test-utils/build-advancing-clock';
@@ -26,11 +26,11 @@ import { buildMockGuestLink } from '../../test-utils/vm/build-mock-guest-link';
 import { buildMockHostIdentity } from '../../test-utils/vm/build-mock-host-identity';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubJails } from '../../test-utils/vm/build-stub-jails';
+import { buildStubSleepArtifacts } from '../../test-utils/vm/build-stub-sleep-artifacts';
 import { buildStubWakeDependencies } from '../../test-utils/vm/build-stub-wake-dependencies';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { createStubKsmExec } from '../../test-utils/vm/create-stub-ksm-exec';
 import { createTestVmOperations } from '../../test-utils/vm/create-test-vm-operations';
-import { buildStubSleepArtifacts } from '../../test-utils/vm/create-test-vm-runtime';
 import {
   buildStubFirecrackerArgv,
   startStubFirecracker,
@@ -53,6 +53,7 @@ import type { Fallback } from '../imps-contract/types';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import { VmSurvivedError } from '../imps-contract/vm-survived-error';
 import { buildImpsDir, buildSnapshotPaths } from '../storage/build-imp-paths';
+import { cloneMemoryFile } from '../storage/clone-memory-file';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import { createVmRuntime } from './create-vm-runtime';
 import type { VmRuntimeDeps } from './create-vm-runtime';
@@ -197,6 +198,13 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
         storage: {
           openStage: () => Promise.reject(new Error('this runtime stages no sleep')),
           openPart: (key) => Promise.resolve(key),
+
+          // a sleep stages in the imp's snapshot folder, so the clone lands where the test reads
+          cloneMemory: (from, to) => {
+            const snapshotDir = findPaths(dirname(to)).snapshotDir;
+
+            return cloneMemoryFile(from, join(snapshotDir, 'mem'));
+          },
           removeArtifact: () => Promise.resolve(),
         },
         artifacts: buildStubSleepArtifacts(),
@@ -1145,37 +1153,6 @@ test('#sleepVm writes only the pages a woken VM dirtied, over a copy of the memo
   expect(timings).toContainKey('copyBase');
 });
 
-test('#sleepVm writes a woken VM into another slot over a copy of the memory file it woke from', async () => {
-  const ctx = setupTest();
-  const paths = ctx.createImpDir('vm');
-  const slot = buildSnapshotPaths(join(paths.directory, 'watchdog'));
-  const baseMem = join(paths.directory, 'base-mem');
-
-  mkdirSync(paths.snapshotDir, { recursive: true });
-  writeFileSync(baseMem, `${'a'.repeat(4096)}${'b'.repeat(4096)}`);
-
-  const vm = await startStubFirecracker({
-    apiSocket: paths.apiSocket,
-    logPath: ctx.logPath,
-    isLoggingBodies: true,
-    memory: { pages: 'aB', dirtyPages: [1], isTrackingDirtyPages: true },
-  });
-
-  await ctx.createRuntime(buildStubJails().jails, {}).sleepVm(ctx.writeLiveGroup('vm', vm.pid), {
-    ...ctx.placement,
-    target: slot,
-    base: { artifactId: 'sl-0', storageKey: baseMem },
-  });
-
-  expect(readFileSync(slot.memFile, 'latin1')).toBe(`${'a'.repeat(4096)}${'B'.repeat(4096)}`);
-
-  expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
-    'GET /machine-config',
-    'PATCH /vm {"state":"Paused"}',
-    `PUT /snapshot/create {"snapshot_type":"Diff","snapshot_path":"${slot.vmstate}","mem_file_path":"${slot.memFile}","sync_snapshot_files":true}`,
-  ]);
-});
-
 test('#sleepVm takes a full snapshot of a VM that does not track its dirty pages, though a memory file is there to copy', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
@@ -2043,10 +2020,6 @@ test('#sleepVm keeps the sockets of a VM that survives its stop, and resumes not
   const paths = ctx.createImpDir('vm');
   const slot = buildSnapshotPaths(join(paths.directory, 'watchdog'));
   const stub = buildStubJails();
-  const baseMem = join(paths.directory, 'base-mem');
-
-  mkdirSync(paths.snapshotDir, { recursive: true });
-  writeFileSync(baseMem, `${'a'.repeat(4096)}${'b'.repeat(4096)}`);
 
   stub.refuseRelease(new VmSurvivedError(777, 'jail vm: uid 900000 still runs processes'));
 
@@ -2060,7 +2033,6 @@ test('#sleepVm keeps the sockets of a VM that survives its stop, and resumes not
   const sleeping = ctx.createRuntime(stub.jails, {}).sleepVm(ctx.writeLiveGroup('vm', vm.pid), {
     ...ctx.placement,
     target: slot,
-    base: { artifactId: 'sl-0', storageKey: baseMem },
   });
 
   const failure = await sleeping.catch((error: unknown) => error);

@@ -11,7 +11,7 @@ type WakeAdmission =
   | { readonly kind: 'admitted' }
   | { readonly kind: 'no-room'; readonly detail: string };
 
-export interface WakeMemoryFiles {
+interface WakeMemoryFiles {
   readonly artifactId: string;
   readonly vmstate: string;
   readonly memFile: string;

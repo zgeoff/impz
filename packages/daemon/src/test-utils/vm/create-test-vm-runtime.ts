@@ -9,6 +9,7 @@ import type { VmRuntimeDeps } from '../../vm/runtime/create-vm-runtime';
 import type { VmRuntime } from '../../vm/runtime/vm-runtime';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { buildMockHostIdentity } from './build-mock-host-identity';
+import { buildStubSleepArtifacts } from './build-stub-sleep-artifacts';
 import { buildStubWakeDependencies } from './build-stub-wake-dependencies';
 import { createTestVmOperations } from './create-test-vm-operations';
 
@@ -49,13 +50,14 @@ export function createTestVmRuntime(options: Readonly<TestVmRuntimeOptions>): Vm
 
 // a sleep that commits no artifact needs neither
 function buildStubSleepStorage(): VmRuntimeDeps['storage'] {
-  return { openStage: refuse, openPart: refuse, removeArtifact: () => Promise.resolve() };
+  return {
+    openStage: refuse,
+    openPart: refuse,
+    cloneMemory: refuse,
+    removeArtifact: () => Promise.resolve(),
+  };
 }
 
 function refuse(): Promise<never> {
   return Promise.reject(new Error('this runtime stages no sleep'));
-}
-
-export function buildStubSleepArtifacts(): VmRuntimeDeps['artifacts'] {
-  return { commitStaged: () => Promise.reject(new Error('this runtime commits no sleep')) };
 }
