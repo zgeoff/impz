@@ -16,17 +16,15 @@ async function main(): Promise<void> {
   const prefix = join(temp, 'e2fsprogs');
   const archive = join(work, `e2fsprogs-${version}.tar.xz`);
   const source = join(work, `e2fsprogs-${version}`);
-  const url = `https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v${version}/e2fsprogs-${version}.tar.xz`;
+  const path = `pub/linux/kernel/people/tytso/e2fsprogs/v${version}/e2fsprogs-${version}.tar.xz`;
+
+  // a mirror can take minutes to connect, stall mid-transfer or ask for a long Retry-After, so each
+  // host gets a bounded try, and the second host serves the same file
+  const urls = [`https://mirrors.edge.kernel.org/${path}`, `https://cdn.kernel.org/${path}`];
 
   mkdirSync(work, { recursive: true });
 
-  await $`curl --fail --silent --show-error --location --output ${archive} ${url}`;
-
-  const downloaded = new Bun.CryptoHasher('sha256').update(readFileSync(archive)).digest('hex');
-
-  if (downloaded !== sum) {
-    console.error(`e2fsprogs ${version} has sha256 ${downloaded}, want ${sum}`);
-
+  if (!(await probeDownload(urls, archive, `e2fsprogs ${version}`, sum))) {
     process.exitCode = 1;
 
     return;
@@ -51,6 +49,35 @@ async function main(): Promise<void> {
   appendFileSync(githubPath, `${join(prefix, 'sbin')}\n${join(prefix, 'bin')}\n`);
 
   await $`${join(prefix, 'sbin', 'mke2fs')} -V`;
+}
+
+// true once a host's file has the pinned sum: curl can exit 0 with an error page, so the sum
+// decides whether to move to the next host
+async function probeDownload(
+  urls: readonly string[],
+  archive: string,
+  name: string,
+  sum: string,
+): Promise<boolean> {
+  for (const url of urls) {
+    const result =
+      await $`curl --fail --silent --show-error --location --connect-timeout 30 --max-time 120 --retry 2 --retry-all-errors --retry-max-time 240 --output ${archive} ${url}`.nothrow();
+
+    if (result.exitCode !== 0) {
+      console.error(`${name} download from ${url} failed with exit ${result.exitCode}`);
+      continue;
+    }
+
+    const downloaded = new Bun.CryptoHasher('sha256').update(readFileSync(archive)).digest('hex');
+
+    if (downloaded === sum) {
+      return true;
+    }
+
+    console.error(`${name} from ${url} has sha256 ${downloaded}, want ${sum}`);
+  }
+
+  return false;
 }
 
 if (import.meta.main) {
