@@ -74,9 +74,11 @@ backs off after failed builds and failed restores, and turns off a key that keep
 restarts. It keeps a small number of templates, and past that it takes the tag off the least
 recently restored one. Retention removes the files once no restored imp holds the artifact.
 
-At start, impd turns each template folder that an older impd left in `templates/` into a
-`boot-template` artifact where the folder lies, with no copy, when its `meta.json` is whole. A
-folder without one is removed.
+At start, before the storage sweep runs, impd turns each template folder that an older impd left in
+`templates/` into a `boot-template` artifact where the folder lies, with no copy, when its
+`meta.json` is whole. It removes a folder without one. The sweep then finds a row for every folder
+that import kept, so it treats a `templates/` folder with no row as an orphan
+([the sweep](../storage/disk-space.md#the-sweep)).
 
 To see what slowed a restore, read its `restored boot template` line in the host's journal. The line
 holds impd's steps, then the guest's steps after `; guest`, then the host stall after
