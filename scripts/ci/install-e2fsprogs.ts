@@ -16,11 +16,21 @@ async function main(): Promise<void> {
   const prefix = join(temp, 'e2fsprogs');
   const archive = join(work, `e2fsprogs-${version}.tar.xz`);
   const source = join(work, `e2fsprogs-${version}`);
-  const url = `https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v${version}/e2fsprogs-${version}.tar.xz`;
+  const path = `pub/linux/kernel/people/tytso/e2fsprogs/v${version}/e2fsprogs-${version}.tar.xz`;
+
+  // the mirror can take minutes to accept a connection, so each host gets a bounded try, and the
+  // second host serves the same file
+  const urls = [`https://mirrors.edge.kernel.org/${path}`, `https://cdn.kernel.org/${path}`];
 
   mkdirSync(work, { recursive: true });
 
-  await $`curl --fail --silent --show-error --location --output ${archive} ${url}`;
+  if (!(await probeDownload(urls, archive))) {
+    console.error(`e2fsprogs ${version} failed to download from ${urls.join(' and ')}`);
+
+    process.exitCode = 1;
+
+    return;
+  }
 
   const downloaded = new Bun.CryptoHasher('sha256').update(readFileSync(archive)).digest('hex');
 
@@ -51,6 +61,21 @@ async function main(): Promise<void> {
   appendFileSync(githubPath, `${join(prefix, 'sbin')}\n${join(prefix, 'bin')}\n`);
 
   await $`${join(prefix, 'sbin', 'mke2fs')} -V`;
+}
+
+async function probeDownload(urls: readonly string[], archive: string): Promise<boolean> {
+  for (const url of urls) {
+    const result =
+      await $`curl --fail --silent --show-error --location --connect-timeout 30 --retry 2 --retry-all-errors --output ${archive} ${url}`.nothrow();
+
+    if (result.exitCode === 0) {
+      return true;
+    }
+
+    console.error(`e2fsprogs download from ${url} failed with exit ${result.exitCode}`);
+  }
+
+  return false;
 }
 
 if (import.meta.main) {

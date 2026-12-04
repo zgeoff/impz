@@ -81,6 +81,8 @@ printf 'all:\n\t@true\ninstall:\n\tmkdir -p %s/sbin\n\tprintf "#!/bin/sh\\\\nech
     runnerTemp,
     githubPath,
     calls,
+    bin,
+    archive,
     install,
     archiveSum: () => new Bun.CryptoHasher('sha256').update(readFileSync(archive)).digest('hex'),
   };
@@ -114,6 +116,52 @@ test('it installs nothing from a download whose sum differs from the pinned one'
   }).toStrictEqual({
     exitCode: 1,
     stderr: `e2fsprogs 1.47.2 has sha256 ${ctx.archiveSum()}, want ${'0'.repeat(64)}\n`,
+    path: '',
+  });
+});
+
+test('it downloads the release from the second host when the first fails', async () => {
+  const ctx = await setupTest();
+
+  writeFileSync(
+    join(ctx.bin, 'curl'),
+    [
+      '#!/bin/sh',
+      'while [ $# -gt 0 ]; do',
+      '  case "$1" in --output) output="$2"; shift ;; http*) url="$1" ;; esac',
+      '  shift',
+      'done',
+      `printf '%s\\n' "$url" >> ${ctx.calls}`,
+      'case "$url" in https://mirrors.edge.kernel.org/*) exit 28 ;; esac',
+      `cp ${ctx.archive} "$output"`,
+      '',
+    ].join('\n'),
+  );
+
+  const result = await ctx.install(ctx.archiveSum());
+
+  expect({
+    exitCode: result.exitCode,
+    urls: readFileSync(ctx.calls, 'utf8'),
+    installed: existsSync(join(ctx.runnerTemp, 'e2fsprogs', 'sbin', 'mke2fs')),
+  }).toStrictEqual({
+    exitCode: 0,
+    urls:
+      'https://mirrors.edge.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.2/e2fsprogs-1.47.2.tar.xz\n' +
+      'https://cdn.kernel.org/pub/linux/kernel/people/tytso/e2fsprogs/v1.47.2/e2fsprogs-1.47.2.tar.xz\n',
+    installed: true,
+  });
+});
+
+test('it installs nothing when every host fails', async () => {
+  const ctx = await setupTest();
+
+  writeFileSync(join(ctx.bin, 'curl'), '#!/bin/sh\nexit 28\n');
+
+  const result = await ctx.install(ctx.archiveSum());
+
+  expect({ exitCode: result.exitCode, path: readFileSync(ctx.githubPath, 'utf8') }).toStrictEqual({
+    exitCode: 1,
     path: '',
   });
 });
