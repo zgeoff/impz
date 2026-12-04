@@ -5,7 +5,13 @@ import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import type { StorageBackend } from '../storage-backend';
 import { readArtifact } from './read-artifact';
 import { removeHold } from './remove-hold';
-import type { Artifact, CommitStagedRequest, HoldArtifactResult } from './types';
+import type {
+  Artifact,
+  ArtifactHolder,
+  ArtifactKind,
+  CommitStagedRequest,
+  HoldArtifactResult,
+} from './types';
 import { writeHolder } from './write-holder';
 import { writeTag } from './write-tag';
 
@@ -70,6 +76,10 @@ export async function commitStagedArtifact(
     for (const release of request.releases ?? []) {
       await removeHold(trx, release.artifactId, { holder: release.holder });
     }
+
+    for (const release of request.releaseKinds ?? []) {
+      await removeHoldsOfKind(trx, release.kind, release.holder);
+    }
   });
 
   const committed = await readArtifact(deps.db, artifactId);
@@ -108,4 +118,16 @@ function requireHeld(result: HoldArtifactResult): void {
   if (result.kind === 'refused') {
     throw new Error(`the hold was refused: ${result.refusal.code}`);
   }
+}
+
+async function removeHoldsOfKind(
+  trx: Parameters<typeof writeTag>[0],
+  kind: ArtifactKind,
+  holder: ArtifactHolder,
+): Promise<void> {
+  await trx
+    .deleteFrom('artifact_holders')
+    .where('holder', '=', holder)
+    .where('artifact_id', 'in', trx.selectFrom('artifacts').select('id').where('kind', '=', kind))
+    .execute();
 }

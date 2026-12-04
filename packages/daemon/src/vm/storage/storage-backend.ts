@@ -73,6 +73,9 @@ export interface LiveStorage {
   // the storage key of every new artifact's row, in any state
   readonly artifactKeys: ReadonlySet<string>;
 
+  // the folder name of each boot template that an older impd built and a row names
+  readonly templateKeys: ReadonlySet<string>;
+
   // the operations that are queued or running, whose staging the sweep never touches
   readonly openOperationIds: ReadonlySet<string>;
 }

@@ -81,10 +81,10 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
     return countTreeBytes(keys.buildArtifactDir(key));
   };
 
-  // The staged folder lives in the imp's memory folder, where its jail can write. The new
-  // artifact is a dataset of its own, so the files cross by a block clone when the module can
-  // make one, and by a copy when it can't.
-  const commitSleepStage = async (from: string, to: string): Promise<void> => {
+  // The staged folder lives where the jail can write: in the imp's memory folder for a sleep, and in
+  // the templates folder for a template build. The new artifact is a dataset of its own, so the
+  // files cross by a block clone when the module can make one, and by a copy when it can't.
+  const commitStage = async (from: string, to: string): Promise<void> => {
     const stage = keys.resolveKeyDirectory(from);
 
     if (!existsSync(stage)) {
@@ -137,8 +137,10 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
     },
 
     renameArtifact: async (from, to) => {
-      if (parseStorageKey(from).kind === 'sleep-stage') {
-        await commitSleepStage(from, to);
+      const fromKind = parseStorageKey(from).kind;
+
+      if (fromKind === 'sleep-stage' || fromKind === 'template-stage') {
+        await commitStage(from, to);
 
         return;
       }
@@ -190,7 +192,13 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
         return;
       }
 
-      if (parsed.kind === 'sleep-stage') {
+      if (parsed.kind === 'sleep-stage' || parsed.kind === 'template-stage') {
+        rmSync(keys.resolveKeyDirectory(key), { recursive: true, force: true });
+
+        return;
+      }
+
+      if (parsed.kind === 'legacy-template') {
         rmSync(keys.resolveKeyDirectory(key), { recursive: true, force: true });
 
         return;

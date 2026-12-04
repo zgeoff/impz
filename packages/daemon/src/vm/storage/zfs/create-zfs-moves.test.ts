@@ -76,6 +76,7 @@ async function setupTest(options: Readonly<{ isShared?: boolean }> = {}) {
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   await hosts.target.storage.start({
@@ -84,6 +85,7 @@ async function setupTest(options: Readonly<{ isShared?: boolean }> = {}) {
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   return {

@@ -1,4 +1,9 @@
-import { LEGACY_SLEEP_NAME, SLEEP_STAGE_PREFIX } from './constants';
+import {
+  LEGACY_SLEEP_NAME,
+  SLEEP_STAGE_PREFIX,
+  TEMPLATES_NAME,
+  TEMPLATE_STAGE_PREFIX,
+} from './constants';
 import { isStorageKey } from './is-storage-key';
 import type { ParsedStorageKey } from './types';
 
@@ -20,6 +25,13 @@ export function parseStorageKey(key: string): ParsedStorageKey {
       checkpointId.includes('..')
     ) {
       throw new Error(`${JSON.stringify(key)} is not a storage key`);
+    }
+
+    // the first segment of a template's key is reserved, so no imp's checkpoint reads as one
+    if (impId === TEMPLATES_NAME) {
+      return checkpointId.startsWith(TEMPLATE_STAGE_PREFIX)
+        ? { kind: 'template-stage', buildId: checkpointId.slice(TEMPLATE_STAGE_PREFIX.length) }
+        : { kind: 'legacy-template', key: checkpointId };
     }
 
     if (checkpointId === LEGACY_SLEEP_NAME) {

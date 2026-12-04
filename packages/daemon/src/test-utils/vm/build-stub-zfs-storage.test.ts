@@ -32,6 +32,7 @@ test('it makes the storage on a pool under the root it was given', async () => {
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   expect(storage.kind).toBe('zfs');
@@ -49,6 +50,7 @@ test('it starts on a kernel module with the zfs_uiomove fix by default', async (
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   expect(storage.readWarnings()).toStrictEqual([]);
@@ -68,6 +70,7 @@ test('it refuses the kernel module version it was given when that has the zfs_ui
       imageDigests: new Set(),
       artifactKeys: new Set(),
       openOperationIds: new Set(),
+      templateKeys: new Set(),
     })
     .catch((error: unknown) => error);
 
@@ -88,6 +91,7 @@ test('it starts on a kernel module with the zfs_uiomove bug when the bug is allo
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   expect(storage.readWarnings()).toStrictEqual([expect.toInclude('module 2.2.2-0ubuntu9 ')]);
@@ -105,6 +109,7 @@ test('it writes a disk file where a clone of an image lands', async () => {
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   await storage.writeArtifactTree('img-ubuntu', () => Promise.resolve());
@@ -131,6 +136,7 @@ test('it keeps the file the backend writes for an empty disk', async () => {
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   await storage.createImpDisk('8d3c3b1e-4c1a-4b8e-9f00-000000000001', { kind: 'empty' });

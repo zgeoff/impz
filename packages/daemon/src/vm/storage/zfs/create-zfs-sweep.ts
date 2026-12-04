@@ -1,11 +1,13 @@
 import { existsSync, readdirSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import invariant from 'tiny-invariant';
 import { buildArtifactsDir, buildImpPaths, buildImpsDir, toDigestHex } from '../build-imp-paths';
+import { buildLegacyTemplateKey } from '../build-legacy-template-key';
 import { collectArtifactLeftovers } from '../collect-artifact-leftovers';
 import { collectSleepStageLeftovers } from '../collect-sleep-stage-leftovers';
 import { parseStorageKey } from '../parse-storage-key';
 import { probeHoldingFiles, readDirectoryOrphan } from '../probe-holding-files';
+import { readTemplateLeftovers } from '../read-template-leftovers';
 import { resolveSleepKeyDirectory } from '../resolve-sleep-key-directory';
 import type { DroppedStorage, LiveStorage, OrphanStorage, SweepResult } from '../storage-backend';
 import {
@@ -42,7 +44,7 @@ const BACKUP_SNAPSHOT = /@bk-[^@]+$/u;
 const MOVE_SNAPSHOT = /@mv-[^@]+$/u;
 
 interface OrphanDir {
-  readonly kind: 'imp' | 'memory';
+  readonly kind: 'imp' | 'memory' | 'artifact';
   readonly id: string;
   readonly directory: string;
 }
@@ -56,6 +58,9 @@ interface LeftoverPlan {
   // the keys of the staging folders of sleeps that ended, in the snapshot folders of their imps
   readonly sleepStages: readonly string[];
   readonly impDirs: readonly string[];
+
+  // the folders of boot templates that an older impd built, which no row names
+  readonly templateDirs: readonly string[];
   readonly memDirs: readonly string[];
   readonly orphans: readonly ZfsEntry[];
   readonly orphanCheckpoints: readonly ZfsEntry[];
@@ -150,6 +155,7 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
       ...listUnknownDirs('memory', join(ctx.dataDir, 'mem')),
     ];
 
+    const unknownTemplates: OrphanDir[] = readTemplateLeftovers(ctx.dataDir, live);
     const probeDirDropped = (entry: OrphanDir) => isOrphans || !probeHoldingFiles(entry.directory);
     const droppedDirs = unknownDirs.filter((entry) => probeDirDropped(entry));
 
@@ -161,9 +167,13 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
       sleepStages,
       impDirs: droppedDirs.filter((entry) => entry.kind === 'imp').map((entry) => entry.id),
       memDirs: droppedDirs.filter((entry) => entry.kind === 'memory').map((entry) => entry.id),
+      templateDirs: isOrphans ? unknownTemplates.map((entry) => entry.directory) : [],
       orphans: isOrphans ? [] : orphans,
       orphanCheckpoints,
-      orphanDirs: unknownDirs.filter((entry) => !probeDirDropped(entry)),
+      orphanDirs: [
+        ...unknownDirs.filter((entry) => !probeDirDropped(entry)),
+        ...(isOrphans ? [] : unknownTemplates),
+      ],
     };
   };
 
@@ -189,6 +199,10 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
       ]),
     ].map((impId) => ({ kind: 'imp' as const, id: impId })),
     ...plan.memDirs.map((impId) => ({ kind: 'memory' as const, id: impId })),
+    ...plan.templateDirs.map((directory) => ({
+      kind: 'artifact' as const,
+      id: buildLegacyTemplateKey(basename(directory)),
+    })),
   ];
 
   const readOrphans = async (
@@ -320,6 +334,10 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
       if (!mounted.some((mount) => mount.startsWith(`${directory}/`))) {
         rmSync(directory, { recursive: true, force: true });
       }
+    }
+
+    for (const directory of plan.templateDirs) {
+      rmSync(directory, { recursive: true, force: true });
     }
 
     for (const impId of plan.memDirs) {

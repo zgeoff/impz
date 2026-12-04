@@ -42,6 +42,21 @@ export function buildArtifactsDir(dataDir: string): string {
   return join(dataDir, 'artifacts');
 }
 
+// The folder of the boot templates: the shared placeholder drive, the files of each template that an
+// older impd built, and a work folder for each build.
+export function buildTemplatesDir(dataDir: string): string {
+  return join(dataDir, 'templates');
+}
+
+// the folder that a template build's work lives in, which holds its snapshot folder and its run folder
+export function buildTemplateWorkDirectory(dataDir: string, buildId: string): string {
+  return join(buildTemplatesDir(dataDir), `.build-${buildId}`);
+}
+
+export function buildTemplateStageDirectory(dataDir: string, buildId: string): string {
+  return join(buildTemplateWorkDirectory(dataDir, buildId), 'snapshot');
+}
+
 export function buildImagesDir(dataDir: string): string {
   return join(dataDir, 'images');
 }
