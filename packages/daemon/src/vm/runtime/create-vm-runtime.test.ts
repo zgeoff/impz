@@ -30,6 +30,7 @@ import { buildStubWakeDependencies } from '../../test-utils/vm/build-stub-wake-d
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { createStubKsmExec } from '../../test-utils/vm/create-stub-ksm-exec';
 import { createTestVmOperations } from '../../test-utils/vm/create-test-vm-operations';
+import { buildStubSleepArtifacts } from '../../test-utils/vm/create-test-vm-runtime';
 import {
   buildStubFirecrackerArgv,
   startStubFirecracker,
@@ -193,6 +194,12 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
         isJailed: true,
         dataDir,
         findPaths,
+        storage: {
+          openStage: () => Promise.reject(new Error('this runtime stages no sleep')),
+          openPart: (key) => Promise.resolve(key),
+          removeArtifact: () => Promise.resolve(),
+        },
+        artifacts: buildStubSleepArtifacts(),
         findAddress: (slot) =>
           deriveSlotAddress(slot, {
             subnet: { network: 0x0a_42_00_00, prefixLength: 16 },
@@ -322,7 +329,11 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
     ...placement,
     readOnlyFiles: [],
     memory,
-    memoryCreatedAt: 1000,
+    memoryFiles: {
+      artifactId: 'sl-1',
+      vmstate: findPaths(placement.impId).vmstate,
+      memFile: findPaths(placement.impId).memFile,
+    },
     onUnusableMemory: 'fail',
     expectedAgentVersion: undefined,
     admit: () => Promise.resolve({ kind: 'admitted' }),
@@ -1101,9 +1112,10 @@ test('#sleepVm kills a VM whose pause and resume both fail', async () => {
 test('#sleepVm writes only the pages a woken VM dirtied, over a copy of the memory file it woke from', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
+  const baseMem = join(paths.directory, 'base-mem');
 
   mkdirSync(paths.snapshotDir, { recursive: true });
-  writeFileSync(paths.memFile, `${'a'.repeat(4096)}${'b'.repeat(4096)}${'c'.repeat(4096)}`);
+  writeFileSync(baseMem, `${'a'.repeat(4096)}${'b'.repeat(4096)}${'c'.repeat(4096)}`);
 
   const vm = await startStubFirecracker({
     apiSocket: paths.apiSocket,
@@ -1114,7 +1126,11 @@ test('#sleepVm writes only the pages a woken VM dirtied, over a copy of the memo
 
   const timings = await ctx
     .createRuntime(buildStubJails().jails, {})
-    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths });
+    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), {
+      ...ctx.placement,
+      target: paths,
+      base: { artifactId: 'sl-0', storageKey: baseMem },
+    });
 
   expect(readFileSync(paths.memFile, 'latin1')).toBe(
     `${'a'.repeat(4096)}${'B'.repeat(4096)}${'c'.repeat(4096)}`,
@@ -1123,7 +1139,7 @@ test('#sleepVm writes only the pages a woken VM dirtied, over a copy of the memo
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
     'GET /machine-config',
     'PATCH /vm {"state":"Paused"}',
-    `PUT /snapshot/create {"snapshot_type":"Diff","snapshot_path":"${paths.vmstate}.new","mem_file_path":"${paths.memFile}.new","sync_snapshot_files":true}`,
+    `PUT /snapshot/create {"snapshot_type":"Diff","snapshot_path":"${paths.vmstate}","mem_file_path":"${paths.memFile}","sync_snapshot_files":true}`,
   ]);
 
   expect(timings).toContainKey('copyBase');
@@ -1133,9 +1149,10 @@ test('#sleepVm writes a woken VM into another slot over a copy of the memory fil
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const slot = buildSnapshotPaths(join(paths.directory, 'watchdog'));
+  const baseMem = join(paths.directory, 'base-mem');
 
   mkdirSync(paths.snapshotDir, { recursive: true });
-  writeFileSync(paths.memFile, `${'a'.repeat(4096)}${'b'.repeat(4096)}`);
+  writeFileSync(baseMem, `${'a'.repeat(4096)}${'b'.repeat(4096)}`);
 
   const vm = await startStubFirecracker({
     apiSocket: paths.apiSocket,
@@ -1144,25 +1161,28 @@ test('#sleepVm writes a woken VM into another slot over a copy of the memory fil
     memory: { pages: 'aB', dirtyPages: [1], isTrackingDirtyPages: true },
   });
 
-  await ctx
-    .createRuntime(buildStubJails().jails, {})
-    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: slot });
+  await ctx.createRuntime(buildStubJails().jails, {}).sleepVm(ctx.writeLiveGroup('vm', vm.pid), {
+    ...ctx.placement,
+    target: slot,
+    base: { artifactId: 'sl-0', storageKey: baseMem },
+  });
 
   expect(readFileSync(slot.memFile, 'latin1')).toBe(`${'a'.repeat(4096)}${'B'.repeat(4096)}`);
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
     'GET /machine-config',
     'PATCH /vm {"state":"Paused"}',
-    `PUT /snapshot/create {"snapshot_type":"Diff","snapshot_path":"${slot.vmstate}.new","mem_file_path":"${slot.memFile}.new","sync_snapshot_files":true}`,
+    `PUT /snapshot/create {"snapshot_type":"Diff","snapshot_path":"${slot.vmstate}","mem_file_path":"${slot.memFile}","sync_snapshot_files":true}`,
   ]);
 });
 
 test('#sleepVm takes a full snapshot of a VM that does not track its dirty pages, though a memory file is there to copy', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
+  const baseMem = join(paths.directory, 'base-mem');
 
   mkdirSync(paths.snapshotDir, { recursive: true });
-  writeFileSync(paths.memFile, `${'a'.repeat(4096)}${'b'.repeat(4096)}`);
+  writeFileSync(baseMem, `${'a'.repeat(4096)}${'b'.repeat(4096)}`);
 
   const vm = await startStubFirecracker({
     apiSocket: paths.apiSocket,
@@ -1173,12 +1193,16 @@ test('#sleepVm takes a full snapshot of a VM that does not track its dirty pages
 
   const timings = await ctx
     .createRuntime(buildStubJails().jails, {})
-    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths });
+    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), {
+      ...ctx.placement,
+      target: paths,
+      base: { artifactId: 'sl-0', storageKey: baseMem },
+    });
 
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
     'GET /machine-config',
     'PATCH /vm {"state":"Paused"}',
-    `PUT /snapshot/create {"snapshot_type":"Full","snapshot_path":"${paths.vmstate}.new","mem_file_path":"${paths.memFile}.new","sync_snapshot_files":true}`,
+    `PUT /snapshot/create {"snapshot_type":"Full","snapshot_path":"${paths.vmstate}","mem_file_path":"${paths.memFile}","sync_snapshot_files":true}`,
   ]);
 
   expect(timings).not.toContainKey('copyBase');
@@ -1204,13 +1228,14 @@ test('#sleepVm takes a full snapshot of a VM that does not track its dirty pages
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
     'GET /machine-config',
     'PATCH /vm {"state":"Paused"}',
-    `PUT /snapshot/create {"snapshot_type":"Full","snapshot_path":"${paths.vmstate}.new","mem_file_path":"${paths.memFile}.new","sync_snapshot_files":true}`,
+    `PUT /snapshot/create {"snapshot_type":"Full","snapshot_path":"${paths.vmstate}","mem_file_path":"${paths.memFile}","sync_snapshot_files":true}`,
   ]);
 });
 
 test('#sleepVm takes a full snapshot of a woken VM whose memory file cannot be copied', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
+  const baseMem = join(paths.directory, 'base-mem');
 
   const vm = await startStubFirecracker({
     apiSocket: paths.apiSocket,
@@ -1221,7 +1246,11 @@ test('#sleepVm takes a full snapshot of a woken VM whose memory file cannot be c
 
   const timings = await ctx
     .createRuntime(buildStubJails().jails, {})
-    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths });
+    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), {
+      ...ctx.placement,
+      target: paths,
+      base: { artifactId: 'sl-0', storageKey: baseMem },
+    });
 
   expect(readFileSync(paths.memFile, 'latin1')).toBe(`${'a'.repeat(4096)}${'B'.repeat(4096)}`);
   expect(readFileSync(ctx.logPath, 'utf8')).toInclude('{"snapshot_type":"Full"');
@@ -1248,7 +1277,7 @@ test('#sleepVm removes the memory file a woken VM woke from when its snapshot fa
 
   expect(sleeping).rejects.toThrow('refused PUT /snapshot/create');
   expect(existsSync(paths.memFile)).toBeFalse();
-  expect(existsSync(`${paths.memFile}.new`)).toBeFalse();
+  expect(existsSync(`${paths.memFile}`)).toBeFalse();
   expect(probeProcessAlive(vm.pid, paths.apiSocket)).toBeTrue();
 });
 
@@ -1768,14 +1797,15 @@ test('#sleepVm writes the blocks a woken 2M VM holds over a copy of the file its
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const handler = createStubUffdHandler(ctx.directoryPath);
+  const baseMem = join(paths.directory, 'base-mem');
 
   mkdirSync(paths.snapshotDir, { recursive: true });
-  writeFileSync(paths.memFile, `${'a'.repeat(4096)}${'b'.repeat(4096)}${'c'.repeat(4096)}`);
+  writeFileSync(baseMem, `${'a'.repeat(4096)}${'b'.repeat(4096)}${'c'.repeat(4096)}`);
 
   const handlerPid = await startUffdHandler({
     handlerBin: handler.path,
     paths,
-    memFile: paths.memFile,
+    memFile: baseMem,
     jail: null,
     cgroup: null,
   });
@@ -1783,8 +1813,6 @@ test('#sleepVm writes the blocks a woken 2M VM holds over a copy of the file its
   onTestFinished(() => {
     stopPid(handlerPid);
   });
-
-  rmSync(paths.memFile);
 
   const vm = await startStubFirecracker({
     apiSocket: paths.apiSocket,
@@ -1801,7 +1829,11 @@ test('#sleepVm writes the blocks a woken 2M VM holds over a copy of the file its
 
   const timings = await ctx
     .createRuntime(buildStubJails().jails, {})
-    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths });
+    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), {
+      ...ctx.placement,
+      target: paths,
+      base: { artifactId: 'sl-0', storageKey: baseMem },
+    });
 
   expect(readFileSync(paths.memFile, 'latin1')).toBe(
     `${'a'.repeat(4096)}${'B'.repeat(4096)}${'c'.repeat(4096)}`,
@@ -1810,7 +1842,7 @@ test('#sleepVm writes the blocks a woken 2M VM holds over a copy of the file its
   expect(readFileSync(ctx.logPath, 'utf8').trim().split('\n')).toStrictEqual([
     'GET /machine-config',
     'PATCH /vm {"state":"Paused"}',
-    `PUT /snapshot/create {"snapshot_type":"Diff","snapshot_path":"${paths.vmstate}.new","mem_file_path":"${paths.memFile}.new","sync_snapshot_files":true}`,
+    `PUT /snapshot/create {"snapshot_type":"Diff","snapshot_path":"${paths.vmstate}","mem_file_path":"${paths.memFile}","sync_snapshot_files":true}`,
   ]);
 
   expect(timings).toContainKey('copyBase');
@@ -1942,8 +1974,8 @@ test('#sleepVm times the pause from the end of a base preparation that reports n
   const ctx = setupTest({
     runner: () => ({
       ...stubRunner,
-      copyMemoryBase: async (paths, target) => {
-        const base = await stubRunner.copyMemoryBase(paths, target);
+      copyMemoryBase: async (paths, target, cloneBase) => {
+        const base = await stubRunner.copyMemoryBase(paths, target, cloneBase);
 
         const endsAtMs = performance.now() + 60;
 
@@ -1979,9 +2011,10 @@ test('#sleepVm times the pause from the end of a base preparation that reports n
 test('#sleepVm reports the marks of its work in the order it ran', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
+  const baseMem = join(paths.directory, 'base-mem');
 
   mkdirSync(paths.snapshotDir, { recursive: true });
-  writeFileSync(paths.memFile, `${'a'.repeat(4096)}${'b'.repeat(4096)}`);
+  writeFileSync(baseMem, `${'a'.repeat(4096)}${'b'.repeat(4096)}`);
 
   const vm = await startStubFirecracker({
     apiSocket: paths.apiSocket,
@@ -1991,7 +2024,11 @@ test('#sleepVm reports the marks of its work in the order it ran', async () => {
 
   const timings = await ctx
     .createRuntime(buildStubJails().jails, {})
-    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: paths });
+    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), {
+      ...ctx.placement,
+      target: paths,
+      base: { artifactId: 'sl-0', storageKey: baseMem },
+    });
 
   const marks = Object.keys(timings);
 
@@ -2001,14 +2038,15 @@ test('#sleepVm reports the marks of its work in the order it ran', async () => {
   });
 });
 
-test('#sleepVm keeps the snapshot target and the sockets of a VM that survives its stop', async () => {
+test('#sleepVm keeps the sockets of a VM that survives its stop, and resumes nothing', async () => {
   const ctx = setupTest();
   const paths = ctx.createImpDir('vm');
   const slot = buildSnapshotPaths(join(paths.directory, 'watchdog'));
   const stub = buildStubJails();
+  const baseMem = join(paths.directory, 'base-mem');
 
   mkdirSync(paths.snapshotDir, { recursive: true });
-  writeFileSync(paths.memFile, `${'a'.repeat(4096)}${'b'.repeat(4096)}`);
+  writeFileSync(baseMem, `${'a'.repeat(4096)}${'b'.repeat(4096)}`);
 
   stub.refuseRelease(new VmSurvivedError(777, 'jail vm: uid 900000 still runs processes'));
 
@@ -2019,9 +2057,11 @@ test('#sleepVm keeps the snapshot target and the sockets of a VM that survives i
     memory: { pages: 'aB', dirtyPages: [1], isTrackingDirtyPages: true },
   });
 
-  const sleeping = ctx
-    .createRuntime(stub.jails, {})
-    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: slot });
+  const sleeping = ctx.createRuntime(stub.jails, {}).sleepVm(ctx.writeLiveGroup('vm', vm.pid), {
+    ...ctx.placement,
+    target: slot,
+    base: { artifactId: 'sl-0', storageKey: baseMem },
+  });
 
   const failure = await sleeping.catch((error: unknown) => error);
 
@@ -2030,48 +2070,15 @@ test('#sleepVm keeps the snapshot target and the sockets of a VM that survives i
 
   expect({
     isApiSocketKept: existsSync(paths.apiSocket),
-    isTargetReplaced: existsSync(slot.memFile) || existsSync(slot.vmstate),
     vmId: readGroupRecord(paths)?.vmId,
     resumes: readFileSync(ctx.logPath, 'utf8')
       .split('\n')
       .filter((line) => line.includes('Resumed')),
   }).toStrictEqual({
     isApiSocketKept: true,
-    isTargetReplaced: false,
     vmId: `v_${String(vm.pid)}`,
     resumes: [],
   });
-});
-
-test('#sleepVm stops the VM before the snapshot replaces the target, so a failed rename resumes nothing', async () => {
-  const ctx = setupTest();
-  const paths = ctx.createImpDir('vm');
-  const slot = buildSnapshotPaths(join(paths.directory, 'watchdog'));
-
-  mkdirSync(paths.snapshotDir, { recursive: true });
-  writeFileSync(paths.memFile, `${'a'.repeat(4096)}${'b'.repeat(4096)}`);
-  mkdirSync(join(slot.memFile, 'blocker'), { recursive: true });
-
-  const vm = await startStubFirecracker({
-    apiSocket: paths.apiSocket,
-    logPath: ctx.logPath,
-    isLoggingBodies: true,
-    memory: { pages: 'aB', dirtyPages: [1], isTrackingDirtyPages: true },
-  });
-
-  const sleeping = ctx
-    .createRuntime(buildStubJails().jails, {})
-    .sleepVm(ctx.writeLiveGroup('vm', vm.pid), { ...ctx.placement, target: slot });
-
-  expect(sleeping).rejects.toThrow();
-
-  expect({
-    isRunning: probeProcessAlive(vm.pid, paths.apiSocket),
-    resumes: readFileSync(ctx.logPath, 'utf8')
-      .split('\n')
-      .filter((line) => line.includes('Resumed')),
-    record: readGroupRecord(paths),
-  }).toStrictEqual({ isRunning: false, resumes: [], record: null });
 });
 
 test('#bootVm fails a boot whose version read fails before it starts the guest', () => {
@@ -2284,7 +2291,11 @@ test.each([
   '#wakeVm boots fresh under boot with a $code fallback, and launches a restore only when it must',
   async (row) => {
     const fake = buildStubVmm();
-    const ctx = setupTest({ runner: () => fake.startGeneration() });
+
+    const ctx = setupTest({
+      runner: () => fake.startGeneration(),
+      wake: { probeMemoryKept: () => Promise.resolve(row.isMemoryKept) },
+    });
 
     await ctx.sleepVm();
 
@@ -2384,7 +2395,11 @@ test.each([
   '#wakeVm throws UnusableMemoryError with a $code reason under fail, and boots nothing',
   async (row) => {
     const fake = buildStubVmm();
-    const ctx = setupTest({ runner: () => fake.startGeneration() });
+
+    const ctx = setupTest({
+      runner: () => fake.startGeneration(),
+      wake: { probeMemoryKept: () => Promise.resolve(row.isMemoryKept) },
+    });
 
     await ctx.sleepVm();
 
@@ -2434,7 +2449,7 @@ test.each([
 ] as const)(
   '#wakeVm reports the memory kept $isMemoryKept when the load fails at $failure',
   async (row) => {
-    const ctx = setupTest();
+    const ctx = setupTest({ wake: { probeMemoryKept: () => Promise.resolve(row.isMemoryKept) } });
     const paths = ctx.createImpDir('vm');
 
     mkdirSync(paths.snapshotDir, { recursive: true });
@@ -2459,8 +2474,6 @@ test.each([
         isMemoryKept: row.isMemoryKept,
       },
     });
-
-    expect(existsSync(paths.memFile)).toBe(row.isMemoryKept);
   },
 );
 
@@ -2775,53 +2788,7 @@ test('#bootVm fails a boot whose disk fails with the disk error, and stops the V
   expect(readGroupRecord(ctx.findPaths('vm'))).toBeNull();
 });
 
-test('#wakeVm boots fresh with no launch, and removes the memory, when a guest already resumed from it', async () => {
-  const fake = buildStubVmm();
-
-  const ctx = setupTest({
-    runner: () => fake.startGeneration(),
-    wake: { readSpentMemoryAt: () => Promise.resolve(1000) },
-  });
-
-  const paths = await ctx.sleepVm();
-  const outcome = await ctx.runtime.wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }));
-
-  expect(outcome).toStrictEqual({
-    kind: 'booted',
-    vm: ctx.freshVm,
-    fallback: {
-      reason: {
-        code: 'load-failed',
-        detail: 'a guest already resumed from this memory',
-        isOomKill: false,
-      },
-      atMs: expect.any(Number),
-      isMemoryKept: false,
-    },
-  });
-
-  expect({
-    launches: fake.wakePlans.length,
-    isMemoryOnDisk: existsSync(paths.memFile),
-  }).toStrictEqual({ launches: 0, isMemoryOnDisk: false });
-});
-
-test('#wakeVm restores a memory that a later sleep wrote, whatever memory the imp spent before', async () => {
-  const fake = buildStubVmm();
-
-  const ctx = setupTest({
-    runner: () => fake.startGeneration(),
-    wake: { readSpentMemoryAt: () => Promise.resolve(999) },
-  });
-
-  await ctx.sleepVm();
-
-  const outcome = await ctx.runtime.wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' }));
-
-  expect(outcome.kind).toBe('restored');
-});
-
-test('#wakeVm commits the imp as running in the step that sees its guest answer, and marks the memory spent when the resume starts', async () => {
+test('#wakeVm commits the imp as running in the step that sees its guest answer', async () => {
   const fake = buildStubVmm();
   const operations = createTestVmOperations();
   const ctx = setupTest({ runner: () => fake.startGeneration(), operations });
@@ -2831,9 +2798,8 @@ test('#wakeVm commits the imp as running in the step that sees its guest answer,
   await ctx.runtime.wakeVm(ctx.buildWake());
 
   const imp = await operations.readImp('vm');
-  const spentAt = await operations.readSpentMemoryAt('vm');
 
-  expect({ state: imp?.state, spentAt }).toStrictEqual({ state: 'running', spentAt: 1000 });
+  expect(imp?.state).toBe('running');
 });
 
 test('#restore of a template attaches the guest to the tap and namespace that its lease names', async () => {

@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
 import { buildAgentOutdatedError } from '@impz/daemon/host/vm/agent-client/build-agent-outdated-error';
 import type { JailUser } from '@impz/daemon/host/vm/backends/firecracker/create-jails';
 import { TemplateRestoreError } from '@impz/daemon/host/vm/backends/firecracker/create-template-vm';
@@ -6,7 +7,10 @@ import type {
   TemplateBuildPlan,
   TemplateRestorePlan,
 } from '@impz/daemon/host/vm/backends/firecracker/create-template-vm';
-import type { InstanceState } from '@impz/daemon/host/vm/backends/firecracker/firecracker-client';
+import type {
+  InstanceState,
+  SnapshotType,
+} from '@impz/daemon/host/vm/backends/firecracker/firecracker-client';
 import {
   readGroupRecord,
   writeGroupRecord,
@@ -19,7 +23,6 @@ import type { VmRunner } from '@impz/daemon/host/vm/backends/firecracker/vm-runn
 import type { VmHandle } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import { buildFirecrackerHandle, buildVmId } from '@impz/daemon/host/vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '@impz/daemon/host/vm/imps-contract/vm-survived-error';
-import { readLoadingMeta, readSnapshotMeta } from '@impz/daemon/host/vm/sleep/snapshot-meta';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
@@ -170,7 +173,13 @@ export function buildStubVmm() {
 
   const usedSnapshots = new Set<string>();
 
-  // the snapshot directory of every load that landed, so a test sees a memory that loads twice
+  // the folder of the memory that each woken VM loaded
+  const loadedMemory = new Map<string, string>();
+
+  // the kind of snapshot that each sleep took, in order
+  const snapshotTypes: SnapshotType[] = [];
+
+  // the memory folder of every load that landed, so a test sees a memory that loads twice
   const loads: string[] = [];
 
   // the VMs that a wake launched, whose resume lets a guest run from the snapshot
@@ -361,16 +370,6 @@ export function buildStubVmm() {
     wakeJails.push({ jail: plan.jail, files: files.filter((file) => existsSync(file)) });
     wakePlans.push(plan);
     wakePlanByVm.set(plan.vmId, wakePlans.length - 1);
-
-    // A jailed Firecracker sees only what its jail binds, and the load
-    // reopens the drive the snapshot names: without it the load fails
-    // before the guest runs.
-    const drive = (readLoadingMeta(paths) ?? readSnapshotMeta(paths))?.systemDrivePath;
-
-    if (plan.jail !== null && drive !== undefined && !plan.readOnlyFiles.includes(drive)) {
-      throw new StubVmError(`wake failed: the jail has no ${drive}`);
-    }
-
     wokenVmIds.add(plan.vmId);
 
     const started = await startFakeVm('wake', paths, plan.vmId).catch(async (error: unknown) => {
@@ -485,7 +484,8 @@ export function buildStubVmm() {
             vm.state = 'Paused';
           }
 
-          loads.push(paths.snapshotDir);
+          loadedMemory.set(group.vmId, dirname(plan.memFile));
+          loads.push(dirname(plan.memFile));
 
           setStubStage(paths, 'loaded');
         }),
@@ -503,7 +503,7 @@ export function buildStubVmm() {
               throw new StubVmError('resume failed: no memory was loaded');
             }
 
-            usedSnapshots.add(paths.snapshotDir);
+            usedSnapshots.add(loadedMemory.get(group.vmId) ?? paths.snapshotDir);
           }
 
           if (vm !== undefined) {
@@ -555,10 +555,20 @@ export function buildStubVmm() {
           return Promise.resolve();
         }),
       checkMemory: () => {},
-      copyMemoryBase: () =>
-        runInGeneration(() => Promise.resolve({ snapshotType: 'Diff' as const, timings: {} })),
-      writeMemory: (paths, target) =>
+      copyMemoryBase: (_paths, _target, cloneBase) =>
         runInGeneration(async () => {
+          if (cloneBase === null) {
+            return { snapshotType: 'Full' as const, timings: {} };
+          }
+
+          await cloneBase();
+
+          return { snapshotType: 'Diff' as const, timings: {} };
+        }),
+      writeMemory: (paths, target, snapshotType) =>
+        runInGeneration(async () => {
+          snapshotTypes.push(snapshotType);
+
           const pid = findServingPid(paths);
 
           const outcome = await chooseOutcome('sleep');
@@ -576,25 +586,19 @@ export function buildStubVmm() {
           }
 
           mkdirSync(target.snapshotDir, { recursive: true });
-          writeFileSync(`${target.vmstate}.new`, 'vmstate');
-          writeFileSync(`${target.memFile}.new`, 'mem');
+          writeFileSync(target.vmstate, 'vmstate');
+          writeFileSync(target.memFile, 'mem');
+
+          // memory written over a folder that a guest resumed from is new memory again
+          usedSnapshots.delete(dirname(target.memFile));
 
           if (pid !== undefined) {
             written.add(pid);
           }
         }),
-      commitMemory: (_paths, target) =>
+      commitMemory: () =>
         runInGeneration(async () => {
           await readHold('commit');
-
-          // a rerun after a restart finds the files moved
-          for (const file of [target.vmstate, target.memFile]) {
-            if (existsSync(`${file}.new`)) {
-              renameSync(`${file}.new`, file);
-            }
-          }
-
-          usedSnapshots.delete(target.snapshotDir);
 
           return {};
         }),
@@ -866,7 +870,11 @@ export function buildStubVmm() {
         purpose: 'wake',
       });
 
-      const load = plan.hugePages === undefined ? {} : { hugePages: plan.hugePages };
+      const load = {
+        vmstate: plan.vmstate,
+        memFile: plan.memFile,
+        ...(plan.hugePages !== undefined && { hugePages: plan.hugePages }),
+      };
 
       await runner.loadMemory(launched.group, plan.paths, load);
       await runner.resume(launched.group, plan.paths);
@@ -893,7 +901,7 @@ export function buildStubVmm() {
       cgroup?.liftLimit();
 
       try {
-        const base = await runner.copyMemoryBase(paths, target);
+        const base = await runner.copyMemoryBase(paths, target, null);
 
         await runner.pause(group, paths);
         await runner.writeMemory(paths, target, base.snapshotType);
@@ -920,6 +928,7 @@ export function buildStubVmm() {
     alive,
     agent,
     usedSnapshots,
+    snapshotTypes,
     loads,
     wakes,
     stops,

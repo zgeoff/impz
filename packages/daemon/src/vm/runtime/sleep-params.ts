@@ -24,14 +24,21 @@ export const SleepParamsSchema = z.object({
   memoryMib: z.number(),
   jailUid: z.number().nullable(),
 
-  // where the snapshot goes
-  target: z.object({
-    snapshotDir: z.string(),
-    vmstate: z.string(),
-    memFile: z.string(),
-    memTouched: z.string(),
-    snapshotMeta: z.string(),
-  }),
+  // Where a sleep that commits no artifact writes its snapshot. A sleep that commits one writes
+  // into a staging folder that its operation ID names.
+  target: z
+    .object({
+      snapshotDir: z.string(),
+      vmstate: z.string(),
+      memFile: z.string(),
+      memTouched: z.string(),
+      snapshotMeta: z.string(),
+    })
+    .nullable(),
+
+  // the sleep artifact that the guest woke from, which the diff builds on; null for a guest that
+  // booted cold, whose snapshot is a Full one
+  base: z.object({ artifactId: z.string(), storageKey: z.string() }).nullable(),
 
   // what the guest holds plugged, which the memory limit of its cgroup allows; null leaves the
   // limit to the snapshot's own record

@@ -15,8 +15,8 @@ export const WakeParamsSchema = z.object({
   readOnlyFiles: z.array(z.string()),
   hugePages: z.enum(['None', '2M', 'Transparent']).nullable(),
 
-  // the createdAt of the memory that this wake restores
-  memoryCreatedAt: z.number(),
+  // the memory that this wake restores
+  memory: z.object({ artifactId: z.string(), vmstate: z.string(), memFile: z.string() }),
   expectedAgentVersion: z.string().nullable(),
 });
 

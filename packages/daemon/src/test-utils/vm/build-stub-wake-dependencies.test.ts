@@ -1,18 +1,18 @@
 import { expect, test } from 'bun:test';
 import { buildStubWakeDependencies } from './build-stub-wake-dependencies';
 
-test('it builds dependencies that find no spent memory and no kill', async () => {
+test('it builds dependencies that keep no memory and see no kill', async () => {
   const wake = buildStubWakeDependencies();
 
-  const spentAt = await wake.readSpentMemoryAt('imp-1');
+  const kept = await wake.probeMemoryKept('imp-1');
 
-  expect([spentAt, wake.readOomKills('imp-1')]).toStrictEqual([null, null]);
+  expect([kept, wake.readOomKills('imp-1')]).toStrictEqual([false, null]);
 });
 
 test('it keeps the dependency that a test overrides', async () => {
-  const wake = buildStubWakeDependencies({ readSpentMemoryAt: () => Promise.resolve(42) });
+  const wake = buildStubWakeDependencies({ probeMemoryKept: () => Promise.resolve(true) });
 
-  const spentAt = await wake.readSpentMemoryAt('imp-1');
+  const kept = await wake.probeMemoryKept('imp-1');
 
-  expect(spentAt).toBe(42);
+  expect(kept).toBe(true);
 });

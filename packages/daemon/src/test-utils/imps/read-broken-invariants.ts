@@ -1,7 +1,10 @@
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { probeSnapshot } from '../../vm/sleep/snapshot-meta';
-import { buildImpPaths } from '../../vm/storage/build-imp-paths';
+import { buildSleepTag } from '../../vm/sleep/create-sleep-memory';
+import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
+import { buildArtifactsDir, buildImpPaths } from '../../vm/storage/build-imp-paths';
 
 interface InvariantParts {
   readonly db: ImpDatabase;
@@ -47,12 +50,28 @@ export async function readBrokenInvariants(
 
     const paths = buildImpPaths(ctx.dataDir, imp.id);
 
-    if (imp.state === 'sleeping' && !probeSnapshot(paths)) {
+    const tagged = await readTaggedArtifact(ctx.db, buildSleepTag(imp.id));
+
+    if (imp.state === 'sleeping' && tagged === undefined) {
       broken.push(`${where}: no snapshot to wake from`);
     }
 
-    if (imp.state === 'sleeping' && ctx.fake.usedSnapshots.has(paths.snapshotDir)) {
-      broken.push(`${where}: its snapshot was loaded once and no longer matches the disk`);
+    // a guest that resumed from a memory has run and may have written the disk, so the memory
+    // must have lost its tag
+    if (
+      tagged !== undefined &&
+      ctx.fake.usedSnapshots.has(buildMemoryDir(ctx.dataDir, imp.id, tagged.storageKey))
+    ) {
+      broken.push(`${where}: its snapshot was loaded once and still holds its sleep tag`);
+    }
+
+    // a sleep's staging folder lives only as long as its operation
+    const stages = existsSync(paths.snapshotDir)
+      ? readdirSync(paths.snapshotDir).filter((name) => name.startsWith('stage-'))
+      : [];
+
+    if (stages.length > 0) {
+      broken.push(`${where}: left staging ${stages.join(', ')}`);
     }
 
     if (imp.state === 'running') {
@@ -77,4 +96,12 @@ export async function readBrokenInvariants(
   }
 
   return broken;
+}
+
+// where the files of a sleep artifact lie: its own folder, or the imp's snapshot folder for a key
+// that names the imp's old layout
+function buildMemoryDir(dataDir: string, impId: string, storageKey: string): string {
+  return storageKey.includes('/')
+    ? buildImpPaths(dataDir, impId).snapshotDir
+    : join(buildArtifactsDir(dataDir), storageKey);
 }

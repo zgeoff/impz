@@ -10,7 +10,11 @@ export function buildMockWakeParams(overrides: Partial<WakeParams> = {}): WakePa
     jailUid: null,
     readOnlyFiles: [],
     hugePages: null,
-    memoryCreatedAt: 1000,
+    memory: {
+      artifactId: 'sl-1',
+      vmstate: '/artifacts/sl-1/vmstate',
+      memFile: '/artifacts/sl-1/mem',
+    },
     expectedAgentVersion: null,
     ...overrides,
   };

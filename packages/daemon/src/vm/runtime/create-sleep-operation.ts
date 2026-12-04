@@ -12,8 +12,16 @@ import { createMarks } from '../backends/firecracker/setup-vm';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import { VmSurvivedError } from '../imps-contract/vm-survived-error';
-import { SnapshotMetaSchema, writeSnapshotMeta } from '../sleep/snapshot-meta';
+import { buildSleepTag } from '../sleep/create-sleep-memory';
+import { SnapshotMetaSchema } from '../sleep/snapshot-meta';
+import type { ArtifactService } from '../storage/artifacts/types';
+import { buildSnapshotPaths } from '../storage/build-imp-paths';
+import type { SnapshotPaths } from '../storage/build-imp-paths';
+import { cloneMemoryFile } from '../storage/clone-memory-file';
+import { buildSleepStageKey } from '../storage/parse-storage-key';
+import type { StorageBackend } from '../storage/storage-backend';
 import type { ImpVmPaths } from '../storage/vm-paths';
+import { baseLostFile } from './base-lost-file';
 import { findSurvivor } from './find-survivor';
 import { SLEEP_KIND, SleepParamsSchema } from './sleep-params';
 import type { SleepParams } from './sleep-params';
@@ -24,6 +32,10 @@ import type { VmSteps } from './vm-steps';
 
 export interface SleepOperationDeps {
   readonly steps: VmSteps;
+
+  // the staging folder of a sleep that commits an artifact, and the artifact's commit
+  readonly storage: Pick<StorageBackend, 'openStage' | 'openPart' | 'removeArtifact'>;
+  readonly artifacts: Pick<ArtifactService, 'commitStaged'>;
   readonly findVmPaths: (impId: string) => ImpVmPaths;
 
   // impd's clock, which stamps the event that the last step's write appends
@@ -59,9 +71,9 @@ interface SleepOperation {
 
 const OomRecordSchema = z.object({ oomKills: z.number() });
 
-// Each step states what a restart does to it. The memory files are the sleep's own until the commit
-// moves them in place, and the commit's transaction ends the sleep by marking the imp asleep, so no
-// restart leaves an imp that sleeps with no memory, or whose memory a guest could still change.
+// Each step states what a restart does to it. The memory files stay in a staging folder until the
+// commit makes them the imp's `sleep` artifact in the transaction that marks the imp asleep, so no
+// restart leaves an imp asleep with no memory.
 export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepOperation {
   const timers = new Map<string, ReturnType<typeof createMarks>>();
   const survivors = new Map<string, VmSurvivedError>();
@@ -181,6 +193,28 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
     }
   };
 
+  // where this sleep's snapshot goes: the folder that its operation ID names for a sleep that
+  // commits an artifact
+  const openTarget = async (operationId: string, params: SleepParams): Promise<SnapshotPaths> => {
+    if (params.target !== null) {
+      return params.target;
+    }
+
+    const stage = await deps.storage.openStage(buildStageKey(operationId, params));
+
+    return buildSnapshotPaths(stage);
+  };
+
+  const dropStage = async (operationId: string, params: SleepParams): Promise<void> => {
+    if (params.target === null) {
+      await deps.storage.removeArtifact(buildStageKey(operationId, params));
+
+      return;
+    }
+
+    dropFiles(params.target);
+  };
+
   const definition = defineOperation<SleepParams, ImpTransaction>({
     kind: SLEEP_KIND,
     parseParams: (value) => SleepParamsSchema.parse(value),
@@ -196,7 +230,7 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
           }),
       },
 
-      // Rerun: it writes only the .new files, which a rerun writes again. The step owns the limit:
+      // Rerun: it writes only the sleep's staging folder, which a rerun writes again. The step owns the limit:
       // its undo record comes before the lift, so a failure at any point gives the limit back to a
       // guest that still runs.
       copyMemoryBase: {
@@ -215,13 +249,30 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
 
             cgroup?.liftLimit();
 
+            const target = await openTarget(ctx.operationId, params);
+
+            const memory = params.base;
+
+            // a sleep whose snapshot failed late may have cleared the dirty page log, so it has no
+            // memory to build a diff on
+            const cloneBase =
+              memory === null ||
+              baseLostFile.probe(deps.findVmPaths(params.impId).snapshotDir, memory.artifactId)
+                ? null
+                : async () => {
+                    const baseFile = await deps.storage.openPart(memory.storageKey, 'mem');
+
+                    await cloneMemoryFile(baseFile, target.memFile);
+                  };
+
             const base = await deps.steps.copyMemoryBase(
               buildFirecrackerHandle(params.vmId),
-              params.target,
+              target,
+              cloneBase,
             );
 
             bases.set(ctx.operationId, base.snapshotType);
-            snapshotTypeFile.write(params.target, base.snapshotType);
+            snapshotTypeFile.write(target, base.snapshotType);
 
             if (Object.keys(base.timings).length > 0) {
               timer.addMarks(base.timings);
@@ -230,6 +281,8 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
             return {};
           }),
         undo: async (ctx) => {
+          await dropStage(ctx.operationId, ctx.params);
+
           const phase = await deps.steps.inspect(buildFirecrackerHandle(ctx.params.vmId));
 
           if (phase === 'gone') {
@@ -316,26 +369,32 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
 
             await ctx.writeUndo({});
 
-            const type = bases.get(ctx.operationId) ?? snapshotTypeFile.read(params.target);
+            const target = await openTarget(ctx.operationId, params);
+
+            const type = bases.get(ctx.operationId) ?? snapshotTypeFile.read(target);
 
             if (type === null) {
               throw new Error('the type of the snapshot is lost');
             }
 
-            await deps.steps.writeMemory(buildFirecrackerHandle(params.vmId), params.target, type);
+            await deps.steps.writeMemory(buildFirecrackerHandle(params.vmId), target, type);
 
             readTimer(ctx.operationId).setMark('snapshot');
 
             return {};
           }),
 
-        // a snapshot that failed late may have cleared the dirty page log, so the file that the VM
-        // woke from goes too, and the next sleep takes a full snapshot
-        undo: (ctx) => {
-          dropFiles(ctx.params);
-          rmSync(deps.findVmPaths(ctx.params.impId).memFile, { force: true });
+        // a snapshot that failed late may have cleared the dirty page log, so the memory that the
+        // VM woke from is no base any more, and the next sleep takes a full snapshot
+        undo: async (ctx) => {
+          await dropStage(ctx.operationId, ctx.params);
 
-          return Promise.resolve();
+          if (ctx.params.base !== null) {
+            baseLostFile.write(
+              deps.findVmPaths(ctx.params.impId).snapshotDir,
+              ctx.params.base.artifactId,
+            );
+          }
         },
       },
 
@@ -357,8 +416,8 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
         undo: (ctx) => stopVm(ctx.operationId, ctx.params),
       },
 
-      // Rerun: it moves the .new files in place and finds them moved on a rerun. The meta lands
-      // before the row that vouches for it.
+      // Rerun: it makes the staged files the sleep artifact, and a rerun finds that artifact. The
+      // artifact lands before the row that marks the imp asleep.
       commitMemory: {
         onRestart: 'rerun',
         run: (ctx) =>
@@ -366,13 +425,15 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
             const params = ctx.params;
             const timer = readTimer(ctx.operationId);
 
+            const target = await openTarget(ctx.operationId, params);
+
             const committed = await deps.steps.commitMemory(
               buildFirecrackerHandle(params.vmId),
-              params.target,
+              target,
             );
 
             timer.addMarks(committed);
-            snapshotTypeFile.remove(params.target);
+            snapshotTypeFile.remove(target);
 
             const commit = params.commit;
 
@@ -380,13 +441,28 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
               return {};
             }
 
-            writeSnapshotMeta(
-              params.target,
-              SnapshotMetaSchema.parse({ ...commit.meta, createdAt: Date.now() }),
-            );
+            const memFileMib = readDiskMib(target.memFile);
+
+            // the meta parses as the snapshot meta that every reader reads it as
+            const meta = { ...commit.meta, createdAt: Date.now() };
+
+            SnapshotMetaSchema.parse(meta);
+
+            await deps.artifacts.commitStaged({
+              kind: 'sleep',
+              origin: { impId: params.impId },
+              operationId: ctx.operationId,
+              stageKey: buildStageKey(ctx.operationId, params),
+              parts: ['vmstate', 'mem'],
+              meta,
+              tag: buildSleepTag(params.impId),
+              releases:
+                params.base === null
+                  ? []
+                  : [{ artifactId: params.base.artifactId, holder: `imp:${params.impId}` }],
+            });
 
             const marks = { ...timer.marks };
-            const memFileMib = readDiskMib(params.target.memFile);
 
             return {
               write: async (trx) => {
@@ -462,10 +538,12 @@ function toPlacement(params: SleepParams): VmPlacement {
   };
 }
 
-function dropFiles(params: SleepParams): void {
-  const target = params.target;
+function buildStageKey(operationId: string, params: SleepParams): string {
+  return buildSleepStageKey(params.impId, operationId);
+}
 
-  for (const file of [`${target.vmstate}.new`, `${target.memFile}.new`]) {
+function dropFiles(target: SnapshotPaths): void {
+  for (const file of [target.vmstate, target.memFile]) {
     rmSync(file, { force: true });
   }
 

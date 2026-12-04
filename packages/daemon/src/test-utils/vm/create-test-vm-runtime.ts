@@ -20,6 +20,8 @@ interface TestVmRuntimeOptions {
   readonly readImpRows?: VmRuntimeDeps['readImpRows'];
   readonly readLegacyPids?: VmRuntimeDeps['readLegacyPids'];
   readonly wake?: VmRuntimeDeps['wake'];
+  readonly storage?: VmRuntimeDeps['storage'];
+  readonly artifacts?: VmRuntimeDeps['artifacts'];
 }
 
 export function createTestVmRuntime(options: Readonly<TestVmRuntimeOptions>): VmRuntime {
@@ -34,6 +36,8 @@ export function createTestVmRuntime(options: Readonly<TestVmRuntimeOptions>): Vm
     isJailed: config.jailerBin !== null,
     dataDir: config.dataDir,
     findPaths: options.findPaths,
+    storage: options.storage ?? buildStubSleepStorage(),
+    artifacts: options.artifacts ?? buildStubSleepArtifacts(),
     findAddress: (slot) =>
       deriveSlotAddress(slot, { subnet: config.subnet, portBase: config.portBase, prefix6: null }),
     readImpRows: options.readImpRows ?? (() => Promise.resolve(new Map())),
@@ -41,4 +45,17 @@ export function createTestVmRuntime(options: Readonly<TestVmRuntimeOptions>): Vm
     operations: createTestVmOperations(),
     wake: options.wake ?? buildStubWakeDependencies(),
   });
+}
+
+// a sleep that commits no artifact needs neither
+function buildStubSleepStorage(): VmRuntimeDeps['storage'] {
+  return { openStage: refuse, openPart: refuse, removeArtifact: () => Promise.resolve() };
+}
+
+function refuse(): Promise<never> {
+  return Promise.reject(new Error('this runtime stages no sleep'));
+}
+
+export function buildStubSleepArtifacts(): VmRuntimeDeps['artifacts'] {
+  return { commitStaged: () => Promise.reject(new Error('this runtime commits no sleep')) };
 }

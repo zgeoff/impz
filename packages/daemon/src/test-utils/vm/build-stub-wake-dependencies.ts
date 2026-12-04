@@ -12,7 +12,8 @@ export function buildStubWakeDependencies(
     probeRunningVm: () => Promise.resolve(true),
     stopOomKilledImp: () => Promise.resolve(),
     readOomKills: () => null,
-    readSpentMemoryAt: () => Promise.resolve(null),
+    probeMemoryKept: () => Promise.resolve(false),
+    releaseMemory: () => Promise.resolve(),
     ...overrides,
   };
 }

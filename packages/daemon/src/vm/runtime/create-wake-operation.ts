@@ -4,7 +4,6 @@ import { getErrorMessage } from '@impz/shared';
 import { match } from 'ts-pattern';
 import { writeImpStateChange } from '../../platform/db/update-imp-state';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
-import { writeSpentMemory } from '../../platform/db/write-spent-memory';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { JailUser } from '../backends/firecracker/create-jails';
@@ -15,6 +14,8 @@ import type { VmRunner } from '../backends/firecracker/vm-runner';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import { VmSurvivedError } from '../imps-contract/vm-survived-error';
+import { buildSleepTag } from '../sleep/create-sleep-memory';
+import { removeHold } from '../storage/artifacts/remove-hold';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import type { Group } from './create-group-finder';
 import { findSurvivor } from './find-survivor';
@@ -70,8 +71,8 @@ export interface WakeOperation {
   readonly forgetAdmitted: (impId: string) => void;
 }
 
-// Launch is the only step that leaves a VM, so it alone has an undo. The resume step marks the
-// imp's memory as spent in the transaction that starts it, and the guest step commits the imp's
+// Launch is the only step that leaves a VM, so it alone has an undo. The resume step takes the
+// imp's memory off its `sleep` tag in the transaction that starts it, and the guest step commits the imp's
 // row in the transaction that ends it, so no restart leaves a guest that neither holds.
 export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOperation {
   const timers = new Map<string, ReturnType<typeof createMarks>>();
@@ -162,7 +163,8 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
         firecrackerBin: deps.firecrackerBin,
         cgroup,
         jail: deps.findJail(placement),
-        readOnlyFiles: params.readOnlyFiles,
+        readOnlyFiles: [...params.readOnlyFiles, params.memory.vmstate, params.memory.memFile],
+        memory: { vmstate: params.memory.vmstate, memFile: params.memory.memFile },
         hasPageHandler: params.hugePages === '2M',
         purpose: 'wake',
         netns: nic.netns,
@@ -303,8 +305,12 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
 
             const tapPlan = nic.netns === null ? {} : { tap: nic.tap };
 
-            const plan =
-              params.hugePages === null ? tapPlan : { ...tapPlan, hugePages: params.hugePages };
+            const plan = {
+              vmstate: params.memory.vmstate,
+              memFile: params.memory.memFile,
+              ...tapPlan,
+              ...(params.hugePages !== null && { hugePages: params.hugePages }),
+            };
 
             await runStep(params, () => deps.steps.loadMemory(handle, plan));
 
@@ -335,11 +341,15 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
       resume: {
         onRestart: 'unknown',
 
-        // a guest may run from here on and write the disk, so the memory is spent from this commit
+        // A guest may run from here on and write the disk, so the memory loses its `sleep` tag in
+        // the transaction that records the start. The wake's hold keeps the files as the guest's
+        // base until the next sleep commits.
         start: (ctx) =>
-          Promise.resolve((trx) =>
-            writeSpentMemory(trx, ctx.params.impId, ctx.params.memoryCreatedAt),
-          ),
+          Promise.resolve(async (trx) => {
+            await removeHold(trx, ctx.params.memory.artifactId, {
+              tag: buildSleepTag(ctx.params.impId),
+            });
+          }),
         run: (ctx) =>
           keepFailure(ctx.operationId, async () => {
             const params = ctx.params;
