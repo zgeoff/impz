@@ -99,9 +99,9 @@ there and downloads nothing. Other Linux distributions use the downloaded plugin
 - **No Docker socket:** imp-host gets none
   ([the Docker socket](../architecture/host.md#the-docker-socket)). That closes the Docker socket
   path only: `SYS_ADMIN` still lets root out of the container. Use a module and an image from the
-  same release ([the image](#the-image)). The module runs the image without `--privileged`, so an
-  image from before that change ([#75](https://github.com/zgeoff/impz/issues/75)) fails at start, in
-  `setup-storage`.
+  same release, or from the same commit when the module comes from `main` ([the image](#the-image)).
+  The module runs the image without `--privileged`, so an image from before that change
+  ([#75](https://github.com/zgeoff/impz/issues/75)) fails at start, in `setup-storage`.
 - **Public imps:** `publicPorts`, such as `[ "443:7443" "80:7480" ]`, publishes the public
   listeners, as `IMP_PUBLIC_PORTS` does for the systemd unit
   ([public imps](./https.md#public-imps)). Set `IMP_PUBLIC_IP` in `settings`, and open the ports in
