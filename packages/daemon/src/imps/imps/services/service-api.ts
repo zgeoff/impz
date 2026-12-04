@@ -63,7 +63,7 @@ interface ServiceApiParts {
   readonly runtime: Pick<ImpRuntime, 'sendToAgent' | 'openAgentStream' | 'readAgent'>;
   readonly events: Pick<ImpEventLog, 'subscribe'>;
 
-  readonly readSleptServices: (imp: ImpRecord) => ServicesList | undefined;
+  readonly readSleptServices: (imp: ImpRecord) => Promise<ServicesList | undefined>;
 
   readonly now?: () => number;
   readonly startTimer?: StartTimer;
@@ -150,7 +150,7 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
       const found = await readRunningAgent(followContext, name);
 
       if (found.dial === null) {
-        const slept = parts.readSleptServices(found.imp);
+        const slept = await parts.readSleptServices(found.imp);
 
         return {
           services: (slept?.services ?? []).map((service) => toApiService(service)),

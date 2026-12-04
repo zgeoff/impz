@@ -19,8 +19,8 @@ import { createEventBus } from '../../../platform/events/event-bus';
 import { readInBackground } from '../../../test-utils/platform/read-in-background';
 import { readQueuedText } from '../../../test-utils/platform/read-queued-text';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
+import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
 import { startStubServiceAgent } from '../../../test-utils/vm/start-stub-service-agent';
-import { readSnapshotMeta } from '../../../vm/sleep/snapshot-meta';
 import { createServiceApi } from './service-api';
 
 async function setupTest() {
@@ -878,8 +878,11 @@ test('it looks again after the short retry, not the long recheck, while a lifecy
   const api = createServiceApi({
     runtime: ctx.impd.imps,
     events: ctx.impd.imps.events,
-    readSleptServices: (record) =>
-      readSnapshotMeta(buildTestVmPaths(ctx.dataDir, record.id))?.services,
+    readSleptServices: async (record) => {
+      const meta = await readSleepMeta(ctx.db, record.id);
+
+      return meta?.services;
+    },
     startTimer: timers.schedule,
   });
 
@@ -948,8 +951,11 @@ test('it says the imp sleeps when it goes to sleep after a step held it running'
   const api = createServiceApi({
     runtime: ctx.impd.imps,
     events: ctx.impd.imps.events,
-    readSleptServices: (record) =>
-      readSnapshotMeta(buildTestVmPaths(ctx.dataDir, record.id))?.services,
+    readSleptServices: async (record) => {
+      const meta = await readSleepMeta(ctx.db, record.id);
+
+      return meta?.services;
+    },
     startTimer: timers.schedule,
   });
 
@@ -1015,8 +1021,11 @@ test('it says the imp stopped when it stops after a step held it running', async
   const api = createServiceApi({
     runtime: ctx.impd.imps,
     events: ctx.impd.imps.events,
-    readSleptServices: (record) =>
-      readSnapshotMeta(buildTestVmPaths(ctx.dataDir, record.id))?.services,
+    readSleptServices: async (record) => {
+      const meta = await readSleepMeta(ctx.db, record.id);
+
+      return meta?.services;
+    },
     startTimer: timers.schedule,
   });
 
@@ -1085,8 +1094,11 @@ test('it goes on with a follow when the wake’s event comes before the wake let
   const api = createServiceApi({
     runtime: ctx.impd.imps,
     events,
-    readSleptServices: (record) =>
-      readSnapshotMeta(buildTestVmPaths(ctx.dataDir, record.id))?.services,
+    readSleptServices: async (record) => {
+      const meta = await readSleepMeta(ctx.db, record.id);
+
+      return meta?.services;
+    },
     startTimer: timers.schedule,
   });
 
@@ -1162,8 +1174,11 @@ test('it ends a follow with the error once its log fails to open five times in a
   const api = createServiceApi({
     runtime: ctx.impd.imps,
     events: ctx.impd.imps.events,
-    readSleptServices: (record) =>
-      readSnapshotMeta(buildTestVmPaths(ctx.dataDir, record.id))?.services,
+    readSleptServices: async (record) => {
+      const meta = await readSleepMeta(ctx.db, record.id);
+
+      return meta?.services;
+    },
     startTimer: timers.schedule,
   });
 
@@ -1215,8 +1230,11 @@ test('it lets a list wait out a step that holds a running imp', async () => {
   const api = createServiceApi({
     runtime: ctx.impd.imps,
     events: ctx.impd.imps.events,
-    readSleptServices: (record) =>
-      readSnapshotMeta(buildTestVmPaths(ctx.dataDir, record.id))?.services,
+    readSleptServices: async (record) => {
+      const meta = await readSleepMeta(ctx.db, record.id);
+
+      return meta?.services;
+    },
     now: () => 0,
     startTimer: timers.schedule,
   });
@@ -1252,8 +1270,11 @@ test('it refuses a list as INVALID_STATE once a step holds a running imp past 10
   const api = createServiceApi({
     runtime: ctx.impd.imps,
     events: ctx.impd.imps.events,
-    readSleptServices: (record) =>
-      readSnapshotMeta(buildTestVmPaths(ctx.dataDir, record.id))?.services,
+    readSleptServices: async (record) => {
+      const meta = await readSleepMeta(ctx.db, record.id);
+
+      return meta?.services;
+    },
     now: () => clock.durationMs,
     startTimer: timers.schedule,
   });

@@ -45,8 +45,6 @@ export async function openMoveParts(
     return opened;
   }
 
-  const paths = deps.storage.resolveImpPaths(options.imp.id);
-
   const memory: StreamPart[] = [
     ...(warm.isDriveIncluded && warm.meta.systemDrivePath !== undefined
       ? [
@@ -57,8 +55,8 @@ export async function openMoveParts(
           },
         ]
       : []),
-    { kind: 'file', path: paths.vmstate, file: { kind: 'vmstate', sizeBytes: 0 } },
-    { kind: 'file', path: paths.memFile, file: { kind: 'mem', sizeBytes: 0 } },
+    { kind: 'file', path: warm.vmstate, file: { kind: 'vmstate', sizeBytes: 0 } },
+    { kind: 'file', path: warm.memFile, file: { kind: 'mem', sizeBytes: 0 } },
   ];
 
   return { ...opened, parts: [...opened.parts, ...memory] };

@@ -50,10 +50,16 @@ sit in a dataset of that name under the `artifacts` dataset, mounted at the same
 orphaned storage lists that folder or dataset ([the sweep](./disk-space.md#the-sweep)).
 
 A new artifact's key is one path segment of letters, digits and hyphens. A migrated key is an
-image's digest, or `<imp ID>/<checkpoint ID>`, and each part of it must be one path segment with no
-`..`. Each backend call refuses any other key before it touches a path, because removal deletes
-whatever the path resolves to, and a damaged row must never point it outside the folder that holds
-the files.
+image's digest, `<imp ID>/<checkpoint ID>`, or `<imp ID>/sleep` for the memory an older impd left in
+the imp's snapshot folder, and each part of it must be one path segment with no `..`. Each backend
+call refuses any other key before it touches a path, because removal deletes whatever the path
+resolves to, and a damaged row must never point it outside the folder that holds the files.
+
+A sleep writes into a staging folder, `<imp ID>/stage-<operation ID>`, inside the imp's snapshot
+folder on XFS and its `mem` folder on ZFS, because the jail sees only the imp's own folders. The
+service's `commitStaged` call makes that folder a new artifact by a rename, or on ZFS by a clone
+into a new dataset, and writes the row, the tag and the holders in one transaction. It is idempotent
+per operation, because the commit step reruns after a cut.
 
 ## The service
 

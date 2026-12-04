@@ -28,12 +28,14 @@ import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { probeProcessRunning } from '../../test-utils/platform/probe-process-running';
 import { runWithStack } from '../../test-utils/platform/run-with-stack';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
-import { writeTestSnapshot } from '../../test-utils/vm/write-test-snapshot';
+import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
+import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
+import { seedSleepMemory } from '../../test-utils/vm/seed-sleep-memory';
+import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
 import {
   removeUffdFiles,
   startUffdHandler,
 } from '../../vm/backends/firecracker/start-uffd-handler';
-import { readLoadingMeta, readSnapshotMeta, writeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import type { ImpVmPaths } from '../../vm/storage/vm-paths';
 
@@ -63,10 +65,14 @@ async function setupTest(options: { readonly runNft?: (script: string) => Promis
 
     removeUffdFiles(paths);
 
+    const files = await readSleepFiles(harness, paths.impId);
+
+    invariant(files);
+
     const pid = await startUffdHandler({
       handlerBin: harness.uffdHandler.path,
       paths,
-      memFile: paths.memFile,
+      memFile: files.memFile,
       jail: null,
       cgroup: null,
     });
@@ -233,7 +239,7 @@ test('it leaves an imp in error with its snapshot, and boots nothing cold, when 
     state: imp.state,
     isAlive: ctx.fake.alive.has(getStubPid(ctx.fake, imp)),
     boots: ctx.fake.boots.length,
-    hasSnapshot: (readLoadingMeta(paths) ?? readSnapshotMeta(paths)) !== null,
+    hasSnapshot: (await readSleepMeta(ctx.db, paths.impId)) !== null,
     holdsHandle: ctx.fake.findPid(imp.vmId ?? '') === getStubPid(ctx.fake, imp),
   }).toStrictEqual({
     state: 'error',
@@ -244,7 +250,7 @@ test('it leaves an imp in error with its snapshot, and boots nothing cold, when 
   });
 });
 
-test('it keeps the snapshot, and sends the imp to error, when a wake lands on another agent and its VM will not die', async () => {
+test('it spends the memory, and sends the imp to error, when a wake lands on another agent and its VM will not die', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -254,10 +260,12 @@ test('it keeps the snapshot, and sends the imp to error, when a wake lands on an
   await ctx.client.imps.sleep({ name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
-  const meta = readSnapshotMeta(paths);
+
+  const meta = await readSleepMeta(ctx.db, paths.impId);
 
   invariant(meta);
-  writeSnapshotMeta(paths, { ...meta, agentVersion: '0.0.1' });
+
+  await seedSleepMeta(ctx.db, paths.impId, { ...meta, agentVersion: '0.0.1' });
 
   ctx.fake.queue('stop', 'fail');
 
@@ -268,8 +276,8 @@ test('it keeps the snapshot, and sends the imp to error, when a wake lands on an
   expect({
     state: imp?.state,
     boots: ctx.fake.boots.length,
-    hasSnapshot: (readLoadingMeta(paths) ?? readSnapshotMeta(paths)) !== null,
-  }).toStrictEqual({ state: 'error', boots: 1, hasSnapshot: true });
+    isLoadable: (await readSleepMeta(ctx.db, paths.impId)) !== null,
+  }).toStrictEqual({ state: 'error', boots: 1, isLoadable: false });
 });
 
 test('it sends a running imp to error, keeping its handle, when its stop leaves a survivor', async () => {
@@ -310,10 +318,12 @@ test('it drops the used snapshot when the budget refuses the cold boot after a w
   await ctx.client.imps.hold({ name: 'c', seconds: 600 });
 
   const paths = buildTestVmPaths(ctx.dataDir, first.id);
-  const meta = readSnapshotMeta(paths);
+
+  const meta = await readSleepMeta(ctx.db, paths.impId);
 
   invariant(meta);
-  writeSnapshotMeta(paths, { ...meta, agentVersion: '0.0.1' });
+
+  await seedSleepMeta(ctx.db, paths.impId, { ...meta, agentVersion: '0.0.1' });
 
   ctx.advance(30_000);
 
@@ -350,7 +360,10 @@ test('it keeps the snapshot when the budget refuses a cold boot before anything 
 
   const paths = buildTestVmPaths(ctx.dataDir, first.id);
 
-  writeTestSnapshot(paths, Date.now(), { ...ctx.readIdentity(), firecrackerVersion: 'v0.1.0' });
+  await seedSleepMemory(ctx, paths.impId, Date.now(), {
+    ...ctx.readIdentity(),
+    firecrackerVersion: 'v0.1.0',
+  });
 
   const waking = ctx.client.imps.wake({ name: 'a' });
 
@@ -360,7 +373,10 @@ test('it keeps the snapshot when the budget refuses a cold boot before anything 
   const broken = await readBrokenInvariants(ctx, false);
 
   expect(imp?.state).toBe('sleeping');
-  expect(existsSync(paths.snapshotMeta)).toBeTrue();
+
+  const sleptMeta = await readSleepMeta(ctx.db, paths.impId);
+
+  expect(sleptMeta).not.toBeNull();
   expect(broken).toBeEmpty();
 });
 
@@ -395,7 +411,7 @@ test('it restores the memory on a retry after the budget refuses the cold boot o
 
   const afterRefusal = await readImpByName(ctx.db, 'a');
 
-  const hasMemory = existsSync(paths.memFile);
+  const hasMemory = (await readSleepFiles(ctx, paths.impId)) !== null;
 
   const retried = await ctx.client.imps.wake({ name: 'a' });
   const afterRetry = await readImpByName(ctx.db, 'a');
@@ -431,7 +447,10 @@ test('it releases the reservation of a cold boot that fails after its admit', as
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
-  writeTestSnapshot(paths, Date.now(), { ...ctx.readIdentity(), firecrackerVersion: 'v0.1.0' });
+  await seedSleepMemory(ctx, paths.impId, Date.now(), {
+    ...ctx.readIdentity(),
+    firecrackerVersion: 'v0.1.0',
+  });
 
   ctx.fake.queue('boot', 'fail');
 
@@ -574,19 +593,13 @@ test('it settles imps a restarted impd finds in every state', async () => {
 
   const lastActive = deadFresh.lastActiveAt.getTime();
 
-  writeTestSnapshot(
-    buildTestVmPaths(ctx.dataDir, deadFresh.id),
-    lastActive + 1000,
-    ctx.readIdentity(),
-  );
+  await seedSleepMemory(ctx, deadFresh.id, lastActive + 1000, ctx.readIdentity());
+  await seedSleepMemory(ctx, deadOld.id, lastActive - 1000, ctx.readIdentity());
 
-  writeTestSnapshot(
-    buildTestVmPaths(ctx.dataDir, deadOld.id),
-    lastActive - 1000,
-    ctx.readIdentity(),
-  );
+  const lost = await readSleepFiles(ctx, lostSnapshot.id);
 
-  rmSync(buildTestVmPaths(ctx.dataDir, lostSnapshot.id).memFile);
+  invariant(lost);
+  rmSync(lost.memFile);
 
   const oldImps = ctx.imps;
 
@@ -985,10 +998,14 @@ test('it leaves consistent records after concurrent lifecycle calls on a few imp
                     const imp = await readImpByName(ctx.db, outdate.name);
 
                     const paths = buildTestVmPaths(ctx.dataDir, imp?.id ?? '');
-                    const meta = readSnapshotMeta(paths);
+
+                    const meta = await readSleepMeta(ctx.db, paths.impId);
 
                     if (meta !== null) {
-                      writeSnapshotMeta(paths, { ...meta, firecrackerVersion: 'v0.1.0' });
+                      await seedSleepMeta(ctx.db, paths.impId, {
+                        ...meta,
+                        firecrackerVersion: 'v0.1.0',
+                      });
                     }
                   })
                   .with({ kind: 'enforce' }, () => ctx.governor.enforce())
@@ -1258,7 +1275,9 @@ test('it wakes an elastic imp from a transparent boot on host pages, and records
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  expect(readSnapshotMeta(paths)?.hugePages).toBe('Transparent');
+  const sleptMeta = await readSleepMeta(ctx.db, paths.impId);
+
+  expect(sleptMeta?.hugePages).toBe('Transparent');
 
   await ctx.client.imps.wake({ name: 'dev' });
 
@@ -1488,7 +1507,10 @@ test('it keeps a 2M imp asleep with its snapshot on a host container with no use
   const after = await readImpByName(ctx.db, 'dev');
 
   expect(after?.state).toBe('sleeping');
-  expect(readSnapshotMeta(buildTestVmPaths(ctx.dataDir, created.id))).not.toBeNull();
+
+  const sleptMeta = await readSleepMeta(ctx.db, buildTestVmPaths(ctx.dataDir, created.id).impId);
+
+  expect(sleptMeta).not.toBeNull();
   expect(ctx.fake.wakePlans).toBeEmpty();
   expect(ctx.fake.bootPlans).toHaveLength(1);
 });
@@ -1555,7 +1577,11 @@ test("it warms a 2M imp's memory file after its sleep when its data fills the ca
     );
   });
 
-  const memFile = buildTestVmPaths(ctx.dataDir, created.id).memFile;
+  const files = await readSleepFiles(ctx, created.id);
+
+  invariant(files);
+
+  const memFile = files.memFile;
 
   expect(ctx.uffdHandler.readWarmRuns().map((run) => [run.mode, run.memFile])).toStrictEqual([
     ['--count-data', memFile],
@@ -1592,14 +1618,20 @@ test("it warms only the blocks a 2M imp's last wake served when its sleep kept a
     /^INFO impd\.imps imp=dev warmed 1 of 1 recorded blocks \(2 of 2 MiB\) in \d+ms$/u,
   );
 
+  const files = await readSleepFiles(ctx, created.id);
+
+  invariant(files);
+
+  const memFile = files.memFile;
+
   expect(
     ctx.uffdHandler
       .readWarmRuns()
       .slice(2)
       .map((run) => [run.mode, run.blockList, run.memFile]),
   ).toStrictEqual([
-    ['--count-blocks', paths.memTouched, paths.memFile],
-    ['--warm-blocks', paths.memTouched, paths.memFile],
+    ['--count-blocks', paths.memTouched, memFile],
+    ['--warm-blocks', paths.memTouched, memFile],
   ]);
 
   expect([...readFileSync(paths.memTouched)]).toStrictEqual([1, 0, 0, 0]);
@@ -1813,8 +1845,11 @@ test('it warms the memory file of no imp that slept on host pages', async () => 
 
   const warmedFiles = new Set(ctx.uffdHandler.readWarmRuns().map((run) => run.memFile));
 
-  expect(warmedFiles).toStrictEqual(new Set([buildTestVmPaths(ctx.dataDir, fixed.id).memFile]));
-  expect(warmedFiles).not.toContain(buildTestVmPaths(ctx.dataDir, elastic.id).memFile);
+  const fixedFiles = await readSleepFiles(ctx, fixed.id);
+  const elasticFiles = await readSleepFiles(ctx, elastic.id);
+
+  expect(warmedFiles).toStrictEqual(new Set([fixedFiles?.memFile ?? '']));
+  expect(warmedFiles).not.toContain(elasticFiles?.memFile ?? '');
 });
 
 test.each([
@@ -1910,10 +1945,12 @@ test('it wakes a 2M imp on host pages with huge pages off, and records none', as
   await ctx.client.imps.sleep({ name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
-  const meta = readSnapshotMeta(paths);
+
+  const meta = await readSleepMeta(ctx.db, paths.impId);
 
   invariant(meta);
-  writeSnapshotMeta(paths, { ...meta, hugePages: '2M' });
+
+  await seedSleepMeta(ctx.db, paths.impId, { ...meta, hugePages: '2M' });
 
   await ctx.client.imps.wake({ name: 'dev' });
 
@@ -1945,13 +1982,14 @@ test('it boots a fixed imp cold on the pool when its 4 KiB wake does not fit the
   await ctx.client.imps.sleep({ name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
-  const meta = readSnapshotMeta(paths);
+
+  const meta = await readSleepMeta(ctx.db, paths.impId);
 
   invariant(meta);
 
   const { hugePages: _, ...onHostPages } = meta;
 
-  writeSnapshotMeta(paths, onHostPages);
+  await seedSleepMeta(ctx.db, paths.impId, onHostPages);
 
   const woken = await ctx.client.imps.wake({ name: 'dev' });
 
@@ -1996,7 +2034,10 @@ test.each([
 
     expect(ctx.fake.wakePlans).toBeEmpty();
     expect(ctx.fake.bootPlans).toHaveLength(1);
-    expect(existsSync(buildTestVmPaths(ctx.dataDir, created.id).snapshotMeta)).toBeTrue();
+
+    const sleptMeta = await readSleepMeta(ctx.db, created.id);
+
+    expect(sleptMeta).not.toBeNull();
   },
 );
 
@@ -2022,13 +2063,14 @@ test('it keeps a fixed imp asleep with its snapshot when the pool is too short f
   await ctx.client.imps.sleep({ name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
-  const meta = readSnapshotMeta(paths);
+
+  const meta = await readSleepMeta(ctx.db, paths.impId);
 
   invariant(meta);
 
   const { hugePages: _, ...onHostPages } = meta;
 
-  writeSnapshotMeta(paths, onHostPages);
+  await seedSleepMeta(ctx.db, paths.impId, onHostPages);
 
   Object.assign(pool, { freeMib: 128 });
 
@@ -2039,7 +2081,10 @@ test('it keeps a fixed imp asleep with its snapshot when the pool is too short f
 
   expect(ctx.fake.wakePlans).toBeEmpty();
   expect(ctx.fake.bootPlans).toHaveLength(1);
-  expect(existsSync(paths.snapshotMeta)).toBeTrue();
+
+  const sleptMeta = await readSleepMeta(ctx.db, paths.impId);
+
+  expect(sleptMeta).not.toBeNull();
 });
 
 test('it wakes an imp on 4 KiB pages against the whole budget when the host pool has no pages', async () => {
@@ -2167,13 +2212,14 @@ test('it boots cold a sleeping imp on a host tap whose snapshot never recorded i
   await ctx.imps.sleepImp('dev');
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
-  const meta = readSnapshotMeta(paths);
+
+  const meta = await readSleepMeta(ctx.db, paths.impId);
 
   invariant(meta);
 
   const { subnet: _, ...legacy } = meta;
 
-  writeSnapshotMeta(paths, legacy);
+  await seedSleepMeta(ctx.db, paths.impId, legacy);
 
   await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.77.0.0/16' } });
   await ctx.client.imps.wake({ name: 'dev' });

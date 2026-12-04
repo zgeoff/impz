@@ -1,21 +1,15 @@
-import { rmSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import { updateImpActivity } from '../../platform/db/list-imps';
-import { readSpentMemoryAt } from '../../platform/db/read-spent-memory-at';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { snapshotTypeFile } from '../../vm/runtime/snapshot-type-file';
 import type { AdoptedVm } from '../../vm/runtime/vm-runtime';
-import {
-  readLoadingMeta,
-  readSnapshotMeta,
-  removeSnapshot,
-  removeSnapshotMeta,
-  resetSnapshotLoading,
-} from '../../vm/sleep/snapshot-meta';
 import { buildWatchdogSlot } from '../../vm/storage/build-imp-paths';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
-import type { ImpHost, ImpMemory, ImpVms } from './imp-context';
+import { dropSleepMemory } from './drop-sleep-memory';
+import type { ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
 import { toLockedImp } from './imp-lock';
 import type { LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
@@ -45,7 +39,7 @@ export interface VmReconciler {
 }
 
 export function createVmReconciler(
-  context: ImpHost & ImpVms & ImpMemory,
+  context: ImpHost & ImpVms & ImpMemory & Pick<ImpDisk, 'sleepMemory'>,
   ops: ImpVmOps,
 ): VmReconciler {
   const stopOrphan = async (name: string, vm: AdoptedVm): Promise<boolean> => {
@@ -102,9 +96,8 @@ export function createVmReconciler(
     await vm.resume();
   };
 
-  const wakeOrphan = async (imp: LockedImp, paths: ImpPaths, vm: AdoptedVm): Promise<LockedImp> => {
+  const wakeOrphan = async (imp: LockedImp, vm: AdoptedVm): Promise<LockedImp> => {
     const handle = vm.handle;
-    const loading = readLoadingMeta(paths);
 
     // The guest never ran, so its disk is as the snapshot left it.
     if (vm.phase === 'launched') {
@@ -112,33 +105,12 @@ export function createVmReconciler(
         return holdSurvivor(imp, vm, 'could not stop a VM a wake left');
       }
 
-      if (loading !== null) {
-        resetSnapshotLoading(paths);
-      }
-
       return imp;
     }
 
-    // An older impd marked this load, so its guest may have run from the memory and written the
-    // disk. The memory is spent, and the VM goes with it.
-    if (loading !== null) {
-      context.admission.release(imp.id);
+    const memory = await context.sleepMemory.readLoaded(imp.id);
 
-      if (!(await stopOrphan(imp.name, vm))) {
-        return holdSurvivor(imp, vm, 'could not stop a VM a wake left');
-      }
-
-      removeSnapshot(paths);
-
-      return ops.updateState(imp, {
-        reason: 'repaired',
-        state: 'stopped',
-        vmId: null,
-        nextBootCause: 'wake_fallback',
-      });
-    }
-
-    const meta = readSnapshotMeta(paths);
+    const meta = memory?.meta;
 
     try {
       if (vm.phase === 'unresponsive') {
@@ -179,7 +151,13 @@ export function createVmReconciler(
         firecrackerVersion: woken.firecrackerVersion,
       });
 
-      removeSnapshotMeta(paths);
+      // the guest runs from the memory now, so no wake loads it again, and it stays the guest's base
+      const tagged = await context.sleepMemory.read(imp.id);
+
+      if (tagged !== null) {
+        await context.sleepMemory.hold(imp.id, tagged);
+        await context.sleepMemory.spend(imp.id, tagged.artifact.id);
+      }
 
       return running;
     } catch (error) {
@@ -196,7 +174,7 @@ export function createVmReconciler(
         return holdSurvivor(imp, vm, 'could not stop a VM a wake left');
       }
 
-      removeSnapshot(paths);
+      await dropSleepMemory(context, imp.id);
 
       return ops.updateState(imp, {
         reason: 'repaired',
@@ -253,7 +231,7 @@ export function createVmReconciler(
           );
         }
 
-        removeSnapshot(paths);
+        await dropSleepMemory(context, imp.id);
 
         return ops.updateState(imp, {
           reason: 'repaired',
@@ -274,7 +252,7 @@ export function createVmReconciler(
           return holdSurvivor(imp, orphan, 'could not stop a VM that a cold boot left');
         }
 
-        removeSnapshot(paths);
+        await dropSleepMemory(context, imp.id);
 
         return ops.updateState(imp, {
           reason: 'repaired',
@@ -285,7 +263,7 @@ export function createVmReconciler(
       }
 
       if (imp.state === 'sleeping' && orphan !== undefined) {
-        return wakeOrphan(imp, paths, orphan);
+        return wakeOrphan(imp, orphan);
       }
 
       if (orphan !== undefined && !(await stopOrphan(imp.name, orphan))) {
@@ -304,12 +282,12 @@ export function createVmReconciler(
         await resumeAdmitted(imp, vm);
       }
 
-      // an older impd marked a load that its guest may have run from, and a durable wake marks the
-      // memory as spent when its resume starts: either way the guest may have written the disk
+      // A durable wake takes the memory off its tag when its resume starts, and keeps its hold: a
+      // sleeping imp that holds memory no tag names had a guest that may have written the disk.
       const isAsleep = imp.state === 'sleeping';
-      const isSpent = isAsleep ? await probeSpentMemory(context, imp, paths) : false;
+      const isSpent = isAsleep ? await probeSpentMemory(context, imp.id) : false;
 
-      if (isAsleep && (readLoadingMeta(paths) !== null || isSpent)) {
+      if (isAsleep && isSpent) {
         getImpdLogger('imps')
           .with({ imp: imp.name })
           .info('a wake was cut and its VM is gone; it boots cold next');
@@ -317,7 +295,7 @@ export function createVmReconciler(
         // a recovered wake that was admitted for its RAM and then failed holds that admission
         context.admission.release(imp.id);
 
-        removeSnapshot(paths);
+        await dropSleepMemory(context, imp.id);
 
         return ops.updateState(imp, {
           reason: 'repaired',
@@ -325,6 +303,11 @@ export function createVmReconciler(
           vmId: null,
           nextBootCause: 'wake_fallback',
         });
+      }
+
+      // a wake that a restart cut before its resume left its hold on memory that the tag keeps
+      if (isAsleep) {
+        await context.sleepMemory.release(imp.id);
       }
 
       return imp;
@@ -354,38 +337,37 @@ function adoptLegacyVm(imp: LockedImp, adopted: AdoptedVm | undefined): LockedIm
 function removePartialFiles(paths: ImpPaths): void {
   const slot = buildWatchdogSlot(paths.directory);
 
-  for (const path of [
-    paths.vmstate,
-    paths.memFile,
-    paths.memTouched,
-    paths.snapshotMeta,
-    paths.vmIdentity,
-    slot.vmstate,
-    slot.memFile,
-    slot.memTouched,
-    slot.snapshotMeta,
-  ]) {
+  for (const path of [paths.memTouched, paths.vmIdentity, slot.memTouched]) {
     rmSync(`${path}.new`, { force: true });
   }
 
   for (const directory of [paths.snapshotDir, slot.snapshotDir]) {
     rmSync(snapshotTypeFile.buildPath({ snapshotDir: directory }), { force: true });
   }
+
+  // a sleep's staging folder belongs to a sleep that is over: recovery has finished the ones that a
+  // restart cut
+  if (existsSync(paths.snapshotDir)) {
+    for (const name of readdirSync(paths.snapshotDir).filter((entry) =>
+      entry.startsWith('stage-'),
+    )) {
+      rmSync(join(paths.snapshotDir, name), { recursive: true, force: true });
+    }
+  }
 }
 
 // whether a guest resumed from the memory that the imp sleeps on
 async function probeSpentMemory(
-  context: ImpHost,
-  imp: LockedImp,
-  paths: ImpPaths,
+  context: Pick<ImpDisk, 'sleepMemory'>,
+  impId: string,
 ): Promise<boolean> {
-  const meta = readSnapshotMeta(paths);
+  const held = await context.sleepMemory.readBase(impId);
 
-  if (meta === null) {
+  if (held === null) {
     return false;
   }
 
-  const spentAt = await readSpentMemoryAt(context.db, imp.id);
+  const tagged = await context.sleepMemory.read(impId);
 
-  return spentAt === meta.createdAt;
+  return tagged?.artifact.id !== held.artifact.id;
 }

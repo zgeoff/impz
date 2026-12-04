@@ -196,8 +196,8 @@ no fault was served from, and any other entry is the 1-based order in which the 
 a fault from that block. A second fault of a block keeps its number. The handler serves faults until
 Firecracker exits, so the record also holds the blocks the guest touched after it was ready, and
 they come last. A record of one byte per block, which impd 7.10.0 wrote, is the wrong size, so the
-handler refuses it. When the imp sleeps, impd keeps the file as `snapshot/mem.touched`, beside the
-new memory file, so that it outlives the handler's run directory and an impd restart. A sleep drops
+handler refuses it. When the imp sleeps, impd keeps the file as `snapshot/mem.touched`, in the imp's
+snapshot folder, so that it outlives the handler's run directory and an impd restart. A sleep drops
 the earlier record before it writes the new memory file. So the record always describes the file
 beside it, and a cold-booted imp, whose handler never ran, has none. Removing the snapshot removes
 the record.

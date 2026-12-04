@@ -7,14 +7,16 @@ import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import type { TapDevices } from '../../host-net/net/tap-devices';
 import { readImpByName } from '../../platform/db/list-imps';
+import { seedOperation } from '../../test-utils/platform/seed-operation';
+import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
+import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
+import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
+import { seedSpentSleepMemory } from '../../test-utils/vm/seed-spent-sleep-memory';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
-import {
-  readSnapshotMeta,
-  setSnapshotLoading,
-  writeSnapshotMeta,
-} from '../../vm/sleep/snapshot-meta';
+import { WAKE_KIND } from '../../vm/runtime/wake-params';
 
 interface TestOptions {
   readonly taps?: TapDevices;
@@ -88,8 +90,16 @@ test('it codes a wake with no snapshot as none, in the event and the status', as
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  // a cut wake leaves its meta under another name, so impd keeps the imp asleep
-  setSnapshotLoading(buildTestVmPaths(ctx.dataDir, created.id));
+  // a cut wake that resumed leaves the imp asleep with its memory spent: no tag names it
+  await seedSpentSleepMemory(ctx, created.id);
+
+  await seedOperation(ctx.db, {
+    kind: WAKE_KIND,
+    params: buildMockWakeParams({ impId: created.id }),
+    targetId: created.id,
+    state: 'queued',
+    nowMs: ctx.now(),
+  });
 
   await ctx.client.imps.wake({ name: 'dev' });
 
@@ -137,13 +147,14 @@ test('it codes a wake that admission refused as no-room, with the refusal as its
   await ctx.client.imps.sleep({ name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
-  const meta = readSnapshotMeta(paths);
+
+  const meta = await readSleepMeta(ctx.db, paths.impId);
 
   invariant(meta);
 
   const { hugePages: _, ...onHostPages } = meta;
 
-  writeSnapshotMeta(paths, onHostPages);
+  await seedSleepMeta(ctx.db, paths.impId, onHostPages);
 
   await ctx.client.imps.wake({ name: 'dev' });
 
@@ -226,10 +237,12 @@ test('it codes a wake that lands on another agent as wrong-guest', async () => {
   await ctx.client.imps.sleep({ name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
-  const meta = readSnapshotMeta(paths);
+
+  const meta = await readSleepMeta(ctx.db, paths.impId);
 
   invariant(meta);
-  writeSnapshotMeta(paths, { ...meta, agentVersion: '0.0.1' });
+
+  await seedSleepMeta(ctx.db, paths.impId, { ...meta, agentVersion: '0.0.1' });
 
   await ctx.client.imps.wake({ name: 'dev' });
 
@@ -368,10 +381,12 @@ test('it writes a stopped event for a wake that landed on another agent', async 
   await ctx.client.imps.sleep({ name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
-  const meta = readSnapshotMeta(paths);
+
+  const meta = await readSleepMeta(ctx.db, paths.impId);
 
   invariant(meta);
-  writeSnapshotMeta(paths, { ...meta, agentVersion: '0.0.1' });
+
+  await seedSleepMeta(ctx.db, paths.impId, { ...meta, agentVersion: '0.0.1' });
 
   await ctx.client.imps.wake({ name: 'dev' });
 
@@ -387,10 +402,12 @@ test('it marks the next cold boot of an imp as a wake fallback when a wake fails
   await ctx.client.imps.sleep({ name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
-  const meta = readSnapshotMeta(paths);
+
+  const meta = await readSleepMeta(ctx.db, paths.impId);
 
   invariant(meta);
-  writeSnapshotMeta(paths, { ...meta, agentVersion: '0.0.1' });
+
+  await seedSleepMeta(ctx.db, paths.impId, { ...meta, agentVersion: '0.0.1' });
 
   const bootGate = ctx.fake.hold('boot');
   const waking = ctx.client.imps.wake({ name: 'dev' });
@@ -438,4 +455,23 @@ test('it records the survivor of a fallback boot in the row of the imp', async (
     state: 'error',
     vmId: 'v_survivor',
   });
+});
+
+test('it binds the system drive and the memory files of the sleep into the jail of a wake', async () => {
+  const ctx = await setupTest({ isJailed: true });
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const meta = await readSleepMeta(ctx.db, created.id);
+  const memory = await readSleepFiles(ctx, created.id);
+
+  invariant(meta?.systemDrivePath);
+  invariant(memory);
+
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  expect(ctx.fake.wakePlans.map((plan) => plan.readOnlyFiles)).toStrictEqual([
+    [meta.systemDrivePath, memory.vmstate, memory.memFile],
+  ]);
 });

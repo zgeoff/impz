@@ -1,6 +1,6 @@
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import type { SnapshotMeta } from '../../vm/sleep/snapshot-meta';
+import type { SleepMemoryRecord } from '../../vm/sleep/create-sleep-memory';
 import type { MoveMode, StorageBackend } from '../../vm/storage/storage-backend';
 import { countDataBytes } from './move-frames';
 import { openMoveParts } from './open-move-parts';
@@ -21,9 +21,17 @@ export async function countMoveBytes(
   deps: MoveBytesDeps,
   imp: ImpRecord,
   mode: MoveMode,
-  meta: SnapshotMeta | null,
+  memory: SleepMemoryRecord | null,
 ): Promise<number> {
-  const warm = meta === null ? null : { meta, isDriveIncluded: true };
+  const warm =
+    memory === null
+      ? null
+      : {
+          meta: memory.meta,
+          isDriveIncluded: true,
+          vmstate: memory.vmstate,
+          memFile: memory.memFile,
+        };
 
   const opened = await openMoveParts(deps, { imp, mode, isImageIncluded: true, warm });
 

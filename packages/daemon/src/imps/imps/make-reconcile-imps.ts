@@ -15,14 +15,19 @@ import { checkAdoptedMergeFlag } from './check-merge-flag';
 import { createVmReconciler } from './create-vm-reconciler';
 import { dialImpAgent } from './dial-imp-agent';
 import { findImpHandle } from './find-imp-handle';
-import type { ImpClock, ImpGuest, ImpHost, ImpMemory, ImpVms } from './imp-context';
+import type { ImpClock, ImpDisk, ImpGuest, ImpHost, ImpMemory, ImpVms } from './imp-context';
 import type { ImpLock, LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
 import { startCounting } from './read-running-imp-usage';
 import { resumeSlotLeases } from './resume-slot-leases';
 
 interface ReconcileParts {
-  readonly context: ImpHost & ImpClock & ImpVms & ImpMemory & ImpGuest;
+  readonly context: ImpHost &
+    ImpClock &
+    ImpVms &
+    ImpMemory &
+    ImpGuest &
+    Pick<ImpDisk, 'sleepMemory'>;
   readonly lock: ImpLock;
   readonly ops: ImpVmOps;
 }

@@ -25,11 +25,11 @@ import type { Fallback } from '../../vm/imps-contract/types';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import type { HugePages } from '../../vm/runtime';
 import type { RunningVm } from '../../vm/runtime/vm-runtime';
-import { removeSnapshot } from '../../vm/sleep/snapshot-meta';
 import { writeVmIdentity } from '../../vm/sleep/vm-identity';
 import type { VmIdentity } from '../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { checkMergeFlag } from './check-merge-flag';
+import { dropSleepMemory } from './drop-sleep-memory';
 import { findImpHandle } from './find-imp-handle';
 import type { ImpContext } from './imp-context';
 import { toLockedImp } from './imp-lock';
@@ -333,7 +333,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     try {
       // A memory snapshot loads only with the disk it was taken with. It goes
       // after admission, so a sleeping imp the budget turns away keeps it.
-      removeSnapshot(admitted.paths);
+      await dropSleepMemory(context, imp.id);
 
       const vm = await runAdmittedBoot(imp, admitted, options.diskReady ?? Promise.resolve());
 
@@ -353,7 +353,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
       // The fresh guest writes the disk, so the memory goes before it launches, and a stop that
       // ends it can never leave a memory that a later wake loads. A boot that admission refused
       // never gets here, so its imp keeps the memory.
-      removeSnapshot(admitted.paths);
+      await dropSleepMemory(context, imp.id);
 
       return await runAdmittedBoot(imp, admitted, Promise.resolve());
     } catch (error) {
@@ -391,8 +391,6 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
   };
 
   const stopImpVm = async (imp: LockedImp, graceful = true): Promise<LockedImp> => {
-    const paths = context.findPaths(imp.id);
-
     await context.memoryWarm?.stop(imp.id, 'stopped');
 
     try {
@@ -413,7 +411,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
 
     await context.cgroups.remove(imp.id);
 
-    removeSnapshot(paths);
+    await dropSleepMemory(context, imp.id);
 
     context.admission.release(imp.id);
 

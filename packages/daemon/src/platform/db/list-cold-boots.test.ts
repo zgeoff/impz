@@ -13,6 +13,7 @@ import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
 import { startStubAttachAgent } from '../../test-utils/vm/start-stub-attach-agent';
 import { createImage } from './create-image';
 import { listColdBoots, writeColdBoot } from './list-cold-boots';
@@ -427,7 +428,10 @@ test('it records the next boot of a sleeping imp whose snapshot is gone as wake_
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  rmSync(buildTestVmPaths(ctx.dataDir, created.id).snapshotDir, { recursive: true, force: true });
+  const memory = await readSleepFiles(ctx, created.id);
+
+  invariant(memory);
+  rmSync(memory.memFile);
 
   const found = await ctx.client.imps.get({ name: 'dev' });
 

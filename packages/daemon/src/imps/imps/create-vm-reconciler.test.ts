@@ -1,5 +1,6 @@
 import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import type { TestImpdOptions } from '@impz/testing/stand-in/start-test-impd';
@@ -9,7 +10,6 @@ import { readImpByName } from '../../platform/db/list-imps';
 import { readImpEventsAfter } from '../../platform/db/read-imp-events-after';
 import { runMigrations } from '../../platform/db/run-migrations';
 import { updateImpState } from '../../platform/db/update-imp-state';
-import { writeSpentMemory } from '../../platform/db/write-spent-memory';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -19,15 +19,14 @@ import { seedPidReleaseImp } from '../../test-utils/platform/seed-pid-release-im
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
+import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
+import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
+import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
+import { seedSpentSleepMemory } from '../../test-utils/vm/seed-spent-sleep-memory';
 import { readGroupRecord, writeGroupRecord } from '../../vm/backends/firecracker/group-record';
 import { readLegacyVmPids } from '../../vm/runtime/read-legacy-vm-pids';
 import { WAKE_KIND } from '../../vm/runtime/wake-params';
-import {
-  readLoadingMeta,
-  readSnapshotMeta,
-  setSnapshotLoading,
-  writeSnapshotMeta,
-} from '../../vm/sleep/snapshot-meta';
+import { createSleepMemory } from '../../vm/sleep/create-sleep-memory';
 
 function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();
@@ -65,13 +64,16 @@ test('it keeps the snapshot of a sleeping imp whose group record a cut sleep lef
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  expect({ state: imp?.state, isMetaWhole: readSnapshotMeta(paths) !== null }).toStrictEqual({
+  expect({
+    state: imp?.state,
+    isMetaWhole: (await readSleepMeta(ctx.db, paths.impId)) !== null,
+  }).toStrictEqual({
     state: 'sleeping',
     isMetaWhole: true,
   });
 });
 
-test('it drops meta.json on a good wake, so a VM that dies later does not count as asleep', async () => {
+test('it spends the memory on a good wake, so a VM that dies later does not count as asleep', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -82,7 +84,7 @@ test('it drops meta.json on a good wake, so a VM that dies later does not count 
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const asleep = existsSync(paths.snapshotMeta);
+  const asleep = (await readSleepMeta(ctx.db, paths.impId)) !== null;
 
   await ctx.client.imps.wake({ name: 'dev' });
 
@@ -95,7 +97,10 @@ test('it drops meta.json on a good wake, so a VM that dies later does not count 
   const read = await ctx.client.imps.get({ name: 'dev' });
 
   expect(asleep).toBeTrue();
-  expect(existsSync(paths.snapshotMeta)).toBeFalse();
+
+  const sleptMeta = await readSleepMeta(ctx.db, paths.impId);
+
+  expect(sleptMeta).toBeNull();
   expect(read.state).toBe('stopped');
 });
 
@@ -120,8 +125,9 @@ test('it resumes a VM that an older impd’s cut sleep left paused, and removes 
 
   invariant(typeof running?.vmId === 'string');
   mkdirSync(paths.snapshotDir, { recursive: true });
-  writeFileSync(`${paths.vmstate}.new`, 'partial');
-  writeFileSync(`${paths.memFile}.new`, 'partial');
+  mkdirSync(join(paths.snapshotDir, 'stage-cut'), { recursive: true });
+  writeFileSync(join(paths.snapshotDir, 'stage-cut', 'vmstate'), 'partial');
+  writeFileSync(join(paths.snapshotDir, 'stage-cut', 'mem'), 'partial');
 
   const paused = ctx.fake.readState(getStubPid(ctx.fake, running));
   const lines = captureImpdLogs();
@@ -139,8 +145,7 @@ test('it resumes a VM that an older impd’s cut sleep left paused, and removes 
   expect(paused).toBe('Paused');
   expect(ctx.fake.readState(getStubPid(ctx.fake, running))).toBe('Running');
   expect(imp).toMatchObject({ state: 'running', vmId: running.vmId });
-  expect(existsSync(`${paths.vmstate}.new`)).toBeFalse();
-  expect(existsSync(`${paths.memFile}.new`)).toBeFalse();
+  expect(existsSync(join(paths.snapshotDir, 'stage-cut'))).toBeFalse();
 });
 
 test('it rolls back a sleep that impd died in the memory write, which resumes its VM and removes the half-written files', async () => {
@@ -161,8 +166,9 @@ test('it rolls back a sleep that impd died in the memory write, which resumes it
 
   invariant(typeof running?.vmId === 'string');
   mkdirSync(paths.snapshotDir, { recursive: true });
-  writeFileSync(`${paths.vmstate}.new`, 'partial');
-  writeFileSync(`${paths.memFile}.new`, 'partial');
+  mkdirSync(join(paths.snapshotDir, 'stage-cut'), { recursive: true });
+  writeFileSync(join(paths.snapshotDir, 'stage-cut', 'vmstate'), 'partial');
+  writeFileSync(join(paths.snapshotDir, 'stage-cut', 'mem'), 'partial');
 
   const paused = ctx.fake.readState(getStubPid(ctx.fake, running));
 
@@ -173,8 +179,7 @@ test('it rolls back a sleep that impd died in the memory write, which resumes it
   expect(paused).toBe('Paused');
   expect(ctx.fake.readState(getStubPid(ctx.fake, running))).toBe('Running');
   expect(imp).toMatchObject({ state: 'running', vmId: running.vmId });
-  expect(existsSync(`${paths.vmstate}.new`)).toBeFalse();
-  expect(existsSync(`${paths.memFile}.new`)).toBeFalse();
+  expect(existsSync(join(paths.snapshotDir, 'stage-cut'))).toBeFalse();
 });
 
 test('it stops the VM of a rolled back sleep when it will not resume', async () => {
@@ -492,7 +497,10 @@ test('it adopts a VM a cut wake left running with its memory', async () => {
 
   expect(imp).toMatchObject({ state: 'running' });
   expect(getStubPid(ctx.fake, imp ?? { vmId: null })).toBe(pid);
-  expect(existsSync(paths.snapshotMeta)).toBeFalse();
+
+  const sleptMeta = await readSleepMeta(ctx.db, paths.impId);
+
+  expect(sleptMeta).toBeNull();
   expect(broken).toBeEmpty();
 });
 
@@ -551,7 +559,7 @@ test('it kills both VMs of a sleeping imp that a retried wake left, and drops th
     first: ctx.fake.alive.has(first),
     second: ctx.fake.alive.has(second),
     state: imp?.state,
-    hasSnapshot: existsSync(paths.snapshotMeta),
+    hasSnapshot: (await readSleepMeta(ctx.db, paths.impId)) !== null,
   }).toStrictEqual({ first: false, second: false, state: 'stopped', hasSnapshot: false });
 });
 
@@ -579,7 +587,7 @@ test('it sends a sleeping imp to error, and keeps the snapshot, when one of the 
   expect({
     alive: [first, second].filter((pid) => ctx.fake.alive.has(pid)).length,
     state: imp?.state,
-    hasSnapshot: existsSync(paths.snapshotMeta),
+    hasSnapshot: (await readSleepMeta(ctx.db, paths.impId)) !== null,
   }).toStrictEqual({ alive: 1, state: 'error', hasSnapshot: true });
 });
 
@@ -610,7 +618,7 @@ test('it keeps an imp whose stray will not die in error, with its snapshot, when
   expect({
     alive: [first, second].filter((pid) => ctx.fake.alive.has(pid)).length,
     state: imp?.state,
-    hasSnapshot: existsSync(paths.snapshotMeta),
+    hasSnapshot: (await readSleepMeta(ctx.db, paths.impId)) !== null,
   }).toStrictEqual({ alive: 1, state: 'error', hasSnapshot: true });
 });
 
@@ -712,8 +720,6 @@ test('it sends a sleeping imp to error, with its snapshot, when a VM a cut wake 
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  setSnapshotLoading(paths);
-
   const pid = ctx.fake.spawnOrphan({ paths, state: 'Not started', vmId: 'v_cut' });
 
   ctx.fake.queue('stop', 'fail');
@@ -724,7 +730,7 @@ test('it sends a sleeping imp to error, with its snapshot, when a VM a cut wake 
 
   expect({
     isAlive: ctx.fake.alive.has(pid),
-    hasSnapshot: (readLoadingMeta(paths) ?? readSnapshotMeta(paths)) !== null,
+    hasSnapshot: (await readSleepMeta(ctx.db, paths.impId)) !== null,
     imp: { state: imp?.state, vmId: imp?.vmId },
   }).toStrictEqual({
     isAlive: true,
@@ -754,8 +760,6 @@ test('it kills a VM a cut wake left before its load, and keeps the snapshot', as
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  setSnapshotLoading(paths);
-
   const pid = ctx.fake.spawnOrphan({ paths, state: 'Not started' });
 
   await ctx.restartImpd();
@@ -764,8 +768,10 @@ test('it kills a VM a cut wake left before its load, and keeps the snapshot', as
 
   expect(ctx.fake.alive.has(pid)).toBeFalse();
   expect(imp?.state).toBe('sleeping');
-  expect(readSnapshotMeta(paths)).not.toBeNull();
-  expect(readLoadingMeta(paths)).toBeNull();
+
+  const sleptMeta = await readSleepMeta(ctx.db, paths.impId);
+
+  expect(sleptMeta).not.toBeNull();
 });
 
 test('it kills a VM a cut wake left whose agent does not answer, so the imp boots cold', async () => {
@@ -796,7 +802,10 @@ test('it kills a VM a cut wake left whose agent does not answer, so the imp boot
 
   expect(ctx.fake.alive.has(pid)).toBeFalse();
   expect(imp?.state).toBe('stopped');
-  expect(existsSync(paths.snapshotMeta)).toBeFalse();
+
+  const sleptMeta = await readSleepMeta(ctx.db, paths.impId);
+
+  expect(sleptMeta).toBeNull();
   expect(broken).toBeEmpty();
 });
 
@@ -822,7 +831,7 @@ test('it keeps the snapshot, and the imp in error, when the VM of a wake with no
 
   expect({
     isAlive: ctx.fake.alive.has(pid),
-    hasSnapshot: existsSync(paths.snapshotMeta),
+    hasSnapshot: (await readSleepMeta(ctx.db, paths.impId)) !== null,
     imp: { state: imp?.state, vmId: imp?.vmId },
   }).toStrictEqual({
     isAlive: true,
@@ -842,10 +851,11 @@ test('it kills a VM a cut wake left with another agent than the snapshot recorde
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const meta = readSnapshotMeta(paths);
+  const meta = await readSleepMeta(ctx.db, paths.impId);
 
   invariant(meta);
-  writeSnapshotMeta(paths, { ...meta, agentVersion: '0.0.1' });
+
+  await seedSleepMeta(ctx.db, paths.impId, { ...meta, agentVersion: '0.0.1' });
 
   const pid = ctx.fake.spawnOrphan({ paths });
 
@@ -978,11 +988,9 @@ test('it leaves the imp stopped, never on the old snapshot, after a wake of an o
 
   const created = await ctx.client.imps.create({ name: 'dev' });
 
-  const paths = buildTestVmPaths(ctx.dataDir, created.id);
-
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  setSnapshotLoading(paths);
+  await seedSpentSleepMemory(ctx, created.id);
 
   const lines = captureImpdLogs();
 
@@ -996,8 +1004,10 @@ test('it leaves the imp stopped, never on the old snapshot, after a wake of an o
   );
 
   expect(imp?.state).toBe('stopped');
-  expect(existsSync(paths.vmstate)).toBeFalse();
-  expect(readLoadingMeta(paths)).toBeNull();
+
+  const sleptFiles = await readSleepFiles(ctx, created.id);
+
+  expect(sleptFiles).toBeNull();
   expect(broken).toBeEmpty();
 });
 
@@ -1018,8 +1028,7 @@ test('it finishes a wake that a restart cut during its launch, and marks no memo
 
   await waking.reached;
 
-  const metaMidLoad = readSnapshotMeta(paths);
-  const loadingMidLoad = readLoadingMeta(paths);
+  const metaMidLoad = await readSleepMeta(ctx.db, paths.impId);
 
   // the restart runs the cut wake to its end, which waits on the hold the new process meets again
   const restarting = ctx.restartImpd();
@@ -1032,53 +1041,8 @@ test('it finishes a wake that a restart cut during its launch, and marks no memo
   const broken = await readBrokenInvariants(ctx, true);
 
   expect(metaMidLoad).not.toBeNull();
-  expect(loadingMidLoad).toBeNull();
   expect(imp?.state).toBe('running');
   expect(broken).toBeEmpty();
-});
-
-test('it stops the VM of a wake an older impd cut during its load that runs on, and boots the imp cold next', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-
-  const created = await ctx.client.imps.create({ name: 'dev' });
-
-  const paths = buildTestVmPaths(ctx.dataDir, created.id);
-
-  await ctx.client.imps.sleep({ name: 'dev' });
-
-  setSnapshotLoading(paths);
-
-  const pid = ctx.fake.spawnOrphan({ paths });
-
-  ctx.fake.queue('vmState', 'fail', 'fail');
-
-  await ctx.restartImpd();
-
-  const imp = await readImpByName(ctx.db, 'dev');
-
-  const row = await ctx.db
-    .selectFrom('imps')
-    .select('next_boot_cause')
-    .where('id', '=', created.id)
-    .executeTakeFirstOrThrow();
-
-  expect({
-    state: imp?.state,
-    vmId: imp?.vmId,
-    isAlive: ctx.fake.alive.has(pid),
-    cause: row.next_boot_cause,
-    hasMarker: readLoadingMeta(paths) !== null,
-    hasMemory: existsSync(paths.vmstate),
-  }).toStrictEqual({
-    state: 'stopped',
-    vmId: null,
-    isAlive: false,
-    cause: 'wake_fallback',
-    hasMarker: false,
-    hasMemory: false,
-  });
 });
 
 test('it ignores a VM forged on a sleeping imp socket from another jail, and keeps the snapshot', async () => {
@@ -1107,7 +1071,10 @@ test('it ignores a VM forged on a sleeping imp socket from another jail, and kee
   const imp = await readImpByName(ctx.db, 'dev');
 
   expect(imp?.state).toBe('sleeping');
-  expect(readSnapshotMeta(paths)).not.toBeNull();
+
+  const sleptMeta = await readSleepMeta(ctx.db, paths.impId);
+
+  expect(sleptMeta).not.toBeNull();
   expect(ctx.fake.alive.has(forged)).toBeTrue();
   expect(ctx.fake.stops.map((stop) => stop.pid)).not.toContain(forged);
 });
@@ -1688,21 +1655,18 @@ test('it leaves the imp stopped, and removes its memory, when a guest resumed fr
 
   const created = await ctx.client.imps.create({ name: 'dev' });
 
-  const paths = buildTestVmPaths(ctx.dataDir, created.id);
-
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const meta = readSnapshotMeta(paths);
-
-  invariant(meta);
-
-  await writeSpentMemory(ctx.db, created.id, meta.createdAt);
+  await seedSpentSleepMemory(ctx, created.id);
 
   await ctx.restartImpd();
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  expect({ state: imp?.state, isMemoryOnDisk: existsSync(paths.vmstate) }).toStrictEqual({
+  expect({
+    state: imp?.state,
+    isMemoryOnDisk: (await readSleepFiles(ctx, created.id)) !== null,
+  }).toStrictEqual({
     state: 'stopped',
     isMemoryOnDisk: false,
   });
@@ -1715,15 +1679,9 @@ test('it releases the admission of a sleeping imp whose memory a guest resumed f
 
   const created = await ctx.client.imps.create({ name: 'dev' });
 
-  const paths = buildTestVmPaths(ctx.dataDir, created.id);
-
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const meta = readSnapshotMeta(paths);
-
-  invariant(meta);
-
-  await writeSpentMemory(ctx.db, created.id, meta.createdAt);
+  await seedSpentSleepMemory(ctx, created.id);
 
   const release = spyOn(ctx.governor, 'release');
 
@@ -1732,29 +1690,107 @@ test('it releases the admission of a sleeping imp whose memory a guest resumed f
   expect(release).toHaveBeenCalledWith(created.id);
 });
 
-test('it keeps a sleeping imp and its memory when the spent stamp names an older memory', async () => {
+test('it keeps a sleeping imp and its memory when a wake that a restart cut before its resume holds them', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
 
   const created = await ctx.client.imps.create({ name: 'dev' });
 
-  const paths = buildTestVmPaths(ctx.dataDir, created.id);
-
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const meta = readSnapshotMeta(paths);
+  const memory = createSleepMemory(ctx);
 
-  invariant(meta);
+  const record = await memory.read(created.id);
 
-  await writeSpentMemory(ctx.db, created.id, meta.createdAt - 1);
+  invariant(record);
 
+  await memory.hold(created.id, record);
   await ctx.restartImpd();
 
   const imp = await readImpByName(ctx.db, 'dev');
 
-  expect({ state: imp?.state, isMemoryOnDisk: existsSync(paths.vmstate) }).toStrictEqual({
+  expect({
+    state: imp?.state,
+    isMemoryOnDisk: (await readSleepFiles(ctx, created.id)) !== null,
+  }).toStrictEqual({
     state: 'sleeping',
     isMemoryOnDisk: true,
   });
 });
+
+// The restart cuts the operation where the VM layer holds it. The held step's old call is let go
+// after the new process starts, as a crashed process never finishes it.
+test.each(['sleep', 'commit'] as const)(
+  'it leaves one process group, no loaded sleep tag and no staging after a restart cut a sleep at %s',
+  async (step) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+    await ctx.client.imps.create({ name: 'dev' });
+
+    const holding = ctx.fake.hold(step);
+
+    void ctx.client.imps.sleep({ name: 'dev' });
+
+    await holding.reached;
+
+    const restarting = ctx.restartImpd();
+
+    holding.release();
+
+    await restarting;
+
+    const broken = await readBrokenInvariants(ctx, true);
+
+    expect(broken).toBeEmpty();
+  },
+);
+
+test.each(['wake', 'load', 'guestResume'] as const)(
+  'it leaves one process group, no loaded sleep tag and no staging after a restart cut a wake at %s',
+  async (step) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+    await ctx.client.imps.create({ name: 'dev' });
+    await ctx.client.imps.sleep({ name: 'dev' });
+
+    const holding = ctx.fake.hold(step);
+
+    void ctx.client.imps.wake({ name: 'dev' });
+
+    await holding.reached;
+
+    const restarting = ctx.restartImpd();
+
+    holding.release();
+
+    await restarting;
+
+    const broken = await readBrokenInvariants(ctx, true);
+
+    expect(broken).toBeEmpty();
+  },
+);
+
+test.each(['sleep', 'wake'] as const)(
+  'it leaves one process group, no loaded sleep tag and no staging after a restart that follows a finished %s',
+  async (action) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+    await ctx.client.imps.create({ name: 'dev' });
+    await ctx.client.imps.sleep({ name: 'dev' });
+
+    if (action === 'wake') {
+      await ctx.client.imps.wake({ name: 'dev' });
+    }
+
+    await ctx.restartImpd();
+
+    const broken = await readBrokenInvariants(ctx, true);
+
+    expect(broken).toBeEmpty();
+  },
+);

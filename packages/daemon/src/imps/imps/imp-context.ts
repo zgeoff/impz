@@ -27,6 +27,8 @@ import type { PluggedSizes } from '../../vm/memory/plugged-sizes';
 import { createMemoryWarm } from '../../vm/runtime';
 import type { CpuCgroups, JailUser, MemoryWarm } from '../../vm/runtime';
 import type { VmRuntime } from '../../vm/runtime/vm-runtime';
+import { createSleepMemory } from '../../vm/sleep/create-sleep-memory';
+import type { SleepMemory } from '../../vm/sleep/create-sleep-memory';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
@@ -86,7 +88,7 @@ export interface ImpServiceDeps {
   readonly gatewayPorts?: GatewayPorts;
   readonly vms: VmRuntime;
   readonly storage: StorageBackend;
-  readonly artifacts: Pick<ArtifactService, 'holdArtifact' | 'releaseArtifact'>;
+  readonly artifacts: Pick<ArtifactService, 'holdArtifact' | 'releaseArtifact' | 'readTagged'>;
 
   readonly admission: RamAdmission;
 
@@ -198,7 +200,10 @@ export interface ImpGuest {
 
 export interface ImpDisk {
   // an imp holds the artifact it was cloned from, and drops it with its row
-  readonly artifacts: Pick<ArtifactService, 'holdArtifact' | 'releaseArtifact'>;
+  readonly artifacts: Pick<ArtifactService, 'holdArtifact' | 'releaseArtifact' | 'readTagged'>;
+
+  // the memory that an imp sleeps on, as artifacts keep it
+  readonly sleepMemory: SleepMemory;
   readonly storageGate: StorageGate;
   readonly diskBudget: DiskBudget;
   readonly readDiskUsage: (impId: string) => CachedDiskUsage | undefined;
@@ -309,6 +314,11 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
 
   const disk: ImpDisk = {
     artifacts: deps.artifacts,
+    sleepMemory: createSleepMemory({
+      db: deps.db,
+      artifacts: deps.artifacts,
+      storage: deps.storage,
+    }),
     storageGate: deps.storageGate ?? createStorageGate(),
     diskBudget,
     readDiskUsage: deps.readDiskUsage ?? (() => {}),
