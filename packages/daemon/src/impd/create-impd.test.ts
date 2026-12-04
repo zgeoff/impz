@@ -50,7 +50,7 @@ import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import { readGroupRecord } from '../vm/backends/firecracker/group-record';
 import { SLEEP_KIND } from '../vm/runtime/sleep-params';
 import { WAKE_KIND } from '../vm/runtime/wake-params';
-import { buildSleepTag } from '../vm/sleep/create-sleep-memory';
+import { buildSleepTag } from '../vm/sleep/build-sleep-tag';
 import { readTaggedArtifact } from '../vm/storage/artifacts/read-tagged-artifact';
 import { runPartHashes } from '../vm/storage/artifacts/run-part-hashes';
 import {

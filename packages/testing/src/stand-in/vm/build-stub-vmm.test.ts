@@ -12,6 +12,7 @@ import { buildMockGuestLink } from '@impz/daemon/test-utils/vm/build-mock-guest-
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { waitFor } from '@zgeoff/testing';
 import { STUB_AGENT_VERSION, StubVmError, buildStubBootId, buildStubVmm } from './build-stub-vmm';
+import type { VmCallMoment } from './build-stub-vmm';
 
 async function setupTest() {
   const directory = await mkdtemp(join(tmpdir(), 'stub-vmm-'));
@@ -652,6 +653,30 @@ test('#buildStubVmm writes the snapshot by rename and frees the VM on a sleep', 
   expect(ctx.runner.probeVmAlive(vm.pid, ctx.paths)).toBeFalse();
   expect(ctx.fake.readState(vm.pid)).toBe('Paused');
   expect(ctx.fake.usedSnapshots).toBeEmpty();
+});
+
+test.each<{ moment: VmCallMoment; filesAtHold: string[] }>([
+  { moment: 'before', filesAtHold: [] },
+  { moment: 'after', filesAtHold: ['mem', 'vmstate'] },
+])('#holdCall keeps a snapshot write $moment its work until the hold is released', async (row) => {
+  const ctx = await setupTest();
+
+  const pid = ctx.fake.spawnOrphan({ paths: ctx.paths, vmId: 'v_sleeper' });
+  const hold = ctx.fake.holdCall('writeMemory', row.moment);
+  const sleeping = ctx.runner.sleepVm(pid, ctx.paths, null, ctx.paths);
+
+  await hold.reached;
+
+  const filesAtHold = existsSync(ctx.paths.snapshotDir)
+    ? readdirSync(ctx.paths.snapshotDir).toSorted()
+    : [];
+
+  hold.release();
+
+  await sleeping;
+
+  expect(filesAtHold).toStrictEqual(row.filesAtHold);
+  expect(readdirSync(ctx.paths.snapshotDir)).toIncludeSameMembers(['vmstate', 'mem']);
 });
 
 test('#buildStubVmm writes the snapshot into the target a sleep names', async () => {

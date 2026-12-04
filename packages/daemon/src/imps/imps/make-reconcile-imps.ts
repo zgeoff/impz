@@ -1,3 +1,4 @@
+import { readOpenOperations } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import { writeUnknownBoot } from '../../platform/db/list-cold-boots';
 import { listImps } from '../../platform/db/list-imps';
@@ -98,6 +99,10 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
 
     const sleepsByOperations = new Set(openSleeps.map((sleep) => sleep.vmId));
 
+    const openOperations = await readOpenOperations(context.db);
+
+    const openOperationIds = new Set(openOperations.map((operation) => operation.id));
+
     // The jail sweep kills every process of the uid, so the cgroups are empty
     // for their rmdir.
     const adopted = await context.vms.adoptVms();
@@ -128,6 +133,7 @@ export function makeReconcileImps(parts: ReconcileParts): () => Promise<void> {
               booted: bootedByOperations,
               wakes: wakesByOperations,
               sleeps: sleepsByOperations,
+              openOperationIds,
             });
 
             const handle = findImpHandle(imp);

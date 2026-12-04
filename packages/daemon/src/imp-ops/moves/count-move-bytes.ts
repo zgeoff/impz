@@ -1,6 +1,6 @@
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import type { SleepMemoryRecord } from '../../vm/sleep/create-sleep-memory';
+import type { SleepMemoryRecord } from '../../vm/sleep/types';
 import type { MoveMode, StorageBackend } from '../../vm/storage/storage-backend';
 import { countDataBytes } from './move-frames';
 import { openMoveParts } from './open-move-parts';

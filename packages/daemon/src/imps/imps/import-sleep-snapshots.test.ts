@@ -1,13 +1,12 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync } from 'node:fs';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
+import { updateImpState } from '../../platform/db/update-imp-state';
 import { readArtifacts } from '../../test-utils/vm/read-artifacts';
-import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
-import { buildSleepTag } from '../../vm/sleep/create-sleep-memory';
+import { seedLegacySleepFolder } from '../../test-utils/vm/seed-legacy-sleep-folder';
+import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
 
 async function setupTest() {
@@ -34,26 +33,7 @@ test('it imports the snapshot folder of an older impd as the sleep artifact of i
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const tagged = await readTaggedArtifact(ctx.db, buildSleepTag(created.id));
-
-  invariant(tagged);
-
-  const files = await readSleepFiles(ctx, created.id);
-
-  invariant(files);
-
-  // the layout of an older impd: the files and meta.json in the imp's snapshot folder
-  const paths = ctx.storage.resolveImpPaths(created.id);
-
-  mkdirSync(paths.snapshotDir, { recursive: true });
-  copyFileSync(files.vmstate, paths.vmstate);
-  copyFileSync(files.memFile, paths.memFile);
-  writeFileSync(paths.snapshotMeta, JSON.stringify(tagged.meta));
-
-  await ctx.db.deleteFrom('artifact_tags').where('artifact_id', '=', tagged.id).execute();
-  await ctx.db.deleteFrom('artifacts').where('id', '=', tagged.id).execute();
-
-  rmSync(dirname(files.memFile), { recursive: true, force: true });
+  await seedLegacySleepFolder(ctx, created.id);
 
   await ctx.restartImpd();
 
@@ -79,27 +59,8 @@ test('it removes the memory of an older impd whose wake was cut in its load, and
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const tagged = await readTaggedArtifact(ctx.db, buildSleepTag(created.id));
-
-  invariant(tagged);
-
-  const files = await readSleepFiles(ctx, created.id);
-
-  invariant(files);
-
-  const paths = ctx.storage.resolveImpPaths(created.id);
-
-  mkdirSync(paths.snapshotDir, { recursive: true });
-  copyFileSync(files.vmstate, paths.vmstate);
-  copyFileSync(files.memFile, paths.memFile);
-
   // an older impd renamed meta.json while a wake loaded the memory
-  writeFileSync(`${paths.snapshotMeta}.loading`, JSON.stringify(tagged.meta));
-
-  await ctx.db.deleteFrom('artifact_tags').where('artifact_id', '=', tagged.id).execute();
-  await ctx.db.deleteFrom('artifacts').where('id', '=', tagged.id).execute();
-
-  rmSync(dirname(files.memFile), { recursive: true, force: true });
+  await seedLegacySleepFolder(ctx, created.id, 'meta.json.loading');
 
   await ctx.restartImpd();
 
@@ -112,4 +73,23 @@ test('it removes the memory of an older impd whose wake was cut in its load, and
     isLoadable: taggedSleep !== undefined,
     sleeps: sleeps.length,
   }).toStrictEqual({ state: 'stopped', isLoadable: false, sleeps: 0 });
+});
+
+test('it removes the memory of an older impd that lies beside an imp that is not asleep', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  await seedLegacySleepFolder(ctx, created.id);
+  await updateImpState(ctx.db, created.id, { reason: 'repaired', state: 'stopped', vmId: null });
+
+  await ctx.restartImpd();
+
+  const sleeps = await ctx.readSleeps();
+
+  expect({
+    sleeps: sleeps.length,
+    isMemoryKept: existsSync(ctx.storage.resolveImpPaths(created.id).memFile),
+  }).toStrictEqual({ sleeps: 0, isMemoryKept: false });
 });

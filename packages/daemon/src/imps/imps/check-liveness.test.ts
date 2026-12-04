@@ -17,7 +17,7 @@ import { seedSleepMemory } from '../../test-utils/vm/seed-sleep-memory';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import type { VmRuntime } from '../../vm/runtime/vm-runtime';
 import { WAKE_KIND } from '../../vm/runtime/wake-params';
-import { buildSleepTag } from '../../vm/sleep/create-sleep-memory';
+import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
 import { checkLiveness } from './check-liveness';
 import { createImpContext } from './imp-context';

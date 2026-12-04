@@ -192,10 +192,14 @@ records the next boot as `wake_fallback`, and retention removes the memory. A wa
 before its resume left the tag in place, and the reconcile only releases the hold.
 
 At startup, before the reconcile, impd turns the snapshot folder an older impd left into an artifact
-in place, with no copy. A folder with a whole `meta.json` whose memory no guest resumed from becomes
-the imp's tagged `sleep` artifact under the key `<impId>/sleep`. Any other folder, including one
-with a `meta.json.loading`, holds memory that no wake may load, and impd removes its files. A second
-run finds the rows of the first.
+in place, with no copy. A folder with a whole `meta.json` becomes the imp's tagged `sleep` artifact
+under the key `<impId>/sleep`, when the imp is asleep or is receiving a warm move. Any other folder,
+including one with a `meta.json.loading`, holds memory that no wake may load, and impd removes its
+files. A second run finds the rows of the first.
+
+A migration ends the column that an older impd used to mark spent memory. It stops each sleeping imp
+whose mark lies within a minute of its sleep and records its next boot as `wake_fallback`, so the
+import removes that imp's memory.
 
 ## Snapshot identity
 

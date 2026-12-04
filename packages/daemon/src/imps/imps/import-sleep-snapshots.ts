@@ -3,14 +3,13 @@ import { join } from 'node:path';
 import * as z from 'zod';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { readSpentMemoryAt } from '../../platform/db/read-spent-memory-at';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { readRegularFile } from '../../vm/files/write-regular-file';
 import { SnapshotMetaSchema } from '../../vm/sleep/snapshot-meta';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
-import { buildLegacySleepKey } from '../../vm/storage/parse-storage-key';
-import { LEGACY_SLEEP_FILES } from '../../vm/storage/resolve-sleep-key-directory';
+import { buildLegacySleepKey } from '../../vm/storage/build-legacy-sleep-key';
+import { LEGACY_SLEEP_FILES } from '../../vm/storage/constants';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 
 interface ImportDeps {
@@ -19,8 +18,8 @@ interface ImportDeps {
 }
 
 // Makes the sleep memory that an older impd left in an imp's snapshot folder a `sleep` artifact in
-// place, with no copy. A folder with no whole `meta.json`, or whose memory a guest resumed from,
-// holds memory that no wake may load, so its files go.
+// place, with no copy. A folder with no whole `meta.json`, or of an imp that is neither asleep nor
+// receiving a move, holds memory that no wake may load, so its files go.
 export async function importSleepSnapshots(deps: Readonly<ImportDeps>): Promise<void> {
   const logger = getImpdLogger('storage');
 
@@ -45,11 +44,12 @@ export async function importSleepSnapshots(deps: Readonly<ImportDeps>): Promise<
       continue;
     }
 
-    const meta = imp.state === 'sleeping' ? readWholeMeta(paths) : null;
+    // a received memory that its sender has not committed yet lies in the same folder, on an imp
+    // that is still stopped
+    const hasMemory = imp.state === 'sleeping' || imp.moveState === 'receiving';
+    const meta = hasMemory ? readWholeMeta(paths) : null;
 
-    const spentAt = await readSpentMemoryAt(deps.db, imp.id);
-
-    if (meta === null || spentAt === meta.createdAt) {
+    if (meta === null) {
       for (const name of LEGACY_SLEEP_FILES) {
         rmSync(join(paths.snapshotDir, name), { force: true });
       }

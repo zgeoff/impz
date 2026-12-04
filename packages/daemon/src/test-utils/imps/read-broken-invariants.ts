@@ -2,7 +2,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { buildSleepTag } from '../../vm/sleep/create-sleep-memory';
+import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
 import { buildArtifactsDir, buildImpPaths } from '../../vm/storage/build-imp-paths';
 
@@ -56,6 +56,17 @@ export async function readBrokenInvariants(
       broken.push(`${where}: no snapshot to wake from`);
     }
 
+    // a sleeping imp's tag must name files that a wake can load
+    if (imp.state === 'sleeping' && tagged !== undefined) {
+      const directory = buildMemoryDir(ctx.dataDir, imp.id, tagged.storageKey);
+
+      for (const part of ['vmstate', 'mem']) {
+        if (!existsSync(join(directory, part))) {
+          broken.push(`${where}: its sleep tag names an artifact with no ${part} file`);
+        }
+      }
+    }
+
     // a guest that resumed from a memory has run and may have written the disk, so the memory
     // must have lost its tag
     if (
@@ -67,7 +78,7 @@ export async function readBrokenInvariants(
 
     // a sleep's staging folder lives only as long as its operation
     const stages = existsSync(paths.snapshotDir)
-      ? readdirSync(paths.snapshotDir).filter((name) => name.startsWith('stage-'))
+      ? readdirSync(paths.snapshotDir).filter((name) => name.startsWith('new-'))
       : [];
 
     if (stages.length > 0) {

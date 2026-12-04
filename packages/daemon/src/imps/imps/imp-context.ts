@@ -28,7 +28,7 @@ import { createMemoryWarm } from '../../vm/runtime';
 import type { CpuCgroups, JailUser, MemoryWarm } from '../../vm/runtime';
 import type { VmRuntime } from '../../vm/runtime/vm-runtime';
 import { createSleepMemory } from '../../vm/sleep/create-sleep-memory';
-import type { SleepMemory } from '../../vm/sleep/create-sleep-memory';
+import type { SleepMemory } from '../../vm/sleep/types';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';

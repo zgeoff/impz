@@ -33,6 +33,7 @@ import { buildStubExecReplies } from '../../test-utils/vm/build-stub-exec-replie
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
 import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
 import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
+import { seedLegacySleepFolder } from '../../test-utils/vm/seed-legacy-sleep-folder';
 import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
 import { VmIdentitySchema } from '../../vm/sleep/vm-identity';
 import { buildVmPaths } from '../../vm/storage/vm-paths';
@@ -894,6 +895,48 @@ test('it commits a warm move whose commit was lost on resume, with a reissued ti
   expect(woken.state).toBe('running');
   expect(ctx.target.fake.wakes).toHaveLength(1);
   expect(ctx.commits).toStrictEqual(['dev']);
+});
+
+test('it commits a warm move whose target upgraded from an older impd between the memory receipt and the commit', async () => {
+  const lost = { commits: 1 };
+
+  const ctx = await setupTest({
+    isShared: true,
+
+    hook: (request, forward) => {
+      if (request.url.endsWith('/move/commit') && lost.commits > 0) {
+        lost.commits -= 1;
+
+        return Promise.reject(new Error('the network dropped the commit'));
+      }
+
+      return forward();
+    },
+  });
+
+  await createUbuntuImage(ctx.source);
+
+  const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+  await ctx.runMove('dev');
+
+  // the target received the memory as an older impd lays it out, and was upgraded before the commit
+  await seedLegacySleepFolder(ctx.target, created.id);
+
+  await ctx.target.restartImpd();
+
+  const ticket = await ctx.targetApp.client.moves.reissue({ name: 'dev' });
+  const resumed = await ctx.sourceApp.client.moves.resume({ name: 'dev', ticket: ticket.ticket });
+  const moved = await readImpByName(ctx.target.db, 'dev');
+  const woken = await ctx.targetApp.client.imps.wake({ name: 'dev' });
+
+  expect({
+    isDone: resumed.isDone,
+    state: moved?.state,
+    moveState: moved?.moveState,
+    woken: woken.state,
+  }).toStrictEqual({ isDone: true, state: 'sleeping', moveState: null, woken: 'running' });
 });
 
 test('it commits a verified warm move warm when the source restarts', async () => {

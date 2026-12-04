@@ -1,11 +1,11 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as z from 'zod';
-import { buildSleepTag } from '../../vm/sleep/create-sleep-memory';
+import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { encodeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import type { SnapshotIdentity } from '../../vm/sleep/snapshot-meta';
 import type { Artifact, ArtifactService } from '../../vm/storage/artifacts/types';
-import { buildSleepStageKey } from '../../vm/storage/parse-storage-key';
+import { buildSleepStageKey } from '../../vm/storage/build-sleep-stage-key';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 
 interface SleepMemoryDeps {

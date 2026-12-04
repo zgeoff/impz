@@ -7,7 +7,7 @@ import { readImpByName } from '../../platform/db/list-imps';
 import { readBrokenInvariants } from '../../test-utils/imps/read-broken-invariants';
 import { readArtifacts } from '../../test-utils/vm/read-artifacts';
 import { seedSpentSleepMemory } from '../../test-utils/vm/seed-spent-sleep-memory';
-import { buildSleepTag } from '../../vm/sleep/create-sleep-memory';
+import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
 
 async function setupTest() {
@@ -54,11 +54,23 @@ test('it keeps the memory of a sleep as a sleep artifact of the imp, with its id
     origin: { impId: created.id },
     parts: ['vmstate', 'mem'],
     parentId: null,
-    meta: expect.objectContaining({
-      firecrackerVersion: ctx.readIdentity().firecrackerVersion,
-      memoryMib: expect.any(Number),
+    meta: {
+      agentVersion: '0.1.0',
+      arch: 'x86_64',
+      cpuFlags: 'test-flags',
+      cpuModel: 'Test CPU',
       createdAt: expect.any(Number),
-    }),
+      firecrackerVersion: 'v1.17.0',
+      guestKernel: 'k',
+      hostKernel: 'test',
+      memoryMib: 2048,
+      ramMib: 300,
+      sessions: [],
+      snapshotVersion: 'v12.0.0',
+      subnet: '10.66.0.0/16',
+      systemDrive: expect.any(String),
+      systemDrivePath: expect.any(String),
+    },
   });
 });
 
@@ -73,7 +85,7 @@ test('it takes a full snapshot for a cold boot and a diff of the woken memory fo
   expect(ctx.fake.snapshotTypes).toStrictEqual(['Full', 'Diff']);
 });
 
-test('it leaves no sleep artifact and no staging behind once ten sleeps and wakes have run and retention has run', async () => {
+test('it keeps at most two sleep artifacts and no staging once ten sleeps and wakes have run and retention has run', async () => {
   const ctx = await setupTest();
   const created = await ctx.client.imps.create({ name: 'dev' });
 

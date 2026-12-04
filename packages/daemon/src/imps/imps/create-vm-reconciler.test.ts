@@ -1,5 +1,5 @@
 import { expect, onTestFinished, spyOn, test } from 'bun:test';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
@@ -25,8 +25,10 @@ import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
 import { seedSpentSleepMemory } from '../../test-utils/vm/seed-spent-sleep-memory';
 import { readGroupRecord, writeGroupRecord } from '../../vm/backends/firecracker/group-record';
 import { readLegacyVmPids } from '../../vm/runtime/read-legacy-vm-pids';
+import { SLEEP_KIND } from '../../vm/runtime/sleep-params';
 import { WAKE_KIND } from '../../vm/runtime/wake-params';
 import { createSleepMemory } from '../../vm/sleep/create-sleep-memory';
+import { buildSleepStageKey } from '../../vm/storage/build-sleep-stage-key';
 
 function setupTest(options: TestImpdOptions = {}) {
   const stack = new AsyncDisposableStack();
@@ -125,9 +127,9 @@ test('it resumes a VM that an older impd’s cut sleep left paused, and removes 
 
   invariant(typeof running?.vmId === 'string');
   mkdirSync(paths.snapshotDir, { recursive: true });
-  mkdirSync(join(paths.snapshotDir, 'stage-cut'), { recursive: true });
-  writeFileSync(join(paths.snapshotDir, 'stage-cut', 'vmstate'), 'partial');
-  writeFileSync(join(paths.snapshotDir, 'stage-cut', 'mem'), 'partial');
+  mkdirSync(join(paths.snapshotDir, 'new-cut'), { recursive: true });
+  writeFileSync(join(paths.snapshotDir, 'new-cut', 'vmstate'), 'partial');
+  writeFileSync(join(paths.snapshotDir, 'new-cut', 'mem'), 'partial');
 
   const paused = ctx.fake.readState(getStubPid(ctx.fake, running));
   const lines = captureImpdLogs();
@@ -145,7 +147,35 @@ test('it resumes a VM that an older impd’s cut sleep left paused, and removes 
   expect(paused).toBe('Paused');
   expect(ctx.fake.readState(getStubPid(ctx.fake, running))).toBe('Running');
   expect(imp).toMatchObject({ state: 'running', vmId: running.vmId });
-  expect(existsSync(join(paths.snapshotDir, 'stage-cut'))).toBeFalse();
+  expect(existsSync(join(paths.snapshotDir, 'new-cut'))).toBeFalse();
+});
+
+test('it keeps the staging folder of an operation that is still open, and removes the folder of one that is not', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+
+  const operationId = await seedOperation(ctx.db, {
+    kind: 'vm.boot',
+    params: { vmId: 'v_other' },
+    targetId: created.id,
+    state: 'queued',
+    nowMs: ctx.now(),
+  });
+
+  mkdirSync(join(paths.snapshotDir, `new-${operationId}`), { recursive: true });
+  mkdirSync(join(paths.snapshotDir, 'new-cut'), { recursive: true });
+
+  await ctx.imps.reconcileImps();
+
+  expect({
+    isOpenKept: existsSync(join(paths.snapshotDir, `new-${operationId}`)),
+    isClosedKept: existsSync(join(paths.snapshotDir, 'new-cut')),
+  }).toStrictEqual({ isOpenKept: true, isClosedKept: false });
 });
 
 test('it rolls back a sleep that impd died in the memory write, which resumes its VM and removes the half-written files', async () => {
@@ -166,9 +196,9 @@ test('it rolls back a sleep that impd died in the memory write, which resumes it
 
   invariant(typeof running?.vmId === 'string');
   mkdirSync(paths.snapshotDir, { recursive: true });
-  mkdirSync(join(paths.snapshotDir, 'stage-cut'), { recursive: true });
-  writeFileSync(join(paths.snapshotDir, 'stage-cut', 'vmstate'), 'partial');
-  writeFileSync(join(paths.snapshotDir, 'stage-cut', 'mem'), 'partial');
+  mkdirSync(join(paths.snapshotDir, 'new-cut'), { recursive: true });
+  writeFileSync(join(paths.snapshotDir, 'new-cut', 'vmstate'), 'partial');
+  writeFileSync(join(paths.snapshotDir, 'new-cut', 'mem'), 'partial');
 
   const paused = ctx.fake.readState(getStubPid(ctx.fake, running));
 
@@ -179,7 +209,7 @@ test('it rolls back a sleep that impd died in the memory write, which resumes it
   expect(paused).toBe('Paused');
   expect(ctx.fake.readState(getStubPid(ctx.fake, running))).toBe('Running');
   expect(imp).toMatchObject({ state: 'running', vmId: running.vmId });
-  expect(existsSync(join(paths.snapshotDir, 'stage-cut'))).toBeFalse();
+  expect(existsSync(join(paths.snapshotDir, 'new-cut'))).toBeFalse();
 });
 
 test('it stops the VM of a rolled back sleep when it will not resume', async () => {
@@ -504,6 +534,32 @@ test('it adopts a VM a cut wake left running with its memory', async () => {
   expect(broken).toBeEmpty();
 });
 
+test('it takes the sleep tag off the memory of a VM a cut wake left before it lets the guest run', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  ctx.fake.spawnOrphan({ paths, state: 'Paused' });
+
+  const tagsAtResume: boolean[] = [];
+
+  ctx.fake.setPace(async (step) => {
+    if (step === 'resume') {
+      tagsAtResume.push((await readSleepMeta(ctx.db, created.id)) !== null);
+    }
+  });
+
+  await ctx.restartImpd();
+
+  expect(tagsAtResume).toStrictEqual([false]);
+});
+
 test('it adopts the VM a cut wake left of an imp with a priority name into the kept RAM', async () => {
   updateEnv('IMP_RAM_BUDGET_MIB', '2048');
   updateEnv('IMP_BOOT_RESERVE_PERCENT', '100');
@@ -809,7 +865,7 @@ test('it kills a VM a cut wake left whose agent does not answer, so the imp boot
   expect(broken).toBeEmpty();
 });
 
-test('it keeps the snapshot, and the imp in error, when the VM of a wake with no agent will not die', async () => {
+test('it keeps the snapshot held but untagged, and the imp in error, when the VM of a wake with no agent will not die', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -831,11 +887,13 @@ test('it keeps the snapshot, and the imp in error, when the VM of a wake with no
 
   expect({
     isAlive: ctx.fake.alive.has(pid),
-    hasSnapshot: (await readSleepMeta(ctx.db, paths.impId)) !== null,
+    isKept: (await readSleepFiles(ctx, paths.impId)) !== null,
+    isLoadable: (await readSleepMeta(ctx.db, paths.impId)) !== null,
     imp: { state: imp?.state, vmId: imp?.vmId },
   }).toStrictEqual({
     isAlive: true,
-    hasSnapshot: true,
+    isKept: true,
+    isLoadable: false,
     imp: { state: 'error', vmId: 'v_cut' },
   });
 });
@@ -1591,6 +1649,95 @@ test('it sends a sleeping imp to error, with the VM of a wake that recovery coul
   });
 });
 
+test('it sends a sleeping imp to error, with the VM of a wake from an earlier impd that recovery could not undo', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const pid = ctx.fake.spawnOrphan({ paths, vmId: 'v_survivor' });
+
+  await seedOperation(ctx.db, {
+    kind: WAKE_KIND,
+    params: {
+      vmId: 'v_survivor',
+      impId: created.id,
+      slot: 1,
+      cpu: { limit: null, weight: 100 },
+      memoryMib: 256,
+      jailUid: null,
+      readOnlyFiles: [],
+      hugePages: null,
+      memoryCreatedAt: 1_700_000_000_000,
+      expectedAgentVersion: null,
+    },
+    targetId: created.id,
+    state: 'undoing',
+    nowMs: ctx.now(),
+  });
+
+  await ctx.imps.reconcileImps();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({ isAlive: ctx.fake.alive.has(pid), state: imp?.state, vmId: imp?.vmId }).toStrictEqual({
+    isAlive: true,
+    state: 'error',
+    vmId: 'v_survivor',
+  });
+});
+
+test('it sends a running imp to error, with the VM of a sleep from an earlier impd that recovery could not undo', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+  const running = await readImpByName(ctx.db, 'dev');
+
+  invariant(running?.vmId);
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+
+  await seedOperation(ctx.db, {
+    kind: SLEEP_KIND,
+    params: {
+      vmId: running.vmId,
+      impId: created.id,
+      slot: running.slot,
+      cpu: { limit: null, weight: 100 },
+      memoryMib: 256,
+      jailUid: null,
+      target: {
+        snapshotDir: paths.snapshotDir,
+        vmstate: paths.vmstate,
+        memFile: paths.memFile,
+        memTouched: paths.memTouched,
+        snapshotMeta: paths.snapshotMeta,
+      },
+      pluggedMib: null,
+      commit: null,
+    },
+    targetId: created.id,
+    state: 'undoing',
+    nowMs: ctx.now(),
+  });
+
+  await ctx.imps.reconcileImps();
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({ state: imp?.state, vmId: imp?.vmId }).toStrictEqual({
+    state: 'error',
+    vmId: running.vmId,
+  });
+});
+
 test('it stops the VM that a boot left beside a sleeping imp, and leaves the imp stopped', async () => {
   const ctx = await setupTest();
 
@@ -1719,17 +1866,31 @@ test('it keeps a sleeping imp and its memory when a wake that a restart cut befo
   });
 });
 
-// The restart cuts the operation where the VM layer holds it. The held step's old call is let go
-// after the new process starts, as a crashed process never finishes it.
-test.each(['sleep', 'commit'] as const)(
-  'it leaves one process group, no loaded sleep tag and no staging after a restart cut a sleep at %s',
-  async (step) => {
+// The restart cuts the operation where the VM layer holds it. The held call is let go after the new
+// process starts, as a crashed process never finishes it. A cut before a call lands where the
+// step's work has not begun, and a cut after it where the work is done and its record is not.
+test.each([
+  { call: 'copyMemoryBase', moment: 'before' },
+  { call: 'copyMemoryBase', moment: 'after' },
+  { call: 'pause', moment: 'before' },
+  { call: 'pause', moment: 'after' },
+  { call: 'writeMemory', moment: 'before' },
+  { call: 'writeMemory', moment: 'after' },
+  { call: 'stopVm', moment: 'before' },
+  { call: 'stopVm', moment: 'after' },
+  { call: 'commitMemory', moment: 'before' },
+  { call: 'commitMemory', moment: 'after' },
+  { call: 'removeJail', moment: 'before' },
+  { call: 'removeJail', moment: 'after' },
+] as const)(
+  'it leaves one process group, no loaded sleep tag and no staging after a restart cut a sleep $moment its $call',
+  async (row) => {
     const ctx = await setupTest();
 
     await ctx.createTestImage('ubuntu');
     await ctx.client.imps.create({ name: 'dev' });
 
-    const holding = ctx.fake.hold(step);
+    const holding = ctx.fake.holdCall(row.call, row.moment);
 
     void ctx.client.imps.sleep({ name: 'dev' });
 
@@ -1747,16 +1908,25 @@ test.each(['sleep', 'commit'] as const)(
   },
 );
 
-test.each(['wake', 'load', 'guestResume'] as const)(
-  'it leaves one process group, no loaded sleep tag and no staging after a restart cut a wake at %s',
-  async (step) => {
+test.each([
+  { call: 'launch', moment: 'before' },
+  { call: 'launch', moment: 'after' },
+  { call: 'loadMemory', moment: 'before' },
+  { call: 'loadMemory', moment: 'after' },
+  { call: 'resume', moment: 'before' },
+  { call: 'resume', moment: 'after' },
+  { call: 'waitForGuest', moment: 'before' },
+  { call: 'waitForGuest', moment: 'after' },
+] as const)(
+  'it leaves one process group, no loaded sleep tag and no staging after a restart cut a wake $moment its $call',
+  async (row) => {
     const ctx = await setupTest();
 
     await ctx.createTestImage('ubuntu');
     await ctx.client.imps.create({ name: 'dev' });
     await ctx.client.imps.sleep({ name: 'dev' });
 
-    const holding = ctx.fake.hold(step);
+    const holding = ctx.fake.holdCall(row.call, row.moment);
 
     void ctx.client.imps.wake({ name: 'dev' });
 
@@ -1774,23 +1944,65 @@ test.each(['wake', 'load', 'guestResume'] as const)(
   },
 );
 
-test.each(['sleep', 'wake'] as const)(
-  'it leaves one process group, no loaded sleep tag and no staging after a restart that follows a finished %s',
-  async (action) => {
-    const ctx = await setupTest();
+test('it leaves one process group, no loaded sleep tag and no staging after a restart that follows a finished sleep', async () => {
+  const ctx = await setupTest();
 
-    await ctx.createTestImage('ubuntu');
-    await ctx.client.imps.create({ name: 'dev' });
-    await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.restartImpd();
 
-    if (action === 'wake') {
-      await ctx.client.imps.wake({ name: 'dev' });
-    }
+  const broken = await readBrokenInvariants(ctx, true);
 
-    await ctx.restartImpd();
+  expect(broken).toBeEmpty();
+});
 
-    const broken = await readBrokenInvariants(ctx, true);
+test('it leaves one process group, no loaded sleep tag and no staging after a restart that follows a finished wake', async () => {
+  const ctx = await setupTest();
 
-    expect(broken).toBeEmpty();
-  },
-);
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.client.imps.wake({ name: 'dev' });
+  await ctx.restartImpd();
+
+  const broken = await readBrokenInvariants(ctx, true);
+
+  expect(broken).toBeEmpty();
+});
+
+test('it commits the sleep of an imp whose restart cut it after its staged files became the artifact', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+  const holding = ctx.fake.holdCall('commitMemory', 'after');
+
+  void ctx.client.imps.sleep({ name: 'dev' });
+
+  await holding.reached;
+
+  const stage = readdirSync(paths.snapshotDir).find((name) => name.startsWith('new-'));
+
+  invariant(stage);
+
+  // the cut fell between the move and the row
+  await ctx.storage.renameArtifact(
+    buildSleepStageKey(created.id, stage.slice('new-'.length)),
+    `sl-${stage.slice('new-'.length)}`,
+  );
+
+  const restarting = ctx.restartImpd();
+
+  holding.release();
+
+  await restarting;
+
+  const imp = await readImpByName(ctx.db, 'dev');
+  const broken = await readBrokenInvariants(ctx, true);
+
+  expect({ state: imp?.state, broken }).toStrictEqual({ state: 'sleeping', broken: [] });
+});

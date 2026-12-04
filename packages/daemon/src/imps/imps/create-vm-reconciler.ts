@@ -8,6 +8,7 @@ import { snapshotTypeFile } from '../../vm/runtime/snapshot-type-file';
 import type { AdoptedVm } from '../../vm/runtime/vm-runtime';
 import { buildWatchdogSlot } from '../../vm/storage/build-imp-paths';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
+import { SLEEP_STAGE_PREFIX } from '../../vm/storage/constants';
 import { dropSleepMemory } from './drop-sleep-memory';
 import type { ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
 import { toLockedImp } from './imp-lock';
@@ -22,6 +23,9 @@ interface OperationVms {
   readonly booted: ReadonlySet<string>;
   readonly wakes: ReadonlySet<string>;
   readonly sleeps: ReadonlySet<string>;
+
+  // the operations that are queued or running, whose staging folders recovery leaves alone
+  readonly openOperationIds: ReadonlySet<string>;
 }
 
 export interface VmReconciler {
@@ -117,6 +121,16 @@ export function createVmReconciler(
         throw new Error('its API does not answer');
       }
 
+      // The guest runs from the memory once it resumes, so the memory loses its `sleep` tag first
+      // and stays as the guest's base: a restart that lands after the resume never wakes from
+      // memory that a guest has run past.
+      const tagged = await context.sleepMemory.read(imp.id);
+
+      if (tagged !== null) {
+        await context.sleepMemory.hold(imp.id, tagged);
+        await context.sleepMemory.spend(imp.id, tagged.artifact.id);
+      }
+
       // A VM that a cut wake left paused runs again once admission has its RAM: its seal lands
       // before the guest runs.
       const woken = await vm.wake(() =>
@@ -142,7 +156,7 @@ export function createVmReconciler(
         await writeUnknownBoot(context.db, imp.id, woken.bootId, new Date());
       }
 
-      const running = await ops.updateState(imp, {
+      return await ops.updateState(imp, {
         reason: 'adopted',
         state: 'running',
         vmId: handle.vmId,
@@ -150,16 +164,6 @@ export function createVmReconciler(
         sleptAt: null,
         firecrackerVersion: woken.firecrackerVersion,
       });
-
-      // the guest runs from the memory now, so no wake loads it again, and it stays the guest's base
-      const tagged = await context.sleepMemory.read(imp.id);
-
-      if (tagged !== null) {
-        await context.sleepMemory.hold(imp.id, tagged);
-        await context.sleepMemory.spend(imp.id, tagged.artifact.id);
-      }
-
-      return running;
     } catch (error) {
       getImpdLogger('imps')
         .with({ imp: imp.name })
@@ -190,7 +194,7 @@ export function createVmReconciler(
       const paths = context.findPaths(found.id);
       const imp = adoptLegacyVm(found, vm);
 
-      removePartialFiles(paths);
+      removePartialFiles(paths, operationVms.openOperationIds);
 
       const owned = imp.state === 'sleeping' || imp.state === 'stopped' ? null : imp.vmId;
 
@@ -334,7 +338,7 @@ function adoptLegacyVm(imp: LockedImp, adopted: AdoptedVm | undefined): LockedIm
   return toLockedImp(imp, { ...imp, vmId: adopted.handle.vmId });
 }
 
-function removePartialFiles(paths: ImpPaths): void {
+function removePartialFiles(paths: ImpPaths, openOperationIds: ReadonlySet<string>): void {
   const slot = buildWatchdogSlot(paths.directory);
 
   for (const path of [paths.memTouched, paths.vmIdentity, slot.memTouched]) {
@@ -345,12 +349,16 @@ function removePartialFiles(paths: ImpPaths): void {
     rmSync(snapshotTypeFile.buildPath({ snapshotDir: directory }), { force: true });
   }
 
-  // a sleep's staging folder belongs to a sleep that is over: recovery has finished the ones that a
-  // restart cut
-  if (existsSync(paths.snapshotDir)) {
-    for (const name of readdirSync(paths.snapshotDir).filter((entry) =>
-      entry.startsWith('stage-'),
-    )) {
+  if (!existsSync(paths.snapshotDir)) {
+    return;
+  }
+
+  // a sleep's staging folder lives as long as its operation, which an undo that has not finished
+  // still owns
+  for (const name of readdirSync(paths.snapshotDir).filter((entry) =>
+    entry.startsWith(SLEEP_STAGE_PREFIX),
+  )) {
+    if (!openOperationIds.has(name.slice(SLEEP_STAGE_PREFIX.length))) {
       rmSync(join(paths.snapshotDir, name), { recursive: true, force: true });
     }
   }

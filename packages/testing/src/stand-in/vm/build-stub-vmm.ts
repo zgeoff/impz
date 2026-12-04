@@ -101,6 +101,21 @@ export type VmStep =
   // a failed restore whose VM then survives its kill, when it fails
   | 'restoreKill';
 
+// A call of the VM layer that a sleep or a wake makes, which a test can cut before or after
+export type VmCall =
+  | 'launch'
+  | 'loadMemory'
+  | 'resume'
+  | 'waitForGuest'
+  | 'copyMemoryBase'
+  | 'pause'
+  | 'writeMemory'
+  | 'stopVm'
+  | 'commitMemory'
+  | 'removeJail';
+
+export type VmCallMoment = 'before' | 'after';
+
 export type VmOutcome = 'ok' | 'fail' | 'die' | 'hang';
 
 export class StubVmError extends Error {
@@ -225,6 +240,7 @@ export function buildStubVmm() {
 
   const queues = new Map<VmStep, VmOutcome[]>();
   const holds = new Map<VmStep, { gate: PromiseWithResolvers<void>; reached: () => void }>();
+  const callHolds = new Map<string, { gate: PromiseWithResolvers<void>; reached: () => void }>();
 
   const hangs = { gate: Promise.withResolvers<void>() };
   const waiting = { hung: 0, parked: 0 };
@@ -244,6 +260,16 @@ export function buildStubVmm() {
     hold.reached();
 
     return hold.gate.promise;
+  };
+
+  const readCallHold = async (call: VmCall, moment: VmCallMoment): Promise<void> => {
+    const hold = callHolds.get(`${call}:${moment}`);
+
+    if (hold !== undefined) {
+      hold.reached();
+
+      await hold.gate.promise;
+    }
   };
 
   const chooseOutcome = async (step: VmStep): Promise<Exclude<VmOutcome, 'hang'>> => {
@@ -420,6 +446,19 @@ export function buildStubVmm() {
       return settled.value;
     };
 
+    // a call that a test can hold before it starts and after it has done its work, as a restart
+    // that cuts the step at either edge would
+    const runCall = <T>(call: VmCall, work: () => Promise<T>): Promise<T> =>
+      runInGeneration(async () => {
+        await readCallHold(call, 'before');
+
+        const value = await work();
+
+        await readCallHold(call, 'after');
+
+        return value;
+      });
+
     const withGeneration = <T>(read: () => T): T => {
       if (generation !== counter.generation) {
         throw new Error('this impd was replaced');
@@ -430,7 +469,7 @@ export function buildStubVmm() {
 
     const runner: VmRunner = {
       launch: (plan) =>
-        runInGeneration(() => {
+        runCall('launch', () => {
           launchPlans.set(plan.vmId, plan);
 
           return match(plan.purpose)
@@ -461,7 +500,7 @@ export function buildStubVmm() {
           return Promise.resolve();
         }),
       loadMemory: (group, paths, plan) =>
-        runInGeneration(async () => {
+        runCall('loadMemory', async () => {
           const wakePlan = wakePlans[wakePlanByVm.get(group.vmId) ?? -1];
 
           if (wakePlan !== undefined && plan.hugePages !== undefined) {
@@ -490,7 +529,7 @@ export function buildStubVmm() {
           setStubStage(paths, 'loaded');
         }),
       resume: (group, paths) =>
-        runInGeneration(async () => {
+        runCall('resume', async () => {
           if ((await chooseOutcome('guestResume')) !== 'ok') {
             throw new StubVmError('resume failed');
           }
@@ -515,7 +554,7 @@ export function buildStubVmm() {
           }
         }),
       waitForGuest: (group, paths, expect) =>
-        runInGeneration(() =>
+        runCall('waitForGuest', () =>
           match(expect)
             .with({ kind: 'wake' }, (wake) =>
               Promise.resolve({
@@ -545,7 +584,7 @@ export function buildStubVmm() {
             .exhaustive(),
         ),
       pause: (group) =>
-        runInGeneration(() => {
+        runCall('pause', () => {
           const vm = vms.get(readGroupPid(group));
 
           if (vm !== undefined) {
@@ -556,7 +595,7 @@ export function buildStubVmm() {
         }),
       checkMemory: () => {},
       copyMemoryBase: (_paths, _target, cloneBase) =>
-        runInGeneration(async () => {
+        runCall('copyMemoryBase', async () => {
           if (cloneBase === null) {
             return { snapshotType: 'Full' as const, timings: {} };
           }
@@ -566,7 +605,7 @@ export function buildStubVmm() {
           return { snapshotType: 'Diff' as const, timings: {} };
         }),
       writeMemory: (paths, target, snapshotType) =>
-        runInGeneration(async () => {
+        runCall('writeMemory', async () => {
           snapshotTypes.push(snapshotType);
 
           const pid = findServingPid(paths);
@@ -597,7 +636,7 @@ export function buildStubVmm() {
           }
         }),
       commitMemory: () =>
-        runInGeneration(async () => {
+        runCall('commitMemory', async () => {
           await readHold('commit');
 
           return {};
@@ -605,7 +644,7 @@ export function buildStubVmm() {
       describeFailure: (_paths, error) => ({ reason: getErrorMessage(error), logTail: 'log tail' }),
       releaseVm: () => runInGeneration(() => Promise.resolve()),
       removeJail: (paths) =>
-        runInGeneration(() => {
+        runCall('removeJail', () => {
           removedJails.push(paths.impId);
 
           return Promise.resolve();
@@ -623,7 +662,7 @@ export function buildStubVmm() {
           return Promise.resolve(removed);
         }),
       stopVm: (pid, _paths, graceful) =>
-        runInGeneration(async () => {
+        runCall('stopVm', async () => {
           // the stop that a sleep ends with is no stop of the VM's own
           if (written.delete(pid)) {
             alive.delete(pid);
@@ -975,6 +1014,22 @@ export function buildStubVmm() {
         reached: reached.promise,
         release: () => {
           holds.delete(step);
+          gate.resolve();
+        },
+      };
+    },
+
+    holdCall: (call: VmCall, moment: VmCallMoment): Hold => {
+      const reached = Promise.withResolvers<void>();
+      const gate = Promise.withResolvers<void>();
+      const key = `${call}:${moment}`;
+
+      callHolds.set(key, { gate, reached: reached.resolve });
+
+      return {
+        reached: reached.promise,
+        release: () => {
+          callHolds.delete(key);
           gate.resolve();
         },
       };
