@@ -10,6 +10,7 @@ import {
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
 import { readContainerGateway, runChecked, runInContainer } from '@impz/e2e-harness/instance';
+import { readSleepMemoryPath } from '@impz/e2e-harness/read-sleep-memory-path';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent, removeSecretIfPresent } from '@impz/e2e-harness/reset-baseline';
 import {
@@ -298,17 +299,11 @@ test('it leaves no secret in the memory of a slept guest, which still gets the b
   await runImp('grant', name, secret);
 
   const before = await runShellInImp(name, 'curl -sS --fail https://api.github.com/user');
-  const row = await requireImp(name);
 
   await runImp('sleep', name);
 
-  const found = await runInContainer([
-    'grep',
-    '-c',
-    '-a',
-    token,
-    `/var/lib/imp/imps/${row.id}/snapshot/mem`,
-  ]);
+  const memoryPath = await readSleepMemoryPath();
+  const found = await runInContainer(['grep', '-c', '-a', token, memoryPath]);
 
   await holdImp(name);
 
