@@ -1,6 +1,10 @@
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { cloneMemoryFile } from '../clone-memory-file';
 import { countTreeBytes } from '../count-tree-bytes';
 import { parseStorageKey } from '../parse-storage-key';
 import { resolveArtifactPartPath } from '../resolve-artifact-part-path';
+import { LEGACY_SLEEP_FILES } from '../resolve-sleep-key-directory';
 import type { StorageBackend } from '../storage-backend';
 import type { ZfsKeys } from './create-zfs-keys';
 import { listCheckpointSnapshots } from './zfs-commands';
@@ -28,6 +32,7 @@ type ZfsArtifacts = Pick<
   | 'writeArtifactTree'
   | 'captureArtifactDisk'
   | 'renameArtifact'
+  | 'openStage'
   | 'openPart'
   | 'removeArtifact'
   | 'readArtifactKeys'
@@ -61,19 +66,48 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
     await removeDatasetOf(keys.buildArtifactName(key), keys.buildArtifactDir(key));
   };
 
+  const writeArtifactTree: StorageBackend['writeArtifactTree'] = async (key, write) => {
+    await ctx.runSerial(async () => {
+      await removeStaged(key);
+
+      await ctx.zfs.create(keys.buildArtifactName(key));
+      await ctx.setupMount(keys.buildArtifactName(key), keys.buildArtifactDir(key));
+    });
+
+    await write(keys.buildArtifactDir(key));
+
+    return countTreeBytes(keys.buildArtifactDir(key));
+  };
+
+  // The staged folder lives in the imp's memory folder, where its jail can write. The new
+  // artifact is a dataset of its own, so the files cross by a block clone when the module can
+  // make one, and by a copy when it can't.
+  const commitSleepStage = async (from: string, to: string): Promise<void> => {
+    const stage = keys.resolveKeyDirectory(from);
+
+    if (!existsSync(stage)) {
+      return;
+    }
+
+    await writeArtifactTree(to, async (directory) => {
+      for (const part of ['vmstate', 'mem'] as const) {
+        await cloneMemoryFile(join(stage, part), join(directory, part));
+      }
+    });
+
+    rmSync(stage, { recursive: true, force: true });
+  };
+
   return {
-    writeArtifactTree: async (key, write) => {
-      await ctx.runSerial(async () => {
-        await removeStaged(key);
+    writeArtifactTree,
 
-        await ctx.zfs.create(keys.buildArtifactName(key));
-        await ctx.setupMount(keys.buildArtifactName(key), keys.buildArtifactDir(key));
-      });
+    openStage: (key) =>
+      new Promise((resolve) => {
+        const directory = keys.resolveKeyDirectory(key);
 
-      await write(keys.buildArtifactDir(key));
-
-      return countTreeBytes(keys.buildArtifactDir(key));
-    },
+        mkdirSync(directory, { recursive: true });
+        resolve(directory);
+      }),
 
     // The caller holds the guest's freeze, so the capture takes the snapshot lane only and never
     // waits on a restore or a removal.
@@ -97,8 +131,14 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
       return countTreeBytes(keys.buildArtifactDir(key));
     },
 
-    renameArtifact: (from, to) =>
-      ctx.runSerial(async () => {
+    renameArtifact: async (from, to) => {
+      if (parseStorageKey(from).kind === 'sleep-stage') {
+        await commitSleepStage(from, to);
+
+        return;
+      }
+
+      await ctx.runSerial(async () => {
         const entries = await ctx.listAll();
 
         const names = new Set(entries.map((entry) => entry.name));
@@ -117,7 +157,8 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
 
         await ctx.zfs.rename(keys.buildArtifactName(from), keys.buildArtifactName(to));
         await ctx.setupMount(keys.buildArtifactName(to), keys.buildArtifactDir(to));
-      }),
+      });
+    },
 
     // the dataset is mounted at the key's folder, so a read needs neither lock
     openPart: (key, part) =>
@@ -127,6 +168,22 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
 
     removeArtifact: async (key) => {
       const parsed = parseStorageKey(key);
+
+      if (parsed.kind === 'legacy-sleep') {
+        const directory = keys.resolveKeyDirectory(key);
+
+        for (const name of LEGACY_SLEEP_FILES) {
+          rmSync(join(directory, name), { force: true });
+        }
+
+        return;
+      }
+
+      if (parsed.kind === 'sleep-stage') {
+        rmSync(keys.resolveKeyDirectory(key), { recursive: true, force: true });
+
+        return;
+      }
 
       if (parsed.kind === 'legacy-checkpoint') {
         await ctx.runSerial(async () => {

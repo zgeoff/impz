@@ -192,7 +192,13 @@ export interface StorageBackend {
   // the caller holds the imp's freeze, so the copy is crash-consistent
   readonly captureArtifactDisk: (key: StorageKey, impId: string) => Promise<number>;
 
+  // Moves a staged artifact to its key, or a sleep's staging folder to the new sleep artifact's
+  // key. A rerun finds the move done.
   readonly renameArtifact: (from: StorageKey, to: StorageKey) => Promise<void>;
+
+  // Makes a sleep's staging folder in the imp's snapshot folder, where its jail can write, and
+  // returns its path. A folder that exists stays as it is.
+  readonly openStage: (key: StorageKey) => Promise<string>;
 
   // the path of a part's file, read at the artifact's own mount point on every backend
   readonly openPart: (key: StorageKey, part: PartName) => Promise<string>;

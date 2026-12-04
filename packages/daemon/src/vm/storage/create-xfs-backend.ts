@@ -33,6 +33,7 @@ import { readExtents } from './read-extents';
 import { readLoopHostFreeBytes } from './read-loop-host-free-bytes';
 import { requireStorageKey } from './require-storage-key';
 import { resolveArtifactPartPath } from './resolve-artifact-part-path';
+import { LEGACY_SLEEP_FILES, resolveSleepKeyDirectory } from './resolve-sleep-key-directory';
 import type {
   DiskSource,
   DroppedStorage,
@@ -93,6 +94,10 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
       const directory = dirname(buildCheckpointDisk(parsed.impId, parsed.checkpointId));
 
       return !existsSync(directory) && existsSync(kept) ? kept : directory;
+    }
+
+    if (parsed.kind === 'legacy-sleep' || parsed.kind === 'sleep-stage') {
+      return resolveSleepKeyDirectory(parsed, resolveImpPaths(parsed.impId).snapshotDir);
     }
 
     return join(buildArtifactsDir(deps.dataDir), parsed.key);
@@ -353,12 +358,21 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
       return statSync(disk).blocks * 512;
     },
 
+    openStage: (key) =>
+      new Promise((resolve) => {
+        const directory = resolveKeyDirectory(key);
+
+        mkdirSync(directory, { recursive: true });
+        resolve(directory);
+      }),
+
     renameArtifact: (from, to) =>
       new Promise((resolve) => {
-        const source = buildArtifactDir(from);
+        const source = resolveKeyDirectory(from);
         const target = buildArtifactDir(to);
 
         if (existsSync(source) || !existsSync(target)) {
+          mkdirSync(dirname(target), { recursive: true });
           renameSync(source, target);
         }
 
@@ -372,9 +386,21 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
 
     removeArtifact: (key) =>
       new Promise((resolve) => {
-        rmSync(resolveKeyDirectory(key), { recursive: true, force: true });
-
         const parsed = parseStorageKey(key);
+
+        if (parsed.kind === 'legacy-sleep') {
+          const directory = resolveKeyDirectory(key);
+
+          for (const name of LEGACY_SLEEP_FILES) {
+            rmSync(join(directory, name), { force: true });
+          }
+
+          resolve();
+
+          return;
+        }
+
+        rmSync(resolveKeyDirectory(key), { recursive: true, force: true });
 
         if (parsed.kind === 'legacy-checkpoint') {
           const parent = dirname(

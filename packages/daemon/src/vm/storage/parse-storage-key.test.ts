@@ -12,6 +12,11 @@ test.each([
     key: 'imp-id-1/cp-abc234',
     parsed: { kind: 'legacy-checkpoint', impId: 'imp-id-1', checkpointId: 'cp-abc234' },
   },
+  { key: 'imp-id-1/sleep', parsed: { kind: 'legacy-sleep', impId: 'imp-id-1' } },
+  {
+    key: 'imp-id-1/stage-0193aaaa',
+    parsed: { kind: 'sleep-stage', impId: 'imp-id-1', operationId: '0193aaaa' },
+  },
 ])('#parseStorageKey reads $key as $parsed.kind', (row) => {
   expect(parseStorageKey(row.key)).toStrictEqual(row.parsed);
 });

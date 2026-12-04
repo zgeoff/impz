@@ -10,13 +10,14 @@ import {
 } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildStubFiemap } from '../../test-utils/vm/build-stub-fiemap';
 import { seedLegacyCheckpointFiles } from '../../test-utils/vm/seed-legacy-checkpoint-files';
 import { seedLegacyImageFiles } from '../../test-utils/vm/seed-legacy-image-files';
-import { buildArtifactsDir } from './build-imp-paths';
+import { buildArtifactsDir, buildImpPaths } from './build-imp-paths';
 import { createXfsBackend } from './create-xfs-backend';
+import { buildLegacySleepKey, buildSleepStageKey } from './parse-storage-key';
 import { readExtents } from './read-extents';
 import { buildVmPaths } from './vm-paths';
 
@@ -1280,4 +1281,95 @@ test('#removeImpDisk leaves the files of a pinned checkpoint of a new key where 
   const part = await ctx.backend.openPart('cp-new', 'disk');
 
   expect(readFileSync(part, 'utf8')).toBe('bytes');
+});
+
+test('#openStage makes the staging folder of a sleep in the snapshot folder of its imp', async () => {
+  const ctx = await setupTest();
+  const directory = await ctx.backend.openStage(buildSleepStageKey('imp-a', 'op1'));
+
+  expect(directory).toBe(join(buildImpPaths(ctx.dataDir, 'imp-a').snapshotDir, 'stage-op1'));
+  expect(existsSync(directory)).toBeTrue();
+});
+
+test('#openStage keeps the files that its folder holds when it runs again', async () => {
+  const ctx = await setupTest();
+
+  const key = buildSleepStageKey('imp-a', 'op1');
+
+  const stage = await ctx.backend.openStage(key);
+
+  writeFileSync(join(stage, 'mem'), 'memory');
+
+  const directory = await ctx.backend.openStage(key);
+
+  expect(readFileSync(join(directory, 'mem'), 'utf8')).toBe('memory');
+});
+
+test('#renameArtifact moves a sleep stage to the artifact key, with its files', async () => {
+  const ctx = await setupTest();
+
+  const key = buildSleepStageKey('imp-a', 'op1');
+
+  const stage = await ctx.backend.openStage(key);
+
+  writeFileSync(join(stage, 'mem'), 'memory');
+
+  await ctx.backend.renameArtifact(key, 'sl-op1');
+
+  const storedFile = join(buildArtifactsDir(ctx.dataDir), 'sl-op1', 'mem');
+  const stageDir = join(buildImpPaths(ctx.dataDir, 'imp-a').snapshotDir, 'stage-op1');
+
+  expect({
+    stored: readFileSync(storedFile, 'utf8'),
+    isStageKept: existsSync(stageDir),
+  }).toStrictEqual({ stored: 'memory', isStageKept: false });
+});
+
+test('#renameArtifact finds a sleep stage moved when it runs again', async () => {
+  const ctx = await setupTest();
+
+  const key = buildSleepStageKey('imp-a', 'op1');
+
+  await ctx.backend.openStage(key);
+  await ctx.backend.renameArtifact(key, 'sl-op1');
+
+  expect(ctx.backend.renameArtifact(key, 'sl-op1')).resolves.toBeUndefined();
+});
+
+test('#removeArtifact removes a sleep stage and leaves the other files of the snapshot folder', async () => {
+  const ctx = await setupTest();
+
+  const impPaths = buildImpPaths(ctx.dataDir, 'imp-a');
+  const key = buildSleepStageKey('imp-a', 'op1');
+
+  const stage = await ctx.backend.openStage(key);
+
+  writeFileSync(join(stage, 'mem'), 'memory');
+  writeFileSync(impPaths.memTouched, 'touched');
+
+  await ctx.backend.removeArtifact(key);
+
+  expect(readdirSync(impPaths.snapshotDir)).toStrictEqual([basename(impPaths.memTouched)]);
+});
+
+test('#removeArtifact removes the memory files of an imported sleep and keeps the rest of its snapshot folder', async () => {
+  const ctx = await setupTest();
+
+  const impPaths = buildImpPaths(ctx.dataDir, 'imp-a');
+
+  mkdirSync(impPaths.snapshotDir, { recursive: true });
+  writeFileSync(impPaths.vmstate, 'state');
+  writeFileSync(impPaths.memFile, 'memory');
+  writeFileSync(impPaths.memTouched, 'touched');
+
+  await ctx.backend.removeArtifact(buildLegacySleepKey('imp-a'));
+
+  expect(readdirSync(impPaths.snapshotDir)).toStrictEqual([basename(impPaths.memTouched)]);
+});
+
+test('#openPart names the memory file of an imported sleep in its snapshot folder', async () => {
+  const ctx = await setupTest();
+  const memory = await ctx.backend.openPart(buildLegacySleepKey('imp-a'), 'mem');
+
+  expect(memory).toBe(buildImpPaths(ctx.dataDir, 'imp-a').memFile);
 });

@@ -1,0 +1,141 @@
+import { expect, test } from 'bun:test';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { createTestArtifacts } from '../../../test-utils/vm/create-test-artifacts';
+import { readArtifactHolders } from '../../../test-utils/vm/read-artifact-holders';
+import { buildSleepStageKey } from '../parse-storage-key';
+
+async function setupTest() {
+  const ctx = await createTestArtifacts();
+
+  const operationId = '0193aaaa-bbbb-4ccc-8ddd-eeeeffff0001';
+  const sleepTag = { scope: { imp: 'imp-a' }, name: 'sleep' } as const;
+
+  const stage = async (id: string, mem: string) => {
+    const key = buildSleepStageKey('imp-a', id);
+
+    const directory = await ctx.storage.openStage(key);
+
+    writeFileSync(join(directory, 'vmstate'), 'vmstate');
+    writeFileSync(join(directory, 'mem'), mem);
+
+    return key;
+  };
+
+  return { ...ctx, operationId, sleepTag, stage };
+}
+
+test('#commitStaged makes the staged folder a tagged sleep artifact with its meta', async () => {
+  const ctx = await setupTest();
+  const stageKey = await ctx.stage(ctx.operationId, 'memory');
+
+  const artifact = await ctx.artifacts.commitStaged({
+    kind: 'sleep',
+    origin: { impId: 'imp-a' },
+    operationId: ctx.operationId,
+    stageKey,
+    parts: ['vmstate', 'mem'],
+    meta: { memoryMib: 256 },
+    tag: ctx.sleepTag,
+  });
+
+  const tagged = await ctx.artifacts.readTagged(ctx.sleepTag);
+
+  expect({
+    artifact: {
+      kind: artifact.kind,
+      origin: artifact.origin,
+      parts: artifact.parts,
+      meta: artifact.meta,
+      parentId: artifact.parentId,
+    },
+    tagged: tagged?.id,
+    memory: ctx.readStoredFile(artifact.storageKey, 'mem'),
+  }).toStrictEqual({
+    artifact: {
+      kind: 'sleep',
+      origin: { impId: 'imp-a' },
+      parts: ['vmstate', 'mem'],
+      meta: { memoryMib: 256 },
+      parentId: null,
+    },
+    tagged: artifact.id,
+    memory: 'memory',
+  });
+});
+
+test('#commitStaged returns the artifact of the first run when the operation reruns it', async () => {
+  const ctx = await setupTest();
+  const stageKey = await ctx.stage(ctx.operationId, 'memory');
+
+  const request = {
+    kind: 'sleep',
+    origin: { impId: 'imp-a' },
+    operationId: ctx.operationId,
+    stageKey,
+    parts: ['vmstate', 'mem'],
+    meta: {},
+    tag: ctx.sleepTag,
+  } as const;
+
+  const first = await ctx.artifacts.commitStaged(request);
+  const second = await ctx.artifacts.commitStaged(request);
+
+  expect(second).toStrictEqual(first);
+});
+
+test('#commitStaged moves the sleep tag and drops the holds that the request releases', async () => {
+  const ctx = await setupTest();
+  const stageKey = await ctx.stage(ctx.operationId, 'old');
+
+  const old = await ctx.artifacts.commitStaged({
+    kind: 'sleep',
+    origin: { impId: 'imp-a' },
+    operationId: ctx.operationId,
+    stageKey,
+    parts: ['vmstate', 'mem'],
+    meta: {},
+    tag: ctx.sleepTag,
+    holder: 'imp:imp-a',
+  });
+
+  const secondId = '0193aaaa-bbbb-4ccc-8ddd-eeeeffff0002';
+
+  const secondStage = await ctx.stage(secondId, 'new');
+
+  const next = await ctx.artifacts.commitStaged({
+    kind: 'sleep',
+    origin: { impId: 'imp-a' },
+    operationId: secondId,
+    stageKey: secondStage,
+    parts: ['vmstate', 'mem'],
+    meta: {},
+    tag: ctx.sleepTag,
+    releases: [{ artifactId: old.id, holder: 'imp:imp-a' }],
+  });
+
+  const tagged = await ctx.artifacts.readTagged(ctx.sleepTag);
+  const oldHolders = await readArtifactHolders(ctx.db, old.id);
+
+  expect({ tagged: tagged?.id, oldHolders }).toStrictEqual({ tagged: next.id, oldHolders: [] });
+});
+
+test('#commitStaged takes the staging folder away from the imp', async () => {
+  const ctx = await setupTest();
+  const stageKey = await ctx.stage(ctx.operationId, 'memory');
+  const directory = await ctx.storage.openStage(stageKey);
+
+  await ctx.artifacts.commitStaged({
+    kind: 'sleep',
+    origin: { impId: 'imp-a' },
+    operationId: ctx.operationId,
+    stageKey,
+    parts: ['vmstate', 'mem'],
+    meta: {},
+    tag: ctx.sleepTag,
+  });
+
+  const isMemoryLeft = await Bun.file(join(directory, 'mem')).exists();
+
+  expect(isMemoryLeft).toBeFalse();
+});

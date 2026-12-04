@@ -139,7 +139,13 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     isKernelOopsed,
   });
 
-  const keys = createZfsKeys({ zfs, dataDir: deps.dataDir, datasets, listAll });
+  const keys = createZfsKeys({
+    zfs,
+    dataDir: deps.dataDir,
+    datasets,
+    listAll,
+    resolveSnapshotDir: (impId) => resolveImpPaths(impId).snapshotDir,
+  });
 
   // runs in the serial lane: a ZFS promote can move a checkpoint's snapshot to another dataset
   const readOrigin = (source: DiskSource): Promise<string> => {

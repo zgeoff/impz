@@ -31,6 +31,7 @@ import { seedLegacyZfsCheckpoint } from '../../../test-utils/vm/seed-legacy-zfs-
 import { seedLegacyZfsImage } from '../../../test-utils/vm/seed-legacy-zfs-image';
 import { buildWatchdogSlot } from '../build-imp-paths';
 import { countTreeBytes } from '../count-tree-bytes';
+import { buildLegacySleepKey, buildSleepStageKey } from '../parse-storage-key';
 import { CheckpointIdTakenError } from '../storage-backend';
 import { createZfsBackend } from './zfs-backend';
 
@@ -5104,4 +5105,118 @@ test('#removeArtifact takes a checkpoint of a new key that outlived its imp', as
   const left = ctx.fake.listDatasets().filter((name) => /\/(?:artifacts|retired)\/./u.test(name));
 
   expect(left).toStrictEqual([]);
+});
+
+test('#openStage makes the staging folder of a sleep in the memory folder of its imp', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
+
+  const directory = await ctx.backend.openStage(buildSleepStageKey('imp-a', 'op1'));
+
+  expect(directory).toBe(join(ctx.dataDir, 'mem', 'imp-a', 'stage-op1'));
+  expect(existsSync(directory)).toBeTrue();
+});
+
+test('#renameArtifact makes a dataset of a sleep stage, with its files, and removes the stage', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
+
+  const key = buildSleepStageKey('imp-a', 'op1');
+
+  const stage = await ctx.backend.openStage(key);
+
+  writeFileSync(join(stage, 'vmstate'), 'state');
+  writeFileSync(join(stage, 'mem'), 'memory');
+
+  await ctx.backend.renameArtifact(key, 'sl-op1');
+
+  expect({
+    datasets: ctx.fake.listDatasets().filter((name) => name.startsWith('tank/imp/artifacts/')),
+    memory: readFileSync(join(ctx.dataDir, 'artifacts', 'sl-op1', 'mem'), 'utf8'),
+    isStageKept: existsSync(stage),
+  }).toStrictEqual({
+    datasets: ['tank/imp/artifacts/sl-op1'],
+    memory: 'memory',
+    isStageKept: false,
+  });
+});
+
+test('#renameArtifact finds a sleep stage made a dataset when it runs again', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
+
+  const key = buildSleepStageKey('imp-a', 'op1');
+
+  const stage = await ctx.backend.openStage(key);
+
+  writeFileSync(join(stage, 'vmstate'), 'state');
+  writeFileSync(join(stage, 'mem'), 'memory');
+
+  await ctx.backend.renameArtifact(key, 'sl-op1');
+
+  expect(ctx.backend.renameArtifact(key, 'sl-op1')).resolves.toBeUndefined();
+});
+
+test('#removeArtifact removes a sleep stage', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
+
+  const stage = await ctx.backend.openStage(buildSleepStageKey('imp-a', 'op1'));
+
+  await ctx.backend.removeArtifact(buildSleepStageKey('imp-a', 'op1'));
+
+  expect(existsSync(stage)).toBeFalse();
+});
+
+test('#removeArtifact removes the memory files of an imported sleep', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
+
+  const directory = join(ctx.dataDir, 'mem', 'imp-a');
+
+  mkdirSync(directory, { recursive: true });
+  writeFileSync(join(directory, 'vmstate'), 'state');
+  writeFileSync(join(directory, 'mem'), 'memory');
+
+  await ctx.backend.removeArtifact(buildLegacySleepKey('imp-a'));
+
+  expect([
+    existsSync(join(directory, 'vmstate')),
+    existsSync(join(directory, 'mem')),
+  ]).toStrictEqual([false, false]);
 });

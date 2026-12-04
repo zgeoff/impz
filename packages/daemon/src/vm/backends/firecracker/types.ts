@@ -63,6 +63,10 @@ export interface BootConfig {
 }
 
 export interface LoadPlan {
+  // the files of the memory that the VM loads, where the sleep artifact keeps them
+  readonly vmstate: string;
+  readonly memFile: string;
+
   // 2M restores through a page handler, None restores a 2 MiB snapshot on the host's pages, and a
   // plan without it restores on the page size the snapshot recorded
   readonly hugePages?: HugePages;
