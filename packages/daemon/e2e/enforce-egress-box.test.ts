@@ -7,7 +7,7 @@ import { readContainerGateway, runInContainer } from '@impz/e2e-harness/instance
 import { parseWholeNumber } from '@impz/e2e-harness/parse-whole-number';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent, removeSecretIfPresent } from '@impz/e2e-harness/reset-baseline';
-import { createInstanceClient, requireImp, runImp, runShellInImp } from '@impz/e2e-harness/run-imp';
+import { createInstanceClient, runImp, runShellInImp } from '@impz/e2e-harness/run-imp';
 import { startReverse } from '@impz/e2e-harness/start-proxy';
 import { startStubPrivateService } from '@impz/e2e-harness/start-stub-private-service';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
@@ -163,12 +163,9 @@ test('it drops a guest that sends from another address of its /30', async () => 
   await waitForExec(name);
   await holdImp(name);
 
-  const row = await requireImp(name);
-
-  const octets = row.ip.split('.').map(Number);
-
-  // The /30's network address, which the tap's reverse-path check passes.
-  const other = [...octets.slice(0, 3), (octets[3] ?? 0) - 2].join('.');
+  // The guest's /30 is the inside link, 10.0.0.2/30, the same for every imp. Its network address
+  // is another address of the /30, which the namespace's source check drops.
+  const other = '10.0.0.0';
 
   await runShellInImp(name, `ip addr add ${other}/32 dev eth0`);
 

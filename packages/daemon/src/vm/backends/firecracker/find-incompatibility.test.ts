@@ -16,6 +16,7 @@ function setupTest() {
     systemDrivePath: '/data/system/drives/current.squashfs',
     agentVersion: '0.1.0',
     ipv6Prefix: 'fd12:3456:789a::/64',
+    subnet: '10.66.0.0/16',
     pages: 'host',
   };
 
@@ -58,6 +59,8 @@ test.each([
   ['systemDrivePath', { systemDrivePath: null }, '', '/data/system/drives/current.squashfs'],
   ['ipv6Prefix', { ipv6Prefix: '' }, '', 'fd12:3456:789a::/64'],
   ['ipv6Prefix', { ipv6Prefix: 'fd00:1::/64' }, 'fd00:1::/64', 'fd12:3456:789a::/64'],
+  ['subnet', { subnet: '10.77.0.0/16' }, '10.77.0.0/16', '10.66.0.0/16'],
+  ['subnet', { subnet: '' }, '', '10.66.0.0/16'],
 ] as const)('#findIncompatibility finds the %s changed', (part, change, was, now) => {
   const ctx = setupTest();
 
@@ -80,6 +83,21 @@ test('#findIncompatibility finds a prefix on a host with IPv6 off', () => {
     was: 'fd12:3456:789a::/64',
     now: 'off',
   });
+});
+
+test.each([
+  ['a memory from a guest in a namespace', { subnet: null }, {}],
+  ['a host that runs guests in namespaces', {}, { subnet: null }],
+] as const)('#findIncompatibility finds no subnet change for %s', (_name, memory, host) => {
+  const ctx = setupTest();
+
+  expect(
+    findIncompatibility(
+      { ...ctx.host, ...memory },
+      { ...ctx.host, subnet: '10.77.0.0/16', ...host },
+      ctx.isPresent,
+    ),
+  ).toBeNull();
 });
 
 test('#findIncompatibility finds the system drive once the drive at its path is gone', () => {

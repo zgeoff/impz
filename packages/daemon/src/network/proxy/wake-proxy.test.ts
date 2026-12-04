@@ -1089,7 +1089,17 @@ test('it wakes a sleeping imp and says how long the wake took', async () => {
   const proxy = startWakeProxy({
     config: ctx.config,
     db: ctx.db,
-    imps: ctx.impd.imps,
+    imps: {
+      tracker: ctx.impd.imps.tracker,
+      recordRequest: ctx.impd.imps.recordRequest,
+
+      // a wake sets the row's address back to the slot's, and the upstream listens on loopback
+      requireRunning: async (name, onOpen) => {
+        const running = await ctx.impd.imps.requireRunning(name, onOpen);
+
+        return { ...running, imp: { ...running.imp, ip: '127.0.0.1' } };
+      },
+    },
     peers: createForwardedPeers(Date.now),
     ports: { proxy: 0, slot: () => 0 },
   });

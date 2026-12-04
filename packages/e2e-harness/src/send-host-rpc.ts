@@ -1,6 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as z from 'zod';
+import { buildTapOwnerScript } from './build-tap-owner-script';
 import type { DevInstance } from './instance';
 import { readToken, runInContainer } from './instance';
 import { HOST_B } from './move-hosts';
@@ -151,7 +152,7 @@ export async function readJailOwners(
       `pid=$(pgrep -f 'firecracker.*imps/${id}/' | head -n 1)
       disk=$(ls ${directory}/disk.ext4 ${directory}/disk/rootfs.ext4 2>/dev/null | head -n 1)
       stat -c %u "/proc/$pid" "$disk"
-      cat /sys/class/net/imp${String(slot)}/owner`,
+      ${buildTapOwnerScript(slot)}`,
     ],
     target,
   );

@@ -221,4 +221,5 @@ test('#readJailOwners reads the jail uid, then the owners of the disk and the ta
   expect(script).toInclude("pgrep -f 'firecracker.*imps/imp-id-1/'");
   expect(script).toInclude('/var/lib/imp/imps/imp-id-1/disk.ext4');
   expect(script).toInclude('cat /sys/class/net/imp7/owner');
+  expect(script).toInclude('ip netns exec "$netns" cat /sys/class/net/tap0/owner');
 });

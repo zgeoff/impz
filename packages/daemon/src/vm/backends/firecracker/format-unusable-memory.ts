@@ -40,6 +40,10 @@ export function formatUnusableMemory(memory: Readonly<UnusableMemory>): string {
     return `the IPv6 prefix changed ${change}`;
   }
 
+  if (memory.part === 'subnet') {
+    return `IMP_SUBNET changed ${change}`;
+  }
+
   if (memory.part === 'systemDrive') {
     return `its agent drive ${memory.was.slice(0, DRIVE_HASH_SHOWN)} is gone`;
   }

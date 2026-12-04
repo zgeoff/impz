@@ -47,6 +47,7 @@ test('#toMemoryIdentity maps each stored name to its memory identity name', () =
       systemDrivePath: '/data/drive.squashfs',
       agentVersion: '0.4.0',
       ipv6Prefix: 'fd00:1::/64',
+      subnet: '10.66.0.0/16',
       cpuModel: 'AMD EPYC',
       cpuFlags: 'flags-hash',
       hugePages: '2M',
@@ -64,6 +65,7 @@ test('#toMemoryIdentity maps each stored name to its memory identity name', () =
     systemDrivePath: '/data/drive.squashfs',
     agentVersion: '0.4.0',
     ipv6Prefix: 'fd00:1::/64',
+    subnet: '10.66.0.0/16',
     pages: 'huge',
   });
 });
@@ -90,6 +92,7 @@ test('#toMemoryIdentity reads a file from before the memory identity as Firecrac
     systemDrivePath: null,
     agentVersion: 'unknown',
     ipv6Prefix: null,
+    subnet: '',
     pages: 'host',
   });
 });

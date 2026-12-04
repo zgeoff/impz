@@ -17,6 +17,7 @@ export function toHostMemoryIdentity(host: Readonly<HostIdentity>): MemoryIdenti
     systemDrivePath: host.systemDrivePath,
     agentVersion: 'unknown',
     ipv6Prefix: host.ipv6Prefix ?? null,
+    subnet: host.subnet ?? null,
     pages: 'host',
   };
 }

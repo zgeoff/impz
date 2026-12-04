@@ -125,6 +125,19 @@ test('#readColdBootReason boots cold a snapshot from another IPv6 prefix', () =>
   );
 });
 
+test('#readColdBootReason boots cold the snapshot of a guest on a host tap from another IMP_SUBNET', () => {
+  const ctx = setupTest();
+  const drive = join(ctx.directoryPath, 'drive.squashfs');
+
+  writeFileSync(drive, 'drive');
+
+  const host = buildMockHostIdentity({ systemDrivePath: drive, subnet: '10.77.0.0/16' });
+
+  expect(readColdBootReason({ ...host, subnet: '10.66.0.0/16' }, host)).toBe(
+    'IMP_SUBNET changed (10.66.0.0/16 → 10.77.0.0/16)',
+  );
+});
+
 test('#readColdBootReason boots cold a snapshot with a prefix on a host with IPv6 off', () => {
   const ctx = setupTest();
   const drive = join(ctx.directoryPath, 'drive.squashfs');

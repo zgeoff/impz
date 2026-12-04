@@ -21,6 +21,9 @@ export const VmIdentitySchema = z.object({
   agentVersion: z.string(),
   bootReason: z.string().nullable(),
   ipv6Prefix: z.string().nullable().optional(),
+
+  // IMP_SUBNET, for a guest whose own address the subnet derives: one on a host tap
+  subnet: z.string().nullable().optional(),
   cpuModel: z.string().optional(),
   cpuFlags: z.string().optional(),
 

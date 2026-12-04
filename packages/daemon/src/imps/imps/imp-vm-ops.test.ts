@@ -8,7 +8,16 @@ import { updateEnv, waitFor } from '@zgeoff/testing';
 import fc from 'fast-check';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
-import { createImp, listImps, readImpByName, updateImpActivity } from '../../platform/db/list-imps';
+import { buildNetnsRuleset } from '../../host-net/net/build-netns-ruleset';
+import { parsePrefix64 } from '../../host-net/net/derive-guest-ip6';
+import {
+  createImp,
+  listImps,
+  readImpByName,
+  updateImpActivity,
+  updateImpAddress,
+} from '../../platform/db/list-imps';
+import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import { stopPid } from '../../platform/process/read-stat-fields';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
@@ -28,7 +37,7 @@ import { readLoadingMeta, readSnapshotMeta, writeSnapshotMeta } from '../../vm/s
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import type { ImpVmPaths } from '../../vm/storage/vm-paths';
 
-async function setupTest() {
+async function setupTest(options: { readonly runNft?: (script: string) => Promise<void> } = {}) {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
@@ -41,6 +50,7 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack, {
     env: readImpEnv(),
+    ...(options.runNft !== undefined && { runNft: options.runNft }),
     readHugePagePool: () => ({ ...hugePool }),
     boundaries: { imps: { probeTransparentHugePages: () => kernel.hasTransparentHugePages } },
   });
@@ -2064,4 +2074,256 @@ test('it wakes a host-page imp as it always has, with no huge pages asked for', 
   await ctx.client.imps.wake({ name: 'dev' });
 
   expect(ctx.fake.wakePlans.map((plan) => plan.hugePages)).toStrictEqual([undefined]);
+});
+
+test('it boots a stopped imp in a namespace that translates to the address the host rules allow, after a restart onto a new IPv4 subnet', async () => {
+  updateEnv('IMP_GUEST_NETNS', 'true');
+  updateEnv('IMP_SUBNET', '10.66.0.0/16');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev', policy: { mode: 'open', allow: [] } });
+  await ctx.imps.stopImp('dev');
+  await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.77.0.0/16' } });
+  await ctx.imps.startImp('dev');
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  const plan = ctx.netnsPlans.at(-1);
+
+  invariant(plan, 'the boot built a namespace');
+
+  const namespace = buildNetnsRuleset(plan);
+  const host = ctx.nftScripts.at(-1) ?? '';
+
+  expect({
+    ip: imp?.ip,
+    bootIp: ctx.fake.bootPlans.at(-1)?.link.ip,
+    namespace: namespace.match(/snat ip6? to \S+/gv),
+    host: /chain slot0 \{\n\s+(?<ip4>.+)\n\s+(?<ip6>.+)\n/v.exec(host)?.slice(1),
+  }).toStrictEqual({
+    ip: '10.77.0.2',
+    bootIp: '10.0.0.2/30',
+    namespace: ['snat ip to 10.77.0.2'],
+    host: ['ip saddr != 10.77.0.2 drop', 'meta nfproto ipv6 drop'],
+  });
+});
+
+test('it restores the egress chain of a stopped imp in a namespace when its first boot after a new IPv4 subnet failed to write the firewall', async () => {
+  updateEnv('IMP_GUEST_NETNS', 'true');
+  updateEnv('IMP_SUBNET', '10.66.0.0/16');
+
+  const scripts: string[] = [];
+  let hasFailed = false;
+
+  const ctx = await setupTest({
+    runNft: (script) => {
+      if (!hasFailed && script.includes('ip saddr != 10.77.0.2 drop')) {
+        hasFailed = true;
+
+        return Promise.reject(new Error('nft refused the script'));
+      }
+
+      scripts.push(script);
+
+      return Promise.resolve();
+    },
+  });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev', policy: { mode: 'open', allow: [] } });
+  await ctx.imps.stopImp('dev');
+  await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.77.0.0/16' } });
+
+  const failed = ctx.imps.startImp('dev');
+
+  await expect(failed).toReject();
+
+  await ctx.imps.startImp('dev');
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect({
+    hasFailed,
+    ip: imp?.ip,
+    host: /chain slot0 \{\n\s+(?<ip4>.+)\n/v.exec(scripts.at(-1) ?? '')?.[1],
+  }).toStrictEqual({ hasFailed: true, ip: '10.77.0.2', host: 'ip saddr != 10.77.0.2 drop' });
+});
+
+test('it boots cold a sleeping imp on a host tap whose snapshot never recorded its subnet, after a restart onto a new IPv4 subnet', async () => {
+  updateEnv('IMP_GUEST_NETNS', 'false');
+  updateEnv('IMP_SUBNET', '10.66.0.0/16');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({
+    name: 'dev',
+    policy: { mode: 'open', allow: [] },
+  });
+
+  await ctx.imps.sleepImp('dev');
+
+  const paths = buildTestVmPaths(ctx.dataDir, created.id);
+  const meta = readSnapshotMeta(paths);
+
+  invariant(meta);
+
+  const { subnet: _, ...legacy } = meta;
+
+  writeSnapshotMeta(paths, legacy);
+
+  await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.77.0.0/16' } });
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const status = await ctx.client.imps.get({ name: 'dev' });
+
+  expect({
+    reason: status.fallback?.reason,
+    bootIps: ctx.fake.bootPlans.map((plan) => plan.link.ip),
+    ip: status.ip,
+  }).toStrictEqual({
+    reason: { code: 'incompatible', part: 'subnet', was: '', now: '10.77.0.0/16' },
+    bootIps: ['10.66.0.2/30', '10.77.0.2/30'],
+    ip: '10.77.0.2',
+  });
+});
+
+test('it boots a stopped imp in a namespace that translates to the addresses the host rules allow, after a restart onto a new IPv4 subnet with IPv6 on', async () => {
+  updateEnv('IMP_GUEST_NETNS', 'true');
+  updateEnv('IMP_SUBNET', '10.66.0.0/16');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev', policy: { mode: 'open', allow: [] } });
+  await ctx.imps.stopImp('dev');
+
+  const prefix = parsePrefix64('2001:db8:77::/64');
+
+  invariant(prefix);
+
+  await ctx.restartImpd(undefined, {
+    env: { IMP_SUBNET: '10.77.0.0/16' },
+    ipv6: { prefix, nat66: true, uplink: 'eth0' },
+  });
+
+  await ctx.imps.startImp('dev');
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  const plan = ctx.netnsPlans.at(-1);
+
+  invariant(plan, 'the boot built a namespace');
+
+  const namespace = buildNetnsRuleset(plan);
+  const host = ctx.nftScripts.at(-1) ?? '';
+
+  expect({
+    ip: imp?.ip,
+    bootIp: ctx.fake.bootPlans.at(-1)?.link.ip,
+    namespace: namespace.match(/snat ip6? to \S+/gv),
+    host: /chain slot0 \{\n\s+(?<ip4>.+)\n\s+(?<ip6>.+)\n/v.exec(host)?.slice(1),
+  }).toStrictEqual({
+    ip: '10.77.0.2',
+    bootIp: '10.0.0.2/30',
+    namespace: ['snat ip to 10.77.0.2', 'snat ip6 to 2001:db8:77::a4d:2'],
+    host: ['ip saddr != 10.77.0.2 drop', 'ip6 saddr != 2001:db8:77::a4d:2 drop'],
+  });
+});
+
+test('it corrects the row and the host rules of a stopped imp whose namespace already holds the slot’s address, and keeps the namespace', async () => {
+  updateEnv('IMP_GUEST_NETNS', 'true');
+  updateEnv('IMP_SUBNET', '10.77.0.0/16');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({
+    name: 'dev',
+    policy: { mode: 'open', allow: [] },
+  });
+
+  await ctx.imps.stopImp('dev');
+
+  // a crash after the lease moved to the slot's address and before the row did
+  await updateImpAddress(ctx.db, created.id, '10.66.0.2');
+
+  await ctx.restartImpd();
+
+  const plansBefore = ctx.netnsPlans.length;
+
+  await ctx.imps.startImp('dev');
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  const host = ctx.nftScripts.at(-1) ?? '';
+
+  expect({
+    ip: imp?.ip,
+    plansBuilt: ctx.netnsPlans.length - plansBefore,
+    host: /chain slot0 \{\n\s+(?<ip4>.+)\n/v.exec(host)?.[1],
+  }).toStrictEqual({ ip: '10.77.0.2', plansBuilt: 0, host: 'ip saddr != 10.77.0.2 drop' });
+});
+
+test('it boots a stopped imp on a host tap with the address its lease and the host rules hold, after a restart onto a new IPv4 subnet', async () => {
+  updateEnv('IMP_GUEST_NETNS', 'false');
+  updateEnv('IMP_SUBNET', '10.66.0.0/16');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev', policy: { mode: 'open', allow: [] } });
+  await ctx.imps.stopImp('dev');
+  await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.77.0.0/16' } });
+  await ctx.imps.startImp('dev');
+
+  const imp = await readImpByName(ctx.db, 'dev');
+  const leases = await listSlotLeases(ctx.db);
+
+  const host = ctx.nftScripts.at(-1) ?? '';
+
+  expect({
+    ip: imp?.ip,
+    bootIp: ctx.fake.bootPlans.at(-1)?.link.ip,
+    leaseIps: leases.map((lease) => lease.outsideIp),
+    host: /chain slot0 \{\n\s+(?<ip4>.+)\n/v.exec(host)?.[1],
+  }).toStrictEqual({
+    ip: '10.77.0.2',
+    bootIp: '10.77.0.2/30',
+    leaseIps: ['10.77.0.2'],
+    host: 'ip saddr != 10.77.0.2 drop',
+  });
+});
+
+test('it boots cold a sleeping imp on a host tap that wakes after a restart onto a new IPv4 subnet, on the slot’s new address', async () => {
+  updateEnv('IMP_GUEST_NETNS', 'false');
+  updateEnv('IMP_SUBNET', '10.66.0.0/16');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev', policy: { mode: 'open', allow: [] } });
+  await ctx.imps.sleepImp('dev');
+  await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.77.0.0/16' } });
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const status = await ctx.client.imps.get({ name: 'dev' });
+
+  const host = ctx.nftScripts.at(-1) ?? '';
+
+  expect({
+    reason: status.fallback?.reason,
+    bootIps: ctx.fake.bootPlans.map((plan) => plan.link.ip),
+    ip: status.ip,
+    host: /chain slot0 \{\n\s+(?<ip4>.+)\n/v.exec(host)?.[1],
+  }).toStrictEqual({
+    reason: { code: 'incompatible', part: 'subnet', was: '10.66.0.0/16', now: '10.77.0.0/16' },
+    bootIps: ['10.66.0.2/30', '10.77.0.2/30'],
+    ip: '10.77.0.2',
+    host: 'ip saddr != 10.77.0.2 drop',
+  });
 });

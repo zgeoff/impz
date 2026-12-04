@@ -160,9 +160,6 @@ export const SUITES: readonly Suite[] = [
     name: 'guest-link',
     prefix: 'e2e-gl-',
     images: ['e2e-tiny'],
-
-    // Every cold boot gives the guest the same inside link only with namespaces on.
-    settings: () => ({ IMP_GUEST_NETNS: 'true' }),
   },
   { name: 'templates', prefix: 'e2e-tpl-', images: ['e2e-git'] },
   { name: 'boot-templates', prefix: 'e2e-bt-', images: ['e2e-ws'] },

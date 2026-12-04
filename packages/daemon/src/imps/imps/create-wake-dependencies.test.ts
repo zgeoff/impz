@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { readImpByName } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { readGuestLink } from '../../platform/db/read-guest-link';
 import { removeSlotLease } from '../../platform/db/remove-slot-lease';
@@ -250,4 +251,38 @@ test('#prepareNetwork sets an imp with no lease up with the link that its row st
   const woken = await listSlotLeases(ctx.db);
 
   expect(woken.map((wokenLease) => wokenLease.link)).toStrictEqual([stored]);
+});
+
+test('#prepareNetwork moves the lease and the row of a sleeping imp to the slot’s address after a restart onto a new IPv4 subnet, and keeps its memory', async () => {
+  const ctx = await setupTest();
+
+  await ctx.imps.createImp({ name: 'dev', policy: { mode: 'open', allow: [] } });
+  await ctx.imps.sleepImp('dev');
+
+  // the context's spread kept the old impd's services, so the wake goes to the new one
+  const restarted = await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.77.0.0/16' } });
+
+  const boots = ctx.fake.bootPlans.length;
+
+  await restarted.imps.wakeImp('dev');
+
+  const imp = await readImpByName(ctx.db, 'dev');
+  const leases = await listSlotLeases(ctx.db);
+
+  const plan = ctx.netnsPlans.at(-1);
+  const host = ctx.nftScripts.at(-1) ?? '';
+
+  expect({
+    newBoots: ctx.fake.bootPlans.length - boots,
+    ip: imp?.ip,
+    leaseIps: leases.map((lease) => lease.outsideIp),
+    namespace: { outsideIp: plan?.outsideIp, link: plan?.link.ip },
+    host: /chain slot0 \{\n\s+(?<ip4>.+)\n/v.exec(host)?.[1],
+  }).toStrictEqual({
+    newBoots: 0,
+    ip: '10.77.0.2',
+    leaseIps: ['10.77.0.2'],
+    namespace: { outsideIp: '10.77.0.2', link: '10.0.0.2/30' },
+    host: 'ip saddr != 10.77.0.2 drop',
+  });
 });

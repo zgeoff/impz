@@ -25,6 +25,9 @@ const SnapshotIdentitySchema = z.object({
   systemDrivePath: z.string().optional(),
   agentVersion: z.string().optional(),
   ipv6Prefix: z.string().nullable().optional(),
+
+  // IMP_SUBNET, for a guest whose own address the subnet derives: one on a host tap
+  subnet: z.string().nullable().optional(),
   cpuModel: z.string().optional(),
   cpuFlags: z.string().optional(),
   hugePages: z.enum(['None', '2M', 'Transparent']).optional(),
@@ -101,6 +104,7 @@ export function buildSnapshotIdentity(
     systemDrivePath: vm.systemDrivePath,
     agentVersion: vm.agentVersion,
     ...(vm.ipv6Prefix !== undefined && { ipv6Prefix: vm.ipv6Prefix }),
+    ...(vm.subnet !== undefined && { subnet: vm.subnet }),
     ...(vm.cpuModel !== undefined && { cpuModel: vm.cpuModel }),
     ...(vm.cpuFlags !== undefined && { cpuFlags: vm.cpuFlags }),
     ...(vm.hugePages !== undefined && { hugePages: vm.hugePages }),
