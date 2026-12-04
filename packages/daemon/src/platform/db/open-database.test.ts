@@ -491,3 +491,13 @@ test("it keeps impd's own followers going after a read of the log fails", async 
 
   expect(seen).toStrictEqual([expect.objectContaining({ name: 'after-imp', seq: 1 })]);
 });
+
+test("it waits for another process's write lock instead of failing at once", async () => {
+  const ctx = setupTest();
+
+  const db = await openDatabase(join(ctx.directory, 'imp.sqlite'));
+
+  ctx.stack.defer(() => db.destroy());
+
+  expect(db.sqlite.query('PRAGMA busy_timeout').get()).toStrictEqual({ timeout: 10_000 });
+});
