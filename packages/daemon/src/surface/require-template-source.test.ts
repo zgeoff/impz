@@ -2,13 +2,13 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createImage } from '../platform/db/create-image';
 
-async function setupTest() {
+function setupTest() {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
   // a frozen clock gives every imp and image the same creation time until a test moves it
-  return await startTestImpd(stack, { frozenClockMs: Date.UTC(2026, 0, 1) });
+  return startTestImpd(stack, { frozenClockMs: Date.UTC(2026, 0, 1) });
 }
 
 test('#requireTemplateSource lets a scoped caller copy the template of an imp made at the same moment as the template', async () => {

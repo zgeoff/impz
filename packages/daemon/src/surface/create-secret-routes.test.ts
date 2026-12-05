@@ -4,12 +4,12 @@ import invariant from 'tiny-invariant';
 import { readSecret, writeGrant } from '../platform/db/create-checked-grant';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 
-async function setupTest() {
+function setupTest() {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  return await startTestImpd(stack);
+  return startTestImpd(stack);
 }
 
 test('#secrets.list names to a caller whose grant covers dev-* only the imps that match, and none of a project imp that shares a name', async () => {

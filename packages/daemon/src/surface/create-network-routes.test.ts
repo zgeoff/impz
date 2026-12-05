@@ -2,12 +2,12 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 
-async function setupTest() {
+function setupTest() {
   const stack = new AsyncDisposableStack();
 
   onTestFinished(() => stack.disposeAsync());
 
-  return await startTestImpd(stack);
+  return startTestImpd(stack);
 }
 
 test('#networks.list names to a caller whose grant covers dev-* only the imps on the network that match, and none of a project imp that shares a name', async () => {
