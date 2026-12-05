@@ -2,7 +2,8 @@
 
 An artifact is a set of stored files that impd keeps for as long as something refers to it. It has a
 kind (`image`, `template`, `checkpoint`, `sleep` or `boot-template`), an ID, and tags and holders,
-each a reason for it to stay. impd removes an artifact only when no tag and no holder names it.
+each a reason for it to stay. impd removes an artifact only when no tag, no holder and no child row
+names it.
 
 Images, templates, checkpoints, sleeps and boot templates are artifacts. An image name is a name tag
 in the `images` scope, an alias is a second tag on the same artifact that records the name it points
@@ -131,7 +132,7 @@ resumes the operations a restart cut. A queued operation has not started and hol
 ## Checking the files
 
 `system.info` reports in `artifacts` each `ready` artifact whose disk file is missing or unreadable,
-so an operator finds one before an imp boot or restore fails on it with `ENOENT`.
+so an operator finds it before an imp boot or restore fails on it with `ENOENT`.
 `ArtifactService.checkFiles` builds the answer on each call. It writes no row and no file, and a row
 in state `removing` is skipped, because retention is taking its files.
 
@@ -151,7 +152,7 @@ info.artifacts;
   with no folder, so it is `present` while exactly one snapshot carries its ID and `missing`
   otherwise. A key that the backend cannot parse or place counts as `missing`. The call never
   throws.
-- The check stats each file and never opens it. A file with the wrong content is the seal's concern.
+- The check stats each file and never opens it. The seal checks a file's content.
 - `bad` holds at most 50 artifacts, the oldest first by creation time and then ID. `badCount` counts
   every bad artifact.
 - `name` is an image's or template's name tag in the `images` scope, never an alias, or a
