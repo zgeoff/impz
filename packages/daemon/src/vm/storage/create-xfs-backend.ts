@@ -24,7 +24,6 @@ import {
 import { cloneMemoryFile } from './clone-memory-file';
 import { collectArtifactLeftovers } from './collect-artifact-leftovers';
 import { collectSleepStageLeftovers } from './collect-sleep-stage-leftovers';
-import { LEGACY_SLEEP_FILES } from './constants';
 import { countOwnerBytes } from './count-owner-bytes';
 import type { OwnedFile } from './count-owner-bytes';
 import { countTreeBytes } from './count-tree-bytes';
@@ -35,8 +34,9 @@ import { printSweep } from './print-sweep';
 import { listFilesUnder, probeHoldingFiles, readDirectoryOrphan } from './probe-holding-files';
 import { readExtents } from './read-extents';
 import { readLoopHostFreeBytes } from './read-loop-host-free-bytes';
-import { readTemplateLeftovers } from './read-template-leftovers';
 import { readPartFileState } from './read-part-file-state';
+import { readTemplateLeftovers } from './read-template-leftovers';
+import { removeArtifactFiles } from './remove-artifact-files';
 import { requireStorageKey } from './require-storage-key';
 import { resolveArtifactPartPath } from './resolve-artifact-part-path';
 import { resolveSleepKeyDirectory } from './resolve-sleep-key-directory';
@@ -453,32 +453,7 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
 
     removeArtifact: (key) =>
       new Promise((resolve) => {
-        const parsed = parseStorageKey(key);
-
-        if (parsed.kind === 'legacy-sleep') {
-          const directory = resolveKeyDirectory(key);
-
-          for (const name of LEGACY_SLEEP_FILES) {
-            rmSync(join(directory, name), { force: true });
-          }
-
-          resolve();
-
-          return;
-        }
-
-        rmSync(resolveKeyDirectory(key), { recursive: true, force: true });
-
-        if (parsed.kind === 'legacy-checkpoint') {
-          const parent = dirname(
-            buildRetiredCheckpointDirectory(parsed.impId, parsed.checkpointId),
-          );
-
-          if (existsSync(parent) && readdirSync(parent).length === 0) {
-            rmSync(parent, { recursive: true, force: true });
-          }
-        }
-
+        removeArtifactFiles(key, { resolveKeyDirectory, buildRetiredCheckpointDirectory });
         resolve();
       }),
 
