@@ -105,7 +105,23 @@ function setupTest() {
         guest.swap = { inMib: (guest.swap?.inMib ?? 0) + swapInMib };
       }, ticks);
 
-    return { guest, controller, tickSwapping, tickWith };
+    // one tick that begins the spare time, then a trickle of swap-in far below what grows a guest
+    // 30 s later, then a tick after the given time
+    const tickAfterTrickle = async (afterMs: number) => {
+      await controller.runTick();
+
+      advance(30_000);
+
+      guest.swap = { inMib: 0.2 };
+
+      await controller.runTick();
+
+      advance(afterMs);
+
+      await controller.runTick();
+    };
+
+    return { guest, controller, tickSwapping, tickWith, tickAfterTrickle };
   };
 
   return {
@@ -1543,23 +1559,38 @@ test('it grows a guest that swaps in steadily, step by step to its max, while it
   ]);
 });
 
-test('it waits a whole window of swapping before each grow', async () => {
+test('it grows no guest before a whole window of swapping has passed', async () => {
   const ctx = setupTest();
   const swap = ctx.setupSwapImp({ maxMemoryMib: 2048 });
 
   await swap.tickSwapping(2, 20);
 
   expect(ctx.guests.requests).toStrictEqual([]);
+});
 
-  await swap.tickSwapping(2, 1);
+test('it grows a guest once a whole window of swapping has passed', async () => {
+  const ctx = setupTest();
+  const swap = ctx.setupSwapImp({ maxMemoryMib: 2048 });
+
+  await swap.tickSwapping(2, 21);
 
   expect(ctx.guests.requests).toStrictEqual([256]);
+});
 
-  await swap.tickSwapping(2, 20);
+test('it grows a guest no second time before another whole window of swapping has passed', async () => {
+  const ctx = setupTest();
+  const swap = ctx.setupSwapImp({ maxMemoryMib: 2048 });
+
+  await swap.tickSwapping(2, 41);
 
   expect(ctx.guests.requests).toStrictEqual([256]);
+});
 
-  await swap.tickSwapping(2, 1);
+test('it grows a guest a second time once another whole window of swapping has passed', async () => {
+  const ctx = setupTest();
+  const swap = ctx.setupSwapImp({ maxMemoryMib: 2048 });
+
+  await swap.tickSwapping(2, 42);
 
   expect(ctx.guests.requests).toStrictEqual([256, 512]);
 });
@@ -1731,32 +1762,42 @@ test('it does not grow a guest on swapping counted before its counters dropped t
   expect(ctx.guests.requests).toStrictEqual([]);
 });
 
-test('it keeps a guest that swapped in within the shrink delay, and shrinks it once the delay passes', async () => {
+test('it keeps a guest that swapped in within the shrink delay', async () => {
   const ctx = setupTest();
   const swap = ctx.setupSwapImp({ maxMemoryMib: 1536, pluggedMib: 1024 });
 
   swap.guest.usedMib = 600;
 
-  await swap.controller.runTick();
-
-  ctx.advance(30_000);
-
-  // a trickle, far below what grows a guest
-  swap.guest.swap = { inMib: 0.2 };
-
-  await swap.controller.runTick();
-
-  ctx.advance(59_000);
-
-  await swap.controller.runTick();
+  await swap.tickAfterTrickle(59_000);
 
   expect(ctx.guests.requests).toStrictEqual([]);
+});
 
-  ctx.advance(1000);
+test('it shrinks a guest once the shrink delay has passed since it swapped in', async () => {
+  const ctx = setupTest();
+  const swap = ctx.setupSwapImp({ maxMemoryMib: 1536, pluggedMib: 1024 });
+
+  swap.guest.usedMib = 600;
+
+  await swap.tickAfterTrickle(60_000);
+
+  expect(ctx.guests.requests).toStrictEqual([496]);
+});
+
+test('it shrinks a guest to leave room for the swap it still holds', async () => {
+  const ctx = setupTest();
+  const swap = ctx.setupSwapImp({ maxMemoryMib: 1536, pluggedMib: 1024 });
+
+  swap.guest.usedMib = 600;
+  swap.guest.swap = { inMib: 100, outMib: 300 };
 
   await swap.controller.runTick();
 
-  expect(ctx.guests.requests).toStrictEqual([496]);
+  ctx.advance(60_000);
+
+  await swap.controller.runTick();
+
+  expect(ctx.guests.requests).toStrictEqual([732]);
 });
 
 test('it takes no memory back from a guest that swapped in, when the governor reclaims idle imps', async () => {

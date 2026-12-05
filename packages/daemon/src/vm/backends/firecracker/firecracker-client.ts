@@ -11,13 +11,14 @@ const MachineConfigSchema = z.object({
   huge_pages: z.string().optional(),
 });
 
-// swap_in is the guest's cumulative bytes swapped in, and major_faults its cumulative count of
-// faults that read a page from disk. The guest driver sends them only on a kernel built with VM
+// swap_in and swap_out are the guest's cumulative bytes swapped in and out, and major_faults its
+// cumulative count of faults that read a page from disk. The guest driver sends them only on a kernel built with VM
 // event counters, so they may be missing.
 const BalloonStatsSchema = z.object({
   total_memory: z.number(),
   available_memory: z.number(),
   swap_in: z.number().optional(),
+  swap_out: z.number().optional(),
   major_faults: z.number().optional(),
 });
 
@@ -85,8 +86,9 @@ export interface BalloonStats {
   readonly totalMib: number;
   readonly availableMib: number;
 
-  // the guest's cumulative reads from swap and major faults since it booted; absent when the guest
-  // sends none
+  // the guest's cumulative writes to and reads from swap, and its major faults, since it booted;
+  // absent when the guest sends none
+  readonly swapOutMib?: number;
   readonly swapInMib?: number;
   readonly majorFaults?: number;
 }
@@ -303,6 +305,7 @@ export function createFirecrackerClient(
       return {
         totalMib: toMib(parsed.total_memory),
         availableMib: toMib(parsed.available_memory),
+        ...(parsed.swap_out !== undefined && { swapOutMib: parsed.swap_out / BYTES_PER_MIB }),
         ...(parsed.swap_in !== undefined && { swapInMib: parsed.swap_in / BYTES_PER_MIB }),
         ...(parsed.major_faults !== undefined && { majorFaults: parsed.major_faults }),
       };

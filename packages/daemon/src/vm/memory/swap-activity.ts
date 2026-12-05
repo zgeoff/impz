@@ -28,6 +28,17 @@ export function findSwapIn(memory: Readonly<GuestMemory>): SwapInReading | null 
   return null;
 }
 
+// The swap a guest still holds, in MiB: what it wrote to swap less what it read back, both
+// cumulative. A freed slot counts as held and a page read back and not written again counts as
+// gone, so it is an estimate; null when the guest sends no swap-out and swap-in count.
+export function findSwappedMib(memory: Readonly<GuestMemory>): number | null {
+  if (memory.swapOutMib === undefined || memory.swapInMib === undefined) {
+    return null;
+  }
+
+  return Math.max(0, memory.swapOutMib - memory.swapInMib);
+}
+
 // Remembers when each guest last read from swap, so every path that gives a guest's memory back
 // can leave a guest that is swapping alone for holdMs.
 export function createSwapActivity(holdMs: number): SwapActivity {

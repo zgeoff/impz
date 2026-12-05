@@ -6,7 +6,7 @@ import { buildStubGuestMemory } from '../../test-utils/vm/build-stub-guest-memor
 import type { GuestMemory } from '../backends/firecracker/vm-runner';
 import { getShrinkTargetMib, shrinkGuest } from './shrink-guest';
 
-function setupTest() {
+function setupTest(overrides: Partial<Parameters<typeof buildStubElasticGuest>[0]> = {}) {
   const clock = createFakeClock();
 
   const stub = buildStubElasticGuest({
@@ -16,11 +16,13 @@ function setupTest() {
     pluggedMib: 1024,
     requestedMib: 1024,
     stepMib: 200,
+    ...overrides,
   });
 
   return {
     clock,
     stub,
+    getTarget: (memory: Readonly<GuestMemory>) => getShrinkTargetMib(memory),
     shrink: (isHeld: (memory: Readonly<GuestMemory>) => boolean) =>
       awaitWithClock(
         clock,
@@ -34,8 +36,10 @@ function setupTest() {
 }
 
 test('#getShrinkTargetMib leaves the guest a step more available than its grow mark', () => {
+  const ctx = setupTest();
+
   expect(
-    getShrinkTargetMib({
+    ctx.getTarget({
       pluggedMib: 1024,
       requestedMib: 1024,
       totalMib: 1536,
@@ -45,15 +49,63 @@ test('#getShrinkTargetMib leaves the guest a step more available than its grow m
 });
 
 test('#getShrinkTargetMib never goes below 0', () => {
+  const ctx = setupTest();
+
   expect(
-    getShrinkTargetMib({ pluggedMib: 512, requestedMib: 512, totalMib: 1024, availableMib: 1000 }),
+    ctx.getTarget({ pluggedMib: 512, requestedMib: 512, totalMib: 1024, availableMib: 1000 }),
   ).toBe(0);
 });
 
 test('#getShrinkTargetMib keeps 15 % of a large guest free, in whole blocks', () => {
+  const ctx = setupTest();
+
   expect(
-    getShrinkTargetMib({ pluggedMib: 512, requestedMib: 512, totalMib: 1024, availableMib: 401 }),
+    ctx.getTarget({ pluggedMib: 512, requestedMib: 512, totalMib: 1024, availableMib: 401 }),
   ).toBe(524);
+});
+
+test('#getShrinkTargetMib counts the swap that the guest still holds as used', () => {
+  const ctx = setupTest();
+
+  expect(
+    ctx.getTarget({
+      pluggedMib: 1024,
+      requestedMib: 1024,
+      totalMib: 1536,
+      availableMib: 936,
+      swapOutMib: 300,
+      swapInMib: 100,
+    }),
+  ).toBe(732);
+});
+
+test('#getShrinkTargetMib counts no swap for a guest that has read back all it wrote', () => {
+  const ctx = setupTest();
+
+  expect(
+    ctx.getTarget({
+      pluggedMib: 1024,
+      requestedMib: 1024,
+      totalMib: 1536,
+      availableMib: 936,
+      swapOutMib: 100,
+      swapInMib: 300,
+    }),
+  ).toBe(496);
+});
+
+test('#getShrinkTargetMib counts no swap for a guest that sends no swap-out count', () => {
+  const ctx = setupTest();
+
+  expect(
+    ctx.getTarget({
+      pluggedMib: 1024,
+      requestedMib: 1024,
+      totalMib: 1536,
+      availableMib: 936,
+      swapInMib: 100,
+    }),
+  ).toBe(496);
 });
 
 test('#shrinkGuest waits until the guest gets to the target', async () => {
@@ -236,4 +288,13 @@ test('#shrinkGuest stops an unplug at what the guest holds when the guest become
 
   expect(shrunk.pluggedMib).toBe(824);
   expect(ctx.stub.requests).toStrictEqual([496, 824]);
+});
+
+test('#shrinkGuest stops an unplug that is under way on a guest that is held', async () => {
+  const ctx = setupTest({ pluggedMib: 900, requestedMib: 496, floorMib: 900 });
+
+  const shrunk = await ctx.shrink(() => true);
+
+  expect(shrunk.pluggedMib).toBe(900);
+  expect(ctx.stub.requests).toStrictEqual([900]);
 });

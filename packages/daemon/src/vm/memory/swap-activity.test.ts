@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { createSwapActivity, findSwapIn } from './swap-activity';
+import { createSwapActivity, findSwapIn, findSwappedMib } from './swap-activity';
 
 function setupTest() {
   return {
@@ -7,6 +7,24 @@ function setupTest() {
     guest: { pluggedMib: 0, requestedMib: 0, totalMib: 512, availableMib: 300 },
   };
 }
+
+test('#findSwappedMib is what the guest wrote to swap less what it read back', () => {
+  const ctx = setupTest();
+
+  expect(findSwappedMib({ ...ctx.guest, swapOutMib: 300, swapInMib: 100 })).toBe(200);
+});
+
+test('#findSwappedMib is 0 for a guest that read back more than it wrote', () => {
+  const ctx = setupTest();
+
+  expect(findSwappedMib({ ...ctx.guest, swapOutMib: 100, swapInMib: 300 })).toBe(0);
+});
+
+test('#findSwappedMib finds nothing when the guest sends no swap-out count', () => {
+  const ctx = setupTest();
+
+  expect(findSwappedMib({ ...ctx.guest, swapInMib: 300 })).toBeNull();
+});
 
 test('#findSwapIn reads the swap-in count', () => {
   const ctx = setupTest();

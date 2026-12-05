@@ -69,11 +69,11 @@ export interface MemoryControllerDeps {
 }
 
 interface ImpState {
-  spareSince: number | null;
-  shrinkAfter: number;
-  growAfter: number;
-  change: { pluggedMib: number; since: number } | null;
-  uncountedGrow: { totalMib: number; until: number | null } | null;
+  spareSinceMs: number | null;
+  shrinkNotBeforeMs: number;
+  growNotBeforeMs: number;
+  change: { pluggedMib: number; sinceMs: number } | null;
+  uncountedGrow: { totalMib: number; untilMs: number | null } | null;
   stalledAtMib: number | null;
   lowerTo: number | null;
   isRefused: boolean;
@@ -101,9 +101,9 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     }
 
     const created: ImpState = {
-      spareSince: null,
-      shrinkAfter: 0,
-      growAfter: 0,
+      spareSinceMs: null,
+      shrinkNotBeforeMs: 0,
+      growNotBeforeMs: 0,
       change: null,
       uncountedGrow: null,
       stalledAtMib: null,
@@ -235,7 +235,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
         Math.max(memory.totalMib, state.uncountedGrow?.totalMib ?? 0) +
         stepMib -
         getStructPageMib(stepMib),
-      until: null,
+      untilMs: null,
     };
 
     getImpdLogger('imps')
@@ -270,7 +270,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     const state = readState(imp, memory);
     const targetMib = getShrinkTargetMib(memory);
 
-    state.spareSince = null;
+    state.spareSinceMs = null;
 
     if (!(await sendLocked(imp, targetMib))) {
       return;
@@ -303,22 +303,22 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
       });
   };
 
-  const checkChange = async (imp: ElasticImp, memory: Readonly<GuestMemory>, time: number) => {
+  const checkChange = async (imp: ElasticImp, memory: Readonly<GuestMemory>, atMs: number) => {
     const state = readState(imp, memory);
 
-    if (memory.requestedMib < memory.pluggedMib && deps.swapActivity.isHolding(imp.id, time)) {
+    if (memory.requestedMib < memory.pluggedMib && deps.swapActivity.isHolding(imp.id, atMs)) {
       await stopUnplug(imp, memory);
 
       return;
     }
 
     if (state.change?.pluggedMib !== memory.pluggedMib) {
-      state.change = { pluggedMib: memory.pluggedMib, since: time };
+      state.change = { pluggedMib: memory.pluggedMib, sinceMs: atMs };
 
       return;
     }
 
-    if (time - state.change.since < STALL_MS) {
+    if (atMs - state.change.sinceMs < STALL_MS) {
       return;
     }
 
@@ -334,7 +334,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     state.lowerTo = memory.pluggedMib;
 
     if (!isPlug) {
-      state.shrinkAfter = time + BACKOFF_MS;
+      state.shrinkNotBeforeMs = atMs + BACKOFF_MS;
 
       getImpdLogger('imps')
         .with({ imp: imp.name })
@@ -343,7 +343,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
       return;
     }
 
-    state.growAfter = time + BACKOFF_MS;
+    state.growNotBeforeMs = atMs + BACKOFF_MS;
     state.uncountedGrow = null;
 
     if (state.stalledAtMib === null) {
@@ -427,15 +427,15 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     const memory = await deps.hotplug.readGuestMemory(imp.handle);
 
     const state = readState(imp, memory);
-    const time = now();
+    const atMs = now();
 
-    deps.swapActivity.observe(imp.id, memory, time);
+    deps.swapActivity.observe(imp.id, memory, atMs);
     deps.setPluggedMib(imp.id, memory.pluggedMib);
 
     if (memory.requestedMib !== memory.pluggedMib) {
       resetSwapRate(state);
 
-      await checkChange(imp, memory, time);
+      await checkChange(imp, memory, atMs);
 
       return;
     }
@@ -449,7 +449,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     await applyLowerLimit(imp, memory);
 
     if (state.uncountedGrow !== null) {
-      state.uncountedGrow.until ??= time + GROW_UNCOUNTED_MS;
+      state.uncountedGrow.untilMs ??= atMs + GROW_UNCOUNTED_MS;
 
       if (memory.totalMib >= state.uncountedGrow.totalMib) {
         state.uncountedGrow = null;
@@ -457,11 +457,11 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     }
 
     const held = state.uncountedGrow;
-    const isGrowHeld = held !== null && held.until !== null && time < held.until;
-    const isGrowAllowed = time >= state.growAfter && !isGrowHeld;
+    const isGrowHeld = held !== null && held.untilMs !== null && atMs < held.untilMs;
+    const isGrowAllowed = atMs >= state.growNotBeforeMs && !isGrowHeld;
 
     if (isGrowAllowed) {
-      trackSwapRate(imp, state, memory, time);
+      trackSwapRate(imp, state, memory, atMs);
     } else {
       resetSwapRate(state);
     }
@@ -469,7 +469,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     const reason = pickGrowReason(memory, state.swapping);
 
     if (reason !== null) {
-      state.spareSince = null;
+      state.spareSinceMs = null;
 
       if (isGrowAllowed) {
         resetSwapRate(state);
@@ -481,19 +481,20 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     }
 
     const isSpare =
-      memory.pluggedMib - getShrinkTargetMib(memory) >= GROW_STEP_MIB && time >= state.shrinkAfter;
+      memory.pluggedMib - getShrinkTargetMib(memory) >= GROW_STEP_MIB &&
+      atMs >= state.shrinkNotBeforeMs;
 
     if (!isSpare) {
-      state.spareSince = null;
+      state.spareSinceMs = null;
 
       return;
     }
 
-    state.spareSince ??= time;
+    state.spareSinceMs ??= atMs;
 
     if (
-      time - state.spareSince >= deps.shrinkAfterMs &&
-      !deps.swapActivity.isHolding(imp.id, time)
+      atMs - state.spareSinceMs >= deps.shrinkAfterMs &&
+      !deps.swapActivity.isHolding(imp.id, atMs)
     ) {
       await shrinkImp(imp, memory);
     }
@@ -560,6 +561,16 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
             afterMib < shrunk.before.requestedMib
           ) {
             state.uncountedGrow.totalMib -= shrunk.before.requestedMib - afterMib;
+          }
+
+          // an unplug that the hold stopped leaves the limit to follow the size the guest holds
+          if (
+            state !== undefined &&
+            state.lowerTo !== null &&
+            shrunk.before.requestedMib < shrunk.before.pluggedMib &&
+            afterMib >= shrunk.before.pluggedMib
+          ) {
+            state.lowerTo = afterMib;
           }
 
           freed.mib = Math.max(0, shrunk.reachedMib - afterMib);

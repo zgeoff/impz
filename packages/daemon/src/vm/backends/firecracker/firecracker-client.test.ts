@@ -629,7 +629,7 @@ test('it reads the balloon statistics in whole MiB', async () => {
   expect(stats).toStrictEqual({ totalMib: 985, availableMib: 122 });
 });
 
-test('it reads the swap-in and major faults of the balloon statistics', async () => {
+test('it reads the swap-in, swap-out and major faults of the balloon statistics', async () => {
   const ctx = setupTest();
 
   startStubFirecrackerApi(ctx.socket, {
@@ -640,6 +640,7 @@ test('it reads the swap-in and major faults of the balloon statistics', async ()
           total_memory: 1_033_113_600,
           available_memory: 128_856_064,
           swap_in: 5_242_880,
+          swap_out: 15_728_640,
           major_faults: 42,
         },
       },
@@ -652,6 +653,7 @@ test('it reads the swap-in and major faults of the balloon statistics', async ()
     totalMib: 985,
     availableMib: 122,
     swapInMib: 5,
+    swapOutMib: 15,
     majorFaults: 42,
   });
 });
