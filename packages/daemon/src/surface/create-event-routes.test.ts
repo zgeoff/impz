@@ -910,3 +910,92 @@ test('it sends a limited token the snapshot of only the imps with no project tha
     { ev: 'ImpAdded', reason: 'snapshot', imp: { name: 'dev-a' } },
   ]);
 });
+
+test('it keeps a visible imp’s checkpoint event for a limited token when a removed hidden imp of the same name is in the log', async () => {
+  const ctx = await setupTest();
+  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
+
+  const hidden = buildMockImpRecord({ id: 'imp-project', name: 'dev-a', project: 'shop' });
+  const plain = buildMockImpRecord({ id: 'imp-plain', name: 'dev-a' });
+
+  await ctx.impd.db.log.write({ ev: 'ImpAdded', imp: hidden }, Date.UTC(2026, 0, 1));
+  await ctx.impd.db.log.write({ ev: 'ImpRemoved', imp: hidden }, Date.UTC(2026, 0, 1));
+  await ctx.impd.db.log.write({ ev: 'ImpAdded', imp: plain }, Date.UTC(2026, 0, 1));
+
+  const after = await ctx.readHead();
+  const logId = await ctx.readLogID();
+
+  await ctx.impd.db.log.write(
+    {
+      ev: 'CheckpointAdded',
+      name: 'dev-a',
+      checkpoint: buildMockCheckpointRecord({ impId: 'imp-plain' }),
+    },
+    Date.UTC(2026, 0, 1),
+  );
+
+  const page = await ctx.buildClient(made.secret).events.list({ after, logId });
+
+  expect(page.events.map((event) => event.ev)).toStrictEqual(['CheckpointAdded']);
+});
+
+test('it keeps a visible imp’s named event for a limited token when a removed hidden imp of the same name is in the log before its cursor', async () => {
+  const ctx = await setupTest();
+  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
+
+  const hidden = buildMockImpRecord({ id: 'imp-project', name: 'dev-a', project: 'shop' });
+  const plain = buildMockImpRecord({ id: 'imp-plain', name: 'dev-a' });
+
+  await ctx.impd.db.log.write({ ev: 'ImpAdded', imp: hidden }, Date.UTC(2026, 0, 1));
+  await ctx.impd.db.log.write({ ev: 'ImpRemoved', imp: hidden }, Date.UTC(2026, 0, 1));
+  await ctx.impd.db.log.write({ ev: 'ImpAdded', imp: plain }, Date.UTC(2026, 0, 1));
+
+  const after = await ctx.readHead();
+  const logId = await ctx.readLogID();
+
+  await ctx.impd.db.log.write(
+    {
+      ev: 'GovernorDecision',
+      decision: 'admitted',
+      name: 'dev-a',
+      trigger: 'wake',
+      usedMib: 512,
+      budgetMib: 4096,
+    },
+    Date.UTC(2026, 0, 1),
+  );
+
+  const page = await ctx.buildClient(made.secret).events.list({ after, logId });
+
+  expect(page.events.map((event) => event.ev)).toStrictEqual(['GovernorDecision']);
+});
+
+test('it forgets a removed hidden imp once a limited token’s page passes its removal, so a later imp of the same name shows its named events', async () => {
+  const ctx = await setupTest();
+  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
+  const after = await ctx.readHead();
+  const logId = await ctx.readLogID();
+
+  const hidden = buildMockImpRecord({ id: 'imp-project', name: 'dev-a', project: 'shop' });
+  const plain = buildMockImpRecord({ id: 'imp-plain', name: 'dev-a' });
+
+  await ctx.impd.db.log.write({ ev: 'ImpAdded', imp: hidden }, Date.UTC(2026, 0, 1));
+  await ctx.impd.db.log.write({ ev: 'ImpRemoved', imp: hidden }, Date.UTC(2026, 0, 1));
+  await ctx.impd.db.log.write({ ev: 'ImpAdded', imp: plain }, Date.UTC(2026, 0, 1));
+
+  await ctx.impd.db.log.write(
+    {
+      ev: 'GovernorDecision',
+      decision: 'admitted',
+      name: 'dev-a',
+      trigger: 'wake',
+      usedMib: 512,
+      budgetMib: 4096,
+    },
+    Date.UTC(2026, 0, 1),
+  );
+
+  const page = await ctx.buildClient(made.secret).events.list({ after, logId });
+
+  expect(page.events.map((event) => event.ev)).toStrictEqual(['ImpAdded', 'GovernorDecision']);
+});

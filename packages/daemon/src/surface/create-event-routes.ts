@@ -25,8 +25,8 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
   const isEventValid = createEventCheck({ now: deps.now });
 
   const buildCallerReads = (principal: Readonly<Principal>): EventLogReads => {
-    // the imps this reader has seen in the log, by ID, so the events of a removed imp still filter
-    // by the imp's attributes
+    // The live imps this reader has seen in the log, by ID. A removed imp leaves, so the map holds
+    // only the host's imps, and a removed imp never shadows a later one of its name.
     const seen = new Map<string, ImpAttributes>();
 
     const state = { hasReadLog: false };
@@ -49,8 +49,8 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
       }
     };
 
-    // An event that names only an imp's name may mean any imp of that name, so every one the log
-    // held counts. An imp the log never held is no imp's, which only a reader of the whole host
+    // An event that names only an imp's name may mean any live imp of that name, so every one
+    // counts. An imp the log never held is no imp's, which only a reader of the whole host
     // may see.
     const readNamed = async (name: string, beforeSeq: number): Promise<ImpAttributes[]> => {
       await readLog(beforeSeq);
@@ -84,12 +84,17 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
 
     const readIsCallerEvent = async (logged: Readonly<LoggedImpEvent>): Promise<boolean> => {
       const imps = await match(logged)
-        .with({ ev: P.union('ImpAdded', 'ImpChanged', 'ImpRemoved') }, (changed) => {
+        .with({ ev: P.union('ImpAdded', 'ImpChanged') }, (changed) => {
           const attributes = toImpAttributes(changed.imp);
 
           seen.set(attributes.id, attributes);
 
           return Promise.resolve([attributes]);
+        })
+        .with({ ev: 'ImpRemoved' }, (removed) => {
+          seen.delete(removed.imp.id);
+
+          return Promise.resolve([toImpAttributes(removed.imp)]);
         })
         .with({ ev: P.union('CheckpointAdded', 'CheckpointRemoved') }, (checkpoint) =>
           readIdentified(checkpoint.checkpoint.impId, checkpoint.seq),
