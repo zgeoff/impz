@@ -5,9 +5,8 @@ import type { ImpService } from '../imps/imps/imp-service';
 import { withAuditedOpen } from '../platform/audit/api-audit';
 import type { ApiAudit } from '../platform/audit/api-audit';
 import { buildForbiddenError } from '../platform/errors/build-not-found-error';
+import type { Authenticated } from '../platform/principal/authenticated';
 import { formatCaller } from '../platform/principal/caller';
-import type { Caller } from '../platform/principal/caller';
-import { toPrincipal } from '../platform/principal/to-principal';
 import type { ListenSpec } from '../vm/agent-client/open-listener';
 import { createReverseForwards } from '../vm/guest-channels/reverse-forwards';
 import { createTunnelLimits, createTunnelSession } from '../vm/guest-channels/tunnel-session';
@@ -28,12 +27,14 @@ interface TunnelSocketDeps {
     ImpService,
     'readImp' | 'readImpRecord' | 'openDial' | 'openListener' | 'openAccept'
   >;
-  readonly hostId: string;
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly now: () => number;
-  readonly findCaller: (request: Request, server: PeerServer | null) => Promise<Caller | null>;
+  readonly readCaller: (
+    request: Request,
+    server: PeerServer | null,
+  ) => Promise<Authenticated | null>;
   readonly closeOnRevocation: (
-    caller: Readonly<Caller> | undefined,
+    authenticated: Readonly<Authenticated> | undefined,
     close: () => void,
   ) => () => void;
 }
@@ -46,19 +47,20 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
   // Elysia runs a WebSocket route's beforeHandle again on each message, and a
   // derive only at the upgrade.
   const authorized = new Elysia().use(websocket()).derive(async (context) => {
-    const caller = await deps.findCaller(context.request, context.server);
+    const authenticated = await deps.readCaller(context.request, context.server);
 
-    if (caller === null) {
+    if (authenticated === null) {
       return status(401, { error: 'unauthorized' });
     }
 
-    return { caller };
+    return { authenticated };
   });
 
   const route = authorized.ws(TUNNEL_PATH, {
     open: (ws) => {
-      const caller = ws.caller;
-      const principal = toPrincipal(caller, deps.hostId);
+      const authenticated = ws.authenticated;
+      const caller = authenticated.caller;
+      const principal = authenticated.principal;
       const raw = getRawSocket(ws);
 
       const close = (code: number, reason: string): void => {
@@ -130,7 +132,7 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
         reverseForwards,
       );
 
-      const forget = deps.closeOnRevocation(caller, () => {
+      const forget = deps.closeOnRevocation(authenticated, () => {
         close(CLOSE_REVOKED, 'the token was removed');
       });
 

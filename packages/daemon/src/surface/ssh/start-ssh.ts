@@ -57,9 +57,9 @@ export async function startSsh(deps: StartSshDeps): Promise<SshGateway | null> {
         keys: createLoginKeys({
           findBound: deps.tokens.findSshKey,
           file: deps.config.sshAuthorizedKeys ? deps.authorizedKeys : null,
+          hostId: deps.hostId,
         }),
         readRevocation: deps.revocations.readSignal,
-        hostId: deps.hostId,
         now: deps.now,
         backend: {
           requireRunning: imps.requireRunning,

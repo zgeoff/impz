@@ -23,12 +23,14 @@ test('#toPrincipal turns a scoped token caller into a principal with one legacy 
     grantable: [{ name: 'npm', generation: 'g1' }],
     imageRefPrefix: 'ghcr.io/org/',
     credentialId: 't1',
+    revokedBy: ['t1'],
     expiresAt: 5000,
     impId: null,
+    canOwn: true,
   });
 });
 
-test('#toPrincipal names a caller with no principal string by its kind and name', () => {
+test('#toPrincipal names a caller with no principal string by its kind and name, and lets it own nothing', () => {
   const caller = buildMockCaller({
     kind: 'ssh',
     name: 'laptop',
@@ -40,5 +42,7 @@ test('#toPrincipal names a caller with no principal string by its kind and name'
   expect(toPrincipal(caller, 'h1')).toMatchObject({
     id: { iss: 'host:h1', sub: 'ssh:laptop' },
     credentialId: 'g7',
+    revokedBy: ['g7'],
+    canOwn: false,
   });
 });

@@ -12,8 +12,10 @@ test('it builds a principal with a manage grant on every imp', () => {
     grantable: [],
     imageRefPrefix: null,
     credentialId: expect.toBeString(),
+    revokedBy: [expect.toBeString()],
     expiresAt: null,
     impId: null,
+    canOwn: true,
   });
 });
 

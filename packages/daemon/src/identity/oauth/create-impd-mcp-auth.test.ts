@@ -22,6 +22,7 @@ async function setupTest() {
   };
 
   const tokens = await loadTokenStore({
+    hostId: 'test',
     db: database.db,
     rootToken: 'a-root-token-of-this-test',
     now: Date.now,
@@ -31,6 +32,7 @@ async function setupTest() {
   });
 
   const oauth = await createImpdMcpAuth({
+    hostId: 'test',
     db: held.db,
     tokens,
     revocations,
@@ -63,6 +65,7 @@ async function setupTest() {
 
   const openServiceAuth = async (serviceFiles: ServiceFiles) => {
     const opened = await createImpdMcpAuth({
+      hostId: 'test',
       db: held.db,
       tokens,
       revocations,
@@ -89,9 +92,9 @@ test('it reads the caller of a grant the owner approved, limited to the imps on 
 
   invariant(access);
 
-  const caller = await ctx.oauth.readCaller(access);
+  const authenticated = await ctx.oauth.readCaller(access);
 
-  expect(caller).toStrictEqual({
+  expect(authenticated?.caller).toStrictEqual({
     kind: 'oauth',
     name: expect.toEndWith(`/${grant.grantID}`),
     scope: 'exec',
@@ -125,13 +128,20 @@ test('it reads the caller of a grant an imp token approved, under that token', a
 
   invariant(access);
 
-  const caller = await ctx.oauth.readCaller(access);
+  const authenticated = await ctx.oauth.readCaller(access);
 
-  expect(caller).toMatchObject({
+  expect(authenticated?.caller).toMatchObject({
     scope: 'exec',
     imps: ['dev-a'],
     tokenId: tokenID,
     display: expect.toEndWith(' via laptop'),
+  });
+
+  expect(authenticated?.principal).toMatchObject({
+    id: { iss: 'host:test', sub: `grant:${grant.grantID}` },
+    kind: 'oauth',
+    credentialId: grant.grantID,
+    revokedBy: [grant.grantID, tokenID],
   });
 });
 
@@ -209,6 +219,7 @@ test('it opens the admin calls alone when impd serves no public route', async ()
   const database = await createTestDatabase();
 
   const oauth = await createImpdMcpAuth({
+    hostId: 'test',
     db: database.db,
     tokens: { findById: () => null },
     revocations: createRevocations(),
@@ -323,9 +334,9 @@ test('it reads the caller of a service client from its entry, at the highest sco
 
   invariant(access);
 
-  const caller = await opened.oauth.readCaller(access);
+  const authenticated = await opened.oauth.readCaller(access);
 
-  expect(caller).toStrictEqual({
+  expect(authenticated?.caller).toStrictEqual({
     kind: 'service',
     name: 'service:wringer-ro',
     scope: 'exec',
@@ -337,6 +348,20 @@ test('it reads the caller of a service client from its entry, at the highest sco
     expiresAt: null,
     principal: 'service:wringer-ro',
     display: 'service:wringer-ro via client credentials',
+  });
+
+  expect(authenticated?.principal).toStrictEqual({
+    id: { iss: 'host:test', sub: 'service:wringer-ro' },
+    kind: 'service',
+    display: 'service:wringer-ro',
+    grants: [{ scope: 'exec', on: { names: ['wringer-*'] } }],
+    grantable: [],
+    imageRefPrefix: null,
+    credentialId: 'service:wringer-ro',
+    revokedBy: [],
+    expiresAt: null,
+    impId: null,
+    canOwn: true,
   });
 });
 

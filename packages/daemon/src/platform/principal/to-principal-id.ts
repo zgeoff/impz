@@ -7,32 +7,41 @@ const IMPD_PRINCIPAL = 'impd';
 // no principal ID. A service client's principal already carries its `service:` prefix; any other
 // string with no known prefix is taken as a service client's name.
 export function toPrincipalId(callerPrincipal: string, hostId: string): PrincipalId | null {
-  const iss = `host:${hostId}`;
+  const sub = toPrincipalSub(callerPrincipal);
 
+  return sub === null ? null : { iss: `host:${hostId}`, sub };
+}
+
+// The `sub` of toPrincipalId, for a caller that has no host ID at hand. It reads only an old
+// principal string: an old `tailnet:` names a tagged node, but a `sub`'s `tailnet:` names a user.
+export function toPrincipalSub(callerPrincipal: string): string | null {
   if (callerPrincipal === IMPD_PRINCIPAL) {
     return null;
   }
 
   if (callerPrincipal === ROOT_PRINCIPAL) {
-    return { iss, sub: 'token:root' };
+    return 'token:root';
   }
 
   if (callerPrincipal.startsWith('key:')) {
-    return { iss, sub: `ssh:${callerPrincipal.slice('key:'.length)}` };
+    return `ssh:${callerPrincipal.slice('key:'.length)}`;
   }
 
   if (callerPrincipal.startsWith('tailnet-user:')) {
-    return { iss, sub: `tailnet:${callerPrincipal.slice('tailnet-user:'.length)}` };
+    return `tailnet:${callerPrincipal.slice('tailnet-user:'.length)}`;
+  }
+
+  if (callerPrincipal.startsWith('tailnet:')) {
+    return `tailnet-node:${callerPrincipal.slice('tailnet:'.length)}`;
   }
 
   if (
     callerPrincipal.startsWith('service:') ||
-    callerPrincipal.startsWith('tailnet:') ||
     callerPrincipal.startsWith('token:') ||
     callerPrincipal.startsWith('grant:')
   ) {
-    return { iss, sub: callerPrincipal };
+    return callerPrincipal;
   }
 
-  return { iss, sub: `service:${callerPrincipal}` };
+  return `service:${callerPrincipal}`;
 }

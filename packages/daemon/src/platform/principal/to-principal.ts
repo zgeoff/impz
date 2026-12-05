@@ -18,7 +18,9 @@ export function toPrincipal(caller: Readonly<Caller>, hostId: string): Principal
     grantable: caller.grantable,
     imageRefPrefix: caller.imageRefPrefix,
     credentialId: caller.tokenId ?? caller.grantId ?? caller.name,
+    revokedBy: [caller.grantId, caller.tokenId].filter((each) => each !== null),
     expiresAt: caller.expiresAt,
     impId: null,
+    canOwn: caller.principal !== null,
   };
 }

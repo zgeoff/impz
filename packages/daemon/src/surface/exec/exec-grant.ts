@@ -8,13 +8,14 @@ import { formatCaller } from '../../platform/principal/caller';
 import type { Caller } from '../../platform/principal/caller';
 import { decide } from '../../platform/principal/decide';
 import { isHostManager } from '../../platform/principal/is-host-manager';
-import { toPrincipal } from '../../platform/principal/to-principal';
+import type { Principal } from '../../platform/principal/types';
 import { readImpAllowed } from '../read-imp-allowed';
 
 // Each start checks the scope, so a client reads FORBIDDEN on the socket
 // instead of a refused upgrade it cannot read.
 export interface ExecGrant {
   readonly caller: Caller;
+  readonly principal: Principal;
   readonly name: string | null;
 }
 
@@ -22,12 +23,11 @@ export function buildGrantedBackend(
   backend: ExecBackend,
   grant: Readonly<ExecGrant> | undefined,
   view: Readonly<{
-    hostId: string;
     now: () => number;
     imps: Pick<ImpService, 'readImpRecord'>;
   }>,
 ): ExecBackend {
-  const principal = grant === undefined ? null : toPrincipal(grant.caller, view.hostId);
+  const principal = grant?.principal ?? null;
 
   const checkGrant = async (name: string): Promise<Error | null> => {
     if (grant === undefined || principal === null) {

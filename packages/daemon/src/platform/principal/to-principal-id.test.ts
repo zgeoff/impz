@@ -8,7 +8,21 @@ test.each([
     principal: 'tailnet-user:ada@example.com',
     sub: 'tailnet:ada@example.com',
   },
-  { title: 'a tailnet node', principal: 'tailnet:n123', sub: 'tailnet:n123' },
+  {
+    title: 'a tailnet user whose login is digits',
+    principal: 'tailnet-user:42',
+    sub: 'tailnet:42',
+  },
+  {
+    title: 'a tailnet node',
+    principal: 'tailnet:nRunner1CNTRL',
+    sub: 'tailnet-node:nRunner1CNTRL',
+  },
+  {
+    title: 'a tailnet node with a decimal stable ID',
+    principal: 'tailnet:42',
+    sub: 'tailnet-node:42',
+  },
   { title: 'a token', principal: 'token:tok-1', sub: 'token:tok-1' },
   { title: 'an OAuth grant', principal: 'grant:g-1', sub: 'grant:g-1' },
   { title: 'a service client', principal: 'service:billing-bot', sub: 'service:billing-bot' },

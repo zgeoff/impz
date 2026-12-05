@@ -1,6 +1,7 @@
 import type { Revocations } from '../../identity/auth/revocations';
-import type { TokenStore } from '../../identity/auth/token-store';
+import type { Authenticated } from '../../platform/principal/authenticated';
 import type { Caller } from '../../platform/principal/caller';
+import type { Principal } from '../../platform/principal/types';
 import { createTtlCache } from '../../platform/process/create-ttl-cache';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import { isSameDigest } from '../../platform/secrets/is-same-digest';
@@ -20,10 +21,11 @@ interface IssuedTicket {
 export interface TicketHolder {
   readonly name: string;
   readonly caller: Caller;
+  readonly principal: Principal;
 }
 
 export interface ExecTickets {
-  readonly issue: (name: string, caller: Caller) => IssuedTicket;
+  readonly issue: (name: string, authenticated: Authenticated) => IssuedTicket;
   readonly redeem: (ticket: string) => Promise<TicketHolder | null>;
 }
 
@@ -35,7 +37,7 @@ interface LiveTicket {
 
 interface ExecTicketsDeps {
   readonly now: () => number;
-  readonly isLive: (caller: Readonly<Caller>) => boolean;
+  readonly isLive: (principal: Readonly<Principal>) => boolean;
 
   // the holder with its caller as it stands now, or null when the caller's grants no longer cover
   // an exec in the ticket's imp
@@ -43,14 +45,10 @@ interface ExecTicketsDeps {
 }
 
 export function isCallerLive(
-  tokens: Pick<TokenStore, 'findById'>,
   revocations: Pick<Revocations, 'isRevoked'>,
-  caller: Readonly<Caller>,
+  principal: Readonly<Pick<Principal, 'revokedBy'>>,
 ): boolean {
-  return (
-    (caller.tokenId === null || tokens.findById(caller.tokenId) !== null) &&
-    (caller.grantId === null || !revocations.isRevoked(caller.grantId))
-  );
+  return principal.revokedBy.every((id) => !revocations.isRevoked(id));
 }
 
 // A browser WebSocket cannot send the bearer header, and a token must never
@@ -70,9 +68,9 @@ export function createExecTickets(deps: Readonly<ExecTicketsDeps>): ExecTickets 
     [...live.rkeys()].filter((id) => live.peek(id)?.owner === owner);
 
   return {
-    issue: (name, caller) => {
+    issue: (name, authenticated) => {
       const at = now();
-      const owner = readOwner(caller);
+      const owner = readOwner(authenticated.caller);
 
       live.purgeStale();
 
@@ -87,7 +85,7 @@ export function createExecTickets(deps: Readonly<ExecTicketsDeps>): ExecTickets 
 
       live.set(minted.id, {
         secretHash: hashSecret(minted.secret),
-        holder: { name, caller },
+        holder: { name, caller: authenticated.caller, principal: authenticated.principal },
         owner,
       });
 
@@ -107,7 +105,7 @@ export function createExecTickets(deps: Readonly<ExecTicketsDeps>): ExecTickets 
 
       live.delete(parsed.id);
 
-      if (!deps.isLive(entry.holder.caller)) {
+      if (!deps.isLive(entry.holder.principal)) {
         return Promise.resolve(null);
       }
 

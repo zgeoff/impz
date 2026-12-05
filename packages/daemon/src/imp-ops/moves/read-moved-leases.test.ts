@@ -301,11 +301,107 @@ test('it lets the same tailnet node renew its warm-moved lease on the target', a
 
   await ctx.runMove('dev');
 
-  const holder = { principal: 'tailnet:n1', display: 'laptop' };
+  const holder = { principal: 'tailnet-node:n1', display: 'laptop' };
 
   const renewed = await ctx.target.imps.renewLease('dev', holder, 'job', 60);
 
   expect(renewed.lease.until).toStrictEqual(new Date(targetStart + 600_000));
+});
+
+test('it lets a tagged node whose stable ID is decimal renew its warm-moved lease on the target', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    source: { frozenClockMs: Date.parse('2026-10-03T12:00:00.000Z') },
+    target: { frozenClockMs: Date.parse('2026-10-03T13:00:00.000Z') },
+  });
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  const sourceNow = ctx.source.now();
+  const targetStart = ctx.target.now();
+
+  await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+
+  const job = buildMockLeaseRecord({
+    impId: created.id,
+    principal: 'tailnet:42',
+    label: 'job',
+    display: 'runner',
+    until: new Date(sourceNow + 600_000),
+    createdAt: new Date(sourceNow),
+  });
+
+  await writeLease(ctx.source.db, job, { at: sourceNow, reason: null });
+
+  await ctx.runMove('dev');
+
+  const node = { principal: 'tailnet-node:42', display: 'runner' };
+
+  const renewed = await ctx.target.imps.renewLease('dev', node, 'job', 60);
+  const leases = await listLeases(ctx.target.db, ctx.target.now(), [created.id]);
+
+  expect(renewed.lease.until).toStrictEqual(new Date(targetStart + 600_000));
+  expect(leases.map((lease) => lease.principal)).toStrictEqual(['tailnet:42']);
+});
+
+test.each([
+  {
+    title: 'a tagged node whose stable ID is 42 its own lease',
+    stored: 'tailnet:42',
+    asker: 'tailnet-node:42',
+    isReleased: true,
+  },
+  {
+    title: 'a tailnet user whose login is 42 the lease of the node whose stable ID is 42',
+    stored: 'tailnet:42',
+    asker: 'tailnet:42',
+    isReleased: false,
+  },
+  {
+    title: 'a tailnet user whose login is 42 its own lease',
+    stored: 'tailnet-user:42',
+    asker: 'tailnet:42',
+    isReleased: true,
+  },
+  {
+    title: 'a tagged node whose stable ID is 42 the lease of the user whose login is 42',
+    stored: 'tailnet-user:42',
+    asker: 'tailnet-node:42',
+    isReleased: false,
+  },
+])('it lets the release of a warm-moved lease by $title be $isReleased', async (row) => {
+  const ctx = await setupTest({ isShared: true });
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  const sourceNow = ctx.source.now();
+
+  await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+
+  const job = buildMockLeaseRecord({
+    impId: created.id,
+    principal: row.stored,
+    label: 'job',
+    display: 'runner',
+    until: new Date(sourceNow + 600_000),
+    createdAt: new Date(sourceNow),
+  });
+
+  await writeLease(ctx.source.db, job, { at: sourceNow, reason: null });
+
+  await ctx.runMove('dev');
+
+  const asker = { principal: row.asker, display: 'laptop' };
+
+  const released = await ctx.target.imps.releaseLease('dev', asker, 'job');
+
+  expect(released).toBe(row.isReleased);
 });
 
 test("it refuses a target token the warm-moved lease of the source's token", async () => {

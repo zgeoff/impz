@@ -18,7 +18,6 @@ import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { buildUnknownImp } from '../../platform/principal/build-unknown-imp';
 import type { Caller } from '../../platform/principal/caller';
 import { decide } from '../../platform/principal/decide';
-import { toPrincipal } from '../../platform/principal/to-principal';
 import type { Principal } from '../../platform/principal/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../platform/process/start-real-timer';
@@ -52,7 +51,6 @@ export interface SshGatewayDeps {
   readonly keys: LoginKeys;
   readonly backend: SshBackend;
   readonly readRevocation: (id: string | null) => AbortSignal | null;
-  readonly hostId: string;
   readonly now: () => number;
   readonly limits?: Partial<SshGatewayLimits>;
   readonly startTimer?: StartTimer;
@@ -73,7 +71,7 @@ type LoginOutcome = Login | 'query' | 'rejected';
 interface Login {
   readonly imp: ImpRecord;
   readonly caller: Caller;
-  readonly keyId: string | null;
+  readonly principal: Principal;
 }
 
 export async function startSshGateway(
@@ -286,7 +284,7 @@ async function checkLogin(ctx: AuthContext, deps: SshGatewayDeps): Promise<Login
 
   // Checked once for the whole connection, which holds only because a token
   // never changes.
-  const principal = toPrincipal(found.caller, deps.hostId);
+  const principal = found.principal;
 
   if (!isExecAllowed(principal, buildUnknownImp(ctx.username), deps.now())) {
     return 'rejected';
@@ -298,7 +296,7 @@ async function checkLogin(ctx: AuthContext, deps: SshGatewayDeps): Promise<Login
     return 'rejected';
   }
 
-  return { imp, caller: found.caller, keyId: found.keyId };
+  return { imp, caller: found.caller, principal };
 }
 
 function isExecAllowed(principal: Readonly<Principal>, imp: ImpAttributes, now: number): boolean {
@@ -367,7 +365,7 @@ function handleLogin(
     await backend.recordActivity(imp.name).catch(() => null);
   };
 
-  const stopWatching = handleRevocations(client, [granted.caller.tokenId, granted.keyId], deps);
+  const stopWatching = handleRevocations(client, granted.principal.revokedBy, deps);
 
   client.on('close', () => {
     release();
@@ -438,7 +436,7 @@ function buildSshEnv(info: ClientInfo, socket: Socket): readonly string[] {
 
 function handleRevocations(
   client: Connection,
-  ids: readonly (string | null)[],
+  ids: readonly string[],
   deps: SshGatewayDeps,
 ): () => void {
   const signals = ids.map((id) => deps.readRevocation(id)).filter((signal) => signal !== null);

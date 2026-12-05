@@ -8,6 +8,7 @@ import {
   parseWhois,
   runWhois,
 } from './create-tailnet-identities';
+import type { TailnetPeer, TailnetRule } from './create-tailnet-identities';
 
 // trimmed from `tailscale whois --json`, for a user's node and a tagged one
 test('#parseWhois reads a user’s node', () => {
@@ -80,8 +81,17 @@ test('#runWhois reads no peer when tailscale whois fails for the address', async
   expect(peer).toBeNull();
 });
 
+function setupTest() {
+  return {
+    findAuthenticated: (rules: readonly TailnetRule[], peer: TailnetPeer) =>
+      findTailnetCaller(rules, peer, 'h1'),
+  };
+}
+
 test('#findTailnetCaller gives a user the first rule that matches it', () => {
-  const caller = findTailnetCaller(
+  const ctx = setupTest();
+
+  const caller = ctx.findAuthenticated(
     [
       { match: 'tag:ci', scope: 'exec', imps: ['ci-*'] },
       { match: 'user:alice@example.com', scope: 'manage' },
@@ -90,7 +100,7 @@ test('#findTailnetCaller gives a user the first rule that matches it', () => {
     { login: 'alice@example.com', tags: [], node: 'laptop', stableId: null },
   );
 
-  expect(caller).toStrictEqual({
+  expect(caller?.caller).toStrictEqual({
     kind: 'tailnet',
     name: 'alice@example.com',
     scope: 'manage',
@@ -105,8 +115,38 @@ test('#findTailnetCaller gives a user the first rule that matches it', () => {
   });
 });
 
+test('#findTailnetCaller gives a user’s principal its ID, grants and display', () => {
+  const ctx = setupTest();
+
+  const found = ctx.findAuthenticated(
+    [{ match: 'user:alice@example.com', scope: 'read', imps: ['dev-*'] }],
+    {
+      login: 'alice@example.com',
+      tags: [],
+      node: 'laptop',
+      stableId: null,
+    },
+  );
+
+  expect(found?.principal).toStrictEqual({
+    id: { iss: 'host:h1', sub: 'tailnet:alice@example.com' },
+    kind: 'tailnet',
+    display: 'alice@example.com',
+    grants: [{ scope: 'read', on: { names: ['dev-*'] } }],
+    grantable: [],
+    imageRefPrefix: null,
+    credentialId: 'alice@example.com',
+    revokedBy: [],
+    expiresAt: null,
+    impId: null,
+    canOwn: true,
+  });
+});
+
 test('#findTailnetCaller gives a tagged node its tag’s rule, named by its node and owning by its stable ID', () => {
-  const caller = findTailnetCaller(
+  const ctx = setupTest();
+
+  const caller = ctx.findAuthenticated(
     [
       { match: 'user:alice@example.com', scope: 'manage' },
       { match: 'tag:ci', scope: 'exec', imps: ['ci-*'] },
@@ -114,7 +154,7 @@ test('#findTailnetCaller gives a tagged node its tag’s rule, named by its node
     { login: null, tags: ['tag:ci'], node: 'runner', stableId: 'nRunner1CNTRL' },
   );
 
-  expect(caller).toStrictEqual({
+  expect(caller?.caller).toStrictEqual({
     kind: 'tailnet',
     name: 'runner',
     scope: 'exec',
@@ -129,15 +169,35 @@ test('#findTailnetCaller gives a tagged node its tag’s rule, named by its node
   });
 });
 
+test.each([
+  {
+    title: 'a user whose login is 42',
+    peer: { login: '42', tags: [], node: 'laptop', stableId: null },
+    sub: 'tailnet:42',
+  },
+  {
+    title: 'a tagged node whose stable ID is 42',
+    peer: { login: null, tags: ['tag:ci'], node: 'runner', stableId: '42' },
+    sub: 'tailnet-node:42',
+  },
+])('#findTailnetCaller gives $title its own principal ID', (row) => {
+  const ctx = setupTest();
+  const found = ctx.findAuthenticated([{ match: '*', scope: 'exec' }], row.peer);
+
+  expect(found?.principal.id).toStrictEqual({ iss: 'host:h1', sub: row.sub });
+});
+
 test('#findTailnetCaller gives a tagged node without a stable ID no principal, so no leases, and shows its node', () => {
-  const caller = findTailnetCaller([{ match: '*', scope: 'exec' }], {
+  const ctx = setupTest();
+
+  const caller = ctx.findAuthenticated([{ match: '*', scope: 'exec' }], {
     login: null,
     tags: ['tag:ci'],
     node: 'runner',
     stableId: null,
   });
 
-  expect(caller).toStrictEqual({
+  expect(caller?.caller).toStrictEqual({
     kind: 'tailnet',
     name: 'runner',
     scope: 'exec',
@@ -152,8 +212,60 @@ test('#findTailnetCaller gives a tagged node without a stable ID no principal, s
   });
 });
 
+test('#findTailnetCaller gives a tagged node without a stable ID a principal that owns no imps', () => {
+  const ctx = setupTest();
+
+  const found = ctx.findAuthenticated([{ match: '*', scope: 'exec' }], {
+    login: null,
+    tags: ['tag:ci'],
+    node: 'runner',
+    stableId: null,
+  });
+
+  expect(found?.principal).toStrictEqual({
+    id: { iss: 'host:h1', sub: 'tailnet:runner' },
+    kind: 'tailnet',
+    display: 'runner',
+    grants: [{ scope: 'exec', on: 'all' }],
+    grantable: [],
+    imageRefPrefix: null,
+    credentialId: 'runner',
+    revokedBy: [],
+    expiresAt: null,
+    impId: null,
+    canOwn: false,
+  });
+});
+
+test('#findTailnetCaller lets a tagged node with a stable ID own imps', () => {
+  const ctx = setupTest();
+
+  const found = ctx.findAuthenticated([{ match: '*', scope: 'exec' }], {
+    login: null,
+    tags: ['tag:ci'],
+    node: 'runner',
+    stableId: 'nRunner1CNTRL',
+  });
+
+  expect(found?.principal).toStrictEqual({
+    id: { iss: 'host:h1', sub: 'tailnet-node:nRunner1CNTRL' },
+    kind: 'tailnet',
+    display: 'runner',
+    grants: [{ scope: 'exec', on: 'all' }],
+    grantable: [],
+    imageRefPrefix: null,
+    credentialId: 'runner',
+    revokedBy: [],
+    expiresAt: null,
+    impId: null,
+    canOwn: true,
+  });
+});
+
 test('#findTailnetCaller matches a tagged node by its tags only, never its placeholder user', () => {
-  const caller = findTailnetCaller([{ match: 'user:tagged-devices', scope: 'manage' }], {
+  const ctx = setupTest();
+
+  const caller = ctx.findAuthenticated([{ match: 'user:tagged-devices', scope: 'manage' }], {
     login: null,
     tags: ['tag:ci'],
     node: 'runner',
@@ -164,7 +276,9 @@ test('#findTailnetCaller matches a tagged node by its tags only, never its place
 });
 
 test('#findTailnetCaller refuses another user no rule matches', () => {
-  const caller = findTailnetCaller([{ match: 'user:alice@example.com', scope: 'manage' }], {
+  const ctx = setupTest();
+
+  const caller = ctx.findAuthenticated([{ match: 'user:alice@example.com', scope: 'manage' }], {
     login: 'bob@example.com',
     tags: [],
     node: 'desk',
@@ -175,14 +289,16 @@ test('#findTailnetCaller refuses another user no rule matches', () => {
 });
 
 test('#findTailnetCaller lets * match any peer', () => {
-  const caller = findTailnetCaller([{ match: '*', scope: 'read' }], {
+  const ctx = setupTest();
+
+  const caller = ctx.findAuthenticated([{ match: '*', scope: 'read' }], {
     login: null,
     tags: ['tag:ci'],
     node: 'runner',
     stableId: 'nRunner1CNTRL',
   });
 
-  expect(caller?.scope).toBe('read');
+  expect(caller?.caller.scope).toBe('read');
 });
 
 test('#TailnetRulesSchema accepts user, tag and * rules', () => {
@@ -242,6 +358,7 @@ test('#resolve gives the caller of the rule that matches the peer behind an addr
   tailscale.registerPeer('100.101.102.103', { node: 'laptop', login: 'alice@example.com' });
 
   const identities = createTailnetIdentities({
+    hostId: 'test',
     rules: [{ match: 'user:alice@example.com', scope: 'read', imps: ['dev-*'] }],
     whois: (address) => runWhois(address, tailscale.run),
     readTailscale: tailscale.readTailscale,
@@ -250,7 +367,7 @@ test('#resolve gives the caller of the rule that matches the peer behind an addr
 
   const caller = await identities.resolve('100.101.102.103');
 
-  expect(caller).toStrictEqual({
+  expect(caller?.caller).toStrictEqual({
     kind: 'tailnet',
     name: 'alice@example.com',
     scope: 'read',
@@ -271,6 +388,7 @@ test('#resolve refuses another user whose peer no rule matches', async () => {
   tailscale.registerPeer('100.101.102.104', { node: 'desk', login: 'bob@example.com' });
 
   const identities = createTailnetIdentities({
+    hostId: 'test',
     rules: [{ match: 'user:alice@example.com', scope: 'read' }],
     whois: (address) => runWhois(address, tailscale.run),
     readTailscale: tailscale.readTailscale,
@@ -289,6 +407,7 @@ test('#resolve asks whois once a minute per address, and never for an address of
   tailscale.registerPeer('100.101.102.103', { node: 'laptop', login: 'alice@example.com' });
 
   const identities = createTailnetIdentities({
+    hostId: 'test',
     rules: [{ match: 'user:alice@example.com', scope: 'read' }],
     whois: (address) => runWhois(address, tailscale.run),
     readTailscale: tailscale.readTailscale,
@@ -310,6 +429,7 @@ test('#resolve forgets the oldest of 256 cached answers when another address com
   const tailscale = buildStubTailscale();
 
   const identities = createTailnetIdentities({
+    hostId: 'test',
     rules: [{ match: '*', scope: 'read' }],
     whois: (address) => runWhois(address, tailscale.run),
     readTailscale: tailscale.readTailscale,
@@ -331,6 +451,7 @@ test('#resolve keeps a newer cached answer when the cache forgets the oldest', a
   const tailscale = buildStubTailscale();
 
   const identities = createTailnetIdentities({
+    hostId: 'test',
     rules: [{ match: '*', scope: 'read' }],
     whois: (address) => runWhois(address, tailscale.run),
     readTailscale: tailscale.readTailscale,
@@ -352,6 +473,7 @@ test('#resolve gives no identity when whois fails, as with tailscaled down', asy
   const tailscale = buildStubTailscale();
 
   const identities = createTailnetIdentities({
+    hostId: 'test',
     rules: [{ match: '*', scope: 'read' }],
     whois: () => Promise.reject(new Error('tailscaled is down')),
     readTailscale: tailscale.readTailscale,
@@ -373,6 +495,7 @@ test.each([['100.64.0.7'], ['::ffff:100.64.0.7'], ['FD7A:115C:A1E0::7']])(
     tailscale.registerPeer('100.64.0.7', { node: 'imp-1', login: null, tags: ['tag:imp'] });
 
     const identities = createTailnetIdentities({
+      hostId: 'test',
       rules: [{ match: '*', scope: 'manage' }],
       whois: (peer) => runWhois(peer, tailscale.run),
       readTailscale: tailscale.readTailscale,
@@ -394,6 +517,7 @@ test('#resolve asks whois for a peer beside the node, as the control for its own
   tailscale.registerPeer('100.101.102.103', { node: 'laptop', login: null, tags: ['tag:ci'] });
 
   const identities = createTailnetIdentities({
+    hostId: 'test',
     rules: [{ match: '*', scope: 'manage' }],
     whois: (peer) => runWhois(peer, tailscale.run),
     readTailscale: tailscale.readTailscale,
@@ -402,6 +526,6 @@ test('#resolve asks whois for a peer beside the node, as the control for its own
 
   const caller = await identities.resolve('100.101.102.103');
 
-  expect(caller?.name).toBe('laptop');
+  expect(caller?.caller.name).toBe('laptop');
   expect(tailscale.asked).toStrictEqual(['100.101.102.103']);
 });

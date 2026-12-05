@@ -1,7 +1,10 @@
 import { ImpPatternSchema, ScopeSchema } from '@impz/api';
 import * as z from 'zod';
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
+import type { Authenticated } from '../../platform/principal/authenticated';
 import type { Caller } from '../../platform/principal/caller';
+import { toLegacyGrants } from '../../platform/principal/to-legacy-grants';
+import { toPrincipalId } from '../../platform/principal/to-principal-id';
 import { createTtlCache } from '../../platform/process/create-ttl-cache';
 import { runCommand } from '../../platform/process/run-command';
 import type { CommandRunner } from '../../platform/process/run-command';
@@ -40,7 +43,7 @@ const WHOIS_TTL_MS = 60_000;
 const MAX_CACHED = 256;
 
 export interface TailnetIdentities {
-  readonly resolve: (address: string) => Promise<Caller | null>;
+  readonly resolve: (address: string) => Promise<Authenticated | null>;
 }
 
 interface TailnetIdentitiesDeps {
@@ -49,6 +52,7 @@ interface TailnetIdentitiesDeps {
 
   readonly readTailscale: () => Promise<TailscaleStatus>;
   readonly now: () => number;
+  readonly hostId: string;
 }
 
 export function createTailnetIdentities(deps: Readonly<TailnetIdentitiesDeps>): TailnetIdentities {
@@ -92,7 +96,7 @@ export function createTailnetIdentities(deps: Readonly<TailnetIdentitiesDeps>): 
 
       const peer = await readCachedPeer(plain);
 
-      return peer === null ? null : findTailnetCaller(deps.rules, peer);
+      return peer === null ? null : findTailnetCaller(deps.rules, peer, deps.hostId);
     },
   };
 }
@@ -101,16 +105,20 @@ export function createTailnetIdentities(deps: Readonly<TailnetIdentitiesDeps>): 
 export function findTailnetCaller(
   rules: readonly TailnetRule[],
   peer: Readonly<TailnetPeer>,
-): Caller | null {
+  hostId: string,
+): Authenticated | null {
   const rule = rules.find((each) => isRuleMatch(each.match, peer));
 
   if (rule === undefined) {
     return null;
   }
 
-  return {
+  const name = peer.login ?? peer.node;
+  const stored = findTailnetPrincipal(peer);
+
+  const caller: Caller = {
     kind: 'tailnet',
-    name: peer.login ?? peer.node,
+    name,
     scope: rule.scope,
     imps: rule.imps ?? null,
     grantable: [],
@@ -118,8 +126,28 @@ export function findTailnetCaller(
     tokenId: null,
     grantId: null,
     expiresAt: null,
-    principal: findTailnetPrincipal(peer),
+    principal: stored,
     display: peer.node,
+  };
+
+  return {
+    caller,
+    principal: {
+      id: (stored === null ? null : toPrincipalId(stored, hostId)) ?? {
+        iss: `host:${hostId}`,
+        sub: `tailnet:${name}`,
+      },
+      kind: 'tailnet',
+      display: name,
+      grants: toLegacyGrants(caller),
+      grantable: [],
+      imageRefPrefix: null,
+      credentialId: name,
+      revokedBy: [],
+      expiresAt: null,
+      impId: null,
+      canOwn: stored !== null,
+    },
   };
 }
 

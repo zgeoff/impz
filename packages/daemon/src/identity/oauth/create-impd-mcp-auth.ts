@@ -3,7 +3,7 @@ import type { Scope } from '@impz/api';
 import { DEFAULT_PATHS, openMCPAuth, openMCPAuthAdmin } from '@zgeoff/mcp-auth';
 import type { Access, MCPAuth, MCPAuthAdmin, MCPAuthAdminOptions } from '@zgeoff/mcp-auth';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import type { Caller } from '../../platform/principal/caller';
+import type { Authenticated } from '../../platform/principal/authenticated';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { Revocations } from '../auth/revocations';
 import type { TokenStore } from '../auth/token-store';
@@ -25,7 +25,7 @@ export interface ImpdMcpAuth {
 
   // null when impd serves no public MCP route
   readonly server: MCPAuth<Scope, ImpLimits> | null;
-  readonly readCaller: (access: Access<Scope, ImpLimits>) => Promise<Caller | null>;
+  readonly readCaller: (access: Access<Scope, ImpLimits>) => Promise<Authenticated | null>;
 
   // ends each grant that the imp token approved, before the owner's passkey approved each one
   readonly removeTokenGrants: (tokenID: string) => Promise<void>;
@@ -37,6 +37,7 @@ interface ImpdMcpAuthDeps {
   readonly revocations: Pick<Revocations, 'revoke'>;
   readonly config: PublicMcpConfig | null;
   readonly now: () => number;
+  readonly hostId: string;
 }
 
 export async function createImpdMcpAuth(deps: Readonly<ImpdMcpAuthDeps>): Promise<ImpdMcpAuth> {
@@ -82,7 +83,7 @@ export async function createImpdMcpAuth(deps: Readonly<ImpdMcpAuthDeps>): Promis
     },
     readCaller: async (access) => {
       if (access.kind === 'service') {
-        return buildServiceCaller(access, serviceClients);
+        return buildServiceCaller(access, serviceClients, deps.hostId);
       }
 
       const grant = await deps.db
@@ -98,12 +99,12 @@ export async function createImpdMcpAuth(deps: Readonly<ImpdMcpAuthDeps>): Promis
       }
 
       if (!approvedBy.startsWith('token:')) {
-        return buildOAuthCaller(access, null);
+        return buildOAuthCaller(access, null, deps.hostId);
       }
 
       const approver = deps.tokens.findById(approvedBy.slice('token:'.length));
 
-      return approver === null ? null : buildOAuthCaller(access, approver);
+      return approver === null ? null : buildOAuthCaller(access, approver, deps.hostId);
     },
   };
 }

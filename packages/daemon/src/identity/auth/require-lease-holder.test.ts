@@ -27,8 +27,8 @@ function setupTest() {
 test('#requireLeaseHolder names the caller’s principal and display as the lease owner', () => {
   const caller = buildMockCaller();
 
-  expect(requireLeaseHolder(caller)).toStrictEqual({
-    principal: String(caller.principal),
+  expect(requireLeaseHolder(caller, toPrincipal(caller, 'host-1'))).toStrictEqual({
+    principal: `token:${String(caller.tokenId)}`,
     display: caller.display,
   });
 });
@@ -36,7 +36,7 @@ test('#requireLeaseHolder names the caller’s principal and display as the leas
 test('#requireLeaseHolder refuses a caller with no stable identity', () => {
   const node = buildMockCaller({ kind: 'tailnet', name: 'runner', principal: null, scope: 'exec' });
 
-  expect(() => requireLeaseHolder(node)).toThrow(
+  expect(() => requireLeaseHolder(node, toPrincipal(node, 'host-1'))).toThrow(
     expect.objectContaining({
       code: 'FORBIDDEN',
       message: 'tailnet runner has no stable identity, so it cannot hold a lease; use a token',
@@ -75,6 +75,18 @@ test('#isLeaseVisible shows a caller its own lease', () => {
       label: 'job',
       display: caller.display,
     }),
+  );
+
+  expect(visible).toBeTrue();
+});
+
+test('#isLeaseVisible shows an SSH key its lease stored under the old key holder string', () => {
+  const ctx = setupTest();
+  const caller = buildMockCaller({ kind: 'ssh', scope: 'exec', principal: 'key:SHA256:abc' });
+
+  const visible = isLeaseVisible(
+    ctx.viewAs(caller),
+    buildMockLeaseRecord({ principal: 'key:SHA256:abc', label: 'job' }),
   );
 
   expect(visible).toBeTrue();

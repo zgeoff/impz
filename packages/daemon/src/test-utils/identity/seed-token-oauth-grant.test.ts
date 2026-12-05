@@ -9,6 +9,7 @@ async function setupTest() {
   const database = await createTestDatabase();
 
   const oauth = await createImpdMcpAuth({
+    hostId: 'test',
     db: database.db,
     tokens: { findById: () => null },
     revocations: createRevocations(),

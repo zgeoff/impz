@@ -1,10 +1,15 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { createImpClient } from '@impz/client';
+import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { waitFor } from '@zgeoff/testing';
+import { updateEnv, waitFor } from '@zgeoff/testing';
+import { runWhois } from '../identity/auth/create-tailnet-identities';
+import { PEER_HEADER } from '../network/proxy/forwarded-peers';
 import { createImage } from '../platform/db/create-image';
 import { readImpByName } from '../platform/db/list-imps';
 import { loadOrCreateHostId } from '../platform/host/load-or-create-host-id';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
+import { buildStubTailscale } from '../test-utils/network/build-stub-tailscale';
 import { buildImagePaths } from '../vm/storage/build-imp-paths';
 
 async function setupTest() {
@@ -12,13 +17,32 @@ async function setupTest() {
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack);
+  const tailscale = buildStubTailscale();
+
+  const harness = await startTestImpd(stack, {
+    env: readImpEnv(),
+    boundaries: { whois: (address) => runWhois(address, tailscale.run) },
+  });
 
   return {
     db: harness.db,
     dataDir: harness.dataDir,
     impd: harness.impd,
     client: harness.client,
+    tailscale,
+
+    // a client whose calls the wake proxy hands over from a tailnet address, with no token
+    connectFrom: (address: string) =>
+      createImpClient({
+        url: harness.url,
+        fetch: (request: Request) => {
+          const handed = new Request(request);
+
+          handed.headers.set(PEER_HEADER, harness.impd.peers.register(address));
+
+          return fetch(handed);
+        },
+      }),
   };
 }
 
@@ -307,6 +331,61 @@ test('#imps.create makes the caller the owner, with no project and no labels', a
     owner: { iss: `host:${loadOrCreateHostId(ctx.dataDir)}`, sub: 'token:root' },
     project: null,
     labels: {},
+  });
+});
+
+test('#imps.create gives the imp of a tagged node with no stable ID no owner', async () => {
+  updateEnv('IMP_TAILNET_IDENTITIES', '[{"match":"tag:ci","scope":"manage"}]');
+
+  const ctx = await setupTest();
+
+  ctx.tailscale.registerPeer('100.101.102.103', {
+    node: 'runner',
+    login: null,
+    tags: ['tag:ci'],
+    stableId: null,
+  });
+
+  await Bun.write(buildImagePaths(ctx.dataDir, 'sha256:base').rootfs, 'rootfs');
+
+  await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'base', digest: 'sha256:base', sizeBytes: 6 }),
+  );
+
+  await ctx.connectFrom('100.101.102.103').imps.create({ name: 'dev', image: 'base' });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(imp?.owner).toBeNull();
+});
+
+test('#imps.create makes a tagged node with a stable ID the owner by its node ID', async () => {
+  updateEnv('IMP_TAILNET_IDENTITIES', '[{"match":"tag:ci","scope":"manage"}]');
+
+  const ctx = await setupTest();
+
+  ctx.tailscale.registerPeer('100.101.102.103', {
+    node: 'runner',
+    login: null,
+    tags: ['tag:ci'],
+    stableId: '42',
+  });
+
+  await Bun.write(buildImagePaths(ctx.dataDir, 'sha256:base').rootfs, 'rootfs');
+
+  await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'base', digest: 'sha256:base', sizeBytes: 6 }),
+  );
+
+  await ctx.connectFrom('100.101.102.103').imps.create({ name: 'dev', image: 'base' });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(imp?.owner).toStrictEqual({
+    iss: `host:${loadOrCreateHostId(ctx.dataDir)}`,
+    sub: 'tailnet-node:42',
   });
 });
 

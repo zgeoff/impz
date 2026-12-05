@@ -4,17 +4,18 @@ import { createGrantGuard, createHttpTransport, pickHighestScope } from '@impz/m
 import type { HttpTransport } from '@impz/mcp';
 import packageJson from '../../../package.json' with { type: 'json' };
 import { isAllowedOrigin } from '../../platform/http/is-allowed-origin';
-import type { Caller } from '../../platform/principal/caller';
-import { toPrincipal } from '../../platform/principal/to-principal';
+import type { Authenticated } from '../../platform/principal/authenticated';
 
 const IN_PROCESS_URL = 'http://impd.internal';
 
 export interface McpEndpointDeps {
-  readonly hostId: string;
-  readonly findCaller: (request: Request) => Promise<Caller | null>;
-  readonly handleRpc: (request: Request, caller: Readonly<Caller>) => Promise<Response>;
+  readonly readCaller: (request: Request) => Promise<Authenticated | null>;
+  readonly handleRpc: (
+    request: Request,
+    authenticated: Readonly<Authenticated>,
+  ) => Promise<Response>;
   readonly connectExec: (url: string) => ExecSocket;
-  readonly readEnds: (caller: Readonly<Caller>) => AbortSignal | null;
+  readonly readEnds: (authenticated: Readonly<Authenticated>) => AbortSignal | null;
   readonly isCrossOrigin?: (request: Request) => boolean;
   readonly challenge?: string;
 }
@@ -27,14 +28,15 @@ export function createMcpEndpoint(deps: Readonly<McpEndpointDeps>): HttpTranspor
       ((request) => !isAllowedOrigin(request, { kind: 'browser-same-origin' })),
     ...(deps.challenge !== undefined && { challenge: deps.challenge }),
     authenticate: async (request) => {
-      const caller = await deps.findCaller(request);
+      const authenticated = await deps.readCaller(request);
 
-      if (caller === null) {
+      if (authenticated === null) {
         return null;
       }
 
-      const grants = toPrincipal(caller, deps.hostId).grants;
-      const sendClientRequest = (rpc: Request) => deps.handleRpc(rpc, caller);
+      const principal = authenticated.principal;
+      const grants = principal.grants;
+      const sendClientRequest = (rpc: Request) => deps.handleRpc(rpc, authenticated);
 
       const client = createImpClient({
         url: IN_PROCESS_URL,
@@ -43,11 +45,11 @@ export function createMcpEndpoint(deps: Readonly<McpEndpointDeps>): HttpTranspor
       });
 
       return {
-        key: `${caller.kind}:${caller.grantId ?? caller.tokenId ?? caller.name}`,
+        key: `${principal.kind}:${principal.credentialId}`,
         scope: pickHighestScope(grants) ?? 'read',
         client,
         guard: createGrantGuard(grants),
-        ends: deps.readEnds(caller),
+        ends: deps.readEnds(authenticated),
       };
     },
   });

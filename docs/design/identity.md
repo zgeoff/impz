@@ -69,6 +69,9 @@ const ImpRefInputSchema = z.object({ name: ImpRefSchema });
 - `imps.create` and a fork take `project` and `labels`. A fork's default is its source's project and
   labels, and its owner is the caller. `imps.update` changes `project` and `labels`. No procedure
   changes an owner.
+- A tagged tailnet node with no stable ID owns nothing, because a later node can take its name, so
+  the imps it creates have no owner. An imp that a tagged node created before nodes had their own
+  `tailnet-node:` form keeps the `tailnet:<stable node ID>` owner it was stored with.
 - An imp that arrives by a move keeps its owner, project and labels. A restore keeps the stored
   ones.
 
@@ -87,8 +90,9 @@ type Scope = 'read' | 'exec' | 'manage'; // ranked: a grant of one scope allows 
 
 interface PrincipalId {
   readonly iss: string; // `host:<hostId>` for this impd; a controller's URL later
-  // `token:<id>` (`token:root` for the root token), `ssh:<fingerprint>`, `tailnet:<login>`,
-  // `grant:<id>`, `service:<name>`, `imp:<id>`
+  // `token:<id>` (`token:root` for the root token), `ssh:<fingerprint>`, `tailnet:<login>` for a
+  // tailnet user, `tailnet-node:<stable node ID>` for a tagged node, `grant:<id>`,
+  // `service:<name>`, `imp:<id>`
   readonly sub: string;
 }
 
@@ -125,7 +129,8 @@ interface Principal {
   readonly grants: readonly AccessGrant[];
   readonly grantable: readonly GrantableSecret[]; // as today; empty for oauth and service
   readonly imageRefPrefix: string | null; // as today
-  readonly credentialId: string; // what proved the identity, for revocation and audit
+  readonly credentialId: string; // the ID that proved the identity, for the audit log
+  readonly revokedBy: readonly string[]; // every token, grant or SSH key ID whose removal ends it
   readonly expiresAt: number | null;
   readonly impId: string | null; // set for an `imp` principal; `self` reads it
 }
@@ -134,7 +139,7 @@ interface ImpAttributes {
   readonly id: string;
   readonly name: string;
   readonly project: string | null;
-  readonly owner: PrincipalId | null; // null for an imp created before owners
+  readonly owner: PrincipalId | null; // null for an imp created before owners, or by a tagged node with no stable ID
   readonly labels: Readonly<Record<string, string>>;
 }
 
@@ -256,8 +261,8 @@ declare function decide(request: AccessRequest): Decision;
 - A `names` selector with no `projects` matches only imps with no project, so such a caller can't
   move an imp into a project, and loses sight of an imp that someone else moves into one. A project
   is a boundary these callers never had.
-- An imp created before owners has no owner, so an `owners` selector never matches it. `'all'`,
-  project and name grants do.
+- An imp with no owner, such as one created before owners, never matches an `owners` selector.
+  `'all'`, project and name grants do.
 - The audit log records an imp's ID and its `project/name`.
 - `decide()` and `Principal` replace `access-policy.ts`, `check-grantable.ts`, the image checks in
   `check-image-*.ts`, and the `Caller` type.
@@ -278,8 +283,16 @@ interface Authenticator {
 }
 ```
 
-The chain holds bearer tokens, the dashboard session, SSH keys, tailnet identity, OAuth through
-better-auth, imp workload tokens, and signed host requests.
+The chain holds bearer tokens, the dashboard session, tailnet identity, OAuth and service clients on
+the public MCP route. Signed host requests join the chain when impd verifies them. An OAuth grant
+that an imp token approved ends when either one goes, so `revokedBy` lists both IDs, while
+`credentialId` names the grant. A token-bound SSH key's `credentialId` is the key's own ID. Imp
+workload tokens are out of scope.
+
+SSH keys arrive in the SSH handshake, not in a `Request`, so the SSH login turns a key into a
+principal through the token store, outside the chain. A lease's holder is the principal ID's `sub`.
+The lease row stores the matching string from before principal IDs, such as
+`tailnet:<stable node ID>`, so an older impd that a move lands the imp on still matches the holder.
 
 ### Guest attribution
 

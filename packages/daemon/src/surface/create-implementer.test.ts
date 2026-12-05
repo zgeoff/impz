@@ -2,7 +2,7 @@ import { expect, mock, test } from 'bun:test';
 import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
 import { Procedure, call } from '@orpc/server';
 import type { ImpRecord } from '../platform/db/list-imps';
-import { buildMockCaller } from '../test-utils/identity/build-mock-caller';
+import { buildMockAuthenticated } from '../test-utils/identity/build-mock-authenticated';
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { createImplementer } from './create-implementer';
 
@@ -19,7 +19,6 @@ function setupTest() {
     images: { readImage: () => Promise.resolve(undefined) },
     audit: { record },
     now: () => 0,
-    hostId: 'test',
   });
 
   return { implementer, readImpRecord, record };
@@ -36,7 +35,7 @@ test('it runs a procedure whose metadata lets the caller in', () => {
 
   expect(
     call(procedure, undefined, {
-      context: { caller: buildMockCaller({ scope: 'manage', imps: null }), ends: null },
+      context: { ...buildMockAuthenticated({ scope: 'manage', imps: null }), ends: null },
       path: ['system', 'info'],
     }),
   ).rejects.toThrow();
@@ -57,7 +56,7 @@ test('it refuses a procedure without access metadata at a path the contract rule
 
   expect(
     call(stripped, undefined, {
-      context: { caller: buildMockCaller({ scope: 'manage', imps: null }), ends: null },
+      context: { ...buildMockAuthenticated({ scope: 'manage', imps: null }), ends: null },
       path: ['system', 'info'],
     }),
   ).rejects.toMatchObject({ code: 'FORBIDDEN', message: 'this call has no access rule' });
@@ -76,7 +75,7 @@ test('it reads the imp a call names once for the access check, the builder refus
     procedure,
     { name: 'dev-a' },
     {
-      context: { caller: buildMockCaller({ scope: 'manage', imps: null }), ends: null },
+      context: { ...buildMockAuthenticated({ scope: 'manage', imps: null }), ends: null },
       path: ['imps', 'sleep'],
     },
   );
@@ -100,7 +99,7 @@ test('it records a failed destroy of a missing name against no imp, after one re
     procedure,
     { name: 'dev-a' },
     {
-      context: { caller: buildMockCaller({ scope: 'manage', imps: null }), ends: null },
+      context: { ...buildMockAuthenticated({ scope: 'manage', imps: null }), ends: null },
       path: ['imps', 'destroy'],
     },
   );
@@ -127,7 +126,7 @@ test('it records a successful destroy of a name that was missing at the read aga
     procedure,
     { name: 'dev-a' },
     {
-      context: { caller: buildMockCaller({ scope: 'manage', imps: null }), ends: null },
+      context: { ...buildMockAuthenticated({ scope: 'manage', imps: null }), ends: null },
       path: ['imps', 'destroy'],
     },
   );
@@ -156,7 +155,7 @@ test('it records a successful create against the imp it made, found by the ID in
     procedure,
     { name: 'dev-a' },
     {
-      context: { caller: buildMockCaller({ scope: 'manage', imps: null }), ends: null },
+      context: { ...buildMockAuthenticated({ scope: 'manage', imps: null }), ends: null },
       path: ['imps', 'create'],
     },
   );

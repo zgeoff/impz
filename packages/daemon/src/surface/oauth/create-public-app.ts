@@ -3,10 +3,12 @@ import { getErrorMessage } from '@impz/shared';
 import type { Access, MCPAuth, Requester } from '@zgeoff/mcp-auth';
 import { createMCPHTTPApp } from '@zgeoff/mcp-auth/elysia';
 import { Elysia, NotFound } from 'elysia';
+import { createOAuthAuthenticator } from '../../identity/auth/create-oauth-authenticator';
+import { runAuthenticators } from '../../identity/auth/run-authenticators';
 import type { ImpdMcpAuth } from '../../identity/oauth/create-impd-mcp-auth';
 import type { ImpLimits } from '../../identity/oauth/imp-limits-schema';
 import { recordSecurityEvent } from '../../identity/oauth/record-security-event';
-import type { Caller } from '../../platform/principal/caller';
+import type { Authenticated } from '../../platform/principal/authenticated';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 
 // The public route serves nothing of impd's own, so no path lies beside the OAuth server.
@@ -19,7 +21,7 @@ interface PublicAppDeps {
   readonly host: string;
   readonly readCaller: ImpdMcpAuth['readCaller'];
   readonly readRequester: (request: Request) => Requester;
-  readonly respond: (request: Request, caller: Readonly<Caller>) => Promise<Response>;
+  readonly respond: (request: Request, authenticated: Readonly<Authenticated>) => Promise<Response>;
 }
 
 export function createPublicApp(deps: PublicAppDeps) {
@@ -29,14 +31,16 @@ export function createPublicApp(deps: PublicAppDeps) {
     request: Request,
     access: Access<Scope, ImpLimits>,
   ): Promise<Response> => {
-    const caller = await deps.readCaller(access);
+    const answer = await runAuthenticators(request, [
+      createOAuthAuthenticator(access, deps.readCaller),
+    ]);
 
     // The grant or its approving token went between the check and this read.
-    if (caller === null) {
+    if (answer.kind !== 'principal') {
       return new Response(null, { status: 401, headers: { 'www-authenticate': challenge } });
     }
 
-    return deps.respond(request, caller);
+    return deps.respond(request, answer);
   };
 
   return new Elysia({ strictPath: true })

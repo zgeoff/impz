@@ -785,6 +785,110 @@ test('it ends the grant a removed token approved, and its running command', asyn
   expect(text).toBe('');
 });
 
+test('it ends the running command of a grant an imp token approved once only that token is revoked', async () => {
+  const ctx = await setupTest();
+
+  const guest = buildStubExecGuest();
+  const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
+
+  await Bun.write(buildImagePaths(ctx.dataDir, image.digest).rootfs, 'rootfs');
+
+  await createImage(ctx.db, image);
+
+  await ctx.client.imps.create({ name: 'box' });
+
+  const boxImp = await readImpByName(ctx.db, 'box');
+
+  invariant(boxImp);
+
+  const boxAgent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, boxImp.id).vsockSocket,
+    guest,
+  );
+
+  ctx.stack.defer(() => {
+    boxAgent.close();
+  });
+
+  const made = await ctx.impd.tokens.create({ name: 'laptop', scope: 'manage', imps: null });
+
+  const approver = ctx.impd.tokens.authenticate(made.secret);
+  const tokenID = approver?.tokenId ?? null;
+
+  invariant(tokenID !== null);
+
+  const tokens = await ctx.seed.tokenGrant({
+    scope: 'exec',
+    imps: null,
+    tokenID,
+  });
+
+  const mcpOpened = await ctx.handle(
+    new Request(`http://127.0.0.1:7171/mcp`, {
+      method: 'POST',
+      headers: {
+        host: '127.0.0.1:7171',
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        authorization: `Bearer ${tokens.accessToken}`,
+      },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 0,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-06-18',
+          capabilities: {},
+          clientInfo: { name: 'test', version: '1.0.0' },
+        },
+      }),
+    }),
+    null,
+  );
+
+  await mcpOpened.text();
+
+  const mcpSession = mcpOpened.headers.get('mcp-session-id') ?? '';
+
+  const call = (async () => {
+    const response = await ctx.handle(
+      new Request(`http://127.0.0.1:7171/mcp`, {
+        method: 'POST',
+        headers: {
+          host: '127.0.0.1:7171',
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+          authorization: `Bearer ${tokens.accessToken}`,
+          'mcp-session-id': mcpSession,
+        },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: { name: 'imp_exec', arguments: { name: 'box', command: 'sleepy' } },
+        }),
+      }),
+      null,
+    );
+
+    return response.text();
+  })();
+
+  await waitFor(() => {
+    expect(guest.requests).toHaveLength(1);
+  });
+
+  ctx.impd.revocations.revoke(tokenID);
+
+  const text = await call;
+
+  await waitFor(() => {
+    expect(guest.closed).toStrictEqual(['sleepy']);
+  });
+
+  expect(text).not.toInclude('"result"');
+});
+
 test('it lists only the read tools to a read grant', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.seed.grant({ scope: 'read', imps: ['*'] });

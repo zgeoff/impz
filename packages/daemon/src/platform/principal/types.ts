@@ -20,12 +20,20 @@ export interface Principal {
   readonly grantable: readonly GrantableSecret[];
   readonly imageRefPrefix: string | null;
 
-  // what proved the identity, for revocation and audit
+  // the ID that proved the identity, for the audit log
   readonly credentialId: string;
+
+  // every token, grant or SSH key ID whose removal ends the principal; an OAuth grant that an imp
+  // token approved ends when either goes
+  readonly revokedBy: readonly string[];
   readonly expiresAt: number | null;
 
   // set for an `imp` principal; a `self` grant reads it
   readonly impId: string | null;
+
+  // false for a tagged tailnet node with no stable ID: a later node can take its name, so the imps
+  // it creates have no owner
+  readonly canOwn: boolean;
 }
 
 // `any` is a call that touches no imp, such as whoami

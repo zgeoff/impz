@@ -12,8 +12,8 @@ import type { BuildRun } from '../../imps/images/build/create-build-runs';
 import type { ImageService } from '../../imps/images/image-service';
 import type { ApiAudit } from '../../platform/audit/api-audit';
 import { ImpdError } from '../../platform/errors/impd-error';
+import type { Authenticated } from '../../platform/principal/authenticated';
 import type { Caller } from '../../platform/principal/caller';
-import { toPrincipal } from '../../platform/principal/to-principal';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { StartTimer } from '../../platform/process/start-timer';
 import { buildUploadsDir } from '../../vm/storage/build-imp-paths';
@@ -39,7 +39,7 @@ interface BuildUpload {
 }
 
 export interface BuildContextRoute {
-  readonly respond: (request: Request, caller: Readonly<Caller>) => Promise<Response>;
+  readonly respond: (request: Request, authenticated: Readonly<Authenticated>) => Promise<Response>;
   readonly takeUpload: (id: string, caller: Readonly<Caller>) => BuildUpload;
   readonly releaseUploads: () => void;
 }
@@ -50,7 +50,6 @@ export interface BuildContextDeps {
   readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
   readonly audit: ApiAudit;
   readonly now: () => number;
-  readonly hostId: string;
   readonly startTimer: StartTimer;
 }
 
@@ -159,7 +158,8 @@ export function createBuildContextRoute(deps: BuildContextDeps): BuildContextRou
   };
 
   return {
-    respond: async (request, caller) => {
+    respond: async (request, authenticated) => {
+      const caller = authenticated.caller;
       const startedAt = deps.now();
       const params = Object.fromEntries(new URL(request.url).searchParams);
 
@@ -174,7 +174,7 @@ export function createBuildContextRoute(deps: BuildContextDeps): BuildContextRou
           {
             procedure: PROCEDURE,
             access: BUILD_ACCESS,
-            principal: toPrincipal(caller, deps.hostId),
+            principal: authenticated.principal,
             input: params,
           },
           {
