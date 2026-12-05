@@ -15,6 +15,7 @@ export function buildMockPrincipal(overrides: Partial<Principal> = {}): Principa
     revokedBy: [tokenId],
     expiresAt: null,
     impId: null,
+    canOwn: true,
     ...overrides,
   };
 }

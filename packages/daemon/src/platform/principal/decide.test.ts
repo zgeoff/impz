@@ -483,6 +483,28 @@ test.each<{
   expect(decide({ principal, scope: 'manage', target, now: ctx.now })).toStrictEqual(row.expected);
 });
 
+test('#decide refuses a principal that cannot own a create under a grant on its own ID as owner', () => {
+  const ctx = setupTest();
+  const id = { iss: 'host:test', sub: 'tailnet:runner' };
+
+  const principal = buildMockPrincipal({
+    id,
+    kind: 'tailnet',
+    display: 'runner',
+    grants: [{ scope: 'manage', on: { owners: [id] } }],
+    canOwn: false,
+  });
+
+  const target: Target = { on: 'create', creates: { name: 'new-a', project: null, labels: {} } };
+
+  expect(decide({ principal, scope: 'manage', target, now: ctx.now })).toStrictEqual({
+    allowed: false,
+    message: 'tailnet runner may not create imp new-a',
+    reason: 'imp_out_of_scope',
+    closest: null,
+  });
+});
+
 test.each<{
   title: string;
   principal: Partial<Principal>;

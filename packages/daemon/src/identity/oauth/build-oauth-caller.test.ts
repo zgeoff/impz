@@ -93,6 +93,7 @@ test('#buildOAuthCaller builds a principal of a passkey grant that only the gran
     revokedBy: ['grant-1'],
     expiresAt: null,
     impId: null,
+    canOwn: true,
   });
 });
 

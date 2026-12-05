@@ -69,6 +69,9 @@ const ImpRefInputSchema = z.object({ name: ImpRefSchema });
 - `imps.create` and a fork take `project` and `labels`. A fork's default is its source's project and
   labels, and its owner is the caller. `imps.update` changes `project` and `labels`. No procedure
   changes an owner.
+- A tagged tailnet node with no stable ID owns nothing, because a later node can take its name, so
+  the imps it creates have no owner. An imp that a tagged node created before nodes had their own
+  `tailnet-node:` form keeps the `tailnet:<stable node ID>` owner it was stored with.
 - An imp that arrives by a move keeps its owner, project and labels. A restore keeps the stored
   ones.
 

@@ -361,6 +361,7 @@ test('it reads the caller of a service client from its entry, at the highest sco
     revokedBy: [],
     expiresAt: null,
     impId: null,
+    canOwn: true,
   });
 });
 

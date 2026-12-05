@@ -64,6 +64,7 @@ export function buildOAuthCaller(
       revokedBy,
       expiresAt: caller.expiresAt,
       impId: null,
+      canOwn: true,
     },
   };
 }

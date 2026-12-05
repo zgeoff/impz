@@ -139,6 +139,7 @@ test('#findTailnetCaller gives a user’s principal its ID, grants and display',
     revokedBy: [],
     expiresAt: null,
     impId: null,
+    canOwn: true,
   });
 });
 
@@ -209,6 +210,22 @@ test('#findTailnetCaller gives a tagged node without a stable ID no principal, s
     principal: null,
     display: 'runner',
   });
+});
+
+test.each([
+  { title: 'a tagged node without a stable ID', stableId: null, canOwn: false },
+  { title: 'a tagged node with a stable ID', stableId: 'nRunner1CNTRL', canOwn: true },
+])('#findTailnetCaller lets $title own imps: $canOwn', (row) => {
+  const ctx = setupTest();
+
+  const found = ctx.findAuthenticated([{ match: '*', scope: 'exec' }], {
+    login: null,
+    tags: ['tag:ci'],
+    node: 'runner',
+    stableId: row.stableId,
+  });
+
+  expect(found?.principal.canOwn).toBe(row.canOwn);
 });
 
 test('#findTailnetCaller matches a tagged node by its tags only, never its placeholder user', () => {

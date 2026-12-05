@@ -21,5 +21,6 @@ export function toPrincipal(caller: Readonly<Caller>, hostId: string): Principal
     revokedBy: [caller.grantId, caller.tokenId].filter((each) => each !== null),
     expiresAt: caller.expiresAt,
     impId: null,
+    canOwn: caller.principal !== null,
   };
 }

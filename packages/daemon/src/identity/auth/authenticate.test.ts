@@ -786,6 +786,7 @@ test('#authenticate gives a bearer token a principal with its ID, grants and rev
     revokedBy: [tokenId],
     expiresAt: null,
     impId: null,
+    canOwn: true,
   });
 });
 
@@ -822,5 +823,6 @@ test('#authenticate gives a dashboard session the session’s expiry and its tok
     revokedBy: [tokenId],
     expiresAt: 1_800_000_060_000,
     impId: null,
+    canOwn: true,
   });
 });

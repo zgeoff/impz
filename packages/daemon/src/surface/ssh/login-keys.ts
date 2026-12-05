@@ -57,6 +57,7 @@ export function createLoginKeys(deps: Readonly<LoginKeysDeps>): LoginKeys {
           revokedBy: [],
           expiresAt: null,
           impId: null,
+          canOwn: true,
         },
       };
     },

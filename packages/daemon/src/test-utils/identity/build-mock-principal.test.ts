@@ -15,6 +15,7 @@ test('it builds a principal with a manage grant on every imp', () => {
     revokedBy: [expect.toBeString()],
     expiresAt: null,
     impId: null,
+    canOwn: true,
   });
 });
 

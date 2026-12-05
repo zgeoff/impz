@@ -146,6 +146,7 @@ export function findTailnetCaller(
       revokedBy: [],
       expiresAt: null,
       impId: null,
+      canOwn: stored !== null,
     },
   };
 }

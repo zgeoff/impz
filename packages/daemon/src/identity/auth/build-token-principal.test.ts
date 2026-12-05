@@ -25,5 +25,6 @@ test('it builds the principal of a token with its grants, secrets and revocation
     revokedBy: ['t1'],
     expiresAt: null,
     impId: null,
+    canOwn: true,
   });
 });

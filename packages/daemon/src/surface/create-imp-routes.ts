@@ -1,10 +1,8 @@
-import type { PrincipalId } from '@impz/api';
 import { findForkAuthority } from '../identity/auth/access-policy';
 import { requireLeaseHolder } from '../identity/auth/require-lease-holder';
 import { buildForbiddenError } from '../platform/errors/build-not-found-error';
 import { formatCaller } from '../platform/principal/caller';
-import type { Caller } from '../platform/principal/caller';
-import { toPrincipalId } from '../platform/principal/to-principal-id';
+import { toImpOwner } from '../platform/principal/to-imp-owner';
 import type { CallerImps } from './build-caller-imps';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
@@ -42,7 +40,7 @@ export function createImpRoutes(os: RpcImplementer, deps: RouterDeps, views: Cal
           image,
           networkIds,
           isBackedUp: backup,
-          owner: toOwner(caller, deps.hostId),
+          owner: toImpOwner(context.context.principal),
         }),
       );
     }),
@@ -123,7 +121,7 @@ export function createImpRoutes(os: RpcImplementer, deps: RouterDeps, views: Cal
 
       const forked = await deps.checkpoints.forkImp({
         ...context.input,
-        owner: toOwner(caller, deps.hostId),
+        owner: toImpOwner(context.context.principal),
       });
 
       const copied = await deps.broker.createForkGrants(
@@ -139,8 +137,4 @@ export function createImpRoutes(os: RpcImplementer, deps: RouterDeps, views: Cal
       };
     }),
   };
-}
-
-function toOwner(caller: Readonly<Caller>, hostId: string): PrincipalId | null {
-  return caller.principal === null ? null : toPrincipalId(caller.principal, hostId);
 }

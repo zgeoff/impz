@@ -29,6 +29,7 @@ test('it logs a file key in as its own principal, by fingerprint, shown by its c
       revokedBy: [],
       expiresAt: null,
       impId: null,
+      canOwn: true,
     },
     caller: {
       kind: 'ssh',

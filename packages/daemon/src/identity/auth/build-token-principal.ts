@@ -29,5 +29,6 @@ export function buildTokenPrincipal(
     revokedBy: [token.id],
     expiresAt: null,
     impId: null,
+    canOwn: true,
   };
 }

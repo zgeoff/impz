@@ -52,6 +52,7 @@ export function buildServiceCaller(
       revokedBy: [],
       expiresAt: null,
       impId: null,
+      canOwn: true,
     },
   };
 }

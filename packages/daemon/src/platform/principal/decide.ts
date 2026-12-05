@@ -1,6 +1,7 @@
 import { ImageRefSchema, ScopeSchema, hasScope, isGrantMatching, isImpAllowed } from '@impz/api';
 import type { AccessGrant, ImpAttributes } from '@impz/api';
 import { match } from 'ts-pattern';
+import { toImpOwner } from './to-imp-owner';
 import type { AccessRequest, Decision, Principal, Target } from './types';
 
 // Pure: every fact it needs is in the request, so it reads no database and no clock.
@@ -184,7 +185,11 @@ function formatImp(imp: Readonly<Pick<ImpAttributes, 'project' | 'name'>>): stri
 type CreateTarget = Extract<Target, { readonly on: 'create' }>;
 
 function pickCreateVerdict(context: Readonly<Context>, target: Readonly<CreateTarget>): Verdict {
-  const created: ImpAttributes = { ...target.creates, id: '', owner: context.principal.id };
+  const created: ImpAttributes = {
+    ...target.creates,
+    id: '',
+    owner: toImpOwner(context.principal),
+  };
 
   const grant = context.eligible.find((each) =>
     isGrantReaching(each, created, null, context.principal),
@@ -340,7 +345,7 @@ function countReached(
     .with({ on: 'imps' }, (imps) => countReachedImps(grant, imps.imps, imps.becomes, principal))
     .with({ on: 'grant' }, (each) => countReachedImps(grant, each.imps, null, principal))
     .with({ on: 'create' }, (create) => {
-      const created: ImpAttributes = { ...create.creates, id: '', owner: principal.id };
+      const created: ImpAttributes = { ...create.creates, id: '', owner: toImpOwner(principal) };
 
       return isGrantReaching(grant, created, null, principal) ? 1 : 0;
     })

@@ -423,6 +423,7 @@ test('#findSshKey logs a bound key in as its token, after a restart', async () =
       revokedBy: [tokenId, expect.toBeString()],
       expiresAt: null,
       impId: null,
+      canOwn: true,
     },
   });
 });

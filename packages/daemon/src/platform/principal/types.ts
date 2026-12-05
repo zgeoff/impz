@@ -30,6 +30,10 @@ export interface Principal {
 
   // set for an `imp` principal; a `self` grant reads it
   readonly impId: string | null;
+
+  // false for a tagged tailnet node with no stable ID: a later node can take its name, so the imps
+  // it creates have no owner
+  readonly canOwn: boolean;
 }
 
 // `any` is a call that touches no imp, such as whoami
