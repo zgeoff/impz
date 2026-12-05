@@ -186,9 +186,9 @@ test('it refuses a labels value that is not a JSON object', async () => {
 
   await runMigrations(ctx.db);
 
-  await expect(
-    sql`UPDATE imps SET labels = '[]' WHERE id = 'imp-1'`.execute(ctx.db),
-  ).rejects.toThrow(/CHECK constraint failed/v);
+  expect(sql`UPDATE imps SET labels = '[]' WHERE id = 'imp-1'`.execute(ctx.db)).rejects.toThrow(
+    /CHECK constraint failed/v,
+  );
 });
 
 test('it adds the imp id and project to the audit log', async () => {
