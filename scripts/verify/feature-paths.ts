@@ -246,7 +246,7 @@ export function getUnplacedPackages(
         const [folder, packagePart] = glob.split('/');
 
         const spelledOut =
-          packagePart?.startsWith('{') && packagePart.endsWith('}')
+          packagePart !== undefined && packagePart.startsWith('{') && packagePart.endsWith('}')
             ? packagePart.slice(1, -1).split(',')
             : [packagePart];
 
