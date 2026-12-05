@@ -882,11 +882,11 @@ test('it names only the read tools in the instructions it gives a read grant', a
 });
 
 test.each([
-  ['read', undefined, 'dev-a', 'a read grant'],
-  ['exec', ['dev-*'], 'box', 'a grant for dev-*'],
+  ['read', undefined, 'dev-a', 'FORBIDDEN:'],
+  ['exec', ['dev-*'], 'box', 'NOT_FOUND:'],
 ] as const)(
-  'it refuses an exec by a %s grant with patterns %p on %s, past %s, and audits nothing',
-  async (scope, imps, name) => {
+  'it refuses an exec by a %s grant with patterns %p on %s, with %s, and audits nothing',
+  async (scope, imps, name, code) => {
     const ctx = await setupTest();
 
     const guest = buildStubExecGuest();
@@ -987,7 +987,7 @@ test.each([
 
     const calls = await listApiCalls(ctx.db, null, 100, null);
 
-    expect(result.result.content[0]?.text).toStartWith('FORBIDDEN:');
+    expect(result.result.content[0]?.text).toStartWith(code);
     expect(guest.requests).toStrictEqual([]);
     expect(calls.filter((call) => call.actor === 'oauth')).toStrictEqual([]);
   },
@@ -1079,7 +1079,7 @@ test('it audits a grant’s change under its client and grant id', async () => {
   ).toStrictEqual([['imps.sleep', `${listed.clientName}/${listed.grantID}`]]);
 });
 
-test('it audits a grant’s change refused past its patterns as FORBIDDEN', async () => {
+test('it audits a grant’s change refused past its patterns as NOT_FOUND', async () => {
   const ctx = await setupTest();
 
   const guest = buildStubExecGuest();
@@ -1159,13 +1159,13 @@ test('it audits a grant’s change refused past its patterns as FORBIDDEN', asyn
 
   invariant(listed);
 
-  expect(text).toInclude('FORBIDDEN:');
+  expect(text).toInclude('NOT_FOUND:');
 
   expect(
     calls
       .filter((call) => call.actor === 'oauth')
       .map((call) => [call.procedure, call.actorName, call.outcome]),
-  ).toStrictEqual([['imps.sleep', `${listed.clientName}/${listed.grantID}`, 'FORBIDDEN']]);
+  ).toStrictEqual([['imps.sleep', `${listed.clientName}/${listed.grantID}`, 'NOT_FOUND']]);
 });
 
 test('it serves the route on its own port, for its own host only', async () => {
@@ -1929,9 +1929,9 @@ test.each([['unlisted'], ['constructor']])(
 );
 
 test.each([
-  ['wringer-rw', 'dev-1', 'a client limited to wringer-*, on dev-1'],
-  ['wringer-ro', 'wringer-a', 'a client with only the read scope, on wringer-a'],
-])('it refuses imp_exec to %s on %s, as %s', async (client, imp) => {
+  ['wringer-rw', 'dev-1', 'a client limited to wringer-*, on dev-1', 'NOT_FOUND:'],
+  ['wringer-ro', 'wringer-a', 'a client with only the read scope, on wringer-a', 'FORBIDDEN:'],
+])('it refuses imp_exec to %s on %s, as %s', async (client, imp, _label, code) => {
   const ctx = await setupTest();
 
   const image = buildMockNewImage({ name: 'ubuntu', sizeBytes: 6 });
@@ -1948,5 +1948,5 @@ test.each([
 
   const text = await ctx.callTool(token.accessToken, 'imp_exec', { name: imp, command: 'echo hi' });
 
-  expect(text).toStartWith('FORBIDDEN:');
+  expect(text).toStartWith(code);
 });

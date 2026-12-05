@@ -211,13 +211,14 @@ impz unexpose web                # tailnet-only again, at once
 impd makes the token or the password and prints it once. It keeps only a sha256 hash, so a lost
 credential cannot be shown again. To change the credential or the auth, run `impz expose` again:
 impd makes a new credential, and the old one stops working at once. Rotating a credential is an
-expose, so it needs a token with `manage` on the whole host too. A request without the right
-credential gets a `401` before the imp wakes, so a stranger never boots it. The imp never sees the
+expose, so it needs a token with `manage` on the imp too. A request without the right credential
+gets a `401` before the imp wakes, so a stranger never boots it. The imp never sees the
 `Authorization` header, so an app behind auth cannot use that header for itself. Use `--auth none`
 for an app that does its own auth.
 
-`impz expose`, `impz unexpose` and `impz new --public` need a token with `manage` scope on the whole
-host: a token limited to some imps cannot change which of them are on the internet.
+`impz expose` and `impz unexpose` need a token with `manage` scope on the imp, so a token limited to
+some imps changes only which of those are on the internet. `impz new --public` needs `manage` on the
+whole host: a token limited to some imps cannot create a public imp.
 
 `impz ls` notes `public (token)`, `public (basic)` or `public`, `impz url` prints the public URL,
 and `impz info` shows the public IP, how many imps are public, and how the last pass over their DNS

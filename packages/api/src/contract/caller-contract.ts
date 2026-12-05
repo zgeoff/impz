@@ -397,8 +397,7 @@ export const callerContract = {
       .output(EmptySchema),
   },
 
-  // a member reaches every other imp on the network, so a token limited to
-  // some imps could reach past them; list shows the caller's imps only
+  // list shows the caller's imps only
   networks: {
     list: base.meta(ACCESS.readAny).output(z.array(NetworkSchema)),
 
@@ -407,14 +406,14 @@ export const callerContract = {
     delete: base.meta(ACCESS.manageHost).input(NameInputSchema).output(EmptySchema),
 
     join: base
-      .meta(ACCESS.manageHost)
+      .meta(ACCESS.manageImp)
       .input(z.object({ network: NameSchema, name: NameSchema }))
       .output(NetworkJoinSchema),
 
     warnings: base.meta(ACCESS.readImp).input(NameInputSchema).output(z.array(z.string())),
 
     leave: base
-      .meta(ACCESS.manageHost)
+      .meta(ACCESS.manageImp)
       .input(z.object({ network: NameSchema, name: NameSchema }))
       .output(NetworkSchema),
   },

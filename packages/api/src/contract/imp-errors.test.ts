@@ -80,14 +80,23 @@ test('#FORBIDDEN accepts no data', () => {
   });
 });
 
-test('#FORBIDDEN accepts a reason', () => {
-  const payload = { reason: 'not_grantable' } as const;
+test('#FORBIDDEN accepts a reason and the closest grant', () => {
+  const payload = {
+    reason: 'not_grantable',
+    closest: { scope: 'read', on: { names: ['dev-*'] } },
+  } as const;
+
+  expect(IMP_ERRORS.FORBIDDEN.data.safeParse(payload).data).toStrictEqual(payload);
+});
+
+test('#FORBIDDEN accepts no reason and no closest grant as null', () => {
+  const payload = { reason: null, closest: null };
 
   expect(IMP_ERRORS.FORBIDDEN.data.safeParse(payload).data).toStrictEqual(payload);
 });
 
 test('#FORBIDDEN rejects a reason outside the list', () => {
-  const result = IMP_ERRORS.FORBIDDEN.data.safeParse({ reason: 'banned' });
+  const result = IMP_ERRORS.FORBIDDEN.data.safeParse({ reason: 'banned', closest: null });
 
   expect(result.error?.issues).toPartiallyContain({ path: ['reason'], code: 'invalid_value' });
 });

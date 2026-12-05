@@ -1,4 +1,4 @@
-import type { ForbiddenReason, ImpState } from '@impz/api';
+import type { AccessGrant, ForbiddenReason, ImpState } from '@impz/api';
 import { ImpdError, isImpdError } from './impd-error';
 
 type ResourceKind =
@@ -48,10 +48,15 @@ export function buildNotBackedUpError(name: string, refusal: string) {
   });
 }
 
-export function buildForbiddenError(message: string, reason: ForbiddenReason | null = null) {
-  return reason === null
+export function buildForbiddenError(
+  message: string,
+  reason: ForbiddenReason | null = null,
+  closest?: AccessGrant | null,
+) {
+  // a refusal from decide() always carries both; the closest grant is left out for any other
+  return reason === null && closest === undefined
     ? new ImpdError('FORBIDDEN', { message })
-    : new ImpdError('FORBIDDEN', { message, data: { reason } });
+    : new ImpdError('FORBIDDEN', { message, data: { reason, closest: closest ?? null } });
 }
 
 export function buildInvalidStateError(

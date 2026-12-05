@@ -922,3 +922,27 @@ test.each<{
 
   expect(decide({ principal, scope: 'manage', target, now: ctx.now })).toStrictEqual(row.expected);
 });
+
+test.each<{ title: string; grants: AccessGrant[]; allowed: boolean }>([
+  {
+    title: 'a name grant of *',
+    grants: [{ scope: 'manage', on: { names: ['*'] } }],
+    allowed: false,
+  },
+  { title: 'an all grant', grants: [{ scope: 'manage', on: 'all' }], allowed: true },
+])('#decide on an imp with no name, $title', (row) => {
+  const ctx = setupTest();
+
+  const decision = decide({
+    principal: buildMockPrincipal({ grants: row.grants }),
+    scope: 'manage',
+    target: {
+      on: 'imps',
+      imps: [{ ...ctx.imps.dev, id: '', name: '' }],
+      becomes: null,
+    },
+    now: ctx.now,
+  });
+
+  expect(decision.allowed).toBe(row.allowed);
+});

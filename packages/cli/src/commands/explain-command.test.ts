@@ -194,7 +194,7 @@ test('it fails for an imp the token cannot see', async () => {
 
   expect(shown).toStrictEqual({
     stdout: '',
-    stderr: 'impz: FORBIDDEN: token reader may not touch imp web\n',
+    stderr: 'impz: NOT_FOUND: imp web not found\n',
     code: 1,
   });
 });

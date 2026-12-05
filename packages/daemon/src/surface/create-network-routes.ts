@@ -1,4 +1,5 @@
 import { isImpAllowed } from '@impz/api';
+import type { Caller } from '../platform/principal/caller';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 
@@ -24,13 +25,25 @@ export function createNetworkRoutes(os: RpcImplementer, deps: RouterDeps) {
       return {};
     }),
     join: os.networks.join.handler((context) =>
-      deps.networks.joinNetwork(context.input.network, context.input.name),
+      deps.networks.joinNetwork(
+        context.input.network,
+        context.input.name,
+        toCanSee(context.context.caller),
+      ),
     ),
     leave: os.networks.leave.handler((context) =>
-      deps.networks.leaveNetwork(context.input.network, context.input.name),
+      deps.networks.leaveNetwork(
+        context.input.network,
+        context.input.name,
+        toCanSee(context.context.caller),
+      ),
     ),
     warnings: os.networks.warnings.handler((context) =>
-      deps.networks.readTrustWarnings(context.input.name),
+      deps.networks.readTrustWarnings(context.input.name, toCanSee(context.context.caller)),
     ),
   };
+}
+
+function toCanSee(caller: Readonly<Caller>): (name: string) => boolean {
+  return (name) => isImpAllowed(caller.imps, name);
 }

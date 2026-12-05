@@ -53,17 +53,20 @@ test.each([
   [
     'a host-wide exec token',
     { scope: 'exec' as const },
-    { code: 'FORBIDDEN', data: { reason: 'scope' } },
+    {
+      code: 'FORBIDDEN',
+      data: { reason: 'scope', closest: { scope: 'exec', on: 'all' } },
+    },
   ],
   [
     'a dev-* manage token',
     { scope: 'manage' as const, imps: ['dev-*'] },
-    { code: 'FORBIDDEN', data: undefined },
+    { code: 'FORBIDDEN', data: { reason: null, closest: null } },
   ],
   [
     'a dev-* manage token that may grant',
     { scope: 'manage' as const, imps: ['dev-*'], grantable: ['gh', 'npm'] },
-    { code: 'FORBIDDEN', data: undefined },
+    { code: 'FORBIDDEN', data: { reason: null, closest: null } },
   ],
 ])('it refuses a list change from %s', async (_label, options, refusal) => {
   const ctx = await setupTest();
@@ -123,15 +126,11 @@ test.each([
     { scope: 'exec' as const },
     { code: 'FORBIDDEN', data: { reason: 'scope' } },
   ],
-  [
-    'a dev-* manage token',
-    { scope: 'manage' as const, imps: ['dev-*'] },
-    { code: 'FORBIDDEN', data: { reason: 'imp_out_of_scope' } },
-  ],
+  ['a dev-* manage token', { scope: 'manage' as const, imps: ['dev-*'] }, { code: 'NOT_FOUND' }],
   [
     'a dev-* manage token that may grant',
     { scope: 'manage' as const, imps: ['dev-*'], grantable: ['gh', 'npm'] },
-    { code: 'FORBIDDEN', data: { reason: 'imp_out_of_scope' } },
+    { code: 'NOT_FOUND' },
   ],
 ])('it refuses a grant on prod from %s', async (_label, options, refusal) => {
   const ctx = await setupTest();

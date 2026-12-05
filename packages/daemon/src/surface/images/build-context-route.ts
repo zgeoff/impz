@@ -7,8 +7,7 @@ import { getErrorMessage } from '@impz/shared';
 import { ORPCError } from '@orpc/server';
 import { createActor } from 'xstate';
 import type { Actor } from 'xstate';
-import { checkAccess, findDeclaredAccess } from '../../identity/auth/access-policy';
-import type { AccessReaders } from '../../identity/auth/access-policy';
+import { findDeclaredAccess } from '../../identity/auth/access-policy';
 import type { BuildRun } from '../../imps/images/build/create-build-runs';
 import type { ImageService } from '../../imps/images/image-service';
 import type { ApiAudit } from '../../platform/audit/api-audit';
@@ -18,13 +17,13 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { StartTimer } from '../../platform/process/start-timer';
 import { buildUploadsDir } from '../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
+import { requireCallAccess } from '../require-call-access';
 import type { SurfaceConfig } from '../surface-config';
 import { toORPCError } from '../to-orpc-error';
 import { buildUploadMachine } from './build-upload-machine';
 
 const PROCEDURE = 'images.buildStream';
 const BUILD_ACCESS = findDeclaredAccess(callerContract.images.buildStream['~orpc'].meta);
-const NO_READS: AccessReaders = { readSecretGeneration: readNoSecret, readImage: readNoImage };
 
 // A client follows its upload with the build at once, so a context still here after this long
 // has lost its client.
@@ -50,6 +49,7 @@ export interface BuildContextDeps {
   readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
   readonly audit: ApiAudit;
   readonly now: () => number;
+  readonly hostId: string;
   readonly startTimer: StartTimer;
 }
 
@@ -63,6 +63,7 @@ interface BuildFailure {
   readonly code: string;
   readonly message: string;
   readonly status: number;
+  readonly data: unknown;
 }
 
 export function createBuildContextRoute(deps: BuildContextDeps): BuildContextRoute {
@@ -167,10 +168,19 @@ export function createBuildContextRoute(deps: BuildContextDeps): BuildContextRou
         return sendError(toFailure(error));
       };
 
-      const denial = await checkAccess(BUILD_ACCESS, caller, params, NO_READS);
-
-      if (denial !== null) {
-        return sendFailure(new ORPCError('FORBIDDEN', { message: denial.message }));
+      try {
+        await requireCallAccess(
+          { procedure: PROCEDURE, access: BUILD_ACCESS, caller, input: params },
+          {
+            readImp: readNoImp,
+            readSecretGeneration: readNoSecret,
+            readImage: readNoImage,
+            hostId: deps.hostId,
+            now: deps.now,
+          },
+        );
+      } catch (error) {
+        return sendFailure(error);
       }
 
       const parsed = BuildContextQuerySchema.safeParse(params);
@@ -233,7 +243,12 @@ function toFailure(error: unknown): BuildFailure {
       ? mapped
       : new ORPCError('INTERNAL_SERVER_ERROR', { message: getErrorMessage(error) });
 
-  return { code: String(known.code), message: known.message, status: known.status };
+  return {
+    code: String(known.code),
+    message: known.message,
+    status: known.status,
+    data: known.data,
+  };
 }
 
 async function* chunksOf(body: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
@@ -311,6 +326,10 @@ function buildTooLargeError(maxBytes: number): ORPCError<string, unknown> {
   });
 }
 
+function readNoImp(): Promise<undefined> {
+  return Promise.resolve(undefined);
+}
+
 function readNoSecret(): Promise<null> {
   return Promise.resolve(null);
 }
@@ -321,7 +340,7 @@ function readNoImage(): Promise<undefined> {
 
 function sendError(failure: BuildFailure): Response {
   return Response.json(
-    { code: failure.code, message: failure.message },
+    { code: failure.code, message: failure.message, data: failure.data },
     { status: failure.status },
   );
 }

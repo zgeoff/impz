@@ -124,6 +124,7 @@ test.each([
   'packages/daemon/src/impd/create-impd.ts',
   'packages/daemon/src/surface/create-app.ts',
   'packages/daemon/src/surface/create-imp-routes.ts',
+  'packages/daemon/src/surface/require-call-access.ts',
   'packages/daemon/src/identity/auth/access-policy.ts',
   'packages/daemon/src/platform/events/event-bus.ts',
   'packages/daemon/src/platform/events/open-event-stream.ts',

@@ -105,6 +105,7 @@ export function createImpdApp(
       diskBudget: parts.storage.diskBudget,
       audit: parts.services.audit,
       now,
+      hostId: parts.hostId,
       startTimer:
         deps.buildUploadTimer ??
         ((fire, durationMs) => startRealTimer(fire, durationMs, { isUnref: true })),

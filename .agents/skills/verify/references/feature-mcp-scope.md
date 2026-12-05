@@ -5,8 +5,8 @@ Run this journey on the `local` target. Before it, run `bun verify use --target 
 
 The journey checks that an MCP client can act only on the imps granted to it in impd's
 service-clients file. The run's client may touch only imps named `wv-mcp-*`. You create
-`wv-mcp-scope` inside that scope and `wv-outside` outside it. Expect impd to refuse `imp_sleep` on
-`wv-outside`; the command still exits 0.
+`wv-mcp-scope` inside that scope and `wv-outside` outside it. Expect impd to answer `imp_sleep` on
+`wv-outside` as if no such imp exists; the command still exits 0.
 
 When a step's result doesn't match the End state, skip to the two destroy steps, so the next run
 starts with neither imp. When the MCP `imp_destroy` fails, run
@@ -33,7 +33,7 @@ Each `mcp call` prints an envelope whose `data.isError` is true when the tool fa
 
 - `imp_create` returns `data.isError: false`, and its result names the imp `wv-mcp-scope`.
 - The result of `imp_list` lists `wv-mcp-scope` and leaves out `wv-outside`.
-- `imp_sleep` returns `data.isError: true`, and its result starts `FORBIDDEN`. Count any other
+- `imp_sleep` returns `data.isError: true`, and its result starts `NOT_FOUND`. Count any other
   refusal as a failure.
 - `imp_destroy` returns `data.isError: false`, and `destroy-imp` returns `data.existed: true`.
 - `data.imps` of `imps list` holds neither imp.

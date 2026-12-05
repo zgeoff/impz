@@ -62,13 +62,13 @@ test('it lets an exec token limited to dev-* run in its imp and not touch anothe
   expect(otherStop).toStrictEqual({
     exitCode: 1,
     stdout: '',
-    stderr: expect.toInclude('FORBIDDEN'),
+    stderr: expect.toInclude('NOT_FOUND'),
   });
 
   expect(otherProxy).toStrictEqual({
     exitCode: 1,
     stdout: '',
-    stderr: expect.toInclude('FORBIDDEN'),
+    stderr: expect.toInclude('NOT_FOUND'),
   });
 
   expect(listed).toStrictEqual({
@@ -84,7 +84,7 @@ test('it lets an exec token limited to dev-* run in its imp and not touch anothe
   expect(calls.find((call) => call.procedure === 'imps.stop')).toMatchObject({
     actor: 'token',
     actorName: devExec,
-    outcome: 'FORBIDDEN',
+    outcome: 'NOT_FOUND',
   });
 
   await runImp('token', 'rm', devExec);

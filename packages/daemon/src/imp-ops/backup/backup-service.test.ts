@@ -1787,7 +1787,7 @@ test('#runBackup records the networks an imp is on in the manifest', async () =>
   const networks = createNetworkService({ db: ctx.db, egress: ctx.egress, imps: ctx.imps });
 
   await networks.createNetwork('lab');
-  await networks.joinNetwork('lab', 'dev');
+  await networks.joinNetwork('lab', 'dev', () => true);
 
   const run = await backups.runBackup();
 
@@ -1811,7 +1811,7 @@ test('#restoreBackup puts a restored imp back on its networks, made again when g
   const networks = createNetworkService({ db: ctx.db, egress: ctx.egress, imps: ctx.imps });
 
   await networks.createNetwork('lab');
-  await networks.joinNetwork('lab', 'dev');
+  await networks.joinNetwork('lab', 'dev', () => true);
   await backups.runBackup();
   await networks.removeNetwork('lab');
   await backups.restoreBackup({ name: 'dev', as: 'back' });
