@@ -45,9 +45,9 @@ available memory runs low. The statistics carry the guest's cumulative swap-in, 
 booted. When a guest sends no swap-in count, the controller reads its major faults instead, a page
 each, which also count reads of a file's pages; it logs the switch once. When a guest sends neither,
 it logs that once, and the guest's grows and shrinks follow its available memory alone. The
-statistics carry no figure for what the swapfile holds now, nor any pressure stall information,
-which the guest kernel does not expose; the shrink estimates the swap held from the swap-out and
-swap-in counts.
+statistics carry no figure for what the swapfile holds now, and no pressure stall information, which
+the guest kernel does not expose. The shrink estimates the swap held from the swap-out and swap-in
+counts.
 
 - **Grow.** A guest whose available memory falls below its grow mark plugs one step more, up to its
   max. The governor admits the step and the guest's page structures for it, as it admits a wake, and
@@ -64,13 +64,12 @@ swap-in counts.
   requested size, with no earlier step still uncounted, so swap-in from before a plug never counts
   toward the next grow; a swap-in count that falls, as after a reboot, restarts it. The default sits
   under the rate that one build imp averaged while it swapped with its available memory above the
-  grow mark, and a single small read does not cross it over the window. That one loaded guest is the
-  only measurement: no guest under light use was measured, so the default is not known to sit above
-  light use. A guest that crosses it grows a step, and gives the step back after a minute without
-  swap-in; if lightly used guests grow, raise the setting.
-  [The configuration guide](../../guides/configuration.md) has the default and how to turn it off.
-  The governor admits the step as for any grow, so the RAM budget holds. The log line of each grow
-  names its reason: `memory low` with the free and total memory, or `guest swapping in`
+  grow mark, and a single small read does not cross it over the window. No guest under light use was
+  measured, so the default may sit below light use: if lightly used guests grow, raise the setting.
+  A guest that crosses the rate grows a step, and gives the step back after a minute without
+  swap-in. See [the configuration guide](../../guides/configuration.md) for the default and how to
+  turn it off. The governor admits the step as for any grow, so the RAM budget holds. The log line
+  of each grow names its reason: `memory low` with the free and total memory, or `guest swapping in`
   (`guest major faulting` on major faults) with the rate. A guest low on memory grows for that
   reason, even while it swaps.
 - **Shrink.** A guest that could give back a step for a minute (`IMP_MEMORY_SHRINK_AFTER_S`) unplugs
@@ -81,11 +80,12 @@ swap-in counts.
   is the swap-out count less the swap-in count, never below 0. It errs high, since a freed swap slot
   counts as held, so a guest that once swapped out much and freed it keeps more memory than it
   needs; it errs low for a page read back and not written again. A guest that sends no swap-out
-  count gets no estimate. No path gives back memory from a guest that swapped in within the same
-  minute: not this shrink, not the governor's reclaim of idle guests, not the shrink before a sleep,
-  and an unplug already under way, whoever started it, stops at the size the guest holds when the
-  guest starts to swap in. A guest that sits in swap without swapping in can shrink, down to a size
-  that leaves room for its estimated swap, and grows back once it reads from swap again.
+  count gets no estimate. Neither this shrink, nor the governor's reclaim of idle guests, nor the
+  shrink before a sleep takes memory from a guest that swapped in within the shrink delay
+  (`IMP_MEMORY_SHRINK_AFTER_S`). An unplug already under way, whoever started it, stops at the size
+  the guest holds when the guest starts to swap in. A guest that sits in swap without swapping in
+  can shrink, down to a size that leaves room for its estimated swap, and grows back once it reads
+  from swap again.
 - **Stalls.** A plug or an unplug that stands still has stopped: the guest keeps what it reached,
   impd asks for exactly that, and the controller leaves the imp alone for a while.
 - **Reclaim.** Before the governor sleeps any imp, idle elastic guests unplug to their spare size.
