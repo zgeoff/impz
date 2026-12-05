@@ -1,6 +1,7 @@
 import type { ApiCall } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { listApiCalls, writeApiCall } from '../db/list-api-calls';
+import { readImpByName } from '../db/list-imps';
 import type { ImpDatabase } from '../db/open-database';
 import type { AuditActor } from '../principal/caller';
 import { getImpdLogger } from '../process/get-impd-logger';
@@ -18,6 +19,10 @@ export interface AuditedCall {
   readonly procedure: string;
   readonly actor: AuditActor;
   readonly impName: string | null;
+
+  // the imp as it stood before the call, so a destroy still records its ID; left out, the audit
+  // looks the imp up by name when it writes
+  readonly imp?: { readonly id: string; readonly project: string | null } | undefined;
   readonly startedAt: number;
 
   readonly detail?: string | null;
@@ -92,12 +97,16 @@ async function writeCall(deps: ApiAuditDeps, call: AuditedCall, failure: unknown
   const now = deps.now();
 
   try {
+    const imp = await readAuditedImp(deps.db, call);
+
     await writeApiCall(deps.db, {
       at: new Date(now),
       procedure: call.procedure,
       actor: call.actor.kind,
       actorName: call.actor.name,
       impName: call.impName,
+      impId: imp?.id ?? null,
+      impProject: imp?.project ?? null,
       outcome: failure === null ? 'ok' : deps.readErrorCode(failure),
       durationMs: Math.max(0, Math.round(now - call.startedAt)),
       detail: call.detail ?? null,
@@ -108,4 +117,15 @@ async function writeCall(deps: ApiAuditDeps, call: AuditedCall, failure: unknown
       error: getErrorMessage(error),
     });
   }
+}
+
+function readAuditedImp(
+  db: ImpDatabase,
+  call: AuditedCall,
+): Promise<{ readonly id: string; readonly project: string | null } | undefined> {
+  if (call.imp !== undefined || call.impName === null) {
+    return Promise.resolve(call.imp);
+  }
+
+  return readImpByName(db, call.impName);
 }

@@ -13,6 +13,8 @@ export interface NewApiCall {
   readonly actor: ApiActor;
   readonly actorName: string;
   readonly impName: string | null;
+  readonly impId: string | null;
+  readonly impProject: string | null;
   readonly outcome: string;
   readonly durationMs: number;
   readonly detail: string | null;
@@ -27,6 +29,8 @@ export async function writeApiCall(db: ImpDatabase, call: NewApiCall): Promise<v
       actor: call.actor,
       actor_name: call.actorName,
       imp_name: call.impName,
+      imp_id: call.impId,
+      imp_project: call.impProject,
       outcome: call.outcome,
       duration_ms: call.durationMs,
       detail: call.detail,
