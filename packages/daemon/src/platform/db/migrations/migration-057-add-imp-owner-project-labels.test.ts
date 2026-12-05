@@ -24,6 +24,36 @@ async function setupTest() {
          'sleeping', 1, 256, ${slot}, ${`10.66.0.${String(slot + 1)}`}, 1, 1, ${900_000 + slot})
     `.execute(db);
 
+  const insertDependentRows = async (impID: string) => {
+    await sql`
+      INSERT INTO checkpoints (id, imp_id, label, created_at, disk_bytes)
+      VALUES ('cp-1', ${impID}, 'one', 1, 1024)
+    `.execute(db);
+    await sql`
+      INSERT INTO secrets (name, kind, rules, created_at) VALUES ('token', 'bearer', '[]', 1)
+    `.execute(db);
+    await sql`
+      INSERT INTO grants (imp_id, secret_name, secret_generation)
+      VALUES (${impID}, 'token', 'g1')
+    `.execute(db);
+    await sql`INSERT INTO networks (id, name, created_at) VALUES ('net-1', 'lan', 1)`.execute(db);
+    await sql`
+      INSERT INTO network_members (network_id, imp_id) VALUES ('net-1', ${impID})
+    `.execute(db);
+    await sql`
+      INSERT INTO imp_leases (imp_id, principal, label, display, created_at)
+      VALUES (${impID}, 'token:tok-1', 'hold', 'tok', 1)
+    `.execute(db);
+    await sql`
+      INSERT INTO imp_cold_boots (imp_id, boot_id, cause, at)
+      VALUES (${impID}, 'boot-1', 'crash', 1)
+    `.execute(db);
+    await sql`
+      INSERT INTO broker_sessions (imp_id, generation, at) VALUES (${impID}, 'g1', 1)
+    `.execute(db);
+    await sql`INSERT INTO imp_legacy_vms (imp_id, pid) VALUES (${impID}, 42)`.execute(db);
+  };
+
   const readNames = async (query: ReturnType<typeof sql>) => {
     const result = await query.execute(db);
 
@@ -37,6 +67,7 @@ async function setupTest() {
   return {
     db,
     insertImp,
+    insertDependentRows,
     readIndexes: () =>
       readNames(sql`SELECT name FROM pragma_index_list('imps') WHERE origin <> 'pk'`),
     readForeignKeyTables: () =>
@@ -108,6 +139,47 @@ test('it keeps every table that points a foreign key at imps', async () => {
   const after = await ctx.readForeignKeyTables();
 
   expect(after).toStrictEqual(before);
+});
+
+test('it keeps the rows that point a foreign key at an imp, still pointing at it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.insertImp(1);
+  await ctx.insertDependentRows('imp-1');
+
+  await runMigrations(ctx.db);
+
+  const result = await sql`
+    SELECT 'checkpoints' AS table_name, imp_id FROM checkpoints
+    UNION ALL SELECT 'grants', imp_id FROM grants
+    UNION ALL SELECT 'network_members', imp_id FROM network_members
+    UNION ALL SELECT 'imp_leases', imp_id FROM imp_leases
+    UNION ALL SELECT 'imp_cold_boots', imp_id FROM imp_cold_boots
+    UNION ALL SELECT 'broker_sessions', imp_id FROM broker_sessions
+    UNION ALL SELECT 'imp_legacy_vms', imp_id FROM imp_legacy_vms
+    ORDER BY table_name
+  `.execute(ctx.db);
+
+  expect(result.rows).toStrictEqual([
+    { table_name: 'broker_sessions', imp_id: 'imp-1' },
+    { table_name: 'checkpoints', imp_id: 'imp-1' },
+    { table_name: 'grants', imp_id: 'imp-1' },
+    { table_name: 'imp_cold_boots', imp_id: 'imp-1' },
+    { table_name: 'imp_leases', imp_id: 'imp-1' },
+    { table_name: 'imp_legacy_vms', imp_id: 'imp-1' },
+    { table_name: 'network_members', imp_id: 'imp-1' },
+  ]);
+});
+
+test('it refuses a labels value that is not a JSON object', async () => {
+  const ctx = await setupTest();
+
+  await ctx.insertImp(1);
+  await runMigrations(ctx.db);
+
+  await expect(
+    sql`UPDATE imps SET labels = '[]' WHERE id = 'imp-1'`.execute(ctx.db),
+  ).rejects.toThrow(/CHECK constraint failed/v);
 });
 
 test('it adds the imp id and project to the audit log', async () => {

@@ -81,6 +81,7 @@ async function rebuildImps(trx: Kysely<NoTables>): Promise<void> {
       "owner_sub" text,
       "project" text,
       "labels" text default '{}' not null
+        check (json_valid("labels") and json_type("labels") = 'object')
     )
   `.execute(trx);
 
