@@ -8,17 +8,19 @@ interface Bucket {
   readonly at: number;
 }
 
-// keys must be few, such as slots, public imps or known clients: the map keeps
-// a bucket for every key it has seen
-export function createTokenBuckets<Key>(
-  readSpec: (key: Key) => BucketSpec,
+// keys must be few, such as leases, public imps or known clients: the map keeps
+// a bucket for every key it has seen. The input is the key unless readKey names another.
+export function createTokenBuckets<Input>(
+  readSpec: (input: Input) => BucketSpec,
   now: () => number,
-): (key: Key) => boolean {
-  const buckets = new Map<Key, Bucket>();
+  readKey: (input: Input) => unknown = (input) => input,
+): (input: Input) => boolean {
+  const buckets = new Map<unknown, Bucket>();
 
-  return (key) => {
+  return (input) => {
     const at = now();
-    const spec = readSpec(key);
+    const key = readKey(input);
+    const spec = readSpec(input);
     const bucket = buckets.get(key) ?? { tokens: spec.size, at };
     const refilled = Math.min(spec.size, bucket.tokens + (at - bucket.at) / spec.refillMs);
     const isTaken = refilled >= 1;

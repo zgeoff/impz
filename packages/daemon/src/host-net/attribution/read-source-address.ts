@@ -1,0 +1,17 @@
+import { IPv6 } from 'ipaddr.js';
+import { parseAddress } from '../net/parse-address';
+
+// The address that a lease's outsideIp is compared with: the source of a connection or datagram,
+// with an IPv4-mapped IPv6 address unmapped, since Node writes an IPv4 peer of a dual-stack socket
+// as ::ffff:a.b.c.d. Null when the text is no address.
+export function readSourceAddress(text: string): string | null {
+  const address = parseAddress(text);
+
+  if (address === null) {
+    return null;
+  }
+
+  return address instanceof IPv6 && address.isIPv4MappedAddress()
+    ? address.toIPv4Address().toString()
+    : address.toString();
+}
