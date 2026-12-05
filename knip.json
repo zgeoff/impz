@@ -16,7 +16,9 @@
   // path for a file
   "ignoreIssues": {
     "scripts/{ci,release,src/test-utils}/**": ["binaries"],
-    "scripts/ci/{run-go-checks,run-touched-pages-bench}.ts": ["unresolved"]
+    "scripts/ci/{run-go-checks,run-touched-pages-bench}.ts": ["unresolved"],
+    // the unplaced-package check, which only its test calls
+    "scripts/verify/feature-paths.ts": ["exports"]
   },
   "workspaces": {
     ".": {
