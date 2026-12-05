@@ -103,6 +103,28 @@ test('#checkFiles lists a migrated image whose disk is gone from the old layout'
   expect(files.bad.map((bad) => bad.id)).not.toContain(kept.id);
 });
 
+test('#checkFiles drops an artifact that left ready while its files were checked', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createImageArtifact(null);
+
+  // retention marks the row `removing` as the stat runs, and the files are gone by then
+  const stack = ctx.createStack({
+    storage: {
+      ...ctx.storage,
+      readPartState: async () => {
+        await ctx.artifacts.releaseArtifact(image.id, { holder: 'pin:keep' });
+        await ctx.refusedRetention.reconcile(ctx.reconcilerContext).catch(() => null);
+
+        return 'missing';
+      },
+    },
+  });
+
+  const files = await stack.artifacts.checkFiles();
+
+  expect(files).toStrictEqual({ bad: [], badCount: 0 });
+});
+
 test('#checkFiles checks the disk alone for a row that lists memory beside it', async () => {
   const ctx = await setupTest();
   const image = await ctx.createImageArtifact('pv-base');

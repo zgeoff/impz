@@ -2,7 +2,7 @@ import type { ArtifactFiles } from '@impz/api';
 import type { ImpQueries } from '../../../platform/db/open-database';
 import type { StorageBackend } from '../storage-backend';
 import { collectBadArtifacts } from './collect-bad-artifacts';
-import type { BadCandidate } from './collect-bad-artifacts';
+import type { BadCandidate, CheckedArtifact } from './collect-bad-artifacts';
 import { toArtifact } from './to-artifact';
 
 interface ArtifactFilesDeps {
@@ -34,7 +34,9 @@ export async function readArtifactFiles(deps: Readonly<ArtifactFilesDeps>): Prom
     })),
   );
 
-  const collected = collectBadArtifacts(checked);
+  const confirmed = await dropLeftReady(deps.db, checked);
+
+  const collected = collectBadArtifacts(confirmed);
 
   const names = await readNames(deps.db, collected.bad);
 
@@ -47,6 +49,40 @@ export async function readArtifactFiles(deps: Readonly<ArtifactFilesDeps>): Prom
     })),
     badCount: collected.badCount,
   };
+}
+
+// Retention can mark a row `removing` and delete its files between the read of the ready rows and
+// the stats, which then report the files missing. Re-reading which suspects are still ready drops
+// those rows, and a row that is still ready after its stat has not been removed.
+async function dropLeftReady(
+  db: ImpQueries,
+  checked: readonly CheckedArtifact[],
+): Promise<readonly CheckedArtifact[]> {
+  const suspects = checked.filter(
+    (artifact) => artifact.disk === 'missing' || artifact.disk === 'unreadable',
+  );
+
+  if (suspects.length === 0) {
+    return checked;
+  }
+
+  const stillReady = await db
+    .selectFrom('artifacts')
+    .select('id')
+    .where('state', '=', 'ready')
+    .where(
+      'id',
+      'in',
+      suspects.map((artifact) => artifact.id),
+    )
+    .execute();
+
+  const readyIDs = new Set(stillReady.map((row) => row.id));
+
+  return checked.filter(
+    (artifact) =>
+      artifact.disk === 'present' || artifact.disk === null || readyIDs.has(artifact.id),
+  );
 }
 
 // An image's or template's name tag, which is never an alias, and a checkpoint's label in its
