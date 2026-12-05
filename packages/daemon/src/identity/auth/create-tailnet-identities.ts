@@ -138,7 +138,7 @@ export function findTailnetCaller(
         sub: `tailnet:${name}`,
       },
       kind: 'tailnet',
-      display: peer.node,
+      display: name,
       grants: toLegacyGrants(caller),
       grantable: [],
       imageRefPrefix: null,

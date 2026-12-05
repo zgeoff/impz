@@ -3,6 +3,7 @@ import { getErrorMessage } from '@impz/shared';
 import type { Access, MCPAuth, Requester } from '@zgeoff/mcp-auth';
 import { createMCPHTTPApp } from '@zgeoff/mcp-auth/elysia';
 import { Elysia, NotFound } from 'elysia';
+import { createOAuthAuthenticator, runAuthenticators } from '../../identity/auth/authenticate';
 import type { ImpdMcpAuth } from '../../identity/oauth/create-impd-mcp-auth';
 import type { ImpLimits } from '../../identity/oauth/imp-limits-schema';
 import { recordSecurityEvent } from '../../identity/oauth/record-security-event';
@@ -29,14 +30,16 @@ export function createPublicApp(deps: PublicAppDeps) {
     request: Request,
     access: Access<Scope, ImpLimits>,
   ): Promise<Response> => {
-    const authenticated = await deps.readCaller(access);
+    const answer = await runAuthenticators(request, [
+      createOAuthAuthenticator(access, deps.readCaller),
+    ]);
 
     // The grant or its approving token went between the check and this read.
-    if (authenticated === null) {
+    if (answer.kind !== 'principal') {
       return new Response(null, { status: 401, headers: { 'www-authenticate': challenge } });
     }
 
-    return deps.respond(request, authenticated);
+    return deps.respond(request, answer);
   };
 
   return new Elysia({ strictPath: true })

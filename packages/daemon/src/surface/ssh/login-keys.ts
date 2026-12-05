@@ -52,7 +52,7 @@ export function createLoginKeys(deps: Readonly<LoginKeysDeps>): LoginKeys {
         principal: {
           id: { iss: `host:${deps.hostId}`, sub: `ssh:${fingerprint}` },
           kind: 'ssh',
-          display: caller.display,
+          display: caller.name,
           grants: toLegacyGrants(caller),
           grantable: [],
           imageRefPrefix: null,

@@ -353,7 +353,7 @@ test('it reads the caller of a service client from its entry, at the highest sco
   expect(authenticated?.principal).toStrictEqual({
     id: { iss: 'host:test', sub: 'service:wringer-ro' },
     kind: 'service',
-    display: 'service:wringer-ro via client credentials',
+    display: 'service:wringer-ro',
     grants: [{ scope: 'exec', on: { names: ['wringer-*'] } }],
     grantable: [],
     imageRefPrefix: null,

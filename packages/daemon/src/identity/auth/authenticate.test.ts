@@ -1,11 +1,14 @@
 import { expect, test } from 'bun:test';
+import type { GrantID, OAuthClientID } from '@zgeoff/mcp-auth';
+import { toTagged } from '@zgeoff/std';
 import invariant from 'tiny-invariant';
 import { buildSessionValue } from '../../platform/http/session-cookie';
 import type { Caller } from '../../platform/principal/caller';
 import { generateEd25519Key } from '../../surface/ssh/load-or-create-host-key';
+import { buildMockAuthenticated } from '../../test-utils/identity/build-mock-authenticated';
 import { buildStubTailscale } from '../../test-utils/network/build-stub-tailscale';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
-import { authenticate, runAuthenticators } from './authenticate';
+import { authenticate, createOAuthAuthenticator, runAuthenticators } from './authenticate';
 import type { Authenticator } from './authenticate';
 import { createTailnetIdentities, runWhois } from './create-tailnet-identities';
 import { createKnownHosts } from './is-allowed-ambient-request';
@@ -864,4 +867,43 @@ test('#runAuthenticators moves on from an absent answer to the next authenticato
 
   expect(answer).toStrictEqual({ kind: 'refused', message: 'no' });
   expect(asked).toStrictEqual(['first', 'second']);
+});
+
+test('#createOAuthAuthenticator gives the principal that a grant’s access reads', async () => {
+  const authenticated = buildMockAuthenticated({ kind: 'oauth', grantId: 'grant-1' });
+
+  const access: Parameters<typeof createOAuthAuthenticator>[0] = {
+    kind: 'oauth',
+    grantID: toTagged<GrantID>('grant-1'),
+    clientID: toTagged<OAuthClientID>('impc_conn'),
+    clientName: 'conn',
+    scopes: ['read'],
+    limits: { imps: null, grantable: false },
+  };
+
+  const answer = await createOAuthAuthenticator(access, () =>
+    Promise.resolve(authenticated),
+  ).authenticate(new Request('http://imp:7070/mcp'));
+
+  expect(answer).toStrictEqual({ kind: 'principal', ...authenticated });
+});
+
+test('#createOAuthAuthenticator refuses an access whose grant or approving token went', async () => {
+  const access: Parameters<typeof createOAuthAuthenticator>[0] = {
+    kind: 'oauth',
+    grantID: toTagged<GrantID>('grant-1'),
+    clientID: toTagged<OAuthClientID>('impc_conn'),
+    clientName: 'conn',
+    scopes: ['read'],
+    limits: { imps: null, grantable: false },
+  };
+
+  const answer = await createOAuthAuthenticator(access, () => Promise.resolve(null)).authenticate(
+    new Request('http://imp:7070/mcp'),
+  );
+
+  expect(answer).toStrictEqual({
+    kind: 'refused',
+    message: 'the grant or its approving token is gone',
+  });
 });

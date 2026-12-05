@@ -56,9 +56,9 @@ export function buildOAuthCaller(
     principal: {
       id: { iss: `host:${hostId}`, sub: `grant:${access.grantID}` },
       kind: 'oauth',
-      display: caller.display,
+      display: caller.name,
       grants: toLegacyGrants(caller),
-      grantable: caller.grantable,
+      grantable: [],
       imageRefPrefix: null,
       credentialId: access.grantID,
       revokedBy,

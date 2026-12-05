@@ -85,7 +85,7 @@ test('#buildOAuthCaller builds a principal of a passkey grant that only the gran
   expect(buildOAuthCaller(access, null, 'h1')?.principal).toStrictEqual({
     id: { iss: 'host:h1', sub: 'grant:grant-1' },
     kind: 'oauth',
-    display: 'conn via passkey',
+    display: 'conn/grant-1',
     grants: [{ scope: 'exec', on: { names: ['dev-*'] } }],
     grantable: [],
     imageRefPrefix: null,
@@ -94,6 +94,19 @@ test('#buildOAuthCaller builds a principal of a passkey grant that only the gran
     expiresAt: null,
     impId: null,
   });
+});
+
+test('#buildOAuthCaller names the principal by the caller name, as a refusal shows it', () => {
+  const access: Parameters<typeof buildOAuthCaller>[0] = {
+    kind: 'oauth',
+    grantID: toTagged<GrantID>('grant-1'),
+    clientID: toTagged<OAuthClientID>('impc_conn'),
+    clientName: 'conn',
+    scopes: ['read'],
+    limits: { imps: null, grantable: false },
+  };
+
+  expect(buildOAuthCaller(access, null, 'h1')?.principal.display).toBe('conn/grant-1');
 });
 
 test('#buildOAuthCaller builds a principal of a grant an imp token approved that either one ends', () => {
@@ -116,6 +129,6 @@ test('#buildOAuthCaller builds a principal of a grant an imp token approved that
     id: { iss: 'host:h1', sub: 'grant:grant-1' },
     credentialId: 'grant-1',
     revokedBy: ['grant-1', 'tok-1'],
-    grantable: [{ name: 'gh', generation: 'gen-1' }],
+    grantable: [],
   });
 });

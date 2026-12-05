@@ -44,7 +44,7 @@ export function buildServiceCaller(
     principal: {
       id: { iss: `host:${hostId}`, sub: access.clientName },
       kind: 'service',
-      display: caller.display,
+      display: caller.name,
       grants: toLegacyGrants(caller),
       grantable: [],
       imageRefPrefix: null,

@@ -128,3 +128,26 @@ test('it keeps the grant of an OAuth authenticated that its approving token stan
   expect(inside).toStrictEqual({ name: 'dev-a', ...authenticated });
   expect(outside).toBeNull();
 });
+
+test('it refuses a ticket of a dashboard session that has expired, though its token never expires', async () => {
+  const ctx = setupTest();
+
+  const issuedTo = buildMockAuthenticated({
+    kind: 'dashboard',
+    tokenId: 'token-a',
+    scope: 'exec',
+    imps: null,
+    expiresAt: 999_999,
+  });
+
+  ctx.store.callers.set(
+    'token-a',
+    buildMockAuthenticated({ tokenId: 'token-a', scope: 'exec', imps: null }),
+  );
+
+  ctx.store.records.set('dev-a', buildMockImpRecord({ name: 'dev-a' }));
+
+  const holder = await ctx.readTicketHolder({ name: 'dev-a', ...issuedTo });
+
+  expect(holder).toBeNull();
+});

@@ -280,9 +280,10 @@ interface Authenticator {
 ```
 
 The chain holds bearer tokens, the dashboard session, tailnet identity, OAuth and service clients on
-the public MCP route, and signed host requests. An OAuth grant that an imp token approved ends when
-either one goes, so `revokedBy` lists both IDs, while `credentialId` names the grant. Imp workload
-tokens are out of scope.
+the public MCP route. Signed host requests join the chain when impd verifies them. An OAuth grant
+that an imp token approved ends when either one goes, so `revokedBy` lists both IDs, while
+`credentialId` names the grant. A token-bound SSH key's `credentialId` is the key's own ID. Imp
+workload tokens are out of scope.
 
 SSH keys arrive in the SSH handshake, not in a `Request`, so the SSH login turns a key into a
 principal through the token store, outside the chain. A lease names its holder by the principal ID's

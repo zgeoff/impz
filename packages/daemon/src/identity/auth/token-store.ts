@@ -431,6 +431,7 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
         principal: {
           ...bound.principal,
           kind: 'ssh',
+          credentialId: entry.record.id,
           revokedBy: [record.id, entry.record.id],
         },
       };

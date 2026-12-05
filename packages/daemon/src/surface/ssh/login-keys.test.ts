@@ -22,7 +22,7 @@ test('it logs a file key in as its own principal, by fingerprint, shown by its c
     principal: {
       id: { iss: 'host:test', sub: `ssh:${formatKeyFingerprint(key.blob)}` },
       kind: 'ssh',
-      display: 'me@desk',
+      display: 'key me@desk',
       grants: [{ scope: 'manage', on: 'all' }],
       grantable: [],
       imageRefPrefix: null,
@@ -61,7 +61,7 @@ test('it shows a file key with no comment by its type', () => {
   expect(keys.readLoginKey(key.blob)).toStrictEqual({
     key,
     keyId: null,
-    principal: expect.objectContaining({ display: 'ssh-ed25519' }),
+    principal: expect.objectContaining({ display: 'key ssh-ed25519' }),
     caller: {
       kind: 'ssh',
       name: 'key ssh-ed25519',

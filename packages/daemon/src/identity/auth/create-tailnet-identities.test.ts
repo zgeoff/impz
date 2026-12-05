@@ -131,7 +131,7 @@ test('#findTailnetCaller gives a user’s principal its ID, grants and display',
   expect(found?.principal).toStrictEqual({
     id: { iss: 'host:h1', sub: 'tailnet:alice@example.com' },
     kind: 'tailnet',
-    display: 'laptop',
+    display: 'alice@example.com',
     grants: [{ scope: 'read', on: { names: ['dev-*'] } }],
     grantable: [],
     imageRefPrefix: null,

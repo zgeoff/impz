@@ -1,6 +1,9 @@
+import type { Scope } from '@impz/api';
+import type { Access } from '@zgeoff/mcp-auth';
 import { isAllowedOrigin } from '../../platform/http/is-allowed-origin';
 import { readSession, readSessionCookies } from '../../platform/http/session-cookie';
 import type { Authenticated } from '../../platform/principal/authenticated';
+import type { ImpLimits } from '../oauth/imp-limits-schema';
 import type { TailnetIdentities } from './create-tailnet-identities';
 import { isAllowedAmbientRequest } from './is-allowed-ambient-request';
 import type { KnownHosts } from './is-allowed-ambient-request';
@@ -146,6 +149,24 @@ export function createTailnetAuthenticator(
       const found = await sources.tailnet.identities.resolve(options.peer);
 
       return found === null ? ABSENT : { kind: 'principal', ...found };
+    },
+  };
+}
+
+// The public MCP route's OAuth server has already checked the bearer token and gives its access. A
+// grant or approving token that went since is refused.
+export function createOAuthAuthenticator(
+  access: Access<Scope, ImpLimits>,
+  readCaller: (access: Access<Scope, ImpLimits>) => Promise<Authenticated | null>,
+): Authenticator {
+  return {
+    name: 'oauth',
+    authenticate: async () => {
+      const found = await readCaller(access);
+
+      return found === null
+        ? { kind: 'refused', message: 'the grant or its approving token is gone' }
+        : { kind: 'principal', ...found };
     },
   };
 }

@@ -419,12 +419,32 @@ test('#findSshKey logs a bound key in as its token, after a restart', async () =
       grants: [{ scope: 'exec', on: { names: ['dev-*'] } }],
       grantable: [],
       imageRefPrefix: null,
-      credentialId: tokenId,
+      credentialId: expect.toBeString(),
       revokedBy: [tokenId, expect.toBeString()],
       expiresAt: null,
       impId: null,
     },
   });
+});
+
+test('#findSshKey gives two keys of one token each its own key ID as credential', async () => {
+  const ctx = await setupTest();
+  const tokens = await ctx.load('root-secret');
+
+  const first = `${generateEd25519Key().public} me@laptop`;
+  const second = `${generateEd25519Key().public} me@desk`;
+
+  await tokens.create({ name: 'dev', scope: 'exec', imps: null, sshKeys: [first, second] });
+
+  const found = [first, second].map((line) =>
+    tokens.findSshKey(Buffer.from(line.split(' ')[1] ?? '', 'base64')),
+  );
+
+  expect(found.map((each) => each?.principal.credentialId)).toStrictEqual(
+    found.map((each) => each?.keyId),
+  );
+
+  expect(found[0]?.principal.credentialId).not.toBe(found[1]?.principal.credentialId);
 });
 
 test('#findSshKey finds nothing for a key no token holds', async () => {

@@ -308,6 +308,38 @@ test('it lets the same tailnet node renew its warm-moved lease on the target', a
   expect(renewed.lease.until).toStrictEqual(new Date(targetStart + 600_000));
 });
 
+test('it moves the lease of the root token under the principal string an older target stores', async () => {
+  const ctx = await setupTest({ isShared: true });
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  const sourceNow = ctx.source.now();
+
+  await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+
+  await writeLease(
+    ctx.source.db,
+    buildMockLeaseRecord({
+      impId: created.id,
+      principal: 'token:root',
+      label: 'hold',
+      display: 'root',
+      until: new Date(sourceNow + 600_000),
+      createdAt: new Date(sourceNow),
+    }),
+    { at: sourceNow, reason: null },
+  );
+
+  await ctx.runMove('dev');
+
+  const leases = await listLeases(ctx.target.db, ctx.target.now(), [created.id]);
+
+  expect(leases).toMatchObject([{ principal: 'root', label: 'hold' }]);
+});
+
 test("it refuses a target token the warm-moved lease of the source's token", async () => {
   const ctx = await setupTest({ isShared: true });
 
