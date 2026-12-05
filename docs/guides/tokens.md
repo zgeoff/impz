@@ -327,16 +327,15 @@ The dashboard needs no login for a tailnet member a rule matches.
 ## Tests
 
 - `packages/api/src/contract/collect-procedure-access.test.ts`: every contract path has a rule.
-- `packages/daemon/src/identity/auth/access-policy.test.ts`: impd refuses a procedure with no rule.
-- `packages/daemon/src/platform/principal/caller.test.ts`: every procedure refuses a token whose
-  scope is too low, and every host-wide one a token with patterns. It also covers patterns, the
-  event stream, sockets, tickets, revocation, the peer handle and cross-site sockets.
+- `packages/daemon/src/surface/procedure-access.test.ts`: impd refuses a procedure with no rule.
+- `packages/daemon/src/surface/create-router.test.ts`: every procedure refuses a token whose scope
+  is too low, and every host-wide one a token with patterns. It also covers patterns, the event
+  stream, sockets, tickets, revocation, the peer handle and cross-site sockets.
 - `packages/daemon/src/identity/auth/authenticate.test.ts`: sessions, a rebound host and an imp's
   page.
-- `packages/daemon/src/surface/require-call-access.test.ts` and
-  `packages/daemon/src/test-utils/identity/read-access-parity.test.ts`: the middleware's check of
-  every rule against what patterns alone allowed, for imps, images, grants, forks and creates.
-  `create-token-routes.test.ts` changes a list in place. `db/create-checked-grant.test.ts` races
-  grants, revokes, fork copies and replaces against one another.
+- `packages/daemon/src/surface/require-call-access.test.ts`: the middleware's check of every rule,
+  for imps, images, grants, forks and creates. `create-token-routes.test.ts` changes a list in
+  place. `db/create-checked-grant.test.ts` races grants, revokes, fork copies and replaces against
+  one another.
 - The `tokens` e2e suite drives it all through the CLI. The `tailscale` suite reboots impd with a
   rule and calls the API over the tailnet without a token.

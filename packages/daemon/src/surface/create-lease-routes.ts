@@ -15,11 +15,10 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
   return {
     acquire: os.leases.acquire.handler(async (context) => {
       const input = context.input;
-      const caller = context.context.caller;
 
       const acquired = await deps.imps.acquireLease(
         input.name,
-        requireLeaseHolder(caller, context.context.principal),
+        requireLeaseHolder(context.context.principal),
         input.label,
         input.ttlSeconds,
       );
@@ -28,11 +27,10 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
     }),
     renew: os.leases.renew.handler(async (context) => {
       const input = context.input;
-      const caller = context.context.caller;
 
       const renewed = await deps.imps.renewLease(
         input.name,
-        requireLeaseHolder(caller, context.context.principal),
+        requireLeaseHolder(context.context.principal),
         input.label,
         input.ttlSeconds,
       );
@@ -41,15 +39,13 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
     }),
     release: os.leases.release.handler(async (context) => {
       const input = context.input;
-      const caller = context.context.caller;
-      const holder = requireLeaseHolder(caller, context.context.principal);
+      const holder = requireLeaseHolder(context.context.principal);
 
       const released = await deps.imps.releaseLease(input.name, holder, input.label);
 
       return { released };
     }),
     list: os.leases.list.handler(async (context) => {
-      const caller = context.context.caller;
       const principal = context.context.principal;
       const name = context.input.name;
       const label = context.input.label;
@@ -83,7 +79,7 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
         await deps.imps.readImp(name);
       }
 
-      const viewer = { caller, principal, nowMs: now };
+      const viewer = { principal, nowMs: now };
 
       const leases = await deps.imps.listLeases();
 

@@ -2,7 +2,8 @@ import type { ExecBackend } from '../../imps/exec/exec-session';
 import { withAuditedOpen } from '../../platform/audit/api-audit';
 import type { ApiAudit } from '../../platform/audit/api-audit';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
-import type { AuditActor } from '../../platform/principal/caller';
+import { toApiActor } from '../../platform/principal/to-api-actor';
+import type { AuditActor } from '../../platform/principal/types';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
 import type { AgentExecRequest } from '../../vm/agent-client/exec-stream';
 
@@ -42,8 +43,8 @@ export function buildAuditedBackend(options: BuildAuditedBackendOptions): ExecBa
             ev: 'AgentExec',
             impId: stream.impId,
             name,
-            actor: actor.kind,
-            actorName: actor.name,
+            actor: toApiActor(actor.kind),
+            actorName: actor.display,
             tty: request.tty,
             command: request.argv[0] ?? '',
           },

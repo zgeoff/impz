@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import invariant from 'tiny-invariant';
 import { buildSessionValue } from '../../platform/http/session-cookie';
-import type { Caller } from '../../platform/principal/caller';
+import type { Principal } from '../../platform/principal/types';
 import { generateEd25519Key } from '../../surface/ssh/load-or-create-host-key';
 import { buildStubTailscale } from '../../test-utils/network/build-stub-tailscale';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
@@ -14,10 +14,10 @@ async function setupTest() {
   const database = await createTestDatabase();
 
   return {
-    readCaller: async (...args: Parameters<typeof authenticate>): Promise<Caller | null> => {
+    readCaller: async (...args: Parameters<typeof authenticate>): Promise<Principal | null> => {
       const answer = await authenticate(...args);
 
-      return answer.kind === 'principal' ? answer.caller : null;
+      return answer.kind === 'principal' ? answer.principal : null;
     },
     loadTokens: (rootToken: string) =>
       loadTokenStore({
@@ -46,17 +46,17 @@ test('#authenticate takes the root token as root, from any origin', async () => 
   );
 
   expect(caller).toStrictEqual({
+    id: { iss: 'host:test', sub: 'token:root' },
     kind: 'token',
-    name: 'root',
-    scope: 'manage',
-    imps: null,
+    display: 'root',
+    grants: [{ scope: 'manage', on: 'all' }],
     grantable: [],
     imageRefPrefix: null,
-    tokenId: ROOT_TOKEN_ID,
-    grantId: null,
+    credentialId: ROOT_TOKEN_ID,
+    revokedBy: [ROOT_TOKEN_ID],
     expiresAt: null,
-    principal: 'root',
-    display: 'root',
+    impId: null,
+    canOwn: true,
   });
 });
 
@@ -77,17 +77,17 @@ test('#authenticate takes a made token as itself, with its scope and imps', asyn
   );
 
   expect(caller).toStrictEqual({
+    id: { iss: 'host:test', sub: `token:${tokenId}` },
     kind: 'token',
-    name: 'ci',
-    scope: 'exec',
-    imps: ['dev-*'],
+    display: 'ci',
+    grants: [{ scope: 'exec', on: { names: ['dev-*'] } }],
     grantable: [],
     imageRefPrefix: null,
-    tokenId,
-    grantId: null,
+    credentialId: tokenId,
+    revokedBy: [tokenId],
     expiresAt: null,
-    principal: `token:${tokenId}`,
-    display: 'ci',
+    impId: null,
+    canOwn: true,
   });
 });
 
@@ -127,48 +127,50 @@ test('#authenticate makes a token, its dashboard session and its bound key one p
   ]);
 
   const blob = Buffer.from(line.split(' ')[1] ?? '', 'base64');
-  const ssh = tokens.findSshKey(blob)?.caller;
+  const bound = tokens.findSshKey(blob);
+  const ssh = bound?.principal;
+  const keyId = bound?.keyId ?? '';
 
   expect(api).toStrictEqual({
+    id: { iss: 'host:test', sub: `token:${tokenId}` },
     kind: 'token',
-    name: 'ci',
-    scope: 'exec',
-    imps: null,
+    display: 'ci',
+    grants: [{ scope: 'exec', on: 'all' }],
     grantable: [],
     imageRefPrefix: null,
-    tokenId,
-    grantId: null,
+    credentialId: tokenId,
+    revokedBy: [tokenId],
     expiresAt: null,
-    principal: `token:${tokenId}`,
-    display: 'ci',
+    impId: null,
+    canOwn: true,
   });
 
   expect(dashboard).toStrictEqual({
+    id: { iss: 'host:test', sub: `token:${tokenId}` },
     kind: 'dashboard',
-    name: 'ci',
-    scope: 'exec',
-    imps: null,
+    display: 'ci',
+    grants: [{ scope: 'exec', on: 'all' }],
     grantable: [],
     imageRefPrefix: null,
-    tokenId,
-    grantId: null,
+    credentialId: tokenId,
+    revokedBy: [tokenId],
     expiresAt: 1_800_000_060_000,
-    principal: `token:${tokenId}`,
-    display: 'ci',
+    impId: null,
+    canOwn: true,
   });
 
   expect(ssh).toStrictEqual({
+    id: { iss: 'host:test', sub: `token:${tokenId}` },
     kind: 'ssh',
-    name: 'ci',
-    scope: 'exec',
-    imps: null,
+    display: 'ci',
+    grants: [{ scope: 'exec', on: 'all' }],
     grantable: [],
     imageRefPrefix: null,
-    tokenId,
-    grantId: null,
+    credentialId: keyId,
+    revokedBy: [tokenId, keyId],
     expiresAt: null,
-    principal: `token:${tokenId}`,
-    display: 'ci',
+    impId: null,
+    canOwn: true,
   });
 });
 
@@ -194,7 +196,7 @@ test('#authenticate makes a new token under a removed token’s name another pri
 
   invariant(caller);
 
-  expect(caller.principal).not.toBe(`token:${firstId}`);
+  expect(caller.id.sub).not.toBe(`token:${firstId}`);
 });
 
 test('#authenticate makes a root dashboard session the principal root', async () => {
@@ -215,7 +217,7 @@ test('#authenticate makes a root dashboard session the principal root', async ()
   );
 
   expect(caller?.kind).toBe('dashboard');
-  expect(caller?.principal).toBe('root');
+  expect(caller?.id.sub).toBe('token:root');
 });
 
 test('#authenticate refuses a wrong bearer token, even with a valid session beside it', async () => {
@@ -260,17 +262,17 @@ test('#authenticate takes a same-origin session as the dashboard, with its token
   );
 
   expect(caller).toStrictEqual({
+    id: { iss: 'host:test', sub: `token:${tokenId}` },
     kind: 'dashboard',
-    name: 'viewer',
-    scope: 'read',
-    imps: null,
+    display: 'viewer',
+    grants: [{ scope: 'read', on: 'all' }],
     grantable: [],
     imageRefPrefix: null,
-    tokenId,
-    grantId: null,
+    credentialId: tokenId,
+    revokedBy: [tokenId],
     expiresAt: 1_800_000_060_000,
-    principal: `token:${tokenId}`,
-    display: 'viewer',
+    impId: null,
+    canOwn: true,
   });
 });
 
@@ -434,17 +436,17 @@ test('#authenticate gives a tailnet peer that a rule matches the rule’s scope 
   );
 
   expect(caller).toStrictEqual({
+    id: { iss: 'host:test', sub: 'tailnet:alice@example.com' },
     kind: 'tailnet',
-    name: 'alice@example.com',
-    scope: 'read',
-    imps: ['dev-*'],
+    display: 'alice@example.com',
+    grants: [{ scope: 'read', on: { names: ['dev-*'] } }],
     grantable: [],
     imageRefPrefix: null,
-    tokenId: null,
-    grantId: null,
+    credentialId: 'alice@example.com',
+    revokedBy: [],
     expiresAt: null,
-    principal: 'tailnet-user:alice@example.com',
-    display: 'laptop',
+    impId: null,
+    canOwn: true,
   });
 });
 
@@ -638,7 +640,7 @@ test.each([['imp:7070'], ['imp.tail1234.ts.net:7070'], ['100.64.0.1:7070'], ['im
       { peer: '100.101.102.103', cookie: false },
     );
 
-    expect(caller?.name).toBe('alice@example.com');
+    expect(caller?.display).toBe('alice@example.com');
   },
 );
 

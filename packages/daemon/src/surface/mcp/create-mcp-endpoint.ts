@@ -4,18 +4,15 @@ import { createGrantGuard, createHttpTransport, pickHighestScope } from '@impz/m
 import type { HttpTransport } from '@impz/mcp';
 import packageJson from '../../../package.json' with { type: 'json' };
 import { isAllowedOrigin } from '../../platform/http/is-allowed-origin';
-import type { Authenticated } from '../../platform/principal/authenticated';
+import type { Principal } from '../../platform/principal/types';
 
 const IN_PROCESS_URL = 'http://impd.internal';
 
 export interface McpEndpointDeps {
-  readonly readCaller: (request: Request) => Promise<Authenticated | null>;
-  readonly handleRpc: (
-    request: Request,
-    authenticated: Readonly<Authenticated>,
-  ) => Promise<Response>;
+  readonly readCaller: (request: Request) => Promise<Principal | null>;
+  readonly handleRpc: (request: Request, principal: Readonly<Principal>) => Promise<Response>;
   readonly connectExec: (url: string) => ExecSocket;
-  readonly readEnds: (authenticated: Readonly<Authenticated>) => AbortSignal | null;
+  readonly readEnds: (principal: Readonly<Principal>) => AbortSignal | null;
   readonly isCrossOrigin?: (request: Request) => boolean;
   readonly challenge?: string;
 }
@@ -28,15 +25,14 @@ export function createMcpEndpoint(deps: Readonly<McpEndpointDeps>): HttpTranspor
       ((request) => !isAllowedOrigin(request, { kind: 'browser-same-origin' })),
     ...(deps.challenge !== undefined && { challenge: deps.challenge }),
     authenticate: async (request) => {
-      const authenticated = await deps.readCaller(request);
+      const principal = await deps.readCaller(request);
 
-      if (authenticated === null) {
+      if (principal === null) {
         return null;
       }
 
-      const principal = authenticated.principal;
       const grants = principal.grants;
-      const sendClientRequest = (rpc: Request) => deps.handleRpc(rpc, authenticated);
+      const sendClientRequest = (rpc: Request) => deps.handleRpc(rpc, principal);
 
       const client = createImpClient({
         url: IN_PROCESS_URL,
@@ -49,7 +45,7 @@ export function createMcpEndpoint(deps: Readonly<McpEndpointDeps>): HttpTranspor
         scope: pickHighestScope(grants) ?? 'read',
         client,
         guard: createGrantGuard(grants),
-        ends: deps.readEnds(authenticated),
+        ends: deps.readEnds(principal),
       };
     },
   });

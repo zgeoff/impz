@@ -1,6 +1,6 @@
 import type { Scope } from '@impz/api';
 import type { Access } from '@zgeoff/mcp-auth';
-import type { Authenticated } from '../../platform/principal/authenticated';
+import type { Principal } from '../../platform/principal/types';
 import type { ImpLimits } from '../oauth/imp-limits-schema';
 import type { Authenticator } from './types';
 
@@ -8,7 +8,7 @@ import type { Authenticator } from './types';
 // grant or approving token that went since is refused.
 export function createOAuthAuthenticator(
   access: Access<Scope, ImpLimits>,
-  readCaller: (access: Access<Scope, ImpLimits>) => Promise<Authenticated | null>,
+  readCaller: (access: Access<Scope, ImpLimits>) => Promise<Principal | null>,
 ): Authenticator {
   return {
     name: 'oauth',
@@ -17,7 +17,7 @@ export function createOAuthAuthenticator(
 
       return found === null
         ? { kind: 'refused', message: 'the grant or its approving token is gone' }
-        : { kind: 'principal', ...found };
+        : { kind: 'principal', principal: found };
     },
   };
 }

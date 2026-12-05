@@ -51,17 +51,17 @@ test('#authenticate takes the root token as root, with every scope and every imp
   const tokens = await ctx.load('root-secret');
 
   expect(tokens.authenticate('root-secret')).toStrictEqual({
+    id: { iss: 'host:test', sub: 'token:root' },
     kind: 'token',
-    name: 'root',
-    scope: 'manage',
-    imps: null,
+    display: 'root',
+    grants: [{ scope: 'manage', on: 'all' }],
     grantable: [],
     imageRefPrefix: null,
-    tokenId: ROOT_TOKEN_ID,
-    grantId: null,
+    credentialId: ROOT_TOKEN_ID,
+    revokedBy: [ROOT_TOKEN_ID],
     expiresAt: null,
-    principal: 'root',
-    display: 'root',
+    impId: null,
+    canOwn: true,
   });
 });
 
@@ -124,17 +124,17 @@ test('#authenticate takes a made token’s secret after a restart', async () => 
   const restarted = await ctx.load('root-secret');
 
   expect(restarted.authenticate(made.secret)).toStrictEqual({
+    id: { iss: 'host:test', sub: `token:${tokenId}` },
     kind: 'token',
-    name: 'ci',
-    scope: 'exec',
-    imps: ['dev-*'],
+    display: 'ci',
+    grants: [{ scope: 'exec', on: { names: ['dev-*'] } }],
     grantable: [],
     imageRefPrefix: null,
-    tokenId,
-    grantId: null,
+    credentialId: tokenId,
+    revokedBy: [tokenId],
     expiresAt: null,
-    principal: `token:${tokenId}`,
-    display: 'ci',
+    impId: null,
+    canOwn: true,
   });
 });
 
@@ -399,19 +399,6 @@ test('#findSshKey logs a bound key in as its token, after a restart', async () =
   expect(restarted.findSshKey(blob)).toStrictEqual({
     key: { type: 'ssh-ed25519', blob, comment: 'me@laptop', verify: expect.toBeFunction() },
     keyId: expect.toBeString(),
-    caller: {
-      kind: 'ssh',
-      name: 'dev',
-      scope: 'exec',
-      imps: ['dev-*'],
-      grantable: [],
-      imageRefPrefix: null,
-      tokenId,
-      grantId: null,
-      expiresAt: null,
-      principal: `token:${tokenId}`,
-      display: 'dev',
-    },
     principal: {
       id: { iss: 'host:test', sub: `token:${tokenId}` },
       kind: 'ssh',
@@ -666,7 +653,7 @@ test('#removeKey leaves a key authorized_keys lists bound to its token after the
   const [attempt] = await Promise.allSettled([tokens.removeKey('a', formatKeyFingerprint(blob))]);
 
   expect(attempt?.status).toBe('rejected');
-  expect(tokens.findSshKey(blob)?.caller.name).toBe('a');
+  expect(tokens.findSshKey(blob)?.principal.display).toBe('a');
 });
 
 test('#remove refuses a token while authorized_keys lists one of its keys, which stays bound', async () => {
@@ -685,7 +672,7 @@ test('#remove refuses a token while authorized_keys lists one of its keys, which
     message: `key ${formatKeyFingerprint(blob)} is in authorized_keys too, where it has every imp; delete that line, then unbind it`,
   });
 
-  expect(tokens.findSshKey(blob)?.caller.name).toBe('a');
+  expect(tokens.findSshKey(blob)?.principal.display).toBe('a');
   expect(ctx.removed).toStrictEqual([]);
 });
 
@@ -780,7 +767,7 @@ test('#create binds a key a removed token held', async () => {
   await tokens.remove('a');
   await tokens.create({ name: 'b', scope: 'read', imps: null, sshKeys: [line] });
 
-  expect(tokens.findSshKey(blob)?.caller.name).toBe('b');
+  expect(tokens.findSshKey(blob)?.principal.display).toBe('b');
 });
 
 test('#removeKey refuses a fingerprint no key has', async () => {
@@ -837,8 +824,6 @@ test('#loadTokenStore offers no change to a token’s scope or imps in place', a
     'findSshKey',
     'authenticate',
     'findById',
-    'findAuthenticated',
-    'findAuthenticatedById',
     'createRestored',
   ]);
 });
@@ -988,7 +973,7 @@ test('#findSshKey gives a key’s login its token’s grantable list, after a re
 
   invariant(gh);
 
-  expect(restarted.findSshKey(blob)?.caller.grantable).toStrictEqual([
+  expect(restarted.findSshKey(blob)?.principal.grantable).toStrictEqual([
     { name: 'gh', generation: gh.generation },
   ]);
 });
@@ -1176,7 +1161,11 @@ test('#createRestored brings a token back with its key, which logs in as the tok
   const result = await tokens.createRestored([record], [key]);
 
   expect(result).toStrictEqual({ restored: ['dev'], skipped: [] });
-  expect(tokens.findSshKey(blob)?.caller).toMatchObject({ name: 'dev', tokenId: record.id });
+
+  expect(tokens.findSshKey(blob)?.principal).toMatchObject({
+    display: 'dev',
+    id: { sub: `token:${record.id}` },
+  });
 });
 
 test('#createRestored writes a restored token through, so it is there after a restart', async () => {
@@ -1204,7 +1193,7 @@ test('#createRestored leaves out a token whose name the store has, and keeps the
     skipped: [{ name: 'dev', reason: 'a token named dev exists' }],
   });
 
-  expect(tokens.authenticate(made.secret)?.tokenId).toBe(madeId);
+  expect(tokens.authenticate(made.secret)?.credentialId).toBe(madeId);
 });
 
 test('#createRestored leaves out a token named root', async () => {

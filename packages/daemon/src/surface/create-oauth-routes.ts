@@ -162,5 +162,5 @@ function toOAuthGrant(
 
 // a removed token's ID stays, since its name went with it
 function formatApprover(tokenID: string, tokens: Pick<TokenStore, 'findById'>): string {
-  return tokens.findById(tokenID)?.name ?? tokenID;
+  return tokens.findById(tokenID)?.display ?? tokenID;
 }

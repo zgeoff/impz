@@ -16,7 +16,6 @@ import type { SshBackend, SshConnectionContext } from '../../imps/ssh/ssh-connec
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { buildUnknownImp } from '../../platform/principal/build-unknown-imp';
-import type { Caller } from '../../platform/principal/caller';
 import { decide } from '../../platform/principal/decide';
 import type { Principal } from '../../platform/principal/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -70,7 +69,6 @@ type LoginOutcome = Login | 'query' | 'rejected';
 
 interface Login {
   readonly imp: ImpRecord;
-  readonly caller: Caller;
   readonly principal: Principal;
 }
 
@@ -255,7 +253,7 @@ function handleClient(options: HandleClientOptions, deps: SshGatewayDeps): void 
 
     getImpdLogger('ssh')
       .with({ imp: granted.imp.name })
-      .info('login from {ip} as {caller}', { ip: info.ip, caller: granted.caller.name });
+      .info('login from {ip} as {caller}', { ip: info.ip, caller: granted.principal.display });
 
     handleLogin(client, granted, buildSshEnv(info, options.socket), deps);
   });
@@ -296,7 +294,7 @@ async function checkLogin(ctx: AuthContext, deps: SshGatewayDeps): Promise<Login
     return 'rejected';
   }
 
-  return { imp, caller: found.caller, principal };
+  return { imp, principal };
 }
 
 function isExecAllowed(principal: Readonly<Principal>, imp: ImpAttributes, now: number): boolean {
@@ -354,7 +352,7 @@ function handleLogin(
 
   const context: SshConnectionContext = {
     impName: imp.name,
-    actor: { kind: granted.caller.kind, name: granted.caller.name },
+    actor: { kind: granted.principal.kind, display: granted.principal.display },
     backend,
     awake,
     sshEnv,

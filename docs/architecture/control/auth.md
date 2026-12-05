@@ -59,6 +59,11 @@ joining it to a network or taking it off one need `manage` on that imp. Some cal
 because what they touch is shared: tokens, secrets and grants, creating and deleting networks,
 backups and the receiving side of a move.
 
+An unnamed audit list shows a caller the rows of the imps that its grants reach at `read` or above.
+A row of an imp that was destroyed since is matched by the name and project it recorded, so a grant
+on owners or labels never reaches it. A caller with a grant on every imp sees every row, including
+the rows that name no imp.
+
 Grants have one exception: a scoped token can be given a list of secrets it may grant to its own
 imps, so an agent can set up an imp without host-wide reach. Such a token may not fork or move an
 imp, because a fork copies grants and a move carries them. A scoped token can also be given an image

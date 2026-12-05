@@ -36,6 +36,9 @@ export interface Principal {
   readonly canOwn: boolean;
 }
 
+// who a call is recorded against
+export type AuditActor = Pick<Principal, 'kind' | 'display'>;
+
 // `any` is a call that touches no imp, such as whoami
 export type Target =
   | { readonly on: 'any' }

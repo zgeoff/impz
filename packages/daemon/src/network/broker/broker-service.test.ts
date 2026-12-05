@@ -1102,7 +1102,7 @@ test('it caps an audit listing at 1000 rows whatever the limit asked', async () 
   expect(rows).toHaveLength(1000);
 });
 
-test('it lists only the audit rows of imps within the patterns', async () => {
+test('it lists only the audit rows of imps the filter accepts', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
@@ -1113,7 +1113,7 @@ test('it lists only the audit rows of imps within the patterns', async () => {
   await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impId: dev.id, impName: 'dev' }));
   await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impId: other.id, impName: 'other' }));
 
-  const rows = await ctx.impd.broker.listAudit(null, 10, ['de*']);
+  const rows = await ctx.impd.broker.listAudit(null, 10, (imp) => imp.name === 'dev');
 
   expect(rows.map((row) => row.imp)).toStrictEqual(['dev']);
 });

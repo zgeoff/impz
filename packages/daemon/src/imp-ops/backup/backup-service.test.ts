@@ -2142,11 +2142,10 @@ test('#restoreBackup grants a restored imp so that a token’s list entry from b
 
   invariant(caller);
 
-  const tokenId = caller.tokenId;
+  const tokenId = caller.credentialId;
   const [entry] = caller.grantable;
   const generation = entry?.generation;
 
-  invariant(tokenId !== null);
   invariant(generation !== undefined);
 
   await backups.runBackup();
@@ -2528,9 +2527,8 @@ test('#restoreBackup brings back the named tokens, the secrets and the grants on
   expect(restored.skippedGrants).toStrictEqual([]);
 
   expect(fresh.tokens.authenticate(made.secret)).toMatchObject({
-    name: 'agent',
-    scope: 'exec',
-    imps: ['dev'],
+    display: 'agent',
+    grants: [{ scope: 'exec', on: { names: ['dev'] } }],
   });
 
   expect(grants).toStrictEqual(['gh']);
@@ -2673,11 +2671,10 @@ test('#restoreBackup restores a token’s grantable list on a fresh host, so the
 
   invariant(caller);
 
-  const tokenId = caller.tokenId;
+  const tokenId = caller.credentialId;
   const [entry] = caller.grantable;
   const generation = entry?.generation;
 
-  invariant(tokenId !== null);
   invariant(generation !== undefined);
 
   await fresh.broker.addGrant('dev', 'gh', { tokenId, generation });

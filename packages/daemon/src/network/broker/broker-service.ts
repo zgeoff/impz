@@ -36,6 +36,7 @@ import { createForkGrants } from '../../platform/db/create-fork-grants';
 import type { ForkAuthority } from '../../platform/db/create-fork-grants';
 import { listImps, readImpByName } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import type { AuditedImpRef } from '../../platform/db/list-visible-rows';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { listAuditEntries, listRefusedRequests } from '../../platform/db/write-audit-entry';
 import {
@@ -105,13 +106,13 @@ export interface BrokerService {
   readonly listAudit: (
     impName: string | null,
     limit: number,
-    patterns: readonly string[] | null,
+    isVisible: ((imp: AuditedImpRef) => boolean) | null,
   ) => Promise<AuditEntry[]>;
 
   readonly listRefused: (
     impName: string | null,
     limit: number,
-    patterns: readonly string[] | null,
+    isVisible: ((imp: AuditedImpRef) => boolean) | null,
   ) => Promise<RefusedRequest[]>;
 
   readonly createForkGrants: (
@@ -370,16 +371,16 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       return listGrants(db, imp.id);
     },
 
-    listAudit: async (impName, limit, patterns) => {
+    listAudit: async (impName, limit, isVisible) => {
       const imp = impName === null ? null : await requireImp(impName);
 
-      return listAuditEntries(db, imp?.id ?? null, Math.min(limit, 1000), patterns);
+      return listAuditEntries(db, imp?.id ?? null, Math.min(limit, 1000), isVisible);
     },
 
-    listRefused: async (impName, limit, patterns) => {
+    listRefused: async (impName, limit, isVisible) => {
       const imp = impName === null ? null : await requireImp(impName);
 
-      return listRefusedRequests(db, imp?.id ?? null, Math.min(limit, 1000), patterns);
+      return listRefusedRequests(db, imp?.id ?? null, Math.min(limit, 1000), isVisible);
     },
 
     createForkGrants: async (source, fork, authority) => {

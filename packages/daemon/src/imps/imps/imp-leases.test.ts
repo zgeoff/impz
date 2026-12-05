@@ -61,9 +61,9 @@ test('it answers an acquire with the lease’s owner and end', async () => {
 
   const leased = await first.leases.acquire({ name: 'dev', label: 'job', ttlSeconds: 60 });
 
-  const principal = ctx.impd.tokens.authenticate(made.secret)?.principal;
+  const principal = ctx.impd.tokens.authenticate(made.secret)?.id.sub;
 
-  invariant(typeof principal === 'string');
+  invariant(principal !== undefined);
 
   expect(leased).toStrictEqual({
     name: 'dev',
@@ -391,7 +391,7 @@ test('it refuses the owner’s stop of a leased imp with LEASED naming its lease
     data: {
       leases: [
         {
-          owner: { principal: caller.principal, label: 'job' },
+          owner: { principal: caller.id.sub, label: 'job' },
         },
       ],
       otherCount: 0,
@@ -587,8 +587,8 @@ test('it releases the caller’s hold and a legacy one on hold 0, and keeps the 
   invariant(callerB);
 
   expect(left.map((lease) => `${lease.principal}/${lease.label}`)).toStrictEqual([
-    `${callerB.principal}/hold`,
-    `${callerB.principal}/job`,
+    `${callerB.id.sub}/hold`,
+    `${callerB.id.sub}/job`,
   ]);
 });
 
@@ -607,7 +607,7 @@ test('it gives a new token with a deleted token’s name another principal', asy
   invariant(firstCaller);
   invariant(secondCaller);
 
-  expect(secondCaller.principal).not.toBe(firstCaller.principal);
+  expect(secondCaller.id.sub).not.toBe(firstCaller.id.sub);
 });
 
 test('it lists a new token with a deleted token’s name none of its leases', async () => {
@@ -1075,9 +1075,9 @@ test('it lists a manage token limited to some imps its own leases and leaves out
   await rival.leases.acquire({ name: 'dev-a', label: 'job', ttlSeconds: 60 });
   await rival.leases.acquire({ name: 'prod-a', label: 'job', ttlSeconds: 60 });
 
-  const principal = ctx.impd.tokens.authenticate(mine.secret)?.principal;
+  const principal = ctx.impd.tokens.authenticate(mine.secret)?.id.sub;
 
-  invariant(typeof principal === 'string');
+  invariant(principal !== undefined);
 
   const seen = await scoped.leases.list({});
 
@@ -1109,9 +1109,9 @@ test('it lists a token limited to some imps its own lease on the imp it may reac
 
   await scoped.leases.acquire({ name: 'dev-a', label: 'job', ttlSeconds: 60 });
 
-  const principal = ctx.impd.tokens.authenticate(made.secret)?.principal;
+  const principal = ctx.impd.tokens.authenticate(made.secret)?.id.sub;
 
-  invariant(typeof principal === 'string');
+  invariant(principal !== undefined);
 
   const seen = await scoped.leases.list({});
 

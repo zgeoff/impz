@@ -14,10 +14,8 @@ import { createForwardedPeers } from '../../network/proxy/forwarded-peers';
 import { startWakeProxy } from '../../network/proxy/wake-proxy';
 import { createApiAudit } from '../../platform/audit/api-audit';
 import { listApiCalls } from '../../platform/db/list-api-calls';
-import { toPrincipal } from '../../platform/principal/to-principal';
 import { runChecked } from '../../platform/process/run-command';
-import { buildMockAuthenticated } from '../../test-utils/identity/build-mock-authenticated';
-import { buildMockCaller } from '../../test-utils/identity/build-mock-caller';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildStubImageBuilder } from '../../test-utils/imps/build-stub-image-builder';
 import { createFilesTar } from '../../test-utils/imps/create-files-tar';
 import { startBuilderImpd } from '../../test-utils/imps/start-builder-impd';
@@ -347,7 +345,7 @@ test('it removes an upload, frees its slot and ends its run when no build takes 
   });
 
   const clock = createFakeClock();
-  const caller = buildMockCaller();
+  const caller = buildMockPrincipal();
 
   const route = createBuildContextRoute({
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
@@ -360,7 +358,7 @@ test('it removes an upload, frees its slot and ends its run when no build takes 
 
   const uploaded = await route.respond(
     new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, { method: 'POST', body: 'tar' }),
-    { caller, principal: toPrincipal(caller, 'test') },
+    caller,
   );
 
   const answer: unknown = await uploaded.json();
@@ -400,7 +398,7 @@ test('it frees the slot and ends the run of a released upload whose context it c
     cloneDisk: ctx.cloneDisk,
   });
 
-  const caller = buildMockCaller();
+  const caller = buildMockPrincipal();
 
   const route = createBuildContextRoute({
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
@@ -413,7 +411,7 @@ test('it frees the slot and ends the run of a released upload whose context it c
 
   const uploaded = await route.respond(
     new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, { method: 'POST', body: 'tar' }),
-    { caller, principal: toPrincipal(caller, 'test') },
+    caller,
   );
 
   const answer: unknown = await uploaded.json();
@@ -472,7 +470,7 @@ test('it logs an upload it cannot store as an error, and answers it as an intern
 
   const uploaded = await route.respond(
     new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, { method: 'POST', body: 'tar' }),
-    buildMockAuthenticated(),
+    buildMockPrincipal(),
   );
 
   expect(uploaded.status).toBe(500);
@@ -578,7 +576,7 @@ test('it keeps the disk room of an upload after it answers, until the upload exp
       headers: { 'content-length': '1024' },
       body: new Uint8Array(1024),
     }),
-    buildMockAuthenticated(),
+    buildMockPrincipal(),
   );
 
   const held = await harness.impd.diskBudget.readStatus();
@@ -674,7 +672,7 @@ test('it keeps the context, room, run and slot of a taken upload past its time t
   });
 
   const clock = createFakeClock();
-  const caller = buildMockCaller();
+  const caller = buildMockPrincipal();
 
   const route = createBuildContextRoute({
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
@@ -691,7 +689,7 @@ test('it keeps the context, room, run and slot of a taken upload past its time t
       headers: { 'content-length': '1024' },
       body: new Uint8Array(1024),
     }),
-    { caller, principal: toPrincipal(caller, 'test') },
+    caller,
   );
 
   const answer: unknown = await uploaded.json();
@@ -734,7 +732,7 @@ test("it refuses another caller's upload with not found", async () => {
     cloneDisk: ctx.cloneDisk,
   });
 
-  const owner = buildMockCaller();
+  const owner = buildMockPrincipal();
 
   const route = createBuildContextRoute({
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
@@ -747,7 +745,7 @@ test("it refuses another caller's upload with not found", async () => {
 
   const uploaded = await route.respond(
     new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, { method: 'POST', body: 'tar' }),
-    { caller: owner, principal: toPrincipal(owner, 'test') },
+    owner,
   );
 
   const answer: unknown = await uploaded.json();
@@ -758,7 +756,7 @@ test("it refuses another caller's upload with not found", async () => {
     route.takeUpload(upload.id, owner).release();
   });
 
-  expect(() => route.takeUpload(upload.id, buildMockCaller())).toThrow(
+  expect(() => route.takeUpload(upload.id, buildMockPrincipal())).toThrow(
     `build context upload ${upload.id} not found; upload the context again`,
   );
 });
@@ -1036,7 +1034,7 @@ test('it refuses with 413 a context whose Content-Length is over the limit', asy
       headers: { 'content-length': String(2 * 1024 ** 2) },
       body: 'x',
     }),
-    buildMockAuthenticated(),
+    buildMockPrincipal(),
   );
 
   const body: unknown = await response.json();
@@ -1077,7 +1075,7 @@ test('it frees the build slot of a context refused for its Content-Length', asyn
         headers: { 'content-length': String(2 * 1024 ** 2) },
         body: 'x',
       }),
-      buildMockAuthenticated(),
+      buildMockPrincipal(),
     );
   }
 
@@ -1087,7 +1085,7 @@ test('it frees the build slot of a context refused for its Content-Length', asyn
       headers: { 'content-length': String(2 * 1024 ** 2) },
       body: 'x',
     }),
-    buildMockAuthenticated(),
+    buildMockPrincipal(),
   );
 
   expect(fifth.status).toBe(413);
@@ -1120,7 +1118,7 @@ test('it refuses with 413 a context whose bytes run over the limit, and removes 
       method: 'POST',
       body: context,
     }),
-    buildMockAuthenticated(),
+    buildMockPrincipal(),
   );
 
   const body: unknown = await response.json();
@@ -1147,7 +1145,7 @@ test('it takes a context of exactly the limit', async () => {
     cloneDisk: ctx.cloneDisk,
   });
 
-  const caller = buildMockCaller();
+  const caller = buildMockPrincipal();
 
   const route = createBuildContextRoute({
     config: { dataDir: ctx.dataDir, buildContextMaxBytes: 1024 ** 2 },
@@ -1165,7 +1163,7 @@ test('it takes a context of exactly the limit', async () => {
       method: 'POST',
       body: context,
     }),
-    { caller, principal: toPrincipal(caller, 'test') },
+    caller,
   );
 
   const answer: unknown = await response.json();
@@ -1201,7 +1199,7 @@ test('it refuses an upload with no body', async () => {
 
   const response = await route.respond(
     new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, { method: 'POST' }),
-    buildMockAuthenticated(),
+    buildMockPrincipal(),
   );
 
   const body: unknown = await response.json();
@@ -1240,7 +1238,7 @@ test('it refuses an upload whose body is longer than its Content-Length', async 
       headers: { 'content-length': '4' },
       body: context,
     }),
-    buildMockAuthenticated(),
+    buildMockPrincipal(),
   );
 
   const body: unknown = await response.json();
@@ -1280,7 +1278,7 @@ test('it refuses an upload whose body is empty', async () => {
         },
       }),
     }),
-    buildMockAuthenticated(),
+    buildMockPrincipal(),
   );
 
   const body: unknown = await response.json();

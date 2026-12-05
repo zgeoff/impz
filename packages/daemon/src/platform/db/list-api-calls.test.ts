@@ -115,14 +115,19 @@ test('#listApiCalls lists at most the limit, newest first', async () => {
   ]);
 });
 
-test('#listApiCalls lists only calls that named an imp within the patterns', async () => {
+test('#listApiCalls lists only the calls of imps that the filter accepts', async () => {
   const ctx = await createTestDatabase();
 
   for (const impName of ['dev-a', 'dev-b', 'prod', null]) {
     await writeApiCall(ctx.db, buildMockNewApiCall({ impName }));
   }
 
-  const matching = await listApiCalls(ctx.db, null, 10, ['dev-*']);
+  const matching = await listApiCalls(
+    ctx.db,
+    null,
+    10,
+    (imp) => imp.name?.startsWith('dev-') === true,
+  );
 
   expect(matching.map((call) => call.imp)).toStrictEqual(['dev-b', 'dev-a']);
 });
@@ -144,4 +149,40 @@ test('#listApiCalls keeps the reference an image add’s pull resolved', async (
   expect(calls.map((call) => call.detail)).toStrictEqual([
     `docker.io/library/busybox@sha256:${'b'.repeat(64)}`,
   ]);
+});
+
+test('#listApiCalls fills the limit from older calls when newer ones are not accepted', async () => {
+  const ctx = await createTestDatabase();
+
+  for (const impName of ['dev-a', 'dev-b', 'prod', 'prod', 'prod']) {
+    await writeApiCall(ctx.db, buildMockNewApiCall({ impName }));
+  }
+
+  const matching = await listApiCalls(
+    ctx.db,
+    null,
+    2,
+    (imp) => imp.name?.startsWith('dev-') === true,
+  );
+
+  expect(matching.map((call) => call.imp)).toStrictEqual(['dev-b', 'dev-a']);
+});
+
+test('#listApiCalls hands the filter the project and ID that a call recorded', async () => {
+  const ctx = await createTestDatabase();
+
+  await writeApiCall(
+    ctx.db,
+    buildMockNewApiCall({ impName: 'web', impId: 'id-1', impProject: 'acme' }),
+  );
+
+  const seen: unknown[] = [];
+
+  await listApiCalls(ctx.db, null, 10, (imp) => {
+    seen.push(imp);
+
+    return true;
+  });
+
+  expect(seen).toStrictEqual([{ id: 'id-1', name: 'web', project: 'acme' }]);
 });

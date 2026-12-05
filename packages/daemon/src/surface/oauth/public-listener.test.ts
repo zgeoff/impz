@@ -693,7 +693,7 @@ test('it ends the grant a removed token approved, and its running command', asyn
   const made = await ctx.impd.tokens.create({ name: 'laptop', scope: 'manage', imps: null });
 
   const approver = ctx.impd.tokens.authenticate(made.secret);
-  const tokenID = approver?.tokenId ?? null;
+  const tokenID = approver?.credentialId ?? null;
 
   invariant(tokenID !== null);
 
@@ -813,7 +813,7 @@ test('it ends the running command of a grant an imp token approved once only tha
   const made = await ctx.impd.tokens.create({ name: 'laptop', scope: 'manage', imps: null });
 
   const approver = ctx.impd.tokens.authenticate(made.secret);
-  const tokenID = approver?.tokenId ?? null;
+  const tokenID = approver?.credentialId ?? null;
 
   invariant(tokenID !== null);
 

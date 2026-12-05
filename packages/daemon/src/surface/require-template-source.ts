@@ -2,22 +2,20 @@ import type { ImageRecord } from '../platform/db/image-record';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildForbiddenError } from '../platform/errors/build-not-found-error';
-import { formatCaller } from '../platform/principal/caller';
-import type { Caller } from '../platform/principal/caller';
 import { decide } from '../platform/principal/decide';
+import { formatPrincipal } from '../platform/principal/format-principal';
 import type { Principal } from '../platform/principal/types';
 import type { RouterDeps } from './create-router';
 
 interface TemplateCopy {
-  readonly caller: Readonly<Caller>;
   readonly principal: Readonly<Principal>;
   readonly nowMs: number;
   readonly image: Readonly<Pick<ImageRecord, 'name' | 'sourceImp' | 'sourceImpID' | 'createdAt'>>;
 }
 
-// The caller needs `manage` on the template's source imp while that imp still holds its name.
+// The principal needs `manage` on the template's source imp while that imp still holds its name.
 // When another imp has taken the name since, or none has, no grant can speak for the original,
-// so the caller needs `manage` on the host.
+// so the principal needs `manage` on the host.
 export async function requireTemplateSource(
   deps: Pick<RouterDeps, 'imps'>,
   copy: Readonly<TemplateCopy>,
@@ -42,7 +40,7 @@ export async function requireTemplateSource(
 
   if (!decision.allowed) {
     throw buildForbiddenError(
-      `${formatCaller(copy.caller)} may not copy imp ${sourceName}, the source of template ${copy.image.name}`,
+      `${formatPrincipal(copy.principal)} may not copy imp ${sourceName}, the source of template ${copy.image.name}`,
       decision.reason,
       decision.closest,
     );

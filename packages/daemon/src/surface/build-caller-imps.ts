@@ -3,14 +3,12 @@ import { toLeaseSummary } from '../identity/auth/require-lease-holder';
 import { readPresentedLeases } from '../imps/imps/imp-presenter';
 import type { ImpService } from '../imps/imps/imp-service';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
-import type { Caller } from '../platform/principal/caller';
 import { isImpVisible } from '../platform/principal/is-imp-visible';
 import type { Principal } from '../platform/principal/types';
 
-// who a view is for, at the instant it decides: the caller owns its leases, and the principal says
-// which imps it may see
+// who a view is for, at the instant it decides: the principal owns its leases and says which imps
+// it may see
 interface Viewer {
-  readonly caller: Readonly<Caller>;
   readonly principal: Readonly<Principal>;
   readonly nowMs: number;
 }
@@ -48,7 +46,7 @@ export function buildCallerImps(
 
     const byImp = await imps.readLeases(unread.map((imp) => imp.id));
 
-    const lease = { caller: viewer.caller, principal: viewer.principal, nowMs: viewer.nowMs };
+    const lease = { principal: viewer.principal, nowMs: viewer.nowMs };
 
     return shown.map((imp) => {
       const leases = readPresentedLeases(imp) ?? byImp.get(imp.id) ?? [];

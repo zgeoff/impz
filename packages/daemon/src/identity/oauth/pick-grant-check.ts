@@ -1,6 +1,7 @@
 import { hasScope } from '@impz/api';
 import type { GrantCheck, StoredGrant } from '@zgeoff/mcp-auth';
-import type { Caller } from '../../platform/principal/caller';
+import { toLegacyReach } from '../../platform/principal/to-legacy-reach';
+import type { Principal } from '../../platform/principal/types';
 import type { ImpLimits } from './imp-limits-schema';
 import {
   formatScopeList,
@@ -14,7 +15,7 @@ import {
 // scope. The owner's passkey approves every later grant.
 export function pickGrantCheck(
   grant: StoredGrant<ImpLimits>,
-  approver: Readonly<Caller> | null,
+  approver: Readonly<Principal> | null,
 ): GrantCheck {
   if (grant.approvedBy === 'passkey') {
     return { kind: 'allow', scopes: grant.scopes };
@@ -22,17 +23,18 @@ export function pickGrantCheck(
 
   const scope = pickGrantScope(grant.scopes);
   const imps = grant.limits?.imps ?? null;
+  const covers = approver === null ? null : toLegacyReach(approver);
 
-  if (approver === null || !hasScope(approver.scope, scope)) {
+  if (covers === null || !hasScope(covers.scope, scope)) {
     return { kind: 'revoke', reason: 'the token that approved it no longer covers it' };
   }
 
-  if (!isPatternsWithin(imps, approver.imps)) {
+  if (!isPatternsWithin(imps, covers.imps)) {
     return { kind: 'revoke', reason: 'the token that approved it no longer covers it' };
   }
 
   return {
     kind: 'allow',
-    scopes: formatScopeList(pickLowerScope(scope, approver.scope)).split(' '),
+    scopes: formatScopeList(pickLowerScope(scope, covers.scope)).split(' '),
   };
 }

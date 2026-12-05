@@ -7,17 +7,16 @@ import { getErrorMessage } from '@impz/shared';
 import { ORPCError } from '@orpc/server';
 import { createActor } from 'xstate';
 import type { Actor } from 'xstate';
-import { findDeclaredAccess } from '../../identity/auth/access-policy';
 import type { BuildRun } from '../../imps/images/build/create-build-runs';
 import type { ImageService } from '../../imps/images/image-service';
 import type { ApiAudit } from '../../platform/audit/api-audit';
 import { ImpdError } from '../../platform/errors/impd-error';
-import type { Authenticated } from '../../platform/principal/authenticated';
-import type { Caller } from '../../platform/principal/caller';
+import type { Principal } from '../../platform/principal/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { StartTimer } from '../../platform/process/start-timer';
 import { buildUploadsDir } from '../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
+import { findDeclaredAccess } from '../procedure-access';
 import { requireCallAccess } from '../require-call-access';
 import type { SurfaceConfig } from '../surface-config';
 import { toORPCError } from '../to-orpc-error';
@@ -39,8 +38,8 @@ interface BuildUpload {
 }
 
 export interface BuildContextRoute {
-  readonly respond: (request: Request, authenticated: Readonly<Authenticated>) => Promise<Response>;
-  readonly takeUpload: (id: string, caller: Readonly<Caller>) => BuildUpload;
+  readonly respond: (request: Request, principal: Readonly<Principal>) => Promise<Response>;
+  readonly takeUpload: (id: string, principal: Readonly<Principal>) => BuildUpload;
   readonly releaseUploads: () => void;
 }
 
@@ -86,7 +85,7 @@ export function createBuildContextRoute(deps: BuildContextDeps): BuildContextRou
   const writeUpload = async (
     request: Request,
     query: BuildContextQuery,
-    caller: Readonly<Caller>,
+    principal: Readonly<Principal>,
   ): Promise<{ readonly id: string; readonly expiresAt: Date }> => {
     const limitBytes = readLimit(request, deps.config.buildContextMaxBytes);
     const releaseSlot = deps.images.claimBuildSlot();
@@ -151,20 +150,22 @@ export function createBuildContextRoute(deps: BuildContextDeps): BuildContextRou
       },
     };
 
-    held.set(id, { upload, owner: toOwner(caller), actor });
+    held.set(id, { upload, owner: toOwner(principal), actor });
     actor.start();
 
     return { id, expiresAt: new Date(expiresAt) };
   };
 
   return {
-    respond: async (request, authenticated) => {
-      const caller = authenticated.caller;
+    respond: async (request, principal) => {
       const startedAt = deps.now();
       const params = Object.fromEntries(new URL(request.url).searchParams);
 
       const sendFailure = (error: unknown): Response => {
-        deps.audit.record({ procedure: PROCEDURE, actor: caller, impName: null, startedAt }, error);
+        deps.audit.record(
+          { procedure: PROCEDURE, actor: principal, impName: null, startedAt },
+          error,
+        );
 
         return sendError(toFailure(error));
       };
@@ -174,7 +175,7 @@ export function createBuildContextRoute(deps: BuildContextDeps): BuildContextRou
           {
             procedure: PROCEDURE,
             access: BUILD_ACCESS,
-            principal: authenticated.principal,
+            principal,
             input: params,
           },
           {
@@ -197,7 +198,7 @@ export function createBuildContextRoute(deps: BuildContextDeps): BuildContextRou
       }
 
       try {
-        const upload = await writeUpload(request, parsed.data, caller);
+        const upload = await writeUpload(request, parsed.data, principal);
 
         return Response.json(upload, { status: 201 });
       } catch (error) {
@@ -210,10 +211,10 @@ export function createBuildContextRoute(deps: BuildContextDeps): BuildContextRou
         return sendFailure(error);
       }
     },
-    takeUpload: (id, caller) => {
+    takeUpload: (id, principal) => {
       const entry = held.get(id);
 
-      if (entry?.owner !== toOwner(caller)) {
+      if (entry?.owner !== toOwner(principal)) {
         throw new ImpdError('NOT_FOUND', {
           message: `build context upload ${id} not found; upload the context again`,
         });
@@ -236,8 +237,8 @@ function isStopTimer(value: unknown): value is () => void {
   return typeof value === 'function';
 }
 
-function toOwner(caller: Readonly<Caller>): string {
-  return JSON.stringify([caller.kind, caller.name, caller.tokenId, caller.grantId]);
+function toOwner(principal: Readonly<Principal>): string {
+  return JSON.stringify([principal.kind, principal.display, principal.credentialId]);
 }
 
 function toFailure(error: unknown): BuildFailure {

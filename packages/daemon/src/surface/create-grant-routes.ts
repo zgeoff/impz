@@ -1,4 +1,4 @@
-import { findGrantAuthority } from '../identity/auth/access-policy';
+import { findGrantAuthority } from '../platform/principal/find-grant-authority';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 
@@ -10,7 +10,7 @@ export function createGrantRoutes(os: RpcImplementer, deps: RouterDeps) {
       await deps.broker.addGrant(
         input.name,
         input.secret,
-        findGrantAuthority(context.context.caller, input.secret),
+        findGrantAuthority(context.context.principal, input.secret),
         { filter: input.filter, generation: input.generation },
       );
 
@@ -22,7 +22,7 @@ export function createGrantRoutes(os: RpcImplementer, deps: RouterDeps) {
       await deps.broker.removeGrant(
         input.name,
         input.secret,
-        findGrantAuthority(context.context.caller, input.secret),
+        findGrantAuthority(context.context.principal, input.secret),
       );
 
       return {};

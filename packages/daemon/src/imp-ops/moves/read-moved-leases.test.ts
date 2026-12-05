@@ -433,9 +433,9 @@ test("it refuses a target token the warm-moved lease of the source's token", asy
 
   const caller = ctx.target.tokens.authenticate(made.secret);
 
-  invariant(typeof caller?.principal === 'string');
+  invariant(caller);
 
-  const holder = { principal: caller.principal, display: 'ci' };
+  const holder = { principal: caller.id.sub, display: 'ci' };
 
   expect(ctx.target.imps.renewLease('dev', holder, 'ci', 60)).rejects.toMatchObject({
     code: 'LEASE_NOT_HELD',

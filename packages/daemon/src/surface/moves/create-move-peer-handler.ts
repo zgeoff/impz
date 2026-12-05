@@ -38,7 +38,7 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
       deps.audit.record(
         {
           procedure: `move.${step}`,
-          actor: { kind: 'tailnet', name: `move from ${context.peer ?? 'unknown'}` },
+          actor: { kind: 'tailnet', display: `move from ${context.peer ?? 'unknown'}` },
           impName: found.checked?.row.name ?? null,
           startedAt,
         },

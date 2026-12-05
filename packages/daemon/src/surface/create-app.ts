@@ -13,7 +13,7 @@ import type { MoveService } from '../imp-ops/moves/move-service';
 import { redeemPeerAddress } from '../network/proxy/forwarded-peers';
 import type { ForwardedPeers } from '../network/proxy/forwarded-peers';
 import { isAllowedOrigin } from '../platform/http/is-allowed-origin';
-import type { Authenticated } from '../platform/principal/authenticated';
+import type { Principal } from '../platform/principal/types';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { createSessionHandler } from './auth/create-session-handler';
 import { createDashboardRoutes } from './create-dashboard-routes';
@@ -73,13 +73,13 @@ export function createApp(deps: AppDeps) {
     request: Request,
     server: Pick<PeerServer, 'requestIP'> | null,
     cookie: boolean,
-  ): Promise<Authenticated | null> => {
+  ): Promise<Principal | null> => {
     const socket = server?.requestIP(request)?.address ?? null;
     const peer = redeemPeerAddress(request, socket, deps.peers);
 
     const answer = await authenticate(request, sources, { peer, cookie });
 
-    return answer.kind === 'principal' ? answer : null;
+    return answer.kind === 'principal' ? answer.principal : null;
   };
 
   const logRpcFailure =
@@ -106,28 +106,28 @@ export function createApp(deps: AppDeps) {
 
   const logouts = createLogouts();
 
-  const readRevoked = (authenticated: Readonly<Authenticated> | undefined): AbortSignal | null => {
-    const signals = (authenticated?.principal.revokedBy ?? [])
+  const readRevoked = (principal: Readonly<Principal> | undefined): AbortSignal | null => {
+    const signals = (principal?.revokedBy ?? [])
       .map((id) => deps.revocations.readSignal(id))
       .filter((signal) => signal !== null);
 
     return signals.length === 0 ? null : AbortSignal.any(signals);
   };
 
-  const readEnds = (authenticated: Readonly<Authenticated>): AbortSignal | null => {
+  const readEnds = (principal: Readonly<Principal>): AbortSignal | null => {
     const signals = [
-      authenticated.principal.kind === 'dashboard' ? logouts.readSignal() : null,
-      readRevoked(authenticated),
+      principal.kind === 'dashboard' ? logouts.readSignal() : null,
+      readRevoked(principal),
     ].filter((signal) => signal !== null);
 
     return signals.length === 0 ? null : AbortSignal.any(signals);
   };
 
   const handleRevocation = (
-    authenticated: Readonly<Authenticated> | undefined,
+    principal: Readonly<Principal> | undefined,
     close: () => void,
   ): (() => void) => {
-    const signal = readRevoked(authenticated);
+    const signal = readRevoked(principal);
 
     if (signal?.aborted === true) {
       close();
@@ -138,17 +138,10 @@ export function createApp(deps: AppDeps) {
     return () => signal?.removeEventListener('abort', close);
   };
 
-  const handleRpc = async (
-    request: Request,
-    authenticated: Readonly<Authenticated>,
-  ): Promise<Response> => {
+  const handleRpc = async (request: Request, principal: Readonly<Principal>): Promise<Response> => {
     const handled = await handler.handle(request, {
       prefix: '/rpc',
-      context: {
-        caller: authenticated.caller,
-        principal: authenticated.principal,
-        ends: readEnds(authenticated),
-      },
+      context: { principal, ends: readEnds(principal) },
     });
 
     if (!handled.matched) {
@@ -180,8 +173,8 @@ export function createApp(deps: AppDeps) {
   });
 
   // The public listener checks the bearer token before a request reaches the transport, and
-  // hands over the caller it read with the request.
-  const publicCallers = new WeakMap<Request, Authenticated>();
+  // hands over the principal it read with the request.
+  const publicCallers = new WeakMap<Request, Principal>();
 
   const publicOrigin = deps.oauth.server?.issuer ?? null;
 
@@ -197,8 +190,8 @@ export function createApp(deps: AppDeps) {
   });
 
   const publicMcp: PublicMcpTransport = {
-    respond: (request, authenticated) => {
-      publicCallers.set(request, authenticated);
+    respond: (request, principal) => {
+      publicCallers.set(request, principal);
 
       return publicTransport.respond(request);
     },
@@ -235,13 +228,13 @@ export function createApp(deps: AppDeps) {
         return answered;
       }
 
-      const authenticated = await readCaller(context.request, context.server, true);
+      const principal = await readCaller(context.request, context.server, true);
 
-      if (authenticated === null) {
+      if (principal === null) {
         return Response.json({ error: 'unauthorized' }, { status: 401 });
       }
 
-      return handleRpc(context.request, authenticated);
+      return handleRpc(context.request, principal);
     })
 
     // A tool call can run for minutes, so no idle timeout ends it.
@@ -253,15 +246,15 @@ export function createApp(deps: AppDeps) {
     })
 
     .post(BUILD_CONTEXT_PATH, { parse: 'none' }, async (context) => {
-      const authenticated = await readCaller(context.request, context.server, true);
+      const principal = await readCaller(context.request, context.server, true);
 
-      if (authenticated === null) {
+      if (principal === null) {
         return Response.json({ error: 'unauthorized' }, { status: 401 });
       }
 
       context.server?.timeout(context.request, 0);
 
-      return deps.buildContexts.respond(context.request, authenticated);
+      return deps.buildContexts.respond(context.request, principal);
     })
 
     // The peer is the connected socket's address, never one a proxy

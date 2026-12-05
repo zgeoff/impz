@@ -9,13 +9,15 @@ const FIRST_SLOT = 4000;
 
 interface ProjectImpInput {
   readonly name: string;
-  readonly project: string;
+
+  // left out, the imp has no project
+  readonly project?: string;
 
   // a network the imp joins, which must exist
   readonly network?: string;
 }
 
-// An imp in a project, which shares its name with the imp of that name that has no project. It
+// An imp in a project, or with none, which shares its name with the imp of that name that has no project. It
 // takes a slot and an address far from those that the API gives the imps it creates, and each
 // seeded imp takes the next ones.
 export async function seedProjectImp(
@@ -43,7 +45,7 @@ export async function seedProjectImp(
     deps.db,
     buildMockNewImp({
       name: input.name,
-      project: input.project,
+      project: input.project ?? null,
       imageName: image.name,
       imageArtifactId: image.id,
       slot: FIRST_SLOT + seeded.length,

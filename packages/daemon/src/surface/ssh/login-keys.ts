@@ -1,13 +1,11 @@
 import type { BoundSshKey } from '../../identity/auth/token-store';
 import { formatKeyFingerprint } from '../../imps/ssh/authorized-keys';
 import type { AuthorizedKey, AuthorizedKeys } from '../../imps/ssh/authorized-keys';
-import type { Caller } from '../../platform/principal/caller';
 import { toLegacyGrants } from '../../platform/principal/to-legacy-grants';
 import type { Principal } from '../../platform/principal/types';
 
 interface LoginKey {
   readonly key: AuthorizedKey;
-  readonly caller: Caller;
   readonly principal: Principal;
 }
 
@@ -29,7 +27,6 @@ export function createLoginKeys(deps: Readonly<LoginKeysDeps>): LoginKeys {
       if (bound !== null) {
         return {
           key: bound.key,
-          caller: bound.caller,
           principal: bound.principal,
         };
       }
@@ -40,17 +37,15 @@ export function createLoginKeys(deps: Readonly<LoginKeysDeps>): LoginKeys {
         return null;
       }
 
-      const caller = buildFileCaller(key);
       const fingerprint = formatKeyFingerprint(key.blob);
 
       return {
         key,
-        caller,
         principal: {
           id: { iss: `host:${deps.hostId}`, sub: `ssh:${fingerprint}` },
           kind: 'ssh',
-          display: caller.name,
-          grants: toLegacyGrants(caller),
+          display: `key ${key.comment === '' ? key.type : key.comment}`,
+          grants: toLegacyGrants({ scope: 'manage', imps: null }),
           grantable: [],
           imageRefPrefix: null,
           credentialId: fingerprint,
@@ -61,23 +56,5 @@ export function createLoginKeys(deps: Readonly<LoginKeysDeps>): LoginKeys {
         },
       };
     },
-  };
-}
-
-function buildFileCaller(key: Readonly<AuthorizedKey>): Caller {
-  const display = key.comment === '' ? key.type : key.comment;
-
-  return {
-    kind: 'ssh',
-    name: `key ${display}`,
-    scope: 'manage',
-    imps: null,
-    grantable: [],
-    imageRefPrefix: null,
-    tokenId: null,
-    grantId: null,
-    expiresAt: null,
-    principal: `key:${formatKeyFingerprint(key.blob)}`,
-    display,
   };
 }

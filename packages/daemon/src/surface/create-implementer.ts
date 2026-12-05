@@ -1,24 +1,18 @@
 import { callerContract } from '@impz/api';
 import { mapEventIterator } from '@orpc/client';
 import { implement } from '@orpc/server';
-import {
-  findDeclaredAccess,
-  isAuditedAccess,
-  isRefusalAuditedAccess,
-} from '../identity/auth/access-policy';
-import { readChangedImps } from '../identity/auth/read-changed-imps';
 import { toCallerError } from '../identity/auth/require-lease-holder';
 import { findImpName } from '../platform/audit/api-audit';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { buildBuilderError } from '../platform/errors/build-not-found-error';
-import type { Caller } from '../platform/principal/caller';
 import type { Principal } from '../platform/principal/types';
 import type { RouterDeps } from './create-router';
+import { findDeclaredAccess, isAuditedAccess, isRefusalAuditedAccess } from './procedure-access';
+import { readChangedImps } from './read-changed-imps';
 import { requireCallAccess } from './require-call-access';
 import { toORPCError } from './to-orpc-error';
 
 export interface RpcContext {
-  readonly caller: Caller;
   readonly principal: Principal;
   readonly ends: AbortSignal | null;
 }
@@ -42,7 +36,6 @@ export function createImplementer(deps: ImplementerDeps) {
     .$context<RpcContext>()
     .use(async (options, input) => {
       const procedure = options.path.join('.');
-      const caller = options.context.caller;
       const principal = options.context.principal;
 
       // the check and the handler decide at this one instant, so a credential that expires
@@ -94,7 +87,7 @@ export function createImplementer(deps: ImplementerDeps) {
       // it only when its output names that imp's ID
       const buildCall = (output: unknown, created: Readonly<ImpRecord> | null) => ({
         procedure,
-        actor: caller,
+        actor: principal,
         impName: findImpName(procedure, input, output),
         imp: toAuditedImp({ before, isRead, created }),
         startedAt,
@@ -120,7 +113,7 @@ export function createImplementer(deps: ImplementerDeps) {
       };
 
       const toApiError = (error: unknown) =>
-        toORPCError(toCallerError(error, { caller, principal, nowMs }));
+        toORPCError(toCallerError(error, { principal, nowMs }));
 
       if (!isAuditedAccess(access)) {
         try {

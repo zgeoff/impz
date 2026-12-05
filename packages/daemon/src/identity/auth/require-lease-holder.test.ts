@@ -1,9 +1,8 @@
 import { expect, test } from 'bun:test';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { LeasedError } from '../../platform/errors/leased-error';
-import { toPrincipal } from '../../platform/principal/to-principal';
-import { buildMockCaller } from '../../test-utils/identity/build-mock-caller';
 import { buildMockImpAttributes } from '../../test-utils/identity/build-mock-imp-attributes';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
 import { buildRamBudgetError } from '../../vm/imps-contract/ram-budget-error';
 import {
@@ -16,27 +15,23 @@ import {
 
 function setupTest() {
   return {
-    viewAs: (caller: ReturnType<typeof buildMockCaller>) => ({
-      caller,
-      principal: toPrincipal(caller, 'host-1'),
+    viewAs: (principal: ReturnType<typeof buildMockPrincipal>) => ({
+      principal,
       nowMs: 1_000_000,
     }),
   };
 }
 
-test('#requireLeaseHolder names the caller’s principal and display as the lease owner', () => {
-  const caller = buildMockCaller();
+test('#requireLeaseHolder names the principal’s ID and display as the lease owner', () => {
+  const principal = buildMockPrincipal({ id: { iss: 'host:h', sub: 'token:t1' }, display: 'ci' });
 
-  expect(requireLeaseHolder(caller, toPrincipal(caller, 'host-1'))).toStrictEqual({
-    principal: `token:${String(caller.tokenId)}`,
-    display: caller.display,
-  });
+  expect(requireLeaseHolder(principal)).toStrictEqual({ principal: 'token:t1', display: 'ci' });
 });
 
-test('#requireLeaseHolder refuses a caller with no stable identity', () => {
-  const node = buildMockCaller({ kind: 'tailnet', name: 'runner', principal: null, scope: 'exec' });
+test('#requireLeaseHolder refuses a principal with no stable identity', () => {
+  const node = buildMockPrincipal({ kind: 'tailnet', display: 'runner', canOwn: false });
 
-  expect(() => requireLeaseHolder(node, toPrincipal(node, 'host-1'))).toThrow(
+  expect(() => requireLeaseHolder(node)).toThrow(
     expect.objectContaining({
       code: 'FORBIDDEN',
       message: 'tailnet runner has no stable identity, so it cannot hold a lease; use a token',
@@ -66,12 +61,12 @@ test('#toApiLease gives a lease record as the API shows it', () => {
 
 test('#isLeaseVisible shows a caller its own lease', () => {
   const ctx = setupTest();
-  const caller = buildMockCaller({ scope: 'exec' });
+  const caller = buildMockPrincipal({ grants: [{ scope: 'exec', on: 'all' }] });
 
   const visible = isLeaseVisible(
     ctx.viewAs(caller),
     buildMockLeaseRecord({
-      principal: String(caller.principal),
+      principal: caller.id.sub,
       label: 'job',
       display: caller.display,
     }),
@@ -82,7 +77,12 @@ test('#isLeaseVisible shows a caller its own lease', () => {
 
 test('#isLeaseVisible shows an SSH key its lease stored under the old key holder string', () => {
   const ctx = setupTest();
-  const caller = buildMockCaller({ kind: 'ssh', scope: 'exec', principal: 'key:SHA256:abc' });
+
+  const caller = buildMockPrincipal({
+    kind: 'ssh',
+    id: { iss: 'host:test', sub: 'ssh:SHA256:abc' },
+    grants: [{ scope: 'exec', on: 'all' }],
+  });
 
   const visible = isLeaseVisible(
     ctx.viewAs(caller),
@@ -96,7 +96,7 @@ test('#isLeaseVisible hides another owner’s lease from an exec caller', () => 
   const ctx = setupTest();
 
   const visible = isLeaseVisible(
-    ctx.viewAs(buildMockCaller({ scope: 'exec' })),
+    ctx.viewAs(buildMockPrincipal({ grants: [{ scope: 'exec', on: 'all' }] })),
     buildMockLeaseRecord({
       principal: 'token:other',
       label: 'job',
@@ -111,7 +111,7 @@ test('#isLeaseVisible hides another owner’s lease from a manage caller limited
   const ctx = setupTest();
 
   const visible = isLeaseVisible(
-    ctx.viewAs(buildMockCaller({ imps: ['dev'] })),
+    ctx.viewAs(buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['dev'] } }] })),
     buildMockLeaseRecord({
       principal: 'token:other',
       label: 'job',
@@ -126,7 +126,7 @@ test('#isLeaseVisible shows another owner’s lease to a host-wide manage caller
   const ctx = setupTest();
 
   const visible = isLeaseVisible(
-    ctx.viewAs(buildMockCaller()),
+    ctx.viewAs(buildMockPrincipal()),
     buildMockLeaseRecord({
       principal: 'token:other',
       label: 'job',
@@ -152,11 +152,11 @@ test('#isLeaseVisible hides every lease from an event’s reader', () => {
 
 test('#toLeaseSummary shows a caller its own leases and counts the others', () => {
   const ctx = setupTest();
-  const caller = buildMockCaller({ scope: 'exec' });
+  const caller = buildMockPrincipal({ grants: [{ scope: 'exec', on: 'all' }] });
 
   const summary = toLeaseSummary(ctx.viewAs(caller), 'dev', [
     buildMockLeaseRecord({
-      principal: String(caller.principal),
+      principal: caller.id.sub,
       label: 'job',
       display: caller.display,
     }),
@@ -176,7 +176,7 @@ test('#toLeaseSummary shows a caller its own leases and counts the others', () =
     leases: [
       {
         name: 'dev',
-        owner: { principal: String(caller.principal), display: caller.display, label: 'job' },
+        owner: { principal: caller.id.sub, display: caller.display, label: 'job' },
         until: null,
       },
     ],
@@ -198,7 +198,13 @@ test('#toLeaseSummary counts every lease for an event’s reader', () => {
 
 test('#toLeaseSummary counts every lease for a caller with no stable identity', () => {
   const ctx = setupTest();
-  const node = buildMockCaller({ kind: 'tailnet', name: 'runner', principal: null, scope: 'exec' });
+
+  const node = buildMockPrincipal({
+    kind: 'tailnet',
+    display: 'runner',
+    canOwn: false,
+    grants: [{ scope: 'exec', on: 'all' }],
+  });
 
   const summary = toLeaseSummary(ctx.viewAs(node), 'dev', [
     buildMockLeaseRecord({ principal: 'token:a' }),
@@ -211,10 +217,14 @@ test('#toLeaseSummary counts every lease for a caller with no stable identity', 
 test('#toLeaseSummary counts another owner’s leases for a manage caller limited to some imps', () => {
   const ctx = setupTest();
 
-  const summary = toLeaseSummary(ctx.viewAs(buildMockCaller({ imps: ['dev'] })), 'dev', [
-    buildMockLeaseRecord({ principal: 'token:a' }),
-    buildMockLeaseRecord({ principal: 'legacy', label: 'hold' }),
-  ]);
+  const summary = toLeaseSummary(
+    ctx.viewAs(buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['dev'] } }] })),
+    'dev',
+    [
+      buildMockLeaseRecord({ principal: 'token:a' }),
+      buildMockLeaseRecord({ principal: 'legacy', label: 'hold' }),
+    ],
+  );
 
   expect(summary).toStrictEqual({ leases: [], otherCount: 2 });
 });
@@ -222,7 +232,7 @@ test('#toLeaseSummary counts another owner’s leases for a manage caller limite
 test('#toLeaseSummary shows every owner’s lease to a host-wide manage caller', () => {
   const ctx = setupTest();
 
-  const summary = toLeaseSummary(ctx.viewAs(buildMockCaller()), 'dev', [
+  const summary = toLeaseSummary(ctx.viewAs(buildMockPrincipal()), 'dev', [
     buildMockLeaseRecord({ principal: 'token:a', label: 'job', display: 'a' }),
     buildMockLeaseRecord({ principal: 'legacy', label: 'hold', display: 'legacy' }),
   ]);
@@ -258,11 +268,11 @@ test('#toCallerError gives an event’s reader a LEASED error with counts only',
 
 test('#toCallerError adds the caller’s own leases to a LEASED error that left impd as counts', () => {
   const ctx = setupTest();
-  const caller = buildMockCaller({ scope: 'exec' });
+  const caller = buildMockPrincipal({ grants: [{ scope: 'exec', on: 'all' }] });
 
   const error = new LeasedError('dev', [
     buildMockLeaseRecord({
-      principal: String(caller.principal),
+      principal: caller.id.sub,
       label: 'job',
       display: caller.display,
     }),
@@ -286,7 +296,7 @@ test('#toCallerError adds the caller’s own leases to a LEASED error that left 
       leases: [
         {
           name: 'dev',
-          owner: { principal: caller.principal, display: caller.display, label: 'job' },
+          owner: { principal: caller.id.sub, display: caller.display, label: 'job' },
           until: null,
         },
       ],
@@ -297,7 +307,7 @@ test('#toCallerError adds the caller’s own leases to a LEASED error that left 
 
 test('#toCallerError shows a caller the protected imps it may manage, and counts the rest', () => {
   const ctx = setupTest();
-  const caller = buildMockCaller({ scope: 'manage', imps: ['dev-*'] });
+  const caller = buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['dev-*'] } }] });
 
   const error = buildRamBudgetError({
     budgetMib: 4096,
@@ -333,7 +343,7 @@ test('#toCallerError shows a caller the protected imps it may manage, and counts
 
 test('#toCallerError hides every protected imp from a caller that may only read them', () => {
   const ctx = setupTest();
-  const caller = buildMockCaller({ scope: 'read', imps: ['dev-*'] });
+  const caller = buildMockPrincipal({ grants: [{ scope: 'read', on: { names: ['dev-*'] } }] });
 
   const error = buildRamBudgetError({
     budgetMib: 4096,
@@ -381,7 +391,7 @@ test('#toCallerError passes an error with nothing to hide as it is', () => {
 
   const error = new Error('boom');
 
-  const viewer = ctx.viewAs(buildMockCaller());
+  const viewer = ctx.viewAs(buildMockPrincipal());
 
   expect(toCallerError(error, viewer)).toBe(error);
 });

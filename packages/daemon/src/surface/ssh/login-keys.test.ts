@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import invariant from 'tiny-invariant';
 import { formatKeyFingerprint, parseAuthorizedKeys } from '../../imps/ssh/authorized-keys';
-import { buildMockAuthenticated } from '../../test-utils/identity/build-mock-authenticated';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { generateEd25519Key } from './load-or-create-host-key';
 import { createLoginKeys } from './login-keys';
 
@@ -31,19 +31,6 @@ test('it logs a file key in as its own principal, by fingerprint, shown by its c
       impId: null,
       canOwn: true,
     },
-    caller: {
-      kind: 'ssh',
-      name: 'key me@desk',
-      scope: 'manage',
-      imps: null,
-      grantable: [],
-      imageRefPrefix: null,
-      tokenId: null,
-      grantId: null,
-      expiresAt: null,
-      principal: `key:${formatKeyFingerprint(key.blob)}`,
-      display: 'me@desk',
-    },
   });
 });
 
@@ -61,35 +48,22 @@ test('it shows a file key with no comment by its type', () => {
   expect(keys.readLoginKey(key.blob)).toStrictEqual({
     key,
     principal: expect.objectContaining({ display: 'key ssh-ed25519' }),
-    caller: {
-      kind: 'ssh',
-      name: 'key ssh-ed25519',
-      scope: 'manage',
-      imps: null,
-      grantable: [],
-      imageRefPrefix: null,
-      tokenId: null,
-      grantId: null,
-      expiresAt: null,
-      principal: `key:${formatKeyFingerprint(key.blob)}`,
-      display: 'ssh-ed25519',
-    },
   });
 });
 
 test('it logs a key bound to a token in as the token, even when the file lists it', () => {
   const [key] = parseAuthorizedKeys(generateEd25519Key().public).keys;
-  const bound = buildMockAuthenticated({ kind: 'ssh', name: 'ci' });
+  const bound = buildMockPrincipal({ kind: 'ssh', display: 'ci' });
 
   invariant(key);
 
   const keys = createLoginKeys({
     hostId: 'test',
-    findBound: () => ({ key, keyId: 'key-1', ...bound }),
+    findBound: () => ({ key, keyId: 'key-1', principal: bound }),
     file: { readKey: () => key, probeListed: () => true },
   });
 
-  expect(keys.readLoginKey(key.blob)).toStrictEqual({ key, ...bound });
+  expect(keys.readLoginKey(key.blob)).toStrictEqual({ key, principal: bound });
 });
 
 test('it finds no key that is neither bound nor in the file', () => {

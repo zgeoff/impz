@@ -152,17 +152,15 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
   };
 
   return {
-    stream: os.events.stream.handler((options) => {
-      const caller = options.context.caller;
-
-      return openEventStream({
+    stream: os.events.stream.handler((options) =>
+      openEventStream({
         ...buildCallerReads(options.context.principal, deps.now),
         cursor: options.input ?? {},
         changes: deps.imps.events.changes,
         signal: mergeSignals(options.signal, options.context.ends),
-        endsAt: caller.expiresAt,
-      });
-    }),
+        endsAt: options.context.principal.expiresAt,
+      }),
+    ),
 
     list: os.events.list.handler((options) =>
       readEventPage(

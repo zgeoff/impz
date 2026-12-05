@@ -1,4 +1,4 @@
-import { toIdentity } from '../platform/principal/caller';
+import { toIdentity } from '../platform/principal/to-identity';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 
@@ -46,7 +46,7 @@ export function createTokenRoutes(os: RpcImplementer, deps: RouterDeps) {
       return {};
     }),
     whoami: os.tokens.whoami.handler((context) => ({
-      ...toIdentity(context.context.caller),
+      ...toIdentity(context.context.principal),
       grants: context.context.principal.grants,
     })),
   };

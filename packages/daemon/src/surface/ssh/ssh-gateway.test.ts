@@ -2233,7 +2233,7 @@ test('it logs a key bound to a token in to its imps, as the token', async () => 
 
   await opened.result;
 
-  expect(ctx.ssh.actors).toStrictEqual([{ kind: 'ssh', name: 'boxes' }]);
+  expect(ctx.ssh.actors).toStrictEqual([{ kind: 'ssh', display: 'boxes' }]);
 });
 
 test('it refuses a key bound to dev-* on another imp before any imp lookup', async () => {
@@ -2527,7 +2527,7 @@ test('it audits a key from authorized_keys as key and its comment', async () => 
 
   await opened.result;
 
-  expect(ctx.ssh.actors).toStrictEqual([{ kind: 'ssh', name: 'key me@laptop' }]);
+  expect(ctx.ssh.actors).toStrictEqual([{ kind: 'ssh', display: 'key me@laptop' }]);
 });
 
 test('it ends a live ssh connection when its token is removed', async () => {

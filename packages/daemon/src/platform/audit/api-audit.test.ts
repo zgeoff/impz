@@ -57,7 +57,7 @@ test('#withAuditedOpen records an open that succeeds as ok, with its duration', 
     ctx.audit,
     {
       procedure: 'ssh',
-      actor: { kind: 'ssh', name: 'laptop' },
+      actor: { kind: 'ssh', display: 'laptop' },
       impName: 'dev',
       startedAt: 990,
       detail: 'port 22',
@@ -96,7 +96,7 @@ test('#withAuditedOpen records the code of a refused open and rethrows its error
 
   const opening = withAuditedOpen(
     ctx.audit,
-    { procedure: 'ssh', actor: { kind: 'ssh', name: 'laptop' }, impName: 'dev', startedAt: 990 },
+    { procedure: 'ssh', actor: { kind: 'ssh', display: 'laptop' }, impName: 'dev', startedAt: 990 },
     () => Promise.reject(refusal),
   );
 
@@ -118,7 +118,7 @@ test('#withAuditedOpen records an open that throws a plain error as INTERNAL_SER
 
   const opening = withAuditedOpen(
     ctx.audit,
-    { procedure: 'exec', actor: { kind: 'token', name: 'ci' }, impName: 'dev', startedAt: 990 },
+    { procedure: 'exec', actor: { kind: 'token', display: 'ci' }, impName: 'dev', startedAt: 990 },
     () => Promise.reject(new Error('socket closed')),
   );
 
@@ -143,7 +143,7 @@ test('#createApiAudit records a call that started after the clock reads as takin
   ctx.audit.record(
     {
       procedure: 'imps.stop',
-      actor: { kind: 'token', name: 'root' },
+      actor: { kind: 'token', display: 'root' },
       impName: 'dev',
       startedAt: 1200,
     },
@@ -169,7 +169,7 @@ test('#createApiAudit logs a row it could not write', async () => {
   const logs = captureImpdLogs();
 
   ctx.audit.record(
-    { procedure: 'ssh', actor: { kind: 'ssh', name: 'laptop' }, impName: 'dev', startedAt: 990 },
+    { procedure: 'ssh', actor: { kind: 'ssh', display: 'laptop' }, impName: 'dev', startedAt: 990 },
     null,
   );
 
@@ -191,7 +191,12 @@ test('#record writes the ID of the imp with no project that the call named', asy
   const imp = await createImp(ctx.db, buildMockNewImp({ ...base, slot: 1, ip: '10.66.0.3' }));
 
   ctx.audit.record(
-    { procedure: 'imps.stop', actor: { kind: 'token', name: 'ci' }, impName: 'dev', startedAt: 0 },
+    {
+      procedure: 'imps.stop',
+      actor: { kind: 'token', display: 'ci' },
+      impName: 'dev',
+      startedAt: 0,
+    },
     null,
   );
 
@@ -212,7 +217,7 @@ test('#record writes the imp it is given for an imp that no longer exists', asyn
   ctx.audit.record(
     {
       procedure: 'imps.destroy',
-      actor: { kind: 'token', name: 'ci' },
+      actor: { kind: 'token', display: 'ci' },
       impName: 'gone',
       imp: { id: 'imp-gone', project: null },
       startedAt: 0,

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { callerContract } from '@impz/api';
 import { traverseContractProcedures } from '@orpc/server';
 import * as z from 'zod';
-import { findAccess } from './access-policy';
+import { findAccess } from './procedure-access';
 import { readChangedImps } from './read-changed-imps';
 
 test('it reports the imp of every call that changes an imp it names', () => {

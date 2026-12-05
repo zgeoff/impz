@@ -8,7 +8,7 @@ import { runAuthenticators } from '../../identity/auth/run-authenticators';
 import type { ImpdMcpAuth } from '../../identity/oauth/create-impd-mcp-auth';
 import type { ImpLimits } from '../../identity/oauth/imp-limits-schema';
 import { recordSecurityEvent } from '../../identity/oauth/record-security-event';
-import type { Authenticated } from '../../platform/principal/authenticated';
+import type { Principal } from '../../platform/principal/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 
 // The public route serves nothing of impd's own, so no path lies beside the OAuth server.
@@ -21,7 +21,7 @@ interface PublicAppDeps {
   readonly host: string;
   readonly readCaller: ImpdMcpAuth['readCaller'];
   readonly readRequester: (request: Request) => Requester;
-  readonly respond: (request: Request, authenticated: Readonly<Authenticated>) => Promise<Response>;
+  readonly respond: (request: Request, principal: Readonly<Principal>) => Promise<Response>;
 }
 
 export function createPublicApp(deps: PublicAppDeps) {
@@ -40,7 +40,7 @@ export function createPublicApp(deps: PublicAppDeps) {
       return new Response(null, { status: 401, headers: { 'www-authenticate': challenge } });
     }
 
-    return deps.respond(request, answer);
+    return deps.respond(request, answer.principal);
   };
 
   return new Elysia({ strictPath: true })

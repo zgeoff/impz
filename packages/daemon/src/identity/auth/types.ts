@@ -1,4 +1,4 @@
-import type { Authenticated } from '../../platform/principal/authenticated';
+import type { Principal } from '../../platform/principal/types';
 import type { TailnetIdentities } from './create-tailnet-identities';
 import type { KnownHosts } from './is-allowed-ambient-request';
 import type { TokenStore } from './token-store';
@@ -8,7 +8,7 @@ import type { TokenStore } from './token-store';
 export type AuthAnswer =
   | { readonly kind: 'absent' }
   | { readonly kind: 'refused'; readonly message: string }
-  | ({ readonly kind: 'principal' } & Authenticated);
+  | { readonly kind: 'principal'; readonly principal: Principal };
 
 export interface Authenticator {
   readonly name: string;
