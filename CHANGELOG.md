@@ -2,14 +2,16 @@
 
 ## [9.0.0](https://github.com/zgeoff/impz/compare/v8.25.0...v9.0.0) (2026-12-05)
 
-
 ### ⚠ BREAKING CHANGES
 
-* **daemon:** check every api call with decide in the middleware ([#1338](https://github.com/zgeoff/impz/issues/1338))
+- **daemon:** check every api call with decide in the middleware
+  ([#1338](https://github.com/zgeoff/impz/issues/1338))
 
 ### Features
 
-* **daemon:** check every api call with decide in the middleware ([#1338](https://github.com/zgeoff/impz/issues/1338)) ([e4386ef](https://github.com/zgeoff/impz/commit/e4386ef8ce990b911d5dcabf881f44db0ca115d6))
+- **daemon:** check every api call with decide in the middleware
+  ([#1338](https://github.com/zgeoff/impz/issues/1338))
+  ([e4386ef](https://github.com/zgeoff/impz/commit/e4386ef8ce990b911d5dcabf881f44db0ca115d6))
 
 ## [8.25.0](https://github.com/zgeoff/impz/compare/v8.24.0...v8.25.0) (2026-12-05)
 
