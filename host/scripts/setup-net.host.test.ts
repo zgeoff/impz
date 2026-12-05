@@ -100,7 +100,7 @@ kill "$LISTENER_PID"
 );
 
 test.skipIf(!gates.fullRun)(
-  'it drops a connection to the broker port over loopback with guest namespaces off',
+  'it lets a connection to the broker port through over loopback with guest namespaces off',
   () => {
     // 0 connected, 124 timed out (a drop), 1 refused.
     const run = runInNetns({
@@ -130,12 +130,12 @@ kill "$LISTENER_PID"
       mount: false,
     });
 
-    expect(run).toStrictEqual({ stdout: '124\n', stderr: '', exitCode: 0 });
+    expect(run).toStrictEqual({ stdout: '0\n', stderr: '', exitCode: 0 });
   },
 );
 
 test.skipIf(!gates.fullRun)(
-  'it keeps one loopback rule for the broker port with namespaces on, and none once they are off',
+  'it keeps one loopback rule for the broker port, with namespaces on or off',
   () => {
     const run = runInNetns({
       script: `
@@ -162,7 +162,7 @@ echo "after off: $(iptables -t raw -S PREROUTING | grep -c imp-broker-lo || true
     expect(run).toStrictEqual({
       stdout: [
         '-A PREROUTING -s 127.0.0.1/32 -d 127.0.0.1/32 -i lo -p tcp -m tcp --dport 7081 -m comment --comment imp-broker-lo -j ACCEPT',
-        'after off: 0',
+        'after off: 1',
         '',
       ].join('\n'),
       stderr: '',
@@ -477,7 +477,6 @@ IMP_HOST_TCP_PORTS= bash "$SETUP_NET" >/dev/null
         IMP_BROKER_PORT: '7081',
         IMP_EGRESS_DNS_PORT: '7053',
 
-        // The fixture predates the loopback rule that namespaces on add.
         IMP_GUEST_NETNS: 'false',
       },
       mount: false,

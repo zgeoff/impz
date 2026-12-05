@@ -12,6 +12,7 @@ COMMIT
 :OUTPUT ACCEPT [0:0]
 -A PREROUTING -i lo -p tcp -m tcp --dport 7053 -m comment --comment imp-egress-dns-lo -j ACCEPT
 -A PREROUTING -i lo -p udp -m udp --dport 7053 -m comment --comment imp-egress-dns-lo -j ACCEPT
+-A PREROUTING -s 127.0.0.1/32 -d 127.0.0.1/32 -i lo -p tcp -m tcp --dport 7081 -m comment --comment imp-broker-lo -j ACCEPT
 -A PREROUTING -i imp+ -m rpfilter --invert -j DROP
 -A PREROUTING ! -i imp+ -p tcp -m tcp --dport 7081 -m addrtype --dst-type LOCAL -m comment --comment imp-broker -j DROP
 -A PREROUTING -s 100.64.0.0/10 ! -i tailscale0 -m addrtype ! --src-type LOCAL -j DROP

@@ -1,7 +1,7 @@
 import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { EgressPolicy } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import type { LeaseOpenCheck } from '../../host-net/leases/types';
+import type { GuestAttribution } from '../../host-net/attribution/types';
 import { buildRangeMatcher } from '../../host-net/net/build-range-matcher';
 import { deriveGuestIp6 } from '../../host-net/net/derive-guest-ip6';
 import { formatSubnet, parseIpv4 } from '../../host-net/net/derive-slot-address';
@@ -75,9 +75,9 @@ export interface EgressDeps {
 
   readonly repeat?: (run: () => void, durationMs: number) => () => void;
 
-  // whether the lease of a guest address is open; with namespaces on, the resolver reads no query
-  // of a lease that is not
-  readonly isLeaseOpen?: LeaseOpenCheck;
+  // the resolver reads no query of a source with no open lease, and keys its per-guest state by
+  // the lease
+  readonly attribution: GuestAttribution;
 }
 
 export interface EgressService {
@@ -456,7 +456,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
       }
 
       const handle = createQueryHandler({
-        subnet: deps.config.subnet,
+        attribution: deps.attribution,
         ipv6: ipv6 !== null,
         resolveLocal: (slot, query) =>
           resolveNetworkName(
@@ -464,7 +464,6 @@ export function createEgressService(deps: EgressDeps): EgressService {
             deps.config.subnet,
             { slot, ...query },
           ),
-        readOccupant: (slot) => state.slots.get(slot)?.entry.impId ?? null,
         checkName,
         writeAnswers,
         forward,
@@ -476,14 +475,9 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
       state.server = await startResolverServer(
         deps.config.egressDnsPort,
-        deps.config.subnet,
+        deps.attribution,
         handle,
-        {
-          now,
-          ...(deps.isLeaseOpen !== undefined && {
-            isSourceOpen: (address) => deps.isLeaseOpen?.({ outsideIp: address }) === true,
-          }),
-        },
+        { now },
       );
 
       state.stopSweep = repeat(() => {

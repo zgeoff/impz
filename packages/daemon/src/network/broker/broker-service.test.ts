@@ -21,7 +21,10 @@ import {
   listRefusedRequests,
   writeAuditEntry,
 } from '../../platform/db/write-audit-entry';
+import { buildMockGuestLink } from '../../test-utils/host-net/build-mock-guest-link';
+import { buildMockSlotLease } from '../../test-utils/host-net/build-mock-slot-lease';
 import { buildStubHostRoutes } from '../../test-utils/host-net/build-stub-host-routes';
+import { createStubGuestNetwork } from '../../test-utils/host-net/create-stub-guest-network';
 import { createStubBrokerTokenEndpoint } from '../../test-utils/network/create-stub-broker-token-endpoint';
 import { startStubBrokerGuestSocket } from '../../test-utils/network/start-stub-broker-guest-socket';
 import { startStubBrokerReplyTarget } from '../../test-utils/network/start-stub-broker-reply-target';
@@ -622,6 +625,8 @@ test('it points a granted imp at the gateway that its lease holds', async () => 
   invariant(imp);
 
   const broker = await createBroker({
+    ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
+    findLease: () => buildMockSlotLease({ link: { ...buildMockGuestLink(), gateway: '10.0.0.1' } }),
     config: ctx.config,
     db: ctx.db,
     timer: ctx.tickers.timer,
@@ -634,7 +639,6 @@ test('it points a granted imp at the gateway that its lease holds', async () => 
       ...buildStubHostRoutes().deps,
     }),
     installBundle: () => Promise.resolve(),
-    findGateway: () => '10.0.0.1',
   });
 
   ctx.stack.defer(() => broker.stop());
@@ -1367,7 +1371,16 @@ test('it refuses a tunnel into the imps’ IPv6 prefix', async () => {
 
   invariant(prefix);
 
+  const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  invariant(imp);
+
+  guests.replaceLease(0, imp.id);
+
   const broker = await createBroker({
+    ...guests.deps,
     config: ctx.config,
     db: ctx.db,
     timer: ctx.tickers.timer,
@@ -1410,7 +1423,16 @@ test('it dials a public IPv6 address when impd has IPv6', async () => {
 
   const target = await startStubBrokerReplyTarget(ctx.stack, 'tunnel');
 
+  const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  invariant(imp);
+
+  guests.replaceLease(0, imp.id);
+
   const broker = await createBroker({
+    ...guests.deps,
     config: ctx.config,
     db: ctx.db,
     timer: ctx.tickers.timer,
@@ -1455,7 +1477,16 @@ test('it refuses every IPv6 tunnel when impd has no IPv6', async () => {
   await ctx.createTestImage('base');
   await ctx.client.imps.create({ name: 'dev' });
 
+  const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  invariant(imp);
+
+  guests.replaceLease(0, imp.id);
+
   const broker = await createBroker({
+    ...guests.deps,
     config: ctx.config,
     db: ctx.db,
     timer: ctx.tickers.timer,

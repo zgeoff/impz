@@ -13,6 +13,8 @@ import type {
 } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { match } from 'ts-pattern';
+import type { GuestAttribution } from '../../host-net/attribution/types';
+import type { GuestNetwork, SlotLease } from '../../host-net/leases/types';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { ReachPolicy } from '../../host-net/net/reach-policy';
 import type { BrokerExecEnv } from '../../imps/exec/broker-exec-env';
@@ -122,8 +124,9 @@ export interface BrokerService {
 
   readonly applyGrants: () => Promise<void>;
 
-  // forgets the imp's trust and drops its proxy state, whatever its grants say; idempotent
-  readonly forgetImp: (impId: string) => Promise<void>;
+  // Forgets the imp's trust and drops the proxy state of the lease, whatever its grants say, so a
+  // slot's next lease starts with none of it; idempotent.
+  readonly forgetLease: (lease: Pick<SlotLease, 'leaseId' | 'impId'>) => Promise<void>;
 
   // Closes the connections from a guest's address, and returns once those that waited to be
   // accepted have been; none when the broker is not listening.
@@ -161,13 +164,13 @@ export interface BrokerDeps {
   readonly resolveUpstream: ResolveUpstream;
   readonly secretFiles?: SecretFiles;
 
-  // whether the lease of a slot is open; with namespaces on, the broker front refuses a guest
-  // whose lease is not
-  readonly isLeaseOpen?: (slot: number) => boolean;
+  // the broker front refuses a guest with no open lease, and reads its lease again after each
+  // CONNECT head
+  readonly attribution: Pick<GuestAttribution, 'attributeConnection'>;
 
-  // the gateway address that a slot's guest knows, or null when no lease holds it; with namespaces
-  // on it is the inside link's, which the namespace maps to the broker
-  readonly findGateway?: (slot: number) => string | null;
+  // The gateway address that a slot's guest knows comes from the slot's lease; with namespaces on
+  // it is the inside link's, which the namespace maps to the broker.
+  readonly findLease: GuestNetwork['findLease'];
 }
 
 const FORK_SKIP_CAUSES: Readonly<Record<GrantNotCopied['reason'], string>> = {
@@ -238,7 +241,8 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     reach: deps.reach,
     identity,
     refreshAfterRejection: refresher.refreshAfterRejection,
-    isLeaseOpen: deps.isLeaseOpen,
+    attribution: deps.attribution,
+    findLease: deps.findLease,
   });
 
   const requireImp = async (name: string): Promise<ImpRecord> => {
@@ -269,12 +273,12 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     }
   };
 
-  // Resolves once the proxy has closed the imp's connections and its servers take no more, so a
+  // Resolves once the proxy has closed the lease's connections and its servers take no more, so a
   // lease's release waits for that; a request that an upstream still holds open ends on its own.
-  const forgetImp = async (impId: string): Promise<void> => {
-    trust.forget(impId);
+  const forgetLease = async (lease: Pick<SlotLease, 'leaseId' | 'impId'>): Promise<void> => {
+    trust.forget(lease.impId);
 
-    await proxy.prune((key) => key.impId !== impId);
+    await proxy.prune((key) => key.leaseId !== lease.leaseId);
   };
 
   const secrets = createSecretStore({
@@ -424,7 +428,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       }
 
       const gateway =
-        deps.findGateway?.(imp.slot) ??
+        deps.findLease({ slot: imp.slot })?.link.gateway ??
         deriveSlotAddress(imp.slot, { subnet: config.subnet, portBase: config.portBase }).hostIp;
 
       const env = buildBrokerEnv({
@@ -437,7 +441,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     },
 
     applyGrants,
-    forgetImp,
+    forgetLease,
     drainSource: proxy.drainSource,
 
     readIdentityIssuer: () => identity?.issuer ?? null,

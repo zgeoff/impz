@@ -4,6 +4,7 @@ import type { QueryVerdict, ResolverDeps } from '../../network/egress/create-que
 import type { AddressAnswer } from '../../network/egress/egress-sets';
 import { resolveNetworkName } from '../../network/egress/resolve-network-name';
 import type { NetworkMember } from '../../platform/db/list-networks';
+import { createStubGuestNetwork } from '../host-net/create-stub-guest-network';
 import { buildMockDnsReply } from './build-mock-dns-reply';
 import type { MockDnsRecord } from './build-mock-dns-reply';
 
@@ -22,7 +23,7 @@ interface AdmittedAnswer {
   readonly answers: readonly AddressAnswer[];
 }
 
-export function buildStubEgressService(options: Readonly<StubEgressServiceOptions> = {}) {
+export function createStubEgressService(options: Readonly<StubEgressServiceOptions> = {}) {
   const subnet = parseSubnet(options.subnet ?? '10.66.0.0/16');
   const verdicts = options.verdicts ?? {};
   const upstream = options.upstream ?? {};
@@ -33,13 +34,11 @@ export function buildStubEgressService(options: Readonly<StubEgressServiceOption
   const admitted: AdmittedAnswer[] = [];
   const forwarded: string[] = [];
   const clock = { nowMs: 0 };
-
-  const occupants = new Map<number, string>();
+  const guests = createStubGuestNetwork({ subnet: options.subnet ?? '10.66.0.0/16' });
 
   const deps: ResolverDeps = {
-    subnet,
+    attribution: guests.attribution,
     resolveLocal: (slot, query) => resolveNetworkName(view, subnet, { slot, ...query }),
-    readOccupant: (slot) => occupants.get(slot) ?? `imp-${String(slot)}`,
     checkName: (slot, name) => {
       const slotVerdicts = verdicts[slot];
       const verdict = slotVerdicts === undefined ? null : (slotVerdicts[name] ?? 'refuse');
@@ -74,9 +73,9 @@ export function buildStubEgressService(options: Readonly<StubEgressServiceOption
     deps,
     admitted: publishedAdmitted,
     forwarded: publishedForwarded,
-    replaceOccupant: (slot: number, impId: string): void => {
-      occupants.set(slot, impId);
-    },
+    attribution: guests.attribution,
+    replaceLease: guests.replaceLease,
+    retireLease: guests.retireLease,
     advance: (durationMs: number): void => {
       clock.nowMs += durationMs;
     },

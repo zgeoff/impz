@@ -2,6 +2,7 @@ import { lookup } from 'node:dns/promises';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Config } from '../config';
+import { createGuestAttribution } from '../host-net/attribution/create-guest-attribution';
 import type { GuestNetwork } from '../host-net/leases/types';
 import { checkHostRules6, readOrCreateUlaPrefix, resolveIpv6Plan } from '../host-net/net/ipv6-plan';
 import type { Ipv6Plan } from '../host-net/net/ipv6-plan';
@@ -50,15 +51,12 @@ export async function createImpdFirewall(
   const secretFiles = parts.secretFiles;
   const plan = parts.plan;
 
-  // with namespaces off, no service reads a lease
-  const isLeaseOpen =
-    config.guestNetns === null
-      ? undefined
-      : (by: Parameters<GuestNetwork['findLease']>[0]) => {
-          const network = parts.leaseView.network;
+  // the broker and the resolver admit a source only through its open lease, with namespaces on or
+  // off
+  const attribution = createGuestAttribution(() => parts.leaseView.network);
 
-          return network !== null && network.findLease(by) !== null;
-        };
+  const findLease: GuestNetwork['findLease'] = (by) =>
+    parts.leaseView.network?.findLease(by) ?? null;
 
   const ipv6 = await (
     deps.resolveIpv6 ??
@@ -93,11 +91,8 @@ export async function createImpdFirewall(
     secretFiles,
     ...(deps.now !== undefined && { now: deps.now }),
     timer: deps.tickerTimer,
-    ...(isLeaseOpen !== undefined && {
-      isLeaseOpen: (slot: number) => isLeaseOpen({ slot }),
-      findGateway: (slot: number) =>
-        parts.leaseView.network?.findLease({ slot })?.link.gateway ?? null,
-    }),
+    attribution,
+    findLease,
     ...deps.broker,
   });
 
@@ -121,7 +116,7 @@ export async function createImpdFirewall(
     testRegistry,
     isGranted: broker.isGranted,
     closeTunnels: broker.closeTunnels,
-    ...(isLeaseOpen !== undefined && { isLeaseOpen }),
+    attribution,
     ...(deps.now !== undefined && { now: deps.now }),
     ...deps.egress,
   });

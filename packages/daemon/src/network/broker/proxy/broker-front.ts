@@ -3,8 +3,8 @@ import type { Server, Socket } from 'node:net';
 import { pipeline } from 'node:stream';
 import type { AuditRefusal, EgressMode } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import { findPeerSlot } from '../../../host-net/net/derive-slot-address';
-import type { Subnet } from '../../../host-net/net/derive-slot-address';
+import type { GuestAttribution } from '../../../host-net/attribution/types';
+import type { GuestNetwork, SlotLease } from '../../../host-net/leases/types';
 import { TunnelRefusedError } from '../../../host-net/net/resolve-tunnel-target';
 import type { BrokerPeer } from '../../../platform/db/read-broker-peer';
 import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
@@ -16,27 +16,27 @@ import type { TerminatorKey } from '../tls/terminators';
 import { MAX_HEAD_BYTES, findHeadEnd, parseConnectHead } from './connect-head';
 import { createAcceptFence } from './create-accept-fence';
 
-const MAX_CONNECTIONS_PER_IMP = 256;
+const MAX_CONNECTIONS_PER_LEASE = 256;
 
 export interface BrokerFrontDeps {
-  readonly subnet: Subnet;
-  readonly readPeer: (slot: number) => Promise<BrokerPeer | undefined>;
+  readonly attribution: Pick<GuestAttribution, 'attributeConnection'>;
+
+  // 'open' leases only
+  readonly findLease: GuestNetwork['findLease'];
+
+  readonly readPeer: (impId: string) => Promise<BrokerPeer | undefined>;
   readonly isGranted: (impId: string, host: string) => Promise<boolean>;
   readonly openTerminator: (key: TerminatorKey) => Promise<string>;
 
   readonly resolveTunnelTarget: (host: string, mode: EgressMode) => Promise<string>;
 
-  readonly recordAudit: (entry: NewAuditEntry) => void;
+  readonly recordAudit: (entry: NewAuditEntry, leaseId: string) => void;
 
   readonly dialTunnel?: (address: string, port: number) => Socket;
 
-  readonly maxConnectionsPerImp?: number;
+  readonly maxConnectionsPerLease?: number;
 
   readonly startHeadDeadline?: (durationMs: number) => AbortSignal;
-
-  // whether the lease of a slot is open; none admits every slot, as when namespaces are off. A
-  // slot whose lease is retiring or claiming gets no connection, from the moment it is.
-  readonly isLeaseOpen?: (slot: number) => boolean;
 }
 
 export interface BrokerFront {
@@ -45,7 +45,7 @@ export interface BrokerFront {
   readonly port: number;
 
   // plain tunnels are relays in impd, which a conntrack flush never reaches,
-  // so a tighter policy ends them here
+  // so a tighter policy ends them here, for each lease of the imp
   readonly closeTunnels: (impId: string, keep: (host: string) => boolean) => void;
 
   // Closes every connection from the address, and returns once every connection that waited to be
@@ -57,7 +57,7 @@ export interface BrokerFront {
 const DRAIN_TIMEOUT_MS = 5000;
 
 export function startBrokerFront(port: number, deps: BrokerFrontDeps): Promise<BrokerFront> {
-  const open = createCountedLimit(deps.maxConnectionsPerImp ?? MAX_CONNECTIONS_PER_IMP);
+  const open = createCountedLimit(deps.maxConnectionsPerLease ?? MAX_CONNECTIONS_PER_LEASE);
   const tunnels = createTunnelRegistry();
 
   const sockets = new Set<Socket>();
@@ -124,59 +124,67 @@ export function startBrokerFront(port: number, deps: BrokerFrontDeps): Promise<B
 }
 
 interface TunnelRegistry {
-  readonly add: (impId: string, socket: Socket) => void;
-  readonly setHost: (impId: string, socket: Socket, host: string) => void;
+  readonly add: (lease: Pick<SlotLease, 'leaseId' | 'impId'>, socket: Socket) => void;
+  readonly setHost: (leaseId: string, socket: Socket, host: string) => void;
 
-  readonly drop: (impId: string, socket: Socket) => void;
+  readonly drop: (leaseId: string, socket: Socket) => void;
 
-  readonly isKept: (impId: string, socket: Socket, host: string) => boolean;
+  readonly isKept: (leaseId: string, socket: Socket, host: string) => boolean;
   readonly closeDenied: (impId: string, keep: (host: string) => boolean) => void;
 }
 
 interface TunnelEntry {
+  readonly impId: string;
   host: string | null;
   keep: ((host: string) => boolean) | null;
 }
 
+// Keyed by lease, so a slot's next lease starts with none of the tunnels of the last.
 function createTunnelRegistry(): TunnelRegistry {
   const tunnels = new Map<string, Map<Socket, TunnelEntry>>();
 
   return {
-    add: (impId, socket) => {
-      const own = tunnels.get(impId) ?? new Map<Socket, TunnelEntry>();
+    add: (lease, socket) => {
+      const own = tunnels.get(lease.leaseId) ?? new Map<Socket, TunnelEntry>();
 
-      tunnels.set(impId, own);
-      own.set(socket, { host: null, keep: null });
+      tunnels.set(lease.leaseId, own);
+      own.set(socket, { impId: lease.impId, host: null, keep: null });
 
       socket.once('close', () => {
         own.delete(socket);
 
-        if (own.size === 0 && tunnels.get(impId) === own) {
-          tunnels.delete(impId);
+        if (own.size === 0 && tunnels.get(lease.leaseId) === own) {
+          tunnels.delete(lease.leaseId);
         }
       });
     },
-    setHost: (impId, socket, host) => {
-      const entry = tunnels.get(impId)?.get(socket);
+    setHost: (leaseId, socket, host) => {
+      const entry = tunnels.get(leaseId)?.get(socket);
 
       if (entry !== undefined) {
         entry.host = host;
       }
     },
-    drop: (impId, socket) => {
-      tunnels.get(impId)?.delete(socket);
+    drop: (leaseId, socket) => {
+      tunnels.get(leaseId)?.delete(socket);
     },
-    isKept: (impId, socket, host) => {
-      const entry = tunnels.get(impId)?.get(socket);
+    isKept: (leaseId, socket, host) => {
+      const entry = tunnels.get(leaseId)?.get(socket);
 
       return !socket.destroyed && entry !== undefined && (entry.keep?.(host) ?? true);
     },
     closeDenied: (impId, keep) => {
-      for (const [socket, entry] of tunnels.get(impId) ?? []) {
-        entry.keep = keep;
+      for (const own of tunnels.values()) {
+        for (const [socket, entry] of own) {
+          if (entry.impId !== impId) {
+            continue;
+          }
 
-        if (entry.host !== null && !keep(entry.host)) {
-          socket.destroy();
+          entry.keep = keep;
+
+          if (entry.host !== null && !keep(entry.host)) {
+            socket.destroy();
+          }
         }
       }
     },
@@ -217,24 +225,18 @@ async function runConnection(
   tunnels: TunnelRegistry,
 ): Promise<void> {
   const started = performance.now();
-  const slot = findPeerSlot(socket.remoteAddress ?? '', socket.localAddress ?? '', deps.subnet);
+  const lease = deps.attribution.attributeConnection(socket);
 
-  if (slot === null) {
+  if (lease === null) {
     socket.destroy();
 
     return;
   }
 
-  if (deps.isLeaseOpen?.(slot) === false) {
-    socket.destroy();
-
-    return;
-  }
-
-  const peer = await deps.readPeer(slot);
+  const peer = await deps.readPeer(lease.impId);
 
   // the lease may have gone to retiring while the row was read
-  if (peer === undefined || deps.isLeaseOpen?.(slot) === false) {
+  if (peer === undefined || deps.findLease({ leaseId: lease.leaseId }) === null) {
     socket.destroy();
 
     return;
@@ -243,23 +245,26 @@ async function runConnection(
   const sendRefusal = (refusal: Readonly<FrontRefusal>): void => {
     sendReply(socket, refusal.status, refusal.message);
 
-    deps.recordAudit({
-      impId: peer.id,
-      impName: peer.name,
-      secretName: null,
-      at: new Date(),
-      method: refusal.method,
-      host: refusal.host?.slice(0, MAX_AUDIT_HOST) ?? null,
-      path: null,
-      status: refusal.status,
-      requestBytes: 0,
-      responseBytes: 0,
-      durationMs: Math.round(performance.now() - started),
-      reason: refusal.reason,
-    });
+    deps.recordAudit(
+      {
+        impId: peer.id,
+        impName: peer.name,
+        secretName: null,
+        at: new Date(),
+        method: refusal.method,
+        host: refusal.host?.slice(0, MAX_AUDIT_HOST) ?? null,
+        path: null,
+        status: refusal.status,
+        requestBytes: 0,
+        responseBytes: 0,
+        durationMs: Math.round(performance.now() - started),
+        reason: refusal.reason,
+      },
+      lease.leaseId,
+    );
   };
 
-  const release = open.tryClaim(peer.id);
+  const release = open.tryClaim(lease.leaseId);
 
   if (release === null) {
     sendRefusal({
@@ -275,7 +280,7 @@ async function runConnection(
 
   socket.once('close', release);
   socket.setKeepAlive(true, KEEPALIVE_MS);
-  tunnels.add(peer.id, socket);
+  tunnels.add(lease, socket);
 
   const startHeadDeadline =
     deps.startHeadDeadline ?? ((durationMs: number) => AbortSignal.timeout(durationMs));
@@ -307,24 +312,39 @@ async function runConnection(
   const granted = head.port === 443 ? await deps.isGranted(peer.id, head.host) : false;
 
   if (granted) {
-    tunnels.drop(peer.id, socket);
+    tunnels.drop(lease.leaseId, socket);
+
+    // the lease may have retired while the head arrived, and its drain has run by now
+    if (deps.findLease({ leaseId: lease.leaseId }) === null) {
+      socket.destroy();
+
+      return;
+    }
 
     const path = await deps.openTerminator({
+      leaseId: lease.leaseId,
       impId: peer.id,
       impName: peer.name,
       host: head.host,
     });
+
+    // the terminator opened after the lease's drain would outlive it
+    if (deps.findLease({ leaseId: lease.leaseId }) === null) {
+      socket.destroy();
+
+      return;
+    }
 
     startRelay(socket, createConnection({ path }), read.rest);
 
     return;
   }
 
-  tunnels.setHost(peer.id, socket, head.host);
+  tunnels.setHost(lease.leaseId, socket, head.host);
 
-  const current = await deps.readPeer(slot);
+  const current = await deps.readPeer(lease.impId);
 
-  if (current?.id !== peer.id || deps.isLeaseOpen?.(slot) === false) {
+  if (current?.id !== peer.id || deps.findLease({ leaseId: lease.leaseId }) === null) {
     socket.destroy();
 
     return;
@@ -364,7 +384,7 @@ async function runConnection(
     return;
   }
 
-  if (!tunnels.isKept(peer.id, socket, head.host)) {
+  if (!tunnels.isKept(lease.leaseId, socket, head.host)) {
     if (!socket.destroyed) {
       sendRefusal(egressRefusal);
     }

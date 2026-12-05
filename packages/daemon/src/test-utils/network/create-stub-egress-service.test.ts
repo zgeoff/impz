@@ -2,10 +2,10 @@ import { expect, test } from 'bun:test';
 import { buildMockDnsQuery } from './build-mock-dns-query';
 import { buildMockDnsReply } from './build-mock-dns-reply';
 import { buildMockNetworkMember } from './build-mock-network-member';
-import { buildStubEgressService } from './build-stub-egress-service';
+import { createStubEgressService } from './create-stub-egress-service';
 
 test('it gives the verdict listed for a name of a slot that holds an imp', async () => {
-  const egress = buildStubEgressService({ verdicts: { 1: { 'github.com': 'admit' } } });
+  const egress = createStubEgressService({ verdicts: { 1: { 'github.com': 'admit' } } });
 
   const verdict = await egress.deps.checkName(1, 'github.com');
 
@@ -13,7 +13,7 @@ test('it gives the verdict listed for a name of a slot that holds an imp', async
 });
 
 test('it refuses a name the slot does not list', async () => {
-  const egress = buildStubEgressService({ verdicts: { 1: { 'github.com': 'admit' } } });
+  const egress = createStubEgressService({ verdicts: { 1: { 'github.com': 'admit' } } });
 
   const verdict = await egress.deps.checkName(1, 'example.org');
 
@@ -21,7 +21,7 @@ test('it refuses a name the slot does not list', async () => {
 });
 
 test('it gives no verdict for a slot that holds no imp', async () => {
-  const egress = buildStubEgressService({ verdicts: { 1: { 'github.com': 'admit' } } });
+  const egress = createStubEgressService({ verdicts: { 1: { 'github.com': 'admit' } } });
 
   const verdict = await egress.deps.checkName(2, 'github.com');
 
@@ -29,7 +29,7 @@ test('it gives no verdict for a slot that holds no imp', async () => {
 });
 
 test('it forwards a query to an upstream that answers with the records for its name, in any case', async () => {
-  const egress = buildStubEgressService({
+  const egress = createStubEgressService({
     upstream: { 'github.com': [{ type: 'A', name: 'github.com', ttl: 60, data: '140.82.112.3' }] },
   });
 
@@ -47,7 +47,7 @@ test('it forwards a query to an upstream that answers with the records for its n
 });
 
 test('it records each set write', async () => {
-  const egress = buildStubEgressService();
+  const egress = createStubEgressService();
 
   await egress.deps.writeAnswers(1, ['github.com'], [{ address: '140.82.112.3', ttlS: 60 }]);
 
@@ -57,7 +57,7 @@ test('it records each set write', async () => {
 });
 
 test('it answers the network names of its members', () => {
-  const egress = buildStubEgressService({
+  const egress = createStubEgressService({
     networks: ['lab'],
     members: [
       buildMockNetworkMember({ network: 'lab', name: 'web', slot: 0, guestIp: '10.66.0.2' }),
@@ -74,19 +74,19 @@ test('it answers the network names of its members', () => {
 });
 
 test('it screens an address it is given', () => {
-  const egress = buildStubEgressService({ screened: ['10.0.0.1'] });
+  const egress = createStubEgressService({ screened: ['10.0.0.1'] });
 
   expect(egress.deps.isScreened('10.0.0.1')).toBeTrue();
 });
 
 test('it never screens an address it is not given', () => {
-  const egress = buildStubEgressService({ screened: ['10.0.0.1'] });
+  const egress = createStubEgressService({ screened: ['10.0.0.1'] });
 
   expect(egress.deps.isScreened('10.0.0.2')).toBeFalse();
 });
 
 test('it moves its clock only when told to', () => {
-  const egress = buildStubEgressService();
+  const egress = createStubEgressService();
 
   egress.advance(1500);
 

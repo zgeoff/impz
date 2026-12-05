@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { EgressMode } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import type { GuestAttribution } from '../../../host-net/attribution/types';
+import type { GuestNetwork } from '../../../host-net/leases/types';
 import type { ReachPolicy } from '../../../host-net/net/reach-policy';
 import { readRouteDevice } from '../../../host-net/net/read-uplinks';
 import {
@@ -64,7 +66,10 @@ interface BrokerProxyDeps {
   readonly identity: Identity | null;
 
   readonly refreshAfterRejection?: ForwardDeps['refreshAfterRejection'] | undefined;
-  readonly isLeaseOpen?: ((slot: number) => boolean) | undefined;
+
+  // each connection and each audit row belongs to the open lease of its source
+  readonly attribution: Pick<GuestAttribution, 'attributeConnection'>;
+  readonly findLease: GuestNetwork['findLease'];
 }
 
 const REFUSED_AUDITS_PER_SECOND = 20;
@@ -137,8 +142,8 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
 
   const refusals = createRefusalBudget({ perSecond: REFUSED_AUDITS_PER_SECOND, now });
 
-  const writeBudgetedAudit = (entry: NewAuditEntry): void => {
-    if (entry.reason === null || refusals.tryClaim(entry.impId)) {
+  const writeBudgetedAudit = (entry: NewAuditEntry, leaseId: string): void => {
+    if (entry.reason === null || refusals.tryClaim(leaseId)) {
       void writeAudit(entry);
     }
   };
@@ -158,7 +163,9 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
         host: key.host,
         findCredential: readCredential,
         resolveUpstream: deps.resolveUpstream,
-        recordAudit: writeBudgetedAudit,
+        recordAudit: (entry) => {
+          writeBudgetedAudit(entry, key.leaseId);
+        },
         ...(deps.fetch !== undefined && { fetch: deps.fetch }),
         ...(deps.refreshAfterRejection !== undefined && {
           refreshAfterRejection: deps.refreshAfterRejection,
@@ -175,7 +182,9 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
                 findCredential: readCredential,
                 resolveUpstream: deps.resolveUpstream,
                 mintIdentityToken,
-                recordAudit: writeBudgetedAudit,
+                recordAudit: (entry) => {
+                  writeBudgetedAudit(entry, key.leaseId);
+                },
                 connections,
                 openUpstreamSocket,
               },
@@ -209,14 +218,14 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
 
     listen: async (port) => {
       const front = await startBrokerFront(port, {
-        subnet: config.subnet,
-        readPeer: (slot) => readBrokerPeer(db, slot),
+        attribution: deps.attribution,
+        findLease: deps.findLease,
+        readPeer: (impId) => readBrokerPeer(db, impId),
         isGranted: probeGranted,
         openTerminator: terminators.open,
         resolveTunnelTarget: deps.resolveTunnelTarget ?? resolveTarget,
         ...(deps.dialTunnel !== undefined && { dialTunnel: deps.dialTunnel }),
         recordAudit: writeBudgetedAudit,
-        ...(deps.isLeaseOpen !== undefined && { isLeaseOpen: deps.isLeaseOpen }),
       });
 
       const address = front.server.address();

@@ -10,12 +10,12 @@ export interface BrokerPeer {
 
 export async function readBrokerPeer(
   db: ImpDatabase,
-  slot: number,
+  impId: string,
 ): Promise<BrokerPeer | undefined> {
   const row = await db
     .selectFrom('imps')
     .select(['id', 'name', 'egress_policy', 'egress_allow'])
-    .where('slot', '=', slot)
+    .where('id', '=', impId)
     .executeTakeFirst();
 
   return row === undefined

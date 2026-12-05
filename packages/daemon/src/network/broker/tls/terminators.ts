@@ -6,14 +6,16 @@ import type { LeafCertificate } from './broker-ca';
 import { RELAY_SOCKET_HANDLER } from './relay-socket-handler';
 import type { RelayData } from './relay-socket-handler';
 
-// One TLS server per imp and host, not one per imp with SNI: Bun serves an
+// One TLS server per lease and host, not one per lease with SNI: Bun serves an
 // unknown SNI with the first certificate, and a reload does not swap
 // certificates.
 
 // a git push sends its whole pack in one request body
 const MAX_REQUEST_BODY_BYTES = 8 * 1024 ** 3;
 
+// One server per lease and host, so a slot's next lease shares none with the last.
 export interface TerminatorKey {
+  readonly leaseId: string;
   readonly impId: string;
 
   readonly impName: string;
@@ -138,7 +140,7 @@ export function createTerminators(deps: TerminatorDeps): Terminators {
 
   return {
     open: async (key) => {
-      const id = `${key.impId}\n${key.host}`;
+      const id = `${key.leaseId}\n${key.host}`;
       const existing = entries.get(id);
 
       if (existing !== undefined) {
