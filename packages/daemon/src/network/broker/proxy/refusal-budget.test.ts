@@ -27,12 +27,12 @@ test('it gives an imp its whole budget again once the next second starts', () =>
   expect(budget.tryClaim('imp-1')).toBeTrue();
 });
 
-test('it drops the count of a key it forgets, and leaves the other keys alone', () => {
+test('it drops the count of each key it does not keep, and leaves the kept keys alone', () => {
   const budget = createRefusalBudget({ perSecond: 1, now: () => 5000 });
 
   budget.tryClaim('lease-1');
   budget.tryClaim('lease-2');
-  budget.forget('lease-1');
+  budget.forgetExcept((key) => key === 'lease-2');
 
   expect([budget.tryClaim('lease-1'), budget.tryClaim('lease-2')]).toStrictEqual([true, false]);
 });

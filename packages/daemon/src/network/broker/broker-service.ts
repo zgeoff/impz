@@ -285,10 +285,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
   const forgetLease = async (lease: Pick<SlotLease, 'leaseId' | 'impId'>): Promise<void> => {
     trust.forget(lease.impId);
 
-    // after the prune, whose wait lets a request under way end first
     await proxy.prune((key) => key.leaseId !== lease.leaseId);
-
-    proxy.forgetRefusals(lease.leaseId);
   };
 
   const secrets = createSecretStore({

@@ -3,8 +3,8 @@
 export interface RefusalBudget {
   readonly tryClaim: (key: string) => boolean;
 
-  // drops the key's count, so a retired lease leaves nothing behind
-  readonly forget: (key: string) => void;
+  // drops the count of each key that isKept refuses, so a retired lease leaves nothing behind
+  readonly forgetExcept: (isKept: (key: string) => boolean) => void;
 
   readonly hasCount: (key: string) => boolean;
 }
@@ -18,8 +18,12 @@ export function createRefusalBudget(options: Readonly<RefusalBudgetOptions>): Re
   const state = { second: Number.NaN, counts: new Map<string, number>() };
 
   return {
-    forget: (key) => {
-      state.counts.delete(key);
+    forgetExcept: (isKept) => {
+      for (const key of state.counts.keys()) {
+        if (!isKept(key)) {
+          state.counts.delete(key);
+        }
+      }
     },
 
     hasCount: (key) => state.counts.has(key),

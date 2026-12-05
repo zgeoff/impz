@@ -39,9 +39,9 @@ import { createRefusalBudget } from './refusal-budget';
 interface BrokerProxy {
   readonly isGranted: (impId: string, host: string) => Promise<boolean>;
 
+  // once the dropped terminators have stopped, also drops the refusal count of each lease that is
+  // no longer open
   readonly prune: (keep: (key: TerminatorKey) => boolean) => Promise<void>;
-
-  readonly forgetRefusals: (leaseId: string) => void;
 
   readonly hasRefusalCount: (leaseId: string) => boolean;
 
@@ -231,9 +231,11 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
   return {
     isGranted: probeGranted,
 
-    prune: (keep) => terminators.prune(keep),
+    prune: async (keep) => {
+      await terminators.prune(keep);
 
-    forgetRefusals: refusals.forget,
+      refusals.forgetExcept((leaseId) => deps.findLease({ leaseId }) !== null);
+    },
 
     hasRefusalCount: refusals.hasCount,
 

@@ -1877,3 +1877,47 @@ test('it leaves no refusal count for a lease whose request is refused while the 
 
   expect(broker.hasRefusalCount(lease.leaseId)).toBeFalse();
 });
+
+test('it drops the refusal count of a lease that is no longer open when it applies grants', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  invariant(imp);
+
+  const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
+  const lease = guests.replaceLease(0, imp.id);
+
+  const broker = await createBroker({
+    ...guests.deps,
+    config: ctx.config,
+    db: ctx.db,
+    timer: ctx.tickers.timer,
+    resolveUpstream: resolvePublicUpstream,
+    reach: createReachPolicy({
+      subnet: ctx.config.subnet,
+      deny: [],
+      ipv6: null,
+      now: Date.now,
+      ...buildStubHostRoutes().deps,
+    }),
+  });
+
+  ctx.stack.defer(() => broker.stop());
+
+  const port = await broker.listen(claimFreePorts(1).take());
+  const guest = await startStubBrokerGuestSocket(ctx.stack, { port, address: '127.0.0.2' });
+
+  guest.write('GET / HTTP/1.1\r\n\r\n');
+
+  await guest.reply;
+
+  guests.retireLease(0);
+
+  await broker.applyGrants();
+
+  expect(broker.hasRefusalCount(lease.leaseId)).toBeFalse();
+});
