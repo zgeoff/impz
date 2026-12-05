@@ -403,7 +403,7 @@ test('#restoreBackup keeps the imp’s id when no imp on the host holds it', asy
   expect(restored?.id).toBe(dev.id);
 });
 
-test('#restoreBackup keeps the imp’s owner, project and labels', async () => {
+test('#restoreBackup keeps the imp’s owner and labels', async () => {
   const ctx = await setupTest();
 
   const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
@@ -417,7 +417,6 @@ test('#restoreBackup keeps the imp’s owner, project and labels', async () => {
   await ctx.imps.createImp({
     name: 'dev',
     owner,
-    project: 'shop',
     labels: { tier: 'web' },
   });
 
@@ -429,7 +428,7 @@ test('#restoreBackup keeps the imp’s owner, project and labels', async () => {
 
   expect(imp).toMatchObject({
     owner,
-    project: 'shop',
+    project: null,
     labels: { tier: 'web' },
   });
 });

@@ -290,8 +290,15 @@ export function createImpInFreeSlot(
   });
 }
 
+// A bare name addresses an imp that is in no project; a project's imps, which may share that name,
+// are reached by ID.
 export async function readImpByName(db: ImpDatabase, name: string): Promise<ImpRecord | undefined> {
-  const row = await db.selectFrom('imps').selectAll().where('name', '=', name).executeTakeFirst();
+  const row = await db
+    .selectFrom('imps')
+    .selectAll()
+    .where('name', '=', name)
+    .where('project', 'is', null)
+    .executeTakeFirst();
 
   return row === undefined ? undefined : toImpRecord(row);
 }

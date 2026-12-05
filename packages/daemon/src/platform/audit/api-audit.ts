@@ -13,6 +13,17 @@ const IMP_NAMESPACES: ReadonlySet<string> = new Set([
   'sessions',
   'grants',
   'files',
+  'moves',
+  'services',
+  'leases',
+]);
+
+// a network procedure names the network in `network` or `name`, and its imp in `name` only when it
+// joins or leaves one
+const NETWORK_IMP_PROCEDURES: ReadonlySet<string> = new Set([
+  'networks.join',
+  'networks.leave',
+  'networks.warnings',
 ]);
 
 export interface AuditedCall {
@@ -59,7 +70,7 @@ export function findImpName(procedure: string, input: unknown, output: unknown):
     return findField(input, 'imp');
   }
 
-  if (!IMP_NAMESPACES.has(namespace)) {
+  if (!IMP_NAMESPACES.has(namespace) && !NETWORK_IMP_PROCEDURES.has(procedure)) {
     return null;
   }
 

@@ -351,6 +351,39 @@ test('#readImpByName finds the imp of that name', async () => {
   expect(found).toStrictEqual(imp);
 });
 
+test('#readImpByName finds the imp with no project beside a project imp of that name', async () => {
+  const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  const base = { name: 'app', imageName: image.name, imageArtifactId: image.id };
+
+  await createImp(ctx.db, buildMockNewImp({ ...base, project: 'shop', slot: 0 }));
+
+  const bare = await createImp(ctx.db, buildMockNewImp({ ...base, slot: 1, ip: '10.66.0.3' }));
+  const found = await readImpByName(ctx.db, 'app');
+
+  expect(found?.id).toBe(bare.id);
+});
+
+test('#readImpByName finds nothing for a name only a project imp has', async () => {
+  const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  await createImp(
+    ctx.db,
+    buildMockNewImp({
+      name: 'app',
+      project: 'shop',
+      imageName: image.name,
+      imageArtifactId: image.id,
+    }),
+  );
+
+  const found = await readImpByName(ctx.db, 'app');
+
+  expect(found).toBeUndefined();
+});
+
 test('#readImpByName finds nothing for a name no imp has', async () => {
   const ctx = await createTestDatabase();
   const image = await createImage(ctx.db, buildMockNewImage());

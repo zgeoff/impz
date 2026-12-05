@@ -369,7 +369,7 @@ test('it forks the live disk, frozen, into a new imp with no checkpoints', async
   expect(forkCheckpoints).toStrictEqual([]);
 });
 
-test('it makes the caller the owner of a fork, with its source’s project and labels', async () => {
+test('it makes the caller the owner of a fork, with its source’s labels', async () => {
   const ctx = await setupTest({ storage: 'xfs' });
 
   await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
@@ -380,7 +380,6 @@ test('it makes the caller the owner of a fork, with its source’s project and l
     name: 'dev',
     image: 'base',
     owner: { iss: 'host:h1', sub: 'token:first' },
-    project: 'shop',
     labels: { tier: 'web' },
   });
 
@@ -392,7 +391,7 @@ test('it makes the caller the owner of a fork, with its source’s project and l
 
   expect(imp).toMatchObject({
     owner: caller,
-    project: 'shop',
+    project: null,
     labels: { tier: 'web' },
   });
 });

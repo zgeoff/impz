@@ -4,7 +4,8 @@ const ROOT_PRINCIPAL = 'root';
 const IMPD_PRINCIPAL = 'impd';
 
 // A caller's principal string from before grants, as the design's principal ID. Impd's own work has
-// no principal ID. Any string with no known prefix is a service client's name.
+// no principal ID. A service client's principal already carries its `service:` prefix; any other
+// string with no known prefix is taken as a service client's name.
 export function toPrincipalId(callerPrincipal: string, hostId: string): PrincipalId | null {
   const iss = `host:${hostId}`;
 
@@ -25,6 +26,7 @@ export function toPrincipalId(callerPrincipal: string, hostId: string): Principa
   }
 
   if (
+    callerPrincipal.startsWith('service:') ||
     callerPrincipal.startsWith('tailnet:') ||
     callerPrincipal.startsWith('token:') ||
     callerPrincipal.startsWith('grant:')

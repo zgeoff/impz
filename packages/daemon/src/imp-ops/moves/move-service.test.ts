@@ -110,7 +110,7 @@ test('it moves a stopped imp with its id, its checkpoint and its disk', async ()
   expect(ctx.commits).toStrictEqual(['dev']);
 });
 
-test('it moves an imp with its owner, project and labels', async () => {
+test('it moves an imp with its owner and labels', async () => {
   const ctx = await setupTest();
 
   await createUbuntuImage(ctx.source);
@@ -122,7 +122,6 @@ test('it moves an imp with its owner, project and labels', async () => {
     name: 'dev',
     image: await ctx.source.images.resolveImage('ubuntu'),
     owner,
-    project: 'shop',
     labels: { tier: 'web' },
   });
 
@@ -133,7 +132,7 @@ test('it moves an imp with its owner, project and labels', async () => {
 
   expect(imp).toMatchObject({
     owner,
-    project: 'shop',
+    project: null,
     labels: { tier: 'web' },
   });
 });

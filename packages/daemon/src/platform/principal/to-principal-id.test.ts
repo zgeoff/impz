@@ -11,7 +11,8 @@ test.each([
   { title: 'a tailnet node', principal: 'tailnet:n123', sub: 'tailnet:n123' },
   { title: 'a token', principal: 'token:tok-1', sub: 'token:tok-1' },
   { title: 'an OAuth grant', principal: 'grant:g-1', sub: 'grant:g-1' },
-  { title: 'a service client', principal: 'billing-bot', sub: 'service:billing-bot' },
+  { title: 'a service client', principal: 'service:billing-bot', sub: 'service:billing-bot' },
+  { title: 'a bare service name', principal: 'billing-bot', sub: 'service:billing-bot' },
   { title: 'the root token', principal: 'root', sub: 'token:root' },
 ])('it maps $title to a principal of this host', (row) => {
   expect(toPrincipalId(row.principal, 'h1')).toStrictEqual({ iss: 'host:h1', sub: row.sub });

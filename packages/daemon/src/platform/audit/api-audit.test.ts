@@ -30,6 +30,11 @@ test.each([
   ['checkpoints.create', { name: 'dev', label: 'before' }, {}, 'dev'],
   ['files.write', { name: 'dev', path: 'notes/today.json', content: '{}' }, {}, 'dev'],
   ['imps.create', {}, { name: 'fresh' }, 'fresh'],
+  ['moves.send', { name: 'dev', to: 'https://peer', ticket: 't' }, {}, 'dev'],
+  ['services.remove', { name: 'dev', service: 'web' }, {}, 'dev'],
+  ['leases.release', { name: 'dev', label: 'job' }, {}, 'dev'],
+  ['networks.join', { network: 'lan', name: 'dev' }, {}, 'dev'],
+  ['networks.create', { name: 'lan' }, {}, null],
   ['images.add', { name: 'snap', imp: 'dev' }, {}, 'dev'],
   ['images.addStream', { name: 'snap', imp: 'dev' }, {}, 'dev'],
   ['secrets.add', { name: 'gh', value: 'v' }, {}, null],
@@ -175,19 +180,15 @@ test('#createApiAudit logs a row it could not write', async () => {
   expect(logs).toStrictEqual(['WARNING impd.audit ssh: no such table: api_audit']);
 });
 
-test('#record writes the ID and project of the imp the call named', async () => {
+test('#record writes the ID of the imp with no project that the call named', async () => {
   const ctx = await setupTest();
   const image = await createImage(ctx.db, buildMockNewImage());
 
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({
-      name: 'dev',
-      imageName: image.name,
-      imageArtifactId: image.id,
-      project: 'shop',
-    }),
-  );
+  const base = { name: 'dev', imageName: image.name, imageArtifactId: image.id };
+
+  await createImp(ctx.db, buildMockNewImp({ ...base, project: 'shop', slot: 0 }));
+
+  const imp = await createImp(ctx.db, buildMockNewImp({ ...base, slot: 1, ip: '10.66.0.3' }));
 
   ctx.audit.record(
     { procedure: 'imps.stop', actor: { kind: 'token', name: 'ci' }, impName: 'dev', startedAt: 0 },
@@ -202,7 +203,7 @@ test('#record writes the ID and project of the imp the call named', async () => 
     return found;
   });
 
-  expect(rows[0]).toMatchObject({ imp_name: 'dev', imp_id: imp.id, imp_project: 'shop' });
+  expect(rows[0]).toMatchObject({ imp_name: 'dev', imp_id: imp.id, imp_project: null });
 });
 
 test('#record writes the imp it is given for an imp that no longer exists', async () => {
