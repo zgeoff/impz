@@ -127,7 +127,7 @@ export function createTemplateService(deps: TemplateServiceDeps): TemplateServic
               // the imp's name, which the template's access check reads
               origin: { impId: imp.name },
               source: { kind: 'imp-disk', impId: imp.id },
-              meta: { ref, source: 'imp', arch: deps.config.guestArch },
+              meta: { ref, source: 'imp', arch: deps.config.guestArch, sourceImpID: imp.id },
               sourceDigest: digest,
               configPath,
               tag: { scope: 'images', name },

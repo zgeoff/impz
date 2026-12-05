@@ -1,4 +1,5 @@
 import type { ImageRecord } from '../platform/db/image-record';
+import type { ImpRecord } from '../platform/db/list-imps';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildForbiddenError } from '../platform/errors/build-not-found-error';
 import { formatCaller } from '../platform/principal/caller';
@@ -10,11 +11,11 @@ import type { RouterDeps } from './create-router';
 interface TemplateCopy {
   readonly caller: Readonly<Caller>;
   readonly principal: Readonly<Principal>;
-  readonly image: Readonly<Pick<ImageRecord, 'name' | 'sourceImp' | 'createdAt'>>;
+  readonly image: Readonly<Pick<ImageRecord, 'name' | 'sourceImp' | 'sourceImpID' | 'createdAt'>>;
 }
 
-// A template names the imp it was made from, not that imp's identity. The caller needs `manage` on
-// that imp while it is the one the template came from. When another imp has taken the name since,
+// A template names the imp it was made from, and records that imp's ID. The caller needs `manage`
+// on the imp of that name while it is the one the template came from. When another imp has taken the name since,
 // or none has, no grant can speak for the original, so the caller needs `manage` on the host.
 export async function requireTemplateSource(
   deps: Pick<RouterDeps, 'imps' | 'now'>,
@@ -32,7 +33,7 @@ export async function requireTemplateSource(
     principal: copy.principal,
     scope: 'manage',
     target:
-      record !== undefined && record.createdAt < copy.image.createdAt
+      record !== undefined && isTemplateSource(record, copy.image)
         ? { on: 'imps', imps: [toImpAttributes(record)], becomes: null }
         : { on: 'host' },
     now: deps.now(),
@@ -45,4 +46,15 @@ export async function requireTemplateSource(
       decision.closest,
     );
   }
+}
+
+// A template made before impd recorded its source's ID falls back to the times: an imp made after
+// the template cannot be its source.
+function isTemplateSource(
+  imp: Readonly<Pick<ImpRecord, 'id' | 'createdAt'>>,
+  image: Readonly<Pick<ImageRecord, 'sourceImpID' | 'createdAt'>>,
+): boolean {
+  return image.sourceImpID === null
+    ? imp.createdAt.getTime() <= image.createdAt.getTime()
+    : imp.id === image.sourceImpID;
 }

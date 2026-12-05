@@ -168,6 +168,7 @@ test('it pins, builds and exports in its builder, with no host engine call', asy
     receivedDigest: null,
     source: 'oci',
     sourceImp: null,
+    sourceImpID: null,
     sizeBytes: expect.toBeNumber(),
     createdAt: expect.toBeValidDate(),
     arch: readHostGuestArch(),

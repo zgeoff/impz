@@ -19,6 +19,10 @@ export interface ImageRecord {
   readonly arch: GuestArch;
 
   readonly sourceImp: string | null;
+
+  // the ID of the imp a template was made from; null for an image, and for a template made before
+  // impd recorded it
+  readonly sourceImpID: string | null;
   readonly sizeBytes: number;
   readonly createdAt: Date;
   readonly isPinned: boolean;
@@ -39,6 +43,7 @@ export interface ImageArtifactRecord {
   readonly source: ImageSource;
   readonly arch: GuestArch;
   readonly sourceImp: string | null;
+  readonly sourceImpID: string | null;
   readonly sizeBytes: number;
   readonly createdAt: Date;
   readonly lastUsedAt: Date;
@@ -50,6 +55,7 @@ const ImageMetaSchema = z.object({
   source: ImageSourceSchema.optional(),
   arch: GuestArchSchema.optional(),
   receivedDigest: z.string().optional(),
+  sourceImpID: z.string().optional(),
 });
 
 export const RECEIVED_DIGEST_COLUMN = sql`json_extract(artifacts.meta, '$.receivedDigest')`;
@@ -129,6 +135,7 @@ export function resolveImageArtifactRecord(row: Readonly<ImageArtifactRow>): Ima
     source: meta.source ?? (row.kind === 'template' ? 'imp' : 'oci'),
     arch: meta.arch ?? readHostGuestArch(),
     sourceImp: row.origin_imp_id,
+    sourceImpID: meta.sourceImpID ?? null,
     sizeBytes: row.size_bytes,
     createdAt: new Date(row.created_at),
     lastUsedAt: new Date(row.last_used_at),
@@ -148,6 +155,7 @@ export function toImageRecord(row: Readonly<ImageTagRow>): ImageRecord {
     source: artifact.source,
     arch: artifact.arch,
     sourceImp: artifact.sourceImp,
+    sourceImpID: artifact.sourceImpID,
     sizeBytes: artifact.sizeBytes,
     createdAt: new Date(row.tag_created_at ?? row.created_at),
     isPinned: artifact.isPinned,
