@@ -1,6 +1,4 @@
 import type { ImpAttributes } from '@impz/api';
-import type { Access } from '../identity/auth/access-policy';
-import { findField } from '../identity/auth/access-policy';
 import type { ImageRecord } from '../platform/db/create-image';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
@@ -8,6 +6,8 @@ import { buildForbiddenError, buildNotFoundError } from '../platform/errors/buil
 import { buildUnknownImp } from '../platform/principal/build-unknown-imp';
 import { decide } from '../platform/principal/decide';
 import type { Principal, Target } from '../platform/principal/types';
+import type { Access } from './procedure-access';
+import { findField } from './procedure-access';
 
 interface CallAccessDeps {
   readonly readImp: (name: string) => Promise<ImpRecord | undefined>;

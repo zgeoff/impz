@@ -2,8 +2,10 @@ import type { ApiCall } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { listApiCalls, writeApiCall } from '../db/list-api-calls';
 import { readImpByName } from '../db/list-imps';
+import type { AuditedImpRef } from '../db/list-visible-rows';
 import type { ImpDatabase } from '../db/open-database';
-import type { AuditActor } from '../principal/caller';
+import { toApiActor } from '../principal/to-api-actor';
+import type { AuditActor } from '../principal/types';
 import { getImpdLogger } from '../process/get-impd-logger';
 
 const IMP_NAMESPACES: ReadonlySet<string> = new Set([
@@ -44,7 +46,7 @@ export interface ApiAudit {
   readonly listCalls: (
     impName: string | null,
     limit: number,
-    patterns: readonly string[] | null,
+    isVisible: ((imp: AuditedImpRef) => boolean) | null,
   ) => Promise<ApiCall[]>;
 }
 
@@ -59,7 +61,7 @@ export function createApiAudit(deps: ApiAuditDeps): ApiAudit {
     record: (call, failure) => {
       void writeCall(deps, call, failure);
     },
-    listCalls: (impName, limit, patterns) => listApiCalls(deps.db, impName, limit, patterns),
+    listCalls: (impName, limit, isVisible) => listApiCalls(deps.db, impName, limit, isVisible),
   };
 }
 
@@ -113,8 +115,8 @@ async function writeCall(deps: ApiAuditDeps, call: AuditedCall, failure: unknown
     await writeApiCall(deps.db, {
       at: new Date(now),
       procedure: call.procedure,
-      actor: call.actor.kind,
-      actorName: call.actor.name,
+      actor: toApiActor(call.actor.kind),
+      actorName: call.actor.display,
       impName: call.impName,
       impId: imp?.id ?? null,
       impProject: imp?.project ?? null,

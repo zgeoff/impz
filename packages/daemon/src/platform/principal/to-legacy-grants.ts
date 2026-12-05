@@ -1,8 +1,13 @@
-import type { AccessGrant } from '@impz/api';
-import type { Caller } from './caller';
+import type { AccessGrant, Scope } from '@impz/api';
 
-// A caller from before grants holds one grant: 'all' for no patterns, and a `names` selector
-// otherwise.
-export function toLegacyGrants(caller: Readonly<Pick<Caller, 'scope' | 'imps'>>): AccessGrant[] {
-  return [{ scope: caller.scope, on: caller.imps === null ? 'all' : { names: caller.imps } }];
+interface LegacyHeld {
+  readonly scope: Scope;
+  readonly imps: readonly string[] | null;
+}
+
+// A token, tailnet rule, OAuth or MCP grant, SSH key, dashboard session or service client from
+// before grants holds one grant: 'all' for no patterns, and a `names` selector otherwise. The
+// scope and patterns are what the token stores until tokens hold grants.
+export function toLegacyGrants(held: Readonly<LegacyHeld>): AccessGrant[] {
+  return [{ scope: held.scope, on: held.imps === null ? 'all' : { names: held.imps } }];
 }

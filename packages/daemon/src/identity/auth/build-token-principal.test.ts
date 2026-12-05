@@ -18,6 +18,7 @@ test('it builds the principal of a token with its grants, secrets and revocation
     id: { iss: 'host:h1', sub: 'token:t1' },
     kind: 'token',
     display: 'ci',
+    leaseDisplay: 'ci',
     grants: [{ scope: 'exec', on: { names: ['dev-*'] } }],
     grantable: [{ name: 'npm', generation: 'g1' }],
     imageRefPrefix: 'ghcr.io/org/',

@@ -1,3 +1,4 @@
+export { ApiActorSchema } from './schemas/api-call-schema';
 export type { ApiActor, ApiCall } from './schemas/api-call-schema';
 export type { BackupRestore, BackupRun, BackupStatus } from './schemas/backup-status-schema';
 export { CheckpointSchema } from './schemas/checkpoint-schema';

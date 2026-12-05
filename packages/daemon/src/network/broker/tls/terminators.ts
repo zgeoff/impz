@@ -19,6 +19,9 @@ export interface TerminatorKey {
   readonly impId: string;
 
   readonly impName: string;
+
+  // the project the imp had when the lease opened, so a late row keeps it after a destroy
+  readonly impProject: string | null;
   readonly host: string;
 }
 

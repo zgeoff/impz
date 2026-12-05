@@ -3,7 +3,7 @@ import invariant from 'tiny-invariant';
 import type { ImpdMcpAuth } from '../../identity/oauth/create-impd-mcp-auth';
 import type { PublicMcpConfig } from '../../identity/oauth/public-mcp-config';
 import { readBodyText } from '../../identity/oauth/read-body-text';
-import type { Authenticated } from '../../platform/principal/authenticated';
+import type { Principal } from '../../platform/principal/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import { tapStream } from '../../platform/process/tap-stream';
@@ -22,7 +22,7 @@ const IDLE_TIMEOUT_S = 30;
 const REVERIFY_MS = 10 * 60_000;
 
 export interface PublicMcpTransport {
-  readonly respond: (request: Request, authenticated: Readonly<Authenticated>) => Promise<Response>;
+  readonly respond: (request: Request, principal: Readonly<Principal>) => Promise<Response>;
   readonly close: () => Promise<void>;
 
   // Settles when the tool call ends, which neither a dropped stream nor an aborted request
@@ -69,10 +69,10 @@ export function createPublicHandler(
     }),
 
     // A tool call can run for minutes, so no idle timeout ends it.
-    respond: (request, authenticated) => {
+    respond: (request, principal) => {
       servers.get(request)?.timeout(request, 0);
 
-      return deps.mcp.respond(request, authenticated);
+      return deps.mcp.respond(request, principal);
     },
   });
 

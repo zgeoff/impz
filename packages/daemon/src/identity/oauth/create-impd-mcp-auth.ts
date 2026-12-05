@@ -3,7 +3,7 @@ import type { Scope } from '@impz/api';
 import { DEFAULT_PATHS, openMCPAuth, openMCPAuthAdmin } from '@zgeoff/mcp-auth';
 import type { Access, MCPAuth, MCPAuthAdmin, MCPAuthAdminOptions } from '@zgeoff/mcp-auth';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import type { Authenticated } from '../../platform/principal/authenticated';
+import type { Principal } from '../../platform/principal/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { Revocations } from '../auth/revocations';
 import type { TokenStore } from '../auth/token-store';
@@ -25,7 +25,7 @@ export interface ImpdMcpAuth {
 
   // null when impd serves no public MCP route
   readonly server: MCPAuth<Scope, ImpLimits> | null;
-  readonly readCaller: (access: Access<Scope, ImpLimits>) => Promise<Authenticated | null>;
+  readonly readCaller: (access: Access<Scope, ImpLimits>) => Promise<Principal | null>;
 
   // ends each grant that the imp token approved, before the owner's passkey approved each one
   readonly removeTokenGrants: (tokenID: string) => Promise<void>;

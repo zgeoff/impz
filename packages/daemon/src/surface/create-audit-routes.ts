@@ -5,36 +5,49 @@ import { decide } from '../platform/principal/decide';
 import type { Principal } from '../platform/principal/types';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
+import { readAuditFilter } from './read-audit-filter';
 
 const AUDIT_LIMIT = 100;
 
-export function createAuditRoutes(os: RpcImplementer, deps: RouterDeps) {
+interface AuditRoutesDeps {
+  readonly imps: Pick<RouterDeps['imps'], 'readImpRecord' | 'listImpRecords'>;
+  readonly audit: Pick<RouterDeps['audit'], 'listCalls'>;
+  readonly broker: Pick<RouterDeps['broker'], 'listAudit' | 'listRefused'>;
+}
+
+export function createAuditRoutes(os: RpcImplementer, deps: AuditRoutesDeps) {
   return {
     list: os.audit.list.handler(async (context) => {
       await requireReadable(deps, context.context, context.input.name);
 
+      const isVisible = await readAuditFilter(deps, context.context, context.input.name);
+
       return deps.broker.listAudit(
         context.input.name ?? null,
         context.input.limit ?? AUDIT_LIMIT,
-        toListPatterns(context.input.name, context.context.caller.imps),
+        isVisible,
       );
     }),
     refused: os.audit.refused.handler(async (context) => {
       await requireReadable(deps, context.context, context.input.name);
 
+      const isVisible = await readAuditFilter(deps, context.context, context.input.name);
+
       return deps.broker.listRefused(
         context.input.name ?? null,
         context.input.limit ?? AUDIT_LIMIT,
-        toListPatterns(context.input.name, context.context.caller.imps),
+        isVisible,
       );
     }),
     calls: os.audit.calls.handler(async (context) => {
       await requireReadable(deps, context.context, context.input.name);
 
+      const isVisible = await readAuditFilter(deps, context.context, context.input.name);
+
       return deps.audit.listCalls(
         context.input.name ?? null,
         context.input.limit ?? AUDIT_LIMIT,
-        toListPatterns(context.input.name, context.context.caller.imps),
+        isVisible,
       );
     }),
   };
@@ -42,7 +55,7 @@ export function createAuditRoutes(os: RpcImplementer, deps: RouterDeps) {
 
 // a named imp that the caller may not read is NOT_FOUND, as when the name has no imp
 async function requireReadable(
-  deps: Pick<RouterDeps, 'imps'>,
+  deps: Pick<AuditRoutesDeps, 'imps'>,
   sight: Readonly<{ principal: Principal; nowMs: number }>,
   name: string | undefined,
 ): Promise<void> {
@@ -70,13 +83,4 @@ async function requireReadable(
   throw decision.reason === 'imp_out_of_scope'
     ? buildNotFoundError('imp', name)
     : buildForbiddenError(decision.message, decision.reason, decision.closest);
-}
-
-// A named list is checked by decide() on its imp, so only an unnamed list needs the caller's
-// patterns in its SQL.
-function toListPatterns(
-  name: string | undefined,
-  patterns: readonly string[] | null,
-): readonly string[] | null {
-  return name === undefined ? patterns : null;
 }

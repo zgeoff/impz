@@ -5,8 +5,9 @@ import type { ImpService } from '../imps/imps/imp-service';
 import { withAuditedOpen } from '../platform/audit/api-audit';
 import type { ApiAudit } from '../platform/audit/api-audit';
 import { buildForbiddenError } from '../platform/errors/build-not-found-error';
-import type { Authenticated } from '../platform/principal/authenticated';
-import { formatCaller } from '../platform/principal/caller';
+import { findTokenID } from '../platform/principal/find-token-id';
+import { formatPrincipal } from '../platform/principal/format-principal';
+import type { Principal } from '../platform/principal/types';
 import type { ListenSpec } from '../vm/agent-client/open-listener';
 import { createReverseForwards } from '../vm/guest-channels/reverse-forwards';
 import { createTunnelLimits, createTunnelSession } from '../vm/guest-channels/tunnel-session';
@@ -29,12 +30,9 @@ interface TunnelSocketDeps {
   >;
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly now: () => number;
-  readonly readCaller: (
-    request: Request,
-    server: PeerServer | null,
-  ) => Promise<Authenticated | null>;
+  readonly readCaller: (request: Request, server: PeerServer | null) => Promise<Principal | null>;
   readonly closeOnRevocation: (
-    authenticated: Readonly<Authenticated> | undefined,
+    principal: Readonly<Principal> | undefined,
     close: () => void,
   ) => () => void;
 }
@@ -47,20 +45,18 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
   // Elysia runs a WebSocket route's beforeHandle again on each message, and a
   // derive only at the upgrade.
   const authorized = new Elysia().use(websocket()).derive(async (context) => {
-    const authenticated = await deps.readCaller(context.request, context.server);
+    const principal = await deps.readCaller(context.request, context.server);
 
-    if (authenticated === null) {
+    if (principal === null) {
       return status(401, { error: 'unauthorized' });
     }
 
-    return { authenticated };
+    return { principal };
   });
 
   const route = authorized.ws(TUNNEL_PATH, {
     open: (ws) => {
-      const authenticated = ws.authenticated;
-      const caller = authenticated.caller;
-      const principal = authenticated.principal;
+      const principal = ws.principal;
       const raw = getRawSocket(ws);
 
       const close = (code: number, reason: string): void => {
@@ -88,7 +84,7 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
 
             if (!isAllowed) {
               throw buildForbiddenError(
-                `${formatCaller(caller)} may not open a tunnel into imp ${name}`,
+                `${formatPrincipal(principal)} may not open a tunnel into imp ${name}`,
               );
             }
 
@@ -103,7 +99,7 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
               deps.audit,
               {
                 procedure: `tunnel:${port}`,
-                actor: caller,
+                actor: principal,
                 impName: name,
                 startedAt: deps.now(),
               },
@@ -117,7 +113,7 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
               deps.audit,
               {
                 procedure: `reverse:${where}`,
-                actor: caller,
+                actor: principal,
                 impName: name,
                 startedAt: deps.now(),
               },
@@ -126,13 +122,13 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
           },
           openAccept: (name, listener, connection) =>
             deps.imps.openAccept(name, listener, connection, 'tunnel'),
-          owner: `${caller.kind}:${caller.name}:${caller.tokenId ?? ''}`,
+          owner: `${principal.kind}:${principal.display}:${findTokenID(principal) ?? ''}`,
         },
         tunnelLimits,
         reverseForwards,
       );
 
-      const forget = deps.closeOnRevocation(authenticated, () => {
+      const forget = deps.closeOnRevocation(principal, () => {
         close(CLOSE_REVOKED, 'the token was removed');
       });
 

@@ -1,23 +1,25 @@
-import { findForkAuthority } from '../identity/auth/access-policy';
 import { requireLeaseHolder } from '../identity/auth/require-lease-holder';
-import { buildForbiddenError } from '../platform/errors/build-not-found-error';
-import { formatCaller } from '../platform/principal/caller';
+import { findForkAuthority } from '../platform/principal/find-fork-authority';
 import { toImpOwner } from '../platform/principal/to-imp-owner';
 import type { CallerImps } from './build-caller-imps';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
+import { requireNetworkScope } from './require-network-scope';
 import { requireTemplateSource } from './require-template-source';
 
-export function createImpRoutes(os: RpcImplementer, deps: RouterDeps, views: CallerImps) {
+type ImpRouteDeps = Pick<
+  RouterDeps,
+  'broker' | 'checkpoints' | 'egress' | 'images' | 'imps' | 'networks'
+> & { readonly exposure: Pick<RouterDeps['exposure'], 'expose' | 'unexpose'> };
+
+export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: CallerImps) {
   return {
     create: os.imps.create.handler(async (context) => {
-      const caller = context.context.caller;
+      const principal = context.context.principal;
       const { networks, backup, ...input } = context.input;
 
-      if (networks !== undefined && caller.imps !== null) {
-        throw buildForbiddenError(
-          `${formatCaller(caller)} is limited to some imps, so it cannot put an imp on a network`,
-        );
+      if (networks !== undefined) {
+        requireNetworkScope(principal);
       }
 
       // the check and the create share this record, so an alias that moves between them cannot
@@ -25,8 +27,7 @@ export function createImpRoutes(os: RpcImplementer, deps: RouterDeps, views: Cal
       const image = await deps.images.resolveImage(input.image);
 
       await requireTemplateSource(deps, {
-        caller,
-        principal: context.context.principal,
+        principal,
         nowMs: context.context.nowMs,
         image,
       });
@@ -40,7 +41,7 @@ export function createImpRoutes(os: RpcImplementer, deps: RouterDeps, views: Cal
           image,
           networkIds,
           isBackedUp: backup,
-          owner: toImpOwner(context.context.principal),
+          owner: toImpOwner(principal),
         }),
       );
     }),
@@ -83,18 +84,16 @@ export function createImpRoutes(os: RpcImplementer, deps: RouterDeps, views: Cal
         deps.imps.wakeImp(context.input.name, context.input.restartError),
       ),
     ),
-    hold: os.imps.hold.handler((context) => {
-      const caller = context.context.caller;
-
-      return views.readCallerImp(
+    hold: os.imps.hold.handler((context) =>
+      views.readCallerImp(
         context.context,
         deps.imps.holdImp(
           context.input.name,
           context.input.seconds,
-          requireLeaseHolder(caller, context.context.principal),
+          requireLeaseHolder(context.context.principal),
         ),
-      );
-    }),
+      ),
+    ),
     resizeDisk: os.imps.resizeDisk.handler((context) =>
       views.readCallerImp(
         context.context,
@@ -117,8 +116,6 @@ export function createImpRoutes(os: RpcImplementer, deps: RouterDeps, views: Cal
       return views.readCallerImp(context.context, deps.imps.readImp(context.input.name));
     }),
     fork: os.imps.fork.handler(async (context) => {
-      const caller = context.context.caller;
-
       const forked = await deps.checkpoints.forkImp({
         ...context.input,
         owner: toImpOwner(context.context.principal),
@@ -127,7 +124,7 @@ export function createImpRoutes(os: RpcImplementer, deps: RouterDeps, views: Cal
       const copied = await deps.broker.createForkGrants(
         { id: forked.sourceId, name: context.input.source },
         forked.imp,
-        findForkAuthority(caller),
+        findForkAuthority(context.context.principal),
       );
 
       return {

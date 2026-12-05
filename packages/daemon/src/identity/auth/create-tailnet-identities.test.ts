@@ -100,18 +100,19 @@ test('#findTailnetCaller gives a user the first rule that matches it', () => {
     { login: 'alice@example.com', tags: [], node: 'laptop', stableId: null },
   );
 
-  expect(caller?.caller).toStrictEqual({
+  expect(caller).toStrictEqual({
+    id: { iss: 'host:h1', sub: 'tailnet:alice@example.com' },
     kind: 'tailnet',
-    name: 'alice@example.com',
-    scope: 'manage',
-    imps: null,
+    display: 'alice@example.com',
+    leaseDisplay: 'laptop',
+    grants: [{ scope: 'manage', on: 'all' }],
     grantable: [],
     imageRefPrefix: null,
-    tokenId: null,
-    grantId: null,
+    credentialId: 'alice@example.com',
+    revokedBy: [],
     expiresAt: null,
-    principal: 'tailnet-user:alice@example.com',
-    display: 'laptop',
+    impId: null,
+    canOwn: true,
   });
 });
 
@@ -128,10 +129,11 @@ test('#findTailnetCaller gives a user’s principal its ID, grants and display',
     },
   );
 
-  expect(found?.principal).toStrictEqual({
+  expect(found).toStrictEqual({
     id: { iss: 'host:h1', sub: 'tailnet:alice@example.com' },
     kind: 'tailnet',
     display: 'alice@example.com',
+    leaseDisplay: 'laptop',
     grants: [{ scope: 'read', on: { names: ['dev-*'] } }],
     grantable: [],
     imageRefPrefix: null,
@@ -154,18 +156,19 @@ test('#findTailnetCaller gives a tagged node its tag’s rule, named by its node
     { login: null, tags: ['tag:ci'], node: 'runner', stableId: 'nRunner1CNTRL' },
   );
 
-  expect(caller?.caller).toStrictEqual({
+  expect(caller).toStrictEqual({
+    id: { iss: 'host:h1', sub: 'tailnet-node:nRunner1CNTRL' },
     kind: 'tailnet',
-    name: 'runner',
-    scope: 'exec',
-    imps: ['ci-*'],
+    display: 'runner',
+    leaseDisplay: 'runner',
+    grants: [{ scope: 'exec', on: { names: ['ci-*'] } }],
     grantable: [],
     imageRefPrefix: null,
-    tokenId: null,
-    grantId: null,
+    credentialId: 'runner',
+    revokedBy: [],
     expiresAt: null,
-    principal: 'tailnet:nRunner1CNTRL',
-    display: 'runner',
+    impId: null,
+    canOwn: true,
   });
 });
 
@@ -184,32 +187,7 @@ test.each([
   const ctx = setupTest();
   const found = ctx.findAuthenticated([{ match: '*', scope: 'exec' }], row.peer);
 
-  expect(found?.principal.id).toStrictEqual({ iss: 'host:h1', sub: row.sub });
-});
-
-test('#findTailnetCaller gives a tagged node without a stable ID no principal, so no leases, and shows its node', () => {
-  const ctx = setupTest();
-
-  const caller = ctx.findAuthenticated([{ match: '*', scope: 'exec' }], {
-    login: null,
-    tags: ['tag:ci'],
-    node: 'runner',
-    stableId: null,
-  });
-
-  expect(caller?.caller).toStrictEqual({
-    kind: 'tailnet',
-    name: 'runner',
-    scope: 'exec',
-    imps: null,
-    grantable: [],
-    imageRefPrefix: null,
-    tokenId: null,
-    grantId: null,
-    expiresAt: null,
-    principal: null,
-    display: 'runner',
-  });
+  expect(found?.id).toStrictEqual({ iss: 'host:h1', sub: row.sub });
 });
 
 test('#findTailnetCaller gives a tagged node without a stable ID a principal that owns no imps', () => {
@@ -222,10 +200,11 @@ test('#findTailnetCaller gives a tagged node without a stable ID a principal tha
     stableId: null,
   });
 
-  expect(found?.principal).toStrictEqual({
+  expect(found).toStrictEqual({
     id: { iss: 'host:h1', sub: 'tailnet:runner' },
     kind: 'tailnet',
     display: 'runner',
+    leaseDisplay: 'runner',
     grants: [{ scope: 'exec', on: 'all' }],
     grantable: [],
     imageRefPrefix: null,
@@ -247,10 +226,11 @@ test('#findTailnetCaller lets a tagged node with a stable ID own imps', () => {
     stableId: 'nRunner1CNTRL',
   });
 
-  expect(found?.principal).toStrictEqual({
+  expect(found).toStrictEqual({
     id: { iss: 'host:h1', sub: 'tailnet-node:nRunner1CNTRL' },
     kind: 'tailnet',
     display: 'runner',
+    leaseDisplay: 'runner',
     grants: [{ scope: 'exec', on: 'all' }],
     grantable: [],
     imageRefPrefix: null,
@@ -298,7 +278,7 @@ test('#findTailnetCaller lets * match any peer', () => {
     stableId: 'nRunner1CNTRL',
   });
 
-  expect(caller?.caller.scope).toBe('read');
+  expect(caller?.grants).toStrictEqual([{ scope: 'read', on: 'all' }]);
 });
 
 test('#TailnetRulesSchema accepts user, tag and * rules', () => {
@@ -367,18 +347,19 @@ test('#resolve gives the caller of the rule that matches the peer behind an addr
 
   const caller = await identities.resolve('100.101.102.103');
 
-  expect(caller?.caller).toStrictEqual({
+  expect(caller).toStrictEqual({
+    id: { iss: 'host:test', sub: 'tailnet:alice@example.com' },
     kind: 'tailnet',
-    name: 'alice@example.com',
-    scope: 'read',
-    imps: ['dev-*'],
+    display: 'alice@example.com',
+    leaseDisplay: 'laptop',
+    grants: [{ scope: 'read', on: { names: ['dev-*'] } }],
     grantable: [],
     imageRefPrefix: null,
-    tokenId: null,
-    grantId: null,
+    credentialId: 'alice@example.com',
+    revokedBy: [],
     expiresAt: null,
-    principal: 'tailnet-user:alice@example.com',
-    display: 'laptop',
+    impId: null,
+    canOwn: true,
   });
 });
 
@@ -526,6 +507,6 @@ test('#resolve asks whois for a peer beside the node, as the control for its own
 
   const caller = await identities.resolve('100.101.102.103');
 
-  expect(caller?.caller.name).toBe('laptop');
+  expect(caller?.display).toBe('laptop');
   expect(tailscale.asked).toStrictEqual(['100.101.102.103']);
 });

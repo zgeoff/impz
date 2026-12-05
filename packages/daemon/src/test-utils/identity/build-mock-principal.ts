@@ -2,12 +2,14 @@ import { faker } from '@faker-js/faker';
 import type { Principal } from '../../platform/principal/types';
 
 export function buildMockPrincipal(overrides: Partial<Principal> = {}): Principal {
-  const tokenId = faker.string.uuid();
+  const tokenId = overrides.credentialId ?? faker.string.uuid();
+  const display = overrides.display ?? faker.word.noun();
 
   return {
     id: { iss: 'host:test', sub: `token:${tokenId}` },
     kind: 'token',
-    display: faker.word.noun(),
+    display,
+    leaseDisplay: display,
     grants: [{ scope: 'manage', on: 'all' }],
     grantable: [],
     imageRefPrefix: null,

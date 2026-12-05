@@ -1,5 +1,5 @@
 import type { GrantLimits } from '@zgeoff/mcp-auth';
-import type { Caller } from '../../platform/principal/caller';
+import type { Principal } from '../../platform/principal/types';
 import { ImpLimitsSchema } from './imp-limits-schema';
 import type { ImpLimits } from './imp-limits-schema';
 import { parseConsentImps } from './parse-consent-imps';
@@ -8,7 +8,7 @@ import { renderConsentImps } from './render-consent-imps';
 
 interface ImpGrantLimitsDeps {
   // In memory: verify runs the check on every call.
-  readonly findToken: (id: string) => Caller | null;
+  readonly findToken: (id: string) => Principal | null;
 }
 
 export function buildImpGrantLimits(deps: Readonly<ImpGrantLimitsDeps>): GrantLimits<ImpLimits> {

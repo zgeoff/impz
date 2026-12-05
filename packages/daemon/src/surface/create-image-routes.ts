@@ -7,6 +7,8 @@ import type { ImageOpStreamOptions } from '../imps/images/build/run-image-op';
 import { findImpName } from '../platform/audit/api-audit';
 import type { ImageRecord } from '../platform/db/create-image';
 import { ImpdError } from '../platform/errors/impd-error';
+import { hasAllGrant } from '../platform/principal/has-all-grant';
+import type { Principal } from '../platform/principal/types';
 import { mergeSignals } from '../platform/process/merge-signals';
 import type { AuditDetail, RpcContext, RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
@@ -72,7 +74,7 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
       if ('upload' in input) {
         return runImageOp(
           makeShownFailureRun(async (signal, report) => {
-            const upload = deps.buildContexts.takeUpload(input.upload, context.context.caller);
+            const upload = deps.buildContexts.takeUpload(input.upload, context.context.principal);
             const run = upload.run;
 
             context.context.auditDetail.value = upload.query.name;
@@ -149,9 +151,9 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
         context.input.name,
         {
           isPinned: true,
-          subject: `${context.context.caller.kind}:${context.context.caller.name}`,
+          subject: `${context.context.principal.kind}:${context.context.principal.display}`,
         },
-        findPinRefPrefix(context.context.caller),
+        findPinRefPrefix(context.context.principal),
       );
 
       return readApiImage(image);
@@ -161,9 +163,9 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
         context.input.name,
         {
           isPinned: false,
-          subject: `${context.context.caller.kind}:${context.context.caller.name}`,
+          subject: `${context.context.principal.kind}:${context.context.principal.display}`,
         },
-        findPinRefPrefix(context.context.caller),
+        findPinRefPrefix(context.context.principal),
       );
 
       return readApiImage(image);
@@ -211,7 +213,7 @@ function buildImageOpOptions(
       deps.audit.record(
         {
           procedure,
-          actor: call.context.caller,
+          actor: call.context.principal,
           impName,
           startedAt,
           detail: call.context.auditDetail.value,
@@ -245,12 +247,12 @@ function makeShownFailureRun(run: ImageOpRun): ImageOpRun {
 
 // the access check passed on the held image's ref, and the pin itself checks the ref
 // again, so an image replaced between the two never takes a scoped caller's pin
-function findPinRefPrefix(caller: Readonly<RpcContext['caller']>): string | null {
-  if (caller.imps === null) {
+function findPinRefPrefix(principal: Readonly<Principal>): string | null {
+  if (hasAllGrant(principal, 'manage')) {
     return null;
   }
 
-  invariant(caller.imageRefPrefix !== null, 'a scoped pin without a prefix passed its check');
+  invariant(principal.imageRefPrefix !== null, 'a scoped pin without a prefix passed its check');
 
-  return caller.imageRefPrefix;
+  return principal.imageRefPrefix;
 }

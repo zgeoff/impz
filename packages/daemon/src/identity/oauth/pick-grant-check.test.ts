@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { buildMockCaller } from '../../test-utils/identity/build-mock-caller';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockStoredGrant } from '../../test-utils/identity/build-mock-stored-grant';
 import { pickGrantCheck } from './pick-grant-check';
 
@@ -16,7 +16,10 @@ test.each([
   '#pickGrantCheck allows an exec grant of a %s token the scopes %p',
   (tokenScope, scopes) => {
     const grant = buildMockStoredGrant({ approvedBy: 'token:tok-1', scopes: ['read', 'exec'] });
-    const approver = buildMockCaller({ scope: tokenScope, imps: ['dev-*'] });
+
+    const approver = buildMockPrincipal({
+      grants: [{ scope: tokenScope, on: { names: ['dev-*'] } }],
+    });
 
     expect(pickGrantCheck(grant, approver)).toStrictEqual({ kind: 'allow', scopes });
   },
@@ -24,8 +27,11 @@ test.each([
 
 test.each([
   ['a removed token', null],
-  ['a token that lost the scope', buildMockCaller({ scope: 'read', imps: null })],
-  ['a token past whose imps it reaches', buildMockCaller({ scope: 'manage', imps: ['web-*'] })],
+  ['a token that lost the scope', buildMockPrincipal({ grants: [{ scope: 'read', on: 'all' }] })],
+  [
+    'a token past whose imps it reaches',
+    buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['web-*'] } }] }),
+  ],
 ])('#pickGrantCheck revokes a grant approved by %s', (_what, approver) => {
   const grant = buildMockStoredGrant({
     approvedBy: 'token:tok-1',
@@ -46,7 +52,7 @@ test('#pickGrantCheck revokes a grant over every imp whose token now has pattern
     limits: { imps: null, grantable: false },
   });
 
-  const approver = buildMockCaller({ scope: 'manage', imps: ['dev-*'] });
+  const approver = buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['dev-*'] } }] });
 
   expect(pickGrantCheck(grant, approver)).toMatchObject({ kind: 'revoke' });
 });

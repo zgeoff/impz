@@ -1,16 +1,16 @@
 import { expect, test } from 'bun:test';
-import { buildMockAuthenticated } from '../../test-utils/identity/build-mock-authenticated';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
 import { createReadTicketHolder } from './create-read-ticket-holder';
 
 function setupTest() {
   const store = {
-    callers: new Map<string, ReturnType<typeof buildMockAuthenticated>>(),
+    callers: new Map<string, ReturnType<typeof buildMockPrincipal>>(),
     records: new Map<string, ReturnType<typeof buildMockImpRecord>>(),
   };
 
   const readTicketHolder = createReadTicketHolder({
-    tokens: { findAuthenticatedById: (id) => store.callers.get(id) ?? null },
+    tokens: { findById: (id) => store.callers.get(id) ?? null },
     imps: { readImpRecord: (name) => Promise.resolve(store.records.get(name)) },
     now: () => 1_000_000,
   });
@@ -18,46 +18,65 @@ function setupTest() {
   return { store, readTicketHolder };
 }
 
-test('it gives the holder the authenticated as its token stands now', async () => {
+test('it gives the holder the principal as its token stands now', async () => {
   const ctx = setupTest();
-  const issuedTo = buildMockAuthenticated({ tokenId: 'token-a', scope: 'exec', imps: ['dev-*'] });
 
-  const current = buildMockAuthenticated({
-    tokenId: 'token-a',
-    scope: 'exec',
-    imps: ['dev-*', 'box'],
+  const issuedTo = buildMockPrincipal({
+    grants: [{ scope: 'exec', on: { names: ['dev-*'] } }],
+    credentialId: 'token-a',
+  });
+
+  const current = buildMockPrincipal({
+    grants: [{ scope: 'exec', on: { names: ['dev-*', 'box'] } }],
+    credentialId: 'token-a',
   });
 
   ctx.store.callers.set('token-a', current);
   ctx.store.records.set('dev-a', buildMockImpRecord({ name: 'dev-a' }));
 
-  const holder = await ctx.readTicketHolder({ name: 'dev-a', ...issuedTo });
+  const holder = await ctx.readTicketHolder({ name: 'dev-a', principal: issuedTo });
 
-  expect(holder).toStrictEqual({ name: 'dev-a', ...current });
+  expect(holder).toStrictEqual({ name: 'dev-a', principal: current });
 });
 
 test('it refuses a ticket once the grant of its token no longer covers the imp', async () => {
   const ctx = setupTest();
-  const issuedTo = buildMockAuthenticated({ tokenId: 'token-a', scope: 'exec', imps: ['dev-*'] });
-  const current = buildMockAuthenticated({ tokenId: 'token-a', scope: 'exec', imps: ['prod-*'] });
+
+  const issuedTo = buildMockPrincipal({
+    grants: [{ scope: 'exec', on: { names: ['dev-*'] } }],
+    credentialId: 'token-a',
+  });
+
+  const current = buildMockPrincipal({
+    grants: [{ scope: 'exec', on: { names: ['prod-*'] } }],
+    credentialId: 'token-a',
+  });
 
   ctx.store.callers.set('token-a', current);
   ctx.store.records.set('dev-a', buildMockImpRecord({ name: 'dev-a' }));
 
-  const holder = await ctx.readTicketHolder({ name: 'dev-a', ...issuedTo });
+  const holder = await ctx.readTicketHolder({ name: 'dev-a', principal: issuedTo });
 
   expect(holder).toBeNull();
 });
 
 test('it refuses a ticket once the scope of its token drops below exec', async () => {
   const ctx = setupTest();
-  const issuedTo = buildMockAuthenticated({ tokenId: 'token-a', scope: 'exec', imps: null });
-  const current = buildMockAuthenticated({ tokenId: 'token-a', scope: 'read', imps: null });
+
+  const issuedTo = buildMockPrincipal({
+    grants: [{ scope: 'exec', on: 'all' }],
+    credentialId: 'token-a',
+  });
+
+  const current = buildMockPrincipal({
+    grants: [{ scope: 'read', on: 'all' }],
+    credentialId: 'token-a',
+  });
 
   ctx.store.callers.set('token-a', current);
   ctx.store.records.set('dev-a', buildMockImpRecord({ name: 'dev-a' }));
 
-  const holder = await ctx.readTicketHolder({ name: 'dev-a', ...issuedTo });
+  const holder = await ctx.readTicketHolder({ name: 'dev-a', principal: issuedTo });
 
   expect(holder).toBeNull();
 });
@@ -65,89 +84,88 @@ test('it refuses a ticket once the scope of its token drops below exec', async (
 test('it refuses a ticket for an imp that no longer exists, though the grant covers its name', async () => {
   const ctx = setupTest();
 
-  const authenticated = buildMockAuthenticated({
-    tokenId: 'token-a',
-    scope: 'exec',
-    imps: ['dev-*'],
+  const principal = buildMockPrincipal({
+    grants: [{ scope: 'exec', on: { names: ['dev-*'] } }],
+    credentialId: 'token-a',
   });
 
-  ctx.store.callers.set('token-a', authenticated);
+  ctx.store.callers.set('token-a', principal);
 
-  const holder = await ctx.readTicketHolder({ name: 'dev-gone', ...authenticated });
+  const holder = await ctx.readTicketHolder({ name: 'dev-gone', principal });
 
   expect(holder).toBeNull();
 });
 
 test('it refuses a ticket whose token is gone', async () => {
   const ctx = setupTest();
-  const authenticated = buildMockAuthenticated({ tokenId: 'token-a', scope: 'exec', imps: null });
 
-  ctx.store.records.set('dev-a', buildMockImpRecord({ name: 'dev-a' }));
-
-  const holder = await ctx.readTicketHolder({ name: 'dev-a', ...authenticated });
-
-  expect(holder).toBeNull();
-});
-
-test('it keeps the authenticated of a ticket that has no token', async () => {
-  const ctx = setupTest();
-
-  const authenticated = buildMockAuthenticated({
-    kind: 'dashboard',
-    tokenId: null,
-    scope: 'exec',
-    imps: null,
+  const principal = buildMockPrincipal({
+    grants: [{ scope: 'exec', on: 'all' }],
+    credentialId: 'token-a',
   });
 
   ctx.store.records.set('dev-a', buildMockImpRecord({ name: 'dev-a' }));
 
-  const holder = await ctx.readTicketHolder({ name: 'dev-a', ...authenticated });
+  const holder = await ctx.readTicketHolder({ name: 'dev-a', principal });
 
-  expect(holder).toStrictEqual({ name: 'dev-a', ...authenticated });
+  expect(holder).toBeNull();
 });
 
-test('it keeps the grant of an OAuth authenticated that its approving token stands behind', async () => {
+test('it keeps the principal of a ticket that has no token', async () => {
   const ctx = setupTest();
-  const approver = buildMockAuthenticated({ tokenId: 'token-a', scope: 'manage', imps: null });
+  const principal = buildMockPrincipal({ grants: [{ scope: 'exec', on: 'all' }], kind: 'tailnet' });
 
-  const authenticated = buildMockAuthenticated({
+  ctx.store.records.set('dev-a', buildMockImpRecord({ name: 'dev-a' }));
+
+  const holder = await ctx.readTicketHolder({ name: 'dev-a', principal });
+
+  expect(holder).toStrictEqual({ name: 'dev-a', principal });
+});
+
+test('it keeps the grant of an OAuth principal that its approving token stands behind', async () => {
+  const ctx = setupTest();
+
+  const approver = buildMockPrincipal({
+    grants: [{ scope: 'manage', on: 'all' }],
+    credentialId: 'token-a',
+  });
+
+  const principal = buildMockPrincipal({
+    credentialId: 'grant-1',
+    revokedBy: ['grant-1', 'token-a'],
+    grants: [{ scope: 'exec', on: { names: ['dev-*'] } }],
     kind: 'oauth',
-    tokenId: 'token-a',
-    grantId: 'grant-1',
-    scope: 'exec',
-    imps: ['dev-*'],
   });
 
   ctx.store.callers.set('token-a', approver);
   ctx.store.records.set('dev-a', buildMockImpRecord({ name: 'dev-a' }));
   ctx.store.records.set('prod', buildMockImpRecord({ name: 'prod' }));
 
-  const inside = await ctx.readTicketHolder({ name: 'dev-a', ...authenticated });
-  const outside = await ctx.readTicketHolder({ name: 'prod', ...authenticated });
+  const inside = await ctx.readTicketHolder({ name: 'dev-a', principal });
+  const outside = await ctx.readTicketHolder({ name: 'prod', principal });
 
-  expect(inside).toStrictEqual({ name: 'dev-a', ...authenticated });
+  expect(inside).toStrictEqual({ name: 'dev-a', principal });
   expect(outside).toBeNull();
 });
 
 test('it refuses a ticket of a dashboard session that has expired, though its token never expires', async () => {
   const ctx = setupTest();
 
-  const issuedTo = buildMockAuthenticated({
+  const issuedTo = buildMockPrincipal({
+    grants: [{ scope: 'exec', on: 'all' }],
     kind: 'dashboard',
-    tokenId: 'token-a',
-    scope: 'exec',
-    imps: null,
+    credentialId: 'token-a',
     expiresAt: 999_999,
   });
 
   ctx.store.callers.set(
     'token-a',
-    buildMockAuthenticated({ tokenId: 'token-a', scope: 'exec', imps: null }),
+    buildMockPrincipal({ grants: [{ scope: 'exec', on: 'all' }], credentialId: 'token-a' }),
   );
 
   ctx.store.records.set('dev-a', buildMockImpRecord({ name: 'dev-a' }));
 
-  const holder = await ctx.readTicketHolder({ name: 'dev-a', ...issuedTo });
+  const holder = await ctx.readTicketHolder({ name: 'dev-a', principal: issuedTo });
 
   expect(holder).toBeNull();
 });

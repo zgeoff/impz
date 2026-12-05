@@ -14,6 +14,7 @@ import {
   buildSessionValue,
 } from '../../platform/http/session-cookie';
 import type { SessionCookie } from '../../platform/http/session-cookie';
+import { findTokenID } from '../../platform/principal/find-token-id';
 import { toORPCError } from '../to-orpc-error';
 
 export interface SessionHandlerDeps {
@@ -45,14 +46,15 @@ export function createSessionHandler(deps: Readonly<SessionHandlerDeps>) {
   const router = session.router({
     auth: {
       login: auth.login.handler((options) => {
-        const caller = deps.tokens.authenticate(options.input.token);
+        const principal = deps.tokens.authenticate(options.input.token);
+        const tokenId = principal === null ? null : findTokenID(principal);
 
-        if (caller?.tokenId === undefined || caller.tokenId === null) {
+        if (tokenId === null) {
           throw new ORPCError('UNAUTHORIZED');
         }
 
         const value = buildSessionValue(deps.rootToken, {
-          tokenId: caller.tokenId,
+          tokenId,
           expiresAt: deps.now() + SESSION_MAX_AGE_S * 1000,
         });
 

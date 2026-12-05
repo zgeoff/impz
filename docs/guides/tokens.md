@@ -26,7 +26,8 @@ Scopes nest: `manage` includes `exec`, and `exec` includes `read`.
 
 Each procedure of the API contract in `packages/api/src/contract/` declares its scope in its
 metadata. A test fails on a new procedure without a rule, and impd refuses such a procedure to every
-caller. A refused call fails with `FORBIDDEN`.
+caller. A refused call fails with `FORBIDDEN`, except a call that names an imp outside the token's
+patterns: that fails with `NOT_FOUND`, as a name that does not exist does.
 
 ## Imp patterns
 
@@ -34,7 +35,8 @@ A token can be limited to some imps with patterns: an imp name with `*` for any 
 such as `dev-*`. Such a token:
 
 - touches only the imps its patterns match. A fork needs both the source and the new name to match,
-  and so does a create from a [template](./templates.md): the template's source imp must match.
+  and so does a create from a [template](./templates.md): the template's source imp must match. A
+  token with a list of secrets may not fork at all, whatever its patterns.
 - copies into a fork only the source's grants it could make itself, which today is none: a token
   with no list of secrets can grant none, and one with a list may not fork
   ([granting secrets](#granting-secrets)). The fork's answer names the rest in `grantsNotCopied`. A
@@ -327,16 +329,15 @@ The dashboard needs no login for a tailnet member a rule matches.
 ## Tests
 
 - `packages/api/src/contract/collect-procedure-access.test.ts`: every contract path has a rule.
-- `packages/daemon/src/identity/auth/access-policy.test.ts`: impd refuses a procedure with no rule.
-- `packages/daemon/src/platform/principal/caller.test.ts`: every procedure refuses a token whose
-  scope is too low, and every host-wide one a token with patterns. It also covers patterns, the
-  event stream, sockets, tickets, revocation, the peer handle and cross-site sockets.
+- `packages/daemon/src/surface/procedure-access.test.ts`: impd refuses a procedure with no rule.
+- `packages/daemon/src/surface/create-router.test.ts`: every procedure refuses a token whose scope
+  is too low, and every host-wide one a token with patterns. It also covers patterns, the event
+  stream, sockets, tickets, revocation, the peer handle and cross-site sockets.
 - `packages/daemon/src/identity/auth/authenticate.test.ts`: sessions, a rebound host and an imp's
   page.
-- `packages/daemon/src/surface/require-call-access.test.ts` and
-  `packages/daemon/src/test-utils/identity/read-access-parity.test.ts`: the middleware's check of
-  every rule against what patterns alone allowed, for imps, images, grants, forks and creates.
-  `create-token-routes.test.ts` changes a list in place. `db/create-checked-grant.test.ts` races
-  grants, revokes, fork copies and replaces against one another.
+- `packages/daemon/src/surface/require-call-access.test.ts`: the middleware's check of every rule,
+  for imps, images, grants, forks and creates. `create-token-routes.test.ts` changes a list in
+  place. `db/create-checked-grant.test.ts` races grants, revokes, fork copies and replaces against
+  one another.
 - The `tokens` e2e suite drives it all through the CLI. The `tailscale` suite reboots impd with a
   rule and calls the API over the tailnet without a token.

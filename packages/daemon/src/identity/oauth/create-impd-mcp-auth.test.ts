@@ -85,7 +85,7 @@ async function setupTest() {
   return { db: database.db, held, revocations, tokens, oauth, server, refresh, openServiceAuth };
 }
 
-test('it reads the caller of a grant the owner approved, limited to the imps on the consent page', async () => {
+test('it reads the principal of a grant the owner approved, limited to the imps on the consent page', async () => {
   const ctx = await setupTest();
   const grant = await seedOAuthGrant(ctx.server, { scope: 'exec', imps: ['dev-*', 'web'] });
   const access = await ctx.server.verify(grant.accessToken);
@@ -94,27 +94,22 @@ test('it reads the caller of a grant the owner approved, limited to the imps on 
 
   const authenticated = await ctx.oauth.readCaller(access);
 
-  expect(authenticated?.caller).toStrictEqual({
+  expect(authenticated).toMatchObject({
     kind: 'oauth',
-    name: expect.toEndWith(`/${grant.grantID}`),
-    scope: 'exec',
-    imps: ['dev-*', 'web'],
+    display: expect.toEndWith(`/${grant.grantID}`),
+    leaseDisplay: expect.toEndWith(' via passkey'),
+    grants: [{ scope: 'exec', on: { names: ['dev-*', 'web'] } }],
     grantable: [],
-    imageRefPrefix: null,
-    tokenId: null,
-    grantId: grant.grantID,
-    expiresAt: null,
-    principal: `grant:${grant.grantID}`,
-    display: expect.toEndWith(' via passkey'),
+    revokedBy: [grant.grantID],
   });
 });
 
-test('it reads the caller of a grant an imp token approved, under that token', async () => {
+test('it reads the principal of a grant an imp token approved, under that token', async () => {
   const ctx = await setupTest();
   const made = await ctx.tokens.create({ name: 'laptop', scope: 'manage', imps: ['dev-*'] });
 
   const approver = ctx.tokens.authenticate(made.secret);
-  const tokenID = approver?.tokenId ?? null;
+  const tokenID = approver?.credentialId ?? null;
 
   invariant(tokenID !== null);
 
@@ -130,14 +125,8 @@ test('it reads the caller of a grant an imp token approved, under that token', a
 
   const authenticated = await ctx.oauth.readCaller(access);
 
-  expect(authenticated?.caller).toMatchObject({
-    scope: 'exec',
-    imps: ['dev-a'],
-    tokenId: tokenID,
-    display: expect.toEndWith(' via laptop'),
-  });
-
-  expect(authenticated?.principal).toMatchObject({
+  expect(authenticated).toMatchObject({
+    grants: [{ scope: 'exec', on: { names: ['dev-a'] } }],
     id: { iss: 'host:test', sub: `grant:${grant.grantID}` },
     kind: 'oauth',
     credentialId: grant.grantID,
@@ -165,7 +154,7 @@ test('it ends a grant an imp token approved once the token is removed', async ()
   const made = await ctx.tokens.create({ name: 'laptop', scope: 'manage', imps: null });
 
   const approver = ctx.tokens.authenticate(made.secret);
-  const tokenID = approver?.tokenId ?? null;
+  const tokenID = approver?.credentialId ?? null;
 
   invariant(tokenID !== null);
 
@@ -188,7 +177,7 @@ test('it ends a grant whose approving token no longer holds its scope, and refus
   const made = await ctx.tokens.create({ name: 'laptop', scope: 'read', imps: null });
 
   const approver = ctx.tokens.authenticate(made.secret);
-  const tokenID = approver?.tokenId ?? null;
+  const tokenID = approver?.credentialId ?? null;
 
   invariant(tokenID !== null);
 
@@ -336,24 +325,11 @@ test('it reads the caller of a service client from its entry, at the highest sco
 
   const authenticated = await opened.oauth.readCaller(access);
 
-  expect(authenticated?.caller).toStrictEqual({
-    kind: 'service',
-    name: 'service:wringer-ro',
-    scope: 'exec',
-    imps: ['wringer-*'],
-    grantable: [],
-    imageRefPrefix: null,
-    tokenId: null,
-    grantId: null,
-    expiresAt: null,
-    principal: 'service:wringer-ro',
-    display: 'service:wringer-ro via client credentials',
-  });
-
-  expect(authenticated?.principal).toStrictEqual({
+  expect(authenticated).toStrictEqual({
     id: { iss: 'host:test', sub: 'service:wringer-ro' },
     kind: 'service',
     display: 'service:wringer-ro',
+    leaseDisplay: 'service:wringer-ro via client credentials',
     grants: [{ scope: 'exec', on: { names: ['wringer-*'] } }],
     grantable: [],
     imageRefPrefix: null,

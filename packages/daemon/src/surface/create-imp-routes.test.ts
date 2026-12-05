@@ -1,6 +1,11 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { call } from '@orpc/server';
+import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
+import { buildCallerImps } from './build-caller-imps';
+import { createImpRoutes } from './create-imp-routes';
+import { createImplementer } from './create-implementer';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -34,7 +39,33 @@ async function setupTest() {
     },
   });
 
+  const os = createImplementer({
+    broker: harness.impd.broker,
+    imps: harness.impd.imps,
+    images: harness.impd.images,
+    audit: { record: () => {} },
+    now: () => Date.now(),
+  });
+
+  const routes = createImpRoutes(
+    os,
+    {
+      ...harness.impd,
+      exposure: {
+        expose: () => Promise.reject(new Error('the test exposes no imp')),
+        unexpose: () => Promise.reject(new Error('the test unexposes no imp')),
+      },
+    },
+    buildCallerImps(harness.impd.imps),
+  );
+
   return {
+    createForPrincipal: (principal: ReturnType<typeof buildMockPrincipal>) =>
+      call(
+        routes.create,
+        { name: 'dev-a', networks: ['lab'] },
+        { context: { principal, ends: null }, path: ['imps', 'create'] },
+      ),
     client: harness.client,
     buildClient: harness.buildClient,
     holdNextCreate: () => {
@@ -189,4 +220,22 @@ test('#imps.create makes an imp for a host-wide manage caller from the template 
   const imp = await ctx.client.imps.create({ name: 'dev-a', image: 'tpl' });
 
   expect(imp.name).toBe('dev-a');
+});
+
+test('#imps.create refuses a network to a principal with read on every imp and manage on some', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.networks.create({ name: 'lab' });
+
+  const creating = ctx.createForPrincipal(
+    buildMockPrincipal({
+      grants: [
+        { scope: 'read', on: 'all' },
+        { scope: 'manage', on: { names: ['dev-*'] } },
+      ],
+    }),
+  );
+
+  expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });

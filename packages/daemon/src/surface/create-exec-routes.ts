@@ -6,10 +6,7 @@ export function createExecRoutes(os: RpcImplementer, deps: RouterDeps) {
     ticket: os.exec.ticket.handler(async (context) => {
       await deps.imps.readImp(context.input.name);
 
-      return deps.execTickets.issue(context.input.name, {
-        caller: context.context.caller,
-        principal: context.context.principal,
-      });
+      return deps.execTickets.issue(context.input.name, context.context.principal);
     }),
   };
 }

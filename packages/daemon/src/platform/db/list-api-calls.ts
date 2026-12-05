@@ -1,8 +1,9 @@
 import type { ApiActor, ApiCall } from '@impz/api';
 import type { Selectable } from 'kysely';
 import type { ApiAudit } from './db';
+import { listVisibleRows } from './list-visible-rows';
+import type { AuditedImpRef } from './list-visible-rows';
 import type { ImpDatabase } from './open-database';
-import { toLikePattern } from './to-like-pattern';
 
 /* @internal */
 export const API_AUDIT_ROWS = 10_000;
@@ -50,21 +51,30 @@ export async function listApiCalls(
   db: ImpDatabase,
   impName: string | null,
   limit: number,
-  patterns: readonly string[] | null,
+  isVisible: ((imp: AuditedImpRef) => boolean) | null,
 ): Promise<ApiCall[]> {
-  const base = db.selectFrom('api_audit').selectAll().orderBy('id', 'desc').limit(limit);
+  const isRowVisible =
+    isVisible === null
+      ? null
+      : (row: Readonly<Selectable<ApiAudit>>) =>
+          isVisible({ id: row.imp_id, name: row.imp_name, project: row.imp_project });
 
-  // a name addresses the imp with no project, so a call on a project imp of that name is left out
-  const named =
-    impName === null ? base : base.where('imp_name', '=', impName).where('imp_project', 'is', null);
+  const rows = await listVisibleRows(
+    (beforeId, size) => {
+      const base = db.selectFrom('api_audit').selectAll().orderBy('id', 'desc').limit(size);
 
-  const rows = await (
-    patterns === null
-      ? named
-      : named.where((eb) =>
-          eb.or(patterns.map((pattern) => eb('imp_name', 'like', toLikePattern(pattern)))),
-        )
-  ).execute();
+      // a name addresses the imp with no project, so a call on a project imp of that name is left
+      // out
+      const named =
+        impName === null
+          ? base
+          : base.where('imp_name', '=', impName).where('imp_project', 'is', null);
+
+      return (beforeId === null ? named : named.where('id', '<', beforeId)).execute();
+    },
+    isRowVisible,
+    limit,
+  );
 
   return rows.map((row) => toApiCall(row));
 }

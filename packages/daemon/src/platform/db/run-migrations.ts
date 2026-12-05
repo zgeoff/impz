@@ -60,6 +60,7 @@ import { MIGRATION_054_ADD_ARTIFACT_SEAL_STATE } from './migrations/migration-05
 import { MIGRATION_055_MOVE_IMAGES_AND_CHECKPOINTS_ONTO_ARTIFACTS } from './migrations/migration-055-move-images-and-checkpoints-onto-artifacts';
 import { MIGRATION_056_DROP_IMP_SPENT_MEMORY } from './migrations/migration-056-drop-imp-spent-memory';
 import { MIGRATION_057_ADD_IMP_OWNER_PROJECT_LABELS } from './migrations/migration-057-add-imp-owner-project-labels';
+import { MIGRATION_058_ADD_BROKER_AUDIT_IMP_PROJECT } from './migrations/migration-058-add-broker-audit-imp-project';
 import { readNames } from './read-names';
 
 export const MIGRATIONS: Record<string, Migration> = {
@@ -121,6 +122,7 @@ export const MIGRATIONS: Record<string, Migration> = {
     MIGRATION_055_MOVE_IMAGES_AND_CHECKPOINTS_ONTO_ARTIFACTS,
   '056_drop_imp_spent_memory': MIGRATION_056_DROP_IMP_SPENT_MEMORY,
   '057_add_imp_owner_project_labels': MIGRATION_057_ADD_IMP_OWNER_PROJECT_LABELS,
+  '058_add_broker_audit_imp_project': MIGRATION_058_ADD_BROKER_AUDIT_IMP_PROJECT,
 };
 
 // the durable package numbers its migrations apart from impd's, so they keep a table of their own:

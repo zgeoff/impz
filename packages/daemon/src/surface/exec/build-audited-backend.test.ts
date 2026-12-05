@@ -14,7 +14,7 @@ test('it audits a terminal exec as a console, with what it failed with', () => {
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record },
-    actor: { kind: 'dashboard', name: 'laptop' },
+    actor: { kind: 'dashboard', display: 'laptop' },
     events: buildStubEventWriter(),
     now: () => 5,
   });
@@ -24,7 +24,7 @@ test('it audits a terminal exec as a console, with what it failed with', () => {
   expect(record).toHaveBeenCalledExactlyOnceWith(
     {
       procedure: 'console',
-      actor: { kind: 'dashboard', name: 'laptop' },
+      actor: { kind: 'dashboard', display: 'laptop' },
       impName: 'dev',
       startedAt: 5,
     },
@@ -39,7 +39,7 @@ test('it audits a plain exec as an exec, with no failure once it opens', async (
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record },
-    actor: { kind: 'dashboard', name: 'laptop' },
+    actor: { kind: 'dashboard', display: 'laptop' },
     events: buildStubEventWriter(),
     now: () => 5,
   });
@@ -49,7 +49,7 @@ test('it audits a plain exec as an exec, with no failure once it opens', async (
   expect(record).toHaveBeenCalledExactlyOnceWith(
     {
       procedure: 'exec',
-      actor: { kind: 'dashboard', name: 'laptop' },
+      actor: { kind: 'dashboard', display: 'laptop' },
       impName: 'dev',
       startedAt: 5,
     },
@@ -64,7 +64,7 @@ test('it audits the tar tool as cp', async () => {
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record },
-    actor: { kind: 'dashboard', name: 'laptop' },
+    actor: { kind: 'dashboard', display: 'laptop' },
     events: buildStubEventWriter(),
     now: () => 5,
   });
@@ -74,7 +74,7 @@ test('it audits the tar tool as cp', async () => {
   expect(record).toHaveBeenCalledExactlyOnceWith(
     {
       procedure: 'cp',
-      actor: { kind: 'dashboard', name: 'laptop' },
+      actor: { kind: 'dashboard', display: 'laptop' },
       impName: 'dev',
       startedAt: 5,
     },
@@ -91,7 +91,7 @@ test('it audits an attach as an attach', () => {
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record },
-    actor: { kind: 'dashboard', name: 'laptop' },
+    actor: { kind: 'dashboard', display: 'laptop' },
     events: buildStubEventWriter(),
     now: () => 5,
   });
@@ -101,7 +101,7 @@ test('it audits an attach as an attach', () => {
   expect(record).toHaveBeenCalledExactlyOnceWith(
     {
       procedure: 'attach',
-      actor: { kind: 'dashboard', name: 'laptop' },
+      actor: { kind: 'dashboard', display: 'laptop' },
       impName: 'dev',
       startedAt: 5,
     },
@@ -116,7 +116,7 @@ test('it audits an exec in the agent as exec-agent', async () => {
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record },
-    actor: { kind: 'token', name: 'admin' },
+    actor: { kind: 'token', display: 'admin' },
     events: buildStubEventWriter(),
     now: () => 5,
   });
@@ -126,7 +126,7 @@ test('it audits an exec in the agent as exec-agent', async () => {
   expect(record).toHaveBeenCalledExactlyOnceWith(
     {
       procedure: 'exec-agent',
-      actor: { kind: 'token', name: 'admin' },
+      actor: { kind: 'token', display: 'admin' },
       impName: 'dev',
       startedAt: 5,
     },
@@ -141,7 +141,7 @@ test('it publishes an exec in the agent once the agent took it, naming only the 
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record: mock<ApiAudit['record']>() },
-    actor: { kind: 'token', name: 'admin' },
+    actor: { kind: 'token', display: 'admin' },
     events,
     now: () => 5,
   });
@@ -175,7 +175,7 @@ test('it publishes nothing for an exec in the agent that the agent refused', () 
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record: mock<ApiAudit['record']>() },
-    actor: { kind: 'token', name: 'admin' },
+    actor: { kind: 'token', display: 'admin' },
     events,
     now: () => 5,
   });
@@ -194,7 +194,7 @@ test('it publishes nothing for a plain exec', async () => {
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record: mock<ApiAudit['record']>() },
-    actor: { kind: 'token', name: 'admin' },
+    actor: { kind: 'token', display: 'admin' },
     events,
     now: () => 5,
   });

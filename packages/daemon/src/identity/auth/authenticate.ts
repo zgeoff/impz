@@ -38,7 +38,7 @@ function createBearerAuthenticator(sources: Readonly<CallerSources>): Authentica
         return Promise.resolve(ABSENT);
       }
 
-      const found = sources.tokens.findAuthenticated(bearer);
+      const found = sources.tokens.authenticate(bearer);
 
       if (found === null) {
         return Promise.resolve({
@@ -47,7 +47,7 @@ function createBearerAuthenticator(sources: Readonly<CallerSources>): Authentica
         });
       }
 
-      return Promise.resolve({ kind: 'principal', ...found });
+      return Promise.resolve({ kind: 'principal', principal: found });
     },
   };
 }
@@ -71,13 +71,12 @@ function createSessionAuthenticator(
       // browser sends first, so every session value is tried
       for (const value of readSessionCookies(request.headers.get('cookie'))) {
         const claim = readSession(value, sources.rootToken, at);
-        const found = claim === null ? null : sources.tokens.findAuthenticatedById(claim.tokenId);
+        const found = claim === null ? null : sources.tokens.findById(claim.tokenId);
 
         if (claim !== null && found !== null) {
           return Promise.resolve({
             kind: 'principal',
-            caller: { ...found.caller, kind: 'dashboard', expiresAt: claim.expiresAt },
-            principal: { ...found.principal, kind: 'dashboard', expiresAt: claim.expiresAt },
+            principal: { ...found, kind: 'dashboard', expiresAt: claim.expiresAt },
           });
         }
       }
@@ -106,7 +105,7 @@ function createTailnetAuthenticator(
 
       const found = await sources.tailnet.identities.resolve(options.peer);
 
-      return found === null ? ABSENT : { kind: 'principal', ...found };
+      return found === null ? ABSENT : { kind: 'principal', principal: found };
     },
   };
 }

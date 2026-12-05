@@ -138,7 +138,7 @@ test('it audits a refused call with its failure and no imp', () => {
   expect(record).toHaveBeenCalledExactlyOnceWith(
     {
       procedure: 'move.abort',
-      actor: { kind: 'tailnet', name: 'move from 100.64.0.1' },
+      actor: { kind: 'tailnet', display: 'move from 100.64.0.1' },
       impName: null,
       startedAt: 1_800_000_000_000,
     },
@@ -178,7 +178,7 @@ test('it audits a commit with the imp its ticket names', async () => {
   expect(record).toHaveBeenCalledExactlyOnceWith(
     {
       procedure: 'move.commit',
-      actor: { kind: 'tailnet', name: 'move from 100.64.0.1' },
+      actor: { kind: 'tailnet', display: 'move from 100.64.0.1' },
       impName: 'dev',
       startedAt: 1_800_000_000_000,
     },

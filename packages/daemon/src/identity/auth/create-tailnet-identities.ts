@@ -1,10 +1,9 @@
 import { ImpPatternSchema, ScopeSchema } from '@impz/api';
 import * as z from 'zod';
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
-import type { Authenticated } from '../../platform/principal/authenticated';
-import type { Caller } from '../../platform/principal/caller';
 import { toLegacyGrants } from '../../platform/principal/to-legacy-grants';
 import { toPrincipalId } from '../../platform/principal/to-principal-id';
+import type { Principal } from '../../platform/principal/types';
 import { createTtlCache } from '../../platform/process/create-ttl-cache';
 import { runCommand } from '../../platform/process/run-command';
 import type { CommandRunner } from '../../platform/process/run-command';
@@ -43,7 +42,7 @@ const WHOIS_TTL_MS = 60_000;
 const MAX_CACHED = 256;
 
 export interface TailnetIdentities {
-  readonly resolve: (address: string) => Promise<Authenticated | null>;
+  readonly resolve: (address: string) => Promise<Principal | null>;
 }
 
 interface TailnetIdentitiesDeps {
@@ -106,7 +105,7 @@ export function findTailnetCaller(
   rules: readonly TailnetRule[],
   peer: Readonly<TailnetPeer>,
   hostId: string,
-): Authenticated | null {
+): Principal | null {
   const rule = rules.find((each) => isRuleMatch(each.match, peer));
 
   if (rule === undefined) {
@@ -116,38 +115,22 @@ export function findTailnetCaller(
   const name = peer.login ?? peer.node;
   const stored = findTailnetPrincipal(peer);
 
-  const caller: Caller = {
+  return {
+    id: (stored === null ? null : toPrincipalId(stored, hostId)) ?? {
+      iss: `host:${hostId}`,
+      sub: `tailnet:${name}`,
+    },
     kind: 'tailnet',
-    name,
-    scope: rule.scope,
-    imps: rule.imps ?? null,
+    display: name,
+    leaseDisplay: peer.node,
+    grants: toLegacyGrants({ scope: rule.scope, imps: rule.imps ?? null }),
     grantable: [],
     imageRefPrefix: null,
-    tokenId: null,
-    grantId: null,
+    credentialId: name,
+    revokedBy: [],
     expiresAt: null,
-    principal: stored,
-    display: peer.node,
-  };
-
-  return {
-    caller,
-    principal: {
-      id: (stored === null ? null : toPrincipalId(stored, hostId)) ?? {
-        iss: `host:${hostId}`,
-        sub: `tailnet:${name}`,
-      },
-      kind: 'tailnet',
-      display: name,
-      grants: toLegacyGrants(caller),
-      grantable: [],
-      imageRefPrefix: null,
-      credentialId: name,
-      revokedBy: [],
-      expiresAt: null,
-      impId: null,
-      canOwn: stored !== null,
-    },
+    impId: null,
+    canOwn: stored !== null,
   };
 }
 

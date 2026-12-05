@@ -24,8 +24,6 @@ import {
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
-import type { Authenticated } from '../../platform/principal/authenticated';
-import type { Caller } from '../../platform/principal/caller';
 import type { Principal } from '../../platform/principal/types';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import { isSameDigest } from '../../platform/secrets/is-same-digest';
@@ -37,7 +35,6 @@ import { buildTokenPrincipal } from './build-token-principal';
 /* @internal */
 export const ROOT_TOKEN_ID = 'root';
 const ROOT_NAME = 'root';
-const ROOT_PRINCIPAL = 'root';
 const SECRET_PREFIX = 'imp_';
 
 interface NewToken {
@@ -63,7 +60,6 @@ interface TokenUpdate {
 export interface BoundSshKey {
   readonly key: AuthorizedKey;
   readonly keyId: string;
-  readonly caller: Caller;
   readonly principal: Principal;
 }
 
@@ -100,14 +96,10 @@ export interface TokenStore {
 
   readonly findSshKey: (blob: Buffer) => BoundSshKey | null;
 
-  readonly authenticate: (secret: string) => Caller | null;
+  // the principal that a secret, or a token ID, proves
+  readonly authenticate: (secret: string) => Principal | null;
 
-  readonly findById: (id: string) => Caller | null;
-
-  // the caller and the principal that a secret, or a token ID, proves
-  readonly findAuthenticated: (secret: string) => Authenticated | null;
-
-  readonly findAuthenticatedById: (id: string) => Authenticated | null;
+  readonly findById: (id: string) => Principal | null;
 
   readonly createRestored: (
     tokens: readonly TokenRecord[],
@@ -150,41 +142,17 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
 
   const rootHash = hashSecret(deps.rootToken);
 
-  const rootCaller: Caller = {
-    kind: 'token',
-    name: ROOT_NAME,
-    scope: 'manage',
-    imps: null,
-    grantable: [],
-
-    imageRefPrefix: null,
-    tokenId: ROOT_TOKEN_ID,
-    grantId: null,
-    expiresAt: null,
-
-    principal: ROOT_PRINCIPAL,
-    display: ROOT_NAME,
-  };
-
-  const rootAuthenticated: Authenticated = {
-    caller: rootCaller,
-    principal: buildTokenPrincipal(
-      {
-        id: ROOT_TOKEN_ID,
-        name: ROOT_NAME,
-        scope: 'manage',
-        imps: null,
-        grantable: [],
-        imageRefPrefix: null,
-      },
-      deps.hostId,
-    ),
-  };
-
-  const toAuthenticated = (record: Readonly<TokenRecord>): Authenticated => ({
-    caller: toCaller(record),
-    principal: buildTokenPrincipal(record, deps.hostId),
-  });
+  const rootPrincipal = buildTokenPrincipal(
+    {
+      id: ROOT_TOKEN_ID,
+      name: ROOT_NAME,
+      scope: 'manage',
+      imps: null,
+      grantable: [],
+      imageRefPrefix: null,
+    },
+    deps.hostId,
+  );
 
   const findByName = (name: string): TokenRecord | null =>
     [...byId.values()].find((record) => record.name === name) ?? null;
@@ -261,27 +229,27 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
     return { record, key };
   };
 
-  const findAuthenticated = (secret: string): Authenticated | null => {
+  const authenticate = (secret: string): Principal | null => {
     const parsed = parseOpaqueToken(SECRET_PREFIX, secret);
     const record = parsed === null ? undefined : byId.get(parsed.id);
 
     if (parsed !== null && record !== undefined) {
       return isSameDigest(hashSecret(parsed.secret), Buffer.from(record.secretHash, 'hex'))
-        ? toAuthenticated(record)
+        ? buildTokenPrincipal(record, deps.hostId)
         : null;
     }
 
-    return isSameDigest(hashSecret(secret), rootHash) ? rootAuthenticated : null;
+    return isSameDigest(hashSecret(secret), rootHash) ? rootPrincipal : null;
   };
 
-  const findAuthenticatedById = (id: string): Authenticated | null => {
+  const findById = (id: string): Principal | null => {
     if (id === ROOT_TOKEN_ID) {
-      return rootAuthenticated;
+      return rootPrincipal;
     }
 
     const record = byId.get(id);
 
-    return record === undefined ? null : toAuthenticated(record);
+    return record === undefined ? null : buildTokenPrincipal(record, deps.hostId);
   };
 
   return {
@@ -422,24 +390,21 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
         return null;
       }
 
-      const bound = toAuthenticated(record);
+      const bound = buildTokenPrincipal(record, deps.hostId);
 
       return {
         key: entry.key,
         keyId: entry.record.id,
-        caller: { ...bound.caller, kind: 'ssh' },
         principal: {
-          ...bound.principal,
+          ...bound,
           kind: 'ssh',
           credentialId: entry.record.id,
           revokedBy: [record.id, entry.record.id],
         },
       };
     },
-    authenticate: (secret) => findAuthenticated(secret)?.caller ?? null,
-    findById: (id) => findAuthenticatedById(id)?.caller ?? null,
-    findAuthenticated,
-    findAuthenticatedById,
+    authenticate,
+    findById,
     createRestored: async (tokens, keys) => {
       const restored: string[] = [];
       const skipped: { name: string; reason: string }[] = [];
@@ -603,22 +568,5 @@ function toSshKey(entry: Readonly<KeyEntry>): SshKey {
     fingerprint: entry.record.fingerprint,
     type: entry.key.type,
     comment: entry.record.comment,
-  };
-}
-
-function toCaller(record: Readonly<TokenRecord>): Caller {
-  return {
-    kind: 'token',
-    name: record.name,
-    scope: record.scope,
-    imps: record.imps,
-    grantable: record.grantable,
-    imageRefPrefix: record.imageRefPrefix,
-    tokenId: record.id,
-    grantId: null,
-    expiresAt: null,
-
-    principal: `token:${record.id}`,
-    display: record.name,
   };
 }

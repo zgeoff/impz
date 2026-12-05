@@ -1,6 +1,7 @@
 import { isHostManager } from '../platform/principal/is-host-manager';
+import type { Principal } from '../platform/principal/types';
 import type { CallerImps } from './build-caller-imps';
-import type { RpcContext, RpcImplementer } from './create-implementer';
+import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 
 export function createCheckpointRoutes(os: RpcImplementer, deps: RouterDeps, views: CallerImps) {
@@ -21,14 +22,14 @@ export function createCheckpointRoutes(os: RpcImplementer, deps: RouterDeps, vie
       await deps.checkpoints.pinCheckpoint(
         context.input.name,
         context.input.checkpoint,
-        toPinSubject(context.context.caller),
+        toPinSubject(context.context.principal),
       );
 
       return {};
     }),
     unpin: os.checkpoints.unpin.handler(async (context) => {
       await deps.checkpoints.unpinCheckpoint(context.input.name, context.input.checkpoint, {
-        subject: toPinSubject(context.context.caller),
+        subject: toPinSubject(context.context.principal),
         isScoped: !isHostManager(context.context.principal, context.context.nowMs),
       });
 
@@ -51,6 +52,6 @@ export function createCheckpointRoutes(os: RpcImplementer, deps: RouterDeps, vie
   };
 }
 
-function toPinSubject(caller: Readonly<RpcContext['caller']>): string {
-  return `${caller.kind}:${caller.name}`;
+function toPinSubject(principal: Readonly<Principal>): string {
+  return `${principal.kind}:${principal.display}`;
 }

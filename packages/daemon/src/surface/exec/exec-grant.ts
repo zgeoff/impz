@@ -4,9 +4,8 @@ import type { ImpService } from '../../imps/imps/imp-service';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
 import { buildUnknownImp } from '../../platform/principal/build-unknown-imp';
-import { formatCaller } from '../../platform/principal/caller';
-import type { Caller } from '../../platform/principal/caller';
 import { decide } from '../../platform/principal/decide';
+import { formatPrincipal } from '../../platform/principal/format-principal';
 import { isHostManager } from '../../platform/principal/is-host-manager';
 import type { Principal } from '../../platform/principal/types';
 import { readImpAllowed } from '../read-imp-allowed';
@@ -14,7 +13,6 @@ import { readImpAllowed } from '../read-imp-allowed';
 // Each start checks the scope, so a client reads FORBIDDEN on the socket
 // instead of a refused upgrade it cannot read.
 export interface ExecGrant {
-  readonly caller: Caller;
   readonly principal: Principal;
   readonly name: string | null;
 }
@@ -47,7 +45,7 @@ export function buildGrantedBackend(
 
     return isAllowed
       ? null
-      : buildForbiddenError(`${formatCaller(grant.caller)} may not exec in imp ${name}`);
+      : buildForbiddenError(`${formatPrincipal(grant.principal)} may not exec in imp ${name}`);
   };
 
   const checkCopyAsRoot = async (name: string): Promise<Error | null> => {
@@ -68,7 +66,9 @@ export function buildGrantedBackend(
 
     return decision.allowed
       ? null
-      : buildForbiddenError(`${formatCaller(grant.caller)} needs scope manage to copy as root`);
+      : buildForbiddenError(
+          `${formatPrincipal(grant.principal)} needs scope manage to copy as root`,
+        );
   };
 
   const checkOuter = (): Error | null => {
@@ -78,7 +78,7 @@ export function buildGrantedBackend(
 
     if (principal === null || !isHostManager(principal, view.now())) {
       return buildForbiddenError(
-        `${formatCaller(grant.caller)} needs host-wide scope manage to exec in the agent`,
+        `${formatPrincipal(grant.principal)} needs host-wide scope manage to exec in the agent`,
       );
     }
 
@@ -90,9 +90,7 @@ export function buildGrantedBackend(
       return await opening;
     } catch (error) {
       const viewer =
-        grant === undefined || principal === null
-          ? null
-          : { caller: grant.caller, principal, nowMs: view.now() };
+        grant === undefined || principal === null ? null : { principal, nowMs: view.now() };
 
       throw toCallerError(error, viewer);
     }

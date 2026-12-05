@@ -108,7 +108,7 @@ test('it records an exec’s request, stdin, resizes and signals', async () => {
     'box',
     { argv: ['/bin/sh', '-c', 'cat'], tty: false },
     undefined,
-    { kind: 'ssh', name: 'ci' },
+    { kind: 'ssh', display: 'ci' },
   );
 
   stream.writeStdin(new TextEncoder().encode('input'));
@@ -135,10 +135,10 @@ test('it records who each exec ran as', async () => {
 
   await ssh.backend.openExec('box', { argv: ['true'], tty: false }, undefined, {
     kind: 'ssh',
-    name: 'ci',
+    display: 'ci',
   });
 
-  expect(ssh.actors).toStrictEqual([{ kind: 'ssh', name: 'ci' }]);
+  expect(ssh.actors).toStrictEqual([{ kind: 'ssh', display: 'ci' }]);
 });
 
 test('it yields the events a test emits on an exec, until null', async () => {
@@ -154,7 +154,7 @@ test('it yields the events a test emits on an exec, until null', async () => {
 
   const stream = await ssh.backend.openExec('box', { argv: ['true'], tty: false }, undefined, {
     kind: 'ssh',
-    name: 'ci',
+    display: 'ci',
   });
 
   const events = await Array.fromAsync(stream.events());
@@ -175,7 +175,7 @@ test('it holds an exec’s stdin drain until the gate a test sets opens', async 
 
   const stream = await ssh.backend.openExec('box', { argv: ['cat'], tty: false }, undefined, {
     kind: 'ssh',
-    name: 'ci',
+    display: 'ci',
   });
 
   const drain = stream.stdinDrained();
@@ -197,7 +197,7 @@ test('it counts an open exec on the tracker as an exec until it closes', async (
 
   const stream = await ssh.backend.openExec('box', { argv: ['true'], tty: false }, undefined, {
     kind: 'ssh',
-    name: 'ci',
+    display: 'ci',
   });
 
   const countWhileOpen = ssh.tracker.count(imp.id, 'exec');
@@ -213,7 +213,7 @@ test('it rejects an exec on an imp it does not hold as NOT_FOUND', () => {
 
   const exec = ssh.backend.openExec('nobody', { argv: ['true'], tty: false }, undefined, {
     kind: 'ssh',
-    name: 'ci',
+    display: 'ci',
   });
 
   expect(exec).rejects.toMatchObject({ code: 'NOT_FOUND' });
@@ -229,7 +229,7 @@ test('it rejects an exec with the exec error a test sets, and counts nothing', (
 
   const exec = ssh.backend.openExec('box', { argv: ['true'], tty: false }, undefined, {
     kind: 'ssh',
-    name: 'ci',
+    display: 'ci',
   });
 
   expect(exec).rejects.toThrowWithMessage(Error, 'agent outdated');

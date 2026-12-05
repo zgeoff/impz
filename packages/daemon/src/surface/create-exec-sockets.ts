@@ -7,7 +7,7 @@ import { createExecSession } from '../imps/exec/exec-session';
 import type { ExecSession } from '../imps/exec/exec-session';
 import type { ImpService } from '../imps/imps/imp-service';
 import type { ApiAudit } from '../platform/audit/api-audit';
-import type { Authenticated } from '../platform/principal/authenticated';
+import type { Principal } from '../platform/principal/types';
 import { createSocketRegistry } from './create-socket-registry';
 import { buildAuditedBackend } from './exec/build-audited-backend';
 import { buildGrantedBackend } from './exec/exec-grant';
@@ -28,12 +28,9 @@ interface ExecSocketDeps {
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly now: () => number;
   readonly execTickets: ExecTickets;
-  readonly readCaller: (
-    request: Request,
-    server: PeerServer | null,
-  ) => Promise<Authenticated | null>;
+  readonly readCaller: (request: Request, server: PeerServer | null) => Promise<Principal | null>;
   readonly closeOnRevocation: (
-    authenticated: Readonly<Authenticated> | undefined,
+    principal: Readonly<Principal> | undefined,
     close: () => void,
   ) => () => void;
 }
@@ -48,7 +45,7 @@ export function createExecSockets(deps: ExecSocketDeps) {
         imps: deps.imps,
       }),
       audit: deps.audit,
-      actor: grant.caller,
+      actor: grant.principal,
       events: deps.imps.events,
       now: deps.now,
     });
@@ -66,10 +63,10 @@ export function createExecSockets(deps: ExecSocketDeps) {
         return null;
       }
 
-      const grant = { caller: holder.caller, principal: holder.principal, name: holder.name };
+      const grant = { principal: holder.principal, name: holder.name };
       const session = createExecSession(peer, buildExecBackend(grant));
 
-      const forget = deps.closeOnRevocation(grant, () => {
+      const forget = deps.closeOnRevocation(grant.principal, () => {
         peer.close(CLOSE_REVOKED, 'the token was removed');
       });
 
@@ -97,18 +94,18 @@ export function createExecSockets(deps: ExecSocketDeps) {
       }
 
       return {
-        grant: { caller: holder.caller, principal: holder.principal, name: holder.name },
+        grant: { principal: holder.principal, name: holder.name },
       };
     }
 
-    const authenticated = await deps.readCaller(context.request, context.server);
+    const principal = await deps.readCaller(context.request, context.server);
 
-    if (authenticated === null) {
+    if (principal === null) {
       return status(401, { error: 'unauthorized' });
     }
 
     return {
-      grant: { caller: authenticated.caller, principal: authenticated.principal, name: null },
+      grant: { principal, name: null },
     };
   });
 
@@ -135,7 +132,7 @@ export function createExecSockets(deps: ExecSocketDeps) {
         buildExecBackend(grant),
       );
 
-      const forget = deps.closeOnRevocation(grant, () => {
+      const forget = deps.closeOnRevocation(grant.principal, () => {
         close(CLOSE_REVOKED, 'the token was removed');
       });
 

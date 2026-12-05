@@ -1,6 +1,5 @@
 import { expect, test } from 'bun:test';
-import { toPrincipal } from '../platform/principal/to-principal';
-import { buildMockCaller } from '../test-utils/identity/build-mock-caller';
+import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { readImpSight } from './read-imp-sight';
 
@@ -9,7 +8,7 @@ function setupTest() {
     readSight: (records: Parameters<typeof buildMockImpRecord>[0][]) =>
       readImpSight(
         { listImpRecords: () => Promise.resolve(records.map((each) => buildMockImpRecord(each))) },
-        toPrincipal(buildMockCaller({ scope: 'read', imps: ['dev-*'] }), 'host-1'),
+        buildMockPrincipal({ grants: [{ scope: 'read', on: { names: ['dev-*'] } }] }),
         1_000_000,
       ),
   };

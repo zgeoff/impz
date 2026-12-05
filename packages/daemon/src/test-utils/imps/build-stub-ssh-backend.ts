@@ -5,7 +5,7 @@ import type { ImpRuntime } from '../../imps/imps/imp-runtime';
 import type { SshBackend } from '../../imps/ssh/ssh-connection-context';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
-import type { AuditActor } from '../../platform/principal/caller';
+import type { AuditActor } from '../../platform/principal/types';
 import type { DialEvent, DialStream, DialTarget } from '../../vm/agent-client/dial-stream';
 import type { AgentExecRequest, ExecEvent } from '../../vm/agent-client/exec-stream';
 import type { GuestListener, ListenSpec } from '../../vm/agent-client/open-listener';

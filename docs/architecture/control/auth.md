@@ -29,9 +29,10 @@ three, the request gets a 401.
   ([moves](../storage/moves.md#one-live-copy)).
 - **An OAuth grant** works only on the public MCP route.
 
-Removing a token ends what it carries. Its SSH keys and OAuth grants go with it, and a revocation
-signal ends its live streams and closes its sockets. A grant to a broker secret is no credential: it
-binds a secret to an imp ([the credential broker](../network/broker.md)).
+Removing a token ends what it carries. Its SSH keys go with it, and so do the OAuth grants it
+approved before impd 7. A revocation signal ends its live streams and closes its sockets. A grant to
+a broker secret is no credential: it binds a secret to an imp
+([the credential broker](../network/broker.md)).
 
 ## Scopes
 
@@ -58,6 +59,11 @@ such as a create or a fork, needs a pattern that covers the new name too. Exposi
 joining it to a network or taking it off one need `manage` on that imp. Some calls are host-wide,
 because what they touch is shared: tokens, secrets and grants, creating and deleting networks,
 backups and the receiving side of a move.
+
+An unnamed audit list shows a caller the rows of the imps that its grants reach at `read` or above.
+A row of an imp that was destroyed since is matched by the name and project it recorded, so a grant
+on owners or labels never reaches it. A caller with a grant on every imp sees every row, including
+the rows that name no imp.
 
 Grants have one exception: a scoped token can be given a list of secrets it may grant to its own
 imps, so an agent can set up an imp without host-wide reach. Such a token may not fork or move an
@@ -110,10 +116,10 @@ rebinding, and only from impd's own origin or from a client that is not a browse
 ## OAuth
 
 The public MCP route lets a hosted assistant that can hold no imp token and cannot reach the tailnet
-sign in with OAuth. The owner adds each client, and approves each sign-in by its code with a named
-token. A grant is never wider than the token that approved it or the scope the client asked for,
-holds no secrets, and is checked against its token on every request, so removing the token ends
-every grant it approved. Access tokens are short-lived, refresh tokens rotate on each use, and
-reusing a spent refresh token revokes the grant, because only a stolen copy would be used twice. The
-route takes nothing as an identity but an access token from a grant. The
-[MCP guide](../../guides/mcp.md#public-route) covers the setup.
+sign in with OAuth. The owner adds each client, and approves each sign-in with a passkey on the
+consent page. A grant gets only the scopes and imps the consent names and holds no secrets. A grant
+that a named token approved before impd 7 is never wider than that token and is checked against it
+on every request, so removing the token ends every grant it approved. Access tokens are short-lived,
+refresh tokens rotate on each use, and reusing a spent refresh token revokes the grant, because only
+a stolen copy would be used twice. The route takes nothing as an identity but an access token from a
+grant. The [MCP guide](../../guides/mcp.md#public-route) covers the setup.

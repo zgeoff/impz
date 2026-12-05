@@ -1,6 +1,9 @@
 import type { AuditEntry, AuditRefusal, RefusedRequest } from '@impz/api';
+import type { Selectable } from 'kysely';
+import type { BrokerAudit } from './db';
+import { listVisibleRows } from './list-visible-rows';
+import type { AuditedImpRef } from './list-visible-rows';
 import type { ImpDatabase } from './open-database';
-import { toLikePattern } from './to-like-pattern';
 
 /* @internal */
 export const AUDIT_ROWS_PER_IMP = 1000;
@@ -24,13 +27,18 @@ export interface NewAuditEntry {
   readonly reason: AuditRefusal | null;
 }
 
-export async function writeAuditEntry(db: ImpDatabase, entry: NewAuditEntry): Promise<void> {
+export async function writeAuditEntry(
+  db: ImpDatabase,
+  entry: NewAuditEntry,
+  impProject: string | null,
+): Promise<void> {
   await db.transaction().execute(async (trx) => {
     await trx
       .insertInto('broker_audit')
       .values({
         imp_id: entry.impId,
         imp_name: entry.impName,
+        imp_project: impProject,
         secret_name: entry.secretName,
         at: entry.at.getTime(),
         method: entry.method,
@@ -83,9 +91,9 @@ export async function listAuditEntries(
   db: ImpDatabase,
   impId: string | null,
   limit: number,
-  patterns: readonly string[] | null,
+  isVisible: ((imp: AuditedImpRef) => boolean) | null,
 ): Promise<AuditEntry[]> {
-  const rows = await listAuditRows(db, { impId, limit, patterns, refused: false });
+  const rows = await listAuditRows(db, { impId, limit, isVisible, refused: false });
 
   return rows.map((row) => {
     if (row.secret_name === null || row.method === null || row.host === null || row.path === null) {
@@ -111,9 +119,9 @@ export async function listRefusedRequests(
   db: ImpDatabase,
   impId: string | null,
   limit: number,
-  patterns: readonly string[] | null,
+  isVisible: ((imp: AuditedImpRef) => boolean) | null,
 ): Promise<RefusedRequest[]> {
-  const rows = await listAuditRows(db, { impId, limit, patterns, refused: true });
+  const rows = await listAuditRows(db, { impId, limit, isVisible, refused: true });
 
   return rows.map((row) => {
     if (row.reason === null) {
@@ -136,28 +144,34 @@ export async function listRefusedRequests(
 interface AuditRowFilter {
   readonly impId: string | null;
   readonly limit: number;
-  readonly patterns: readonly string[] | null;
+  readonly isVisible: ((imp: AuditedImpRef) => boolean) | null;
   readonly refused: boolean;
 }
 
 function listAuditRows(db: ImpDatabase, filter: Readonly<AuditRowFilter>) {
   const kind = filter.refused ? 'is not' : 'is';
+  const isVisible = filter.isVisible;
 
-  const base = db
-    .selectFrom('broker_audit')
-    .selectAll()
-    .where('reason', kind, null)
-    .orderBy('id', 'desc')
-    .limit(filter.limit);
+  const isRowVisible =
+    isVisible === null
+      ? null
+      : (row: Readonly<Selectable<BrokerAudit>>) =>
+          isVisible({ id: row.imp_id, name: row.imp_name, project: row.imp_project });
 
-  const named = filter.impId === null ? base : base.where('imp_id', '=', filter.impId);
-  const patterns = filter.patterns;
+  return listVisibleRows(
+    (beforeId, size) => {
+      const base = db
+        .selectFrom('broker_audit')
+        .selectAll()
+        .where('reason', kind, null)
+        .orderBy('id', 'desc')
+        .limit(size);
 
-  return (
-    patterns === null
-      ? named
-      : named.where((eb) =>
-          eb.or(patterns.map((pattern) => eb('imp_name', 'like', toLikePattern(pattern)))),
-        )
-  ).execute();
+      const named = filter.impId === null ? base : base.where('imp_id', '=', filter.impId);
+
+      return (beforeId === null ? named : named.where('id', '<', beforeId)).execute();
+    },
+    isRowVisible,
+    filter.limit,
+  );
 }

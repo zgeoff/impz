@@ -1,5 +1,5 @@
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { AuditActor } from '../../platform/principal/caller';
+import type { AuditActor } from '../../platform/principal/types';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
 import type { AgentExecRequest, ExecStream } from '../../vm/agent-client/exec-stream';
 import type { ImpRuntime } from '../imps/imp-runtime';
