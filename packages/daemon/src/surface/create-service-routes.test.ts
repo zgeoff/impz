@@ -1,6 +1,7 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { call } from '@orpc/server';
+import type { ImpRecord } from '../platform/db/list-imps';
 import { buildMockCaller } from '../test-utils/identity/build-mock-caller';
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
@@ -15,22 +16,24 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack);
 
-  // each read of this clock is 1 s after the one before, so a call that reads it twice decides
-  // at two instants
-  const clock = { nextMs: Date.UTC(2026, 0, 1) };
+  // each read of this clock moves it on by its step, so a call that reads it twice can decide at
+  // two instants
+  const clock = { nextMs: 0, stepMs: 0 };
 
   const now = (): number => {
     const read = clock.nextMs;
 
-    clock.nextMs += 1000;
+    clock.nextMs += clock.stepMs;
 
     return read;
   };
 
+  const records = new Map<string, ImpRecord>();
+
   const restartService = mock(() => Promise.resolve());
 
   const imps = {
-    readImpRecord: () => Promise.resolve(buildMockImpRecord({ name: 'dev-a' })),
+    readImpRecord: (name: string) => Promise.resolve(records.get(name)),
     listServices: () => Promise.reject(new Error('the test lists no service')),
     addService: () => Promise.reject(new Error('the test adds no service')),
     removeService: () => Promise.reject(new Error('the test removes no service')),
@@ -49,6 +52,8 @@ async function setupTest() {
 
   return Object.assign(harness, {
     stack,
+    clock,
+    records,
     restartService,
     routes: createServiceRoutes(os, { imps }),
   });
@@ -56,6 +61,11 @@ async function setupTest() {
 
 test('#services.restart lets a caller whose expiry falls after the call’s check restart a service, though the clock passes the expiry before the handler runs', async () => {
   const ctx = await setupTest();
+
+  ctx.clock.nextMs = Date.UTC(2026, 0, 1);
+  ctx.clock.stepMs = 1000;
+
+  ctx.records.set('dev-a', buildMockImpRecord({ name: 'dev-a', project: null }));
 
   const caller = buildMockCaller({
     scope: 'manage',
