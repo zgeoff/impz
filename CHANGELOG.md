@@ -2,15 +2,17 @@
 
 ## [8.25.0](https://github.com/zgeoff/impz/compare/v8.24.0...v8.25.0) (2026-12-05)
 
-
 ### Features
 
-* **daemon:** grow an imp that swaps in and hold its shrinks ([#1332](https://github.com/zgeoff/impz/issues/1332)) ([fe5cf76](https://github.com/zgeoff/impz/commit/fe5cf76ebcf567bb6f96b33f0c8961a57e62d53c))
-
+- **daemon:** grow an imp that swaps in and hold its shrinks
+  ([#1332](https://github.com/zgeoff/impz/issues/1332))
+  ([fe5cf76](https://github.com/zgeoff/impz/commit/fe5cf76ebcf567bb6f96b33f0c8961a57e62d53c))
 
 ### Bug Fixes
 
-* **review:** drop the duplicate project-testing rule ([#1334](https://github.com/zgeoff/impz/issues/1334)) ([60cc4dc](https://github.com/zgeoff/impz/commit/60cc4dc2e579ef69ee579f36db9582524e18fccf))
+- **review:** drop the duplicate project-testing rule
+  ([#1334](https://github.com/zgeoff/impz/issues/1334))
+  ([60cc4dc](https://github.com/zgeoff/impz/commit/60cc4dc2e579ef69ee579f36db9582524e18fccf))
 
 ## [8.24.0](https://github.com/zgeoff/impz/compare/v8.23.0...v8.24.0) (2026-12-05)
 
