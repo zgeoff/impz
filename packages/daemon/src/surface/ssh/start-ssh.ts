@@ -30,6 +30,7 @@ interface StartSshDeps {
   > &
     Pick<ImpService, 'readImpRecord'>;
   readonly audit: Pick<ApiAudit, 'record'>;
+  readonly hostId: string;
   readonly now: () => number;
 }
 
@@ -58,6 +59,8 @@ export async function startSsh(deps: StartSshDeps): Promise<SshGateway | null> {
           file: deps.config.sshAuthorizedKeys ? deps.authorizedKeys : null,
         }),
         readRevocation: deps.revocations.readSignal,
+        hostId: deps.hostId,
+        now: deps.now,
         backend: {
           requireRunning: imps.requireRunning,
           tracker: imps.tracker,

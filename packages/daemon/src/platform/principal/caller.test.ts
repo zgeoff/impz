@@ -193,6 +193,7 @@ test('it tells a token who it is', async () => {
     imps: ['dev-*'],
     grantable: [],
     imageRefPrefix: null,
+    grants: [{ scope: 'exec', on: { names: ['dev-*'] } }],
   });
 });
 

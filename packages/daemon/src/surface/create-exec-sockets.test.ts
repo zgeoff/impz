@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 import { tryExecSocket } from '../test-utils/surface/try-exec-socket';
 
 async function setupTest() {
@@ -9,7 +10,7 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack, { rootToken: 'root-token' });
 
-  return { port: new URL(harness.url).port };
+  return Object.assign(harness, { port: new URL(harness.url).port });
 }
 
 test.each([
@@ -37,4 +38,79 @@ test('it opens an exec socket for a valid bearer token', async () => {
   const reply = await tryExecSocket(ctx.port, '', 'dev', { authorization: 'Bearer root-token' });
 
   expect(JSON.parse(reply)).toMatchObject({ type: 'error', code: 'NOT_FOUND' });
+});
+
+test.each([
+  ['prod', 'exec'],
+  ['ghost', 'exec'],
+  ['dev-a', 'read'],
+] as const)(
+  'it refuses a exec socket into %s on a %s token outside its grant',
+  async (name, scope) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+    await ctx.client.imps.create({ name: 'prod' });
+    await ctx.client.imps.create({ name: 'dev-a' });
+
+    const made = await ctx.client.tokens.create({ name: 'agent', scope, imps: ['dev-*'] });
+
+    const reply = await tryExecSocket(ctx.port, '', name, {
+      authorization: `Bearer ${made.secret}`,
+    });
+
+    expect(JSON.parse(reply)).toMatchObject({
+      type: 'error',
+      code: 'FORBIDDEN',
+      message: `token agent may not exec in imp ${name}`,
+    });
+  },
+);
+
+test('it lets a exec socket into an imp the token’s grant covers', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev-a' });
+
+  const made = await ctx.client.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev-*'] });
+
+  const name = 'dev-a';
+
+  const reply = await tryExecSocket(ctx.port, '', name, { authorization: `Bearer ${made.secret}` });
+
+  // the imp is not running, so the start reaches the backend and fails there
+  expect(JSON.parse(reply)).toMatchObject({
+    type: 'error',
+    message: expect.stringContaining('ENOENT'),
+  });
+});
+
+test('it reads NOT_FOUND on an exec socket into a missing imp the token’s grant covers', async () => {
+  const ctx = await setupTest();
+  const made = await ctx.client.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev-*'] });
+
+  const reply = await tryExecSocket(ctx.port, '', 'dev-ghost', {
+    authorization: `Bearer ${made.secret}`,
+  });
+
+  expect(JSON.parse(reply)).toMatchObject({ type: 'error', code: 'NOT_FOUND' });
+});
+
+test('it reads NOT_FOUND on an exec socket into a name that only an imp in a project holds', async () => {
+  const ctx = await setupTest();
+
+  await seedProjectImp({ db: ctx.impd.db }, { name: 'dev-a', project: 'team' });
+
+  const made = await ctx.client.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev-*'] });
+
+  const reply = await tryExecSocket(ctx.port, '', 'dev-a', {
+    authorization: `Bearer ${made.secret}`,
+  });
+
+  expect(JSON.parse(reply)).toMatchObject({
+    type: 'error',
+    code: 'NOT_FOUND',
+    message: 'imp dev-a not found',
+  });
 });

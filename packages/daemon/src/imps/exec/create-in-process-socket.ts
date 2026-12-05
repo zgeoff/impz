@@ -1,4 +1,6 @@
 import type { ExecSocket } from '@impz/client';
+import { getErrorMessage } from '@impz/shared';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ExecPeer } from './exec-session';
 
 export interface InProcessServer {
@@ -14,7 +16,7 @@ const CLOSE_NORMAL = 1000;
 const CLOSE_REFUSED = 1008;
 
 export function createInProcessSocket(
-  accept: (peer: ExecPeer) => InProcessServer | null,
+  accept: (peer: ExecPeer) => InProcessServer | null | Promise<InProcessServer | null>,
 ): ExecSocket {
   const events = new EventTarget();
 
@@ -58,10 +60,18 @@ export function createInProcessSocket(
     readBufferedAmount: () => 0,
   };
 
-  queueMicrotask(() => {
-    state.server = accept(peer);
+  const openServer = async (): Promise<void> => {
+    const server = await acceptOrRefuse(accept, peer);
 
-    if (state.server === null) {
+    if (state.readyState === CLOSED) {
+      server?.handleClose();
+
+      return;
+    }
+
+    state.server = server;
+
+    if (server === null) {
       stopSocket(CLOSE_REFUSED, 'unauthorized');
 
       return;
@@ -70,6 +80,10 @@ export function createInProcessSocket(
     state.readyState = OPEN;
 
     events.dispatchEvent(new Event('open'));
+  };
+
+  queueMicrotask(() => {
+    void openServer();
   });
 
   const handleIncoming = (message: unknown): void => {
@@ -103,6 +117,22 @@ export function createInProcessSocket(
       events.addEventListener(type, listener);
     },
   };
+}
+
+// A rejected accept refuses the socket, so the client reads a close and not a stalled connect.
+async function acceptOrRefuse(
+  accept: (peer: ExecPeer) => InProcessServer | null | Promise<InProcessServer | null>,
+  peer: ExecPeer,
+): Promise<InProcessServer | null> {
+  try {
+    return await accept(peer);
+  } catch (error) {
+    getImpdLogger('api').error('refused an exec socket, as its accept failed: {error}', {
+      error: getErrorMessage(error),
+    });
+
+    return null;
+  }
 }
 
 // Elysia hands a WebSocket route a text frame as parsed JSON, or as the raw string when it is not

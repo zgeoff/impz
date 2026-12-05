@@ -17,14 +17,14 @@ interface IssuedTicket {
   readonly expiresAt: Date;
 }
 
-interface TicketHolder {
+export interface TicketHolder {
   readonly name: string;
   readonly caller: Caller;
 }
 
 export interface ExecTickets {
   readonly issue: (name: string, caller: Caller) => IssuedTicket;
-  readonly redeem: (ticket: string) => TicketHolder | null;
+  readonly redeem: (ticket: string) => Promise<TicketHolder | null>;
 }
 
 interface LiveTicket {
@@ -36,6 +36,10 @@ interface LiveTicket {
 interface ExecTicketsDeps {
   readonly now: () => number;
   readonly isLive: (caller: Readonly<Caller>) => boolean;
+
+  // the holder with its caller as it stands now, or null when the caller's grants no longer cover
+  // an exec in the ticket's imp
+  readonly readCurrent: (holder: Readonly<TicketHolder>) => Promise<TicketHolder | null>;
 }
 
 export function isCallerLive(
@@ -98,12 +102,16 @@ export function createExecTickets(deps: Readonly<ExecTicketsDeps>): ExecTickets 
         entry === undefined ||
         !isSameDigest(hashSecret(parsed.secret), entry.secretHash)
       ) {
-        return null;
+        return Promise.resolve(null);
       }
 
       live.delete(parsed.id);
 
-      return deps.isLive(entry.holder.caller) ? entry.holder : null;
+      if (!deps.isLive(entry.holder.caller)) {
+        return Promise.resolve(null);
+      }
+
+      return deps.readCurrent(entry.holder);
     },
   };
 }

@@ -1,5 +1,4 @@
 import * as z from 'zod';
-import { ApiActorSchema } from './api-call-schema';
 import { NameSchema } from './name-schema';
 import { SecretNameSchema } from './secret-schema';
 
@@ -63,14 +62,3 @@ export const TokenSchema = z.object({
 });
 
 export type Token = z.infer<typeof TokenSchema>;
-
-export const IdentitySchema = z.object({
-  kind: ApiActorSchema,
-  name: z.string(),
-  scope: ScopeSchema,
-  imps: z.array(ImpPatternSchema).readonly().nullable(),
-  grantable: z.array(SecretNameSchema).readonly().default([]),
-  imageRefPrefix: ImageRefPrefixSchema.nullable().default(null),
-});
-
-export type Identity = z.infer<typeof IdentitySchema>;

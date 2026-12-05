@@ -1,18 +1,30 @@
 import { expect, test } from 'bun:test';
 import { buildMockCaller } from '../../test-utils/identity/build-mock-caller';
 import { buildMockImpAttributes } from '../../test-utils/identity/build-mock-imp-attributes';
+import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
 import { buildStubExecBackend } from '../../test-utils/imps/build-stub-exec-backend';
 import { buildStubAgentExecStream } from '../../test-utils/vm/build-stub-agent-exec-stream';
 import { buildRamBudgetError } from '../../vm/imps-contract/ram-budget-error';
 import { buildGrantedBackend } from './exec-grant';
 
+function setupTest() {
+  return {
+    view: {
+      hostId: 'host-1',
+      now: () => 1_000_000,
+      imps: { readImpRecord: () => Promise.resolve(undefined) },
+    },
+  };
+}
+
 test('it opens an exec in an imp the token may exec in', async () => {
+  const ctx = setupTest();
   const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
 
   const granted = buildGrantedBackend(
     stub.backend,
     { caller: buildMockCaller(), name: null },
-    { hostId: 'host-1', now: () => 1_000_000 },
+    ctx.view,
   );
 
   await expect(granted.openExec('a', { argv: ['true'], tty: false })).toResolve();
@@ -23,14 +35,10 @@ test('it opens an exec in an imp the token may exec in', async () => {
 });
 
 test("it opens an exec in a ticket's own imp", async () => {
+  const ctx = setupTest();
   const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
   const caller = buildMockCaller({ kind: 'dashboard' });
-
-  const granted = buildGrantedBackend(
-    stub.backend,
-    { caller, name: 'a' },
-    { hostId: 'host-1', now: () => 1_000_000 },
-  );
+  const granted = buildGrantedBackend(stub.backend, { caller, name: 'a' }, ctx.view);
 
   await expect(granted.openExec('a', { argv: ['true'], tty: false })).toResolve();
 
@@ -40,14 +48,10 @@ test("it opens an exec in a ticket's own imp", async () => {
 });
 
 test("it attaches to a session in a ticket's own imp", async () => {
+  const ctx = setupTest();
   const stub = buildStubExecBackend({ attach: buildStubAgentExecStream().stream });
   const caller = buildMockCaller({ kind: 'dashboard' });
-
-  const granted = buildGrantedBackend(
-    stub.backend,
-    { caller, name: 'a' },
-    { hostId: 'host-1', now: () => 1_000_000 },
-  );
+  const granted = buildGrantedBackend(stub.backend, { caller, name: 'a' }, ctx.view);
 
   await expect(granted.openAttach('a', { session: 'main' })).toResolve();
 
@@ -55,14 +59,10 @@ test("it attaches to a session in a ticket's own imp", async () => {
 });
 
 test("it refuses an exec in an imp other than the ticket's", () => {
+  const ctx = setupTest();
   const stub = buildStubExecBackend();
   const caller = buildMockCaller({ kind: 'dashboard' });
-
-  const granted = buildGrantedBackend(
-    stub.backend,
-    { caller, name: 'a' },
-    { hostId: 'host-1', now: () => 1_000_000 },
-  );
+  const granted = buildGrantedBackend(stub.backend, { caller, name: 'a' }, ctx.view);
 
   expect(granted.openExec('b', { argv: ['true'], tty: false })).rejects.toMatchObject({
     code: 'FORBIDDEN',
@@ -73,14 +73,10 @@ test("it refuses an exec in an imp other than the ticket's", () => {
 });
 
 test("it refuses an attach in an imp other than the ticket's", () => {
+  const ctx = setupTest();
   const stub = buildStubExecBackend();
   const caller = buildMockCaller({ kind: 'dashboard' });
-
-  const granted = buildGrantedBackend(
-    stub.backend,
-    { caller, name: 'a' },
-    { hostId: 'host-1', now: () => 1_000_000 },
-  );
+  const granted = buildGrantedBackend(stub.backend, { caller, name: 'a' }, ctx.view);
 
   expect(granted.openAttach('b', { session: 'main' })).rejects.toMatchObject({
     code: 'FORBIDDEN',
@@ -91,12 +87,9 @@ test("it refuses an attach in an imp other than the ticket's", () => {
 });
 
 test('it refuses an exec on a socket with no grant', () => {
+  const ctx = setupTest();
   const stub = buildStubExecBackend();
-
-  const granted = buildGrantedBackend(stub.backend, undefined, {
-    hostId: 'host-1',
-    now: () => 1_000_000,
-  });
+  const granted = buildGrantedBackend(stub.backend, undefined, ctx.view);
 
   expect(granted.openExec('a', { argv: ['true'], tty: false })).rejects.toMatchObject({
     code: 'FORBIDDEN',
@@ -107,14 +100,10 @@ test('it refuses an exec on a socket with no grant', () => {
 });
 
 test('it refuses an exec for a read token', () => {
+  const ctx = setupTest();
   const stub = buildStubExecBackend();
   const caller = buildMockCaller({ scope: 'read' });
-
-  const granted = buildGrantedBackend(
-    stub.backend,
-    { caller, name: null },
-    { hostId: 'host-1', now: () => 1_000_000 },
-  );
+  const granted = buildGrantedBackend(stub.backend, { caller, name: null }, ctx.view);
 
   expect(granted.openExec('dev-a', { argv: ['true'], tty: false })).rejects.toMatchObject({
     code: 'FORBIDDEN',
@@ -125,14 +114,10 @@ test('it refuses an exec for a read token', () => {
 });
 
 test("it refuses an attach outside a patterned token's imps", () => {
+  const ctx = setupTest();
   const stub = buildStubExecBackend();
   const caller = buildMockCaller({ scope: 'exec', imps: ['dev-*'] });
-
-  const granted = buildGrantedBackend(
-    stub.backend,
-    { caller, name: null },
-    { hostId: 'host-1', now: () => 1_000_000 },
-  );
+  const granted = buildGrantedBackend(stub.backend, { caller, name: null }, ctx.view);
 
   expect(granted.openAttach('prod', { session: 'main' })).rejects.toMatchObject({
     code: 'FORBIDDEN',
@@ -143,14 +128,10 @@ test("it refuses an attach outside a patterned token's imps", () => {
 });
 
 test("it opens an exec in one of a patterned token's imps", async () => {
+  const ctx = setupTest();
   const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
   const caller = buildMockCaller({ scope: 'exec', imps: ['dev-*'] });
-
-  const granted = buildGrantedBackend(
-    stub.backend,
-    { caller, name: null },
-    { hostId: 'host-1', now: () => 1_000_000 },
-  );
+  const granted = buildGrantedBackend(stub.backend, { caller, name: null }, ctx.view);
 
   await expect(granted.openExec('dev-a', { argv: ['true'], tty: false })).toResolve();
 
@@ -160,14 +141,10 @@ test("it opens an exec in one of a patterned token's imps", async () => {
 });
 
 test("it refuses a tool on a ticket's own imp", () => {
+  const ctx = setupTest();
   const stub = buildStubExecBackend();
   const caller = buildMockCaller({ kind: 'dashboard' });
-
-  const granted = buildGrantedBackend(
-    stub.backend,
-    { caller, name: 'a' },
-    { hostId: 'host-1', now: () => 1_000_000 },
-  );
+  const granted = buildGrantedBackend(stub.backend, { caller, name: 'a' }, ctx.view);
 
   expect(
     granted.openExec(
@@ -181,14 +158,10 @@ test("it refuses a tool on a ticket's own imp", () => {
 });
 
 test('it opens a tool with its feature for a manage token', async () => {
+  const ctx = setupTest();
   const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
   const caller = buildMockCaller({ scope: 'manage' });
-
-  const granted = buildGrantedBackend(
-    stub.backend,
-    { caller, name: null },
-    { hostId: 'host-1', now: () => 1_000_000 },
-  );
+  const granted = buildGrantedBackend(stub.backend, { caller, name: null }, ctx.view);
 
   await expect(
     granted.openExec('a', { argv: ['tar'], tty: false, user: 'root' }, 'cp'),
@@ -205,14 +178,10 @@ test('it opens a tool with its feature for a manage token', async () => {
 });
 
 test('it refuses a tool for a read token', () => {
+  const ctx = setupTest();
   const stub = buildStubExecBackend();
   const caller = buildMockCaller({ scope: 'read' });
-
-  const granted = buildGrantedBackend(
-    stub.backend,
-    { caller, name: null },
-    { hostId: 'host-1', now: () => 1_000_000 },
-  );
+  const granted = buildGrantedBackend(stub.backend, { caller, name: null }, ctx.view);
 
   expect(
     granted.openExec('a', { argv: ['tar'], tty: false, user: 'root' }, 'cp'),
@@ -225,14 +194,10 @@ test('it refuses a tool for a read token', () => {
 });
 
 test('it refuses a tool for an exec token', () => {
+  const ctx = setupTest();
   const stub = buildStubExecBackend();
   const caller = buildMockCaller({ scope: 'exec' });
-
-  const granted = buildGrantedBackend(
-    stub.backend,
-    { caller, name: null },
-    { hostId: 'host-1', now: () => 1_000_000 },
-  );
+  const granted = buildGrantedBackend(stub.backend, { caller, name: null }, ctx.view);
 
   expect(
     granted.openExec('a', { argv: ['tar'], tty: false, user: 'root' }, 'cp'),
@@ -245,14 +210,10 @@ test('it refuses a tool for an exec token', () => {
 });
 
 test("it refuses a tool outside a patterned manage token's imps", () => {
+  const ctx = setupTest();
   const stub = buildStubExecBackend();
   const caller = buildMockCaller({ scope: 'manage', imps: ['dev-*'] });
-
-  const granted = buildGrantedBackend(
-    stub.backend,
-    { caller, name: null },
-    { hostId: 'host-1', now: () => 1_000_000 },
-  );
+  const granted = buildGrantedBackend(stub.backend, { caller, name: null }, ctx.view);
 
   expect(
     granted.openExec('prod', { argv: ['tar'], tty: false, user: 'root' }, 'cp'),
@@ -265,14 +226,10 @@ test("it refuses a tool outside a patterned manage token's imps", () => {
 });
 
 test("it opens a tool in one of a patterned manage token's imps", async () => {
+  const ctx = setupTest();
   const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
   const caller = buildMockCaller({ scope: 'manage', imps: ['dev-*'] });
-
-  const granted = buildGrantedBackend(
-    stub.backend,
-    { caller, name: null },
-    { hostId: 'host-1', now: () => 1_000_000 },
-  );
+  const granted = buildGrantedBackend(stub.backend, { caller, name: null }, ctx.view);
 
   await expect(
     granted.openExec('dev-a', { argv: ['tar'], tty: false, user: 'root' }, 'cp'),
@@ -289,6 +246,8 @@ test("it opens a tool in one of a patterned manage token's imps", async () => {
 });
 
 test("it names only the imps the caller may manage in an exec's refused boot", () => {
+  const ctx = setupTest();
+
   const stub = buildStubExecBackend({
     exec: buildRamBudgetError({
       budgetMib: 800,
@@ -314,12 +273,7 @@ test("it names only the imps the caller may manage in an exec's refused boot", (
   });
 
   const caller = buildMockCaller({ scope: 'manage', imps: ['dev-*'] });
-
-  const granted = buildGrantedBackend(
-    stub.backend,
-    { caller, name: null },
-    { hostId: 'host-1', now: () => 1_000_000 },
-  );
+  const granted = buildGrantedBackend(stub.backend, { caller, name: null }, ctx.view);
 
   expect(granted.openExec('dev-a', { argv: ['true'], tty: false })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
@@ -332,6 +286,8 @@ test("it names only the imps the caller may manage in an exec's refused boot", (
 });
 
 test("it names only the imps the caller may manage in an attach's refused boot", () => {
+  const ctx = setupTest();
+
   const stub = buildStubExecBackend({
     attach: buildRamBudgetError({
       budgetMib: 800,
@@ -357,12 +313,7 @@ test("it names only the imps the caller may manage in an attach's refused boot",
   });
 
   const caller = buildMockCaller({ scope: 'manage', imps: ['dev-*'] });
-
-  const granted = buildGrantedBackend(
-    stub.backend,
-    { caller, name: null },
-    { hostId: 'host-1', now: () => 1_000_000 },
-  );
+  const granted = buildGrantedBackend(stub.backend, { caller, name: null }, ctx.view);
 
   expect(granted.openAttach('dev-a', { session: 'main' })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
@@ -374,6 +325,8 @@ test("it names only the imps the caller may manage in an attach's refused boot",
 });
 
 test('it passes a failure that hides no imps through unchanged', () => {
+  const ctx = setupTest();
+
   const failure = new Error('dev is stopped');
 
   const stub = buildStubExecBackend({ exec: failure });
@@ -381,21 +334,17 @@ test('it passes a failure that hides no imps through unchanged', () => {
   const granted = buildGrantedBackend(
     stub.backend,
     { caller: buildMockCaller(), name: null },
-    { hostId: 'host-1', now: () => 1_000_000 },
+    ctx.view,
   );
 
   expect(granted.openExec('dev', { argv: ['true'], tty: false })).rejects.toBe(failure);
 });
 
 test('it opens an exec in the agent for a host-wide manage token', async () => {
+  const ctx = setupTest();
   const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
   const caller = buildMockCaller({ scope: 'manage' });
-
-  const granted = buildGrantedBackend(
-    stub.backend,
-    { caller, name: null },
-    { hostId: 'host-1', now: () => 1_000_000 },
-  );
+  const granted = buildGrantedBackend(stub.backend, { caller, name: null }, ctx.view);
 
   await expect(
     granted.openExec('dev', { argv: ['sh'], tty: true, outer: true }, 'outer-exec'),
@@ -412,14 +361,10 @@ test('it opens an exec in the agent for a host-wide manage token', async () => {
 });
 
 test('it refuses an exec in the agent for an exec token', () => {
+  const ctx = setupTest();
   const stub = buildStubExecBackend();
   const caller = buildMockCaller({ scope: 'exec' });
-
-  const granted = buildGrantedBackend(
-    stub.backend,
-    { caller, name: null },
-    { hostId: 'host-1', now: () => 1_000_000 },
-  );
+  const granted = buildGrantedBackend(stub.backend, { caller, name: null }, ctx.view);
 
   expect(
     granted.openExec('dev', { argv: ['sh'], tty: true, outer: true }, 'outer-exec'),
@@ -432,14 +377,10 @@ test('it refuses an exec in the agent for an exec token', () => {
 });
 
 test('it refuses an exec in the agent for a manage token limited to some imps', () => {
+  const ctx = setupTest();
   const stub = buildStubExecBackend();
   const caller = buildMockCaller({ scope: 'manage', imps: ['dev'] });
-
-  const granted = buildGrantedBackend(
-    stub.backend,
-    { caller, name: null },
-    { hostId: 'host-1', now: () => 1_000_000 },
-  );
+  const granted = buildGrantedBackend(stub.backend, { caller, name: null }, ctx.view);
 
   expect(
     granted.openExec('dev', { argv: ['sh'], tty: true, outer: true }, 'outer-exec'),
@@ -452,14 +393,10 @@ test('it refuses an exec in the agent for a manage token limited to some imps', 
 });
 
 test("it refuses an exec in the agent on a ticket's own imp", () => {
+  const ctx = setupTest();
   const stub = buildStubExecBackend();
   const caller = buildMockCaller({ kind: 'dashboard', scope: 'manage' });
-
-  const granted = buildGrantedBackend(
-    stub.backend,
-    { caller, name: 'dev' },
-    { hostId: 'host-1', now: () => 1_000_000 },
-  );
+  const granted = buildGrantedBackend(stub.backend, { caller, name: 'dev' }, ctx.view);
 
   expect(
     granted.openExec('dev', { argv: ['sh'], tty: true, outer: true }, 'outer-exec'),
@@ -472,16 +409,77 @@ test("it refuses an exec in the agent on a ticket's own imp", () => {
 });
 
 test('it refuses an exec in the agent on a socket with no grant', () => {
+  const ctx = setupTest();
   const stub = buildStubExecBackend();
-
-  const granted = buildGrantedBackend(stub.backend, undefined, {
-    hostId: 'host-1',
-    now: () => 1_000_000,
-  });
+  const granted = buildGrantedBackend(stub.backend, undefined, ctx.view);
 
   expect(
     granted.openExec('dev', { argv: ['sh'], tty: true, outer: true }, 'outer-exec'),
   ).rejects.toMatchObject({ code: 'FORBIDDEN', message: 'the exec socket was not authorized' });
+
+  expect(stub.opens).toStrictEqual([]);
+});
+
+test('it refuses an exec in an imp outside the grant the same way as in a missing one', async () => {
+  const ctx = setupTest();
+  const stub = buildStubExecBackend();
+  const caller = buildMockCaller({ scope: 'exec', imps: ['dev-*'] });
+  const existing = buildMockImpRecord({ name: 'prod' });
+
+  const refusals = await Promise.all(
+    [existing, undefined].map((record) =>
+      buildGrantedBackend(
+        stub.backend,
+        { caller, name: null },
+        { ...ctx.view, imps: { readImpRecord: () => Promise.resolve(record) } },
+      )
+        .openExec('prod', { argv: ['true'], tty: false })
+        .catch((error: unknown) => error),
+    ),
+  );
+
+  expect(refusals).toMatchObject([
+    { code: 'FORBIDDEN', message: `token ${caller.name} may not exec in imp prod` },
+    { code: 'FORBIDDEN', message: `token ${caller.name} may not exec in imp prod` },
+  ]);
+
+  expect(stub.opens).toStrictEqual([]);
+});
+
+test('it refuses an exec in an imp in a project for a name-only grant', () => {
+  const ctx = setupTest();
+  const stub = buildStubExecBackend();
+  const caller = buildMockCaller({ scope: 'exec', imps: ['dev-*'] });
+  const hidden = buildMockImpRecord({ name: 'dev-a', project: 'web' });
+
+  const granted = buildGrantedBackend(
+    stub.backend,
+    { caller, name: null },
+    { ...ctx.view, imps: { readImpRecord: () => Promise.resolve(hidden) } },
+  );
+
+  expect(granted.openExec('dev-a', { argv: ['true'], tty: false })).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+  });
+
+  expect(stub.opens).toStrictEqual([]);
+});
+
+test('it refuses a tool in an imp in a project for a patterned manage token', () => {
+  const ctx = setupTest();
+  const stub = buildStubExecBackend();
+  const caller = buildMockCaller({ scope: 'manage', imps: ['dev-*'] });
+  const hidden = buildMockImpRecord({ name: 'dev-a', project: 'web' });
+
+  const granted = buildGrantedBackend(
+    stub.backend,
+    { caller, name: null },
+    { ...ctx.view, imps: { readImpRecord: () => Promise.resolve(hidden) } },
+  );
+
+  expect(
+    granted.openExec('dev-a', { argv: ['tar'], tty: false, user: 'root' }, 'cp'),
+  ).rejects.toMatchObject({ code: 'FORBIDDEN' });
 
   expect(stub.opens).toStrictEqual([]);
 });

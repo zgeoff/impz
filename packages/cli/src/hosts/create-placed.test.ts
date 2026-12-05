@@ -717,6 +717,146 @@ test("#buildRanking keeps a host whose token patterns match the imp's name", () 
   expect(ranked).toStrictEqual([{ host: 'limited', freeMib: expect.any(Number) }]);
 });
 
+test('#buildRanking keeps a host whose dev-* manage grant covers the imp named dev-x', () => {
+  const ranking = buildRanking(
+    [
+      {
+        host: 'granted',
+        value: buildMockHostProbe({
+          identity: {
+            scope: 'read',
+            imps: ['ci-*'],
+            grants: [{ scope: 'manage', on: { names: ['dev-*'] } }],
+          },
+        }),
+      },
+    ],
+    {
+      name: 'dev-x',
+      image: null,
+      memoryMib: null,
+      cpuLimit: null,
+      policyMode: null,
+      networks: [],
+      needsWholeHost: false,
+    },
+  );
+
+  const ranked: unknown = ranking.ranked;
+
+  expect(ranked).toStrictEqual([{ host: 'granted', freeMib: expect.any(Number) }]);
+});
+
+test('#buildRanking drops a host whose dev-* manage grant does not cover prod-x', () => {
+  const ranking = buildRanking(
+    [
+      {
+        host: 'granted',
+        value: buildMockHostProbe({
+          identity: { grants: [{ scope: 'manage', on: { names: ['dev-*'] } }] },
+        }),
+      },
+    ],
+    {
+      name: 'prod-x',
+      image: null,
+      memoryMib: null,
+      cpuLimit: null,
+      policyMode: null,
+      networks: [],
+      needsWholeHost: false,
+    },
+  );
+
+  expect(ranking.dropped).toStrictEqual([
+    { host: 'granted', reason: 'its token may not touch prod-x' },
+  ]);
+});
+
+test('#buildRanking drops a host whose grants reach manage only on some imps for --public', () => {
+  const ranking = buildRanking(
+    [
+      {
+        host: 'granted',
+        value: buildMockHostProbe({
+          identity: {
+            grants: [
+              { scope: 'read', on: 'all' },
+              { scope: 'manage', on: { names: ['dev-*'] } },
+            ],
+          },
+        }),
+      },
+    ],
+    {
+      name: 'dev-x',
+      image: null,
+      memoryMib: null,
+      cpuLimit: null,
+      policyMode: null,
+      networks: [],
+      needsWholeHost: true,
+    },
+  );
+
+  expect(ranking.dropped).toStrictEqual([
+    {
+      host: 'granted',
+      reason: 'its token is limited to some imps, which --public and --net need it not to be',
+    },
+  ]);
+});
+
+test('#buildRanking keeps a host whose manage grant covers every imp for --public', () => {
+  const ranking = buildRanking(
+    [
+      {
+        host: 'granted',
+        value: buildMockHostProbe({ identity: { grants: [{ scope: 'manage', on: 'all' }] } }),
+      },
+    ],
+    {
+      name: null,
+      image: null,
+      memoryMib: null,
+      cpuLimit: null,
+      policyMode: null,
+      networks: [],
+      needsWholeHost: true,
+    },
+  );
+
+  const ranked: unknown = ranking.ranked;
+
+  expect(ranked).toStrictEqual([{ host: 'granted', freeMib: expect.any(Number) }]);
+});
+
+test('#buildRanking drops a host whose grants stop below manage', () => {
+  const ranking = buildRanking(
+    [
+      {
+        host: 'granted',
+        value: buildMockHostProbe({
+          identity: { scope: 'exec', grants: [{ scope: 'exec', on: 'all' }] },
+        }),
+      },
+    ],
+    {
+      name: 'dev-x',
+      image: null,
+      memoryMib: null,
+      cpuLimit: null,
+      policyMode: null,
+      networks: [],
+      needsWholeHost: false,
+    },
+  );
+
+  expect(ranking.dropped).toStrictEqual([
+    { host: 'granted', reason: 'its token has exec scope, not manage' },
+  ]);
+});
+
 test('#buildRanking drops a host whose limited token cannot create an unnamed imp', () => {
   const ranking = buildRanking(
     [

@@ -2,7 +2,6 @@ import { expect, test } from 'bun:test';
 import {
   GrantableSchema,
   GrantableUpdateSchema,
-  IdentitySchema,
   ImageRefPrefixSchema,
   ImpPatternSchema,
   ScopeSchema,
@@ -261,88 +260,4 @@ test('#TokenSchema rejects a creation time that is not a date', () => {
   });
 
   expect(result.error?.issues).toPartiallyContain({ path: ['createdAt'], code: 'invalid_type' });
-});
-
-test('#IdentitySchema accepts a tailnet identity', () => {
-  const payload = {
-    kind: 'tailnet',
-    name: 'dev@example.com',
-    scope: 'manage',
-    imps: null,
-    grantable: ['github-token'],
-    imageRefPrefix: null,
-  } as const;
-
-  const result = IdentitySchema.safeParse(payload);
-
-  expect(result.data).toStrictEqual(payload);
-});
-
-test('#IdentitySchema defaults grantable and the image ref prefix to none', () => {
-  const result = IdentitySchema.safeParse({
-    kind: 'token',
-    name: 'ci',
-    scope: 'read',
-    imps: ['ci-*'],
-  });
-
-  expect(result.data).toStrictEqual({
-    kind: 'token',
-    name: 'ci',
-    scope: 'read',
-    imps: ['ci-*'],
-    grantable: [],
-    imageRefPrefix: null,
-  });
-});
-
-test('#IdentitySchema rejects a kind outside the actors', () => {
-  const result = IdentitySchema.safeParse({
-    kind: 'robot',
-    name: 'ci',
-    scope: 'read',
-    imps: ['ci-*'],
-    grantable: [],
-  });
-
-  expect(result.error?.issues).toPartiallyContain({ path: ['kind'], code: 'invalid_value' });
-});
-
-test('#IdentitySchema rejects a scope outside the list', () => {
-  const result = IdentitySchema.safeParse({
-    kind: 'token',
-    name: 'ci',
-    scope: 'admin',
-    imps: ['ci-*'],
-    grantable: [],
-  });
-
-  expect(result.error?.issues).toPartiallyContain({ path: ['scope'], code: 'invalid_value' });
-});
-
-test('#IdentitySchema rejects an imp pattern that is not a pattern', () => {
-  const result = IdentitySchema.safeParse({
-    kind: 'token',
-    name: 'ci',
-    scope: 'read',
-    imps: ['CI-*'],
-    grantable: [],
-  });
-
-  expect(result.error?.issues).toPartiallyContain({ path: ['imps', 0], code: 'invalid_format' });
-});
-
-test('#IdentitySchema rejects a grantable name that is not a secret name', () => {
-  const result = IdentitySchema.safeParse({
-    kind: 'token',
-    name: 'ci',
-    scope: 'read',
-    imps: ['ci-*'],
-    grantable: ['GitHub'],
-  });
-
-  expect(result.error?.issues).toPartiallyContain({
-    path: ['grantable', 0],
-    code: 'invalid_format',
-  });
 });

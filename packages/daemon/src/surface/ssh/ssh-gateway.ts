@@ -1,5 +1,6 @@
 import { createServer } from 'node:net';
 import type { Socket } from 'node:net';
+import type { ImpAttributes } from '@impz/api';
 import { Server } from 'ssh2';
 import type { AuthContext, ClientInfo, Connection } from 'ssh2';
 import { createAgentForwarding } from '../../imps/ssh/agent-forwarding';
@@ -13,12 +14,16 @@ import { createRemoteForwarding } from '../../imps/ssh/remote-forwarding';
 import type { RemoteForwardRequest } from '../../imps/ssh/remote-forwarding';
 import type { SshBackend, SshConnectionContext } from '../../imps/ssh/ssh-connection-context';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import { toImpAttributes } from '../../platform/db/to-imp-attributes';
+import { buildUnknownImp } from '../../platform/principal/build-unknown-imp';
 import type { Caller } from '../../platform/principal/caller';
+import { decide } from '../../platform/principal/decide';
+import { toPrincipal } from '../../platform/principal/to-principal';
+import type { Principal } from '../../platform/principal/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
 import { formatGuestFailure } from '../../vm/guest-channels/format-guest-failure';
-import { findImpRefusal } from '../find-imp-refusal';
 import type { LoginKeys } from './login-keys';
 
 interface SshGatewayLimits {
@@ -47,6 +52,8 @@ export interface SshGatewayDeps {
   readonly keys: LoginKeys;
   readonly backend: SshBackend;
   readonly readRevocation: (id: string | null) => AbortSignal | null;
+  readonly hostId: string;
+  readonly now: () => number;
   readonly limits?: Partial<SshGatewayLimits>;
   readonly startTimer?: StartTimer;
 }
@@ -278,19 +285,29 @@ async function checkLogin(ctx: AuthContext, deps: SshGatewayDeps): Promise<Login
   }
 
   // Checked once for the whole connection, which holds only because a token
-  // never changes. Checked before the lookup, so the time taken shows nothing
-  // of which imps exist.
-  if (findImpRefusal(found.caller, 'exec', ctx.username, 'log in to') !== null) {
+  // never changes.
+  const principal = toPrincipal(found.caller, deps.hostId);
+
+  if (!isExecAllowed(principal, buildUnknownImp(ctx.username), deps.now())) {
     return 'rejected';
   }
 
   const imp = await deps.backend.readImp(ctx.username);
 
-  if (imp === undefined || findImpRefusal(found.caller, 'exec', imp.name, 'log in to') !== null) {
+  if (imp === undefined || !isExecAllowed(principal, toImpAttributes(imp), deps.now())) {
     return 'rejected';
   }
 
   return { imp, caller: found.caller, keyId: found.keyId };
+}
+
+function isExecAllowed(principal: Readonly<Principal>, imp: ImpAttributes, now: number): boolean {
+  return decide({
+    principal,
+    scope: 'exec',
+    target: { on: 'imps', imps: [imp], becomes: null },
+    now,
+  }).allowed;
 }
 
 function handleLogin(

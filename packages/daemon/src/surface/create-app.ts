@@ -21,6 +21,7 @@ import { createExecSockets } from './create-exec-sockets';
 import { createRouter } from './create-router';
 import type { RouterDeps } from './create-router';
 import { createTunnelSocketRoute } from './create-tunnel-socket-route';
+import { createReadTicketHolder } from './exec/create-read-ticket-holder';
 import { createExecTickets, isCallerLive } from './exec/exec-tickets';
 import type { BuildContextRoute } from './images/build-context-route';
 import { createMcpEndpoint } from './mcp/create-mcp-endpoint';
@@ -54,6 +55,12 @@ export function createApp(deps: AppDeps) {
   const execTickets = createExecTickets({
     now: deps.now,
     isLive: (caller) => isCallerLive(deps.tokens, deps.revocations, caller),
+    readCurrent: createReadTicketHolder({
+      tokens: deps.tokens,
+      imps: deps.imps,
+      hostId: deps.hostId,
+      now: deps.now,
+    }),
   });
 
   const sources: CallerSources = {
@@ -148,17 +155,19 @@ export function createApp(deps: AppDeps) {
     imps: deps.imps,
     audit: deps.audit,
     now: deps.now,
+    hostId: deps.hostId,
     findCaller: (request: Request, server: Pick<PeerServer, 'requestIP'> | null) =>
       findCaller(request, server, false),
     closeOnRevocation: handleRevocation,
   };
 
-  const execSockets = createExecSockets({ ...socketDeps, execTickets, hostId: deps.hostId });
+  const execSockets = createExecSockets({ ...socketDeps, execTickets });
   const tunnelSockets = createTunnelSocketRoute(socketDeps);
 
   const mcpServers = new WeakMap<Request, PeerServer | null>();
 
   const mcp = createMcpEndpoint({
+    hostId: deps.hostId,
     findCaller: (request) => findCaller(request, mcpServers.get(request) ?? null, false),
     handleRpc,
     connectExec: execSockets.openExecSocket,
@@ -172,6 +181,7 @@ export function createApp(deps: AppDeps) {
   const publicOrigin = deps.oauth.server?.issuer ?? null;
 
   const publicTransport = createMcpEndpoint({
+    hostId: deps.hostId,
     findCaller: (request) => Promise.resolve(publicCallers.get(request) ?? null),
     handleRpc,
     connectExec: execSockets.openExecSocket,

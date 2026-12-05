@@ -45,6 +45,9 @@ export function createTokenRoutes(os: RpcImplementer, deps: RouterDeps) {
 
       return {};
     }),
-    whoami: os.tokens.whoami.handler((context) => toIdentity(context.context.caller)),
+    whoami: os.tokens.whoami.handler((context) => ({
+      ...toIdentity(context.context.caller),
+      grants: context.context.principal.grants,
+    })),
   };
 }

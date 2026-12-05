@@ -41,7 +41,11 @@ export function createExecSockets(deps: ExecSocketDeps) {
 
   const buildExecBackend = (grant: ExecGrant) =>
     buildAuditedBackend({
-      backend: buildGrantedBackend(deps.imps, grant, { hostId: deps.hostId, now: deps.now }),
+      backend: buildGrantedBackend(deps.imps, grant, {
+        hostId: deps.hostId,
+        now: deps.now,
+        imps: deps.imps,
+      }),
       audit: deps.audit,
       actor: grant.caller,
       events: deps.imps.events,
@@ -51,10 +55,12 @@ export function createExecSockets(deps: ExecSocketDeps) {
   const openExecSocket = (url: string): ExecSocket => {
     const ticket = new URL(url).searchParams.get(EXEC_TICKET_PARAM);
 
-    const holder = ticket === null ? null : deps.execTickets.redeem(ticket);
+    const redeeming = ticket === null ? Promise.resolve(null) : deps.execTickets.redeem(ticket);
     const id = `in-process-${crypto.randomUUID()}`;
 
-    return createInProcessSocket((peer) => {
+    return createInProcessSocket(async (peer) => {
+      const holder = await redeeming;
+
       if (holder === null) {
         return null;
       }
@@ -83,7 +89,7 @@ export function createExecSockets(deps: ExecSocketDeps) {
     const ticket = new URL(context.request.url).searchParams.get(EXEC_TICKET_PARAM);
 
     if (ticket !== null) {
-      const holder = deps.execTickets.redeem(ticket);
+      const holder = await deps.execTickets.redeem(ticket);
 
       if (holder === null) {
         return status(401, { error: 'unauthorized' });

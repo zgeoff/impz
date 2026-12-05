@@ -267,7 +267,8 @@ export {
   TokenSchema,
 } from './schemas/token-schema';
 
-export type { Identity, Scope, SshKey, Token } from './schemas/token-schema';
+export type { Scope, SshKey, Token } from './schemas/token-schema';
+export type { Identity } from './schemas/identity-schema';
 export { GrantPatternSchema, RedirectUriSchema } from './schemas/oauth-client-schema';
 
 export type {

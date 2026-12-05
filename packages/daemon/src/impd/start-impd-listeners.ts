@@ -25,6 +25,7 @@ export interface ImpdListenerParts {
   readonly api: ReturnType<typeof createImpdApp>;
   readonly access: ImpdAccess;
   readonly imps: Imps;
+  readonly hostId: string;
   readonly peers: ForwardedPeers;
   readonly broker: BrokerService;
   readonly audit: ApiAudit;
@@ -155,6 +156,7 @@ export async function startImpdListeners(
     startSsh({
       config,
       imps: parts.imps,
+      hostId: parts.hostId,
       authorizedKeys: parts.authorizedKeys,
       tokens: parts.access.tokens,
       revocations: parts.access.revocations,

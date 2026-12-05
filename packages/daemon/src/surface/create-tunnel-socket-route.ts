@@ -4,14 +4,17 @@ import { websocket } from 'elysia/websocket';
 import type { ImpService } from '../imps/imps/imp-service';
 import { withAuditedOpen } from '../platform/audit/api-audit';
 import type { ApiAudit } from '../platform/audit/api-audit';
+import { buildForbiddenError } from '../platform/errors/build-not-found-error';
+import { formatCaller } from '../platform/principal/caller';
 import type { Caller } from '../platform/principal/caller';
+import { toPrincipal } from '../platform/principal/to-principal';
 import type { ListenSpec } from '../vm/agent-client/open-listener';
 import { createReverseForwards } from '../vm/guest-channels/reverse-forwards';
 import { createTunnelLimits, createTunnelSession } from '../vm/guest-channels/tunnel-session';
 import type { TunnelSession } from '../vm/guest-channels/tunnel-session';
 import { createSocketRegistry } from './create-socket-registry';
-import { findImpRefusal } from './find-imp-refusal';
 import { getRawSocket } from './get-raw-socket';
+import { readImpAllowed } from './read-imp-allowed';
 
 // WebSocket's close code for a policy violation.
 const CLOSE_REVOKED = 1008;
@@ -21,7 +24,11 @@ interface PeerServer {
 }
 
 interface TunnelSocketDeps {
-  readonly imps: Pick<ImpService, 'readImp' | 'openDial' | 'openListener' | 'openAccept'>;
+  readonly imps: Pick<
+    ImpService,
+    'readImp' | 'readImpRecord' | 'openDial' | 'openListener' | 'openAccept'
+  >;
+  readonly hostId: string;
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly now: () => number;
   readonly findCaller: (request: Request, server: PeerServer | null) => Promise<Caller | null>;
@@ -51,6 +58,7 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
   const route = authorized.ws(TUNNEL_PATH, {
     open: (ws) => {
       const caller = ws.caller;
+      const principal = toPrincipal(caller, deps.hostId);
       const raw = getRawSocket(ws);
 
       const close = (code: number, reason: string): void => {
@@ -69,10 +77,17 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
         },
         {
           readImpId: async (name) => {
-            const refusal = findImpRefusal(caller, 'exec', name, 'open a tunnel into');
+            const isAllowed = await readImpAllowed(deps.imps, {
+              principal,
+              name,
+              scope: 'exec',
+              nowMs: deps.now(),
+            });
 
-            if (refusal !== null) {
-              throw refusal;
+            if (!isAllowed) {
+              throw buildForbiddenError(
+                `${formatCaller(caller)} may not open a tunnel into imp ${name}`,
+              );
             }
 
             const imp = await deps.imps.readImp(name);

@@ -1,5 +1,5 @@
 import { faker } from '@faker-js/faker';
-import type { Identity } from '../schemas/token-schema';
+import type { Identity } from '../schemas/identity-schema';
 
 export function buildMockIdentity(overrides: Partial<Identity> = {}): Identity {
   return {

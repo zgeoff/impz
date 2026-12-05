@@ -1,4 +1,4 @@
-import { EGRESS_MODE_TRAITS, isImpAllowed } from '@impz/api';
+import { EGRESS_MODE_TRAITS, hasScope, isGrantMatching, isImpAllowed } from '@impz/api';
 import type { EgressMode, Identity, Image, SystemInfo } from '@impz/api';
 import { ORPCError, findMissingFeatures } from '@impz/client';
 import type { ImpClient } from '../config/create-imp-client';
@@ -137,6 +137,10 @@ function findRefusal(probe: HostProbe, request: PlaceRequest): string | null {
 }
 
 function findTokenRefusal(identity: Identity, request: PlaceRequest): string | null {
+  if (identity.grants !== undefined) {
+    return findGrantRefusal(identity, identity.grants, request);
+  }
+
   if (identity.scope !== 'manage') {
     return `its token has ${identity.scope} scope, not manage`;
   }
@@ -157,6 +161,37 @@ function findTokenRefusal(identity: Identity, request: PlaceRequest): string | n
   return isImpAllowed(identity.imps, request.name)
     ? null
     : `its token may not touch ${request.name} (${identity.imps.join(', ')})`;
+}
+
+// A new imp has its name, no project, no owner and no labels.
+function findGrantRefusal(
+  identity: Identity,
+  grants: NonNullable<Identity['grants']>,
+  request: PlaceRequest,
+): string | null {
+  const managing = grants.filter((grant) => hasScope(grant.scope, 'manage'));
+
+  if (managing.length === 0) {
+    return `its token has ${identity.scope} scope, not manage`;
+  }
+
+  if (managing.some((grant) => grant.on === 'all')) {
+    return null;
+  }
+
+  if (request.needsWholeHost) {
+    return 'its token is limited to some imps, which --public and --net need it not to be';
+  }
+
+  if (request.name === null) {
+    return 'its token is limited to some imps, so the imp needs a name';
+  }
+
+  const imp = { id: '', name: request.name, project: null, owner: null, labels: {} };
+
+  return managing.some((grant) => isGrantMatching(grant, imp))
+    ? null
+    : `its token may not touch ${request.name}`;
 }
 
 // the governor never admits more memory than the whole budget

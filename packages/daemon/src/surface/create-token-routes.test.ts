@@ -546,6 +546,7 @@ test('it lets the old bearer read the new list after an update', async () => {
     imps: ['dev-*'],
     grantable: ['gh', 'npm'],
     imageRefPrefix: null,
+    grants: [{ scope: 'manage', on: { names: ['dev-*'] } }],
   });
 });
 
@@ -576,6 +577,7 @@ test('it keeps the updated list for the old bearer after a restart', async () =>
     imps: ['dev-*'],
     grantable: ['gh', 'npm'],
     imageRefPrefix: null,
+    grants: [{ scope: 'manage', on: { names: ['dev-*'] } }],
   });
 });
 
