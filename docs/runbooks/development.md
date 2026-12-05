@@ -407,27 +407,6 @@ postcss.
 
 On `main`, the `release` job makes releases ([releasing](./releasing.md)).
 
-### The image mirror
-
-The slow tests, the host image build and the headscale lane pull no image from Docker Hub, whose
-anonymous pull limit failed seven main runs. Each image they pull comes from
-`ghcr.io/zgeoff/impz-mirror/<docker hub path>:<tag>@sha256:<digest>`, the same digest as on Docker
-Hub.
-
-When you add or bump a mirrored reference, copy the image into the mirror before the pull request's
-tests pull it, from a machine that is logged in to ghcr.io with write access:
-
-```bash
-bun run ci:mirror-images
-```
-
-`scripts/ci/mirror-images.ts` copies each image the mirror lacks from Docker Hub and fails when the
-mirror then lacks the pinned digest. The first copy creates a package as private: make it public in
-its package settings, so a runner pulls it with no login. After the change merges,
-`mirror-images.yml` does the same from `main`, with `gh workflow run mirror-images.yml`; it refuses
-any other ref, because its job holds `packages: write`. Renovate looks each mirrored image up on
-Docker Hub, so it bumps a reference, and the mirror fills when you run the script for that branch.
-
 ### The e2e job
 
 The `fast` set runs in four groups (`FAST_GROUPS` in `packages/e2e-harness/src/suites.ts`), one

@@ -403,7 +403,7 @@ test('#createMovedTag moves the tag to new content and pins the old, and removes
   createStubBin(ctx.directoryPath, 'docker', {
     script: `#!/bin/bash\n${[
       'case "$*" in',
-      `  'image inspect --format {{json .RepoDigests}} ${E2E_IMAGES.busybox}') echo '["ghcr.io/zgeoff/impz-mirror/library/busybox@sha256:aaa"]' ;;`,
+      `  'image inspect --format {{json .RepoDigests}} ${E2E_IMAGES.busybox}') echo '["mirror.gcr.io/library/busybox@sha256:aaa"]' ;;`,
       `  'image inspect --format {{json .RepoDigests}} sha256:new') echo '["imp-e2e-registry.test:49153/e2e/mutable@sha256:ccc"]' ;;`,
       `  'image inspect'*) echo '["imp-e2e-registry.test:49153/e2e/mutable@sha256:bbb"]' ;;`,
       `  build*mutable-new) echo sha256:new ;;`,
@@ -458,7 +458,7 @@ test('#createMovedTag removes both tags with the docker it started with after PA
   createStubBin(ctx.directoryPath, 'docker', {
     script: `#!/bin/bash\n${[
       'case "$*" in',
-      `  'image inspect --format {{json .RepoDigests}} ${E2E_IMAGES.busybox}') echo '["ghcr.io/zgeoff/impz-mirror/library/busybox@sha256:aaa"]' ;;`,
+      `  'image inspect --format {{json .RepoDigests}} ${E2E_IMAGES.busybox}') echo '["mirror.gcr.io/library/busybox@sha256:aaa"]' ;;`,
       `  'image inspect --format {{json .RepoDigests}} sha256:new') echo '["imp-e2e-registry.test:49153/e2e/mutable@sha256:ccc"]' ;;`,
       `  'image inspect'*) echo '["imp-e2e-registry.test:49153/e2e/mutable@sha256:bbb"]' ;;`,
       `  build*mutable-new) echo sha256:new ;;`,
@@ -503,7 +503,7 @@ test('#createMovedTag removes the tag it made when a later step fails', async ()
   createStubBin(ctx.directoryPath, 'docker', {
     script: `#!/bin/bash\n${[
       'case "$*" in',
-      `  'image inspect'*) echo '["ghcr.io/zgeoff/impz-mirror/library/busybox@sha256:aaa"]' ;;`,
+      `  'image inspect'*) echo '["mirror.gcr.io/library/busybox@sha256:aaa"]' ;;`,
       '  tag*) exit 1 ;;',
       'esac',
     ].join('\n')}`,
@@ -579,7 +579,7 @@ test('#createMovedTag fails a removal that never exits at its limit, and still r
   createStubBin(ctx.directoryPath, 'docker', {
     script: `#!/bin/bash\n${[
       'case "$*" in',
-      `  'image inspect --format {{json .RepoDigests}} ${E2E_IMAGES.busybox}') echo '["ghcr.io/zgeoff/impz-mirror/library/busybox@sha256:aaa"]' ;;`,
+      `  'image inspect --format {{json .RepoDigests}} ${E2E_IMAGES.busybox}') echo '["mirror.gcr.io/library/busybox@sha256:aaa"]' ;;`,
       `  'image inspect --format {{json .RepoDigests}} sha256:new') echo '["imp-e2e-registry.test:49153/e2e/mutable@sha256:ccc"]' ;;`,
       `  'image inspect'*) echo '["imp-e2e-registry.test:49153/e2e/mutable@sha256:bbb"]' ;;`,
       `  build*mutable-new) echo sha256:new ;;`,

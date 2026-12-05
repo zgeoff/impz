@@ -6,6 +6,5 @@ test('it pins the frontend that host/Dockerfile names on its syntax line', async
     new URL('../../../../../host/Dockerfile', import.meta.url),
   ).text();
 
-  // the Dockerfile pulls the frontend from the repo's mirror of the same pinned image
-  expect(dockerfile).toStartWith(`# syntax=ghcr.io/zgeoff/impz-mirror/${DOCKERFILE_FRONTEND}\n`);
+  expect(dockerfile).toStartWith(`# syntax=${DOCKERFILE_FRONTEND}\n`);
 });

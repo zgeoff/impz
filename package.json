@@ -167,7 +167,6 @@
     "test:zfs": "rig zfs",
     "test:e2e": "rig e2e",
     "ci:check-bun-pin": "scripts/ci/check-bun-pin.sh",
-    "ci:mirror-images": "bun scripts/ci/mirror-images.ts",
     "ci:check-protocol-wire-format": "bun x buf breaking --against \".git#ref=$(git rev-parse HEAD^1)\"",
     "ci:pack-client": "mkdir -p release-npm && cp \"$(scripts/release/pack-client.sh)\" release-npm/",
     "ci:list-npm-tarballs": "bun scripts/release/list-npm-tarballs.ts",

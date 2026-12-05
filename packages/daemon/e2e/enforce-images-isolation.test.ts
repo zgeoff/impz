@@ -239,7 +239,7 @@ test('it pulls an added image in a builder: the host engine gains no image, the 
     '--no-trunc',
     '--format',
     '{{.Repository}}:{{.Tag}}@{{.Digest}} {{.ID}}',
-    'ghcr.io/zgeoff/impz-mirror/library/busybox',
+    'mirror.gcr.io/library/busybox',
   ];
 
   const before = await runChecked(busyboxArgv);

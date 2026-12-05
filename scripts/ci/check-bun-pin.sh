@@ -6,10 +6,10 @@ cd "$(dirname "$0")/../.."
 
 file=$(tr -d '[:space:]' < .bun-version)
 manager=$(jq -r '.packageManager | sub("^bun@"; "")' package.json)
-image=$(sed -nE 's#^FROM ghcr.io/zgeoff/impz-mirror/oven/bun:([^@ ]+)@sha256:[0-9a-f]{64} .*#\1#p' host/Dockerfile)
+image=$(sed -nE 's#^FROM oven/bun:([^@ ]+)@sha256:[0-9a-f]{64} .*#\1#p' host/Dockerfile)
 
 if [ -z "$image" ]; then
-  echo "check-bun-pin: host/Dockerfile has no FROM ghcr.io/zgeoff/impz-mirror/oven/bun:<version>@sha256:<digest>" >&2
+  echo "check-bun-pin: host/Dockerfile has no FROM oven/bun:<version>@sha256:<digest>" >&2
   exit 1
 fi
 if [ "$file" != "$manager" ] || [ "$file" != "$image" ]; then
