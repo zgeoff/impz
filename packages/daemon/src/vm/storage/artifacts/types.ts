@@ -109,7 +109,7 @@ export interface CreateArtifactRequest {
 
 // The files of an artifact that its caller wrote into a staged folder
 export interface CommitStagedRequest {
-  readonly kind: 'sleep';
+  readonly kind: 'sleep' | 'boot-template';
   readonly origin: { readonly impId: string } | null;
 
   // the durable operation that wrote the folder: a second commit under it finds the first
@@ -122,6 +122,12 @@ export interface CommitStagedRequest {
 
   // holds that go in the same transaction
   readonly releases?: readonly { readonly artifactId: string; readonly holder: ArtifactHolder }[];
+
+  // holds of one holder on every artifact of a kind, which go in the same transaction
+  readonly releaseKinds?: readonly {
+    readonly kind: ArtifactKind;
+    readonly holder: ArtifactHolder;
+  }[];
 }
 
 export type CreateArtifactResult =

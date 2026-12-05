@@ -5,11 +5,15 @@ import { UNKNOWN_CPU, parseCpuInfo } from '../vm/sleep/cpu-identity';
 export interface HostInfoSources {
   readonly isHugePages: boolean;
   readonly host: Pick<HostResources, 'readKernel' | 'readCpuInfo' | 'hugePages'>;
-  readonly readBootTemplateCount: (() => number) | null;
+  readonly readBootTemplateCount: (() => Promise<number>) | null;
 }
 
-export function readHostInfo(sources: Readonly<HostInfoSources>): NonNullable<SystemInfo['host']> {
+export async function readHostInfo(
+  sources: Readonly<HostInfoSources>,
+): Promise<NonNullable<SystemInfo['host']>> {
   const cpuInfo = readCpuInfoIfPresent(sources);
+
+  const bootTemplates = await sources.readBootTemplateCount?.();
 
   return {
     kernel: sources.host.readKernel(),
@@ -17,7 +21,7 @@ export function readHostInfo(sources: Readonly<HostInfoSources>): NonNullable<Sy
     isNested: cpuInfo !== null && isNestedCpu(cpuInfo),
     hugePages: sources.isHugePages ? '2M' : 'off',
     hugePool: sources.host.hugePages?.readPool() ?? null,
-    bootTemplates: sources.readBootTemplateCount?.() ?? null,
+    bootTemplates: bootTemplates ?? null,
   };
 }
 

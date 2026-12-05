@@ -432,7 +432,7 @@ test('it never lets the key reach the imp: not its disk, not its slept memory', 
   await runImp('sleep', name);
 
   const info = await readInfo();
-  const memoryPath = await readSleepMemoryPath();
+  const memoryPath = await readSleepMemoryPath(name);
   const inMemory = await countKeyTraces(memoryPath, patterns, 'Linux version');
 
   const onDisk = await countKeyTraces(

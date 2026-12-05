@@ -43,15 +43,23 @@ export async function startColdVm(
   // A template has no hot-plug region, so an elastic imp boots the kernel.
   const vmTemplates = context.vms.templates;
 
-  const template =
+  const found =
     imp.maxMemoryMib > imp.memoryMib || vmTemplates === null
       ? null
-      : context.templates?.requestTemplate({
+      : await context.templates?.requestTemplate({
           vcpus: imp.vcpus,
           memoryMib: imp.memoryMib,
           hugePages: start.hugePages,
         });
 
+  const requested = found ?? null;
+
+  // The restored guest maps the template's memory until the imp's next sleep or stop commits, so
+  // the imp holds the template. A template that is gone by now boots the kernel.
+  const isHeld =
+    requested === null ? false : (await context.templates?.hold(requested, imp.id)) === true;
+
+  const template = isHeld ? requested : null;
   const disk = { isFailed: false };
 
   const readDiskBytes = async () => {
@@ -69,7 +77,7 @@ export async function startColdVm(
 
   void Promise.allSettled([diskBytes]);
 
-  if (template !== null && template !== undefined && vmTemplates !== null) {
+  if (template !== null && vmTemplates !== null) {
     const restoredBefore = context.templates?.countRestored(template) ?? 0;
 
     try {
@@ -114,6 +122,10 @@ export async function startColdVm(
         throw error;
       }
 
+      // the restored guest is gone whether or not the disk failed, so the imp lets the template go
+      // before the disk's own error ends the start
+      await context.templates?.release(template, imp.id);
+
       if (disk.isFailed) {
         await diskBytes;
       }
@@ -127,7 +139,7 @@ export async function startColdVm(
 
       const fault = error instanceof TemplateRestoreError ? error.fault : null;
 
-      context.templates?.reportFailure(template, { fault, restoredBefore });
+      await context.templates?.reportFailure(template, { fault, restoredBefore });
     }
   }
 

@@ -16,7 +16,7 @@ import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { buildStubFiemap } from '../../test-utils/vm/build-stub-fiemap';
 import { seedLegacyCheckpointFiles } from '../../test-utils/vm/seed-legacy-checkpoint-files';
 import { seedLegacyImageFiles } from '../../test-utils/vm/seed-legacy-image-files';
-import { buildArtifactsDir, buildImpPaths } from './build-imp-paths';
+import { buildArtifactsDir, buildImpPaths, buildTemplatesDir } from './build-imp-paths';
 import { buildLegacySleepKey } from './build-legacy-sleep-key';
 import { buildSleepStageKey } from './build-sleep-stage-key';
 import { createXfsBackend } from './create-xfs-backend';
@@ -74,6 +74,7 @@ test('#start removes image builds a crash cut short', async () => {
     imageDigests: new Set(['sha256:abc']),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   expect(readdirSync(join(ctx.dataDir, 'images'))).toStrictEqual(['abc']);
@@ -111,6 +112,7 @@ test('#start keeps every imp and image a lost database leaves', async () => {
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   expect(readdirSync(ctx.dataDir, { recursive: true, encoding: 'utf8' }).toSorted()).toStrictEqual(
@@ -149,6 +151,7 @@ test('#start logs each orphan it keeps and each leftover it removes', async () =
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   expect(ctx.logs).toIncludeAllMembers([
@@ -209,6 +212,7 @@ test('#dropUnnamed removes what is provably nothing and keeps each orphan with i
       imageDigests: new Set(),
       artifactKeys: new Set(),
       openOperationIds: new Set(),
+      templateKeys: new Set(),
     },
     { isDryRun: false, isOrphans: false },
   );
@@ -291,6 +295,7 @@ test('#dropUnnamed removes the stage of a sleep whose operation ended and keeps 
       imageDigests: new Set(),
       artifactKeys: new Set(),
       openOperationIds: new Set([running]),
+      templateKeys: new Set(),
     },
     { isDryRun: false, isOrphans: false },
   );
@@ -330,6 +335,7 @@ test('#dropUnnamed lists each orphan as dropped in a dry run with orphans, and r
       imageDigests: new Set(),
       artifactKeys: new Set(),
       openOperationIds: new Set(),
+      templateKeys: new Set(),
     },
     { isDryRun: true, isOrphans: true },
   );
@@ -371,6 +377,7 @@ test('#dropUnnamed removes each orphan when asked for orphans', async () => {
       imageDigests: new Set(),
       artifactKeys: new Set(),
       openOperationIds: new Set(),
+      templateKeys: new Set(),
     },
     { isDryRun: false, isOrphans: true },
   );
@@ -410,6 +417,7 @@ test('#dropUnnamed keeps the checkpoints and imps an older database does not nam
       imageDigests: new Set(['sha256:abc']),
       artifactKeys: new Set(),
       openOperationIds: new Set(),
+      templateKeys: new Set(),
     },
     { isDryRun: false, isOrphans: false },
   );
@@ -451,6 +459,7 @@ test('#dropUnnamed removes what an older database does not name when asked for o
       imageDigests: new Set(['sha256:abc']),
       artifactKeys: new Set(),
       openOperationIds: new Set(),
+      templateKeys: new Set(),
     },
     { isDryRun: false, isOrphans: true },
   );
@@ -771,6 +780,7 @@ test('#start allocates the reserve file', async () => {
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   expect(statSync(join(ctx.dataDir, 'reserve')).blocks * 512).toBeGreaterThanOrEqual(65_536);
@@ -785,6 +795,7 @@ test('#start allocates the reserve file again after someone removed it', async (
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   await rm(join(ctx.dataDir, 'reserve'));
@@ -795,6 +806,7 @@ test('#start allocates the reserve file again after someone removed it', async (
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   expect(existsSync(join(ctx.dataDir, 'reserve'))).toBeTrue();
@@ -809,6 +821,7 @@ test('#start logs and skips a reserve file that would take more than half the fr
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   expect(existsSync(join(ctx.dataDir, 'reserve'))).toBeFalse();
@@ -1180,6 +1193,7 @@ test('#start keeps the artifact files that no image row names', async () => {
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   expect(readdirSync(buildArtifactsDir(ctx.dataDir))).toStrictEqual(['img-one']);
@@ -1210,6 +1224,7 @@ test('#dropUnnamed removes the staging of an operation that ended and keeps a ru
       imageDigests: new Set(),
       artifactKeys: new Set(),
       openOperationIds: new Set([runningOperation]),
+      templateKeys: new Set(),
     },
     { isDryRun: false, isOrphans: false },
   );
@@ -1242,6 +1257,7 @@ test('#dropUnnamed keeps an artifact key that no row names unless it takes orpha
     imageDigests: new Set<string>(),
     artifactKeys: new Set(['img-named']),
     openOperationIds: new Set<string>(),
+    templateKeys: new Set<string>(),
   };
 
   const kept = await ctx.backend.dropUnnamed(live, { isDryRun: false, isOrphans: false });
@@ -1494,4 +1510,118 @@ test('#openPart names the memory file of an imported sleep in its snapshot folde
   const memory = await ctx.backend.openPart(buildLegacySleepKey('imp-a'), 'mem');
 
   expect(memory).toBe(buildImpPaths(ctx.dataDir, 'imp-a').memFile);
+});
+
+test('#dropUnnamed keeps a template folder that a row names and reports one that none names', async () => {
+  const ctx = await setupTest();
+
+  const templates = buildTemplatesDir(ctx.dataDir);
+
+  for (const name of ['named', 'unnamed']) {
+    mkdirSync(join(templates, name), { recursive: true });
+    writeFileSync(join(templates, name, 'mem'), 'memory');
+  }
+
+  writeFileSync(join(templates, 'placeholder.ext4'), '');
+
+  const live = {
+    impIds: new Set<string>(),
+    checkpointIds: new Set<string>(),
+    imageDigests: new Set<string>(),
+    artifactKeys: new Set<string>(),
+    openOperationIds: new Set<string>(),
+    templateKeys: new Set(['named']),
+  };
+
+  const swept = await ctx.backend.dropUnnamed(live, { isDryRun: false, isOrphans: false });
+
+  expect({ swept, folders: readdirSync(templates).toSorted() }).toStrictEqual({
+    swept: {
+      dropped: [],
+      kept: [
+        {
+          kind: 'artifact',
+          id: 'templates/unnamed',
+          location: join(templates, 'unnamed'),
+          bytes: expect.toBePositive(),
+          createdAt: expect.toBeValidDate(),
+          snapshots: [],
+        },
+      ],
+    },
+    folders: ['named', 'placeholder.ext4', 'unnamed'],
+  });
+});
+
+test('#dropUnnamed removes a template folder that no row names when it takes orphans', async () => {
+  const ctx = await setupTest();
+
+  const templates = buildTemplatesDir(ctx.dataDir);
+
+  for (const name of ['named', 'unnamed']) {
+    mkdirSync(join(templates, name), { recursive: true });
+    writeFileSync(join(templates, name, 'mem'), 'memory');
+  }
+
+  const live = {
+    impIds: new Set<string>(),
+    checkpointIds: new Set<string>(),
+    imageDigests: new Set<string>(),
+    artifactKeys: new Set<string>(),
+    openOperationIds: new Set<string>(),
+    templateKeys: new Set(['named']),
+  };
+
+  const swept = await ctx.backend.dropUnnamed(live, { isDryRun: false, isOrphans: true });
+
+  expect({ swept, folders: readdirSync(templates) }).toStrictEqual({
+    swept: { dropped: [{ kind: 'artifact', id: 'templates/unnamed' }], kept: [] },
+    folders: ['named'],
+  });
+});
+
+test('#dropUnnamed removes the work folder of a template build or removal that a restart cut', async () => {
+  const ctx = await setupTest();
+
+  const templates = buildTemplatesDir(ctx.dataDir);
+
+  for (const name of ['named', '.build-cut-short', '.gone-cut-short']) {
+    mkdirSync(join(templates, name), { recursive: true });
+    writeFileSync(join(templates, name, 'mem'), 'memory');
+  }
+
+  const live = {
+    impIds: new Set<string>(),
+    checkpointIds: new Set<string>(),
+    imageDigests: new Set<string>(),
+    artifactKeys: new Set<string>(),
+    openOperationIds: new Set<string>(),
+    templateKeys: new Set(['named']),
+  };
+
+  const swept = await ctx.backend.dropUnnamed(live, { isDryRun: false, isOrphans: true });
+
+  expect({ swept, folders: readdirSync(templates) }).toStrictEqual({
+    swept: {
+      dropped: [
+        { kind: 'artifact', id: 'templates/.build-cut-short' },
+        { kind: 'artifact', id: 'templates/.gone-cut-short' },
+      ],
+      kept: [],
+    },
+    folders: ['named'],
+  });
+});
+
+test('#removeArtifact removes the folder of a template that an older impd built', async () => {
+  const ctx = await setupTest();
+
+  const folder = join(buildTemplatesDir(ctx.dataDir), 'abc');
+
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'mem'), 'memory');
+
+  await ctx.backend.removeArtifact('templates/abc');
+
+  expect(existsSync(folder)).toBeFalse();
 });

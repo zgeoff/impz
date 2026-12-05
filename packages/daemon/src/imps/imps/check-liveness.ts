@@ -89,6 +89,11 @@ export async function checkLiveness(
     .with({ imp: imp.name })
     .info('{what}; marked it {state}{hold}', { what, state: repaired.state, hold });
 
+  // the guest that mapped a restored template is gone, and a sleep it never wrote releases nothing
+  if (lostVm && repaired.state === 'stopped') {
+    await context.sleepMemory.releaseTemplates(imp.id);
+  }
+
   if (repaired.state === 'stopped') {
     await context.cgroups.remove(imp.id);
   }

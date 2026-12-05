@@ -41,12 +41,15 @@ time, because they share one tap.
    drive again. A parked agent answers only `ping` and `claim`, and opens no network socket, so the
    kernel has made no TCP secrets yet.
 4. impd waits until the guest is old enough for a fast wake
-   ([young guests](./sleep-and-wake.md#young-guests)), pauses it, and writes the snapshot into a new
-   directory, which it renames into place.
+   ([young guests](./sleep-and-wake.md#young-guests)), pauses it, and writes the snapshot into a
+   staging folder. It digs holes in the memory file and makes the folder a `boot-template` artifact,
+   with the VM state and the memory as its parts and the shape and the build's ID as its `meta`. The
+   artifact carries the tag `boot/<key>` ([artifacts](../storage/artifacts.md)).
 
-A rebuild always writes a new directory. A restored VM maps the template's memory file privately, so
-impd never changes a memory file a VM may have mapped; a template it removes is renamed away and
-lives on until its last VM exits.
+A rebuild always writes a new artifact. A restored VM maps the template's memory file privately, so
+impd never changes a memory file a VM may have mapped. Each restore holds the artifact for its imp
+until the imp's next sleep or stop commits, so a template that impd removes lives on until its last
+VM exits.
 
 ## Restore
 
@@ -68,8 +71,14 @@ From there the imp is an ordinary cold-booted imp. When the load, the resume or 
 fails, impd removes that build of the template and boots the kernel, and a later cold boot of the
 shape builds it again. A failure from the claim on is the imp's own, and the template stays. impd
 backs off after failed builds and failed restores, and turns off a key that keeps failing until it
-restarts. It keeps a small number of templates, and past that it evicts the least recently restored
-one.
+restarts. It keeps a small number of templates, and past that it takes the tag off the least
+recently restored one. Retention removes the files once no restored imp holds the artifact.
+
+At start, before the storage sweep runs, impd turns each template folder that an older impd left in
+`templates/` into a `boot-template` artifact where the folder lies, with no copy, when its
+`meta.json` is whole. It removes a folder without one. The sweep then finds a row for every folder
+that import kept, so it treats a `templates/` folder with no row as an orphan
+([the sweep](../storage/disk-space.md#the-sweep)).
 
 To see what slowed a restore, read its `restored boot template` line in the host's journal. The line
 holds impd's steps, then the guest's steps after `; guest`, then the host stall after

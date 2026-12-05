@@ -98,7 +98,7 @@ async function readSystemInfo(deps: RouterDeps): Promise<SystemInfo> {
     https: await readHttpsInfo(deps),
     features: readFeatures(deps),
     ...readIdentityInfo(deps),
-    host: deps.readHostInfo(),
+    host: await deps.readHostInfo(),
   };
 }
 

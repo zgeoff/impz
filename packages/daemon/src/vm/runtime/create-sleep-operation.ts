@@ -467,6 +467,9 @@ export function createSleepOperation(deps: Readonly<SleepOperationDeps>): SleepO
               parts: ['vmstate', 'mem'],
               meta,
               tag: buildSleepTag(params.impId),
+
+              // the guest that mapped a boot template is gone once its memory is the sleep's
+              releaseKinds: [{ kind: 'boot-template', holder: `imp:${params.impId}` }],
               releases:
                 params.base === null
                   ? []

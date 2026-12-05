@@ -88,7 +88,10 @@ export interface ImpServiceDeps {
   readonly gatewayPorts?: GatewayPorts;
   readonly vms: VmRuntime;
   readonly storage: StorageBackend;
-  readonly artifacts: Pick<ArtifactService, 'holdArtifact' | 'releaseArtifact' | 'readTagged'>;
+  readonly artifacts: Pick<
+    ArtifactService,
+    'holdArtifact' | 'releaseArtifact' | 'readTagged' | 'commitStaged'
+  >;
 
   readonly admission: RamAdmission;
 
@@ -249,6 +252,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
   };
 
   const findAddress = (slot: number) => deriveSlotAddress(slot, slotPlan);
+  const storageGate = deps.storageGate ?? createStorageGate();
 
   const vms: ImpVms = {
     guestNetwork: createGuestNetwork(deps, findAddress),
@@ -256,7 +260,9 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     storage: deps.storage,
     cgroups,
     templates:
-      deps.templates === undefined ? createDefaultTemplates(deps, cgroups) : deps.templates,
+      deps.templates === undefined
+        ? createDefaultTemplates(deps, cgroups, storageGate)
+        : deps.templates,
     adoptedHandles: new Map(),
     findPaths: (impId) => deps.storage.resolveImpPaths(impId),
     findAddress,
@@ -319,7 +325,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
       artifacts: deps.artifacts,
       storage: deps.storage,
     }),
-    storageGate: deps.storageGate ?? createStorageGate(),
+    storageGate,
     diskBudget,
     readDiskUsage: deps.readDiskUsage ?? (() => {}),
   };
@@ -363,6 +369,7 @@ function createGuestNetwork(
 function createDefaultTemplates(
   deps: Readonly<ImpServiceDeps>,
   cgroups: CpuCgroups,
+  storageGate: StorageGate,
 ): BootTemplates | null {
   if (!deps.config.bootTemplates || deps.vms.templates === null) {
     return null;
@@ -370,6 +377,10 @@ function createDefaultTemplates(
 
   return createBootTemplates({
     dataDir: deps.config.dataDir,
+    db: deps.db,
+    artifacts: deps.artifacts,
+    storage: deps.storage,
+    gate: storageGate,
     identity: deps.identity,
     firecrackerBin: deps.config.firecrackerBin,
     kernelPath: deps.config.kernelPath,

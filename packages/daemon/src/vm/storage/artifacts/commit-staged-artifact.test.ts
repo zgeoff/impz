@@ -139,3 +139,68 @@ test('#commitStaged takes the staging folder away from the imp', async () => {
 
   expect(isMemoryLeft).toBeFalse();
 });
+
+test('#commitStaged drops every hold of a holder on the artifacts of a kind', async () => {
+  const ctx = await setupTest();
+  const stageKey = await ctx.stage(ctx.operationId, 'memory');
+
+  const template = await ctx.artifacts.commitStaged({
+    kind: 'boot-template',
+    origin: null,
+    operationId: '0193aaaa-bbbb-4ccc-8ddd-eeeeffff0002',
+    stageKey: await ctx.stage('0193aaaa-bbbb-4ccc-8ddd-eeeeffff0002', 'template memory'),
+    parts: ['vmstate', 'mem'],
+    meta: { memoryMib: 256 },
+    tag: { scope: 'boot', name: 'key-a' },
+  });
+
+  await ctx.artifacts.holdArtifact(template.id, { holder: 'imp:imp-a' });
+  await ctx.artifacts.holdArtifact(template.id, { holder: 'imp:imp-b' });
+
+  await ctx.artifacts.commitStaged({
+    kind: 'sleep',
+    origin: { impId: 'imp-a' },
+    operationId: ctx.operationId,
+    stageKey,
+    parts: ['vmstate', 'mem'],
+    meta: { memoryMib: 256 },
+    tag: ctx.sleepTag,
+    releaseKinds: [{ kind: 'boot-template', holder: 'imp:imp-a' }],
+  });
+
+  const holders = await readArtifactHolders(ctx.db, template.id);
+
+  expect(holders).toStrictEqual(['imp:imp-b']);
+});
+
+test('#commitStaged keeps the gate joined from the rename until the row is written', async () => {
+  const ctx = await setupTest();
+  const stageKey = await ctx.stage(ctx.operationId, 'memory');
+
+  const sweeps: boolean[] = [];
+
+  const probing = ctx.createStack({
+    storage: {
+      ...ctx.storage,
+      openPart: async (key, part) => {
+        const sweep = await ctx.gate.runAlone(() => Promise.resolve(), 0);
+
+        sweeps.push(sweep.ran);
+
+        return ctx.storage.openPart(key, part);
+      },
+    },
+  });
+
+  await probing.artifacts.commitStaged({
+    kind: 'sleep',
+    origin: { impId: 'imp-a' },
+    operationId: ctx.operationId,
+    stageKey,
+    parts: ['vmstate', 'mem'],
+    meta: {},
+    tag: ctx.sleepTag,
+  });
+
+  expect(sweeps).toStrictEqual([false, false]);
+});

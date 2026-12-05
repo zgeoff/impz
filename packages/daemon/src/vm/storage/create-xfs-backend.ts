@@ -35,9 +35,11 @@ import { printSweep } from './print-sweep';
 import { listFilesUnder, probeHoldingFiles, readDirectoryOrphan } from './probe-holding-files';
 import { readExtents } from './read-extents';
 import { readLoopHostFreeBytes } from './read-loop-host-free-bytes';
+import { readTemplateLeftovers } from './read-template-leftovers';
 import { requireStorageKey } from './require-storage-key';
 import { resolveArtifactPartPath } from './resolve-artifact-part-path';
 import { resolveSleepKeyDirectory } from './resolve-sleep-key-directory';
+import { resolveTemplateKeyDirectory } from './resolve-template-key-directory';
 import type {
   DiskSource,
   DroppedStorage,
@@ -106,6 +108,10 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
 
     if (parsed.kind === 'legacy-sleep' || parsed.kind === 'sleep-stage') {
       return resolveSleepKeyDirectory(parsed, resolveImpPaths(parsed.impId).snapshotDir);
+    }
+
+    if (parsed.kind === 'legacy-template' || parsed.kind === 'template-stage') {
+      return resolveTemplateKeyDirectory(deps.dataDir, parsed);
     }
 
     return join(buildArtifactsDir(deps.dataDir), parsed.key);
@@ -202,8 +208,11 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
       directory: resolveKeyDirectory(key),
     }));
 
+    const unknownTemplates: OrphanEntry[] = readTemplateLeftovers(deps.dataDir, live);
+
     const unknown: OrphanEntry[] = [
       ...unknownImages,
+      ...unknownTemplates,
       ...unknownImps,
       ...checkpoints,
       ...unknownArtifacts,
@@ -234,11 +243,11 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     }
 
     if (dropped.kind === 'artifact') {
-      // a sleep's stage names its folder in the snapshot folder of its imp
+      // a key of the old layout names its folder where that layout keeps it
       const directory =
-        parseStorageKey(dropped.id).kind === 'sleep-stage'
-          ? resolveKeyDirectory(dropped.id)
-          : join(buildArtifactsDir(deps.dataDir), dropped.id);
+        parseStorageKey(dropped.id).kind === 'artifact'
+          ? join(buildArtifactsDir(deps.dataDir), dropped.id)
+          : resolveKeyDirectory(dropped.id);
 
       rmSync(directory, { recursive: true, force: true });
     }
