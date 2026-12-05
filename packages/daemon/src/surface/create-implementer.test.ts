@@ -72,17 +72,18 @@ test('it reads the imp a call names once for the access check, the builder refus
     throw new Error('the handler ran');
   });
 
-  await expect(
-    call(
-      procedure,
-      { name: 'dev-a' },
-      {
-        context: { caller: buildMockCaller({ scope: 'manage', imps: null }), ends: null },
-        path: ['imps', 'sleep'],
-      },
-    ),
-  ).rejects.toThrow();
+  const outcome = call(
+    procedure,
+    { name: 'dev-a' },
+    {
+      context: { caller: buildMockCaller({ scope: 'manage', imps: null }), ends: null },
+      path: ['imps', 'sleep'],
+    },
+  );
 
+  await outcome.catch(() => null);
+
+  expect(outcome).rejects.toThrow();
   expect(ctx.readImpRecord).toHaveBeenCalledTimes(1);
 });
 
@@ -95,17 +96,18 @@ test('it records a failed destroy of a missing name against no imp, after one re
     throw new Error('the handler ran');
   });
 
-  await expect(
-    call(
-      procedure,
-      { name: 'dev-a' },
-      {
-        context: { caller: buildMockCaller({ scope: 'manage', imps: null }), ends: null },
-        path: ['imps', 'destroy'],
-      },
-    ),
-  ).rejects.toThrow();
+  const outcome = call(
+    procedure,
+    { name: 'dev-a' },
+    {
+      context: { caller: buildMockCaller({ scope: 'manage', imps: null }), ends: null },
+      path: ['imps', 'destroy'],
+    },
+  );
 
+  await outcome.catch(() => null);
+
+  expect(outcome).rejects.toThrow();
   expect(ctx.readImpRecord).toHaveBeenCalledTimes(1);
 
   expect(ctx.record).toHaveBeenCalledWith(

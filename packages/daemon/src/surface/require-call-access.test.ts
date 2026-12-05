@@ -55,13 +55,11 @@ test.each([['imps.get'], ['imps.destroy']])(
   },
 );
 
-test('it lets a manage caller with patterns expose an imp inside them', async () => {
+test('it lets a manage caller with patterns expose an imp inside them', () => {
   const ctx = setupTest([buildMockImpRecord({ name: 'dev-a' })]);
   const caller = buildMockCaller({ scope: 'manage', imps: ['dev-*'] });
 
-  const outcome = await ctx.run('imps.expose', caller, { name: 'dev-a' });
-
-  expect(outcome).toBeUndefined();
+  expect(ctx.run('imps.expose', caller, { name: 'dev-a' })).resolves.toBeUndefined();
 });
 
 test('it refuses an exec caller an expose of an imp it sees', () => {
@@ -76,13 +74,11 @@ test('it refuses an exec caller an expose of an imp it sees', () => {
 
 test.each([['networks.join'], ['networks.leave']])(
   'it lets a manage caller with patterns change the network of an imp inside them with %s',
-  async (procedure) => {
+  (procedure) => {
     const ctx = setupTest([buildMockImpRecord({ name: 'dev-a' })]);
     const caller = buildMockCaller({ scope: 'manage', imps: ['dev-*'] });
 
-    const outcome = await ctx.run(procedure, caller, { network: 'lab', name: 'dev-a' });
-
-    expect(outcome).toBeUndefined();
+    expect(ctx.run(procedure, caller, { network: 'lab', name: 'dev-a' })).resolves.toBeUndefined();
   },
 );
 
@@ -143,11 +139,9 @@ test.each([
   });
 });
 
-test('it lets a caller with no imp limit create an imp with no name', async () => {
+test('it lets a caller with no imp limit create an imp with no name', () => {
   const ctx = setupTest();
   const caller = buildMockCaller({ scope: 'manage', imps: null });
 
-  const outcome = await ctx.run('imps.create', caller, {});
-
-  expect(outcome).toBeUndefined();
+  expect(ctx.run('imps.create', caller, {})).resolves.toBeUndefined();
 });
