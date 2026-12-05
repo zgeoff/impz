@@ -1,7 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { $ } from 'bun';
-import type { MirroredImageFile } from './collect-unmirrored-images.ts';
+
+interface MirroredImageFile {
+  readonly path: string;
+  readonly text: string;
+}
 
 // The files whose images the CI jobs that boot VMs, build the host image or run the headscale lane
 // pull, as pathspecs for git.

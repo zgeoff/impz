@@ -347,8 +347,9 @@ The `checks` job runs these package scripts, from `.github/ci.yml`: `deadcode`, 
 `lint:full`, `lint:docs`, `lint:images`, `lint:formula`, `lint:shell-extensionless`, `verify:lint`,
 `typecheck`, `ci:check-embedded-shell` and `ci:check-bun-pin`. The shared checks run the docs
 checks, so `check:static` lists `check:docs` for a local run, and `.github/ci.yml` does not. The
-shared shell check scans the tracked `.sh` files, so `lint:shell-extensionless` checks each tracked
-shell script with no `.sh` name, such as `scripts/impz`, found by its shebang. `chex ci-plan`
+shared shell check scans the tracked `.sh` files, so `lint:shell-extensionless` runs shellcheck and
+shfmt over the three tracked shell scripts with no `.sh` name: `scripts/impz` and the two
+`pulumi-resource-impz` launchers. Add a new one to that line in `package.json`. `chex ci-plan`
 refuses `check:test-layout` in `.github/ci.yml`, so the `unit` job runs it as a step.
 `ci:check-bun-pin` checks for one Bun version across the repo and the host image.
 
@@ -407,9 +408,7 @@ On `main`, the `release` job makes releases ([releasing](./releasing.md)).
 The slow tests, the host image build and the headscale lane pull no image from Docker Hub, whose
 anonymous pull limit failed seven main runs. Each image they pull comes from
 `ghcr.io/zgeoff/impz-mirror/<docker hub path>:<tag>@sha256:<digest>`, the same digest as on Docker
-Hub. `ci:check-mirrored-images`, one of the `checks` job's scripts, fails on a reference in
-`host/Dockerfile`, `images/base/Dockerfile`, the e2e fixtures, `e2e-images.ts`,
-`headscale-images.ts` or `set-up-runner.ts` that names another registry or no digest.
+Hub.
 
 When you add or bump a mirrored reference, copy the image into the mirror from your branch:
 

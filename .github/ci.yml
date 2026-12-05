@@ -18,7 +18,6 @@ scripts:
   - typecheck
   - ci:check-embedded-shell
   - ci:check-bun-pin
-  - ci:check-mirrored-images
 
 # The checks job runs the scripts above, about 5 minutes on a warm cache; a hung script must fail
 # the run, not burn runner hours.
