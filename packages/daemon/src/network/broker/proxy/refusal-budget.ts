@@ -6,6 +6,7 @@ export interface RefusalBudget {
   // drops the count of each key that isKept refuses, so a retired lease leaves nothing behind
   readonly forgetExcept: (isKept: (key: string) => boolean) => void;
 
+  // whether the key has a count for the current second
   readonly hasCount: (key: string) => boolean;
 }
 
@@ -26,10 +27,10 @@ export function createRefusalBudget(options: Readonly<RefusalBudgetOptions>): Re
       }
     },
 
-    hasCount: (key) => state.counts.has(key),
+    hasCount: (key) => state.second === getSecond(options.now()) && state.counts.has(key),
 
     tryClaim: (key) => {
-      const second = Math.floor(options.now() / 1000);
+      const second = getSecond(options.now());
 
       if (second !== state.second) {
         state.second = second;
@@ -48,4 +49,8 @@ export function createRefusalBudget(options: Readonly<RefusalBudgetOptions>): Re
       return true;
     },
   };
+}
+
+function getSecond(nowMs: number): number {
+  return Math.floor(nowMs / 1000);
 }

@@ -44,3 +44,14 @@ test('it has a count for a key it claimed in this second, and none for a key it 
 
   expect([budget.hasCount('lease-1'), budget.hasCount('lease-2')]).toStrictEqual([true, false]);
 });
+
+test('it has no count for a key whose claim was in an earlier second', () => {
+  const clock = { durationMs: 5000 };
+  const budget = createRefusalBudget({ perSecond: 1, now: () => clock.durationMs });
+
+  budget.tryClaim('lease-1');
+
+  clock.durationMs = 6000;
+
+  expect(budget.hasCount('lease-1')).toBeFalse();
+});
