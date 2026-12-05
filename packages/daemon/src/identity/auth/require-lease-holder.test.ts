@@ -19,7 +19,7 @@ function setupTest() {
     viewAs: (caller: ReturnType<typeof buildMockCaller>) => ({
       caller,
       principal: toPrincipal(caller, 'host-1'),
-      now: 1_000_000,
+      nowMs: 1_000_000,
     }),
   };
 }

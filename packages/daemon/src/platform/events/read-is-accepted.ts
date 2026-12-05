@@ -2,7 +2,6 @@ import type { ImpEvent } from '@impz/api';
 import type { LoggedImpEvent } from '../db/imp-log-entry';
 import type { EventLogReads } from './open-event-stream';
 
-// A presented event that the reader's filter, if it has one, lets through.
 export async function readIsAccepted(
   reads: Pick<EventLogReads, 'accepts'>,
   event: Readonly<ImpEvent> | null,

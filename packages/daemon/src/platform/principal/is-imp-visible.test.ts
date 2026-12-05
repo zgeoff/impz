@@ -33,7 +33,7 @@ test.each<{ title: string; grants: AccessGrant[]; name: string; scope: Scope; ex
     scope: 'manage',
     expected: true,
   },
-])('#isImpVisible gives $expected for $title', (row) => {
+])('it answers $expected for $title', (row) => {
   const principal = buildMockPrincipal({ grants: row.grants });
   const imp = buildMockImpAttributes({ name: row.name });
 

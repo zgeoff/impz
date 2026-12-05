@@ -116,7 +116,7 @@ export function createImplementer(deps: ImplementerDeps) {
       };
 
       const toApiError = (error: unknown) =>
-        toORPCError(toCallerError(error, { caller, principal, now: deps.now() }));
+        toORPCError(toCallerError(error, { caller, principal, nowMs: deps.now() }));
 
       if (!isAuditedAccess(access)) {
         try {

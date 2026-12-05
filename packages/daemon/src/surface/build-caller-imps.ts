@@ -45,7 +45,7 @@ export function buildCallerImps(
 
     const byImp = await imps.readLeases(unread.map((imp) => imp.id));
 
-    const lease = { caller: viewer.caller, principal: viewer.principal, now: now() };
+    const lease = { caller: viewer.caller, principal: viewer.principal, nowMs: now() };
 
     return shown.map((imp) => {
       const leases = readPresentedLeases(imp) ?? byImp.get(imp.id) ?? [];

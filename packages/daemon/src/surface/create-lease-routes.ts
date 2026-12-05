@@ -83,7 +83,7 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
         await deps.imps.readImp(name);
       }
 
-      const viewer = { caller, principal, now };
+      const viewer = { caller, principal, nowMs: now };
 
       const leases = await deps.imps.listLeases();
 

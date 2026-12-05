@@ -55,7 +55,7 @@ export function buildGrantedBackend(
           : {
               caller: grant.caller,
               principal: toPrincipal(grant.caller, view.hostId),
-              now: view.now(),
+              nowMs: view.now(),
             };
 
       throw toCallerError(error, viewer);

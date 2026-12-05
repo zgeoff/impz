@@ -1075,9 +1075,19 @@ test('it lists a manage token limited to some imps its own leases and leaves out
   await rival.leases.acquire({ name: 'dev-a', label: 'job', ttlSeconds: 60 });
   await rival.leases.acquire({ name: 'prod-a', label: 'job', ttlSeconds: 60 });
 
+  const principal = ctx.impd.tokens.authenticate(mine.secret)?.principal;
+
+  invariant(typeof principal === 'string');
+
   const seen = await scoped.leases.list({});
 
-  expect(seen.map((lease) => `${lease.name}:${lease.owner.display}`)).toStrictEqual(['dev-a:mine']);
+  expect(seen).toStrictEqual([
+    {
+      name: 'dev-a',
+      owner: { principal, display: 'mine', label: 'job' },
+      until: new Date(ctx.now() + 60_000),
+    },
+  ]);
 });
 
 test('it lists a token limited to some imps its own lease on the imp it may reach, whatever hides a project imp of that name', async () => {
@@ -1099,7 +1109,17 @@ test('it lists a token limited to some imps its own lease on the imp it may reac
 
   await scoped.leases.acquire({ name: 'dev-a', label: 'job', ttlSeconds: 60 });
 
+  const principal = ctx.impd.tokens.authenticate(made.secret)?.principal;
+
+  invariant(typeof principal === 'string');
+
   const seen = await scoped.leases.list({});
 
-  expect(seen.map((lease) => `${lease.name}:${lease.owner.label}`)).toStrictEqual(['dev-a:job']);
+  expect(seen).toStrictEqual([
+    {
+      name: 'dev-a',
+      owner: { principal, display: 'mine', label: 'job' },
+      until: new Date(ctx.now() + 60_000),
+    },
+  ]);
 });

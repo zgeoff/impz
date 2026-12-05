@@ -8,13 +8,13 @@ import type { Principal } from '../platform/principal/types';
 export async function readImpSight(
   imps: Pick<ImpService, 'listImpRecords'>,
   principal: Readonly<Principal>,
-  now: number,
+  nowMs: number,
 ): Promise<(impId: string) => boolean> {
   const records = await imps.listImpRecords();
 
   const visible = new Set(
     records
-      .filter((record) => isImpVisible(principal, toImpAttributes(record), 'read', now))
+      .filter((record) => isImpVisible(principal, toImpAttributes(record), 'read', nowMs))
       .map((record) => record.id),
   );
 

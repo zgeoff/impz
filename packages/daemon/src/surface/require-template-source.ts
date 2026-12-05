@@ -14,9 +14,9 @@ interface TemplateCopy {
   readonly image: Readonly<Pick<ImageRecord, 'name' | 'sourceImp' | 'sourceImpID' | 'createdAt'>>;
 }
 
-// A template names the imp it was made from, and records that imp's ID. The caller needs `manage`
-// on the imp of that name while it is the one the template came from. When another imp has taken the name since,
-// or none has, no grant can speak for the original, so the caller needs `manage` on the host.
+// The caller needs `manage` on the template's source imp while that imp still holds its name.
+// When another imp has taken the name since, or none has, no grant can speak for the original,
+// so the caller needs `manage` on the host.
 export async function requireTemplateSource(
   deps: Pick<RouterDeps, 'imps' | 'now'>,
   copy: Readonly<TemplateCopy>,

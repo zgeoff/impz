@@ -9,20 +9,13 @@ async function setupTest() {
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack);
-
-  await harness.createTestImage('base');
-
-  return {
-    client: harness.client,
-    buildClient: harness.buildClient,
-    db: harness.db,
-  };
+  return await startTestImpd(stack);
 }
 
 test('#secrets.list names to a caller whose grant covers dev-* only the imps that match, and none of a project imp that shares a name', async () => {
   const ctx = await setupTest();
 
+  await ctx.createTestImage('base');
   await ctx.client.imps.create({ name: 'dev-a', image: 'base' });
   await ctx.client.imps.create({ name: 'dev-b', image: 'base' });
   await ctx.client.imps.create({ name: 'prod-a', image: 'base' });
@@ -45,5 +38,15 @@ test('#secrets.list names to a caller whose grant covers dev-* only the imps tha
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
   const listed = await ctx.buildClient(made.secret).secrets.list();
 
-  expect(listed.map((each) => each.imps)).toStrictEqual([['dev-a', 'dev-b']]);
+  expect(listed).toStrictEqual([
+    {
+      name: 'gh',
+      kind: 'static',
+      rules: expect.toBeArray(),
+      env: expect.toBeArray(),
+      imps: ['dev-a', 'dev-b'],
+      createdAt: expect.toBeDate(),
+      generation: expect.toBeString(),
+    },
+  ]);
 });

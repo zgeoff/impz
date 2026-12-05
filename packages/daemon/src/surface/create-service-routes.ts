@@ -11,7 +11,7 @@ export function createServiceRoutes(os: RpcImplementer, deps: RouterDeps) {
       principal,
       name,
       scope: 'manage',
-      now: deps.now(),
+      nowMs: deps.now(),
     }),
   });
 

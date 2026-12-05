@@ -7,16 +7,13 @@ async function setupTest() {
 
   onTestFinished(() => stack.disposeAsync());
 
-  const harness = await startTestImpd(stack);
-
-  await harness.createTestImage('base');
-
-  return { client: harness.client, buildClient: harness.buildClient, db: harness.db };
+  return await startTestImpd(stack);
 }
 
 test('#networks.list names to a caller whose grant covers dev-* only the imps on the network that match, and none of a project imp that shares a name', async () => {
   const ctx = await setupTest();
 
+  await ctx.createTestImage('base');
   await ctx.client.networks.create({ name: 'lab' });
   await ctx.client.imps.create({ name: 'dev-a', image: 'base', networks: ['lab'] });
   await ctx.client.imps.create({ name: 'dev-b', image: 'base', networks: ['lab'] });

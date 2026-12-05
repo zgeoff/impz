@@ -29,7 +29,7 @@ export function requireLeaseHolder(caller: Readonly<Caller>): {
 export interface LeaseViewer {
   readonly caller: Readonly<Caller>;
   readonly principal: Readonly<Principal>;
-  readonly now: number;
+  readonly nowMs: number;
 }
 
 export function toApiLease(name: string, lease: Readonly<LeaseRecord>): Lease {
@@ -59,7 +59,7 @@ export function isLeaseVisible(
 ): boolean {
   return (
     viewer !== null &&
-    (lease.principal === viewer.caller.principal || isHostManager(viewer.principal, viewer.now))
+    (lease.principal === viewer.caller.principal || isHostManager(viewer.principal, viewer.nowMs))
   );
 }
 
@@ -91,7 +91,9 @@ function buildVisibleProtected(
   const visible =
     viewer === null
       ? []
-      : imps.filter((imp) => isImpVisible(viewer.principal, imp.attributes, 'manage', viewer.now));
+      : imps.filter((imp) =>
+          isImpVisible(viewer.principal, imp.attributes, 'manage', viewer.nowMs),
+        );
 
   return {
     protected: visible.map((imp) => ({
