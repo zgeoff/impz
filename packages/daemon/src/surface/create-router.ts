@@ -89,7 +89,7 @@ export interface RouterDeps {
 
 export function createRouter(deps: RouterDeps) {
   const os = createImplementer(deps);
-  const views = buildCallerImps(deps.imps, deps.now);
+  const views = buildCallerImps(deps.imps);
 
   return os.router({
     imps: createImpRoutes(os, deps, views),

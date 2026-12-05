@@ -44,6 +44,10 @@ export function createImplementer(deps: ImplementerDeps) {
       const procedure = options.path.join('.');
       const caller = options.context.caller;
       const principal = toPrincipal(caller, deps.hostId);
+
+      // the check and the handler decide at this one instant, so a credential that expires
+      // between them stays allowed for the whole call
+      const nowMs = deps.now();
       const access = findDeclaredAccess(options.procedure['~orpc'].meta);
 
       // each imp is read once, for the access check, the builder refusal and the audit
@@ -64,7 +68,7 @@ export function createImplementer(deps: ImplementerDeps) {
             readImp,
             readSecretGeneration: deps.broker.readSecretGeneration,
             readImage: deps.images.readImage,
-            now: deps.now,
+            now: () => nowMs,
           },
         );
 
@@ -116,7 +120,7 @@ export function createImplementer(deps: ImplementerDeps) {
       };
 
       const toApiError = (error: unknown) =>
-        toORPCError(toCallerError(error, { caller, principal, nowMs: deps.now() }));
+        toORPCError(toCallerError(error, { caller, principal, nowMs }));
 
       if (!isAuditedAccess(access)) {
         try {
@@ -130,7 +134,7 @@ export function createImplementer(deps: ImplementerDeps) {
         }
 
         try {
-          const result = await options.next({ context: { auditDetail, principal } });
+          const result = await options.next({ context: { auditDetail, principal, nowMs } });
 
           return withStreamErrors(result, toApiError);
         } catch (error) {
@@ -141,7 +145,7 @@ export function createImplementer(deps: ImplementerDeps) {
       try {
         await requireAccess();
 
-        const result = await options.next({ context: { auditDetail, principal } });
+        const result = await options.next({ context: { auditDetail, principal, nowMs } });
         const created = await readCreated(result.output);
 
         deps.audit.record(buildCall(result.output, created), null);

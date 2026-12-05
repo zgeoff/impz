@@ -29,7 +29,7 @@ export function createCheckpointRoutes(os: RpcImplementer, deps: RouterDeps, vie
     unpin: os.checkpoints.unpin.handler(async (context) => {
       await deps.checkpoints.unpinCheckpoint(context.input.name, context.input.checkpoint, {
         subject: toPinSubject(context.context.caller),
-        isScoped: !isHostManager(context.context.principal, deps.now()),
+        isScoped: !isHostManager(context.context.principal, context.context.nowMs),
       });
 
       return {};

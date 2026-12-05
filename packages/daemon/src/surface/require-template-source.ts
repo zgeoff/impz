@@ -11,6 +11,7 @@ import type { RouterDeps } from './create-router';
 interface TemplateCopy {
   readonly caller: Readonly<Caller>;
   readonly principal: Readonly<Principal>;
+  readonly nowMs: number;
   readonly image: Readonly<Pick<ImageRecord, 'name' | 'sourceImp' | 'sourceImpID' | 'createdAt'>>;
 }
 
@@ -18,7 +19,7 @@ interface TemplateCopy {
 // When another imp has taken the name since, or none has, no grant can speak for the original,
 // so the caller needs `manage` on the host.
 export async function requireTemplateSource(
-  deps: Pick<RouterDeps, 'imps' | 'now'>,
+  deps: Pick<RouterDeps, 'imps'>,
   copy: Readonly<TemplateCopy>,
 ): Promise<void> {
   const sourceName = copy.image.sourceImp;
@@ -36,7 +37,7 @@ export async function requireTemplateSource(
       record !== undefined && isTemplateSource(record, copy.image)
         ? { on: 'imps', imps: [toImpAttributes(record)], becomes: null }
         : { on: 'host' },
-    now: deps.now(),
+    now: copy.nowMs,
   });
 
   if (!decision.allowed) {

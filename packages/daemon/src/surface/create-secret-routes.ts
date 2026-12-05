@@ -7,7 +7,12 @@ export function createSecretRoutes(os: RpcImplementer, deps: RouterDeps) {
     add: os.secrets.add.handler((context) => deps.broker.addSecret(context.input)),
 
     list: os.secrets.list.handler(async (context) => {
-      const canSee = await readImpSight(deps.imps, context.context.principal, deps.now());
+      const canSee = await readImpSight(
+        deps.imps,
+        context.context.principal,
+        context.context.nowMs,
+      );
+
       const secrets = await deps.broker.listSecrets(canSee);
 
       return secrets.map((secret) => ({

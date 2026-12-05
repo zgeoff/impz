@@ -11,7 +11,7 @@ const AUDIT_LIMIT = 100;
 export function createAuditRoutes(os: RpcImplementer, deps: RouterDeps) {
   return {
     list: os.audit.list.handler(async (context) => {
-      await requireReadable(deps, context.context.principal, context.input.name);
+      await requireReadable(deps, context.context, context.input.name);
 
       return deps.broker.listAudit(
         context.input.name ?? null,
@@ -20,7 +20,7 @@ export function createAuditRoutes(os: RpcImplementer, deps: RouterDeps) {
       );
     }),
     refused: os.audit.refused.handler(async (context) => {
-      await requireReadable(deps, context.context.principal, context.input.name);
+      await requireReadable(deps, context.context, context.input.name);
 
       return deps.broker.listRefused(
         context.input.name ?? null,
@@ -29,7 +29,7 @@ export function createAuditRoutes(os: RpcImplementer, deps: RouterDeps) {
       );
     }),
     calls: os.audit.calls.handler(async (context) => {
-      await requireReadable(deps, context.context.principal, context.input.name);
+      await requireReadable(deps, context.context, context.input.name);
 
       return deps.audit.listCalls(
         context.input.name ?? null,
@@ -42,8 +42,8 @@ export function createAuditRoutes(os: RpcImplementer, deps: RouterDeps) {
 
 // a named imp that the caller may not read is NOT_FOUND, as when the name has no imp
 async function requireReadable(
-  deps: Pick<RouterDeps, 'imps' | 'now'>,
-  principal: Readonly<Principal>,
+  deps: Pick<RouterDeps, 'imps'>,
+  sight: Readonly<{ principal: Principal; nowMs: number }>,
   name: string | undefined,
 ): Promise<void> {
   if (name === undefined) {
@@ -53,14 +53,14 @@ async function requireReadable(
   const record = await deps.imps.readImpRecord(name);
 
   const decision = decide({
-    principal,
+    principal: sight.principal,
     scope: 'read',
     target: {
       on: 'imps',
       imps: [record === undefined ? buildUnknownImp(name) : toImpAttributes(record)],
       becomes: null,
     },
-    now: deps.now(),
+    now: sight.nowMs,
   });
 
   if (decision.allowed) {

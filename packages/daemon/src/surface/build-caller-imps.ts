@@ -7,23 +7,26 @@ import type { Caller } from '../platform/principal/caller';
 import { isImpVisible } from '../platform/principal/is-imp-visible';
 import type { Principal } from '../platform/principal/types';
 
-// who a view is for: the caller owns its leases, and the principal says which imps it may see
+// who a view is for, at the instant it decides: the caller owns its leases, and the principal says
+// which imps it may see
 interface Viewer {
   readonly caller: Readonly<Caller>;
   readonly principal: Readonly<Principal>;
+  readonly nowMs: number;
 }
 
+type Sight = Pick<Viewer, 'principal' | 'nowMs'>;
+
 export interface CallerImps {
-  readonly listCallerImps: (principal: Readonly<Principal>) => Promise<Imp[]>;
+  readonly listCallerImps: (sight: Readonly<Sight>) => Promise<Imp[]>;
   readonly readCallerImps: (viewer: Readonly<Viewer>, imps: readonly Imp[]) => Promise<Imp[]>;
   readonly readCallerImp: (viewer: Readonly<Viewer>, imp: Imp | Promise<Imp>) => Promise<Imp>;
 }
 
 export function buildCallerImps(
   imps: Pick<ImpService, 'listImps' | 'listImpRecords' | 'readLeases'>,
-  now: () => number,
 ): CallerImps {
-  const listCallerImps = async (principal: Readonly<Principal>) => {
+  const listCallerImps = async (sight: Readonly<Sight>) => {
     const listed = await imps.listImps();
 
     // read after the list, so an imp that was destroyed since has no record and drops out
@@ -31,12 +34,12 @@ export function buildCallerImps(
 
     const byID = new Map(records.map((record) => [record.id, toImpAttributes(record)]));
 
-    const at = now();
-
     return listed.filter((imp) => {
       const attributes = byID.get(imp.id);
 
-      return attributes !== undefined && isImpVisible(principal, attributes, 'read', at);
+      return (
+        attributes !== undefined && isImpVisible(sight.principal, attributes, 'read', sight.nowMs)
+      );
     });
   };
 
@@ -45,7 +48,7 @@ export function buildCallerImps(
 
     const byImp = await imps.readLeases(unread.map((imp) => imp.id));
 
-    const lease = { caller: viewer.caller, principal: viewer.principal, nowMs: now() };
+    const lease = { caller: viewer.caller, principal: viewer.principal, nowMs: viewer.nowMs };
 
     return shown.map((imp) => {
       const leases = readPresentedLeases(imp) ?? byImp.get(imp.id) ?? [];

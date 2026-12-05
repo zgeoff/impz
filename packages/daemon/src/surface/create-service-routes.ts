@@ -5,13 +5,28 @@ import { readImpAllowed } from './read-imp-allowed';
 
 const DEFAULT_LOG_LINES = 100;
 
-export function createServiceRoutes(os: RpcImplementer, deps: RouterDeps) {
-  const readRights = async (principal: Principal, name: string) => ({
+type ServiceRouteDeps = Readonly<{
+  imps: Pick<
+    RouterDeps['imps'],
+    | 'readImpRecord'
+    | 'listServices'
+    | 'addService'
+    | 'removeService'
+    | 'restartService'
+    | 'openServiceLogs'
+  >;
+}>;
+
+export function createServiceRoutes(os: RpcImplementer, deps: ServiceRouteDeps) {
+  const readRights = async (
+    sight: Readonly<{ principal: Principal; nowMs: number }>,
+    name: string,
+  ) => ({
     canManage: await readImpAllowed(deps.imps, {
-      principal,
+      principal: sight.principal,
       name,
       scope: 'manage',
-      nowMs: deps.now(),
+      nowMs: sight.nowMs,
     }),
   });
 
@@ -20,7 +35,7 @@ export function createServiceRoutes(os: RpcImplementer, deps: RouterDeps) {
     add: os.services.add.handler(async (context) => {
       const input = context.input;
 
-      const rights = await readRights(context.context.principal, input.name);
+      const rights = await readRights(context.context, input.name);
 
       await deps.imps.addService(input.name, input.service, {
         ...rights,
@@ -30,14 +45,14 @@ export function createServiceRoutes(os: RpcImplementer, deps: RouterDeps) {
       return {};
     }),
     remove: os.services.remove.handler(async (context) => {
-      const rights = await readRights(context.context.principal, context.input.name);
+      const rights = await readRights(context.context, context.input.name);
 
       await deps.imps.removeService(context.input.name, context.input.service, rights);
 
       return {};
     }),
     restart: os.services.restart.handler(async (context) => {
-      const rights = await readRights(context.context.principal, context.input.name);
+      const rights = await readRights(context.context, context.input.name);
 
       await deps.imps.restartService(context.input.name, context.input.service, rights);
 

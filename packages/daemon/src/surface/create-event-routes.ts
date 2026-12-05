@@ -24,7 +24,12 @@ const LIST_LIMIT = 100;
 export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: CallerImps) {
   const isEventValid = createEventCheck({ now: deps.now });
 
-  const buildCallerReads = (principal: Readonly<Principal>): EventLogReads => {
+  // A page decides at its call's instant. A stream outlives that instant, so it decides at each
+  // event's read, and ends at its caller's expiry.
+  const buildCallerReads = (
+    principal: Readonly<Principal>,
+    readDecisionMs: () => number,
+  ): EventLogReads => {
     // The live imps this reader has seen in the log, by ID. A removed imp leaves, so the map holds
     // only the host's imps, and a removed imp never shadows a later one of its name.
     const seen = new Map<string, ImpAttributes>();
@@ -106,7 +111,7 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
         .with({ ev: P.union('GovernorDecision', 'AgentExec') }, (named) => readNamed(named))
         .exhaustive();
 
-      const now = deps.now();
+      const now = readDecisionMs();
 
       return imps.length === 0
         ? isHostManager(principal, now)
@@ -118,7 +123,7 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
       readLogID: deps.imps.events.readLogID,
       readAfter: deps.imps.events.readAfter,
       readSnapshot: async (head, logID) => {
-        const imps = await views.listCallerImps(principal);
+        const imps = await views.listCallerImps({ principal, nowMs: readDecisionMs() });
 
         const at = new Date(deps.now());
 
@@ -159,7 +164,7 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
       const caller = options.context.caller;
 
       return openEventStream({
-        ...buildCallerReads(options.context.principal),
+        ...buildCallerReads(options.context.principal, deps.now),
         cursor: options.input ?? {},
         changes: deps.imps.events.changes,
         signal: mergeSignals(options.signal, options.context.ends),
@@ -169,7 +174,7 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
 
     list: os.events.list.handler((options) =>
       readEventPage(
-        buildCallerReads(options.context.principal),
+        buildCallerReads(options.context.principal, () => options.context.nowMs),
         options.input,
         options.input.limit ?? LIST_LIMIT,
       ),

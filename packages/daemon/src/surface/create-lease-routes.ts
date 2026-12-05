@@ -53,7 +53,7 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
       const principal = context.context.principal;
       const name = context.input.name;
       const label = context.input.label;
-      const now = deps.now();
+      const now = context.context.nowMs;
 
       const records = await deps.imps.listImpRecords();
 

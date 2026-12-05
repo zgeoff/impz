@@ -5,7 +5,11 @@ import { readImpSight } from './read-imp-sight';
 export function createNetworkRoutes(os: RpcImplementer, deps: RouterDeps) {
   return {
     list: os.networks.list.handler(async (context) => {
-      const canSee = await readImpSight(deps.imps, context.context.principal, deps.now());
+      const canSee = await readImpSight(
+        deps.imps,
+        context.context.principal,
+        context.context.nowMs,
+      );
 
       return deps.networks.listNetworks(canSee);
     }),
@@ -18,17 +22,29 @@ export function createNetworkRoutes(os: RpcImplementer, deps: RouterDeps) {
       return {};
     }),
     join: os.networks.join.handler(async (context) => {
-      const canSee = await readImpSight(deps.imps, context.context.principal, deps.now());
+      const canSee = await readImpSight(
+        deps.imps,
+        context.context.principal,
+        context.context.nowMs,
+      );
 
       return deps.networks.joinNetwork(context.input.network, context.input.name, canSee);
     }),
     leave: os.networks.leave.handler(async (context) => {
-      const canSee = await readImpSight(deps.imps, context.context.principal, deps.now());
+      const canSee = await readImpSight(
+        deps.imps,
+        context.context.principal,
+        context.context.nowMs,
+      );
 
       return deps.networks.leaveNetwork(context.input.network, context.input.name, canSee);
     }),
     warnings: os.networks.warnings.handler(async (context) => {
-      const canSee = await readImpSight(deps.imps, context.context.principal, deps.now());
+      const canSee = await readImpSight(
+        deps.imps,
+        context.context.principal,
+        context.context.nowMs,
+      );
 
       return deps.networks.readTrustWarnings(context.input.name, canSee);
     }),

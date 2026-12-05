@@ -29,6 +29,7 @@ export function createImpRoutes(os: RpcImplementer, deps: RouterDeps, views: Cal
       await requireTemplateSource(deps, {
         caller,
         principal: context.context.principal,
+        nowMs: context.context.nowMs,
         image,
       });
 
@@ -48,7 +49,7 @@ export function createImpRoutes(os: RpcImplementer, deps: RouterDeps, views: Cal
     list: os.imps.list.handler(async (context) => {
       const builders = context.input?.builders === true;
 
-      const imps = await views.listCallerImps(context.context.principal);
+      const imps = await views.listCallerImps(context.context);
 
       return views.readCallerImps(
         context.context,
