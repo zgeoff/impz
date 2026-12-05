@@ -41,7 +41,36 @@ test('#requireTemplateSource refuses a scoped caller the template of an imp that
   expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
 
-test('#requireTemplateSource lets a scoped caller copy a template with no source ID that was made at the same moment as its imp', async () => {
+test('#requireTemplateSource lets a scoped caller copy a template with no source ID that was made after its imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+
+  const source = await ctx.client.imps.create({ name: 'dev-src', image: 'base-1' });
+
+  await Bun.write(`${ctx.dataDir}/images/tpl/rootfs.ext4`, 'rootfs');
+
+  await createImage(
+    ctx.db,
+    {
+      name: 'tpl',
+      ref: 'imp:dev-src',
+      digest: 'sha256:tpl',
+      sizeBytes: 6,
+      source: 'imp',
+      sourceImp: 'dev-src',
+    },
+    source.createdAt.getTime() + 1,
+  );
+
+  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
+
+  const creating = ctx.buildClient(made.secret).imps.create({ name: 'dev-a', image: 'tpl' });
+
+  expect(creating).resolves.toMatchObject({ name: 'dev-a' });
+});
+
+test('#requireTemplateSource refuses a scoped caller a template with no source ID that was made at the same moment as its imp', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
@@ -67,7 +96,7 @@ test('#requireTemplateSource lets a scoped caller copy a template with no source
 
   const creating = ctx.buildClient(made.secret).imps.create({ name: 'dev-a', image: 'tpl' });
 
-  expect(creating).resolves.toMatchObject({ name: 'dev-a' });
+  expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
 
 test('#requireTemplateSource refuses a scoped caller a template with no source ID that was made before its imp', async () => {

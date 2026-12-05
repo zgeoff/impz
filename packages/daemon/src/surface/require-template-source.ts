@@ -48,13 +48,13 @@ export async function requireTemplateSource(
   }
 }
 
-// A template made before impd recorded its source's ID falls back to the times: an imp made after
-// the template cannot be its source.
+// A template made before impd recorded its source's ID falls back to the times. Such a template
+// was built from its imp's disk, so it was made strictly after that imp.
 function isTemplateSource(
   imp: Readonly<Pick<ImpRecord, 'id' | 'createdAt'>>,
   image: Readonly<Pick<ImageRecord, 'sourceImpID' | 'createdAt'>>,
 ): boolean {
   return image.sourceImpID === null
-    ? imp.createdAt.getTime() <= image.createdAt.getTime()
+    ? imp.createdAt.getTime() < image.createdAt.getTime()
     : imp.id === image.sourceImpID;
 }
