@@ -8,10 +8,10 @@ that it outlives the imp, and release it after the imp is destroyed. Run this jo
 need.
 
 `bun verify mcp call` signs in as an MCP client that impd lets touch only imps named `wv-mcp-*`.
-impd refuses any other name with `FORBIDDEN`. When a step fails, skip to the two `imp_destroy`
-calls, so the next run starts with neither imp. When the journey got past the pin, finish with
-`checkpoints kept` and `unpin-kept-checkpoint` too, so no pinned checkpoint stays. Ignore
-`isError: true` from a destroy of an imp that never got made.
+impd answers any other imp name with `NOT_FOUND`, as for an imp that does not exist. When a step
+fails, skip to the two `imp_destroy` calls, so the next run starts with neither imp. When the
+journey got past the pin, finish with `checkpoints kept` and `unpin-kept-checkpoint` too, so no
+pinned checkpoint stays. Ignore `isError: true` from a destroy of an imp that never got made.
 
 ## Journey
 
