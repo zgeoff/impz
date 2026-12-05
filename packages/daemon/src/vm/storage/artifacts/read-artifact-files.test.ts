@@ -99,10 +99,8 @@ test('#checkFiles lists a migrated image whose disk is gone from the old layout'
 
   const files = await ctx.artifacts.checkFiles();
 
-  expect({ keptID: kept.id, bad: files.bad.map((bad) => bad.name) }).toStrictEqual({
-    keptID: kept.id,
-    bad: ['lost'],
-  });
+  expect(files.bad.map((bad) => bad.name)).toStrictEqual(['lost']);
+  expect(files.bad.map((bad) => bad.id)).not.toContain(kept.id);
 });
 
 test('#checkFiles checks the disk alone for a row that lists memory beside it', async () => {
