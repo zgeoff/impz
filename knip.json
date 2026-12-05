@@ -65,7 +65,8 @@
         "bench/*.ts"
       ],
       "project": ["src/**/*.ts!", "!src/test-utils/**!", "e2e/**/*.ts", "bench/**/*.ts"],
-      // the minting rule, which no route calls until tokens take grants; remove the line when one does
+      // the minting rule, which no route calls until tokens take grants (https://github.com/zgeoff/impz/pull/1326);
+      // remove the line when one does
       "ignore": ["src/platform/principal/is-grant-covering.ts"],
       // kysely-codegen writes every table, used or not
       "ignoreIssues": {
