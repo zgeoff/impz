@@ -33,6 +33,7 @@ test('it yields each page of the backlog, then the page a later commit adds', as
     await ctx.db.log.write(
       {
         ev: 'GovernorDecision',
+        impId: 'imp-1',
         decision: 'admitted',
         name,
         trigger: 'wake',
@@ -50,6 +51,7 @@ test('it yields each page of the backlog, then the page a later commit adds', as
   await ctx.db.log.write(
     {
       ev: 'GovernorDecision',
+      impId: 'imp-1',
       decision: 'admitted',
       name: 'later',
       trigger: 'wake',
@@ -82,6 +84,7 @@ test('it returns the reset when a prune passes its cursor', async () => {
   await ctx.db.log.write(
     {
       ev: 'GovernorDecision',
+      impId: 'imp-1',
       decision: 'admitted',
       name: 'pruned',
       trigger: 'wake',
@@ -94,6 +97,7 @@ test('it returns the reset when a prune passes its cursor', async () => {
   await ctx.db.log.write(
     {
       ev: 'GovernorDecision',
+      impId: 'imp-1',
       decision: 'admitted',
       name: 'pruned-too',
       trigger: 'wake',
@@ -141,6 +145,7 @@ test('it reports a failed read, and reads again after the next commit', async ()
   await ctx.db.log.write(
     {
       ev: 'GovernorDecision',
+      impId: 'imp-1',
       decision: 'admitted',
       name: 'after',
       trigger: 'wake',

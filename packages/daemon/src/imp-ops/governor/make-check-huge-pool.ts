@@ -12,6 +12,7 @@ interface PoolGuest {
 }
 
 interface PoolRefusal {
+  readonly impId: string;
   readonly name: string;
   readonly usedMib: number;
   readonly reserveMib: number;
@@ -69,6 +70,7 @@ export function makeCheckHugePool(
 
     if (request.name !== null) {
       deps.onRefused({
+        impId: request.id,
         name: request.name,
         usedMib: poolAdmission.committedMib,
         reserveMib: hugePagesMib,

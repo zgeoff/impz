@@ -53,7 +53,10 @@ export async function listApiCalls(
   patterns: readonly string[] | null,
 ): Promise<ApiCall[]> {
   const base = db.selectFrom('api_audit').selectAll().orderBy('id', 'desc').limit(limit);
-  const named = impName === null ? base : base.where('imp_name', '=', impName);
+
+  // a name addresses the imp with no project, so a call on a project imp of that name is left out
+  const named =
+    impName === null ? base : base.where('imp_name', '=', impName).where('imp_project', 'is', null);
 
   const rows = await (
     patterns === null

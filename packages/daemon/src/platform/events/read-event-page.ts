@@ -3,6 +3,7 @@ import { match } from 'ts-pattern';
 import { buildCursorEvent } from './build-cursor-event';
 import type { EventLogReads } from './open-event-stream';
 import { pickStreamStart } from './pick-stream-start';
+import { readIsAccepted } from './read-is-accepted';
 
 // A page with no usable cursor holds the snapshot, after a reset when the reader sent a cursor.
 export async function readEventPage(
@@ -62,8 +63,9 @@ async function readResumedPage(
 
   for (const logged of read.events) {
     const event = await reads.present(logged, position.logID);
+    const isAccepted = await readIsAccepted(reads, event, logged);
 
-    if (event !== null && (reads.accepts?.(event) ?? true)) {
+    if (event !== null && isAccepted) {
       events.push(event);
     }
   }

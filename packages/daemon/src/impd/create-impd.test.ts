@@ -1078,6 +1078,7 @@ test('it prunes an event older than 7 days once the hourly prune comes round', a
   await ctx.db.log.write(
     {
       ev: 'GovernorDecision',
+      impId: 'imp-1',
       decision: 'admitted',
       name: 'old',
       trigger: 'wake',

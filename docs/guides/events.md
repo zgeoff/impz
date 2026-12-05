@@ -51,9 +51,10 @@ Resume from the `seq` of the last event the reader received that is not a snapsh
 `Reset`. A snapshot event carries the head `seq`, so a cursor taken from one skips the rest of a
 snapshot that a drop cut short. After a `Reset`, drop the cursor until the next event that is not a
 snapshot event. A stream opened with a cursor also sends `Position` events; resume from those too.
-With a token limited to some imps, the next resume then skips the events of the other imps. A stream
-opened with no cursor sends no `Reset` and no `Position`, so a client that knows neither kind still
-reads it.
+With a token limited to some imps, the next resume then skips the events of the other imps. Such a
+token also never receives a `GovernorDecision` or `AgentExec` event that an older impd logged
+without the imp's ID; only a token for every imp receives one. A stream opened with no cursor sends
+no `Reset` and no `Position`, so a client that knows neither kind still reads it.
 
 ### Events
 
@@ -74,8 +75,8 @@ not know.
 | `Reset`             | none                                                     | impd no longer holds the events after the reader's cursor; the snapshot follows.                                                                                      |
 | `Position`          | none                                                     | On a stream opened with a cursor: the stream has read the log through `seq`. It follows a snapshot after a `Reset`, and each read past events the reader may not see. |
 
-`imp` has the shape `impz ls --json` prints, so a reader can keep its own copy with no second call.
-The `reason` of an `ImpChanged` event is one of these:
+`imp` has the shape `impz ls --json` prints, except for `leases` (see below), so a reader can keep
+its own copy with no second call. The `reason` of an `ImpChanged` event is one of these:
 
 | Reason     | Meaning                                                                                                                      |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -114,9 +115,10 @@ slept, and booted from its disk. Read `reason.code` to see why, and what to do a
 which keeps its text. [Wake fallbacks](../architecture/lifecycle/sleep-and-wake.md#wake-fallbacks)
 says how impd decides each code.
 
-An event's `imp.leases` is `{ leases: [], otherCount }`: the stream checks each event against the
-reader's imps, not its fields, so it carries no lease owners ([leases](./leases.md#owners)). A
-`GovernorDecision` `refused` adds `neededMib` and `protectedCount`, never the imps' names.
+An event's `imp.leases` is always `{ leases: [], otherCount }`, whatever `impz ls --json` shows for
+the caller: the stream checks each event against the reader's imps, not its fields, so it carries no
+lease owners ([leases](./leases.md#owners)). A `GovernorDecision` `refused` adds `neededMib` and
+`protectedCount`, never the imps' names.
 
 ### Guarantees
 

@@ -40,6 +40,7 @@ export function buildAuditedBackend(options: BuildAuditedBackendOptions): ExecBa
         void events.write(
           {
             ev: 'AgentExec',
+            impId: stream.impId,
             name,
             actor: actor.kind,
             actorName: actor.name,

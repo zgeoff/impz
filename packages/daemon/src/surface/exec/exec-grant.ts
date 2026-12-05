@@ -4,6 +4,7 @@ import type { ExecBackend } from '../../imps/exec/exec-session';
 import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
 import { formatCaller, isCallerAllowed } from '../../platform/principal/caller';
 import type { Caller } from '../../platform/principal/caller';
+import { toPrincipal } from '../../platform/principal/to-principal';
 import { findImpRefusal } from '../find-imp-refusal';
 
 // Each start checks the scope, so a client reads FORBIDDEN on the socket
@@ -16,6 +17,7 @@ export interface ExecGrant {
 export function buildGrantedBackend(
   backend: ExecBackend,
   grant: Readonly<ExecGrant> | undefined,
+  view: Readonly<{ hostId: string; now: () => number }>,
 ): ExecBackend {
   const checkGrant = (name: string): Error | null => {
     if (grant === undefined) {
@@ -47,7 +49,16 @@ export function buildGrantedBackend(
     try {
       return await opening;
     } catch (error) {
-      throw toCallerError(error, grant?.caller ?? null);
+      const viewer =
+        grant === undefined
+          ? null
+          : {
+              caller: grant.caller,
+              principal: toPrincipal(grant.caller, view.hostId),
+              nowMs: view.now(),
+            };
+
+      throw toCallerError(error, viewer);
     }
   };
 

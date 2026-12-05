@@ -1,3 +1,4 @@
+import type { ImpAttributes } from '@impz/api';
 import type { LockFreeSleep } from '../../imps/imps/lock-free-sleep';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
@@ -38,6 +39,9 @@ const ORDINARY_TRIGGER = 'RAM outside the huge page pool';
 interface AwakeImp {
   readonly id: string;
   readonly name: string;
+
+  // what decide() reads to say who may see the imp
+  readonly attributes: ImpAttributes;
   readonly handle: VmHandle;
   readonly lastActiveAt: number;
   readonly holdUntil: number | null;
@@ -61,6 +65,7 @@ interface MakeRoomOptions {
 
 interface GovernorDecision {
   readonly decision: 'admitted' | 'refused' | 'slept';
+  readonly impId: string;
   readonly name: string;
   readonly trigger: string;
   readonly usedMib: number;
@@ -159,6 +164,7 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
     if (request.name !== null) {
       emitDecision({
         decision,
+        impId: request.id,
         name: request.name,
         trigger: 'admission',
         usedMib,
@@ -330,6 +336,7 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
       const candidates = sleepable.map((imp) => ({
         id: imp.id,
         name: imp.name,
+        attributes: imp.attributes,
         ramMib: usage.byImp.get(imp.id) ?? 0,
         lastActiveAt: imp.lastActiveAt,
         held: imp.holdUntil !== null && imp.holdUntil > time,
@@ -351,6 +358,7 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
             .filter((candidate) => candidate.held || candidate.busy)
             .map((candidate) => ({
               name: candidate.name,
+              attributes: candidate.attributes,
               ramMib: candidate.ramMib,
               leased: candidate.held,
               busy: candidate.busy,
@@ -367,6 +375,7 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
 
         emitDecision({
           decision: 'slept',
+          impId: victim.id,
           name: victim.name,
           trigger: reason,
           usedMib: usage.effectiveMib,
@@ -505,6 +514,7 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
 
         emitDecision({
           decision: fits ? 'admitted' : 'refused',
+          impId: request.id,
           name: request.name,
           trigger: 'grow',
           usedMib: shortfall.usedMib,

@@ -1816,7 +1816,7 @@ test('#restoreBackup puts a restored imp back on its networks, made again when g
   await networks.removeNetwork('lab');
   await backups.restoreBackup({ name: 'dev', as: 'back' });
 
-  const restored = await networks.listNetworks();
+  const restored = await networks.listNetworks(() => true);
 
   expect(restored.map((network) => [network.name, network.imps])).toStrictEqual([
     ['lab', ['back']],
@@ -2725,7 +2725,7 @@ test('#restoreBackup brings back no token or secret in a restore of one imp from
   });
 
   const restored = await freshBackups.restoreBackup({ name: 'dev' });
-  const secrets = await fresh.broker.listSecrets();
+  const secrets = await fresh.broker.listSecrets(() => true);
 
   expect(restored.database).toBeUndefined();
   expect(fresh.tokens.list()).toStrictEqual([]);

@@ -1,4 +1,4 @@
-import type { ExecBackend } from '../../imps/exec/exec-session';
+import type { ExecBackend, OpenedExec } from '../../imps/exec/exec-session';
 import { buildInvalidStateError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
@@ -30,7 +30,10 @@ export function buildStubExecBackend(options: StubExecBackendOptions = {}) {
     openExec: (name, request, feature) => {
       opens.push({ kind: 'exec', name, request, feature });
 
-      return openOutcome(options.exec);
+      return openOutcome(options.exec).then((stream): OpenedExec => ({
+        ...stream,
+        impId: `imp-${name}`,
+      }));
     },
     openAttach: (name, request) => {
       opens.push({ kind: 'attach', name, request });

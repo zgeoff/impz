@@ -31,12 +31,17 @@ export interface ExecPeer {
   readonly readBufferedAmount: () => number;
 }
 
+// an exec's stream, with the ID of the imp it opened in, which the name may stop naming
+export interface OpenedExec extends ExecStream {
+  readonly impId: string;
+}
+
 export interface ExecBackend {
   readonly openExec: (
     name: string,
     request: AgentExecRequest,
     feature?: AgentFeature,
-  ) => Promise<ExecStream>;
+  ) => Promise<OpenedExec>;
   readonly openAttach: (name: string, request: AgentAttachRequest) => Promise<ExecStream>;
   readonly recordActivity: (name: string) => Promise<void>;
 }

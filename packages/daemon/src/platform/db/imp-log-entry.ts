@@ -72,6 +72,8 @@ const StoredCheckpointSchema = z.object({
   storageKey: z.string().default(''),
 }) satisfies z.ZodType<CheckpointRecord>;
 
+const StoredImpIdSchema = z.string().nullable().default(null);
+
 export const ImpLogEntrySchema = z.discriminatedUnion('ev', [
   z.object({ ev: z.literal('ImpAdded'), imp: StoredImpSchema }),
   z.object({
@@ -87,9 +89,10 @@ export const ImpLogEntrySchema = z.discriminatedUnion('ev', [
     checkpoint: StoredCheckpointSchema,
   }),
 
-  // any name reads back, so impd's own followers see an event the API's name rule refuses
-  z.object({ ...GOVERNOR_DECISION_FIELDS, name: z.string() }),
-  z.object({ ...AGENT_EXEC_FIELDS, name: z.string() }),
+  // Any name reads back, so impd's own followers see an event the API's name rule refuses. The
+  // imp's ID says whose event it is, and a row logged before the ID joined the entry has none.
+  z.object({ ...GOVERNOR_DECISION_FIELDS, name: z.string(), impId: StoredImpIdSchema }),
+  z.object({ ...AGENT_EXEC_FIELDS, name: z.string(), impId: StoredImpIdSchema }),
 ]);
 
 export type ImpLogEntry = z.output<typeof ImpLogEntrySchema>;

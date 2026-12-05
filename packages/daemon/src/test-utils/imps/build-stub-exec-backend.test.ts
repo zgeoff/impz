@@ -2,13 +2,13 @@ import { expect, test } from 'bun:test';
 import { buildStubAgentExecStream } from '../vm/build-stub-agent-exec-stream';
 import { buildStubExecBackend } from './build-stub-exec-backend';
 
-test('it opens an exec to the stream it was given and records the open', async () => {
+test('it opens an exec to the stream it was given, in the imp of ID imp- and the name, and records the open', async () => {
   const fake = buildStubAgentExecStream();
   const stub = buildStubExecBackend({ exec: fake.stream });
 
   const stream = await stub.backend.openExec('dev', { argv: ['sh'], tty: true }, 'outer-exec');
 
-  expect(stream).toBe(fake.stream);
+  expect(stream).toStrictEqual({ ...fake.stream, impId: 'imp-dev' });
 
   expect(stub.opens).toStrictEqual([
     { kind: 'exec', name: 'dev', request: { argv: ['sh'], tty: true }, feature: 'outer-exec' },

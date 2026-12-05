@@ -1,3 +1,4 @@
+import type { OpenedExec } from '../../imps/exec/exec-session';
 import { buildActivityTracker } from '../../imps/imps/activity-tracker';
 import type { ConnectionKind } from '../../imps/imps/activity-tracker';
 import type { ImpRuntime } from '../../imps/imps/imp-runtime';
@@ -6,7 +7,7 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import type { AuditActor } from '../../platform/principal/caller';
 import type { DialEvent, DialStream, DialTarget } from '../../vm/agent-client/dial-stream';
-import type { AgentExecRequest, ExecEvent, ExecStream } from '../../vm/agent-client/exec-stream';
+import type { AgentExecRequest, ExecEvent } from '../../vm/agent-client/exec-stream';
 import type { GuestListener, ListenSpec } from '../../vm/agent-client/open-listener';
 
 interface StubExec {
@@ -100,7 +101,7 @@ export function buildStubSshBackend() {
     request: AgentExecRequest,
     feature: string | undefined,
     actor?: AuditActor,
-  ): Promise<ExecStream> => {
+  ): Promise<OpenedExec> => {
     if (actor !== undefined) {
       actors.push(actor);
     }
@@ -122,6 +123,7 @@ export function buildStubSshBackend() {
     await Promise.resolve();
 
     return {
+      impId: imps.get(name)?.id ?? '',
       pid: 42,
       session: null,
       created: false,

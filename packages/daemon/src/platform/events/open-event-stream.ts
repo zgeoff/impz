@@ -9,6 +9,7 @@ import type { StartTimer } from '../process/start-timer';
 import { startTimerAt } from '../process/start-timer-at';
 import { buildCursorEvent } from './build-cursor-event';
 import { pickStreamStart } from './pick-stream-start';
+import { readIsAccepted } from './read-is-accepted';
 
 export interface EventLogReads {
   readonly readHead: () => Promise<number>;
@@ -17,7 +18,9 @@ export interface EventLogReads {
 
   readonly readSnapshot: (head: number, logID: string) => Promise<readonly ImpEvent[]>;
   readonly present: (event: LoggedImpEvent, logID: string) => Promise<ImpEvent | null>;
-  readonly accepts?: (event: ImpEvent) => boolean;
+
+  // the logged event is what the presented one came from, with the imp's record as logged
+  readonly accepts?: (event: ImpEvent, logged: LoggedImpEvent) => boolean | Promise<boolean>;
 
   readonly now: () => number;
 }
@@ -45,6 +48,11 @@ export async function* openEventStream(options: EventStreamOptions): AsyncGenera
 
   options.signal?.addEventListener('abort', stopStream);
 
+  // a listener added to a signal that already aborted never runs
+  if (options.signal?.aborted === true) {
+    stopStream();
+  }
+
   const cancelTimer =
     options.endsAt === null
       ? null
@@ -69,7 +77,7 @@ export async function* openEventStream(options: EventStreamOptions): AsyncGenera
       }))
       .exhaustive();
 
-    if (opening.isReset) {
+    if (opening.isReset && !stop.signal.aborted) {
       yield buildCursorEvent('Reset', { seq: head, logID, at: options.now() });
     }
 
@@ -78,7 +86,7 @@ export async function* openEventStream(options: EventStreamOptions): AsyncGenera
     const knowsCursorEvents = options.cursor.after !== undefined;
 
     if (opening.hasSnapshot) {
-      yield* readSnapshotAt(options, { head, logID, knowsCursorEvents });
+      yield* readSnapshotAt(options, { head, logID, knowsCursorEvents, signal: stop.signal });
     }
 
     let after = opening.after;
@@ -105,8 +113,18 @@ export async function* openEventStream(options: EventStreamOptions): AsyncGenera
 
       after = await options.readHead();
 
+      if (stop.signal.aborted) {
+        return;
+      }
+
       yield buildCursorEvent('Reset', { seq: after, logID, at: options.now() });
-      yield* readSnapshotAt(options, { head: after, logID, knowsCursorEvents });
+
+      yield* readSnapshotAt(options, {
+        head: after,
+        logID,
+        knowsCursorEvents,
+        signal: stop.signal,
+      });
     }
   } finally {
     options.signal?.removeEventListener('abort', stopStream);
@@ -121,14 +139,57 @@ interface StreamPlace {
 }
 
 // The snapshot ends with the head it was read at, so a reader that sees no imp still has a cursor.
+// A credential revoked meanwhile gets no more of it.
 async function* readSnapshotAt(
   reads: EventLogReads,
-  place: Readonly<StreamPlace & { head: number }>,
+  place: Readonly<StreamPlace & { head: number; signal: AbortSignal }>,
 ): AsyncGenerator<ImpEvent> {
-  yield* await reads.readSnapshot(place.head, place.logID);
+  const signal = place.signal;
+
+  const snapshot = await raceAbort(() => reads.readSnapshot(place.head, place.logID), signal);
+
+  if (snapshot === null) {
+    return;
+  }
+
+  for (const event of snapshot) {
+    if (signal.aborted) {
+      return;
+    }
+
+    yield event;
+  }
+
+  if (signal.aborted) {
+    return;
+  }
 
   if (place.knowsCursorEvents) {
     yield buildCursorEvent('Position', { seq: place.head, logID: place.logID, at: reads.now() });
+  }
+}
+
+// The work's result, or null when the signal aborts first. The work never starts after an abort,
+// and one that an abort cuts off runs on unobserved.
+async function raceAbort<T>(start: () => Promise<T>, signal: AbortSignal): Promise<T | null> {
+  if (signal.aborted) {
+    return null;
+  }
+
+  const aborted = Promise.withResolvers<null>();
+
+  const onAbort = (): void => {
+    aborted.resolve(null);
+  };
+
+  signal.addEventListener('abort', onAbort, { once: true });
+
+  const work = start();
+
+  try {
+    return await Promise.race([work, aborted.promise]);
+  } finally {
+    signal.removeEventListener('abort', onAbort);
   }
 }
 
@@ -147,16 +208,23 @@ async function* presentPages(
       let sentSeq: number | null = null;
 
       for (const logged of step.value) {
-        const event = await reads.present(logged, logID);
+        // a credential revoked meanwhile gets no event, and its stream ends without waiting for
+        // the reader's filter, which may wait on a read
+        const judged = await raceAbort(() => judgeEvent(reads, logged, { logID, signal }), signal);
 
-        if (signal.aborted) {
+        // an abort can land in the hops between the verdict and this line, after the race settled
+        if (judged === null || signal.aborted) {
           return null;
         }
 
-        if (event !== null && (reads.accepts?.(event) ?? true)) {
+        if (judged.event !== null) {
           sentSeq = logged.seq;
-          yield event;
+          yield judged.event;
         }
+      }
+
+      if (signal.aborted) {
+        return null;
       }
 
       const readSeq = step.value.at(-1)?.seq ?? null;
@@ -172,4 +240,25 @@ async function* presentPages(
   } finally {
     await pages.return(null);
   }
+}
+
+interface Judged {
+  readonly event: ImpEvent | null;
+}
+
+async function judgeEvent(
+  reads: EventLogReads,
+  logged: Readonly<LoggedImpEvent>,
+  place: Readonly<{ logID: string; signal: AbortSignal }>,
+): Promise<Judged> {
+  const event = await reads.present(logged, place.logID);
+
+  // the filter may read, so a credential revoked while the event was presented starts none
+  if (place.signal.aborted) {
+    return { event: null };
+  }
+
+  const isAccepted = await readIsAccepted(reads, event, logged);
+
+  return { event: isAccepted ? event : null };
 }

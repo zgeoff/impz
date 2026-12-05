@@ -79,6 +79,38 @@ test('it refuses a guest on 2 MiB pages that the pool cannot hold, and sleeps no
   expect(host.sleepCalls).toBeEmpty();
 });
 
+test("it publishes a refusal of a guest on 2 MiB pages that the pool cannot hold, with the imp's ID", async () => {
+  const host = createStubGovernedHost({
+    budgetMib: 4000,
+    ids: ['a', 'x'],
+    awake: [{ id: 'a', rssMib: 300, hugePagesMib: 1024, hugetlbMib: 256 }],
+    hugePool: { totalMib: 2048, freeMib: 1792 },
+  });
+
+  const events = buildStubEventWriter();
+  const governor = createRamGovernor({ ...host.deps, events, now: () => 1_000_000 });
+
+  await governor
+    .admit({ id: 'x', name: 'pool-guest', reserveMib: 512, memoryMib: 1026, hugePagesMib: 1026 })
+    .catch(() => {});
+
+  expect(events.written).toStrictEqual([
+    {
+      at: 1_000_000,
+      ev: 'GovernorDecision',
+      budgetMib: 4000,
+      decision: 'refused',
+      impId: 'x',
+      name: 'pool-guest',
+      trigger: 'huge page pool',
+      usedMib: 1024,
+      reserveMib: 1026,
+      neededMib: 2,
+      protectedCount: 0,
+    },
+  ]);
+});
+
 test('it refuses a guest on 2 MiB pages that fits only the pool an awake guest faulted from while its count was read', async () => {
   const host = createStubGovernedHost({
     budgetMib: 4000,
@@ -222,6 +254,7 @@ test('it refuses a guest on 4 KiB pages that fits the whole budget but not the R
     ev: 'GovernorDecision',
     budgetMib: 4000,
     decision: 'refused',
+    impId: 'x',
     name: 'x',
     trigger: 'RAM outside the huge page pool',
     usedMib: 800,
@@ -509,6 +542,7 @@ test('it publishes the sleep it made room with and the admission', async () => {
       ev: 'GovernorDecision',
       budgetMib: 1000,
       decision: 'slept',
+      impId: 'old',
       name: 'old',
       trigger: 'to make room for x',
       usedMib: 900,
@@ -518,6 +552,7 @@ test('it publishes the sleep it made room with and the admission', async () => {
       ev: 'GovernorDecision',
       budgetMib: 1000,
       decision: 'admitted',
+      impId: 'x',
       name: 'x',
       trigger: 'admission',
       usedMib: 600,
@@ -555,6 +590,7 @@ test('it refuses an admit that sleeping the other idle imps cannot make room for
     ev: 'GovernorDecision',
     budgetMib: 1000,
     decision: 'refused',
+    impId: 'y',
     name: 'y',
     trigger: 'admission',
     usedMib: 900,
@@ -1268,6 +1304,7 @@ test('it refuses a grow when only busy imps could make room, and publishes why',
       ev: 'GovernorDecision',
       budgetMib: 1000,
       decision: 'refused',
+      impId: 'grower',
       name: 'grower',
       trigger: 'grow',
       usedMib: 900,

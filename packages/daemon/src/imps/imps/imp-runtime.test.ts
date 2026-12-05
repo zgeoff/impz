@@ -794,6 +794,30 @@ test('it sends an outer exec to an agent from 0.16.0', async () => {
   ]);
 });
 
+test('it opens an exec with the ID of the imp it opened in', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+
+  await startStubAgent(
+    paths.vsockSocket,
+    (socket) => {
+      socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
+    },
+    { stack: ctx.stack },
+  );
+
+  const stream = await ctx.imps.openExec('dev', { argv: ['sh'], tty: true });
+
+  stream.close();
+
+  expect(stream.impId).toBe(imp.id);
+});
+
 test('it refuses an exec without CAP_SYS_ADMIN to an agent from before 0.20.0', async () => {
   const ctx = await setupTest();
 

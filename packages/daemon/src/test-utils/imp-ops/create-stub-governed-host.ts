@@ -163,6 +163,7 @@ export function createStubGovernedHost(options: Readonly<StubGovernedHostOptions
         .map(([id, imp]) => ({
           id,
           name: id,
+          attributes: { id, name: id, project: null, owner: null, labels: {} },
           handle: { vmm: 'firecracker' as const, vmId: id },
           lastActiveAt: imp.lastActiveAt,
           holdUntil: imp.held ? HELD_FOREVER : null,

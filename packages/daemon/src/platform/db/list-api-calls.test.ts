@@ -69,6 +69,21 @@ test('#listApiCalls lists the calls that named one imp', async () => {
   ]);
 });
 
+test('#listApiCalls leaves out of a named imp’s calls those of a project imp of the same name', async () => {
+  const ctx = await createTestDatabase();
+
+  await writeApiCall(ctx.db, buildMockNewApiCall({ impName: 'dev', procedure: 'imps.stop' }));
+
+  await writeApiCall(
+    ctx.db,
+    buildMockNewApiCall({ impName: 'dev', impProject: 'shop', procedure: 'imps.start' }),
+  );
+
+  const calls = await listApiCalls(ctx.db, 'dev', 10, null);
+
+  expect(calls.map((call) => call.procedure)).toStrictEqual(['imps.stop']);
+});
+
 test('#listApiCalls leaves out the actor name and imp of an older row that named neither', async () => {
   const ctx = await createTestDatabase();
 

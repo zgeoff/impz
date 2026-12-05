@@ -34,6 +34,7 @@ import type { MemoryWarm } from '../../vm/runtime';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { isDiskFullError } from '../../vm/storage/disk-full-error';
 import type { BootTemplates } from '../../vm/templates/boot-templates';
+import type { OpenedExec } from '../exec/exec-session';
 import type { ActivityTracker, ConnectionKind } from './activity-tracker';
 import { dialImpAgent } from './dial-imp-agent';
 import type { ImpClock, ImpDisk, ImpGuest, ImpHost, ImpMemory, ImpVms } from './imp-context';
@@ -54,7 +55,7 @@ export interface ImpRuntime {
     name: string,
     request: AgentExecRequest,
     feature?: AgentFeature,
-  ) => Promise<ExecStream>;
+  ) => Promise<OpenedExec>;
 
   readonly openBuilderExec: (name: string, request: AgentExecRequest) => Promise<ExecStream>;
 
@@ -331,7 +332,10 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       openStream({
         name,
         kind: 'exec',
-        open: (paths, imp) => openImpExec(parts, { name, request, feature, paths, imp }),
+        open: async (paths, imp): Promise<OpenedExec> => ({
+          ...(await openImpExec(parts, { name, request, feature, paths, imp })),
+          impId: imp.id,
+        }),
       }),
     openBuilderExec: (name, request) =>
       openStream({

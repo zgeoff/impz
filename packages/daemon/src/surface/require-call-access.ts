@@ -5,23 +5,21 @@ import type { ImageRecord } from '../platform/db/create-image';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildForbiddenError, buildNotFoundError } from '../platform/errors/build-not-found-error';
-import type { Caller } from '../platform/principal/caller';
+import { buildUnknownImp } from '../platform/principal/build-unknown-imp';
 import { decide } from '../platform/principal/decide';
-import { toPrincipal } from '../platform/principal/to-principal';
-import type { Target } from '../platform/principal/types';
+import type { Principal, Target } from '../platform/principal/types';
 
 interface CallAccessDeps {
   readonly readImp: (name: string) => Promise<ImpRecord | undefined>;
   readonly readSecretGeneration: (name: string) => Promise<string | null>;
   readonly readImage: (name: string) => Promise<Pick<ImageRecord, 'ref'> | undefined>;
-  readonly hostId: string;
   readonly now: () => number;
 }
 
 interface Call {
   readonly procedure: string;
   readonly access: Readonly<Access> | null;
-  readonly caller: Readonly<Caller>;
+  readonly principal: Readonly<Principal>;
   readonly input: unknown;
 }
 
@@ -37,7 +35,7 @@ export async function requireCallAccess(
     throw buildForbiddenError('this call has no access rule');
   }
 
-  const principal = toPrincipal(call.caller, deps.hostId);
+  const principal = call.principal;
 
   const read = await readCallTargets(call.procedure, access, call.input, deps);
 
@@ -160,12 +158,6 @@ function readNamedImps(
       return record === undefined ? buildUnknownImp(name) : toImpAttributes(record);
     }),
   );
-}
-
-// A name with no imp behind it is checked as an imp with no project, so a caller sees it only
-// when a grant reaches an imp of that name; an empty name is no imp's name.
-function buildUnknownImp(name: string): ImpAttributes {
-  return { id: '', name, project: null, owner: null, labels: {} };
 }
 
 async function readGrantTargets(

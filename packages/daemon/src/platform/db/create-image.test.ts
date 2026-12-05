@@ -41,6 +41,7 @@ test('#createImage returns the stored image, a docker image by default', async (
     receivedDigest: null,
     source: 'oci',
     sourceImp: null,
+    sourceImpID: null,
     sizeBytes: 2048,
     createdAt: expect.toBeValidDate(),
     arch: readHostGuestArch(),

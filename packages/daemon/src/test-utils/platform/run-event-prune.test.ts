@@ -8,6 +8,7 @@ test('it removes the events older than the log keeps at the time it is given', a
   await ctx.db.log.write(
     {
       ev: 'GovernorDecision',
+      impId: 'imp-1',
       decision: 'admitted',
       name: 'old-imp',
       trigger: 'wake',

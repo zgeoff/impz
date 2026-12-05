@@ -32,6 +32,7 @@ test('it leaves out a decision of the RAM governor', () => {
   expect(
     isUsageChange({
       ev: 'GovernorDecision',
+      impId: 'imp-1',
       decision: 'admitted',
       name: 'quiet-otter',
       trigger: 'wake',

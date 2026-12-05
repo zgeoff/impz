@@ -13,6 +13,7 @@ import type { ImageService } from '../../imps/images/image-service';
 import type { ApiAudit } from '../../platform/audit/api-audit';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { Caller } from '../../platform/principal/caller';
+import { toPrincipal } from '../../platform/principal/to-principal';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { StartTimer } from '../../platform/process/start-timer';
 import { buildUploadsDir } from '../../vm/storage/build-imp-paths';
@@ -170,12 +171,16 @@ export function createBuildContextRoute(deps: BuildContextDeps): BuildContextRou
 
       try {
         await requireCallAccess(
-          { procedure: PROCEDURE, access: BUILD_ACCESS, caller, input: params },
+          {
+            procedure: PROCEDURE,
+            access: BUILD_ACCESS,
+            principal: toPrincipal(caller, deps.hostId),
+            input: params,
+          },
           {
             readImp: readNoImp,
             readSecretGeneration: readNoSecret,
             readImage: readNoImage,
-            hostId: deps.hostId,
             now: deps.now,
           },
         );

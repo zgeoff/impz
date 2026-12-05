@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import { ACCESS_POLICY } from '../identity/auth/access-policy';
 import type { ImpRecord } from '../platform/db/list-imps';
+import { toPrincipal } from '../platform/principal/to-principal';
 import { buildMockCaller } from '../test-utils/identity/build-mock-caller';
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { requireCallAccess } from './require-call-access';
@@ -10,7 +11,12 @@ function setupTest(imps: readonly ImpRecord[] = []) {
 
   const run = (procedure: string, caller: ReturnType<typeof buildMockCaller>, input: unknown) =>
     requireCallAccess(
-      { procedure, access: ACCESS_POLICY[procedure] ?? null, caller, input },
+      {
+        procedure,
+        access: ACCESS_POLICY[procedure] ?? null,
+        principal: toPrincipal(caller, 'h1'),
+        input,
+      },
       {
         readImp: (name) => {
           reads.push(name);
@@ -19,7 +25,6 @@ function setupTest(imps: readonly ImpRecord[] = []) {
         },
         readSecretGeneration: () => Promise.resolve(null),
         readImage: () => Promise.resolve(undefined),
-        hostId: 'h1',
         now: () => 0,
       },
     );

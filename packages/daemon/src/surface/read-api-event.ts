@@ -43,8 +43,10 @@ export function readApiEvent(
         checkpoint: toApiCheckpoint(written.checkpoint),
       }),
     )
-    .with({ ev: P.union('GovernorDecision', 'AgentExec') }, (other) =>
-      Promise.resolve({ ...other, ...envelope }),
-    )
+    .with({ ev: P.union('GovernorDecision', 'AgentExec') }, (named) => {
+      const { impId: _impId, ...written } = named;
+
+      return Promise.resolve({ ...written, ...envelope });
+    })
     .exhaustive();
 }

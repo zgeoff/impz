@@ -1,3 +1,4 @@
+import { isHostManager } from '../platform/principal/is-host-manager';
 import type { CallerImps } from './build-caller-imps';
 import type { RpcContext, RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
@@ -12,7 +13,7 @@ export function createCheckpointRoutes(os: RpcImplementer, deps: RouterDeps, vie
     ),
     restore: os.checkpoints.restore.handler((context) =>
       views.readCallerImp(
-        context.context.caller,
+        context.context,
         deps.checkpoints.restoreCheckpoint(context.input.name, context.input.checkpoint),
       ),
     ),
@@ -28,7 +29,7 @@ export function createCheckpointRoutes(os: RpcImplementer, deps: RouterDeps, vie
     unpin: os.checkpoints.unpin.handler(async (context) => {
       await deps.checkpoints.unpinCheckpoint(context.input.name, context.input.checkpoint, {
         subject: toPinSubject(context.context.caller),
-        isScoped: context.context.caller.imps !== null,
+        isScoped: !isHostManager(context.context.principal, context.context.nowMs),
       });
 
       return {};

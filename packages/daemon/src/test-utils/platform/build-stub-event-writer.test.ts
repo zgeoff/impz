@@ -7,6 +7,7 @@ test('it keeps each written event with its time, in order', async () => {
   await writer.write(
     {
       ev: 'AgentExec',
+      impId: 'imp-1',
       name: 'quiet-otter',
       actor: 'token',
       actorName: 'ci',
@@ -19,6 +20,7 @@ test('it keeps each written event with its time, in order', async () => {
   await writer.write(
     {
       ev: 'GovernorDecision',
+      impId: 'imp-1',
       decision: 'admitted',
       name: 'quiet-otter',
       trigger: 'wake',
@@ -31,6 +33,7 @@ test('it keeps each written event with its time, in order', async () => {
   expect(writer.written).toStrictEqual([
     {
       ev: 'AgentExec',
+      impId: 'imp-1',
       name: 'quiet-otter',
       actor: 'token',
       actorName: 'ci',
@@ -40,6 +43,7 @@ test('it keeps each written event with its time, in order', async () => {
     },
     {
       ev: 'GovernorDecision',
+      impId: 'imp-1',
       decision: 'admitted',
       name: 'quiet-otter',
       trigger: 'wake',

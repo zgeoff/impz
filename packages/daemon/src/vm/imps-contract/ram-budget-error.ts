@@ -1,3 +1,4 @@
+import type { ImpAttributes } from '@impz/api';
 import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
 import type { PriorityRam } from '../vm-config';
 
@@ -6,6 +7,9 @@ export interface ProtectedImp {
   readonly ramMib: number;
   readonly leased: boolean;
   readonly busy: boolean;
+
+  // what decide() reads to say who may see this imp
+  readonly attributes: ImpAttributes;
 }
 
 export interface RamShortfall {

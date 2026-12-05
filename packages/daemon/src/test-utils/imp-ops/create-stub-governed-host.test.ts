@@ -17,6 +17,7 @@ test('it lists the awake imps, least recently active first by their start order'
     {
       id: 'a',
       name: 'a',
+      attributes: { id: 'a', name: 'a', project: null, owner: null, labels: {} },
       handle: { vmm: 'firecracker', vmId: 'a' },
       lastActiveAt: 1,
       holdUntil: null,
@@ -25,6 +26,7 @@ test('it lists the awake imps, least recently active first by their start order'
     {
       id: 'b',
       name: 'b',
+      attributes: { id: 'b', name: 'b', project: null, owner: null, labels: {} },
       handle: { vmm: 'firecracker', vmId: 'b' },
       lastActiveAt: 0,
       holdUntil: null,
