@@ -139,7 +139,7 @@ interface ImpAttributes {
   readonly id: string;
   readonly name: string;
   readonly project: string | null;
-  readonly owner: PrincipalId | null; // null for an imp created before owners
+  readonly owner: PrincipalId | null; // null for an imp created before owners, or by a tagged node with no stable ID
   readonly labels: Readonly<Record<string, string>>;
 }
 
@@ -261,8 +261,8 @@ declare function decide(request: AccessRequest): Decision;
 - A `names` selector with no `projects` matches only imps with no project, so such a caller can't
   move an imp into a project, and loses sight of an imp that someone else moves into one. A project
   is a boundary these callers never had.
-- An imp created before owners has no owner, so an `owners` selector never matches it. `'all'`,
-  project and name grants do.
+- An imp with no owner, such as one created before owners, never matches an `owners` selector.
+  `'all'`, project and name grants do.
 - The audit log records an imp's ID and its `project/name`.
 - `decide()` and `Principal` replace `access-policy.ts`, `check-grantable.ts`, the image checks in
   `check-image-*.ts`, and the `Caller` type.
