@@ -9,6 +9,7 @@ import type { CallerAccess, ImpAttributes } from '@impz/api';
 import { findDeclaredAccess, findField } from '../../identity/auth/access-policy';
 import { isImpdError } from '../../platform/errors/impd-error';
 import type { Caller } from '../../platform/principal/caller';
+import { toPrincipal } from '../../platform/principal/to-principal';
 import { requireCallAccess } from '../../surface/require-call-access';
 import { buildMockImpRecord } from '../imps/build-mock-imp-record';
 import { buildMockCaller } from './build-mock-caller';
@@ -292,7 +293,7 @@ async function readActual(
 
   try {
     await requireCallAccess(
-      { procedure, access, caller, input: call.input },
+      { procedure, access, principal: toPrincipal(caller, 'test'), input: call.input },
       {
         readImp: (name) => {
           const imp = call.named.find((each) => each.name === name);
@@ -302,7 +303,6 @@ async function readActual(
         },
         readSecretGeneration: () => Promise.resolve(call.secretGeneration),
         readImage: () => Promise.resolve(held),
-        hostId: 'test',
         now: () => 0,
       },
     );

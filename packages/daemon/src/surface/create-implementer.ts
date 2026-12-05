@@ -59,12 +59,11 @@ export function createImplementer(deps: ImplementerDeps) {
 
       const requireAccess = async (): Promise<void> => {
         await requireCallAccess(
-          { procedure, access, caller, input },
+          { procedure, access, principal, input },
           {
             readImp,
             readSecretGeneration: deps.broker.readSecretGeneration,
             readImage: deps.images.readImage,
-            hostId: deps.hostId,
             now: deps.now,
           },
         );
