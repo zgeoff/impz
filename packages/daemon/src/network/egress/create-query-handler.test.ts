@@ -389,34 +389,121 @@ test('#createQueryHandler gives the next lease of a slot a full bucket', async (
     readRate: () => ({ size: 1, refillMs: 1_000_000 }),
   });
 
-  await handle(
-    { address: '10.66.0.6', port: 5300 },
-    buildMockDnsQuery({ name: 'github.com', type: 'A' }),
-  );
+  const query = buildMockDnsQuery({ name: 'github.com', type: 'A' });
+
+  await handle({ address: '10.66.0.6', port: 5300 }, query);
 
   egress.replaceLease(1, 'imp-next');
 
-  const reply = await handle(
-    { address: '10.66.0.6', port: 5300 },
-    buildMockDnsQuery({ name: 'github.com', type: 'A' }),
-  );
+  const reply = await handle({ address: '10.66.0.6', port: 5300 }, query);
 
-  expect(dnsPacket.decode(Buffer.from(reply))).toMatchObject({ rcode: 'NOERROR' });
+  expect(reply).toStrictEqual(buildMockDnsReply(query));
 });
 
-test('#createQueryHandler refuses a query from a guest whose lease retired', async () => {
+test('#createQueryHandler forgets the bucket of a lease, so a lease of the same ID starts full', async () => {
+  const egress = createStubEgressService({ verdicts: { 1: { 'github.com': 'answer' } } });
+
+  const handle = createQueryHandler({
+    ...egress.deps,
+    readRate: () => ({ size: 1, refillMs: 1_000_000 }),
+  });
+
+  const query = buildMockDnsQuery({ name: 'github.com', type: 'A' });
+
+  await handle({ address: '10.66.0.6', port: 5300 }, query);
+
+  handle.forgetLease('lease-1-0');
+
+  const reply = await handle({ address: '10.66.0.6', port: 5300 }, query);
+
+  expect(reply).toStrictEqual(buildMockDnsReply(query));
+});
+
+test('#createQueryHandler refuses a query from a guest whose lease retired, with EDE 18', async () => {
   const egress = createStubEgressService({ verdicts: { 1: { 'github.com': 'answer' } } });
   const handle = createQueryHandler(egress.deps);
+  const query = buildMockDnsQuery({ name: 'github.com', type: 'A' });
+  const noData = buildMockDnsReply(query);
 
   egress.retireLease(1);
 
-  const reply = await handle(
-    { address: '10.66.0.6', port: 5300 },
-    buildMockDnsQuery({ name: 'github.com', type: 'A' }),
-  );
+  const reply = await handle({ address: '10.66.0.6', port: 5300 }, query);
 
-  expect(dnsPacket.decode(Buffer.from(reply))).toMatchObject({ rcode: 'REFUSED' });
+  // RFC 8914: an OPT record with extended error 18, Prohibited, after the question
+  expect(reply).toStrictEqual(
+    Uint8Array.from([
+      ...noData.slice(0, 3),
+      0x85,
+      ...noData.slice(4, 11),
+      1,
+      ...noData.slice(12),
+      0,
+      0,
+      41,
+      16,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      6,
+      0,
+      15,
+      0,
+      2,
+      0,
+      18,
+    ]),
+  );
 });
+
+test.each([
+  ['answer', 'A'],
+  ['screen', 'A'],
+  ['admit', 'MX'],
+] as const)(
+  '#createQueryHandler answers SERVFAIL to a %s %s query whose lease was replaced while the upstream held its reply',
+  async (verdict, type) => {
+    const egress = createStubEgressService({
+      verdicts: { 1: { 'github.com': verdict } },
+      upstream: {
+        'github.com': [{ type: 'A', name: 'github.com', ttl: 60, data: '140.82.112.3' }],
+      },
+    });
+
+    const held = Promise.withResolvers<void>();
+    const reached = Promise.withResolvers<void>();
+
+    const handle = createQueryHandler({
+      ...egress.deps,
+      forward: async (query) => {
+        reached.resolve();
+
+        await held.promise;
+
+        return egress.deps.forward(query);
+      },
+    });
+
+    const query = buildMockDnsQuery({ name: 'github.com', type, id: 7 });
+    const reply = handle({ address: '10.66.0.6', port: 5300 }, query);
+
+    await reached.promise;
+
+    egress.replaceLease(1, 'imp-replacement');
+    held.resolve();
+
+    const noData = buildMockDnsReply(query);
+
+    const answered = await reply;
+
+    // the same reply with the rcode of SERVFAIL
+    expect(answered).toStrictEqual(
+      Uint8Array.from(noData, (byte, index) => (index === 3 ? 0x82 : byte)),
+    );
+  },
+);
 
 test('#createQueryHandler answers a slot past its burst again once its bucket refills', async () => {
   const egress = createStubEgressService({ verdicts: { 1: { 'github.com': 'answer' } } });
@@ -837,6 +924,66 @@ test("#startResolverServer closes at once a TCP client past its slot's cap, and 
 
   expect(outcomes.slice(0, 3).toSorted()).toStrictEqual(['answered', 'answered', 'closed']);
   expect(outcomes[3]).toBe('answered');
+});
+
+test('#startResolverServer serves a TCP client of the next lease of a slot while the last lease holds the whole cap', async () => {
+  const egress = createStubEgressService({
+    subnet: '127.0.0.0/16',
+    verdicts: { 0: { 'github.com': 'answer' } },
+  });
+
+  const server = await startResolverServer(
+    claimFreePorts(1).take(),
+    egress.attribution,
+    createQueryHandler(egress.deps),
+    { limits: { idleS: 60, maxPerSlot: 1 } },
+  );
+
+  onTestFinished(() => {
+    server.stop();
+  });
+
+  const query = buildMockDnsQuery({ name: 'github.com', type: 'A', id: 7 });
+  const framed = Buffer.alloc(2 + query.byteLength);
+
+  framed.writeUInt16BE(query.byteLength, 0);
+  framed.set(query, 2);
+
+  const ask = () => {
+    const outcome = Promise.withResolvers<'answered' | 'closed'>();
+
+    const socket = connect(
+      { host: '127.0.0.1', port: server.port, localAddress: '127.0.0.2' },
+      () => {
+        socket.write(framed);
+      },
+    );
+
+    onTestFinished(() => {
+      socket.destroy();
+    });
+
+    socket.on('error', () => {});
+
+    socket.once('data', () => {
+      outcome.resolve('answered');
+    });
+
+    socket.once('close', () => {
+      outcome.resolve('closed');
+    });
+
+    return outcome.promise;
+  };
+
+  // the first client stays open, and holds the cap of its lease
+  await ask();
+
+  egress.replaceLease(0, 'imp-next');
+
+  const second = await ask();
+
+  expect(second).toBe('answered');
 });
 
 test('#startResolverServer gives TCP clients 10 s idle and 16 to a slot by default', () => {

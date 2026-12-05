@@ -4,6 +4,7 @@ import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { listTakenSlots } from '../../platform/db/list-taken-slots';
 import { buildStubLeaseDrain } from '../../test-utils/host-net/build-stub-lease-drain';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { parsePrefix64 } from '../net/derive-guest-ip6';
 import { deriveSlotAddress, parseSubnet } from '../net/derive-slot-address';
 import type { TapDevices } from '../net/tap-devices';
 import { buildHostTapLink } from './build-host-tap-link';
@@ -12,7 +13,12 @@ import { createHostTapGuestNetwork } from './create-host-tap-guest-network';
 async function setupTest() {
   const database = await createTestDatabase();
 
-  const plan = { subnet: parseSubnet('10.66.0.0/16'), portBase: 20_000 };
+  const plan = {
+    subnet: parseSubnet('10.66.0.0/16'),
+    portBase: 20_000,
+    prefix6: parsePrefix64('fd00:1::/64'),
+  };
+
   const setups: string[] = [];
   const removals: string[] = [];
   const timers: (() => void)[] = [];
@@ -78,7 +84,7 @@ test('#setupSlot writes an open host-tap lease on the slot tap and creates the t
       leaseId: 'lease-1',
       state: 'open',
       outsideIp: '10.66.0.6',
-      outsideIp6: null,
+      outsideIp6: 'fd00:1::a42:6',
       link: ctx.slotLink(1),
       attachment: { kind: 'host-tap', tap: 'imp1' },
     },
@@ -147,6 +153,27 @@ test('#findLease returns an open lease by slot, address and lease ID', async () 
   const byLeaseID = ctx.network.findLease({ leaseId: 'lease-1' });
 
   expect([bySlot, byAddress, byLeaseID]).toStrictEqual([lease, lease, lease]);
+});
+
+test('#findLease returns an open lease by its IPv6 outside address', async () => {
+  const ctx = await setupTest();
+
+  const lease = await ctx.network.setupSlot({
+    slot: 1,
+    impId: 'imp-a',
+    link: ctx.slotLink(1),
+    state: 'open',
+  });
+
+  expect(ctx.network.findLease({ outsideIp: 'fd00:1::a42:6' })).toStrictEqual(lease);
+});
+
+test('#findLease returns no lease for an IPv6 address that no lease holds', async () => {
+  const ctx = await setupTest();
+
+  await ctx.network.setupSlot({ slot: 1, impId: 'imp-a', link: ctx.slotLink(1), state: 'open' });
+
+  expect(ctx.network.findLease({ outsideIp: 'fd00:1::a42:a' })).toBeNull();
 });
 
 test('#openLease opens a claiming lease', async () => {

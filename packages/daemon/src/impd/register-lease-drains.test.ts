@@ -18,8 +18,8 @@ function setupTest() {
     egress: {
       releaseSlot: () => Promise.resolve(),
       flushFlows: () => Promise.resolve(),
-      drainResolver: (address) => {
-        resolverDrained.push(address);
+      drainResolver: (lease) => {
+        resolverDrained.push(`${lease.leaseId} ${lease.outsideIp}`);
 
         return Promise.resolve();
       },
@@ -55,14 +55,17 @@ test('#registerLeaseDrains registers a drain for each service that keeps state f
   ]);
 });
 
-test('#registerLeaseDrains drains the resolver and the broker listener of the outside address of the lease', async () => {
+test('#registerLeaseDrains drains the resolver by the lease and the broker listener by the outside address of the lease', async () => {
   const ctx = setupTest();
-  const lease = buildMockSlotLease({ outsideIp: '10.66.0.6' });
+  const lease = buildMockSlotLease({ leaseId: 'lease-5', outsideIp: '10.66.0.6' });
 
   await ctx.registered.find((drain) => drain.name === 'resolver')?.drain(lease);
   await ctx.registered.find((drain) => drain.name === 'broker-listener')?.drain(lease);
 
-  expect([ctx.resolverDrained, ctx.brokerDrained]).toStrictEqual([['10.66.0.6'], ['10.66.0.6']]);
+  expect([ctx.resolverDrained, ctx.brokerDrained]).toStrictEqual([
+    ['lease-5 10.66.0.6'],
+    ['10.66.0.6'],
+  ]);
 });
 
 test('#registerLeaseDrains forgets the broker state of the lease, by its leaseId and its imp', async () => {

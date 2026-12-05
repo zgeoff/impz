@@ -38,6 +38,7 @@ import { createStubOciFetch } from '../test-utils/imps/create-stub-oci-fetch';
 import { getStubPid } from '../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../test-utils/imps/read-broken-invariants';
 import { startBuilderImpd } from '../test-utils/imps/start-builder-impd';
+import { startStubBrokerGuestSocket } from '../test-utils/network/start-stub-broker-guest-socket';
 import { buildOperationKiller } from '../test-utils/platform/build-operation-killer';
 import { buildQueryGate } from '../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
@@ -66,6 +67,7 @@ import { createImpd } from './create-impd';
 import type { ImpdBoundaries } from './impd-deps';
 
 interface SetupOptions {
+  readonly env?: Readonly<Record<string, string>>;
   readonly cgroups?: CpuCgroups;
   readonly boundaries?: Pick<
     ImpdBoundaries,
@@ -1467,3 +1469,61 @@ test.each(['before-commit', 'after-commit'] as const)(
     expect(outcomes.map((outcome) => outcome.state)).toIncludeAllMembers(['running', 'sleeping']);
   },
 );
+
+test('it serves a broker connection from the address of an open lease, with namespaces off', async () => {
+  const ctx = await setupTest({ env: { ...readImpEnv(), IMP_SUBNET: '127.0.0.0/16' } });
+
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const guest = await startStubBrokerGuestSocket(stack, {
+    port: ctx.config.brokerPort,
+    address: '127.0.0.2',
+  });
+
+  guest.write('GET / HTTP/1.1\r\n\r\n');
+
+  expect(guest.reply).resolves.toContain('405 Method Not Allowed');
+});
+
+test('it closes a broker connection from an address that holds no lease, with namespaces off', async () => {
+  const ctx = await setupTest({ env: { ...readImpEnv(), IMP_SUBNET: '127.0.0.0/16' } });
+
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const guest = await startStubBrokerGuestSocket(stack, {
+    port: ctx.config.brokerPort,
+    address: '127.0.0.6',
+  });
+
+  guest.write('GET / HTTP/1.1\r\n\r\n');
+
+  expect(guest.reply).resolves.toBe('');
+});
+
+test('it closes a resolver connection from an address that holds no lease, with namespaces off', async () => {
+  const ctx = await setupTest({ env: { ...readImpEnv(), IMP_SUBNET: '127.0.0.0/16' } });
+
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const guest = await startStubBrokerGuestSocket(stack, {
+    port: ctx.config.egressDnsPort,
+    address: '127.0.0.6',
+  });
+
+  expect(guest.reply).resolves.toBe('');
+});

@@ -8,16 +8,24 @@ interface Bucket {
   readonly at: number;
 }
 
-// keys must be few, such as leases, public imps or known clients: the map keeps
-// a bucket for every key it has seen. The input is the key unless readKey names another.
+export interface TokenBuckets<Input> {
+  // takes a token from the input's bucket, and returns whether one was there
+  (input: Input): boolean;
+
+  // drops the bucket of the key, so the key's next input starts with a full one
+  readonly forget: (key: unknown) => void;
+}
+
+// The map keeps a bucket for every key it has seen, so the owner of a key that goes away, such as
+// a lease, forgets it. The input is the key unless readKey names another.
 export function createTokenBuckets<Input>(
   readSpec: (input: Input) => BucketSpec,
   now: () => number,
   readKey: (input: Input) => unknown = (input) => input,
-): (input: Input) => boolean {
+): TokenBuckets<Input> {
   const buckets = new Map<unknown, Bucket>();
 
-  return (input) => {
+  const tryTake = (input: Input): boolean => {
     const at = now();
     const key = readKey(input);
     const spec = readSpec(input);
@@ -29,4 +37,10 @@ export function createTokenBuckets<Input>(
 
     return isTaken;
   };
+
+  return Object.assign(tryTake, {
+    forget: (key: unknown): void => {
+      buckets.delete(key);
+    },
+  });
 }

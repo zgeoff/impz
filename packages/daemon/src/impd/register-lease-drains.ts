@@ -32,7 +32,7 @@ export function registerLeaseDrains(parts: Readonly<LeaseDrainParts>): void {
   // after the guest's link is gone, so no new query or connection carries the address
   parts.network.registerDrain({
     name: 'resolver',
-    drain: (lease) => parts.egress.drainResolver(lease.outsideIp),
+    drain: (lease) => parts.egress.drainResolver(lease),
   });
 
   parts.network.registerDrain({

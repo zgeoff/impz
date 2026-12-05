@@ -50,7 +50,12 @@ export type QueryHandler = (
   message: Uint8Array,
 ) => Promise<Uint8Array>;
 
-export function createQueryHandler(deps: ResolverDeps): QueryHandler {
+export type LeaseQueryHandler = QueryHandler & {
+  // drops the state the handler keeps for the lease, so none outlives it
+  readonly forgetLease: (leaseId: string) => void;
+};
+
+export function createQueryHandler(deps: ResolverDeps): LeaseQueryHandler {
   // a bucket belongs to a lease, so a slot's next lease starts with a full one
   const tryTakeToken = createTokenBuckets(
     (lease: SlotLease) => deps.readRate(lease.slot),
@@ -58,7 +63,10 @@ export function createQueryHandler(deps: ResolverDeps): QueryHandler {
     (lease) => lease.leaseId,
   );
 
-  return async (source, message) => {
+  const resolveQuery = async (
+    source: Readonly<DatagramSource>,
+    message: Uint8Array,
+  ): Promise<Uint8Array> => {
     const lease = deps.attribution.attributeDatagram(source);
 
     if (lease === null) {
@@ -99,18 +107,18 @@ export function createQueryHandler(deps: ResolverDeps): QueryHandler {
     try {
       const reply = await deps.forward(message);
 
+      // The upstream took time, and the slot may have another lease by now, whose policy would
+      // admit these addresses.
+      if (deps.attribution.attributeDatagram(source)?.leaseId !== lease.leaseId) {
+        return buildEmptyReply(message, RCODE.servFail);
+      }
+
       if (verdict === 'screen') {
         return removeScreened(reply, deps.isScreened);
       }
 
       if (verdict === 'answer' || (query.type !== 'A' && query.type !== 'AAAA')) {
         return reply;
-      }
-
-      // The upstream took time, and the slot may have another lease by now, whose policy would
-      // admit these addresses.
-      if (deps.attribution.attributeDatagram(source)?.leaseId !== lease.leaseId) {
-        return buildEmptyReply(message, RCODE.servFail);
       }
 
       return await writeAnswers(deps, { slot, name, type: query.type }, reply);
@@ -124,6 +132,8 @@ export function createQueryHandler(deps: ResolverDeps): QueryHandler {
       return buildEmptyReply(message, RCODE.servFail);
     }
   };
+
+  return Object.assign(resolveQuery, { forgetLease: tryTakeToken.forget });
 }
 
 // the firewall drops these addresses anyway, but a guest that never sees one

@@ -11,7 +11,11 @@ export function readSourceAddress(text: string): string | null {
     return null;
   }
 
-  return address instanceof IPv6 && address.isIPv4MappedAddress()
+  if (!(address instanceof IPv6)) {
+    return address.toString();
+  }
+
+  return address.isIPv4MappedAddress()
     ? address.toIPv4Address().toString()
-    : address.toString();
+    : address.toRFC5952String();
 }

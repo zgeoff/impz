@@ -364,11 +364,20 @@ async function runConnection(
     return;
   }
 
-  let address: string;
+  const [resolved] = await Promise.allSettled([
+    deps.resolveTunnelTarget(head.host, current.egress.mode),
+  ]);
 
-  try {
-    address = await deps.resolveTunnelTarget(head.host, current.egress.mode);
-  } catch (error) {
+  // the lease may have retired while the target resolved, and its drain has run by now
+  if (deps.findLease({ leaseId: lease.leaseId }) === null) {
+    socket.destroy();
+
+    return;
+  }
+
+  if (resolved?.status !== 'fulfilled') {
+    const error: unknown = resolved?.reason;
+
     if (error instanceof TunnelRefusedError) {
       sendRefusal({
         status: 403,
@@ -383,6 +392,8 @@ async function runConnection(
 
     return;
   }
+
+  const address = resolved.value;
 
   if (!tunnels.isKept(lease.leaseId, socket, head.host)) {
     if (!socket.destroyed) {

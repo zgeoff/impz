@@ -1,5 +1,6 @@
 import { connect } from 'node:net';
 import { getErrorMessage } from '@impz/shared';
+import { P, match } from 'ts-pattern';
 import { readImpById } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -279,12 +280,18 @@ export function createHostTapGuestNetwork(
     },
 
     findLease: (by) => {
+      const isHeldBy = (lease: SlotLease): boolean =>
+        match(by)
+          .with({ slot: P.number }, (found) => lease.slot === found.slot)
+          .with(
+            { outsideIp: P.string },
+            (found) => lease.outsideIp === found.outsideIp || lease.outsideIp6 === found.outsideIp,
+          )
+          .with({ leaseId: P.string }, (found) => lease.leaseId === found.leaseId)
+          .exhaustive();
+
       for (const lease of openLeases.values()) {
-        if (
-          ('slot' in by && lease.slot === by.slot) ||
-          ('outsideIp' in by && lease.outsideIp === by.outsideIp) ||
-          ('leaseId' in by && lease.leaseId === by.leaseId)
-        ) {
+        if (isHeldBy(lease)) {
           return lease;
         }
       }

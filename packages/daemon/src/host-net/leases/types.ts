@@ -34,7 +34,8 @@ export interface GuestNetwork {
   readonly releaseSlot: (lease: SlotLease) => Promise<void>;
   readonly openLease: (lease: SlotLease) => Promise<void>;
 
-  // 'open' leases only
+  // 'open' leases only; outsideIp matches the slot's IPv4 or its IPv6 outside address, which the
+  // caller writes in the form that formatIpv6 writes
   readonly findLease: (
     by: { readonly slot: number } | { readonly outsideIp: string } | { readonly leaseId: string },
   ) => SlotLease | null;
