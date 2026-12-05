@@ -837,3 +837,86 @@ test('it ends at a 30-day end once the timer after the longest one fires', async
   expect(last).toStrictEqual({ done: true, value: undefined });
   expect(readNextDelayMs(timers)).toBeNull();
 });
+
+test('it ends when its signal aborts while the reader’s filter is still waiting', async () => {
+  const ctx = await setupTest();
+
+  const controller = new AbortController();
+
+  const asked = Promise.withResolvers<void>();
+
+  await ctx.db.log.write(
+    {
+      ev: 'GovernorDecision',
+      decision: 'admitted',
+      name: 'late',
+      trigger: 'wake',
+      usedMib: 512,
+      budgetMib: 4096,
+    },
+    Date.UTC(2026, 9, 2, 12),
+  );
+
+  const logID = await ctx.db.log.readLogID();
+
+  const stream = ctx.open({
+    cursor: { after: 0, logId: logID },
+    signal: controller.signal,
+    accepts: () => {
+      asked.resolve();
+
+      return new Promise<boolean>(() => {});
+    },
+  });
+
+  const sending = stream.next();
+
+  await asked.promise;
+
+  controller.abort();
+
+  const result = await sending;
+
+  expect(result).toMatchObject({ done: true });
+});
+
+test('it never starts the reader’s filter for an event after its signal aborted while the event was presented', async () => {
+  const ctx = await setupTest();
+
+  const controller = new AbortController();
+
+  const filtered: string[] = [];
+
+  await ctx.db.log.write(
+    {
+      ev: 'GovernorDecision',
+      decision: 'admitted',
+      name: 'late',
+      trigger: 'wake',
+      usedMib: 512,
+      budgetMib: 4096,
+    },
+    Date.UTC(2026, 9, 2, 12),
+  );
+
+  const logID = await ctx.db.log.readLogID();
+
+  const stream = ctx.open({
+    cursor: { after: 0, logId: logID },
+    signal: controller.signal,
+    present: (event, id) => {
+      controller.abort();
+
+      return readApiEvent(event, () => Promise.reject(new Error('the test logs no imp event')), id);
+    },
+    accepts: () => {
+      filtered.push('asked');
+
+      return true;
+    },
+  });
+
+  const result = await stream.next();
+
+  expect({ result, filtered }).toMatchObject({ result: { done: true }, filtered: [] });
+});

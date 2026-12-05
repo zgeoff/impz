@@ -81,7 +81,7 @@ interface ForkEnd {
 
 export interface BrokerService {
   readonly addSecret: (input: Readonly<SecretAdd>) => Promise<SecretAdded>;
-  readonly listSecrets: () => Promise<Secret[]>;
+  readonly listSecrets: (canSee: (impId: string) => boolean) => Promise<Secret[]>;
 
   readonly refreshSecret: (name: string) => Promise<Secret>;
   readonly deleteSecret: (name: string) => Promise<void>;

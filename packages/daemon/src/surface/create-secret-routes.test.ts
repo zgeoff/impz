@@ -20,14 +20,16 @@ async function setupTest() {
   };
 }
 
-test('#secrets.list names to a caller whose grant covers dev-* only the imps that match, and none whose name a project imp it may not see shares', async () => {
+test('#secrets.list names to a caller whose grant covers dev-* only the imps that match, and none of a project imp that shares a name', async () => {
   const ctx = await setupTest();
 
   await ctx.client.imps.create({ name: 'dev-a', image: 'base' });
   await ctx.client.imps.create({ name: 'dev-b', image: 'base' });
   await ctx.client.imps.create({ name: 'prod-a', image: 'base' });
 
-  const shop = await seedProjectImp(ctx, { name: 'dev-b', project: 'shop' });
+  await seedProjectImp(ctx, { name: 'dev-b', project: 'shop' });
+
+  const shop = await seedProjectImp(ctx, { name: 'dev-c', project: 'shop' });
 
   await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-201-0' });
   await ctx.client.grants.add({ name: 'dev-a', secret: 'gh' });
@@ -43,5 +45,5 @@ test('#secrets.list names to a caller whose grant covers dev-* only the imps tha
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
   const listed = await ctx.buildClient(made.secret).secrets.list();
 
-  expect(listed.map((each) => each.imps)).toStrictEqual([['dev-a']]);
+  expect(listed.map((each) => each.imps)).toStrictEqual([['dev-a', 'dev-b']]);
 });

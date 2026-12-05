@@ -25,62 +25,85 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
   const isEventValid = createEventCheck({ now: deps.now });
 
   const buildCallerReads = (principal: Readonly<Principal>): EventLogReads => {
-    // the imps this reader has seen in the log, by name, so the events of a removed imp still
-    // filter by the imp's attributes
+    // the imps this reader has seen in the log, by ID, so the events of a removed imp still filter
+    // by the imp's attributes
     const seen = new Map<string, ImpAttributes>();
 
     const state = { hasReadLog: false };
 
-    // A reader that starts mid-log has seen no change of an imp the events name, so the first miss
-    // reads the changes before it. An imp the log never held is no imp's, which only a reader of
-    // the whole host may see.
-    const readAttributes = async (
-      name: string,
-      beforeSeq: number,
-    ): Promise<ImpAttributes | null> => {
-      if (!state.hasReadLog && !seen.has(name)) {
-        state.hasReadLog = true;
-
-        const logged = await readLoggedImps({ readAfter: deps.imps.events.readAfter, beforeSeq });
-
-        for (const [loggedName, attributes] of logged) {
-          if (!seen.has(loggedName)) {
-            seen.set(loggedName, attributes);
-          }
-        }
+    // A reader that starts mid-log has seen no change of an imp the events name, so the first
+    // event that names one reads the changes before it.
+    const readLog = async (beforeSeq: number): Promise<void> => {
+      if (state.hasReadLog) {
+        return;
       }
 
-      const known = seen.get(name);
+      state.hasReadLog = true;
 
-      if (known !== undefined) {
+      const logged = await readLoggedImps({ readAfter: deps.imps.events.readAfter, beforeSeq });
+
+      for (const [id, attributes] of logged) {
+        if (!seen.has(id)) {
+          seen.set(id, attributes);
+        }
+      }
+    };
+
+    // An event that names only an imp's name may mean any imp of that name, so every one the log
+    // held counts. An imp the log never held is no imp's, which only a reader of the whole host
+    // may see.
+    const readNamed = async (name: string, beforeSeq: number): Promise<ImpAttributes[]> => {
+      await readLog(beforeSeq);
+
+      const known = [...seen.values()].filter((imp) => imp.name === name);
+
+      if (known.length > 0) {
         return known;
       }
 
       const record = await deps.imps.readImpRecord(name);
 
-      return record === undefined ? null : toImpAttributes(record);
+      return record === undefined ? [] : [toImpAttributes(record)];
+    };
+
+    const readIdentified = async (impId: string, beforeSeq: number): Promise<ImpAttributes[]> => {
+      await readLog(beforeSeq);
+
+      const known = seen.get(impId);
+
+      if (known !== undefined) {
+        return [known];
+      }
+
+      const records = await deps.imps.listImpRecords();
+
+      const record = records.find((each) => each.id === impId);
+
+      return record === undefined ? [] : [toImpAttributes(record)];
     };
 
     const readIsCallerEvent = async (logged: Readonly<LoggedImpEvent>): Promise<boolean> => {
-      const imp = await match(logged)
+      const imps = await match(logged)
         .with({ ev: P.union('ImpAdded', 'ImpChanged', 'ImpRemoved') }, (changed) => {
           const attributes = toImpAttributes(changed.imp);
 
-          seen.set(attributes.name, attributes);
+          seen.set(attributes.id, attributes);
 
-          return Promise.resolve(attributes);
+          return Promise.resolve([attributes]);
         })
-        .with(
-          { ev: P.union('CheckpointAdded', 'CheckpointRemoved', 'GovernorDecision', 'AgentExec') },
-          (named) => readAttributes(named.name, named.seq),
+        .with({ ev: P.union('CheckpointAdded', 'CheckpointRemoved') }, (checkpoint) =>
+          readIdentified(checkpoint.checkpoint.impId, checkpoint.seq),
+        )
+        .with({ ev: P.union('GovernorDecision', 'AgentExec') }, (named) =>
+          readNamed(named.name, named.seq),
         )
         .exhaustive();
 
       const now = deps.now();
 
-      return imp === null
+      return imps.length === 0
         ? isHostManager(principal, now)
-        : isImpVisible(principal, imp, 'read', now);
+        : imps.every((imp) => isImpVisible(principal, imp, 'read', now));
     };
 
     return {

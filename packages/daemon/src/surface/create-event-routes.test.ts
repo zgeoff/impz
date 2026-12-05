@@ -13,11 +13,13 @@ import { listApiCalls } from '../platform/db/list-api-calls';
 import { readImpByName } from '../platform/db/list-imps';
 import { withImpTransaction } from '../platform/db/with-imp-transaction';
 import { buildSessionValue } from '../platform/http/session-cookie';
+import { buildMockCheckpointRecord } from '../test-utils/imp-ops/build-mock-checkpoint-record';
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { getStubPid } from '../test-utils/imps/get-stub-pid';
 import { readInBackground } from '../test-utils/platform/read-in-background';
 import { readQueuedText } from '../test-utils/platform/read-queued-text';
 import { seedImpName } from '../test-utils/platform/seed-imp-name';
+import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -845,4 +847,66 @@ test('it keeps a removed imp’s later events for a limited token that could see
   const page = await ctx.buildClient(made.secret).events.list({ after, logId });
 
   expect(page.events).toMatchObject([{ ev: 'GovernorDecision', name: 'dev-a' }]);
+});
+
+test('it drops a project imp’s checkpoint event for a limited token that sees only the imp of the same name with no project, which changed last', async () => {
+  const ctx = await setupTest();
+  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
+
+  const project = buildMockImpRecord({ id: 'imp-project', name: 'dev-a', project: 'shop' });
+  const plain = buildMockImpRecord({ id: 'imp-plain', name: 'dev-a' });
+
+  await ctx.impd.db.log.write({ ev: 'ImpAdded', imp: project }, Date.UTC(2026, 0, 1));
+
+  const after = await ctx.readHead();
+  const logId = await ctx.readLogID();
+
+  await ctx.impd.db.log.write({ ev: 'ImpAdded', imp: plain }, Date.UTC(2026, 0, 1));
+
+  await ctx.impd.db.log.write(
+    {
+      ev: 'CheckpointAdded',
+      name: 'dev-a',
+      checkpoint: buildMockCheckpointRecord({ impId: 'imp-project' }),
+    },
+    Date.UTC(2026, 0, 1),
+  );
+
+  const page = await ctx.buildClient(made.secret).events.list({ after, logId });
+
+  expect(page.events.map((event) => event.ev)).toStrictEqual(['ImpAdded']);
+});
+
+test('it sends a limited token the snapshot of only the imps with no project that it may see', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev-a', image: 'ubuntu' });
+  await ctx.client.imps.create({ name: 'prod-a', image: 'ubuntu' });
+
+  await seedProjectImp(ctx, { name: 'dev-b', project: 'shop' });
+
+  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
+
+  const controller = new AbortController();
+
+  onTestFinished(() => {
+    controller.abort();
+  });
+
+  const events = await ctx
+    .buildClient(made.secret)
+    .events.stream(undefined, { signal: controller.signal });
+
+  const stream = readInBackground(events);
+
+  await waitFor(() => {
+    expect(stream.items).toHaveLength(1);
+  });
+
+  controller.abort();
+
+  expect(stream.items).toMatchObject([
+    { ev: 'ImpAdded', reason: 'snapshot', imp: { name: 'dev-a' } },
+  ]);
 });

@@ -1,25 +1,22 @@
 import type { ImpService } from '../imps/imps/imp-service';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
-import { buildUnknownImp } from '../platform/principal/build-unknown-imp';
 import { isImpVisible } from '../platform/principal/is-imp-visible';
 import type { Principal } from '../platform/principal/types';
 
-// What a list of imp names may show the principal: a name is visible when every imp of that name
-// is, so a name that an imp the principal may not see shares stays hidden, and a name with no imp is
-// checked as an imp in no project.
+// What a list of an imp's memberships may show the principal: whether it may see the imp with a
+// given ID. A list holds an imp, not a name, because imps in different projects share a name.
 export async function readImpSight(
   imps: Pick<ImpService, 'listImpRecords'>,
   principal: Readonly<Principal>,
   now: number,
-): Promise<(name: string) => boolean> {
+): Promise<(impId: string) => boolean> {
   const records = await imps.listImpRecords();
 
-  return (name) => {
-    const named = records.filter((record) => record.name === name);
+  const visible = new Set(
+    records
+      .filter((record) => isImpVisible(principal, toImpAttributes(record), 'read', now))
+      .map((record) => record.id),
+  );
 
-    const candidates =
-      named.length === 0 ? [buildUnknownImp(name)] : named.map((record) => toImpAttributes(record));
-
-    return candidates.every((imp) => isImpVisible(principal, imp, 'read', now));
-  };
+  return (impId) => visible.has(impId);
 }

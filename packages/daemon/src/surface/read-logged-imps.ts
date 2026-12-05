@@ -11,8 +11,8 @@ interface LoggedImpsRead {
 
 const READ_LIMIT = 500;
 
-// Each imp name with the imp as its last change before `beforeSeq` left it, a removed imp included.
-// A name with no change in the log, as after a prune, is left out.
+// Each imp ID with the imp as its last change before `beforeSeq` left it, a removed imp included.
+// An imp with no change in the log, as after a prune, is left out.
 export async function readLoggedImps(
   read: Readonly<LoggedImpsRead>,
 ): Promise<Map<string, ImpAttributes>> {
@@ -34,7 +34,7 @@ export async function readLoggedImps(
       }
 
       if (logged.ev === 'ImpAdded' || logged.ev === 'ImpChanged' || logged.ev === 'ImpRemoved') {
-        found.set(logged.imp.name, toImpAttributes(logged.imp));
+        found.set(logged.imp.id, toImpAttributes(logged.imp));
       }
     }
 

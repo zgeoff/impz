@@ -150,18 +150,22 @@ async function* presentPages(
       let sentSeq: number | null = null;
 
       for (const logged of step.value) {
-        const event = await reads.present(logged, logID);
-        const isAccepted = await readIsAccepted(reads, event, logged);
+        // a credential revoked meanwhile gets no event, and its stream ends without waiting for
+        // the reader's filter, which may wait on a read
+        const judged = await raceAbort(() => judgeEvent(reads, logged, { logID, signal }), signal);
 
-        // after the filter, which may wait: a credential revoked meanwhile gets no event
-        if (signal.aborted) {
+        if (judged === null) {
           return null;
         }
 
-        if (event !== null && isAccepted) {
+        if (judged.event !== null) {
           sentSeq = logged.seq;
-          yield event;
+          yield judged.event;
         }
+      }
+
+      if (signal.aborted) {
+        return null;
       }
 
       const readSeq = step.value.at(-1)?.seq ?? null;
@@ -177,4 +181,49 @@ async function* presentPages(
   } finally {
     await pages.return(null);
   }
+}
+
+// The work's result, or null when the signal aborts first. The work never starts after an abort,
+// and one that an abort cuts off runs on unobserved.
+async function raceAbort<T>(start: () => Promise<T>, signal: AbortSignal): Promise<T | null> {
+  if (signal.aborted) {
+    return null;
+  }
+
+  const aborted = Promise.withResolvers<null>();
+
+  const onAbort = (): void => {
+    aborted.resolve(null);
+  };
+
+  signal.addEventListener('abort', onAbort, { once: true });
+
+  const work = start();
+
+  try {
+    return await Promise.race([work, aborted.promise]);
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+  }
+}
+
+interface Judged {
+  readonly event: ImpEvent | null;
+}
+
+async function judgeEvent(
+  reads: EventLogReads,
+  logged: Readonly<LoggedImpEvent>,
+  place: Readonly<{ logID: string; signal: AbortSignal }>,
+): Promise<Judged> {
+  const event = await reads.present(logged, place.logID);
+
+  // the filter may read, so a credential revoked while the event was presented starts none
+  if (place.signal.aborted) {
+    return { event: null };
+  }
+
+  const isAccepted = await readIsAccepted(reads, event, logged);
+
+  return { event: isAccepted ? event : null };
 }

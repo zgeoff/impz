@@ -32,7 +32,7 @@ export async function requireTemplateSource(
     principal: copy.principal,
     scope: 'manage',
     target:
-      record !== undefined && record.createdAt <= copy.image.createdAt
+      record !== undefined && record.createdAt < copy.image.createdAt
         ? { on: 'imps', imps: [toImpAttributes(record)], becomes: null }
         : { on: 'host' },
     now: deps.now(),

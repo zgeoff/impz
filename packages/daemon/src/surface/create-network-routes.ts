@@ -5,14 +5,9 @@ import { readImpSight } from './read-imp-sight';
 export function createNetworkRoutes(os: RpcImplementer, deps: RouterDeps) {
   return {
     list: os.networks.list.handler(async (context) => {
-      const networks = await deps.networks.listNetworks();
       const canSee = await readImpSight(deps.imps, context.context.principal, deps.now());
 
-      return networks.map((network) => ({
-        name: network.name,
-        imps: network.imps.filter(canSee),
-        createdAt: network.createdAt,
-      }));
+      return deps.networks.listNetworks(canSee);
     }),
     create: os.networks.create.handler((context) =>
       deps.networks.createNetwork(context.input.name),

@@ -15,26 +15,37 @@ function setupTest() {
   };
 }
 
-test('#readImpSight shows a name whose every imp the principal may see', async () => {
+test('#readImpSight shows an imp the principal may see', async () => {
   const ctx = setupTest();
 
-  const canSee = await ctx.readSight([{ name: 'dev-a' }]);
+  const canSee = await ctx.readSight([{ id: 'imp-1', name: 'dev-a' }]);
 
-  expect(canSee('dev-a')).toBeTrue();
+  expect(canSee('imp-1')).toBeTrue();
 });
 
-test('#readImpSight hides a name that a project imp the principal may not see shares', async () => {
+test('#readImpSight shows an imp that shares its name with a project imp the principal may not see', async () => {
   const ctx = setupTest();
 
-  const canSee = await ctx.readSight([{ name: 'dev-a' }, { name: 'dev-a', project: 'shop' }]);
+  const canSee = await ctx.readSight([
+    { id: 'imp-1', name: 'dev-a' },
+    { id: 'imp-2', name: 'dev-a', project: 'shop' },
+  ]);
 
-  expect(canSee('dev-a')).toBeFalse();
+  expect([canSee('imp-1'), canSee('imp-2')]).toStrictEqual([true, false]);
 });
 
-test('#readImpSight hides a name that matches no grant', async () => {
+test('#readImpSight hides an imp that matches no grant', async () => {
   const ctx = setupTest();
 
-  const canSee = await ctx.readSight([{ name: 'prod' }]);
+  const canSee = await ctx.readSight([{ id: 'imp-1', name: 'prod' }]);
 
-  expect(canSee('prod')).toBeFalse();
+  expect(canSee('imp-1')).toBeFalse();
+});
+
+test('#readImpSight hides an ID that no imp has', async () => {
+  const ctx = setupTest();
+
+  const canSee = await ctx.readSight([]);
+
+  expect(canSee('imp-9')).toBeFalse();
 });

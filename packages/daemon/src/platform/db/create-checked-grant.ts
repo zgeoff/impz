@@ -184,20 +184,27 @@ export async function readSecretGeneration(
   return row?.generation;
 }
 
+interface GrantedImp {
+  readonly id: string;
+  readonly name: string;
+}
+
 export async function listSecrets(
   db: ImpDatabase,
-): Promise<{ readonly secret: SecretRecord; readonly imps: readonly string[] }[]> {
+): Promise<{ readonly secret: SecretRecord; readonly imps: readonly GrantedImp[] }[]> {
   const rows = await db.selectFrom('secrets').selectAll().orderBy('name').execute();
 
   const grants = await useLiveGrants(db)
     .innerJoin('imps', 'imps.id', 'grants.imp_id')
-    .select(['grants.secret_name', 'imps.name'])
+    .select(['grants.secret_name', 'imps.id', 'imps.name'])
     .orderBy('imps.name')
     .execute();
 
   return rows.map((row) => ({
     secret: toSecretRecord(row),
-    imps: grants.filter((grant) => grant.secret_name === row.name).map((grant) => grant.name),
+    imps: grants
+      .filter((grant) => grant.secret_name === row.name)
+      .map((grant) => ({ id: grant.id, name: grant.name })),
   }));
 }
 

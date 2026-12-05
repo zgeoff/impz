@@ -8,6 +8,6 @@ export interface ImpGrants {
     authority?: Readonly<GrantAuthority> | null,
     options?: Readonly<GrantOptions>,
   ) => Promise<void>;
-  readonly listSecrets: () => Promise<Secret[]>;
+  readonly listSecrets: (canSee: (impId: string) => boolean) => Promise<Secret[]>;
   readonly listGrantDetails: (impName: string) => Promise<Grant[]>;
 }

@@ -12,7 +12,7 @@ import {
   writeNetwork,
   writeNetworkWithMembers,
 } from '../../platform/db/list-networks';
-import type { NetworkRecord } from '../../platform/db/list-networks';
+import type { NetworkMember, NetworkRecord } from '../../platform/db/list-networks';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { listEgressSlots } from '../../platform/db/read-egress-policy';
 import {
@@ -28,24 +28,21 @@ export interface NetworkDeps {
   readonly imps: Pick<ImpCheckpointHooks, 'lockImp'>;
 }
 
+// An imp is told by its ID, because imps in different projects share a name.
+type CanSeeImp = (impId: string) => boolean;
+
+type Member = Pick<NetworkMember, 'impId' | 'name'>;
+
 export interface NetworkService {
-  readonly listNetworks: () => Promise<Network[]>;
+  readonly listNetworks: (canSee: CanSeeImp) => Promise<Network[]>;
   readonly createNetwork: (name: string) => Promise<Network>;
   readonly removeNetwork: (name: string) => Promise<void>;
 
-  // `canSee` says which imps the caller may see; the answer names no other imp
-  readonly joinNetwork: (
-    network: string,
-    imp: string,
-    canSee: (name: string) => boolean,
-  ) => Promise<NetworkJoin>;
-  readonly leaveNetwork: (
-    network: string,
-    imp: string,
-    canSee: (name: string) => boolean,
-  ) => Promise<Network>;
+  // `canSee` says by ID which imps the caller may see; the answer names no other imp
+  readonly joinNetwork: (network: string, imp: string, canSee: CanSeeImp) => Promise<NetworkJoin>;
+  readonly leaveNetwork: (network: string, imp: string, canSee: CanSeeImp) => Promise<Network>;
 
-  readonly readTrustWarnings: (imp: string, canSee: (name: string) => boolean) => Promise<string[]>;
+  readonly readTrustWarnings: (imp: string, canSee: CanSeeImp) => Promise<string[]>;
 
   readonly resolveNetworkIds: (names: readonly string[]) => Promise<string[]>;
 
@@ -105,19 +102,22 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
   const readTrustWarning = async (
     networkName: string,
     impName: string,
-    canSee: (name: string) => boolean,
+    canSee: CanSeeImp,
   ): Promise<string | null> => {
-    const network = await requireNetwork(networkName);
+    await requireNetwork(networkName);
+
     const slots = await listEgressSlots(db);
 
     const modes = new Map(slots.map((slot) => [slot.name, slot.policy.mode]));
 
-    const others = network.imps.filter((name) => name !== impName);
+    const members = await readMembers(networkName);
+
+    const others = members.filter((member) => member.name !== impName);
     const mode = modes.get(impName);
-    const open = others.filter((name) => isOpen(modes.get(name)));
-    const closed = others.filter((name) => !isOpen(modes.get(name)));
-    const publics = others.filter((name) => isPublic(modes.get(name)));
-    const boxed = others.filter((name) => isBoxOrNone(modes.get(name)));
+    const open = others.filter((member) => isOpen(modes.get(member.name)));
+    const closed = others.filter((member) => !isOpen(modes.get(member.name)));
+    const publics = others.filter((member) => isPublic(modes.get(member.name)));
+    const boxed = others.filter((member) => isBoxOrNone(modes.get(member.name)));
 
     if (!isOpen(mode) && open.length > 0) {
       return `${impName} is ${String(mode)}, but ${nameImps(open, canSee)} on ${networkName} ${open.length === 1 ? 'is' : 'are'} open and can relay for it: ${TRUSTS_OPEN}`;
@@ -138,17 +138,33 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
     return null;
   };
 
-  const readNetwork = async (name: string, canSee: (name: string) => boolean): Promise<Network> => {
-    const network = await requireNetwork(name);
+  const readMembers = async (networkName: string): Promise<Member[]> => {
+    const members = await listNetworkMembers(db);
 
-    return { ...toApiNetwork(network), imps: network.imps.filter(canSee) };
+    return members.filter((member) => member.network === networkName);
+  };
+
+  const readNetwork = async (name: string, canSee: CanSeeImp): Promise<Network> => {
+    const network = await requireNetwork(name);
+    const members = await readMembers(name);
+
+    return toApiNetwork(
+      network,
+      members.filter((member) => canSee(member.impId)),
+    );
   };
 
   return {
-    listNetworks: async () => {
+    listNetworks: async (canSee) => {
       const networks = await listNetworks(db);
+      const members = await listNetworkMembers(db);
 
-      return networks.map((network) => toApiNetwork(network));
+      return networks.map((network) =>
+        toApiNetwork(
+          network,
+          members.filter((member) => member.network === network.name && canSee(member.impId)),
+        ),
+      );
     },
 
     createNetwork: async (name) => {
@@ -165,7 +181,7 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
         throw buildConflictError('network', name);
       }
 
-      return toApiNetwork(network);
+      return toApiNetwork(network, []);
     },
 
     removeNetwork: async (name) => {
@@ -222,12 +238,13 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
     readTrustWarnings: async (impName, canSee) => {
       await requireImpId(impName);
 
-      const networks = await listNetworks(db);
+      const members = await listNetworkMembers(db);
 
       const warnings: string[] = [];
+      const joined = members.filter((member) => member.name === impName);
 
-      for (const network of networks.filter((each) => each.imps.includes(impName))) {
-        const warning = await readTrustWarning(network.name, impName, canSee);
+      for (const networkName of new Set(joined.map((member) => member.network))) {
+        const warning = await readTrustWarning(networkName, impName, canSee);
 
         if (warning !== null) {
           warnings.push(warning);
@@ -296,9 +313,9 @@ function isBoxOrNone(mode: EgressMode | undefined): boolean {
 
 // The imps the caller may see by name, then the number of the others, so a hidden imp is counted
 // and never named.
-function nameImps(names: readonly string[], canSee: (name: string) => boolean): string {
-  const seen = names.filter((name) => canSee(name));
-  const hidden = names.length - seen.length;
+function nameImps(members: readonly Member[], canSee: CanSeeImp): string {
+  const seen = members.filter((member) => canSee(member.impId)).map((member) => member.name);
+  const hidden = members.length - seen.length;
 
   if (hidden === 0) {
     return seen.join(', ');
@@ -309,6 +326,10 @@ function nameImps(names: readonly string[], canSee: (name: string) => boolean): 
   return seen.length === 0 ? others : `${seen.join(', ')} and ${others}`;
 }
 
-function toApiNetwork(network: Readonly<NetworkRecord>): Network {
-  return { name: network.name, imps: network.imps, createdAt: network.createdAt };
+function toApiNetwork(network: Readonly<NetworkRecord>, members: readonly Member[]): Network {
+  return {
+    name: network.name,
+    imps: members.map((member) => member.name),
+    createdAt: network.createdAt,
+  };
 }

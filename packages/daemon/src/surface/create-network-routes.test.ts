@@ -14,7 +14,7 @@ async function setupTest() {
   return { client: harness.client, buildClient: harness.buildClient, db: harness.db };
 }
 
-test('#networks.list names to a caller whose grant covers dev-* only the imps on the network that match, and none whose name a project imp it may not see shares', async () => {
+test('#networks.list names to a caller whose grant covers dev-* only the imps on the network that match, and none of a project imp that shares a name', async () => {
   const ctx = await setupTest();
 
   await ctx.client.networks.create({ name: 'lab' });
@@ -22,10 +22,13 @@ test('#networks.list names to a caller whose grant covers dev-* only the imps on
   await ctx.client.imps.create({ name: 'dev-b', image: 'base', networks: ['lab'] });
   await ctx.client.imps.create({ name: 'prod-a', image: 'base', networks: ['lab'] });
 
-  await seedProjectImp(ctx, { name: 'dev-b', project: 'shop', network: 'lab' });
+  await seedProjectImp(ctx, { name: 'dev-b', project: 'shop' });
+  await seedProjectImp(ctx, { name: 'dev-c', project: 'shop', network: 'lab' });
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
   const listed = await ctx.buildClient(made.secret).networks.list();
 
-  expect(listed).toStrictEqual([{ name: 'lab', imps: ['dev-a'], createdAt: expect.toBeDate() }]);
+  expect(listed).toStrictEqual([
+    { name: 'lab', imps: ['dev-a', 'dev-b'], createdAt: expect.toBeDate() },
+  ]);
 });

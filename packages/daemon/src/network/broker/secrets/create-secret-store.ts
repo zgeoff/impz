@@ -25,7 +25,9 @@ import { SECRET_KINDS } from './secret-kinds';
 
 interface SecretStore {
   readonly addSecret: (input: Readonly<SecretAdd>) => Promise<SecretAdded>;
-  readonly listSecrets: () => Promise<Secret[]>;
+
+  // `canSee` says by ID which granted imps the caller may see; a secret names no other imp
+  readonly listSecrets: (canSee: (impId: string) => boolean) => Promise<Secret[]>;
 
   readonly refreshSecret: (name: string) => Promise<Secret>;
   readonly removeSecret: (name: string) => Promise<void>;
@@ -50,7 +52,10 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
 
     const imps = listed.find((entry) => entry.secret.name === secret.name)?.imps ?? [];
 
-    return buildSecretView(secret, imps);
+    return buildSecretView(
+      secret,
+      imps.map((imp) => imp.name),
+    );
   };
 
   const buildSecretView = (secret: SecretRecord, imps: readonly string[]): Secret => {
@@ -167,10 +172,15 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
       return { ...shown, droppedGrants: saved.droppedGrants };
     },
 
-    listSecrets: async () => {
+    listSecrets: async (canSee) => {
       const listed = await listSecrets(db);
 
-      return listed.map((entry) => buildSecretView(entry.secret, entry.imps));
+      return listed.map((entry) =>
+        buildSecretView(
+          entry.secret,
+          entry.imps.filter((imp) => canSee(imp.id)).map((imp) => imp.name),
+        ),
+      );
     },
 
     refreshSecret: async (name) => {
