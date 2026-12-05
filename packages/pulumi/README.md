@@ -1,10 +1,25 @@
-# @impz/pulumi
+<div align="center">
+  <h1>@impz/pulumi</h1>
 
-A Pulumi provider for the host-wide state of [impd](https://github.com/zgeoff/impz). It manages a
-`Token`, `Secret`, `Grant`, `Network`, `NetworkMember`, `Image`, `ImageAlias` and `Template`, and a
-data source, `getIdentityJwks`. It manages no imp. The plugin runs on Bun, and the SDK is JavaScript
-with `.d.ts` files. The [Pulumi provider design](../../docs/design/pulumi-provider.md) gives each
-resource's contract and how a release delivers the plugin.
+  <p>
+    <a href="https://www.npmjs.com/package/@impz/pulumi"><img src="https://img.shields.io/npm/v/@impz/pulumi" alt="npm version"></a>
+    <a href="https://github.com/zgeoff/impz/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
+  </p>
+
+  <p>
+    <a href="https://github.com/zgeoff/impz/blob/main/docs/design/pulumi-provider.md">Design</a>
+  </p>
+</div>
+
+**pulumi** lets you declare an impd host's tokens, secrets, networks, images and templates in a
+Pulumi program, and keep them in step.
+
+It is a Pulumi provider for the host-wide state of [impd](https://github.com/zgeoff/impz), and
+manages a `Token`, `Secret`, `Grant`, `Network`, `NetworkMember`, `Image`, `ImageAlias` and
+`Template`, and a data source, `getIdentityJwks`. It manages no imp. The plugin runs on Bun, and the
+SDK is JavaScript with `.d.ts` files. The
+[Pulumi provider design](../../docs/design/pulumi-provider.md) gives each resource's contract and
+how a release delivers the plugin.
 
 ## Install
 
@@ -27,30 +42,40 @@ Each release attaches `pulumi-resource-impz-v<version>-<os>-<arch>.tar.gz` for l
 amd64 and arm64. The executable inside needs no Bun on the machine. On NixOS, build it from imp's
 flake, as [the NixOS guide](../../docs/guides/nixos.md#the-pulumi-plugin) shows.
 
-## Configure
+## Usage
 
 Create an explicit provider with impd's URL and a token, and pass it to each resource:
 
 ```ts
-import * as impz from '@impz/pulumi';
-import * as pulumi from '@pulumi/pulumi';
+import {
+  Grant,
+  Image,
+  ImageAlias,
+  Network,
+  NetworkMember,
+  Provider,
+  Secret,
+  Template,
+  getIdentityJwksOutput,
+} from '@impz/pulumi';
+import { secret } from '@pulumi/pulumi';
 
-const host = new impz.Provider('host', {
+const host = new Provider('host', {
   url: 'https://impd.example.com',
-  token: pulumi.secret(process.env['IMPD_ADMIN_TOKEN'] ?? ''),
+  token: secret(process.env['IMPD_ADMIN_TOKEN'] ?? ''),
 });
 const opts = { provider: host };
 
-const relay = new impz.Secret(
+const relay = new Secret(
   'relay',
   {
     name: 'relay-key',
-    value: pulumi.secret(process.env['RELAY_VALUE'] ?? ''),
+    value: secret(process.env['RELAY_VALUE'] ?? ''),
     binding: { preset: 'github' },
   },
   opts,
 );
-new impz.Grant('worker-relay', { imp: 'worker', secret: relay.ref }, opts);
+const grant = new Grant('worker-relay', { imp: 'worker', secret: relay.ref }, opts);
 ```
 
 - Set `url` in the provider's config, or with `pulumi config set impz:url <url>`. A token that the
@@ -67,14 +92,18 @@ A `Grant`, a `NetworkMember` and a `Template` each name an imp that already exis
 operator keeps for a long time. Create that imp outside Pulumi.
 
 ```ts
-const net = new impz.Network('backend', { name: 'backend' }, opts);
-new impz.NetworkMember('worker', { network: net.name, imp: 'worker' }, opts);
+const net = new Network('backend', { name: 'backend' }, opts);
+const member = new NetworkMember('worker', { network: net.name, imp: 'worker' }, opts);
 
-const web = new impz.Image('web', { name: 'web', source: { ref: 'busybox:1.37' } }, opts);
-new impz.ImageAlias('stable', { alias: 'stable', image: web.name }, opts);
-new impz.Template('toolchain', { name: 'toolchain', imp: 'builder', triggers: ['v1'] }, opts);
+const web = new Image('web', { name: 'web', source: { ref: 'busybox:1.37' } }, opts);
+const alias = new ImageAlias('stable', { alias: 'stable', image: web.name }, opts);
+const template = new Template(
+  'toolchain',
+  { name: 'toolchain', imp: 'builder', triggers: ['v1'] },
+  opts,
+);
 
-const trust = impz.getIdentityJwksOutput({ provider: host }); // trust.document
+const trust = getIdentityJwksOutput({ provider: host }); // trust.document
 ```
 
 - To build an image from a folder, set `source` to `{ build: { context: '/srv/web' } }`, with an
@@ -93,7 +122,7 @@ never returns a secret's value, so the first `up` after an import writes the pro
 You can't import an `Image` that impd built from a folder, because impd keeps no record of its
 context. Declare it with its `build` source, and the first `up` builds it again.
 
-## More
+## Documentation
 
 - `bun run gen` writes `schema.json` and `sdk/` from `src/schema/`, and needs the `pulumi` CLI.
 - Read [tokens](../../docs/guides/tokens.md) and [connectors](../../docs/guides/connectors.md).
