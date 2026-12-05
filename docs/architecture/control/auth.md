@@ -41,12 +41,22 @@ named in its input, an image, a grant, or nothing. A call that makes the session
 declares that it needs no session instead. A procedure with no rule is refused to every caller, so a
 new procedure is closed until someone writes its rule, and a contract test fails on it. The router's
 middleware reads the rule from the procedure's metadata before input validation and before the
-handler. A refusal is `FORBIDDEN`, and its reason gives which fell short: the scope or the imps.
+handler. The middleware reads each imp the call names, builds the call's target from its rule, and
+asks `decide()`, over the caller's grants, whether the call may go on. A caller from before grants
+holds one grant: its scope on all imps, or on its name patterns.
+
+A refusal is `FORBIDDEN`. Its `data` holds a `reason` that says which fell short, the scope or the
+imps, and `closest`, the grant of the caller that reaches the most of what the call touches, or
+`null`. An imp that none of the caller's grants reaches, at any scope, fails as `NOT_FOUND`, the
+same as a name that does not exist, so a caller learns nothing about imps it cannot see. An imp that
+a grant reaches at a lower scope is `FORBIDDEN`. The refusal of an image builder imp stays a
+separate check after `decide()`.
 
 An imp target is checked against the caller's patterns by name, and a call that names a new imp,
-such as a create or a fork, needs a pattern that covers the new name too. Some calls are host-wide,
-because what they touch is shared: tokens, secrets and grants, networks, backups and the receiving
-side of a move.
+such as a create or a fork, needs a pattern that covers the new name too. Exposing an imp and
+joining it to a network or taking it off one need `manage` on that imp. Some calls are host-wide,
+because what they touch is shared: tokens, secrets and grants, creating and deleting networks,
+backups and the receiving side of a move.
 
 Grants have one exception: a scoped token can be given a list of secrets it may grant to its own
 imps, so an agent can set up an imp without host-wide reach. Such a token may not fork or move an

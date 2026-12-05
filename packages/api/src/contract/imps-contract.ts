@@ -75,11 +75,11 @@ export const impsContract = {
     .input(z.object({ name: NameSchema, policy: EgressPolicySchema }))
     .output(EgressPolicySchema),
 
-  // who reaches an imp from the internet is the host's call, either way: a
-  // token for one imp must not publish it, nor change what another set up
-  expose: base.meta(ACCESS.manageHost).input(ExposeInputSchema).output(ExposeResultSchema),
+  // a caller publishes only an imp it may manage, so the grants that reach an
+  // imp also decide who reaches it from the internet
+  expose: base.meta(ACCESS.manageImp).input(ExposeInputSchema).output(ExposeResultSchema),
 
-  unexpose: base.meta(ACCESS.manageHost).input(NameInputSchema).output(ImpSchema),
+  unexpose: base.meta(ACCESS.manageImp).input(NameInputSchema).output(ImpSchema),
 
   fork: base
     .meta({ access: { scope: 'manage', on: 'imp', fields: ['source', 'name'], noGrantable: true } })

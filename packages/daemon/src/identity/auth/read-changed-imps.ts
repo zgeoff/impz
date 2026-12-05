@@ -2,10 +2,6 @@ import type { Access } from './access-policy';
 import { findField } from './access-policy';
 
 const HOST_IMP_FIELDS: Readonly<Record<string, readonly string[]>> = {
-  'imps.expose': ['name'],
-  'imps.unexpose': ['name'],
-  'networks.join': ['name'],
-  'networks.leave': ['name'],
   'images.add': ['imp'],
   'moves.reissue': ['name'],
 };

@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { AccessGrantSchema } from '../schemas/access-grant-schema';
 import { ImpStateSchema } from '../schemas/imp-schema';
 import { LeaseSummarySchema } from '../schemas/lease-schema';
 import { NameSchema } from '../schemas/name-schema';
@@ -34,7 +35,11 @@ const ForbiddenReasonSchema = z.enum(['imp_out_of_scope', 'not_grantable', 'scop
 
 export type ForbiddenReason = z.infer<typeof ForbiddenReasonSchema>;
 
-const ForbiddenDataSchema = z.object({ reason: ForbiddenReasonSchema });
+// `closest` is the caller's grant that reaches the most of what the call touched, or null
+const ForbiddenDataSchema = z.object({
+  reason: ForbiddenReasonSchema.nullable(),
+  closest: AccessGrantSchema.nullable(),
+});
 
 // The client raises impd_outdated itself, for an impd too old to check an
 // exec requirement; impd never sends it.

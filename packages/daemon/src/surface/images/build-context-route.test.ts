@@ -353,6 +353,7 @@ test('it removes an upload, frees its slot and ends its run when no build takes 
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
+    hostId: 'test',
     startTimer: clock.schedule,
   });
 
@@ -406,6 +407,7 @@ test('it frees the slot and ends the run of a released upload whose context it c
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
+    hostId: 'test',
     startTimer: createFakeClock().schedule,
   });
 
@@ -461,6 +463,7 @@ test('it logs an upload it cannot store as an error, and answers it as an intern
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
+    hostId: 'test',
     startTimer: createFakeClock().schedule,
   });
 
@@ -567,6 +570,7 @@ test('it keeps the disk room of an upload after it answers, until the upload exp
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
+    hostId: 'test',
     startTimer: clock.schedule,
   });
 
@@ -680,6 +684,7 @@ test('it keeps the context, room, run and slot of a taken upload past its time t
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
+    hostId: 'test',
     startTimer: clock.schedule,
   });
 
@@ -740,6 +745,7 @@ test("it refuses another caller's upload with not found", async () => {
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
+    hostId: 'test',
     startTimer: createFakeClock().schedule,
   });
 
@@ -1013,6 +1019,7 @@ test('it refuses with 413 a context whose Content-Length is over the limit', asy
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
+    hostId: 'test',
     startTimer: createFakeClock().schedule,
   });
 
@@ -1053,6 +1060,7 @@ test('it frees the build slot of a context refused for its Content-Length', asyn
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
+    hostId: 'test',
     startTimer: createFakeClock().schedule,
   });
 
@@ -1096,6 +1104,7 @@ test('it refuses with 413 a context whose bytes run over the limit, and removes 
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
+    hostId: 'test',
     startTimer: createFakeClock().schedule,
   });
 
@@ -1141,6 +1150,7 @@ test('it takes a context of exactly the limit', async () => {
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
+    hostId: 'test',
     startTimer: createFakeClock().schedule,
   });
 
@@ -1182,6 +1192,7 @@ test('it refuses an upload with no body', async () => {
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
+    hostId: 'test',
     startTimer: createFakeClock().schedule,
   });
 
@@ -1215,6 +1226,7 @@ test('it refuses an upload whose body is longer than its Content-Length', async 
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
+    hostId: 'test',
     startTimer: createFakeClock().schedule,
   });
 
@@ -1254,6 +1266,7 @@ test('it refuses an upload whose body is empty', async () => {
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
+    hostId: 'test',
     startTimer: createFakeClock().schedule,
   });
 
@@ -2627,6 +2640,7 @@ test('it clears what an earlier impd left in the uploads directory when a route 
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
+    hostId: 'test',
     startTimer: createFakeClock().schedule,
   });
 

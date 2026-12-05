@@ -296,7 +296,7 @@ test('it refuses a token limited to dev-* a stop of another imp', async () => {
     fetch: ctx.sendToImpd,
   });
 
-  expect(dev.imps.stop({ name: 'prod' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  expect(dev.imps.stop({ name: 'prod' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('it refuses a token limited to dev-* a create that leaves the name to impd', async () => {
@@ -674,7 +674,7 @@ test('it refuses an exec ticket to an exec token for dev-* on another imp', asyn
     fetch: ctx.sendToImpd,
   });
 
-  expect(dev.exec.ticket({ name: 'prod' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  expect(dev.exec.ticket({ name: 'prod' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('it opens nothing for a ticket once its token is removed', async () => {

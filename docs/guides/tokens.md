@@ -18,11 +18,11 @@ start impd again. A new root token ends every dashboard session.
 
 Scopes nest: `manage` includes `exec`, and `exec` includes `read`.
 
-| Scope    | What it may do                                                                                                                                                                                                                                                                                                                                  |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `read`   | List and read: imps, URLs, egress policies, checkpoints, sessions, services, images, secrets (names and grants only), networks, the audit logs, the event stream, `impz info`, and the backup list for a token with no imp patterns.                                                                                                            |
-| `exec`   | Run things in imps: `impz exec`, `impz console`, `attach`, `impz proxy` and its reverse forwards, and ticket requests for the dashboard console. Start, stop, sleep, wake and hold an imp, and take its [leases](./leases.md); kill a session; add, restart and remove a service, and `impz logs`.                                              |
-| `manage` | Create, destroy and fork imps; resize a disk; set an egress policy; `impz set` CPU limits and HTTP port; checkpoints; `impz cp`, to copy files in and out, as root; `impz move` from this host. Host-wide: images, secrets and grants, networks, backups, `impz gc`, `impz db copy`, tokens, taking in an `impz move`, and `impz exec --agent`. |
+| Scope    | What it may do                                                                                                                                                                                                                                                                                                                                                        |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `read`   | List and read: imps, URLs, egress policies, checkpoints, sessions, services, images, secrets (names and grants only), networks, the audit logs, the event stream, `impz info`, and the backup list for a token with no imp patterns.                                                                                                                                  |
+| `exec`   | Run things in imps: `impz exec`, `impz console`, `attach`, `impz proxy` and its reverse forwards, and ticket requests for the dashboard console. Start, stop, sleep, wake and hold an imp, and take its [leases](./leases.md); kill a session; add, restart and remove a service, and `impz logs`.                                                                    |
+| `manage` | Create, destroy and fork imps; resize a disk; set an egress policy; `impz set` CPU limits and HTTP port; checkpoints; `impz cp`, to copy files in and out, as root; `impz move` from this host. Host-wide: images, secrets and grants, creating and deleting networks, backups, `impz gc`, `impz db copy`, tokens, taking in an `impz move`, and `impz exec --agent`. |
 
 Each procedure of the API contract in `packages/api/src/contract/` declares its scope in its
 metadata. A test fails on a new procedure without a rule, and impd refuses such a procedure to every
@@ -44,11 +44,13 @@ such as `dev-*`. Such a token:
   `impz net ls`, and in both audit logs. Rows of the API audit log that name no imp are hidden from
   it.
 - cannot make the host-wide `manage` calls, whatever its scope: changes to images, secrets and
-  grants, networks, backups and tokens, and `impz exec --agent`, which runs as root outside the
-  imp's container ([outer exec](../architecture/guest/agent.md#execs-and-services)). A grant hands a
-  host secret to an imp, so a `dev-*` token could otherwise grant itself any secret; a network
-  reaches every imp on it. It cannot pass `--net` to `impz new` either. The host owner can open two
-  exceptions, and no others: a token made with a list of secrets may grant those
+  grants, backups and tokens, creating or deleting a network, and `impz exec --agent`, which runs as
+  root outside the imp's container
+  ([outer exec](../architecture/guest/agent.md#execs-and-services)). A grant hands a host secret to
+  an imp, so a `dev-*` token could otherwise grant itself any secret. A `manage` token may join one
+  of its imps to a network, or take it off one, with `impz net join` and `impz net leave`, and may
+  expose or unexpose its imps. It cannot pass `--net` to `impz new` either. The host owner can open
+  two exceptions, and no others: a token made with a list of secrets may grant those
   ([granting secrets](#granting-secrets)), and a token given an image ref prefix may add, pin and
   unpin images under its own names ([adding images](#adding-images)), and build none.
 
@@ -106,13 +108,18 @@ Each secret must exist; a missing one fails with `NOT_FOUND`. A list without `ma
 with no patterns, fails with `BAD_REQUEST`. `impz token ls` and `tokens.whoami` show the list.
 
 `grants.add` and `grants.delete` from such a token need both the imp within its patterns and the
-secret on its list. Each refusal is `FORBIDDEN` with `data.reason`:
+secret on its list. Each refusal is `FORBIDDEN` with `data.reason` and `data.closest`, the token's
+own grant that reaches the most of the call, or `null`:
 
 | Reason             | Why                                                                          |
 | ------------------ | ---------------------------------------------------------------------------- |
 | `scope`            | The caller's scope is below `manage`.                                        |
 | `imp_out_of_scope` | The imp is outside the caller's patterns.                                    |
 | `not_grantable`    | The secret is not on the list, or it is no longer the secret the list named. |
+
+An imp that exists outside the token's patterns fails as `NOT_FOUND`, the same as a name that does
+not exist. `imp_out_of_scope` stays for a name that a create or a fork would make, and an image
+name.
 
 The check runs before the call looks anything up, so a secret that is not on the list is `FORBIDDEN`
 whether it exists or not. After the check, the usual errors apply: `NOT_FOUND` for the imp or the
@@ -326,10 +333,10 @@ The dashboard needs no login for a tailnet member a rule matches.
   event stream, sockets, tickets, revocation, the peer handle and cross-site sockets.
 - `packages/daemon/src/identity/auth/authenticate.test.ts`: sessions, a rebound host and an imp's
   page.
-- `packages/daemon/src/identity/auth/check-grantable.test.ts`: tokens that may grant secrets,
-  through a bearer token and a dashboard session: every pairing of imp and secret, refusals, stale
-  list entries, forks and moves, and what survives a restart. `create-token-routes.test.ts` changes
-  a list in place. `db/create-checked-grant.test.ts` races grants, revokes, fork copies and replaces
-  against one another.
+- `packages/daemon/src/surface/require-call-access.test.ts` and
+  `packages/daemon/src/test-utils/identity/read-access-parity.test.ts`: the middleware's check of
+  every rule against what patterns alone allowed, for imps, images, grants, forks and creates.
+  `create-token-routes.test.ts` changes a list in place. `db/create-checked-grant.test.ts` races
+  grants, revokes, fork copies and replaces against one another.
 - The `tokens` e2e suite drives it all through the CLI. The `tailscale` suite reboots impd with a
   rule and calls the API over the tailnet without a token.

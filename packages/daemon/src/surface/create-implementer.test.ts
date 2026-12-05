@@ -1,18 +1,22 @@
 import { expect, mock, test } from 'bun:test';
 import { Procedure, call } from '@orpc/server';
 import { buildMockCaller } from '../test-utils/identity/build-mock-caller';
+import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { createImplementer } from './create-implementer';
 
 function setupTest() {
+  const readImpRecord = mock(() => Promise.resolve(buildMockImpRecord({ name: 'dev-a' })));
+
   const implementer = createImplementer({
     broker: { readSecretGeneration: () => Promise.resolve(null) },
-    imps: { readImpRecord: () => Promise.resolve(undefined) },
+    imps: { readImpRecord },
     images: { readImage: () => Promise.resolve(undefined) },
     audit: { record: () => {} },
     now: () => 0,
+    hostId: 'test',
   });
 
-  return { implementer };
+  return { implementer, readImpRecord };
 }
 
 test('it runs a procedure whose metadata lets the caller in', () => {
@@ -53,4 +57,25 @@ test('it refuses a procedure without access metadata at a path the contract rule
   ).rejects.toMatchObject({ code: 'FORBIDDEN', message: 'this call has no access rule' });
 
   expect(handler).not.toHaveBeenCalled();
+});
+
+test('it reads the imp a call names once for the access check, the builder refusal and the audit', async () => {
+  const ctx = setupTest();
+
+  const procedure = ctx.implementer.imps.sleep.handler((): never => {
+    throw new Error('the handler ran');
+  });
+
+  await expect(
+    call(
+      procedure,
+      { name: 'dev-a' },
+      {
+        context: { caller: buildMockCaller({ scope: 'manage', imps: null }), ends: null },
+        path: ['imps', 'sleep'],
+      },
+    ),
+  ).rejects.toThrow();
+
+  expect(ctx.readImpRecord).toHaveBeenCalledTimes(1);
 });

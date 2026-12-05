@@ -2,7 +2,6 @@ import { callerContract } from '@impz/api';
 import { mapEventIterator } from '@orpc/client';
 import { implement } from '@orpc/server';
 import {
-  checkAccess,
   findDeclaredAccess,
   isAuditedAccess,
   isRefusalAuditedAccess,
@@ -10,9 +9,11 @@ import {
 import { readChangedImps } from '../identity/auth/read-changed-imps';
 import { toCallerError } from '../identity/auth/require-lease-holder';
 import { findImpName } from '../platform/audit/api-audit';
-import { buildBuilderError, buildForbiddenError } from '../platform/errors/build-not-found-error';
+import type { ImpRecord } from '../platform/db/list-imps';
+import { buildBuilderError } from '../platform/errors/build-not-found-error';
 import type { Caller } from '../platform/principal/caller';
 import type { RouterDeps } from './create-router';
+import { requireCallAccess } from './require-call-access';
 import { toORPCError } from './to-orpc-error';
 
 export interface RpcContext {
@@ -32,6 +33,7 @@ interface ImplementerDeps {
   readonly images: Pick<RouterDeps['images'], 'readImage'>;
   readonly audit: Pick<RouterDeps['audit'], 'record'>;
   readonly now: () => number;
+  readonly hostId: string;
 }
 
 export function createImplementer(deps: ImplementerDeps) {
@@ -42,18 +44,31 @@ export function createImplementer(deps: ImplementerDeps) {
       const caller = options.context.caller;
       const access = findDeclaredAccess(options.procedure['~orpc'].meta);
 
-      const requireAccess = async (): Promise<void> => {
-        const refusal = await checkAccess(access, caller, input, {
-          readSecretGeneration: deps.broker.readSecretGeneration,
-          readImage: deps.images.readImage,
-        });
+      // each imp is read once, for the access check, the builder refusal and the audit
+      const reads = new Map<string, Promise<ImpRecord | undefined>>();
 
-        if (refusal !== null) {
-          throw buildForbiddenError(refusal.message, refusal.reason);
-        }
+      const readImp = (name: string): Promise<ImpRecord | undefined> => {
+        const read = reads.get(name) ?? deps.imps.readImpRecord(name);
+
+        reads.set(name, read);
+
+        return read;
+      };
+
+      const requireAccess = async (): Promise<void> => {
+        await requireCallAccess(
+          { procedure, access, caller, input },
+          {
+            readImp,
+            readSecretGeneration: deps.broker.readSecretGeneration,
+            readImage: deps.images.readImage,
+            hostId: deps.hostId,
+            now: deps.now,
+          },
+        );
 
         for (const name of readChangedImps(procedure, access, input)) {
-          const imp = await deps.imps.readImpRecord(name);
+          const imp = await readImp(name);
 
           if (imp?.kind === 'builder') {
             throw buildBuilderError(name);
@@ -67,9 +82,7 @@ export function createImplementer(deps: ImplementerDeps) {
 
       // read before the call, so a destroy still records the imp it removed
       const before =
-        isAuditedAccess(access) && inputName !== null
-          ? await deps.imps.readImpRecord(inputName)
-          : undefined;
+        isAuditedAccess(access) && inputName !== null ? await readImp(inputName) : undefined;
 
       const buildCall = (output: unknown) => ({
         procedure,
