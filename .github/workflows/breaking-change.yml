@@ -5,13 +5,16 @@ name: Breaking change
 # protocol (packages/api/protocol-schema.json) or to the CLI's --json output
 # (packages/cli/json-output-schema.json) is not marked so. Its own workflow, so that editing the
 # title reruns only this check. The job's name, `breaking-change / breaking-change`, is a required
-# status check: rename both together.
+# status check: rename both together. An edit cancels only an older edit's run, and a push only an
+# older push's run, so an edit of the description never cancels the run of a push.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group:
+    ${{ github.workflow }}-${{ github.ref }}-${{ github.event.action == 'edited' && 'edit' || 'push'
+    }}
   cancel-in-progress: true
 
 permissions:
