@@ -51,11 +51,12 @@ export function buildNotBackedUpError(name: string, refusal: string) {
 export function buildForbiddenError(
   message: string,
   reason: ForbiddenReason | null = null,
-  closest: AccessGrant | null = null,
+  closest?: AccessGrant | null,
 ) {
-  return reason === null && closest === null
+  // a refusal from decide() always carries both; the closest grant is left out for any other
+  return reason === null && closest === undefined
     ? new ImpdError('FORBIDDEN', { message })
-    : new ImpdError('FORBIDDEN', { message, data: { reason, closest } });
+    : new ImpdError('FORBIDDEN', { message, data: { reason, closest: closest ?? null } });
 }
 
 export function buildInvalidStateError(

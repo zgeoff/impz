@@ -106,7 +106,10 @@ function buildCalls(procedure: string, access: Readonly<CallerAccess>): ParityCa
     );
   }
 
-  return [INSIDE, OUTSIDE].map((imp) => buildCall(imp.name, { name: imp.name }, [imp]));
+  return [
+    ...[INSIDE, OUTSIDE].map((imp) => buildCall(imp.name, { name: imp.name }, [imp])),
+    buildCall('names no imp', {}, []),
+  ];
 }
 
 function buildCall(
@@ -124,6 +127,7 @@ const OUTSIDE_REF = `docker.io/x/app@sha256:${'a'.repeat(64)}`;
 
 function buildPinCalls(): ParityCall[] {
   return ['dev-img', 'prod-img'].flatMap((name) => [
+    buildCall('no name', {}, [], { heldRef: null }),
     buildCall(`${name} not held`, { name }, [], { heldRef: null }),
     buildCall(`${name} held in the prefix`, { name }, [], { heldRef: REF }),
     buildCall(`${name} held outside the prefix`, { name }, [], { heldRef: OUTSIDE_REF }),
@@ -132,6 +136,7 @@ function buildPinCalls(): ParityCall[] {
 
 function buildAddCalls(): ParityCall[] {
   return ['dev-img', 'prod-img'].flatMap((name) => [
+    buildCall('by ref with no name', { ref: REF }, []),
     buildCall(`${name} by ref`, { name, ref: REF }, []),
     buildCall(`${name} by ref outside the prefix`, { name, ref: OUTSIDE_REF }, []),
     buildCall(`${name} by tag`, { name, ref: `${PARITY_PREFIX}app:latest` }, []),

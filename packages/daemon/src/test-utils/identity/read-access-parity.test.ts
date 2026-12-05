@@ -21,6 +21,14 @@ test.each<{ title: string; caller: Partial<Caller> }>([
     title: 'a name pattern at manage',
     caller: { scope: 'manage', imps: ['dev-*'], imageRefPrefix: PARITY_PREFIX },
   },
+  {
+    title: 'the pattern * at manage',
+    caller: { scope: 'manage', imps: ['*'], imageRefPrefix: PARITY_PREFIX },
+  },
+  {
+    title: 'the pattern * at read',
+    caller: { scope: 'read', imps: ['*'], imageRefPrefix: PARITY_PREFIX },
+  },
   { title: 'a name pattern with no image prefix', caller: { scope: 'manage', imps: ['dev-*'] } },
   {
     title: 'a grantable caller on a pattern',

@@ -131,7 +131,7 @@ function pickImpsVerdict(context: Readonly<Context>, target: Readonly<ImpsTarget
     );
 
     if (grant === undefined) {
-      return refuse(`${context.who} may not touch imp ${formatImp(imp)}`, 'imp_out_of_scope');
+      return refuse(describeUnreached(context, imp, 'touch'), 'imp_out_of_scope');
     }
 
     grants.push(grant);
@@ -152,14 +152,29 @@ function isGrantReaching(
   );
 }
 
+// An empty name is no imp's name, so only a grant on everything reaches it.
 function isGrantReachingImp(
   grant: Readonly<AccessGrant>,
   imp: Readonly<ImpAttributes>,
   principal: Readonly<Principal>,
 ): boolean {
+  if (imp.name === '') {
+    return grant.on === 'all';
+  }
+
   return grant.on === 'self'
     ? principal.impId !== null && imp.id === principal.impId
     : isGrantMatching(grant, imp);
+}
+
+function describeUnreached(
+  context: Readonly<Context>,
+  imp: Readonly<Pick<ImpAttributes, 'project' | 'name'>>,
+  verb: string,
+): string {
+  return imp.name === ''
+    ? `${context.who} is limited to some imps, so the call must name the imp`
+    : `${context.who} may not ${verb} imp ${formatImp(imp)}`;
 }
 
 function formatImp(imp: Readonly<Pick<ImpAttributes, 'project' | 'name'>>): string {
@@ -176,7 +191,7 @@ function pickCreateVerdict(context: Readonly<Context>, target: Readonly<CreateTa
   );
 
   return grant === undefined
-    ? refuse(`${context.who} may not create imp ${formatImp(created)}`, 'imp_out_of_scope')
+    ? refuse(describeUnreached(context, created, 'create'), 'imp_out_of_scope')
     : allow(grant);
 }
 
@@ -230,7 +245,7 @@ function pickImageVerdict(context: Readonly<Context>, target: Readonly<ImageTarg
       : eligible.find((grant) => isGrantReaching(grant, sourceImp, null, principal));
 
   if (sourceImp !== null && source === undefined) {
-    return refuse(`${who} may not touch imp ${formatImp(sourceImp)}`, 'imp_out_of_scope');
+    return refuse(describeUnreached(context, sourceImp, 'touch'), 'imp_out_of_scope');
   }
 
   if (ref !== null && !ref.startsWith(prefix)) {
@@ -256,7 +271,7 @@ function isGrantCoveringImage(grant: Readonly<AccessGrant>, name: string): boole
     return true;
   }
 
-  if (grant.on === 'self') {
+  if (grant.on === 'self' || name === '') {
     return false;
   }
 

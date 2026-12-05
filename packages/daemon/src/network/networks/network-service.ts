@@ -32,10 +32,20 @@ export interface NetworkService {
   readonly listNetworks: () => Promise<Network[]>;
   readonly createNetwork: (name: string) => Promise<Network>;
   readonly removeNetwork: (name: string) => Promise<void>;
-  readonly joinNetwork: (network: string, imp: string) => Promise<NetworkJoin>;
-  readonly leaveNetwork: (network: string, imp: string) => Promise<Network>;
 
-  readonly readTrustWarnings: (imp: string) => Promise<string[]>;
+  // `canSee` says which imps the caller may see; the answer names no other imp
+  readonly joinNetwork: (
+    network: string,
+    imp: string,
+    canSee: (name: string) => boolean,
+  ) => Promise<NetworkJoin>;
+  readonly leaveNetwork: (
+    network: string,
+    imp: string,
+    canSee: (name: string) => boolean,
+  ) => Promise<Network>;
+
+  readonly readTrustWarnings: (imp: string, canSee: (name: string) => boolean) => Promise<string[]>;
 
   readonly resolveNetworkIds: (names: readonly string[]) => Promise<string[]>;
 
@@ -92,7 +102,11 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
     }
   };
 
-  const readTrustWarning = async (networkName: string, impName: string): Promise<string | null> => {
+  const readTrustWarning = async (
+    networkName: string,
+    impName: string,
+    canSee: (name: string) => boolean,
+  ): Promise<string | null> => {
     const network = await requireNetwork(networkName);
     const slots = await listEgressSlots(db);
 
@@ -106,28 +120,28 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
     const boxed = others.filter((name) => isBoxOrNone(modes.get(name)));
 
     if (!isOpen(mode) && open.length > 0) {
-      return `${impName} is ${String(mode)}, but ${open.join(', ')} on ${networkName} ${open.length === 1 ? 'is' : 'are'} open and can relay for it: ${TRUSTS_OPEN}`;
+      return `${impName} is ${String(mode)}, but ${nameImps(open, canSee)} on ${networkName} ${open.length === 1 ? 'is' : 'are'} open and can relay for it: ${TRUSTS_OPEN}`;
     }
 
     if (isOpen(mode) && closed.length > 0) {
-      return `${impName} is open, so ${closed.join(', ')} on ${networkName} can reach anything through it: ${TRUSTS_OPEN}`;
+      return `${impName} is open, so ${nameImps(closed, canSee)} on ${networkName} can reach anything through it: ${TRUSTS_OPEN}`;
     }
 
     if (isBoxOrNone(mode) && publics.length > 0) {
-      return `${impName} is ${String(mode)}, but ${publics.join(', ')} on ${networkName} ${publics.length === 1 ? 'is' : 'are'} public and can relay for it to the internet: ${TRUSTS_PUBLIC}`;
+      return `${impName} is ${String(mode)}, but ${nameImps(publics, canSee)} on ${networkName} ${publics.length === 1 ? 'is' : 'are'} public and can relay for it to the internet: ${TRUSTS_PUBLIC}`;
     }
 
     if (isPublic(mode) && boxed.length > 0) {
-      return `${impName} is public, so ${boxed.join(', ')} on ${networkName} can reach the internet through it: ${TRUSTS_PUBLIC}`;
+      return `${impName} is public, so ${nameImps(boxed, canSee)} on ${networkName} can reach the internet through it: ${TRUSTS_PUBLIC}`;
     }
 
     return null;
   };
 
-  const readNetwork = async (name: string): Promise<Network> => {
+  const readNetwork = async (name: string, canSee: (name: string) => boolean): Promise<Network> => {
     const network = await requireNetwork(name);
 
-    return toApiNetwork(network);
+    return { ...toApiNetwork(network), imps: network.imps.filter(canSee) };
   };
 
   return {
@@ -169,7 +183,7 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
       });
     },
 
-    joinNetwork: async (networkName, impName) => {
+    joinNetwork: async (networkName, impName, canSee) => {
       const network = await requireNetwork(networkName);
 
       await deps.imps.lockImp(impName, (imp) =>
@@ -183,13 +197,13 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
         }),
       );
 
-      const joined = await readNetwork(networkName);
-      const warning = await readTrustWarning(networkName, impName);
+      const joined = await readNetwork(networkName, canSee);
+      const warning = await readTrustWarning(networkName, impName, canSee);
 
       return { ...joined, warning };
     },
 
-    leaveNetwork: async (networkName, impName) => {
+    leaveNetwork: async (networkName, impName, canSee) => {
       const network = await requireNetwork(networkName);
       const impId = await requireImpId(impName);
 
@@ -202,10 +216,10 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
         },
       });
 
-      return readNetwork(networkName);
+      return readNetwork(networkName, canSee);
     },
 
-    readTrustWarnings: async (impName) => {
+    readTrustWarnings: async (impName, canSee) => {
       await requireImpId(impName);
 
       const networks = await listNetworks(db);
@@ -213,7 +227,7 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
       const warnings: string[] = [];
 
       for (const network of networks.filter((each) => each.imps.includes(impName))) {
-        const warning = await readTrustWarning(network.name, impName);
+        const warning = await readTrustWarning(network.name, impName, canSee);
 
         if (warning !== null) {
           warnings.push(warning);
@@ -278,6 +292,21 @@ function isBoxOrNone(mode: EgressMode | undefined): boolean {
   return (
     mode !== undefined && !EGRESS_MODE_TRAITS[mode].isOpen && !EGRESS_MODE_TRAITS[mode].isPublic
   );
+}
+
+// The imps the caller may see by name, then the number of the others, so a hidden imp is counted
+// and never named.
+function nameImps(names: readonly string[], canSee: (name: string) => boolean): string {
+  const seen = names.filter((name) => canSee(name));
+  const hidden = names.length - seen.length;
+
+  if (hidden === 0) {
+    return seen.join(', ');
+  }
+
+  const others = `${String(hidden)} other ${hidden === 1 ? 'imp' : 'imps'}`;
+
+  return seen.length === 0 ? others : `${seen.join(', ')} and ${others}`;
 }
 
 function toApiNetwork(network: Readonly<NetworkRecord>): Network {

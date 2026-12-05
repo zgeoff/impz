@@ -31,9 +31,9 @@ export interface AuditedCall {
   readonly actor: AuditActor;
   readonly impName: string | null;
 
-  // the imp as it stood before the call, so a destroy still records its ID; left out, the audit
-  // looks the imp up by name when it writes
-  readonly imp?: { readonly id: string; readonly project: string | null } | undefined;
+  // the imp as it stood before the call, so a destroy still records its ID; null when the name had
+  // no imp then; left out, the audit looks the imp up by name when it writes
+  readonly imp?: { readonly id: string; readonly project: string | null } | null | undefined;
   readonly startedAt: number;
 
   readonly detail?: string | null;
@@ -134,8 +134,12 @@ function readAuditedImp(
   db: ImpDatabase,
   call: AuditedCall,
 ): Promise<{ readonly id: string; readonly project: string | null } | undefined> {
-  if (call.imp !== undefined || call.impName === null) {
-    return Promise.resolve(call.imp);
+  if (call.imp !== undefined) {
+    return Promise.resolve(call.imp ?? undefined);
+  }
+
+  if (call.impName === null) {
+    return Promise.resolve(undefined);
   }
 
   return readImpByName(db, call.impName);

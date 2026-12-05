@@ -41,7 +41,11 @@ export async function requireCallAccess(
 
   const read = await readCallTargets(call.procedure, access, call.input, deps);
 
-  for (const imp of read.named) {
+  // a field the input leaves out has no name to look for
+  const named = read.named.filter((imp) => imp.name !== '');
+  const absent = named.find((imp) => imp.id === '');
+
+  for (const imp of named) {
     const sight = decide({
       principal,
       scope: 'read',
@@ -57,6 +61,10 @@ export async function requireCallAccess(
   for (const target of read.targets) {
     const decision = decide({ principal, scope: access.scope, target, now: deps.now() });
 
+    if (!decision.allowed && absent !== undefined && isAboutNamedImps(target)) {
+      throw buildNotFoundError('imp', absent.name);
+    }
+
     if (!decision.allowed) {
       throw buildForbiddenError(decision.message, decision.reason, decision.closest);
     }
@@ -64,7 +72,8 @@ export async function requireCallAccess(
 }
 
 interface CallTargets {
-  // each existing imp the call names, which the caller must be able to see
+  // each imp the call names, which the caller must be able to see; one with an empty ID has no
+  // imp behind its name
   readonly named: readonly ImpAttributes[];
   readonly targets: readonly Target[];
 }
@@ -132,16 +141,20 @@ async function readImageTargets(
   };
 }
 
-// A field the input leaves out names no imp; the handler's own input check refuses the call.
+// A field the input leaves out is read as the empty name, which only a grant on everything reaches.
 function readNamedImps(
   fields: readonly string[],
   input: unknown,
   deps: Readonly<CallAccessDeps>,
 ): Promise<ImpAttributes[]> {
-  const names = fields.flatMap((field) => findField(input, field) ?? []);
+  const names = fields.map((field) => findField(input, field) ?? '');
 
   return Promise.all(
     names.map(async (name) => {
+      if (name === '') {
+        return buildUnknownImp(name);
+      }
+
       const record = await deps.readImp(name);
 
       return record === undefined ? buildUnknownImp(name) : toImpAttributes(record);
@@ -150,7 +163,7 @@ function readNamedImps(
 }
 
 // A name with no imp behind it is checked as an imp with no project, so a caller sees it only
-// when a grant reaches an imp of that name.
+// when a grant reaches an imp of that name; an empty name is no imp's name.
 function buildUnknownImp(name: string): ImpAttributes {
   return { id: '', name, project: null, owner: null, labels: {} };
 }
@@ -173,7 +186,7 @@ async function readGrantTargets(
 }
 
 // A create that names no imp gets a name from impd, which no name pattern is promised to reach,
-// so it is checked as the empty name. A fork starts with its source's project and labels.
+// so it is checked as the empty name, which only a grant on everything reaches. A fork starts with its source's project and labels.
 function buildCreateTarget(name: string | null, source: Readonly<ImpAttributes> | null): Target {
   return {
     on: 'create',
@@ -197,4 +210,9 @@ function buildImpsTarget(imps: readonly ImpAttributes[], forksOrMoves: boolean):
   return forksOrMoves
     ? { on: 'imps', imps, becomes: null, forksOrMoves: true }
     : { on: 'imps', imps, becomes: null };
+}
+
+// A refusal of a name that no imp has is the same NOT_FOUND as a hidden imp, whatever the scope.
+function isAboutNamedImps(target: Readonly<Target>): boolean {
+  return target.on === 'imps' || target.on === 'grant';
 }

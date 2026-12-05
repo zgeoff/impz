@@ -102,6 +102,7 @@ test('it refuses a host-wide call to a caller with patterns, with no closest gra
   expect(ctx.run('secrets.add', caller, {})).rejects.toMatchObject({
     code: 'FORBIDDEN',
     message: `token ${caller.name} is limited to some imps; this call is host-wide`,
+    data: { reason: null, closest: null },
   });
 });
 
@@ -111,4 +112,42 @@ test('it reads the imp a call names once', async () => {
   await ctx.run('imps.sleep', buildMockCaller({ scope: 'manage', imps: null }), { name: 'dev-a' });
 
   expect(ctx.reads).toStrictEqual(['dev-a']);
+});
+
+test('it fails a read caller destroying a missing name inside its patterns as not found', () => {
+  const ctx = setupTest();
+  const caller = buildMockCaller({ scope: 'read', imps: ['dev-*'] });
+
+  expect(ctx.run('imps.destroy', caller, { name: 'dev-gone' })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+    data: { kind: 'imp', name: 'dev-gone' },
+  });
+});
+
+test.each([
+  ['imps.create', {}],
+  ['imps.sleep', {}],
+  ['images.add', { ref: `registry.test/team/app@sha256:${'a'.repeat(64)}` }],
+])('it refuses %s with no name to a caller whose pattern is *', (procedure, input) => {
+  const ctx = setupTest();
+
+  const caller = buildMockCaller({
+    scope: 'manage',
+    imps: ['*'],
+    imageRefPrefix: 'registry.test/team/',
+  });
+
+  expect(ctx.run(procedure, caller, input)).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+    data: { reason: 'imp_out_of_scope' },
+  });
+});
+
+test('it lets a caller with no imp limit create an imp with no name', async () => {
+  const ctx = setupTest();
+  const caller = buildMockCaller({ scope: 'manage', imps: null });
+
+  const outcome = await ctx.run('imps.create', caller, {});
+
+  expect(outcome).toBeUndefined();
 });

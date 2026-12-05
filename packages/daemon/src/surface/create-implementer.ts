@@ -81,14 +81,16 @@ export function createImplementer(deps: ImplementerDeps) {
       const inputName = findImpName(procedure, input, null);
 
       // read before the call, so a destroy still records the imp it removed
-      const before =
-        isAuditedAccess(access) && inputName !== null ? await readImp(inputName) : undefined;
+      const isRead = isAuditedAccess(access) && inputName !== null;
+      const before = isRead ? await readImp(inputName) : undefined;
 
-      const buildCall = (output: unknown) => ({
+      // a call that failed records the imp it read, even a missing one, so a later imp that takes
+      // the name is not recorded in its place; a call that succeeded may have created the imp
+      const buildCall = (output: unknown, failed: boolean) => ({
         procedure,
         actor: caller,
         impName: findImpName(procedure, input, output),
-        imp: before === undefined ? undefined : { id: before.id, project: before.project },
+        imp: toAuditedImp(before, isRead && failed),
         startedAt,
         detail: auditDetail.value,
       });
@@ -100,7 +102,7 @@ export function createImplementer(deps: ImplementerDeps) {
           await requireAccess();
         } catch (error) {
           if (isRefusalAuditedAccess(access)) {
-            deps.audit.record(buildCall(null), error);
+            deps.audit.record(buildCall(null, true), error);
           }
 
           throw toApiError(error);
@@ -120,14 +122,22 @@ export function createImplementer(deps: ImplementerDeps) {
 
         const result = await options.next({ context: { auditDetail } });
 
-        deps.audit.record(buildCall(result.output), null);
+        deps.audit.record(buildCall(result.output, false), null);
 
         return withStreamErrors(result, toApiError);
       } catch (error) {
-        deps.audit.record(buildCall(null), error);
+        deps.audit.record(buildCall(null, true), error);
         throw toApiError(error);
       }
     });
+}
+
+function toAuditedImp(before: Readonly<ImpRecord> | undefined, missingIsKnown: boolean) {
+  if (before === undefined) {
+    return missingIsKnown ? null : undefined;
+  }
+
+  return { id: before.id, project: before.project };
 }
 
 // a stream's error comes after the procedure returned, outside the catch above

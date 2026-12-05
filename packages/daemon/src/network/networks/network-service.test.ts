@@ -626,3 +626,30 @@ test('it refuses a join of an imp a move marked with MOVING', async () => {
     code: 'MOVING',
   });
 });
+
+test('it names no imp the caller cannot see in a join or a leave of a limited token', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.networks.create({ name: 'lab' });
+  await ctx.client.imps.create({ name: 'other-a' });
+  await ctx.client.imps.setPolicy({ name: 'other-a', policy: { mode: 'public', allow: [] } });
+  await ctx.client.networks.join({ network: 'lab', name: 'other-a' });
+
+  const created = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
+
+  const limited = ctx.buildClient(created.secret);
+
+  await limited.imps.create({ name: 'dev-a' });
+  await limited.imps.setPolicy({ name: 'dev-a', policy: { mode: 'box', allow: [] } });
+
+  const joined = await limited.networks.join({ network: 'lab', name: 'dev-a' });
+  const warnings = await limited.networks.warnings({ name: 'dev-a' });
+  const left = await limited.networks.leave({ network: 'lab', name: 'dev-a' });
+
+  expect(joined.imps).toStrictEqual(['dev-a']);
+  expect(joined.warning).not.toContain('other-a');
+  expect(joined.warning).toContain('1 other imp');
+  expect(warnings.join(' ')).not.toContain('other-a');
+  expect(left.imps).toStrictEqual([]);
+});

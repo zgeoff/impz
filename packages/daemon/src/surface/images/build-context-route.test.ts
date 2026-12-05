@@ -910,6 +910,10 @@ test('it refuses an upload to a manage token limited to some imps, and audits it
   });
 
   expect(response.status).toBe(403);
+
+  const body = await response.json();
+
+  expect(body).toMatchObject({ code: 'FORBIDDEN', data: { reason: null, closest: null } });
   expect(outcomes).toStrictEqual(['FORBIDDEN']);
   expect(builder.guest.runs).toStrictEqual([]);
 });
@@ -946,6 +950,14 @@ test('it refuses an upload to a read token, and audits it', async () => {
   });
 
   expect(response.status).toBe(403);
+
+  const body = await response.json();
+
+  expect(body).toMatchObject({
+    code: 'FORBIDDEN',
+    data: { reason: 'scope', closest: { scope: 'read', on: 'all' } },
+  });
+
   expect(outcomes).toStrictEqual(['FORBIDDEN']);
   expect(builder.guest.runs).toStrictEqual([]);
 });

@@ -61,12 +61,12 @@ test.each([
   [
     'a dev-* manage token',
     { scope: 'manage' as const, imps: ['dev-*'] },
-    { code: 'FORBIDDEN', data: undefined },
+    { code: 'FORBIDDEN', data: { reason: null, closest: null } },
   ],
   [
     'a dev-* manage token that may grant',
     { scope: 'manage' as const, imps: ['dev-*'], grantable: ['gh', 'npm'] },
-    { code: 'FORBIDDEN', data: undefined },
+    { code: 'FORBIDDEN', data: { reason: null, closest: null } },
   ],
 ])('it refuses a list change from %s', async (_label, options, refusal) => {
   const ctx = await setupTest();

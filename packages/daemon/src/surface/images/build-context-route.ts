@@ -63,6 +63,7 @@ interface BuildFailure {
   readonly code: string;
   readonly message: string;
   readonly status: number;
+  readonly data: unknown;
 }
 
 export function createBuildContextRoute(deps: BuildContextDeps): BuildContextRoute {
@@ -242,7 +243,12 @@ function toFailure(error: unknown): BuildFailure {
       ? mapped
       : new ORPCError('INTERNAL_SERVER_ERROR', { message: getErrorMessage(error) });
 
-  return { code: String(known.code), message: known.message, status: known.status };
+  return {
+    code: String(known.code),
+    message: known.message,
+    status: known.status,
+    data: known.data,
+  };
 }
 
 async function* chunksOf(body: ReadableStream<Uint8Array>): AsyncGenerator<Uint8Array> {
@@ -334,7 +340,7 @@ function readNoImage(): Promise<undefined> {
 
 function sendError(failure: BuildFailure): Response {
   return Response.json(
-    { code: failure.code, message: failure.message },
+    { code: failure.code, message: failure.message, data: failure.data },
     { status: failure.status },
   );
 }
