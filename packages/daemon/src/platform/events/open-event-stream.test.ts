@@ -777,7 +777,7 @@ test('it ends at its abort', async () => {
   expect(last).toStrictEqual({ done: true, value: undefined });
 });
 
-test('it sends nothing when its signal aborts while the snapshot is read', async () => {
+test('it ends when its signal aborts while the snapshot read is still pending', async () => {
   const ctx = await setupTest();
 
   const controller = new AbortController();
@@ -799,7 +799,6 @@ test('it sends nothing when its signal aborts while the snapshot is read', async
   await asked.promise;
 
   controller.abort();
-  reading.resolve([buildMockGovernorDecision()]);
 
   const result = await sending;
 
