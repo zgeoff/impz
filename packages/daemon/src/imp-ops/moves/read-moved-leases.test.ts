@@ -342,8 +342,10 @@ test('it lets a tagged node whose stable ID is decimal renew its warm-moved leas
   const node = { principal: toPrincipalSub('tailnet:42') ?? '', display: 'runner' };
 
   const renewed = await ctx.target.imps.renewLease('dev', node, 'job', 60);
+  const leases = await listLeases(ctx.target.db, ctx.target.now(), [created.id]);
 
   expect(renewed.lease.until).toStrictEqual(new Date(targetStart + 600_000));
+  expect(leases.map((lease) => lease.principal)).toStrictEqual(['tailnet:42']);
 });
 
 test.each([
