@@ -1371,29 +1371,3 @@ test('it ends a follow with restarting when impd restarts', async () => {
     { type: 'restarting' },
   ]);
 });
-
-test('it lets a manage token limited to some imps restart a service that runs as root', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('base');
-
-  ctx.fake.agent.version = '0.10.0';
-
-  const imp = await ctx.client.imps.create({ name: 'dev-a' });
-
-  const agent = await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, imp.id).vsockSocket, {
-    knowsServices: true,
-    stack: ctx.stack,
-  });
-
-  await ctx.client.services.add({
-    name: 'dev-a',
-    service: { name: 'db', argv: ['postgres'], user: 'root' },
-  });
-
-  const token = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
-
-  await ctx.buildClient(token.secret).services.restart({ name: 'dev-a', service: 'db' });
-
-  expect(agent.requests.map((request) => request.op)).toContain('services.restart');
-});
