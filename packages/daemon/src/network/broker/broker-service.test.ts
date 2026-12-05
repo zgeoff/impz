@@ -1657,3 +1657,138 @@ test('it gives the next lease of a slot a refusal budget of its own', async () =
 
   expect(rows).toHaveLength(21);
 });
+
+test('it gives a different imp on a reused slot a plain tunnel, not the credential of the first imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.imps.create({ name: 'other' });
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
+  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
+
+  const dev = await readImpByName(ctx.db, 'dev');
+  const other = await readImpByName(ctx.db, 'other');
+
+  invariant(dev);
+  invariant(other);
+
+  const target = await startStubBrokerReplyTarget(ctx.stack, 'tunnel');
+
+  const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
+
+  guests.replaceLease(0, dev.id);
+  guests.retireLease(0);
+  guests.replaceLease(0, other.id);
+
+  const broker = await createBroker({
+    ...guests.deps,
+    config: ctx.config,
+    db: ctx.db,
+    timer: ctx.tickers.timer,
+    resolveUpstream: resolvePublicUpstream,
+    resolveTunnelTarget: () => Promise.resolve('203.0.113.5'),
+    reach: createReachPolicy({
+      subnet: ctx.config.subnet,
+      deny: [],
+      ipv6: null,
+      now: Date.now,
+      ...buildStubHostRoutes().deps,
+    }),
+    dialTunnel: () => createConnection({ host: '127.0.0.1', port: target.port }),
+  });
+
+  ctx.stack.defer(() => broker.stop());
+
+  const port = await broker.listen(claimFreePorts(1).take());
+  const guest = await startStubBrokerGuestSocket(ctx.stack, { port, address: '127.0.0.2' });
+
+  guest.write(
+    'CONNECT api.github.com:443 HTTP/1.1\r\n\r\nGET /user HTTP/1.1\r\nHost: api.github.com\r\n\r\n',
+  );
+
+  await guest.reply;
+
+  expect(target.received).toStrictEqual(['GET /user HTTP/1.1\r\nHost: api.github.com\r\n\r\n']);
+});
+
+test('it gives the next lease of the same imp on a slot the grant of that imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
+  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
+
+  network.use(
+    http.get('https://api.github.com/user', (info) =>
+      HttpResponse.text(info.request.headers.get('authorization') ?? 'no credential'),
+    ),
+  );
+
+  const dev = await readImpByName(ctx.db, 'dev');
+
+  invariant(dev);
+
+  const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
+
+  guests.replaceLease(0, dev.id);
+  guests.retireLease(0);
+  guests.replaceLease(0, dev.id);
+
+  const broker = await createBroker({
+    ...guests.deps,
+    config: ctx.config,
+    db: ctx.db,
+    timer: ctx.tickers.timer,
+    resolveUpstream: resolvePublicUpstream,
+    reach: createReachPolicy({
+      subnet: ctx.config.subnet,
+      deny: [],
+      ipv6: null,
+      now: Date.now,
+      ...buildStubHostRoutes().deps,
+    }),
+  });
+
+  ctx.stack.defer(() => broker.stop());
+
+  const port = await broker.listen(claimFreePorts(1).take());
+  const ca = await readFile(join(ctx.dataDir, 'broker', 'ca', 'ca.pem'), 'utf8');
+
+  const established = Promise.withResolvers<Socket>();
+
+  const tunnel = createConnection({ host: '127.0.0.1', port, localAddress: '127.0.0.2' }, () => {
+    tunnel.write('CONNECT api.github.com:443 HTTP/1.1\r\nHost: api.github.com:443\r\n\r\n');
+  });
+
+  ctx.stack.defer(() => {
+    tunnel.destroy();
+  });
+
+  tunnel.once('data', () => {
+    established.resolve(tunnel);
+  });
+
+  const secure = connectTls({
+    socket: await established.promise,
+    servername: 'api.github.com',
+    ca,
+  });
+
+  const chunks: Buffer[] = [];
+  const ended = Promise.withResolvers<void>();
+
+  secure.on('data', (chunk: Buffer) => {
+    chunks.push(chunk);
+  });
+
+  secure.once('end', ended.resolve);
+  secure.write('GET /user HTTP/1.1\r\nHost: api.github.com\r\nConnection: close\r\n\r\n');
+
+  await ended.promise;
+
+  expect(Buffer.concat(chunks).toString()).toMatch(
+    /^HTTP\/1\.1 200 [\s\S]*Bearer ghp_SECRETVALUE0123456789$/u,
+  );
+});
