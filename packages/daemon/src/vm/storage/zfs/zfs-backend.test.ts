@@ -1012,7 +1012,7 @@ test('#readPartState finds the disk of a migrated image in the old layout', asyn
   expect(outcome).toBe('present');
 });
 
-test('#readPartState says missing for a migrated checkpoint, which has no folder to read', async () => {
+test('#readPartState says present for a migrated checkpoint whose snapshot is listed', async () => {
   const ctx = setupTest();
 
   await ctx.backend.start({
@@ -1028,6 +1028,31 @@ test('#readPartState says missing for a migrated checkpoint, which has no folder
   await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
 
   await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-old');
+
+  const outcome = await ctx.backend.readPartState('a/cp-old', 'disk');
+
+  expect(outcome).toBe('present');
+});
+
+test('#readPartState says missing for a migrated checkpoint whose snapshot is gone', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-old');
+
+  await ctx.backend.removeArtifact('a/cp-old');
+  await ctx.backend.waitForReclaim();
 
   const outcome = await ctx.backend.readPartState('a/cp-old', 'disk');
 

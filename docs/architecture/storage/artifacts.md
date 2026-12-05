@@ -147,9 +147,10 @@ info.artifacts;
   lists `mem` or `vmstate` beside the disk is checked for its disk alone.
 - The backend's `readPartState(key, part)` stats the path that `openPart` returns, so the check
   follows each layout the backend reads, migrated images included. It returns `missing` on `ENOENT`
-  or `ENOTDIR`, and `unreadable` on any other stat error. A key that the backend cannot parse or
-  place, such as a migrated checkpoint on ZFS, which is a snapshot with no folder, counts as
-  `missing`. The call never throws.
+  or `ENOTDIR`, and `unreadable` on any other stat error. A migrated checkpoint on ZFS is a snapshot
+  with no folder, so it is `present` while exactly one snapshot carries its ID and `missing`
+  otherwise. A key that the backend cannot parse or place counts as `missing`. The call never
+  throws.
 - The check stats each file and never opens it. A file with the wrong content is the seal's concern.
 - `bad` holds at most 50 artifacts, the oldest first by creation time and then ID. `badCount` counts
   every bad artifact.
