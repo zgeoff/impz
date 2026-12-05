@@ -161,11 +161,13 @@ test('#audit.list shows the broker entries of a project imp to a grant naming th
   await writeAuditEntry(
     ctx.db,
     buildMockNewAuditEntry({ impId: imps.plain.id, impName: 'web', path: '/plain' }),
+    null,
   );
 
   await writeAuditEntry(
     ctx.db,
     buildMockNewAuditEntry({ impId: imps.shop.id, impName: 'web', path: '/shop' }),
+    'acme',
   );
 
   const byProject = await ctx.listAudit([{ scope: 'read', on: { projects: ['acme'] } }]);
@@ -181,6 +183,7 @@ test('#audit.list keeps showing the broker entries of a destroyed project imp to
   await writeAuditEntry(
     ctx.db,
     buildMockNewAuditEntry({ impId: imps.shop.id, impName: 'web', path: '/shop' }),
+    'acme',
   );
 
   await removeImp(ctx.db, imps.shop.id);
@@ -189,4 +192,22 @@ test('#audit.list keeps showing the broker entries of a destroyed project imp to
   const byName = await ctx.listAudit([{ scope: 'read', on: { names: ['web'] } }]);
 
   expect([byProject, byName]).toStrictEqual([['/shop'], []]);
+});
+
+test('#audit.list shows a broker entry written after the imp was destroyed to a grant naming its project only', async () => {
+  const ctx = await setupTest();
+  const imps = await ctx.createImps();
+
+  await removeImp(ctx.db, imps.shop.id);
+
+  await writeAuditEntry(
+    ctx.db,
+    buildMockNewAuditEntry({ impId: imps.shop.id, impName: 'web', path: '/late' }),
+    'acme',
+  );
+
+  const byProject = await ctx.listAudit([{ scope: 'read', on: { projects: ['acme'] } }]);
+  const byName = await ctx.listAudit([{ scope: 'read', on: { names: ['web'] } }]);
+
+  expect([byProject, byName]).toStrictEqual([['/late'], []]);
 });

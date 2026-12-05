@@ -7,7 +7,12 @@ import type { RouterDeps } from './create-router';
 import { requireNetworkScope } from './require-network-scope';
 import { requireTemplateSource } from './require-template-source';
 
-export function createImpRoutes(os: RpcImplementer, deps: RouterDeps, views: CallerImps) {
+type ImpRouteDeps = Pick<
+  RouterDeps,
+  'broker' | 'checkpoints' | 'egress' | 'images' | 'imps' | 'networks'
+> & { readonly exposure: Pick<RouterDeps['exposure'], 'expose' | 'unexpose'> };
+
+export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: CallerImps) {
   return {
     create: os.imps.create.handler(async (context) => {
       const principal = context.context.principal;

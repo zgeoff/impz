@@ -959,6 +959,7 @@ test('it keeps the newest audit rows of each imp', async () => {
     await writeAuditEntry(
       ctx.db,
       buildMockNewAuditEntry({ impId: dev.id, path: `/${String(index)}` }),
+      null,
     );
   }
 
@@ -975,7 +976,7 @@ test('it keeps the sent rows of an imp whose refused rows pass the cap', async (
 
   const dev = await ctx.client.imps.create({ name: 'dev' });
 
-  await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impId: dev.id, path: '/sent' }));
+  await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impId: dev.id, path: '/sent' }), null);
 
   for (let index = 0; index < AUDIT_ROWS_PER_IMP + 1; index += 1) {
     await writeAuditEntry(
@@ -988,6 +989,7 @@ test('it keeps the sent rows of an imp whose refused rows pass the cap', async (
         status: 403,
         reason: 'egress-policy',
       }),
+      null,
     );
   }
 
@@ -1015,6 +1017,7 @@ test('it keeps the newest refused rows of each imp', async () => {
         status: 403,
         reason: 'egress-policy',
       }),
+      null,
     );
   }
 
@@ -1031,7 +1034,7 @@ test('it lists only the sent requests in the audit, and only the refused ones as
 
   const dev = await ctx.client.imps.create({ name: 'dev' });
 
-  await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impId: dev.id, path: '/sent' }));
+  await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impId: dev.id, path: '/sent' }), null);
 
   await writeAuditEntry(
     ctx.db,
@@ -1046,6 +1049,7 @@ test('it lists only the sent requests in the audit, and only the refused ones as
       durationMs: 2,
       reason: 'egress-policy',
     }),
+    null,
   );
 
   const sent = await ctx.client.audit.list({ name: 'dev' });
@@ -1075,7 +1079,7 @@ test('it lists the audit rows of an imp newest first, up to the limit', async ()
   const dev = await ctx.client.imps.create({ name: 'dev' });
 
   for (const path of ['/a', '/b', '/c']) {
-    await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impId: dev.id, path }));
+    await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impId: dev.id, path }), null);
   }
 
   const listed = await ctx.client.audit.list({ name: 'dev', limit: 2 });
@@ -1093,7 +1097,7 @@ test('it caps an audit listing at 1000 rows whatever the limit asked', async () 
 
   for (const impId of [dev.id, other.id]) {
     for (let index = 0; index < 550; index += 1) {
-      await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impId }));
+      await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impId }), null);
     }
   }
 
@@ -1110,8 +1114,13 @@ test('it lists only the audit rows of imps the filter accepts', async () => {
   const dev = await ctx.client.imps.create({ name: 'dev' });
   const other = await ctx.client.imps.create({ name: 'other' });
 
-  await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impId: dev.id, impName: 'dev' }));
-  await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impId: other.id, impName: 'other' }));
+  await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impId: dev.id, impName: 'dev' }), null);
+
+  await writeAuditEntry(
+    ctx.db,
+    buildMockNewAuditEntry({ impId: other.id, impName: 'other' }),
+    null,
+  );
 
   const rows = await ctx.impd.broker.listAudit(null, 10, (imp) => imp.name === 'dev');
 
@@ -1128,6 +1137,7 @@ test('it keeps the audit rows of a destroyed imp under its name', async () => {
   await writeAuditEntry(
     ctx.db,
     buildMockNewAuditEntry({ impId: dev.id, impName: 'dev', path: '/kept' }),
+    null,
   );
 
   await ctx.client.imps.destroy({ name: 'dev' });

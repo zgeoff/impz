@@ -33,7 +33,7 @@ import { relayWebSocket } from '../tls/relay-websocket';
 import { createTerminators } from '../tls/terminators';
 import type { TerminatorKey } from '../tls/terminators';
 import { startBrokerFront } from './broker-front';
-import type { BrokerFront } from './broker-front';
+import type { AuditedLease, BrokerFront } from './broker-front';
 import { createRefusalBudget } from './refusal-budget';
 
 interface BrokerProxy {
@@ -141,9 +141,12 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
     };
   };
 
-  const writeAudit = async (entry: Readonly<NewAuditEntry>): Promise<void> => {
+  const writeAudit = async (
+    entry: Readonly<NewAuditEntry>,
+    impProject: string | null,
+  ): Promise<void> => {
     try {
-      await writeAuditEntry(db, entry);
+      await writeAuditEntry(db, entry, impProject);
     } catch (error) {
       getImpdLogger('broker').warning('audit write failed: {error}', {
         error: getErrorMessage(error),
@@ -155,12 +158,12 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
 
   // A lease that is no longer open has no budget, so a refusal that ends during its drain writes
   // no row and leaves no count behind, as the front does for a lease that retired.
-  const writeBudgetedAudit = (entry: NewAuditEntry, leaseId: string): void => {
+  const writeBudgetedAudit = (entry: NewAuditEntry, lease: AuditedLease): void => {
     if (
       entry.reason === null ||
-      (deps.findLease({ leaseId }) !== null && refusals.tryClaim(leaseId))
+      (deps.findLease({ leaseId: lease.leaseId }) !== null && refusals.tryClaim(lease.leaseId))
     ) {
-      void writeAudit(entry);
+      void writeAudit(entry, lease.impProject);
     }
   };
 
@@ -183,7 +186,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
         findCredential: readLeaseCredential,
         resolveUpstream: deps.resolveUpstream,
         recordAudit: (entry) => {
-          writeBudgetedAudit(entry, key.leaseId);
+          writeBudgetedAudit(entry, { leaseId: key.leaseId, impProject: key.impProject });
         },
         ...(deps.fetch !== undefined && { fetch: deps.fetch }),
         ...(deps.refreshAfterRejection !== undefined && {
@@ -202,7 +205,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
                 resolveUpstream: deps.resolveUpstream,
                 mintIdentityToken,
                 recordAudit: (entry) => {
-                  writeBudgetedAudit(entry, key.leaseId);
+                  writeBudgetedAudit(entry, { leaseId: key.leaseId, impProject: key.impProject });
                 },
                 connections,
                 openUpstreamSocket,

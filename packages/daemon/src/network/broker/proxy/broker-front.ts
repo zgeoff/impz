@@ -18,6 +18,12 @@ import { createAcceptFence } from './create-accept-fence';
 
 const MAX_CONNECTIONS_PER_LEASE = 256;
 
+// the lease an audit row is for, with the project its imp had when the connection began
+export interface AuditedLease {
+  readonly leaseId: string;
+  readonly impProject: string | null;
+}
+
 export interface BrokerFrontDeps {
   readonly attribution: Pick<GuestAttribution, 'attributeConnection'>;
 
@@ -30,7 +36,7 @@ export interface BrokerFrontDeps {
 
   readonly resolveTunnelTarget: (host: string, mode: EgressMode) => Promise<string>;
 
-  readonly recordAudit: (entry: NewAuditEntry, leaseId: string) => void;
+  readonly recordAudit: (entry: NewAuditEntry, lease: AuditedLease) => void;
 
   readonly dialTunnel?: (address: string, port: number) => Socket;
 
@@ -267,7 +273,7 @@ async function runConnection(
         durationMs: Math.round(performance.now() - started),
         reason: refusal.reason,
       },
-      lease.leaseId,
+      { leaseId: lease.leaseId, impProject: peer.project },
     );
   };
 
@@ -332,6 +338,7 @@ async function runConnection(
       leaseId: lease.leaseId,
       impId: peer.id,
       impName: peer.name,
+      impProject: peer.project,
       host: head.host,
     });
 

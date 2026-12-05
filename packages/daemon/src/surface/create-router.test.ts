@@ -892,6 +892,7 @@ test('it lists a token limited to dev-* only the refused broker requests of its 
       status: 403,
       reason: 'egress-policy',
     }),
+    null,
   );
 
   await writeAuditEntry(
@@ -904,6 +905,7 @@ test('it lists a token limited to dev-* only the refused broker requests of its 
       status: 403,
       reason: 'egress-policy',
     }),
+    null,
   );
 
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });

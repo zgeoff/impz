@@ -27,21 +27,18 @@ export interface NewAuditEntry {
   readonly reason: AuditRefusal | null;
 }
 
-export async function writeAuditEntry(db: ImpDatabase, entry: NewAuditEntry): Promise<void> {
+export async function writeAuditEntry(
+  db: ImpDatabase,
+  entry: NewAuditEntry,
+  impProject: string | null,
+): Promise<void> {
   await db.transaction().execute(async (trx) => {
-    // read here, so the row keeps the project that a destroyed imp had
-    const imp = await trx
-      .selectFrom('imps')
-      .select('project')
-      .where('id', '=', entry.impId)
-      .executeTakeFirst();
-
     await trx
       .insertInto('broker_audit')
       .values({
         imp_id: entry.impId,
         imp_name: entry.impName,
-        imp_project: imp?.project ?? null,
+        imp_project: impProject,
         secret_name: entry.secretName,
         at: entry.at.getTime(),
         method: entry.method,

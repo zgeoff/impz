@@ -11,7 +11,6 @@ import {
   resolveTunnelTarget,
 } from '../../../host-net/net/resolve-tunnel-target';
 import type { BrokerPeer } from '../../../platform/db/read-broker-peer';
-import type { NewAuditEntry } from '../../../platform/db/write-audit-entry';
 import { createStubGuestNetwork } from '../../../test-utils/host-net/create-stub-guest-network';
 import { startStubBrokerGuestSocket } from '../../../test-utils/network/start-stub-broker-guest-socket';
 import { startStubBrokerReplyTarget } from '../../../test-utils/network/start-stub-broker-reply-target';
@@ -34,7 +33,12 @@ test('it turns away an imp past its connection cap with 503', async () => {
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
-      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'open', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-1',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
@@ -66,7 +70,12 @@ test('it cuts off a client whose time to finish its head runs out mid-head', asy
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
-      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'open', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-1',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
@@ -100,7 +109,12 @@ test('it cuts off a client whose time is up before its head is read', async () =
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
-      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'open', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-1',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
@@ -130,7 +144,12 @@ test('it gives a client 10 seconds to send its head', async () => {
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
-      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'open', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-1',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
@@ -158,7 +177,12 @@ test('it cuts off a head past the size limit', async () => {
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
-      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'open', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-1',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
@@ -205,8 +229,18 @@ test('it closes a connection whose imp row changed while its head came', async (
   const readPeer = mock<(impId: string) => Promise<BrokerPeer | undefined>>();
 
   readPeer
-    .mockResolvedValueOnce({ id: 'imp-1', name: 'dev', egress: { mode: 'open', allow: [] } })
-    .mockResolvedValueOnce({ id: 'imp-2', name: 'other', egress: { mode: 'open', allow: [] } });
+    .mockResolvedValueOnce({
+      id: 'imp-1',
+      name: 'dev',
+      project: null,
+      egress: { mode: 'open', allow: [] },
+    })
+    .mockResolvedValueOnce({
+      id: 'imp-2',
+      name: 'other',
+      project: null,
+      egress: { mode: 'open', allow: [] },
+    });
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
@@ -236,7 +270,12 @@ test('it refuses a tunnel to a target the check refuses with a 403 that says why
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
-      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'open', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-1',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: (host) =>
@@ -272,7 +311,12 @@ test("it resolves a public imp's tunnel under the public policy", async () => {
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
-      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'public', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-1',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'public', allow: [] },
+      }),
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: resolve,
@@ -299,7 +343,12 @@ test('it answers 502 when resolving the target fails for another reason', async 
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
-      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'open', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-1',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: (host) =>
@@ -333,7 +382,12 @@ test('it answers 502 when the tunnel target refuses the connection', async () =>
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
-      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'open', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-1',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: () => Promise.resolve('127.0.0.1'),
@@ -365,7 +419,12 @@ test('it tunnels a granted host on a port other than 443 without a grant lookup'
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
-      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'open', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-1',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
     isGranted,
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: () => Promise.resolve('127.0.0.1'),
@@ -401,7 +460,12 @@ test('it logs a failure of the connection and closes it', async () => {
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
-      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'open', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-1',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
     isGranted: () => Promise.resolve(true),
     openTerminator: () => Promise.reject(new Error('the terminator would not start')),
     resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
@@ -424,13 +488,18 @@ test('it logs a failure of the connection and closes it', async () => {
 
 test('it records a refused audit row for an imp past its connection cap', async () => {
   const ctx = setupTest();
-  const recordAudit = mock<(entry: NewAuditEntry, leaseId: string) => void>();
+  const recordAudit = mock<BrokerFrontDeps['recordAudit']>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit,
     readPeer: () =>
-      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'open', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-1',
+        name: 'dev',
+        project: 'acme',
+        egress: { mode: 'open', allow: [] },
+      }),
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
@@ -463,19 +532,24 @@ test('it records a refused audit row for an imp past its connection cap', async 
       durationMs: expect.toBeNumber(),
       reason: 'connection-limit',
     },
-    'lease-0-0',
+    { leaseId: 'lease-0-0', impProject: 'acme' },
   );
 });
 
 test('it records a refused audit row with the method of a head that is not a CONNECT', async () => {
   const ctx = setupTest();
-  const recordAudit = mock<(entry: NewAuditEntry, leaseId: string) => void>();
+  const recordAudit = mock<BrokerFrontDeps['recordAudit']>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit,
     readPeer: () =>
-      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'open', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-1',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
@@ -509,19 +583,24 @@ test('it records a refused audit row with the method of a head that is not a CON
       durationMs: expect.toBeNumber(),
       reason: 'not-connect',
     },
-    'lease-0-0',
+    { leaseId: 'lease-0-0', impProject: null },
   );
 });
 
 test('it cuts the host of a refused audit row at 253 characters', async () => {
   const ctx = setupTest();
-  const recordAudit = mock<(entry: NewAuditEntry, leaseId: string) => void>();
+  const recordAudit = mock<BrokerFrontDeps['recordAudit']>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit,
     readPeer: () =>
-      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'none', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-1',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'none', allow: [] },
+      }),
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
@@ -540,19 +619,24 @@ test('it cuts the host of a refused audit row at 253 characters', async () => {
 
   expect(recordAudit).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ host: 'a'.repeat(253), reason: 'egress-policy' }),
-    'lease-0-0',
+    { leaseId: 'lease-0-0', impProject: null },
   );
 });
 
 test('it records a refused audit row for a tunnel the egress policy does not allow', async () => {
   const ctx = setupTest();
-  const recordAudit = mock<(entry: NewAuditEntry, leaseId: string) => void>();
+  const recordAudit = mock<BrokerFrontDeps['recordAudit']>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit,
     readPeer: () =>
-      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'none', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-1',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'none', allow: [] },
+      }),
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
@@ -584,19 +668,24 @@ test('it records a refused audit row for a tunnel the egress policy does not all
       durationMs: expect.toBeNumber(),
       reason: 'egress-policy',
     },
-    'lease-0-0',
+    { leaseId: 'lease-0-0', impProject: null },
   );
 });
 
 test('it records a refused audit row for a tunnel to an address the check refuses', async () => {
   const ctx = setupTest();
-  const recordAudit = mock<(entry: NewAuditEntry, leaseId: string) => void>();
+  const recordAudit = mock<BrokerFrontDeps['recordAudit']>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit,
     readPeer: () =>
-      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'open', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-1',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: (host) =>
@@ -634,19 +723,24 @@ test('it records a refused audit row for a tunnel to an address the check refuse
       durationMs: expect.toBeNumber(),
       reason: 'address-refused',
     },
-    'lease-0-0',
+    { leaseId: 'lease-0-0', impProject: null },
   );
 });
 
 test('it records no audit row when resolving the target fails', async () => {
   const ctx = setupTest();
-  const recordAudit = mock<(entry: NewAuditEntry, leaseId: string) => void>();
+  const recordAudit = mock<BrokerFrontDeps['recordAudit']>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit,
     readPeer: () =>
-      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'open', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-1',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: (host) =>
@@ -674,7 +768,7 @@ test('it records no audit row when resolving the target fails', async () => {
 
 test('it records no audit row for a connection from a slot with no imp', async () => {
   const ctx = setupTest();
-  const recordAudit = mock<(entry: NewAuditEntry, leaseId: string) => void>();
+  const recordAudit = mock<BrokerFrontDeps['recordAudit']>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
@@ -709,7 +803,12 @@ test('it closes a connection from a slot whose lease is not open, though the slo
     ...guests.deps,
     recordAudit: () => {},
     readPeer: () =>
-      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'open', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-1',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: () => Promise.resolve('127.0.0.1'),
@@ -766,7 +865,12 @@ test('it closes a granted connection whose lease retires while its head arrives,
     ...guests.deps,
     recordAudit: () => {},
     readPeer: () =>
-      Promise.resolve({ id: 'imp-0', name: 'dev', egress: { mode: 'open', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-0',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
     isGranted: () => {
       guests.retireLease(0);
 
@@ -799,7 +903,12 @@ test('it closes a granted connection whose lease retires while its terminator op
     ...guests.deps,
     recordAudit: () => {},
     readPeer: () =>
-      Promise.resolve({ id: 'imp-0', name: 'dev', egress: { mode: 'open', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-0',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
     isGranted: () => Promise.resolve(true),
     openTerminator: () => {
       guests.retireLease(0);
@@ -833,7 +942,12 @@ test('it opens the terminator of a granted host under the lease of its connectio
     ...guests.deps,
     recordAudit: () => {},
     readPeer: () =>
-      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'open', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-1',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
     isGranted: () => Promise.resolve(true),
     openTerminator,
     resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
@@ -862,8 +976,20 @@ test('it opens the terminator of a granted host under the lease of its connectio
   await next.reply;
 
   expect(openTerminator.mock.calls.map(([key]) => key)).toStrictEqual([
-    { leaseId: 'lease-0-0', impId: 'imp-1', impName: 'dev', host: 'api.github.com' },
-    { leaseId: 'lease-0-1', impId: 'imp-1', impName: 'dev', host: 'api.github.com' },
+    {
+      leaseId: 'lease-0-0',
+      impId: 'imp-1',
+      impName: 'dev',
+      impProject: null,
+      host: 'api.github.com',
+    },
+    {
+      leaseId: 'lease-0-1',
+      impId: 'imp-1',
+      impName: 'dev',
+      impProject: null,
+      host: 'api.github.com',
+    },
   ]);
 });
 
@@ -889,7 +1015,12 @@ test.each([
       ...guests.deps,
       recordAudit,
       readPeer: () =>
-        Promise.resolve({ id: 'imp-0', name: 'dev', egress: { mode: 'open', allow: [] } }),
+        Promise.resolve({
+          id: 'imp-0',
+          name: 'dev',
+          project: null,
+          egress: { mode: 'open', allow: [] },
+        }),
       isGranted: () => Promise.resolve(false),
       openTerminator: () => Promise.reject(new Error('no terminator in this test')),
       resolveTunnelTarget: () => {
@@ -927,7 +1058,12 @@ test('it closes a connection whose lease retires before its malformed head arriv
     ...guests.deps,
     recordAudit,
     readPeer: () =>
-      Promise.resolve({ id: 'imp-0', name: 'dev', egress: { mode: 'open', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-0',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
@@ -969,7 +1105,12 @@ test('it gives the next lease of a slot none of the connection cap of the last',
     ...guests.deps,
     recordAudit: () => {},
     readPeer: () =>
-      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'open', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-1',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: () => Promise.resolve('127.0.0.1'),
@@ -1017,7 +1158,12 @@ test('it records the refused audit row of the next lease of a slot under its own
     ...guests.deps,
     recordAudit,
     readPeer: () =>
-      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'none', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-1',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'none', allow: [] },
+      }),
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
@@ -1045,7 +1191,7 @@ test('it records the refused audit row of the next lease of a slot under its own
 
   await next.reply;
 
-  expect(recordAudit.mock.calls.map(([, leaseId]) => leaseId)).toStrictEqual([
+  expect(recordAudit.mock.calls.map(([, lease]) => lease.leaseId)).toStrictEqual([
     'lease-0-0',
     'lease-0-1',
   ]);
@@ -1062,7 +1208,12 @@ test('#drainSource closes the established tunnel of the address and returns once
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
-      Promise.resolve({ id: 'imp-0', name: 'dev', egress: { mode: 'open', allow: [] } }),
+      Promise.resolve({
+        id: 'imp-0',
+        name: 'dev',
+        project: null,
+        egress: { mode: 'open', allow: [] },
+      }),
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: () => Promise.resolve('127.0.0.1'),

@@ -5,6 +5,7 @@ import { parseStoredPolicy } from './read-egress-policy';
 export interface BrokerPeer {
   readonly id: string;
   readonly name: string;
+  readonly project: string | null;
   readonly egress: EgressPolicy;
 }
 
@@ -14,7 +15,7 @@ export async function readBrokerPeer(
 ): Promise<BrokerPeer | undefined> {
   const row = await db
     .selectFrom('imps')
-    .select(['id', 'name', 'egress_policy', 'egress_allow'])
+    .select(['id', 'name', 'project', 'egress_policy', 'egress_allow'])
     .where('id', '=', impId)
     .executeTakeFirst();
 
@@ -23,6 +24,7 @@ export async function readBrokerPeer(
     : {
         id: row.id,
         name: row.name,
+        project: row.project,
         egress: parseStoredPolicy(row.egress_policy, row.egress_allow),
       };
 }

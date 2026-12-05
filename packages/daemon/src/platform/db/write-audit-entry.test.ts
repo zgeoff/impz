@@ -13,7 +13,7 @@ test('#writeAuditEntry keeps every row while the table is under its cap, however
       (${AUDIT_ROWS}, 'imp-2', 'dev', 'gh', 2, 'GET', 'api.github.com', '/older', 200, 0, 0, 0,
         NULL)`.execute(ctx.db);
 
-  await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impName: 'dev', path: '/newest' }));
+  await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impName: 'dev', path: '/newest' }), null);
 
   const rows = await listAuditEntries(ctx.db, null, 10, null);
 
@@ -29,7 +29,7 @@ test('#writeAuditEntry removes the oldest rows across every imp past the table c
     SELECT id, 'gone', 'old', 'gh', id, 'GET', 'api.github.com', '/old', 200, 0, 0, 0, NULL
     FROM n`.execute(ctx.db);
 
-  await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impName: 'dev', path: '/newest' }));
+  await writeAuditEntry(ctx.db, buildMockNewAuditEntry({ impName: 'dev', path: '/newest' }), null);
 
   const kept = await sql`
     SELECT COUNT(*) AS rows, MIN(id) AS oldest FROM broker_audit
