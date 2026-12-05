@@ -35,6 +35,7 @@ function setupTest() {
           ASSETS_DIR: assets,
           REPOSITORY: 'zgeoff/impz',
           SHA: 'abc123',
+          TAG: 'v1.2.3',
           GITHUB_OUTPUT: join(directory, 'outputs'),
         })
         .nothrow()
@@ -43,12 +44,11 @@ function setupTest() {
   };
 }
 
-test('it uploads the files, then SHA256SUMS, to the newest release when it tags the commit', async () => {
+test('it uploads the files, then SHA256SUMS, to its own release when that tags the commit', async () => {
   const ctx = setupTest();
 
   const gh = createStubBin(ctx.directory, 'gh', {
     answers: [
-      { args: ['release', 'view', '--repo'], stdout: 'v1.2.3\n' },
       { args: ['api', 'repos/zgeoff/impz/commits/v1.2.3'], stdout: 'abc123\n' },
       { args: ['release', 'view', 'v1.2.3'], stdout: 'vmlinux\n' },
       { args: ['release', 'upload'] },
@@ -61,7 +61,6 @@ test('it uploads the files, then SHA256SUMS, to the newest release when it tags 
   expect(ctx.readOutputs()).toBe('tagged=true\ntag=v1.2.3\nversion=1.2.3\n');
 
   expect(gh.readCalls().map((call) => call.argv)).toStrictEqual([
-    ['release', 'view', '--repo', 'zgeoff/impz', '--json', 'tagName', '--jq', '.tagName'],
     ['api', 'repos/zgeoff/impz/commits/v1.2.3', '--jq', '.sha'],
     [
       'release',
@@ -84,7 +83,6 @@ test('it uploads only the names the release lacks, and never replaces one', asyn
 
   const gh = createStubBin(ctx.directory, 'gh', {
     answers: [
-      { args: ['release', 'view', '--repo'], stdout: 'v1.2.3\n' },
       { args: ['api', 'repos/zgeoff/impz/commits/v1.2.3'], stdout: 'abc123\n' },
       { args: ['release', 'view', 'v1.2.3'], stdout: 'impz-linux-x64\n' },
       { args: ['release', 'upload'] },
@@ -109,7 +107,6 @@ test('it uploads nothing to a release that holds every name, and still reports i
 
   const gh = createStubBin(ctx.directory, 'gh', {
     answers: [
-      { args: ['release', 'view', '--repo'], stdout: 'v1.2.3\n' },
       { args: ['api', 'repos/zgeoff/impz/commits/v1.2.3'], stdout: 'abc123\n' },
       { args: ['release', 'view', 'v1.2.3'], stdout: 'impz-linux-x64\nSHA256SUMS\n' },
     ],
@@ -121,7 +118,6 @@ test('it uploads nothing to a release that holds every name, and still reports i
   expect(ctx.readOutputs()).toBe('tagged=true\ntag=v1.2.3\nversion=1.2.3\n');
 
   expect(gh.readCalls().map((call) => call.argv[1])).toStrictEqual([
-    'view',
     'repos/zgeoff/impz/commits/v1.2.3',
     'view',
   ]);
@@ -132,7 +128,6 @@ test('it uploads nothing to a release that tags a later commit, as the run that 
 
   const gh = createStubBin(ctx.directory, 'gh', {
     answers: [
-      { args: ['release', 'view', '--repo'], stdout: 'v1.2.3\n' },
       { args: ['api', 'repos/zgeoff/impz/commits/v1.2.3'], stdout: 'def456\n' },
       { args: ['release', 'view', 'v1.2.3'], stdout: '' },
     ],
@@ -149,30 +144,53 @@ test('it does not read the release of another commit, whatever it holds', async 
   const ctx = setupTest();
 
   const gh = createStubBin(ctx.directory, 'gh', {
+    answers: [{ args: ['api', 'repos/zgeoff/impz/commits/v1.2.3'], stdout: 'def456\n' }],
+  });
+
+  const result = await ctx.run();
+
+  expect(result.exitCode).toBe(0);
+  expect(gh.readCalls().map((call) => call.argv[0])).toStrictEqual(['api']);
+});
+
+test('it reports nothing tagged when its own tag does not exist', async () => {
+  const ctx = setupTest();
+
+  createStubBin(ctx.directory, 'gh', {
     answers: [
-      { args: ['release', 'view', '--repo'], stdout: 'v1.2.3\n' },
-      { args: ['api', 'repos/zgeoff/impz/commits/v1.2.3'], stdout: 'def456\n' },
-      { args: ['release', 'view', 'v1.2.3'], stdout: 'impz-linux-x64\n' },
+      {
+        args: ['api', 'repos/zgeoff/impz/commits/v1.2.3'],
+        exitCode: 1,
+        stderr: 'gh: No commit found for SHA: v1.2.3 (HTTP 422)',
+      },
     ],
   });
 
   const result = await ctx.run();
 
   expect(result.exitCode).toBe(0);
-  expect(gh.readCalls().map((call) => call.argv[1])).not.toContain('upload');
+  expect(ctx.readOutputs()).toBe('tagged=false\n');
 });
 
-test('it reports nothing tagged when the repository has no release', async () => {
+test('it fails, uploading nothing, when the lookup of its own tag fails', async () => {
   const ctx = setupTest();
 
-  createStubBin(ctx.directory, 'gh', {
-    answers: [{ args: ['release', 'view', '--repo'], exitCode: 1, stderr: 'release not found' }],
+  const gh = createStubBin(ctx.directory, 'gh', {
+    answers: [
+      {
+        args: ['api', 'repos/zgeoff/impz/commits/v1.2.3'],
+        exitCode: 1,
+        stderr: 'gh: Bad Gateway (HTTP 502)',
+      },
+    ],
   });
 
   const result = await ctx.run();
 
-  expect(result.exitCode).toBe(0);
-  expect(ctx.readOutputs()).toBe('tagged=false\n');
+  expect(result.exitCode).not.toBe(0);
+  expect(result.stderr.toString()).toContain('cannot read the commit of v1.2.3');
+  expect(ctx.readOutputs()).toBe('');
+  expect(gh.readCalls().map((call) => call.argv[1])).not.toContain('upload');
 });
 
 test('it uploads nothing when a file differs from its digest', async () => {
@@ -182,7 +200,6 @@ test('it uploads nothing when a file differs from its digest', async () => {
 
   const gh = createStubBin(ctx.directory, 'gh', {
     answers: [
-      { args: ['release', 'view', '--repo'], stdout: 'v1.2.3\n' },
       { args: ['api', 'repos/zgeoff/impz/commits/v1.2.3'], stdout: 'abc123\n' },
       { args: ['release', 'view', 'v1.2.3'], stdout: 'vmlinux\n' },
     ],

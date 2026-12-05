@@ -29,7 +29,7 @@ async function main(): Promise<void> {
 
   appendFileSync(outputs, formatStepValues({ is_newest: 'true' }));
 
-  await $`docker buildx imagetools create -t ${`${image}:latest`} ${`${image}:${version}`}`;
+  await $`docker buildx imagetools create --prefer-index=false -t ${`${image}:latest`} ${`${image}:${version}`}`;
 }
 
 if (import.meta.main) {

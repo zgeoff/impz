@@ -33,7 +33,7 @@ async function main(): Promise<void> {
     throw new Error(`cannot tell whether ${ref} exists:\n${inspected.stderr.toString()}`);
   }
 
-  await $`docker buildx imagetools create --tag ${ref} ${`${image}@${digest}`}`;
+  await $`docker buildx imagetools create --prefer-index=false --tag ${ref} ${`${image}@${digest}`}`;
 }
 
 if (import.meta.main) {

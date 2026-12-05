@@ -55,7 +55,7 @@ test('it tags the built digest with the version when the registry lacks the tag'
   expect(ctx.readCalls()).toBe(
     [
       'docker buildx imagetools inspect ghcr.io/zgeoff/imp-host:1.2.3 --format {{.Manifest.Digest}}',
-      `docker buildx imagetools create --tag ghcr.io/zgeoff/imp-host:1.2.3 ghcr.io/zgeoff/imp-host@${ctx.built}`,
+      `docker buildx imagetools create --prefer-index=false --tag ghcr.io/zgeoff/imp-host:1.2.3 ghcr.io/zgeoff/imp-host@${ctx.built}`,
       '',
     ].join('\n'),
   );

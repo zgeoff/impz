@@ -259,3 +259,57 @@ test('it fails the job, moving no formula, when the generator prints no formula 
 
   expect(readdirSync(join(ctx.tree, 'tap', 'Formula'))).toStrictEqual([]);
 });
+
+test('it leaves a tap formula that is newer than the release, and pushes nothing', async () => {
+  const ctx = setupTest();
+  const formula = 'class Impz < Formula\n  version "2.1.0"\nend\n';
+
+  mkdirSync(join(ctx.seed, 'Formula'), { recursive: true });
+  writeFileSync(join(ctx.seed, 'Formula', 'impz.rb'), formula);
+
+  await $`git -C ${ctx.seed} init -q -b main`.env(ctx.env).quiet();
+  await $`git -C ${ctx.seed} add .`.env(ctx.env).quiet();
+
+  await $`git -C ${ctx.seed} -c user.name=seed -c user.email=seed@example.test commit -q -m seed`
+    .env(ctx.env)
+    .quiet();
+
+  await $`git clone -q --bare ${ctx.seed} ${ctx.remote}`.env(ctx.env).quiet();
+
+  mkdirSync(join(ctx.tree, 'scripts', 'release'), { recursive: true });
+
+  writeFileSync(
+    join(ctx.tree, 'scripts', 'release', 'build-formula.sh'),
+    readFileSync(join(import.meta.dir, 'build-formula.sh')),
+    { mode: 0o755 },
+  );
+
+  writeFileSync(
+    join(ctx.tree, 'dist', 'SHA256SUMS'),
+    ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64']
+      .map((platform) => `${'1'.repeat(64)}  impz-${platform}\n`)
+      .join(''),
+  );
+
+  createStubBin(ctx.directoryPath, 'gh', { script: buildStubGhRepoClone(ctx.remote) });
+
+  const result = await $`bun ${ctx.scriptPath}`
+    .env({
+      ...ctx.env,
+      PATH: `${ctx.directoryPath}:${process.env['PATH'] ?? ''}`,
+      TAP: 'zgeoff/homebrew-tap',
+      VERSION: '2.0.10',
+      GITHUB_WORKSPACE: ctx.tree,
+    })
+    .nothrow()
+    .quiet();
+
+  expect({ exitCode: result.exitCode, stdout: result.stdout.toString() }).toStrictEqual({
+    exitCode: 0,
+    stdout: 'the formula is at 2.1.0, newer than 2.0.10; it stays\n',
+  });
+
+  const held = await $`git --git-dir ${ctx.remote} show main:Formula/impz.rb`.env(ctx.env).text();
+
+  expect(held).toBe(formula);
+});
