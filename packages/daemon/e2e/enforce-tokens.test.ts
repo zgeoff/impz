@@ -56,7 +56,7 @@ test('it lets an exec token limited to dev-* run in its imp and not touch anothe
   expect(otherExec).toStrictEqual({
     exitCode: 255,
     stdout: '',
-    stderr: expect.toInclude('NOT_FOUND'),
+    stderr: expect.toInclude('FORBIDDEN'),
   });
 
   expect(otherStop).toStrictEqual({
