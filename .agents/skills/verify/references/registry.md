@@ -70,9 +70,8 @@ minute.
    - Add a verify helper that `bun verify up` runs to the verify tool's globs, which the first smoke
      feature holds.
    - Add a new package folder to one of these lists, by a glob that spells out its name, such as
-     `packages/{fir,spruce}/**`, and its `package.json` to the manifests in `ignoredPaths`. The test
-     in step 3 fails until a glob names the folder, and the test that maps every tracked file fails
-     until the manifest is in `ignoredPaths`.
+     `packages/{fir,spruce}/**`. The glob covers the package's `package.json` too, so the manifest
+     needs no entry of its own. The test in step 3 fails until a glob names the folder.
 2. For each glob you add to `corePaths` or to a feature, check that an entry in
    [`skill-gate.json`](../../../../.claude/skill-gate.json) matches it, such as
    `{ "match": "packages/cli/**", "skills": ["verify"] }`. With the entry, the skill-gate hook
