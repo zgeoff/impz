@@ -2,10 +2,11 @@
 
 ## [8.22.0](https://github.com/zgeoff/impz/compare/v8.21.0...v8.22.0) (2026-12-05)
 
-
 ### Features
 
-* **daemon:** key broker and resolver state by lease ([#1323](https://github.com/zgeoff/impz/issues/1323)) ([24b1d60](https://github.com/zgeoff/impz/commit/24b1d609951aedc2a86b0ae1b041688ee4ab106b))
+- **daemon:** key broker and resolver state by lease
+  ([#1323](https://github.com/zgeoff/impz/issues/1323))
+  ([24b1d60](https://github.com/zgeoff/impz/commit/24b1d609951aedc2a86b0ae1b041688ee4ab106b))
 
 ## [8.21.0](https://github.com/zgeoff/impz/compare/v8.20.1...v8.21.0) (2026-12-05)
 
