@@ -15,7 +15,7 @@ parsers accept, and parses the pinned copy twice in the same way.
 
 Run it on every change to `DOCKERFILE_FRONTEND` (the `BUILDKIT_SYNTAX` pin in
 `packages/daemon/src/imps/docker-contract/dockerfile-frontend.ts`) and on every change to
-`dockerfile-parse.ts`. CI runs it with one fixed seed in the `checks` job.
+`dockerfile-parse.ts`. CI runs it with one fixed seed in the `go` job of `pr.yml` and `main.yml`.
 
 ## Requirements
 
@@ -32,7 +32,7 @@ Run it on every change to `DOCKERFILE_FRONTEND` (the `BUILDKIT_SYNTAX` pin in
 ## Run
 
 The runner lives in `packages/daemon/src/test-utils/dockerfile-difftest/run.ts`. The `run.ts` here
-forwards to it, because `ci.yml` calls this path and reads this folder's `go.mod` and `go.sum`.
+forwards to it, because `pr.yml` calls this path and reads this folder's `go.mod` and `go.sum`.
 
 ```sh
 bun scripts/dockerfile-difftest/run.ts            # seed 1, 60000 files

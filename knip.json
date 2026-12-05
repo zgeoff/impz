@@ -5,8 +5,9 @@
     // the synced start-up stub in .claude/ imports it, outside every project pattern
     "@zgeoff/agent-hooks"
   ],
-  // a POSIX tool the tests run through Bun's shell
-  "ignoreBinaries": ["mkfifo"],
+  // a POSIX tool the tests run through Bun's shell, and the shell linters that the runner and a
+  // dev machine install, for lint:shell-extensionless
+  "ignoreBinaries": ["mkfifo", "sha256sum", "shellcheck", "shfmt"],
   // the Bun plugin takes its test files from a `bun test` script, and rig runs the root's tests
   "bun": { "entry": ["**/*.test.{ts,tsx}"] },
   // knip reads each piece of a Bun shell template between two interpolations as a command line of

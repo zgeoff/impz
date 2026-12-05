@@ -1,0 +1,300 @@
+name: PR
+
+# The checks every pull request must pass. `pr / checks`, from the pr job, is the one required
+# check of these jobs. The slow tests run in main.yml.
+on:
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # CI never commits, but skip hook install/execution regardless
+  LEFTHOOK: 0
+
+jobs:
+  # The shared checks, then the scripts that .github/ci.yml lists
+  checks:
+    uses: zgeoff/tools/.github/workflows/checks.yml@f6f164aca2134034f59951a0dbf8302836d8bb6d # main
+
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Update the package lists
+        run: sudo apt-get update
+
+      # the tests that read a real SquashFS system drive
+      - name: Install squashfs-tools
+        run: sudo apt-get install -y --no-install-recommends squashfs-tools
+
+      # the tests that write an image with mke2fs -d <tar>, which the runner's
+      # e2fsprogs (1.47.0) cannot do; libarchive-dev is what the build links
+      - name: Install libarchive
+        run: sudo apt-get install -y --no-install-recommends libarchive-dev
+
+      - name: Install e2fsprogs
+        env:
+          E2FSPROGS_VERSION: 1.47.2
+          E2FSPROGS_SHA256: 08242e64ca0e8194d9c1caad49762b19209a06318199b63ce74ae4ef2d74e63c
+        run: bun run --silent ci:install-e2fsprogs
+
+      # The whole unit suite, in one run, under diet's cgroup cap below an imp's
+      # 2 GiB with no swap, so a test fails here before it outgrows the imps it
+      # runs on. The tests' temp dirs go on tmpfs; diet hands TMPDIR on to the
+      # command, which glibc drops from the environment of setuid sudo.
+      - name: Test
+        env:
+          TEST_WORKERS: 2
+          TMPDIR: /dev/shm
+        run: bun x --no-install diet --budget 1792M -- bun run test
+
+      # its own run: the component tests register a DOM that must not reach
+      # the daemon's tests (the ignore list in rig.config.ts)
+      - name: Test Dashboard
+        run: bun run test:dashboard
+
+      - name: Build Dashboard
+        run: bun run build:dashboard
+
+      # the shared checks leave out chex test-layout, and ci.yml cannot list it
+      - name: Check the test layout
+        run: bun run check:test-layout
+
+  # The lane tests that run Docker, and the small-filesystem lane. Every image
+  # they pull or build stays on the runner.
+  lanes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      # the image builds of the small-filesystem lane write images with
+      # mke2fs -d <tar>, which the runner's e2fsprogs (1.47.0) cannot do
+      - name: Update the package lists
+        run: sudo apt-get update
+
+      - name: Install libarchive
+        run: sudo apt-get install -y --no-install-recommends libarchive-dev
+
+      - name: Install e2fsprogs
+        env:
+          E2FSPROGS_VERSION: 1.47.2
+          E2FSPROGS_SHA256: 08242e64ca0e8194d9c1caad49762b19209a06318199b63ce74ae4ef2d74e63c
+        run: bun run --silent ci:install-e2fsprogs
+
+      # an image build's disk hold against what it really takes, the disk
+      # sampler that measures it, and a moved disk's data blocks
+      - name: Test Small Filesystem
+        run: bun run --silent ci:small-fs-tests
+
+      # the ACME issuer against Pebble and challtestsrv in Docker
+      - name: Test ACME
+        run: bun run test:pebble
+
+      # tailscale-up.sh joining Headscale in Docker with a tagged pre-auth key,
+      # and the e2e harness's Headscale: its policy and its teardown
+      - name: Test Headscale Join
+        run: bun run test:headscale
+
+      # the CLI's build context against what docker buildx sees in it
+      - name: Test Docker Build
+        run: bun run test:docker
+
+      # the Pulumi provider, run by the pulumi CLI against impd on a file backend
+      - name: Install Pulumi
+        uses: pulumi/actions@0ce33695f880624d4f27bd6db25e680c7df4d551 # v7.2.0
+        with:
+          pulumi-version: 3.276.0
+
+      - name: Test Pulumi Provider
+        run: bun run test:pulumi
+
+  # The agent's Go, the protocol's generated code and wire format, and the
+  # Dockerfile parser's difftest. Two commits, so Protocol Wire Format has
+  # the base's schema to compare with.
+  go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      # go.mod lives in agent/, so the version and the module cache key both
+      # need pointing there; the key also covers the lint tools, ksm-exec,
+      # oci-fetch, uffd-handler, the Dockerfile difftest module and the UFFD
+      # spike's harness
+      - name: Setup Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: |
+            agent/go.sum
+            agent/tools/go.sum
+            host/ksm-exec/go.sum
+            host/oci-fetch/go.sum
+            host/uffd-handler/go.sum
+            scripts/dockerfile-difftest/go.sum
+            docs/design/spikes/uffd-2m-restore/harness/go.sum
+
+      # impd's port of the Dockerfile parser against the Go parser it ports, at the commit behind
+      # the pinned frontend (scripts/dockerfile-difftest); the agent's Go toolchain is newer than
+      # the module's minimum
+      - name: Dockerfile Parser Diff
+        run: bun scripts/dockerfile-difftest/run.ts --seed 1
+
+      - name: Format
+        run: bun run --silent ci:go format
+
+      - name: Vet
+        run: bun run --silent ci:go vet
+
+      - name: Lint
+        run: bun run --silent ci:go lint
+
+      - name: Vulnerabilities
+        run: bun run --silent ci:go vulnerabilities
+
+      - name: Dead Code
+        run: bun run --silent ci:go deadcode
+
+      # the agent protocol's generated code and reference against its schema;
+      # protoc-gen-go runs from the agent's go.mod, on that module's Go
+      - name: Generated Protocol Code
+        run: bun run --silent ci:check-generated-protocol
+
+      # buf.yaml's breaking rules (WIRE_JSON) against the first parent of the
+      # commit under test
+      - name: Protocol Wire Format
+        run: bun run --silent ci:check-protocol-wire-format
+
+      - name: Test
+        env:
+          GO_TEST_JSONFILE: ${{ runner.temp }}/go-test.json
+        run: bun run --silent ci:go test
+
+      # last: the root-only tests leave root-owned files in the build cache
+      - name: Test as root
+        run: bun run --silent ci:go test-root
+
+      - name: Upload Go test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: go-test-results
+          path: ${{ runner.temp }}/go-test.json
+
+  # nix fmt and the NixOS module's eval check, no KVM
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install Nix
+        uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31.11.3
+
+      # nixfmt checks every .nix file under the folder it is given
+      - name: Format
+        run: nix fmt -- --check .
+
+      - name: Eval check
+        run: nix build -L --no-link .#checks.x86_64-linux.eval
+
+      - name: Pulumi plugin check
+        run: nix build -L --no-link .#checks.x86_64-linux.pulumi-plugin
+
+  # zizmor over the workflows and hadolint over the Dockerfiles: the pinned linters that the
+  # shared checks lack
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # ci:install-linter downloads each pinned release through gh, as an authenticated call
+      GH_TOKEN: ${{ github.token }}
+      ZIZMOR_VERSION: v1.30.1
+      ZIZMOR_SHA256: e65324f4430c2717591937edcec90ccbefaf14c174f8ec9415e03ca875b46e1a
+      HADOLINT_VERSION: v2.15.1
+      HADOLINT_SHA256: c7187db94eeeeca956519a6af171adc31453941a1e777961f6e680f697c8c507
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Install
+        run: bun install --frozen-lockfile
+
+      - name: Install zizmor
+        run: bun run --silent ci:install-linter zizmor
+
+      - name: Install hadolint
+        run: bun run --silent ci:install-linter hadolint
+
+      # GH_TOKEN turns on the audits that ask GitHub, such as known-vulnerable
+      # actions and impostor commits
+      - name: zizmor
+        run: zizmor --config .github/zizmor.yml .github
+
+      - name: hadolint
+        run: hadolint host/Dockerfile images/base/Dockerfile images/examples/*/Dockerfile
+
+  # The gate runs after a failed or skipped job, so the required check always
+  # reports. It alone can comment on the pull request.
+  pr:
+    needs: [checks, unit, lanes, go, eval, lint]
+    if: always()
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: read
+    uses: zgeoff/tools/.github/workflows/pr-gate.yml@f6f164aca2134034f59951a0dbf8302836d8bb6d # main
+    with:
+      needs: ${{ toJSON(needs) }}

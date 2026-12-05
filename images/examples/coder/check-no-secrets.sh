@@ -49,6 +49,7 @@ if grep -qE "$tokens" <<< "$history"; then
 fi
 
 root=$(mktemp -d)
+# shellcheck disable=SC2329 # the EXIT trap below runs it
 cleanup() {
   chmod -R u+rwX "$root"
   rm -rf "$root"

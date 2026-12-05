@@ -1,0 +1,116 @@
+# The repo's CI settings: the package scripts every PR and every main run must pass, how they run,
+# and when each slow test in main.yml runs.
+#
+# `scripts` lists the Bun-only parts of `check:static` in package.json, which the shared checks
+# leave out, and the shell scripts with no .sh name, which the shared shell check skips. The shared
+# checks run on their own: shell, actionlint, the workflow lint, the docs checks (`check:docs`), the
+# audit and the dependency gates. `chex ci-plan` refuses `check:test-layout` here, so the `unit` job
+# of pr.yml and main.yml runs it.
+scripts:
+  - deadcode
+  - format:check
+  - lint:full
+  - lint:docs
+  - lint:images
+  - lint:formula
+  - lint:shell-extensionless
+  - verify:lint
+  - typecheck
+  - ci:check-embedded-shell
+  - ci:check-bun-pin
+
+# The checks job runs the scripts above, about 5 minutes on a warm cache; a hung script must fail
+# the run, not burn runner hours.
+timeout-minutes: 20
+
+# One entry per job of main.yml that is not a gate, the release or a release job.
+slow-tests:
+  # The jobs that pull request runs too. The main run repeats them on the merged tree.
+  unit: always
+  lanes: always
+  go: always
+  eval: always
+
+  # Builds the guest kernel, the system drive and the host image once, for every VM test.
+  host-image: always
+
+  # The VM and ZFS tests read what these paths hold, and nothing else.
+  e2e: &vm-tests
+    run-when-changed:
+      - agent/**
+      - deploy/**
+      - host/**
+      - images/**
+      - kernel/**
+      - packages/**
+      - patches/**
+      - proto/**
+      - scripts/**
+      - .bun-version
+      - .dockerignore
+      - bun.lock
+      - bunfig.toml
+      - package.json
+      - tsconfig.base.json
+      - tsconfig.json
+      - .github/actions/**
+      - .github/workflows/main.yml
+  zfs: *vm-tests
+  podman: *vm-tests
+
+  # Boots the arm64 guest, whose kernel and system drive the release attaches, so every passed
+  # run has them.
+  arm64-guest: always
+
+  # The NixOS module's VM test.
+  nix-vm:
+    run-when-changed:
+      - flake.nix
+      - flake.lock
+      - package.json
+      - deploy/**
+      - host/scripts/tailscale-up.sh
+      - host/scripts/load-env-file.sh
+      - scripts/ci/check-kvm.sh
+      - scripts/ci/set-up-runner.ts
+      - .github/workflows/main.yml
+
+  # deploy/bootstrap.sh on three distros, on XFS and on a ZFS pool.
+  bootstrap:
+    run-when-changed:
+      - deploy/**
+      - scripts/test-bootstrap.*
+      - packages/e2e-harness/src/bootstrap/**
+      - packages/e2e-harness/src/e2e-images.ts
+      - packages/e2e-harness/src/read-pool-properties.ts
+      - packages/daemon/src/platform/process/read-text.ts
+      - scripts/lib/parse-zfs-pool-properties.ts
+      - scripts/lib/plain-word.ts
+      - scripts/lib/run-bun-shell.ts
+      - scripts/lib/write-stderr.ts
+      - scripts/lib/write-stdout-line.ts
+      - scripts/lib/write-text.ts
+      - .bun-version
+      - bun.lock
+      - scripts/ci/check-kvm.sh
+      - scripts/ci/set-up-runner.ts
+      - .github/workflows/main.yml
+
+  # Builds the CLI, the Pulumi plugin and the npm packages that the release ships, so every passed
+  # run has them.
+  release-build: always
+
+  # Runs each of the CLI's four binaries on its own platform, since the release attaches them all.
+  cli-smoke: always
+
+  # Gathers every file the release attaches under one SHA256SUMS.
+  release-assets: always
+
+  # Builds the host image and the base image that the release tags, pushed as sha-<commit>.
+  release-image: always
+  base-image: always
+  base-index: always
+
+  # The images suite builds images in builder imps and pulls from registries, which fails for
+  # reasons that no change of ours causes, so it runs on the daily schedule only, never on a dispatch.
+  e2e-images: daily

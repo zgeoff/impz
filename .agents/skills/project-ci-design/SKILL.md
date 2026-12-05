@@ -1,8 +1,8 @@
 ---
 name: project-ci-design
 description:
-  "imp's test budget and required checks, the one ci-design rule it replaces (its own CI workflows
-  in place of bun-checks.yml), and how a new job becomes a required check. Load it beside ci-design
+  "imp's test budget and required checks, the one ci-design rule it replaces (its own jobs beside
+  the shared checks.yml), and how a new job becomes a required check. Load it beside ci-design
   before you add or change a workflow, a job or a step in this repo."
 metadata:
   kind: rule-set
@@ -14,33 +14,34 @@ metadata:
 
 | Fact            | Where                                                                                                                                                                               |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Test budget     | 3 min                                                                                                                                                                               |
+| Test budget     | 3 min, the median of the scripts step in `checks`, as `ci-design` defines it                                                                                                        |
 | Required checks | the `required_status_checks` rule in [`.github/rulesets/main.json`](../../../.github/rulesets/main.json); `gh api repos/zgeoff/impz/rules/branches/main` shows what GitHub enforces |
 
 ## Departures
 
 - Add each CI job to one of imp's own workflows in
-  [`.github/workflows/`](../../../.github/workflows/): most often
-  [`ci.yml`](../../../.github/workflows/ci.yml), or [`nix.yml`](../../../.github/workflows/nix.yml)
-  when the job runs `nix`. In the Jobs section of the `ci-design` skill, a repo calls
-  `bun-checks.yml` and adds CI work as a package script. imp doesn't, because that workflow has no
-  input for what imp's jobs need: KVM for the microVM suites, Docker, Go, root for the host
-  networking lane, and a ZFS pool.
+  [`.github/workflows/`](../../../.github/workflows/): [`pr.yml`](../../../.github/workflows/pr.yml)
+  for a job that fits the pull request's 5-minute run, and
+  [`main.yml`](../../../.github/workflows/main.yml) for a slow test. In the Jobs section of the
+  `ci-design` skill, a repo with no jobs of its own calls `checks.yml` alone. imp adds jobs between
+  `checks` and `pr`, because the shared workflow has no input for what imp's jobs need: KVM for the
+  microVM suites, Docker, Go, root for the host networking lane, and a ZFS pool.
+- Put a job that runs in both workflows, such as `unit`, `lanes`, `go` and `eval`, in both files
+  with the same steps. `ci-settings.test.ts` fails when the two copies differ.
+- Keep the `lint` job in `pr.yml`, which runs zizmor over the workflows and hadolint over the
+  Dockerfiles. The shared `checks.yml` runs neither.
+- Give each job of `main.yml` that is not a gate or a release job an entry under `slow-tests` in
+  [`.github/ci.yml`](../../../.github/ci.yml). A VM test reads what `host-image` stores, so when you
+  dispatch `main.yml` with its `tests` input to run a VM test, name `host-image` beside it.
 
 ## The required checks
 
-- Match each ruleset entry to the check name that GitHub shows: the job's `name:`, or its id when it
-  has none. These jobs are the gates in the workflows. The gates in `ci.yml` set no `name:`; the
-  gate in `verify.yml` shows as `verify / gate`.
+- Require `pr / checks`, `breaking-change / breaking-change` and `verify / gate`, in the
+  `required_status_checks` rule of the ruleset. A job of `pr.yml` joins `pr / checks` by going in
+  the `needs` of the `pr` job, with no ruleset entry.
 - Rename a gate and its ruleset entry in the same pull request. Otherwise GitHub waits for a check
   that never reports.
-- Add new test work to a job that a gate already waits on, when one runs the same kind of work: a
-  unit shard to `checks-unit`, a lane to `checks-lanes`, a VM suite to an `e2e-group` row, or a ZFS
-  suite to a `zfs-shard` row. The `checks`, `e2e` and `zfs` gates need those jobs, so the work needs
-  no new ruleset entry.
-- When a gate waits on other jobs, give it `if: always()` and a step that fails unless each job it
-  needs has the result `success`, as `checks` does.
-- When a new job must be a gate of its own, add its check name to the ruleset in the same pull
-  request.
-- Put a job that runs only on `main` below the gates in `ci.yml`, with
-  `if: github.event_name == 'push'`, as `release` does.
+- Require no job of `main.yml`. Add a slow test as a job of `main.yml` with its `slow-tests` entry,
+  and add it to the `needs` of `release`.
+- Put a job that runs only on a push after the tests in `main.yml`, behind the release condition of
+  `release`, as `attach` does.

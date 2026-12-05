@@ -56,8 +56,8 @@ build keeps `kernel/out/vmlinux`, from `config-base`, so every sleeping imp's me
   `VIRTIO_CONSOLE` and `HVC_DRIVER` for `vz`, and `SERIAL_AMBA_PL011` for the QEMU smoke boot. It
   uses 4 KiB pages.
 - Build in a `linux/arm64` container. On an arm64 host it runs natively; on any other host it is
-  emulated and far slower. CI and the release build it natively on `ubuntu-24.04-arm`, and the
-  release publishes it as an asset (see
+  emulated and far slower. CI builds it natively on `ubuntu-24.04-arm`, and the release attaches
+  that build as an asset (see
   [Releasing](./releasing.md#what-a-release-publishes-for-each-architecture)).
 - Build the arm64 system drive, and check that the kernel and drive rebuild to the same bytes:
 
@@ -70,10 +70,10 @@ build keeps `kernel/out/vmlinux`, from `config-base`, so every sleeping imp's me
 
 ## Boot the arm64 guest
 
-The `arm64-build` and `arm64-boot` CI jobs build the arm64 kernel, agent, busybox, system drive and
-base image, and boot the Image under QEMU's `virt` machine with no acceleration. To repeat it on an
-arm64 Linux host, install Ubuntu's `qemu-system-arm` package (it holds `qemu-system-aarch64`),
-`docker`, `socat` and `sudo`, and run `bun install` in the checkout:
+The `arm64-guest` job of `main.yml` builds the arm64 kernel, agent, busybox, system drive and base
+image, and boot the Image under QEMU's `virt` machine with no acceleration. To repeat it on an arm64
+Linux host, install Ubuntu's `qemu-system-arm` package (it holds `qemu-system-aarch64`), `docker`,
+`socat` and `sudo`, and run `bun install` in the checkout:
 
 ```sh
 GUEST_ARCH=arm64 kernel/build.sh

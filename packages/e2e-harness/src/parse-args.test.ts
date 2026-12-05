@@ -18,6 +18,7 @@ test('it runs every suite in run order when no suite is named', () => {
     'sessions',
     'offsets',
     'session-logs',
+    'session-logs-rm',
     'services',
     'ssh',
     'ssh-wake',

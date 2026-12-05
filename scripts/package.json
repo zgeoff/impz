@@ -34,7 +34,6 @@
     "zod": "catalog:"
   },
   "devDependencies": {
-    "@impz/e2e-harness": "workspace:*",
-    "msw": "catalog:"
+    "@impz/e2e-harness": "workspace:*"
   }
 }

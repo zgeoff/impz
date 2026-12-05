@@ -78,7 +78,7 @@ async function shareCPUController(): Promise<void> {
     }
   }
 
-  await $`docker run --rm --cgroupns=private debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a cat /sys/fs/cgroup/cgroup.controllers`.nothrow();
+  await $`docker run --rm --cgroupns=private library/debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a cat /sys/fs/cgroup/cgroup.controllers`.nothrow();
 }
 
 // KSM is global to the kernel, so only a runner's own VM turns it on. The scan rate is high so

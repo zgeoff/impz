@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { $ } from 'bun';
 import { getStepEnv } from '../lib/get-step-env.ts';
@@ -36,7 +36,22 @@ async function main(): Promise<void> {
     }
 
     if (step.kind === 'stage') {
-      writeFileSync(join(clone, 'Formula', 'impz.rb'), step.formula);
+      const formulaPath = join(clone, 'Formula', 'impz.rb');
+
+      // a retried tap job of an older release never moves the formula back
+      const tapVersion = existsSync(formulaPath)
+        ? /^\s*version "(?<version>[^"]+)"$/mu.exec(readFileSync(formulaPath, 'utf8'))?.groups?.[
+            'version'
+          ]
+        : undefined;
+
+      if (tapVersion !== undefined && Bun.semver.order(tapVersion, facts.version) === 1) {
+        console.log(`the formula is at ${tapVersion}, newer than ${facts.version}; it stays`);
+
+        return;
+      }
+
+      writeFileSync(formulaPath, step.formula);
 
       await $`git -C ${clone} config user.name ${'github-actions[bot]'}`;
       await $`git -C ${clone} config user.email ${'41898282+github-actions[bot]@users.noreply.github.com'}`;

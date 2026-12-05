@@ -1,5 +1,5 @@
 # zizmor's settings for the workflows and actions under .github/, which the
-# shellcheck job in ci.yml audits.
+# lint job in pr.yml audits.
 rules:
   # every action and shared workflow stays pinned to a commit
   unpinned-uses:

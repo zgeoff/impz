@@ -286,14 +286,16 @@ test("#SUITES gives no suite a prefix that starts another suite's prefix", () =>
   );
 });
 
-test('#FAST_GROUPS gets one e2e-group job each in ci.yml, with the host tests in the host tests group alone', async () => {
-  const text = await Bun.file(new URL('../../../.github/workflows/ci.yml', import.meta.url)).text();
+test('#FAST_GROUPS gets one e2e job each in main.yml, with the host tests in the host tests group alone', async () => {
+  const text = await Bun.file(
+    new URL('../../../.github/workflows/main.yml', import.meta.url),
+  ).text();
 
   const workflow = Bun.YAML.parse(text);
 
   expect(workflow).toMatchObject({
     jobs: {
-      'e2e-group': {
+      e2e: {
         strategy: {
           matrix: {
             include: FAST_GROUPS.map((_, index) => ({
@@ -307,11 +309,13 @@ test('#FAST_GROUPS gets one e2e-group job each in ci.yml, with the host tests in
   });
 });
 
-test('#pickZfsShard runs every ZFS lane suite once over the lane shards ci.yml lists', async () => {
-  const text = await Bun.file(new URL('../../../.github/workflows/ci.yml', import.meta.url)).text();
+test('#pickZfsShard runs every ZFS lane suite once over the lane shards main.yml lists', async () => {
+  const text = await Bun.file(
+    new URL('../../../.github/workflows/main.yml', import.meta.url),
+  ).text();
 
   const workflow = Bun.YAML.parse(text);
-  const rows = findYamlValue(workflow, ['jobs', 'zfs-shard', 'strategy', 'matrix', 'include']);
+  const rows = findYamlValue(workflow, ['jobs', 'zfs', 'strategy', 'matrix', 'include']);
 
   invariant(Array.isArray(rows));
 
@@ -336,11 +340,13 @@ test('#pickZfsShard runs every ZFS lane suite once over the lane shards ci.yml l
   );
 });
 
-test('#listZfsSuites names no suite that a ZFS backend shard in ci.yml runs', async () => {
-  const text = await Bun.file(new URL('../../../.github/workflows/ci.yml', import.meta.url)).text();
+test('#listZfsSuites names no suite that a ZFS backend shard in main.yml runs', async () => {
+  const text = await Bun.file(
+    new URL('../../../.github/workflows/main.yml', import.meta.url),
+  ).text();
 
   const workflow = Bun.YAML.parse(text);
-  const rows = findYamlValue(workflow, ['jobs', 'zfs-shard', 'strategy', 'matrix', 'include']);
+  const rows = findYamlValue(workflow, ['jobs', 'zfs', 'strategy', 'matrix', 'include']);
 
   invariant(Array.isArray(rows));
 
@@ -356,11 +362,13 @@ test('#listZfsSuites names no suite that a ZFS backend shard in ci.yml runs', as
   expect(SUITES.map((suite) => suite.name)).toIncludeAllMembers(suites);
 });
 
-test('#pickZfsShard gets a lane share, suites, or both from each zfs shard in ci.yml', async () => {
-  const text = await Bun.file(new URL('../../../.github/workflows/ci.yml', import.meta.url)).text();
+test('#pickZfsShard gets a lane share, suites, or both from each zfs shard in main.yml', async () => {
+  const text = await Bun.file(
+    new URL('../../../.github/workflows/main.yml', import.meta.url),
+  ).text();
 
   const workflow = Bun.YAML.parse(text);
-  const rows = findYamlValue(workflow, ['jobs', 'zfs-shard', 'strategy', 'matrix', 'include']);
+  const rows = findYamlValue(workflow, ['jobs', 'zfs', 'strategy', 'matrix', 'include']);
 
   invariant(Array.isArray(rows));
 

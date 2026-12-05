@@ -1,4 +1,5 @@
 #!/usr/bin/env sh
+# shellcheck disable=SC2086,SC2295,SC2235,SC2166 # moby's script, kept as upstream wrote it
 set -e
 
 EXITCODE=0

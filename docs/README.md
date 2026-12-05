@@ -151,8 +151,8 @@ How to install, run and use impz.
 - [The e2e tailnet](./runbooks/e2e-tailnet.md) — the Headscale tailnet each e2e run starts, the test
   tailnet of the names suite, and the tag, OAuth client and vault impz owns on the production
   tailnet
-- [Releasing](./runbooks/releasing.md) — what release-please and the release workflow do, and the
-  steps they leave to you
+- [Releasing](./runbooks/releasing.md) — what release-please and the release jobs of the main run
+  do, and the steps they leave to you
 - [The guest kernel](./runbooks/kernel.md) — building the kernel, its pinned version, and checking
   its config
 

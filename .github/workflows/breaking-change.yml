@@ -1,55 +1,29 @@
 name: Breaking change
 
-# From 1.0 a client accepts any impd of its own major, and release-please
-# bumps the major only for a `!` or a BREAKING CHANGE footer. This check fails
-# a pull request whose change to the protocol (packages/api/protocol-schema.json)
-# or to the CLI's --json output (packages/cli/json-output-schema.json) breaks a
-# reader of the same major and is not marked so
-# (scripts/ci/check-breaking-change.ts). Its own workflow, so that editing the
-# title or the body reruns only this check. The job's name is a required status
-# check in .github/rulesets/main.json: rename both together.
+# From 1.0 a client accepts any impd of its own major, and release-please bumps the major only for
+# a `!` or a BREAKING CHANGE footer. The shared workflow fails a pull request whose change to the
+# protocol (packages/api/protocol-schema.json) or to the CLI's --json output
+# (packages/cli/json-output-schema.json) is not marked so. Its own workflow, so that editing the
+# title reruns only this check. The job's name, `breaking-change / breaking-change`, is a required
+# status check: rename both together. An edit cancels only an older edit's run, and a push only an
+# older push's run, so an edit of the description never cancels the run of a push.
 on:
   pull_request:
     types: [opened, synchronize, reopened, edited]
 
-permissions: {}
-
 concurrency:
-  group: breaking-change-${{ github.ref }}
+  group:
+    ${{ github.workflow }}-${{ github.ref }}-${{ github.event.action == 'edited' && 'edit' || 'push'
+    }}
   cancel-in-progress: true
 
-env:
-  LEFTHOOK: 0
+permissions:
+  contents: read
 
 jobs:
+  # runs on every edit: a skipped run would replace a failed one, and GitHub counts skipped as passed
   breaking-change:
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    timeout-minutes: 5
-    steps:
-      # the whole history, for the merge base and the pull request's commits
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          filter: blob:none
-          persist-credentials: false
-
-      - name: Setup Bun
-        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
-        with:
-          bun-version-file: .bun-version
-
-      - name: Install
-        run: bun install --frozen-lockfile
-
-      # the title and body go through env, never into the script's text
-      - name: Check for an unmarked breaking change
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-        run: bun scripts/ci/check-breaking-change.ts
+    uses: zgeoff/tools/.github/workflows/breaking-change.yml@f6f164aca2134034f59951a0dbf8302836d8bb6d # main
+    with:
+      compare: cat packages/api/protocol-schema.json packages/cli/json-output-schema.json
+      against: base

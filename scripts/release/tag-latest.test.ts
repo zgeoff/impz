@@ -58,7 +58,7 @@ test('it leaves latest on the newer release when the older run holds the lock af
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
     [
       'gh release view --repo zgeoff/impz --json tagName --jq .tagName',
-      'docker buildx imagetools create -t ghcr.io/zgeoff/imp-host:latest ghcr.io/zgeoff/imp-host:1.0.4',
+      'docker buildx imagetools create --prefer-index=false -t ghcr.io/zgeoff/imp-host:latest ghcr.io/zgeoff/imp-host:1.0.4',
       'gh release view --repo zgeoff/impz --json tagName --jq .tagName',
       '',
     ].join('\n'),
@@ -100,7 +100,7 @@ test('it leaves latest on the newer release when the older run holds the lock fi
     [
       'gh release view --repo zgeoff/impz --json tagName --jq .tagName',
       'gh release view --repo zgeoff/impz --json tagName --jq .tagName',
-      'docker buildx imagetools create -t ghcr.io/zgeoff/imp-host:latest ghcr.io/zgeoff/imp-host:1.0.4',
+      'docker buildx imagetools create --prefer-index=false -t ghcr.io/zgeoff/imp-host:latest ghcr.io/zgeoff/imp-host:1.0.4',
       '',
     ].join('\n'),
   );
@@ -142,9 +142,9 @@ test('it moves latest forward when the older run holds the lock before the newer
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
     [
       'gh release view --repo zgeoff/impz --json tagName --jq .tagName',
-      'docker buildx imagetools create -t ghcr.io/zgeoff/imp-host:latest ghcr.io/zgeoff/imp-host:1.0.3',
+      'docker buildx imagetools create --prefer-index=false -t ghcr.io/zgeoff/imp-host:latest ghcr.io/zgeoff/imp-host:1.0.3',
       'gh release view --repo zgeoff/impz --json tagName --jq .tagName',
-      'docker buildx imagetools create -t ghcr.io/zgeoff/imp-host:latest ghcr.io/zgeoff/imp-host:1.0.4',
+      'docker buildx imagetools create --prefer-index=false -t ghcr.io/zgeoff/imp-host:latest ghcr.io/zgeoff/imp-host:1.0.4',
       '',
     ].join('\n'),
   );

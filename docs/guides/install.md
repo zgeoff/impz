@@ -448,8 +448,8 @@ The deploy files run the image of their own release. `deploy/bootstrap.sh` and t
 ([upgrade](./operations.md#upgrade)). On `main`, `package.json` holds the last release until the
 next one, so the files there can name an image older than their own code. Files from a release tag
 name that release's image, which is why [bootstrap a server](#bootstrap-a-server) fetches
-`bootstrap.sh` from one. A release tag's image appears on ghcr.io when `release.yml` pushes it,
-about 30 to 60 minutes after the tag.
+`bootstrap.sh` from one. A release tag's image appears on ghcr.io when the main run of the tagged
+commit passes and its release jobs tag it, about an hour after the merge.
 
 To run another image, set `IMP_HOST_IMAGE`: in `/etc/imp/imp-host.env`, or with
 `bootstrap.sh --image`. Each release also moves the `latest` tag; to run `latest`, choose it on
