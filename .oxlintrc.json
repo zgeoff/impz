@@ -31,7 +31,8 @@
       {
         // p-retry's option, which decides whether a failed attempt retries
         // the ArtifactRepository contract, whose hasBlob asks the repository over the network
-        "exemptNames": ["shouldRetry", "hasBlob"]
+        // matchGrant and coversGrant, the names the identity design gives its two pure grant rules
+        "exemptNames": ["shouldRetry", "hasBlob", "matchGrant", "coversGrant"]
       }
     ],
     "zgeoff/no-abbreviated-names": [

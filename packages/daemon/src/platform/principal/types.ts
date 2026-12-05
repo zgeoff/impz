@@ -1,0 +1,88 @@
+import type { AccessGrant, ForbiddenReason, ImpAttributes, PrincipalId, Scope } from '@impz/api';
+import type { GrantableSecret } from '../db/list-token-records';
+
+export interface Principal {
+  readonly id: PrincipalId;
+  readonly kind: 'token' | 'dashboard' | 'ssh' | 'tailnet' | 'oauth' | 'service' | 'host' | 'imp';
+
+  // for messages and the audit log
+  readonly display: string;
+  readonly grants: readonly AccessGrant[];
+
+  // empty for oauth and service
+  readonly grantable: readonly GrantableSecret[];
+  readonly imageRefPrefix: string | null;
+
+  // what proved the identity, for revocation and audit
+  readonly credentialId: string;
+  readonly expiresAt: number | null;
+
+  // set for an `imp` principal; a `self` grant reads it
+  readonly impId: string | null;
+}
+
+// `any` is a call that touches no imp, such as whoami
+export type Target =
+  | { readonly on: 'any' }
+
+  // host settings, tokens, system info, a host-wide exec
+  | { readonly on: 'host' }
+
+  // An existing imp. `becomes` is the imp after an imps.update, and null for any other call.
+  // `forksOrMoves` marks a fork's source and a move's imp, which a caller that may grant secrets
+  // never touches.
+  | {
+      readonly on: 'imps';
+      readonly imps: readonly ImpAttributes[];
+      readonly becomes: ImpAttributes | null;
+      readonly forksOrMoves?: true;
+    }
+
+  // a new imp, from create or fork; its owner is the caller
+  | { readonly on: 'create'; readonly creates: Omit<ImpAttributes, 'id' | 'owner'> }
+
+  // An image call. `name` is the image's name and `sourceImp` the imp an image is made from, if
+  // any. `held` marks a call on an image the host already holds, such as a pin, whose `ref` is the
+  // held image's ref, or null when none is held.
+  | {
+      readonly on: 'image';
+      readonly name: string;
+      readonly ref: string | null;
+      readonly sourceImp: ImpAttributes | null;
+      readonly held: boolean;
+    }
+  | {
+      readonly on: 'grant';
+      readonly imps: readonly ImpAttributes[];
+      readonly secret: GrantableSecret;
+    }
+
+  // A peer's move call. `isAllowedNow` comes from the move's own phase table, and
+  // `survivesExpiry` is true for the calls that run on an expired ticket, `ask` and `done`.
+  | {
+      readonly on: 'move';
+      readonly peer: PrincipalId;
+      readonly ticketPeer: PrincipalId;
+      readonly expiresAt: number;
+      readonly isAllowedNow: boolean;
+      readonly survivesExpiry: boolean;
+    };
+
+export interface AccessRequest {
+  readonly principal: Principal;
+  readonly scope: Scope;
+  readonly target: Target;
+
+  // epoch ms; decide() refuses a principal past expiresAt
+  readonly now: number;
+}
+
+// `by` is null for a `move` target
+export type Decision =
+  | { readonly allowed: true; readonly by: AccessGrant | null }
+  | {
+      readonly allowed: false;
+      readonly message: string;
+      readonly reason: ForbiddenReason | null;
+      readonly closest: AccessGrant | null;
+    };
