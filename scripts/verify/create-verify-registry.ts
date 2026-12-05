@@ -23,7 +23,7 @@ import {
 } from './constants.ts';
 import { createImp } from './create-imp.ts';
 import { createServiceClient } from './create-service-client.ts';
-import { featurePaths, ignoredPaths, sharedPaths } from './feature-paths.ts';
+import { featurePaths, ignoredPaths } from './feature-paths.ts';
 import { listImages } from './list-images.ts';
 import { listImps } from './list-imps.ts';
 import { listKeptCheckpoints } from './list-kept-checkpoints.ts';
@@ -296,7 +296,6 @@ export function createVerifyRegistry(): Wringer {
       'upload',
       createHostUploader({ urlEnv: 'CLOUD_FILES_URL', tokenEnv: 'CLOUD_FILES_TOKEN' }),
     )
-    .shared(...sharedPaths)
     .ignore(...ignoredPaths)
     .build();
 }

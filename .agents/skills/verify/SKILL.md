@@ -183,10 +183,9 @@ The registry is [create-verify-registry.ts](../../../scripts/verify/create-verif
 
 <!-- /repo -->
 
-In the registry, map each file your change adds: add a glob that matches it to a feature's `paths`,
-to `.shared()` or to `.ignore()`. The gate fails on a changed file that no glob matches. Add a file
-that the running app never reads, such as a test, to `.ignore()`. `bun verify features` lists the
-globs.
+In the registry, map each file your change adds: add a glob that matches it to a feature's `paths`
+or to `.ignore()`. The gate fails on a changed file that no glob matches. Add a file that the
+running app never reads, such as a test, to `.ignore()`. `bun verify features` lists the globs.
 
 When a change to a feature breaks its journey, fix the journey in the same PR. Before you edit this
 skill or a feature file, read [Edit the skill](references/edit-the-skill.md). After you change this
