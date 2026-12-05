@@ -46,8 +46,8 @@ the host to that release, so pick the release in the image you take it from:
 <!-- x-release-please-start-version -->
 
 ```sh
-podman pull ghcr.io/zgeoff/imp-host:8.24.0
-podman run --rm ghcr.io/zgeoff/imp-host:8.24.0 tar -cf - -C /usr/local/share/imp deploy | tar -xf -
+podman pull ghcr.io/zgeoff/imp-host:8.25.0
+podman run --rm ghcr.io/zgeoff/imp-host:8.25.0 tar -cf - -C /usr/local/share/imp deploy | tar -xf -
 bash deploy/upgrade.sh
 ```
 
