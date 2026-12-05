@@ -24,6 +24,7 @@ function setupTest() {
           limitMs: 5000,
           parallel: 1,
           memory: null,
+          testMemoryBytes: 1024 * 1024 * 1024,
           start: 'packages/daemon/src/test-utils/prepare-docker-lane.ts',
           stop: null,
         },
