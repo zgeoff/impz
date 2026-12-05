@@ -1292,7 +1292,7 @@ test("it keeps a named event logged after a visible imp was created without read
     eventMs,
   );
 
-  // an ImpAdded of this imp after the event: only a log scan would find it, and the clock already
+  // an ImpAdded of this imp after the event: only a forward scan would find it, and the clock already
   // shows the imp older than the event
   await ctx.impd.db.log.write({ ev: 'ImpAdded', imp: record }, eventMs);
 

@@ -74,7 +74,8 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
         return [];
       }
 
-      // an imp created before the event's millisecond needs no log read: the clock orders it
+      // an imp created before the event's millisecond needs no forward scan for its own add entry: the
+      // clock orders it
       if (record.createdAt.getTime() < named.at.getTime()) {
         return [toImpAttributes(record)];
       }
