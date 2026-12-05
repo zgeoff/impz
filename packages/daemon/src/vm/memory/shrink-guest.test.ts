@@ -19,11 +19,25 @@ function setupTest(overrides: Partial<Parameters<typeof buildStubElasticGuest>[0
     ...overrides,
   });
 
+  const guests = buildStubGuestMemory();
+  const handle = { vmm: 'firecracker', vmId: 'v_dev' } as const;
+
   return {
     clock,
     stub,
+    guests,
+    handle,
     getTarget: (memory: Readonly<GuestMemory>) => getShrinkTargetMib(memory),
-    shrink: (isHeld: (memory: Readonly<GuestMemory>) => boolean) =>
+    shrinkGuestMemory: () =>
+      awaitWithClock(
+        clock,
+        shrinkGuest(guests.hotplug, handle, {
+          timeLimitMs: 2000,
+          now: clock.now,
+          sleep: clock.sleep,
+        }),
+      ),
+    shrink: (isHeld?: (memory: Readonly<GuestMemory>) => boolean) =>
       awaitWithClock(
         clock,
         shrinkGuest(
@@ -109,146 +123,57 @@ test('#getShrinkTargetMib counts no swap for a guest that sends no swap-out coun
 });
 
 test('#shrinkGuest waits until the guest gets to the target', async () => {
-  const clock = createFakeClock();
+  const ctx = setupTest();
 
-  const stub = buildStubElasticGuest({
-    baseMib: 512,
-    usedMib: 600,
-    regionMib: 1024,
-    pluggedMib: 1024,
-    requestedMib: 1024,
-    stepMib: 200,
-  });
-
-  const shrunk = await awaitWithClock(
-    clock,
-    shrinkGuest(
-      stub.vm,
-      { vmm: 'firecracker', vmId: 'v_dev' },
-      {
-        timeLimitMs: 2000,
-        now: clock.now,
-        sleep: clock.sleep,
-      },
-    ),
-  );
+  const shrunk = await ctx.shrink();
 
   expect(shrunk.pluggedMib).toBe(496);
-  expect(stub.requests).toStrictEqual([496]);
-  expect(clock.now()).toBe(300);
+  expect(ctx.stub.requests).toStrictEqual([496]);
+  expect(ctx.clock.now()).toBe(300);
 });
 
 test('#shrinkGuest asks an unplug that stops partway back to what it reached', async () => {
-  const clock = createFakeClock();
+  const ctx = setupTest({ floorMib: 768 });
 
-  const stub = buildStubElasticGuest({
-    baseMib: 512,
-    usedMib: 600,
-    regionMib: 1024,
-    pluggedMib: 1024,
-    requestedMib: 1024,
-    stepMib: 200,
-    floorMib: 768,
-  });
-
-  const shrunk = await awaitWithClock(
-    clock,
-    shrinkGuest(
-      stub.vm,
-      { vmm: 'firecracker', vmId: 'v_dev' },
-      {
-        timeLimitMs: 2000,
-        now: clock.now,
-        sleep: clock.sleep,
-      },
-    ),
-  );
+  const shrunk = await ctx.shrink();
 
   expect(shrunk.pluggedMib).toBe(768);
-  expect(stub.requests).toStrictEqual([496, 768]);
-  expect(clock.now()).toBe(700);
+  expect(ctx.stub.requests).toStrictEqual([496, 768]);
+  expect(ctx.clock.now()).toBe(700);
 });
 
 test('#shrinkGuest ends a slow unplug at the time limit with what the guest holds then', async () => {
-  const clock = createFakeClock();
+  const ctx = setupTest({ stepMib: 16 });
 
-  const stub = buildStubElasticGuest({
-    baseMib: 512,
-    usedMib: 600,
-    regionMib: 1024,
-    pluggedMib: 1024,
-    requestedMib: 1024,
-    stepMib: 16,
-  });
-
-  const shrunk = await awaitWithClock(
-    clock,
-    shrinkGuest(
-      stub.vm,
-      { vmm: 'firecracker', vmId: 'v_dev' },
-      {
-        timeLimitMs: 2000,
-        now: clock.now,
-        sleep: clock.sleep,
-      },
-    ),
-  );
+  const shrunk = await ctx.shrink();
 
   expect(shrunk.pluggedMib).toBe(704);
-  expect(clock.now()).toBe(2000);
-  expect(stub.requests).toStrictEqual([496, 704]);
+  expect(ctx.clock.now()).toBe(2000);
+  expect(ctx.stub.requests).toStrictEqual([496, 704]);
 });
 
 test('#shrinkGuest asks nothing of a guest with nothing to spare', async () => {
-  const stub = buildStubElasticGuest({
-    baseMib: 512,
-    usedMib: 600,
-    regionMib: 1024,
-    pluggedMib: 300,
-    requestedMib: 300,
-    stepMib: 200,
-  });
+  const ctx = setupTest({ pluggedMib: 300, requestedMib: 300 });
 
-  const shrunk = await shrinkGuest(
-    stub.vm,
-    { vmm: 'firecracker', vmId: 'v_dev' },
-    {
-      timeLimitMs: 2000,
-    },
-  );
+  const shrunk = await ctx.shrink();
 
   expect(shrunk.pluggedMib).toBe(300);
-  expect(stub.requests).toStrictEqual([]);
+  expect(ctx.stub.requests).toStrictEqual([]);
 });
 
 test('#shrinkGuest counts a plug under way at its request', async () => {
-  const stub = buildStubElasticGuest({
-    baseMib: 512,
-    usedMib: 600,
-    regionMib: 1024,
-    pluggedMib: 300,
-    requestedMib: 556,
-    stepMib: 200,
-  });
+  const ctx = setupTest({ pluggedMib: 300, requestedMib: 556 });
 
-  const shrunk = await shrinkGuest(
-    stub.vm,
-    { vmm: 'firecracker', vmId: 'v_dev' },
-    {
-      timeLimitMs: 2000,
-    },
-  );
+  const shrunk = await ctx.shrink();
 
   expect(shrunk.pluggedMib).toBe(556);
-  expect(stub.requests).toStrictEqual([]);
+  expect(ctx.stub.requests).toStrictEqual([]);
 });
 
 test('#shrinkGuest reports the most the guest held, when a plug moves after its first read', async () => {
-  const clock = createFakeClock();
-  const guests = buildStubGuestMemory();
-  const handle = { vmm: 'firecracker', vmId: 'v_dev' } as const;
+  const ctx = setupTest();
 
-  guests.addGuest(handle, {
+  ctx.guests.addGuest(ctx.handle, {
     pluggedMib: 64,
     requestedMib: 256,
     usedMib: 100,
@@ -256,14 +181,7 @@ test('#shrinkGuest reports the most the guest held, when a plug moves after its 
     pluggedOnReads: [64, 256],
   });
 
-  const shrunk = await awaitWithClock(
-    clock,
-    shrinkGuest(guests.hotplug, handle, {
-      timeLimitMs: 2000,
-      now: clock.now,
-      sleep: clock.sleep,
-    }),
-  );
+  const shrunk = await ctx.shrinkGuestMemory();
 
   expect(shrunk).toStrictEqual({
     before: { pluggedMib: 64, requestedMib: 256, totalMib: 576, availableMib: 476, swapInMib: 0 },
