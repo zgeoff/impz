@@ -38,12 +38,19 @@ test.each([
   [{}, true],
   [{ team: 'web', 'a.b_c-d': '1' }, true],
   [{ team: '' }, false],
+  [JSON.parse('{"__proto__":"blue"}'), false],
   [{ Team: 'web' }, false],
   [{ team: 'x'.repeat(64) }, false],
   [Object.fromEntries(Array.from({ length: 32 }, (_, index) => [`k${index}`, 'v'])), true],
   [Object.fromEntries(Array.from({ length: 33 }, (_, index) => [`k${index}`, 'v'])), false],
 ])('#LabelsSchema parses a set of labels with success %#', (value, success) => {
   expect(LabelsSchema.safeParse(value).success).toBe(success);
+});
+
+test('#AccessGrantSchema refuses a selector whose only label key is __proto__', () => {
+  const grant = JSON.parse('{"scope":"read","on":{"labels":{"__proto__":"blue"}}}');
+
+  expect(AccessGrantSchema.safeParse(grant).success).toBe(false);
 });
 
 test.each([

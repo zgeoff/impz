@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { AccessGrant } from '@impz/api';
-import { coversGrant } from './covers-grant';
+import { isGrantCovering } from './is-grant-covering';
 
 test.each<[string, AccessGrant, AccessGrant, boolean]>([
   [
@@ -151,6 +151,6 @@ test.each<[string, AccessGrant, AccessGrant, boolean]>([
     { scope: 'manage', on: { projects: ['-', 'shop'], names: ['dev-*'] } },
     false,
   ],
-])('#coversGrant %s', (_title, own, minted, covered) => {
-  expect(coversGrant(own, minted)).toBe(covered);
+])('#isGrantCovering %s', (_title, own, minted, covered) => {
+  expect(isGrantCovering(own, minted)).toBe(covered);
 });

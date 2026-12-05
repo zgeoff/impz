@@ -2,7 +2,10 @@ import { hasScope } from '@impz/api';
 import type { AccessGrant, PrincipalId, Selector } from '@impz/api';
 
 // A caller mints a grant only when one of its own grants covers it.
-export function coversGrant(own: Readonly<AccessGrant>, minted: Readonly<AccessGrant>): boolean {
+export function isGrantCovering(
+  own: Readonly<AccessGrant>,
+  minted: Readonly<AccessGrant>,
+): boolean {
   if (!hasScope(own.scope, minted.scope)) {
     return false;
   }

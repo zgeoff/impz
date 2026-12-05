@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { AccessGrant } from './access-grant-schema';
 import type { ImpAttributes } from './imp-attributes-schema';
-import { matchGrant } from './match-grant';
+import { isGrantMatching } from './is-grant-matching';
 
 function setupTest() {
   const shop: ImpAttributes = {
@@ -137,8 +137,8 @@ test.each<{
     imp: 'shop',
     matched: false,
   },
-])('#matchGrant $title', (row) => {
+])('#isGrantMatching $title', (row) => {
   const ctx = setupTest();
 
-  expect(matchGrant({ scope: 'read', on: row.on }, ctx.imps[row.imp])).toBe(row.matched);
+  expect(isGrantMatching({ scope: 'read', on: row.on }, ctx.imps[row.imp])).toBe(row.matched);
 });

@@ -4,7 +4,10 @@ import type { ImpAttributes } from './imp-attributes-schema';
 
 // Whether the grant's `on` reaches the imp, whatever the grant's scope. A `self` grant reaches an
 // imp only for a caller that knows its own imp, so this answers false for it.
-export function matchGrant(grant: Readonly<AccessGrant>, imp: Readonly<ImpAttributes>): boolean {
+export function isGrantMatching(
+  grant: Readonly<AccessGrant>,
+  imp: Readonly<ImpAttributes>,
+): boolean {
   if (grant.on === 'all') {
     return true;
   }

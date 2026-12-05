@@ -286,7 +286,7 @@ export type { ImpAttributes } from './schemas/imp-attributes-schema';
 export { ImpRefSchema } from './schemas/imp-ref-schema';
 export { isImpRef } from './schemas/is-imp-ref';
 export { LabelsSchema, MAX_LABELS } from './schemas/labels-schema';
-export { matchGrant } from './schemas/match-grant';
+export { isGrantMatching } from './schemas/is-grant-matching';
 export { parseImpRef } from './schemas/parse-imp-ref';
 export type { ImpRef } from './schemas/parse-imp-ref';
 export { PrincipalIdSchema } from './schemas/principal-id-schema';

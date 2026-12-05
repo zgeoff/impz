@@ -1,4 +1,4 @@
-import { ImageRefSchema, ScopeSchema, hasScope, isImpAllowed, matchGrant } from '@impz/api';
+import { ImageRefSchema, ScopeSchema, hasScope, isGrantMatching, isImpAllowed } from '@impz/api';
 import type { AccessGrant, ImpAttributes } from '@impz/api';
 import { match } from 'ts-pattern';
 import type { AccessRequest, Decision, Principal, Target } from './types';
@@ -37,7 +37,9 @@ function pickVerdict(request: Readonly<AccessRequest>): Verdict {
   }
 
   if (target.on === 'move') {
-    return pickMoveVerdict(target, now, who);
+    return principal.grantable.length > 0
+      ? refuse(`${who} may grant secrets, so it may not fork or move an imp`, null)
+      : pickMoveVerdict(target, now, who);
   }
 
   const eligible = principal.grants.filter((grant) => hasScope(grant.scope, scope));
@@ -157,7 +159,7 @@ function isGrantReachingImp(
 ): boolean {
   return grant.on === 'self'
     ? principal.impId !== null && imp.id === principal.impId
-    : matchGrant(grant, imp);
+    : isGrantMatching(grant, imp);
 }
 
 function formatImp(imp: Readonly<Pick<ImpAttributes, 'project' | 'name'>>): string {
@@ -203,8 +205,8 @@ function pickImageVerdict(context: Readonly<Context>, target: Readonly<ImageTarg
     return refuse(`${who} is limited to some imps; this call is host-wide`, null);
   }
 
-  if (!held && sourceImp === null) {
-    if (ref === null) {
+  if (!held) {
+    if (ref === null || sourceImp !== null) {
       return refuse(`${who} may add only an image from a ref, not a template`, null);
     }
 
@@ -222,10 +224,12 @@ function pickImageVerdict(context: Readonly<Context>, target: Readonly<ImageTarg
     );
   }
 
-  if (
-    sourceImp !== null &&
-    !eligible.some((grant) => isGrantReaching(grant, sourceImp, null, principal))
-  ) {
+  const source =
+    sourceImp === null
+      ? null
+      : eligible.find((grant) => isGrantReaching(grant, sourceImp, null, principal));
+
+  if (sourceImp !== null && source === undefined) {
     return refuse(`${who} may not touch imp ${formatImp(sourceImp)}`, 'imp_out_of_scope');
   }
 
@@ -242,7 +246,8 @@ function pickImageVerdict(context: Readonly<Context>, target: Readonly<ImageTarg
     );
   }
 
-  return allow(named);
+  // `by` is the grant that matched the source imp, when the image is made from one
+  return allow(source ?? named);
 }
 
 // An image has a name and no project, owner or labels, so only `names` can reach it.
@@ -324,7 +329,15 @@ function countReached(
 
       return isGrantReaching(grant, created, null, principal) ? 1 : 0;
     })
-    .with({ on: 'image' }, (image) => (isGrantCoveringImage(grant, image.name) ? 1 : 0))
+    .with({ on: 'image' }, (image) =>
+      (
+        image.sourceImp === null
+          ? isGrantCoveringImage(grant, image.name)
+          : isGrantReaching(grant, image.sourceImp, null, principal)
+      )
+        ? 1
+        : 0,
+    )
     .with({ on: 'move' }, () => 0)
     .exhaustive();
 }

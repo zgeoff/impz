@@ -143,28 +143,36 @@ type Target =
       readonly on: 'imps';
       readonly imps: readonly ImpAttributes[];
       readonly becomes: ImpAttributes | null;
+      // marks a fork's source and a move's imp, which a caller that may grant secrets never touches
+      readonly forksOrMoves?: true;
     }
   // A new imp, from create or fork. Its owner is the caller.
   | { readonly on: 'create'; readonly creates: Omit<ImpAttributes, 'id' | 'owner'> }
   // An image call. `name` is the image's name; `sourceImp` is the imp an image is made from, if any.
+  // `held` marks a call on an image the host already holds, such as a pin, and then `ref` is the
+  // held image's ref, or null when none is held.
   | {
       readonly on: 'image';
       readonly name: string;
       readonly ref: string | null;
       readonly sourceImp: ImpAttributes | null;
+      readonly held: boolean;
     }
+  // `secret.generation` is the secret's current generation, or null when no such secret exists.
   | {
       readonly on: 'grant';
       readonly imps: readonly ImpAttributes[];
-      readonly secret: GrantableSecret;
+      readonly secret: { readonly name: string; readonly generation: string | null };
     }
-  // A peer's move call. `isAllowedNow` comes from the move's own phase table.
+  // A peer's move call. `isAllowedNow` comes from the move's own phase table, and `survivesExpiry`
+  // is true for the calls that run on an expired ticket, `ask` and `done`.
   | {
       readonly on: 'move';
       readonly peer: PrincipalId;
       readonly ticketPeer: PrincipalId;
       readonly expiresAt: number;
       readonly isAllowedNow: boolean;
+      readonly survivesExpiry: boolean;
     };
 
 type Decision =
@@ -195,13 +203,14 @@ declare function decide(request: AccessRequest): Decision;
   procedure's scope. A `create` target is matched by its project, labels and new name.
 - An `image` target is matched by a grant whose `names` or `'all'` covers the image's name, as
   patterns do today, and, when `sourceImp` is set, by a grant that covers that imp. The
-  `imageRefPrefix` rule applies as today.
+  `imageRefPrefix` rule applies as today. A caller with no `'all'` grant may add an image only from
+  a ref, so it never adds one from a `sourceImp`.
 - A `move` target is allowed only when the peer is the ticket's peer, `isAllowedNow` is true, and
   the ticket hasn't expired or the call is `ask` or `done`. See [Moves](./moves.md#phases) for the
   calls each phase allows.
 - `decide()` also runs the `grantable` check, the rule that `oauth` and `service` callers may not
-  grant secrets, and the rule that a caller with `grantable` may not fork or move. Each keeps its
-  `ForbiddenReason` value.
+  grant secrets, and the rule that a caller with `grantable` may not fork or move, which covers a
+  `move` target too. Each keeps its `ForbiddenReason` value.
 - A refusal's `closest` is the grant that matched the most target imps; among those, the one with
   the highest scope.
 - The refusal of builder imps stays a separate check after `decide()`, because it reads the imp's
@@ -222,7 +231,7 @@ declare function decide(request: AccessRequest): Decision;
 - `imps.expose`, `imps.unexpose`, `networks.join` and `networks.leave` take `imps` targets at
   `manage`.
 - MCP filters its tools by the highest scope among the principal's grants. The CLI's placement check
-  calls `matchGrant`, which `@impz/api` exports beside `AccessGrant`.
+  calls `isGrantMatching`, which `@impz/api` exports beside `AccessGrant`.
 - Priority admissions keep their name globs. They are configuration, not access.
 
 ### Minting grants
@@ -375,7 +384,7 @@ interface TrustedIssuer {
 ## Code placement
 
 ```text
-packages/api/src/schemas/          imp-ref, principal, access-grant schemas, matchGrant
+packages/api/src/schemas/          imp-ref, principal, access-grant schemas, isGrantMatching
 packages/daemon/src/platform/principal/   Principal, Target, decide(), selectors
 packages/daemon/src/identity/
   auth/      Authenticators and authenticate()

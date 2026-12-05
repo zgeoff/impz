@@ -1,6 +1,13 @@
 import type { AccessGrant, ForbiddenReason, ImpAttributes, PrincipalId, Scope } from '@impz/api';
 import type { GrantableSecret } from '../db/list-token-records';
 
+// A secret a call grants or revokes. `generation` is its current generation, or null when no such
+// secret exists, which no grantable entry matches.
+interface GrantSecret {
+  readonly name: string;
+  readonly generation: string | null;
+}
+
 export interface Principal {
   readonly id: PrincipalId;
   readonly kind: 'token' | 'dashboard' | 'ssh' | 'tailnet' | 'oauth' | 'service' | 'host' | 'imp';
@@ -54,7 +61,7 @@ export type Target =
   | {
       readonly on: 'grant';
       readonly imps: readonly ImpAttributes[];
-      readonly secret: GrantableSecret;
+      readonly secret: GrantSecret;
     }
 
   // A peer's move call. `isAllowedNow` comes from the move's own phase table, and
