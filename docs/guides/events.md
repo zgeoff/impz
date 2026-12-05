@@ -51,9 +51,10 @@ Resume from the `seq` of the last event the reader received that is not a snapsh
 `Reset`. A snapshot event carries the head `seq`, so a cursor taken from one skips the rest of a
 snapshot that a drop cut short. After a `Reset`, drop the cursor until the next event that is not a
 snapshot event. A stream opened with a cursor also sends `Position` events; resume from those too.
-With a token limited to some imps, the next resume then skips the events of the other imps. A stream
-opened with no cursor sends no `Reset` and no `Position`, so a client that knows neither kind still
-reads it.
+With a token limited to some imps, the next resume then skips the events of the other imps. Such a
+token also never receives a `GovernorDecision` or `AgentExec` event that an older impd logged
+without the imp's ID; only a token for every imp receives one. A stream opened with no cursor sends
+no `Reset` and no `Position`, so a client that knows neither kind still reads it.
 
 ### Events
 
