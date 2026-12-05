@@ -41,6 +41,8 @@ interface BrokerProxy {
 
   readonly prune: (keep: (key: TerminatorKey) => boolean) => Promise<void>;
 
+  readonly forgetRefusals: (leaseId: string) => void;
+
   readonly closeTunnels: (impId: string, keep: (host: string) => boolean) => void;
 
   // see BrokerFront.drainSource; none when the front is not listening
@@ -223,6 +225,8 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
     isGranted: probeGranted,
 
     prune: (keep) => terminators.prune(keep),
+
+    forgetRefusals: refusals.forget,
 
     closeTunnels: (impId, keep) => {
       state.front?.closeTunnels(impId, keep);

@@ -281,6 +281,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
   // lease's release waits for that; a request that an upstream still holds open ends on its own.
   const forgetLease = async (lease: Pick<SlotLease, 'leaseId' | 'impId'>): Promise<void> => {
     trust.forget(lease.impId);
+    proxy.forgetRefusals(lease.leaseId);
 
     await proxy.prune((key) => key.leaseId !== lease.leaseId);
   };

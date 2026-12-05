@@ -393,7 +393,7 @@ test('#createQueryHandler gives the next lease of a slot a full bucket', async (
 
   await handle({ address: '10.66.0.6', port: 5300 }, query);
 
-  egress.replaceLease(1, 'imp-next');
+  egress.replaceLease(1, 'imp-1');
 
   const reply = await handle({ address: '10.66.0.6', port: 5300 }, query);
 
@@ -461,9 +461,11 @@ test('#createQueryHandler refuses a query from a guest whose lease retired, with
 test.each([
   ['answer', 'A', 'imp-replacement'],
   ['screen', 'A', 'imp-replacement'],
+  ['admit', 'A', 'imp-replacement'],
   ['admit', 'MX', 'imp-replacement'],
   ['answer', 'A', 'imp-1'],
   ['screen', 'A', 'imp-1'],
+  ['admit', 'A', 'imp-1'],
   ['admit', 'MX', 'imp-1'],
 ] as const)(
   '#createQueryHandler answers SERVFAIL to a %s %s query whose lease was replaced by a lease of %s while the upstream held its reply',
@@ -984,7 +986,7 @@ test('#startResolverServer serves a TCP client of the next lease of a slot while
   // the first client stays open, and holds the cap of its lease
   await ask();
 
-  egress.replaceLease(0, 'imp-next');
+  egress.replaceLease(0, 'imp-0');
 
   const second = await ask();
 
