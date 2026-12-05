@@ -45,12 +45,13 @@ handler. The middleware reads each imp the call names, builds the call's target 
 asks `decide()`, over the caller's grants, whether the call may go on. A caller from before grants
 holds one grant: its scope on all imps, or on its name patterns.
 
-A refusal is `FORBIDDEN`. Its `data` holds a `reason` that says which fell short, the scope or the
-imps, and `closest`, the grant of the caller that reaches the most of what the call touches, or
-`null`. An imp that none of the caller's grants reaches, at any scope, fails as `NOT_FOUND`, the
-same as a name that does not exist, so a caller learns nothing about imps it cannot see. An imp that
-a grant reaches at a lower scope is `FORBIDDEN`. The refusal of an image builder imp stays a
-separate check after `decide()`.
+A refusal is `FORBIDDEN`. Its `data` holds a `reason`, which is `scope`, `imp_out_of_scope` or
+`not_grantable` (the [tokens guide](../../guides/tokens.md#granting-secrets) lists them), and
+`closest`, the grant of the caller that reaches the most of what the call touches, or `null`. An imp
+that none of the caller's grants reaches, at any scope, fails as `NOT_FOUND`, the same as a name
+that does not exist, so a caller learns nothing about imps it cannot see. An imp that a grant
+reaches at a lower scope is `FORBIDDEN`. The refusal of an image builder imp stays a separate check
+after `decide()`.
 
 An imp target is checked against the caller's patterns by name, and a call that names a new imp,
 such as a create or a fork, needs a pattern that covers the new name too. Exposing an imp and
