@@ -17,7 +17,7 @@ import type { CallerImps } from './build-caller-imps';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import { readApiEvent } from './read-api-event';
-import { readLoggedImps } from './read-logged-imps';
+import { readIsAddedAfter, readLoggedImps } from './read-logged-imps';
 
 const LIST_LIMIT = 100;
 
@@ -70,9 +70,18 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
 
       const record = await deps.imps.readImpRecord(named.name);
 
-      return record === undefined || record.createdAt.getTime() > named.at.getTime()
-        ? []
-        : [toImpAttributes(record)];
+      if (record === undefined || record.createdAt.getTime() > named.at.getTime()) {
+        return [];
+      }
+
+      // the clock cannot order an imp created in the event's own millisecond, so the log does
+      const isLater = await readIsAddedAfter({
+        readAfter: deps.imps.events.readAfter,
+        impId: record.id,
+        afterSeq: named.seq,
+      });
+
+      return isLater ? [] : [toImpAttributes(record)];
     };
 
     const readIdentified = async (impId: string, beforeSeq: number): Promise<ImpAttributes[]> => {

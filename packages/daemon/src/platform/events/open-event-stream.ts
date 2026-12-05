@@ -77,7 +77,7 @@ export async function* openEventStream(options: EventStreamOptions): AsyncGenera
       }))
       .exhaustive();
 
-    if (opening.isReset) {
+    if (opening.isReset && !stop.signal.aborted) {
       yield buildCursorEvent('Reset', { seq: head, logID, at: options.now() });
     }
 
@@ -112,6 +112,10 @@ export async function* openEventStream(options: EventStreamOptions): AsyncGenera
       }
 
       after = await options.readHead();
+
+      if (stop.signal.aborted) {
+        return;
+      }
 
       yield buildCursorEvent('Reset', { seq: after, logID, at: options.now() });
 

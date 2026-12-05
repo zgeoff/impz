@@ -1033,3 +1033,57 @@ test('it never starts the reader’s filter for an event after its signal aborte
 
   expect({ result, filtered }).toMatchObject({ result: { done: true }, filtered: [] });
 });
+
+test('it sends no reset to a cursor past the head when its signal was already aborted', async () => {
+  const ctx = await setupTest();
+
+  const stream = ctx.open({ cursor: { after: 9 }, signal: AbortSignal.abort() });
+
+  const result = await stream.next();
+
+  expect(result).toStrictEqual({ done: true, value: undefined });
+});
+
+test('it sends no reset when its signal aborts while it reads the head after a prune', async () => {
+  const ctx = await setupTest();
+
+  const controller = new AbortController();
+
+  let reads = 0;
+
+  const stream = ctx.open({
+    cursor: { after: 0 },
+    signal: controller.signal,
+    readHead: async () => {
+      reads += 1;
+
+      const head = await ctx.db.log.readHead();
+
+      if (reads === 2) {
+        controller.abort();
+      }
+
+      return head;
+    },
+  });
+
+  const sending = stream.next();
+
+  await ctx.db.log.write(
+    {
+      ev: 'GovernorDecision',
+      decision: 'admitted',
+      name: 'pruned',
+      trigger: 'wake',
+      usedMib: 512,
+      budgetMib: 4096,
+    },
+    Date.UTC(2026, 8, 1),
+  );
+
+  await withImpTransaction(ctx.db, (trx) => pruneEvents(trx, Date.UTC(2026, 9, 2, 12)));
+
+  const result = await sending;
+
+  expect({ result, reads }).toStrictEqual({ result: { done: true, value: undefined }, reads: 2 });
+});

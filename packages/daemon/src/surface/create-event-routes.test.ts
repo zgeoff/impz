@@ -1224,3 +1224,40 @@ test('it keeps a named event logged at the same moment a visible imp the pruned 
     hasMore: false,
   });
 });
+
+test('it drops a named event logged before the log entry of a visible imp created in the same millisecond, for a limited token', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev-a', image: 'ubuntu' });
+
+  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
+  const record = await readImpByName(ctx.impd.db, 'dev-a');
+
+  invariant(record);
+
+  await ctx.pruneEvents(ctx.now() + 8 * 86_400_000);
+
+  const after = await ctx.readHead();
+  const logId = await ctx.readLogID();
+
+  const createdAtMs = record.createdAt.getTime();
+
+  await ctx.impd.db.log.write(
+    {
+      ev: 'GovernorDecision',
+      decision: 'admitted',
+      name: 'dev-a',
+      trigger: 'wake',
+      usedMib: 512,
+      budgetMib: 4096,
+    },
+    createdAtMs,
+  );
+
+  await ctx.impd.db.log.write({ ev: 'ImpAdded', imp: record }, createdAtMs);
+
+  const page = await ctx.buildClient(made.secret).events.list({ after, logId, limit: 1 });
+
+  expect(page).toStrictEqual({ events: [], after: after + 1, logId, hasMore: true });
+});
