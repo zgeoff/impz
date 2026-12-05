@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.24.0](https://github.com/zgeoff/impz/compare/v8.23.0...v8.24.0) (2026-12-05)
+
+### Features
+
+- **daemon:** store owner, project and labels on each imp
+  ([#1330](https://github.com/zgeoff/impz/issues/1330))
+  ([4f08f30](https://github.com/zgeoff/impz/commit/4f08f3044865c3034a9116d927c74ea9d6ec0e34))
+
 ## [8.23.0](https://github.com/zgeoff/impz/compare/v8.22.0...v8.23.0) (2026-12-05)
 
 ### Features
