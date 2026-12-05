@@ -55,7 +55,9 @@ For the flags and rules missing from the table, read each topic's own guide besi
 ([elastic memory](../architecture/lifecycle/elastic-memory.md)). `impz new --no-backup` keeps the
 imp's disk and checkpoints out of every backup ([backups](./backups.md)). For secrets and grants,
 read [connectors](./connectors.md); for scopes and tailnet identity, read [tokens](./tokens.md).
-Commands that print imps, images, checkpoints or `info` take `--json`.
+Commands that print imps, images, checkpoints or `info` take `--json`. The `artifacts` line of
+`impz info` lists the images, templates and checkpoints whose disk file is gone; the
+[artifacts doc](../architecture/storage/artifacts.md#checking-the-files) says what it checks.
 
 To find out why an imp's last boot was cold or restored, run `impz explain <name>`. It shows how the
 boot went, one fact per line: the imp's name and state, and whether the last boot restored the imp's

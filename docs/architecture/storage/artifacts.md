@@ -128,6 +128,49 @@ and no holder, and retention would take it in between.
 At startup, impd drops every `operation:` holder whose operation is not running, before the runner
 resumes the operations a restart cut. A queued operation has not started and holds nothing.
 
+## Checking the files
+
+`system.info` reports in `artifacts` each `ready` artifact whose disk file is missing or unreadable,
+so an operator finds one before an imp boot or restore fails on it with `ENOENT`.
+`ArtifactService.checkFiles` builds the answer on each call. It writes no row and no file, and a row
+in state `removing` is skipped, because retention is taking its files.
+
+```ts
+const info = await client.system.info();
+info.artifacts;
+// → { bad: [{ id: 'img-01a2…', kind: 'image', name: 'pv-base', parts: [{ part: 'disk', problem: 'missing' }] }], badCount: 1 }
+// → { bad: [], badCount: 0 } when every disk file is present
+// → undefined from an impd that predates the check
+```
+
+- The check covers the `disk` part. A row that lists no disk has nothing to check, and a row that
+  lists `mem` or `vmstate` beside the disk is checked for its disk alone.
+- The backend's `readPartState(key, part)` stats the path that `openPart` returns, so the check
+  follows each layout the backend reads, migrated images included. It returns `missing` on `ENOENT`
+  or `ENOTDIR`, and `unreadable` on any other stat error. A key that the backend cannot parse or
+  place, such as a migrated checkpoint on ZFS, which is a snapshot with no folder, counts as
+  `missing`. The call never throws.
+- The check stats each file and never opens it. A file with the wrong content is the seal's concern.
+- `bad` holds at most 50 artifacts, the oldest first by creation time and then ID. `badCount` counts
+  every bad artifact.
+- `name` is an image's or template's name tag in the `images` scope, never an alias, or a
+  checkpoint's label in its imp's scope. A sleep, a boot template or an artifact with no such tag
+  has `null`.
+- A failure to read the artifacts table fails `system.info`. `/health` ignores the check, because a
+  bad artifact leaves impd able to serve every other imp.
+- A bad artifact stays listed until an operator re-adds the image or removes the artifact.
+
+`impz info` prints one `artifacts` line, and `impz info --json` prints the field as `system.info`
+returns it:
+
+```text
+artifacts   2 bad: image pv-base (disk missing), checkpoint before-upgrade (disk unreadable)
+artifacts   none bad
+artifacts   unknown (impd 8.20.0 predates it)
+```
+
+The CLI prints `unknown` when the field is absent, and never reads an absent field as `none bad`.
+
 ## Retention
 
 The `artifact-retention` reconciler runs on a timer. In one transaction it marks `removing` each
