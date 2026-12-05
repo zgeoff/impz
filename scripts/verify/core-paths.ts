@@ -51,7 +51,7 @@ export const corePaths = {
 
     // the API app and its router, the imp routes that every journey calls, and the other routes,
     // which start-up loads and no journey can be traced away from
-    'packages/daemon/src/surface/{build-api-listen-options,build-audit-routes,build-caller-imps,find-imp-refusal,get-raw-socket,read-api-event,read-buffered-amount,read-error-code,read-host-info,read-imp-allowed,read-imp-sight,require-call-access,require-named-imp,surface-config,to-orpc-error,with-retry-after}.ts',
+    'packages/daemon/src/surface/{build-api-listen-options,build-audit-routes,build-caller-imps,find-imp-refusal,get-raw-socket,read-api-event,read-buffered-amount,read-error-code,read-host-info,read-imp-allowed,read-imp-sight,read-logged-imps,require-call-access,require-template-source,require-named-imp,surface-config,to-orpc-error,with-retry-after}.ts',
     'packages/daemon/src/surface/create-{app,audit-routes,backup-routes,checkpoint-routes,dashboard-routes,event-routes,exec-routes,exec-sockets,file-routes,grant-routes,identity-routes,imp-routes,implementer,lease-routes,move-routes,network-routes,router,secret-routes,service-routes,session-routes,socket-registry,system-routes,token-routes,tunnel-socket-route}.ts',
     'packages/daemon/src/surface/{auth,dashboard,exec,images,moves,ssh}/**',
 
