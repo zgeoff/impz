@@ -1,4 +1,3 @@
-import { hasScope, isImpAllowed } from '@impz/api';
 import type { ApiActor, Identity, Scope } from '@impz/api';
 import type { GrantableSecret } from '../db/list-token-records';
 
@@ -26,10 +25,6 @@ export interface Caller {
 }
 
 export type AuditActor = Pick<Caller, 'kind' | 'name'>;
-
-export function isCallerAllowed(caller: Readonly<Caller>, scope: Scope, name: string): boolean {
-  return hasScope(caller.scope, scope) && isImpAllowed(caller.imps, name);
-}
 
 export function toIdentity(caller: Readonly<Caller>): Identity {
   return {

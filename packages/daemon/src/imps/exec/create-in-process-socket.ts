@@ -14,7 +14,7 @@ const CLOSE_NORMAL = 1000;
 const CLOSE_REFUSED = 1008;
 
 export function createInProcessSocket(
-  accept: (peer: ExecPeer) => InProcessServer | null,
+  accept: (peer: ExecPeer) => InProcessServer | null | Promise<InProcessServer | null>,
 ): ExecSocket {
   const events = new EventTarget();
 
@@ -58,10 +58,18 @@ export function createInProcessSocket(
     readBufferedAmount: () => 0,
   };
 
-  queueMicrotask(() => {
-    state.server = accept(peer);
+  const openServer = async (): Promise<void> => {
+    const server = await accept(peer);
 
-    if (state.server === null) {
+    if (state.readyState === CLOSED) {
+      server?.handleClose();
+
+      return;
+    }
+
+    state.server = server;
+
+    if (server === null) {
       stopSocket(CLOSE_REFUSED, 'unauthorized');
 
       return;
@@ -70,6 +78,10 @@ export function createInProcessSocket(
     state.readyState = OPEN;
 
     events.dispatchEvent(new Event('open'));
+  };
+
+  queueMicrotask(() => {
+    void openServer();
   });
 
   const handleIncoming = (message: unknown): void => {

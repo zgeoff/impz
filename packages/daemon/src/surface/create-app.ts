@@ -14,6 +14,7 @@ import { redeemPeerAddress } from '../network/proxy/forwarded-peers';
 import type { ForwardedPeers } from '../network/proxy/forwarded-peers';
 import { isAllowedOrigin } from '../platform/http/is-allowed-origin';
 import type { Caller } from '../platform/principal/caller';
+import { toPrincipal } from '../platform/principal/to-principal';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { createSessionHandler } from './auth/create-session-handler';
 import { createDashboardRoutes } from './create-dashboard-routes';
@@ -26,6 +27,7 @@ import type { BuildContextRoute } from './images/build-context-route';
 import { createMcpEndpoint } from './mcp/create-mcp-endpoint';
 import type { MovePeerHandler } from './moves/create-move-peer-handler';
 import type { PublicMcpTransport } from './oauth/public-listener';
+import { readImpAllowed } from './read-imp-allowed';
 import { withRetryAfter } from './with-retry-after';
 
 // Bun pings an idle exec socket and closes it when no answer comes, so a
@@ -54,6 +56,13 @@ export function createApp(deps: AppDeps) {
   const execTickets = createExecTickets({
     now: deps.now,
     isLive: (caller) => isCallerLive(deps.tokens, deps.revocations, caller),
+    readAllowed: (holder) =>
+      readImpAllowed(deps.imps, {
+        principal: toPrincipal(holder.caller, deps.hostId),
+        name: holder.name,
+        scope: 'exec',
+        nowMs: deps.now(),
+      }),
   });
 
   const sources: CallerSources = {
@@ -148,17 +157,19 @@ export function createApp(deps: AppDeps) {
     imps: deps.imps,
     audit: deps.audit,
     now: deps.now,
+    hostId: deps.hostId,
     findCaller: (request: Request, server: Pick<PeerServer, 'requestIP'> | null) =>
       findCaller(request, server, false),
     closeOnRevocation: handleRevocation,
   };
 
-  const execSockets = createExecSockets({ ...socketDeps, execTickets, hostId: deps.hostId });
+  const execSockets = createExecSockets({ ...socketDeps, execTickets });
   const tunnelSockets = createTunnelSocketRoute(socketDeps);
 
   const mcpServers = new WeakMap<Request, PeerServer | null>();
 
   const mcp = createMcpEndpoint({
+    hostId: deps.hostId,
     findCaller: (request) => findCaller(request, mcpServers.get(request) ?? null, false),
     handleRpc,
     connectExec: execSockets.openExecSocket,
@@ -172,6 +183,7 @@ export function createApp(deps: AppDeps) {
   const publicOrigin = deps.oauth.server?.issuer ?? null;
 
   const publicTransport = createMcpEndpoint({
+    hostId: deps.hostId,
     findCaller: (request) => Promise.resolve(publicCallers.get(request) ?? null),
     handleRpc,
     connectExec: execSockets.openExecSocket,

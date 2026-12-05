@@ -1,12 +1,12 @@
 import * as z from 'zod';
 import { EmptySchema } from '../schemas/empty-schema';
+import { IdentitySchema } from '../schemas/identity-schema';
 import { NameInputSchema } from '../schemas/name-input-schema';
 import { NameSchema } from '../schemas/name-schema';
 import { SecretNameSchema } from '../schemas/secret-schema';
 import {
   GrantableSchema,
   GrantableUpdateSchema,
-  IdentitySchema,
   ImageRefPrefixSchema,
   ImpPatternSchema,
   MAX_SSH_KEYS,

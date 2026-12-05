@@ -1,5 +1,11 @@
 import { expect, test } from 'bun:test';
-import { GuardError, buildImpGuard, createPatternGuard } from './imp-guard';
+import {
+  GuardError,
+  buildImpGuard,
+  createGrantGuard,
+  createPatternGuard,
+  pickHighestScope,
+} from './imp-guard';
 
 test('#buildImpGuard refuses a guard with no prefix, allow-list or --all', () => {
   expect(() => buildImpGuard({})).toThrowWithMessage(
@@ -145,4 +151,55 @@ test('#createPatternGuard leaves the new name to impd for a token with no patter
   const guard = createPatternGuard(null);
 
   expect(guard.pickNewName()).toBeNull();
+});
+
+test('#createGrantGuard picks a name under the prefix of a dev-* grant', () => {
+  const guard = createGrantGuard([{ scope: 'manage', on: { names: ['dev-*'] } }]);
+
+  expect(guard.pickNewName()).toMatch(/^dev-[a-z0-9]{8}$/u);
+});
+
+test('#createGrantGuard leaves the new name to impd for an all-imps grant', () => {
+  const guard = createGrantGuard([
+    { scope: 'read', on: { names: ['dev-*'] } },
+    { scope: 'manage', on: 'all' },
+  ]);
+
+  expect(guard.pickNewName()).toBeNull();
+});
+
+test('#createGrantGuard summarises the globs of its grants', () => {
+  const guard = createGrantGuard([
+    { scope: 'manage', on: { names: ['dev-*'] } },
+    { scope: 'read', on: { names: ['box'] } },
+  ]);
+
+  expect(guard.summary).toBe('imps matching dev-*, box');
+});
+
+test('#createGrantGuard asks for a name when a grant selects by project', () => {
+  const guard = createGrantGuard([{ scope: 'manage', on: { projects: ['web'] } }]);
+
+  expect(() => guard.pickNewName()).toThrowWithMessage(
+    GuardError,
+    'this caller may touch only the imps its grants reach, so give the new imp a name',
+  );
+});
+
+test.each<{
+  grants: Parameters<typeof pickHighestScope>[0];
+  expected: 'read' | 'exec' | 'manage' | null;
+}>([
+  { grants: [], expected: null },
+  { grants: [{ scope: 'read', on: 'all' }], expected: 'read' },
+  {
+    grants: [
+      { scope: 'exec', on: 'all' },
+      { scope: 'manage', on: { names: ['dev-*'] } },
+      { scope: 'read', on: 'all' },
+    ],
+    expected: 'manage',
+  },
+])('#pickHighestScope gives $expected for $grants', (row) => {
+  expect(pickHighestScope(row.grants)).toBe(row.expected);
 });

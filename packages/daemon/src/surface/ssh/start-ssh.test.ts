@@ -50,6 +50,7 @@ async function setupTest() {
       tokens: { findSshKey: () => null },
       revocations: createRevocations(),
       imps: { ...ssh.backend, readImpRecord: (name: string) => readImpByName(database.db, name) },
+      hostId: 'host-1',
       now: Date.now,
     },
   };

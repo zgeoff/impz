@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { createImpClient } from '@impz/client';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { tryTunnelSocket } from '../test-utils/surface/try-exec-socket';
 
@@ -9,7 +10,10 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack, { rootToken: 'root-token' });
 
-  return { port: new URL(harness.url).port };
+  return Object.assign(harness, {
+    port: new URL(harness.url).port,
+    client: createImpClient({ url: harness.url, token: 'root-token' }),
+  });
 }
 
 test.each([
@@ -31,4 +35,49 @@ test('it opens a tunnel socket for a valid bearer token', async () => {
   const reply = await tryTunnelSocket(ctx.port, '', { authorization: 'Bearer root-token' });
 
   expect(JSON.parse(reply)).toMatchObject({ type: 'error', code: 'NOT_FOUND' });
+});
+
+test.each(['prod', 'ghost'])(
+  'it refuses a tunnel socket into %s outside the token’s grant',
+  async (name) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+    await ctx.client.imps.create({ name: 'prod' });
+
+    const made = await ctx.client.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev-*'] });
+
+    const reply = await tryTunnelSocket(
+      ctx.port,
+      '',
+      { authorization: `Bearer ${made.secret}` },
+      name,
+    );
+
+    expect(JSON.parse(reply)).toMatchObject({
+      type: 'error',
+      code: 'FORBIDDEN',
+      message: `token agent may not open a tunnel into imp ${name}`,
+    });
+  },
+);
+
+test('it lets a tunnel socket into an imp the token’s grant covers', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev-a' });
+
+  const made = await ctx.client.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev-*'] });
+
+  const name = 'dev-a';
+
+  const reply = await tryTunnelSocket(
+    ctx.port,
+    '',
+    { authorization: `Bearer ${made.secret}` },
+    name,
+  );
+
+  expect(JSON.parse(reply)).not.toMatchObject({ code: 'FORBIDDEN' });
 });

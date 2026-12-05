@@ -64,6 +64,8 @@ async function setupTest() {
       file: authorizedKeys,
     }),
     readRevocation: revocations.readSignal,
+    hostId: 'host-1',
+    now: Date.now,
     backend: ssh.backend,
   };
 
@@ -2258,6 +2260,29 @@ test('it refuses a key bound to dev-* on another imp before any imp lookup', asy
 
   expect(login).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
   expect(ctx.ssh.stub.lookups).toBe(0);
+  expect(ctx.ssh.stub.wakes).toBe(0);
+});
+
+test('it refuses a key bound to dev-* on an imp in a project, as it refuses a missing imp', async () => {
+  const ctx = await setupTest();
+
+  const imp = buildMockImpRecord({ name: 'dev-a', project: 'web' });
+  const key = generateEd25519Key();
+
+  ctx.ssh.putImp(imp);
+
+  writeFileSync(ctx.keysPath, '', { mode: 0o600 });
+
+  await ctx.tokens.create({ name: 'dev', scope: 'exec', imps: ['dev-*'], sshKeys: [key.public] });
+
+  const login = openSshClient({
+    host: '127.0.0.1',
+    port: ctx.gateway.port,
+    username: imp.name,
+    privateKey: key.private,
+  });
+
+  expect(login).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
   expect(ctx.ssh.stub.wakes).toBe(0);
 });
 
