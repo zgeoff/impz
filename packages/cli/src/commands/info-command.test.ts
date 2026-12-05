@@ -3,6 +3,7 @@ import { rmSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { SystemInfoSchema } from '@impz/api';
 import {
   buildImagePaths,
   buildMockNewImage,
@@ -149,7 +150,7 @@ test('it prints the bad artifacts as impd answers them in --json output', async 
 
   const shown = await runCLIInProcess({ args: ['info', '--json'], env: ctx.home });
 
-  expect(JSON.parse(shown.stdout).artifacts).toStrictEqual({
+  expect(SystemInfoSchema.parse(JSON.parse(shown.stdout)).artifacts).toStrictEqual({
     bad: [
       {
         id: image.id,
