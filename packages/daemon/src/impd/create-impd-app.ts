@@ -39,6 +39,7 @@ export interface ImpdAppParts {
   readonly readTailnetNames: AppDeps['readTailnetNames'];
   readonly host: Pick<HostResources, 'readKernel' | 'readCpuInfo' | 'hugePages' | 'ksm'>;
   readonly isReady: () => boolean;
+  readonly hostId: string;
   readonly keepaliveMs?: number;
 }
 
@@ -94,6 +95,7 @@ export function createImpdApp(
     publicRecords: parts.publicRecords,
     checkDnsToken: parts.checkDnsToken,
     isReady: parts.isReady,
+    hostId: parts.hostId,
     now,
     ...(deps.logRpcFailure !== undefined && { logRpcFailure: deps.logRpcFailure }),
     audit: parts.services.audit,

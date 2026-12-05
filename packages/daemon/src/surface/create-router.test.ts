@@ -1,7 +1,9 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { waitFor } from '@zgeoff/testing';
 import { createImage } from '../platform/db/create-image';
 import { readImpByName } from '../platform/db/list-imps';
+import { loadOrCreateHostId } from '../platform/host/load-or-create-host-id';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildImagePaths } from '../vm/storage/build-imp-paths';
 
@@ -285,4 +287,74 @@ test('#imps.destroy removes the imp whose id the call names', async () => {
   const gone = await readImpByName(ctx.db, 'scratch');
 
   expect(gone).toBeUndefined();
+});
+
+test('#imps.create makes the caller the owner, with no project and no labels', async () => {
+  const ctx = await setupTest();
+
+  await Bun.write(buildImagePaths(ctx.dataDir, 'sha256:base').rootfs, 'rootfs');
+
+  await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'base', digest: 'sha256:base', sizeBytes: 6 }),
+  );
+
+  await ctx.client.imps.create({ name: 'dev', image: 'base' });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(imp).toMatchObject({
+    owner: { iss: `host:${loadOrCreateHostId(ctx.dataDir)}`, sub: 'token:root' },
+    project: null,
+    labels: {},
+  });
+});
+
+test('#imps.fork makes the caller the owner of the fork', async () => {
+  const ctx = await setupTest();
+
+  await Bun.write(buildImagePaths(ctx.dataDir, 'sha256:base').rootfs, 'rootfs');
+
+  await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'base', digest: 'sha256:base', sizeBytes: 6 }),
+  );
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.client.imps.fork({ source: 'dev', name: 'copy' });
+
+  const imp = await readImpByName(ctx.db, 'copy');
+
+  expect(imp).toMatchObject({
+    owner: { iss: `host:${loadOrCreateHostId(ctx.dataDir)}`, sub: 'token:root' },
+  });
+});
+
+test('#imps.stop records the imp’s ID in the audit log', async () => {
+  const ctx = await setupTest();
+
+  await Bun.write(buildImagePaths(ctx.dataDir, 'sha256:base').rootfs, 'rootfs');
+
+  await createImage(
+    ctx.db,
+    buildMockNewImage({ name: 'base', digest: 'sha256:base', sizeBytes: 6 }),
+  );
+
+  const created = await ctx.client.imps.create({ name: 'dev', image: 'base' });
+
+  await ctx.client.imps.stop({ name: 'dev' });
+
+  const row = await waitFor(async () => {
+    const found = await ctx.db
+      .selectFrom('api_audit')
+      .selectAll()
+      .where('procedure', '=', 'imps.stop')
+      .executeTakeFirst();
+
+    expect(found).toBeDefined();
+
+    return found;
+  });
+
+  expect(row).toMatchObject({ imp_name: 'dev', imp_id: created.id, imp_project: null });
 });

@@ -403,6 +403,37 @@ test('#restoreBackup keeps the imp’s id when no imp on the host holds it', asy
   expect(restored?.id).toBe(dev.id);
 });
 
+test('#restoreBackup keeps the imp’s owner, project and labels', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  const owner = { iss: 'host:h1', sub: 'token:tok-1' };
+
+  await ctx.imps.createImp({
+    name: 'dev',
+    owner,
+    project: 'shop',
+    labels: { tier: 'web' },
+  });
+
+  await backups.runBackup();
+  await ctx.imps.destroyImp('dev');
+  await backups.restoreBackup({ name: 'dev' });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  expect(imp).toMatchObject({
+    owner,
+    project: 'shop',
+    labels: { tier: 'web' },
+  });
+});
+
 test('#runBackup records the digest an imp cloned from beside the image digest an older impd restores from', async () => {
   const ctx = await setupTest();
 

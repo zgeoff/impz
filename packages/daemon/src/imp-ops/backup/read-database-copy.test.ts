@@ -44,6 +44,9 @@ test('it copies the user imps and leaves out image builders', async () => {
     egress: { mode: 'box', allow: ['github.com'] },
     isIdentityResetPending: true,
     isBackedUp: false,
+    owner: { iss: 'host:h1', sub: 'token:tok-1' },
+    project: 'shop',
+    labels: { tier: 'web' },
   });
 
   const dev = await createImp(ctx.db, newDev);
@@ -77,6 +80,10 @@ test('it copies the user imps and leaves out image builders', async () => {
       egressAllow: '["github.com"]',
       identityResetPending: 1,
       backup: 0,
+      ownerIss: 'host:h1',
+      ownerSub: 'token:tok-1',
+      project: 'shop',
+      labels: { tier: 'web' },
     },
   ]);
 });

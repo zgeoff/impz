@@ -1,4 +1,10 @@
-import { GrantFilterSchema, GuestArchSchema, ImageSourceSchema } from '@impz/api';
+import {
+  GrantFilterSchema,
+  GuestArchSchema,
+  ImageSourceSchema,
+  LabelsSchema,
+  PrincipalIdSchema,
+} from '@impz/api';
 import * as z from 'zod';
 import { LEGACY_DISK_BYTES } from '../../platform/process/legacy-disk-bytes';
 
@@ -44,6 +50,11 @@ const ManifestImpSchema = z
     // restores none of them rather than grant the whole host.
     filteredGrants: z.array(FilteredGrantSchema).readonly().default([]),
     identityResetPending: z.boolean().default(false),
+
+    // a manifest from before owners restores an imp with none
+    owner: PrincipalIdSchema.nullable().default(null),
+    project: z.string().nullable().default(null),
+    labels: LabelsSchema.default({}),
     networks: z.array(z.string()).readonly().default([]),
 
     checkpoints: z.array(ManifestCheckpointSchema).readonly(),

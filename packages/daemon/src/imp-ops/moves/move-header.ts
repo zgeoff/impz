@@ -3,7 +3,9 @@ import {
   GrantFilterSchema,
   GuestArchSchema,
   ImageSourceSchema,
+  LabelsSchema,
   LeaseLabelSchema,
+  PrincipalIdSchema,
   SystemDriveSchema,
   WarmMoveSchema,
 } from '@impz/api';
@@ -74,6 +76,11 @@ const ImpSchema = z
     isIdentityResetPending: z.boolean(),
     isDiskGrowPending: z.boolean().default(false),
     isBackedUp: z.boolean().default(true),
+
+    // Optional, so a source that predates owners lands the imp with none.
+    owner: PrincipalIdSchema.nullable().optional(),
+    project: z.string().nullable().optional(),
+    labels: LabelsSchema.optional(),
 
     coldBoots: z.array(MovedBootSchema).max(4).readonly().default([]),
     leases: z.array(MovedLeaseSchema).max(MAX_MOVED_LEASES).readonly().optional(),

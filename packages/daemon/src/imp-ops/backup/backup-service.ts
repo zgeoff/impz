@@ -229,6 +229,12 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
               : [],
           ),
           identityResetPending: imp.identityResetPending === 1,
+          owner:
+            imp.ownerIss === null || imp.ownerSub === null
+              ? null
+              : { iss: imp.ownerIss, sub: imp.ownerSub },
+          project: imp.project,
+          labels: imp.labels,
           networks: copy.members
             .filter((member) => member.impId === imp.id)
             .map((member) => member.network),

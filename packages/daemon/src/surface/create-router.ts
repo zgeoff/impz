@@ -84,6 +84,7 @@ export interface RouterDeps {
   readonly imageKeepaliveMs: number;
   readonly imageKeepaliveRepeat?: Repeat;
   readonly oauth: Pick<ImpdMcpAuth, 'admin' | 'server'>;
+  readonly hostId: string;
 }
 
 export function createRouter(deps: RouterDeps) {
