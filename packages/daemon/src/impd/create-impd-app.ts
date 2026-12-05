@@ -24,6 +24,7 @@ export interface ImpdAppParts {
   readonly access: ImpdAccess;
   readonly services: ImpdServices;
   readonly imps: Imps;
+  readonly artifacts: AppDeps['artifacts'];
   readonly governor: AppDeps['governor'];
   readonly broker: BrokerService;
   readonly egress: EgressService;
@@ -71,6 +72,7 @@ export function createImpdApp(
     tailnet: parts.tailnet,
     imps: parts.imps,
     images: parts.storage.images,
+    artifacts: parts.artifacts,
     governor: parts.governor,
     readKsmHostStats: parts.host.ksm?.readHostStats ?? null,
     checkpoints: parts.services.checkpoints,

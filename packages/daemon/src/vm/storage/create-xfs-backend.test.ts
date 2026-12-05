@@ -6,6 +6,7 @@ import {
   readdirSync,
   statSync,
   statfsSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -1170,6 +1171,87 @@ test('#openPart refuses a key outside the artifacts folder', async () => {
   const ctx = await setupTest();
 
   expect(ctx.backend.openPart('../x', 'disk')).rejects.toThrow(/is not a storage key/u);
+});
+
+test('#readPartState says present for a disk file that is there', async () => {
+  const ctx = await setupTest();
+
+  await ctx.backend.writeArtifactTree('img-one', async (directory) => {
+    await Bun.write(join(directory, 'rootfs.ext4'), 'rootfs');
+  });
+
+  const outcome = await ctx.backend.readPartState('img-one', 'disk');
+
+  expect(outcome).toBe('present');
+});
+
+test('#readPartState says missing for an artifact with no disk file', async () => {
+  const ctx = await setupTest();
+
+  await ctx.backend.writeArtifactTree('img-one', async (directory) => {
+    await Bun.write(join(directory, 'config.json'), '{}');
+  });
+
+  const outcome = await ctx.backend.readPartState('img-one', 'disk');
+
+  expect(outcome).toBe('missing');
+});
+
+test('#readPartState says missing for an artifact whose folder is gone', async () => {
+  const ctx = await setupTest();
+  const outcome = await ctx.backend.readPartState('img-gone', 'disk');
+
+  expect(outcome).toBe('missing');
+});
+
+test('#readPartState says unreadable for a disk file that a stat fails on with another error', async () => {
+  const ctx = await setupTest();
+
+  await ctx.backend.writeArtifactTree('img-one', (directory) => {
+    symlinkSync('rootfs.ext4', join(directory, 'rootfs.ext4'));
+
+    return Promise.resolve();
+  });
+
+  const outcome = await ctx.backend.readPartState('img-one', 'disk');
+
+  expect(outcome).toBe('unreadable');
+});
+
+test('#readPartState finds the disk of a migrated image in the old layout', async () => {
+  const ctx = await setupTest();
+
+  seedLegacyImageFiles(ctx.dataDir, 'sha256:abc');
+
+  const outcome = await ctx.backend.readPartState('sha256:abc', 'disk');
+
+  expect(outcome).toBe('present');
+});
+
+test('#readPartState says missing for a migrated image whose files are gone', async () => {
+  const ctx = await setupTest();
+  const outcome = await ctx.backend.readPartState('sha256:abc', 'disk');
+
+  expect(outcome).toBe('missing');
+});
+
+test('#readPartState finds the disk of a migrated checkpoint in the old layout', async () => {
+  const ctx = await setupTest();
+
+  await ctx.backend.createImpDisk('a', { kind: 'empty' });
+
+  seedLegacyCheckpointFiles(ctx.backend, 'a', 'cp-1');
+
+  const outcome = await ctx.backend.readPartState('a/cp-1', 'disk');
+
+  expect(outcome).toBe('present');
+});
+
+test('#readPartState says missing for a key the backend cannot place', async () => {
+  const ctx = await setupTest();
+  const outcome = await ctx.backend.readPartState('../x', 'disk');
+
+  expect(outcome).toBe('missing');
 });
 
 test('#renameArtifact refuses a key outside the artifacts folder', async () => {

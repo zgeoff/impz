@@ -1,3 +1,4 @@
+import type { ArtifactFiles } from '@impz/api';
 import type { JsonValue } from '@impz/durable';
 import type * as z from 'zod';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
@@ -154,6 +155,10 @@ export interface ArtifactService {
     trx?: ImpTransaction,
   ) => Promise<HoldArtifactResult>;
   readonly releaseArtifact: (id: string, by: Hold, trx?: ImpTransaction) => Promise<void>;
+
+  // Stats the disk file of each ready artifact and lists those whose file is missing or
+  // unreadable. It changes no row and no file.
+  readonly checkFiles: () => Promise<ArtifactFiles>;
   readonly readTagged: (tag: Tag, trx?: ImpTransaction) => Promise<Artifact | undefined>;
 
   // Starts any seal not yet run, a migrated artifact's included. Resolves with the artifacts in

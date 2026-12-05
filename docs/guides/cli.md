@@ -55,7 +55,10 @@ For the flags and rules missing from the table, read each topic's own guide besi
 ([elastic memory](../architecture/lifecycle/elastic-memory.md)). `impz new --no-backup` keeps the
 imp's disk and checkpoints out of every backup ([backups](./backups.md)). For secrets and grants,
 read [connectors](./connectors.md); for scopes and tailnet identity, read [tokens](./tokens.md).
-Commands that print imps, images, checkpoints or `info` take `--json`.
+Commands that print imps, images, checkpoints or `info` take `--json`. The `artifacts` line of
+`impz info` lists the images, templates and checkpoints whose disk file is missing or unreadable;
+read the [artifacts doc](../architecture/storage/artifacts.md#checking-the-files) for what it
+checks.
 
 To find out why an imp's last boot was cold or restored, run `impz explain <name>`. It shows how the
 boot went, one fact per line: the imp's name and state, and whether the last boot restored the imp's
@@ -75,10 +78,11 @@ stays until the host operator releases it. Read
 [`format-explain.ts`](../../packages/cli/src/output/format-explain.ts) for the exact lines and
 [`fallback-schema.ts`](../../packages/api/src/schemas/fallback-schema.ts) for the fallback codes.
 
-Every command but `impz exec` and `impz console` exits 0, 1 when impd refuses the call, or 2 for a
-usage error (an unknown command or flag, a missing argument, a bad size, a relative
-`image build --on-host` path, an `IMP_URL` that is not an http URL, an unknown `--host`). Those two
-exit with the command's own code, or 128 + n when signal n ended it, and set these codes themselves:
+Every command but `impz exec`, `impz console` and `impz attach` exits 0, 1 when impd refuses the
+call, or 2 for a usage error (an unknown command or flag, a missing argument, a bad size, a relative
+`image build --on-host` path, an `IMP_URL` that is not an http URL, an unknown `--host`). Those
+three exit with the command's own code, or 128 + n when signal n ended it, and set these codes
+themselves:
 
 | Code | When                                                                                  |
 | ---- | ------------------------------------------------------------------------------------- |
@@ -100,8 +104,8 @@ session's recent output and goes on live from any machine, and `impz sessions ki
 one. One terminal is attached at a time: a new attach takes the session over. When impd restarts,
 the imp sleeps, or the connection drops under an attached terminal, the CLI attaches again by itself
 for up to 60 s, waiting 1 s, then 2 s, then 4 s and at most 8 s between tries. Meanwhile the detach
-key still detaches and Ctrl-C gives up (130); other keys wait for the session. The CLI does not
-attach again once another terminal has attached. A detach exits 0.
+key still detaches and Ctrl-C gives up (130, which is 128 + 2 for SIGINT); other keys wait for the
+session. The CLI does not attach again once another terminal has attached. A detach exits 0.
 
 A signal to the CLI (Ctrl-C without `-t`, SIGTERM, SIGHUP) goes to the command, except in a session,
 where the CLI detaches. A second signal ends the session with 128 + n, so the CLI stops even when

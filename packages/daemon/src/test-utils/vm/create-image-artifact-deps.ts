@@ -15,7 +15,12 @@ import { runArtifactRetention } from './run-artifact-retention';
 
 type ArtifactStorage = Pick<
   StorageBackend,
-  'writeArtifactTree' | 'captureArtifactDisk' | 'renameArtifact' | 'openPart' | 'removeArtifact'
+  | 'writeArtifactTree'
+  | 'captureArtifactDisk'
+  | 'renameArtifact'
+  | 'openPart'
+  | 'readPartState'
+  | 'removeArtifact'
 >;
 
 // impd's own limits, so a test's image tree passes where production's would.

@@ -8,6 +8,7 @@ import { buildMockSession } from '@impz/api/test-utils/build-mock-session';
 import { buildMockToken } from '@impz/api/test-utils/build-mock-token';
 import {
   formatApiCalls,
+  formatArtifactFiles,
   formatBootStatus,
   formatCheckpoints,
   formatGc,
@@ -553,4 +554,58 @@ test('#formatOAuthGrants prints who approved each grant', () => {
   ]);
 
   expect(text.split('\n')[1]).toStartWith('g-1  conn    token:laptop');
+});
+
+test('#formatArtifactFiles says unknown, with the version, when impd predates the check', () => {
+  expect(formatArtifactFiles(undefined, '8.20.0')).toBe('unknown (impd 8.20.0 predates it)');
+});
+
+test('#formatArtifactFiles says none bad when every disk file is present', () => {
+  expect(formatArtifactFiles({ bad: [], badCount: 0 }, '8.21.0')).toBe('none bad');
+});
+
+test('#formatArtifactFiles lists each bad artifact by kind, name and problem', () => {
+  const line = formatArtifactFiles(
+    {
+      bad: [
+        {
+          id: 'img-01a2',
+          kind: 'image',
+          name: 'pv-base',
+          parts: [{ part: 'disk', problem: 'missing' }],
+        },
+        {
+          id: 'ckp-03b4',
+          kind: 'checkpoint',
+          name: 'before-upgrade',
+          parts: [{ part: 'disk', problem: 'unreadable' }],
+        },
+      ],
+      badCount: 2,
+    },
+    '8.21.0',
+  );
+
+  expect(line).toBe(
+    '2 bad: image pv-base (disk missing), checkpoint before-upgrade (disk unreadable)',
+  );
+});
+
+test('#formatArtifactFiles names an artifact with no name by its ID and counts those past the list', () => {
+  const line = formatArtifactFiles(
+    {
+      bad: [
+        {
+          id: 'slp-05c6',
+          kind: 'sleep',
+          name: null,
+          parts: [{ part: 'disk', problem: 'missing' }],
+        },
+      ],
+      badCount: 3,
+    },
+    '8.21.0',
+  );
+
+  expect(line).toBe('3 bad: sleep slp-05c6 (disk missing), and 2 more');
 });

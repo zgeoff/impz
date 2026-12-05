@@ -3,7 +3,12 @@ import { jsonArg } from '../args/name-arg';
 import { defineCommand } from '../cli/define-command';
 import { runAction } from '../cli/run-action';
 import { formatImpInfo } from '../output/format-imp-info';
-import { formatBootStatus, formatHttps, formatJson } from '../output/format-output';
+import {
+  formatArtifactFiles,
+  formatBootStatus,
+  formatHttps,
+  formatJson,
+} from '../output/format-output';
 
 export const infoCommand = defineCommand({
   name: 'info',
@@ -65,6 +70,7 @@ export const infoCommand = defineCommand({
         ...formatTailnetNames(info.tailscale.names),
         ...formatHttps(info.https),
         ['public', formatPublic(info.public)],
+        ['artifacts', formatArtifactFiles(info.artifacts, info.version)],
         ...(info.identity === undefined ? [] : [['identity', info.identity.issuer]]),
       ];
 

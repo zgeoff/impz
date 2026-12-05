@@ -40,7 +40,12 @@ import { seedRemovingArtifact } from './seed-removing-artifact';
 
 type ArtifactStorage = Pick<
   StorageBackend,
-  'writeArtifactTree' | 'captureArtifactDisk' | 'renameArtifact' | 'openPart' | 'removeArtifact'
+  | 'writeArtifactTree'
+  | 'captureArtifactDisk'
+  | 'renameArtifact'
+  | 'openPart'
+  | 'readPartState'
+  | 'removeArtifact'
 >;
 
 interface StackOptions {

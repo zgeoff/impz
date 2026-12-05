@@ -4,6 +4,7 @@ import { cloneMemoryFile } from '../clone-memory-file';
 import { LEGACY_SLEEP_FILES } from '../constants';
 import { countTreeBytes } from '../count-tree-bytes';
 import { parseStorageKey } from '../parse-storage-key';
+import { readPartFileState } from '../read-part-file-state';
 import { resolveArtifactPartPath } from '../resolve-artifact-part-path';
 import type { StorageBackend } from '../storage-backend';
 import type { ZfsKeys } from './create-zfs-keys';
@@ -36,6 +37,7 @@ type ZfsArtifacts = Pick<
   | 'openStage'
   | 'cloneMemory'
   | 'openPart'
+  | 'readPartState'
   | 'removeArtifact'
   | 'readArtifactKeys'
 >;
@@ -178,6 +180,28 @@ export function createZfsArtifacts(ctx: ZfsArtifactContext): ZfsArtifacts {
       new Promise((resolve) => {
         resolve(resolveArtifactPartPath(keys.resolveKeyDirectory(key), part));
       }),
+
+    readPartState: async (key, part) => {
+      try {
+        const parsed = parseStorageKey(key);
+
+        // A migrated checkpoint is a snapshot with no folder, and the disk it holds is intact
+        // while its snapshot is listed.
+        if (parsed.kind === 'legacy-checkpoint') {
+          const entries = await ctx.listAll();
+
+          return listCheckpointSnapshots(entries, parsed.checkpointId).length === 1
+            ? 'present'
+            : 'missing';
+        }
+
+        return await readPartFileState(
+          resolveArtifactPartPath(keys.resolveKeyDirectory(key), part),
+        );
+      } catch {
+        return 'missing';
+      }
+    },
 
     removeArtifact: async (key) => {
       const parsed = parseStorageKey(key);

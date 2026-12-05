@@ -134,6 +134,33 @@ const HostInfoSchema = z.object({
   bootTemplates: CountSchema.nullable(),
 });
 
+const BadPartSchema = z.object({
+  part: z.literal('disk'),
+  problem: z.enum(['missing', 'unreadable']),
+});
+
+const BadArtifactSchema = z.object({
+  id: z.string(),
+  kind: z.enum(['image', 'template', 'checkpoint', 'sleep', 'boot-template']),
+
+  // an image's or template's name tag, a checkpoint's label in its imp's scope, else null
+  name: z.string().nullable(),
+
+  parts: z.array(BadPartSchema).readonly(),
+});
+
+export type BadArtifact = z.infer<typeof BadArtifactSchema>;
+
+const ArtifactFilesSchema = z.object({
+  // the oldest first, by creation time and then ID; at most 50
+  bad: z.array(BadArtifactSchema).readonly(),
+
+  // every bad artifact, past the 50 too
+  badCount: z.int().nonnegative(),
+});
+
+export type ArtifactFiles = z.infer<typeof ArtifactFilesSchema>;
+
 export const SystemInfoSchema = z.object({
   version: z.string(),
   ramBudgetMib: z.int().nonnegative(),
@@ -222,6 +249,10 @@ export const SystemInfoSchema = z.object({
   identity: z.object({ issuer: IdentityIssuerSchema }).optional(),
 
   host: HostInfoSchema.optional(),
+
+  // the ready artifacts whose disk file is missing or unreadable; an impd that predates the check
+  // leaves it out
+  artifacts: ArtifactFilesSchema.optional(),
 });
 
 export type SystemInfo = z.infer<typeof SystemInfoSchema>;
