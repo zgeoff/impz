@@ -1,3 +1,4 @@
+import { match } from 'ts-pattern';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import {
   buildAgentOutdatedError,
@@ -6,7 +7,6 @@ import {
 } from '../agent-client/build-agent-outdated-error';
 import {
   GROW_STEP_MIB,
-  getLowMib,
   getRegionMib,
   getStructPageMib,
 } from '../backends/firecracker/resolve-max-memory-mib';
@@ -15,11 +15,20 @@ import type { GrowRequest } from '../imps-contract/grow-request';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import type { MemoryHotplug } from '../runtime/vm-runtime';
 import type { MemoryLimit } from './memory-limit';
+import { pickGrowReason } from './pick-grow-reason';
 import { getShrinkTargetMib, shrinkGuest } from './shrink-guest';
+import { findSwapIn } from './swap-activity';
+import type { SwapActivity } from './swap-activity';
+import type { GrowReason, SwapSource } from './types';
 
 const BACKOFF_MS = 60_000;
 const RECLAIM_TIME_LIMIT_MS = 1000;
 const STALL_MS = 2000;
+
+// A window this long keeps one burst of swap-in from reading as steady swapping: at the default
+// setting a single 3 MiB read stays under it, and the 12 minutes of one build imp that read back
+// 400 MiB cross it.
+const SWAP_WINDOW_MS = 20_000;
 
 // Firecracker's balloon statistics count a plug at their next poll, at most 1 s after it lands, so
 // a grow they still miss after this long stops holding back the next one.
@@ -51,6 +60,10 @@ export interface MemoryControllerDeps {
 
   // How long a guest could give back a step before the controller unplugs it.
   readonly shrinkAfterMs: number;
+
+  // A guest that swaps in faster than this, in MiB a second, grows a step; 0 turns it off.
+  readonly swapInMibPerS: number;
+  readonly swapActivity: SwapActivity;
   readonly now?: () => number;
   readonly sleep?: (durationMs: number) => Promise<void>;
 }
@@ -65,6 +78,9 @@ interface ImpState {
   lowerTo: number | null;
   isRefused: boolean;
   isAgentOutdated: boolean;
+  swapSource: SwapSource | 'none' | null;
+  swapWindow: { mib: number; sinceMs: number } | null;
+  swapping: { mibPerS: number; source: SwapSource } | null;
 }
 
 export interface MemoryController {
@@ -94,6 +110,9 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
       lowerTo: null,
       isRefused: false,
       isAgentOutdated: false,
+      swapSource: null,
+      swapWindow: null,
+      swapping: null,
     };
 
     states.set(imp.id, created);
@@ -133,8 +152,13 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
   const sendLocked = (imp: ElasticImp, mib: number) =>
     deps.tryWhileRunning(imp.id, () => deps.hotplug.requestPluggedMib(imp.handle, mib));
 
-  const growImp = async (imp: ElasticImp, memory: Readonly<GuestMemory>) => {
+  const growImp = async (
+    imp: ElasticImp,
+    memory: Readonly<GuestMemory>,
+    reason: Readonly<GrowReason>,
+  ) => {
     const state = readState(imp, memory);
+    const cause = formatGrowReason(reason);
 
     const capMib = Math.min(
       getRegionMib(imp.memoryMib, imp.maxMemoryMib),
@@ -156,7 +180,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
 
         getImpdLogger('imps')
           .with({ imp: imp.name })
-          .info('memory low, not grown: {detail}', { detail: error.detail });
+          .info('{cause}, not grown: {detail}', { cause, detail: error.detail });
       }
 
       state.isAgentOutdated = true;
@@ -174,7 +198,8 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
       if (!state.isRefused) {
         getImpdLogger('imps')
           .with({ imp: imp.name })
-          .info('memory low ({availableMib} MiB free), and the RAM budget has no room to grow it', {
+          .info('{cause} ({availableMib} MiB free), and the RAM budget has no room to grow it', {
+            cause,
             availableMib: String(memory.availableMib),
           });
       }
@@ -215,7 +240,8 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
 
     getImpdLogger('imps')
       .with({ imp: imp.name })
-      .info('memory low ({availableMib} of {totalMib} MiB free), grew to {memoryMib} MiB', {
+      .info('{cause} ({availableMib} of {totalMib} MiB free), grew to {memoryMib} MiB', {
+        cause,
         availableMib: String(memory.availableMib),
         totalMib: String(memory.totalMib),
         memoryMib: String(imp.memoryMib + pluggedMib),
@@ -260,8 +286,31 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
       });
   };
 
+  const stopUnplug = async (imp: ElasticImp, memory: Readonly<GuestMemory>) => {
+    const state = readState(imp, memory);
+
+    if (!(await sendLocked(imp, memory.pluggedMib))) {
+      return;
+    }
+
+    state.change = null;
+    state.lowerTo = memory.pluggedMib;
+
+    getImpdLogger('imps')
+      .with({ imp: imp.name })
+      .info('guest swapping in, shrink stopped at {memoryMib} MiB', {
+        memoryMib: String(imp.memoryMib + memory.pluggedMib),
+      });
+  };
+
   const checkChange = async (imp: ElasticImp, memory: Readonly<GuestMemory>, time: number) => {
     const state = readState(imp, memory);
+
+    if (memory.requestedMib < memory.pluggedMib && deps.swapActivity.isHolding(imp.id, time)) {
+      await stopUnplug(imp, memory);
+
+      return;
+    }
 
     if (state.change?.pluggedMib !== memory.pluggedMib) {
       state.change = { pluggedMib: memory.pluggedMib, since: time };
@@ -306,15 +355,86 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
     state.stalledAtMib = memory.pluggedMib;
   };
 
+  const resetSwapRate = (state: ImpState) => {
+    state.swapWindow = null;
+    state.swapping = null;
+  };
+
+  const logSwapSource = (imp: ElasticImp, state: ImpState, source: SwapSource | 'none') => {
+    if (state.swapSource === source) {
+      return;
+    }
+
+    const wasKnown = state.swapSource !== null;
+
+    state.swapSource = source;
+
+    if (source === 'swap-in' && !wasKnown) {
+      return;
+    }
+
+    const detail = match(source)
+      .with('swap-in', () => 'the guest sends a swap-in count again')
+      .with('major-faults', () => 'no swap-in count from the guest, reading its major faults')
+      .with('none', () => 'no swap-in count or major faults from the guest, so no grow on swapping')
+      .exhaustive();
+
+    getImpdLogger('imps').with({ imp: imp.name }).info('{detail}', { detail });
+  };
+
+  const trackSwapRate = (
+    imp: ElasticImp,
+    state: ImpState,
+    memory: Readonly<GuestMemory>,
+    atMs: number,
+  ) => {
+    const reading = findSwapIn(memory);
+    const source = reading?.source ?? 'none';
+    const isSourceKept = state.swapSource === null || state.swapSource === source;
+
+    logSwapSource(imp, state, source);
+
+    if (
+      reading === null ||
+      !isSourceKept ||
+      state.swapWindow === null ||
+      reading.mib < state.swapWindow.mib
+    ) {
+      resetSwapRate(state);
+
+      state.swapWindow = reading === null ? null : { mib: reading.mib, sinceMs: atMs };
+
+      return;
+    }
+
+    const elapsedMs = atMs - state.swapWindow.sinceMs;
+
+    if (elapsedMs < SWAP_WINDOW_MS) {
+      return;
+    }
+
+    const mibPerS = ((reading.mib - state.swapWindow.mib) * 1000) / elapsedMs;
+
+    state.swapWindow = { mib: reading.mib, sinceMs: atMs };
+
+    state.swapping =
+      deps.swapInMibPerS > 0 && mibPerS > deps.swapInMibPerS
+        ? { mibPerS, source: reading.source }
+        : null;
+  };
+
   const checkImp = async (imp: ElasticImp): Promise<void> => {
     const memory = await deps.hotplug.readGuestMemory(imp.handle);
 
     const state = readState(imp, memory);
     const time = now();
 
+    deps.swapActivity.observe(imp.id, memory, time);
     deps.setPluggedMib(imp.id, memory.pluggedMib);
 
     if (memory.requestedMib !== memory.pluggedMib) {
+      resetSwapRate(state);
+
       await checkChange(imp, memory, time);
 
       return;
@@ -338,12 +458,23 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
 
     const held = state.uncountedGrow;
     const isGrowHeld = held !== null && held.until !== null && time < held.until;
+    const isGrowAllowed = time >= state.growAfter && !isGrowHeld;
 
-    if (memory.availableMib < getLowMib(memory.totalMib)) {
+    if (isGrowAllowed) {
+      trackSwapRate(imp, state, memory, time);
+    } else {
+      resetSwapRate(state);
+    }
+
+    const reason = pickGrowReason(memory, state.swapping);
+
+    if (reason !== null) {
       state.spareSince = null;
 
-      if (time >= state.growAfter && !isGrowHeld) {
-        await growImp(imp, memory);
+      if (isGrowAllowed) {
+        resetSwapRate(state);
+
+        await growImp(imp, memory, reason);
       }
 
       return;
@@ -360,7 +491,10 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
 
     state.spareSince ??= time;
 
-    if (time - state.spareSince >= deps.shrinkAfterMs) {
+    if (
+      time - state.spareSince >= deps.shrinkAfterMs &&
+      !deps.swapActivity.isHolding(imp.id, time)
+    ) {
       await shrinkImp(imp, memory);
     }
   };
@@ -374,6 +508,7 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
       for (const id of states.keys()) {
         if (!seen.has(id)) {
           states.delete(id);
+          deps.swapActivity.forget(id);
           deps.setPluggedMib(id, null);
         }
       }
@@ -403,6 +538,11 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
             timeLimitMs: RECLAIM_TIME_LIMIT_MS,
             ...(deps.sleep !== undefined && { sleep: deps.sleep }),
             now,
+            isHeld: (guest) => {
+              deps.swapActivity.observe(imp.id, guest, now());
+
+              return deps.swapActivity.isHolding(imp.id, now());
+            },
           });
 
           const afterMib = shrunk.pluggedMib;
@@ -433,4 +573,18 @@ export function createMemoryController(deps: MemoryControllerDeps): MemoryContro
       return freed.reduce((sum, mib) => sum + mib, 0);
     },
   };
+}
+
+function formatGrowReason(reason: Readonly<GrowReason>): string {
+  return match(reason)
+    .with({ kind: 'low' }, () => 'memory low')
+    .with(
+      { kind: 'swapping', source: 'swap-in' },
+      (swapping) => `guest swapping in ${swapping.mibPerS.toFixed(1)} MiB/s`,
+    )
+    .with(
+      { kind: 'swapping', source: 'major-faults' },
+      (faulting) => `guest major faulting ${faulting.mibPerS.toFixed(1)} MiB/s`,
+    )
+    .exhaustive();
 }

@@ -24,6 +24,8 @@ import type { RamAdmission } from '../../vm/imps-contract/ram-admission';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { createPluggedSizes } from '../../vm/memory/plugged-sizes';
 import type { PluggedSizes } from '../../vm/memory/plugged-sizes';
+import { createSwapActivity } from '../../vm/memory/swap-activity';
+import type { SwapActivity } from '../../vm/memory/swap-activity';
 import { createMemoryWarm } from '../../vm/runtime';
 import type { CpuCgroups, JailUser, MemoryWarm } from '../../vm/runtime';
 import type { VmRuntime } from '../../vm/runtime/vm-runtime';
@@ -137,6 +139,8 @@ export interface ImpServiceDeps {
 
   readonly pluggedSizes?: PluggedSizes;
 
+  readonly swapActivity?: SwapActivity;
+
   readonly kernelOops: KernelOopsWatch;
 
   readonly readNetBytes: (tap: string) => GuestNetBytes | null;
@@ -186,6 +190,8 @@ export interface ImpMemory {
   readonly priorityNames: Map<string, string>;
 
   readonly pluggedSizes: PluggedSizes;
+
+  readonly swapActivity: SwapActivity;
 
   readonly resources: ResourceSampler;
 
@@ -290,6 +296,7 @@ export function createImpContext(deps: ImpServiceDeps): ImpContext {
     mergeFlags: createMergeFlags(),
     priorityNames,
     pluggedSizes: deps.pluggedSizes ?? createPluggedSizes(),
+    swapActivity: deps.swapActivity ?? createSwapActivity(0),
     resources: createResourceSampler({
       now,
       host: deps.host,

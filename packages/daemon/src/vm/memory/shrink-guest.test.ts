@@ -3,9 +3,37 @@ import { awaitWithClock } from '@impz/shared/test-utils/await-with-clock';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { buildStubElasticGuest } from '../../test-utils/vm/build-stub-elastic-guest';
 import { buildStubGuestMemory } from '../../test-utils/vm/build-stub-guest-memory';
+import type { GuestMemory } from '../backends/firecracker/vm-runner';
 import { getShrinkTargetMib, shrinkGuest } from './shrink-guest';
 
-test('#findShrinkTargetMib leaves the guest a step more available than its grow mark', () => {
+function setupTest() {
+  const clock = createFakeClock();
+
+  const stub = buildStubElasticGuest({
+    baseMib: 512,
+    usedMib: 600,
+    regionMib: 1024,
+    pluggedMib: 1024,
+    requestedMib: 1024,
+    stepMib: 200,
+  });
+
+  return {
+    clock,
+    stub,
+    shrink: (isHeld: (memory: Readonly<GuestMemory>) => boolean) =>
+      awaitWithClock(
+        clock,
+        shrinkGuest(
+          stub.vm,
+          { vmm: 'firecracker', vmId: 'v_dev' },
+          { timeLimitMs: 2000, now: clock.now, sleep: clock.sleep, isHeld },
+        ),
+      ),
+  };
+}
+
+test('#getShrinkTargetMib leaves the guest a step more available than its grow mark', () => {
   expect(
     getShrinkTargetMib({
       pluggedMib: 1024,
@@ -16,13 +44,13 @@ test('#findShrinkTargetMib leaves the guest a step more available than its grow 
   ).toBe(496);
 });
 
-test('#findShrinkTargetMib never goes below 0', () => {
+test('#getShrinkTargetMib never goes below 0', () => {
   expect(
     getShrinkTargetMib({ pluggedMib: 512, requestedMib: 512, totalMib: 1024, availableMib: 1000 }),
   ).toBe(0);
 });
 
-test('#findShrinkTargetMib keeps 15 % of a large guest free, in whole blocks', () => {
+test('#getShrinkTargetMib keeps 15 % of a large guest free, in whole blocks', () => {
   expect(
     getShrinkTargetMib({ pluggedMib: 512, requestedMib: 512, totalMib: 1024, availableMib: 401 }),
   ).toBe(524);
@@ -186,8 +214,26 @@ test('#shrinkGuest reports the most the guest held, when a plug moves after its 
   );
 
   expect(shrunk).toStrictEqual({
-    before: { pluggedMib: 64, requestedMib: 256, totalMib: 576, availableMib: 476 },
+    before: { pluggedMib: 64, requestedMib: 256, totalMib: 576, availableMib: 476, swapInMib: 0 },
     reachedMib: 256,
     pluggedMib: 128,
   });
+});
+
+test('#shrinkGuest asks nothing of a guest that is held', async () => {
+  const ctx = setupTest();
+
+  const shrunk = await ctx.shrink(() => true);
+
+  expect(shrunk.pluggedMib).toBe(1024);
+  expect(ctx.stub.requests).toStrictEqual([]);
+});
+
+test('#shrinkGuest stops an unplug at what the guest holds when the guest becomes held', async () => {
+  const ctx = setupTest();
+
+  const shrunk = await ctx.shrink((memory) => memory.pluggedMib < 1024);
+
+  expect(shrunk.pluggedMib).toBe(824);
+  expect(ctx.stub.requests).toStrictEqual([496, 824]);
 });

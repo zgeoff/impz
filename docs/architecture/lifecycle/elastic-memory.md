@@ -39,8 +39,14 @@ has the full table).
 
 ## The controller
 
-On each tick, the memory controller reads each awake elastic guest's available memory from the
-balloon's statistics.
+On each tick, the memory controller reads each awake elastic guest's available memory and swap-in
+from the balloon's statistics. Every guest has a swapfile, so under load the kernel swaps before
+available memory runs low. The statistics carry the guest's cumulative swap-in, in bytes, since it
+booted. When a guest sends no swap-in count, the controller reads its major faults instead, a page
+each, which also count reads of a file's pages; it logs the switch once. When a guest sends neither,
+it logs that once, and the guest's grows and shrinks follow its available memory alone. The
+statistics carry no figure for what the swapfile holds now, nor any pressure stall information,
+which the guest kernel does not expose.
 
 - **Grow.** A guest whose available memory falls below its grow mark plugs one step more, up to its
   max. The governor admits the step and the guest's page structures for it, as it admits a wake, and
@@ -50,10 +56,30 @@ balloon's statistics.
   statistics count the last step, or once they have missed it for a few polls after the plug landed,
   so a guest gets one step each time it runs low. A grow made after such a miss waits for the
   statistics to count both steps.
+- **Grow on swapping.** A guest that swaps in faster than `IMP_MEMORY_SWAP_IN_MIB_PER_S` plugs one
+  step more, even with plenty of available memory. The controller measures the rate as the rise of
+  the swap-in count over a 20 s window, and a guest gets one step per window that is over the rate,
+  until the swapping stops or it reaches its max. The window starts only once the guest runs at its
+  requested size, with no earlier step still uncounted, so swap-in from before a plug never counts
+  toward the next grow; a swap-in count that falls, as after a reboot, restarts it. The default is
+  under half the 0.55 MiB/s that one build imp averaged over 12 minutes of swapping while its
+  available memory stayed above the grow mark, and a single 3 MiB read does not cross it over the
+  window. No guest under light use was measured, so a guest that swaps more than that now and then
+  also grows. [The configuration guide](../../guides/configuration.md) has the default and how to
+  turn it off. The governor admits the step as for any grow, so the RAM budget holds. The log line
+  of each grow names its reason: `memory low` with the free and total memory, or `guest swapping in`
+  (`guest major faulting` on major faults) with the rate. A guest low on memory grows for that
+  reason, even while it swaps.
 - **Shrink.** A guest that could give back a step for a minute (`IMP_MEMORY_SHRINK_AFTER_S`) unplugs
   to its spare size: the least size that leaves it a grow step clear of its grow mark. A fixed
   headroom would undo itself, because in a large guest the grow mark passes it and the next tick
-  would grow the guest again.
+  would grow the guest again. The spare size counts only the memory the guest uses now: the
+  statistics give no figure for what the swapfile holds, and the swap counters cannot stand in for
+  it, since they count a freed swap slot as held and miss a page read back and not written again.
+  Instead, no path gives back memory from a guest that swapped in within the same minute: not this
+  shrink, not the governor's reclaim of idle guests, not the shrink before a sleep, and an unplug
+  under way stops at the size the guest holds when the guest starts to swap in. A guest that sits in
+  swap without swapping in can shrink, and grows back once it reads from swap again.
 - **Stalls.** A plug or an unplug that stands still has stopped: the guest keeps what it reached,
   impd asks for exactly that, and the controller leaves the imp alone for a while.
 - **Reclaim.** Before the governor sleeps any imp, idle elastic guests unplug to their spare size.

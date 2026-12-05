@@ -20,6 +20,10 @@ interface StubGuest {
   lostReadsAfterRequest: number;
 
   staleStats: { readonly totalMib: number; readonly availableMib: number } | null;
+
+  // the guest's cumulative swap-in in MiB and major faults, which a test moves between ticks; a
+  // field that is absent is one the guest's statistics carry none of
+  swap: { inMib?: number; majorFaults?: number } | null;
 }
 
 const BLOCK_MIB = 2;
@@ -53,6 +57,7 @@ export function buildStubGuestMemory() {
         isAnswerLost: false,
         lostReadsAfterRequest: 0,
         staleStats: null,
+        swap: { inMib: 0 },
         ...guest,
       };
 
@@ -90,6 +95,8 @@ export function buildStubGuestMemory() {
           pluggedMib: guest.pluggedMib,
           requestedMib: guest.requestedMib,
           ...(guest.staleStats ?? { totalMib, availableMib: totalMib - guest.usedMib }),
+          ...(guest.swap?.inMib !== undefined && { swapInMib: guest.swap.inMib }),
+          ...(guest.swap?.majorFaults !== undefined && { majorFaults: guest.swap.majorFaults }),
         };
       },
 

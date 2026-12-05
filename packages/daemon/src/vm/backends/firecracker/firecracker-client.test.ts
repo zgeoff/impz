@@ -629,6 +629,33 @@ test('it reads the balloon statistics in whole MiB', async () => {
   expect(stats).toStrictEqual({ totalMib: 985, availableMib: 122 });
 });
 
+test('it reads the swap-in and major faults of the balloon statistics', async () => {
+  const ctx = setupTest();
+
+  startStubFirecrackerApi(ctx.socket, {
+    answers: {
+      'GET /balloon/statistics': {
+        status: 200,
+        body: {
+          total_memory: 1_033_113_600,
+          available_memory: 128_856_064,
+          swap_in: 5_242_880,
+          major_faults: 42,
+        },
+      },
+    },
+  });
+
+  const stats = await createFirecrackerClient(ctx.socket).readBalloonStats();
+
+  expect(stats).toStrictEqual({
+    totalMib: 985,
+    availableMib: 122,
+    swapInMib: 5,
+    majorFaults: 42,
+  });
+});
+
 test('it rejects balloon statistics without the available memory', () => {
   const ctx = setupTest();
 

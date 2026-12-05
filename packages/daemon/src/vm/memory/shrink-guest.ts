@@ -10,6 +10,9 @@ interface ShrinkOptions {
   readonly timeLimitMs: number;
   readonly sleep?: (durationMs: number) => Promise<void>;
   readonly now?: () => number;
+
+  // a guest that is swapping keeps its memory: checked before the unplug and on each poll
+  readonly isHeld?: (memory: Readonly<GuestMemory>) => boolean;
 }
 
 export function getShrinkTargetMib(memory: Readonly<GuestMemory>): number {
@@ -38,7 +41,7 @@ export async function shrinkGuest(
 
   const targetMib = getShrinkTargetMib(before);
 
-  if (targetMib >= before.pluggedMib) {
+  if (targetMib >= before.pluggedMib || options.isHeld?.(before) === true) {
     return {
       before,
       reachedMib: before.pluggedMib,
@@ -59,6 +62,12 @@ export async function shrinkGuest(
     reached.mib = Math.max(reached.mib, seen.pluggedMib);
 
     if (seen.pluggedMib <= targetMib) {
+      return { before, reachedMib: reached.mib, pluggedMib: seen.pluggedMib };
+    }
+
+    if (options.isHeld?.(seen) === true) {
+      await hotplug.requestPluggedMib(handle, seen.pluggedMib);
+
       return { before, reachedMib: reached.mib, pluggedMib: seen.pluggedMib };
     }
 

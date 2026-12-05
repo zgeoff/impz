@@ -4,6 +4,12 @@ import { buildMockElasticImp } from '../../test-utils/vm/build-mock-elastic-imp'
 import { buildStubGuestMemory } from '../../test-utils/vm/build-stub-guest-memory';
 import { createMemoryController } from './memory-controller';
 import type { ElasticImp, MemoryControllerDeps } from './memory-controller';
+import { createSwapActivity } from './swap-activity';
+
+interface SwapImpOptions {
+  readonly maxMemoryMib: number;
+  readonly pluggedMib?: number;
+}
 
 function setupTest() {
   const clock = { now: 0 };
@@ -47,12 +53,64 @@ function setupTest() {
       }
     },
     shrinkAfterMs: 60_000,
+    swapInMibPerS: 0.25,
+    swapActivity: createSwapActivity(60_000),
     now: () => clock.now,
     sleep: () => Promise.resolve(),
   };
 
+  const advance = (durationMs: number) => {
+    clock.now += durationMs;
+  };
+
+  // an elastic imp that is not low on memory and swaps in the MiB the test sets in each tick
+  const setupSwapImp = (options: Readonly<SwapImpOptions>) => {
+    const imp = buildMockElasticImp({
+      id: 'dev',
+      name: 'dev',
+      memoryMib: 512,
+      maxMemoryMib: options.maxMemoryMib,
+      agentVersion: '0.17.0',
+    });
+
+    imps.push(imp);
+
+    const pluggedMib = options.pluggedMib ?? 0;
+
+    // 300 MiB used leaves 212 MiB of 512 free, above the grow mark of 128 MiB
+    const guest = guests.addGuest(imp.handle, {
+      pluggedMib,
+      requestedMib: pluggedMib,
+      usedMib: 300,
+      swap: { inMib: 0 },
+    });
+
+    const controller = createMemoryController({
+      ...deps,
+      readRamMib: () => Promise.resolve(400),
+    });
+
+    // one second a tick, with the test's move of the guest's swap figures made in each
+    const tickWith = async (move: () => void, ticks: number) => {
+      for (let tick = 0; tick < ticks; tick += 1) {
+        advance(1000);
+        move();
+
+        await controller.runTick();
+      }
+    };
+
+    const tickSwapping = (swapInMib: number, ticks: number) =>
+      tickWith(() => {
+        guest.swap = { inMib: (guest.swap?.inMib ?? 0) + swapInMib };
+      }, ticks);
+
+    return { guest, controller, tickSwapping, tickWith };
+  };
+
   return {
     deps,
+    setupSwapImp,
     guests,
     imps,
     limits,
@@ -60,9 +118,7 @@ function setupTest() {
     releases,
     logs,
     plugged,
-    advance: (durationMs: number) => {
-      clock.now += durationMs;
-    },
+    advance,
   };
 }
 
@@ -1470,4 +1526,289 @@ test('it gives back the reservation and the limit of a plug that Firecracker ref
   expect(ctx.guests.requests).toStrictEqual([]);
   expect(ctx.releases).toStrictEqual(['dev']);
   expect(ctx.limits).toStrictEqual(['dev 512', 'dev 768', 'dev 512']);
+});
+
+test('it grows a guest that swaps in steadily, step by step to its max, while its memory is not low', async () => {
+  const ctx = setupTest();
+  const swap = ctx.setupSwapImp({ maxMemoryMib: 1024 });
+
+  await swap.tickSwapping(2, 60);
+
+  expect(ctx.guests.requests).toStrictEqual([256, 512]);
+  expect(ctx.grows).toHaveLength(2);
+
+  expect(ctx.logs).toStrictEqual([
+    'INFO impd.imps imp=dev guest swapping in 2.0 MiB/s (212 of 512 MiB free), grew to 768 MiB',
+    'INFO impd.imps imp=dev guest swapping in 2.0 MiB/s (468 of 768 MiB free), grew to 1024 MiB',
+  ]);
+});
+
+test('it waits a whole window of swapping before each grow', async () => {
+  const ctx = setupTest();
+  const swap = ctx.setupSwapImp({ maxMemoryMib: 2048 });
+
+  await swap.tickSwapping(2, 20);
+
+  expect(ctx.guests.requests).toStrictEqual([]);
+
+  await swap.tickSwapping(2, 1);
+
+  expect(ctx.guests.requests).toStrictEqual([256]);
+
+  await swap.tickSwapping(2, 20);
+
+  expect(ctx.guests.requests).toStrictEqual([256]);
+
+  await swap.tickSwapping(2, 1);
+
+  expect(ctx.guests.requests).toStrictEqual([256, 512]);
+});
+
+test('it stops growing a guest once its swapping stops', async () => {
+  const ctx = setupTest();
+  const swap = ctx.setupSwapImp({ maxMemoryMib: 2048 });
+
+  await swap.tickSwapping(2, 22);
+  await swap.tickSwapping(0, 60);
+
+  expect(ctx.guests.requests).toStrictEqual([256]);
+});
+
+test('it grows no guest that swaps in less than the setting allows', async () => {
+  const ctx = setupTest();
+  const swap = ctx.setupSwapImp({ maxMemoryMib: 2048 });
+
+  await swap.tickSwapping(0.2, 60);
+
+  expect(ctx.guests.requests).toStrictEqual([]);
+});
+
+test('it grows no guest for one burst of swap-in', async () => {
+  const ctx = setupTest();
+  const swap = ctx.setupSwapImp({ maxMemoryMib: 2048 });
+
+  await swap.tickSwapping(0, 1);
+  await swap.tickSwapping(3, 1);
+  await swap.tickSwapping(0, 60);
+
+  expect(ctx.guests.requests).toStrictEqual([]);
+});
+
+test('it grows no guest on swapping when the setting is 0', async () => {
+  const ctx = setupTest();
+  const swap = ctx.setupSwapImp({ maxMemoryMib: 2048 });
+
+  const controller = createMemoryController({
+    ...ctx.deps,
+    swapInMibPerS: 0,
+    readRamMib: () => Promise.resolve(400),
+  });
+
+  for (let tick = 0; tick < 60; tick += 1) {
+    ctx.advance(1000);
+
+    swap.guest.swap = { inMib: tick * 5 };
+
+    await controller.runTick();
+  }
+
+  expect(ctx.guests.requests).toStrictEqual([]);
+});
+
+test('it grows a guest whose statistics carry major faults and no swap-in, and says so', async () => {
+  const ctx = setupTest();
+  const swap = ctx.setupSwapImp({ maxMemoryMib: 2048 });
+
+  swap.guest.swap = { majorFaults: 0 };
+
+  // 512 faults of 4 KiB a second is 2 MiB/s
+  await swap.tickWith(() => {
+    swap.guest.swap = { majorFaults: (swap.guest.swap?.majorFaults ?? 0) + 512 };
+  }, 21);
+
+  expect(ctx.guests.requests).toStrictEqual([256]);
+
+  expect(ctx.logs).toStrictEqual([
+    'INFO impd.imps imp=dev no swap-in count from the guest, reading its major faults',
+    'INFO impd.imps imp=dev guest major faulting 2.0 MiB/s (212 of 512 MiB free), grew to 768 MiB',
+  ]);
+});
+
+test('it grows no guest whose statistics carry neither swap-in nor major faults, and says so', async () => {
+  const ctx = setupTest();
+  const swap = ctx.setupSwapImp({ maxMemoryMib: 2048 });
+
+  swap.guest.swap = null;
+
+  await swap.tickWith(() => {
+    swap.guest.swap = null;
+  }, 60);
+
+  expect(ctx.guests.requests).toStrictEqual([]);
+
+  expect(ctx.logs).toStrictEqual([
+    'INFO impd.imps imp=dev no swap-in count or major faults from the guest, so no grow on swapping',
+  ]);
+});
+
+test('it grows a guest low on memory that is also swapping for low memory, and names that reason', async () => {
+  const ctx = setupTest();
+  const swap = ctx.setupSwapImp({ maxMemoryMib: 2048 });
+
+  await swap.tickSwapping(2, 20);
+
+  swap.guest.usedMib = 490;
+
+  await swap.tickSwapping(2, 1);
+
+  expect(ctx.guests.requests).toStrictEqual([256]);
+
+  expect(ctx.logs).toStrictEqual([
+    'INFO impd.imps imp=dev memory low (22 of 512 MiB free), grew to 768 MiB',
+  ]);
+});
+
+test('it respects the RAM budget when it grows a guest on swapping', async () => {
+  const ctx = setupTest();
+  const swap = ctx.setupSwapImp({ maxMemoryMib: 2048 });
+  const admitGrow = mock(() => Promise.resolve(false));
+
+  const controller = createMemoryController({
+    ...ctx.deps,
+    admitGrow,
+    readRamMib: () => Promise.resolve(400),
+  });
+
+  for (let tick = 0; tick < 30; tick += 1) {
+    ctx.advance(1000);
+
+    swap.guest.swap = { inMib: (tick + 1) * 2 };
+
+    await controller.runTick();
+  }
+
+  expect(admitGrow).toHaveBeenCalledTimes(1);
+  expect(ctx.guests.requests).toStrictEqual([]);
+
+  expect(ctx.logs).toStrictEqual([
+    'INFO impd.imps imp=dev guest swapping in 2.0 MiB/s (212 MiB free), and the RAM budget has no room to grow it',
+  ]);
+});
+
+test('it does not grow a guest on swapping that happened before a plug that landed late', async () => {
+  const ctx = setupTest();
+  const swap = ctx.setupSwapImp({ maxMemoryMib: 2048 });
+
+  // the plug asked for at the 21st tick lands in 8 s, a step of 32 MiB at a time
+  swap.guest.pluggedOnReads = [
+    ...Array.from({ length: 21 }, () => 0),
+    32,
+    64,
+    96,
+    128,
+    160,
+    192,
+    224,
+    256,
+  ];
+
+  await swap.tickSwapping(2, 29);
+  await swap.tickSwapping(0, 60);
+
+  expect(ctx.guests.requests).toStrictEqual([256]);
+});
+
+test('it does not grow a guest on swapping counted before its counters dropped to zero', async () => {
+  const ctx = setupTest();
+  const swap = ctx.setupSwapImp({ maxMemoryMib: 2048 });
+
+  await swap.tickSwapping(2, 10);
+
+  swap.guest.swap = { inMib: 0 };
+
+  await swap.tickSwapping(0, 60);
+
+  expect(ctx.guests.requests).toStrictEqual([]);
+});
+
+test('it keeps a guest that swapped in within the shrink delay, and shrinks it once the delay passes', async () => {
+  const ctx = setupTest();
+  const swap = ctx.setupSwapImp({ maxMemoryMib: 1536, pluggedMib: 1024 });
+
+  swap.guest.usedMib = 600;
+
+  await swap.controller.runTick();
+
+  ctx.advance(30_000);
+
+  // a trickle, far below what grows a guest
+  swap.guest.swap = { inMib: 0.2 };
+
+  await swap.controller.runTick();
+
+  ctx.advance(59_000);
+
+  await swap.controller.runTick();
+
+  expect(ctx.guests.requests).toStrictEqual([]);
+
+  ctx.advance(1000);
+
+  await swap.controller.runTick();
+
+  expect(ctx.guests.requests).toStrictEqual([496]);
+});
+
+test('it takes no memory back from a guest that swapped in, when the governor reclaims idle imps', async () => {
+  const ctx = setupTest();
+  const swap = ctx.setupSwapImp({ maxMemoryMib: 1536, pluggedMib: 1024 });
+
+  swap.guest.usedMib = 600;
+
+  await swap.controller.runTick();
+
+  ctx.advance(1000);
+
+  swap.guest.swap = { inMib: 0.25 };
+
+  await swap.controller.runTick();
+
+  const freed = await swap.controller.reclaimIdle(null);
+
+  expect(freed).toBe(0);
+  expect(ctx.guests.requests).toStrictEqual([]);
+});
+
+test('it takes no memory back, when the governor reclaims, from a guest whose swap-in it has not yet seen rise', async () => {
+  const ctx = setupTest();
+  const swap = ctx.setupSwapImp({ maxMemoryMib: 1536, pluggedMib: 1024 });
+
+  swap.guest.usedMib = 600;
+
+  await swap.controller.runTick();
+
+  swap.guest.swap = { inMib: 0.25 };
+
+  const freed = await swap.controller.reclaimIdle(null);
+
+  expect(freed).toBe(0);
+  expect(ctx.guests.requests).toStrictEqual([]);
+});
+
+test('it stops an unplug at the size the guest holds when the guest starts to swap in', async () => {
+  const ctx = setupTest();
+  const swap = ctx.setupSwapImp({ maxMemoryMib: 1536, pluggedMib: 1024 });
+
+  swap.guest.usedMib = 600;
+  swap.guest.isSlow = true;
+  swap.guest.requestedMib = 496;
+  swap.guest.pluggedOnReads = [900, 900];
+
+  await swap.controller.runTick();
+
+  swap.guest.swap = { inMib: 0.25 };
+
+  await swap.controller.runTick();
+
+  expect(ctx.guests.requests).toStrictEqual([900]);
 });

@@ -11,7 +11,15 @@ const MachineConfigSchema = z.object({
   huge_pages: z.string().optional(),
 });
 
-const BalloonStatsSchema = z.object({ total_memory: z.number(), available_memory: z.number() });
+// swap_in is the guest's cumulative bytes swapped in, and major_faults its cumulative count of
+// faults that read a page from disk. The guest driver sends them only on a kernel built with VM
+// event counters, so they may be missing.
+const BalloonStatsSchema = z.object({
+  total_memory: z.number(),
+  available_memory: z.number(),
+  swap_in: z.number().optional(),
+  major_faults: z.number().optional(),
+});
 
 const HotplugMemorySchema = z.object({
   plugged_size_mib: z.number(),
@@ -73,9 +81,14 @@ export interface HotplugState {
   readonly requestedMib: number;
 }
 
-interface BalloonStats {
+export interface BalloonStats {
   readonly totalMib: number;
   readonly availableMib: number;
+
+  // the guest's cumulative reads from swap and major faults since it booted; absent when the guest
+  // sends none
+  readonly swapInMib?: number;
+  readonly majorFaults?: number;
 }
 
 // a Diff writes only the pages dirtied since the load, so its mem file must
@@ -165,6 +178,8 @@ export type CreateFirecrackerClient = (
   socketPath: string,
   timeouts?: FirecrackerTimeouts,
 ) => FirecrackerClient;
+
+const BYTES_PER_MIB = 1_048_576;
 
 export function createFirecrackerClient(
   socketPath: string,
@@ -288,6 +303,8 @@ export function createFirecrackerClient(
       return {
         totalMib: toMib(parsed.total_memory),
         availableMib: toMib(parsed.available_memory),
+        ...(parsed.swap_in !== undefined && { swapInMib: parsed.swap_in / BYTES_PER_MIB }),
+        ...(parsed.major_faults !== undefined && { majorFaults: parsed.major_faults }),
       };
     },
     putHotplugMemory: (hotplug) =>
@@ -363,5 +380,5 @@ function readHugePages(reported: string | undefined): HugePages {
 }
 
 function toMib(bytes: number): number {
-  return Math.floor(bytes / 1_048_576);
+  return Math.floor(bytes / BYTES_PER_MIB);
 }
