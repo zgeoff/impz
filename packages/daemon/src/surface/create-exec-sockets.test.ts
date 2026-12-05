@@ -77,5 +77,20 @@ test('it lets a exec socket into an imp the token’s grant covers', async () =>
 
   const reply = await tryExecSocket(ctx.port, '', name, { authorization: `Bearer ${made.secret}` });
 
-  expect(JSON.parse(reply)).not.toMatchObject({ code: 'FORBIDDEN' });
+  // the imp is not running, so the start reaches the backend and fails there
+  expect(JSON.parse(reply)).toMatchObject({
+    type: 'error',
+    message: expect.stringContaining('ENOENT'),
+  });
+});
+
+test('it reads NOT_FOUND on an exec socket into a missing imp the token’s grant covers', async () => {
+  const ctx = await setupTest();
+  const made = await ctx.client.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev-*'] });
+
+  const reply = await tryExecSocket(ctx.port, '', 'dev-ghost', {
+    authorization: `Bearer ${made.secret}`,
+  });
+
+  expect(JSON.parse(reply)).toMatchObject({ type: 'error', code: 'NOT_FOUND' });
 });

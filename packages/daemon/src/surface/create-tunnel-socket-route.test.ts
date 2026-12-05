@@ -79,5 +79,6 @@ test('it lets a tunnel socket into an imp the token’s grant covers', async () 
     name,
   );
 
-  expect(JSON.parse(reply)).not.toMatchObject({ code: 'FORBIDDEN' });
+  // the imp is not running, so the open reaches the backend and fails there
+  expect(JSON.parse(reply)).toMatchObject({ type: 'error', code: 'AGENT_OUTDATED' });
 });

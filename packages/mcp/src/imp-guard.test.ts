@@ -168,6 +168,15 @@ test('#createGrantGuard leaves the new name to impd for an all-imps grant', () =
   expect(guard.pickNewName()).toBeNull();
 });
 
+test('#createGrantGuard picks a name under the prefix of a dev-* manage grant beside an all-imps read grant', () => {
+  const guard = createGrantGuard([
+    { scope: 'read', on: 'all' },
+    { scope: 'manage', on: { names: ['dev-*'] } },
+  ]);
+
+  expect(guard.pickNewName()).toMatch(/^dev-[a-z0-9]{8}$/u);
+});
+
 test('#createGrantGuard summarises the globs of its grants', () => {
   const guard = createGrantGuard([
     { scope: 'manage', on: { names: ['dev-*'] } },

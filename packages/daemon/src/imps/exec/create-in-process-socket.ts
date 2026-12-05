@@ -59,7 +59,7 @@ export function createInProcessSocket(
   };
 
   const openServer = async (): Promise<void> => {
-    const server = await accept(peer);
+    const server = await acceptOrRefuse(accept, peer);
 
     if (state.readyState === CLOSED) {
       server?.handleClose();
@@ -115,6 +115,18 @@ export function createInProcessSocket(
       events.addEventListener(type, listener);
     },
   };
+}
+
+// A rejected accept refuses the socket, so the client reads a close and not a stalled connect.
+async function acceptOrRefuse(
+  accept: (peer: ExecPeer) => InProcessServer | null | Promise<InProcessServer | null>,
+  peer: ExecPeer,
+): Promise<InProcessServer | null> {
+  try {
+    return await accept(peer);
+  } catch {
+    return null;
+  }
 }
 
 // Elysia hands a WebSocket route a text frame as parsed JSON, or as the raw string when it is not

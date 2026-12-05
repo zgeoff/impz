@@ -19785,6 +19785,104 @@
                 "type": "null"
               }
             ]
+          },
+          "grants": {
+            "readOnly": true,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "scope": {
+                  "type": "string",
+                  "enum": [
+                    "read",
+                    "exec",
+                    "manage"
+                  ]
+                },
+                "on": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": "all"
+                    },
+                    {
+                      "type": "string",
+                      "const": "self"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "projects": {
+                          "readOnly": true,
+                          "type": "array",
+                          "items": {
+                            "anyOf": [
+                              {
+                                "type": "string",
+                                "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
+                              },
+                              {
+                                "type": "string",
+                                "const": "-"
+                              }
+                            ]
+                          }
+                        },
+                        "owners": {
+                          "readOnly": true,
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "iss": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "sub": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "required": [
+                              "iss",
+                              "sub"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "labels": {
+                          "readOnly": true,
+                          "type": "object",
+                          "propertyNames": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9._-]{1,63}$"
+                          },
+                          "additionalProperties": {
+                            "type": "string",
+                            "pattern": "^[a-z0-9._-]{1,63}$"
+                          }
+                        },
+                        "names": {
+                          "readOnly": true,
+                          "type": "array",
+                          "items": {
+                            "type": "string",
+                            "pattern": "^[a-z*][a-z0-9*-]{0,30}$"
+                          }
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "scope",
+                "on"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [

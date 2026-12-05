@@ -14,7 +14,6 @@ import { redeemPeerAddress } from '../network/proxy/forwarded-peers';
 import type { ForwardedPeers } from '../network/proxy/forwarded-peers';
 import { isAllowedOrigin } from '../platform/http/is-allowed-origin';
 import type { Caller } from '../platform/principal/caller';
-import { toPrincipal } from '../platform/principal/to-principal';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { createSessionHandler } from './auth/create-session-handler';
 import { createDashboardRoutes } from './create-dashboard-routes';
@@ -22,12 +21,12 @@ import { createExecSockets } from './create-exec-sockets';
 import { createRouter } from './create-router';
 import type { RouterDeps } from './create-router';
 import { createTunnelSocketRoute } from './create-tunnel-socket-route';
+import { createReadTicketHolder } from './exec/create-read-ticket-holder';
 import { createExecTickets, isCallerLive } from './exec/exec-tickets';
 import type { BuildContextRoute } from './images/build-context-route';
 import { createMcpEndpoint } from './mcp/create-mcp-endpoint';
 import type { MovePeerHandler } from './moves/create-move-peer-handler';
 import type { PublicMcpTransport } from './oauth/public-listener';
-import { readImpAllowed } from './read-imp-allowed';
 import { withRetryAfter } from './with-retry-after';
 
 // Bun pings an idle exec socket and closes it when no answer comes, so a
@@ -56,13 +55,12 @@ export function createApp(deps: AppDeps) {
   const execTickets = createExecTickets({
     now: deps.now,
     isLive: (caller) => isCallerLive(deps.tokens, deps.revocations, caller),
-    readAllowed: (holder) =>
-      readImpAllowed(deps.imps, {
-        principal: toPrincipal(holder.caller, deps.hostId),
-        name: holder.name,
-        scope: 'exec',
-        nowMs: deps.now(),
-      }),
+    readCurrent: createReadTicketHolder({
+      tokens: deps.tokens,
+      imps: deps.imps,
+      hostId: deps.hostId,
+      now: deps.now,
+    }),
   });
 
   const sources: CallerSources = {

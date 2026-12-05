@@ -723,7 +723,11 @@ test('#buildRanking keeps a host whose dev-* manage grant covers the imp named d
       {
         host: 'granted',
         value: buildMockHostProbe({
-          identity: { grants: [{ scope: 'manage', on: { names: ['dev-*'] } }] },
+          identity: {
+            scope: 'read',
+            imps: ['ci-*'],
+            grants: [{ scope: 'manage', on: { names: ['dev-*'] } }],
+          },
         }),
       },
     ],

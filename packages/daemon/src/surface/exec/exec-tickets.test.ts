@@ -7,7 +7,7 @@ test('#issue keeps the caller that asked for the ticket', async () => {
   const tickets = createExecTickets({
     now: () => 1_000_000,
     isLive: () => true,
-    readAllowed: () => Promise.resolve(true),
+    readCurrent: (holder) => Promise.resolve(holder),
   });
 
   const caller = buildMockCaller({ kind: 'dashboard' });
@@ -22,7 +22,7 @@ test('#issue sets the ticket to expire 30 seconds after it is issued', () => {
   const tickets = createExecTickets({
     now: () => 1_000_000,
     isLive: () => true,
-    readAllowed: () => Promise.resolve(true),
+    readCurrent: (holder) => Promise.resolve(holder),
   });
 
   const issued = tickets.issue('dev', buildMockCaller());
@@ -34,7 +34,7 @@ test('#redeem opens a ticket only once', async () => {
   const tickets = createExecTickets({
     now: () => 1_000_000,
     isLive: () => true,
-    readAllowed: () => Promise.resolve(true),
+    readCurrent: (holder) => Promise.resolve(holder),
   });
 
   const issued = tickets.issue('dev', buildMockCaller());
@@ -52,7 +52,7 @@ test('#redeem refuses a ticket 30 seconds after it was issued', async () => {
   const tickets = createExecTickets({
     now: () => clock.at,
     isLive: () => true,
-    readAllowed: () => Promise.resolve(true),
+    readCurrent: (holder) => Promise.resolve(holder),
   });
 
   const issued = tickets.issue('dev', buildMockCaller());
@@ -70,7 +70,7 @@ test('#redeem opens a ticket just before it expires', async () => {
   const tickets = createExecTickets({
     now: () => clock.at,
     isLive: () => true,
-    readAllowed: () => Promise.resolve(true),
+    readCurrent: (holder) => Promise.resolve(holder),
   });
 
   const caller = buildMockCaller();
@@ -87,7 +87,7 @@ test('#redeem refuses a ticket with the right id and the wrong secret', async ()
   const tickets = createExecTickets({
     now: () => 1_000_000,
     isLive: () => true,
-    readAllowed: () => Promise.resolve(true),
+    readCurrent: (holder) => Promise.resolve(holder),
   });
 
   const issued = tickets.issue('dev', buildMockCaller());
@@ -102,7 +102,7 @@ test('#redeem refuses a ticket with no secret part', async () => {
   const tickets = createExecTickets({
     now: () => 1_000_000,
     isLive: () => true,
-    readAllowed: () => Promise.resolve(true),
+    readCurrent: (holder) => Promise.resolve(holder),
   });
 
   tickets.issue('dev', buildMockCaller());
@@ -116,7 +116,7 @@ test('#redeem refuses a ticket with an extra part', async () => {
   const tickets = createExecTickets({
     now: () => 1_000_000,
     isLive: () => true,
-    readAllowed: () => Promise.resolve(true),
+    readCurrent: (holder) => Promise.resolve(holder),
   });
 
   const issued = tickets.issue('dev', buildMockCaller());
@@ -130,7 +130,7 @@ test('#redeem leaves the real ticket usable after a wrong guess', async () => {
   const tickets = createExecTickets({
     now: () => 1_000_000,
     isLive: () => true,
-    readAllowed: () => Promise.resolve(true),
+    readCurrent: (holder) => Promise.resolve(holder),
   });
 
   const caller = buildMockCaller();
@@ -148,7 +148,7 @@ test("#issue evicts a caller's own oldest ticket at its cap of 32", async () => 
   const tickets = createExecTickets({
     now: () => 1_000_000,
     isLive: () => true,
-    readAllowed: () => Promise.resolve(true),
+    readCurrent: (holder) => Promise.resolve(holder),
   });
 
   const caller = buildMockCaller();
@@ -167,7 +167,7 @@ test("#issue keeps a caller's 32 newest tickets at its cap", async () => {
   const tickets = createExecTickets({
     now: () => 1_000_000,
     isLive: () => true,
-    readAllowed: () => Promise.resolve(true),
+    readCurrent: (holder) => Promise.resolve(holder),
   });
 
   const caller = buildMockCaller();
@@ -189,7 +189,7 @@ test("#issue never evicts another caller's ticket when one caller reaches its ca
   const tickets = createExecTickets({
     now: () => 1_000_000,
     isLive: () => true,
-    readAllowed: () => Promise.resolve(true),
+    readCurrent: (holder) => Promise.resolve(holder),
   });
 
   const other = buildMockCaller({ kind: 'dashboard' });
@@ -209,7 +209,7 @@ test('#issue evicts the oldest ticket of any caller past 1024 live tickets', asy
   const tickets = createExecTickets({
     now: () => 1_000_000,
     isLive: () => true,
-    readAllowed: () => Promise.resolve(true),
+    readCurrent: (holder) => Promise.resolve(holder),
   });
 
   const first = tickets.issue('first', buildMockCaller());
@@ -229,7 +229,7 @@ test('#redeem refuses a ticket whose token was removed', async () => {
   const tickets = createExecTickets({
     now: () => 1_000_000,
     isLive: (caller) => caller.tokenId === null || !removedTokenIds.has(caller.tokenId),
-    readAllowed: () => Promise.resolve(true),
+    readCurrent: (holder) => Promise.resolve(holder),
   });
 
   const caller = buildMockCaller({ tokenId: 'token-a' });
@@ -243,21 +243,33 @@ test('#redeem refuses a ticket whose token was removed', async () => {
 });
 
 test('#redeem refuses a ticket once its caller no longer covers the imp', async () => {
-  const covered = new Set(['dev']);
-
   const tickets = createExecTickets({
     now: () => 1_000_000,
     isLive: () => true,
-    readAllowed: (holder) => Promise.resolve(covered.has(holder.name)),
+    readCurrent: () => Promise.resolve(null),
   });
 
   const issued = tickets.issue('dev', buildMockCaller());
 
-  covered.delete('dev');
-
   const redeemed = await tickets.redeem(issued.ticket);
 
   expect(redeemed).toBeNull();
+});
+
+test('#redeem gives the holder that the current read returns', async () => {
+  const current = buildMockCaller({ name: 'now' });
+
+  const tickets = createExecTickets({
+    now: () => 1_000_000,
+    isLive: () => true,
+    readCurrent: (holder) => Promise.resolve({ name: holder.name, caller: current }),
+  });
+
+  const issued = tickets.issue('dev', buildMockCaller({ name: 'then' }));
+
+  const redeemed = await tickets.redeem(issued.ticket);
+
+  expect(redeemed).toStrictEqual({ name: 'dev', caller: current });
 });
 
 test('#isCallerLive refuses an OAuth grant once it is revoked', () => {

@@ -17,7 +17,7 @@ interface IssuedTicket {
   readonly expiresAt: Date;
 }
 
-interface TicketHolder {
+export interface TicketHolder {
   readonly name: string;
   readonly caller: Caller;
 }
@@ -37,8 +37,9 @@ interface ExecTicketsDeps {
   readonly now: () => number;
   readonly isLive: (caller: Readonly<Caller>) => boolean;
 
-  // whether the caller's grants still cover an exec in the ticket's imp
-  readonly readAllowed: (holder: Readonly<TicketHolder>) => Promise<boolean>;
+  // the holder with its caller as it stands now, or null when the caller's grants no longer cover
+  // an exec in the ticket's imp
+  readonly readCurrent: (holder: Readonly<TicketHolder>) => Promise<TicketHolder | null>;
 }
 
 export function isCallerLive(
@@ -92,7 +93,7 @@ export function createExecTickets(deps: Readonly<ExecTicketsDeps>): ExecTickets 
 
       return { ticket: minted.text, expiresAt: new Date(expiresAt) };
     },
-    redeem: async (ticket) => {
+    redeem: (ticket) => {
       const parsed = parseOpaqueToken(TICKET_PREFIX, ticket);
       const entry = parsed === null ? undefined : live.peek(parsed.id);
 
@@ -101,18 +102,16 @@ export function createExecTickets(deps: Readonly<ExecTicketsDeps>): ExecTickets 
         entry === undefined ||
         !isSameDigest(hashSecret(parsed.secret), entry.secretHash)
       ) {
-        return null;
+        return Promise.resolve(null);
       }
 
       live.delete(parsed.id);
 
       if (!deps.isLive(entry.holder.caller)) {
-        return null;
+        return Promise.resolve(null);
       }
 
-      const isAllowed = await deps.readAllowed(entry.holder);
-
-      return isAllowed ? entry.holder : null;
+      return deps.readCurrent(entry.holder);
     },
   };
 }

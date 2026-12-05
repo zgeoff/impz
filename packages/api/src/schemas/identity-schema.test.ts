@@ -94,11 +94,13 @@ test('#IdentitySchema accepts grants', () => {
     grants: [{ scope: 'manage', on: { names: ['dev-*'] } }],
   });
 
+  expect(result.success).toBe(true);
   expect(result.data?.grants).toStrictEqual([{ scope: 'manage', on: { names: ['dev-*'] } }]);
 });
 
 test('#IdentitySchema leaves grants missing for an impd from before grants', () => {
   const result = IdentitySchema.safeParse({ kind: 'token', name: 'ci', scope: 'read', imps: null });
 
+  expect(result.success).toBe(true);
   expect(result.data?.grants).toBeUndefined();
 });

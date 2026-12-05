@@ -298,7 +298,11 @@ export function buildStubSshBackend() {
         return Promise.reject(stub.findError);
       }
 
-      return Promise.resolve(imps.get(name));
+      // as the production lookup by a bare name, which reaches no imp in a project
+      const imp = imps.get(name);
+      const reached = imp?.project === null ? imp : undefined;
+
+      return Promise.resolve(reached);
     },
 
     requireRunning: (name) => {

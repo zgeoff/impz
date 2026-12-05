@@ -161,9 +161,26 @@ export function pickHighestScope(grants: readonly AccessGrant[]): Scope | null {
   );
 }
 
-// A caller's grants as a guard. An `'all'` grant limits nothing, and names-only selectors give
-// their globs; any other selector leaves every imp to impd to refuse, and offers no new name.
+// A caller's grants as a guard. Only a grant that reaches `manage` can create an imp, so the new
+// name comes from those grants, or from every grant when none reaches `manage`. An `'all'` grant
+// limits nothing; any selector but names-only offers no new name.
 export function createGrantGuard(grants: readonly AccessGrant[]): ImpGuard {
+  const managing = grants.filter((grant) => hasScope(grant.scope, 'manage'));
+  const namers = managing.length > 0 ? managing : grants;
+  const creating = createGrantNaming(namers);
+  const reaching = createGrantNaming(grants);
+
+  return {
+    isAllowed: () => true,
+    require: () => {},
+    pickNewName: creating.pickNewName,
+    summary: reaching.summary,
+  };
+}
+
+function createGrantNaming(
+  grants: readonly AccessGrant[],
+): Pick<ImpGuard, 'pickNewName' | 'summary'> {
   if (grants.some((grant) => grant.on === 'all')) {
     return createPatternGuard(null);
   }
@@ -184,8 +201,6 @@ export function createGrantGuard(grants: readonly AccessGrant[]): ImpGuard {
   const summary = 'the imps its grants reach';
 
   return {
-    isAllowed: () => true,
-    require: () => {},
     pickNewName: () => {
       throw new GuardError(`this caller may touch only ${summary}, so give the new imp a name`);
     },
