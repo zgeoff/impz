@@ -45,12 +45,12 @@ jobs:
     permissions:
       contents: read
       actions: read # reads past runs to find the base
-    uses: zgeoff/tools/.github/workflows/pick-tests.yml@7664a868fab07d6d559da05822d89b360bfe2acf # main
+    uses: zgeoff/tools/.github/workflows/pick-tests.yml@f6f164aca2134034f59951a0dbf8302836d8bb6d # main
     with:
       only: ${{ inputs.tests }}
 
   checks:
-    uses: zgeoff/tools/.github/workflows/checks.yml@7664a868fab07d6d559da05822d89b360bfe2acf # main
+    uses: zgeoff/tools/.github/workflows/checks.yml@f6f164aca2134034f59951a0dbf8302836d8bb6d # main
 
   unit:
     needs: [pick-tests, checks]
@@ -1332,7 +1332,7 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
-    uses: zgeoff/tools/.github/workflows/release-please.yml@7664a868fab07d6d559da05822d89b360bfe2acf # main
+    uses: zgeoff/tools/.github/workflows/release-please.yml@f6f164aca2134034f59951a0dbf8302836d8bb6d # main
     with:
       app-id: ${{ vars.RELEASE_APP_ID }}
       merge: true
@@ -1435,7 +1435,7 @@ jobs:
     permissions:
       contents: read
       id-token: write
-    uses: zgeoff/tools/.github/workflows/npm-publish.yml@7664a868fab07d6d559da05822d89b360bfe2acf # main
+    uses: zgeoff/tools/.github/workflows/npm-publish.yml@f6f164aca2134034f59951a0dbf8302836d8bb6d # main
     with:
       artifact: npm-tarballs-${{ github.sha }}
       packed: ${{ needs.release-build.outputs.packed }}

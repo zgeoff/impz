@@ -19,7 +19,7 @@ env:
 jobs:
   # The shared checks, then the scripts that .github/ci.yml lists
   checks:
-    uses: zgeoff/tools/.github/workflows/checks.yml@7664a868fab07d6d559da05822d89b360bfe2acf # main
+    uses: zgeoff/tools/.github/workflows/checks.yml@f6f164aca2134034f59951a0dbf8302836d8bb6d # main
 
   unit:
     runs-on: ubuntu-latest
@@ -295,6 +295,6 @@ jobs:
       contents: read
       pull-requests: write
       actions: read
-    uses: zgeoff/tools/.github/workflows/pr-gate.yml@7664a868fab07d6d559da05822d89b360bfe2acf # main
+    uses: zgeoff/tools/.github/workflows/pr-gate.yml@f6f164aca2134034f59951a0dbf8302836d8bb6d # main
     with:
       needs: ${{ toJSON(needs) }}
