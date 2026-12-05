@@ -24,57 +24,35 @@ and try two things at once.
 
 ## Install
 
-Each impz host is a Linux machine with `/dev/kvm`: bare metal, or a VM with nested virtualization.
-On a fresh Ubuntu or Debian server, run `deploy/bootstrap.sh` from a release tag. It installs the
-container engine, sets up the host and starts impd
-([bootstrap a server](./docs/guides/install.md#bootstrap-a-server)). On NixOS, use the
-[NixOS module](./docs/guides/nixos.md). The host joins a [Tailscale](./docs/guides/tailscale.md)
-tailnet that you own, and other machines reach impd and the imps through it. Then install the CLI on
-your own machine:
+Run `deploy/bootstrap.sh` from a release on a Linux host with `/dev/kvm`, or use the
+[NixOS module](./docs/guides/nixos.md). Then install the CLI on your own machine:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/zgeoff/impz/main/install.sh | sh   # install the CLI
-impz login https://imp.example.ts.net  # point it at your impd; it asks for the token
-impz new box                           # create and boot an imp
-impz console box                       # a shell that outlives the terminal
-impz checkpoint box clean              # name a known-good state
-impz restore box clean                 # and back
+curl -fsSL https://raw.githubusercontent.com/zgeoff/impz/main/install.sh | sh
+impz login https://imp.example.ts.net
+
+impz new box
+impz console box
+impz checkpoint box clean
+impz restore box clean
 ```
 
-`impz login` asks for impd's token, which impd writes to `token` in its data folder on the host. For
-a dev instance from the repo or the release image, see the
-[install guide](./docs/guides/install.md).
+Read the [install guide](./docs/guides/install.md) for the host, Tailscale and the token.
 
 ## Features
 
-- **Sleep and wake** with every process intact, and an idle imp holds no RAM
-  ([sleep and wake](./docs/architecture/lifecycle/sleep-and-wake.md)).
-- **A RAM budget** that sleeps the least recently active imps to make room
-  ([the RAM governor](./docs/architecture/lifecycle/ram-governor.md)).
-- **Checkpoints, restores and forks** as copy-on-write clones on XFS or ZFS
-  ([storage](./docs/architecture/storage/storage.md)).
-- **Any OCI image**, built in a throwaway imp by default ([images](./docs/guides/images.md)).
-- **Sessions** that survive a closed terminal and a sleep
-  ([session logs](./docs/guides/session-logs.md)).
-- **SSH, port forwards and copies** into any imp ([SSH](./docs/guides/ssh.md),
-  [copying files](./docs/guides/cp.md), [reverse forwards](./docs/guides/reverse-forwards.md)).
-- **Egress policies and private networks** for what an imp may reach
-  ([networks](./docs/guides/networks.md), [egress](./docs/architecture/network/egress.md)).
-- **Credential connectors** that keep API tokens on the host, never in the guest
-  ([connectors](./docs/guides/connectors.md)).
-- **URLs on the tailnet**, HTTPS on your own domain, and public imps
-  ([Tailscale](./docs/guides/tailscale.md), [HTTPS](./docs/guides/https.md)).
-- **Scoped tokens and tailnet identity** ([tokens](./docs/guides/tokens.md)).
-- **An MCP server** for coding agents ([MCP](./docs/guides/mcp.md)), a typed client on npm, and a
+- **[A RAM budget](./docs/architecture/lifecycle/ram-governor.md):** when the host runs short, the
+  imps you touched least go to sleep first.
+- **[Any OCI image](./docs/guides/images.md):** pull one from a registry, or build your own in a
+  throwaway imp.
+- **[Keys stay on the host](./docs/guides/connectors.md):** connectors add your API tokens on the
+  way out, so an agent inside an imp never sees them.
+- **[Egress rules](./docs/guides/networks.md):** decide what each imp may reach, and put imps on
+  private networks together.
+- **[A URL for every imp](./docs/guides/tailscale.md):** on your tailnet, or over
+  [HTTPS](./docs/guides/https.md) on your own domain.
+- **[Built for agents](./docs/guides/mcp.md):** an MCP server, a typed client on npm, and a
   [dashboard](./docs/guides/dashboard.md).
-- **Backups** off the host with restic ([backups](./docs/guides/backups.md)), and **moves** between
-  hosts ([more than one host](./docs/guides/hosts.md)).
-
-## Configuration
-
-impd reads its settings from the environment: the RAM budget, the storage backend, the ports, the
-domain, backups and the rest. Look up every variable for impd, the host container, the dev instance
-and the CLI in the [configuration guide](./docs/guides/configuration.md).
 
 ## Documentation
 
