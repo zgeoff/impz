@@ -8,9 +8,9 @@ import invariant from 'tiny-invariant';
 import { readImpByName, updateImpActivity } from '../../platform/db/list-imps';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
+import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { createCpuCgroups } from '../../vm/backends/firecracker/cpu-cgroups';
 import { NoJailCgroupError } from '../../vm/runtime/no-jail-cgroup-error';
-import { probeSnapshot } from '../../vm/sleep/snapshot-meta';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
 
 function setupTest(
@@ -324,7 +324,11 @@ test('it leaves a jailed imp asleep, with its memory, when its cgroup cannot be 
   const imp = await readImpByName(ctx.db, 'dev');
 
   expect(imp?.state).toBe('sleeping');
-  expect(probeSnapshot(buildImpPaths(ctx.dataDir, created.id))).toBeTrue();
+
+  expect(
+    (await readSleepMeta(ctx.db, buildImpPaths(ctx.dataDir, created.id).impId)) !== null,
+  ).toBeTrue();
+
   expect(ctx.fake.wakes).toBeEmpty();
 });
 

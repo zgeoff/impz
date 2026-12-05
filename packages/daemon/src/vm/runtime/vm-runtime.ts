@@ -101,12 +101,17 @@ interface SleepCommit {
   // how long the imps layer prepared the sleep, for the event
   readonly prepareMs: number;
 
-  // the snapshot meta as JSON, which the sleep stamps with its createdAt and writes
+  // the snapshot meta as JSON, which the sleep stamps with its createdAt and keeps as the meta of
+  // the sleep artifact
   readonly meta: Omit<SnapshotMetaJson, 'createdAt'>;
 }
 
 interface SleepPlan extends VmPlacement {
-  readonly target: SnapshotPaths;
+  // where a sleep that commits no artifact writes its snapshot
+  readonly target?: SnapshotPaths;
+
+  // the sleep artifact that the guest woke from, which the snapshot's diff builds on
+  readonly base?: { readonly artifactId: string; readonly storageKey: string };
 
   // what the guest holds plugged, which the memory limit of its cgroup allows
   readonly pluggedMib?: number;

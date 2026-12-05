@@ -141,6 +141,7 @@ export async function createTestArtifacts(
 
     const artifacts = createArtifactService({
       db,
+      storage: stackStorage,
       now: clock.now,
       findRunner: () => serviceRunner,
       createOperation: operation.definition,

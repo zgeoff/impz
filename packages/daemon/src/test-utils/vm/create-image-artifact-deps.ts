@@ -59,6 +59,7 @@ export function createImageArtifactDeps(options: Readonly<ImageArtifactDepsOptio
 
   const artifacts: ArtifactService = createArtifactService({
     db: options.db,
+    storage: options.storage,
     now: options.now,
     findRunner: () => runner,
     createOperation: operation.definition,

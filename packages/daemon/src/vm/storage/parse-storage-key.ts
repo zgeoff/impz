@@ -1,15 +1,6 @@
+import { LEGACY_SLEEP_NAME, SLEEP_STAGE_PREFIX } from './constants';
 import { isStorageKey } from './is-storage-key';
-
-// A key that a migrated artifact carries names files where today's layout keeps them: an image's
-// digest, or `<impId>/<checkpointId>`. A new artifact's key is its ID, which is one path segment.
-export type ParsedStorageKey =
-  | { readonly kind: 'artifact'; readonly key: string }
-  | { readonly kind: 'legacy-image'; readonly digest: string }
-  | {
-      readonly kind: 'legacy-checkpoint';
-      readonly impId: string;
-      readonly checkpointId: string;
-    };
+import type { ParsedStorageKey } from './types';
 
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]*$/u;
 
@@ -29,6 +20,18 @@ export function parseStorageKey(key: string): ParsedStorageKey {
       checkpointId.includes('..')
     ) {
       throw new Error(`${JSON.stringify(key)} is not a storage key`);
+    }
+
+    if (checkpointId === LEGACY_SLEEP_NAME) {
+      return { kind: 'legacy-sleep', impId };
+    }
+
+    if (checkpointId.startsWith(SLEEP_STAGE_PREFIX)) {
+      return {
+        kind: 'sleep-stage',
+        impId,
+        operationId: checkpointId.slice(SLEEP_STAGE_PREFIX.length),
+      };
     }
 
     return { kind: 'legacy-checkpoint', impId, checkpointId };

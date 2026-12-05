@@ -216,7 +216,6 @@ export interface Imps {
   public_user: string | null;
   slept_at: number | null;
   slot: number;
-  spent_memory_at: number | null;
   state: ImpState;
   trust_pending: Generated<number>;
   vcpus: number;

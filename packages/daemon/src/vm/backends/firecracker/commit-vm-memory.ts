@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, renameSync, rmSync } from 'node:fs';
+import { lstatSync, rmSync } from 'node:fs';
 import { runCommand } from '../../../platform/process/run-command';
 import { writeToDisk } from '../../../platform/process/write-file-durably';
 import type { SnapshotPaths } from '../../storage/build-imp-paths';
@@ -7,29 +7,17 @@ import { setupSnapshotFile } from './create-jails';
 import { createMarks } from './setup-vm';
 import type { StepTimings } from './types';
 
-// Puts the snapshot that writeVmMemory made in place of the target, once the VM that wrote it is
-// gone. The VM's sockets go with it, so a VM that survived its stop keeps them.
+// Finishes the snapshot that writeVmMemory made, once the VM that wrote it is gone. The VM's sockets go with it, so a VM that survived its stop keeps them.
 export async function commitVmMemory(
   paths: ImpVmPaths,
   target: SnapshotPaths,
 ): Promise<StepTimings> {
   const timer = createMarks();
-  const files = { snapshotPath: `${target.vmstate}.new`, memFilePath: `${target.memFile}.new` };
   const owner = lstatSync(paths.disk);
 
-  // a rerun after a restart finds the files that the first run moved already
-  const moves = [
-    { from: files.snapshotPath, to: target.vmstate },
-    { from: files.memFilePath, to: target.memFile },
-  ].filter((move) => existsSync(move.from));
-
-  for (const move of moves) {
-    setupSnapshotFile(move.from, owner.gid);
-  }
-
-  // never write into the old mem file: a restored VM mapped it MAP_PRIVATE
-  for (const move of moves) {
-    renameSync(move.from, move.to);
+  // a rerun after a restart sets the files up again, which changes nothing
+  for (const file of [target.vmstate, target.memFile]) {
+    setupSnapshotFile(file, owner.gid);
   }
 
   rmSync(paths.apiSocket, { force: true });

@@ -11,6 +11,12 @@ type WakeAdmission =
   | { readonly kind: 'admitted' }
   | { readonly kind: 'no-room'; readonly detail: string };
 
+interface WakeMemoryFiles {
+  readonly artifactId: string;
+  readonly vmstate: string;
+  readonly memFile: string;
+}
+
 // A wake of one imp's sleep memory. The runtime decides every fallback: the callbacks hold what
 // only the caller can do, at the point in the wake that each names.
 export interface WakeRequest extends VmPlacement {
@@ -24,9 +30,9 @@ export interface WakeRequest extends VmPlacement {
   // 'none'
   readonly memory: MemoryIdentity | undefined;
 
-  // the createdAt of the memory's snapshot metadata, which names the memory in the imp's record of
-  // a memory that a guest resumed from
-  readonly memoryCreatedAt: number | undefined;
+  // the artifact and the files of the memory to restore: the step that resumes the guest takes the
+  // artifact's `sleep` tag away, so no wake loads it again
+  readonly memoryFiles: WakeMemoryFiles | undefined;
   readonly onUnusableMemory: 'boot' | 'fail';
 
   // the version the agent of the restored guest must answer with; another one is another guest
@@ -68,8 +74,11 @@ export interface WakeDependencies {
   // found its VM killed by the memory limit; the imp's row must still name the VM
   readonly stopOomKilledImp: (impId: string, vmId: string) => Promise<void>;
 
-  // the createdAt of the memory that a guest of the imp resumed from, or null
-  readonly readSpentMemoryAt: (impId: string) => Promise<number | null>;
+  // whether the imp still has sleep memory that no guest resumed from
+  readonly probeMemoryKept: (impId: string) => Promise<boolean>;
+
+  // lets go of the imp's hold on the memory that a wake took, so retention takes what no tag names
+  readonly releaseMemory: (impId: string) => Promise<void>;
 }
 
 interface AdmitImpOptions {

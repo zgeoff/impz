@@ -11,7 +11,6 @@ import type { Fallback } from '../../vm/imps-contract/types';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import { formatUnusableMemory } from '../../vm/runtime';
 import type { RunningVm } from '../../vm/runtime/vm-runtime';
-import { readSnapshotMeta, removeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { toMemoryIdentity } from '../../vm/sleep/to-memory-identity';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import type { VmIdentity } from '../../vm/sleep/vm-identity';
@@ -19,6 +18,7 @@ import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { buildPlacement } from './build-placement';
 import { checkMergeFlag } from './check-merge-flag';
 import { dialImpAgent } from './dial-imp-agent';
+import { dropSleepMemory } from './drop-sleep-memory';
 import { formatPageHandler } from './format-page-handler';
 import { formatTimings } from './format-timings';
 import type { ImpContext } from './imp-context';
@@ -63,7 +63,10 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     await context.memoryWarm?.stop(imp.id, 'woke');
 
     const paths = context.findPaths(imp.id);
-    const meta = readSnapshotMeta(paths);
+
+    const memory = await context.sleepMemory.read(imp.id);
+
+    const meta = memory?.meta ?? null;
     const hugePages = pickWakeHugePages(meta?.hugePages, context.config.hugePages !== null);
 
     // the imp as its last state change left it, for the boot that follows a fallback
@@ -98,6 +101,8 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
           vmId: null,
           nextBootCause: 'wake_fallback',
         });
+
+        await dropSleepMemory(context, imp.id);
       }
 
       isBooting = true;
@@ -105,13 +110,22 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
       return deps.runFallbackBoot(current);
     };
 
+    // The wake keeps the memory's files for its guest, which builds its next diff on them. A wake
+    // that ends with no guest from this memory lets the hold go again.
+    if (memory !== null) {
+      await context.sleepMemory.hold(imp.id, memory);
+    }
+
     const outcome = await context.vms
       .wakeVm({
         ...buildPlacement(imp),
         readOnlyFiles: meta?.systemDrivePath === undefined ? [] : [meta.systemDrivePath],
         ...(hugePages !== null && { hugePages }),
         memory: meta === null ? undefined : toMemoryIdentity(meta),
-        memoryCreatedAt: meta?.createdAt,
+        memoryFiles:
+          memory === null
+            ? undefined
+            : { artifactId: memory.artifact.id, vmstate: memory.vmstate, memFile: memory.memFile },
         onUnusableMemory: 'boot',
         bootFresh,
         expectedAgentVersion: meta?.agentVersion,
@@ -151,6 +165,8 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
         }
 
         context.admission.release(imp.id);
+
+        await context.sleepMemory.release(imp.id);
 
         // a VM that will not die may hold the disk, so the imp goes to error with its snapshot, and
         // its row names the survivor
@@ -212,9 +228,6 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     invariant(record !== undefined, `imp ${imp.id} vanished while its wake ran`);
 
     const running = toLockedImp(imp, record);
-
-    removeSnapshotMeta(paths);
-
     const trusted = running.isTrustPending ? await applyPendingTrust(running) : running;
 
     if (!trusted.isDiskGrowPending) {

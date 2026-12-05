@@ -28,11 +28,20 @@ test('#resolveArtifactPartPath picks the root filesystem when no disk was captur
   expect(resolveArtifactPartPath(ctx.directory, 'disk')).toBe(join(ctx.directory, 'rootfs.ext4'));
 });
 
+test.each([{ part: 'vmstate' as const }, { part: 'mem' as const }])(
+  '#resolveArtifactPartPath picks the file of the $part part',
+  (row) => {
+    const directory = '/artifacts/sl-0193';
+
+    expect(resolveArtifactPartPath(directory, row.part)).toBe(`${directory}/${row.part}`);
+  },
+);
+
 test('#resolveArtifactPartPath refuses a part that artifact files do not hold yet', async () => {
   const ctx = await setupTest();
 
-  expect(() => resolveArtifactPartPath(ctx.directory, 'mem')).toThrowWithMessage(
+  expect(() => resolveArtifactPartPath(ctx.directory, 'config')).toThrowWithMessage(
     Error,
-    'artifact files hold no mem part yet',
+    'artifact files hold no config part yet',
   );
 });

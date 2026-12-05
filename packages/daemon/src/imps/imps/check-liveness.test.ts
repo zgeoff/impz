@@ -13,12 +13,12 @@ import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
-import { writeTestSnapshot } from '../../test-utils/vm/write-test-snapshot';
+import { seedSleepMemory } from '../../test-utils/vm/seed-sleep-memory';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import type { VmRuntime } from '../../vm/runtime/vm-runtime';
 import { WAKE_KIND } from '../../vm/runtime/wake-params';
-import { removeSnapshot } from '../../vm/sleep/snapshot-meta';
-import { buildImpPaths } from '../../vm/storage/build-imp-paths';
+import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
+import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
 import { checkLiveness } from './check-liveness';
 import { createImpContext } from './imp-context';
 import { NO_KERNEL_OOPS } from './kernel-oops-watch';
@@ -112,7 +112,13 @@ async function setupTest(options: TestImpdOptions = {}) {
 
     await harness.client.imps.sleep({ name: 'dev' });
 
-    removeSnapshot(buildImpPaths(harness.dataDir, created.id));
+    const memory = await readTaggedArtifact(harness.db, buildSleepTag(created.id));
+
+    invariant(memory);
+
+    const memFile = await harness.storage.openPart(memory.storageKey, 'mem');
+
+    rmSync(memFile);
 
     return created;
   };
@@ -134,11 +140,7 @@ test('it finds a VM that died after its sleep wrote the snapshot asleep, not sto
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  writeTestSnapshot(
-    buildImpPaths(ctx.dataDir, imp.id),
-    imp.lastActiveAt.getTime() + 1000,
-    ctx.readIdentity(),
-  );
+  await seedSleepMemory(ctx, imp.id, imp.lastActiveAt.getTime() + 1000, ctx.readIdentity());
 
   ctx.fake.alive.clear();
 
@@ -154,11 +156,7 @@ test('it wakes an imp found asleep after its VM died from the snapshot', async (
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  writeTestSnapshot(
-    buildImpPaths(ctx.dataDir, imp.id),
-    imp.lastActiveAt.getTime() + 1000,
-    ctx.readIdentity(),
-  );
+  await seedSleepMemory(ctx, imp.id, imp.lastActiveAt.getTime() + 1000, ctx.readIdentity());
 
   ctx.fake.alive.clear();
 
@@ -177,11 +175,7 @@ test('it finds a dead VM with a snapshot from before its last activity stopped',
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  writeTestSnapshot(
-    buildImpPaths(ctx.dataDir, imp.id),
-    imp.lastActiveAt.getTime() - 1000,
-    ctx.readIdentity(),
-  );
+  await seedSleepMemory(ctx, imp.id, imp.lastActiveAt.getTime() - 1000, ctx.readIdentity());
 
   ctx.fake.alive.clear();
 
@@ -350,11 +344,7 @@ test('it refuses to wake an imp whose VM a kernel oops killed after its sleep wr
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  writeTestSnapshot(
-    buildImpPaths(ctx.dataDir, imp.id),
-    imp.lastActiveAt.getTime() + 1000,
-    ctx.readIdentity(),
-  );
+  await seedSleepMemory(ctx, imp.id, imp.lastActiveAt.getTime() + 1000, ctx.readIdentity());
 
   writeFileSync(ctx.taintPath, '128\n');
 

@@ -6,7 +6,6 @@ import { createImp, readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { openDatabase } from '../../platform/db/open-database';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { readSpentMemoryAt } from '../../platform/db/read-spent-memory-at';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { VmOperations } from '../../vm/runtime/vm-operations';
@@ -19,7 +18,6 @@ interface TestVmOperations extends VmOperations {
   // an imp that sleeps, which a wake of that ID commits as running
   readonly seedSleepingImp: (impId: string) => Promise<void>;
   readonly readImp: (impId: string) => Promise<ImpRecord | undefined>;
-  readonly readSpentMemoryAt: (impId: string) => Promise<number | null>;
 }
 
 export function createTestVmOperations(): TestVmOperations {
@@ -53,11 +51,6 @@ export function createTestVmOperations(): TestVmOperations {
       const db = await openDb();
 
       return readImpById(db, impId);
-    },
-    readSpentMemoryAt: async (impId) => {
-      const db = await openDb();
-
-      return readSpentMemoryAt(db, impId);
     },
     seedSleepingImp: async (impId) => {
       const db = await openDb();

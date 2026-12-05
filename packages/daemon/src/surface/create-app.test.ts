@@ -1,5 +1,4 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { existsSync } from 'node:fs';
 import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -28,6 +27,8 @@ import { createStubCloudflareApi } from '../test-utils/network/create-stub-cloud
 import { tryExecSocket, tryTunnelSocket } from '../test-utils/surface/try-exec-socket';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubZfsStorage } from '../test-utils/vm/build-stub-zfs-storage';
+import { readSleepMeta } from '../test-utils/vm/read-sleep-meta';
+import { seedSleepMeta } from '../test-utils/vm/seed-sleep-meta';
 import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import type { HostResources } from '../vm/host/host-resources';
 import { buildImagePaths } from '../vm/storage/build-imp-paths';
@@ -1208,11 +1209,11 @@ test('it boots cold when the snapshot belongs to another firecracker', async () 
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const metaPath = join(ctx.dataDir, 'imps', created.id, 'snapshot', 'meta.json');
+  const meta = await readSleepMeta(ctx.db, created.id);
 
-  const meta = await Bun.file(metaPath).text();
+  invariant(meta);
 
-  await Bun.write(metaPath, meta.replace('"v1.17.0"', '"v0.1.0"'));
+  await seedSleepMeta(ctx.db, created.id, { ...meta, firecrackerVersion: 'v0.1.0' });
 
   const awake = await ctx.client.imps.wake({ name: 'dev' });
 
@@ -1307,11 +1308,11 @@ test('it keeps the sleeping imp and its snapshot when the budget turns away a co
   await ctx.client.imps.hold({ name: 'b', seconds: 600 });
   await ctx.client.imps.hold({ name: 'c', seconds: 600 });
 
-  const metaPath = join(ctx.dataDir, 'imps', asleep.id, 'snapshot', 'meta.json');
+  const meta = await readSleepMeta(ctx.db, asleep.id);
 
-  const meta = await Bun.file(metaPath).text();
+  invariant(meta);
 
-  await Bun.write(metaPath, meta.replace('"v1.17.0"', '"v0.1.0"'));
+  await seedSleepMeta(ctx.db, asleep.id, { ...meta, firecrackerVersion: 'v0.1.0' });
 
   expect(ctx.client.imps.wake({ name: 'a' })).rejects.toMatchObject({
     code: 'RAM_BUDGET_EXCEEDED',
@@ -1320,7 +1321,10 @@ test('it keeps the sleeping imp and its snapshot when the budget turns away a co
   const row = await readImpByName(ctx.db, 'a');
 
   expect(row?.state).toBe('sleeping');
-  expect(existsSync(metaPath)).toBeTrue();
+
+  const sleptMeta = await readSleepMeta(ctx.db, asleep.id);
+
+  expect(sleptMeta).not.toBeNull();
 });
 
 test('it leaves nothing behind when an imp is larger than the RAM budget', async () => {

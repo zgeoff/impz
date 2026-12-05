@@ -31,6 +31,9 @@ interface VmLaunchPlan {
   readonly hasPageHandler: boolean;
   readonly purpose: 'boot' | 'wake';
   readonly netns?: string | null;
+
+  // the memory that a wake restores, which its page handler serves and its jail's owner reaches
+  readonly memory?: { readonly vmstate: string; readonly memFile: string };
 }
 
 interface StopOptions {
@@ -55,7 +58,11 @@ export interface VmSteps {
   readonly checkMemory: (handle: VmHandle) => Promise<void>;
 
   // makes the files of the snapshot and copies its base into them, while the guest runs
-  readonly copyMemoryBase: (handle: VmHandle, target: SnapshotPaths) => Promise<MemoryBase>;
+  readonly copyMemoryBase: (
+    handle: VmHandle,
+    target: SnapshotPaths,
+    cloneBase: (() => Promise<void>) | null,
+  ) => Promise<MemoryBase>;
   readonly pause: (handle: VmHandle) => Promise<void>;
 
   // snapshots the paused VM into the files that copyMemoryBase made
@@ -104,9 +111,12 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
 
   return {
     launch: async (plan) => {
-      const { impId, ...rest } = plan;
+      const { impId, memory, ...rest } = plan;
 
-      const launched = await runner.launch({ ...rest, paths: deps.prepareLaunchPaths(impId) });
+      const launched = await runner.launch({
+        ...rest,
+        paths: { ...deps.prepareLaunchPaths(impId), ...memory },
+      });
 
       return launched.timings;
     },
@@ -155,10 +165,10 @@ export function createVmSteps(deps: Readonly<VmStepsDeps>): VmSteps {
 
       return Promise.resolve();
     },
-    copyMemoryBase: (handle, target) => {
+    copyMemoryBase: (handle, target, cloneBase) => {
       const group = requireGroup(handle);
 
-      return runner.copyMemoryBase(group.paths, target);
+      return runner.copyMemoryBase(group.paths, target, cloneBase);
     },
     pause: (handle) => {
       const group = requireGroup(handle);

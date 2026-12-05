@@ -1,4 +1,3 @@
-import { rmSync } from 'node:fs';
 import type { Checkpoint, CheckpointDetail, Imp, KeptCheckpoint } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { customAlphabet, customRandom } from 'nanoid';
@@ -344,17 +343,14 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           );
         }
 
-        const paths = storage.resolveImpPaths(imp.id);
         const wasAwake = imp.state === 'running' || imp.state === 'sleeping';
         const started = performance.now();
 
         const halted = await storage.restoreImpDisk(imp.id, checkpoint.storageKey, async () => {
           const stopped = await deps.imps.haltImp(imp, false);
 
-          // The memory holds the old disk's page cache, so it must never pair
-          // with the new disk, even after a crash.
-          rmSync(paths.snapshotDir, { recursive: true, force: true });
-
+          // The halt dropped the imp's sleep memory, which holds the old disk's page cache and
+          // must never pair with the new disk.
           return stopped;
         });
 

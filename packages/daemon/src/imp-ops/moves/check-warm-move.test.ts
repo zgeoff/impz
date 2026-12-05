@@ -31,7 +31,10 @@ import { seedImpMemory } from '../../test-utils/platform/seed-imp-memory';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubExecReplies } from '../../test-utils/vm/build-stub-exec-replies';
 import { dialStubAgent } from '../../test-utils/vm/dial-stub-agent';
-import { readSnapshotMeta, writeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
+import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
+import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
+import { seedLegacySleepFolder } from '../../test-utils/vm/seed-legacy-sleep-folder';
+import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
 import { VmIdentitySchema } from '../../vm/sleep/vm-identity';
 import { buildVmPaths } from '../../vm/storage/vm-paths';
 import { MOVE_FRAMES, readJsonPayload } from './move-frames';
@@ -63,7 +66,10 @@ test('it moves a sleeping imp with its memory into its own slot', async () => {
 
   expect(status).toMatchObject({ isDone: true, error: null });
   expect(moved).toMatchObject({ id: created.id, slot: 1, state: 'sleeping', moveState: null });
-  expect(readSnapshotMeta(ctx.target.storage.resolveImpPaths(created.id))).toBeObject();
+
+  const sleptMeta = await readSleepMeta(ctx.target.db, created.id);
+
+  expect(sleptMeta).toBeObject();
   expect(left).toBeUndefined();
 });
 
@@ -106,11 +112,12 @@ test('it sends the sessions and services of a warm move in the form an older imp
   await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
 
   const paths = ctx.source.storage.resolveImpPaths(created.id);
-  const meta = readSnapshotMeta(paths);
+
+  const meta = await readSleepMeta(ctx.source.db, paths.impId);
 
   invariant(meta);
 
-  writeSnapshotMeta(paths, {
+  await seedSleepMeta(ctx.source.db, paths.impId, {
     ...meta,
     sessions: [
       {
@@ -196,7 +203,8 @@ test("it keeps each session's observed time through a warm move", async () => {
   await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
 
   const paths = ctx.source.storage.resolveImpPaths(created.id);
-  const meta = readSnapshotMeta(paths);
+
+  const meta = await readSleepMeta(ctx.source.db, paths.impId);
 
   invariant(meta);
 
@@ -205,11 +213,11 @@ test("it keeps each session's observed time through a warm move", async () => {
     { ...buildMockAgentSession(), observedUnixMs: 1_760_000_095_000 },
   ];
 
-  writeSnapshotMeta(paths, { ...meta, sessions });
+  await seedSleepMeta(ctx.source.db, paths.impId, { ...meta, sessions });
 
   await ctx.runMove('dev');
 
-  const moved = readSnapshotMeta(ctx.target.storage.resolveImpPaths(created.id));
+  const moved = await readSleepMeta(ctx.target.db, created.id);
 
   expect(moved?.sessions).toStrictEqual(sessions);
 });
@@ -244,10 +252,16 @@ test('it lets the first wake on the target hold the memory an elastic imp had pl
   await seedImpMemory(ctx.source, created.id, { memoryMib: 256, maxMemoryMib: 1024 });
 
   const sourcePaths = ctx.source.storage.resolveImpPaths(created.id);
-  const slept = readSnapshotMeta(sourcePaths);
+
+  const slept = await readSleepMeta(ctx.source.db, sourcePaths.impId);
 
   invariant(slept);
-  writeSnapshotMeta(sourcePaths, { ...slept, memoryMib: 256, pluggedMib: 512 });
+
+  await seedSleepMeta(ctx.source.db, sourcePaths.impId, {
+    ...slept,
+    memoryMib: 256,
+    pluggedMib: 512,
+  });
 
   await ctx.runMove('dev');
   await ctx.targetApp.client.imps.wake({ name: 'dev' });
@@ -312,10 +326,14 @@ test('it wakes a jailed imp moved warm as its jail uid, with its files in place'
 
   const paths = ctx.target.storage.resolveImpPaths(created.id);
 
+  const memory = await readSleepFiles(ctx.target, created.id);
+
+  invariant(memory);
+
   expect(ctx.target.fake.wakeJails).toStrictEqual([
     {
       jail: { uid: JAIL_UIDS.first, gid: JAIL_UIDS.first },
-      files: [paths.disk, paths.vmstate, paths.memFile],
+      files: [paths.disk, memory.vmstate, memory.memFile],
     },
   ]);
 });
@@ -426,19 +444,29 @@ test('it keeps the slot a warm ticket holds from a new imp on the target', async
 });
 
 test('it refuses a commit with the memory snapshot incomplete, and the source keeps its copy', async () => {
-  const state: { metaPath: string | null } = { metaPath: null };
+  const state: { impId: string | null } = { impId: null };
+
+  const targetRef: { read: (impId: string) => Promise<{ memFile: string } | null> } = {
+    read: () => Promise.resolve(null),
+  };
 
   const ctx = await setupTest({
     isShared: true,
 
-    hook: (request, forward) => {
-      if (new URL(request.url).pathname === '/move/commit' && state.metaPath !== null) {
-        rmSync(state.metaPath, { force: true });
+    hook: async (request, forward) => {
+      if (new URL(request.url).pathname === '/move/commit' && state.impId !== null) {
+        const memory = await targetRef.read(state.impId);
+
+        if (memory !== null) {
+          rmSync(memory.memFile, { force: true });
+        }
       }
 
       return forward();
     },
   });
+
+  targetRef.read = (impId) => readSleepFiles(ctx.target, impId);
 
   await createUbuntuImage(ctx.source);
 
@@ -446,7 +474,7 @@ test('it refuses a commit with the memory snapshot incomplete, and the source ke
 
   await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
 
-  state.metaPath = ctx.target.storage.resolveImpPaths(created.id).snapshotMeta;
+  state.impId = created.id;
 
   const status = await ctx.runMove('dev');
   const staged = await readImpByName(ctx.target.db, 'dev');
@@ -455,7 +483,10 @@ test('it refuses a commit with the memory snapshot incomplete, and the source ke
   expect(status.error).toInclude('the received memory snapshot is not complete');
   expect(staged).toMatchObject({ moveState: 'receiving' });
   expect(kept).toMatchObject({ moveState: 'moved', state: 'sleeping' });
-  expect(existsSync(ctx.source.storage.resolveImpPaths(created.id).memFile)).toBe(true);
+
+  const sleptFiles = await readSleepFiles(ctx.source, created.id);
+
+  expect(sleptFiles).not.toBeNull();
 });
 
 test('it refuses a warm stream whose header names another slot than its ticket keeps', async () => {
@@ -599,7 +630,10 @@ test('it refuses a warm stream whose snapshot record the target cannot load', as
   );
 
   expect(staged).toBeUndefined();
-  expect(readSnapshotMeta(ctx.target.storage.resolveImpPaths(created.id))).toBeNull();
+
+  const sleptMeta = await readSleepMeta(ctx.target.db, created.id);
+
+  expect(sleptMeta).toBeNull();
 });
 
 test('it fails a warm send whose snapshot record went missing after the prepare', async () => {
@@ -624,7 +658,10 @@ test('it fails a warm send whose snapshot record went missing after the prepare'
     warm: plan.warm,
   });
 
-  rmSync(ctx.source.storage.resolveImpPaths(created.id).snapshotMeta);
+  const sourceMemory = await readSleepFiles(ctx.source, created.id);
+
+  invariant(sourceMemory);
+  rmSync(sourceMemory.memFile);
 
   await ctx.sourceApp.client.moves.send({ name: 'dev', to: ticket.peerUrl, ticket: ticket.ticket });
 
@@ -858,6 +895,48 @@ test('it commits a warm move whose commit was lost on resume, with a reissued ti
   expect(woken.state).toBe('running');
   expect(ctx.target.fake.wakes).toHaveLength(1);
   expect(ctx.commits).toStrictEqual(['dev']);
+});
+
+test('it commits a warm move whose target upgraded from an older impd between the memory receipt and the commit', async () => {
+  const lost = { commits: 1 };
+
+  const ctx = await setupTest({
+    isShared: true,
+
+    hook: (request, forward) => {
+      if (request.url.endsWith('/move/commit') && lost.commits > 0) {
+        lost.commits -= 1;
+
+        return Promise.reject(new Error('the network dropped the commit'));
+      }
+
+      return forward();
+    },
+  });
+
+  await createUbuntuImage(ctx.source);
+
+  const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+  await ctx.runMove('dev');
+
+  // the target received the memory as an older impd lays it out, and was upgraded before the commit
+  await seedLegacySleepFolder(ctx.target, created.id);
+
+  await ctx.target.restartImpd();
+
+  const ticket = await ctx.targetApp.client.moves.reissue({ name: 'dev' });
+  const resumed = await ctx.sourceApp.client.moves.resume({ name: 'dev', ticket: ticket.ticket });
+  const moved = await readImpByName(ctx.target.db, 'dev');
+  const woken = await ctx.targetApp.client.imps.wake({ name: 'dev' });
+
+  expect({
+    isDone: resumed.isDone,
+    state: moved?.state,
+    moveState: moved?.moveState,
+    woken: woken.state,
+  }).toStrictEqual({ isDone: true, state: 'sleeping', moveState: null, woken: 'running' });
 });
 
 test('it commits a verified warm move warm when the source restarts', async () => {
@@ -1158,7 +1237,10 @@ test('it boots a warm-moved imp cold with the cause wake_fallback when its memor
   await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
   await ctx.runMove('dev');
 
-  rmSync(ctx.target.storage.resolveImpPaths(created.id).snapshotMeta, { force: true });
+  const targetMemory = await readSleepFiles(ctx.target, created.id);
+
+  invariant(targetMemory);
+  rmSync(targetMemory.memFile);
 
   await ctx.targetApp.client.imps.wake({ name: 'dev' });
 

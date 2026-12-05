@@ -19,6 +19,7 @@ import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageContent } from '../../test-utils/platform/seed-image-content';
 import { buildStubZfs } from '../../test-utils/vm/build-stub-zfs';
+import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { readStoredArtifactKeys } from '../../test-utils/vm/read-stored-artifact-keys';
 import { seedLegacyCheckpointFiles } from '../../test-utils/vm/seed-legacy-checkpoint-files';
 import { buildImpPaths } from '../../vm/storage/build-imp-paths';
@@ -688,7 +689,10 @@ test('it leaves a sleeping imp asleep with its memory when a restore’s clone f
   const record = await readImpByName(ctx.db, 'dev');
 
   expect(record?.state).toBe('sleeping');
-  expect(existsSync(paths.memFile)).toBe(true);
+
+  const sleptMeta = await readSleepMeta(ctx.db, imp.id);
+
+  expect(sleptMeta).not.toBeNull();
   expect(existsSync(`${paths.disk}.new`)).toBe(false);
 });
 

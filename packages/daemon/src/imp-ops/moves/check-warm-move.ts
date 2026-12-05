@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, renameSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { dirname, join } from 'node:path';
 import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { WarmHost, WarmMove } from '@impz/api';
+import * as z from 'zod';
 import { buildHostTapLink } from '../../host-net/leases/build-host-tap-link';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
@@ -17,11 +18,14 @@ import { readSlotLease } from '../../platform/db/read-slot-lease';
 import type { SlotLease } from '../../platform/db/slot-lease';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { readColdBootReason } from '../../vm/runtime';
-import { readSnapshotMeta, writeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
+import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
+import { encodeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import type { SnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { readVmIdentity, writeVmIdentity } from '../../vm/sleep/vm-identity';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
+import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { buildSystemDrivePath } from '../../vm/storage/build-imp-paths';
+import { buildSleepStageKey } from '../../vm/storage/build-sleep-stage-key';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpOpsConfig } from '../imp-ops-config';
 import { isSameHash } from './build-ticket-header';
@@ -113,22 +117,13 @@ async function readGatewayTap(
   };
 }
 
-export function requireSnapshotMeta(
-  deps: Pick<WarmSendDeps, 'storage'>,
-  imp: ImpRecord,
-): SnapshotMeta {
-  const meta = readSnapshotMeta(deps.storage.resolveImpPaths(imp.id));
-
-  if (meta === null) {
-    throw new Error(`${imp.name} has no memory snapshot to move`);
-  }
-
-  return meta;
-}
-
 export interface WarmParts {
   readonly meta: SnapshotMeta;
   readonly isDriveIncluded: boolean;
+
+  // where the sleep artifact keeps its files
+  readonly vmstate: string;
+  readonly memFile: string;
 }
 
 export async function readWarmHeader(
@@ -153,7 +148,8 @@ export async function readWarmHeader(
 interface WarmReceiveDeps {
   readonly config: Pick<ImpOpsConfig, 'subnet' | 'guestNetns'>;
   readonly dataDir: string;
-  readonly storage: Pick<StorageBackend, 'resolveImpPaths'>;
+  readonly storage: Pick<StorageBackend, 'resolveImpPaths' | 'openStage'>;
+  readonly artifacts: Pick<ArtifactService, 'commitStaged'>;
   readonly egress: Pick<EgressService, 'writeAnswers'>;
   readonly readIdentity: () => HostIdentity;
   readonly readWarmHost: () => WarmHost;
@@ -228,12 +224,14 @@ export async function writeWarmFiles(deps: WarmReceiveDeps, files: WarmFiles): P
     files.onFile({ kind: 'system-drive', sha256: got.sha256, bytes: got.bytes });
   }
 
-  mkdirSync(paths.snapshotDir, { recursive: true });
+  // the files land in a staging folder, and the commit below makes them the imp's sleep artifact
+  const operationId = Bun.randomUUIDv7();
+  const stageKey = buildSleepStageKey(files.impId, operationId);
+
+  const stage = await deps.storage.openStage(stageKey);
 
   for (const kind of ['vmstate', 'mem'] as const) {
-    const path = kind === 'vmstate' ? paths.vmstate : paths.memFile;
-
-    const got = await files.readFile(kind, path);
+    const got = await files.readFile(kind, join(stage, kind));
 
     files.onFile({ kind, sha256: got.sha256, bytes: got.bytes });
   }
@@ -252,7 +250,15 @@ export async function writeWarmFiles(deps: WarmReceiveDeps, files: WarmFiles): P
     throw new MoveRequestError('CONFLICT', `the memory snapshot cannot load here: ${reason}`);
   }
 
-  writeSnapshotMeta(paths, warm.meta);
+  await deps.artifacts.commitStaged({
+    kind: 'sleep',
+    origin: { impId: files.impId },
+    operationId,
+    stageKey,
+    parts: ['vmstate', 'mem'],
+    meta: z.json().parse(encodeSnapshotMeta(warm.meta)),
+    tag: buildSleepTag(files.impId),
+  });
 }
 
 // A drive lands under its own sha256, which other snapshots trust, so what

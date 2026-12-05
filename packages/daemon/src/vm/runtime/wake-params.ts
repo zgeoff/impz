@@ -15,8 +15,12 @@ export const WakeParamsSchema = z.object({
   readOnlyFiles: z.array(z.string()),
   hugePages: z.enum(['None', '2M', 'Transparent']).nullable(),
 
-  // the createdAt of the memory that this wake restores
-  memoryCreatedAt: z.number(),
+  // The memory that this wake restores. A wake that an older impd queued names none, because it
+  // named the memory by its creation time: its recovery undoes the wake and loads nothing.
+  memory: z
+    .object({ artifactId: z.string(), vmstate: z.string(), memFile: z.string() })
+    .nullable()
+    .default(null),
   expectedAgentVersion: z.string().nullable(),
 });
 

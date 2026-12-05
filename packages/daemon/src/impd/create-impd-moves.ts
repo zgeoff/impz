@@ -8,6 +8,7 @@ import type { ApiAudit } from '../platform/audit/api-audit';
 import { createMovePeerHandler } from '../surface/moves/create-move-peer-handler';
 import type { MovePeerHandler } from '../surface/moves/create-move-peer-handler';
 import { makeConnectMovePeer } from '../surface/moves/make-connect-move-peer';
+import { createSleepMemory } from '../vm/sleep/create-sleep-memory';
 import type { HostIdentity } from '../vm/sleep/vm-identity';
 import type { ArtifactService } from '../vm/storage/artifacts/types';
 import type { ImpdStorage } from './create-impd-storage';
@@ -58,6 +59,11 @@ export function createImpdMoves(
     grants: parts.broker,
     egress: parts.egress,
     artifacts: parts.artifacts,
+    sleepMemory: createSleepMemory({
+      db: deps.db,
+      artifacts: parts.artifacts,
+      storage: deps.storage,
+    }),
     readIdentity: parts.readIdentity,
     ...hooks,
     ...boundaries,

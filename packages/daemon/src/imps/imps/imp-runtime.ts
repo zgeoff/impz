@@ -36,7 +36,7 @@ import { isDiskFullError } from '../../vm/storage/disk-full-error';
 import type { BootTemplates } from '../../vm/templates/boot-templates';
 import type { ActivityTracker, ConnectionKind } from './activity-tracker';
 import { dialImpAgent } from './dial-imp-agent';
-import type { ImpClock, ImpGuest, ImpHost, ImpMemory, ImpVms } from './imp-context';
+import type { ImpClock, ImpDisk, ImpGuest, ImpHost, ImpMemory, ImpVms } from './imp-context';
 import type { ImpLock, LockedImp } from './imp-lock';
 import type { ImpVmOps } from './imp-vm-ops';
 import { makeLockFreeSleep } from './lock-free-sleep';
@@ -136,7 +136,12 @@ export interface ImpRuntime {
 }
 
 interface ImpRuntimeParts {
-  readonly context: ImpHost & ImpClock & ImpVms & ImpMemory & ImpGuest;
+  readonly context: ImpHost &
+    ImpClock &
+    ImpVms &
+    ImpMemory &
+    ImpGuest &
+    Pick<ImpDisk, 'sleepMemory'>;
   readonly lock: ImpLock;
   readonly ops: ImpVmOps;
 }

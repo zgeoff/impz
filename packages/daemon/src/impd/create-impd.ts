@@ -9,6 +9,7 @@ import { createBackupService } from '../imp-ops/backup/backup-service';
 import { createIdleLoop } from '../imp-ops/idle/idle-loop';
 import { createBuilders } from '../imps/images/builders/create-builders';
 import { readMke2fsTarFailure } from '../imps/images/rootfs/read-mke2fs-tar-failure';
+import { importSleepSnapshots } from '../imps/imps/import-sleep-snapshots';
 import { createKernelOopsWatch } from '../imps/imps/kernel-oops-watch';
 import { removeUnusedDrives } from '../imps/imps/remove-unused-drives';
 import { requireNoImpNamedLikeApiHost } from '../imps/imps/require-free-name';
@@ -262,6 +263,9 @@ async function startImpdParts(
 
     // before the runner resumes anything, so no operation that ended leaves a hold behind
     await removeStaleOperationHolders(db);
+
+    // before recovery and the reconcile read any imp's memory, which now lives in artifacts
+    await importSleepSnapshots({ db, storage });
 
     // A recovered operation can wait for a seal, and the full runner starts after this step, so a
     // runner of the seal reconciler alone serves the recovery.

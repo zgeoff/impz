@@ -7,13 +7,12 @@ import { deriveSlotAddress, parseSubnet } from '@impz/daemon/host/host-net/net/d
 import { AgentError } from '@impz/daemon/host/vm/agent-client/agent-connection';
 import { TemplateRestoreError } from '@impz/daemon/host/vm/backends/firecracker/create-template-vm';
 import type { TemplateRestorePlan } from '@impz/daemon/host/vm/backends/firecracker/create-template-vm';
-import { setSnapshotLoading, writeSnapshotMeta } from '@impz/daemon/host/vm/sleep/snapshot-meta';
 import { buildSnapshotPaths } from '@impz/daemon/host/vm/storage/build-imp-paths';
 import { buildMockGuestLink } from '@impz/daemon/test-utils/vm/build-mock-guest-link';
-import { buildMockHostIdentity } from '@impz/daemon/test-utils/vm/build-mock-host-identity';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { waitFor } from '@zgeoff/testing';
 import { STUB_AGENT_VERSION, StubVmError, buildStubBootId, buildStubVmm } from './build-stub-vmm';
+import type { VmCallMoment } from './build-stub-vmm';
 
 async function setupTest() {
   const directory = await mkdtemp(join(tmpdir(), 'stub-vmm-'));
@@ -452,6 +451,8 @@ test('#buildStubVmm keeps the boot id of the socket last boot on a wake', async 
   const woken = await ctx.runner.wakeVm({
     firecrackerBin: '/usr/bin/firecracker',
     paths: ctx.paths,
+    vmstate: ctx.paths.vmstate,
+    memFile: ctx.paths.memFile,
     cgroup: null,
     jail: null,
     readOnlyFiles: ['/images/system.ext4'],
@@ -476,6 +477,8 @@ test('#buildStubVmm returns the page handler counts it was given from a 2M wake'
   const vm = await ctx.runner.wakeVm({
     firecrackerBin: '/usr/bin/firecracker',
     paths: ctx.paths,
+    vmstate: ctx.paths.vmstate,
+    memFile: ctx.paths.memFile,
     cgroup: null,
     jail: null,
     readOnlyFiles: ['/images/system.ext4'],
@@ -493,6 +496,8 @@ test('#buildStubVmm returns no page handler counts from a wake on host pages', a
   const vm = await ctx.runner.wakeVm({
     firecrackerBin: '/usr/bin/firecracker',
     paths: ctx.paths,
+    vmstate: ctx.paths.vmstate,
+    memFile: ctx.paths.memFile,
     cgroup: null,
     jail: null,
     readOnlyFiles: ['/images/system.ext4'],
@@ -507,6 +512,8 @@ test('#buildStubVmm starts a running VM and marks its snapshot used on a wake', 
   const vm = await ctx.runner.wakeVm({
     firecrackerBin: '/usr/bin/firecracker',
     paths: ctx.paths,
+    vmstate: ctx.paths.vmstate,
+    memFile: ctx.paths.memFile,
     cgroup: null,
     jail: null,
     readOnlyFiles: ['/images/system.ext4'],
@@ -526,6 +533,8 @@ test('#buildStubVmm leaves the snapshot unused and no VM when a wake fails befor
     ctx.runner.wakeVm({
       firecrackerBin: '/usr/bin/firecracker',
       paths: ctx.paths,
+      vmstate: ctx.paths.vmstate,
+      memFile: ctx.paths.memFile,
       cgroup: null,
       jail: null,
       readOnlyFiles: ['/images/system.ext4'],
@@ -545,6 +554,8 @@ test('#buildStubVmm returns the pid of a VM that is already gone when a wake die
   const vm = await ctx.runner.wakeVm({
     firecrackerBin: '/usr/bin/firecracker',
     paths: ctx.paths,
+    vmstate: ctx.paths.vmstate,
+    memFile: ctx.paths.memFile,
     cgroup: null,
     jail: null,
     readOnlyFiles: ['/images/system.ext4'],
@@ -563,6 +574,8 @@ test('#buildStubVmm records the jail user and the snapshot files present when a 
   await ctx.runner.wakeVm({
     firecrackerBin: '/usr/bin/firecracker',
     paths: ctx.paths,
+    vmstate: ctx.paths.vmstate,
+    memFile: ctx.paths.memFile,
     cgroup: null,
     jail: { uid: 30_001, gid: 30_001 },
     readOnlyFiles: ['/images/system.ext4'],
@@ -571,62 +584,6 @@ test('#buildStubVmm records the jail user and the snapshot files present when a 
   expect(ctx.fake.wakeJails).toStrictEqual([
     { jail: { uid: 30_001, gid: 30_001 }, files: [ctx.paths.disk, ctx.paths.vmstate] },
   ]);
-});
-
-test('#buildStubVmm fails a jailed wake whose jail lacks the drive the snapshot names', async () => {
-  const ctx = await setupTest();
-
-  mkdirSync(ctx.paths.snapshotDir, { recursive: true });
-
-  writeSnapshotMeta(ctx.paths, {
-    ...buildMockHostIdentity({ systemDrivePath: '/images/old.squashfs' }),
-    createdAt: Date.now(),
-    memoryMib: 512,
-    ramMib: 512,
-  });
-
-  setSnapshotLoading(ctx.paths);
-
-  const waking = ctx.runner.wakeVm({
-    firecrackerBin: '/usr/bin/firecracker',
-    paths: ctx.paths,
-    cgroup: null,
-    jail: { uid: 30_001, gid: 30_001 },
-    readOnlyFiles: ['/images/new.squashfs'],
-  });
-
-  expect(waking).rejects.toThrowWithMessage(
-    StubVmError,
-    'wake failed: the jail has no /images/old.squashfs',
-  );
-});
-
-test('#buildStubVmm fails a jailed wake that leaves out the drive of the snapshot, which a durable wake keeps as meta.json', async () => {
-  const ctx = await setupTest();
-
-  mkdirSync(ctx.paths.snapshotDir, { recursive: true });
-  writeFileSync(ctx.paths.vmstate, 'vmstate');
-  writeFileSync(ctx.paths.memFile, 'mem');
-
-  writeSnapshotMeta(ctx.paths, {
-    ...buildMockHostIdentity({ systemDrivePath: '/images/old.squashfs' }),
-    createdAt: Date.now(),
-    memoryMib: 512,
-    ramMib: 512,
-  });
-
-  const waking = ctx.runner.wakeVm({
-    firecrackerBin: '/usr/bin/firecracker',
-    paths: ctx.paths,
-    cgroup: null,
-    jail: { uid: 30_001, gid: 30_001 },
-    readOnlyFiles: [],
-  });
-
-  expect(waking).rejects.toThrowWithMessage(
-    StubVmError,
-    'wake failed: the jail has no /images/old.squashfs',
-  );
 });
 
 test('#buildStubVmm counts a load, and refuses to resume a woken VM that never loaded', async () => {
@@ -647,60 +604,14 @@ test('#buildStubVmm counts a load, and refuses to resume a woken VM that never l
 
   expect(resuming).rejects.toThrowWithMessage(StubVmError, 'resume failed: no memory was loaded');
 
-  await ctx.runner.loadMemory(launched.group, ctx.paths, {});
+  await ctx.runner.loadMemory(launched.group, ctx.paths, {
+    vmstate: ctx.paths.vmstate,
+    memFile: ctx.paths.memFile,
+  });
+
   await ctx.runner.resume(launched.group, ctx.paths);
 
   expect(ctx.fake.loads).toStrictEqual([ctx.paths.snapshotDir]);
-});
-
-test('#buildStubVmm wakes a jailed VM whose jail binds the drive the snapshot names', async () => {
-  const ctx = await setupTest();
-
-  mkdirSync(ctx.paths.snapshotDir, { recursive: true });
-
-  writeSnapshotMeta(ctx.paths, {
-    ...buildMockHostIdentity({ systemDrivePath: '/images/old.squashfs' }),
-    createdAt: Date.now(),
-    memoryMib: 512,
-    ramMib: 512,
-  });
-
-  setSnapshotLoading(ctx.paths);
-
-  const vm = await ctx.runner.wakeVm({
-    firecrackerBin: '/usr/bin/firecracker',
-    paths: ctx.paths,
-    cgroup: null,
-    jail: { uid: 30_001, gid: 30_001 },
-    readOnlyFiles: ['/images/old.squashfs'],
-  });
-
-  expect(ctx.runner.probeVmAlive(vm.pid, ctx.paths)).toBeTrue();
-});
-
-test('#buildStubVmm wakes an unjailed VM whatever drive the snapshot names', async () => {
-  const ctx = await setupTest();
-
-  mkdirSync(ctx.paths.snapshotDir, { recursive: true });
-
-  writeSnapshotMeta(ctx.paths, {
-    ...buildMockHostIdentity({ systemDrivePath: '/images/old.squashfs' }),
-    createdAt: Date.now(),
-    memoryMib: 512,
-    ramMib: 512,
-  });
-
-  setSnapshotLoading(ctx.paths);
-
-  const vm = await ctx.runner.wakeVm({
-    firecrackerBin: '/usr/bin/firecracker',
-    paths: ctx.paths,
-    cgroup: null,
-    jail: null,
-    readOnlyFiles: ['/images/new.squashfs'],
-  });
-
-  expect(ctx.runner.probeVmAlive(vm.pid, ctx.paths)).toBeTrue();
 });
 
 test('#buildStubVmm pauses the VM while its snapshot is taken', async () => {
@@ -726,6 +637,8 @@ test('#buildStubVmm writes the snapshot by rename and frees the VM on a sleep', 
   const vm = await ctx.runner.wakeVm({
     firecrackerBin: '/usr/bin/firecracker',
     paths: ctx.paths,
+    vmstate: ctx.paths.vmstate,
+    memFile: ctx.paths.memFile,
     cgroup: null,
     jail: null,
     readOnlyFiles: ['/images/system.ext4'],
@@ -740,6 +653,30 @@ test('#buildStubVmm writes the snapshot by rename and frees the VM on a sleep', 
   expect(ctx.runner.probeVmAlive(vm.pid, ctx.paths)).toBeFalse();
   expect(ctx.fake.readState(vm.pid)).toBe('Paused');
   expect(ctx.fake.usedSnapshots).toBeEmpty();
+});
+
+test.each<{ moment: VmCallMoment; filesAtHold: string[] }>([
+  { moment: 'before', filesAtHold: [] },
+  { moment: 'after', filesAtHold: ['mem', 'vmstate'] },
+])('#holdCall keeps a snapshot write $moment its work until the hold is released', async (row) => {
+  const ctx = await setupTest();
+
+  const pid = ctx.fake.spawnOrphan({ paths: ctx.paths, vmId: 'v_sleeper' });
+  const hold = ctx.fake.holdCall('writeMemory', row.moment);
+  const sleeping = ctx.runner.sleepVm(pid, ctx.paths, null, ctx.paths);
+
+  await hold.reached;
+
+  const filesAtHold = existsSync(ctx.paths.snapshotDir)
+    ? readdirSync(ctx.paths.snapshotDir).toSorted()
+    : [];
+
+  hold.release();
+
+  await sleeping;
+
+  expect(filesAtHold).toStrictEqual(row.filesAtHold);
+  expect(readdirSync(ctx.paths.snapshotDir)).toIncludeSameMembers(['vmstate', 'mem']);
 });
 
 test('#buildStubVmm writes the snapshot into the target a sleep names', async () => {

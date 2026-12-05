@@ -15,8 +15,10 @@ import type { StartedVm, VmRunner } from '../backends/firecracker/vm-runner';
 import type { VmBackend } from '../backends/vm-backend';
 import { buildFirecrackerHandle, buildVmId } from '../imps-contract/vm-handle';
 import { VmSurvivedError } from '../imps-contract/vm-survived-error';
+import type { ArtifactService } from '../storage/artifacts/types';
 import type { ImpPaths } from '../storage/build-imp-paths';
 import { readImpIds, readSocketImpId } from '../storage/read-imp-ids';
+import type { StorageBackend } from '../storage/storage-backend';
 import { buildImpVmPaths } from '../storage/vm-paths';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import { BootResultSchema } from './boot-params';
@@ -53,6 +55,13 @@ export interface VmRuntimeDeps {
   readonly isJailed: boolean;
   readonly dataDir: string;
   readonly findPaths: (impId: string) => ImpPaths;
+
+  // the sleep's staging folder and its commit as an artifact
+  readonly storage: Pick<
+    StorageBackend,
+    'openStage' | 'openPart' | 'removeArtifact' | 'cloneMemory'
+  >;
+  readonly artifacts: Pick<ArtifactService, 'commitStaged'>;
   readonly findAddress: (slot: number) => SlotAddress;
 
   // what a guest's NIC attaches to, from the slot's lease; the slot's host tap when left out
@@ -171,6 +180,8 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
 
   const sleep = createSleepOperation({
     steps,
+    storage: deps.storage,
+    artifacts: deps.artifacts,
     findVmPaths,
     now: deps.operations.now,
     wake: deps.wake,
@@ -410,7 +421,6 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
     },
     wakeVm: makeWakeVm({
       backend: deps.backend,
-      findPaths: deps.findPaths,
       findGroup,
       wake: deps.wake,
       operation: wake,
@@ -433,7 +443,8 @@ export function createVmRuntime(deps: Readonly<VmRuntimeDeps>): VmRuntime {
         cpu: plan.cpu,
         memoryMib: plan.memoryMib,
         jailUid: plan.jailUid,
-        target: plan.target,
+        target: plan.target ?? null,
+        base: plan.base ?? null,
         pluggedMib: plan.pluggedMib ?? null,
         commit: plan.commit ?? null,
       });

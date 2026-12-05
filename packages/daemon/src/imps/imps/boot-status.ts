@@ -2,7 +2,7 @@ import type { OutdatedPart, SystemInfo } from '@impz/api';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { Fallback } from '../../vm/imps-contract/types';
 import { readColdBootReason } from '../../vm/runtime';
-import { readSnapshotMeta } from '../../vm/sleep/snapshot-meta';
+import type { SnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { collectOutdatedParts, readVmIdentity } from '../../vm/sleep/vm-identity';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
@@ -17,10 +17,11 @@ export function readBootStatus(
   imp: Readonly<Pick<ImpRecord, 'state'>>,
   paths: Readonly<ImpPaths>,
   host: Readonly<HostIdentity>,
+
+  // the meta of the memory that the imp sleeps on, which only a sleeping imp reads
+  meta: Readonly<SnapshotMeta> | null,
 ): BootStatus {
   if (imp.state === 'sleeping') {
-    const meta = readSnapshotMeta(paths);
-
     if (meta === null) {
       return { coldBootReason: 'no snapshot it can load' };
     }
@@ -54,10 +55,10 @@ function withOutdated(status: Readonly<BootStatus>, outdated: readonly OutdatedP
   return outdated.length === 0 ? status : { ...status, outdated };
 }
 
-export function countBootStatuses<T extends Pick<ImpRecord, 'state'>>(
+export async function countBootStatuses<T extends Pick<ImpRecord, 'state'>>(
   imps: readonly T[],
-  read: (imp: T) => BootStatus,
-): SystemInfo['bootStatus'] {
+  read: (imp: T) => Promise<BootStatus>,
+): Promise<SystemInfo['bootStatus']> {
   const outdated = { firecracker: 0, kernel: 0, agent: 0 };
   let noIpv6 = 0;
   let coldBoots = 0;
@@ -67,7 +68,8 @@ export function countBootStatuses<T extends Pick<ImpRecord, 'state'>>(
       continue;
     }
 
-    const status = read(imp);
+    const status = await read(imp);
+
     const parts = status.outdated ?? [];
 
     // A running imp's next sleep records what it runs, and the host cannot load

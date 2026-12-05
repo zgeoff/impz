@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import type { OperationRunner } from '@impz/durable';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
@@ -10,8 +9,6 @@ import type { Fallback, UnusableMemory } from '../imps-contract/types';
 import { buildFirecrackerHandle, buildVmId } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import { VmSurvivedError } from '../imps-contract/vm-survived-error';
-import { removeSnapshot } from '../sleep/snapshot-meta';
-import type { ImpPaths } from '../storage/build-imp-paths';
 import type { Group } from './create-group-finder';
 import { WrongGuestError } from './create-wake-operation';
 import type { WakeOperation } from './create-wake-operation';
@@ -26,7 +23,6 @@ import type { WakeParams } from './wake-params';
 
 interface WakeDeps {
   readonly backend: VmBackend;
-  readonly findPaths: (impId: string) => ImpPaths;
   readonly findGroup: (handle: VmHandle) => Group | null;
   readonly wake: WakeDependencies;
   readonly operation: WakeOperation;
@@ -36,44 +32,26 @@ interface WakeDeps {
 
 export function makeWakeVm(deps: Readonly<WakeDeps>): VmRuntime['wakeVm'] {
   return async (request) => {
-    const spentAt = await deps.wake.readSpentMemoryAt(request.impId);
+    const start = pickWakeStart(readUnusableMemory(deps, request));
 
-    const start = pickWakeStart(
-      readUnusableMemory(deps, request),
-      request.memoryCreatedAt !== undefined && spentAt === request.memoryCreatedAt,
-    );
-
-    return match(start)
+    const outcome = await match(start)
       .with({ kind: 'give-up' }, (giveUp) =>
-        runFallback(deps, request, giveUp.reason, { isResumeStarted: giveUp.isSpent }),
+        runFallback(deps, request, giveUp.reason, { isResumeStarted: false }),
       )
       .with({ kind: 'admit' }, () => runAdmittedWake(deps, request))
       .exhaustive();
+
+    return outcome;
   };
 }
 
 // where a wake starts: with the memory given up on, or with a request for the RAM to restore it
 type WakeStart =
-  | { readonly kind: 'give-up'; readonly reason: UnusableMemory; readonly isSpent: boolean }
+  | { readonly kind: 'give-up'; readonly reason: UnusableMemory }
   | { readonly kind: 'admit' };
 
-// Memory that a guest resumed from never restores again, whatever else is wrong with it.
-function pickWakeStart(unusable: UnusableMemory | null, isSpent: boolean): WakeStart {
-  if (isSpent) {
-    return {
-      kind: 'give-up',
-      reason: {
-        code: 'load-failed',
-        detail: 'a guest already resumed from this memory',
-        isOomKill: false,
-      },
-      isSpent: true,
-    };
-  }
-
-  return unusable === null
-    ? { kind: 'admit' }
-    : { kind: 'give-up', reason: unusable, isSpent: false };
+function pickWakeStart(unusable: UnusableMemory | null): WakeStart {
+  return unusable === null ? { kind: 'admit' } : { kind: 'give-up', reason: unusable };
 }
 
 function readUnusableMemory(deps: Readonly<WakeDeps>, request: WakeRequest): UnusableMemory | null {
@@ -89,25 +67,21 @@ interface WakeProgress {
   isResumeStarted: boolean;
 }
 
-// What the sleep memory becomes once its restore is given up. Memory that no guest resumed from
-// stays on disk, and the caller decides when its record goes. Memory that a guest resumed from goes,
-// for that guest may have written the disk.
+// What the sleep memory becomes once its restore is given up: memory that no guest resumed from
+// keeps its tag, and one that a guest resumed from lost it when the resume began, so the wake's
+// hold goes and retention takes the memory.
 async function runFallback(
   deps: Readonly<WakeDeps>,
   request: WakeRequest,
   reason: UnusableMemory,
   progress: Readonly<WakeProgress>,
 ): Promise<WakeOutcome> {
-  const paths = deps.findPaths(request.impId);
-
-  if (request.memory === undefined || progress.isResumeStarted) {
-    removeSnapshot(paths);
-  }
+  await deps.wake.releaseMemory(request.impId);
 
   const fallback: Fallback = {
     reason,
     atMs: Date.now(),
-    isMemoryKept: probeMemoryKept(paths, progress),
+    isMemoryKept: await probeMemoryKept(deps, request.impId, progress),
   };
 
   if (request.onUnusableMemory === 'fail') {
@@ -120,12 +94,16 @@ async function runFallback(
   return {
     kind: 'booted',
     vm,
-    fallback: { ...fallback, isMemoryKept: probeMemoryKept(paths, progress) },
+    fallback: { ...fallback, isMemoryKept: await probeMemoryKept(deps, request.impId, progress) },
   };
 }
 
-function probeMemoryKept(paths: ImpPaths, progress: Readonly<WakeProgress>): boolean {
-  return !progress.isResumeStarted && existsSync(paths.memFile);
+function probeMemoryKept(
+  deps: Readonly<WakeDeps>,
+  impId: string,
+  progress: Readonly<WakeProgress>,
+): Promise<boolean> {
+  return progress.isResumeStarted ? Promise.resolve(false) : deps.wake.probeMemoryKept(impId);
 }
 
 async function runAdmittedWake(
@@ -155,7 +133,7 @@ async function runRestoreOrFallback(
   deps: Readonly<WakeDeps>,
   request: WakeRequest,
 ): Promise<WakeOutcome> {
-  invariant(request.memoryCreatedAt !== undefined, 'a wake that restores has a memory');
+  invariant(request.memoryFiles !== undefined, 'a wake that restores has a memory');
 
   const params: WakeParams = {
     vmId: buildVmId(),
@@ -166,7 +144,7 @@ async function runRestoreOrFallback(
     jailUid: request.jailUid,
     readOnlyFiles: [...request.readOnlyFiles],
     hugePages: request.hugePages ?? null,
-    memoryCreatedAt: request.memoryCreatedAt,
+    memory: request.memoryFiles,
     expectedAgentVersion: request.expectedAgentVersion ?? null,
   };
 

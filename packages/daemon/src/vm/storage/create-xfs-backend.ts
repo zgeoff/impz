@@ -11,6 +11,7 @@ import {
 import { basename, dirname, join } from 'node:path';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { runChecked } from '../../platform/process/run-command';
+import { writeToDisk } from '../../platform/process/write-file-durably';
 import { RETIRED_DIRECTORY } from './artifacts/constants';
 import {
   buildArtifactsDir,
@@ -20,7 +21,10 @@ import {
   buildImpPaths,
   buildImpsDir,
 } from './build-imp-paths';
+import { cloneMemoryFile } from './clone-memory-file';
 import { collectArtifactLeftovers } from './collect-artifact-leftovers';
+import { collectSleepStageLeftovers } from './collect-sleep-stage-leftovers';
+import { LEGACY_SLEEP_FILES } from './constants';
 import { countOwnerBytes } from './count-owner-bytes';
 import type { OwnedFile } from './count-owner-bytes';
 import { countTreeBytes } from './count-tree-bytes';
@@ -33,6 +37,7 @@ import { readExtents } from './read-extents';
 import { readLoopHostFreeBytes } from './read-loop-host-free-bytes';
 import { requireStorageKey } from './require-storage-key';
 import { resolveArtifactPartPath } from './resolve-artifact-part-path';
+import { resolveSleepKeyDirectory } from './resolve-sleep-key-directory';
 import type {
   DiskSource,
   DroppedStorage,
@@ -60,6 +65,9 @@ interface XfsBackendDeps {
   readonly cloneFile?: (source: string, target: string) => Promise<void>;
   readonly reserveFileBytes?: number;
   readonly readFileExtents?: typeof readExtents;
+
+  // flushes files and folders to the disk
+  readonly writeToDisk?: (paths: readonly string[]) => void;
 }
 
 interface OwnedPath {
@@ -70,6 +78,7 @@ interface OwnedPath {
 export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
   const cloneFile = deps.cloneFile ?? createReflinkClone;
   const readFileExtents = deps.readFileExtents ?? readExtents;
+  const flushToDisk = deps.writeToDisk ?? writeToDisk;
   const resolveImpPaths = (impId: string) => buildImpPaths(deps.dataDir, impId);
 
   const buildCheckpointDisk = (impId: string, checkpointId: string): string =>
@@ -93,6 +102,10 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
       const directory = dirname(buildCheckpointDisk(parsed.impId, parsed.checkpointId));
 
       return !existsSync(directory) && existsSync(kept) ? kept : directory;
+    }
+
+    if (parsed.kind === 'legacy-sleep' || parsed.kind === 'sleep-stage') {
+      return resolveSleepKeyDirectory(parsed, resolveImpPaths(parsed.impId).snapshotDir);
     }
 
     return join(buildArtifactsDir(deps.dataDir), parsed.key);
@@ -177,6 +190,18 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
 
     const unknownArtifacts = leftovers.unknown.map((key) => toArtifact(key));
 
+    // a sleep stages in the snapshot folder of its imp, which the sweep reads for each imp it keeps
+    const sleepStages = collectSleepStageLeftovers(
+      new Map(
+        [...live.impIds].map((impId) => [impId, listEntries(resolveImpPaths(impId).snapshotDir)]),
+      ),
+      live,
+    ).map((key): OrphanEntry => ({
+      kind: 'artifact',
+      id: key,
+      directory: resolveKeyDirectory(key),
+    }));
+
     const unknown: OrphanEntry[] = [
       ...unknownImages,
       ...unknownImps,
@@ -189,6 +214,7 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     return {
       dropped: [
         ...leftovers.staging.map((key) => toStorage(toArtifact(key))),
+        ...sleepStages.map((entry) => toStorage(entry)),
         ...unknown.filter((entry) => probeDropped(entry)).map((entry) => toStorage(entry)),
       ],
       orphans: unknown.filter((entry) => !probeDropped(entry)),
@@ -208,7 +234,13 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     }
 
     if (dropped.kind === 'artifact') {
-      rmSync(join(buildArtifactsDir(deps.dataDir), dropped.id), { recursive: true, force: true });
+      // a sleep's stage names its folder in the snapshot folder of its imp
+      const directory =
+        parseStorageKey(dropped.id).kind === 'sleep-stage'
+          ? resolveKeyDirectory(dropped.id)
+          : join(buildArtifactsDir(deps.dataDir), dropped.id);
+
+      rmSync(directory, { recursive: true, force: true });
     }
 
     if (dropped.kind === 'imp') {
@@ -225,20 +257,29 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     }
   };
 
-  const listImpFiles = (impId: string) => {
+  const listImpFiles = (impId: string, sleepKeys: readonly string[]) => {
     const paths = resolveImpPaths(impId);
+
+    // a sleep artifact's parts are the imp's memory; one on a legacy key lies in the snapshot folder
+    const sleepParts = sleepKeys
+      .filter((key) => parseStorageKey(key).kind === 'artifact')
+      .flatMap((key) =>
+        (['vmstate', 'mem'] as const).map((part) =>
+          resolveArtifactPartPath(resolveKeyDirectory(key), part),
+        ),
+      );
 
     const checkpoints = listEntries(paths.checkpointsDir).map((id) =>
       buildCheckpointDisk(impId, id),
     );
 
-    return [paths.disk, ...checkpoints, paths.memFile, paths.vmstate]
+    return [paths.disk, ...checkpoints, paths.memFile, paths.vmstate, ...sleepParts]
       .filter((path) => existsSync(path))
       .map((path) => ({ owner: `imp:${impId}`, path }));
   };
 
   // the backup tree's reflink copies hold blocks between runs, so the tree counts as an owner
-  const listOtherFiles = () => {
+  const listOtherFiles = (sleepKeys: ReadonlySet<string>) => {
     const images = listEntries(buildImagesDir(deps.dataDir))
       .filter((name) => !name.startsWith('.'))
       .map((name) => ({
@@ -248,12 +289,15 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
 
     const tree = listFilesUnder(backup.tree).map((path) => ({ owner: 'backup', path }));
 
-    const artifacts = listEntries(buildArtifactsDir(deps.dataDir)).flatMap((name) =>
-      listFilesUnder(join(buildArtifactsDir(deps.dataDir), name)).map((path) => ({
-        owner: `artifact:${name}`,
-        path,
-      })),
-    );
+    // an imp owns its sleep artifacts' files, and no second owner may count them
+    const artifacts = listEntries(buildArtifactsDir(deps.dataDir))
+      .filter((name) => !sleepKeys.has(name))
+      .flatMap((name) =>
+        listFilesUnder(join(buildArtifactsDir(deps.dataDir), name)).map((path) => ({
+          owner: `artifact:${name}`,
+          path,
+        })),
+      );
 
     return [...images, ...tree, ...artifacts].filter((file) => existsSync(file.path));
   };
@@ -353,17 +397,36 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
       return statSync(disk).blocks * 512;
     },
 
+    openStage: (key) =>
+      new Promise((resolve) => {
+        const directory = resolveKeyDirectory(key);
+
+        mkdirSync(directory, { recursive: true });
+        resolve(directory);
+      }),
+
     renameArtifact: (from, to) =>
       new Promise((resolve) => {
-        const source = buildArtifactDir(from);
+        const source = resolveKeyDirectory(from);
         const target = buildArtifactDir(to);
 
         if (existsSync(source) || !existsSync(target)) {
+          mkdirSync(dirname(target), { recursive: true });
           renameSync(source, target);
         }
 
+        // The row that names the artifact follows this call, so the new folder and the one it left
+        // must reach the disk first: a power loss then never leaves a row with no files. A rerun
+        // after a cut flushes again, because the cut may have come before the first flush.
+        flushToDisk([dirname(target), dirname(source)]);
         resolve();
       }),
+
+    cloneMemory: (from, to) =>
+      cloneMemoryFile(
+        resolveArtifactPartPath(resolveKeyDirectory(from), 'mem'),
+        resolveArtifactPartPath(resolveKeyDirectory(to), 'mem'),
+      ),
 
     openPart: (key, part) =>
       new Promise((resolve) => {
@@ -372,9 +435,21 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
 
     removeArtifact: (key) =>
       new Promise((resolve) => {
-        rmSync(resolveKeyDirectory(key), { recursive: true, force: true });
-
         const parsed = parseStorageKey(key);
+
+        if (parsed.kind === 'legacy-sleep') {
+          const directory = resolveKeyDirectory(key);
+
+          for (const name of LEGACY_SLEEP_FILES) {
+            rmSync(join(directory, name), { force: true });
+          }
+
+          resolve();
+
+          return;
+        }
+
+        rmSync(resolveKeyDirectory(key), { recursive: true, force: true });
 
         if (parsed.kind === 'legacy-checkpoint') {
           const parent = dirname(
@@ -483,10 +558,14 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
 
       const finished: string[] = [];
 
-      const isOthersRead = await readAll(listOtherFiles());
+      const sleepKeys = new Set(imps.flatMap((imp) => imp.sleepKeys));
+
+      const isOthersRead = await readAll(listOtherFiles(sleepKeys));
 
       for (const impId of isOthersRead ? ordered : []) {
-        if (!(await readAll(listImpFiles(impId)))) {
+        const sleeps = imps.find((imp) => imp.impId === impId)?.sleepKeys ?? [];
+
+        if (!(await readAll(listImpFiles(impId, sleeps)))) {
           break;
         }
 

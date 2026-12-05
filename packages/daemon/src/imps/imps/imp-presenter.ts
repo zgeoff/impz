@@ -145,7 +145,7 @@ export function createImpPresenter(
       };
     }
 
-    const sessions = countSessions(context, imp);
+    const sessions = await countSessions(context, imp);
 
     if (sessions !== undefined) {
       api.sessions = sessions;
@@ -167,7 +167,8 @@ export function createImpPresenter(
       };
     }
 
-    const shown = { ...api, ...readBootStatus(imp, paths, context.identity) };
+    const sleptMeta = imp.state === 'sleeping' ? await context.sleepMemory.readMeta(imp.id) : null;
+    const shown = { ...api, ...readBootStatus(imp, paths, context.identity, sleptMeta) };
 
     presentedLeases.set(shown, leases);
 

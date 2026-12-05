@@ -6,25 +6,21 @@ import type { ImpStateChange } from '../../platform/db/update-imp-state';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { probeOpenWake } from '../../vm/runtime/read-open-wakes';
-import { probeSnapshot, readLoadingMeta, readSnapshotMeta } from '../../vm/sleep/snapshot-meta';
-import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { findImpHandle } from './find-imp-handle';
-import type { ImpHost, ImpMemory, ImpVms } from './imp-context';
+import type { ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
 import { KERNEL_OOPS_TRIGGER } from './kernel-oops-watch';
 import { OOM_KILL_TRIGGER } from './oom-kill-trigger';
 
 export async function checkLiveness(
-  context: ImpHost & ImpVms & ImpMemory,
+  context: ImpHost & ImpVms & ImpMemory & Pick<ImpDisk, 'sleepMemory'>,
   imp: ImpRecord,
   canRepair: boolean,
 ): Promise<ImpRecord> {
-  const paths = context.findPaths(imp.id);
-
-  // a wake that is open holds the memory it restores, as the marker of an older impd's wake did
+  // A guest that resumed took the memory off its tag and holds it, for the reconciler to settle, and
+  // a wake that is open holds the memory it restores.
   const lostSnapshot =
     imp.state === 'sleeping' &&
-    !probeSnapshot(paths) &&
-    readLoadingMeta(paths) === null &&
+    (await context.sleepMemory.readLoaded(imp.id)) === null &&
     !(await probeOpenWake(context.db, imp.id));
 
   const handle = findImpHandle(imp) ?? context.adoptedHandles.get(imp.id) ?? null;
@@ -48,7 +44,7 @@ export async function checkLiveness(
   }
 
   const trigger = lostVm ? readLostVmTrigger(context, imp) : null;
-  const slept = lostVm ? readSleptChange(imp, paths) : null;
+  const slept = lostVm ? await readSleptChange(context, imp) : null;
 
   const oopsBootId =
     trigger === KERNEL_OOPS_TRIGGER ? context.kernelOops.readCurrentBootId() : null;
@@ -157,8 +153,11 @@ function readLostVmTrigger(
   return owners === null || owners.has(imp.id) ? KERNEL_OOPS_TRIGGER : null;
 }
 
-function readSleptChange(imp: ImpRecord, paths: ImpPaths): ImpStateChange | null {
-  const meta = readSnapshotMeta(paths);
+async function readSleptChange(
+  context: Pick<ImpDisk, 'sleepMemory'>,
+  imp: ImpRecord,
+): Promise<ImpStateChange | null> {
+  const meta = await context.sleepMemory.readMeta(imp.id);
 
   if (meta === null || meta.createdAt <= imp.lastActiveAt.getTime()) {
     return null;

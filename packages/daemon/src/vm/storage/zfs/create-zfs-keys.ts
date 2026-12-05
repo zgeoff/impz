@@ -1,6 +1,7 @@
 import { join } from 'node:path';
 import { buildArtifactsDir, buildImagePaths, toDigestHex } from '../build-imp-paths';
 import { parseStorageKey } from '../parse-storage-key';
+import { resolveSleepKeyDirectory } from '../resolve-sleep-key-directory';
 import type { ZfsCommands, ZfsEntry } from './zfs-commands';
 import { getCheckpointSnapshot } from './zfs-commands';
 
@@ -9,6 +10,9 @@ interface ZfsKeysContext {
   readonly dataDir: string;
   readonly datasets: { readonly images: string; readonly artifacts: string };
   readonly listAll: () => Promise<ZfsEntry[]>;
+
+  // the folder of an imp's snapshot, which a sleep's key names
+  readonly resolveSnapshotDir: (impId: string) => string;
 }
 
 const BASE_SNAPSHOT = 'base';
@@ -89,6 +93,10 @@ export function createZfsKeys(ctx: ZfsKeysContext): ZfsKeys {
         throw new Error(`zfs: ${key} is a snapshot, which has no folder`);
       }
 
+      if (parsed.kind === 'legacy-sleep' || parsed.kind === 'sleep-stage') {
+        return resolveSleepKeyDirectory(parsed, ctx.resolveSnapshotDir(parsed.impId));
+      }
+
       return buildArtifactDir(key);
     },
 
@@ -120,7 +128,9 @@ export function createZfsKeys(ctx: ZfsKeysContext): ZfsKeys {
       // a key is named once, and one whose files a removal took since the caller read it has no
       // dataset to snapshot
       for (const key of new Set(keys)) {
-        if (parseStorageKey(key).kind === 'legacy-checkpoint') {
+        const kind = parseStorageKey(key).kind;
+
+        if (kind === 'legacy-checkpoint' || kind === 'legacy-sleep' || kind === 'sleep-stage') {
           continue;
         }
 

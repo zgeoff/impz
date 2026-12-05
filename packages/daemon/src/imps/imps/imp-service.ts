@@ -5,7 +5,6 @@ import type { TryResult } from '../../platform/process/keyed-mutex';
 import type { ResourceDelta } from '../../platform/telemetry/resource-delta';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
 import type { WakeDependencies } from '../../vm/runtime/types';
-import { readSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import type { AgentWatchdog } from '../../vm/watchdog/agent-watchdog';
 import { createFileApi } from '../files/file-api';
 import type { FileApi } from '../files/file-api';
@@ -79,8 +78,8 @@ export type ImpService = ImpCommands &
     | 'recordActivity'
     | 'recordRequest'
   > & {
-    readonly countSessions: (imp: ImpRecord) => number | undefined;
-    readonly readBootStatus: (imp: ImpRecord) => BootStatus;
+    readonly countSessions: (imp: ImpRecord) => Promise<number | undefined>;
+    readonly readBootStatus: (imp: ImpRecord) => Promise<BootStatus>;
 
     // the network services register a drain of their own on it
     readonly guestNetwork: ImpVms['guestNetwork'];
@@ -140,11 +139,19 @@ export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImp
     ...createServiceApi({
       runtime,
       events,
-      readSleptServices: (imp) => readSnapshotMeta(context.findPaths(imp.id))?.services,
+      readSleptServices: async (imp) => {
+        const meta = await context.sleepMemory.readMeta(imp.id);
+
+        return meta?.services;
+      },
     }),
     ...createFileApi({ runtime }),
     countSessions: (imp) => countSessions(context, imp),
-    readBootStatus: (imp) => readBootStatus(imp, context.findPaths(imp.id), context.identity),
+    readBootStatus: async (imp) => {
+      const meta = imp.state === 'sleeping' ? await context.sleepMemory.readMeta(imp.id) : null;
+
+      return readBootStatus(imp, context.findPaths(imp.id), context.identity, meta);
+    },
     guestNetwork: context.guestNetwork,
     isUnmergeable: (id) => context.mergeFlags.isLost(id),
     lockImp: lock.withImp,

@@ -8,7 +8,7 @@ test('it answers the report it was given', async () => {
   const report = { imps: new Map([['imp-1', buildMockImpDiskUsage()]]), isPartial: true };
   const measureUsage = makeStubSlowMeasure(clock, 4000, report);
 
-  const answered = await measureUsage([{ impId: 'imp-1', checkpointIds: [] }]);
+  const answered = await measureUsage([{ impId: 'imp-1', checkpointIds: [], sleepKeys: [] }]);
 
   expect(answered).toBe(report);
 });
