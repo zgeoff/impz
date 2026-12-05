@@ -1,4 +1,7 @@
 import type { Authenticated } from '../../platform/principal/authenticated';
+import type { TailnetIdentities } from './create-tailnet-identities';
+import type { KnownHosts } from './is-allowed-ambient-request';
+import type { TokenStore } from './token-store';
 
 // `absent`: this way in was not tried, so the next one is. `refused`: it was tried and failed,
 // which stops the chain. `principal`: it proved who is calling.
@@ -10,4 +13,15 @@ export type AuthAnswer =
 export interface Authenticator {
   readonly name: string;
   readonly authenticate: (request: Request) => Promise<AuthAnswer>;
+}
+
+export interface CallerSources {
+  readonly tokens: TokenStore;
+  readonly rootToken: string;
+  readonly now: () => number;
+
+  readonly tailnet: {
+    readonly identities: TailnetIdentities;
+    readonly knownHosts: KnownHosts;
+  } | null;
 }

@@ -212,20 +212,54 @@ test('#findTailnetCaller gives a tagged node without a stable ID no principal, s
   });
 });
 
-test.each([
-  { title: 'a tagged node without a stable ID', stableId: null, canOwn: false },
-  { title: 'a tagged node with a stable ID', stableId: 'nRunner1CNTRL', canOwn: true },
-])('#findTailnetCaller lets $title own imps: $canOwn', (row) => {
+test('#findTailnetCaller gives a tagged node without a stable ID a principal that owns no imps', () => {
   const ctx = setupTest();
 
   const found = ctx.findAuthenticated([{ match: '*', scope: 'exec' }], {
     login: null,
     tags: ['tag:ci'],
     node: 'runner',
-    stableId: row.stableId,
+    stableId: null,
   });
 
-  expect(found?.principal.canOwn).toBe(row.canOwn);
+  expect(found?.principal).toStrictEqual({
+    id: { iss: 'host:h1', sub: 'tailnet:runner' },
+    kind: 'tailnet',
+    display: 'runner',
+    grants: [{ scope: 'exec', on: 'all' }],
+    grantable: [],
+    imageRefPrefix: null,
+    credentialId: 'runner',
+    revokedBy: [],
+    expiresAt: null,
+    impId: null,
+    canOwn: false,
+  });
+});
+
+test('#findTailnetCaller lets a tagged node with a stable ID own imps', () => {
+  const ctx = setupTest();
+
+  const found = ctx.findAuthenticated([{ match: '*', scope: 'exec' }], {
+    login: null,
+    tags: ['tag:ci'],
+    node: 'runner',
+    stableId: 'nRunner1CNTRL',
+  });
+
+  expect(found?.principal).toStrictEqual({
+    id: { iss: 'host:h1', sub: 'tailnet-node:nRunner1CNTRL' },
+    kind: 'tailnet',
+    display: 'runner',
+    grants: [{ scope: 'exec', on: 'all' }],
+    grantable: [],
+    imageRefPrefix: null,
+    credentialId: 'runner',
+    revokedBy: [],
+    expiresAt: null,
+    impId: null,
+    canOwn: true,
+  });
 });
 
 test('#findTailnetCaller matches a tagged node by its tags only, never its placeholder user', () => {

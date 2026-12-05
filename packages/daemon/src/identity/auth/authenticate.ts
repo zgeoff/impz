@@ -1,23 +1,9 @@
 import { isAllowedOrigin } from '../../platform/http/is-allowed-origin';
 import { readSession, readSessionCookies } from '../../platform/http/session-cookie';
-import type { TailnetIdentities } from './create-tailnet-identities';
 import { isAllowedAmbientRequest } from './is-allowed-ambient-request';
-import type { KnownHosts } from './is-allowed-ambient-request';
 import { runAuthenticators } from './run-authenticators';
 import { findBearer } from './token-store';
-import type { TokenStore } from './token-store';
-import type { AuthAnswer, Authenticator } from './types';
-
-export interface CallerSources {
-  readonly tokens: TokenStore;
-  readonly rootToken: string;
-  readonly now: () => number;
-
-  readonly tailnet: {
-    readonly identities: TailnetIdentities;
-    readonly knownHosts: KnownHosts;
-  } | null;
-}
+import type { AuthAnswer, Authenticator, CallerSources } from './types';
 
 export interface CallerOptions {
   readonly peer: string | null;

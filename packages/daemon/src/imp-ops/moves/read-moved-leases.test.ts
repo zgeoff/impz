@@ -6,7 +6,6 @@ import invariant from 'tiny-invariant';
 import type { LoggedImpEvent } from '../../platform/db/imp-log-entry';
 import { readImpByName, updateImpActivity, updateImpExposure } from '../../platform/db/list-imps';
 import { listLeases, writeLease } from '../../platform/db/list-leases';
-import { toPrincipalSub } from '../../platform/principal/to-principal-id';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import type { MoveHostsOptions } from '../../test-utils/imp-ops/create-move-hosts';
 import { makeStubDroppedCommit } from '../../test-utils/imp-ops/make-stub-dropped-commit';
@@ -339,7 +338,7 @@ test('it lets a tagged node whose stable ID is decimal renew its warm-moved leas
 
   await ctx.runMove('dev');
 
-  const node = { principal: toPrincipalSub('tailnet:42') ?? '', display: 'runner' };
+  const node = { principal: 'tailnet-node:42', display: 'runner' };
 
   const renewed = await ctx.target.imps.renewLease('dev', node, 'job', 60);
   const leases = await listLeases(ctx.target.db, ctx.target.now(), [created.id]);
@@ -352,25 +351,25 @@ test.each([
   {
     title: 'a tagged node whose stable ID is 42 its own lease',
     stored: 'tailnet:42',
-    asker: 'tailnet:42',
+    asker: 'tailnet-node:42',
     isReleased: true,
   },
   {
     title: 'a tailnet user whose login is 42 the lease of the node whose stable ID is 42',
     stored: 'tailnet:42',
-    asker: 'tailnet-user:42',
+    asker: 'tailnet:42',
     isReleased: false,
   },
   {
     title: 'a tailnet user whose login is 42 its own lease',
     stored: 'tailnet-user:42',
-    asker: 'tailnet-user:42',
+    asker: 'tailnet:42',
     isReleased: true,
   },
   {
     title: 'a tagged node whose stable ID is 42 the lease of the user whose login is 42',
     stored: 'tailnet-user:42',
-    asker: 'tailnet:42',
+    asker: 'tailnet-node:42',
     isReleased: false,
   },
 ])('it lets the release of a warm-moved lease by $title be $isReleased', async (row) => {
@@ -398,7 +397,7 @@ test.each([
 
   await ctx.runMove('dev');
 
-  const asker = { principal: toPrincipalSub(row.asker) ?? '', display: 'laptop' };
+  const asker = { principal: row.asker, display: 'laptop' };
 
   const released = await ctx.target.imps.releaseLease('dev', asker, 'job');
 
