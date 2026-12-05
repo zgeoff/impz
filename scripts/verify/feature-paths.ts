@@ -211,12 +211,8 @@ export const ignoredPaths = [
   'packages/daemon/e2e/fixtures/tiny/Dockerfile.bare',
 ] as const;
 
-// A name no package takes: a glob that still matches a file once the file moves into this folder
-// matches every package, such as `**/test-utils/**`, so it places none of them.
-const probePackage = 'unplaced-package-probe';
-
-// Names each folder under `packages/` that no list places. A glob places a package when it matches
-// one of the package's files and stops matching once that file moves to another package's folder.
+// Names each folder under `packages/` that no list places. Only a glob whose folder part spells out
+// the package's name, such as `packages/{fir,spruce}/**`, places it: `**/test-utils/**` never does.
 export function getUnplacedPackages(
   trackedFiles: readonly string[],
   placedGlobs: readonly string[] = [
@@ -234,23 +230,19 @@ export function getUnplacedPackages(
     }),
   );
 
-  const globs = placedGlobs.map((glob) => new Bun.Glob(glob));
-
   return [...names].filter((name) => {
     const prefix = `packages/${name}/`;
 
-    return !trackedFiles.some((path) => {
-      if (!path.startsWith(prefix)) {
-        return false;
-      }
+    const globs = placedGlobs
+      .filter((glob) => {
+        const [folder, packagePart] = glob.split('/');
 
-      const moved = `packages/${probePackage}/${path.slice(prefix.length)}`;
+        return folder === 'packages' && packagePart !== undefined && packagePart.includes(name);
+      })
+      .map((glob) => new Bun.Glob(glob));
 
-      return globs.some((glob) => {
-        const matchesMoved = glob.match(moved);
-
-        return glob.match(path) && matchesMoved === false;
-      });
-    });
+    return !trackedFiles.some(
+      (path) => path.startsWith(prefix) && globs.some((glob) => glob.match(path)),
+    );
   });
 }
