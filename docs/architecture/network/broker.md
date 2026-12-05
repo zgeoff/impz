@@ -40,7 +40,7 @@ never holds one.
 
 A WebSocket upgrade takes the same checks as a request. The terminator then opens its own WebSocket
 to the service with the credential, and relays each message between the guest's connection and its
-own. The terminator tracks each open WebSocket by imp and host, and the ticker that stops a
+own. The terminator tracks each open WebSocket by lease and host, and the ticker that stops a
 terminator no grant covers closes them as well, so a revoke ends an open WebSocket as it ends the
 next request.
 
