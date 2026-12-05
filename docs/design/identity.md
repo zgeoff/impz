@@ -2,11 +2,12 @@
 
 - **Status:** draft
 
-Every procedure takes an imp by ID or by name, and names can sit in a project. Every caller becomes
-one `Principal`, an issuer and a subject with a list of access grants, and one pure function,
-`decide()`, answers every call. An imp can be a caller too. The broker and the resolver learn which
-imp a guest connection came from through its slot lease. Hosts trust each other through pinned keys,
-and a fleet controller later becomes one more trusted issuer.
+Read this before you build or change impd's identity, names or authorization. Every procedure takes
+an imp by ID or by name, and names can sit in a project. Every caller becomes one `Principal`, an
+issuer and a subject with a list of access grants, and one pure function, `decide()`, answers every
+call. An imp can be a caller too. The broker and the resolver learn which imp a guest connection
+came from through its slot lease. Hosts trust each other through pinned keys, and a fleet controller
+later becomes one more trusted issuer.
 
 ## Shape
 
@@ -232,7 +233,7 @@ declare function decide(request: AccessRequest): Decision;
   `manage`.
 - MCP filters its tools by the highest scope among the principal's grants. The CLI's placement check
   calls `isGrantMatching`, which `@impz/api` exports beside `AccessGrant`.
-- Priority admissions keep their name globs. They are configuration, not access.
+- Priority admissions keep their name globs, because they are configuration and grant no access.
 
 ### Minting grants
 
@@ -355,15 +356,15 @@ interface TrustedIssuer {
 ## Decisions
 
 - **Identities are an issuer and a subject.** Joining a fleet adds an issuer and renames nobody.
-- **One pure `decide()`.** Adding a principal kind takes one Authenticator, and adding an attribute
-  takes one Selector field.
+- **One pure `decide()`.** To add a principal kind, write one Authenticator. To add an attribute,
+  add one Selector field.
 - **Libraries for the crypto.** `jose` signs and checks every JWS and JWKS and computes key
   thumbprints, in place of the broker's own JWT code. Move requests use RFC 9421 with
   `Content-Digest`.
 - **Conditions on grants come later, in CEL.** When a grant needs a rule that a selector can't
   express, give the grant a `cel` condition, which impd evaluates with `@marcbachmann/cel-js`, and a
   one-sentence `note` on what the condition means. Build none of it until a grant needs one.
-- **Leases, not slots, name a guest.** [Guest network](./guest-network.md) defines the lease.
+- **A lease names a guest.** [Guest network](./guest-network.md) defines the lease.
 
 ## Builder decides
 
