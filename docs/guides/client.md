@@ -2,7 +2,7 @@
 
 `@impz/client` calls every procedure of impd's API with its input and output types, and adds the
 streams that the API serves over WebSockets: exec sessions, consoles, tunnels and forwards. For the
-install, the connection, a first call and the tunnel and forward calls, see the
+install, the connection and a first call of each export, see the
 [package README](../../packages/client/README.md). Past that first call, read on for exec and
 console streams, named and resumed sessions, how a session ends, the errors, destroying by id, the
 features an older impd lacks, and the version check. Start your code with the
@@ -43,10 +43,14 @@ does. With [xterm.js](https://xtermjs.org):
 ```ts
 const shell = await imp.openConsole('dev', { cols: term.cols, rows: term.rows });
 
-term.onData((data) => {
-  shell.write(data).catch(() => {});
+term.onData(async (data) => {
+  try {
+    await shell.write(data);
+  } catch {
+    // the shell closed
+  }
 });
-term.onResize(({ cols, rows }) => shell.resize(cols, rows));
+term.onResize((size) => shell.resize(size.cols, size.rows));
 
 const reader = shell.stdout.getReader();
 
@@ -89,7 +93,7 @@ const tail = await imp.openAttach('dev', 'main', {
   wake: false,
 });
 
-const { output } = await tail.started;
+const started = await tail.started; // started.output
 ```
 
 `output.resume` says how the resume was met: `exact`; `gap`, whose bytes `[from, to)` are gone (a
@@ -234,3 +238,43 @@ if (!check.compatible) {
   throw new Error(`impd ${check.serverVersion} does not match client ${check.clientVersion}`);
 }
 ```
+
+## Wake an imp
+
+`imp.requireAwake(name)` makes one wake call, plus the retries you ask for. It wakes a sleeping imp,
+boots a stopped one and returns a running one as it is. impd refuses an imp in the `error` state
+with `INVALID_STATE`, because a wake would restart it; pass `{ restartError: true }` to restart it
+anyway. While impd stops, calls fail with `SERVICE_UNAVAILABLE`, and while it restarts, `fetch`
+cannot connect; pass `{ retryUnavailable: { attempts, delayMs } }` to wait for it to come back.
+`RAM_BUDGET_EXCEEDED` is never retried. Pass `signal` to stop waiting.
+
+## Watch events
+
+`watchEvents(imp, { onEvent })` follows `events.stream`: every imp the token may see first, then
+each change. Pass `name` to follow one imp, and `reconnect: { delayMs }` to open a fresh stream
+whenever one ends, until impd refuses the call, `signal` aborts, or `onEvent` or `onOpen` throws.
+
+A reconnect resumes from the watch's cursor, across impd restarts. While impd still holds the events
+since then, `onEvent` misses none of them. When impd no longer holds them, or when impd's event log
+changed, `onEvent` gets `Reset` and then every imp the token may see again. A snapshot event or an
+unknown kind leaves the cursor where it was, so a watch that drops before it has a cursor starts
+with a fresh snapshot. On a resumed stream, the watch also reads impd's `Position` events, which
+move its cursor past the events of imps the token may not see. It passes none of them on. The watch
+also skips an event kind it does not know, which a newer impd may send. `onOpen` runs as each stream
+opens, with the cursor it opens at. A stream with no cursor, such as the first, starts with every
+imp the token may see, so code outside the watch may have missed what changed before it opened.
+`reconnect.shouldRetry` decides whether an error ends the watch; by default a 4xx answer or an
+`UnknownProcedureError` ends it.
+
+## Tunnels, forwards and tool exec
+
+`openForwardTunnel` relays one connection to a port in the imp over `/tunnel`, and
+`openReverseForward` listens in the imp and relays each client back. `openToolExec` runs an agent
+tool such as `tar` over `/exec` with acked stdin and stdout. Each takes a `connect` that opens the
+WebSocket, and `resolveImpdWebSocketUrl` gives the URL for an impd endpoint. The only tool is `tar`.
+
+## Calls that stay silent
+
+`readWithoutIdleLimit(input, init)` calls `fetch` with Bun's idle limit lifted, for a call that may
+stay silent for more than 360 s. `NoIdleLimitInit` is the type of its `init`: `RequestInit` plus
+Bun's `decompress` option.
