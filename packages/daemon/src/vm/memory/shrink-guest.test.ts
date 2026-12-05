@@ -43,7 +43,12 @@ function setupTest(overrides: Partial<Parameters<typeof buildStubElasticGuest>[0
         shrinkGuest(
           stub.vm,
           { vmm: 'firecracker', vmId: 'v_dev' },
-          { timeLimitMs: 2000, now: clock.now, sleep: clock.sleep, isHeld },
+          {
+            timeLimitMs: 2000,
+            now: clock.now,
+            sleep: clock.sleep,
+            ...(isHeld === undefined ? {} : { isHeld }),
+          },
         ),
       ),
   };
