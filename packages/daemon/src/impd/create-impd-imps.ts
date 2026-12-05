@@ -40,6 +40,7 @@ import { createMemoryController } from '../vm/memory/memory-controller';
 import type { MemoryController } from '../vm/memory/memory-controller';
 import { NO_MEMORY_LIMIT } from '../vm/memory/memory-limit';
 import { createPluggedSizes } from '../vm/memory/plugged-sizes';
+import { createSwapActivity } from '../vm/memory/swap-activity';
 import { createVmRuntime } from '../vm/runtime/create-vm-runtime';
 import { readLegacyVmPids } from '../vm/runtime/read-legacy-vm-pids';
 import type { WakeDependencies } from '../vm/runtime/types';
@@ -269,6 +270,7 @@ export function createImpdImps(
   const boundaries = resolveImpBoundaries(deps.imps ?? {});
   const deferred = buildDeferredAdmission();
   const pluggedSizes = createPluggedSizes();
+  const swapActivity = createSwapActivity(config.memoryShrinkAfterMs);
 
   const serviceDeps: ImpServiceDeps = {
     config,
@@ -303,6 +305,7 @@ export function createImpdImps(
     ...boundaries,
     admission: deferred.admission,
     pluggedSizes,
+    swapActivity,
   };
 
   const imps = createImpService(serviceDeps, createImpWatchdog);
@@ -355,6 +358,8 @@ export function createImpdImps(
     },
     setPluggedMib: pluggedSizes.write,
     shrinkAfterMs: config.memoryShrinkAfterMs,
+    swapInMibPerS: config.memorySwapInMibPerS,
+    swapActivity,
     ...(deps.now !== undefined && { now: deps.now }),
   });
 

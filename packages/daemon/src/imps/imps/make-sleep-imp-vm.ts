@@ -86,6 +86,11 @@ export function makeSleepImpVm(
         timeLimitMs: SLEEP_SHRINK_LIMIT_MS,
         now: context.now,
         sleep: context.sleep,
+        isHeld: (guest) => {
+          context.swapActivity.observe(imp.id, guest, context.now());
+
+          return context.swapActivity.isHolding(imp.id, context.now());
+        },
       });
 
       const pluggedMib = shrunk.pluggedMib;

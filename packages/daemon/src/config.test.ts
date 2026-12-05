@@ -24,6 +24,7 @@ test('it fills every setting from its default when the env is empty', () => {
     idleTimeoutS: 60,
     idleCpuPercent: 10,
     memoryShrinkAfterMs: 60_000,
+    memorySwapInMibPerS: 0.25,
     bootReservePercent: 50,
     wakeReserveMib: 256,
     sleepMinGuestUptimeMs: 1500,
@@ -318,6 +319,11 @@ test('it reads the memory shrink delay in seconds', () => {
   expect(loadConfig({ IMP_MEMORY_SHRINK_AFTER_S: '10' }).memoryShrinkAfterMs).toBe(10_000);
 });
 
+test('it reads the swap-in rate that grows a guest, 0.25 MiB/s by default', () => {
+  expect(loadConfig({}).memorySwapInMibPerS).toBe(0.25);
+  expect(loadConfig({ IMP_MEMORY_SWAP_IN_MIB_PER_S: '1.5' }).memorySwapInMibPerS).toBe(1.5);
+});
+
 test('it counts a node started from saved state as on the tailnet, with no key', () => {
   expect(loadConfig({ IMP_TAILSCALE_NODE: '1' }).tailscaleEnabled).toBeTrue();
 });
@@ -342,6 +348,7 @@ test.each([
   ['IMP_PRIORITY_RAM_MIB', '0'],
   ['IMP_PRIORITY_IMPS', 'Chat_*'],
   ['IMP_PRIORITY_ORDINARY_RAM_MIB', '-1'],
+  ['IMP_MEMORY_SWAP_IN_MIB_PER_S', '-1'],
   ['IMP_BUILD_MAX_MEMORY_MIB', '0'],
 ])('it refuses %s=%s', (name, value) => {
   expect(() => loadConfig({ [name]: value })).toThrow(new RegExp(`"path": \\[\\s*"${name}"`, 'u'));

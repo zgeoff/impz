@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { buildFirecrackerHandle } from '../../vm/imps-contract/vm-handle';
 import { buildStubGuestMemory } from './build-stub-guest-memory';
 
-test('it reports a default guest with nothing plugged', async () => {
+test('it reports a default guest with nothing plugged and no swap-in', async () => {
   const stub = buildStubGuestMemory();
 
   stub.addGuest(buildFirecrackerHandle('v_dev'));
@@ -14,6 +14,7 @@ test('it reports a default guest with nothing plugged', async () => {
     requestedMib: 0,
     totalMib: 512,
     availableMib: 212,
+    swapInMib: 0,
   });
 });
 
@@ -62,6 +63,7 @@ test('it reports stale statistics beside a plug that is done', async () => {
     requestedMib: 256,
     totalMib: 512,
     availableMib: 22,
+    swapInMib: 0,
   });
 });
 
@@ -236,4 +238,21 @@ test('it records no request it refused', async () => {
   await stub.hotplug.requestPluggedMib(buildFirecrackerHandle('v_dev'), 255).catch(() => {});
 
   expect(stub.requests).toStrictEqual([]);
+});
+
+test('it reports the swap figures of a guest that sends them, and none of a guest that sends none', async () => {
+  const stub = buildStubGuestMemory();
+
+  stub.addGuest(buildFirecrackerHandle('v_dev'), { swap: { majorFaults: 7 } });
+  stub.addGuest(buildFirecrackerHandle('v_bare'), { swap: null });
+
+  const swapping = await stub.hotplug.readGuestMemory(buildFirecrackerHandle('v_dev'));
+  const bare = await stub.hotplug.readGuestMemory(buildFirecrackerHandle('v_bare'));
+
+  expect([
+    swapping.swapInMib,
+    swapping.majorFaults,
+    bare.swapInMib,
+    bare.majorFaults,
+  ]).toStrictEqual([undefined, 7, undefined, undefined]);
 });

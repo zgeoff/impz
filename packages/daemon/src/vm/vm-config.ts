@@ -37,6 +37,9 @@ export interface VmConfig extends HostNetConfig {
 
   // how long an elastic guest could give back a step before impd unplugs it
   readonly memoryShrinkAfterMs: number;
+
+  // the swap-in rate, in MiB a second, above which an elastic guest grows a step; 0 turns it off
+  readonly memorySwapInMibPerS: number;
   readonly watchdogTimeoutS: number;
   readonly watchdogAction: WatchdogAction;
   readonly firecrackerBin: string;

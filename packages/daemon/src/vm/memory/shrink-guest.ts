@@ -2,6 +2,7 @@ import { getSpareTotalMib, toWholeBlocks } from '../backends/firecracker/resolve
 import type { GuestMemory } from '../backends/firecracker/vm-runner';
 import type { VmHandle } from '../imps-contract/vm-handle';
 import type { MemoryHotplug } from '../runtime/vm-runtime';
+import { findSwappedMib } from './swap-activity';
 
 const POLL_MS = 100;
 const STALL_MS = 500;
@@ -10,10 +11,15 @@ interface ShrinkOptions {
   readonly timeLimitMs: number;
   readonly sleep?: (durationMs: number) => Promise<void>;
   readonly now?: () => number;
+
+  // a guest that is swapping keeps its memory: checked before the unplug and on each poll
+  readonly isHeld?: (memory: Readonly<GuestMemory>) => boolean;
 }
 
+// Memory the guest swapped out counts as used, so a guest does not shrink below what it would need
+// to read its swap back.
 export function getShrinkTargetMib(memory: Readonly<GuestMemory>): number {
-  const usedMib = memory.totalMib - memory.availableMib;
+  const usedMib = memory.totalMib - memory.availableMib + (findSwappedMib(memory) ?? 0);
   const baseMib = memory.totalMib - memory.pluggedMib;
 
   return Math.max(0, toWholeBlocks(getSpareTotalMib(usedMib) - baseMib));
@@ -38,6 +44,19 @@ export async function shrinkGuest(
 
   const targetMib = getShrinkTargetMib(before);
 
+  if (options.isHeld?.(before) === true) {
+    // an unplug already under way stops where the guest is
+    if (before.requestedMib < before.pluggedMib) {
+      await hotplug.requestPluggedMib(handle, before.pluggedMib);
+    }
+
+    return {
+      before,
+      reachedMib: before.pluggedMib,
+      pluggedMib: Math.max(before.pluggedMib, before.requestedMib),
+    };
+  }
+
   if (targetMib >= before.pluggedMib) {
     return {
       before,
@@ -59,6 +78,12 @@ export async function shrinkGuest(
     reached.mib = Math.max(reached.mib, seen.pluggedMib);
 
     if (seen.pluggedMib <= targetMib) {
+      return { before, reachedMib: reached.mib, pluggedMib: seen.pluggedMib };
+    }
+
+    if (options.isHeld?.(seen) === true) {
+      await hotplug.requestPluggedMib(handle, seen.pluggedMib);
+
       return { before, reachedMib: reached.mib, pluggedMib: seen.pluggedMib };
     }
 

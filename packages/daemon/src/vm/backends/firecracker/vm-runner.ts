@@ -27,6 +27,7 @@ import { createVmStopper } from './create-vm-stopper';
 import { createVsockDial } from './create-vsock-dial';
 import { createFirecrackerClient } from './firecracker-client';
 import type {
+  BalloonStats,
   CreateFirecrackerClient,
   HotplugState,
   HugePages,
@@ -85,10 +86,7 @@ const GUEST_MEMORY_TIMEOUTS = { requestMs: 1000, snapshotMs: 1000 };
 // a sleep asks under the imp's lock: a wedged agent must not hold it long
 const UPTIME_PING_TIMEOUT_MS = 250;
 
-export interface GuestMemory extends HotplugState {
-  readonly totalMib: number;
-  readonly availableMib: number;
-}
+export interface GuestMemory extends HotplugState, BalloonStats {}
 
 export interface StartedVm {
   readonly pid: number;
