@@ -9,7 +9,7 @@ name: Mirror images
 #   gh workflow run mirror-images.yml
 #
 # A pull request that bumps a mirrored reference passes only once the mirror holds the new digest,
-# so copy it first from a machine logged in to ghcr.io with `bun run ci:mirror-images`.
+# so copy it first from a machine logged in to ghcr.io with `bun scripts/ci/mirror-images.ts`.
 #
 # The first run creates each package as private. Make each package public in its settings, so a
 # runner pulls it with no login. A package that a local run created also needs this repository under
@@ -53,4 +53,4 @@ jobs:
           password: ${{ github.token }}
 
       - name: Copy the images the mirror lacks
-        run: bun run --silent ci:mirror-images
+        run: bun scripts/ci/mirror-images.ts

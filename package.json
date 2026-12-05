@@ -131,7 +131,6 @@
     "format": "oxfmt . && format-codemod --quiet .",
     "format:check": "oxfmt --check . && format-codemod --check --quiet .",
     "prepare": "command -v git > /dev/null 2>&1 && lefthook install --force || true",
-    "ci:mirror-images": "bun scripts/ci/mirror-images.ts",
     "ci:set-up-runner": "bun scripts/ci/set-up-runner.ts",
     "ci:pick-data-dir": "bun scripts/ci/pick-data-dir.ts",
     "ci:require-gate": "bun scripts/ci/require-gate.ts",
