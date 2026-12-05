@@ -22,6 +22,7 @@ export function buildTokenPrincipal(
     id: { iss: `host:${hostId}`, sub: `token:${token.id}` },
     kind: 'token',
     display: token.name,
+    leaseDisplay: token.name,
     grants: toLegacyGrants(token),
     grantable: token.grantable,
     imageRefPrefix: token.imageRefPrefix,

@@ -3,6 +3,7 @@ import type { AccessGrant } from '@impz/api';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { call } from '@orpc/server';
 import { writeApiCall } from '../platform/db/list-api-calls';
+import { removeImp } from '../platform/db/list-imps';
 import { writeAuditEntry } from '../platform/db/write-audit-entry';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockNewApiCall } from '../test-utils/platform/build-mock-new-api-call';
@@ -171,4 +172,21 @@ test('#audit.list shows the broker entries of a project imp to a grant naming th
   const byName = await ctx.listAudit([{ scope: 'read', on: { names: ['web'] } }]);
 
   expect([byProject, byName]).toStrictEqual([['/shop'], ['/plain']]);
+});
+
+test('#audit.list keeps showing the broker entries of a destroyed project imp to a grant naming that project only', async () => {
+  const ctx = await setupTest();
+  const imps = await ctx.createImps();
+
+  await writeAuditEntry(
+    ctx.db,
+    buildMockNewAuditEntry({ impId: imps.shop.id, impName: 'web', path: '/shop' }),
+  );
+
+  await removeImp(ctx.db, imps.shop.id);
+
+  const byProject = await ctx.listAudit([{ scope: 'read', on: { projects: ['acme'] } }]);
+  const byName = await ctx.listAudit([{ scope: 'read', on: { names: ['web'] } }]);
+
+  expect([byProject, byName]).toStrictEqual([['/shop'], []]);
 });

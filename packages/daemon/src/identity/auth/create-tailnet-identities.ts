@@ -122,6 +122,7 @@ export function findTailnetCaller(
     },
     kind: 'tailnet',
     display: name,
+    leaseDisplay: peer.node,
     grants: toLegacyGrants({ scope: rule.scope, imps: rule.imps ?? null }),
     grantable: [],
     imageRefPrefix: null,

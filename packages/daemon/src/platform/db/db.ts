@@ -80,6 +80,7 @@ export interface BrokerAudit {
   id: Generated<number>;
   imp_id: string;
   imp_name: string;
+  imp_project: string | null;
   method: string | null;
   path: string | null;
   reason: AuditRefusal | null;

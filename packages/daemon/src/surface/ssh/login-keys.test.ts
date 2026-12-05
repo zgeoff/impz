@@ -22,6 +22,7 @@ test('it logs a file key in as its own principal, by fingerprint, shown by its c
       id: { iss: 'host:test', sub: `ssh:${formatKeyFingerprint(key.blob)}` },
       kind: 'ssh',
       display: 'key me@desk',
+      leaseDisplay: 'me@desk',
       grants: [{ scope: 'manage', on: 'all' }],
       grantable: [],
       imageRefPrefix: null,

@@ -1,4 +1,5 @@
 import type { Revocations } from '../../identity/auth/revocations';
+import { findTokenID } from '../../platform/principal/find-token-id';
 import type { Principal } from '../../platform/principal/types';
 import { createTtlCache } from '../../platform/process/create-ttl-cache';
 import { hashSecret } from '../../platform/secrets/hash-secret';
@@ -36,8 +37,8 @@ interface ExecTicketsDeps {
   readonly now: () => number;
   readonly isLive: (principal: Readonly<Principal>) => boolean;
 
-  // the holder with its principal as it stands now, or null when the principal's grants no longer cover
-  // an exec in the ticket's imp
+  // the holder with its principal as it stands now, or null when the principal's grants no longer
+  // cover an exec in the ticket's imp
   readonly readCurrent: (holder: Readonly<TicketHolder>) => Promise<TicketHolder | null>;
 }
 
@@ -67,7 +68,7 @@ export function createExecTickets(deps: Readonly<ExecTicketsDeps>): ExecTickets 
   return {
     issue: (name, principal) => {
       const at = now();
-      const owner = principal.id.sub;
+      const owner = readOwner(principal);
 
       live.purgeStale();
 
@@ -109,4 +110,17 @@ export function createExecTickets(deps: Readonly<ExecTicketsDeps>): ExecTickets 
       return deps.readCurrent(entry.holder);
     },
   };
+}
+
+// Every ticket of one token counts against one quota, including those of an OAuth grant that the
+// token approved: the grant's revokedBy names the token beside the grant.
+function readOwner(principal: Readonly<Principal>): string {
+  const tokenID =
+    principal.kind === 'oauth'
+      ? principal.revokedBy.find((id) => id !== principal.credentialId)
+      : findTokenID(principal);
+
+  return tokenID === undefined || tokenID === null
+    ? `${principal.kind}:${principal.display}`
+    : `token:${tokenID}`;
 }

@@ -24,7 +24,7 @@ export function requireLeaseHolder(principal: Readonly<Principal>): {
     );
   }
 
-  return { principal: principal.id.sub, display: principal.display };
+  return { principal: principal.id.sub, display: principal.leaseDisplay };
 }
 
 // Who reads a lease: the principal owns the leases its ID holds, and says what else it may see.

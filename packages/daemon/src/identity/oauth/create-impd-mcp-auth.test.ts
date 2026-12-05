@@ -97,6 +97,7 @@ test('it reads the principal of a grant the owner approved, limited to the imps 
   expect(authenticated).toMatchObject({
     kind: 'oauth',
     display: expect.toEndWith(`/${grant.grantID}`),
+    leaseDisplay: expect.toEndWith(' via passkey'),
     grants: [{ scope: 'exec', on: { names: ['dev-*', 'web'] } }],
     grantable: [],
     revokedBy: [grant.grantID],
@@ -328,6 +329,7 @@ test('it reads the caller of a service client from its entry, at the highest sco
     id: { iss: 'host:test', sub: 'service:wringer-ro' },
     kind: 'service',
     display: 'service:wringer-ro',
+    leaseDisplay: 'service:wringer-ro via client credentials',
     grants: [{ scope: 'exec', on: { names: ['wringer-*'] } }],
     grantable: [],
     imageRefPrefix: null,

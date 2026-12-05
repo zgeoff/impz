@@ -8,6 +8,7 @@ test('it builds a principal with a manage grant on every imp', () => {
     id: { iss: 'host:test', sub: expect.toStartWith('token:') },
     kind: 'token',
     display: expect.toBeString(),
+    leaseDisplay: expect.toBeString(),
     grants: [{ scope: 'manage', on: 'all' }],
     grantable: [],
     imageRefPrefix: null,

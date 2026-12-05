@@ -1,12 +1,10 @@
 import { requireLeaseHolder } from '../identity/auth/require-lease-holder';
-import { buildForbiddenError } from '../platform/errors/build-not-found-error';
 import { findForkAuthority } from '../platform/principal/find-fork-authority';
-import { formatPrincipal } from '../platform/principal/format-principal';
-import { hasAllGrant } from '../platform/principal/has-all-grant';
 import { toImpOwner } from '../platform/principal/to-imp-owner';
 import type { CallerImps } from './build-caller-imps';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
+import { requireNetworkScope } from './require-network-scope';
 import { requireTemplateSource } from './require-template-source';
 
 export function createImpRoutes(os: RpcImplementer, deps: RouterDeps, views: CallerImps) {
@@ -15,10 +13,8 @@ export function createImpRoutes(os: RpcImplementer, deps: RouterDeps, views: Cal
       const principal = context.context.principal;
       const { networks, backup, ...input } = context.input;
 
-      if (networks !== undefined && !hasAllGrant(principal, 'manage')) {
-        throw buildForbiddenError(
-          `${formatPrincipal(principal)} is limited to some imps, so it cannot put an imp on a network`,
-        );
+      if (networks !== undefined) {
+        requireNetworkScope(principal);
       }
 
       // the check and the create share this record, so an alias that moves between them cannot

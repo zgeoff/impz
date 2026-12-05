@@ -28,6 +28,20 @@ test('#requireLeaseHolder names the principal’s ID and display as the lease ow
   expect(requireLeaseHolder(principal)).toStrictEqual({ principal: 'token:t1', display: 'ci' });
 });
 
+test('#requireLeaseHolder shows a tailnet user’s node name as the lease owner, not the login', () => {
+  const principal = buildMockPrincipal({
+    kind: 'tailnet',
+    id: { iss: 'host:h', sub: 'tailnet-user:alice@example.com' },
+    display: 'alice@example.com',
+    leaseDisplay: 'laptop',
+  });
+
+  expect(requireLeaseHolder(principal)).toStrictEqual({
+    principal: 'tailnet-user:alice@example.com',
+    display: 'laptop',
+  });
+});
+
 test('#requireLeaseHolder refuses a principal with no stable identity', () => {
   const node = buildMockPrincipal({ kind: 'tailnet', display: 'runner', canOwn: false });
 

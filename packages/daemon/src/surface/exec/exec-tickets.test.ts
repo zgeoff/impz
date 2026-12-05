@@ -205,6 +205,33 @@ test("#issue never evicts another caller's ticket when one caller reaches its ca
   expect(redeemed).toStrictEqual({ name: 'other', principal: other });
 });
 
+test('#issue counts the tickets of an OAuth grant against the token that approved it', async () => {
+  const tickets = createExecTickets({
+    now: () => 1_000_000,
+    isLive: () => true,
+    readCurrent: (holder) => Promise.resolve(holder),
+  });
+
+  const token = buildMockPrincipal({ credentialId: 'tok-1' });
+
+  const grant = buildMockPrincipal({
+    kind: 'oauth',
+    id: { iss: 'host:test', sub: 'grant:g1' },
+    credentialId: 'g1',
+    revokedBy: ['g1', 'tok-1'],
+  });
+
+  const first = tickets.issue('first', token);
+
+  for (let index = 0; index < 32; index++) {
+    tickets.issue(`imp-${String(index)}`, grant);
+  }
+
+  const redeemed = await tickets.redeem(first.ticket);
+
+  expect(redeemed).toBeNull();
+});
+
 test('#issue evicts the oldest ticket of any caller past 1024 live tickets', async () => {
   const tickets = createExecTickets({
     now: () => 1_000_000,

@@ -632,6 +632,7 @@ test('it keeps no credential, header, query or body in the audit row of a refuse
       id: expect.toBeNumber(),
       imp_id: dev.id,
       imp_name: 'dev',
+      imp_project: null,
       secret_name: null,
       at: expect.toBeNumber(),
       method: 'POST',

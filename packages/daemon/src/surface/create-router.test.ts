@@ -770,9 +770,13 @@ test('it lets a manage token with every imp create an imp on a network', async (
     fetch: ctx.sendToImpd,
   });
 
-  const imp = await ops.imps.create({ name: 'dev-a', networks: ['lab'] });
+  await ops.imps.create({ name: 'dev-a', networks: ['lab'] });
 
-  expect(imp.name).toBe('dev-a');
+  const networks = await ctx.client.networks.list();
+
+  expect(networks).toStrictEqual([
+    { name: 'lab', imps: ['dev-a'], createdAt: expect.toBeValidDate() },
+  ]);
 });
 
 test('it refuses a token limited to dev-* a grant of a host secret', async () => {

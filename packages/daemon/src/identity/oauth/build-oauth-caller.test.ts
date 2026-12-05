@@ -36,6 +36,7 @@ test('#buildOAuthCaller builds a principal of a passkey grant that only the gran
     id: { iss: 'host:h1', sub: 'grant:grant-1' },
     kind: 'oauth',
     display: 'conn/grant-1',
+    leaseDisplay: 'conn via passkey',
     grants: [{ scope: 'exec', on: { names: ['dev-*'] } }],
     grantable: [],
     imageRefPrefix: null,

@@ -38,13 +38,15 @@ export function createLoginKeys(deps: Readonly<LoginKeysDeps>): LoginKeys {
       }
 
       const fingerprint = formatKeyFingerprint(key.blob);
+      const keyLabel = key.comment === '' ? key.type : key.comment;
 
       return {
         key,
         principal: {
           id: { iss: `host:${deps.hostId}`, sub: `ssh:${fingerprint}` },
           kind: 'ssh',
-          display: `key ${key.comment === '' ? key.type : key.comment}`,
+          display: `key ${keyLabel}`,
+          leaseDisplay: keyLabel,
           grants: toLegacyGrants({ scope: 'manage', imps: null }),
           grantable: [],
           imageRefPrefix: null,

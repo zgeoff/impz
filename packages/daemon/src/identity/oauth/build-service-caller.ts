@@ -28,6 +28,7 @@ export function buildServiceCaller(
     id: { iss: `host:${hostId}`, sub: access.clientName },
     kind: 'service',
     display: access.clientName,
+    leaseDisplay: `${access.clientName} via client credentials`,
     grants: toLegacyGrants({ scope: pickGrantScope(access.scopes), imps: entry.imps }),
     grantable: [],
     imageRefPrefix: null,

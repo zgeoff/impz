@@ -29,11 +29,19 @@ export interface NewAuditEntry {
 
 export async function writeAuditEntry(db: ImpDatabase, entry: NewAuditEntry): Promise<void> {
   await db.transaction().execute(async (trx) => {
+    // read here, so the row keeps the project that a destroyed imp had
+    const imp = await trx
+      .selectFrom('imps')
+      .select('project')
+      .where('id', '=', entry.impId)
+      .executeTakeFirst();
+
     await trx
       .insertInto('broker_audit')
       .values({
         imp_id: entry.impId,
         imp_name: entry.impName,
+        imp_project: imp?.project ?? null,
         secret_name: entry.secretName,
         at: entry.at.getTime(),
         method: entry.method,
@@ -151,7 +159,7 @@ function listAuditRows(db: ImpDatabase, filter: Readonly<AuditRowFilter>) {
     isVisible === null
       ? null
       : (row: Readonly<Selectable<BrokerAudit>>) =>
-          isVisible({ id: row.imp_id, name: row.imp_name, project: null });
+          isVisible({ id: row.imp_id, name: row.imp_name, project: row.imp_project });
 
   return listVisibleRows(
     (beforeId, size) => {

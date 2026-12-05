@@ -14,6 +14,10 @@ export interface Principal {
 
   // for messages and the audit log
   readonly display: string;
+
+  // how a lease names its holder; it can differ from `display`, such as a node name in place of a
+  // login
+  readonly leaseDisplay: string;
   readonly grants: readonly AccessGrant[];
 
   // empty for oauth and service

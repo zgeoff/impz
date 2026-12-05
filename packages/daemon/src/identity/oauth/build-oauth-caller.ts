@@ -27,6 +27,7 @@ export function buildOAuthCaller(
     id: { iss: `host:${hostId}`, sub: `grant:${access.grantID}` },
     kind: 'oauth',
     display: `${access.clientName}/${access.grantID}`,
+    leaseDisplay: `${access.clientName} via ${approver === null ? 'passkey' : approver.leaseDisplay}`,
     grants: toLegacyGrants({ scope: pickGrantScope(access.scopes), imps: access.limits.imps }),
     grantable: approver?.grantable ?? [],
     imageRefPrefix: null,
