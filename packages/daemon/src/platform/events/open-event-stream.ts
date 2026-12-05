@@ -154,7 +154,8 @@ async function* presentPages(
         // the reader's filter, which may wait on a read
         const judged = await raceAbort(() => judgeEvent(reads, logged, { logID, signal }), signal);
 
-        if (judged === null) {
+        // an abort can land in the hops between the verdict and this line, after the race settled
+        if (judged === null || signal.aborted) {
           return null;
         }
 

@@ -328,6 +328,57 @@ test('it sends nothing when its signal aborts while the reader’s filter is sti
   expect(result).toMatchObject({ done: true });
 });
 
+// Measured on Bun: the race over the verdict and the abort settles within two microtasks of the
+// verdict, and the event leaves at five, so an abort two to four hops later falls between them
+test.each([2, 3, 4])(
+  'it sends nothing when its signal aborts %i microtasks after the reader’s filter allowed the event',
+  async (hops) => {
+    const ctx = await setupTest();
+
+    const controller = new AbortController();
+
+    await ctx.db.log.write(
+      {
+        ev: 'GovernorDecision',
+        decision: 'admitted',
+        name: 'late',
+        trigger: 'wake',
+        usedMib: 512,
+        budgetMib: 4096,
+      },
+      Date.UTC(2026, 9, 2, 12),
+    );
+
+    const logID = await ctx.db.log.readLogID();
+
+    const stream = ctx.open({
+      cursor: { after: 0, logId: logID },
+      signal: controller.signal,
+      accepts: () => {
+        const allowed = Promise.resolve(true);
+
+        const abortLater = async (): Promise<void> => {
+          await allowed;
+
+          for (let hop = 0; hop < hops; hop++) {
+            null;
+          }
+
+          controller.abort();
+        };
+
+        void abortLater();
+
+        return allowed;
+      },
+    });
+
+    const result = await stream.next();
+
+    expect(result).toStrictEqual({ done: true, value: undefined });
+  },
+);
+
 test('it sends the position past a page whose last events its reader may not see', async () => {
   const ctx = await setupTest();
 
