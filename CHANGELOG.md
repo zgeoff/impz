@@ -2,10 +2,11 @@
 
 ## [8.23.0](https://github.com/zgeoff/impz/compare/v8.22.0...v8.23.0) (2026-12-05)
 
-
 ### Features
 
-* **daemon:** add a pure decide, grant schemas and a grant matcher ([#1326](https://github.com/zgeoff/impz/issues/1326)) ([cc27167](https://github.com/zgeoff/impz/commit/cc2716718c36e845d524b8cd9a32aae461aa9782))
+- **daemon:** add a pure decide, grant schemas and a grant matcher
+  ([#1326](https://github.com/zgeoff/impz/issues/1326))
+  ([cc27167](https://github.com/zgeoff/impz/commit/cc2716718c36e845d524b8cd9a32aae461aa9782))
 
 ## [8.22.0](https://github.com/zgeoff/impz/compare/v8.21.0...v8.22.0) (2026-12-05)
 
