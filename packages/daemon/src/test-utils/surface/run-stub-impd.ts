@@ -39,7 +39,10 @@ async function startStubImpd() {
       }
     },
     boundaries: {
-      agent: { openExec: (_name, request) => Promise.resolve(createFakeStream(request)) },
+      agent: {
+        openExec: (name, request) =>
+          Promise.resolve({ ...createFakeStream(request), impId: `imp-${name}` }),
+      },
     },
   });
 

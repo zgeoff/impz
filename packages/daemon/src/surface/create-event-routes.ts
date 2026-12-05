@@ -17,7 +17,7 @@ import type { CallerImps } from './build-caller-imps';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import { readApiEvent } from './read-api-event';
-import { readIsAddedAfter, readLoggedImps } from './read-logged-imps';
+import { readLoggedImps } from './read-logged-imps';
 
 const LIST_LIMIT = 100;
 
@@ -30,8 +30,8 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
     principal: Readonly<Principal>,
     readDecisionMs: () => number,
   ): EventLogReads => {
-    // The live imps this reader has seen in the log, by ID. A removed imp leaves, so the map holds
-    // only the host's imps, and a removed imp never shadows a later one of its name.
+    // The live imps this reader has seen in the log, by ID. A removed imp leaves, so its later
+    // events are no imp's, as they are for a reader that starts after its removal.
     const seen = new Map<string, ImpAttributes>();
 
     const state = { hasReadLog: false };
@@ -54,83 +54,54 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
       }
     };
 
-    // An event that names only an imp's name may mean any live imp of that name, so every one
-    // counts. An imp the log never held, or one created after the event, is no imp's, which
-    // only a reader of the whole host may see.
-    const readNamed = async (
-      named: Readonly<{ name: string; seq: number; at: Date }>,
-    ): Promise<ImpAttributes[]> => {
-      await readLog(named.seq);
-
-      const known = [...seen.values()].filter((imp) => imp.name === named.name);
-
-      if (known.length > 0) {
-        return known;
-      }
-
-      const record = await deps.imps.readImpRecord(named.name);
-
-      if (record === undefined || record.createdAt.getTime() > named.at.getTime()) {
-        return [];
-      }
-
-      // the wall clock orders an imp created before the event's millisecond, so no forward scan. A
-      // clock that stepped backward breaks this: the event may then show to a limited reader.
-      if (record.createdAt.getTime() < named.at.getTime()) {
-        return [toImpAttributes(record)];
-      }
-
-      // the clock cannot order an imp created in the event's own millisecond, so the log does
-      const isLater = await readIsAddedAfter({
-        readAfter: deps.imps.events.readAfter,
-        impId: record.id,
-        afterSeq: named.seq,
-      });
-
-      return isLater ? [] : [toImpAttributes(record)];
-    };
-
-    const readIdentified = async (impId: string, beforeSeq: number): Promise<ImpAttributes[]> => {
+    const readIdentified = async (
+      impId: string,
+      beforeSeq: number,
+    ): Promise<ImpAttributes | null> => {
       await readLog(beforeSeq);
 
       const known = seen.get(impId);
 
       if (known !== undefined) {
-        return [known];
+        return known;
       }
 
       const records = await deps.imps.listImpRecords();
 
       const record = records.find((each) => each.id === impId);
 
-      return record === undefined ? [] : [toImpAttributes(record)];
+      return record === undefined ? null : toImpAttributes(record);
     };
 
     const readIsCallerEvent = async (logged: Readonly<LoggedImpEvent>): Promise<boolean> => {
-      const imps = await match(logged)
+      const imp = await match(logged)
         .with({ ev: P.union('ImpAdded', 'ImpChanged') }, (changed) => {
           const attributes = toImpAttributes(changed.imp);
 
           seen.set(attributes.id, attributes);
 
-          return Promise.resolve([attributes]);
+          return Promise.resolve(attributes);
         })
         .with({ ev: 'ImpRemoved' }, (removed) => {
           seen.delete(removed.imp.id);
 
-          return Promise.resolve([toImpAttributes(removed.imp)]);
+          return Promise.resolve(toImpAttributes(removed.imp));
         })
         .with({ ev: P.union('CheckpointAdded', 'CheckpointRemoved') }, (checkpoint) =>
           readIdentified(checkpoint.checkpoint.impId, checkpoint.seq),
         )
-        .with({ ev: P.union('GovernorDecision', 'AgentExec') }, (named) => readNamed(named))
+        .with({ ev: P.union('GovernorDecision', 'AgentExec') }, (named) =>
+          named.impId === null ? Promise.resolve(null) : readIdentified(named.impId, named.seq),
+        )
         .exhaustive();
 
       const now = readDecisionMs();
 
-      return imps.length === 0
+      // An event of no imp, such as a removed imp's, or a row logged before impd stored the imp's
+      // ID with each event, shows only to a reader of the whole host.
+      return imp === null
         ? isHostManager(principal, now)
-        : imps.every((imp) => isImpVisible(principal, imp, 'read', now));
+        : isImpVisible(principal, imp, 'read', now);
     };
 
     return {
@@ -139,7 +110,7 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
       readAfter: deps.imps.events.readAfter,
       readSnapshot: async (head, logID) => {
         // a snapshot starts the reader's view over: the log a reset skipped may hold a removal
-        // this reader never saw, and a removed imp must not answer for a name
+        // this reader never saw
         seen.clear();
 
         state.hasReadLog = false;

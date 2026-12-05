@@ -33,6 +33,7 @@ test('it leaves the imp set alone for an exec in an agent', () => {
   expect(
     isImpSetChange({
       ev: 'AgentExec',
+      impId: 'imp-1',
       name: 'quiet-otter',
       actor: 'token',
       actorName: 'ci',

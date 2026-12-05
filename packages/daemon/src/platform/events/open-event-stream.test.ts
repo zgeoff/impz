@@ -76,6 +76,7 @@ test('it sends the snapshot, then each event written after the stream opened', a
   await ctx.db.log.write(
     {
       ev: 'GovernorDecision',
+      impId: 'imp-1',
       decision: 'admitted',
       name: 'later',
       trigger: 'wake',
@@ -121,6 +122,7 @@ test('it sends an event written while the snapshot is read after the snapshot', 
       await ctx.db.log.write(
         {
           ev: 'GovernorDecision',
+          impId: 'imp-1',
           decision: 'admitted',
           name: 'during',
           trigger: 'wake',
@@ -159,6 +161,7 @@ test('it sends every event to a reader 5,000 events behind', async () => {
             trx,
             {
               ev: 'GovernorDecision',
+              impId: 'imp-1',
               decision: 'admitted',
               name: `imp-${String(count)}`,
               trigger: 'wake',
@@ -221,6 +224,7 @@ test('it waits on one change at a time while it reads a backlog of several pages
             trx,
             {
               ev: 'GovernorDecision',
+              impId: 'imp-1',
               decision: 'admitted',
               name: `imp-${String(count)}`,
               trigger: 'wake',
@@ -261,6 +265,7 @@ test('it leaves out the events its reader may not see', async () => {
         await ctx.db.log.write(
           {
             ev: 'GovernorDecision',
+            impId: 'imp-1',
             decision: 'admitted',
             name,
             trigger: 'wake',
@@ -295,6 +300,7 @@ test('it sends nothing when its signal aborts while the reader’s filter is sti
   await ctx.db.log.write(
     {
       ev: 'GovernorDecision',
+      impId: 'imp-1',
       decision: 'admitted',
       name: 'late',
       trigger: 'wake',
@@ -340,6 +346,7 @@ test.each([2, 3, 4])(
     await ctx.db.log.write(
       {
         ev: 'GovernorDecision',
+        impId: 'imp-1',
         decision: 'admitted',
         name: 'late',
         trigger: 'wake',
@@ -388,6 +395,7 @@ test('it sends the position past a page whose last events its reader may not see
     await ctx.db.log.write(
       {
         ev: 'GovernorDecision',
+        impId: 'imp-1',
         decision: 'admitted',
         name,
         trigger: 'wake',
@@ -427,6 +435,7 @@ test('it sends a stream opened with no cursor no position, after the snapshot or
         await ctx.db.log.write(
           {
             ev: 'GovernorDecision',
+            impId: 'imp-1',
             decision: 'admitted',
             name,
             trigger: 'wake',
@@ -448,6 +457,7 @@ test('it sends a stream opened with no cursor no position, after the snapshot or
   await ctx.db.log.write(
     {
       ev: 'GovernorDecision',
+      impId: 'imp-1',
       decision: 'admitted',
       name: 'later',
       trigger: 'wake',
@@ -489,6 +499,7 @@ test('it sends a reset and a new snapshot when a prune passes the cursor it resu
       trx,
       {
         ev: 'GovernorDecision',
+        impId: 'imp-1',
         decision: 'admitted',
         name: 'pruned',
         trigger: 'wake',
@@ -530,6 +541,7 @@ test('it ends when a prune passes the place of a stream opened with no cursor', 
           trx,
           {
             ev: 'GovernorDecision',
+            impId: 'imp-1',
             decision: 'admitted',
             name: 'pruned',
             trigger: 'wake',
@@ -560,6 +572,7 @@ test('it resumes after its cursor with no snapshot', async () => {
     await ctx.db.log.write(
       {
         ev: 'GovernorDecision',
+        impId: 'imp-1',
         decision: 'admitted',
         name,
         trigger: 'wake',
@@ -666,6 +679,7 @@ test('it sends a reset to a cursor from before an impd that logs no events chang
   await reupgraded.log.write(
     {
       ev: 'GovernorDecision',
+      impId: 'imp-1',
       decision: 'admitted',
       name: 'quiet-heron',
       trigger: 'wake',
@@ -707,6 +721,7 @@ test('it sends a reset, then the snapshot, for a cursor older than the oldest ev
   await ctx.db.log.write(
     {
       ev: 'GovernorDecision',
+      impId: 'imp-1',
       decision: 'admitted',
       name: 'pruned',
       trigger: 'wake',
@@ -719,6 +734,7 @@ test('it sends a reset, then the snapshot, for a cursor older than the oldest ev
   await ctx.db.log.write(
     {
       ev: 'GovernorDecision',
+      impId: 'imp-1',
       decision: 'admitted',
       name: 'kept',
       trigger: 'wake',
@@ -893,6 +909,7 @@ test('it stays open when the longest timer fires short of a 30-day end, and wait
   await ctx.db.log.write(
     {
       ev: 'GovernorDecision',
+      impId: 'imp-1',
       decision: 'admitted',
       name: 'later',
       trigger: 'wake',
@@ -960,6 +977,7 @@ test('it ends when its signal aborts while the reader’s filter is still waitin
   await ctx.db.log.write(
     {
       ev: 'GovernorDecision',
+      impId: 'imp-1',
       decision: 'admitted',
       name: 'late',
       trigger: 'wake',
@@ -1002,6 +1020,7 @@ test('it never starts the reader’s filter for an event after its signal aborte
   await ctx.db.log.write(
     {
       ev: 'GovernorDecision',
+      impId: 'imp-1',
       decision: 'admitted',
       name: 'late',
       trigger: 'wake',
@@ -1071,6 +1090,7 @@ test('it sends no reset when its signal aborts while it reads the head after a p
   await ctx.db.log.write(
     {
       ev: 'GovernorDecision',
+      impId: 'imp-1',
       decision: 'admitted',
       name: 'pruned',
       trigger: 'wake',

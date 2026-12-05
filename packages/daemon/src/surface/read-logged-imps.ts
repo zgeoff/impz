@@ -49,36 +49,3 @@ export async function readLoggedImps(
     after = page.throughSeq;
   }
 }
-
-interface LoggedAddRead {
-  readonly readAfter: (after: number, limit: number) => Promise<ImpEventsAfter>;
-  readonly impId: string;
-
-  // only a change with a higher seq counts
-  readonly afterSeq: number;
-}
-
-// Whether the log holds the imp's ImpAdded past `afterSeq`, which shows the imp was created after
-// an event at that seq, whatever the clock says.
-export async function readIsAddedAfter(read: Readonly<LoggedAddRead>): Promise<boolean> {
-  let after = read.afterSeq;
-
-  for (;;) {
-    const page = await read.readAfter(after, READ_LIMIT);
-
-    if (page.kind === 'reset') {
-      after = page.prunedThrough;
-      continue;
-    }
-
-    if (page.events.some((logged) => logged.ev === 'ImpAdded' && logged.imp.id === read.impId)) {
-      return true;
-    }
-
-    if (!page.hasMore) {
-      return false;
-    }
-
-    after = page.throughSeq;
-  }
-}

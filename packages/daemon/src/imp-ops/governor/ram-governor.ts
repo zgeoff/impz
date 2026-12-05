@@ -65,6 +65,7 @@ interface MakeRoomOptions {
 
 interface GovernorDecision {
   readonly decision: 'admitted' | 'refused' | 'slept';
+  readonly impId: string;
   readonly name: string;
   readonly trigger: string;
   readonly usedMib: number;
@@ -163,6 +164,7 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
     if (request.name !== null) {
       emitDecision({
         decision,
+        impId: request.id,
         name: request.name,
         trigger: 'admission',
         usedMib,
@@ -373,6 +375,7 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
 
         emitDecision({
           decision: 'slept',
+          impId: victim.id,
           name: victim.name,
           trigger: reason,
           usedMib: usage.effectiveMib,
@@ -511,6 +514,7 @@ export function createRamGovernor(deps: RamGovernorDeps): RamGovernor {
 
         emitDecision({
           decision: fits ? 'admitted' : 'refused',
+          impId: request.id,
           name: request.name,
           trigger: 'grow',
           usedMib: shortfall.usedMib,

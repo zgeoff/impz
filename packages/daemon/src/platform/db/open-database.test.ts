@@ -375,6 +375,7 @@ test("it tells impd's own followers every event of a burst longer than one read"
         trx,
         {
           ev: 'GovernorDecision',
+          impId: 'imp-1',
           decision: 'admitted',
           name: 'busy-imp',
           trigger: 'wake',
@@ -414,6 +415,7 @@ test("it moves impd's own followers past events a prune removed before they read
       trx,
       {
         ev: 'GovernorDecision',
+        impId: 'imp-1',
         decision: 'admitted',
         name: 'pruned-imp',
         trigger: 'wake',
@@ -429,6 +431,7 @@ test("it moves impd's own followers past events a prune removed before they read
   await db.log.write(
     {
       ev: 'GovernorDecision',
+      impId: 'imp-1',
       decision: 'admitted',
       name: 'kept-imp',
       trigger: 'wake',
@@ -476,6 +479,7 @@ test("it keeps impd's own followers going after a read of the log fails", async 
   await db.log.write(
     {
       ev: 'GovernorDecision',
+      impId: 'imp-1',
       decision: 'admitted',
       name: 'after-imp',
       trigger: 'wake',

@@ -102,10 +102,11 @@ test('it presents a checkpoint in the API’s shape, with no presenter call', as
   });
 });
 
-test('it sends a decision of the RAM governor as written, without its seq', async () => {
+test('it sends a decision of the RAM governor as written, without its seq or imp ID', async () => {
   const event = await readApiEvent(
     {
       ev: 'GovernorDecision',
+      impId: 'imp-heron',
       decision: 'refused',
       name: 'tidy-heron',
       trigger: 'wake',
@@ -135,10 +136,11 @@ test('it sends a decision of the RAM governor as written, without its seq', asyn
   });
 });
 
-test('it sends an exec in an agent as written, without its seq', async () => {
+test('it sends an exec in an agent as written, without its seq or imp ID', async () => {
   const event = await readApiEvent(
     {
       ev: 'AgentExec',
+      impId: 'imp-heron',
       name: 'tidy-heron',
       actor: 'token',
       actorName: 'ci',

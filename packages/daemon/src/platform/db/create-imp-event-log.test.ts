@@ -9,6 +9,7 @@ test('it writes an event no row describes, and the readers see it', async () => 
   await ctx.db.log.write(
     {
       ev: 'AgentExec',
+      impId: 'imp-1',
       name: 'quiet-otter',
       actor: 'token',
       actorName: 'ci',
@@ -25,6 +26,7 @@ test('it writes an event no row describes, and the readers see it', async () => 
     events: [
       {
         ev: 'AgentExec',
+        impId: 'imp-1',
         name: 'quiet-otter',
         actor: 'token',
         actorName: 'ci',
@@ -46,6 +48,7 @@ test('it logs a write that fails, and resolves', async () => {
   await db.log.write(
     {
       ev: 'AgentExec',
+      impId: 'imp-1',
       name: 'quiet-otter',
       actor: 'token',
       actorName: 'ci',

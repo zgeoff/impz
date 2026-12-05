@@ -29,7 +29,7 @@ function findTargetId(entry: Readonly<ImpLogEntry>): string | null {
       { ev: P.union('CheckpointAdded', 'CheckpointRemoved') },
       (written) => written.checkpoint.impId,
     )
-    .with({ ev: P.union('GovernorDecision', 'AgentExec') }, () => null)
+    .with({ ev: P.union('GovernorDecision', 'AgentExec') }, (named) => named.impId)
     .exhaustive();
 }
 

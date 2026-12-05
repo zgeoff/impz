@@ -122,6 +122,7 @@ test('it records imp.governor.decisions per decision', async () => {
       seq: 1,
       at: new Date(),
       ev: 'GovernorDecision',
+      impId: 'imp-1',
       decision,
       name: 'dev',
       trigger: 'wake',
