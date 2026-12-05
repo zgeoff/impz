@@ -15,6 +15,7 @@ export async function readPublicImp(db: ImpDatabase, name: string): Promise<Publ
     .selectFrom('imps')
     .select(['id', 'state', 'exposure', 'public_auth', 'public_user', 'public_hash'])
     .where('name', '=', name)
+    .where('project', 'is', null)
     .executeTakeFirst();
 
   const auth = PublicAuthSchema.safeParse(row?.public_auth);

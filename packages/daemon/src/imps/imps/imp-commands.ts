@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import type { EgressPolicy, Imp, ImpKind } from '@impz/api';
+import type { EgressPolicy, Imp, ImpKind, PrincipalId } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
 import {
@@ -77,6 +77,10 @@ interface CreateImpInput {
 
   readonly kind?: ImpKind;
   readonly priorityName?: string;
+
+  readonly owner?: PrincipalId | null;
+  readonly project?: string | null;
+  readonly labels?: Readonly<Record<string, string>>;
 }
 
 interface DestroyOptions {

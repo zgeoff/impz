@@ -1,9 +1,13 @@
 import { expect, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
 import { readErrorCode } from '../../surface/read-error-code';
+import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
+import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { createImage } from '../db/create-image';
 import { listApiCalls } from '../db/list-api-calls';
+import { createImp } from '../db/list-imps';
 import { ImpdError } from '../errors/impd-error';
 import { createApiAudit, findImpName, withAuditedOpen } from './api-audit';
 
@@ -26,6 +30,11 @@ test.each([
   ['checkpoints.create', { name: 'dev', label: 'before' }, {}, 'dev'],
   ['files.write', { name: 'dev', path: 'notes/today.json', content: '{}' }, {}, 'dev'],
   ['imps.create', {}, { name: 'fresh' }, 'fresh'],
+  ['moves.send', { name: 'dev', to: 'https://peer', ticket: 't' }, {}, 'dev'],
+  ['services.remove', { name: 'dev', service: 'web' }, {}, 'dev'],
+  ['leases.release', { name: 'dev', label: 'job' }, {}, 'dev'],
+  ['networks.join', { network: 'lan', name: 'dev' }, {}, 'dev'],
+  ['networks.create', { name: 'lan' }, {}, null],
   ['images.add', { name: 'snap', imp: 'dev' }, {}, 'dev'],
   ['images.addStream', { name: 'snap', imp: 'dev' }, {}, 'dev'],
   ['secrets.add', { name: 'gh', value: 'v' }, {}, null],
@@ -169,4 +178,55 @@ test('#createApiAudit logs a row it could not write', async () => {
   });
 
   expect(logs).toStrictEqual(['WARNING impd.audit ssh: no such table: api_audit']);
+});
+
+test('#record writes the ID of the imp with no project that the call named', async () => {
+  const ctx = await setupTest();
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  const base = { name: 'dev', imageName: image.name, imageArtifactId: image.id };
+
+  await createImp(ctx.db, buildMockNewImp({ ...base, project: 'shop', slot: 0 }));
+
+  const imp = await createImp(ctx.db, buildMockNewImp({ ...base, slot: 1, ip: '10.66.0.3' }));
+
+  ctx.audit.record(
+    { procedure: 'imps.stop', actor: { kind: 'token', name: 'ci' }, impName: 'dev', startedAt: 0 },
+    null,
+  );
+
+  const rows = await waitFor(async () => {
+    const found = await ctx.db.selectFrom('api_audit').selectAll().execute();
+
+    expect(found).toHaveLength(1);
+
+    return found;
+  });
+
+  expect(rows[0]).toMatchObject({ imp_name: 'dev', imp_id: imp.id, imp_project: null });
+});
+
+test('#record writes the imp it is given for an imp that no longer exists', async () => {
+  const ctx = await setupTest();
+
+  ctx.audit.record(
+    {
+      procedure: 'imps.destroy',
+      actor: { kind: 'token', name: 'ci' },
+      impName: 'gone',
+      imp: { id: 'imp-gone', project: null },
+      startedAt: 0,
+    },
+    null,
+  );
+
+  const rows = await waitFor(async () => {
+    const found = await ctx.db.selectFrom('api_audit').selectAll().execute();
+
+    expect(found).toHaveLength(1);
+
+    return found;
+  });
+
+  expect(rows[0]).toMatchObject({ imp_name: 'gone', imp_id: 'imp-gone', imp_project: null });
 });

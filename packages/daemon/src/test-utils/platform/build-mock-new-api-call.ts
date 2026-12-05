@@ -8,6 +8,8 @@ export function buildMockNewApiCall(overrides: Partial<NewApiCall> = {}): NewApi
     actor: 'token',
     actorName: faker.word.noun(),
     impName: faker.string.alphanumeric({ length: 8, casing: 'lower' }),
+    impId: null,
+    impProject: null,
     outcome: 'ok',
     durationMs: faker.number.int({ min: 0, max: 60_000 }),
     detail: null,

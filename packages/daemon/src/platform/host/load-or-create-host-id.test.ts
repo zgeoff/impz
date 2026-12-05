@@ -48,3 +48,16 @@ test('it reads an ID a restart finds on disk without its surrounding whitespace'
 
   expect(loadOrCreateHostId(ctx.dataDir)).toBe('0123456789abcdef0123456789abcdef');
 });
+
+test('it returns an ID already in the data dir unchanged', () => {
+  const ctx = setupTest();
+
+  mkdirSync(join(ctx.dataDir, 'tailnet-names'));
+
+  writeFileSync(
+    join(ctx.dataDir, 'tailnet-names', 'host-id'),
+    'fedcba9876543210fedcba9876543210\n',
+  );
+
+  expect(loadOrCreateHostId(ctx.dataDir)).toBe('fedcba9876543210fedcba9876543210');
+});

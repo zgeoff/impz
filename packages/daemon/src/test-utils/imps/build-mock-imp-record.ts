@@ -42,6 +42,9 @@ export function buildMockImpRecord(overrides: ImpRecordOverrides = {}): ImpRecor
     isBackedUp: true,
     isTrustPending: false,
     moveState: null,
+    owner: null,
+    project: null,
+    labels: {},
     ...rest,
     cpu: { limit: null, weight: 100, ...cpu },
   };

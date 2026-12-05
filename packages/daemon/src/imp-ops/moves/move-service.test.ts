@@ -110,6 +110,71 @@ test('it moves a stopped imp with its id, its checkpoint and its disk', async ()
   expect(ctx.commits).toStrictEqual(['dev']);
 });
 
+test('it moves an imp with its owner and labels', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  const owner = { iss: 'host:h1', sub: 'token:tok-1' };
+
+  await ctx.source.imps.createImp({
+    name: 'dev',
+    image: await ctx.source.images.resolveImage('ubuntu'),
+    owner,
+    labels: { tier: 'web' },
+  });
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+  await ctx.runMove('dev');
+
+  const imp = await readImpByName(ctx.target.db, 'dev');
+
+  expect(imp).toMatchObject({
+    owner,
+    project: null,
+    labels: { tier: 'web' },
+  });
+});
+
+test('it lands an imp from a header with no owner, project or labels with none of them', async () => {
+  const ctx = await setupTest({
+    hook: makeStubMoveStreamRewrite((frames) =>
+      frames.map((frame) => {
+        if (frame.type !== MOVE_FRAMES.header) {
+          return frame;
+        }
+
+        const header = MoveHeaderSchema.parse(readJsonPayload(frame.payload));
+        const { owner: _owner, project: _project, labels: _labels, ...imp } = header.imp;
+
+        return buildJsonMoveFrame(frame.type, { ...header, imp });
+      }),
+    ),
+  });
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.source.imps.createImp({
+    name: 'dev',
+    image: await ctx.source.images.resolveImage('ubuntu'),
+    owner: { iss: 'host:h1', sub: 'token:tok-1' },
+    labels: { tier: 'web' },
+  });
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+  await ctx.runMove('dev');
+
+  const imp = await readImpByName(ctx.target.db, 'dev');
+
+  expect({ owner: imp?.owner, project: imp?.project, labels: imp?.labels }).toStrictEqual({
+    owner: null,
+    project: null,
+    labels: {},
+  });
+});
+
 test('it logs a finished move under move with the imp and the target', async () => {
   const ctx = await setupTest();
 

@@ -87,7 +87,9 @@ type Scope = 'read' | 'exec' | 'manage'; // ranked: a grant of one scope allows 
 
 interface PrincipalId {
   readonly iss: string; // `host:<hostId>` for this impd; a controller's URL later
-  readonly sub: string; // `token:<id>`, `ssh:<fingerprint>`, `tailnet:<login>`, `grant:<id>`, `imp:<id>`
+  // `token:<id>` (`token:root` for the root token), `ssh:<fingerprint>`, `tailnet:<login>`,
+  // `grant:<id>`, `service:<name>`, `imp:<id>`
+  readonly sub: string;
 }
 
 // Every listed dimension must match; an absent one matches all, except that `names` with no
@@ -203,9 +205,9 @@ declare function decide(request: AccessRequest): Decision;
 - A fork checks its source as an `imps` target and its new imp as a `create` target, both at the
   procedure's scope. A `create` target is matched by its project, labels and new name.
 - An `image` target is matched by a grant whose `names` or `'all'` covers the image's name, as
-  patterns do today, and, when `sourceImp` is set, by a grant that covers that imp. The
-  `imageRefPrefix` rule applies as today. A caller with no `'all'` grant may add an image only from
-  a ref, so it never adds one from a `sourceImp`.
+  patterns do today. The `imageRefPrefix` rule applies as today, so a caller with no `'all'` grant
+  may add an image only from a ref, and its target never sets `sourceImp`. When `sourceImp` is set,
+  the caller needs a grant that covers that imp too.
 - A `move` target is allowed only when the peer is the ticket's peer, `isAllowedNow` is true, and
   the ticket hasn't expired or the call is `ask` or `done`. See [Moves](./moves.md#phases) for the
   calls each phase allows.

@@ -1,4 +1,4 @@
-import type { Checkpoint, CheckpointDetail, Imp, KeptCheckpoint } from '@impz/api';
+import type { Checkpoint, CheckpointDetail, Imp, KeptCheckpoint, PrincipalId } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { customAlphabet, customRandom } from 'nanoid';
 import type { ImageService } from '../../imps/images/image-service';
@@ -48,6 +48,9 @@ interface ForkInput {
   readonly source: string;
   readonly name: string;
   readonly checkpoint?: string | undefined;
+
+  // the caller, who owns the fork; none when impd itself forks
+  readonly owner?: PrincipalId | null;
 }
 
 export interface CheckpointService {
@@ -411,6 +414,8 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           imp: api,
           policy,
           isBackedUp: imp.isBackedUp,
+          project: imp.project,
+          labels: imp.labels,
           imageDigest: imp.imageDigest,
           imageArtifactId: imp.imageArtifactId,
           checkpointArtifactId: checkpoint?.id ?? null,
@@ -477,6 +482,9 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           }),
           isIdentityResetPending: true,
           isBackedUp: source.isBackedUp,
+          ...(input.owner !== undefined && { owner: input.owner }),
+          project: source.project,
+          labels: source.labels,
           prepareDisk: createForkDisk,
         });
 

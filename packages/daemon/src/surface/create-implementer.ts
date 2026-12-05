@@ -63,11 +63,19 @@ export function createImplementer(deps: ImplementerDeps) {
 
       const auditDetail: AuditDetail = { value: null };
       const startedAt = deps.now();
+      const inputName = findImpName(procedure, input, null);
+
+      // read before the call, so a destroy still records the imp it removed
+      const before =
+        isAuditedAccess(access) && inputName !== null
+          ? await deps.imps.readImpRecord(inputName)
+          : undefined;
 
       const buildCall = (output: unknown) => ({
         procedure,
         actor: caller,
         impName: findImpName(procedure, input, output),
+        imp: before === undefined ? undefined : { id: before.id, project: before.project },
         startedAt,
         detail: auditDetail.value,
       });

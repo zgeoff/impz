@@ -24,6 +24,7 @@ import type { TailnetNames } from '../network/tailnet-names/tailnet-names';
 import { wireTailnetNames } from '../network/tailnet-names/wire-tailnet-names';
 import { isImpSetChange } from '../platform/db/is-imp-set-change';
 import { openDatabase } from '../platform/db/open-database';
+import { loadOrCreateHostId } from '../platform/host/load-or-create-host-id';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
 import { startOtlpExport } from '../platform/telemetry/start-otlp-export';
@@ -131,6 +132,8 @@ async function startImpdParts(
 
     return files;
   });
+
+  const hostId = loadOrCreateHostId(config.dataDir);
 
   const db = await runStep(
     'database',
@@ -382,6 +385,7 @@ async function startImpdParts(
       ? null
       : wireTailnetNames({
           names: config.tailnetNames,
+          hostId,
           config,
           db,
           imps,
@@ -441,6 +445,7 @@ async function startImpdParts(
     readTailnetNames: tailnetNames === null ? null : tailnetNames.readStatus,
     host,
     isReady: () => state.ready,
+    hostId,
     ...(deps.keepaliveMs !== undefined && { keepaliveMs: deps.keepaliveMs }),
   });
 

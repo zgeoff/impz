@@ -32,7 +32,9 @@ export interface ApiAudit {
   detail: string | null;
   duration_ms: number;
   id: Generated<number>;
+  imp_id: string | null;
   imp_name: string | null;
+  imp_project: string | null;
   outcome: string;
   procedure: string;
 }
@@ -202,6 +204,7 @@ export interface Imps {
   ip: string;
   jail_uid: number | null;
   kind: Generated<ImpKind>;
+  labels: Generated<string>;
   last_active_at: number;
   last_request_at: number | null;
   max_memory_mib: number | null;
@@ -211,6 +214,9 @@ export interface Imps {
   next_boot_cause: ColdBootCause | null;
   oops_boot_id: string | null;
   oops_hold: Generated<number>;
+  owner_iss: string | null;
+  owner_sub: string | null;
+  project: string | null;
   public_auth: string | null;
   public_hash: string | null;
   public_user: string | null;

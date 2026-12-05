@@ -391,6 +391,9 @@ async function createRestoredImp(
         },
       }),
       isIdentityResetPending: imp.identityResetPending,
+      owner: imp.owner,
+      project: imp.project,
+      labels: imp.labels,
       start: false,
       prepareDisk: writeRestoredDisk,
     });

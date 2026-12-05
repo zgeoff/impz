@@ -1,7 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { GrantFilterSchema, GuestArchSchema, ImageSourceSchema } from '@impz/api';
+import { GrantFilterSchema, GuestArchSchema, ImageSourceSchema, LabelsSchema } from '@impz/api';
 import * as z from 'zod';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import type { ImpDatabase } from '../../platform/db/open-database';
@@ -22,6 +22,10 @@ const CopyImpSchema = z.object({
   egressAllow: z.string(),
   identityResetPending: z.int(),
   backup: z.int(),
+  ownerIss: z.string().nullable(),
+  ownerSub: z.string().nullable(),
+  project: z.string().nullable(),
+  labels: z.string().transform((json) => LabelsSchema.parse(JSON.parse(json))),
 });
 
 const CopyGrantSchema = z.object({
@@ -92,7 +96,8 @@ export async function readDatabaseCopy(db: ImpDatabase, path: string): Promise<D
            memory_mib AS memoryMib,
            max_memory_mib AS maxMemoryMib, http_port AS httpPort, egress_policy AS egressPolicy,
            egress_allow AS egressAllow, disk_bytes AS diskBytes,
-           identity_reset_pending AS identityResetPending, backup
+           identity_reset_pending AS identityResetPending, backup,
+           owner_iss AS ownerIss, owner_sub AS ownerSub, project, labels
            FROM imps WHERE kind = 'user' ORDER BY name`,
       )
       .all();

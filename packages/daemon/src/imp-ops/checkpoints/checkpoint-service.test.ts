@@ -369,6 +369,33 @@ test('it forks the live disk, frozen, into a new imp with no checkpoints', async
   expect(forkCheckpoints).toStrictEqual([]);
 });
 
+test('it makes the caller the owner of a fork, with its source’s labels', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({
+    name: 'dev',
+    image: 'base',
+    owner: { iss: 'host:h1', sub: 'token:first' },
+    labels: { tier: 'web' },
+  });
+
+  const caller = { iss: 'host:h1', sub: 'token:second' };
+
+  await ctx.impd.checkpoints.forkImp({ source: 'dev', name: 'now', owner: caller });
+
+  const imp = await readImpByName(ctx.db, 'now');
+
+  expect(imp).toMatchObject({
+    owner: caller,
+    project: null,
+    labels: { tier: 'web' },
+  });
+});
+
 test('it gives a fork its source’s image digest after the image row takes a new digest', async () => {
   const ctx = await setupTest({ storage: 'xfs' });
 

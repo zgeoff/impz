@@ -1,4 +1,4 @@
-import type { EgressPolicy, ImpKind } from '@impz/api';
+import type { EgressPolicy, ImpKind, PrincipalId } from '@impz/api';
 import { countSlots } from '../../host-net/net/derive-slot-address';
 import { buildImpDiskHolder } from '../../platform/db/build-imp-disk-holder';
 import type { ImageRecord } from '../../platform/db/create-image';
@@ -34,6 +34,10 @@ interface NewImpInput {
   readonly moveState?: 'receiving' | undefined;
   readonly kind?: ImpKind | undefined;
 
+  readonly owner?: PrincipalId | null | undefined;
+  readonly project?: string | null | undefined;
+  readonly labels?: Readonly<Record<string, string>> | undefined;
+
   readonly slot?: number | undefined;
 }
 
@@ -67,6 +71,9 @@ export async function createImpRecord(
         ...(input.diskBytes !== undefined && { diskBytes: input.diskBytes }),
         ...(input.moveState !== undefined && { moveState: input.moveState }),
         ...(input.kind !== undefined && { kind: input.kind }),
+        ...(input.owner !== undefined && { owner: input.owner }),
+        ...(input.project !== undefined && { project: input.project }),
+        ...(input.labels !== undefined && { labels: input.labels }),
         cpu,
         ...(input.isIdentityResetPending === true && { isIdentityResetPending: true }),
         ...(input.isBackedUp === false && { isBackedUp: false }),
