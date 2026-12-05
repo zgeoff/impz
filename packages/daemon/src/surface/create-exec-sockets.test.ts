@@ -1,6 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { createImpClient } from '@impz/client';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 import { tryExecSocket } from '../test-utils/surface/try-exec-socket';
 
 async function setupTest() {
@@ -10,10 +10,7 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack, { rootToken: 'root-token' });
 
-  return Object.assign(harness, {
-    port: new URL(harness.url).port,
-    client: createImpClient({ url: harness.url, token: 'root-token' }),
-  });
+  return Object.assign(harness, { port: new URL(harness.url).port });
 }
 
 test.each([
@@ -98,4 +95,22 @@ test('it reads NOT_FOUND on an exec socket into a missing imp the token’s gran
   });
 
   expect(JSON.parse(reply)).toMatchObject({ type: 'error', code: 'NOT_FOUND' });
+});
+
+test('it reads NOT_FOUND on an exec socket into a name that only an imp in a project holds', async () => {
+  const ctx = await setupTest();
+
+  await seedProjectImp({ db: ctx.impd.db }, { name: 'dev-a', project: 'team' });
+
+  const made = await ctx.client.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev-*'] });
+
+  const reply = await tryExecSocket(ctx.port, '', 'dev-a', {
+    authorization: `Bearer ${made.secret}`,
+  });
+
+  expect(JSON.parse(reply)).toMatchObject({
+    type: 'error',
+    code: 'NOT_FOUND',
+    message: 'imp dev-a not found',
+  });
 });

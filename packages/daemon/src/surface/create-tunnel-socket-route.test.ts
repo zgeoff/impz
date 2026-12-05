@@ -1,7 +1,11 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { createImpClient } from '@impz/client';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { Elysia } from 'elysia';
+import { buildMockCaller } from '../test-utils/identity/build-mock-caller';
+import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
+import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 import { tryTunnelSocket } from '../test-utils/surface/try-exec-socket';
+import { createTunnelSocketRoute } from './create-tunnel-socket-route';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -10,10 +14,7 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack, { rootToken: 'root-token' });
 
-  return Object.assign(harness, {
-    port: new URL(harness.url).port,
-    client: createImpClient({ url: harness.url, token: 'root-token' }),
-  });
+  return Object.assign(harness, { port: new URL(harness.url).port });
 }
 
 test.each([
@@ -86,4 +87,55 @@ test('it lets a tunnel socket into an imp the token’s grant covers', async () 
 
   // the imp is not running, so the open reaches the backend and fails there
   expect(JSON.parse(reply)).toMatchObject({ type: 'error', code: 'AGENT_OUTDATED' });
+});
+
+test('it reads NOT_FOUND on a tunnel socket into a name that only an imp in a project holds', async () => {
+  const ctx = await setupTest();
+
+  await seedProjectImp({ db: ctx.impd.db }, { name: 'dev-a', project: 'team' });
+
+  const made = await ctx.client.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev-*'] });
+
+  const reply = await tryTunnelSocket(
+    ctx.port,
+    '',
+    { authorization: `Bearer ${made.secret}` },
+    'dev-a',
+  );
+
+  expect(JSON.parse(reply)).toMatchObject({ type: 'error', code: 'NOT_FOUND' });
+});
+
+// A name reaches no imp in a project through impd's own lookup, so this route runs on a lookup
+// that hands back one.
+test('it refuses a tunnel into an imp in a project for a dev-* token, as it refuses an imp outside the grant', async () => {
+  const caller = buildMockCaller({ name: 'agent', scope: 'exec', imps: ['dev-*'] });
+  const hidden = buildMockImpRecord({ name: 'dev-a', project: 'team' });
+
+  const tunnels = createTunnelSocketRoute({
+    imps: {
+      readImpRecord: () => Promise.resolve(hidden),
+      readImp: () => Promise.reject(new Error('the lookup reached the imp')),
+      openDial: () => Promise.reject(new Error('the dial reached the imp')),
+      openListener: () => Promise.reject(new Error('the listener reached the imp')),
+      openAccept: () => Promise.reject(new Error('the accept reached the imp')),
+    },
+    hostId: 'host-1',
+    audit: { record: () => {} },
+    now: () => 1_000_000,
+    findCaller: () => Promise.resolve(caller),
+    closeOnRevocation: () => () => {},
+  });
+
+  const app = new Elysia().use(tunnels.route).listen({ hostname: '127.0.0.1', port: 0 });
+
+  onTestFinished(() => app.stop(true));
+
+  const reply = await tryTunnelSocket(String(app.server?.port), '', {}, 'dev-a');
+
+  expect(JSON.parse(reply)).toMatchObject({
+    type: 'error',
+    code: 'FORBIDDEN',
+    message: 'token agent may not open a tunnel into imp dev-a',
+  });
 });
