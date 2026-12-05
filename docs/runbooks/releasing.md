@@ -136,8 +136,8 @@ body replaces the message release-please reads. Editing the title runs the check
    it would get no CI run, and the `release` job is skipped until an App is configured. Create a
    GitHub App, or reuse `zgeoff-release`, with no webhook and with Contents and Pull requests read
    and write. Install it on the repository and on `zgeoff/homebrew-tap`. Add the Actions variable
-   `RELEASE_APP_ID` (the App's client ID) and the Actions secret `RELEASE_APP_PRIVATE_KEY`, and turn
-   on Settings → General → "Allow auto-merge".
+   `RELEASE_APP_ID` (the App's client ID) and the `release` environment secret
+   `RELEASE_APP_PRIVATE_KEY`, and turn on Settings → General → "Allow auto-merge".
 2. **GHCR.** The first push creates the `imp-host` and `imp-base` packages as private. Make each one
    public in its package settings, so a server pulls it without a login, and link `imp-base` to the
    repository.
