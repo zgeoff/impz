@@ -48,21 +48,23 @@ test('it asks for the verify skill before an edit to each file that a feature or
 test.each([
   {
     path: 'packages/cli/src/commands/events-command.ts',
+    flagged: ['api-lifecycle', 'mcp-scope'],
+  },
+  {
+    path: 'packages/cli/src/commands/new-command.ts',
+    flagged: ['api-lifecycle', 'mcp-scope', 'cli-create-exec'],
+  },
+  {
+    path: 'packages/cli/src/exec/advance-exec.ts',
     flagged: ['api-lifecycle', 'mcp-scope', 'cli-create-exec'],
   },
   {
     path: 'packages/cli/src/output/format-explain.ts',
-    flagged: [
-      'api-lifecycle',
-      'mcp-scope',
-      'cli-create-exec',
-      'sleep-wake',
-      'checkpoint-restore-fork',
-    ],
+    flagged: ['api-lifecycle', 'mcp-scope', 'sleep-wake', 'checkpoint-restore-fork'],
   },
   {
     path: 'packages/cli/src/commands/token-command.ts',
-    flagged: ['api-lifecycle', 'mcp-scope', 'cli-create-exec'],
+    flagged: ['api-lifecycle', 'mcp-scope'],
   },
   {
     path: 'packages/daemon/src/imps/imps/boot-status.ts',
@@ -181,6 +183,7 @@ test.each([
   'agent/go.sum',
   'host/ksm-exec/go.mod',
   'host/oci-fetch/go.sum',
+  'host/Dockerfile',
 ])('it flags no feature for %s, which a dependency bump changes', async (path) => {
   const ctx = await setupTest();
 
@@ -219,6 +222,18 @@ test('it leaves a new package folder unmapped by a glob that matches every packa
   expect(
     getUnplacedPackages(['packages/new-thing/src/index.ts'], ['packages/*/src/**', '**/*.test.ts']),
   ).toStrictEqual(['new-thing']);
+});
+
+test('it leaves a new package folder unmapped by a glob that only starts with its name', () => {
+  expect(getUnplacedPackages(['packages/fir/package.json'], ['packages/fir*/**'])).toStrictEqual([
+    'fir',
+  ]);
+});
+
+test('it places a package that a brace glob names', () => {
+  expect(
+    getUnplacedPackages(['packages/fir/src/index.ts'], ['packages/{fir,spruce}/**']),
+  ).toStrictEqual([]);
 });
 
 test('it flags no feature for the files of a new package folder', async () => {

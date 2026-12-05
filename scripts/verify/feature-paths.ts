@@ -51,7 +51,17 @@ const ownPaths = {
     'packages/daemon/src/platform/events/read-event-page.ts',
   ],
   'cli-create-exec': [
-    'packages/cli/**',
+    // `impz new`, `impz exec` and `impz rm`, with the files they import, and the entry that runs them
+    'packages/cli/src/main.ts',
+    'packages/cli/src/commands/{new-command,ls-command}.ts',
+    'packages/cli/src/{args,config,hosts}/**',
+    'packages/cli/src/cli/{build-impz-plugin,command-io,define-command,dispatch-verb,list-entries,main-command,render-usage,run-action,to-signal-exit-code,usage-error}.ts',
+    'packages/cli/src/cp/copy-progress.ts',
+    'packages/cli/src/exec/{advance-exec,create-exec-io,create-mode-watcher,open-bun-web-socket,parse-detach-key}.ts',
+    'packages/cli/src/image/get-image-aliases.ts',
+    'packages/cli/src/output/{format-cpu-use,format-disk-usage,format-expose-result,format-host-imps,format-imp,format-imps,format-note,format-output,imp-header,print-trust-warnings,to-imp-row}.ts',
+    'packages/cli/src/parse/{parse-cpu-limit,parse-duration,parse-policy,parse-public-auth,parse-size}.ts',
+    'packages/cli/src/sessions/read-term-env.ts',
     'packages/daemon/src/imps/exec/**',
 
     // a create restores from a boot template, which impd imports at start from an older impd's folder
@@ -138,7 +148,8 @@ export const ignoredPaths = [
   '**/*_test.go',
   '**/testdata/**',
 
-  // 2. Build, lint, CI and editor wiring, which Bun never reads when it runs the source.
+  // 2. Build, lint, CI and editor wiring, which Bun never reads when it runs the source, and the
+  //    release scripts only CI runs.
   '**/tsconfig*.json',
   '**/bunfig.toml',
   'rig.config.ts',
@@ -168,16 +179,10 @@ export const ignoredPaths = [
   'scripts/{ci,dockerfile-difftest,proto,render,src,zfs,verify-gate}/**',
   'scripts/*.{ts,sh,json}',
   'scripts/release/*.ts',
-
-  // the arm64 kernel config that no host verifies yet
-  'kernel/config-base-arm64',
-
-  // the macOS VM helper, which only impd on a Mac runs; no journey's host is a Mac yet
-  'host/imp-vz/**',
   'scripts/release/{build-cli,build-formula,build-release-assets,build-pulumi-plugin,build-release,check-base-image,check-client-package,check-client-runtimes,check-pulumi-package,check-pulumi-plugin,check-release-image,check-reproducible,check-testing-package,pack-client,pack-pulumi,pack-testing}.sh',
 
-  // 3. The files that Renovate (the root manifest, each package's manifest, the lock file, the Bun
-  //    pin, the Go modules) and release-please (the manifest, its config) change. A dependency
+  // 3. The files that Renovate (manifests, lock file, Bun pin, Go modules, the host Dockerfile's
+  //    base-image digests) and release-please (the manifest, its config) change. A dependency
   //    bump merges on green CI, and the verify workflow skips the release pull request.
   'package.json',
   'packages/{agent-protocol,api,cli,client,daemon,dashboard,durable,e2e-harness,local-tar,mcp,pulumi,shared,testing}/package.json',
@@ -187,12 +192,13 @@ export const ignoredPaths = [
   'agent/go.{mod,sum}',
   'agent/tools/go.{mod,sum}',
   'host/{ksm-exec,oci-fetch,uffd-handler}/go.{mod,sum}',
+  'host/Dockerfile',
   '.release-please-manifest.json',
   'release-please-config.json',
 
-  // 4. Code that no journey runs: the dashboard, the shipped guest images (the journeys boot the
-  //    tiny fixture), the deployment and its Nix module, the installer, the bench scripts, the
-  //    ssh2 patch, which only impd's SSH server loads, and the Pulumi provider.
+  // 4. Code that no journey runs: the dashboard, the shipped guest images, the deployment, the
+  //    installer, the bench scripts, the ssh2 patch, the Pulumi provider, the arm64 kernel config
+  //    and the macOS VM helper.
   'packages/dashboard/**',
   'packages/pulumi/**',
   'packages/daemon/bench/**',
@@ -202,6 +208,8 @@ export const ignoredPaths = [
   'flake.lock',
   'install.sh',
   'patches/**',
+  'kernel/config-base-arm64',
+  'host/imp-vz/**',
 
   // 5. Test doubles and helpers that only tests load.
   'packages/*/src/**/test-utils/**',
@@ -237,7 +245,12 @@ export function getUnplacedPackages(
       .filter((glob) => {
         const [folder, packagePart] = glob.split('/');
 
-        return folder === 'packages' && packagePart !== undefined && packagePart.includes(name);
+        const spelledOut =
+          packagePart?.startsWith('{') && packagePart.endsWith('}')
+            ? packagePart.slice(1, -1).split(',')
+            : [packagePart];
+
+        return folder === 'packages' && spelledOut.includes(name);
       })
       .map((glob) => new Bun.Glob(glob));
 
