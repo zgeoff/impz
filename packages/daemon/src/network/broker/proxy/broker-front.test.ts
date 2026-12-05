@@ -917,14 +917,53 @@ test.each([
   },
 );
 
+test('it closes a connection whose lease retires before its malformed head arrives, with no reply and no audit row', async () => {
+  const ctx = setupTest();
+  const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
+  const recordAudit = mock<BrokerFrontDeps['recordAudit']>();
+  const reading = Promise.withResolvers<void>();
+
+  const front = await startBrokerFront(claimFreePorts(1).take(), {
+    ...guests.deps,
+    recordAudit,
+    readPeer: () =>
+      Promise.resolve({ id: 'imp-0', name: 'dev', egress: { mode: 'open', allow: [] } }),
+    isGranted: () => Promise.resolve(false),
+    openTerminator: () => Promise.reject(new Error('no terminator in this test')),
+    resolveTunnelTarget: () => Promise.reject(new Error('no tunnel in this test')),
+    startHeadDeadline: () => {
+      reading.resolve();
+
+      return new AbortController().signal;
+    },
+  });
+
+  ctx.stack.defer(() => front.stop());
+
+  const guest = await startStubBrokerGuestSocket(ctx.stack, {
+    port: front.port,
+    address: '127.0.0.2',
+  });
+
+  await reading.promise;
+
+  guests.retireLease(0);
+  guest.write('CONNECT invalid HTTP/1.1\r\n\r\n');
+
+  const reply = await guest.reply;
+
+  expect(reply).toBe('');
+  expect(recordAudit).not.toHaveBeenCalled();
+});
+
 test('it gives the next lease of a slot none of the connection cap of the last', async () => {
   const ctx = setupTest();
   const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
 
   const target = await startStubBrokerReplyTarget(ctx.stack, 'tunnel');
 
-  // the first connection holds its place once its head deadline starts
-  const holding = Promise.withResolvers<void>();
+  // the first lease holds its one place with an established plain tunnel
+  const established = Promise.withResolvers<void>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     ...guests.deps,
@@ -934,19 +973,26 @@ test('it gives the next lease of a slot none of the connection cap of the last',
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: () => Promise.resolve('127.0.0.1'),
-    dialTunnel: (address) => createConnection({ host: address, port: target.port }),
-    maxConnectionsPerLease: 1,
-    startHeadDeadline: () => {
-      holding.resolve();
+    dialTunnel: (address) => {
+      const upstream = createConnection({ host: address, port: target.port });
 
-      return new AbortController().signal;
+      upstream.once('connect', established.resolve);
+
+      return upstream;
     },
+    maxConnectionsPerLease: 1,
   });
 
   ctx.stack.defer(() => front.stop());
 
-  await startStubBrokerGuestSocket(ctx.stack, { port: front.port, address: '127.0.0.2' });
-  await holding.promise;
+  const first = await startStubBrokerGuestSocket(ctx.stack, {
+    port: front.port,
+    address: '127.0.0.2',
+  });
+
+  first.write('CONNECT host.test:22 HTTP/1.1\r\n\r\n');
+
+  await established.promise;
 
   guests.replaceLease(0, 'imp-1');
 
@@ -1005,17 +1051,28 @@ test('it records the refused audit row of the next lease of a slot under its own
   ]);
 });
 
-test('#drainSource closes the open connection of the address and returns once the accept queue is read', async () => {
+test('#drainSource closes the established tunnel of the address and returns once the accept queue is read', async () => {
   const ctx = setupTest();
+
+  const target = await startStubBrokerReplyTarget(ctx.stack, 'tunnel');
+
+  const established = Promise.withResolvers<void>();
 
   const front = await startBrokerFront(claimFreePorts(1).take(), {
     ...createStubGuestNetwork({ subnet: '127.0.0.0/16' }).deps,
     recordAudit: () => {},
     readPeer: () =>
-      Promise.resolve({ id: 'imp-1', name: 'dev', egress: { mode: 'open', allow: [] } }),
+      Promise.resolve({ id: 'imp-0', name: 'dev', egress: { mode: 'open', allow: [] } }),
     isGranted: () => Promise.resolve(false),
     openTerminator: () => Promise.reject(new Error('no terminator in this test')),
     resolveTunnelTarget: () => Promise.resolve('127.0.0.1'),
+    dialTunnel: (address) => {
+      const upstream = createConnection({ host: address, port: target.port });
+
+      upstream.once('connect', established.resolve);
+
+      return upstream;
+    },
   });
 
   ctx.stack.defer(() => front.stop());
@@ -1025,9 +1082,13 @@ test('#drainSource closes the open connection of the address and returns once th
     address: '127.0.0.2',
   });
 
+  guest.write('CONNECT host.test:22 HTTP/1.1\r\n\r\n');
+
+  await established.promise;
+
   await front.drainSource('127.0.0.2');
 
-  expect(guest.reply).resolves.toBe('');
+  expect(guest.reply).resolves.toBe('HTTP/1.1 200 Connection Established\r\n\r\n');
 });
 
 test('#drainSource fails when its deadline passes before the listener accepts the drain connection', async () => {

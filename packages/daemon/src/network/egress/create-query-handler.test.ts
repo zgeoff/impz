@@ -459,12 +459,15 @@ test('#createQueryHandler refuses a query from a guest whose lease retired, with
 });
 
 test.each([
-  ['answer', 'A'],
-  ['screen', 'A'],
-  ['admit', 'MX'],
+  ['answer', 'A', 'imp-replacement'],
+  ['screen', 'A', 'imp-replacement'],
+  ['admit', 'MX', 'imp-replacement'],
+  ['answer', 'A', 'imp-1'],
+  ['screen', 'A', 'imp-1'],
+  ['admit', 'MX', 'imp-1'],
 ] as const)(
-  '#createQueryHandler answers SERVFAIL to a %s %s query whose lease was replaced while the upstream held its reply',
-  async (verdict, type) => {
+  '#createQueryHandler answers SERVFAIL to a %s %s query whose lease was replaced by a lease of %s while the upstream held its reply',
+  async (verdict, type, replacementImp) => {
     const egress = createStubEgressService({
       verdicts: { 1: { 'github.com': verdict } },
       upstream: {
@@ -491,7 +494,7 @@ test.each([
 
     await reached.promise;
 
-    egress.replaceLease(1, 'imp-replacement');
+    egress.replaceLease(1, replacementImp);
     held.resolve();
 
     const noData = buildMockDnsReply(query);
@@ -502,6 +505,8 @@ test.each([
     expect(answered).toStrictEqual(
       Uint8Array.from(noData, (byte, index) => (index === 3 ? 0x82 : byte)),
     );
+
+    expect(egress.admitted).toStrictEqual([]);
   },
 );
 

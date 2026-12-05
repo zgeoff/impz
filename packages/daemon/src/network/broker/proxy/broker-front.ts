@@ -243,6 +243,13 @@ async function runConnection(
   }
 
   const sendRefusal = (refusal: Readonly<FrontRefusal>): void => {
+    // the lease may have retired since the last check, and its drain has run by now
+    if (deps.findLease({ leaseId: lease.leaseId }) === null) {
+      socket.destroy();
+
+      return;
+    }
+
     sendReply(socket, refusal.status, refusal.message);
 
     deps.recordAudit(
