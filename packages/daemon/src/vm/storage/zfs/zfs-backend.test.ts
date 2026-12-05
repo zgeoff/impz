@@ -933,6 +933,7 @@ test('#readPartState says present for a disk file at the dataset mount point', a
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   await ctx.backend.writeArtifactTree('img-one', (directory) => {
@@ -955,6 +956,7 @@ test('#readPartState says missing for an artifact with no disk file', async () =
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   await ctx.backend.writeArtifactTree('img-one', (directory) => {
@@ -977,6 +979,7 @@ test('#readPartState says unreadable for a disk file that a stat fails on with a
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   await ctx.backend.writeArtifactTree('img-one', (directory) => {
@@ -999,6 +1002,7 @@ test('#readPartState finds the disk of a migrated image in the old layout', asyn
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
@@ -1021,6 +1025,7 @@ test('#readPartState says present for a migrated checkpoint whose snapshot is li
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
@@ -1043,6 +1048,7 @@ test('#readPartState says missing for a migrated checkpoint whose snapshot is go
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
