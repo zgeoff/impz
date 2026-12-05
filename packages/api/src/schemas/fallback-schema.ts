@@ -14,6 +14,7 @@ export const MemoryIdentityPartSchema = z.enum([
   'systemDrivePath',
   'agentVersion',
   'ipv6Prefix',
+  'subnet',
   'pages',
 ]);
 

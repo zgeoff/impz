@@ -993,6 +993,7 @@
                           "systemDrivePath",
                           "agentVersion",
                           "ipv6Prefix",
+                          "subnet",
                           "pages"
                         ]
                       },
@@ -1520,6 +1521,7 @@
                             "systemDrivePath",
                             "agentVersion",
                             "ipv6Prefix",
+                            "subnet",
                             "pages"
                           ]
                         },

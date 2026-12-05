@@ -9,7 +9,6 @@ import {
   buildGuestIpv6,
   buildV6Names,
   buildV6Plan,
-  readGuestIpv6,
   readV6HostAddress,
   startV6Instance,
   startV6Topology,
@@ -77,11 +76,9 @@ test('it moves a sleeping imp to the routed /64 on a cold boot, and it dials out
   await waitForExec(open);
 
   const row = await requireImp(open);
-  const address = await readGuestIpv6(open);
 
+  // The guest holds the inside link's address; the server sees the slot's address in the routed /64.
   const expected = buildGuestIpv6(ctx.plan.routed, row.ip);
-
-  expect(address).toBe(expected);
 
   const peer = await waitFor('the routed address to reach the server', async () => {
     const seen = await runShellInImp(

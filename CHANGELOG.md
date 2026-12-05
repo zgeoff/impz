@@ -1,5 +1,30 @@
 # Changelog
 
+## [8.20.1](https://github.com/zgeoff/impz/compare/v8.20.0...v8.20.1) (2026-12-04)
+
+### Bug Fixes
+
+- **deps:** update cross-spawn to clear the audit
+  ([#1308](https://github.com/zgeoff/impz/issues/1308))
+  ([ac8efe4](https://github.com/zgeoff/impz/commit/ac8efe4e1f1470c64d29fbe5c7e87510a98711de))
+
+## [8.20.0](https://github.com/zgeoff/impz/compare/v8.19.0...v8.20.0) (2026-12-04)
+
+### Features
+
+- **daemon:** run guests in network namespaces by default
+  ([#1301](https://github.com/zgeoff/impz/issues/1301))
+  ([a96e8bb](https://github.com/zgeoff/impz/commit/a96e8bbf2742efb4f7f7007569554c0dde24bcac))
+
+### Bug Fixes
+
+- **ci:** fall back to a second kernel.org host for e2fsprogs
+  ([#1307](https://github.com/zgeoff/impz/issues/1307))
+  ([e51f456](https://github.com/zgeoff/impz/commit/e51f4565316fd38555af46e3ecb9f6770f4fabc0))
+- **deps:** update cross-spawn to fix advisories
+  ([#1232](https://github.com/zgeoff/impz/issues/1232))
+  ([f29258c](https://github.com/zgeoff/impz/commit/f29258c8df147e6384507931315ed66cd7c2a32e))
+
 ## [8.19.0](https://github.com/zgeoff/impz/compare/v8.18.0...v8.19.0) (2026-12-03)
 
 ### Features

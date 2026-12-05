@@ -47,6 +47,33 @@ meets the [host contract](../architecture/host.md), as
 Use a kernel that the system's ZFS builds for. The module's checks use nixpkgs' default,
 `pkgs.linuxPackages` (6.18 LTS with ZFS 2.4.4 at the pinned nixpkgs).
 
+## The Pulumi plugin
+
+The plugin that Pulumi downloads for [the impz provider](../../packages/pulumi/README.md) can't
+start on NixOS: it looks for the C library's loader at `/lib64/ld-linux-x86-64.so.2`, which NixOS
+doesn't have. Build it with the flake's `lib.mkPulumiPlugin`, which points it at the loader in the
+store. Set `version` to the `@impz/pulumi` version that the program pins:
+
+```nix
+imp.lib.mkPulumiPlugin {
+  inherit pkgs;
+  version = "<version>";
+  hash = "<sri>";
+}
+```
+
+Get `hash` from the `hash` field that `nix store prefetch-file` prints for the release's
+`linux-amd64` tarball:
+
+```sh
+nix store prefetch-file --json \
+  https://github.com/zgeoff/impz/releases/download/v<version>/pulumi-resource-impz-v<version>-linux-amd64.tar.gz
+```
+
+Put the result's `bin` on the `PATH` of whatever runs `pulumi`, such as
+`environment.systemPackages = [ plugin ];`. Pulumi then starts the `pulumi-resource-impz` it finds
+there and downloads nothing. Other Linux distributions use the downloaded plugin as it ships.
+
 ## What it sets
 
 - **Podman:** `virtualisation.podman.enable`. imp-host runs under rootful Podman, as on Ubuntu and
@@ -72,9 +99,9 @@ Use a kernel that the system's ZFS builds for. The module's checks use nixpkgs' 
 - **No Docker socket:** imp-host gets none
   ([the Docker socket](../architecture/host.md#the-docker-socket)). That closes the Docker socket
   path only: `SYS_ADMIN` still lets root out of the container. Use a module and an image from the
-  same release ([the image](#the-image)). The module runs the image without `--privileged`, so an
-  image from before that change ([#75](https://github.com/zgeoff/impz/issues/75)) fails at start, in
-  `setup-storage`.
+  same release, or from the same commit when the module comes from `main` ([the image](#the-image)).
+  The module runs the image without `--privileged`, so an image from before that change
+  ([#75](https://github.com/zgeoff/impz/issues/75)) fails at start, in `setup-storage`.
 - **Public imps:** `publicPorts`, such as `[ "443:7443" "80:7480" ]`, publishes the public
   listeners, as `IMP_PUBLIC_PORTS` does for the systemd unit
   ([public imps](./https.md#public-imps)). Set `IMP_PUBLIC_IP` in `settings`, and open the ports in
@@ -292,8 +319,10 @@ podman exec imp-host impz rm check
 
 ## Test it
 
-`nix flake check` runs two checks:
+`nix flake check` runs three checks:
 
+- `pulumi-plugin` builds a released Pulumi plugin with `lib.mkPulumiPlugin` and starts it in the
+  build sandbox, which has no `/lib64` loader. It needs no KVM.
 - `eval` evaluates the module for ZFS and XFS hosts and checks the units, the kernel settings and
   the refusals as named [nix-unit](https://nix-community.github.io/nix-unit/) cases (the flake's
   `tests` output; nix-unit comes from the pinned nixpkgs). Then it builds the generated files and

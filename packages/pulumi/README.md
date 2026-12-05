@@ -24,8 +24,8 @@ pulumi plugin install resource impz <version> --server github://api.github.com/z
 ```
 
 Each release attaches `pulumi-resource-impz-v<version>-<os>-<arch>.tar.gz` for linux and darwin on
-amd64 and arm64. The executable inside needs no Bun on the machine. The
-[releasing runbook](../../docs/runbooks/releasing.md#the-pulumi-plugin) says how tarballs are built.
+amd64 and arm64. The executable inside needs no Bun on the machine. On NixOS, build it from imp's
+flake, as [the NixOS guide](../../docs/guides/nixos.md#the-pulumi-plugin) shows.
 
 ## Configure
 

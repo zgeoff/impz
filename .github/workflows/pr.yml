@@ -248,6 +248,9 @@ jobs:
       - name: Eval check
         run: nix build -L --no-link .#checks.x86_64-linux.eval
 
+      - name: Pulumi plugin check
+        run: nix build -L --no-link .#checks.x86_64-linux.pulumi-plugin
+
   # zizmor over the workflows and hadolint over the Dockerfiles: the pinned linters that the
   # shared checks lack
   lint:

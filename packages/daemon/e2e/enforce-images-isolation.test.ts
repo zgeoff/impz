@@ -140,6 +140,7 @@ test("it lets an isolated build's broker tunnel reach the internet, but not the 
     '127.0.0.1:7070',
     '[::1]:7070',
     '[fe80::1]:7070',
+    '[fd00:696d:70::1]:7070',
     '169.254.169.254:80',
     ...own6,
   ];
@@ -152,6 +153,10 @@ test("it lets an isolated build's broker tunnel reach the internet, but not the 
       "RUN gw=$(traceroute -n -m 2 -w 2 1.1.1.1 2>/dev/null | awk '$1 == 2 { print $2 }'); \\",
       '    awk \'$6 != "lo" { print "ipv6 " $6 }\' /proc/net/if_inet6 > /probe.txt; \\',
       '    if wget -T 3 -q -O /dev/null "http://$gw:7070/"; then echo "direct open"; else echo "direct closed"; fi >> /probe.txt; \\',
+
+      // The namespace's own IPv4 gateway address: its firewall drops a dial, so it times out. A
+      // refusal means the drop is gone, and any other failure is no proof of a drop.
+      '    out=$(wget -T 3 -O /dev/null "http://10.0.0.1:7070/" 2>&1) && echo "namespace gateway open" >> /probe.txt || { echo "$out" | grep -qi refused && echo "namespace gateway refused" >> /probe.txt || { echo "$out" | grep -qi "timed out" && echo "namespace gateway dropped" >> /probe.txt || echo "namespace gateway failed: $out" >> /probe.txt; }; }; \\',
       `    for t in ${[...refused, 'example.com:80'].join(' ')}; do \\`,
       '      d=$(echo "$t" | sed "s/^GW:/$gw:/"); \\',
       '      reply=$( (printf \'CONNECT %s HTTP/1.1\\r\\nHost: %s\\r\\n\\r\\n\' "$d" "$d"; sleep 3) | nc -w 5 "$gw" 7081 | head -1 | cut -d \' \' -f 2); \\',
@@ -175,6 +180,7 @@ test("it lets an isolated build's broker tunnel reach the internet, but not the 
 
   expect(probe.split('\n')).toStrictEqual([
     'direct closed',
+    'namespace gateway dropped',
     ...refused.map((target) => `${target} 403`),
     'example.com:80 200',
   ]);

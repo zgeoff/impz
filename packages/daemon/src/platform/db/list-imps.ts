@@ -411,9 +411,17 @@ export async function updateImpActivity(db: ImpDatabase, id: string, at: Date): 
   await db.updateTable('imps').set({ last_active_at: at.getTime() }).where('id', '=', id).execute();
 }
 
-/* @internal */
-export async function updateImpAddress(db: ImpDatabase, id: string, ip: string): Promise<void> {
-  await db.updateTable('imps').set({ ip }).where('id', '=', id).execute();
+export function updateImpAddress(db: ImpDatabase, id: string, ip: string): Promise<ImpRecord> {
+  return withImpTransaction(db, async (trx, at) => {
+    const row = await trx
+      .updateTable('imps')
+      .set({ ip })
+      .where('id', '=', id)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+
+    return appendImpChange(trx, at, toImpRecord(row), { reason: 'updated' });
+  });
 }
 
 export async function updateImpRequest(db: ImpDatabase, id: string, at: Date): Promise<void> {

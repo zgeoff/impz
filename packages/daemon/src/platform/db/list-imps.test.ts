@@ -545,11 +545,16 @@ test('#updateImpAddress records the address the imp answers on', async () => {
     buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, ip: '10.66.0.2' }),
   );
 
-  await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
+  const head = await ctx.db.log.readHead();
+  const moved = await updateImpAddress(ctx.db, imp.id, '127.0.0.1');
+  const logged = await readLoggedEvents(ctx.db, head);
+  const read = await readImpById(ctx.db, imp.id);
 
-  const moved = await readImpById(ctx.db, imp.id);
+  expect(read).toMatchObject({ ip: '127.0.0.1' });
 
-  expect(moved?.ip).toBe('127.0.0.1');
+  expect(logged).toStrictEqual([
+    { ev: 'ImpChanged', imp: moved, reason: 'updated', seq: head + 1, at: expect.any(Date) },
+  ]);
 });
 
 test('#updateImpRequest keeps both times when an older request time lands after a newer one', async () => {

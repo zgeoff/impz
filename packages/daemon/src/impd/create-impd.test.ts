@@ -561,6 +561,7 @@ test('it closes the database it opened itself when it stops', async () => {
     ...loadConfig({
       IMP_DATA_DIR: dataDir,
       IMP_JAILER: 'false',
+      IMP_GUEST_NETNS: 'false',
       IMP_BOOT_TEMPLATES: 'false',
       IMP_SSH_PORT: '0',
       IMP_PORT_BASE: '40000',
@@ -675,6 +676,7 @@ test('it sets a lease end from the wall clock when no clock is given', async () 
     ...loadConfig({
       IMP_DATA_DIR: dataDir,
       IMP_JAILER: 'false',
+      IMP_GUEST_NETNS: 'false',
       IMP_BOOT_TEMPLATES: 'false',
       IMP_SSH_PORT: '0',
       IMP_PORT_BASE: '40000',
@@ -822,6 +824,7 @@ test('it answers /health without a token, not ready before the default image is 
     ...loadConfig({
       IMP_DATA_DIR: dataDir,
       IMP_JAILER: 'false',
+      IMP_GUEST_NETNS: 'false',
       IMP_BOOT_TEMPLATES: 'false',
       IMP_SSH_PORT: '0',
       IMP_PORT_BASE: '40000',

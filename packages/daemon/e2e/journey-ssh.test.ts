@@ -342,7 +342,7 @@ test('it lets a guest reach no host port, over IPv4 or IPv6 link-local', async (
   await waitForExec(name);
 
   const hostIp = await runShellInImp(name, "ip route | awk '/^default/ {print $3}'");
-  const linkLocal = await readTapLinkLocal(hostIp);
+  const linkLocal = await readTapLinkLocal(name);
 
   const probed = await runShellInImp(
     name,
