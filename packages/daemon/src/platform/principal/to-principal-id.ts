@@ -12,8 +12,8 @@ export function toPrincipalId(callerPrincipal: string, hostId: string): Principa
   return sub === null ? null : { iss: `host:${hostId}`, sub };
 }
 
-// The `sub` of toPrincipalId, for a caller that has no host ID at hand. A `sub` maps to itself, so
-// a string stored before principals had IDs and one stored since name the same principal alike.
+// The `sub` of toPrincipalId, for a caller that has no host ID at hand. It reads only an old
+// principal string: an old `tailnet:` names a tagged node, but a `sub`'s `tailnet:` names a user.
 export function toPrincipalSub(callerPrincipal: string): string | null {
   if (callerPrincipal === IMPD_PRINCIPAL) {
     return null;
@@ -31,12 +31,14 @@ export function toPrincipalSub(callerPrincipal: string): string | null {
     return `tailnet:${callerPrincipal.slice('tailnet-user:'.length)}`;
   }
 
+  if (callerPrincipal.startsWith('tailnet:')) {
+    return `tailnet-node:${callerPrincipal.slice('tailnet:'.length)}`;
+  }
+
   if (
     callerPrincipal.startsWith('service:') ||
-    callerPrincipal.startsWith('tailnet:') ||
     callerPrincipal.startsWith('token:') ||
-    callerPrincipal.startsWith('grant:') ||
-    callerPrincipal.startsWith('ssh:')
+    callerPrincipal.startsWith('grant:')
   ) {
     return callerPrincipal;
   }

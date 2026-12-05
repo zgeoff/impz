@@ -18,7 +18,6 @@ test('it logs a file key in as its own principal, by fingerprint, shown by its c
 
   expect(keys.readLoginKey(key.blob)).toStrictEqual({
     key,
-    keyId: null,
     principal: {
       id: { iss: 'host:test', sub: `ssh:${formatKeyFingerprint(key.blob)}` },
       kind: 'ssh',
@@ -60,7 +59,6 @@ test('it shows a file key with no comment by its type', () => {
 
   expect(keys.readLoginKey(key.blob)).toStrictEqual({
     key,
-    keyId: null,
     principal: expect.objectContaining({ display: 'key ssh-ed25519' }),
     caller: {
       kind: 'ssh',
@@ -90,7 +88,7 @@ test('it logs a key bound to a token in as the token, even when the file lists i
     file: { readKey: () => key, probeListed: () => true },
   });
 
-  expect(keys.readLoginKey(key.blob)).toStrictEqual({ key, keyId: 'key-1', ...bound });
+  expect(keys.readLoginKey(key.blob)).toStrictEqual({ key, ...bound });
 });
 
 test('it finds no key that is neither bound nor in the file', () => {

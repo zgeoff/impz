@@ -168,6 +168,24 @@ test('#findTailnetCaller gives a tagged node its tag’s rule, named by its node
   });
 });
 
+test.each([
+  {
+    title: 'a user whose login is 42',
+    peer: { login: '42', tags: [], node: 'laptop', stableId: null },
+    sub: 'tailnet:42',
+  },
+  {
+    title: 'a tagged node whose stable ID is 42',
+    peer: { login: null, tags: ['tag:ci'], node: 'runner', stableId: '42' },
+    sub: 'tailnet-node:42',
+  },
+])('#findTailnetCaller gives $title its own principal ID', (row) => {
+  const ctx = setupTest();
+  const found = ctx.findAuthenticated([{ match: '*', scope: 'exec' }], row.peer);
+
+  expect(found?.principal.id).toStrictEqual({ iss: 'host:h1', sub: row.sub });
+});
+
 test('#findTailnetCaller gives a tagged node without a stable ID no principal, so no leases, and shows its node', () => {
   const ctx = setupTest();
 

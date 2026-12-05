@@ -13,7 +13,8 @@ import type { Principal } from '../../platform/principal/types';
 import { RamBudgetError } from '../../vm/imps-contract/ram-budget-error';
 import type { ProtectedImp } from '../../vm/imps-contract/ram-budget-error';
 
-// The lease's holder is the principal ID's `sub`.
+// The lease's holder is the principal ID's `sub`; the lease row stores it as the principal string
+// from before principal IDs.
 export function requireLeaseHolder(
   caller: Readonly<Caller>,
   principal: Readonly<Principal>,
@@ -69,9 +70,8 @@ export function isLeaseVisible(
   );
 }
 
-// A lease stored before principals had IDs names its holder by the old principal string, which
-// toPrincipalSub maps to the ID.
-export function isLeaseHeldBy(
+// A lease row names its holder by the principal string from before principal IDs.
+function isLeaseHeldBy(
   stored: string,
   viewer: Readonly<Pick<LeaseViewer, 'caller' | 'principal'>>,
 ): boolean {

@@ -87,8 +87,9 @@ type Scope = 'read' | 'exec' | 'manage'; // ranked: a grant of one scope allows 
 
 interface PrincipalId {
   readonly iss: string; // `host:<hostId>` for this impd; a controller's URL later
-  // `token:<id>` (`token:root` for the root token), `ssh:<fingerprint>`, `tailnet:<login>`,
-  // `grant:<id>`, `service:<name>`, `imp:<id>`
+  // `token:<id>` (`token:root` for the root token), `ssh:<fingerprint>`, `tailnet:<login>` for a
+  // tailnet user, `tailnet-node:<stable node ID>` for a tagged node, `grant:<id>`,
+  // `service:<name>`, `imp:<id>`
   readonly sub: string;
 }
 
@@ -286,9 +287,9 @@ that an imp token approved ends when either one goes, so `revokedBy` lists both 
 workload tokens are out of scope.
 
 SSH keys arrive in the SSH handshake, not in a `Request`, so the SSH login turns a key into a
-principal through the token store, outside the chain. A lease names its holder by the principal ID's
-`sub`; a lease stored before principals had IDs names it by the old string, which maps to the same
-`sub`.
+principal through the token store, outside the chain. A lease's holder is the principal ID's `sub`.
+The lease row stores the matching string from before principal IDs, such as
+`tailnet:<stable node ID>`, so an older impd that a move lands the imp on still matches the holder.
 
 ### Guest attribution
 

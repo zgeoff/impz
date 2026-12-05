@@ -1,7 +1,6 @@
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { listLeases, writeMovedLeases } from '../../platform/db/list-leases';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { toLegacyPrincipal } from '../../platform/principal/to-legacy-principal';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { MAX_LEASE_REMAINING_MS, MAX_MOVED_LEASES, MovedLeaseOwnerSchema } from './move-header';
 import type { MoveHeader, MovedLease } from './move-header';
@@ -33,7 +32,7 @@ export async function readMovedLeases(
     }
 
     return {
-      principal: toLegacyPrincipal(lease.principal),
+      principal: lease.principal,
       label: lease.label,
       display: lease.display,
       remainingMs: remainingMs === null ? null : Math.min(remainingMs, MAX_LEASE_REMAINING_MS),
@@ -61,11 +60,7 @@ export async function requireLeasesKept(
     );
   }
 
-  const unfit = leases.find(
-    (lease) =>
-      !MovedLeaseOwnerSchema.safeParse({ ...lease, principal: toLegacyPrincipal(lease.principal) })
-        .success,
-  );
+  const unfit = leases.find((lease) => !MovedLeaseOwnerSchema.safeParse(lease).success);
 
   if (unfit !== undefined) {
     throw new OfferRefusalError(

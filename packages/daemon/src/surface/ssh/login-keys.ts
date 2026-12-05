@@ -9,7 +9,6 @@ interface LoginKey {
   readonly key: AuthorizedKey;
   readonly caller: Caller;
   readonly principal: Principal;
-  readonly keyId: string | null;
 }
 
 export interface LoginKeys {
@@ -32,7 +31,6 @@ export function createLoginKeys(deps: Readonly<LoginKeysDeps>): LoginKeys {
           key: bound.key,
           caller: bound.caller,
           principal: bound.principal,
-          keyId: bound.keyId,
         };
       }
 
@@ -48,7 +46,6 @@ export function createLoginKeys(deps: Readonly<LoginKeysDeps>): LoginKeys {
       return {
         key,
         caller,
-        keyId: null,
         principal: {
           id: { iss: `host:${deps.hostId}`, sub: `ssh:${fingerprint}` },
           kind: 'ssh',

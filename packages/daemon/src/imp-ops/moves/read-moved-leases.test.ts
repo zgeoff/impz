@@ -6,6 +6,7 @@ import invariant from 'tiny-invariant';
 import type { LoggedImpEvent } from '../../platform/db/imp-log-entry';
 import { readImpByName, updateImpActivity, updateImpExposure } from '../../platform/db/list-imps';
 import { listLeases, writeLease } from '../../platform/db/list-leases';
+import { toPrincipalSub } from '../../platform/principal/to-principal-id';
 import { createUbuntuImage, setupMoveHosts } from '../../test-utils/imp-ops/create-move-hosts';
 import type { MoveHostsOptions } from '../../test-utils/imp-ops/create-move-hosts';
 import { makeStubDroppedCommit } from '../../test-utils/imp-ops/make-stub-dropped-commit';
@@ -58,7 +59,7 @@ test('it refuses a stop move of a leased running imp without force, before it ha
 
   const job = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:nRunner1CNTRL',
+    principal: 'tailnet:n1',
     label: 'job',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),
@@ -91,7 +92,7 @@ test('it refuses a stop move of a leased sleeping imp without force, and leaves 
 
   const job = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:nRunner1CNTRL',
+    principal: 'tailnet:n1',
     label: 'job',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),
@@ -132,7 +133,7 @@ test('it ends the leases from leases.* on a forced stop move, and moves the hold
 
   const job = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:nRunner1CNTRL',
+    principal: 'tailnet:n1',
     label: 'job',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),
@@ -186,7 +187,7 @@ test('it keeps each lease of a warm move, with its owner and its time left on th
 
   const job = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:nRunner1CNTRL',
+    principal: 'tailnet:n1',
     label: 'job',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),
@@ -225,7 +226,7 @@ test('it keeps each lease of a warm move, with its owner and its time left on th
   expect(leases).toMatchObject([
     { principal: 'legacy', label: 'hold', display: 'legacy', until: null },
     {
-      principal: 'tailnet:nRunner1CNTRL',
+      principal: 'tailnet:n1',
       label: 'job',
       display: 'laptop',
       until: new Date(targetStart + 600_000),
@@ -290,7 +291,7 @@ test('it lets the same tailnet node renew its warm-moved lease on the target', a
 
   const job = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:nRunner1CNTRL',
+    principal: 'tailnet:n1',
     label: 'job',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),
@@ -301,14 +302,76 @@ test('it lets the same tailnet node renew its warm-moved lease on the target', a
 
   await ctx.runMove('dev');
 
-  const holder = { principal: 'tailnet:nRunner1CNTRL', display: 'laptop' };
+  const holder = { principal: 'tailnet-node:n1', display: 'laptop' };
 
   const renewed = await ctx.target.imps.renewLease('dev', holder, 'job', 60);
 
   expect(renewed.lease.until).toStrictEqual(new Date(targetStart + 600_000));
 });
 
-test('it moves the lease of the root token under the principal string an older target stores', async () => {
+test('it lets a tagged node whose stable ID is decimal renew its warm-moved lease on the target', async () => {
+  const ctx = await setupTest({
+    isShared: true,
+    source: { frozenClockMs: Date.parse('2026-10-03T12:00:00.000Z') },
+    target: { frozenClockMs: Date.parse('2026-10-03T13:00:00.000Z') },
+  });
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  const sourceNow = ctx.source.now();
+  const targetStart = ctx.target.now();
+
+  await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+
+  const job = buildMockLeaseRecord({
+    impId: created.id,
+    principal: 'tailnet:42',
+    label: 'job',
+    display: 'runner',
+    until: new Date(sourceNow + 600_000),
+    createdAt: new Date(sourceNow),
+  });
+
+  await writeLease(ctx.source.db, job, { at: sourceNow, reason: null });
+
+  await ctx.runMove('dev');
+
+  const node = { principal: toPrincipalSub('tailnet:42') ?? '', display: 'runner' };
+
+  const renewed = await ctx.target.imps.renewLease('dev', node, 'job', 60);
+
+  expect(renewed.lease.until).toStrictEqual(new Date(targetStart + 600_000));
+});
+
+test.each([
+  {
+    title: 'a tagged node whose stable ID is 42 its own lease',
+    stored: 'tailnet:42',
+    asker: 'tailnet:42',
+    isReleased: true,
+  },
+  {
+    title: 'a tailnet user whose login is 42 the lease of the node whose stable ID is 42',
+    stored: 'tailnet:42',
+    asker: 'tailnet-user:42',
+    isReleased: false,
+  },
+  {
+    title: 'a tailnet user whose login is 42 its own lease',
+    stored: 'tailnet-user:42',
+    asker: 'tailnet-user:42',
+    isReleased: true,
+  },
+  {
+    title: 'a tagged node whose stable ID is 42 the lease of the user whose login is 42',
+    stored: 'tailnet-user:42',
+    asker: 'tailnet:42',
+    isReleased: false,
+  },
+])('it lets the release of a warm-moved lease by $title be $isReleased', async (row) => {
   const ctx = await setupTest({ isShared: true });
 
   await createUbuntuImage(ctx.source);
@@ -320,24 +383,24 @@ test('it moves the lease of the root token under the principal string an older t
 
   await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
 
-  await writeLease(
-    ctx.source.db,
-    buildMockLeaseRecord({
-      impId: created.id,
-      principal: 'token:root',
-      label: 'hold',
-      display: 'root',
-      until: new Date(sourceNow + 600_000),
-      createdAt: new Date(sourceNow),
-    }),
-    { at: sourceNow, reason: null },
-  );
+  const job = buildMockLeaseRecord({
+    impId: created.id,
+    principal: row.stored,
+    label: 'job',
+    display: 'runner',
+    until: new Date(sourceNow + 600_000),
+    createdAt: new Date(sourceNow),
+  });
+
+  await writeLease(ctx.source.db, job, { at: sourceNow, reason: null });
 
   await ctx.runMove('dev');
 
-  const leases = await listLeases(ctx.target.db, ctx.target.now(), [created.id]);
+  const asker = { principal: toPrincipalSub(row.asker) ?? '', display: 'laptop' };
 
-  expect(leases).toMatchObject([{ principal: 'root', label: 'hold' }]);
+  const released = await ctx.target.imps.releaseLease('dev', asker, 'job');
+
+  expect(released).toBe(row.isReleased);
 });
 
 test("it refuses a target token the warm-moved lease of the source's token", async () => {
@@ -464,7 +527,7 @@ test('it ends each lease from when the target read the header, and leaves out on
 
   const long = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:nRunner1CNTRL',
+    principal: 'tailnet:n1',
     label: 'hold',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),
@@ -481,7 +544,7 @@ test('it ends each lease from when the target read the header, and leaves out on
   expect(ctx.target.now()).toBe(headerAt + 30_000);
 
   expect(leases).toMatchObject([
-    { principal: 'tailnet:nRunner1CNTRL', label: 'hold', until: new Date(headerAt + 600_000) },
+    { principal: 'tailnet:n1', label: 'hold', until: new Date(headerAt + 600_000) },
   ]);
 });
 
@@ -496,7 +559,7 @@ test('it keeps the leases and runs the imp again when a forced prepare fails aft
 
   const job = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:nRunner1CNTRL',
+    principal: 'tailnet:n1',
     label: 'job',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),
@@ -531,7 +594,7 @@ test('it logs a halted imp that does not start again when a forced prepare fails
 
   const job = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:nRunner1CNTRL',
+    principal: 'tailnet:n1',
     label: 'job',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),
@@ -565,7 +628,7 @@ test('it moves the imp once the fault that failed its forced prepare is gone', a
 
   const job = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:nRunner1CNTRL',
+    principal: 'tailnet:n1',
     label: 'job',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),
@@ -606,7 +669,7 @@ test.each([
 
     const job = buildMockLeaseRecord({
       impId: created.id,
-      principal: 'tailnet:nRunner1CNTRL',
+      principal: 'tailnet:n1',
       label: 'job',
       display: 'laptop',
       until: new Date(sourceNow + 600_000),
@@ -899,7 +962,7 @@ test("it leaves a warm-moved leased imp awake through the target's idle loop", a
 
   const job = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:nRunner1CNTRL',
+    principal: 'tailnet:n1',
     label: 'job',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),
@@ -971,7 +1034,7 @@ test('it refuses a RAM admission that needs a warm-moved leased imp asleep on th
 
   const job = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:nRunner1CNTRL',
+    principal: 'tailnet:n1',
     label: 'job',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),
@@ -1033,7 +1096,7 @@ test('it undoes the mark, keeps the leases and runs the imp when an expose lands
 
   const job = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:nRunner1CNTRL',
+    principal: 'tailnet:n1',
     label: 'job',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),

@@ -11,6 +11,7 @@ import {
 import type { LeaseRecord } from '../../platform/db/list-leases';
 import { buildLeaseNotHeldError } from '../../platform/errors/build-not-found-error';
 import { LeasedError } from '../../platform/errors/leased-error';
+import { toLegacyPrincipal } from '../../platform/principal/to-legacy-principal';
 import { toPrincipalSub } from '../../platform/principal/to-principal-id';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ImpClock, ImpHost } from './imp-context';
@@ -19,6 +20,8 @@ import type { ImpLock, LockedImp } from './imp-lock';
 import type { ImpPresenter } from './imp-presenter';
 import type { ImpVmOps } from './imp-vm-ops';
 
+// A lease row names its holder by the principal string from before principal IDs, so an older impd
+// that a move lands it on still matches it; `principal` here is the holder's ID `sub`.
 interface LeaseHolder {
   readonly principal: string;
   readonly display: string;
@@ -76,8 +79,7 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
     return leases.find((lease) => isHeldBy(lease, principal) && lease.label === label);
   };
 
-  // the stored keys of a holder's leases, which a lease from before principal IDs names by the old
-  // principal string
+  // the stored keys of a holder's leases
   const readHeldKeys = async (impId: string, principal: string, label: string, at: number) => {
     const leases = await listLeases(context.db, at, [impId]);
 
@@ -99,7 +101,7 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
 
         const lease: LeaseRecord = {
           impId: imp.id,
-          principal: live?.principal ?? holder.principal,
+          principal: live?.principal ?? toLegacyPrincipal(holder.principal),
           label,
           display: holder.display,
           until: buildLeaseEnd(live, at, ttlSeconds),
@@ -185,7 +187,7 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
           context.db,
           {
             impId: imp.id,
-            principal: live?.principal ?? holder.principal,
+            principal: live?.principal ?? toLegacyPrincipal(holder.principal),
             label: HOLD_LABEL,
             display: holder.display,
             until: new Date(at + seconds * 1000),

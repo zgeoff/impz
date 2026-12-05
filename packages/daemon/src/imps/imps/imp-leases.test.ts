@@ -1219,3 +1219,56 @@ test('it renews a lease taken under the old key holder string for the same key w
 
   expect(left.map((lease) => lease.principal)).toStrictEqual(['key:SHA256:abc']);
 });
+
+test.each([
+  { title: 'a tagged node whose stable ID is 42', sub: 'tailnet-node:42', isReleased: true },
+  { title: 'a tailnet user whose login is 42', sub: 'tailnet:42', isReleased: false },
+])(
+  'it lets only the tagged node release its lease stored under tailnet:42, when asked by $title',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+
+    const created = await ctx.client.imps.create({ name: 'dev' });
+
+    const at = ctx.now();
+
+    await writeLease(
+      ctx.db,
+      buildMockLeaseRecord({
+        impId: created.id,
+        principal: 'tailnet:42',
+        label: 'job',
+        until: new Date(at + 600_000),
+      }),
+      { at, reason: null },
+    );
+
+    const released = await ctx.imps.releaseLease(
+      'dev',
+      { principal: row.sub, display: 'runner' },
+      'job',
+    );
+
+    expect(released).toBe(row.isReleased);
+  },
+);
+
+test('it stores the lease of a tagged node whose stable ID is 42 under the string an older impd matches', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.imps.acquireLease(
+    'dev',
+    { principal: 'tailnet-node:42', display: 'runner' },
+    'job',
+    600,
+  );
+
+  const leases = await listLeases(ctx.db, ctx.now());
+
+  expect(leases.map((lease) => lease.principal)).toStrictEqual(['tailnet:42']);
+});
