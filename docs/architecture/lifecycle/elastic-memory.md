@@ -59,15 +59,15 @@ swap-in counts.
   statistics to count both steps.
 - **Grow on swapping.** A guest that swaps in faster than `IMP_MEMORY_SWAP_IN_MIB_PER_S` plugs one
   step more, even with plenty of available memory. The controller measures the rate as the rise of
-  the swap-in count over a 20 s window, and a guest gets one step per window that is over the rate,
+  the swap-in count over one window, and a guest gets one step per window that is over the rate,
   until the swapping stops or it reaches its max. The window starts only once the guest runs at its
   requested size, with no earlier step still uncounted, so swap-in from before a plug never counts
-  toward the next grow; a swap-in count that falls, as after a reboot, restarts it. The default is
-  under half the 0.55 MiB/s that one build imp averaged over 12 minutes of swapping while its
-  available memory stayed above the grow mark, and a single 3 MiB read does not cross it over the
-  window. That one loaded guest is the only measurement: no guest under light use was measured, so
-  the default is not known to sit above light use. A guest that crosses it grows a step, and gives
-  the step back after a minute without swap-in; if lightly used guests grow, raise the setting.
+  toward the next grow; a swap-in count that falls, as after a reboot, restarts it. The default sits
+  under the rate that one build imp averaged while it swapped with its available memory above the
+  grow mark, and a single small read does not cross it over the window. That one loaded guest is the
+  only measurement: no guest under light use was measured, so the default is not known to sit above
+  light use. A guest that crosses it grows a step, and gives the step back after a minute without
+  swap-in; if lightly used guests grow, raise the setting.
   [The configuration guide](../../guides/configuration.md) has the default and how to turn it off.
   The governor admits the step as for any grow, so the RAM budget holds. The log line of each grow
   names its reason: `memory low` with the free and total memory, or `guest swapping in`
