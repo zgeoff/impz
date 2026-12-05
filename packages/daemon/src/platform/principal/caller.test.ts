@@ -345,7 +345,7 @@ test('it refuses a token limited to dev-* a grant of a host secret', async () =>
   });
 });
 
-test('it refuses a token limited to dev-* another imp’s audit events', async () => {
+test('it fails a token limited to dev-* another imp’s audit events as NOT_FOUND', async () => {
   const ctx = await setupTest({ tailscale: buildStubTailscale() });
 
   await ctx.createTestImage('ubuntu');
@@ -359,10 +359,10 @@ test('it refuses a token limited to dev-* another imp’s audit events', async (
     fetch: ctx.sendToImpd,
   });
 
-  expect(dev.audit.list({ name: 'prod' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  expect(dev.audit.list({ name: 'prod' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
-test('it refuses a token limited to dev-* another imp’s API calls', async () => {
+test('it fails a token limited to dev-* another imp’s API calls as NOT_FOUND', async () => {
   const ctx = await setupTest({ tailscale: buildStubTailscale() });
 
   await ctx.createTestImage('ubuntu');
@@ -376,10 +376,10 @@ test('it refuses a token limited to dev-* another imp’s API calls', async () =
     fetch: ctx.sendToImpd,
   });
 
-  expect(dev.audit.calls({ name: 'prod' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  expect(dev.audit.calls({ name: 'prod' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
-test('it refuses a token limited to dev-* another imp’s refused broker requests', async () => {
+test('it fails a token limited to dev-* another imp’s refused broker requests as NOT_FOUND', async () => {
   const ctx = await setupTest({ tailscale: buildStubTailscale() });
 
   await ctx.createTestImage('ubuntu');
@@ -393,7 +393,7 @@ test('it refuses a token limited to dev-* another imp’s refused broker request
     fetch: ctx.sendToImpd,
   });
 
-  expect(dev.audit.refused({ name: 'prod' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  expect(dev.audit.refused({ name: 'prod' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('it lists a token limited to dev-* only the refused broker requests of its imps', async () => {

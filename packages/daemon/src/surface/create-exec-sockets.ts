@@ -27,6 +27,7 @@ interface ExecSocketDeps {
   readonly imps: ImpService;
   readonly audit: Pick<ApiAudit, 'record'>;
   readonly now: () => number;
+  readonly hostId: string;
   readonly execTickets: ExecTickets;
   readonly findCaller: (request: Request, server: PeerServer | null) => Promise<Caller | null>;
   readonly closeOnRevocation: (
@@ -40,7 +41,7 @@ export function createExecSockets(deps: ExecSocketDeps) {
 
   const buildExecBackend = (grant: ExecGrant) =>
     buildAuditedBackend({
-      backend: buildGrantedBackend(deps.imps, grant),
+      backend: buildGrantedBackend(deps.imps, grant, { hostId: deps.hostId, now: deps.now }),
       audit: deps.audit,
       actor: grant.caller,
       events: deps.imps.events,

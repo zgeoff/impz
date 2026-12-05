@@ -25,8 +25,8 @@ import type { StorageGcService } from '../vm/storage/create-storage-gc';
 import type { DiskBudget } from '../vm/storage/disk-budget';
 import type { StorageBackend } from '../vm/storage/storage-backend';
 import type { SystemFileInfo } from '../vm/storage/system-file-info';
-import { buildAuditRoutes } from './build-audit-routes';
 import { buildCallerImps } from './build-caller-imps';
+import { createAuditRoutes } from './create-audit-routes';
 import { createBackupRoutes } from './create-backup-routes';
 import { createCheckpointRoutes } from './create-checkpoint-routes';
 import { createEventRoutes } from './create-event-routes';
@@ -89,7 +89,7 @@ export interface RouterDeps {
 
 export function createRouter(deps: RouterDeps) {
   const os = createImplementer(deps);
-  const views = buildCallerImps(deps.imps);
+  const views = buildCallerImps(deps.imps, deps.now);
 
   return os.router({
     imps: createImpRoutes(os, deps, views),
@@ -105,7 +105,7 @@ export function createRouter(deps: RouterDeps) {
     secrets: createSecretRoutes(os, deps),
     networks: createNetworkRoutes(os, deps),
     grants: createGrantRoutes(os, deps),
-    audit: buildAuditRoutes(os, deps),
+    audit: createAuditRoutes(os, deps),
     events: createEventRoutes(os, deps, views),
     system: createSystemRoutes(os, deps),
     identity: createIdentityRoutes(os, deps),

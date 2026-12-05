@@ -153,7 +153,7 @@ export function createApp(deps: AppDeps) {
     closeOnRevocation: handleRevocation,
   };
 
-  const execSockets = createExecSockets({ ...socketDeps, execTickets });
+  const execSockets = createExecSockets({ ...socketDeps, execTickets, hostId: deps.hostId });
   const tunnelSockets = createTunnelSocketRoute(socketDeps);
 
   const mcpServers = new WeakMap<Request, PeerServer | null>();

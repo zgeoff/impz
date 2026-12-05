@@ -3,10 +3,13 @@ import {
   requireLeaseHolder,
   toApiLease,
 } from '../identity/auth/require-lease-holder';
-import { isCallerAllowed } from '../platform/principal/caller';
+import { toImpAttributes } from '../platform/db/to-imp-attributes';
+import { buildForbiddenError, buildNotFoundError } from '../platform/errors/build-not-found-error';
+import { buildUnknownImp } from '../platform/principal/build-unknown-imp';
+import { decide } from '../platform/principal/decide';
+import { isImpVisible } from '../platform/principal/is-imp-visible';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
-import { requireNamedImp } from './require-named-imp';
 
 export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
   return {
@@ -47,25 +50,51 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
     }),
     list: os.leases.list.handler(async (context) => {
       const caller = context.context.caller;
+      const principal = context.context.principal;
       const name = context.input.name;
       const label = context.input.label;
+      const now = deps.now();
 
-      requireNamedImp(caller, name, 'exec');
+      const records = await deps.imps.listImpRecords();
 
       if (name !== undefined) {
+        const named = records.find((record) => record.name === name);
+        const imp = named === undefined ? buildUnknownImp(name) : toImpAttributes(named);
+
+        if (!isImpVisible(principal, imp, 'read', now)) {
+          throw buildNotFoundError('imp', name);
+        }
+
+        const decision = decide({
+          principal,
+          scope: 'exec',
+          target: { on: 'imps', imps: [imp], becomes: null },
+          now,
+        });
+
+        if (!decision.allowed) {
+          throw buildForbiddenError(decision.message, decision.reason, decision.closest);
+        }
+
         await deps.imps.readImp(name);
       }
+
+      const viewer = { caller, principal, now };
 
       const leases = await deps.imps.listLeases();
 
       return leases
-        .filter(
-          (each) =>
+        .filter((each) => {
+          const record = records.find((candidate) => candidate.name === each.name);
+
+          return (
             (name === undefined || each.name === name) &&
             (label === undefined || each.lease.label === label) &&
-            isCallerAllowed(caller, 'exec', each.name) &&
-            isLeaseVisible(caller, each.lease),
-        )
+            record !== undefined &&
+            isImpVisible(principal, toImpAttributes(record), 'exec', now) &&
+            isLeaseVisible(viewer, each.lease)
+          );
+        })
         .map((each) => toApiLease(each.name, each.lease));
     }),
   };

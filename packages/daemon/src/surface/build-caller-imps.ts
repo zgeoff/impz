@@ -1,37 +1,61 @@
-import { isImpAllowed } from '@impz/api';
 import type { Imp } from '@impz/api';
 import { toLeaseSummary } from '../identity/auth/require-lease-holder';
 import { readPresentedLeases } from '../imps/imps/imp-presenter';
 import type { ImpService } from '../imps/imps/imp-service';
+import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import type { Caller } from '../platform/principal/caller';
+import { isImpVisible } from '../platform/principal/is-imp-visible';
+import type { Principal } from '../platform/principal/types';
 
-export interface CallerImps {
-  readonly listCallerImps: (caller: Readonly<Caller>) => Promise<Imp[]>;
-  readonly readCallerImps: (caller: Readonly<Caller>, imps: readonly Imp[]) => Promise<Imp[]>;
-  readonly readCallerImp: (caller: Readonly<Caller>, imp: Imp | Promise<Imp>) => Promise<Imp>;
+// who a view is for: the caller owns its leases, and the principal says which imps it may see
+interface Viewer {
+  readonly caller: Readonly<Caller>;
+  readonly principal: Readonly<Principal>;
 }
 
-export function buildCallerImps(imps: Pick<ImpService, 'listImps' | 'readLeases'>): CallerImps {
-  const listCallerImps = async (caller: Readonly<Caller>) => {
+export interface CallerImps {
+  readonly listCallerImps: (principal: Readonly<Principal>) => Promise<Imp[]>;
+  readonly readCallerImps: (viewer: Readonly<Viewer>, imps: readonly Imp[]) => Promise<Imp[]>;
+  readonly readCallerImp: (viewer: Readonly<Viewer>, imp: Imp | Promise<Imp>) => Promise<Imp>;
+}
+
+export function buildCallerImps(
+  imps: Pick<ImpService, 'listImps' | 'listImpRecords' | 'readLeases'>,
+  now: () => number,
+): CallerImps {
+  const listCallerImps = async (principal: Readonly<Principal>) => {
     const listed = await imps.listImps();
 
-    return listed.filter((imp) => isImpAllowed(caller.imps, imp.name));
+    // read after the list, so an imp that was destroyed since has no record and drops out
+    const records = await imps.listImpRecords();
+
+    const byID = new Map(records.map((record) => [record.id, toImpAttributes(record)]));
+
+    const at = now();
+
+    return listed.filter((imp) => {
+      const attributes = byID.get(imp.id);
+
+      return attributes !== undefined && isImpVisible(principal, attributes, 'read', at);
+    });
   };
 
-  const readCallerImps = async (caller: Readonly<Caller>, shown: readonly Imp[]) => {
+  const readCallerImps = async (viewer: Readonly<Viewer>, shown: readonly Imp[]) => {
     const unread = shown.filter((imp) => readPresentedLeases(imp) === undefined);
 
     const byImp = await imps.readLeases(unread.map((imp) => imp.id));
 
+    const lease = { caller: viewer.caller, principal: viewer.principal, now: now() };
+
     return shown.map((imp) => {
       const leases = readPresentedLeases(imp) ?? byImp.get(imp.id) ?? [];
 
-      return { ...imp, leases: toLeaseSummary(caller, imp.name, leases) };
+      return { ...imp, leases: toLeaseSummary(lease, imp.name, leases) };
     });
   };
 
-  const readCallerImp = async (caller: Readonly<Caller>, imp: Imp | Promise<Imp>) => {
-    const [shown] = await readCallerImps(caller, [await imp]);
+  const readCallerImp = async (viewer: Readonly<Viewer>, imp: Imp | Promise<Imp>) => {
+    const [shown] = await readCallerImps(viewer, [await imp]);
 
     if (shown === undefined) {
       throw new Error('an imp went missing on its way out');

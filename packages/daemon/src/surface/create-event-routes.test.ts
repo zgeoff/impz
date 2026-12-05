@@ -740,3 +740,28 @@ test('it sends a limited token the position past the events it may not see', asy
 
   expect(stream.items).toSatisfyAll((event: ImpEvent) => event.ev === 'Position');
 });
+
+test('it drops the events of a removed imp that a limited token could not see', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev-a' });
+  await ctx.client.imps.create({ name: 'prod' });
+
+  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
+
+  const dev = ctx.buildClient(made.secret);
+
+  const seen = await dev.events.list({});
+
+  await ctx.client.imps.destroy({ name: 'prod' });
+  await ctx.client.imps.destroy({ name: 'dev-a' });
+
+  const page = await dev.events.list({ after: seen.after, logId: seen.logId });
+
+  const removed = page.events.flatMap((event) =>
+    event.ev === 'ImpRemoved' ? [event.imp.name] : [],
+  );
+
+  expect(removed).toStrictEqual(['dev-a']);
+});

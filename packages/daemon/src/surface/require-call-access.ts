@@ -5,6 +5,7 @@ import type { ImageRecord } from '../platform/db/create-image';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildForbiddenError, buildNotFoundError } from '../platform/errors/build-not-found-error';
+import { buildUnknownImp } from '../platform/principal/build-unknown-imp';
 import type { Caller } from '../platform/principal/caller';
 import { decide } from '../platform/principal/decide';
 import { toPrincipal } from '../platform/principal/to-principal';
@@ -160,12 +161,6 @@ function readNamedImps(
       return record === undefined ? buildUnknownImp(name) : toImpAttributes(record);
     }),
   );
-}
-
-// A name with no imp behind it is checked as an imp with no project, so a caller sees it only
-// when a grant reaches an imp of that name; an empty name is no imp's name.
-function buildUnknownImp(name: string): ImpAttributes {
-  return { id: '', name, project: null, owner: null, labels: {} };
 }
 
 async function readGrantTargets(

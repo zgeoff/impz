@@ -9,6 +9,7 @@ import type { StartTimer } from '../process/start-timer';
 import { startTimerAt } from '../process/start-timer-at';
 import { buildCursorEvent } from './build-cursor-event';
 import { pickStreamStart } from './pick-stream-start';
+import { readIsAccepted } from './read-is-accepted';
 
 export interface EventLogReads {
   readonly readHead: () => Promise<number>;
@@ -17,7 +18,9 @@ export interface EventLogReads {
 
   readonly readSnapshot: (head: number, logID: string) => Promise<readonly ImpEvent[]>;
   readonly present: (event: LoggedImpEvent, logID: string) => Promise<ImpEvent | null>;
-  readonly accepts?: (event: ImpEvent) => boolean;
+
+  // the logged event is what the presented one came from, with the imp's record as logged
+  readonly accepts?: (event: ImpEvent, logged: LoggedImpEvent) => boolean | Promise<boolean>;
 
   readonly now: () => number;
 }
@@ -153,7 +156,9 @@ async function* presentPages(
           return null;
         }
 
-        if (event !== null && (reads.accepts?.(event) ?? true)) {
+        const isAccepted = await readIsAccepted(reads, event, logged);
+
+        if (event !== null && isAccepted) {
           sentSeq = logged.seq;
           yield event;
         }

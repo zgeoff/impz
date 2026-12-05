@@ -1,12 +1,15 @@
 import type { Lease, LeaseSummary } from '@impz/api';
-import { hasScope } from '@impz/api';
 import type { LeaseRecord } from '../../platform/db/list-leases';
 import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { LeasedError } from '../../platform/errors/leased-error';
-import { formatCaller, isCallerAllowed } from '../../platform/principal/caller';
+import { formatCaller } from '../../platform/principal/caller';
 import type { Caller } from '../../platform/principal/caller';
+import { isHostManager } from '../../platform/principal/is-host-manager';
+import { isImpVisible } from '../../platform/principal/is-imp-visible';
+import type { Principal } from '../../platform/principal/types';
 import { RamBudgetError } from '../../vm/imps-contract/ram-budget-error';
+import type { ProtectedImp } from '../../vm/imps-contract/ram-budget-error';
 
 export function requireLeaseHolder(caller: Readonly<Caller>): {
   readonly principal: string;
@@ -21,8 +24,12 @@ export function requireLeaseHolder(caller: Readonly<Caller>): {
   return { principal: caller.principal, display: caller.display };
 }
 
-function canSeeEveryOwner(caller: Readonly<Caller>): boolean {
-  return caller.imps === null && hasScope(caller.scope, 'manage');
+// Who reads a lease: the caller owns the leases its principal string holds, and the principal says
+// what else it may see.
+export interface LeaseViewer {
+  readonly caller: Readonly<Caller>;
+  readonly principal: Readonly<Principal>;
+  readonly now: number;
 }
 
 export function toApiLease(name: string, lease: Readonly<LeaseRecord>): Lease {
@@ -34,11 +41,11 @@ export function toApiLease(name: string, lease: Readonly<LeaseRecord>): Lease {
 }
 
 export function toLeaseSummary(
-  caller: Readonly<Caller> | null,
+  viewer: Readonly<LeaseViewer> | null,
   name: string,
   leases: readonly LeaseRecord[],
 ): LeaseSummary {
-  const visible = leases.filter((lease) => isLeaseVisible(caller, lease));
+  const visible = leases.filter((lease) => isLeaseVisible(viewer, lease));
 
   return {
     leases: visible.map((lease) => toApiLease(name, lease)),
@@ -46,11 +53,17 @@ export function toLeaseSummary(
   };
 }
 
-export function isLeaseVisible(caller: Readonly<Caller> | null, lease: Readonly<LeaseRecord>) {
-  return caller !== null && (canSeeEveryOwner(caller) || lease.principal === caller.principal);
+export function isLeaseVisible(
+  viewer: Readonly<LeaseViewer> | null,
+  lease: Readonly<LeaseRecord>,
+): boolean {
+  return (
+    viewer !== null &&
+    (lease.principal === viewer.caller.principal || isHostManager(viewer.principal, viewer.now))
+  );
 }
 
-export function toCallerError(error: unknown, caller: Readonly<Caller> | null): unknown {
+export function toCallerError(error: unknown, viewer: Readonly<LeaseViewer> | null): unknown {
   if (!(error instanceof LeasedError || error instanceof RamBudgetError)) {
     return error;
   }
@@ -60,8 +73,8 @@ export function toCallerError(error: unknown, caller: Readonly<Caller> | null): 
 
   const shown =
     error instanceof LeasedError
-      ? toLeaseSummary(caller, error.impName, error.leases)
-      : buildVisibleProtected(caller, error.protectedImps);
+      ? toLeaseSummary(viewer, error.impName, error.leases)
+      : buildVisibleProtected(viewer, error.protectedImps);
 
   return new ImpdError(error.code, {
     status: error.status,
@@ -72,11 +85,21 @@ export function toCallerError(error: unknown, caller: Readonly<Caller> | null): 
 }
 
 function buildVisibleProtected(
-  caller: Readonly<Caller> | null,
-  imps: readonly { readonly name: string }[],
+  viewer: Readonly<LeaseViewer> | null,
+  imps: readonly ProtectedImp[],
 ) {
   const visible =
-    caller === null ? [] : imps.filter((imp) => isCallerAllowed(caller, 'read', imp.name));
+    viewer === null
+      ? []
+      : imps.filter((imp) => isImpVisible(viewer.principal, imp.attributes, 'read', viewer.now));
 
-  return { protected: visible, protectedHidden: imps.length - visible.length };
+  return {
+    protected: visible.map((imp) => ({
+      name: imp.name,
+      ramMib: imp.ramMib,
+      leased: imp.leased,
+      busy: imp.busy,
+    })),
+    protectedHidden: imps.length - visible.length,
+  };
 }

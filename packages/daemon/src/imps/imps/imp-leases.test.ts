@@ -688,7 +688,7 @@ test('it leaves out of a list the imps a limited caller may not reach', async ()
   expect(all.map((lease) => lease.name)).toStrictEqual(['dev-a']);
 });
 
-test('it refuses a limited caller the leases of an imp it may not reach', async () => {
+test('it fails a limited caller’s list of the leases of an imp it may not reach as NOT_FOUND', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
@@ -702,7 +702,7 @@ test('it refuses a limited caller the leases of an imp it may not reach', async 
     fetch: ctx.sendToImpd,
   });
 
-  expect(limited.leases.list({ name: 'prod' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  expect(limited.leases.list({ name: 'prod' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
 
 test('it sleeps a leased imp in the shutdown pass and keeps its lease', async () => {
@@ -1003,4 +1003,35 @@ test('it names an imp’s lease owners as of the one read that shows the imp', a
   const imp = await getting;
 
   expect(imp.leases?.leases.map((lease) => lease.owner.label)).toStrictEqual(['job']);
+});
+
+test('it lists a manage token limited to some imps its own leases and leaves out the leases on other imps', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev-a' });
+  await ctx.client.imps.create({ name: 'prod-a' });
+
+  const mine = await ctx.client.tokens.create({ name: 'mine', scope: 'manage', imps: ['dev-*'] });
+  const other = await ctx.client.tokens.create({ name: 'other', scope: 'manage' });
+
+  const scoped = createImpClient({
+    url: 'http://impd.test',
+    token: mine.secret,
+    fetch: ctx.sendToImpd,
+  });
+
+  const rival = createImpClient({
+    url: 'http://impd.test',
+    token: other.secret,
+    fetch: ctx.sendToImpd,
+  });
+
+  await scoped.leases.acquire({ name: 'dev-a', label: 'job', ttlSeconds: 60 });
+  await rival.leases.acquire({ name: 'dev-a', label: 'job', ttlSeconds: 60 });
+  await rival.leases.acquire({ name: 'prod-a', label: 'job', ttlSeconds: 60 });
+
+  const seen = await scoped.leases.list({});
+
+  expect(seen.map((lease) => `${lease.name}:${lease.owner.display}`)).toStrictEqual(['dev-a:mine']);
 });

@@ -12,6 +12,7 @@ import { findImpName } from '../platform/audit/api-audit';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { buildBuilderError } from '../platform/errors/build-not-found-error';
 import type { Caller } from '../platform/principal/caller';
+import { toPrincipal } from '../platform/principal/to-principal';
 import type { RouterDeps } from './create-router';
 import { requireCallAccess } from './require-call-access';
 import { toORPCError } from './to-orpc-error';
@@ -42,6 +43,7 @@ export function createImplementer(deps: ImplementerDeps) {
     .use(async (options, input) => {
       const procedure = options.path.join('.');
       const caller = options.context.caller;
+      const principal = toPrincipal(caller, deps.hostId);
       const access = findDeclaredAccess(options.procedure['~orpc'].meta);
 
       // each imp is read once, for the access check, the builder refusal and the audit
@@ -114,7 +116,8 @@ export function createImplementer(deps: ImplementerDeps) {
         return created?.id === id ? created : null;
       };
 
-      const toApiError = (error: unknown) => toORPCError(toCallerError(error, caller));
+      const toApiError = (error: unknown) =>
+        toORPCError(toCallerError(error, { caller, principal, now: deps.now() }));
 
       if (!isAuditedAccess(access)) {
         try {
@@ -128,7 +131,7 @@ export function createImplementer(deps: ImplementerDeps) {
         }
 
         try {
-          const result = await options.next({ context: { auditDetail } });
+          const result = await options.next({ context: { auditDetail, principal } });
 
           return withStreamErrors(result, toApiError);
         } catch (error) {
@@ -139,7 +142,7 @@ export function createImplementer(deps: ImplementerDeps) {
       try {
         await requireAccess();
 
-        const result = await options.next({ context: { auditDetail } });
+        const result = await options.next({ context: { auditDetail, principal } });
         const created = await readCreated(result.output);
 
         deps.audit.record(buildCall(result.output, created), null);

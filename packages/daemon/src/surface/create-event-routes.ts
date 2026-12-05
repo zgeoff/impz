@@ -1,12 +1,16 @@
-import { EVENT_VERSION, isImpAllowed } from '@impz/api';
-import type { ImpEvent } from '@impz/api';
+import { EVENT_VERSION } from '@impz/api';
+import type { ImpAttributes, ImpEvent } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { P, match } from 'ts-pattern';
+import type { LoggedImpEvent } from '../platform/db/imp-log-entry';
+import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { createEventCheck } from '../platform/events/create-event-check';
 import { openEventStream } from '../platform/events/open-event-stream';
 import type { EventLogReads } from '../platform/events/open-event-stream';
 import { readEventPage } from '../platform/events/read-event-page';
-import type { Caller } from '../platform/principal/caller';
+import { buildUnknownImp } from '../platform/principal/build-unknown-imp';
+import { isImpVisible } from '../platform/principal/is-imp-visible';
+import type { Principal } from '../platform/principal/types';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { mergeSignals } from '../platform/process/merge-signals';
 import type { CallerImps } from './build-caller-imps';
@@ -19,50 +23,88 @@ const LIST_LIMIT = 100;
 export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: CallerImps) {
   const isEventValid = createEventCheck({ now: deps.now });
 
-  const buildCallerReads = (caller: Readonly<Caller>): EventLogReads => ({
-    readHead: deps.imps.events.readHead,
-    readLogID: deps.imps.events.readLogID,
-    readAfter: deps.imps.events.readAfter,
-    readSnapshot: async (head, logID) => {
-      const imps = await views.listCallerImps(caller);
+  const buildCallerReads = (principal: Readonly<Principal>): EventLogReads => {
+    // the imps this reader has seen in the log, by name, so the events of a removed imp still
+    // filter by the imp's attributes
+    const seen = new Map<string, ImpAttributes>();
 
-      const at = new Date(deps.now());
+    const readAttributes = async (name: string): Promise<ImpAttributes> => {
+      const known = seen.get(name);
 
-      return imps
-        .map((imp): ImpEvent => ({
-          // oxlint-disable-next-line id-length -- `v` is the event format's version field
-          v: EVENT_VERSION,
-          at,
-          seq: head,
-          logId: logID,
-          ev: 'ImpAdded',
-          reason: 'snapshot',
-          imp,
-        }))
-        .filter((event) => isEventValid(event));
-    },
-    present: async (event, logID) => {
-      try {
-        return await readApiEvent(event, deps.imps.toApi, logID);
-      } catch (error) {
-        getImpdLogger('events').warning('left out event {seq}: {error}', {
-          seq: event.seq,
-          error: getErrorMessage(error),
-        });
-
-        return null;
+      if (known !== undefined) {
+        return known;
       }
-    },
-    accepts: (event) => isEventValid(event) && isCallerEvent(caller, event),
-    now: deps.now,
-  });
+
+      const record = await deps.imps.readImpRecord(name);
+
+      return record === undefined ? buildUnknownImp(name) : toImpAttributes(record);
+    };
+
+    const readIsCallerEvent = async (logged: Readonly<LoggedImpEvent>): Promise<boolean> => {
+      const imp = await match(logged)
+        .with({ ev: P.union('ImpAdded', 'ImpChanged', 'ImpRemoved') }, (changed) => {
+          const attributes = toImpAttributes(changed.imp);
+
+          seen.set(attributes.name, attributes);
+
+          return Promise.resolve(attributes);
+        })
+        .with(
+          { ev: P.union('CheckpointAdded', 'CheckpointRemoved', 'GovernorDecision', 'AgentExec') },
+          (named) => readAttributes(named.name),
+        )
+        .exhaustive();
+
+      return isImpVisible(principal, imp, 'read', deps.now());
+    };
+
+    return {
+      readHead: deps.imps.events.readHead,
+      readLogID: deps.imps.events.readLogID,
+      readAfter: deps.imps.events.readAfter,
+      readSnapshot: async (head, logID) => {
+        const imps = await views.listCallerImps(principal);
+
+        const at = new Date(deps.now());
+
+        return imps
+          .map((imp): ImpEvent => ({
+            // oxlint-disable-next-line id-length -- `v` is the event format's version field
+            v: EVENT_VERSION,
+            at,
+            seq: head,
+            logId: logID,
+            ev: 'ImpAdded',
+            reason: 'snapshot',
+            imp,
+          }))
+          .filter((event) => isEventValid(event));
+      },
+      present: async (event, logID) => {
+        try {
+          return await readApiEvent(event, deps.imps.toApi, logID);
+        } catch (error) {
+          getImpdLogger('events').warning('left out event {seq}: {error}', {
+            seq: event.seq,
+            error: getErrorMessage(error),
+          });
+
+          return null;
+        }
+      },
+
+      // the log is read in order, so an imp's change is seen before the events that follow it
+      accepts: (event, logged) => isEventValid(event) && readIsCallerEvent(logged),
+      now: deps.now,
+    };
+  };
 
   return {
     stream: os.events.stream.handler((options) => {
       const caller = options.context.caller;
 
       return openEventStream({
-        ...buildCallerReads(caller),
+        ...buildCallerReads(options.context.principal),
         cursor: options.input ?? {},
         changes: deps.imps.events.changes,
         signal: mergeSignals(options.signal, options.context.ends),
@@ -72,23 +114,10 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
 
     list: os.events.list.handler((options) =>
       readEventPage(
-        buildCallerReads(options.context.caller),
+        buildCallerReads(options.context.principal),
         options.input,
         options.input.limit ?? LIST_LIMIT,
       ),
     ),
   };
-}
-
-function isCallerEvent(caller: Readonly<Caller>, event: ImpEvent): boolean {
-  return match(event)
-    .with({ ev: P.union('Reset', 'Position') }, () => true)
-    .with({ ev: P.union('ImpAdded', 'ImpChanged', 'ImpRemoved') }, (changed) =>
-      isImpAllowed(caller.imps, changed.imp.name),
-    )
-    .with(
-      { ev: P.union('CheckpointAdded', 'CheckpointRemoved', 'GovernorDecision', 'AgentExec') },
-      (named) => isImpAllowed(caller.imps, named.name),
-    )
-    .exhaustive();
 }

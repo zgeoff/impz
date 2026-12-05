@@ -26,6 +26,7 @@ import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
 import { countImpsByState, listImps } from '../platform/db/list-imps';
 import { readSlotLease } from '../platform/db/read-slot-lease';
+import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { runCommand } from '../platform/process/run-command';
@@ -383,6 +384,7 @@ export function createImpdImps(
           {
             id: imp.id,
             name: imp.name,
+            attributes: toImpAttributes(imp),
             handle,
             lastActiveAt: imp.lastActiveAt.getTime(),
             holdUntil: imp.holdUntil?.getTime() ?? null,
