@@ -69,10 +69,13 @@ test('it keeps the first 50 of 51 missing artifacts and counts all 51', () => {
 
   const outcome = collectBadArtifacts(checked);
 
-  expect({
-    badCount: outcome.badCount,
-    first: outcome.bad[0]?.id,
-    last: outcome.bad.at(-1)?.id,
-    listed: outcome.bad.length,
-  }).toStrictEqual({ badCount: 51, first: 'img-000', last: 'img-049', listed: 50 });
+  expect(outcome).toStrictEqual({
+    bad: checked.slice(0, 50).map((artifact) => ({
+      id: artifact.id,
+      kind: 'image',
+      origin: null,
+      problem: 'missing',
+    })),
+    badCount: 51,
+  });
 });

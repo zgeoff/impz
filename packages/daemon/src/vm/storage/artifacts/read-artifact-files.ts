@@ -66,15 +66,11 @@ async function dropLeftReady(
     return checked;
   }
 
+  // every ready id, not an `in` list of the suspects, which past SQLite's variable limit fails
   const stillReady = await db
     .selectFrom('artifacts')
     .select('id')
     .where('state', '=', 'ready')
-    .where(
-      'id',
-      'in',
-      suspects.map((artifact) => artifact.id),
-    )
     .execute();
 
   const readyIDs = new Set(stillReady.map((row) => row.id));

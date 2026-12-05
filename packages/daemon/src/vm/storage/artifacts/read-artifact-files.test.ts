@@ -91,16 +91,21 @@ test('#checkFiles names a checkpoint by its label and an untagged image by null'
 
 test('#checkFiles lists a migrated image whose disk is gone from the old layout', async () => {
   const ctx = await setupTest();
-  const kept = await createImage(ctx.db, buildMockNewImage({ name: 'kept', digest: 'sha256:aa' }));
 
-  await createImage(ctx.db, buildMockNewImage({ name: 'lost', digest: 'sha256:bb' }));
+  await createImage(ctx.db, buildMockNewImage({ name: 'kept', digest: 'sha256:aa' }));
+
+  const lost = await createImage(ctx.db, buildMockNewImage({ name: 'lost', digest: 'sha256:bb' }));
 
   seedLegacyImageFiles(ctx.dataDir, 'sha256:aa');
 
   const files = await ctx.artifacts.checkFiles();
 
-  expect(files.bad.map((bad) => bad.name)).toStrictEqual(['lost']);
-  expect(files.bad.map((bad) => bad.id)).not.toContain(kept.id);
+  expect(files).toStrictEqual({
+    bad: [
+      { id: lost.id, kind: 'image', name: 'lost', parts: [{ part: 'disk', problem: 'missing' }] },
+    ],
+    badCount: 1,
+  });
 });
 
 test('#checkFiles drops an artifact that left ready while its files were checked', async () => {
