@@ -17,20 +17,24 @@ flowchart LR
   P --> U
 ```
 
-Each guest reaches the broker on its own gateway, the one port of the host container a guest may
-reach besides the resolver's ([networking](./networking.md#the-base-firewall)). The broker takes
-only `CONNECT`, and names the guest by the source address of the connection, which belongs to the
-`open` lease of one slot; the reverse-path check on the taps keeps a guest from sending with another
+Each guest reaches the broker on its own gateway. Besides the resolver's port and any port in
+`IMP_HOST_TCP_PORTS`, which is empty by default, the broker's is the only port of the host container
+a guest may reach ([networking](./networking.md#the-base-firewall)). The broker takes only
+`CONNECT`, and names the guest by the source address of the connection, which belongs to the `open`
+lease of one slot; the reverse-path check on the taps keeps a guest from sending with another
 guest's address, so that name holds. The broker closes a connection from an address that has no
 `open` lease, with namespaces on or off, and reads the lease again after the `CONNECT` head and
 after it resolves a tunnel's target, on every path, so a lease that retired meanwhile gets no
 tunnel, no refusal and no terminator. It keys its connection limit, its open tunnels, its refusal
 budget and its terminators by the lease, not the imp, so a slot's next lease starts with none of the
-last lease's, and the lease's drain prunes them. A connection to a host the imp has a grant for goes
-into a TLS terminator for that lease and host, a Bun server on a unix socket in the data directory,
-with a leaf certificate from the broker's own CA. The guest trusts that CA, because impd writes it
-into the guest's trust bundle. The terminator reads the grant, the rule and the value for each
-request as it arrives, not when the connection opens, so a revoke takes effect on the next request.
+last lease's, and the lease's drain prunes them.
+
+A connection to a host the imp has a grant for goes into a TLS terminator for that lease and host, a
+Bun server on a unix socket in the data directory, with a leaf certificate from the broker's own CA.
+The guest trusts that CA, because impd writes it into the guest's trust bundle. The terminator reads
+the grant, the rule and the value for each request as it arrives, not when the connection opens, so
+a revoke takes effect on the next request.
+
 The terminator writes an audit row for each request it sent with a credential. A grant may carry a
 method and path filter, read with the grant, and the terminator refuses a request outside it before
 the credential goes into any header ([narrow a grant](../../guides/connectors.md#narrow-a-grant)).
