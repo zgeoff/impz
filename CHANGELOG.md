@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.21.0](https://github.com/zgeoff/impz/compare/v8.20.1...v8.21.0) (2026-12-05)
+
+### Features
+
+- **daemon:** keep sleep memory as sleep artifacts
+  ([#1304](https://github.com/zgeoff/impz/issues/1304))
+  ([8acb400](https://github.com/zgeoff/impz/commit/8acb400f35299a849a5a195b1934f9f26e0ae2c5))
+- **daemon:** report artifacts whose disk file is missing in system info
+  ([#1311](https://github.com/zgeoff/impz/issues/1311))
+  ([7c9fe0a](https://github.com/zgeoff/impz/commit/7c9fe0a703576aad8093cf3ee5d682b0742f7365))
+- **daemon:** store boot templates as artifacts that restores hold
+  ([#1305](https://github.com/zgeoff/impz/issues/1305))
+  ([1154c2e](https://github.com/zgeoff/impz/commit/1154c2eb2b2aade711b3c256458a73adcd0d3634))
+
 ## [8.20.1](https://github.com/zgeoff/impz/compare/v8.20.0...v8.20.1) (2026-12-04)
 
 ### Bug Fixes
