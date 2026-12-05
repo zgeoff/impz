@@ -285,8 +285,7 @@ async function checkLogin(ctx: AuthContext, deps: SshGatewayDeps): Promise<Login
   }
 
   // Checked once for the whole connection, which holds only because a token
-  // never changes. Checked before the lookup, so the time taken shows nothing
-  // of which imps exist.
+  // never changes.
   const principal = toPrincipal(found.caller, deps.hostId);
 
   if (!isExecAllowed(principal, buildUnknownImp(ctx.username), deps.now())) {

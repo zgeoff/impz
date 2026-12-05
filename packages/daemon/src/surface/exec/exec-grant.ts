@@ -90,13 +90,9 @@ export function buildGrantedBackend(
       return await opening;
     } catch (error) {
       const viewer =
-        grant === undefined
+        grant === undefined || principal === null
           ? null
-          : {
-              caller: grant.caller,
-              principal: toPrincipal(grant.caller, view.hostId),
-              nowMs: view.now(),
-            };
+          : { caller: grant.caller, principal, nowMs: view.now() };
 
       throw toCallerError(error, viewer);
     }
