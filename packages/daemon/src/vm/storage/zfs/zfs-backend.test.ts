@@ -1016,6 +1016,42 @@ test('#readPartState finds the disk of a migrated image in the old layout', asyn
   expect(outcome).toBe('present');
 });
 
+test('#readPartState says missing for a migrated image whose rootfs file is gone', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  const outcome = await ctx.backend.readPartState('sha256:9f2c', 'disk');
+
+  expect(outcome).toBe('missing');
+});
+
+test('#readPartState says missing for a migrated image whose dataset is gone', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  const outcome = await ctx.backend.readPartState('sha256:9f2c', 'disk');
+
+  expect(outcome).toBe('missing');
+});
+
 test('#readPartState says present for a migrated checkpoint whose snapshot is listed', async () => {
   const ctx = setupTest();
 
