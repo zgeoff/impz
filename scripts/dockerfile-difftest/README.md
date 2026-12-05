@@ -15,7 +15,7 @@ parsers accept, and parses the pinned copy twice in the same way.
 
 Run it on every change to `DOCKERFILE_FRONTEND` (the `BUILDKIT_SYNTAX` pin in
 `packages/daemon/src/imps/docker-contract/dockerfile-frontend.ts`) and on every change to
-`dockerfile-parse.ts`. CI runs it with one fixed seed in the `checks` job.
+`dockerfile-parse.ts`. CI runs it with one fixed seed in the `go` job of `pr.yml` and `main.yml`.
 
 ## Requirements
 

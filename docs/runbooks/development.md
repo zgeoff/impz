@@ -106,7 +106,7 @@ The `registry` suite skips unless the registry's name resolves to that network's
 (`10.200.0.1` at port offset 0) and sudo needs no password.
 
 ```sh
-scripts/test-e2e.sh                          # the acceptance set: every suite but tailnet-names
+scripts/test-e2e.sh                          # the acceptance set: every suite
 scripts/test-e2e.sh --only fast              # the CI subset: every suite in FAST_GROUPS
 scripts/test-e2e.sh --only checkpoints,sleep # named suites, run in the order above
 scripts/test-e2e.sh --group 2                # one group of the CI subset, as one CI runner runs it
@@ -479,7 +479,8 @@ serves imps. The repo is public, so a pull request from a fork would get a privi
 ### Other workflows
 
 In `pr.yml`, a newer push to a pull request cancels the checks of the older run. `main.yml` never
-cancels a run, and the release jobs queue.
+cancels a run that has started, and the release jobs queue. It replaces only a waiting run, as the
+`main.yml` job table says.
 
 `deploy/bootstrap.sh` is generated, so that a server downloads one file to install. Its sources are:
 
