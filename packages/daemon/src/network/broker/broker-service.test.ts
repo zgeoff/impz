@@ -1878,6 +1878,81 @@ test('it leaves no refusal count for a lease whose request is refused while the 
   expect(broker.hasRefusalCount(lease.leaseId)).toBeFalse();
 });
 
+test('it drops the refusal count of a lease that refused a request when the lease drains', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
+  await ctx.client.grants.add({ name: 'dev', secret: 'gh', filter: { methods: ['GET'] } });
+
+  const dev = await readImpByName(ctx.db, 'dev');
+
+  invariant(dev);
+
+  const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
+  const lease = guests.replaceLease(0, dev.id);
+
+  const broker = await createBroker({
+    ...guests.deps,
+    config: ctx.config,
+    db: ctx.db,
+    timer: ctx.tickers.timer,
+    resolveUpstream: resolvePublicUpstream,
+    reach: createReachPolicy({
+      subnet: ctx.config.subnet,
+      deny: [],
+      ipv6: null,
+      now: Date.now,
+      ...buildStubHostRoutes().deps,
+    }),
+  });
+
+  ctx.stack.defer(() => broker.stop());
+
+  const port = await broker.listen(claimFreePorts(1).take());
+  const ca = await readFile(join(ctx.dataDir, 'broker', 'ca', 'ca.pem'), 'utf8');
+
+  const established = Promise.withResolvers<Socket>();
+
+  const tunnel = createConnection({ host: '127.0.0.1', port, localAddress: '127.0.0.2' }, () => {
+    tunnel.write('CONNECT api.github.com:443 HTTP/1.1\r\nHost: api.github.com:443\r\n\r\n');
+  });
+
+  ctx.stack.defer(() => {
+    tunnel.destroy();
+  });
+
+  tunnel.once('data', () => {
+    established.resolve(tunnel);
+  });
+
+  const secure = connectTls({
+    socket: await established.promise,
+    servername: 'api.github.com',
+    ca,
+  });
+
+  const ended = Promise.withResolvers<void>();
+
+  secure.resume();
+  secure.once('end', ended.resolve);
+
+  secure.write(
+    'POST /user HTTP/1.1\r\nHost: api.github.com\r\nContent-Length: 0\r\nConnection: close\r\n\r\n',
+  );
+
+  await ended.promise;
+
+  expect(broker.hasRefusalCount(lease.leaseId)).toBeTrue();
+
+  guests.retireLease(0);
+
+  await broker.forgetLease(lease);
+
+  expect(broker.hasRefusalCount(lease.leaseId)).toBeFalse();
+});
+
 test('it counts no refusal for a lease that retired while its request was under way, before any drain', async () => {
   const ctx = await setupTest();
 
