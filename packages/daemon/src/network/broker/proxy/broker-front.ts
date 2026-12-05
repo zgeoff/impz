@@ -25,7 +25,7 @@ export interface BrokerFrontDeps {
   readonly findLease: GuestNetwork['findLease'];
 
   readonly readPeer: (impId: string) => Promise<BrokerPeer | undefined>;
-  readonly isGranted: (impId: string, host: string) => Promise<boolean>;
+  readonly isGranted: (leaseId: string, host: string) => Promise<boolean>;
   readonly openTerminator: (key: TerminatorKey) => Promise<string>;
 
   readonly resolveTunnelTarget: (host: string, mode: EgressMode) => Promise<string>;
@@ -309,7 +309,7 @@ async function runConnection(
     return;
   }
 
-  const granted = head.port === 443 ? await deps.isGranted(peer.id, head.host) : false;
+  const granted = head.port === 443 ? await deps.isGranted(lease.leaseId, head.host) : false;
 
   if (granted) {
     tunnels.drop(lease.leaseId, socket);

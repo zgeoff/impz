@@ -99,14 +99,21 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
     return address;
   };
 
-  const readRule = async (impId: string, host: string): Promise<GrantedRule | undefined> => {
-    const rules = await listGrantedRules(db, impId);
+  // a lease that is no longer open holds no grant, so a slot's next lease never reads the last one's
+  const readRule = async (leaseId: string, host: string): Promise<GrantedRule | undefined> => {
+    const lease = deps.findLease({ leaseId });
+
+    if (lease === null) {
+      return undefined;
+    }
+
+    const rules = await listGrantedRules(db, lease.impId);
 
     return rules.find((granted) => granted.rule.host === host);
   };
 
-  const readCredential = async (impId: string, host: string): Promise<Credential | null> => {
-    const granted = await readRule(impId, host);
+  const readCredential = async (leaseId: string, host: string): Promise<Credential | null> => {
+    const granted = await readRule(leaseId, host);
 
     const stored = granted === undefined ? null : files.read(granted.valueFile);
 
@@ -156,12 +163,15 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
       const mintIdentityToken = (audience: string): string | null =>
         deps.identity?.mintToken({ id: key.impId, name: key.impName }, audience) ?? null;
 
+      const readLeaseCredential = (_impId: string, host: string): Promise<Credential | null> =>
+        readCredential(key.leaseId, host);
+
       const forward = createForwarder({
         mintIdentityToken,
         impId: key.impId,
         impName: key.impName,
         host: key.host,
-        findCredential: readCredential,
+        findCredential: readLeaseCredential,
         resolveUpstream: deps.resolveUpstream,
         recordAudit: (entry) => {
           writeBudgetedAudit(entry, key.leaseId);
@@ -179,7 +189,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
                 impId: key.impId,
                 impName: key.impName,
                 host: key.host,
-                findCredential: readCredential,
+                findCredential: readLeaseCredential,
                 resolveUpstream: deps.resolveUpstream,
                 mintIdentityToken,
                 recordAudit: (entry) => {
@@ -200,8 +210,14 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
     port: config.brokerPort,
   };
 
-  const probeGranted = async (impId: string, host: string): Promise<boolean> =>
-    (await readRule(impId, host)) !== undefined;
+  const probeLeaseGranted = async (leaseId: string, host: string): Promise<boolean> =>
+    (await readRule(leaseId, host)) !== undefined;
+
+  const probeGranted = async (impId: string, host: string): Promise<boolean> => {
+    const rules = await listGrantedRules(db, impId);
+
+    return rules.some((granted) => granted.rule.host === host);
+  };
 
   return {
     isGranted: probeGranted,
@@ -221,7 +237,7 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
         attribution: deps.attribution,
         findLease: deps.findLease,
         readPeer: (impId) => readBrokerPeer(db, impId),
-        isGranted: probeGranted,
+        isGranted: probeLeaseGranted,
         openTerminator: terminators.open,
         resolveTunnelTarget: deps.resolveTunnelTarget ?? resolveTarget,
         ...(deps.dialTunnel !== undefined && { dialTunnel: deps.dialTunnel }),

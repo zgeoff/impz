@@ -263,7 +263,11 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
 
       const live = new Set(granted.map((entry) => `${entry.impId}\n${entry.rule.host}`));
 
-      await proxy.prune((key) => live.has(`${key.impId}\n${key.host}`));
+      await proxy.prune(
+        (key) =>
+          live.has(`${key.impId}\n${key.host}`) &&
+          deps.findLease({ leaseId: key.leaseId }) !== null,
+      );
 
       trust.forgetExcept(new Set(imps.map((imp) => imp.id)));
     } catch (error) {

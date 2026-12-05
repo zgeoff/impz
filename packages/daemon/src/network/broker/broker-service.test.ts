@@ -9,6 +9,7 @@ import { buildMockOAuthConfig } from '@impz/api/test-utils/build-mock-oauth-conf
 import { network } from '@impz/shared/test-utils/network';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
+import { claimFreePorts } from '@zgeoff/testing/process';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import { parsePrefix64 } from '../../host-net/net/derive-guest-ip6';
@@ -643,7 +644,7 @@ test('it points a granted imp at the gateway that its lease holds', async () => 
 
   ctx.stack.defer(() => broker.stop());
 
-  const port = await broker.listen(0);
+  const port = await broker.listen(claimFreePorts(1).take());
   const env = await broker.readExecEnv(imp, buildStubDial('reachable'));
 
   expect(env).toStrictEqual({
@@ -1314,7 +1315,7 @@ test('it logs an audit row it could not write and still answers the request', as
 
   network.use(http.get('https://api.github.com/user', () => HttpResponse.text('from upstream')));
 
-  const port = await ctx.impd.broker.listen(0);
+  const port = await ctx.impd.broker.listen(claimFreePorts(1).take());
   const ca = await readFile(join(ctx.dataDir, 'broker', 'ca', 'ca.pem'), 'utf8');
 
   const established = Promise.withResolvers<Socket>();
@@ -1396,7 +1397,7 @@ test('it refuses a tunnel into the imps’ IPv6 prefix', async () => {
 
   ctx.stack.defer(() => broker.stop());
 
-  const port = await broker.listen(0);
+  const port = await broker.listen(claimFreePorts(1).take());
   const guest = await startStubBrokerGuestSocket(ctx.stack, { port, address: '127.0.0.2' });
 
   guest.write('CONNECT [fd12:3456:789a:1::9]:443 HTTP/1.1\r\n\r\n');
@@ -1453,7 +1454,7 @@ test('it dials a public IPv6 address when impd has IPv6', async () => {
 
   ctx.stack.defer(() => broker.stop());
 
-  const port = await broker.listen(0);
+  const port = await broker.listen(claimFreePorts(1).take());
   const guest = await startStubBrokerGuestSocket(ctx.stack, { port, address: '127.0.0.2' });
 
   guest.write(
@@ -1502,7 +1503,7 @@ test('it refuses every IPv6 tunnel when impd has no IPv6', async () => {
 
   ctx.stack.defer(() => broker.stop());
 
-  const port = await broker.listen(0);
+  const port = await broker.listen(claimFreePorts(1).take());
   const guest = await startStubBrokerGuestSocket(ctx.stack, { port, address: '127.0.0.2' });
 
   guest.write('CONNECT [2606:4700::1111]:443 HTTP/1.1\r\n\r\n');
@@ -1513,4 +1514,146 @@ test('it refuses every IPv6 tunnel when impd has no IPv6', async () => {
     'HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain\r\ncontent-length: 74\r\nconnection: close\r\n\r\n' +
       '2606:4700::1111 resolves to 2606:4700::1111, which a tunnel may not reach\n',
   );
+});
+
+test('it refuses a request on a granted host once the lease of its connection has retired', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
+  await ctx.client.grants.add({ name: 'dev', secret: 'gh' });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  invariant(imp);
+
+  const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
+
+  guests.replaceLease(0, imp.id);
+
+  const broker = await createBroker({
+    ...guests.deps,
+    config: ctx.config,
+    db: ctx.db,
+    timer: ctx.tickers.timer,
+    resolveUpstream: resolvePublicUpstream,
+    reach: createReachPolicy({
+      subnet: ctx.config.subnet,
+      deny: [],
+      ipv6: null,
+      now: Date.now,
+      ...buildStubHostRoutes().deps,
+    }),
+  });
+
+  ctx.stack.defer(() => broker.stop());
+
+  const port = await broker.listen(claimFreePorts(1).take());
+  const ca = await readFile(join(ctx.dataDir, 'broker', 'ca', 'ca.pem'), 'utf8');
+
+  const established = Promise.withResolvers<Socket>();
+
+  const tunnel = createConnection({ host: '127.0.0.1', port, localAddress: '127.0.0.2' }, () => {
+    tunnel.write('CONNECT api.github.com:443 HTTP/1.1\r\nHost: api.github.com:443\r\n\r\n');
+  });
+
+  ctx.stack.defer(() => {
+    tunnel.destroy();
+  });
+
+  tunnel.once('data', () => {
+    established.resolve(tunnel);
+  });
+
+  const secure = connectTls({
+    socket: await established.promise,
+    servername: 'api.github.com',
+    ca,
+  });
+
+  const chunks: Buffer[] = [];
+  const ended = Promise.withResolvers<void>();
+
+  secure.on('data', (chunk: Buffer) => {
+    chunks.push(chunk);
+  });
+
+  secure.once('end', ended.resolve);
+
+  await new Promise<void>((resolve) => {
+    secure.once('secureConnect', resolve);
+  });
+
+  guests.retireLease(0);
+  secure.write('GET /user HTTP/1.1\r\nHost: api.github.com\r\nConnection: close\r\n\r\n');
+
+  await ended.promise;
+
+  expect(Buffer.concat(chunks).toString()).toMatch(
+    /^HTTP\/1\.1 403 [\s\S]*no credential is granted/u,
+  );
+});
+
+test('it gives the next lease of a slot a refusal budget of its own', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  invariant(imp);
+
+  const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
+  const nowMs = Date.now();
+
+  const broker = await createBroker({
+    ...guests.deps,
+    config: ctx.config,
+    db: ctx.db,
+    timer: ctx.tickers.timer,
+    now: () => nowMs,
+    resolveUpstream: resolvePublicUpstream,
+    reach: createReachPolicy({
+      subnet: ctx.config.subnet,
+      deny: [],
+      ipv6: null,
+      now: Date.now,
+      ...buildStubHostRoutes().deps,
+    }),
+  });
+
+  ctx.stack.defer(() => broker.stop());
+
+  const port = await broker.listen(claimFreePorts(1).take());
+
+  const refuse = async (): Promise<void> => {
+    const guest = await startStubBrokerGuestSocket(ctx.stack, { port, address: '127.0.0.2' });
+
+    guest.write('GET / HTTP/1.1\r\n\r\n');
+
+    await guest.reply;
+  };
+
+  guests.replaceLease(0, imp.id);
+
+  // one more than the budget of a second, on a clock that stands still
+  for (let attempt = 0; attempt < 21; attempt += 1) {
+    await refuse();
+  }
+
+  guests.replaceLease(0, imp.id);
+
+  await refuse();
+
+  const rows = await waitFor(async () => {
+    const refused = await listRefusedRequests(ctx.db, imp.id, 2000, null);
+
+    expect(refused).toHaveLength(21);
+
+    return refused;
+  });
+
+  expect(rows).toHaveLength(21);
 });
