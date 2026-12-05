@@ -84,6 +84,9 @@ test('#createImp returns a creating imp with the defaults for what it leaves out
     isBackedUp: true,
     isTrustPending: false,
     moveState: null,
+    owner: null,
+    project: null,
+    labels: {},
   });
 });
 
@@ -152,6 +155,74 @@ test('#createImp rejects a duplicate name with a clash naming the column', async
       }),
     ),
   ).rejects.toMatchObject({ name: 'ImpClashError', column: 'name' });
+});
+
+test('#createImp keeps one name in two projects', async () => {
+  const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  const base = { name: 'api', imageName: image.name, imageArtifactId: image.id };
+
+  await createImp(ctx.db, buildMockNewImp({ ...base, project: 'shop', slot: 0 }));
+
+  const second = await createImp(
+    ctx.db,
+    buildMockNewImp({ ...base, project: 'blog', slot: 1, ip: '10.66.0.3' }),
+  );
+
+  expect(second.project).toBe('blog');
+});
+
+test('#createImp rejects a second imp of one name with no project as a clash on name', async () => {
+  const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  const base = { name: 'api', imageName: image.name, imageArtifactId: image.id };
+
+  await createImp(ctx.db, buildMockNewImp({ ...base, slot: 0 }));
+
+  expect(
+    createImp(ctx.db, buildMockNewImp({ ...base, slot: 1, ip: '10.66.0.3' })),
+  ).rejects.toMatchObject({ name: 'ImpClashError', column: 'name' });
+});
+
+test('#createImp rejects a second imp of one name in one project as a clash on name', async () => {
+  const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  const base = { name: 'api', project: 'shop', imageName: image.name, imageArtifactId: image.id };
+
+  await createImp(ctx.db, buildMockNewImp({ ...base, slot: 0 }));
+
+  expect(
+    createImp(ctx.db, buildMockNewImp({ ...base, slot: 1, ip: '10.66.0.3' })),
+  ).rejects.toMatchObject({ name: 'ImpClashError', column: 'name' });
+});
+
+test('#createImp stores and reads back the owner, project and labels', async () => {
+  const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  const owner = { iss: 'host:h1', sub: 'token:tok-1' };
+
+  const created = await createImp(
+    ctx.db,
+    buildMockNewImp({
+      imageName: image.name,
+      imageArtifactId: image.id,
+      owner,
+      project: 'shop',
+      labels: { tier: 'web' },
+    }),
+  );
+
+  const imp = await readImpById(ctx.db, created.id);
+
+  expect(imp).toMatchObject({
+    owner,
+    project: 'shop',
+    labels: { tier: 'web' },
+  });
 });
 
 test('#createImp gives two creates at once a jail uid each', async () => {

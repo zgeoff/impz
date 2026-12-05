@@ -1,5 +1,5 @@
-import { PublicAuthSchema } from '@impz/api';
-import type { PublicAuth } from '@impz/api';
+import { LabelsSchema, PublicAuthSchema } from '@impz/api';
+import type { PrincipalId, PublicAuth } from '@impz/api';
 import type { Selectable } from 'kysely';
 import type { DB } from './db';
 import type { ImpRecord } from './list-imps';
@@ -43,6 +43,9 @@ export function toImpRecord(row: Readonly<ImpRow>): ImpRecord {
     publicAuth: findPublicAuth(row),
     moveState: row.move_state,
     jailUid: row.jail_uid,
+    owner: toOwner(row),
+    project: row.project,
+    labels: LabelsSchema.parse(JSON.parse(row.labels)),
   };
 }
 
@@ -55,4 +58,10 @@ function findPublicAuth(row: Readonly<ImpRow>): PublicAuth | null {
   const auth = PublicAuthSchema.safeParse(row.public_auth);
 
   return row.exposure === 'public' && auth.success ? auth.data : null;
+}
+
+function toOwner(row: Readonly<ImpRow>): PrincipalId | null {
+  return row.owner_iss === null || row.owner_sub === null
+    ? null
+    : { iss: row.owner_iss, sub: row.owner_sub };
 }

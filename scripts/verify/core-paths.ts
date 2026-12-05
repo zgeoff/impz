@@ -42,7 +42,7 @@ export const corePaths = {
 
     // the host architecture, which config and every image create read, the database, the audit log, the errors, the HTTP helpers, the event log that each create
     // writes, and the event stream that `impz events` reads from the start of each run
-    'packages/daemon/src/platform/{arch,audit,db,errors,http,principal,process,secrets,telemetry}/**',
+    'packages/daemon/src/platform/{arch,audit,db,errors,host,http,principal,process,secrets,telemetry}/**',
     'packages/daemon/src/platform/events/{build-cursor-event,create-event-check,event-bus,open-event-stream,pick-stream-start}.ts',
 
     // the root token that every action signs in with, and the access rules every call passes

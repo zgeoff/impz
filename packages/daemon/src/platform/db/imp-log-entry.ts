@@ -5,7 +5,9 @@ import {
   ImpEventDetailSchema,
   ImpKindSchema,
   ImpStateSchema,
+  LabelsSchema,
   MoveStateSchema,
+  PrincipalIdSchema,
   PublicAuthSchema,
 } from '@impz/api';
 import * as z from 'zod';
@@ -55,6 +57,9 @@ const StoredImpSchema = z.object({
   isBackedUp: z.boolean(),
   isTrustPending: z.boolean(),
   moveState: MoveStateSchema.nullable(),
+  owner: PrincipalIdSchema.nullable().default(null),
+  project: z.string().nullable().default(null),
+  labels: LabelsSchema.default({}),
 }) satisfies z.ZodType<ImpRecord>;
 
 const StoredCheckpointSchema = z.object({

@@ -87,7 +87,9 @@ type Scope = 'read' | 'exec' | 'manage'; // ranked: a grant of one scope allows 
 
 interface PrincipalId {
   readonly iss: string; // `host:<hostId>` for this impd; a controller's URL later
-  readonly sub: string; // `token:<id>`, `ssh:<fingerprint>`, `tailnet:<login>`, `grant:<id>`, `imp:<id>`
+  // `token:<id>` (`token:root` for the root token), `ssh:<fingerprint>`, `tailnet:<login>`,
+  // `grant:<id>`, `service:<name>`, `imp:<id>`
+  readonly sub: string;
 }
 
 // Every listed dimension must match; an absent one matches all, except that `names` with no

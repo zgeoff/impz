@@ -1,4 +1,11 @@
-import type { EgressPolicy, ImpKind, ImpState, MoveState, PublicAuth } from '@impz/api';
+import type {
+  EgressPolicy,
+  ImpKind,
+  ImpState,
+  MoveState,
+  PrincipalId,
+  PublicAuth,
+} from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { sql } from 'kysely';
 import { allocateSlot } from './allocate-slot';
@@ -71,6 +78,11 @@ export interface ImpRecord {
   readonly isTrustPending: boolean;
 
   readonly moveState: MoveState | null;
+
+  // null for an imp made before owners, or by impd itself
+  readonly owner: PrincipalId | null;
+  readonly project: string | null;
+  readonly labels: Readonly<Record<string, string>>;
 }
 
 export interface NewImp {
@@ -100,6 +112,10 @@ export interface NewImp {
   readonly moveState?: MoveState;
 
   readonly kind?: ImpKind;
+
+  readonly owner?: PrincipalId | null;
+  readonly project?: string | null;
+  readonly labels?: Readonly<Record<string, string>>;
 }
 
 // far above any account in the host image; an imp keeps its uid for life
@@ -180,6 +196,10 @@ async function writeImpRow(
       ...(imp.cpu !== undefined && { cpu_limit: imp.cpu.limit, cpu_weight: imp.cpu.weight }),
       ...(imp.moveState !== undefined && { move_state: imp.moveState }),
       ...(imp.kind !== undefined && { kind: imp.kind }),
+      owner_iss: imp.owner?.iss ?? null,
+      owner_sub: imp.owner?.sub ?? null,
+      project: imp.project ?? null,
+      ...(imp.labels !== undefined && { labels: JSON.stringify(imp.labels) }),
       created_at: now,
       last_active_at: now,
       jail_uid: jailUid,
@@ -205,7 +225,8 @@ async function writeImpRow(
   return created;
 }
 
-// SQLite names the column in its message: `UNIQUE constraint failed: imps.name`
+// SQLite names the column in its message: `UNIQUE constraint failed: imps.slot`. The name's index
+// covers an expression, so it names the index: `UNIQUE constraint failed: index 'imps_project_name'`.
 function toImpClash(error: unknown): ImpClashError | null {
   const isUnique =
     typeof error === 'object' &&
@@ -213,8 +234,9 @@ function toImpClash(error: unknown): ImpClashError | null {
     'code' in error &&
     error.code === 'SQLITE_CONSTRAINT_UNIQUE';
 
-  const match = isUnique ? /\bimps\.(?<column>\w+)/v.exec(getErrorMessage(error)) : null;
-  const column = match?.groups?.['column'];
+  const message = isUnique ? getErrorMessage(error) : '';
+  const match = /\bimps\.(?<column>\w+)/v.exec(message);
+  const column = message.includes("index 'imps_project_name'") ? 'name' : match?.groups?.['column'];
 
   return column === undefined ? null : new ImpClashError(column);
 }
