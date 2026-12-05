@@ -874,7 +874,19 @@ test('it drops a project imp’s checkpoint event for a limited token that sees 
 
   const page = await ctx.buildClient(made.secret).events.list({ after, logId });
 
-  expect(page.events.map((event) => event.ev)).toStrictEqual(['ImpAdded']);
+  const versionKey = 'v';
+
+  expect(page.events).toStrictEqual([
+    {
+      [versionKey]: 1,
+      at: new Date('2026-01-01T00:00:00.000Z'),
+      seq: after + 1,
+      logId,
+      ev: 'ImpAdded',
+      reason: 'created',
+      imp: expect.objectContaining({ id: 'imp-plain', name: 'dev-a' }),
+    },
+  ]);
 });
 
 test('it sends a limited token the snapshot of only the imps with no project that it may see', async () => {
@@ -925,18 +937,32 @@ test('it keeps a visible imp’s checkpoint event for a limited token when a rem
   const after = await ctx.readHead();
   const logId = await ctx.readLogID();
 
+  const checkpoint = buildMockCheckpointRecord({ impId: 'imp-plain' });
+
   await ctx.impd.db.log.write(
     {
       ev: 'CheckpointAdded',
       name: 'dev-a',
-      checkpoint: buildMockCheckpointRecord({ impId: 'imp-plain' }),
+      checkpoint,
     },
     Date.UTC(2026, 0, 1),
   );
 
   const page = await ctx.buildClient(made.secret).events.list({ after, logId });
 
-  expect(page.events.map((event) => event.ev)).toStrictEqual(['CheckpointAdded']);
+  const versionKey = 'v';
+
+  expect(page.events).toStrictEqual([
+    {
+      [versionKey]: 1,
+      at: new Date('2026-01-01T00:00:00.000Z'),
+      seq: after + 1,
+      logId,
+      ev: 'CheckpointAdded',
+      name: 'dev-a',
+      checkpoint: expect.objectContaining({ id: checkpoint.id }),
+    },
+  ]);
 });
 
 test('it keeps a visible imp’s named event for a limited token when a removed hidden imp of the same name is in the log before its cursor', async () => {
@@ -967,7 +993,22 @@ test('it keeps a visible imp’s named event for a limited token when a removed 
 
   const page = await ctx.buildClient(made.secret).events.list({ after, logId });
 
-  expect(page.events.map((event) => event.ev)).toStrictEqual(['GovernorDecision']);
+  const versionKey = 'v';
+
+  expect(page.events).toStrictEqual([
+    {
+      [versionKey]: 1,
+      at: new Date('2026-01-01T00:00:00.000Z'),
+      seq: after + 1,
+      logId,
+      ev: 'GovernorDecision',
+      decision: 'admitted',
+      name: 'dev-a',
+      trigger: 'wake',
+      usedMib: 512,
+      budgetMib: 4096,
+    },
+  ]);
 });
 
 test('it forgets a removed hidden imp once a limited token’s page passes its removal, so a later imp of the same name shows its named events', async () => {
@@ -997,5 +1038,29 @@ test('it forgets a removed hidden imp once a limited token’s page passes its r
 
   const page = await ctx.buildClient(made.secret).events.list({ after, logId });
 
-  expect(page.events.map((event) => event.ev)).toStrictEqual(['ImpAdded', 'GovernorDecision']);
+  const versionKey = 'v';
+
+  expect(page.events).toStrictEqual([
+    {
+      [versionKey]: 1,
+      at: new Date('2026-01-01T00:00:00.000Z'),
+      seq: after + 3,
+      logId,
+      ev: 'ImpAdded',
+      reason: 'created',
+      imp: expect.objectContaining({ id: 'imp-plain', name: 'dev-a' }),
+    },
+    {
+      [versionKey]: 1,
+      at: new Date('2026-01-01T00:00:00.000Z'),
+      seq: after + 4,
+      logId,
+      ev: 'GovernorDecision',
+      decision: 'admitted',
+      name: 'dev-a',
+      trigger: 'wake',
+      usedMib: 512,
+      budgetMib: 4096,
+    },
+  ]);
 });
