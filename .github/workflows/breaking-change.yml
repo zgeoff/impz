@@ -23,7 +23,7 @@ permissions:
 jobs:
   # runs on every edit: a skipped run would replace a failed one, and GitHub counts skipped as passed
   breaking-change:
-    uses: zgeoff/tools/.github/workflows/breaking-change.yml@f6f164aca2134034f59951a0dbf8302836d8bb6d # main
+    uses: zgeoff/tools/.github/workflows/breaking-change.yml@7352bcca3ae0467f535db396bca6212017d7201f # main
     with:
       compare: cat packages/api/protocol-schema.json packages/cli/json-output-schema.json
       against: base
