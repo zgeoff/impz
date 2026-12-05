@@ -1115,3 +1115,56 @@ test('it drops a named event logged after a hidden imp’s removal and before a 
 
   expect(page).toStrictEqual({ events: [], after: after + 3, logId, hasMore: true });
 });
+
+test('it keeps a named event logged at the same moment a visible imp the pruned log no longer holds was created, for a limited token', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev-a', image: 'ubuntu' });
+
+  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
+  const record = await readImpByName(ctx.impd.db, 'dev-a');
+
+  invariant(record);
+
+  await ctx.pruneEvents(ctx.now() + 8 * 86_400_000);
+
+  const after = await ctx.readHead();
+  const logId = await ctx.readLogID();
+
+  await ctx.impd.db.log.write(
+    {
+      ev: 'GovernorDecision',
+      decision: 'admitted',
+      name: 'dev-a',
+      trigger: 'wake',
+      usedMib: 512,
+      budgetMib: 4096,
+    },
+    record.createdAt.getTime(),
+  );
+
+  const page = await ctx.buildClient(made.secret).events.list({ after, logId });
+
+  const versionKey = 'v';
+
+  expect(page).toStrictEqual({
+    events: [
+      {
+        [versionKey]: 1,
+        at: record.createdAt,
+        seq: after + 1,
+        logId,
+        ev: 'GovernorDecision',
+        decision: 'admitted',
+        name: 'dev-a',
+        trigger: 'wake',
+        usedMib: 512,
+        budgetMib: 4096,
+      },
+    ],
+    after: after + 1,
+    logId,
+    hasMore: false,
+  });
+});
