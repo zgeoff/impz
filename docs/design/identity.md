@@ -2,11 +2,12 @@
 
 - **Status:** draft
 
-Every procedure takes an imp by ID or by name, and names can sit in a project. Every caller becomes
-one `Principal`, an issuer and a subject with a list of access grants, and one pure function,
-`decide()`, answers every call. An imp can be a caller too. The broker and the resolver learn which
-imp a guest connection came from through its slot lease. Hosts trust each other through pinned keys,
-and a fleet controller later becomes one more trusted issuer.
+Read this before you build or change impd's identity, names or authorization. Every procedure takes
+an imp by ID or by name, and names can sit in a project. Every caller becomes one `Principal`, an
+issuer and a subject with a list of access grants, and one pure function, `decide()`, answers every
+call. An imp can be a caller too. The broker and the resolver learn which imp a guest connection
+came from through its slot lease. Hosts trust each other through pinned keys, and a fleet controller
+later becomes one more trusted issuer.
 
 ## Shape
 
@@ -143,28 +144,36 @@ type Target =
       readonly on: 'imps';
       readonly imps: readonly ImpAttributes[];
       readonly becomes: ImpAttributes | null;
+      // marks a fork's source and a move's imp, which a caller that may grant secrets never touches
+      readonly forksOrMoves?: true;
     }
   // A new imp, from create or fork. Its owner is the caller.
   | { readonly on: 'create'; readonly creates: Omit<ImpAttributes, 'id' | 'owner'> }
   // An image call. `name` is the image's name; `sourceImp` is the imp an image is made from, if any.
+  // `held` marks a call on an image the host already holds, such as a pin, and then `ref` is the
+  // held image's ref, or null when none is held.
   | {
       readonly on: 'image';
       readonly name: string;
       readonly ref: string | null;
       readonly sourceImp: ImpAttributes | null;
+      readonly held: boolean;
     }
+  // `secret.generation` is the secret's current generation, or null when no such secret exists.
   | {
       readonly on: 'grant';
       readonly imps: readonly ImpAttributes[];
-      readonly secret: GrantableSecret;
+      readonly secret: { readonly name: string; readonly generation: string | null };
     }
-  // A peer's move call. `isAllowedNow` comes from the move's own phase table.
+  // A peer's move call. `isAllowedNow` comes from the move's own phase table, and `survivesExpiry`
+  // is true for the calls that run on an expired ticket, `ask` and `done`.
   | {
       readonly on: 'move';
       readonly peer: PrincipalId;
       readonly ticketPeer: PrincipalId;
       readonly expiresAt: number;
       readonly isAllowedNow: boolean;
+      readonly survivesExpiry: boolean;
     };
 
 type Decision =
@@ -186,21 +195,23 @@ declare function decide(request: AccessRequest): Decision;
   is the grant that matched the first imp. A request whose target names no imp, such as `host`,
   `any`, `create` or an `image` with no `sourceImp`, is allowed when one grant at or above the
   request's scope matches the target itself, and `by` is that grant.
-- `'all'` matches every imp, image and grant target. `host` and `any` targets match only `'all'`.
-  `decide()` ignores grants for a `move` target and runs the checks below.
+- `'all'` matches every imp, image and grant target. A `host` target matches only `'all'`. An `any`
+  target matches any grant at or above the request's scope. `decide()` ignores grants for a `move`
+  target and runs the checks below.
 - For `imps` with `becomes`, a grant must match both the imp and what it becomes, so a caller can't
   relabel an imp out of reach of its own grants or into another's.
 - A fork checks its source as an `imps` target and its new imp as a `create` target, both at the
   procedure's scope. A `create` target is matched by its project, labels and new name.
 - An `image` target is matched by a grant whose `names` or `'all'` covers the image's name, as
   patterns do today, and, when `sourceImp` is set, by a grant that covers that imp. The
-  `imageRefPrefix` rule applies as today.
+  `imageRefPrefix` rule applies as today. A caller with no `'all'` grant may add an image only from
+  a ref, so it never adds one from a `sourceImp`.
 - A `move` target is allowed only when the peer is the ticket's peer, `isAllowedNow` is true, and
   the ticket hasn't expired or the call is `ask` or `done`. See [Moves](./moves.md#phases) for the
   calls each phase allows.
 - `decide()` also runs the `grantable` check, the rule that `oauth` and `service` callers may not
-  grant secrets, and the rule that a caller with `grantable` may not fork or move. Each keeps its
-  `ForbiddenReason` value.
+  grant secrets, and the rule that a caller with `grantable` may not fork or move, which covers a
+  `move` target too. Each keeps its `ForbiddenReason` value.
 - A refusal's `closest` is the grant that matched the most target imps; among those, the one with
   the highest scope.
 - The refusal of builder imps stays a separate check after `decide()`, because it reads the imp's
@@ -221,8 +232,8 @@ declare function decide(request: AccessRequest): Decision;
 - `imps.expose`, `imps.unexpose`, `networks.join` and `networks.leave` take `imps` targets at
   `manage`.
 - MCP filters its tools by the highest scope among the principal's grants. The CLI's placement check
-  calls `matchGrant`, which `@impz/api` exports beside `AccessGrant`.
-- Priority admissions keep their name globs. They are configuration, not access.
+  calls `isGrantMatching`, which `@impz/api` exports beside `AccessGrant`.
+- Priority admissions keep their name globs, because they are configuration and grant no access.
 
 ### Minting grants
 
@@ -345,15 +356,15 @@ interface TrustedIssuer {
 ## Decisions
 
 - **Identities are an issuer and a subject.** Joining a fleet adds an issuer and renames nobody.
-- **One pure `decide()`.** Adding a principal kind takes one Authenticator, and adding an attribute
-  takes one Selector field.
+- **One pure `decide()`.** To add a principal kind, write one Authenticator. To add an attribute,
+  add one Selector field.
 - **Libraries for the crypto.** `jose` signs and checks every JWS and JWKS and computes key
   thumbprints, in place of the broker's own JWT code. Move requests use RFC 9421 with
   `Content-Digest`.
 - **Conditions on grants come later, in CEL.** When a grant needs a rule that a selector can't
   express, give the grant a `cel` condition, which impd evaluates with `@marcbachmann/cel-js`, and a
   one-sentence `note` on what the condition means. Build none of it until a grant needs one.
-- **Leases, not slots, name a guest.** [Guest network](./guest-network.md) defines the lease.
+- **A lease names a guest.** [Guest network](./guest-network.md) defines the lease.
 
 ## Builder decides
 
@@ -374,7 +385,7 @@ interface TrustedIssuer {
 ## Code placement
 
 ```text
-packages/api/src/schemas/          imp-ref, principal, access-grant schemas, matchGrant
+packages/api/src/schemas/          imp-ref, principal, access-grant schemas, isGrantMatching
 packages/daemon/src/platform/principal/   Principal, Target, decide(), selectors
 packages/daemon/src/identity/
   auth/      Authenticators and authenticate()

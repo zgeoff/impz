@@ -279,3 +279,18 @@ export type {
 
 export type { SystemFeaturesInfo, SystemInfo } from './schemas/system-info-schema';
 export { hasScope } from './rules/has-scope';
+export { AccessGrantSchema } from './schemas/access-grant-schema';
+export type { AccessGrant } from './schemas/access-grant-schema';
+export { ImpAttributesSchema } from './schemas/imp-attributes-schema';
+export type { ImpAttributes } from './schemas/imp-attributes-schema';
+export { ImpRefSchema } from './schemas/imp-ref-schema';
+export { isImpRef } from './schemas/is-imp-ref';
+export { LabelsSchema, MAX_LABELS } from './schemas/labels-schema';
+export { isGrantMatching } from './schemas/is-grant-matching';
+export { parseImpRef } from './schemas/parse-imp-ref';
+export type { ImpRef } from './schemas/parse-imp-ref';
+export { PrincipalIdSchema } from './schemas/principal-id-schema';
+export type { PrincipalId } from './schemas/principal-id-schema';
+export { ProjectNameSchema } from './schemas/project-name-schema';
+export { SelectorSchema } from './schemas/selector-schema';
+export type { Selector } from './schemas/selector-schema';
