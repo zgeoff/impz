@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { waitFor } from '@zgeoff/testing/wait-for';
+import { waitFor } from '@zgeoff/testing';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createInProcessSocket } from './create-in-process-socket';
 
