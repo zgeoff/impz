@@ -81,7 +81,7 @@ export async function* openEventStream(options: EventStreamOptions): AsyncGenera
     const knowsCursorEvents = options.cursor.after !== undefined;
 
     if (opening.hasSnapshot) {
-      yield* readSnapshotAt(options, { head, logID, knowsCursorEvents });
+      yield* readSnapshotAt(options, { head, logID, knowsCursorEvents, signal: stop.signal });
     }
 
     let after = opening.after;
@@ -109,7 +109,13 @@ export async function* openEventStream(options: EventStreamOptions): AsyncGenera
       after = await options.readHead();
 
       yield buildCursorEvent('Reset', { seq: after, logID, at: options.now() });
-      yield* readSnapshotAt(options, { head: after, logID, knowsCursorEvents });
+
+      yield* readSnapshotAt(options, {
+        head: after,
+        logID,
+        knowsCursorEvents,
+        signal: stop.signal,
+      });
     }
   } finally {
     options.signal?.removeEventListener('abort', stopStream);
@@ -124,14 +130,57 @@ interface StreamPlace {
 }
 
 // The snapshot ends with the head it was read at, so a reader that sees no imp still has a cursor.
+// A credential revoked meanwhile gets no more of it.
 async function* readSnapshotAt(
   reads: EventLogReads,
-  place: Readonly<StreamPlace & { head: number }>,
+  place: Readonly<StreamPlace & { head: number; signal: AbortSignal }>,
 ): AsyncGenerator<ImpEvent> {
-  yield* await reads.readSnapshot(place.head, place.logID);
+  const signal = place.signal;
+
+  const snapshot = await raceAbort(() => reads.readSnapshot(place.head, place.logID), signal);
+
+  if (snapshot === null) {
+    return;
+  }
+
+  for (const event of snapshot) {
+    if (signal.aborted) {
+      return;
+    }
+
+    yield event;
+  }
+
+  if (signal.aborted) {
+    return;
+  }
 
   if (place.knowsCursorEvents) {
     yield buildCursorEvent('Position', { seq: place.head, logID: place.logID, at: reads.now() });
+  }
+}
+
+// The work's result, or null when the signal aborts first. The work never starts after an abort,
+// and one that an abort cuts off runs on unobserved.
+async function raceAbort<T>(start: () => Promise<T>, signal: AbortSignal): Promise<T | null> {
+  if (signal.aborted) {
+    return null;
+  }
+
+  const aborted = Promise.withResolvers<null>();
+
+  const onAbort = (): void => {
+    aborted.resolve(null);
+  };
+
+  signal.addEventListener('abort', onAbort, { once: true });
+
+  const work = start();
+
+  try {
+    return await Promise.race([work, aborted.promise]);
+  } finally {
+    signal.removeEventListener('abort', onAbort);
   }
 }
 
@@ -181,30 +230,6 @@ async function* presentPages(
     return step.value;
   } finally {
     await pages.return(null);
-  }
-}
-
-// The work's result, or null when the signal aborts first. The work never starts after an abort,
-// and one that an abort cuts off runs on unobserved.
-async function raceAbort<T>(start: () => Promise<T>, signal: AbortSignal): Promise<T | null> {
-  if (signal.aborted) {
-    return null;
-  }
-
-  const aborted = Promise.withResolvers<null>();
-
-  const onAbort = (): void => {
-    aborted.resolve(null);
-  };
-
-  signal.addEventListener('abort', onAbort, { once: true });
-
-  const work = start();
-
-  try {
-    return await Promise.race([work, aborted.promise]);
-  } finally {
-    signal.removeEventListener('abort', onAbort);
   }
 }
 

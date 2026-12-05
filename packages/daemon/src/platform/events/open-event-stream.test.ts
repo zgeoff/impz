@@ -777,6 +777,56 @@ test('it ends at its abort', async () => {
   expect(last).toStrictEqual({ done: true, value: undefined });
 });
 
+test('it sends nothing when its signal aborts while the snapshot is read', async () => {
+  const ctx = await setupTest();
+
+  const controller = new AbortController();
+
+  const reading = Promise.withResolvers<readonly ImpEvent[]>();
+  const asked = Promise.withResolvers<void>();
+
+  const stream = ctx.open({
+    readSnapshot: () => {
+      asked.resolve();
+
+      return reading.promise;
+    },
+    signal: controller.signal,
+  });
+
+  const sending = stream.next();
+
+  await asked.promise;
+
+  controller.abort();
+  reading.resolve([buildMockGovernorDecision()]);
+
+  const result = await sending;
+
+  expect(result).toStrictEqual({ done: true, value: undefined });
+});
+
+test('it sends no more of the snapshot once its signal aborts between two snapshot events', async () => {
+  const ctx = await setupTest();
+
+  const controller = new AbortController();
+
+  const first = buildMockGovernorDecision({ name: 'first' });
+
+  const stream = ctx.open({
+    readSnapshot: () => Promise.resolve([first, buildMockGovernorDecision({ name: 'second' })]),
+    signal: controller.signal,
+  });
+
+  await stream.next();
+
+  controller.abort();
+
+  const result = await stream.next();
+
+  expect(result).toStrictEqual({ done: true, value: undefined });
+});
+
 test('it ends at its end time', async () => {
   const ctx = await setupTest();
 
