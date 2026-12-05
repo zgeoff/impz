@@ -12,29 +12,31 @@ directs, add it to one of the lists in these files:
 Write each glob relative to the repo root. Edit the rest of a feature, such as its name and summary,
 in `create-verify-registry.ts`.
 
-Name every package folder by hand, in `corePaths`, in a feature's own list, in the `vm` list or in
+Name every package folder by hand, in `corePaths`, in a feature's own globs, in the `vm` list or in
 `ignoredPaths`. Never add a glob over every package, such as `packages/**`, and never read a
 `package.json` to find a feature's folders. A path that no list matches stays unmapped, so
 `bun verify gate` fails on a new package until you place it.
 
 ## Features on `local`
 
-A change to the core paths runs only the smoke features, `api-lifecycle` and `mcp-scope`, which
-together show that impd starts on stand-in VMs, that an imp's lifecycle runs, and that a service
-client signs in over MCP. A change to a path that another feature owns runs that feature and the
-smoke features. `feature-paths.ts` builds each feature's `paths` from these lists:
+When you change a core path, `bun verify gate` asks for a verdict on only the smoke features,
+`api-lifecycle` and `mcp-scope`, which together show that impd starts on stand-in VMs, that an imp's
+lifecycle runs, and that a service client signs in over MCP. When you change a path that another
+feature owns, it asks for that feature and the smoke features. `feature-paths.ts` builds each
+feature's `paths` from these lists:
 
 - `corePaths`, the globs that every journey on `local` runs: the `local` app in `packages/testing`,
   the API contract, the client, the CLI that `bun verify up` logs in with and runs `impz events`
   with, and the parts of impd that create, list, sleep and destroy an imp. It also holds each file
   that impd reads but that you can't trace to a journey. Comment each entry with why it is there, so
-  a later change can tell whether to move it to a feature. Only the smoke features hold it.
+  the next person to edit it can tell whether to move it to a feature. Only the smoke features hold
+  it.
 - a feature's own globs, its folders and its files inside shared code, such as the image routes in
   `packages/daemon` for `mcp-reads`. The smoke features hold the own globs of every other feature
-  too, so a change to one feature's files shows that the app still starts.
-- the verify tool's own code, `scripts/verify/**`, which belongs to the first smoke feature,
-  `api-lifecycle`, only, because its journey runs the CLI end to end. A harness that shapes the app
-  under test, such as `packages/testing`, stays in `corePaths`.
+  too, so that you learn the app still starts after each change to one feature's files.
+- the verify tool's own code, `scripts/verify/**`, which only the first smoke feature,
+  `api-lifecycle`, holds, because its journey runs the CLI end to end. Keep a harness that shapes
+  the app under test, such as `packages/testing`, in `corePaths`.
 
 `packages/mcp` is in no core list, because the CLI and impd import it at start but only an MCP
 journey calls it. Name it in each feature whose journey calls an MCP tool.
@@ -68,8 +70,8 @@ minute.
    - Add a verify helper that `bun verify up` runs to the verify tool's globs, which the first smoke
      feature holds.
    - Add a new package folder to one of these lists, and its `package.json` to the manifests in
-     `ignoredPaths`. The unplaced-package test fails until you do.
-2. For each glob you add to `corePaths`, a feature, check that an entry in
+     `ignoredPaths`. The test in step 3 fails until you do.
+2. For each glob you add to `corePaths` or to a feature, check that an entry in
    [`skill-gate.json`](../../../../.claude/skill-gate.json) matches it, such as
    `{ "match": "packages/cli/**", "skills": ["verify"] }`. With the entry, the skill-gate hook
    blocks an edit to a matching file until the agent loads this skill. The hook is a separate check
@@ -78,7 +80,7 @@ minute.
    - a tracked file that a feature holds matches no `verify` entry in `skill-gate.json`;
    - a sample file flags other features than the test expects;
    - a tracked file matches no feature or ignore glob;
-   - a package folder under `packages/` has no file that a list places.
+   - a package folder under `packages/` has no file that any list matches.
 
    Fix the glob or the entry named in the failure, and run the test again. When you move a path on
    purpose, change the features that the test expects for its sample file.
