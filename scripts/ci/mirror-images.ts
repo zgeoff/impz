@@ -17,7 +17,10 @@ async function main(): Promise<void> {
       continue;
     }
 
-    await $`docker buildx imagetools create --tag ${copy.destination.replace(/@.*$/u, '')} ${copy.source}`;
+    const [name = '', digest = ''] = copy.destination.split('@');
+    const digestTag = `${name.replace(/:[^:/]*$/u, '')}:${digest.replace(':', '-')}`;
+
+    await $`docker buildx imagetools create --prefer-index=false --tag ${name} --tag ${digestTag} ${copy.source}`;
 
     const isCopied = await probeImage(copy.destination);
 

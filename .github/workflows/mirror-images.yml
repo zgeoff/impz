@@ -12,14 +12,15 @@ name: Mirror images
 # so copy it first from a machine logged in to ghcr.io with `bun run ci:mirror-images`.
 #
 # The first run creates each package as private. Make each package public in its settings, so a
-# runner pulls it with no login.
+# runner pulls it with no login. A package that a local run created also needs this repository under
+# "Manage Actions access" with Write, or the workflow cannot update it.
 on:
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: mirror-images
+  group: mirror-images-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
