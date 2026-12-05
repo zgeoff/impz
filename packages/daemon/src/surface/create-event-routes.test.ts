@@ -1082,3 +1082,36 @@ test('it forgets a removed hidden imp once a limited token’s page passes its r
     },
   ]);
 });
+
+test('it drops a named event logged after a hidden imp’s removal and before a visible imp of the same name was created, for a limited token', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
+  const after = await ctx.readHead();
+  const logId = await ctx.readLogID();
+
+  const hidden = buildMockImpRecord({ id: 'imp-project', name: 'dev-a', project: 'shop' });
+
+  await ctx.impd.db.log.write({ ev: 'ImpAdded', imp: hidden }, Date.UTC(2025, 11, 31));
+  await ctx.impd.db.log.write({ ev: 'ImpRemoved', imp: hidden }, Date.UTC(2025, 11, 31));
+
+  await ctx.impd.db.log.write(
+    {
+      ev: 'GovernorDecision',
+      decision: 'admitted',
+      name: 'dev-a',
+      trigger: 'wake',
+      usedMib: 512,
+      budgetMib: 4096,
+    },
+    Date.UTC(2025, 11, 31),
+  );
+
+  await ctx.client.imps.create({ name: 'dev-a', image: 'ubuntu' });
+
+  const page = await ctx.buildClient(made.secret).events.list({ after, logId, limit: 3 });
+
+  expect(page).toStrictEqual({ events: [], after: after + 3, logId, hasMore: true });
+});

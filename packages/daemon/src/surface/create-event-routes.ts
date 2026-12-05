@@ -50,20 +50,24 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
     };
 
     // An event that names only an imp's name may mean any live imp of that name, so every one
-    // counts. An imp the log never held is no imp's, which only a reader of the whole host
-    // may see.
-    const readNamed = async (name: string, beforeSeq: number): Promise<ImpAttributes[]> => {
-      await readLog(beforeSeq);
+    // counts. An imp the log never held, or one created after the event, is no imp's, which
+    // only a reader of the whole host may see.
+    const readNamed = async (
+      named: Readonly<{ name: string; seq: number; at: Date }>,
+    ): Promise<ImpAttributes[]> => {
+      await readLog(named.seq);
 
-      const known = [...seen.values()].filter((imp) => imp.name === name);
+      const known = [...seen.values()].filter((imp) => imp.name === named.name);
 
       if (known.length > 0) {
         return known;
       }
 
-      const record = await deps.imps.readImpRecord(name);
+      const record = await deps.imps.readImpRecord(named.name);
 
-      return record === undefined ? [] : [toImpAttributes(record)];
+      return record === undefined || record.createdAt.getTime() > named.at.getTime()
+        ? []
+        : [toImpAttributes(record)];
     };
 
     const readIdentified = async (impId: string, beforeSeq: number): Promise<ImpAttributes[]> => {
@@ -99,9 +103,7 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
         .with({ ev: P.union('CheckpointAdded', 'CheckpointRemoved') }, (checkpoint) =>
           readIdentified(checkpoint.checkpoint.impId, checkpoint.seq),
         )
-        .with({ ev: P.union('GovernorDecision', 'AgentExec') }, (named) =>
-          readNamed(named.name, named.seq),
-        )
+        .with({ ev: P.union('GovernorDecision', 'AgentExec') }, (named) => readNamed(named))
         .exhaustive();
 
       const now = deps.now();
