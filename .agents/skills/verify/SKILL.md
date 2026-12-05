@@ -178,8 +178,7 @@ Name each imp you create `wv-<name>`, or `wv-mcp-<name>` to reach it over MCP. D
 
 <!-- repo: registry -->
 
-The registry is [create-verify-registry.ts](../../../scripts/verify/create-verify-registry.ts), and
-it takes its globs from `feature-paths.ts` and `core-paths.ts` beside it. Read
+The registry is [create-verify-registry.ts](../../../scripts/verify/create-verify-registry.ts). Read
 [the registry](references/registry.md) before you add a feature or a glob.
 
 <!-- /repo -->
