@@ -937,7 +937,14 @@ test('it keeps a visible imp’s checkpoint event for a limited token when a rem
   const after = await ctx.readHead();
   const logId = await ctx.readLogID();
 
-  const checkpoint = buildMockCheckpointRecord({ impId: 'imp-plain' });
+  const checkpoint = buildMockCheckpointRecord({
+    id: 'cp-before',
+    impId: 'imp-plain',
+    label: 'before upgrade',
+    createdAt: new Date('2025-12-31T00:00:00.000Z'),
+    sizeBytes: 4096,
+    diskBytes: 3 * 1_048_576,
+  });
 
   await ctx.impd.db.log.write(
     {
@@ -952,17 +959,28 @@ test('it keeps a visible imp’s checkpoint event for a limited token when a rem
 
   const versionKey = 'v';
 
-  expect(page.events).toStrictEqual([
-    {
-      [versionKey]: 1,
-      at: new Date('2026-01-01T00:00:00.000Z'),
-      seq: after + 1,
-      logId,
-      ev: 'CheckpointAdded',
-      name: 'dev-a',
-      checkpoint: expect.objectContaining({ id: checkpoint.id }),
-    },
-  ]);
+  expect(page).toStrictEqual({
+    events: [
+      {
+        [versionKey]: 1,
+        at: new Date('2026-01-01T00:00:00.000Z'),
+        seq: after + 1,
+        logId,
+        ev: 'CheckpointAdded',
+        name: 'dev-a',
+        checkpoint: {
+          id: 'cp-before',
+          createdAt: new Date('2025-12-31T00:00:00.000Z'),
+          diskMib: 3,
+          label: 'before upgrade',
+          sizeBytes: 4096,
+        },
+      },
+    ],
+    after: after + 1,
+    logId,
+    hasMore: false,
+  });
 });
 
 test('it keeps a visible imp’s named event for a limited token when a removed hidden imp of the same name is in the log before its cursor', async () => {
