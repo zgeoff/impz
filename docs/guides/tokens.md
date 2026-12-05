@@ -26,7 +26,8 @@ Scopes nest: `manage` includes `exec`, and `exec` includes `read`.
 
 Each procedure of the API contract in `packages/api/src/contract/` declares its scope in its
 metadata. A test fails on a new procedure without a rule, and impd refuses such a procedure to every
-caller. A refused call fails with `FORBIDDEN`.
+caller. A refused call fails with `FORBIDDEN`, except a call that names an imp outside the token's
+patterns: that fails with `NOT_FOUND`, as a name that does not exist does.
 
 ## Imp patterns
 
@@ -34,7 +35,8 @@ A token can be limited to some imps with patterns: an imp name with `*` for any 
 such as `dev-*`. Such a token:
 
 - touches only the imps its patterns match. A fork needs both the source and the new name to match,
-  and so does a create from a [template](./templates.md): the template's source imp must match.
+  and so does a create from a [template](./templates.md): the template's source imp must match. A
+  token with a list of secrets may not fork at all, whatever its patterns.
 - copies into a fork only the source's grants it could make itself, which today is none: a token
   with no list of secrets can grant none, and one with a list may not fork
   ([granting secrets](#granting-secrets)). The fork's answer names the rest in `grantsNotCopied`. A
