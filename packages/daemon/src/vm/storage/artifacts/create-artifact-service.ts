@@ -13,6 +13,7 @@ import type { ArtifactSealer } from './create-artifact-sealer';
 import { isArtifactHolder } from './is-artifact-holder';
 import { pickTagWrite } from './pick-tag-write';
 import { readArtifact } from './read-artifact';
+import { readArtifactFiles } from './read-artifact-files';
 import { readTaggedArtifact } from './read-tagged-artifact';
 import { removeHold } from './remove-hold';
 import { removeOperationHolder } from './remove-operation-holder';
@@ -28,7 +29,7 @@ import { writeHold } from './write-hold';
 
 export interface ArtifactServiceDeps {
   readonly db: ImpDatabase;
-  readonly storage: Pick<StorageBackend, 'renameArtifact' | 'openPart'>;
+  readonly storage: Pick<StorageBackend, 'renameArtifact' | 'openPart' | 'readPartState'>;
   readonly now: () => number;
   readonly gate: Pick<StorageGate, 'join'>;
 
@@ -226,6 +227,8 @@ export function createArtifactService(deps: Readonly<ArtifactServiceDeps>): Arti
 
       logger.info('released a hold on artifact {artifactId}', { artifactId: id });
     },
+
+    checkFiles: () => readArtifactFiles({ db: deps.db, storage: deps.storage }),
 
     readTagged: (tag, trx) => readTaggedArtifact(trx ?? deps.db, tag),
 

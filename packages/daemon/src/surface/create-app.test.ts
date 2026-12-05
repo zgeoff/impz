@@ -118,6 +118,7 @@ test('it serves system.info from config and the database', async () => {
       hugePool: null,
       bootTemplates: null,
     },
+    artifacts: { bad: [], badCount: 0 },
     defaults: { memoryMib: 2048, image: null },
     egress: { isEnforced: true },
     public: null,

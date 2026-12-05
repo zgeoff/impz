@@ -42,12 +42,13 @@ export function createSystemRoutes(os: RpcImplementer, deps: RouterDeps) {
 const GUEST_INFO: NonNullable<SystemInfo['guest']> = { scratchDir: '/tmp', isClearedOnBoot: false };
 
 async function readSystemInfo(deps: RouterDeps): Promise<SystemInfo> {
-  const [imps, usage, tailscale, storage, defaultImage] = await Promise.all([
+  const [imps, usage, tailscale, storage, defaultImage, artifactFiles] = await Promise.all([
     deps.imps.listImpRecords(),
     deps.governor.readUsage(),
     deps.readTailscale(),
     deps.diskBudget.readStatus(),
     deps.images.findDefaultImage(),
+    deps.artifacts.checkFiles(),
   ]);
 
   const running = imps.filter((imp) => imp.state === 'running');
@@ -99,6 +100,7 @@ async function readSystemInfo(deps: RouterDeps): Promise<SystemInfo> {
     features: readFeatures(deps),
     ...readIdentityInfo(deps),
     host: await deps.readHostInfo(),
+    artifacts: artifactFiles,
   };
 }
 

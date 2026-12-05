@@ -20,6 +20,7 @@ import type { TailnetNamesStatus } from '../network/tailnet-names/tailnet-names'
 import type { ApiAudit } from '../platform/audit/api-audit';
 import type { DatabaseCopyFile } from '../platform/db/write-database-copy';
 import type { KsmHostStats } from '../vm/host/host-resources';
+import type { ArtifactService } from '../vm/storage/artifacts/types';
 import type { StorageGcService } from '../vm/storage/create-storage-gc';
 import type { DiskBudget } from '../vm/storage/disk-budget';
 import type { StorageBackend } from '../vm/storage/storage-backend';
@@ -55,6 +56,7 @@ export interface RouterDeps {
   readonly writeDatabaseCopy: (name: string) => Promise<DatabaseCopyFile>;
   readonly imps: ImpService;
   readonly images: ImageService;
+  readonly artifacts: Pick<ArtifactService, 'checkFiles'>;
   readonly buildContexts: Pick<BuildContextRoute, 'takeUpload'>;
   readonly governor: RamGovernor;
   readonly checkpoints: CheckpointService;

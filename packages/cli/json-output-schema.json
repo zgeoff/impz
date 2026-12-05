@@ -691,6 +691,81 @@
               "bootTemplates"
             ],
             "additionalProperties": false
+          },
+          "artifacts": {
+            "type": "object",
+            "properties": {
+              "bad": {
+                "readOnly": true,
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "image",
+                        "template",
+                        "checkpoint",
+                        "sleep",
+                        "boot-template"
+                      ]
+                    },
+                    "name": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "parts": {
+                      "readOnly": true,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "part": {
+                            "type": "string",
+                            "const": "disk"
+                          },
+                          "problem": {
+                            "type": "string",
+                            "enum": [
+                              "missing",
+                              "unreadable"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "part",
+                          "problem"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "kind",
+                    "name",
+                    "parts"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "badCount": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "bad",
+              "badCount"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [

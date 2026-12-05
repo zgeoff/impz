@@ -147,6 +147,8 @@ export interface ReceivedCheckpoint {
 // A name that starts with `new-` is a staged artifact that its operation has not committed.
 export type StorageKey = string;
 
+export type PartState = 'present' | 'missing' | 'unreadable';
+
 export interface StorageBackend {
   readonly kind: StorageBackendKind;
   readonly start: (live: LiveStorage) => Promise<void>;
@@ -217,6 +219,10 @@ export interface StorageBackend {
   // the path of a part's file, read at the artifact's own mount point on every backend
   readonly openPart: (key: StorageKey, part: PartName) => Promise<string>;
   readonly removeArtifact: (key: StorageKey) => Promise<void>;
+
+  // Stats the path that `openPart` returns, so it follows each layout the backend reads. A key the
+  // backend cannot parse or place counts as missing, and the call never throws.
+  readonly readPartState: (key: StorageKey, part: PartName) => Promise<PartState>;
 
   // the keys of the new artifacts' files that start with the prefix, so a caller that stages under
   // a prefix finds its staging with no list of its own
