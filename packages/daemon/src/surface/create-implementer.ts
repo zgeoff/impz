@@ -12,13 +12,14 @@ import { findImpName } from '../platform/audit/api-audit';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { buildBuilderError } from '../platform/errors/build-not-found-error';
 import type { Caller } from '../platform/principal/caller';
-import { toPrincipal } from '../platform/principal/to-principal';
+import type { Principal } from '../platform/principal/types';
 import type { RouterDeps } from './create-router';
 import { requireCallAccess } from './require-call-access';
 import { toORPCError } from './to-orpc-error';
 
 export interface RpcContext {
   readonly caller: Caller;
+  readonly principal: Principal;
   readonly ends: AbortSignal | null;
 }
 
@@ -34,7 +35,6 @@ interface ImplementerDeps {
   readonly images: Pick<RouterDeps['images'], 'readImage'>;
   readonly audit: Pick<RouterDeps['audit'], 'record'>;
   readonly now: () => number;
-  readonly hostId: string;
 }
 
 export function createImplementer(deps: ImplementerDeps) {
@@ -43,7 +43,7 @@ export function createImplementer(deps: ImplementerDeps) {
     .use(async (options, input) => {
       const procedure = options.path.join('.');
       const caller = options.context.caller;
-      const principal = toPrincipal(caller, deps.hostId);
+      const principal = options.context.principal;
 
       // the check and the handler decide at this one instant, so a credential that expires
       // between them stays allowed for the whole call

@@ -19,7 +19,7 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
 
       const acquired = await deps.imps.acquireLease(
         input.name,
-        requireLeaseHolder(caller),
+        requireLeaseHolder(caller, context.context.principal),
         input.label,
         input.ttlSeconds,
       );
@@ -32,7 +32,7 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
 
       const renewed = await deps.imps.renewLease(
         input.name,
-        requireLeaseHolder(caller),
+        requireLeaseHolder(caller, context.context.principal),
         input.label,
         input.ttlSeconds,
       );
@@ -42,7 +42,7 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
     release: os.leases.release.handler(async (context) => {
       const input = context.input;
       const caller = context.context.caller;
-      const holder = requireLeaseHolder(caller);
+      const holder = requireLeaseHolder(caller, context.context.principal);
 
       const released = await deps.imps.releaseLease(input.name, holder, input.label);
 

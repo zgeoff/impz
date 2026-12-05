@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { Elysia } from 'elysia';
-import { buildMockCaller } from '../test-utils/identity/build-mock-caller';
+import { buildMockAuthenticated } from '../test-utils/identity/build-mock-authenticated';
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 import { tryTunnelSocket } from '../test-utils/surface/try-exec-socket';
@@ -110,7 +110,12 @@ test('it reads NOT_FOUND on a tunnel socket into a name that only an imp in a pr
 // A name reaches no imp in a project through impd's own lookup, so this route runs on a lookup
 // that hands back one.
 test('it refuses a tunnel into an imp in a project for a dev-* token, as it refuses an imp outside the grant', async () => {
-  const caller = buildMockCaller({ name: 'agent', scope: 'exec', imps: ['dev-*'] });
+  const authenticated = buildMockAuthenticated({
+    name: 'agent',
+    scope: 'exec',
+    imps: ['dev-*'],
+  });
+
   const hidden = buildMockImpRecord({ name: 'dev-a', project: 'team' });
 
   const tunnels = createTunnelSocketRoute({
@@ -121,10 +126,9 @@ test('it refuses a tunnel into an imp in a project for a dev-* token, as it refu
       openListener: () => Promise.reject(new Error('the listener reached the imp')),
       openAccept: () => Promise.reject(new Error('the accept reached the imp')),
     },
-    hostId: 'host-1',
     audit: { record: () => {} },
     now: () => 1_000_000,
-    findCaller: () => Promise.resolve(caller),
+    readCaller: () => Promise.resolve(authenticated),
     closeOnRevocation: () => () => {},
   });
 

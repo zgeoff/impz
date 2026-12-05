@@ -11,6 +11,7 @@ import {
 import type { LeaseRecord } from '../../platform/db/list-leases';
 import { buildLeaseNotHeldError } from '../../platform/errors/build-not-found-error';
 import { LeasedError } from '../../platform/errors/leased-error';
+import { toPrincipalSub } from '../../platform/principal/to-principal-id';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ImpClock, ImpHost } from './imp-context';
 import { toLockedImp } from './imp-lock';
@@ -72,7 +73,17 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
   const readLease = async (impId: string, principal: string, label: string, at: number) => {
     const leases = await listLeases(context.db, at, [impId]);
 
-    return leases.find((lease) => lease.principal === principal && lease.label === label);
+    return leases.find((lease) => isHeldBy(lease, principal) && lease.label === label);
+  };
+
+  // the stored keys of a holder's leases, which a lease from before principal IDs names by the old
+  // principal string
+  const readHeldKeys = async (impId: string, principal: string, label: string, at: number) => {
+    const leases = await listLeases(context.db, at, [impId]);
+
+    return leases
+      .filter((lease) => isHeldBy(lease, principal) && lease.label === label)
+      .map((lease) => ({ principal: lease.principal, label }));
   };
 
   return {
@@ -88,7 +99,7 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
 
         const lease: LeaseRecord = {
           impId: imp.id,
-          principal: holder.principal,
+          principal: live?.principal ?? holder.principal,
           label,
           display: holder.display,
           until: buildLeaseEnd(live, at, ttlSeconds),
@@ -123,12 +134,10 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
 
     releaseLease: (name, holder, label) =>
       lock.withImp(name, async (imp) => {
-        const released = await removeLeases(
-          context.db,
-          imp.id,
-          [{ principal: holder.principal, label }],
-          { at: context.now(), reason: 'held' },
-        );
+        const at = context.now();
+
+        const held = await readHeldKeys(imp.id, holder.principal, label, at);
+        const released = await removeLeases(context.db, imp.id, held, { at, reason: 'held' });
 
         return released.removed > 0;
       }),
@@ -158,13 +167,12 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
         const at = context.now();
 
         if (seconds === 0) {
+          const held = await readHeldKeys(imp.id, holder.principal, HOLD_LABEL, at);
+
           const released = await removeLeases(
             context.db,
             imp.id,
-            [
-              { principal: holder.principal, label: HOLD_LABEL },
-              { principal: LEGACY_PRINCIPAL, label: HOLD_LABEL },
-            ],
+            [...held, { principal: LEGACY_PRINCIPAL, label: HOLD_LABEL }],
             { at, reason: 'held', isEmittedWhenNone: true },
           );
 
@@ -177,7 +185,7 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
           context.db,
           {
             impId: imp.id,
-            principal: holder.principal,
+            principal: live?.principal ?? holder.principal,
             label: HOLD_LABEL,
             display: holder.display,
             until: new Date(at + seconds * 1000),
@@ -224,6 +232,10 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
       return toLockedImp(imp, released.imp);
     },
   };
+}
+
+function isHeldBy(lease: Readonly<LeaseRecord>, principal: string): boolean {
+  return lease.principal !== LEGACY_PRINCIPAL && toPrincipalSub(lease.principal) === principal;
 }
 
 function buildLeaseEnd(

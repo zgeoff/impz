@@ -1123,3 +1123,99 @@ test('it lists a token limited to some imps its own lease on the imp it may reac
     },
   ]);
 });
+
+test('it lets an SSH key’s principal release a lease taken under the old key holder string', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const at = ctx.now();
+
+  await writeLease(
+    ctx.db,
+    buildMockLeaseRecord({
+      impId: created.id,
+      principal: 'key:SHA256:abc',
+      label: 'job',
+      until: new Date(at + 600_000),
+    }),
+    { at, reason: null },
+  );
+
+  const released = await ctx.imps.releaseLease(
+    'dev',
+    { principal: 'ssh:SHA256:abc', display: 'me@desk' },
+    'job',
+  );
+
+  const left = await listLeases(ctx.db, ctx.now());
+
+  expect(released).toBeTrue();
+  expect(left).toStrictEqual([]);
+});
+
+test('it refuses another principal the release of a lease taken under the old key holder string', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const at = ctx.now();
+
+  await writeLease(
+    ctx.db,
+    buildMockLeaseRecord({
+      impId: created.id,
+      principal: 'key:SHA256:abc',
+      label: 'job',
+      until: new Date(at + 600_000),
+    }),
+    { at, reason: null },
+  );
+
+  const released = await ctx.imps.releaseLease(
+    'dev',
+    { principal: 'ssh:SHA256:other', display: 'other' },
+    'job',
+  );
+
+  const left = await listLeases(ctx.db, ctx.now());
+
+  expect(released).toBeFalse();
+  expect(left).toHaveLength(1);
+});
+
+test('it renews a lease taken under the old key holder string for the same key without a second lease', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  const at = ctx.now();
+
+  await writeLease(
+    ctx.db,
+    buildMockLeaseRecord({
+      impId: created.id,
+      principal: 'key:SHA256:abc',
+      label: 'job',
+      until: new Date(at + 60_000),
+    }),
+    { at, reason: null },
+  );
+
+  await ctx.imps.acquireLease(
+    'dev',
+    { principal: 'ssh:SHA256:abc', display: 'me@desk' },
+    'job',
+    600,
+  );
+
+  const left = await listLeases(ctx.db, ctx.now());
+
+  expect(left.map((lease) => lease.principal)).toStrictEqual(['key:SHA256:abc']);
+});

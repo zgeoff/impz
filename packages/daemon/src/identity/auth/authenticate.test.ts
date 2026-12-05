@@ -1,10 +1,12 @@
 import { expect, test } from 'bun:test';
 import invariant from 'tiny-invariant';
 import { buildSessionValue } from '../../platform/http/session-cookie';
+import type { Caller } from '../../platform/principal/caller';
 import { generateEd25519Key } from '../../surface/ssh/load-or-create-host-key';
 import { buildStubTailscale } from '../../test-utils/network/build-stub-tailscale';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
-import { authenticate } from './authenticate';
+import { authenticate, runAuthenticators } from './authenticate';
+import type { Authenticator } from './authenticate';
 import { createTailnetIdentities, runWhois } from './create-tailnet-identities';
 import { createKnownHosts } from './is-allowed-ambient-request';
 import { ROOT_TOKEN_ID, loadTokenStore } from './token-store';
@@ -13,8 +15,14 @@ async function setupTest() {
   const database = await createTestDatabase();
 
   return {
+    readCaller: async (...args: Parameters<typeof authenticate>): Promise<Caller | null> => {
+      const answer = await authenticate(...args);
+
+      return answer.kind === 'principal' ? answer.caller : null;
+    },
     loadTokens: (rootToken: string) =>
       loadTokenStore({
+        hostId: 'test',
         removeGrants: () => Promise.resolve(),
         db: database.db,
         rootToken,
@@ -29,7 +37,7 @@ test('#authenticate takes the root token as root, from any origin', async () => 
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
 
-  const caller = await authenticate(
+  const caller = await ctx.readCaller(
     new Request('http://imp:7070/rpc/imps/list', {
       method: 'POST',
       headers: { host: 'imp:7070', authorization: 'Bearer root-secret', origin: 'http://evil' },
@@ -60,7 +68,7 @@ test('#authenticate takes a made token as itself, with its scope and imps', asyn
 
   const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
 
-  const caller = await authenticate(
+  const caller = await ctx.readCaller(
     new Request('http://imp:7070/rpc/imps/list', {
       method: 'POST',
       headers: { host: 'imp:7070', authorization: `Bearer ${made.secret}` },
@@ -97,7 +105,7 @@ test('#authenticate makes a token, its dashboard session and its bound key one p
   const session = buildSessionValue('root-secret', { tokenId, expiresAt: 1_800_000_060_000 });
 
   const [api, dashboard] = await Promise.all([
-    authenticate(
+    ctx.readCaller(
       new Request('http://imp:7070/rpc/imps/list', {
         method: 'POST',
         headers: { host: 'imp:7070', authorization: `Bearer ${made.secret}` },
@@ -105,7 +113,7 @@ test('#authenticate makes a token, its dashboard session and its bound key one p
       sources,
       { peer: null, cookie: true },
     ),
-    authenticate(
+    ctx.readCaller(
       new Request('http://imp:7070/rpc/imps/list', {
         method: 'POST',
         headers: {
@@ -176,7 +184,7 @@ test('#authenticate makes a new token under a removed token’s name another pri
 
   const again = await tokens.create({ name: 'ci', scope: 'exec', imps: null });
 
-  const caller = await authenticate(
+  const caller = await ctx.readCaller(
     new Request('http://imp:7070/rpc/imps/list', {
       method: 'POST',
       headers: { host: 'imp:7070', authorization: `Bearer ${again.secret}` },
@@ -194,7 +202,7 @@ test('#authenticate makes a root dashboard session the principal root', async ()
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
 
-  const caller = await authenticate(
+  const caller = await ctx.readCaller(
     new Request('http://imp:7070/rpc/imps/list', {
       method: 'POST',
       headers: {
@@ -215,7 +223,7 @@ test('#authenticate refuses a wrong bearer token, even with a valid session besi
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
 
-  const caller = await authenticate(
+  const caller = await ctx.readCaller(
     new Request('http://imp:7070/rpc/imps/list', {
       method: 'POST',
       headers: {
@@ -239,7 +247,7 @@ test('#authenticate takes a same-origin session as the dashboard, with its token
 
   const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
 
-  const caller = await authenticate(
+  const caller = await ctx.readCaller(
     new Request('http://imp:7070/rpc/imps/list', {
       method: 'POST',
       headers: {
@@ -274,7 +282,7 @@ test('#authenticate refuses a session at its expiry', async () => {
 
   const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
 
-  const caller = await authenticate(
+  const caller = await ctx.readCaller(
     new Request('http://imp:7070/rpc/imps/list', {
       method: 'POST',
       headers: {
@@ -299,7 +307,7 @@ test('#authenticate refuses a session whose token was removed', async () => {
 
   await tokens.remove('viewer');
 
-  const caller = await authenticate(
+  const caller = await ctx.readCaller(
     new Request('http://imp:7070/rpc/imps/list', {
       method: 'POST',
       headers: {
@@ -319,7 +327,7 @@ test('#authenticate refuses a v1 session from before named tokens', async () => 
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
 
-  const caller = await authenticate(
+  const caller = await ctx.readCaller(
     new Request('http://imp:7070/rpc/imps/list', {
       method: 'POST',
       headers: {
@@ -339,7 +347,7 @@ test('#authenticate finds the real session behind a bad one an imp planted first
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
 
-  const caller = await authenticate(
+  const caller = await ctx.readCaller(
     new Request('http://imp:7070/rpc/imps/list', {
       method: 'POST',
       headers: {
@@ -359,7 +367,7 @@ test('#authenticate refuses a session from another port of the same host', async
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
 
-  const caller = await authenticate(
+  const caller = await ctx.readCaller(
     new Request('http://imp:7070/rpc/imps/list', {
       method: 'POST',
       headers: {
@@ -379,7 +387,7 @@ test('#authenticate refuses a session where cookies do not count', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
 
-  const caller = await authenticate(
+  const caller = await ctx.readCaller(
     new Request('http://imp:7070/rpc/imps/list', {
       method: 'POST',
       headers: {
@@ -403,7 +411,7 @@ test('#authenticate gives a tailnet peer that a rule matches the rule’s scope 
 
   tailscale.registerPeer('100.101.102.103', { node: 'laptop', login: 'alice@example.com' });
 
-  const caller = await authenticate(
+  const caller = await ctx.readCaller(
     new Request('http://localhost:7070/rpc/imps/list', {
       method: 'POST',
       headers: { host: 'localhost:7070' },
@@ -414,6 +422,7 @@ test('#authenticate gives a tailnet peer that a rule matches the rule’s scope 
       now: Date.now,
       tailnet: {
         identities: createTailnetIdentities({
+          hostId: 'test',
           rules: [{ match: 'user:alice@example.com', scope: 'read', imps: ['dev-*'] }],
           whois: (address) => runWhois(address, tailscale.run),
           readTailscale: tailscale.readTailscale,
@@ -448,7 +457,7 @@ test('#authenticate refuses another user’s tailnet peer that no rule matches',
 
   tailscale.registerPeer('100.101.102.104', { node: 'desk', login: 'bob@example.com' });
 
-  const caller = await authenticate(
+  const caller = await ctx.readCaller(
     new Request('http://localhost:7070/rpc/imps/list', {
       method: 'POST',
       headers: { host: 'localhost:7070' },
@@ -459,6 +468,7 @@ test('#authenticate refuses another user’s tailnet peer that no rule matches',
       now: Date.now,
       tailnet: {
         identities: createTailnetIdentities({
+          hostId: 'test',
           rules: [{ match: 'user:alice@example.com', scope: 'read', imps: ['dev-*'] }],
           whois: (address) => runWhois(address, tailscale.run),
           readTailscale: tailscale.readTailscale,
@@ -477,7 +487,7 @@ test('#authenticate refuses a tailnet peer when no rule gives the tailnet access
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
 
-  const caller = await authenticate(
+  const caller = await ctx.readCaller(
     new Request('http://localhost:7070/rpc/imps/list', {
       method: 'POST',
       headers: { host: 'localhost:7070' },
@@ -497,7 +507,7 @@ test('#authenticate refuses a peer on the docker bridge, whatever whois says', a
 
   tailscale.registerPeer('172.17.0.1', { node: 'laptop', login: 'alice@example.com' });
 
-  const caller = await authenticate(
+  const caller = await ctx.readCaller(
     new Request('http://localhost:7070/rpc/imps/list', {
       method: 'POST',
       headers: { host: 'localhost:7070' },
@@ -508,6 +518,7 @@ test('#authenticate refuses a peer on the docker bridge, whatever whois says', a
       now: Date.now,
       tailnet: {
         identities: createTailnetIdentities({
+          hostId: 'test',
           rules: [{ match: '*', scope: 'read' }],
           whois: (address) => runWhois(address, tailscale.run),
           readTailscale: tailscale.readTailscale,
@@ -528,7 +539,7 @@ test('#authenticate refuses a request whose peer is unknown, with tailnet rules'
 
   const tailscale = buildStubTailscale();
 
-  const caller = await authenticate(
+  const caller = await ctx.readCaller(
     new Request('http://localhost:7070/rpc/imps/list', {
       method: 'POST',
       headers: { host: 'localhost:7070' },
@@ -539,6 +550,7 @@ test('#authenticate refuses a request whose peer is unknown, with tailnet rules'
       now: Date.now,
       tailnet: {
         identities: createTailnetIdentities({
+          hostId: 'test',
           rules: [{ match: '*', scope: 'read' }],
           whois: (address) => runWhois(address, tailscale.run),
           readTailscale: tailscale.readTailscale,
@@ -564,7 +576,7 @@ test.each([
 
   tailscale.registerPeer('100.101.102.103', { node: 'laptop', login: 'alice@example.com' });
 
-  const caller = await authenticate(
+  const caller = await ctx.readCaller(
     new Request(`http://${headers.host}/rpc/imps/list`, { method: 'POST', headers }),
     {
       tokens,
@@ -572,6 +584,7 @@ test.each([
       now: Date.now,
       tailnet: {
         identities: createTailnetIdentities({
+          hostId: 'test',
           rules: [{ match: '*', scope: 'read' }],
           whois: (address) => runWhois(address, tailscale.run),
           readTailscale: tailscale.readTailscale,
@@ -603,7 +616,7 @@ test.each([['imp:7070'], ['imp.tail1234.ts.net:7070'], ['100.64.0.1:7070'], ['im
 
     tailscale.registerPeer('100.101.102.103', { node: 'laptop', login: 'alice@example.com' });
 
-    const caller = await authenticate(
+    const caller = await ctx.readCaller(
       new Request(`http://${host}/rpc/imps/list`, { method: 'POST', headers: { host } }),
       {
         tokens,
@@ -611,6 +624,7 @@ test.each([['imp:7070'], ['imp.tail1234.ts.net:7070'], ['100.64.0.1:7070'], ['im
         now: Date.now,
         tailnet: {
           identities: createTailnetIdentities({
+            hostId: 'test',
             rules: [{ match: '*', scope: 'read' }],
             whois: (address) => runWhois(address, tailscale.run),
             readTailscale: tailscale.readTailscale,
@@ -642,7 +656,7 @@ test.each([
 
     tailscale.registerPeer('100.101.102.103', { node: 'laptop', login: 'alice@example.com' });
 
-    const caller = await authenticate(
+    const caller = await ctx.readCaller(
       new Request('http://localhost:7070/rpc/imps/list', {
         method: 'POST',
         headers: { host: 'localhost:7070', ...headers },
@@ -653,6 +667,7 @@ test.each([
         now: Date.now,
         tailnet: {
           identities: createTailnetIdentities({
+            hostId: 'test',
             rules: [{ match: '*', scope: 'read' }],
             whois: (address) => runWhois(address, tailscale.run),
             readTailscale: tailscale.readTailscale,
@@ -676,7 +691,7 @@ test('#authenticate takes a tailnet identity from the dashboard’s own page', a
 
   tailscale.registerPeer('100.101.102.103', { node: 'laptop', login: 'alice@example.com' });
 
-  const caller = await authenticate(
+  const caller = await ctx.readCaller(
     new Request('http://localhost:7070/rpc/imps/list', {
       method: 'POST',
       headers: {
@@ -691,6 +706,7 @@ test('#authenticate takes a tailnet identity from the dashboard’s own page', a
       now: Date.now,
       tailnet: {
         identities: createTailnetIdentities({
+          hostId: 'test',
           rules: [{ match: '*', scope: 'read' }],
           whois: (address) => runWhois(address, tailscale.run),
           readTailscale: tailscale.readTailscale,
@@ -703,4 +719,149 @@ test('#authenticate takes a tailnet identity from the dashboard’s own page', a
   );
 
   expect(caller?.kind).toBe('tailnet');
+});
+
+test('#authenticate refuses a removed token’s bearer and does not fall through to the cookie', async () => {
+  const ctx = await setupTest();
+  const tokens = await ctx.loadTokens('root-secret');
+  const made = await tokens.create({ name: 'ci', scope: 'exec', imps: null });
+
+  await tokens.remove('ci');
+
+  const answer = await authenticate(
+    new Request('http://imp:7070/rpc/imps/list', {
+      method: 'POST',
+      headers: {
+        host: 'imp:7070',
+        authorization: `Bearer ${made.secret}`,
+        'sec-fetch-site': 'same-origin',
+        cookie: `imp_session=${buildSessionValue('root-secret', { tokenId: ROOT_TOKEN_ID, expiresAt: 1_800_000_060_000 })}`,
+      },
+    }),
+    { tokens, rootToken: 'root-secret', now: () => 1_800_000_000_000, tailnet: null },
+    { peer: null, cookie: true },
+  );
+
+  expect(answer).toStrictEqual({ kind: 'refused', message: expect.toBeString() });
+});
+
+test('#authenticate answers absent when no way in is tried', async () => {
+  const ctx = await setupTest();
+  const tokens = await ctx.loadTokens('root-secret');
+
+  const answer = await authenticate(
+    new Request('http://imp:7070/rpc/imps/list', { method: 'POST', headers: { host: 'imp:7070' } }),
+    { tokens, rootToken: 'root-secret', now: Date.now, tailnet: null },
+    { peer: null, cookie: true },
+  );
+
+  expect(answer).toStrictEqual({ kind: 'absent' });
+});
+
+test('#authenticate gives a bearer token a principal with its ID, grants and revocation IDs', async () => {
+  const ctx = await setupTest();
+  const tokens = await ctx.loadTokens('root-secret');
+  const made = await tokens.create({ name: 'ci', scope: 'exec', imps: ['dev-*'] });
+
+  const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
+
+  const answer = await authenticate(
+    new Request('http://imp:7070/rpc/imps/list', {
+      method: 'POST',
+      headers: { host: 'imp:7070', authorization: `Bearer ${made.secret}` },
+    }),
+    { tokens, rootToken: 'root-secret', now: Date.now, tailnet: null },
+    { peer: null, cookie: true },
+  );
+
+  invariant(answer.kind === 'principal');
+
+  expect(answer.principal).toStrictEqual({
+    id: { iss: 'host:test', sub: `token:${tokenId}` },
+    kind: 'token',
+    display: 'ci',
+    grants: [{ scope: 'exec', on: { names: ['dev-*'] } }],
+    grantable: [],
+    imageRefPrefix: null,
+    credentialId: tokenId,
+    revokedBy: [tokenId],
+    expiresAt: null,
+    impId: null,
+  });
+});
+
+test('#authenticate gives a dashboard session the session’s expiry and its token’s revocation ID', async () => {
+  const ctx = await setupTest();
+  const tokens = await ctx.loadTokens('root-secret');
+  const made = await tokens.create({ name: 'viewer', scope: 'read', imps: null });
+
+  const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
+
+  const answer = await authenticate(
+    new Request('http://imp:7070/rpc/imps/list', {
+      method: 'POST',
+      headers: {
+        host: 'imp:7070',
+        'sec-fetch-site': 'same-origin',
+        cookie: `imp_session=${buildSessionValue('root-secret', { tokenId, expiresAt: 1_800_000_060_000 })}`,
+      },
+    }),
+    { tokens, rootToken: 'root-secret', now: () => 1_800_000_000_000, tailnet: null },
+    { peer: null, cookie: true },
+  );
+
+  invariant(answer.kind === 'principal');
+
+  expect(answer.principal).toStrictEqual({
+    id: { iss: 'host:test', sub: `token:${tokenId}` },
+    kind: 'dashboard',
+    display: 'viewer',
+    grants: [{ scope: 'read', on: 'all' }],
+    grantable: [],
+    imageRefPrefix: null,
+    credentialId: tokenId,
+    revokedBy: [tokenId],
+    expiresAt: 1_800_000_060_000,
+    impId: null,
+  });
+});
+
+test('#runAuthenticators moves on from an absent answer to the next authenticator', async () => {
+  const asked: string[] = [];
+
+  const absent: Authenticator = {
+    name: 'first',
+    authenticate: () => {
+      asked.push('first');
+
+      return Promise.resolve({ kind: 'absent' });
+    },
+  };
+
+  const refusing: Authenticator = {
+    name: 'second',
+    authenticate: () => {
+      asked.push('second');
+
+      return Promise.resolve({ kind: 'refused', message: 'no' });
+    },
+  };
+
+  const never: Authenticator = {
+    name: 'third',
+    authenticate: () => {
+      asked.push('third');
+
+      return Promise.resolve({ kind: 'absent' });
+    },
+  };
+
+  const answer = await runAuthenticators(new Request('http://imp:7070/'), [
+    absent,
+    refusing,
+    never,
+  ]);
+
+  expect(answer).toStrictEqual({ kind: 'refused', message: 'no' });
+  expect(asked).toStrictEqual(['first', 'second']);
 });

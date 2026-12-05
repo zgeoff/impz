@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { createRevocations } from '../../identity/auth/revocations';
-import { buildMockCaller } from '../../test-utils/identity/build-mock-caller';
+import { buildMockAuthenticated } from '../../test-utils/identity/build-mock-authenticated';
 import { createExecTickets, isCallerLive } from './exec-tickets';
 
 test('#issue keeps the caller that asked for the ticket', async () => {
@@ -10,12 +10,12 @@ test('#issue keeps the caller that asked for the ticket', async () => {
     readCurrent: (holder) => Promise.resolve(holder),
   });
 
-  const caller = buildMockCaller({ kind: 'dashboard' });
-  const issued = tickets.issue('dev', caller);
+  const authenticated = buildMockAuthenticated({ kind: 'dashboard' });
+  const issued = tickets.issue('dev', authenticated);
 
   const redeemed = await tickets.redeem(issued.ticket);
 
-  expect(redeemed).toStrictEqual({ name: 'dev', caller });
+  expect(redeemed).toStrictEqual({ name: 'dev', ...authenticated });
 });
 
 test('#issue sets the ticket to expire 30 seconds after it is issued', () => {
@@ -25,7 +25,7 @@ test('#issue sets the ticket to expire 30 seconds after it is issued', () => {
     readCurrent: (holder) => Promise.resolve(holder),
   });
 
-  const issued = tickets.issue('dev', buildMockCaller());
+  const issued = tickets.issue('dev', buildMockAuthenticated());
 
   expect(issued.expiresAt).toStrictEqual(new Date(1_030_000));
 });
@@ -37,7 +37,7 @@ test('#redeem opens a ticket only once', async () => {
     readCurrent: (holder) => Promise.resolve(holder),
   });
 
-  const issued = tickets.issue('dev', buildMockCaller());
+  const issued = tickets.issue('dev', buildMockAuthenticated());
 
   await tickets.redeem(issued.ticket);
 
@@ -55,7 +55,7 @@ test('#redeem refuses a ticket 30 seconds after it was issued', async () => {
     readCurrent: (holder) => Promise.resolve(holder),
   });
 
-  const issued = tickets.issue('dev', buildMockCaller());
+  const issued = tickets.issue('dev', buildMockAuthenticated());
 
   clock.at = 1_030_000;
 
@@ -73,14 +73,14 @@ test('#redeem opens a ticket just before it expires', async () => {
     readCurrent: (holder) => Promise.resolve(holder),
   });
 
-  const caller = buildMockCaller();
-  const issued = tickets.issue('dev', caller);
+  const authenticated = buildMockAuthenticated();
+  const issued = tickets.issue('dev', authenticated);
 
   clock.at = 1_029_999;
 
   const redeemed = await tickets.redeem(issued.ticket);
 
-  expect(redeemed).toStrictEqual({ name: 'dev', caller });
+  expect(redeemed).toStrictEqual({ name: 'dev', ...authenticated });
 });
 
 test('#redeem refuses a ticket with the right id and the wrong secret', async () => {
@@ -90,7 +90,7 @@ test('#redeem refuses a ticket with the right id and the wrong secret', async ()
     readCurrent: (holder) => Promise.resolve(holder),
   });
 
-  const issued = tickets.issue('dev', buildMockCaller());
+  const issued = tickets.issue('dev', buildMockAuthenticated());
   const id = issued.ticket.slice(0, issued.ticket.indexOf('.'));
 
   const redeemed = await tickets.redeem(`${id}.${Buffer.alloc(32).toString('base64url')}`);
@@ -105,7 +105,7 @@ test('#redeem refuses a ticket with no secret part', async () => {
     readCurrent: (holder) => Promise.resolve(holder),
   });
 
-  tickets.issue('dev', buildMockCaller());
+  tickets.issue('dev', buildMockAuthenticated());
 
   const redeemed = await tickets.redeem('garbage');
 
@@ -119,7 +119,7 @@ test('#redeem refuses a ticket with an extra part', async () => {
     readCurrent: (holder) => Promise.resolve(holder),
   });
 
-  const issued = tickets.issue('dev', buildMockCaller());
+  const issued = tickets.issue('dev', buildMockAuthenticated());
 
   const redeemed = await tickets.redeem(`${issued.ticket}.extra`);
 
@@ -133,15 +133,15 @@ test('#redeem leaves the real ticket usable after a wrong guess', async () => {
     readCurrent: (holder) => Promise.resolve(holder),
   });
 
-  const caller = buildMockCaller();
-  const issued = tickets.issue('dev', caller);
+  const authenticated = buildMockAuthenticated();
+  const issued = tickets.issue('dev', authenticated);
   const id = issued.ticket.slice(0, issued.ticket.indexOf('.'));
 
   await tickets.redeem(`${id}.${Buffer.alloc(32).toString('base64url')}`);
 
   const redeemed = await tickets.redeem(issued.ticket);
 
-  expect(redeemed).toStrictEqual({ name: 'dev', caller });
+  expect(redeemed).toStrictEqual({ name: 'dev', ...authenticated });
 });
 
 test("#issue evicts a caller's own oldest ticket at its cap of 32", async () => {
@@ -151,11 +151,11 @@ test("#issue evicts a caller's own oldest ticket at its cap of 32", async () => 
     readCurrent: (holder) => Promise.resolve(holder),
   });
 
-  const caller = buildMockCaller();
-  const first = tickets.issue('first', caller);
+  const authenticated = buildMockAuthenticated();
+  const first = tickets.issue('first', authenticated);
 
   for (let index = 0; index < 32; index++) {
-    tickets.issue(`imp-${String(index)}`, caller);
+    tickets.issue(`imp-${String(index)}`, authenticated);
   }
 
   const redeemed = await tickets.redeem(first.ticket);
@@ -170,12 +170,12 @@ test("#issue keeps a caller's 32 newest tickets at its cap", async () => {
     readCurrent: (holder) => Promise.resolve(holder),
   });
 
-  const caller = buildMockCaller();
+  const authenticated = buildMockAuthenticated();
 
-  tickets.issue('first', caller);
+  tickets.issue('first', authenticated);
 
   const issued = Array.from({ length: 32 }, (_, index) =>
-    tickets.issue(`imp-${String(index)}`, caller),
+    tickets.issue(`imp-${String(index)}`, authenticated),
   );
 
   const redeemed = await Promise.all(issued.map((ticket) => tickets.redeem(ticket.ticket)));
@@ -192,17 +192,17 @@ test("#issue never evicts another caller's ticket when one caller reaches its ca
     readCurrent: (holder) => Promise.resolve(holder),
   });
 
-  const other = buildMockCaller({ kind: 'dashboard' });
+  const other = buildMockAuthenticated({ kind: 'dashboard' });
   const kept = tickets.issue('other', other);
-  const caller = buildMockCaller();
+  const authenticated = buildMockAuthenticated();
 
   for (let index = 0; index < 33; index++) {
-    tickets.issue(`imp-${String(index)}`, caller);
+    tickets.issue(`imp-${String(index)}`, authenticated);
   }
 
   const redeemed = await tickets.redeem(kept.ticket);
 
-  expect(redeemed).toStrictEqual({ name: 'other', caller: other });
+  expect(redeemed).toStrictEqual({ name: 'other', ...other });
 });
 
 test('#issue evicts the oldest ticket of any caller past 1024 live tickets', async () => {
@@ -212,10 +212,10 @@ test('#issue evicts the oldest ticket of any caller past 1024 live tickets', asy
     readCurrent: (holder) => Promise.resolve(holder),
   });
 
-  const first = tickets.issue('first', buildMockCaller());
+  const first = tickets.issue('first', buildMockAuthenticated());
 
   for (let index = 0; index < 1024; index++) {
-    tickets.issue(`imp-${String(index)}`, buildMockCaller());
+    tickets.issue(`imp-${String(index)}`, buildMockAuthenticated());
   }
 
   const redeemed = await tickets.redeem(first.ticket);
@@ -228,12 +228,12 @@ test('#redeem refuses a ticket whose token was removed', async () => {
 
   const tickets = createExecTickets({
     now: () => 1_000_000,
-    isLive: (caller) => caller.tokenId === null || !removedTokenIds.has(caller.tokenId),
+    isLive: (principal) => !principal.revokedBy.some((id) => removedTokenIds.has(id)),
     readCurrent: (holder) => Promise.resolve(holder),
   });
 
-  const caller = buildMockCaller({ tokenId: 'token-a' });
-  const issued = tickets.issue('dev', caller);
+  const authenticated = buildMockAuthenticated({ tokenId: 'token-a' });
+  const issued = tickets.issue('dev', authenticated);
 
   removedTokenIds.add('token-a');
 
@@ -249,7 +249,7 @@ test('#redeem refuses a ticket once its caller no longer covers the imp', async 
     readCurrent: () => Promise.resolve(null),
   });
 
-  const issued = tickets.issue('dev', buildMockCaller());
+  const issued = tickets.issue('dev', buildMockAuthenticated());
 
   const redeemed = await tickets.redeem(issued.ticket);
 
@@ -257,49 +257,66 @@ test('#redeem refuses a ticket once its caller no longer covers the imp', async 
 });
 
 test('#redeem gives the holder that the current read returns', async () => {
-  const current = buildMockCaller({ name: 'now' });
+  const current = buildMockAuthenticated({ name: 'now' });
 
   const tickets = createExecTickets({
     now: () => 1_000_000,
     isLive: () => true,
-    readCurrent: (holder) => Promise.resolve({ name: holder.name, caller: current }),
+    readCurrent: (holder) => Promise.resolve({ name: holder.name, ...current }),
   });
 
-  const issued = tickets.issue('dev', buildMockCaller({ name: 'then' }));
+  const issued = tickets.issue('dev', buildMockAuthenticated({ name: 'then' }));
 
   const redeemed = await tickets.redeem(issued.ticket);
 
-  expect(redeemed).toStrictEqual({ name: 'dev', caller: current });
+  expect(redeemed).toStrictEqual({ name: 'dev', ...current });
+});
+
+test('#isCallerLive refuses a principal once any ID that ends it is revoked', () => {
+  const revocations = createRevocations();
+
+  const authenticated = buildMockAuthenticated({
+    kind: 'oauth',
+    grantId: 'grant-a',
+    tokenId: 'tok-a',
+  });
+
+  revocations.revoke('tok-a');
+
+  expect(isCallerLive(revocations, authenticated.principal)).toBe(false);
 });
 
 test('#isCallerLive refuses an OAuth grant once it is revoked', () => {
   const revocations = createRevocations();
-  const grant = buildMockCaller({ kind: 'oauth', grantId: 'grant-a' });
+
+  const authenticated = buildMockAuthenticated({
+    kind: 'oauth',
+    grantId: 'grant-a',
+    tokenId: null,
+  });
 
   revocations.revoke('grant-a');
 
-  expect(isCallerLive({ findById: () => grant }, revocations, grant)).toBe(false);
+  expect(isCallerLive(revocations, authenticated.principal)).toBe(false);
 });
 
 test('#isCallerLive keeps a sibling OAuth grant live when another grant is revoked', () => {
   const revocations = createRevocations();
-  const sibling = buildMockCaller({ kind: 'oauth', grantId: 'grant-b' });
+
+  const authenticated = buildMockAuthenticated({
+    kind: 'oauth',
+    grantId: 'grant-b',
+    tokenId: null,
+  });
 
   revocations.revoke('grant-a');
 
-  expect(isCallerLive({ findById: () => sibling }, revocations, sibling)).toBe(true);
+  expect(isCallerLive(revocations, authenticated.principal)).toBe(true);
 });
 
-test('#isCallerLive refuses an OAuth grant once its token is gone', () => {
+test('#isCallerLive keeps a principal that no ID ends live', () => {
   const revocations = createRevocations();
-  const grant = buildMockCaller({ kind: 'oauth', grantId: 'grant-b' });
+  const authenticated = buildMockAuthenticated({ kind: 'dashboard', tokenId: null });
 
-  expect(isCallerLive({ findById: () => null }, revocations, grant)).toBe(false);
-});
-
-test('#isCallerLive keeps a caller with no token and no grant live', () => {
-  const revocations = createRevocations();
-  const caller = buildMockCaller({ kind: 'dashboard', tokenId: null });
-
-  expect(isCallerLive({ findById: () => null }, revocations, caller)).toBe(true);
+  expect(isCallerLive(revocations, authenticated.principal)).toBe(true);
 });

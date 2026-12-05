@@ -2,13 +2,11 @@ import type { TokenStore } from '../../identity/auth/token-store';
 import type { ImpService } from '../../imps/imps/imp-service';
 import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { isImpVisible } from '../../platform/principal/is-imp-visible';
-import { toPrincipal } from '../../platform/principal/to-principal';
 import type { TicketHolder } from './exec-tickets';
 
 interface TicketHolderDeps {
-  readonly tokens: Pick<TokenStore, 'findById'>;
+  readonly tokens: Pick<TokenStore, 'findAuthenticatedById'>;
   readonly imps: Pick<ImpService, 'readImpRecord'>;
-  readonly hostId: string;
   readonly now: () => number;
 }
 
@@ -19,12 +17,12 @@ export function createReadTicketHolder(
   deps: Readonly<TicketHolderDeps>,
 ): (holder: Readonly<TicketHolder>) => Promise<TicketHolder | null> {
   return async (holder) => {
-    const caller =
+    const current =
       holder.caller.tokenId === null || holder.caller.grantId !== null
-        ? holder.caller
-        : deps.tokens.findById(holder.caller.tokenId);
+        ? holder
+        : deps.tokens.findAuthenticatedById(holder.caller.tokenId);
 
-    if (caller === null) {
+    if (current === null) {
       return null;
     }
 
@@ -34,13 +32,10 @@ export function createReadTicketHolder(
       return null;
     }
 
-    const isAllowed = isImpVisible(
-      toPrincipal(caller, deps.hostId),
-      toImpAttributes(record),
-      'exec',
-      deps.now(),
-    );
+    const isAllowed = isImpVisible(current.principal, toImpAttributes(record), 'exec', deps.now());
 
-    return isAllowed ? { name: holder.name, caller } : null;
+    return isAllowed
+      ? { name: holder.name, caller: current.caller, principal: current.principal }
+      : null;
   };
 }

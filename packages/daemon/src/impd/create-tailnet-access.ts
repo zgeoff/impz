@@ -11,6 +11,7 @@ export function createTailnetAccess(
   config: Config,
   deps: Readonly<Pick<ImpdDeps, 'now' | 'whois'>>,
   readStatus: () => Promise<TailscaleStatus>,
+  hostId: string,
 ): AppDeps['tailnet'] {
   if (config.tailnetRules === null) {
     return null;
@@ -25,6 +26,7 @@ export function createTailnetAccess(
       whois: deps.whois ?? runWhois,
       readTailscale,
       now,
+      hostId,
     }),
     knownHosts: createKnownHosts({
       readTailscale,

@@ -90,7 +90,11 @@ export function createImpRoutes(os: RpcImplementer, deps: RouterDeps, views: Cal
 
       return views.readCallerImp(
         context.context,
-        deps.imps.holdImp(context.input.name, context.input.seconds, requireLeaseHolder(caller)),
+        deps.imps.holdImp(
+          context.input.name,
+          context.input.seconds,
+          requireLeaseHolder(caller, context.context.principal),
+        ),
       );
     }),
     resizeDisk: os.imps.resizeDisk.handler((context) =>

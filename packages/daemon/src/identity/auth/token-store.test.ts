@@ -29,6 +29,7 @@ async function setupTest() {
 
     load: (rootToken: string, now: () => number = Date.now) =>
       loadTokenStore({
+        hostId: 'test',
         db: database.db,
         rootToken,
         now,
@@ -411,6 +412,18 @@ test('#findSshKey logs a bound key in as its token, after a restart', async () =
       principal: `token:${tokenId}`,
       display: 'dev',
     },
+    principal: {
+      id: { iss: 'host:test', sub: `token:${tokenId}` },
+      kind: 'ssh',
+      display: 'dev',
+      grants: [{ scope: 'exec', on: { names: ['dev-*'] } }],
+      grantable: [],
+      imageRefPrefix: null,
+      credentialId: tokenId,
+      revokedBy: [tokenId, expect.toBeString()],
+      expiresAt: null,
+      impId: null,
+    },
   });
 });
 
@@ -526,6 +539,7 @@ test('#addKey refuses a key that a group-writable authorized_keys lists', async 
   chmodSync(keysPath, 0o666);
 
   const tokens = await loadTokenStore({
+    hostId: 'test',
     removeGrants: () => Promise.resolve(),
     db: ctx.db,
     rootToken: 'root-secret',
@@ -802,6 +816,8 @@ test('#loadTokenStore offers no change to a token’s scope or imps in place', a
     'findSshKey',
     'authenticate',
     'findById',
+    'findAuthenticated',
+    'findAuthenticatedById',
     'createRestored',
   ]);
 });

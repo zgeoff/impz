@@ -49,6 +49,7 @@ async function setupTest() {
   const revocations = createRevocations();
 
   const tokens = await loadTokenStore({
+    hostId: 'test',
     removeGrants: () => Promise.resolve(),
     db: database.db,
     rootToken: 'root-secret',
@@ -59,12 +60,8 @@ async function setupTest() {
 
   const deps: SshGatewayDeps = {
     hostKey: generateEd25519Key().private,
-    keys: createLoginKeys({
-      findBound: tokens.findSshKey,
-      file: authorizedKeys,
-    }),
+    keys: createLoginKeys({ hostId: 'test', findBound: tokens.findSshKey, file: authorizedKeys }),
     readRevocation: revocations.readSignal,
-    hostId: 'host-1',
     now: Date.now,
     backend: ssh.backend,
   };
@@ -2441,7 +2438,10 @@ test('it refuses a key from authorized_keys when the file is off', async () => {
   const ctx = await setupTest();
 
   const gateway = await startSshGateway(
-    { ...ctx.deps, keys: createLoginKeys({ findBound: ctx.tokens.findSshKey, file: null }) },
+    {
+      ...ctx.deps,
+      keys: createLoginKeys({ hostId: 'test', findBound: ctx.tokens.findSshKey, file: null }),
+    },
     0,
     '127.0.0.1',
   );
@@ -2469,7 +2469,10 @@ test('it logs a bound key in while authorized_keys is off', async () => {
   const ctx = await setupTest();
 
   const gateway = await startSshGateway(
-    { ...ctx.deps, keys: createLoginKeys({ findBound: ctx.tokens.findSshKey, file: null }) },
+    {
+      ...ctx.deps,
+      keys: createLoginKeys({ hostId: 'test', findBound: ctx.tokens.findSshKey, file: null }),
+    },
     0,
     '127.0.0.1',
   );

@@ -1,4 +1,5 @@
 import type { Lease, LeaseSummary } from '@impz/api';
+import { LEGACY_PRINCIPAL } from '../../platform/db/list-leases';
 import type { LeaseRecord } from '../../platform/db/list-leases';
 import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
@@ -7,11 +8,16 @@ import { formatCaller } from '../../platform/principal/caller';
 import type { Caller } from '../../platform/principal/caller';
 import { isHostManager } from '../../platform/principal/is-host-manager';
 import { isImpVisible } from '../../platform/principal/is-imp-visible';
+import { toPrincipalSub } from '../../platform/principal/to-principal-id';
 import type { Principal } from '../../platform/principal/types';
 import { RamBudgetError } from '../../vm/imps-contract/ram-budget-error';
 import type { ProtectedImp } from '../../vm/imps-contract/ram-budget-error';
 
-export function requireLeaseHolder(caller: Readonly<Caller>): {
+// The lease's holder is the principal ID's `sub`.
+export function requireLeaseHolder(
+  caller: Readonly<Caller>,
+  principal: Readonly<Principal>,
+): {
   readonly principal: string;
   readonly display: string;
 } {
@@ -21,7 +27,7 @@ export function requireLeaseHolder(caller: Readonly<Caller>): {
     );
   }
 
-  return { principal: caller.principal, display: caller.display };
+  return { principal: principal.id.sub, display: caller.display };
 }
 
 // Who reads a lease: the caller owns the leases its principal string holds, and the principal says
@@ -59,7 +65,20 @@ export function isLeaseVisible(
 ): boolean {
   return (
     viewer !== null &&
-    (lease.principal === viewer.caller.principal || isHostManager(viewer.principal, viewer.nowMs))
+    (isLeaseHeldBy(lease.principal, viewer) || isHostManager(viewer.principal, viewer.nowMs))
+  );
+}
+
+// A lease stored before principals had IDs names its holder by the old principal string, which
+// toPrincipalSub maps to the ID.
+export function isLeaseHeldBy(
+  stored: string,
+  viewer: Readonly<Pick<LeaseViewer, 'caller' | 'principal'>>,
+): boolean {
+  return (
+    viewer.caller.principal !== null &&
+    stored !== LEGACY_PRINCIPAL &&
+    toPrincipalSub(stored) === viewer.principal.id.sub
   );
 }
 

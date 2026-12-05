@@ -12,6 +12,7 @@ export async function loadImpdAccess(
   config: Config,
   deps: Readonly<ImpdDeps>,
   isFileKey: (blob: Buffer) => boolean,
+  hostId: string,
 ) {
   const now = deps.now ?? Date.now;
   const revocations = createRevocations();
@@ -24,6 +25,7 @@ export async function loadImpdAccess(
     db: deps.db,
     rootToken: deps.rootToken,
     now,
+    hostId,
     onRemove: revocations.revoke,
     removeGrants: (tokenID) => grants.remove(tokenID),
     isFileKey,
@@ -35,6 +37,7 @@ export async function loadImpdAccess(
     revocations,
     config: config.publicMcp,
     now,
+    hostId,
   });
 
   grants.remove = oauth.removeTokenGrants;

@@ -16,7 +16,7 @@ test('#buildOAuthCaller builds the caller of a grant the passkey approved', () =
     limits: { imps: ['dev-*'], grantable: false },
   };
 
-  expect(buildOAuthCaller(access, null)).toStrictEqual({
+  expect(buildOAuthCaller(access, null, 'h1')?.caller).toStrictEqual({
     kind: 'oauth',
     name: 'conn/grant-1',
     scope: 'exec',
@@ -47,7 +47,7 @@ test('#buildOAuthCaller builds the caller of a grant an imp token approved, with
     grantable: [{ name: 'gh', generation: 'gen-1' }],
   });
 
-  expect(buildOAuthCaller(access, approver)).toMatchObject({
+  expect(buildOAuthCaller(access, approver, 'h1')?.caller).toMatchObject({
     scope: 'read',
     imps: null,
     grantable: [{ name: 'gh', generation: 'gen-1' }],
@@ -69,5 +69,53 @@ test.each<[string, readonly Scope[], ImpLimits | null]>([
     limits,
   };
 
-  expect(buildOAuthCaller(access, null)).toBeNull();
+  expect(buildOAuthCaller(access, null, 'h1')).toBeNull();
+});
+
+test('#buildOAuthCaller builds a principal of a passkey grant that only the grant ends', () => {
+  const access: Parameters<typeof buildOAuthCaller>[0] = {
+    kind: 'oauth',
+    grantID: toTagged<GrantID>('grant-1'),
+    clientID: toTagged<OAuthClientID>('impc_conn'),
+    clientName: 'conn',
+    scopes: ['read', 'exec'],
+    limits: { imps: ['dev-*'], grantable: false },
+  };
+
+  expect(buildOAuthCaller(access, null, 'h1')?.principal).toStrictEqual({
+    id: { iss: 'host:h1', sub: 'grant:grant-1' },
+    kind: 'oauth',
+    display: 'conn via passkey',
+    grants: [{ scope: 'exec', on: { names: ['dev-*'] } }],
+    grantable: [],
+    imageRefPrefix: null,
+    credentialId: 'grant-1',
+    revokedBy: ['grant-1'],
+    expiresAt: null,
+    impId: null,
+  });
+});
+
+test('#buildOAuthCaller builds a principal of a grant an imp token approved that either one ends', () => {
+  const access: Parameters<typeof buildOAuthCaller>[0] = {
+    kind: 'oauth',
+    grantID: toTagged<GrantID>('grant-1'),
+    clientID: toTagged<OAuthClientID>('impc_conn'),
+    clientName: 'conn',
+    scopes: ['read'],
+    limits: { imps: null, grantable: true },
+  };
+
+  const approver = buildMockCaller({
+    tokenId: 'tok-1',
+    display: 'laptop',
+    grantable: [{ name: 'gh', generation: 'gen-1' }],
+  });
+
+  expect(buildOAuthCaller(access, approver, 'h1')?.principal).toMatchObject({
+    id: { iss: 'host:h1', sub: 'grant:grant-1' },
+    credentialId: 'grant-1',
+    revokedBy: ['grant-1', 'tok-1'],
+    grantable: [{ name: 'gh', generation: 'gen-1' }],
+  });
 });

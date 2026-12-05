@@ -125,7 +125,8 @@ interface Principal {
   readonly grants: readonly AccessGrant[];
   readonly grantable: readonly GrantableSecret[]; // as today; empty for oauth and service
   readonly imageRefPrefix: string | null; // as today
-  readonly credentialId: string; // what proved the identity, for revocation and audit
+  readonly credentialId: string; // the ID that proved the identity, for the audit log
+  readonly revokedBy: readonly string[]; // every token, grant or SSH key ID whose removal ends it
   readonly expiresAt: number | null;
   readonly impId: string | null; // set for an `imp` principal; `self` reads it
 }
@@ -278,8 +279,15 @@ interface Authenticator {
 }
 ```
 
-The chain holds bearer tokens, the dashboard session, SSH keys, tailnet identity, OAuth through
-better-auth, imp workload tokens, and signed host requests.
+The chain holds bearer tokens, the dashboard session, tailnet identity, OAuth and service clients on
+the public MCP route, and signed host requests. An OAuth grant that an imp token approved ends when
+either one goes, so `revokedBy` lists both IDs, while `credentialId` names the grant. Imp workload
+tokens are out of scope.
+
+SSH keys arrive in the SSH handshake, not in a `Request`, so the SSH login turns a key into a
+principal through the token store, outside the chain. A lease names its holder by the principal ID's
+`sub`; a lease stored before principals had IDs names it by the old string, which maps to the same
+`sub`.
 
 ### Guest attribution
 

@@ -2,7 +2,7 @@ import { expect, mock, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { call } from '@orpc/server';
 import type { ImpRecord } from '../platform/db/list-imps';
-import { buildMockCaller } from '../test-utils/identity/build-mock-caller';
+import { buildMockAuthenticated } from '../test-utils/identity/build-mock-authenticated';
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { startStubServiceAgent } from '../test-utils/vm/start-stub-service-agent';
@@ -47,7 +47,6 @@ async function setupTest() {
     images: { readImage: () => Promise.resolve(undefined) },
     audit: { record: () => {} },
     now,
-    hostId: 'test',
   });
 
   return Object.assign(harness, {
@@ -67,7 +66,7 @@ test('#services.restart lets a caller whose expiry falls after the call’s chec
 
   ctx.records.set('dev-a', buildMockImpRecord({ name: 'dev-a', project: null }));
 
-  const caller = buildMockCaller({
+  const authenticated = buildMockAuthenticated({
     scope: 'manage',
     imps: ['dev-*'],
     expiresAt: Date.UTC(2026, 0, 1) + 500,
@@ -76,7 +75,7 @@ test('#services.restart lets a caller whose expiry falls after the call’s chec
   const restarted = await call(
     ctx.routes.restart,
     { name: 'dev-a', service: 'db' },
-    { context: { caller, ends: null }, path: ['services', 'restart'] },
+    { context: { ...authenticated, ends: null }, path: ['services', 'restart'] },
   );
 
   expect(restarted).toStrictEqual({});

@@ -25,6 +25,7 @@ async function setupTest() {
     const revocations = createRevocations();
 
     const tokens = await loadTokenStore({
+      hostId: 'test',
       db,
       rootToken: 'a-root-token-of-this-test',
       now: Date.now,
@@ -34,6 +35,7 @@ async function setupTest() {
     });
 
     const oauth = await createImpdMcpAuth({
+      hostId: 'test',
       db,
       tokens,
       revocations,

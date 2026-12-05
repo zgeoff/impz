@@ -355,7 +355,7 @@ async function startImpdParts(
   const authorizedKeys = createAuthorizedKeys(join(setupSshDir(config.dataDir), 'authorized_keys'));
 
   const access = await runStep('access', () =>
-    loadImpdAccess(config, deps, authorizedKeys.probeListed),
+    loadImpdAccess(config, deps, authorizedKeys.probeListed, hostId),
   );
 
   plan.oauth = access.oauth.admin;
@@ -436,7 +436,7 @@ async function startImpdParts(
     egress,
     identity,
     peers,
-    tailnet: createTailnetAccess(config, deps, readTailscale),
+    tailnet: createTailnetAccess(config, deps, readTailscale, hostId),
     backups,
     moves,
     publicRecords,

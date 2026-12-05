@@ -13,6 +13,7 @@ test.each([
   { title: 'an OAuth grant', principal: 'grant:g-1', sub: 'grant:g-1' },
   { title: 'a service client', principal: 'service:billing-bot', sub: 'service:billing-bot' },
   { title: 'a bare service name', principal: 'billing-bot', sub: 'service:billing-bot' },
+  { title: 'an SSH principal ID', principal: 'ssh:SHA256:abc', sub: 'ssh:SHA256:abc' },
   { title: 'the root token', principal: 'root', sub: 'token:root' },
 ])('it maps $title to a principal of this host', (row) => {
   expect(toPrincipalId(row.principal, 'h1')).toStrictEqual({ iss: 'host:h1', sub: row.sub });

@@ -12,6 +12,7 @@ export function buildMockPrincipal(overrides: Partial<Principal> = {}): Principa
     grantable: [],
     imageRefPrefix: null,
     credentialId: tokenId,
+    revokedBy: [tokenId],
     expiresAt: null,
     impId: null,
     ...overrides,

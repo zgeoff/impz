@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import invariant from 'tiny-invariant';
 import { formatKeyFingerprint, parseAuthorizedKeys } from '../../imps/ssh/authorized-keys';
-import { buildMockCaller } from '../../test-utils/identity/build-mock-caller';
+import { buildMockAuthenticated } from '../../test-utils/identity/build-mock-authenticated';
 import { generateEd25519Key } from './load-or-create-host-key';
 import { createLoginKeys } from './login-keys';
 
@@ -11,6 +11,7 @@ test('it logs a file key in as its own principal, by fingerprint, shown by its c
   invariant(key);
 
   const keys = createLoginKeys({
+    hostId: 'test',
     findBound: () => null,
     file: { readKey: () => key, probeListed: () => true },
   });
@@ -18,6 +19,18 @@ test('it logs a file key in as its own principal, by fingerprint, shown by its c
   expect(keys.readLoginKey(key.blob)).toStrictEqual({
     key,
     keyId: null,
+    principal: {
+      id: { iss: 'host:test', sub: `ssh:${formatKeyFingerprint(key.blob)}` },
+      kind: 'ssh',
+      display: 'me@desk',
+      grants: [{ scope: 'manage', on: 'all' }],
+      grantable: [],
+      imageRefPrefix: null,
+      credentialId: formatKeyFingerprint(key.blob),
+      revokedBy: [],
+      expiresAt: null,
+      impId: null,
+    },
     caller: {
       kind: 'ssh',
       name: 'key me@desk',
@@ -40,6 +53,7 @@ test('it shows a file key with no comment by its type', () => {
   invariant(key);
 
   const keys = createLoginKeys({
+    hostId: 'test',
     findBound: () => null,
     file: { readKey: () => key, probeListed: () => true },
   });
@@ -47,6 +61,7 @@ test('it shows a file key with no comment by its type', () => {
   expect(keys.readLoginKey(key.blob)).toStrictEqual({
     key,
     keyId: null,
+    principal: expect.objectContaining({ display: 'ssh-ed25519' }),
     caller: {
       kind: 'ssh',
       name: 'key ssh-ed25519',
@@ -65,20 +80,22 @@ test('it shows a file key with no comment by its type', () => {
 
 test('it logs a key bound to a token in as the token, even when the file lists it', () => {
   const [key] = parseAuthorizedKeys(generateEd25519Key().public).keys;
-  const caller = buildMockCaller({ kind: 'ssh', name: 'ci' });
+  const bound = buildMockAuthenticated({ kind: 'ssh', name: 'ci' });
 
   invariant(key);
 
   const keys = createLoginKeys({
-    findBound: () => ({ key, keyId: 'key-1', caller }),
+    hostId: 'test',
+    findBound: () => ({ key, keyId: 'key-1', ...bound }),
     file: { readKey: () => key, probeListed: () => true },
   });
 
-  expect(keys.readLoginKey(key.blob)).toStrictEqual({ key, keyId: 'key-1', caller });
+  expect(keys.readLoginKey(key.blob)).toStrictEqual({ key, keyId: 'key-1', ...bound });
 });
 
 test('it finds no key that is neither bound nor in the file', () => {
   const keys = createLoginKeys({
+    hostId: 'test',
     findBound: () => null,
     file: { readKey: () => null, probeListed: () => false },
   });
@@ -87,7 +104,7 @@ test('it finds no key that is neither bound nor in the file', () => {
 });
 
 test('it finds no file key when authorized_keys is off', () => {
-  const keys = createLoginKeys({ findBound: () => null, file: null });
+  const keys = createLoginKeys({ hostId: 'test', findBound: () => null, file: null });
 
   expect(keys.readLoginKey(Buffer.from('a key'))).toBeNull();
 });

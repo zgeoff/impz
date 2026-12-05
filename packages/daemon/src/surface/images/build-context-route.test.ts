@@ -14,7 +14,9 @@ import { createForwardedPeers } from '../../network/proxy/forwarded-peers';
 import { startWakeProxy } from '../../network/proxy/wake-proxy';
 import { createApiAudit } from '../../platform/audit/api-audit';
 import { listApiCalls } from '../../platform/db/list-api-calls';
+import { toPrincipal } from '../../platform/principal/to-principal';
 import { runChecked } from '../../platform/process/run-command';
+import { buildMockAuthenticated } from '../../test-utils/identity/build-mock-authenticated';
 import { buildMockCaller } from '../../test-utils/identity/build-mock-caller';
 import { buildStubImageBuilder } from '../../test-utils/imps/build-stub-image-builder';
 import { createFilesTar } from '../../test-utils/imps/create-files-tar';
@@ -353,13 +355,12 @@ test('it removes an upload, frees its slot and ends its run when no build takes 
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
-    hostId: 'test',
     startTimer: clock.schedule,
   });
 
   const uploaded = await route.respond(
     new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, { method: 'POST', body: 'tar' }),
-    caller,
+    { caller, principal: toPrincipal(caller, 'test') },
   );
 
   const answer: unknown = await uploaded.json();
@@ -407,13 +408,12 @@ test('it frees the slot and ends the run of a released upload whose context it c
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
-    hostId: 'test',
     startTimer: createFakeClock().schedule,
   });
 
   const uploaded = await route.respond(
     new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, { method: 'POST', body: 'tar' }),
-    caller,
+    { caller, principal: toPrincipal(caller, 'test') },
   );
 
   const answer: unknown = await uploaded.json();
@@ -463,7 +463,6 @@ test('it logs an upload it cannot store as an error, and answers it as an intern
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
-    hostId: 'test',
     startTimer: createFakeClock().schedule,
   });
 
@@ -473,7 +472,7 @@ test('it logs an upload it cannot store as an error, and answers it as an intern
 
   const uploaded = await route.respond(
     new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, { method: 'POST', body: 'tar' }),
-    buildMockCaller(),
+    buildMockAuthenticated(),
   );
 
   expect(uploaded.status).toBe(500);
@@ -570,7 +569,6 @@ test('it keeps the disk room of an upload after it answers, until the upload exp
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
-    hostId: 'test',
     startTimer: clock.schedule,
   });
 
@@ -580,7 +578,7 @@ test('it keeps the disk room of an upload after it answers, until the upload exp
       headers: { 'content-length': '1024' },
       body: new Uint8Array(1024),
     }),
-    buildMockCaller(),
+    buildMockAuthenticated(),
   );
 
   const held = await harness.impd.diskBudget.readStatus();
@@ -684,7 +682,6 @@ test('it keeps the context, room, run and slot of a taken upload past its time t
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
-    hostId: 'test',
     startTimer: clock.schedule,
   });
 
@@ -694,7 +691,7 @@ test('it keeps the context, room, run and slot of a taken upload past its time t
       headers: { 'content-length': '1024' },
       body: new Uint8Array(1024),
     }),
-    caller,
+    { caller, principal: toPrincipal(caller, 'test') },
   );
 
   const answer: unknown = await uploaded.json();
@@ -745,13 +742,12 @@ test("it refuses another caller's upload with not found", async () => {
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
-    hostId: 'test',
     startTimer: createFakeClock().schedule,
   });
 
   const uploaded = await route.respond(
     new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, { method: 'POST', body: 'tar' }),
-    owner,
+    { caller: owner, principal: toPrincipal(owner, 'test') },
   );
 
   const answer: unknown = await uploaded.json();
@@ -1031,7 +1027,6 @@ test('it refuses with 413 a context whose Content-Length is over the limit', asy
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
-    hostId: 'test',
     startTimer: createFakeClock().schedule,
   });
 
@@ -1041,7 +1036,7 @@ test('it refuses with 413 a context whose Content-Length is over the limit', asy
       headers: { 'content-length': String(2 * 1024 ** 2) },
       body: 'x',
     }),
-    buildMockCaller(),
+    buildMockAuthenticated(),
   );
 
   const body: unknown = await response.json();
@@ -1072,7 +1067,6 @@ test('it frees the build slot of a context refused for its Content-Length', asyn
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
-    hostId: 'test',
     startTimer: createFakeClock().schedule,
   });
 
@@ -1083,7 +1077,7 @@ test('it frees the build slot of a context refused for its Content-Length', asyn
         headers: { 'content-length': String(2 * 1024 ** 2) },
         body: 'x',
       }),
-      buildMockCaller(),
+      buildMockAuthenticated(),
     );
   }
 
@@ -1093,7 +1087,7 @@ test('it frees the build slot of a context refused for its Content-Length', asyn
       headers: { 'content-length': String(2 * 1024 ** 2) },
       body: 'x',
     }),
-    buildMockCaller(),
+    buildMockAuthenticated(),
   );
 
   expect(fifth.status).toBe(413);
@@ -1116,7 +1110,6 @@ test('it refuses with 413 a context whose bytes run over the limit, and removes 
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
-    hostId: 'test',
     startTimer: createFakeClock().schedule,
   });
 
@@ -1127,7 +1120,7 @@ test('it refuses with 413 a context whose bytes run over the limit, and removes 
       method: 'POST',
       body: context,
     }),
-    buildMockCaller(),
+    buildMockAuthenticated(),
   );
 
   const body: unknown = await response.json();
@@ -1162,7 +1155,6 @@ test('it takes a context of exactly the limit', async () => {
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
-    hostId: 'test',
     startTimer: createFakeClock().schedule,
   });
 
@@ -1173,7 +1165,7 @@ test('it takes a context of exactly the limit', async () => {
       method: 'POST',
       body: context,
     }),
-    caller,
+    { caller, principal: toPrincipal(caller, 'test') },
   );
 
   const answer: unknown = await response.json();
@@ -1204,13 +1196,12 @@ test('it refuses an upload with no body', async () => {
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
-    hostId: 'test',
     startTimer: createFakeClock().schedule,
   });
 
   const response = await route.respond(
     new Request(`http://impd.test${BUILD_CONTEXT_PATH}?name=web`, { method: 'POST' }),
-    buildMockCaller(),
+    buildMockAuthenticated(),
   );
 
   const body: unknown = await response.json();
@@ -1238,7 +1229,6 @@ test('it refuses an upload whose body is longer than its Content-Length', async 
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
-    hostId: 'test',
     startTimer: createFakeClock().schedule,
   });
 
@@ -1250,7 +1240,7 @@ test('it refuses an upload whose body is longer than its Content-Length', async 
       headers: { 'content-length': '4' },
       body: context,
     }),
-    buildMockCaller(),
+    buildMockAuthenticated(),
   );
 
   const body: unknown = await response.json();
@@ -1278,7 +1268,6 @@ test('it refuses an upload whose body is empty', async () => {
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
-    hostId: 'test',
     startTimer: createFakeClock().schedule,
   });
 
@@ -1291,7 +1280,7 @@ test('it refuses an upload whose body is empty', async () => {
         },
       }),
     }),
-    buildMockCaller(),
+    buildMockAuthenticated(),
   );
 
   const body: unknown = await response.json();
@@ -2652,7 +2641,6 @@ test('it clears what an earlier impd left in the uploads directory when a route 
     diskBudget: harness.impd.diskBudget,
     audit: createApiAudit({ db: harness.db, now: Date.now, readErrorCode }),
     now: Date.now,
-    hostId: 'test',
     startTimer: createFakeClock().schedule,
   });
 
