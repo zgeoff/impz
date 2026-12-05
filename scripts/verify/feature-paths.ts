@@ -1,35 +1,8 @@
-import { join } from 'node:path';
-import { collectReachedFolders } from './collect-reached-folders.ts';
 import { corePaths } from './core-paths.ts';
-import { readWorkspacePackages } from './read-workspace-packages.ts';
-import type { WorkspacePackage } from './types.ts';
 
 // Globs are root-relative, as `git ls-files` prints them, and match with Bun.Glob. A part that
 // impd loads at start goes only in the features whose journey runs it: a change that breaks the
 // start still fails each journey it flags.
-interface FeatureReach {
-  // package folders that the journey runs whole, with the workspace packages they depend on
-  readonly packages: readonly string[];
-
-  // the parts of a package that the journey runs, which bring that package's workspace dependencies
-  readonly paths: readonly string[];
-}
-
-// The CLI imports the MCP server at start for `impz mcp`, and impd for its /mcp route, but only an
-// MCP journey calls it. No walk adds it, and each MCP feature names it.
-const namedOnlyFolders = ['packages/mcp'];
-
-const workspace = await readWorkspace(join(import.meta.dir, '..', '..'));
-
-// the MCP server, the public MCP route, and the OAuth sign-in of its service client
-const mcpRoute: FeatureReach = {
-  packages: ['packages/mcp'],
-  paths: [
-    'packages/daemon/src/surface/{mcp,oauth}/**',
-    'packages/daemon/src/surface/create-oauth-routes.ts',
-    'packages/daemon/src/identity/oauth/**',
-  ],
-};
 
 // What only a real VM runs: the guest agent and its protocol, impd's VM layer, the kernel, the host
 // container and its Go programs, the dev instance that `local-kvm` starts, and the image its
@@ -40,6 +13,8 @@ const vm = [
   'packages/agent-protocol/**',
   'packages/daemon/src/vm/**',
   'kernel/**',
+
+  // the host image too: the gate skips Renovate's digest bumps to its Dockerfile
   'host/**',
   '.dockerignore',
   'scripts/dev/**',
@@ -50,34 +25,51 @@ const vm = [
   'packages/daemon/e2e/fixtures/tiny/rootfs/**',
 ] as const;
 
-// The features on `local` hold the core list, the folders of their packages and of the workspace
-// packages those depend on, from each `package.json` as this file loads, and the parts of packages
-// they name. The features on a real VM hold what only a real VM runs, and their own code.
-export const featurePaths = {
-  'api-lifecycle': buildFeatureGlobs(workspace, { packages: [], paths: [] }),
-  'mcp-scope': buildFeatureGlobs(workspace, mcpRoute),
-  'mcp-reads': buildFeatureGlobs(
-    workspace,
-    buildJoinedReach(mcpRoute, {
-      packages: [],
-      paths: [
-        // the image list and the page of the event log that `imp_image_list` and
-        // `imp_event_list` read
-        'packages/daemon/src/surface/{create-image-routes,to-api-image}.ts',
-        'packages/daemon/src/platform/events/read-event-page.ts',
-      ],
-    }),
-  ),
+// The MCP server, the public MCP route, and the OAuth sign-in of its service client. The CLI and
+// impd import the MCP server at start, but only an MCP journey calls it, so no core path holds it.
+const mcpRoute = [
+  'packages/mcp/**',
+  'packages/daemon/src/surface/{mcp,oauth}/**',
+  'packages/daemon/src/surface/create-oauth-routes.ts',
+  'packages/daemon/src/identity/oauth/**',
+] as const;
+
+// The verify CLI, its commands, its registry, its path map and its targets, which drive or read the
+// app under test and never shape it. The first smoke journey runs the CLI end to end, so it alone
+// checks a change here. A harness that shapes the app sits in the core paths.
+const verifyToolPaths = ['scripts/verify/**'] as const;
+
+// The globs each feature owns, before the smoke journeys take the core paths and every other
+// feature's globs too. A feature on a real VM holds the `vm` list on top of these, and never the
+// core paths.
+const ownPaths = {
+  'api-lifecycle': verifyToolPaths,
+  'mcp-scope': mcpRoute,
+  'mcp-reads': [
+    ...mcpRoute,
+
+    // the image list and the page of the event log that `imp_image_list` and `imp_event_list` read
+    'packages/daemon/src/surface/{create-image-routes,to-api-image}.ts',
+    'packages/daemon/src/platform/events/read-event-page.ts',
+  ],
   'cli-create-exec': [
-    ...vm,
-    'packages/cli/**',
+    // `impz new`, `impz exec` and `impz rm`, with the files they import, and the entry that runs them
+    'packages/cli/src/main.ts',
+    'packages/cli/src/commands/{new-command,ls-command}.ts',
+    'packages/cli/src/{args,config,hosts}/**',
+    'packages/cli/src/cli/{build-impz-plugin,command-io,define-command,dispatch-verb,list-entries,main-command,render-usage,run-action,to-signal-exit-code,usage-error}.ts',
+    'packages/cli/src/cp/copy-progress.ts',
+    'packages/cli/src/exec/{advance-exec,create-exec-io,create-mode-watcher,open-bun-web-socket,parse-detach-key}.ts',
+    'packages/cli/src/image/get-image-aliases.ts',
+    'packages/cli/src/output/{format-cpu-use,format-disk-usage,format-expose-result,format-host-imps,format-imp,format-imps,format-note,format-output,imp-header,print-trust-warnings,to-imp-row}.ts',
+    'packages/cli/src/parse/{parse-cpu-limit,parse-duration,parse-policy,parse-public-auth,parse-size}.ts',
+    'packages/cli/src/sessions/read-term-env.ts',
     'packages/daemon/src/imps/exec/**',
 
     // a create restores from a boot template, which impd imports at start from an older impd's folder
     'packages/daemon/src/imps/imps/{start-cold-vm,import-boot-templates}.ts',
   ],
   'sleep-wake': [
-    ...vm,
     'packages/daemon/src/imps/exec/**',
 
     // `impz explain` after the wake, and the daemon code that records the boots it reads
@@ -87,7 +79,6 @@ export const featurePaths = {
     'packages/daemon/src/platform/events/read-event-page.ts',
   ],
   'checkpoint-restore-fork': [
-    ...vm,
     'packages/daemon/src/imp-ops/checkpoints/**',
 
     // `impz checkpoint pin` and `impz explain`, and the daemon code that pins, keeps and releases
@@ -100,91 +91,54 @@ export const featurePaths = {
   ],
 } as const satisfies Record<string, readonly string[]>;
 
-interface Workspace {
-  readonly packages: readonly WorkspacePackage[];
-  readonly coreFolders: readonly string[];
-  readonly splitFolders: readonly string[];
-}
+type FeatureName = keyof typeof ownPaths;
 
-function buildFeatureGlobs(workspaceFacts: Workspace, reach: FeatureReach): string[] {
-  const ownerFolders = collectOwnerFolders(reach.paths, workspaceFacts.packages);
+// The features that run on a real VM. They never take the core paths, which only `local` runs.
+const vmFeatures = [
+  'cli-create-exec',
+  'sleep-wake',
+  'checkpoint-restore-fork',
+] as const satisfies readonly FeatureName[];
 
-  const walkSkipped = new Set([
-    ...workspaceFacts.coreFolders,
-    ...workspaceFacts.splitFolders,
-    ...namedOnlyFolders,
-  ]);
+// The journeys on `local` that run for a change to the core paths or to any feature's files:
+// together they show that impd starts on stand-in VMs, an imp's lifecycle runs, and a service
+// client signs in over MCP. The first one also checks the verify tool.
+const smokeFeatures = ['api-lifecycle', 'mcp-scope'] as const satisfies readonly FeatureName[];
+const [firstSmokeFeature] = smokeFeatures;
 
-  // a split package's other parts run only where a feature names them
-  const partFolders = new Set([...workspaceFacts.splitFolders, ...ownerFolders]);
+// The first smoke journey alone checks the verify tool, so the other smoke journeys leave its paths
+// out.
+const everyOwnPath = Object.entries(ownPaths)
+  .filter(([name]) => name !== firstSmokeFeature)
+  .flatMap(([, paths]) => paths);
 
-  const ownFolders = collectReachedFolders(
-    [...reach.packages, ...ownerFolders],
-    workspaceFacts.packages,
-    walkSkipped,
-  ).filter((folder) => !partFolders.has(folder));
+export const featurePaths = {
+  'api-lifecycle': buildFeaturePaths('api-lifecycle'),
+  'mcp-scope': buildFeaturePaths('mcp-scope'),
+  'mcp-reads': buildFeaturePaths('mcp-reads'),
+  'cli-create-exec': buildFeaturePaths('cli-create-exec'),
+  'sleep-wake': buildFeaturePaths('sleep-wake'),
+  'checkpoint-restore-fork': buildFeaturePaths('checkpoint-restore-fork'),
+} as const satisfies Record<FeatureName, readonly string[]>;
+
+function buildFeaturePaths(name: FeatureName): string[] {
+  const isSmoke = smokeFeatures.some((smokeName) => smokeName === name);
+  const isVM = vmFeatures.some((vmName) => vmName === name);
 
   return [
-    ...workspaceFacts.coreFolders.map((folder) => `${folder}/**`),
-    ...corePaths.globs,
-    ...ownFolders.map((folder) => `${folder}/**`),
-    ...reach.paths,
+    ...new Set([
+      ...ownPaths[name],
+      ...(isSmoke ? [...corePaths, ...everyOwnPath] : []),
+      ...(isVM ? vm : []),
+    ]),
   ];
 }
 
-// The folder of the package that holds each glob, the deepest when packages nest.
-function collectOwnerFolders(
-  globs: readonly string[],
-  packages: readonly WorkspacePackage[],
-): string[] {
-  const owners = globs.flatMap((glob) => {
-    const holders = packages
-      .map((entry) => entry.folder)
-      .filter((folder) => glob.startsWith(`${folder}/`))
-      .toSorted((first, second) => second.length - first.length);
-
-    return holders.slice(0, 1);
-  });
-
-  return [...new Set(owners)];
-}
-
-async function readWorkspace(rootDir: string): Promise<Workspace> {
-  const packages = await readWorkspacePackages(rootDir);
-
-  const splitFolders = collectOwnerFolders(corePaths.globs, packages);
-
-  return {
-    packages,
-    coreFolders: collectReachedFolders(
-      corePaths.packages,
-      packages,
-      new Set([...splitFolders, ...namedOnlyFolders]),
-    ),
-    splitFolders,
-  };
-}
-
-function buildJoinedReach(...reaches: readonly FeatureReach[]): FeatureReach {
-  return {
-    packages: reaches.flatMap((reach) => reach.packages),
-    paths: reaches.flatMap((reach) => reach.paths),
-  };
-}
-
-// A change to one of these changes every feature: the verify CLI and its targets' apps, and the
-// root manifest, lock file and Bun pin, which decide every package's runtime dependencies.
-export const sharedPaths = [
-  'scripts/verify/**',
-  'package.json',
-  'bun.lock',
-  '.bun-version',
-] as const;
-
-// A path that one of these globs matches counts as no change, even where a feature's or a shared
-// glob matches it too.
+// A path that one of these globs matches counts as no change, even where a feature's glob matches
+// it too. Never `**/package.json`: name each manifest, so a new package's manifest stays unmapped
+// until you place it.
 export const ignoredPaths = [
-  // 1. No runtime effect: prose, tests and test helpers. Never `**/*.md`: a package may read markdown at run time.
+  // 1. No runtime effect: prose and tests. Never `**/*.md`: a package may read markdown at run time.
   'docs/**',
   '**/README.md',
   '**/CHANGELOG.md',
@@ -195,13 +149,9 @@ export const ignoredPaths = [
   '**/*.test.tsx',
   '**/*_test.go',
   '**/testdata/**',
-  'packages/*/src/**/test-utils/**',
-  'packages/e2e-harness/**',
-  'packages/daemon/e2e/bunfig.toml',
-  'packages/daemon/e2e/fixtures/{git,headscale,ra,ws}/**',
-  'packages/daemon/e2e/fixtures/tiny/Dockerfile.bare',
 
-  // 2. Build, lint, CI and editor wiring, which Bun never reads when it runs the source.
+  // 2. Build, lint, CI and editor wiring, which Bun never reads when it runs the source, and the
+  //    release scripts only CI runs.
   '**/tsconfig*.json',
   '**/bunfig.toml',
   'rig.config.ts',
@@ -231,22 +181,25 @@ export const ignoredPaths = [
   'scripts/{ci,dockerfile-difftest,proto,render,src,zfs,verify-gate}/**',
   'scripts/*.{ts,sh,json}',
   'scripts/release/*.ts',
-
-  // the arm64 kernel config that no host verifies yet
-  'kernel/config-base-arm64',
-
-  // the macOS VM helper, which only impd on a Mac runs; no journey's host is a Mac yet
-  'host/imp-vz/**',
   'scripts/release/{build-cli,build-formula,build-release-assets,build-pulumi-plugin,build-release,check-base-image,check-client-package,check-client-runtimes,check-pulumi-package,check-pulumi-plugin,check-release-image,check-reproducible,check-testing-package,pack-client,pack-pulumi,pack-testing}.sh',
 
-  // 3. release-please's own files. A package's manifest is no exception: its exports and
-  //    dependencies change what impd runs, so it sits under its package's feature paths.
+  // 3. The files that Renovate (manifests, lock file, Bun pin, Go modules) and release-please (the
+  //    manifest, its config) change. A dependency bump merges on green CI, and the verify workflow
+  //    skips the release pull request.
+  'package.json',
+  'packages/{agent-protocol,api,cli,client,daemon,dashboard,durable,e2e-harness,local-tar,mcp,pulumi,shared,testing}/package.json',
+  'scripts/package.json',
+  'bun.lock',
+  '.bun-version',
+  'agent/go.{mod,sum}',
+  'agent/tools/go.{mod,sum}',
+  'host/{ksm-exec,oci-fetch,uffd-handler}/go.{mod,sum}',
   '.release-please-manifest.json',
   'release-please-config.json',
 
-  // 4. Code that no journey runs: the dashboard, the shipped guest images (the journeys boot the
-  //    tiny fixture), the deployment and its Nix module, the installer, the bench scripts, the
-  //    ssh2 patch, which only impd's SSH server loads, and the Pulumi provider.
+  // 4. Code that no journey runs: the dashboard, the shipped guest images, the deployment, the
+  //    installer, the bench scripts, the ssh2 patch, the Pulumi provider, the arm64 kernel config
+  //    and the macOS VM helper.
   'packages/dashboard/**',
   'packages/pulumi/**',
   'packages/daemon/bench/**',
@@ -256,4 +209,54 @@ export const ignoredPaths = [
   'flake.lock',
   'install.sh',
   'patches/**',
+  'kernel/config-base-arm64',
+  'host/imp-vz/**',
+
+  // 5. Test doubles and helpers that only tests load.
+  'packages/*/src/**/test-utils/**',
+  'packages/e2e-harness/**',
+  'packages/daemon/e2e/bunfig.toml',
+  'packages/daemon/e2e/fixtures/{git,headscale,ra,ws}/**',
+  'packages/daemon/e2e/fixtures/tiny/Dockerfile.bare',
 ] as const;
+
+// Names each folder under `packages/` that no list places. Only a glob whose folder part spells out
+// the package's name, such as `packages/{fir,spruce}/**`, places it: `**/test-utils/**` never does.
+export function getUnplacedPackages(
+  trackedFiles: readonly string[],
+  placedGlobs: readonly string[] = [
+    ...corePaths,
+    ...Object.values(ownPaths).flat(),
+    ...vm,
+    ...ignoredPaths,
+  ],
+): string[] {
+  const names = new Set(
+    trackedFiles.flatMap((path) => {
+      const [folder, name, ...rest] = path.split('/');
+
+      return folder === 'packages' && name !== undefined && rest.length > 0 ? [name] : [];
+    }),
+  );
+
+  return [...names].filter((name) => {
+    const prefix = `packages/${name}/`;
+
+    const globs = placedGlobs
+      .filter((glob) => {
+        const [folder, packagePart] = glob.split('/');
+
+        const spelledOut =
+          packagePart !== undefined && packagePart.startsWith('{') && packagePart.endsWith('}')
+            ? packagePart.slice(1, -1).split(',')
+            : [packagePart];
+
+        return folder === 'packages' && spelledOut.includes(name);
+      })
+      .map((glob) => new Bun.Glob(glob));
+
+    return !trackedFiles.some(
+      (path) => path.startsWith(prefix) && globs.some((glob) => glob.match(path)),
+    );
+  });
+}
