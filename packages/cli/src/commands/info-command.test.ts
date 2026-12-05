@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { rmSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -98,6 +99,67 @@ test('it shows impd itself without a name', async () => {
   const shown = await runCLIInProcess({ args: ['info'], env: ctx.home });
 
   expect(shown.stdout).toStartWith('version     ');
+});
+
+test('it shows none bad on the artifacts line while every disk file is there', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  await box.createTestImage('pv-base');
+
+  writeHostConfig(ctx.home, {
+    current: 'box',
+    hosts: { box: { url: box.url, token: box.rootToken } },
+  });
+
+  const shown = await runCLIInProcess({ args: ['info'], env: ctx.home });
+
+  expect(shown.stdout.split('\n')).toContain('artifacts   none bad');
+});
+
+test('it lists the artifacts whose disk file is gone on the artifacts line', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  await box.createTestImage('pv-base');
+
+  rmSync(join(box.dataDir, 'images', 'pv-base', 'rootfs.ext4'));
+
+  writeHostConfig(ctx.home, {
+    current: 'box',
+    hosts: { box: { url: box.url, token: box.rootToken } },
+  });
+
+  const shown = await runCLIInProcess({ args: ['info'], env: ctx.home });
+
+  expect(shown.stdout.split('\n')).toContain('artifacts   1 bad: image pv-base (disk missing)');
+});
+
+test('it prints the bad artifacts as impd answers them in --json output', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+  const image = await box.createTestImage('pv-base');
+
+  rmSync(join(box.dataDir, 'images', 'pv-base', 'rootfs.ext4'));
+
+  writeHostConfig(ctx.home, {
+    current: 'box',
+    hosts: { box: { url: box.url, token: box.rootToken } },
+  });
+
+  const shown = await runCLIInProcess({ args: ['info', '--json'], env: ctx.home });
+
+  expect(JSON.parse(shown.stdout).artifacts).toStrictEqual({
+    bad: [
+      {
+        id: image.id,
+        kind: 'image',
+        name: 'pv-base',
+        parts: [{ part: 'disk', problem: 'missing' }],
+      },
+    ],
+    badCount: 1,
+  });
 });
 
 test('it prints impd’s --json output in the shape of the committed schema', async () => {

@@ -1,6 +1,6 @@
 import { Database } from 'bun:sqlite';
 import { expect, onTestFinished, test } from 'bun:test';
-import { statSync } from 'node:fs';
+import { rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { SYSTEM_FEATURES } from '@impz/api';
 import { createImpClient } from '@impz/client';
@@ -74,6 +74,49 @@ test('it answers the system info with the architecture of the guests the host bo
   const info = await ctx.client.system.info();
 
   expect(info.guestArch).toBe(readHostGuestArch());
+});
+
+test('it answers the system info with no bad artifact while every disk file is there', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('pv-base');
+
+  const info = await ctx.client.system.info();
+
+  expect(info.artifacts).toStrictEqual({ bad: [], badCount: 0 });
+});
+
+test('it lists an image whose disk file is gone in the system info', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('pv-base');
+
+  rmSync(join(ctx.dataDir, 'images', 'pv-base', 'rootfs.ext4'));
+
+  const info = await ctx.client.system.info();
+
+  expect(info.artifacts).toStrictEqual({
+    bad: [
+      {
+        id: image.id,
+        kind: 'image',
+        name: 'pv-base',
+        parts: [{ part: 'disk', problem: 'missing' }],
+      },
+    ],
+    badCount: 1,
+  });
+});
+
+test('it keeps /health answering while an artifact has no disk file', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('pv-base');
+
+  rmSync(join(ctx.dataDir, 'images', 'pv-base', 'rootfs.ext4'));
+
+  const health = await ctx.sendToImpd(new Request('http://impd.test/health'));
+
+  expect(health.status).toBe(200);
 });
 
 test('it refuses the key set while impd has no issuer', async () => {

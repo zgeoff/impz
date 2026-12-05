@@ -10,6 +10,7 @@ import {
   readdirSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
   writeSync,
 } from 'node:fs';
@@ -921,6 +922,124 @@ test('#openPart returns the disk file at the dataset mount point', async () => {
     path: join(ctx.dataDir, 'artifacts', 'img-one', 'rootfs.ext4'),
     content: 'rootfs',
   });
+});
+
+test('#readPartState says present for a disk file at the dataset mount point', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
+
+  await ctx.backend.writeArtifactTree('img-one', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'rootfs');
+
+    return Promise.resolve();
+  });
+
+  const outcome = await ctx.backend.readPartState('img-one', 'disk');
+
+  expect(outcome).toBe('present');
+});
+
+test('#readPartState says missing for an artifact with no disk file', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
+
+  await ctx.backend.writeArtifactTree('img-one', (directory) => {
+    writeFileSync(join(directory, 'config.json'), '{}');
+
+    return Promise.resolve();
+  });
+
+  const outcome = await ctx.backend.readPartState('img-one', 'disk');
+
+  expect(outcome).toBe('missing');
+});
+
+test('#readPartState says unreadable for a disk file that a stat fails on with another error', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
+
+  await ctx.backend.writeArtifactTree('img-one', (directory) => {
+    symlinkSync('rootfs.ext4', join(directory, 'rootfs.ext4'));
+
+    return Promise.resolve();
+  });
+
+  const outcome = await ctx.backend.readPartState('img-one', 'disk');
+
+  expect(outcome).toBe('unreadable');
+});
+
+test('#readPartState finds the disk of a migrated image in the old layout', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', (directory) => {
+    writeFileSync(join(directory, 'rootfs.ext4'), 'rootfs');
+
+    return Promise.resolve();
+  });
+
+  const outcome = await ctx.backend.readPartState('sha256:9f2c', 'disk');
+
+  expect(outcome).toBe('present');
+});
+
+test('#readPartState says missing for a migrated checkpoint, which has no folder to read', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+  });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  await seedLegacyZfsCheckpoint(ctx.host, 'a', 'cp-old');
+
+  const outcome = await ctx.backend.readPartState('a/cp-old', 'disk');
+
+  expect(outcome).toBe('missing');
+});
+
+test('#readPartState says missing for a key the backend cannot place', async () => {
+  const ctx = setupTest();
+
+  const outcome = await ctx.backend.readPartState('../x', 'disk');
+
+  expect(outcome).toBe('missing');
 });
 
 test.skipIf(readZfsTestPool() === null)(

@@ -1606,3 +1606,40 @@ test('it rejects a guest architecture outside the guest architectures', () => {
 
   expect(result.error?.issues).toPartiallyContain({ path: ['guestArch'], code: 'invalid_value' });
 });
+
+test('it accepts the bad artifacts that impd reports', () => {
+  const payload = buildMockSystemInfo({
+    artifacts: {
+      bad: [
+        {
+          id: 'img-01a2',
+          kind: 'image',
+          name: 'pv-base',
+          parts: [{ part: 'disk', problem: 'missing' }],
+        },
+      ],
+      badCount: 1,
+    },
+  });
+
+  expect(SystemInfoSchema.safeParse(payload).data).toStrictEqual(payload);
+});
+
+test('it refuses a bad artifact whose problem is not missing or unreadable', () => {
+  const payload = {
+    ...buildMockSystemInfo(),
+    artifacts: {
+      bad: [
+        {
+          id: 'img-01a2',
+          kind: 'image',
+          name: null,
+          parts: [{ part: 'disk', problem: 'corrupt' }],
+        },
+      ],
+      badCount: 1,
+    },
+  };
+
+  expect(SystemInfoSchema.safeParse(payload).success).toBeFalse();
+});

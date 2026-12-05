@@ -427,6 +427,7 @@ async function startImpdParts(
     access,
     services,
     imps: { ...imps, ...deps.agent },
+    artifacts: governed.artifacts,
     governor,
     broker,
     egress,

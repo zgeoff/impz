@@ -36,6 +36,7 @@ import { listFilesUnder, probeHoldingFiles, readDirectoryOrphan } from './probe-
 import { readExtents } from './read-extents';
 import { readLoopHostFreeBytes } from './read-loop-host-free-bytes';
 import { readTemplateLeftovers } from './read-template-leftovers';
+import { readPartFileState } from './read-part-file-state';
 import { requireStorageKey } from './require-storage-key';
 import { resolveArtifactPartPath } from './resolve-artifact-part-path';
 import { resolveSleepKeyDirectory } from './resolve-sleep-key-directory';
@@ -441,6 +442,14 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
       new Promise((resolve) => {
         resolve(resolveArtifactPartPath(resolveKeyDirectory(key), part));
       }),
+
+    readPartState: async (key, part) => {
+      try {
+        return await readPartFileState(resolveArtifactPartPath(resolveKeyDirectory(key), part));
+      } catch {
+        return 'missing';
+      }
+    },
 
     removeArtifact: (key) =>
       new Promise((resolve) => {

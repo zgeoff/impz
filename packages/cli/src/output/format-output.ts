@@ -107,6 +107,26 @@ export function formatHttps(info: SystemInfo['https']): string[][] {
   return [['https', `${host}, ${state}`]];
 }
 
+export function formatArtifactFiles(files: SystemInfo['artifacts'], impdVersion: string): string {
+  if (files === undefined) {
+    return `unknown (impd ${impdVersion} predates it)`;
+  }
+
+  if (files.badCount === 0) {
+    return 'none bad';
+  }
+
+  const listed = files.bad.map((artifact) => {
+    const problems = artifact.parts.map((part) => `${part.part} ${part.problem}`).join(', ');
+
+    return `${artifact.kind} ${artifact.name ?? artifact.id} (${problems})`;
+  });
+
+  const more = files.badCount - files.bad.length;
+
+  return `${String(files.badCount)} bad: ${listed.join(', ')}${more > 0 ? `, and ${String(more)} more` : ''}`;
+}
+
 export function formatBootStatus(
   status: Readonly<SystemInfo['bootStatus']> | undefined,
   impdVersion: string,
