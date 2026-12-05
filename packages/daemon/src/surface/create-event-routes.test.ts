@@ -1261,3 +1261,62 @@ test('it drops a named event logged before the log entry of a visible imp create
 
   expect(page).toStrictEqual({ events: [], after: after + 1, logId, hasMore: true });
 });
+
+test("it keeps a named event logged after a visible imp was created without reading the log for the imp's ImpAdded, for a limited token", async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev-a', image: 'ubuntu' });
+
+  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
+  const record = await readImpByName(ctx.impd.db, 'dev-a');
+
+  invariant(record);
+
+  await ctx.pruneEvents(ctx.now() + 8 * 86_400_000);
+
+  const after = await ctx.readHead();
+  const logId = await ctx.readLogID();
+
+  const eventMs = record.createdAt.getTime() + 1000;
+
+  await ctx.impd.db.log.write(
+    {
+      ev: 'GovernorDecision',
+      decision: 'admitted',
+      name: 'dev-a',
+      trigger: 'wake',
+      usedMib: 512,
+      budgetMib: 4096,
+    },
+    eventMs,
+  );
+
+  // an ImpAdded of this imp after the event: only a log scan would find it, and the clock already
+  // shows the imp older than the event
+  await ctx.impd.db.log.write({ ev: 'ImpAdded', imp: record }, eventMs);
+
+  const page = await ctx.buildClient(made.secret).events.list({ after, logId, limit: 1 });
+
+  const versionKey = 'v';
+
+  expect(page).toStrictEqual({
+    events: [
+      {
+        [versionKey]: 1,
+        at: new Date(eventMs),
+        seq: after + 1,
+        logId,
+        ev: 'GovernorDecision',
+        decision: 'admitted',
+        name: 'dev-a',
+        trigger: 'wake',
+        usedMib: 512,
+        budgetMib: 4096,
+      },
+    ],
+    after: after + 1,
+    logId,
+    hasMore: true,
+  });
+});

@@ -74,6 +74,11 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
         return [];
       }
 
+      // an imp created before the event's millisecond needs no log read: the clock orders it
+      if (record.createdAt.getTime() < named.at.getTime()) {
+        return [toImpAttributes(record)];
+      }
+
       // the clock cannot order an imp created in the event's own millisecond, so the log does
       const isLater = await readIsAddedAfter({
         readAfter: deps.imps.events.readAfter,
