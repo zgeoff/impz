@@ -29,6 +29,16 @@ async function setupTest() {
 
   const routes = createAuditRoutes(os, harness.impd);
 
+  const listCalls = (grants: AccessGrant[]) =>
+    call(
+      routes.calls,
+      {},
+      {
+        context: { principal: buildMockPrincipal({ grants }), ends: null },
+        path: ['audit', 'calls'],
+      },
+    );
+
   const ctx = {
     createImps: async () => {
       const plain = await seedProjectImp(harness, { name: 'web' });
@@ -36,30 +46,21 @@ async function setupTest() {
 
       return { plain, shop };
     },
-    listCalls: async (grants: AccessGrant[]) => {
-      const calls = await call(
-        routes.calls,
-        {},
-        {
-          context: { principal: buildMockPrincipal({ grants }), ends: null },
-          path: ['audit', 'calls'],
-        },
-      );
+    listCalls,
+    listProcedures: async (grants: AccessGrant[]) => {
+      const calls = await listCalls(grants);
 
       return calls.map((each) => each.procedure);
     },
-    listAudit: async (grants: AccessGrant[]) => {
-      const rows = await call(
+    listAudit: (grants: AccessGrant[]) =>
+      call(
         routes.list,
         {},
         {
           context: { principal: buildMockPrincipal({ grants }), ends: null },
           path: ['audit', 'list'],
         },
-      );
-
-      return rows.map((each) => each.path);
-    },
+      ),
     db: harness.db,
   };
 
@@ -85,7 +86,7 @@ test('#audit.calls shows the calls on a project imp to a grant naming that proje
     }),
   );
 
-  const seen = await ctx.listCalls([{ scope: 'read', on: { projects: ['acme'] } }]);
+  const seen = await ctx.listProcedures([{ scope: 'read', on: { projects: ['acme'] } }]);
 
   expect(seen).toStrictEqual(['imps.shop']);
 });
@@ -109,7 +110,7 @@ test('#audit.calls hides the calls on a project imp from a names grant that matc
     }),
   );
 
-  const seen = await ctx.listCalls([{ scope: 'read', on: { names: ['web'] } }]);
+  const seen = await ctx.listProcedures([{ scope: 'read', on: { names: ['web'] } }]);
 
   expect(seen).toStrictEqual(['imps.plain']);
 });
@@ -128,12 +129,12 @@ test('#audit.calls shows every call, even one that names no imp, to a grant on e
     buildMockNewApiCall({ procedure: 'tokens.list', impName: null, impId: null }),
   );
 
-  const seen = await ctx.listCalls([{ scope: 'read', on: 'all' }]);
+  const seen = await ctx.listProcedures([{ scope: 'read', on: 'all' }]);
 
   expect(seen).toStrictEqual(['tokens.list', 'imps.plain']);
 });
 
-test('#audit.calls keeps showing the calls on a destroyed imp, by the name and project they recorded', async () => {
+test('#audit.calls keeps showing the calls on a destroyed imp to a grant naming its project', async () => {
   const ctx = await setupTest();
 
   await ctx.createImps();
@@ -148,10 +149,39 @@ test('#audit.calls keeps showing the calls on a destroyed imp, by the name and p
     }),
   );
 
-  const byProject = await ctx.listCalls([{ scope: 'read', on: { projects: ['acme'] } }]);
-  const byName = await ctx.listCalls([{ scope: 'read', on: { names: ['old'] } }]);
+  const calls = await ctx.listCalls([{ scope: 'read', on: { projects: ['acme'] } }]);
 
-  expect([byProject, byName]).toStrictEqual([['imps.gone'], []]);
+  expect(calls).toStrictEqual([
+    {
+      at: expect.any(Date),
+      procedure: 'imps.gone',
+      actor: 'token',
+      actorName: expect.any(String),
+      imp: 'old',
+      outcome: 'ok',
+      durationMs: expect.any(Number),
+    },
+  ]);
+});
+
+test('#audit.calls hides the calls on a destroyed project imp from a names grant matching its name', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createImps();
+
+  await writeApiCall(
+    ctx.db,
+    buildMockNewApiCall({
+      procedure: 'imps.gone',
+      impName: 'old',
+      impId: 'destroyed-id',
+      impProject: 'acme',
+    }),
+  );
+
+  const calls = await ctx.listCalls([{ scope: 'read', on: { names: ['old'] } }]);
+
+  expect(calls).toStrictEqual([]);
 });
 
 test('#audit.list shows the broker entries of a project imp to a grant naming that project only', async () => {
@@ -170,10 +200,56 @@ test('#audit.list shows the broker entries of a project imp to a grant naming th
     'acme',
   );
 
-  const byProject = await ctx.listAudit([{ scope: 'read', on: { projects: ['acme'] } }]);
-  const byName = await ctx.listAudit([{ scope: 'read', on: { names: ['web'] } }]);
+  const rows = await ctx.listAudit([{ scope: 'read', on: { projects: ['acme'] } }]);
 
-  expect([byProject, byName]).toStrictEqual([['/shop'], ['/plain']]);
+  expect(rows).toStrictEqual([
+    {
+      at: expect.any(Date),
+      imp: 'web',
+      secret: expect.any(String),
+      method: 'GET',
+      host: expect.any(String),
+      path: '/shop',
+      status: 200,
+      requestBytes: expect.any(Number),
+      responseBytes: expect.any(Number),
+      durationMs: expect.any(Number),
+    },
+  ]);
+});
+
+test('#audit.list shows only the broker entries of a plain imp to a names grant matching its name', async () => {
+  const ctx = await setupTest();
+  const imps = await ctx.createImps();
+
+  await writeAuditEntry(
+    ctx.db,
+    buildMockNewAuditEntry({ impId: imps.plain.id, impName: 'web', path: '/plain' }),
+    null,
+  );
+
+  await writeAuditEntry(
+    ctx.db,
+    buildMockNewAuditEntry({ impId: imps.shop.id, impName: 'web', path: '/shop' }),
+    'acme',
+  );
+
+  const rows = await ctx.listAudit([{ scope: 'read', on: { names: ['web'] } }]);
+
+  expect(rows).toStrictEqual([
+    {
+      at: expect.any(Date),
+      imp: 'web',
+      secret: expect.any(String),
+      method: 'GET',
+      host: expect.any(String),
+      path: '/plain',
+      status: 200,
+      requestBytes: expect.any(Number),
+      responseBytes: expect.any(Number),
+      durationMs: expect.any(Number),
+    },
+  ]);
 });
 
 test('#audit.list keeps showing the broker entries of a destroyed project imp to a grant naming that project only', async () => {
@@ -188,10 +264,39 @@ test('#audit.list keeps showing the broker entries of a destroyed project imp to
 
   await removeImp(ctx.db, imps.shop.id);
 
-  const byProject = await ctx.listAudit([{ scope: 'read', on: { projects: ['acme'] } }]);
-  const byName = await ctx.listAudit([{ scope: 'read', on: { names: ['web'] } }]);
+  const rows = await ctx.listAudit([{ scope: 'read', on: { projects: ['acme'] } }]);
 
-  expect([byProject, byName]).toStrictEqual([['/shop'], []]);
+  expect(rows).toStrictEqual([
+    {
+      at: expect.any(Date),
+      imp: 'web',
+      secret: expect.any(String),
+      method: 'GET',
+      host: expect.any(String),
+      path: '/shop',
+      status: 200,
+      requestBytes: expect.any(Number),
+      responseBytes: expect.any(Number),
+      durationMs: expect.any(Number),
+    },
+  ]);
+});
+
+test('#audit.list hides the broker entries of a destroyed project imp from a names grant matching its name', async () => {
+  const ctx = await setupTest();
+  const imps = await ctx.createImps();
+
+  await writeAuditEntry(
+    ctx.db,
+    buildMockNewAuditEntry({ impId: imps.shop.id, impName: 'web', path: '/shop' }),
+    'acme',
+  );
+
+  await removeImp(ctx.db, imps.shop.id);
+
+  const rows = await ctx.listAudit([{ scope: 'read', on: { names: ['web'] } }]);
+
+  expect(rows).toStrictEqual([]);
 });
 
 test('#audit.list shows a broker entry written after the imp was destroyed to a grant naming its project only', async () => {
@@ -206,8 +311,37 @@ test('#audit.list shows a broker entry written after the imp was destroyed to a 
     'acme',
   );
 
-  const byProject = await ctx.listAudit([{ scope: 'read', on: { projects: ['acme'] } }]);
-  const byName = await ctx.listAudit([{ scope: 'read', on: { names: ['web'] } }]);
+  const rows = await ctx.listAudit([{ scope: 'read', on: { projects: ['acme'] } }]);
 
-  expect([byProject, byName]).toStrictEqual([['/late'], []]);
+  expect(rows).toStrictEqual([
+    {
+      at: expect.any(Date),
+      imp: 'web',
+      secret: expect.any(String),
+      method: 'GET',
+      host: expect.any(String),
+      path: '/late',
+      status: 200,
+      requestBytes: expect.any(Number),
+      responseBytes: expect.any(Number),
+      durationMs: expect.any(Number),
+    },
+  ]);
+});
+
+test('#audit.list hides a broker entry written after the imp was destroyed from a names grant matching its name', async () => {
+  const ctx = await setupTest();
+  const imps = await ctx.createImps();
+
+  await removeImp(ctx.db, imps.shop.id);
+
+  await writeAuditEntry(
+    ctx.db,
+    buildMockNewAuditEntry({ impId: imps.shop.id, impName: 'web', path: '/late' }),
+    'acme',
+  );
+
+  const rows = await ctx.listAudit([{ scope: 'read', on: { names: ['web'] } }]);
+
+  expect(rows).toStrictEqual([]);
 });
