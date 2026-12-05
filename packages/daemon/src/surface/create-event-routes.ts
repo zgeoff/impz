@@ -123,6 +123,12 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
       readLogID: deps.imps.events.readLogID,
       readAfter: deps.imps.events.readAfter,
       readSnapshot: async (head, logID) => {
+        // a snapshot starts the reader's view over: the log a reset skipped may hold a removal
+        // this reader never saw, and a removed imp must not answer for a name
+        seen.clear();
+
+        state.hasReadLog = false;
+
         const imps = await views.listCallerImps({ principal, nowMs: readDecisionMs() });
 
         const at = new Date(deps.now());

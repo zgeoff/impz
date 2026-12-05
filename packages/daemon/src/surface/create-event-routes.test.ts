@@ -9,6 +9,7 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { P, match } from 'ts-pattern';
 import { ROOT_TOKEN_ID } from '../identity/auth/token-store';
+import { appendImpEvent } from '../platform/db/append-imp-event';
 import { listApiCalls } from '../platform/db/list-api-calls';
 import { readImpByName } from '../platform/db/list-imps';
 import { withImpTransaction } from '../platform/db/with-imp-transaction';
@@ -1081,6 +1082,61 @@ test('it forgets a removed hidden imp once a limited token’s page passes its r
       budgetMib: 4096,
     },
   ]);
+});
+
+test('it forgets a hidden imp whose removal a prune skipped when a stream resets, so a later imp of the same name shows its named events', async () => {
+  const ctx = await setupTest();
+  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
+  const after = await ctx.readHead();
+  const logId = await ctx.readLogID();
+
+  const controller = new AbortController();
+
+  onTestFinished(() => {
+    controller.abort();
+  });
+
+  const events = await ctx
+    .buildClient(made.secret)
+    .events.stream({ after, logId }, { signal: controller.signal });
+
+  const read = readInBackground(events);
+  const hidden = buildMockImpRecord({ id: 'imp-project', name: 'dev-a', project: 'shop' });
+  const plain = buildMockImpRecord({ id: 'imp-plain', name: 'dev-a' });
+
+  await ctx.impd.db.log.write({ ev: 'ImpAdded', imp: hidden }, Date.UTC(2026, 0, 1));
+
+  await waitFor(() => {
+    expect(read.items).toPartiallyContain({ ev: 'Position' });
+  });
+
+  // the removal is logged and pruned inside one transaction, so the stream never reads it
+  await withImpTransaction(ctx.impd.db, async (trx) => {
+    await appendImpEvent(trx, { ev: 'ImpRemoved', imp: hidden }, Date.UTC(2025, 11, 1));
+    await pruneEvents(trx, ctx.now() + 8 * 86_400_000);
+  });
+
+  await waitFor(() => {
+    expect(read.items).toPartiallyContain({ ev: 'Reset' });
+  });
+
+  await ctx.impd.db.log.write({ ev: 'ImpAdded', imp: plain }, Date.UTC(2026, 0, 1));
+
+  await ctx.impd.db.log.write(
+    {
+      ev: 'GovernorDecision',
+      decision: 'admitted',
+      name: 'dev-a',
+      trigger: 'wake',
+      usedMib: 512,
+      budgetMib: 4096,
+    },
+    Date.UTC(2026, 0, 1),
+  );
+
+  await waitFor(() => {
+    expect(read.items).toPartiallyContain({ ev: 'GovernorDecision', name: 'dev-a' });
+  });
 });
 
 test('it drops a named event logged after a hidden imp’s removal and before a visible imp of the same name was created, for a limited token', async () => {

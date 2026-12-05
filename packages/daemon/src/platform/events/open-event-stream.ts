@@ -48,6 +48,11 @@ export async function* openEventStream(options: EventStreamOptions): AsyncGenera
 
   options.signal?.addEventListener('abort', stopStream);
 
+  // a listener added to a signal that already aborted never runs
+  if (options.signal?.aborted === true) {
+    stopStream();
+  }
+
   const cancelTimer =
     options.endsAt === null
       ? null

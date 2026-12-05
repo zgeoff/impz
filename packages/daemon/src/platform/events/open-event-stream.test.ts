@@ -806,6 +806,18 @@ test('it sends nothing when its signal aborts while the snapshot is read', async
   expect(result).toStrictEqual({ done: true, value: undefined });
 });
 
+test('it sends nothing when its signal was already aborted before it opened', async () => {
+  const ctx = await setupTest();
+
+  const readSnapshot = mock(() => Promise.resolve([buildMockGovernorDecision()]));
+  const stream = ctx.open({ readSnapshot, signal: AbortSignal.abort() });
+
+  const result = await stream.next();
+
+  expect(result).toStrictEqual({ done: true, value: undefined });
+  expect(readSnapshot).not.toHaveBeenCalled();
+});
+
 test('it sends no more of the snapshot once its signal aborts between two snapshot events', async () => {
   const ctx = await setupTest();
 
