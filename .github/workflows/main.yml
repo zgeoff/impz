@@ -1,9 +1,13 @@
 name: Main # repo sync and audit-fix find the workflow by this name
 
 # Each merge to main, a daily run and a dispatch run the PR's checks and the slow tests. On a push,
-# the release job then ships the commit that the run tested, once every other job passed or was
-# skipped: release-please opens or updates the release PR and tags a merged one, and the publish
-# job attaches the CLI build and publishes the client package, both as this run built them.
+# the run also builds everything a release ships, once, and stores it under the commit's SHA: the
+# CLI, the Pulumi plugin, the guest kernels and system drives, the packed npm packages, and the host
+# and base images, pushed as sha-<commit>. The release job then ships the commit that the run
+# tested, once every other job passed or was skipped: release-please opens or updates the release
+# PR and tags a merged one. In the run of the tagged commit, the release jobs attach what the run
+# built to the release, give its images the version tag, and publish the npm packages. Nothing is
+# built for a release, and no release job replaces what a person or an earlier run published.
 #
 # GitHub keeps one waiting run per concurrency group, so a third push to main replaces the waiting
 # run: the next run tests a newer commit that contains the replaced one.
@@ -310,6 +314,20 @@ jobs:
         with:
           name: e2e-inputs-${{ github.sha }}
           path: .cache/ci/
+          if-no-files-found: error
+          retention-days: 14
+
+      # the x86_64 kernel and system drive that every VM test boots are the ones the release attaches
+      - name: Gather the guest files
+        if: ${{ github.event_name == 'push' }}
+        run: install -D --target-directory=x86-guest .cache/ci/vmlinux .cache/ci/imp-system.squashfs
+
+      - name: Store the guest files
+        if: ${{ github.event_name == 'push' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: asset-guest-x86_64-${{ github.sha }}
+          path: x86-guest/
           if-no-files-found: error
           retention-days: 14
 
@@ -732,8 +750,9 @@ jobs:
   # user disk built from it, and two boots of the Image under QEMU's virt machine with no
   # acceleration, the second from the disk that the first used. Each boot probes
   # /dev/vhost-vsock and writes the result to the job summary. The build step
-  # keeps the 45 minutes that a cache miss needs on 4 cores. The reproducibility check runs by
-  # hand, in reproducible.yml.
+  # keeps the 45 minutes that a cache miss needs on 4 cores. On a push, the kernel and the drive
+  # that booted are stored for the release to attach. The reproducibility check runs by hand, in
+  # reproducible.yml.
   arm64-guest:
     needs: [pick-tests, checks]
     if: ${{ fromJSON(needs.pick-tests.outputs.runs)['arm64-guest'] }}
@@ -808,17 +827,36 @@ jobs:
           bun run --silent ci:smoke-boot-arm64 .cache/arm64/Image-arm64 .cache/arm64/user.ext4
           .cache/arm64/imp-system-arm64.squashfs
 
-  # Compiles the CLI for every platform, as a release does, and stores the binaries under the
-  # commit's SHA for the cli-smoke and publish jobs. Packs @impz/client as the release
-  # publishes it, with no credential, then installs the tarball into an empty project on the
-  # oldest Node it supports, and smokes it against impd's app under Node, Bun and a compiled Bun
+      # the arm64 kernel and system drive that just booted are the ones the release attaches
+      - name: Gather the guest files
+        if: ${{ github.event_name == 'push' }}
+        run:
+          install -D --target-directory=arm64-guest .cache/arm64/Image-arm64
+          .cache/arm64/imp-system-arm64.squashfs
+
+      - name: Store the guest files
+        if: ${{ github.event_name == 'push' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: asset-guest-arm64-${{ github.sha }}
+          path: arm64-guest/
+          if-no-files-found: error
+          retention-days: 14
+
+  # Compiles the CLI and the Pulumi plugin for every platform, as a release ships them, and stores
+  # them under the commit's SHA for the cli-smoke and release-assets jobs. Packs @impz/client as the
+  # release publishes it, with no credential, then installs the tarball into an empty project on
+  # the oldest Node it supports, and smokes it against impd's app under Node, Bun and a compiled Bun
   # binary. Then packs @impz/testing the same way and runs its smoke under bun test, and packs
-  # @impz/pulumi, builds the Pulumi plugin tarballs a release attaches and starts the linux one.
+  # @impz/pulumi. It lists the packages that the repo has turned on for npm, with each tarball's
+  # SHA-256, and stores their tarballs for the npm-publish job, which publishes nothing else.
   release-build:
     needs: [pick-tests, checks]
     if: ${{ fromJSON(needs.pick-tests.outputs.runs)['release-build'] }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      packed: ${{ steps.pack.outputs.packed }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -841,14 +879,16 @@ jobs:
       - name: Build the CLI
         run: bun run build:cli
 
-      # the digests that the publish job checks before it attaches a binary
-      - name: Write the CLI's digests
-        run: bun run --silent ci:write-cli-digests
+      - name: Build the Pulumi plugin tarballs
+        run: bun run --silent ci:build-pulumi-plugin
 
-      - name: Store the CLI build
+      - name: Check the Pulumi plugin tarballs
+        run: bun run --silent ci:check-pulumi-plugin
+
+      - name: Store the CLI and the plugin
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: cli-${{ github.sha }}
+          name: asset-dist-${{ github.sha }}
           path: dist/
           if-no-files-found: error
           retention-days: 14
@@ -874,23 +914,26 @@ jobs:
       - name: Pack and check @impz/pulumi
         run: bun run --silent ci:check-pulumi-package
 
-      - name: Build the Pulumi plugin tarballs
-        run: bun run --silent ci:build-pulumi-plugin
+      # a package is on once the owner has published it by hand and set its variable
+      # (docs/runbooks/releasing.md)
+      - name: List the packages for npm
+        id: pack
+        env:
+          TESTING_ENABLED: ${{ vars.NPM_TESTING_PUBLISH_ENABLED }}
+          PULUMI_ENABLED: ${{ vars.NPM_PULUMI_PUBLISH_ENABLED }}
+        run: bun run --silent ci:list-npm-tarballs
 
-      - name: Check the Pulumi plugin tarballs
-        run: bun run --silent ci:check-pulumi-plugin
-
-      - name: Store the client package
+      - name: Store the npm tarballs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: client-package-${{ github.sha }}
+          name: npm-tarballs-${{ github.sha }}
           path: release-npm/
           if-no-files-found: error
           retention-days: 14
 
   # Runs each CLI binary that release-build stored on a runner of its own platform, since the
-  # binaries are cross-compiled and the publish job attaches all four. Name release-build beside it
-  # in a dispatch.
+  # cross-compiled binaries are all attached to the release. Name release-build beside it in a
+  # dispatch.
   cli-smoke:
     name: cli-smoke (${{ matrix.target }})
     needs: [pick-tests, checks, release-build]
@@ -916,7 +959,7 @@ jobs:
       - name: Download the CLI build
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: cli-${{ github.sha }}
+          name: asset-dist-${{ github.sha }}
           path: dist
 
       # an artifact keeps no execute bit
@@ -925,6 +968,246 @@ jobs:
 
       - name: Run the CLI
         run: dist/impz-"$TARGET" --version
+
+  # Gathers every file a release attaches: the CLI and the Pulumi plugin from release-build, and
+  # the x86_64 and arm64 kernels and system drives that the VM tests and the arm64 boots used. One
+  # SHA256SUMS lists them all. A push run only, since only a push run stores the guest files.
+  release-assets:
+    needs: [pick-tests, checks, host-image, arm64-guest, release-build]
+    if:
+      ${{ github.event_name == 'push' && fromJSON(needs.pick-tests.outputs.runs)['release-assets']
+      }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download the parts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: asset-*-${{ github.sha }}
+          merge-multiple: true
+          path: release-assets
+
+      - name: Write the digests
+        run: bun run --silent ci:write-release-digests
+
+      - name: Store the release assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets-${{ github.sha }}
+          path: release-assets/
+          if-no-files-found: error
+          retention-days: 14
+
+  # Builds the host image that a release ships, with the kernel and system drive of release-assets
+  # in it, checks it against that SHA256SUMS, and pushes it as sha-<commit>. The release job's
+  # followers give that digest the version tag; nothing builds it again.
+  release-image:
+    needs: [pick-tests, checks, release-assets]
+    if:
+      ${{ github.event_name == 'push' && fromJSON(needs.pick-tests.outputs.runs)['release-image'] }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/imp-host
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Download the release assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets-${{ github.sha }}
+          path: release-assets
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          # the repo's mirror, so the builder's image never comes from Docker Hub
+          driver-opts: |
+            image=ghcr.io/zgeoff/impz-mirror/moby/buildkit:buildx-stable-1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+
+      - name: Expose GitHub runtime
+        uses: crazy-max/ghaction-github-runtime@04d248b84655b509d8c44dc1d6f990c879747487 # v4.0.0
+
+      - name: Plan the version
+        id: version
+        run: bun run --silent release:plan-version
+
+      # loads into the runner's docker, so the image checked is the image pushed
+      - name: Build the image
+        env:
+          IMP_VERSION: ${{ steps.version.outputs.version }}
+          IMP_RELEASE_IMAGE: ${{ env.IMAGE }}
+        run: >-
+          scripts/release/build-release.sh --cache-from type=gha,scope=system-files --cache-from
+          type=gha,scope=imp-host --cache-to type=gha,scope=imp-host,mode=max
+
+      - name: Check the image
+        env:
+          IMAGE_REF: ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run:
+          scripts/release/check-release-image.sh "$IMAGE_REF" "$VERSION" release-assets/SHA256SUMS
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Push the image
+        id: push
+        env:
+          BUILT_TAG: ${{ steps.version.outputs.version }}
+          PUSH_TAG: sha-${{ github.sha }}
+        run: bun run --silent release:push-image
+
+  # Builds images/base for each architecture on a runner of that architecture, checks it there, and
+  # pushes the checked image as sha-<commit>-<arch>, by the digest this job saves for base-index.
+  base-image:
+    name: base-image (${{ matrix.arch }})
+    needs: [pick-tests, checks]
+    if: ${{ github.event_name == 'push' && fromJSON(needs.pick-tests.outputs.runs)['base-image'] }}
+    strategy:
+      # every architecture reports, so one failure does not hide another's
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    env:
+      BASE_IMAGE: ghcr.io/${{ github.repository_owner }}/imp-base
+      STAGING_TAG: sha-${{ github.sha }}-${{ matrix.arch }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          # the repo's mirror, so the builder's image never comes from Docker Hub
+          driver-opts: |
+            image=ghcr.io/zgeoff/impz-mirror/moby/buildkit:buildx-stable-1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+
+      - name: Plan the version
+        id: version
+        run: bun run --silent release:plan-version
+
+      - name: Build the image
+        env:
+          PUSH_TAG: ${{ env.STAGING_TAG }}
+          VERSION: ${{ steps.version.outputs.version }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: bun run --silent ci:build-base-image "$ARCH"
+
+      - name: Check the image
+        env:
+          IMAGE_REF: ${{ env.BASE_IMAGE }}:${{ env.STAGING_TAG }}
+        run: bun run --silent ci:check-base-image "$IMAGE_REF" "$ARCH"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Push the image
+        env:
+          IMAGE: ${{ env.BASE_IMAGE }}
+          BUILT_TAG: ${{ env.STAGING_TAG }}
+          PUSH_TAG: ${{ env.STAGING_TAG }}
+          DIGEST_FILE: ${{ github.workspace }}/base-digests/${{ matrix.arch }}
+        run: bun run --silent release:push-image
+
+      - name: Upload the digest
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: base-digest-${{ matrix.arch }}-${{ github.sha }}
+          path: base-digests/${{ matrix.arch }}
+          if-no-files-found: error
+          retention-days: 14
+
+  # Publishes images/base as imp-base:sha-<commit>, one index of the two images that base-image
+  # checked, joined by digest. It fails unless the index holds those two digests, each for its own
+  # linux platform, and nothing else.
+  base-index:
+    needs: [pick-tests, checks, base-image]
+    if: ${{ github.event_name == 'push' && fromJSON(needs.pick-tests.outputs.runs)['base-index'] }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      digest: ${{ steps.join.outputs.digest }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      - name: Setup Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          # the repo's mirror, so the builder's image never comes from Docker Hub
+          driver-opts: |
+            image=ghcr.io/zgeoff/impz-mirror/moby/buildkit:buildx-stable-1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Download the digests
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: base-digest-*-${{ github.sha }}
+          merge-multiple: true
+          path: base-digests
+
+      - name: Join the index
+        id: join
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/imp-base
+          PUSH_TAG: sha-${{ github.sha }}
+          DIGESTS_DIR: ${{ github.workspace }}/base-digests
+        run: bun run --silent release:join-base-index
 
   # The images suite (scripts/test-e2e.sh --only images) on a KVM runner: its journeys build
   # images in builder imps and pull from registries, so the fast set's groups leave it out.
@@ -1028,6 +1311,10 @@ jobs:
       - arm64-guest
       - release-build
       - cli-smoke
+      - release-assets
+      - release-image
+      - base-image
+      - base-index
       - e2e-images
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && !contains(needs.*.result, 'failure') &&
@@ -1055,17 +1342,13 @@ jobs:
     secrets:
       app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
-  # Attaches the CLI build that release-build stored, with its SHA256SUMS and an attestation, to
-  # the newest release when that release tags this run's commit, and publishes the client package
-  # that release-build packed, when npm lacks its version. The release job tags the release PR's
-  # merge commit, a later commit than the one its run tested, so the run of that merge commit
-  # attaches its own build, and a rerun attaches what an earlier attempt left out. When a newer
-  # push replaced the merge commit's run, the release keeps no CLI build until the release
-  # workflow runs for its tag, and a release left with binaries but no SHA256SUMS fails this job
-  # on every later push until the run of its commit uploads again. The job installs nothing and runs no package code while it holds the
-  # OIDC token: it checks each SHA-256, then runs `npm publish <tarball> --ignore-scripts`. A
-  # failed publish fails the run, and the next passed push run tries again.
-  publish:
+  # Attaches what this run built to the newest release when that release tags this run's commit:
+  # each file of release-assets that the release lacks, then SHA256SUMS, with an attestation of
+  # the files. It replaces nothing, so a rerun finishes what an earlier attempt left. The release
+  # job tags the release PR's merge commit, a later commit than the one its run tested, so the run
+  # of that merge commit attaches its own build. The job installs nothing: its scripts import
+  # nothing but Node's own modules, and the actions it runs are pinned.
+  attach:
     needs: [release]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' && needs.release.result == 'success' &&
@@ -1074,19 +1357,25 @@ jobs:
     timeout-minutes: 15
     environment: release
     concurrency:
-      group: publish
+      group: attach
       cancel-in-progress: false
       queue: max
     permissions:
       contents: write
       id-token: write
       attestations: write
+    outputs:
+      tagged: ${{ steps.attach.outputs.tagged }}
+      tag: ${{ steps.attach.outputs.tag }}
+      version: ${{ steps.attach.outputs.version }}
     steps:
       # the step scripts only, at the commit the run tested
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          sparse-checkout: scripts/release
+          sparse-checkout: |
+            scripts/lib
+            scripts/release
           persist-credentials: false
 
       - name: Setup Bun
@@ -1095,42 +1384,204 @@ jobs:
           bun-version-file: .bun-version
           no-cache: true
 
-      # npm publishes, not bun: trusted publishing needs npm 11.5.1 or later
-      # (Node 26 bundles it), and bun publish has no OIDC support
-      - name: Setup Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
-
-      - name: Download the CLI build
+      - name: Download the release assets
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: cli-${{ github.sha }}
-          path: ${{ runner.temp }}/cli
+          name: release-assets-${{ github.sha }}
+          path: ${{ runner.temp }}/release-assets
 
-      - name: Download the client package
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: client-package-${{ github.sha }}
-          path: ${{ runner.temp }}/client
-
-      - name: Attach the CLI build to the release
+      - name: Attach the release assets
         id: attach
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
           SHA: ${{ github.sha }}
-          CLI_DIR: ${{ runner.temp }}/cli
-        run: bun scripts/release/attach-cli-build.ts
+          ASSETS_DIR: ${{ runner.temp }}/release-assets
+        run: bun scripts/release/attach-release-assets.ts
 
       # install.sh checks the provenance of the binary it installs
-      - name: Attest the CLI build
+      - name: Attest the release assets
         if: steps.attach.outputs.tagged == 'true'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-checksums: ${{ runner.temp }}/cli/SHA256SUMS
+          subject-checksums: ${{ runner.temp }}/release-assets/SHA256SUMS
 
-      - name: Publish the client package npm lacks
+  # Publishes each package version that npm lacks, from the tarballs that release-build packed
+  # with no credential: the shared workflow downloads them, checks each SHA-256 against the list,
+  # and runs `npm publish <tarball> --ignore-scripts`. It installs nothing and runs no package code
+  # while it holds the token. A failed publish fails the run, and the next passed push run tries
+  # again. The shared script has no dist-tag option, so every version goes out under `latest`.
+  # queue: max keeps every waiting run; the default replaces a waiting run.
+  npm-publish:
+    needs: [release, release-build]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && needs.release.result == 'success' &&
+      needs.release-build.result == 'success' && !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled') }}
+    concurrency:
+      group: publish
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      id-token: write
+    uses: zgeoff/tools/.github/workflows/npm-publish.yml@7664a868fab07d6d559da05822d89b360bfe2acf # main
+    with:
+      artifact: npm-tarballs-${{ github.sha }}
+      packed: ${{ needs.release-build.outputs.packed }}
+
+  # Gives the images that this run built and pushed as sha-<commit> the release's version tag, by
+  # digest, when the release tags this run's commit: imp-host, imp-base, and `latest` for imp-host
+  # when the release is the newest. A version tag that exists is left as it is. The latest-tag
+  # group runs one such job at a time across runs, and queue: max keeps every waiting one, so a
+  # later run never cancels it. actionlint 1.7.12 rejects the queue key, so .github/actionlint.yaml
+  # ignores that error.
+  images:
+    needs: [attach, release-image, base-index]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && needs.attach.result == 'success' &&
+      needs.attach.outputs.tagged == 'true' && !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: latest-tag
+      cancel-in-progress: false
+      queue: max
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      is_newest: ${{ steps.latest.outputs.is_newest }}
+    env:
+      IMAGE: ghcr.io/${{ github.repository_owner }}/imp-host
+      BASE_IMAGE: ghcr.io/${{ github.repository_owner }}/imp-base
+      VERSION: ${{ needs.attach.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            scripts/lib
+            scripts/release
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Tag the host image
         env:
-          CLIENT_DIR: ${{ runner.temp }}/client
-        run: bun scripts/release/publish-client-package.ts
+          DIGEST: ${{ needs.release-image.outputs.digest }}
+        run: bun scripts/release/retag-image.ts
+
+      - name: Tag the base image
+        env:
+          IMAGE: ${{ env.BASE_IMAGE }}
+          DIGEST: ${{ needs.base-index.outputs.digest }}
+        run: bun scripts/release/retag-image.ts
+
+      # only the newest release moves `latest` and the Homebrew formula
+      - name: Tag latest
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.attach.outputs.tag }}
+        run: bun scripts/release/tag-latest.ts
+
+  # Attests the images that the images job tagged, with the digests that this run pushed. The job
+  # runs no repo code.
+  attest-images:
+    needs: [attach, images, release-image, base-index]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && needs.images.result == 'success' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      attestations: write
+      id-token: write
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Attest the host image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ github.repository_owner }}/imp-host
+          subject-digest: ${{ needs.release-image.outputs.digest }}
+          push-to-registry: true
+
+      - name: Attest the base image
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ github.repository_owner }}/imp-base
+          subject-digest: ${{ needs.base-index.outputs.digest }}
+          push-to-registry: true
+
+  # Points the Homebrew formula at the release's binaries. The tap is a second repository, so this
+  # needs the release App installed on it and the Actions variable HOMEBREW_TAP naming it
+  # (docs/runbooks/releasing.md); without either, the job is skipped. Only the newest release moves
+  # the formula.
+  tap:
+    needs: [attach, images]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' && needs.images.result == 'success' &&
+      needs.images.outputs.is_newest == 'true' && vars.RELEASE_APP_ID != '' && vars.HOMEBREW_TAP !=
+      '' && !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            scripts/lib
+            scripts/release
+          persist-credentials: false
+
+      - name: Download the release assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets-${{ github.sha }}
+          path: dist
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true
+
+      - name: Mint tap token
+        id: tap-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ vars.HOMEBREW_TAP }}
+          permission-contents: write
+
+      - name: Update the formula
+        env:
+          GH_TOKEN: ${{ steps.tap-token.outputs.token }}
+          TAP: ${{ github.repository_owner }}/${{ vars.HOMEBREW_TAP }}
+          VERSION: ${{ needs.attach.outputs.version }}
+        run: bun run --silent release:update-formula

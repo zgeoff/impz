@@ -1,6 +1,6 @@
 #!/bin/bash
 # Print the Homebrew formula for one released version, with each platform's
-# checksum read from the release's SHA256SUMS. The release workflow commits
+# checksum read from the release's SHA256SUMS. The tap job of main.yml commits
 # it to the tap (docs/runbooks/releasing.md); `brew install zgeoff/tap/impz` then installs
 # the binary and its shell completions.
 #

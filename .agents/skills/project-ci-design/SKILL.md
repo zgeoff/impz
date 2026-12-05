@@ -28,6 +28,11 @@ metadata:
   microVM suites, Docker, Go, root for the host networking lane, and a ZFS pool.
 - Put a job that runs in both workflows, such as `unit`, `lanes`, `go` and `eval`, in both files
   with the same steps. `ci-settings.test.ts` fails when the two copies differ.
+- Keep `mirror-images.yml`, which the shared workflows lack. It runs from `main` only, with
+  `packages: write`, and copies each Docker Hub image the slow tests pull into
+  `ghcr.io/zgeoff/impz-mirror/`, because Docker Hub pulls failed 7 times.
+- Keep the `lint` job in `pr.yml`, which runs zizmor over the workflows and hadolint over the
+  Dockerfiles. The shared `checks.yml` runs neither.
 - Give each job of `main.yml` that is not a gate or a release job an entry under `slow-tests` in
   [`.github/ci.yml`](../../../.github/ci.yml). A VM test reads what `host-image` stores, so when you
   dispatch `main.yml` with its `tests` input to run a VM test, name `host-image` beside it.
@@ -42,4 +47,4 @@ metadata:
 - Require no job of `main.yml`. Add a slow test as a job of `main.yml` with its `slow-tests` entry,
   and add it to the `needs` of `release`.
 - Put a job that runs only on a push after the tests in `main.yml`, behind the release condition of
-  `release`, as `publish` does.
+  `release`, as `attach` does.

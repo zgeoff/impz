@@ -137,8 +137,8 @@ there and downloads nothing. Other Linux distributions use the downloaded plugin
 - From `main`, `package.json` holds the last release until the next one, so the default image can be
   older than the module's code. Set `image` or `imageArchive` to an image built from the same
   commit.
-- A release tag's image appears on ghcr.io when `release.yml` pushes it, about 30 to 60 minutes
-  after the tag. A rebuild in that window fails to pull it.
+- A release tag's image appears on ghcr.io when the main run of the tagged commit passes and its
+  release jobs tag it, about an hour after the merge. A rebuild in that window fails to pull it.
 - Set `image` to run another image. To pin a digest as well as the tag, set it to
   `ghcr.io/zgeoff/imp-host:X.Y.Z@sha256:<digest>`.
 - `imageArchive` is a docker-archive or oci-archive tarball, which `podman load` reads. It must hold

@@ -2,9 +2,6 @@
 # queue key (rhysd/actionlint#657, fix in #654). Remove this file once a release that accepts it
 # reaches the pin.
 paths:
-  .github/workflows/release.yml:
-    ignore:
-      - 'unexpected key "queue" for "concurrency" section'
   .github/workflows/main.yml:
     ignore:
       - 'unexpected key "queue" for "concurrency" section'

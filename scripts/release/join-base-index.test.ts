@@ -14,9 +14,6 @@ interface StubIndex {
 
   // the digest the tag has after the join
   readonly digest: string;
-
-  // the digest the tag has when a single source was copied as it is, not wrapped in an index
-  readonly copiedDigest?: string;
 }
 
 function setupTest() {
@@ -30,7 +27,6 @@ function setupTest() {
   });
 
   mkdirSync(join(directory, 'digests'));
-  mkdirSync(join(directory, 'tree', 'kernel'), { recursive: true });
   writeFileSync(join(directory, 'outputs'), '');
 
   return {
@@ -41,17 +37,13 @@ function setupTest() {
     digestsDir: join(directory, 'digests'),
     outputs: join(directory, 'outputs'),
     scriptPath: join(import.meta.dir, 'join-base-index.ts'),
-    holdArm64Tree: () => {
-      writeFileSync(join(directory, 'tree', 'kernel', 'config-base-arm64'), '');
-    },
     stubDocker: (index: StubIndex) => {
       createStubBin(directory, 'docker', {
         script: `#!/bin/bash
 case "$*" in
   *"--dry-run"*) printf '%s\\n' ${formatShellWord(index.raw)} ;;
   *"--raw"*) printf '%s\\n' ${formatShellWord(index.raw)} ;;
-  *"imagetools create"*"--prefer-index=false"*) touch ${formatShellWord(join(directory, 'copied'))} ;;
-  *"--format"*) if [ -e ${formatShellWord(join(directory, 'copied'))} ]; then printf '%s\\n' ${formatShellWord(index.copiedDigest ?? index.digest)}; else printf '%s\\n' ${formatShellWord(index.digest)}; fi ;;
+  *"--format"*) printf '%s\\n' ${formatShellWord(index.digest)} ;;
 esac
 exit 0`,
       });
@@ -65,7 +57,6 @@ exit 0`,
           PUSH_TAG: '2.0.1',
           DIGESTS_DIR: join(directory, 'digests'),
           GITHUB_OUTPUT: join(directory, 'outputs'),
-          GITHUB_WORKSPACE: join(directory, 'tree'),
         })
         .nothrow()
         .quiet(),
@@ -74,8 +65,6 @@ exit 0`,
 
 test('it checks the index the join would make, then joins the two checked digests and outputs its digest', async () => {
   const ctx = setupTest();
-
-  ctx.holdArm64Tree();
 
   writeFileSync(join(ctx.digestsDir, 'x86_64'), `${ctx.x86_64}\n`);
   writeFileSync(join(ctx.digestsDir, 'arm64'), `${ctx.arm64}\n`);
@@ -118,8 +107,6 @@ test.each([
   async (_label, rest) => {
     const ctx = setupTest();
 
-    ctx.holdArm64Tree();
-
     writeFileSync(join(ctx.digestsDir, 'x86_64'), `${ctx.x86_64}\n`);
     writeFileSync(join(ctx.digestsDir, 'arm64'), `${ctx.arm64}\n`);
 
@@ -147,8 +134,6 @@ test.each([
 test('it fails and joins nothing when one architecture left no digest', async () => {
   const ctx = setupTest();
 
-  ctx.holdArm64Tree();
-
   writeFileSync(join(ctx.digestsDir, 'x86_64'), `${ctx.x86_64}\n`);
 
   ctx.stubDocker({ raw: '{}', digest: ctx.indexDigest });
@@ -157,42 +142,4 @@ test('it fails and joins nothing when one architecture left no digest', async ()
 
   expect(result.exitCode).toBe(1);
   expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe('');
-});
-
-test('it publishes the one x86_64 image of a tree from before the arm64 guest under the tag, and outputs its digest', async () => {
-  const ctx = setupTest();
-
-  writeFileSync(join(ctx.digestsDir, 'x86_64'), `${ctx.x86_64}\n`);
-
-  ctx.stubDocker({ raw: '{}', digest: ctx.indexDigest, copiedDigest: ctx.x86_64 });
-
-  const result = await ctx.runScript();
-
-  expect(result.exitCode).toBe(0);
-  expect(readFileSync(ctx.outputs, 'utf8')).toBe(`digest=${ctx.x86_64}\n`);
-
-  expect(formatStubCalls(readStubCalls(ctx.directoryPath))).toBe(
-    [
-      `docker buildx imagetools create --prefer-index=false --tag ghcr.io/zgeoff/imp-base:2.0.1 ghcr.io/zgeoff/imp-base@${ctx.x86_64}`,
-      'docker buildx imagetools inspect ghcr.io/zgeoff/imp-base:2.0.1 --format {{.Manifest.Digest}}',
-      '',
-    ].join('\n'),
-  );
-});
-
-test('it fails when the tag of a tree from before the arm64 guest holds another image than the checked one', async () => {
-  const ctx = setupTest();
-
-  writeFileSync(join(ctx.digestsDir, 'x86_64'), `${ctx.x86_64}\n`);
-
-  ctx.stubDocker({ raw: '{}', digest: ctx.indexDigest });
-
-  const result = await ctx.runScript();
-
-  expect({ exitCode: result.exitCode, stdout: result.stdout.toString() }).toStrictEqual({
-    exitCode: 1,
-    stdout: `::error::ghcr.io/zgeoff/imp-base:2.0.1 is ${ctx.indexDigest}, not the checked image ${ctx.x86_64}\n`,
-  });
-
-  expect(readFileSync(ctx.outputs, 'utf8')).toBe('');
 });

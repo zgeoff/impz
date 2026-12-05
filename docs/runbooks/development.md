@@ -365,19 +365,22 @@ On a push to `main`, `main.yml` runs `pick-tests`, which reads `slow-tests` in `
 the files changed since the last passed run, then `checks`, then these jobs. Each one needs
 `pick-tests` and `checks`, so a failed fast check skips them:
 
-| Job                           | When it runs                         | What it runs                                                                                                                        |
-| ----------------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------- |
-| `unit`, `lanes`, `go`, `eval` | always                               | The same jobs as in `pr.yml`.                                                                                                       |
-| `host-image`                  | always                               | The guest kernel, the system drive and the dev host image, stored as the `e2e-inputs-<sha>` artifact (below).                       |
-| `e2e`                         | when the VM tests' paths change      | The `fast` end-to-end set on real microVMs, in four groups on four runners (below).                                                 |
-| `zfs`                         | when the VM tests' paths change      | Real imps on a ZFS pool in three shards, and `scripts/test-zfs.sh` in one (below).                                                  |
-| `podman`                      | when the VM tests' paths change      | `scripts/run-podman-proof.sh`: the proof that an imp host runs with no Docker engine (below).                                       |
-| `arm64-guest`                 | when the VM tests' paths change      | The arm64 guest built on an arm64 runner, then the base image check and two boots of the Image under QEMU (below).                  |
-| `nix-vm`                      | when the NixOS module's paths change | The NixOS VM test, which needs KVM ([NixOS](../guides/nixos.md#test-it)).                                                           |
-| `bootstrap`                   | when `deploy/` or the test change    | `scripts/test-bootstrap.sh --stub --zfs` ([Bootstrap a server](../guides/install.md#test-it)).                                      |
-| `release-build`               | always                               | The CLI for every platform, stored as `cli-<sha>`; the client package packed, checked and smoked, stored as `client-package-<sha>`. |
-| `cli-smoke`                   | always                               | Each of the CLI's four binaries, run with `--version` on a runner of its own platform.                                              |
-| `e2e-images`                  | on the daily run                     | The images suite, which sits outside `FAST_GROUPS`.                                                                                 |
+| Job                           | When it runs                         | What it runs                                                                                                                                                 |
+| ----------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `unit`, `lanes`, `go`, `eval` | always                               | The same jobs as in `pr.yml`.                                                                                                                                |
+| `host-image`                  | always                               | The guest kernel, the system drive and the dev host image, stored as the `e2e-inputs-<sha>` artifact (below).                                                |
+| `e2e`                         | when the VM tests' paths change      | The `fast` end-to-end set on real microVMs, in four groups on four runners (below).                                                                          |
+| `zfs`                         | when the VM tests' paths change      | Real imps on a ZFS pool in three shards, and `scripts/test-zfs.sh` in one (below).                                                                           |
+| `podman`                      | when the VM tests' paths change      | `scripts/run-podman-proof.sh`: the proof that an imp host runs with no Docker engine (below).                                                                |
+| `arm64-guest`                 | always                               | The arm64 guest built on an arm64 runner, then the base image check and two boots of the Image under QEMU (below).                                           |
+| `nix-vm`                      | when the NixOS module's paths change | The NixOS VM test, which needs KVM ([NixOS](../guides/nixos.md#test-it)).                                                                                    |
+| `bootstrap`                   | when `deploy/` or the test change    | `scripts/test-bootstrap.sh --stub --zfs` ([Bootstrap a server](../guides/install.md#test-it)).                                                               |
+| `release-build`               | always                               | The CLI and the Pulumi plugin for every platform, stored as `asset-dist-<sha>`; the npm packages packed, checked and smoked, stored as `npm-tarballs-<sha>`. |
+| `cli-smoke`                   | always                               | Each of the CLI's four binaries, run with `--version` on a runner of its own platform.                                                                       |
+| `release-assets`              | always, on a push                    | Every file a release attaches, with one `SHA256SUMS`, stored as `release-assets-<sha>`.                                                                      |
+| `release-image`               | always, on a push                    | The host image a release ships, checked against that `SHA256SUMS` and pushed as `imp-host:sha-<sha>`.                                                        |
+| `base-image`, `base-index`    | always, on a push                    | The base image for each architecture, checked and pushed as `imp-base:sha-<sha>-<arch>`, then joined into the index `imp-base:sha-<sha>`.                    |
+| `e2e-images`                  | on the daily run                     | The images suite, which sits outside `FAST_GROUPS`.                                                                                                          |
 
 A dispatch runs the same jobs on a branch, except `e2e-images`, which runs on the daily run only.
 Run one slow test on a branch by hand, and name `host-image` too when the test is a VM test, because
@@ -388,9 +391,10 @@ gh workflow run main.yml --ref <branch> -f tests='host-image e2e'
 ```
 
 The `release` job runs on a push only, after every other job passed or was skipped, and the
-`publish` job follows it ([releasing](./releasing.md)). Neither is a required check, and no job of
-`main.yml` is. A third push to `main` replaces a waiting run, so a merge can go without a run of its
-own: the next run tests a newer commit that contains it.
+`attach`, `npm-publish`, `images`, `attest-images` and `tap` jobs follow it
+([releasing](./releasing.md)). None is a required check, and no job of `main.yml` is. A third push
+to `main` replaces a waiting run, so a merge can go without a run of its own: the next run tests a
+newer commit that contains it.
 
 `bun run audit` ignores one advisory by its ID. GHSA-86w9-cpqp-85rv is a flaw in node-forge's RSA
 signature verification, and the locked node-forge has it. acme-client loads node-forge, but impd
@@ -410,17 +414,19 @@ anonymous pull limit failed seven main runs. Each image they pull comes from
 `ghcr.io/zgeoff/impz-mirror/<docker hub path>:<tag>@sha256:<digest>`, the same digest as on Docker
 Hub.
 
-When you add or bump a mirrored reference, copy the image into the mirror from your branch:
+When you add or bump a mirrored reference, copy the image into the mirror before the pull request's
+tests pull it, from a machine that is logged in to ghcr.io with write access:
 
 ```bash
-gh workflow run mirror-images.yml --ref <branch>
+bun run ci:mirror-images
 ```
 
-The workflow runs `scripts/ci/mirror-images.ts`, which copies each image the mirror lacks from
-Docker Hub and fails when the mirror then lacks the pinned digest. The first run creates a package
-as private: make it public in its package settings, so a runner pulls it with no login. Renovate
-looks each mirrored image up on Docker Hub, so it bumps a reference, and the mirror fills when you
-run the workflow on its branch.
+`scripts/ci/mirror-images.ts` copies each image the mirror lacks from Docker Hub and fails when the
+mirror then lacks the pinned digest. The first copy creates a package as private: make it public in
+its package settings, so a runner pulls it with no login. After the change merges,
+`mirror-images.yml` does the same from `main`, with `gh workflow run mirror-images.yml`; it refuses
+any other ref, because its job holds `packages: write`. Renovate looks each mirrored image up on
+Docker Hub, so it bumps a reference, and the mirror fills when you run the script for that branch.
 
 ### The e2e job
 

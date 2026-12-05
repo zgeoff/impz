@@ -4,7 +4,7 @@ When you look after impz's releases and a step falls outside what the workflows 
 for your case, such as a release that fails to tag or a breaking change, and follow its steps.
 
 Releases come from `main` through [release-please](https://github.com/googleapis/release-please) and
-two workflows. `main.yml` runs on every merge to `main`, and after every test job of that run passed
+one workflow. `main.yml` runs on every merge to `main`, and after every test job of that run passed
 or was skipped, its `release` job opens or updates the release PR, which bumps every version, the
 changelog and the lock file. The job calls the shared release-please workflow of `zgeoff/tools` at
 the commit that repo-sync pins. It merges the release PR once every check on the PR passes, and a
@@ -12,66 +12,73 @@ draft release PR or one labelled `autorelease: hold` stays open. The run that me
 tags `vX.Y.Z`. That merge commit is a later commit than the one the run tested, so its own run, the
 one that its push starts, tests the tagged tree.
 
-In that run, the `publish` job attaches the CLI binaries that the run's `release-build` job built,
-with their `SHA256SUMS` and an attestation, after it checks their SHA-256, and publishes
-`@impz/client` to npm when npm lacks that version. A version older than the one that `latest` names
-goes out under `previous`. The `cli-smoke` job ran each binary on its own platform first, and
-neither release job builds anything. The `publish` job attaches to the newest release only when that
-release tags the commit under test, so the run that merged the release PR attaches nothing, and a
-rerun of the merge commit's run attaches what an earlier attempt left out. It leaves a release alone
-once it holds `SHA256SUMS`. When a newer push replaced the merge commit's run, which
-[the main run](./development.md#ci) allows, the release keeps no CLI build: run the release workflow
-for its tag.
+A release builds nothing. On every push, the run builds each artifact once and stores it under the
+commit's SHA: the CLI and the Pulumi plugin tarballs (`release-build`), the x86_64 kernel and system
+drive (`host-image`), the arm64 ones (`arm64-guest`), the host image (`release-image`), the base
+image for each architecture (`base-image`, `base-index`) and the packed npm packages
+(`release-build`). `release-assets` gathers the files into one `SHA256SUMS`, and the images are
+pushed as `sha-<commit>`. Every artifact carries the version in `package.json`, so a client, an impd
+and a NixOS flake pinned to one tag agree.
 
-The release workflow, `release.yml`, no longer starts by itself. Run it by hand for a tag, as
-[Republish](#republish) says, to build the guest kernel, the system drive, the host image, the base
-image, `@impz/testing`, `@impz/pulumi` and the Homebrew formula, smoke-test each, and publish and
-attest them. Its `publish` and `npm-publish` jobs run in the `release` environment, which admits
-`main` alone. It never publishes `@impz/client`. Before it attaches anything, it fails when a CLI
-binary that it rebuilt differs from the one the release holds, so it never replaces the build that
-the main run tested and attested. Every artifact carries the tag's version without the `v`, so a
-client, an impd and a NixOS flake pinned to one tag agree. The workflows' own comments cover each
-job; this runbook holds the steps they do not do.
+In the run of the tagged commit, the jobs after `release` ship what the run built. Only a run of the
+tagged commit ships, so the run that merged the release PR into a commit that other merges followed
+ships nothing.
+
+- `attach` uploads each file of `release-assets` that the release lacks, then `SHA256SUMS`, and
+  attests the files. It replaces no file, so a rerun finishes what an earlier attempt left, and it
+  runs no install. It runs in the `release` environment, which admits `main` alone.
+- `images` gives `imp-host` and `imp-base` the version tag, by the digest this run pushed, and moves
+  `latest` of `imp-host` when the release is the newest. A version tag that exists is left as it is.
+  `attest-images` attests both digests, and `tap` points the Homebrew formula at the new binaries
+  when the release is the newest.
+- `npm-publish` calls the shared `npm-publish.yml` of `zgeoff/tools`, which downloads the tarballs
+  that `release-build` packed with no credential, checks each SHA-256, and runs
+  `npm publish <tarball> --ignore-scripts` for each version npm lacks. It installs nothing and runs
+  no package code while it holds the token. It publishes `@impz/client`, and `@impz/testing` and
+  `@impz/pulumi` once their variables are set. It publishes every version under `latest`, so a rerun
+  of an old run puts an older version there; rerun the newest run last.
+
+When a newer push replaced the run of the tagged commit, which [the main run](./development.md#ci)
+allows, that commit has no build, so the release keeps no assets and its images stay untagged. Cut
+the next release, with a `Release-As:` footer when no `feat:` or `fix:` commit is waiting. The
+workflows' own comments cover each job; this runbook holds the steps they do not do.
 
 ## What a release publishes for each architecture
 
 The release has two sets of guest assets. The x86_64 kernel `vmlinux` and system drive
-`imp-system.squashfs` keep their names and bytes. The `assets-arm64` job builds the arm64 kernel
-`Image-arm64` and system drive `imp-system-arm64.squashfs` on an `ubuntu-24.04-arm` runner, and the
-`assets` job adds both to `dist/` and to `SHA256SUMS`, which the release attests. A tag from before
-the arm64 guest has no `kernel/config-base-arm64`, so a republish of it builds the assets it always
-had.
+`imp-system.squashfs` are the files that every VM test of the run boots. The `arm64-guest` job
+builds the arm64 kernel `Image-arm64` and system drive `imp-system-arm64.squashfs` on an
+`ubuntu-24.04-arm` runner, and stores them once the two QEMU boots have passed. `release-assets`
+adds both to `SHA256SUMS`, which the release attests.
 
-`imp-base:X.Y.Z` is one index of two images. The `base` job builds and checks each architecture's
-image on a runner of that architecture, and pushes it under the staging tag `X.Y.Z-x86_64` or
-`X.Y.Z-arm64`, which only the release reads. The `base-index` job joins the two checked digests into
-the index under `X.Y.Z`, and attests the index. Before the tag moves, `base-index` has
+`imp-base:X.Y.Z` is one index of two images. The `base-image` job builds and checks each
+architecture's image on a runner of that architecture, and pushes it under the staging tag
+`sha-<commit>-x86_64` or `sha-<commit>-arm64`, which only `base-index` reads. The `base-index` job
+joins the two checked digests into the index `sha-<commit>`. Before the tag moves, `base-index` has
 `docker buildx imagetools create --dry-run` print the index it would make, and fails unless that
 index holds those two digests, each for its own linux platform, and nothing else. It checks the
 registry's index again after the join. Each leg takes the digest from its own `docker push`, so a
-staging tag that changes afterwards names nothing the release attests. A tag from before the arm64
-guest has no arm64 base image: its arm64 leg skips, its x86_64 leg checks the image with the
-arguments that tag's `check-base-image.sh` takes, and `base-index` publishes that one image under
-`X.Y.Z`. Once a release has published an index, pin the base image to the index digest that
-`docker buildx imagetools inspect ghcr.io/zgeoff/imp-base:X.Y.Z` prints, and check that digest with
-`gh attestation verify`. `DEFAULT_BUILD_IMAGE` in `default-build-image.ts` stays on the last
-single-architecture image until the first release publishes an index, and a follow-up pull request
-repins it. Until then, an arm64 host refuses its builder image, with a message that names both
-architectures. Delete old staging tags, like the `dryrun-` tags, in the package settings.
+staging tag that changes afterwards names nothing the release attests. The `images` job tags that
+index `X.Y.Z`, and `attest-images` attests it. Once a release has published an index, pin the base
+image to the index digest that `docker buildx imagetools inspect ghcr.io/zgeoff/imp-base:X.Y.Z`
+prints, and check that digest with `gh attestation verify`. `DEFAULT_BUILD_IMAGE` in
+`default-build-image.ts` stays on the last single-architecture image until the first release
+publishes an index, and a follow-up pull request repins it. Until then, an arm64 host refuses its
+builder image, with a message that names both architectures. Delete old `sha-` tags in the package
+settings once no release needs them.
 
 ## The Pulumi plugin
 
 Every release from the one that added `packages/pulumi` attaches four plugin tarballs, named
 `pulumi-resource-impz-v<version>-<os>-<arch>.tar.gz`, for linux and darwin on amd64 and arm64. The
-`assets` job builds them with `scripts/release/build-pulumi-plugin.sh`, which compiles the plugin
-with `bun build --compile`, and checks them with `scripts/release/check-pulumi-plugin.sh`. That
-check fails the release unless each tarball holds the executable alone at its root, and the one for
-the runner's own os and arch starts. They are in `SHA256SUMS` and the assets' attestation. Pulumi
-finds them through the `pluginDownloadURL` in the SDK, `github://api.github.com/zgeoff/impz`, which
-reads the release tagged `v<version>`, so the plugin of an impd release needs no publish of its own.
-The `release-build` job in `main.yml` builds and checks the tarballs on each main run, and packs
-`@impz/pulumi` the way the release does, without publishing. The release publishes `@impz/pulumi` to
-npm too, behind `NPM_PULUMI_PUBLISH_ENABLED`;
+`release-build` job builds them on each main run with `scripts/release/build-pulumi-plugin.sh`,
+which compiles the plugin with `bun build --compile`, and checks them with
+`scripts/release/check-pulumi-plugin.sh`. That check fails the run unless each tarball holds the
+executable alone at its root, and the one for the runner's own os and arch starts. They are in
+`SHA256SUMS` and the assets' attestation. Pulumi finds them through the `pluginDownloadURL` in the
+SDK, `github://api.github.com/zgeoff/impz`, which reads the release tagged `v<version>`, so the
+plugin of an impd release needs no publish of its own. `release-build` also packs `@impz/pulumi`,
+and the release publishes it to npm behind `NPM_PULUMI_PUBLISH_ENABLED`;
 [Set up a repository for releases](#set-up-a-repository-for-releases) has the steps.
 
 ## Release changes that open no release PR
@@ -135,8 +142,8 @@ body replaces the message release-please reads. Editing the title runs the check
    public in its package settings, so a server pulls it without a login, and link `imp-base` to the
    repository.
 3. **The Homebrew tap.** Add the Actions variable `HOMEBREW_TAP` = `homebrew-tap`: the repository
-   name, not the full slug. Without it, or without the App, the release workflow skips its `tap` job
-   and still runs its other jobs.
+   name, not the full slug. Without it, or without the App, `main.yml` skips its `tap` job and still
+   runs its other jobs.
 4. **npm.** Trusted publishing can only be set up for a package that exists, so publish a new
    package the first time by hand, from a machine logged in with `npm login`:
 
@@ -147,12 +154,12 @@ body replaces the message release-please reads. Editing the title runs the check
    ```
 
    Then add the trusted publisher on npmjs.com (workflow `main.yml`, environment `release`). From
-   then on the `publish` job of `main.yml` publishes each release with OIDC, and no npm token lives
-   in CI. It publishes whenever npm lacks the version, so the `NPM_PUBLISH_ENABLED` variable that an
-   earlier workflow read does nothing and can be deleted.
+   then on the `npm-publish` job of `main.yml` publishes each release with OIDC, and no npm token
+   lives in CI. It publishes whenever npm lacks the version, so the `NPM_PUBLISH_ENABLED` variable
+   that an earlier workflow read does nothing and can be deleted.
 
-   Take the same steps for `@impz/testing`, with its own variable and the workflow `release.yml`.
-   Its check installs the client tarball of the same release beside it:
+   Take the same steps for `@impz/testing`, with its own variable. Its check installs the client
+   tarball of the same release beside it:
 
    ```sh
    client=$(scripts/release/pack-client.sh)
@@ -161,8 +168,8 @@ body replaces the message release-please reads. Editing the title runs the check
    npm publish "$tarball" --access public
    ```
 
-   Then add its trusted publisher on npmjs.com (workflow `release.yml`, environment `release`), and
-   set the Actions variable `NPM_TESTING_PUBLISH_ENABLED` to `true`.
+   Then add its trusted publisher on npmjs.com (workflow `main.yml`, environment `release`), and set
+   the Actions variable `NPM_TESTING_PUBLISH_ENABLED` to `true`.
 
    `@impz/pulumi` takes the same steps, with three differences. Its check installs the tarball into
    an empty Bun project and imports the SDK, and needs no client tarball. Publish a placeholder
@@ -176,68 +183,51 @@ body replaces the message release-please reads. Editing the title runs the check
    npm publish "$tarball" --access public
    ```
 
-   Then add its trusted publisher on npmjs.com (workflow `release.yml`, environment `release`) with
+   Then add its trusted publisher on npmjs.com (workflow `main.yml`, environment `release`) with
    permission to publish directly: a trusted publisher made without `--allow-publish` allows only
    `npm stage publish`, and the release's `npm publish` fails with `ENEEDAUTH`. An unused trusted
    publisher expires after 2 days, so add it only when the first release that publishes the package
    is less than 2 days away. Set the Actions variable `NPM_PULUMI_PUBLISH_ENABLED` to `true` at the
    same time. After that release publishes, check the provenance badge on the package's npm page.
 
-## Dry run
+## Build a release by hand
 
-To build and check everything for the current `main` as a release would, without publishing a
-release, run the release workflow with no tag:
-
-```sh
-gh workflow run release.yml
-```
-
-It pushes `imp-host:dryrun-<sha>` and `imp-base:dryrun-<sha>`, attests them and the assets, and
-leaves the assets as the `release-assets` workflow artifact. Delete old `dryrun-` tags in the
-package settings. To build without a push:
+To check the release's pieces on your machine, without publishing anything:
 
 ```sh
-scripts/release/build-release-assets.sh                                   # dist/ and dist/SHA256SUMS
 IMP_VERSION=$(jq -r .version package.json) scripts/release/build-release.sh
-scripts/release/check-release-image.sh "imp-host:$(jq -r .version package.json)" "$(jq -r .version package.json)" dist/SHA256SUMS
 ```
 
-To check the Homebrew formula by hand:
+`scripts/release/check-release-image.sh` then checks that image against the `SHA256SUMS` of a
+`release-assets-<sha>` artifact of a main run. To check the Homebrew formula by hand:
 
 ```sh
 scripts/release/build-formula.sh 1.2.3 dist/SHA256SUMS > /tmp/impz.rb && ruby -c /tmp/impz.rb
 brew install --formula /tmp/impz.rb && brew test impz    # on a machine with brew
 ```
 
-## Republish
+## A release whose jobs failed
 
-When a release was tagged but its build or publish failed, fix the cause on `main` if it is in the
-workflow or in its step scripts, then run the release workflow for the tag:
+The jobs after `release` are safe to run again: `attach` uploads only the names the release lacks,
+`images` leaves a version tag that exists, and `npm-publish` skips a version npm holds. When one
+failed, fix the cause on `main` if it is in the workflow or in its step scripts, then rerun the
+failed jobs of the run of the tagged commit. A fix to the sources needs a new release. A published
+file is never replaced: when a person must replace one, delete it from the release first.
 
-```sh
-gh workflow run release.yml -f tag=vX.Y.Z
-```
+## A version tag that names another image
 
-It builds the tag's sources, not `main`'s, with `main`'s step scripts, and replaces the release
-assets other than the CLI binaries, which it checks against its own build, and the `imp-host:X.Y.Z`
-tag. It publishes `imp-base:X.Y.Z` and the npm packages only where they are missing, and moves
-`latest` only when the tag is the newest release. A fix to the sources needs a new release, not a
-republish.
-
-## An unattested imp-base
-
-A published `imp-base` tag never moves, because consumers pin it by digest. So when `imp-base:X.Y.Z`
-exists before the release pushes it, and carries no attestation from this repository, the `base` and
-`base-index` jobs fail with an error that names the tag and its digest. This workflow did not vouch
-for that image: someone with a leaked `write:packages` token could have pushed it ahead of the
-release. Treat it as a possible compromise and investigate:
+A published `imp-base` tag never moves, because consumers pin it by digest, and neither does
+`imp-host:X.Y.Z`. When the tag exists before the `images` job tags it, the job leaves it and says so
+in its log, naming the digest the tag holds and the digest this run built. This run did not vouch
+for that image. Someone with a leaked `write:packages` token could have pushed it ahead of the
+release, so check what it holds:
 
 ```sh
 docker buildx imagetools inspect ghcr.io/zgeoff/imp-base:X.Y.Z
 gh attestation verify oci://ghcr.io/zgeoff/imp-base:X.Y.Z -R zgeoff/impz
 ```
 
-The workflow never deletes, re-pushes or attests such a tag. Consumers that pinned an earlier digest
-are not affected, and the next release publishes its own tag. Leave deleting the package version to
-the owner. The same holds when a run pushes the image and then fails at its own attest step. When
-the verify failed only for a transient reason, such as an API error, republish.
+When it has no attestation from this repository, treat it as a possible compromise and investigate.
+Nothing here deletes, re-pushes or attests such a tag. Consumers that pinned an earlier digest are
+not affected, and the next release publishes its own tag. Leave deleting the package version to the
+owner.

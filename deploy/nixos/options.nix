@@ -5,7 +5,7 @@
 let
   cfg = config.services.imp;
   # The module's own release: release-please bumps package.json, and
-  # release.yml pushes imp-host:X.Y.Z (the tag without its v) for it.
+  # main.yml's release jobs tag imp-host:X.Y.Z (the tag without its v) for it.
   version = (lib.importJSON ../../package.json).version;
 in
 {

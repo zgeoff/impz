@@ -6,7 +6,7 @@ import type { GuestArch } from './types.ts';
 const PLATFORMS: Record<GuestArch, string> = { x86_64: 'linux/amd64', arm64: 'linux/arm64' };
 
 // The one argument is the GuestArch, x86_64 when it is left out. Loads into the runner's docker, so the image checked is the image pushed. The revision is the
-// commit checked out: on a republish, the workflow's commit is main's head, not the tag's.
+// commit checked out, which is the commit the run tested.
 async function main(arch: GuestArch): Promise<void> {
   const baseImage = getStepEnv(process.env, 'BASE_IMAGE');
   const pushTag = getStepEnv(process.env, 'PUSH_TAG');

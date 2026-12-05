@@ -58,8 +58,9 @@ slow-tests:
   zfs: *vm-tests
   podman: *vm-tests
 
-  # The arm64 guest has the VM tests' paths.
-  arm64-guest: *vm-tests
+  # Boots the arm64 guest, whose kernel and system drive the release attaches, so every passed
+  # run has them.
+  arm64-guest: always
 
   # The NixOS module's VM test.
   nix-vm:
@@ -95,11 +96,20 @@ slow-tests:
       - scripts/ci/set-up-runner.ts
       - .github/workflows/main.yml
 
-  # Builds the CLI and the client package that the release ships, so every passed run has them.
+  # Builds the CLI, the Pulumi plugin and the npm packages that the release ships, so every passed
+  # run has them.
   release-build: always
 
   # Runs each of the CLI's four binaries on its own platform, since the release attaches them all.
   cli-smoke: always
+
+  # Gathers every file the release attaches under one SHA256SUMS.
+  release-assets: always
+
+  # Builds the host image and the base image that the release tags, pushed as sha-<commit>.
+  release-image: always
+  base-image: always
+  base-index: always
 
   # The images suite builds images in builder imps and pulls from registries, which fails for
   # reasons that no change of ours causes, so it runs on the daily schedule only, never on a dispatch.

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-// The files that a digest file lists, each checked against its SHA-256. The publish job holds the
+// The files that a digest file lists, each checked against its SHA-256. The attach job holds the
 // OIDC token and installs nothing, so this file imports only Node's own modules.
 export function verifyDigests(directory: string, digestFile: string): string[] {
   const lines = readFileSync(join(directory, digestFile), 'utf8')

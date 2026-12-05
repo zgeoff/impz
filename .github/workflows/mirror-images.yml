@@ -3,10 +3,13 @@ name: Mirror images
 # Copies each Docker Hub image that the slow tests and the host image build pull into this
 # repository's mirror, ghcr.io/zgeoff/impz-mirror/, so Docker Hub's pull limit never fails a main
 # run (scripts/ci/mirror-images.ts). Every reference is pinned by digest and the copy keeps the
-# digest, so a run on a branch that bumps an image fills the mirror before that branch's tests.
-# Run it by hand after a change to a mirrored reference:
+# digest. It runs from main only, since the job holds `packages: write`: run it after a change to a
+# mirrored reference merges, with
 #
-#   gh workflow run mirror-images.yml --ref <branch>
+#   gh workflow run mirror-images.yml
+#
+# A pull request that bumps a mirrored reference passes only once the mirror holds the new digest,
+# so copy it first from a machine logged in to ghcr.io with `bun run ci:mirror-images`.
 #
 # The first run creates each package as private. Make each package public in its settings, so a
 # runner pulls it with no login.
@@ -21,6 +24,7 @@ concurrency:
 
 jobs:
   mirror:
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
