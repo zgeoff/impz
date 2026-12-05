@@ -12,10 +12,10 @@ directs, add it to one of the lists in these files:
 Write each glob relative to the repo root. Edit the rest of a feature, such as its name and summary,
 in `create-verify-registry.ts`.
 
-Name every package folder by hand, in `corePaths`, in a feature's own list or in `ignoredPaths`.
-Never add a glob over every package, such as `packages/**`, and never read a `package.json` to find
-a feature's folders. A path that no list matches stays unmapped, so `bun verify gate` fails on a new
-package until you place it.
+Name every package folder by hand, in `corePaths`, in a feature's own list, in the `vm` list or in
+`ignoredPaths`. Never add a glob over every package, such as `packages/**`, and never read a
+`package.json` to find a feature's folders. A path that no list matches stays unmapped, so
+`bun verify gate` fails on a new package until you place it.
 
 ## Features on `local`
 
@@ -27,14 +27,14 @@ smoke features. `feature-paths.ts` builds each feature's `paths` from these list
 - `corePaths`, the globs that every journey on `local` runs: the `local` app in `packages/testing`,
   the API contract, the client, the CLI that `bun verify up` logs in with and runs `impz events`
   with, and the parts of impd that create, list, sleep and destroy an imp. It also holds each file
-  that impd reads but that you can't trace to a journey. Comment each entry with why it is there.
-  Only the smoke features hold it.
+  that impd reads but that you can't trace to a journey. Comment each entry with why it is there, so
+  a later change can tell whether to move it to a feature. Only the smoke features hold it.
 - a feature's own globs, its folders and its files inside shared code, such as the image routes in
   `packages/daemon` for `mcp-reads`. The smoke features hold the own globs of every other feature
   too, so a change to one feature's files shows that the app still starts.
-- the verify tool's own code, `scripts/verify/**`, which belongs to the first smoke feature only,
-  because its journey runs the CLI end to end. A harness that shapes the app under test, such as
-  `packages/testing`, stays in `corePaths`.
+- the verify tool's own code, `scripts/verify/**`, which belongs to the first smoke feature,
+  `api-lifecycle`, only, because its journey runs the CLI end to end. A harness that shapes the app
+  under test, such as `packages/testing`, stays in `corePaths`.
 
 `packages/mcp` is in no core list, because the CLI and impd import it at start but only an MCP
 journey calls it. Name it in each feature whose journey calls an MCP tool.
