@@ -26,7 +26,7 @@ ships nothing.
 
 - `attach` uploads each file of `release-assets` that the release lacks, then `SHA256SUMS`, and
   attests the files. It replaces no file, so a rerun finishes what an earlier attempt left, and it
-  runs no install. It runs in the `release` environment, which admits `main` alone.
+  runs no install.
 - `images` gives `imp-host` and `imp-base` the version tag, by the digest this run pushed, and moves
   `latest` of `imp-host` when the release is the newest. A version tag that exists is left as it is.
   `attest-images` attests both digests, and `tap` points the Homebrew formula at the new binaries
@@ -209,10 +209,14 @@ brew install --formula /tmp/impz.rb && brew test impz    # on a machine with bre
 ## A release whose jobs failed
 
 The jobs after `release` are safe to run again: `attach` uploads only the names the release lacks,
-`images` leaves a version tag that exists, and `npm-publish` skips a version npm holds. When one
-failed, fix the cause on `main` if it is in the workflow or in its step scripts, then rerun the
-failed jobs of the run of the tagged commit. A fix to the sources needs a new release. A published
-file is never replaced: when a person must replace one, delete it from the release first.
+`images` leaves a version tag that exists, and `npm-publish` skips a version npm holds. A rerun runs
+the workflow and the step scripts of its own commit. When a job failed for a cause outside the repo,
+such as an outage, rerun the failed jobs of the run of the tagged commit. When the cause is in the
+workflow or a step script, push the fix to `main`: the next passed push run publishes the npm
+packages that the release lacks. `attach`, `images` and `tap` act only in the run of the commit that
+the release tags, so what they failed to publish stays missing until the next release, which ships
+with the fix. A fix to the sources needs a new release. A published file is never replaced: when a
+person must replace one, delete it from the release first.
 
 ## A version tag that names another image
 
