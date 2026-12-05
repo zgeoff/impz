@@ -75,8 +75,8 @@ not know.
 | `Reset`             | none                                                     | impd no longer holds the events after the reader's cursor; the snapshot follows.                                                                                      |
 | `Position`          | none                                                     | On a stream opened with a cursor: the stream has read the log through `seq`. It follows a snapshot after a `Reset`, and each read past events the reader may not see. |
 
-`imp` has the shape `impz ls --json` prints, so a reader can keep its own copy with no second call.
-The `reason` of an `ImpChanged` event is one of these:
+`imp` has the shape `impz ls --json` prints, except for `leases` (see below), so a reader can keep
+its own copy with no second call. The `reason` of an `ImpChanged` event is one of these:
 
 | Reason     | Meaning                                                                                                                      |
 | ---------- | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -115,9 +115,10 @@ slept, and booted from its disk. Read `reason.code` to see why, and what to do a
 which keeps its text. [Wake fallbacks](../architecture/lifecycle/sleep-and-wake.md#wake-fallbacks)
 says how impd decides each code.
 
-An event's `imp.leases` is `{ leases: [], otherCount }`: the stream checks each event against the
-reader's imps, not its fields, so it carries no lease owners ([leases](./leases.md#owners)). A
-`GovernorDecision` `refused` adds `neededMib` and `protectedCount`, never the imps' names.
+An event's `imp.leases` is always `{ leases: [], otherCount }`, whatever `impz ls --json` shows for
+the caller: the stream checks each event against the reader's imps, not its fields, so it carries no
+lease owners ([leases](./leases.md#owners)). A `GovernorDecision` `refused` adds `neededMib` and
+`protectedCount`, never the imps' names.
 
 ### Guarantees
 
