@@ -114,6 +114,10 @@ test.each([
     path: 'agent/cmd/imp-agent/main.go',
     flagged: ['cli-create-exec', 'sleep-wake', 'checkpoint-restore-fork'],
   },
+  {
+    path: 'host/Dockerfile',
+    flagged: ['cli-create-exec', 'sleep-wake', 'checkpoint-restore-fork'],
+  },
 ])('it flags only the features whose journey reaches $path', async (row) => {
   const ctx = await setupTest();
 
@@ -183,7 +187,6 @@ test.each([
   'agent/go.sum',
   'host/ksm-exec/go.mod',
   'host/oci-fetch/go.sum',
-  'host/Dockerfile',
 ])('it flags no feature for %s, which a dependency bump changes', async (path) => {
   const ctx = await setupTest();
 

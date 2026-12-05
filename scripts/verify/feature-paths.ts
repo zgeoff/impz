@@ -13,6 +13,8 @@ const vm = [
   'packages/agent-protocol/**',
   'packages/daemon/src/vm/**',
   'kernel/**',
+
+  // the host image too: the gate skips Renovate's digest bumps to its Dockerfile
   'host/**',
   '.dockerignore',
   'scripts/dev/**',
@@ -181,9 +183,9 @@ export const ignoredPaths = [
   'scripts/release/*.ts',
   'scripts/release/{build-cli,build-formula,build-release-assets,build-pulumi-plugin,build-release,check-base-image,check-client-package,check-client-runtimes,check-pulumi-package,check-pulumi-plugin,check-release-image,check-reproducible,check-testing-package,pack-client,pack-pulumi,pack-testing}.sh',
 
-  // 3. The files that Renovate (manifests, lock file, Bun pin, Go modules, the host Dockerfile's
-  //    base-image digests) and release-please (the manifest, its config) change. A dependency
-  //    bump merges on green CI, and the verify workflow skips the release pull request.
+  // 3. The files that Renovate (manifests, lock file, Bun pin, Go modules) and release-please (the
+  //    manifest, its config) change. A dependency bump merges on green CI, and the verify workflow
+  //    skips the release pull request.
   'package.json',
   'packages/{agent-protocol,api,cli,client,daemon,dashboard,durable,e2e-harness,local-tar,mcp,pulumi,shared,testing}/package.json',
   'scripts/package.json',
@@ -192,7 +194,6 @@ export const ignoredPaths = [
   'agent/go.{mod,sum}',
   'agent/tools/go.{mod,sum}',
   'host/{ksm-exec,oci-fetch,uffd-handler}/go.{mod,sum}',
-  'host/Dockerfile',
   '.release-please-manifest.json',
   'release-please-config.json',
 
