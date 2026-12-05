@@ -361,7 +361,7 @@ test.each([2, 3, 4])(
           await allowed;
 
           for (let hop = 0; hop < hops; hop++) {
-            null;
+            await Promise.resolve();
           }
 
           controller.abort();
