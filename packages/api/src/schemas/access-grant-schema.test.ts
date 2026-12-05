@@ -48,7 +48,7 @@ test.each([
 });
 
 test('#AccessGrantSchema refuses a selector whose only label key is __proto__', () => {
-  const grant = JSON.parse('{"scope":"read","on":{"labels":{"__proto__":"blue"}}}');
+  const grant: unknown = JSON.parse('{"scope":"read","on":{"labels":{"__proto__":"blue"}}}');
 
   expect(AccessGrantSchema.safeParse(grant).success).toBe(false);
 });
