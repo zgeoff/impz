@@ -43,15 +43,20 @@ test('it opens an exec socket for a valid bearer token', async () => {
   expect(JSON.parse(reply)).toMatchObject({ type: 'error', code: 'NOT_FOUND' });
 });
 
-test.each(['prod', 'ghost'])(
-  'it refuses a exec socket into %s outside the token’s grant',
-  async (name) => {
+test.each([
+  ['prod', 'exec'],
+  ['ghost', 'exec'],
+  ['dev-a', 'read'],
+] as const)(
+  'it refuses a exec socket into %s on a %s token outside its grant',
+  async (name, scope) => {
     const ctx = await setupTest();
 
     await ctx.createTestImage('ubuntu');
     await ctx.client.imps.create({ name: 'prod' });
+    await ctx.client.imps.create({ name: 'dev-a' });
 
-    const made = await ctx.client.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev-*'] });
+    const made = await ctx.client.tokens.create({ name: 'agent', scope, imps: ['dev-*'] });
 
     const reply = await tryExecSocket(ctx.port, '', name, {
       authorization: `Bearer ${made.secret}`,

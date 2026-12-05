@@ -1,4 +1,6 @@
 import type { ExecSocket } from '@impz/client';
+import { getErrorMessage } from '@impz/shared';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { ExecPeer } from './exec-session';
 
 export interface InProcessServer {
@@ -124,7 +126,11 @@ async function acceptOrRefuse(
 ): Promise<InProcessServer | null> {
   try {
     return await accept(peer);
-  } catch {
+  } catch (error) {
+    getImpdLogger('api').error('refused an exec socket, as its accept failed: {error}', {
+      error: getErrorMessage(error),
+    });
+
     return null;
   }
 }

@@ -2263,17 +2263,37 @@ test('it refuses a key bound to dev-* on another imp before any imp lookup', asy
   expect(ctx.ssh.stub.wakes).toBe(0);
 });
 
-test.each([
-  ['an imp in a project', buildMockImpRecord({ name: 'dev-a', project: 'web' })],
-  ['an imp that does not exist', null],
-])('it refuses a key bound to dev-* on %s, with one lookup and no wake', async (_label, imp) => {
+test('it refuses a key bound to dev-* on an imp in a project, with one lookup and no wake', async () => {
   const ctx = await setupTest();
+
+  ctx.ssh.putImp(buildMockImpRecord({ name: 'dev-a', project: 'web' }));
 
   const key = generateEd25519Key();
 
-  if (imp !== null) {
-    ctx.ssh.putImp(imp);
-  }
+  writeFileSync(ctx.keysPath, '', { mode: 0o600 });
+
+  await ctx.tokens.create({ name: 'dev', scope: 'exec', imps: ['dev-*'], sshKeys: [key.public] });
+
+  const login = openSshClient({
+    host: '127.0.0.1',
+    port: ctx.gateway.port,
+    username: 'dev-a',
+    privateKey: key.private,
+  });
+
+  await expect(login).rejects.toThrowWithMessage(
+    Error,
+    'All configured authentication methods failed',
+  );
+
+  expect(ctx.ssh.stub.lookups).toBe(1);
+  expect(ctx.ssh.stub.wakes).toBe(0);
+});
+
+test('it refuses a key bound to dev-* on an imp that does not exist, with one lookup and no wake', async () => {
+  const ctx = await setupTest();
+
+  const key = generateEd25519Key();
 
   writeFileSync(ctx.keysPath, '', { mode: 0o600 });
 

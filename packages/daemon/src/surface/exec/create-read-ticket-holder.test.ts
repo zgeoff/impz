@@ -90,3 +90,26 @@ test('it keeps the caller of a ticket that has no token', async () => {
 
   expect(holder).toStrictEqual({ name: 'dev-a', caller });
 });
+
+test('it keeps the grant of an OAuth caller that its approving token stands behind', async () => {
+  const ctx = setupTest();
+  const approver = buildMockCaller({ tokenId: 'token-a', scope: 'manage', imps: null });
+
+  const caller = buildMockCaller({
+    kind: 'oauth',
+    tokenId: 'token-a',
+    grantId: 'grant-1',
+    scope: 'exec',
+    imps: ['dev-*'],
+  });
+
+  ctx.store.callers.set('token-a', approver);
+  ctx.store.records.set('dev-a', buildMockImpRecord({ name: 'dev-a' }));
+  ctx.store.records.set('prod', buildMockImpRecord({ name: 'prod' }));
+
+  const inside = await ctx.readTicketHolder({ name: 'dev-a', caller });
+  const outside = await ctx.readTicketHolder({ name: 'prod', caller });
+
+  expect(inside).toStrictEqual({ name: 'dev-a', caller });
+  expect(outside).toBeNull();
+});

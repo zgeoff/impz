@@ -12,15 +12,17 @@ interface TicketHolderDeps {
   readonly now: () => number;
 }
 
-// The holder as its caller stands now, for a ticket that was issued earlier: the caller is read
-// again from its token, so a grant that changed since the issue counts. A ticket opens only an
-// existing imp that the current grants let the caller exec in.
+// A token's caller is read again from its token, so a grant that changed since the issue counts. An
+// OAuth caller keeps its own scope, imps and revocation binding: its token is only its approver.
+// A ticket opens only an existing imp that the current grants let the caller exec in.
 export function createReadTicketHolder(
   deps: Readonly<TicketHolderDeps>,
 ): (holder: Readonly<TicketHolder>) => Promise<TicketHolder | null> {
   return async (holder) => {
     const caller =
-      holder.caller.tokenId === null ? holder.caller : deps.tokens.findById(holder.caller.tokenId);
+      holder.caller.tokenId === null || holder.caller.grantId !== null
+        ? holder.caller
+        : deps.tokens.findById(holder.caller.tokenId);
 
     if (caller === null) {
       return null;
