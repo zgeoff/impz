@@ -57,7 +57,7 @@
       "@zgeoff/agent-hooks": "0.3.11",
       "@zgeoff/bun-test-extended": "0.2.4",
       "@zgeoff/bun-test-react": "0.3.0",
-      "@zgeoff/chex": "0.8.8",
+      "@zgeoff/chex": "0.9.1",
       "@zgeoff/diet": "0.3.10",
       "@zgeoff/format-codemod": "0.4.0",
       "@zgeoff/kysely-bun-sqlite": "0.5.4",
