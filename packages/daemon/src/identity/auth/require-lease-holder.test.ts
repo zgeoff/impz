@@ -283,9 +283,9 @@ test('#toCallerError adds the caller’s own leases to a LEASED error that left 
   });
 });
 
-test('#toCallerError shows a caller the protected imps it may read, and counts the rest', () => {
+test('#toCallerError shows a caller the protected imps it may manage, and counts the rest', () => {
   const ctx = setupTest();
-  const caller = buildMockCaller({ scope: 'read', imps: ['dev-*'] });
+  const caller = buildMockCaller({ scope: 'manage', imps: ['dev-*'] });
 
   const error = buildRamBudgetError({
     budgetMib: 4096,
@@ -316,6 +316,30 @@ test('#toCallerError shows a caller the protected imps it may read, and counts t
       protected: [{ name: 'dev-a', ramMib: 1024, leased: true, busy: false }],
       protectedHidden: 1,
     },
+  });
+});
+
+test('#toCallerError hides every protected imp from a caller that may only read them', () => {
+  const ctx = setupTest();
+  const caller = buildMockCaller({ scope: 'read', imps: ['dev-*'] });
+
+  const error = buildRamBudgetError({
+    budgetMib: 4096,
+    usedMib: 4000,
+    requestedMib: 512,
+    protected: [
+      {
+        name: 'dev-a',
+        ramMib: 1024,
+        leased: true,
+        busy: false,
+        attributes: buildMockImpAttributes({ name: 'dev-a' }),
+      },
+    ],
+  });
+
+  expect(toCallerError(error, ctx.viewAs(caller))).toMatchObject({
+    data: { protected: [], protectedHidden: 1 },
   });
 });
 

@@ -8,7 +8,7 @@ import { createEventCheck } from '../platform/events/create-event-check';
 import { openEventStream } from '../platform/events/open-event-stream';
 import type { EventLogReads } from '../platform/events/open-event-stream';
 import { readEventPage } from '../platform/events/read-event-page';
-import { buildUnknownImp } from '../platform/principal/build-unknown-imp';
+import { isHostManager } from '../platform/principal/is-host-manager';
 import { isImpVisible } from '../platform/principal/is-imp-visible';
 import type { Principal } from '../platform/principal/types';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
@@ -17,6 +17,7 @@ import type { CallerImps } from './build-caller-imps';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import { readApiEvent } from './read-api-event';
+import { readLoggedImps } from './read-logged-imps';
 
 const LIST_LIMIT = 100;
 
@@ -28,7 +29,27 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
     // filter by the imp's attributes
     const seen = new Map<string, ImpAttributes>();
 
-    const readAttributes = async (name: string): Promise<ImpAttributes> => {
+    const state = { hasReadLog: false };
+
+    // A reader that starts mid-log has seen no change of an imp the events name, so the first miss
+    // reads the changes before it. An imp the log never held is no imp's, which only a reader of
+    // the whole host may see.
+    const readAttributes = async (
+      name: string,
+      beforeSeq: number,
+    ): Promise<ImpAttributes | null> => {
+      if (!state.hasReadLog && !seen.has(name)) {
+        state.hasReadLog = true;
+
+        const logged = await readLoggedImps({ readAfter: deps.imps.events.readAfter, beforeSeq });
+
+        for (const [loggedName, attributes] of logged) {
+          if (!seen.has(loggedName)) {
+            seen.set(loggedName, attributes);
+          }
+        }
+      }
+
       const known = seen.get(name);
 
       if (known !== undefined) {
@@ -37,7 +58,7 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
 
       const record = await deps.imps.readImpRecord(name);
 
-      return record === undefined ? buildUnknownImp(name) : toImpAttributes(record);
+      return record === undefined ? null : toImpAttributes(record);
     };
 
     const readIsCallerEvent = async (logged: Readonly<LoggedImpEvent>): Promise<boolean> => {
@@ -51,11 +72,15 @@ export function createEventRoutes(os: RpcImplementer, deps: RouterDeps, views: C
         })
         .with(
           { ev: P.union('CheckpointAdded', 'CheckpointRemoved', 'GovernorDecision', 'AgentExec') },
-          (named) => readAttributes(named.name),
+          (named) => readAttributes(named.name, named.seq),
         )
         .exhaustive();
 
-      return isImpVisible(principal, imp, 'read', deps.now());
+      const now = deps.now();
+
+      return imp === null
+        ? isHostManager(principal, now)
+        : isImpVisible(principal, imp, 'read', now);
     };
 
     return {

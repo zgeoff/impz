@@ -284,6 +284,50 @@ test('it leaves out the events its reader may not see', async () => {
   expect(sent).toMatchObject({ done: false, value: { name: 'shown', seq: 2 } });
 });
 
+test('it sends nothing when its signal aborts while the reader’s filter is still deciding', async () => {
+  const ctx = await setupTest();
+
+  const controller = new AbortController();
+
+  const deciding = Promise.withResolvers<boolean>();
+  const asked = Promise.withResolvers<void>();
+
+  await ctx.db.log.write(
+    {
+      ev: 'GovernorDecision',
+      decision: 'admitted',
+      name: 'late',
+      trigger: 'wake',
+      usedMib: 512,
+      budgetMib: 4096,
+    },
+    Date.UTC(2026, 9, 2, 12),
+  );
+
+  const logID = await ctx.db.log.readLogID();
+
+  const stream = ctx.open({
+    cursor: { after: 0, logId: logID },
+    signal: controller.signal,
+    accepts: () => {
+      asked.resolve();
+
+      return deciding.promise;
+    },
+  });
+
+  const sending = stream.next();
+
+  await asked.promise;
+
+  controller.abort();
+  deciding.resolve(true);
+
+  const result = await sending;
+
+  expect(result).toMatchObject({ done: true });
+});
+
 test('it sends the position past a page whose last events its reader may not see', async () => {
   const ctx = await setupTest();
 

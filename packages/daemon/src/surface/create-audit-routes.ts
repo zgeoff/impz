@@ -16,7 +16,7 @@ export function createAuditRoutes(os: RpcImplementer, deps: RouterDeps) {
       return deps.broker.listAudit(
         context.input.name ?? null,
         context.input.limit ?? AUDIT_LIMIT,
-        context.context.caller.imps,
+        toListPatterns(context.input.name, context.context.caller.imps),
       );
     }),
     refused: os.audit.refused.handler(async (context) => {
@@ -25,7 +25,7 @@ export function createAuditRoutes(os: RpcImplementer, deps: RouterDeps) {
       return deps.broker.listRefused(
         context.input.name ?? null,
         context.input.limit ?? AUDIT_LIMIT,
-        context.context.caller.imps,
+        toListPatterns(context.input.name, context.context.caller.imps),
       );
     }),
     calls: os.audit.calls.handler(async (context) => {
@@ -34,7 +34,7 @@ export function createAuditRoutes(os: RpcImplementer, deps: RouterDeps) {
       return deps.audit.listCalls(
         context.input.name ?? null,
         context.input.limit ?? AUDIT_LIMIT,
-        context.context.caller.imps,
+        toListPatterns(context.input.name, context.context.caller.imps),
       );
     }),
   };
@@ -70,4 +70,13 @@ async function requireReadable(
   throw decision.reason === 'imp_out_of_scope'
     ? buildNotFoundError('imp', name)
     : buildForbiddenError(decision.message, decision.reason, decision.closest);
+}
+
+// A named list is checked by decide() on its imp, so only an unnamed list needs the caller's
+// patterns in its SQL.
+function toListPatterns(
+  name: string | undefined,
+  patterns: readonly string[] | null,
+): readonly string[] | null {
+  return name === undefined ? patterns : null;
 }

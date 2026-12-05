@@ -57,8 +57,12 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
 
       const records = await deps.imps.listImpRecords();
 
+      const attributesByID = new Map(records.map((record) => [record.id, toImpAttributes(record)]));
+
+      // the imp that the name addresses is the one with no project
+      const named = records.find((record) => record.name === name && record.project === null);
+
       if (name !== undefined) {
-        const named = records.find((record) => record.name === name);
         const imp = named === undefined ? buildUnknownImp(name) : toImpAttributes(named);
 
         if (!isImpVisible(principal, imp, 'read', now)) {
@@ -85,13 +89,13 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
 
       return leases
         .filter((each) => {
-          const record = records.find((candidate) => candidate.name === each.name);
+          const attributes = attributesByID.get(each.lease.impId);
 
           return (
-            (name === undefined || each.name === name) &&
+            (name === undefined || each.lease.impId === named?.id) &&
             (label === undefined || each.lease.label === label) &&
-            record !== undefined &&
-            isImpVisible(principal, toImpAttributes(record), 'exec', now) &&
+            attributes !== undefined &&
+            isImpVisible(principal, attributes, 'exec', now) &&
             isLeaseVisible(viewer, each.lease)
           );
         })

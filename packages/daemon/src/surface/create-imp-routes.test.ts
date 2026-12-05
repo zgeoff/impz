@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -44,6 +45,7 @@ async function setupTest() {
       gate.released.resolve();
     },
     createTestImage: harness.createTestImage,
+    db: harness.db,
   };
 }
 
@@ -117,15 +119,74 @@ test('#imps.create refuses a scoped caller the template an alias points at', asy
   expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
 });
 
-test('#imps.list shows a caller whose grant covers dev-* only those imps', async () => {
+test('#imps.list shows a caller whose grant covers dev-* only the imps with no project that match', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
   await ctx.client.imps.create({ name: 'dev-a', image: 'base-1' });
   await ctx.client.imps.create({ name: 'prod-a', image: 'base-1' });
 
+  await seedProjectImp(ctx, { name: 'dev-b', project: 'shop' });
+
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
   const listed = await ctx.buildClient(made.secret).imps.list();
 
   expect(listed.map((imp) => imp.name)).toStrictEqual(['dev-a']);
+});
+
+test('#imps.create refuses a scoped caller the template of an imp that another imp has since replaced', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+  await ctx.client.imps.create({ name: 'dev-src', image: 'base-1' });
+  await ctx.client.images.add({ imp: 'dev-src', name: 'tpl' });
+  await ctx.client.imps.destroy({ name: 'dev-src' });
+  await ctx.client.imps.create({ name: 'dev-src', image: 'base-1' });
+
+  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
+
+  const creating = ctx.buildClient(made.secret).imps.create({ name: 'dev-a', image: 'tpl' });
+
+  expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+});
+
+test('#imps.create refuses a scoped caller the template of an imp that no longer exists', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+  await ctx.client.imps.create({ name: 'dev-src', image: 'base-1' });
+  await ctx.client.images.add({ imp: 'dev-src', name: 'tpl' });
+  await ctx.client.imps.destroy({ name: 'dev-src' });
+
+  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
+
+  const creating = ctx.buildClient(made.secret).imps.create({ name: 'dev-a', image: 'tpl' });
+
+  expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+});
+
+test('#imps.create makes an imp for a scoped caller from the template of an imp it may manage', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+  await ctx.client.imps.create({ name: 'dev-src', image: 'base-1' });
+  await ctx.client.images.add({ imp: 'dev-src', name: 'tpl' });
+
+  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
+  const imp = await ctx.buildClient(made.secret).imps.create({ name: 'dev-a', image: 'tpl' });
+
+  expect(imp.name).toBe('dev-a');
+});
+
+test('#imps.create makes an imp for a host-wide manage caller from the template of an imp that no longer exists', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+  await ctx.client.imps.create({ name: 'dev-src', image: 'base-1' });
+  await ctx.client.images.add({ imp: 'dev-src', name: 'tpl' });
+  await ctx.client.imps.destroy({ name: 'dev-src' });
+
+  const imp = await ctx.client.imps.create({ name: 'dev-a', image: 'tpl' });
+
+  expect(imp.name).toBe('dev-a');
 });

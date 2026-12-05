@@ -91,7 +91,7 @@ function buildVisibleProtected(
   const visible =
     viewer === null
       ? []
-      : imps.filter((imp) => isImpVisible(viewer.principal, imp.attributes, 'read', viewer.now));
+      : imps.filter((imp) => isImpVisible(viewer.principal, imp.attributes, 'manage', viewer.now));
 
   return {
     protected: visible.map((imp) => ({

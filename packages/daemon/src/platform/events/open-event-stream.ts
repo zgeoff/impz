@@ -151,12 +151,12 @@ async function* presentPages(
 
       for (const logged of step.value) {
         const event = await reads.present(logged, logID);
+        const isAccepted = await readIsAccepted(reads, event, logged);
 
+        // after the filter, which may wait: a credential revoked meanwhile gets no event
         if (signal.aborted) {
           return null;
         }
-
-        const isAccepted = await readIsAccepted(reads, event, logged);
 
         if (event !== null && isAccepted) {
           sentSeq = logged.seq;

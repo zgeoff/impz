@@ -10,6 +10,7 @@ import { listLeases, writeLease } from '../../platform/db/list-leases';
 import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -721,7 +722,50 @@ test('it sleeps a leased imp in the shutdown pass and keeps its lease', async ()
   expect(leases.map((lease) => lease.label)).toStrictEqual(['job']);
 });
 
-test('it names only the protected imps the caller may read in a RAM refusal', async () => {
+test('it names only the protected imps the caller may manage in a RAM refusal', async () => {
+  updateEnv('IMP_RAM_BUDGET_MIB', '800');
+  updateEnv('IMP_DEFAULT_MEMORY_MIB', '512');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev-a' });
+  await ctx.client.imps.sleep({ name: 'dev-a' });
+  await ctx.client.imps.create({ name: 'dev-b' });
+  await ctx.client.imps.create({ name: 'prod' });
+  await ctx.client.leases.acquire({ name: 'dev-b', label: 'job', ttlSeconds: 600 });
+  await ctx.client.leases.acquire({ name: 'prod', label: 'job', ttlSeconds: 600 });
+
+  const made = await ctx.client.tokens.create({
+    name: 'limited',
+    scope: 'manage',
+    imps: ['dev-*'],
+  });
+
+  const limited = createImpClient({
+    url: 'http://impd.test',
+    token: made.secret,
+    fetch: ctx.sendToImpd,
+  });
+
+  expect(
+    limited.leases.acquire({ name: 'dev-a', label: 'job', ttlSeconds: 60 }),
+  ).rejects.toMatchObject({
+    code: 'RAM_BUDGET_EXCEEDED',
+    data: {
+      budgetMib: 800,
+      neededMib: 100,
+      protected: [{ name: 'dev-b', ramMib: 300, leased: true, busy: false }],
+      protectedHidden: 1,
+    },
+  });
+
+  const leases = await ctx.client.leases.list({ name: 'dev-a' });
+
+  expect(leases).toStrictEqual([]);
+});
+
+test('it names no protected imp to a caller that may not manage one, in a RAM refusal', async () => {
   updateEnv('IMP_RAM_BUDGET_MIB', '800');
   updateEnv('IMP_DEFAULT_MEMORY_MIB', '512');
 
@@ -750,8 +794,8 @@ test('it names only the protected imps the caller may read in a RAM refusal', as
     data: {
       budgetMib: 800,
       neededMib: 100,
-      protected: [{ name: 'dev-b', ramMib: 300, leased: true, busy: false }],
-      protectedHidden: 1,
+      protected: [],
+      protectedHidden: 2,
     },
   });
 
@@ -1034,4 +1078,28 @@ test('it lists a manage token limited to some imps its own leases and leaves out
   const seen = await scoped.leases.list({});
 
   expect(seen.map((lease) => `${lease.name}:${lease.owner.display}`)).toStrictEqual(['dev-a:mine']);
+});
+
+test('it lists a token limited to some imps its own lease on the imp it may reach, whatever hides a project imp of that name', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await seedProjectImp(ctx, { name: 'dev-a', project: 'shop' });
+
+  await ctx.client.imps.create({ name: 'dev-a' });
+
+  const made = await ctx.client.tokens.create({ name: 'mine', scope: 'manage', imps: ['dev-*'] });
+
+  const scoped = createImpClient({
+    url: 'http://impd.test',
+    token: made.secret,
+    fetch: ctx.sendToImpd,
+  });
+
+  await scoped.leases.acquire({ name: 'dev-a', label: 'job', ttlSeconds: 60 });
+
+  const seen = await scoped.leases.list({});
+
+  expect(seen.map((lease) => `${lease.name}:${lease.owner.label}`)).toStrictEqual(['dev-a:job']);
 });

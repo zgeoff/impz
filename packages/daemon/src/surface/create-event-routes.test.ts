@@ -13,6 +13,7 @@ import { listApiCalls } from '../platform/db/list-api-calls';
 import { readImpByName } from '../platform/db/list-imps';
 import { withImpTransaction } from '../platform/db/with-imp-transaction';
 import { buildSessionValue } from '../platform/http/session-cookie';
+import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { getStubPid } from '../test-utils/imps/get-stub-pid';
 import { readInBackground } from '../test-utils/platform/read-in-background';
 import { readQueuedText } from '../test-utils/platform/read-queued-text';
@@ -741,27 +742,107 @@ test('it sends a limited token the position past the events it may not see', asy
   expect(stream.items).toSatisfyAll((event: ImpEvent) => event.ev === 'Position');
 });
 
-test('it drops the events of a removed imp that a limited token could not see', async () => {
+test('it sends a limited token only the position for a removed project imp’s later events, from a cursor past its last change', async () => {
   const ctx = await setupTest();
-
-  await ctx.createTestImage('ubuntu');
-  await ctx.client.imps.create({ name: 'dev-a' });
-  await ctx.client.imps.create({ name: 'prod' });
-
   const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
 
-  const dev = ctx.buildClient(made.secret);
+  const imp = buildMockImpRecord({ name: 'dev-a', project: 'shop' });
 
-  const seen = await dev.events.list({});
+  await ctx.impd.db.log.write({ ev: 'ImpAdded', imp }, Date.UTC(2026, 0, 1));
 
-  await ctx.client.imps.destroy({ name: 'prod' });
-  await ctx.client.imps.destroy({ name: 'dev-a' });
+  const cursor = { after: await ctx.readHead(), logId: await ctx.readLogID() };
 
-  const page = await dev.events.list({ after: seen.after, logId: seen.logId });
+  const controller = new AbortController();
 
-  const removed = page.events.flatMap((event) =>
-    event.ev === 'ImpRemoved' ? [event.imp.name] : [],
+  onTestFinished(() => {
+    controller.abort();
+  });
+
+  const events = await ctx
+    .buildClient(made.secret)
+    .events.stream(cursor, { signal: controller.signal });
+
+  const stream = readInBackground(events);
+
+  await ctx.impd.db.log.write(
+    {
+      ev: 'GovernorDecision',
+      decision: 'admitted',
+      name: 'dev-a',
+      trigger: 'wake',
+      usedMib: 512,
+      budgetMib: 4096,
+    },
+    Date.UTC(2026, 0, 1),
   );
 
-  expect(removed).toStrictEqual(['dev-a']);
+  await ctx.impd.db.log.write({ ev: 'ImpRemoved', imp }, Date.UTC(2026, 0, 1));
+
+  const head = await ctx.readHead();
+
+  await waitFor(() => {
+    expect(stream.items.at(-1)).toMatchObject({ ev: 'Position', seq: head });
+  });
+
+  controller.abort();
+
+  expect(stream.items).toSatisfyAll((event: ImpEvent) => event.ev === 'Position');
+});
+
+test('it drops a removed project imp’s later events that a limited token could not see, from a cursor past its last change', async () => {
+  const ctx = await setupTest();
+  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
+
+  const imp = buildMockImpRecord({ name: 'dev-a', project: 'shop' });
+
+  await ctx.impd.db.log.write({ ev: 'ImpAdded', imp }, Date.UTC(2026, 0, 1));
+
+  const after = await ctx.readHead();
+  const logId = await ctx.readLogID();
+
+  await ctx.impd.db.log.write(
+    {
+      ev: 'GovernorDecision',
+      decision: 'admitted',
+      name: 'dev-a',
+      trigger: 'wake',
+      usedMib: 512,
+      budgetMib: 4096,
+    },
+    Date.UTC(2026, 0, 1),
+  );
+
+  await ctx.impd.db.log.write({ ev: 'ImpRemoved', imp }, Date.UTC(2026, 0, 1));
+
+  const page = await ctx.buildClient(made.secret).events.list({ after, logId });
+
+  expect(page.events).toStrictEqual([]);
+});
+
+test('it keeps a removed imp’s later events for a limited token that could see it, from a cursor past its last change', async () => {
+  const ctx = await setupTest();
+  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'read', imps: ['dev-*'] });
+
+  const imp = buildMockImpRecord({ name: 'dev-a' });
+
+  await ctx.impd.db.log.write({ ev: 'ImpAdded', imp }, Date.UTC(2026, 0, 1));
+
+  const after = await ctx.readHead();
+  const logId = await ctx.readLogID();
+
+  await ctx.impd.db.log.write(
+    {
+      ev: 'GovernorDecision',
+      decision: 'admitted',
+      name: 'dev-a',
+      trigger: 'wake',
+      usedMib: 512,
+      budgetMib: 4096,
+    },
+    Date.UTC(2026, 0, 1),
+  );
+
+  const page = await ctx.buildClient(made.secret).events.list({ after, logId });
+
+  expect(page.events).toMatchObject([{ ev: 'GovernorDecision', name: 'dev-a' }]);
 });

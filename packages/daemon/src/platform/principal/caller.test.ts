@@ -11,12 +11,13 @@ import { ACCESS_POLICY } from '../../identity/auth/access-policy';
 import { runWhois } from '../../identity/auth/create-tailnet-identities';
 import { PEER_HEADER } from '../../network/proxy/forwarded-peers';
 import { buildStubTailscale } from '../../test-utils/network/build-stub-tailscale';
+import { buildMockNewApiCall } from '../../test-utils/platform/build-mock-new-api-call';
 import { buildMockNewAuditEntry } from '../../test-utils/platform/build-mock-new-audit-entry';
 import { tryExecSocket, tryTunnelSocket } from '../../test-utils/surface/try-exec-socket';
 import { buildStubExecGuest } from '../../test-utils/vm/build-stub-exec-guest';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import { startStubExecAgent } from '../../test-utils/vm/start-stub-exec-agent';
-import { listApiCalls } from '../db/list-api-calls';
+import { listApiCalls, writeApiCall } from '../db/list-api-calls';
 import { writeAuditEntry } from '../db/write-audit-entry';
 
 interface SetupOptions {
@@ -394,6 +395,30 @@ test('it fails a token limited to dev-* another imp’s refused broker requests 
   });
 
   expect(dev.audit.refused({ name: 'prod' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+});
+
+test('it lists a token limited to dev-* the API calls of the imp it names and none of a project imp of that name', async () => {
+  const ctx = await setupTest({ tailscale: buildStubTailscale() });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev-a' });
+
+  await writeApiCall(
+    ctx.db,
+    buildMockNewApiCall({ impName: 'dev-a', impProject: 'shop', procedure: 'imps.shop-only' }),
+  );
+
+  const made = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
+
+  const dev = createImpClient({
+    url: 'http://impd.test',
+    token: made.secret,
+    fetch: ctx.sendToImpd,
+  });
+
+  const calls = await dev.audit.calls({ name: 'dev-a' });
+
+  expect(calls.map((call) => call.procedure)).not.toContain('imps.shop-only');
 });
 
 test('it lists a token limited to dev-* only the refused broker requests of its imps', async () => {

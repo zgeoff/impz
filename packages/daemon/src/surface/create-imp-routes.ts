@@ -1,16 +1,14 @@
 import type { PrincipalId } from '@impz/api';
 import { findForkAuthority } from '../identity/auth/access-policy';
 import { requireLeaseHolder } from '../identity/auth/require-lease-holder';
-import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildForbiddenError } from '../platform/errors/build-not-found-error';
-import { buildUnknownImp } from '../platform/principal/build-unknown-imp';
 import { formatCaller } from '../platform/principal/caller';
 import type { Caller } from '../platform/principal/caller';
-import { decide } from '../platform/principal/decide';
 import { toPrincipalId } from '../platform/principal/to-principal-id';
 import type { CallerImps } from './build-caller-imps';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
+import { requireTemplateSource } from './require-template-source';
 
 export function createImpRoutes(os: RpcImplementer, deps: RouterDeps, views: CallerImps) {
   return {
@@ -28,30 +26,11 @@ export function createImpRoutes(os: RpcImplementer, deps: RouterDeps, views: Cal
       // bypass the check
       const image = await deps.images.resolveImage(input.image);
 
-      if (image.sourceImp !== null) {
-        const source = await deps.imps.readImpRecord(image.sourceImp);
-
-        const decision = decide({
-          principal: context.context.principal,
-          scope: 'manage',
-          target: {
-            on: 'imps',
-            imps: [
-              source === undefined ? buildUnknownImp(image.sourceImp) : toImpAttributes(source),
-            ],
-            becomes: null,
-          },
-          now: deps.now(),
-        });
-
-        if (!decision.allowed) {
-          throw buildForbiddenError(
-            `${formatCaller(caller)} may not copy imp ${image.sourceImp}, the source of template ${image.name}`,
-            decision.reason,
-            decision.closest,
-          );
-        }
-      }
+      await requireTemplateSource(deps, {
+        caller,
+        principal: context.context.principal,
+        image,
+      });
 
       const networkIds = await deps.networks.resolveNetworkIds(networks ?? []);
 

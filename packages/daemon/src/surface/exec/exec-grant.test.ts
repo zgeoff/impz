@@ -288,7 +288,7 @@ test("it opens a tool in one of a patterned manage token's imps", async () => {
   ]);
 });
 
-test("it names only the imps the caller may read in an exec's refused boot", () => {
+test("it names only the imps the caller may manage in an exec's refused boot", () => {
   const stub = buildStubExecBackend({
     exec: buildRamBudgetError({
       budgetMib: 800,
@@ -313,7 +313,7 @@ test("it names only the imps the caller may read in an exec's refused boot", () 
     }),
   });
 
-  const caller = buildMockCaller({ scope: 'exec', imps: ['dev-*'] });
+  const caller = buildMockCaller({ scope: 'manage', imps: ['dev-*'] });
 
   const granted = buildGrantedBackend(
     stub.backend,
@@ -331,7 +331,7 @@ test("it names only the imps the caller may read in an exec's refused boot", () 
   });
 });
 
-test("it names only the imps the caller may read in an attach's refused boot", () => {
+test("it names only the imps the caller may manage in an attach's refused boot", () => {
   const stub = buildStubExecBackend({
     attach: buildRamBudgetError({
       budgetMib: 800,
@@ -356,7 +356,7 @@ test("it names only the imps the caller may read in an attach's refused boot", (
     }),
   });
 
-  const caller = buildMockCaller({ scope: 'exec', imps: ['dev-*'] });
+  const caller = buildMockCaller({ scope: 'manage', imps: ['dev-*'] });
 
   const granted = buildGrantedBackend(
     stub.backend,
