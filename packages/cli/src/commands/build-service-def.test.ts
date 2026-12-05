@@ -206,7 +206,7 @@ test('#serviceCommand adds the service and then sets the imp’s HTTP port for -
   const calls = await waitFor(async () => {
     const listed = await ctx.client.audit.calls({ name: 'box' });
 
-    expect(listed).toHaveLength(2);
+    expect(listed).toHaveLength(3);
 
     return listed;
   });
@@ -225,6 +225,7 @@ test('#serviceCommand adds the service and then sets the imp’s HTTP port for -
 
   expect(calls.map((call) => [call.procedure, call.outcome])).toStrictEqual([
     ['imps.update', 'ok'],
+    ['services.add', 'ok'],
     ['imps.create', 'ok'],
   ]);
 });
