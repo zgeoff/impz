@@ -29,28 +29,36 @@ async function setupTest() {
       INSERT INTO checkpoints (id, imp_id, label, created_at, disk_bytes)
       VALUES ('cp-1', ${impID}, 'one', 1, 1024)
     `.execute(db);
+
     await sql`
       INSERT INTO secrets (name, kind, rules, created_at) VALUES ('token', 'bearer', '[]', 1)
     `.execute(db);
+
     await sql`
       INSERT INTO grants (imp_id, secret_name, secret_generation)
       VALUES (${impID}, 'token', 'g1')
     `.execute(db);
+
     await sql`INSERT INTO networks (id, name, created_at) VALUES ('net-1', 'lan', 1)`.execute(db);
+
     await sql`
       INSERT INTO network_members (network_id, imp_id) VALUES ('net-1', ${impID})
     `.execute(db);
+
     await sql`
       INSERT INTO imp_leases (imp_id, principal, label, display, created_at)
       VALUES (${impID}, 'token:tok-1', 'hold', 'tok', 1)
     `.execute(db);
+
     await sql`
       INSERT INTO imp_cold_boots (imp_id, boot_id, cause, at)
       VALUES (${impID}, 'boot-1', 'crash', 1)
     `.execute(db);
+
     await sql`
       INSERT INTO broker_sessions (imp_id, generation, at) VALUES (${impID}, 'g1', 1)
     `.execute(db);
+
     await sql`INSERT INTO imp_legacy_vms (imp_id, pid) VALUES (${impID}, 42)`.execute(db);
   };
 
@@ -175,6 +183,7 @@ test('it refuses a labels value that is not a JSON object', async () => {
   const ctx = await setupTest();
 
   await ctx.insertImp(1);
+
   await runMigrations(ctx.db);
 
   await expect(

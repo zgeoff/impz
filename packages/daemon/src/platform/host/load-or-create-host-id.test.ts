@@ -53,6 +53,7 @@ test('it returns an ID already in the data dir unchanged', () => {
   const ctx = setupTest();
 
   mkdirSync(join(ctx.dataDir, 'tailnet-names'));
+
   writeFileSync(
     join(ctx.dataDir, 'tailnet-names', 'host-id'),
     'fedcba9876543210fedcba9876543210\n',
