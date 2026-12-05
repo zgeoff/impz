@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'bun:test';
+import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
 import { Procedure, call } from '@orpc/server';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { buildMockCaller } from '../test-utils/identity/build-mock-caller';
@@ -110,5 +111,59 @@ test('it records a failed destroy of a missing name against no imp, after one re
   expect(ctx.record).toHaveBeenCalledWith(
     expect.objectContaining({ procedure: 'imps.destroy', impName: 'dev-a', imp: null }),
     expect.anything(),
+  );
+});
+
+test('it records a successful destroy of a name that was missing at the read against no imp, without reading the name again', async () => {
+  const ctx = setupTest();
+
+  ctx.readImpRecord.mockImplementation(() => Promise.resolve(undefined));
+
+  const procedure = ctx.implementer.imps.destroy.handler(() => ({}));
+
+  await call(
+    procedure,
+    { name: 'dev-a' },
+    {
+      context: { caller: buildMockCaller({ scope: 'manage', imps: null }), ends: null },
+      path: ['imps', 'destroy'],
+    },
+  );
+
+  expect(ctx.readImpRecord).toHaveBeenCalledTimes(1);
+
+  expect(ctx.record).toHaveBeenCalledWith(
+    expect.objectContaining({ procedure: 'imps.destroy', impName: 'dev-a', imp: null }),
+    null,
+  );
+});
+
+test('it records a successful create against the imp it made, found by the ID in its output', async () => {
+  const ctx = setupTest();
+  const made = buildMockImpRecord({ name: 'dev-a', id: 'imp-made', project: 'garden' });
+
+  ctx.readImpRecord
+    .mockImplementationOnce(() => Promise.resolve(undefined))
+    .mockImplementation(() => Promise.resolve(made));
+
+  const procedure = ctx.implementer.imps.create.handler(() =>
+    buildMockImp({ name: 'dev-a', id: 'imp-made' }),
+  );
+
+  await call(
+    procedure,
+    { name: 'dev-a' },
+    {
+      context: { caller: buildMockCaller({ scope: 'manage', imps: null }), ends: null },
+      path: ['imps', 'create'],
+    },
+  );
+
+  expect(ctx.record).toHaveBeenCalledWith(
+    expect.objectContaining({
+      procedure: 'imps.create',
+      imp: { id: 'imp-made', project: 'garden' },
+    }),
+    null,
   );
 });
