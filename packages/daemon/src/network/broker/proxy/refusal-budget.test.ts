@@ -36,3 +36,11 @@ test('it drops the count of a key it forgets, and leaves the other keys alone', 
 
   expect([budget.tryClaim('lease-1'), budget.tryClaim('lease-2')]).toStrictEqual([true, false]);
 });
+
+test('it has a count for a key it claimed in this second, and none for a key it never claimed', () => {
+  const budget = createRefusalBudget({ perSecond: 1, now: () => 5000 });
+
+  budget.tryClaim('lease-1');
+
+  expect([budget.hasCount('lease-1'), budget.hasCount('lease-2')]).toStrictEqual([true, false]);
+});

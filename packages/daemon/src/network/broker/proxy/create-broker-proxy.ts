@@ -43,6 +43,8 @@ interface BrokerProxy {
 
   readonly forgetRefusals: (leaseId: string) => void;
 
+  readonly hasRefusalCount: (leaseId: string) => boolean;
+
   readonly closeTunnels: (impId: string, keep: (host: string) => boolean) => void;
 
   // see BrokerFront.drainSource; none when the front is not listening
@@ -151,8 +153,13 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
 
   const refusals = createRefusalBudget({ perSecond: REFUSED_AUDITS_PER_SECOND, now });
 
+  // A lease that is no longer open has no budget, so a refusal that ends during its drain writes
+  // no row and leaves no count behind, as the front does for a lease that retired.
   const writeBudgetedAudit = (entry: NewAuditEntry, leaseId: string): void => {
-    if (entry.reason === null || refusals.tryClaim(leaseId)) {
+    if (
+      entry.reason === null ||
+      (deps.findLease({ leaseId }) !== null && refusals.tryClaim(leaseId))
+    ) {
       void writeAudit(entry);
     }
   };
@@ -227,6 +234,8 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
     prune: (keep) => terminators.prune(keep),
 
     forgetRefusals: refusals.forget,
+
+    hasRefusalCount: refusals.hasCount,
 
     closeTunnels: (impId, keep) => {
       state.front?.closeTunnels(impId, keep);

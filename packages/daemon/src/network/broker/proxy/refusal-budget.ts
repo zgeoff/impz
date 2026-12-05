@@ -5,6 +5,8 @@ export interface RefusalBudget {
 
   // drops the key's count, so a retired lease leaves nothing behind
   readonly forget: (key: string) => void;
+
+  readonly hasCount: (key: string) => boolean;
 }
 
 export interface RefusalBudgetOptions {
@@ -19,6 +21,8 @@ export function createRefusalBudget(options: Readonly<RefusalBudgetOptions>): Re
     forget: (key) => {
       state.counts.delete(key);
     },
+
+    hasCount: (key) => state.counts.has(key),
 
     tryClaim: (key) => {
       const second = Math.floor(options.now() / 1000);

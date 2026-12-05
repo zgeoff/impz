@@ -128,6 +128,9 @@ export interface BrokerService {
   // slot's next lease starts with none of it; idempotent.
   readonly forgetLease: (lease: Pick<SlotLease, 'leaseId' | 'impId'>) => Promise<void>;
 
+  // whether the lease has refused requests counted against its budget this second
+  readonly hasRefusalCount: (leaseId: string) => boolean;
+
   // Closes the connections from a guest's address, and returns once those that waited to be
   // accepted have been; none when the broker is not listening.
   readonly drainSource: (address: string) => Promise<void>;
@@ -281,9 +284,11 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
   // lease's release waits for that; a request that an upstream still holds open ends on its own.
   const forgetLease = async (lease: Pick<SlotLease, 'leaseId' | 'impId'>): Promise<void> => {
     trust.forget(lease.impId);
-    proxy.forgetRefusals(lease.leaseId);
 
+    // after the prune, whose wait lets a request under way end first
     await proxy.prune((key) => key.leaseId !== lease.leaseId);
+
+    proxy.forgetRefusals(lease.leaseId);
   };
 
   const secrets = createSecretStore({
@@ -447,6 +452,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
 
     applyGrants,
     forgetLease,
+    hasRefusalCount: proxy.hasRefusalCount,
     drainSource: proxy.drainSource,
 
     readIdentityIssuer: () => identity?.issuer ?? null,

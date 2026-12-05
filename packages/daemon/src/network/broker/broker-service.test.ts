@@ -30,6 +30,7 @@ import { createStubBrokerTokenEndpoint } from '../../test-utils/network/create-s
 import { startStubBrokerGuestSocket } from '../../test-utils/network/start-stub-broker-guest-socket';
 import { startStubBrokerReplyTarget } from '../../test-utils/network/start-stub-broker-reply-target';
 import { buildMockNewAuditEntry } from '../../test-utils/platform/build-mock-new-audit-entry';
+import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedSecretEnv } from '../../test-utils/platform/seed-secret-env';
 import { buildStubDial } from '../../test-utils/vm/build-stub-dial';
@@ -1791,4 +1792,88 @@ test('it gives the next lease of the same imp on a slot the grant of that imp', 
   expect(Buffer.concat(chunks).toString()).toMatch(
     /^HTTP\/1\.1 200 [\s\S]*Bearer ghp_SECRETVALUE0123456789$/u,
   );
+});
+
+test('it leaves no refusal count for a lease whose request is refused while the lease drains', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'ghp_SECRETVALUE0123456789' });
+  await ctx.client.grants.add({ name: 'dev', secret: 'gh', filter: { methods: ['GET'] } });
+
+  const dev = await readImpByName(ctx.db, 'dev');
+
+  invariant(dev);
+
+  const gate = buildQueryGate('value_file');
+  const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
+  const lease = guests.replaceLease(0, dev.id);
+
+  const broker = await createBroker({
+    ...guests.deps,
+    config: ctx.config,
+    db: gate.wrap(ctx.db),
+    timer: ctx.tickers.timer,
+    resolveUpstream: resolvePublicUpstream,
+    reach: createReachPolicy({
+      subnet: ctx.config.subnet,
+      deny: [],
+      ipv6: null,
+      now: Date.now,
+      ...buildStubHostRoutes().deps,
+    }),
+  });
+
+  ctx.stack.defer(() => broker.stop());
+
+  const port = await broker.listen(claimFreePorts(1).take());
+  const ca = await readFile(join(ctx.dataDir, 'broker', 'ca', 'ca.pem'), 'utf8');
+
+  const established = Promise.withResolvers<Socket>();
+
+  const tunnel = createConnection({ host: '127.0.0.1', port, localAddress: '127.0.0.2' }, () => {
+    tunnel.write('CONNECT api.github.com:443 HTTP/1.1\r\nHost: api.github.com:443\r\n\r\n');
+  });
+
+  ctx.stack.defer(() => {
+    tunnel.destroy();
+  });
+
+  tunnel.once('data', () => {
+    established.resolve(tunnel);
+  });
+
+  const secure = connectTls({
+    socket: await established.promise,
+    servername: 'api.github.com',
+    ca,
+  });
+
+  const ended = Promise.withResolvers<void>();
+
+  secure.resume();
+  secure.once('end', ended.resolve);
+
+  await new Promise<void>((resolve) => {
+    secure.once('secureConnect', resolve);
+  });
+
+  gate.arm();
+
+  secure.write(
+    'POST /user HTTP/1.1\r\nHost: api.github.com\r\nContent-Length: 0\r\nConnection: close\r\n\r\n',
+  );
+
+  await gate.reached;
+
+  guests.retireLease(0);
+
+  const drained = broker.forgetLease(lease);
+
+  gate.release();
+
+  await Promise.all([ended.promise, drained]);
+
+  expect(broker.hasRefusalCount(lease.leaseId)).toBeFalse();
 });
