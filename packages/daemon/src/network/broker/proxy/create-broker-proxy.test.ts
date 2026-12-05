@@ -18,7 +18,6 @@ import {
   removeCheckedGrant,
 } from '../../../platform/db/create-checked-grant';
 import { readImpByName } from '../../../platform/db/list-imps';
-import { readSlotLease } from '../../../platform/db/read-slot-lease';
 import { listAuditEntries } from '../../../platform/db/write-audit-entry';
 import { buildStubBrokerGuest } from '../../../test-utils/network/build-stub-broker-guest';
 import { collectIdentityLines } from '../../../test-utils/network/collect-identity-lines';
@@ -293,7 +292,7 @@ test('it records an audit row for a forwarded request', async () => {
   ]);
 });
 
-test('it records the audit row of a request that ends while its imp is being destroyed', async () => {
+test('it records the audit row of a request that ends after its imp was destroyed, with no byte of the response delivered', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
@@ -321,17 +320,12 @@ test('it records the audit row of a request that ends while its imp is being des
 
   const destroy = ctx.client.imps.destroy({ name: 'dev' });
 
-  // the destroy drains the broker before it frees the slot, and waits for the held request
-  await waitFor(async () => {
-    const lease = await readSlotLease(ctx.db, { impId: imp.id });
-
-    expect(lease?.state).toBe('retiring');
-  });
+  // the lease's drain cuts the guest's connection, so the response has no one to go to
+  await destroy;
 
   held.release(new Response('from upstream'));
 
   await request;
-  await destroy;
 
   const audit: unknown = await waitFor(async () => {
     const rows = await listAuditEntries(ctx.db, null, 10, null);
@@ -351,7 +345,7 @@ test('it records the audit row of a request that ends while its imp is being des
       path: '/slow',
       status: 200,
       requestBytes: 0,
-      responseBytes: 'from upstream'.length,
+      responseBytes: 0,
       durationMs: expect.toBeNumber(),
     },
   ]);

@@ -40,22 +40,27 @@ its release has finished. To release a lease, impd:
 2. Removes the tap, or the namespace and its veth, so no packet can carry the slot's address.
 3. Runs every drain. Each one clears the state a service keeps for the guest: the egress rules and
    address sets, the tracked connections of the guest's IPv4 and IPv6 addresses, the broker's trust
-   and proxy state, the wake proxy's listener, and, with namespaces on, the resolver's queued
-   queries and the broker listener's accept queue. A drain that fails, or runs past its time limit
+   and proxy state, the wake proxy's listener, the resolver's queued queries and the broker
+   listener's accept queue. A drain that fails, or runs past its time limit
    ([`create-host-tap-guest-network.ts`](../../../packages/daemon/src/host-net/leases/create-host-tap-guest-network.ts)),
    fails the release.
 4. Deletes the row.
 
-With namespaces on, the resolver and the broker read nothing from a guest whose lease is not `open`,
-from the moment the lease is `retiring` or `claiming`. The resolver's drain then refuses every query
-from the lease's address, cuts the connections from it, and sends the resolver one datagram and
-opens one connection over loopback. It returns once the resolver has read both, even when the
-connection's bytes arrive in pieces, which every query queued before them precedes, and has finished
-the queries it was serving. The broker's drain closes the connections from the address and opens one
-connection over loopback, and returns once the broker has accepted it, which every connection queued
-before it precedes. A drain that takes over its limit fails, and its retry starts a new one. The
-setup script lets loopback through its drop of the resolver's port and, with namespaces on, of the
-broker's port for this.
+With namespaces on or off, the resolver and the broker read nothing from a source whose address has
+no `open` lease, from the moment the lease is `retiring` or `claiming`. Each finds the lease from
+the source address through
+[`GuestAttribution`](../../../packages/daemon/src/host-net/attribution/create-guest-attribution.ts),
+by the slot's IPv4 or IPv6 outside address, and keys the state it keeps for a guest by the lease's
+ID, so a slot's next lease starts with none of it. The resolver reads the lease again once the
+upstream has answered, and answers SERVFAIL when another lease holds the address by then. The
+resolver's drain then drops the lease's query rate bucket, refuses every query from the lease's
+address, cuts the connections from it, and sends the resolver one datagram and opens one connection
+over loopback. It returns once the resolver has read both, even when the connection's bytes arrive
+in pieces, which every query queued before them precedes, and has finished the queries it was
+serving. The broker's drain closes the connections from the address and opens one connection over
+loopback, and returns once the broker has accepted it, which every connection queued before it
+precedes. A drain that takes over its limit fails, and its retry starts a new one. The setup script
+lets loopback through its drop of the resolver's port and of the broker's port for this.
 
 A release that fails leaves its lease `retiring` and its slot unusable. impd resumes every such
 release when it starts, before it accepts work, and a reconciler retries one that still fails on a

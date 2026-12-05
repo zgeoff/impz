@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { BUILD_CONTEXT_PATH, BuildContextUploadSchema } from '@impz/api';
@@ -38,6 +39,8 @@ import { createStubOciFetch } from '../test-utils/imps/create-stub-oci-fetch';
 import { getStubPid } from '../test-utils/imps/get-stub-pid';
 import { readBrokenInvariants } from '../test-utils/imps/read-broken-invariants';
 import { startBuilderImpd } from '../test-utils/imps/start-builder-impd';
+import { buildMockDnsQuery } from '../test-utils/network/build-mock-dns-query';
+import { startStubBrokerGuestSocket } from '../test-utils/network/start-stub-broker-guest-socket';
 import { buildOperationKiller } from '../test-utils/platform/build-operation-killer';
 import { buildQueryGate } from '../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
@@ -66,6 +69,7 @@ import { createImpd } from './create-impd';
 import type { ImpdBoundaries } from './impd-deps';
 
 interface SetupOptions {
+  readonly env?: Readonly<Record<string, string>>;
   readonly cgroups?: CpuCgroups;
   readonly boundaries?: Pick<
     ImpdBoundaries,
@@ -1467,3 +1471,139 @@ test.each(['before-commit', 'after-commit'] as const)(
     expect(outcomes.map((outcome) => outcome.state)).toIncludeAllMembers(['running', 'sleeping']);
   },
 );
+
+test('it serves a broker connection from the address of an open lease, with namespaces off', async () => {
+  const ctx = await setupTest({ env: { ...readImpEnv(), IMP_SUBNET: '127.0.0.0/16' } });
+
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const guest = await startStubBrokerGuestSocket(stack, {
+    port: ctx.config.brokerPort,
+    address: '127.0.0.2',
+  });
+
+  guest.write('GET / HTTP/1.1\r\n\r\n');
+
+  expect(guest.reply).resolves.toContain('405 Method Not Allowed');
+});
+
+test('it closes a broker connection from the address of an imp whose lease is gone, with namespaces off', async () => {
+  const ctx = await setupTest({ env: { ...readImpEnv(), IMP_SUBNET: '127.0.0.0/16' } });
+
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  invariant(imp);
+
+  const lease = await ctx.imps.guestNetwork.readImpLease(imp.id);
+
+  invariant(lease);
+
+  // the imp keeps its row and its slot, and its lease goes
+  await ctx.imps.guestNetwork.releaseSlot(lease);
+
+  const guest = await startStubBrokerGuestSocket(stack, {
+    port: ctx.config.brokerPort,
+    address: '127.0.0.2',
+  });
+
+  guest.write('GET / HTTP/1.1\r\n\r\n');
+
+  expect(guest.reply).resolves.toBe('');
+});
+
+test('it answers a resolver query from the address of an open lease, with namespaces off', async () => {
+  const ctx = await setupTest({ env: { ...readImpEnv(), IMP_SUBNET: '127.0.0.0/16' } });
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const query = buildMockDnsQuery({ name: 'github.com', type: 'A', id: 7 });
+  const length = Buffer.alloc(2);
+  const answered = Promise.withResolvers<Buffer>();
+
+  length.writeUInt16BE(query.byteLength, 0);
+
+  const socket = connect(
+    { host: '127.0.0.1', port: ctx.config.egressDnsPort, localAddress: '127.0.0.2' },
+    () => {
+      socket.write(length);
+      socket.write(query);
+    },
+  );
+
+  onTestFinished(() => {
+    socket.destroy();
+  });
+
+  socket.once('data', (chunk: Buffer) => {
+    answered.resolve(chunk);
+  });
+
+  const received = await answered.promise;
+
+  expect(received.readUInt16BE(2)).toBe(7);
+});
+
+test('it answers no resolver query from the address of an imp whose lease is gone, with namespaces off', async () => {
+  const ctx = await setupTest({ env: { ...readImpEnv(), IMP_SUBNET: '127.0.0.0/16' } });
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const imp = await readImpByName(ctx.db, 'dev');
+
+  invariant(imp);
+
+  const lease = await ctx.imps.guestNetwork.readImpLease(imp.id);
+
+  invariant(lease);
+
+  // the imp keeps its row and its slot, and its lease goes
+  await ctx.imps.guestNetwork.releaseSlot(lease);
+
+  const query = buildMockDnsQuery({ name: 'github.com', type: 'A', id: 7 });
+  const length = Buffer.alloc(2);
+  const chunks: Buffer[] = [];
+  const closed = Promise.withResolvers<void>();
+
+  length.writeUInt16BE(query.byteLength, 0);
+
+  const socket = connect(
+    { host: '127.0.0.1', port: ctx.config.egressDnsPort, localAddress: '127.0.0.2' },
+    () => {
+      socket.write(length);
+      socket.write(query);
+    },
+  );
+
+  onTestFinished(() => {
+    socket.destroy();
+  });
+
+  // the resolver closes the socket before the query is written
+  socket.on('error', () => {});
+
+  socket.on('data', (chunk: Buffer) => {
+    chunks.push(chunk);
+  });
+
+  socket.once('close', () => {
+    closed.resolve();
+  });
+
+  await closed.promise;
+
+  expect(Buffer.concat(chunks)).toHaveLength(0);
+});

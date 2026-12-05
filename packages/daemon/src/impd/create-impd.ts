@@ -231,7 +231,6 @@ async function startImpdParts(
     egress,
     broker,
     proxyHolder,
-    isNetnsOn: config.guestNetns !== null,
   });
 
   const writeWork = createWriteWork();

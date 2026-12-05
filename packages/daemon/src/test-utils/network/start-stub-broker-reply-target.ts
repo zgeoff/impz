@@ -1,5 +1,6 @@
 import { createServer } from 'node:net';
 import type { Socket } from 'node:net';
+import { claimFreePorts } from '@zgeoff/testing/process';
 
 export async function startStubBrokerReplyTarget(
   stack: Readonly<AsyncDisposableStack>,
@@ -33,7 +34,10 @@ export async function startStubBrokerReplyTarget(
   const listening = Promise.withResolvers<void>();
 
   server.once('error', listening.reject);
-  server.listen(0, '127.0.0.1', listening.resolve);
+
+  const port = claimFreePorts(1).take();
+
+  server.listen(port, '127.0.0.1', listening.resolve);
 
   await listening.promise;
 
@@ -51,11 +55,5 @@ export async function startStubBrokerReplyTarget(
     await closed.promise;
   });
 
-  const address = server.address();
-
-  if (typeof address !== 'object' || address === null) {
-    throw new Error('the reply target has no port');
-  }
-
-  return { port: address.port, received };
+  return { port, received };
 }

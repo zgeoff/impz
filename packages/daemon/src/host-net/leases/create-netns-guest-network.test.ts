@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { buildStubLeaseDrain } from '../../test-utils/host-net/build-stub-lease-drain';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { parsePrefix64 } from '../net/derive-guest-ip6';
 import { deriveSlotAddress, parseSubnet } from '../net/derive-slot-address';
 import type { NetnsDevices } from '../net/netns-devices';
 import type { TapDevices } from '../net/tap-devices';
@@ -12,7 +13,12 @@ import { createNetnsGuestNetwork } from './create-netns-guest-network';
 async function setupTest() {
   const database = await createTestDatabase();
 
-  const plan = { subnet: parseSubnet('10.66.0.0/16'), portBase: 20_000 };
+  const plan = {
+    subnet: parseSubnet('10.66.0.0/16'),
+    portBase: 20_000,
+    prefix6: parsePrefix64('fd00:1::/64'),
+  };
+
   const events: string[] = [];
 
   const present = new Set<string>();
@@ -127,6 +133,19 @@ test('#setupSlot writes an open netns lease named from the instance and builds i
     { kind: 'netns', netns: 'imp-dev1-7', tap: 'tap0', hostIf: 'imp7' },
     ['namespace up imp-dev1-7'],
   ]);
+});
+
+test('#findLease returns an open netns lease by its IPv6 outside address', async () => {
+  const ctx = await setupTest();
+
+  const lease = await ctx.network.setupSlot({
+    slot: 7,
+    impId: 'imp-a',
+    link: ctx.slotLink(7),
+    state: 'open',
+  });
+
+  expect(ctx.network.findLease({ outsideIp: 'fd00:1::a42:1e' })).toStrictEqual(lease);
 });
 
 test('#setupSlot builds the namespace again only when it is missing', async () => {

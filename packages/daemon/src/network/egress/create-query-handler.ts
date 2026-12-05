@@ -1,8 +1,8 @@
 import { getErrorMessage } from '@impz/shared';
 import * as dnsPacket from 'dns-packet';
 import type { Answer } from 'dns-packet';
-import { findGuestSlot } from '../../host-net/net/derive-slot-address';
-import type { Subnet } from '../../host-net/net/derive-slot-address';
+import type { DatagramSource, GuestAttribution } from '../../host-net/attribution/types';
+import type { SlotLease } from '../../host-net/leases/types';
 import { createCountedLimit } from '../../platform/process/counted-limit';
 import { createTokenBuckets } from '../../platform/process/create-token-buckets';
 import type { BucketSpec } from '../../platform/process/create-token-buckets';
@@ -19,7 +19,7 @@ import type { LocalAnswer } from './resolve-network-name';
 export type QueryVerdict = 'admit' | 'answer' | 'screen' | 'refuse';
 
 export interface ResolverDeps {
-  readonly subnet: Subnet;
+  readonly attribution: Pick<GuestAttribution, 'attributeDatagram'>;
 
   readonly ipv6?: boolean;
 
@@ -27,9 +27,6 @@ export interface ResolverDeps {
     slot: number,
     query: Readonly<{ name: string; type: string }>,
   ) => LocalAnswer | null;
-
-  // the impd id of the imp that holds the slot now, or null when none does
-  readonly readOccupant: (slot: number) => string | null;
 
   readonly checkName: (slot: number, name: string) => Promise<QueryVerdict | null>;
 
@@ -48,19 +45,37 @@ export interface ResolverDeps {
   readonly now: () => number;
 }
 
-export type QueryHandler = (source: string, message: Uint8Array) => Promise<Uint8Array>;
+export type QueryHandler = (
+  source: Readonly<DatagramSource>,
+  message: Uint8Array,
+) => Promise<Uint8Array>;
 
-export function createQueryHandler(deps: ResolverDeps): QueryHandler {
-  const tryTakeToken = createTokenBuckets(deps.readRate, deps.now);
+export type LeaseQueryHandler = QueryHandler & {
+  // drops the state the handler keeps for the lease, so none outlives it
+  readonly forgetLease: (leaseId: string) => void;
+};
 
-  return async (source, message) => {
-    const slot = findGuestSlot(source, deps.subnet);
+export function createQueryHandler(deps: ResolverDeps): LeaseQueryHandler {
+  // a bucket belongs to a lease, so a slot's next lease starts with a full one
+  const tryTakeToken = createTokenBuckets(
+    (lease: SlotLease) => deps.readRate(lease.slot),
+    deps.now,
+    (lease) => lease.leaseId,
+  );
 
-    if (slot === null) {
+  const resolveQuery = async (
+    source: Readonly<DatagramSource>,
+    message: Uint8Array,
+  ): Promise<Uint8Array> => {
+    const lease = deps.attribution.attributeDatagram(source);
+
+    if (lease === null) {
       return buildEmptyReply(message, RCODE.refused, EDE_PROHIBITED);
     }
 
-    if (!tryTakeToken(slot)) {
+    const slot = lease.slot;
+
+    if (!tryTakeToken(lease)) {
       return buildEmptyReply(message, RCODE.refused);
     }
 
@@ -79,8 +94,6 @@ export function createQueryHandler(deps: ResolverDeps): QueryHandler {
         : buildLocalReply(query, local.records);
     }
 
-    const occupant = deps.readOccupant(slot);
-
     const verdict = await deps.checkName(slot, name);
 
     if (verdict === null || verdict === 'refuse') {
@@ -94,18 +107,18 @@ export function createQueryHandler(deps: ResolverDeps): QueryHandler {
     try {
       const reply = await deps.forward(message);
 
+      // The upstream took time, and the slot may have another lease by now, whose policy would
+      // admit these addresses.
+      if (deps.attribution.attributeDatagram(source)?.leaseId !== lease.leaseId) {
+        return buildEmptyReply(message, RCODE.servFail);
+      }
+
       if (verdict === 'screen') {
         return removeScreened(reply, deps.isScreened);
       }
 
       if (verdict === 'answer' || (query.type !== 'A' && query.type !== 'AAAA')) {
         return reply;
-      }
-
-      // The upstream took time, and the slot may have a new occupant by now, whose policy would
-      // admit these addresses.
-      if (deps.readOccupant(slot) !== occupant) {
-        return buildEmptyReply(message, RCODE.servFail);
       }
 
       return await writeAnswers(deps, { slot, name, type: query.type }, reply);
@@ -119,6 +132,8 @@ export function createQueryHandler(deps: ResolverDeps): QueryHandler {
       return buildEmptyReply(message, RCODE.servFail);
     }
   };
+
+  return Object.assign(resolveQuery, { forgetLease: tryTakeToken.forget });
 }
 
 // the firewall drops these addresses anyway, but a guest that never sees one
@@ -212,10 +227,6 @@ export interface ResolverServerOptions {
 
   readonly reportError?: (...args: readonly unknown[]) => void;
 
-  // whether the lease of a guest's address admits its traffic; none admits every guest, as when
-  // namespaces are off. A lease that is retiring or claiming admits none, from the moment it is.
-  readonly isSourceOpen?: (address: string) => boolean;
-
   readonly startTimer?: StartTimer;
 }
 
@@ -283,7 +294,7 @@ export interface ResolverServer {
 
 export async function startResolverServer(
   port: number,
-  subnet: Subnet,
+  attribution: Pick<GuestAttribution, 'attributeConnection' | 'attributeDatagram'>,
   handle: QueryHandler,
   options: Readonly<ResolverServerOptions>,
 ): Promise<ResolverServer> {
@@ -294,19 +305,18 @@ export async function startResolverServer(
   // reply is logged, rate-limited, and the resolver carries on
   const reportError = options.reportError ?? createSocketErrorReport(options.now ?? Date.now);
 
-  // a guest whose lease is not open, or whose drain runs, gets no query read
-  const isRefused = (address: string): boolean =>
-    drain.isRetiring(address) ||
-    (options.isSourceOpen !== undefined &&
-      findGuestSlot(address, subnet) !== null &&
-      !options.isSourceOpen(address));
+  // A source with no open lease, or whose drain runs, gets no query read. The host's own loopback
+  // is no guest: a drain's marker comes from it.
+  const isRefused = (source: Readonly<DatagramSource>): boolean =>
+    drain.isRetiring(source.address) ||
+    (!isLoopback(source.address) && attribution.attributeDatagram(source) === null);
 
   const udp = await Bun.udpSocket({
     hostname: '0.0.0.0',
     port,
     socket: {
       data: (socket, data, remotePort, address) => {
-        if (drain.settleMarker(data) || isRefused(address)) {
+        if (drain.settleMarker(data) || isRefused({ address, port: remotePort })) {
           return;
         }
 
@@ -357,16 +367,16 @@ export async function startResolverServer(
     port: udp.port,
     socket: {
       open: (socket) => {
-        const slot = findGuestSlot(socket.remoteAddress, subnet);
-        const release = slot === null ? null : open.tryClaim(String(slot));
+        const lease = attribution.attributeConnection(socket);
+        const release = lease === null ? null : open.tryClaim(lease.leaseId);
         const untrack = drain.trackSocket(socket);
 
         socket.data = { buffered: Buffer.alloc(0), release, untrack };
 
         // a connection from the host itself may be a drain's marker, which sends its text first
-        const isHost = slot === null && isLoopback(socket.remoteAddress);
+        const isHost = lease === null && isLoopback(socket.remoteAddress);
 
-        if (isRefused(socket.remoteAddress) || (release === null && !isHost)) {
+        if (isRefused(toSource(socket)) || (release === null && !isHost)) {
           socket.end();
 
           return;
@@ -390,7 +400,7 @@ export async function startResolverServer(
           return;
         }
 
-        if (socket.data.release === null || isRefused(socket.remoteAddress)) {
+        if (socket.data.release === null || isRefused(toSource(socket))) {
           return;
         }
 
@@ -433,7 +443,16 @@ function isLoopback(address: string): boolean {
 
 interface ReplyHooks {
   readonly reportError: (error: unknown) => void;
-  readonly isRefused: (address: string) => boolean;
+  readonly isRefused: (source: Readonly<DatagramSource>) => boolean;
+}
+
+interface RemotePeer {
+  readonly remoteAddress: string;
+  readonly remotePort: number;
+}
+
+function toSource(socket: RemotePeer): DatagramSource {
+  return { address: socket.remoteAddress, port: socket.remotePort };
 }
 
 interface UdpQuery {
@@ -451,10 +470,12 @@ async function sendUdpReply(
   hooks: ReplyHooks,
 ): Promise<void> {
   try {
-    const reply = await handle(query.address, new Uint8Array(query.data));
+    const source = { address: query.address, port: query.remotePort };
+
+    const reply = await handle(source, new Uint8Array(query.data));
 
     // a reply to a lease that is going must not reach the lease that takes its address
-    if (hooks.isRefused(query.address)) {
+    if (hooks.isRefused(source)) {
       return;
     }
 
@@ -466,6 +487,7 @@ async function sendUdpReply(
 
 interface TcpClient {
   readonly remoteAddress: string;
+  readonly remotePort: number;
   readonly write: (data: Uint8Array) => number;
 }
 
@@ -477,9 +499,9 @@ async function sendTcpReply(
   hooks: ReplyHooks,
 ): Promise<void> {
   try {
-    const reply = await handle(socket.remoteAddress, message);
+    const reply = await handle(toSource(socket), message);
 
-    if (hooks.isRefused(socket.remoteAddress)) {
+    if (hooks.isRefused(toSource(socket))) {
       return;
     }
 

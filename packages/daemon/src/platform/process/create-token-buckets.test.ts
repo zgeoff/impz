@@ -63,3 +63,35 @@ test("it reads each key's own bucket size", () => {
 
   expect([tryTake(1), tryTake(1), tryTake(2), tryTake(2)]).toStrictEqual([true, false, true, true]);
 });
+
+interface Request {
+  readonly id: string;
+}
+
+test('it keeps one bucket for each key that readKey names, whatever the inputs', () => {
+  const tryTake = createTokenBuckets(
+    () => ({ size: 1, refillMs: 1000 }),
+    () => 0,
+    (input: Request) => input.id,
+  );
+
+  expect([tryTake({ id: 'a' }), tryTake({ id: 'a' }), tryTake({ id: 'b' })]).toStrictEqual([
+    true,
+    false,
+    true,
+  ]);
+});
+
+test('#forget gives the key a full bucket again, and leaves the others', () => {
+  const tryTake = createTokenBuckets(
+    () => ({ size: 1, refillMs: Infinity }),
+    () => 0,
+  );
+
+  tryTake('box');
+  tryTake('web');
+
+  tryTake.forget('box');
+
+  expect([tryTake('box'), tryTake('web')]).toStrictEqual([true, false]);
+});

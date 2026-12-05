@@ -22,11 +22,6 @@ export interface LeaseDrain {
   readonly drain: (lease: SlotLease) => Promise<void>;
 }
 
-// whether a guest's lease is open, for the services that read its traffic
-export type LeaseOpenCheck = (
-  by: { readonly slot: number } | { readonly outsideIp: string },
-) => boolean;
-
 export interface GuestNetwork {
   // idempotent for the same impId; fails when the slot holds a lease of another imp
   readonly setupSlot: (claim: SlotClaim) => Promise<SlotLease>;
@@ -39,7 +34,8 @@ export interface GuestNetwork {
   readonly releaseSlot: (lease: SlotLease) => Promise<void>;
   readonly openLease: (lease: SlotLease) => Promise<void>;
 
-  // 'open' leases only
+  // 'open' leases only; outsideIp matches the slot's IPv4 or its IPv6 outside address, which the
+  // caller writes in the form that formatIpv6 writes
   readonly findLease: (
     by: { readonly slot: number } | { readonly outsideIp: string } | { readonly leaseId: string },
   ) => SlotLease | null;

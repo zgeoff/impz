@@ -35,7 +35,12 @@ test('it serves the handler for its pair over TLS on the socket it opens', async
 
   ctx.stack.defer(() => terminators.stop());
 
-  const socket = await terminators.open({ impId: 'imp-1', impName: 'dev', host: 'api.github.com' });
+  const socket = await terminators.open({
+    leaseId: 'lease-1',
+    impId: 'imp-1',
+    impName: 'dev',
+    host: 'api.github.com',
+  });
 
   const response = await fetch('https://api.github.com/x', {
     unix: socket,
@@ -95,8 +100,18 @@ test('it starts one server for a pair opened twice at once', async () => {
   ctx.stack.defer(() => terminators.stop());
 
   const sockets = await Promise.all([
-    terminators.open({ impId: 'imp-1', impName: 'dev', host: 'api.github.com' }),
-    terminators.open({ impId: 'imp-1', impName: 'dev', host: 'api.github.com' }),
+    terminators.open({
+      leaseId: 'lease-1',
+      impId: 'imp-1',
+      impName: 'dev',
+      host: 'api.github.com',
+    }),
+    terminators.open({
+      leaseId: 'lease-1',
+      impId: 'imp-1',
+      impName: 'dev',
+      host: 'api.github.com',
+    }),
   ]);
 
   expect(sockets[1]).toBe(sockets[0]);
@@ -116,8 +131,18 @@ test('it starts a server for each pair', async () => {
   ctx.stack.defer(() => terminators.stop());
 
   const sockets = await Promise.all([
-    terminators.open({ impId: 'imp-1', impName: 'dev', host: 'api.github.com' }),
-    terminators.open({ impId: 'imp-2', impName: 'ops', host: 'api.github.com' }),
+    terminators.open({
+      leaseId: 'lease-1',
+      impId: 'imp-1',
+      impName: 'dev',
+      host: 'api.github.com',
+    }),
+    terminators.open({
+      leaseId: 'lease-2',
+      impId: 'imp-2',
+      impName: 'ops',
+      host: 'api.github.com',
+    }),
   ]);
 
   expect(sockets[0]).not.toBe(sockets[1]);
@@ -140,10 +165,20 @@ test('it starts a server again for a pair whose start failed', async () => {
   ctx.stack.defer(() => terminators.stop());
 
   await Promise.allSettled([
-    terminators.open({ impId: 'imp-1', impName: 'dev', host: 'api.github.com' }),
+    terminators.open({
+      leaseId: 'lease-1',
+      impId: 'imp-1',
+      impName: 'dev',
+      host: 'api.github.com',
+    }),
   ]);
 
-  const socket = await terminators.open({ impId: 'imp-1', impName: 'dev', host: 'api.github.com' });
+  const socket = await terminators.open({
+    leaseId: 'lease-1',
+    impId: 'imp-1',
+    impName: 'dev',
+    host: 'api.github.com',
+  });
 
   expect(existsSync(socket)).toBeTrue();
   expect(issueLeaf).toHaveBeenCalledTimes(2);
@@ -162,7 +197,12 @@ test('it rejects an open whose server cannot start', async () => {
   ctx.stack.defer(() => terminators.stop());
 
   expect(
-    terminators.open({ impId: 'imp-1', impName: 'dev', host: 'api.github.com' }),
+    terminators.open({
+      leaseId: 'lease-1',
+      impId: 'imp-1',
+      impName: 'dev',
+      host: 'api.github.com',
+    }),
   ).rejects.toThrowWithMessage(Error, 'no key');
 });
 
@@ -178,9 +218,15 @@ test('it stops the server of a pair the prune does not keep', async () => {
 
   ctx.stack.defer(() => terminators.stop());
 
-  const kept = await terminators.open({ impId: 'imp-1', impName: 'dev', host: 'api.github.com' });
+  const kept = await terminators.open({
+    leaseId: 'lease-1',
+    impId: 'imp-1',
+    impName: 'dev',
+    host: 'api.github.com',
+  });
 
   const dropped = await terminators.open({
+    leaseId: 'lease-2',
     impId: 'imp-2',
     impName: 'ops',
     host: 'api.github.com',
@@ -190,6 +236,39 @@ test('it stops the server of a pair the prune does not keep', async () => {
 
   expect(existsSync(kept)).toBeTrue();
   expect(existsSync(dropped)).toBeFalse();
+});
+
+test('it serves the next lease of an imp from a server of its own, and a prune of the first leaves it', async () => {
+  const ctx = await setupTest();
+
+  const terminators = createTerminators({
+    socketDir: join(ctx.directoryPath, 'run'),
+    issueLeaf: ctx.ca.issueLeaf,
+    isLeafDue: () => false,
+    createHandler: () => () => Promise.resolve(new Response('ok')),
+  });
+
+  ctx.stack.defer(() => terminators.stop());
+
+  const first = await terminators.open({
+    leaseId: 'lease-1',
+    impId: 'imp-1',
+    impName: 'dev',
+    host: 'api.github.com',
+  });
+
+  const next = await terminators.open({
+    leaseId: 'lease-2',
+    impId: 'imp-1',
+    impName: 'dev',
+    host: 'api.github.com',
+  });
+
+  await terminators.prune((key: TerminatorKey) => key.leaseId !== 'lease-1');
+
+  expect(next).not.toBe(first);
+  expect(existsSync(first)).toBeFalse();
+  expect(existsSync(next)).toBeTrue();
 });
 
 test('it waits for a request in flight on a dropped pair before the prune returns', async () => {
@@ -213,7 +292,12 @@ test('it waits for a request in flight on a dropped pair before the prune return
 
   ctx.stack.defer(() => terminators.stop());
 
-  const socket = await terminators.open({ impId: 'imp-1', impName: 'dev', host: 'api.github.com' });
+  const socket = await terminators.open({
+    leaseId: 'lease-1',
+    impId: 'imp-1',
+    impName: 'dev',
+    host: 'api.github.com',
+  });
 
   const request = (async () => {
     const response = await fetch('https://api.github.com/x', {
@@ -261,11 +345,21 @@ test('it keeps the server of a pair the prune keeps', async () => {
 
   ctx.stack.defer(() => terminators.stop());
 
-  const before = await terminators.open({ impId: 'imp-1', impName: 'dev', host: 'api.github.com' });
+  const before = await terminators.open({
+    leaseId: 'lease-1',
+    impId: 'imp-1',
+    impName: 'dev',
+    host: 'api.github.com',
+  });
 
   await terminators.prune(() => true);
 
-  const after = await terminators.open({ impId: 'imp-1', impName: 'dev', host: 'api.github.com' });
+  const after = await terminators.open({
+    leaseId: 'lease-1',
+    impId: 'imp-1',
+    impName: 'dev',
+    host: 'api.github.com',
+  });
 
   expect(after).toBe(before);
 });
@@ -290,11 +384,21 @@ test('it issues a new leaf for a kept pair whose leaf is due', async () => {
 
   ctx.stack.defer(() => terminators.stop());
 
-  const before = await terminators.open({ impId: 'imp-1', impName: 'dev', host: 'api.github.com' });
+  const before = await terminators.open({
+    leaseId: 'lease-1',
+    impId: 'imp-1',
+    impName: 'dev',
+    host: 'api.github.com',
+  });
 
   await terminators.prune(() => true);
 
-  const after = await terminators.open({ impId: 'imp-1', impName: 'dev', host: 'api.github.com' });
+  const after = await terminators.open({
+    leaseId: 'lease-1',
+    impId: 'imp-1',
+    impName: 'dev',
+    host: 'api.github.com',
+  });
 
   expect(after).not.toBe(before);
   expect(issued).toHaveLength(2);
@@ -313,7 +417,13 @@ test('it removes the socket directory when it stops', async () => {
 
   ctx.stack.defer(() => terminators.stop());
 
-  await terminators.open({ impId: 'imp-1', impName: 'dev', host: 'api.github.com' });
+  await terminators.open({
+    leaseId: 'lease-1',
+    impId: 'imp-1',
+    impName: 'dev',
+    host: 'api.github.com',
+  });
+
   await terminators.stop();
 
   expect(existsSync(join(ctx.directoryPath, 'run'))).toBeFalse();
@@ -335,7 +445,12 @@ test('it closes the live connections of a pair the prune does not keep', async (
 
   ctx.stack.defer(() => terminators.stop());
 
-  await terminators.open({ impId: 'imp-1', impName: 'dev', host: 'api.github.com' });
+  await terminators.open({
+    leaseId: 'lease-1',
+    impId: 'imp-1',
+    impName: 'dev',
+    host: 'api.github.com',
+  });
 
   const connections = createHandler.mock.calls[0]?.[1];
 
@@ -366,7 +481,12 @@ test('it leaves the live connections of a kept pair open when its leaf is renewe
 
   ctx.stack.defer(() => terminators.stop());
 
-  await terminators.open({ impId: 'imp-1', impName: 'dev', host: 'api.github.com' });
+  await terminators.open({
+    leaseId: 'lease-1',
+    impId: 'imp-1',
+    impName: 'dev',
+    host: 'api.github.com',
+  });
 
   const connections = createHandler.mock.calls[0]?.[1];
 
@@ -399,7 +519,12 @@ test('it closes a connection on a server a new leaf replaced once the prune drop
 
   ctx.stack.defer(() => terminators.stop());
 
-  await terminators.open({ impId: 'imp-1', impName: 'dev', host: 'api.github.com' });
+  await terminators.open({
+    leaseId: 'lease-1',
+    impId: 'imp-1',
+    impName: 'dev',
+    host: 'api.github.com',
+  });
 
   const connections = createHandler.mock.calls[0]?.[1];
 
@@ -434,7 +559,12 @@ test('it leaves a connection that ended out of the prune', async () => {
 
   ctx.stack.defer(() => terminators.stop());
 
-  await terminators.open({ impId: 'imp-1', impName: 'dev', host: 'api.github.com' });
+  await terminators.open({
+    leaseId: 'lease-1',
+    impId: 'imp-1',
+    impName: 'dev',
+    host: 'api.github.com',
+  });
 
   const connections = createHandler.mock.calls[0]?.[1];
 

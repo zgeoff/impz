@@ -3,11 +3,11 @@ import { connect } from 'node:net';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import * as dnsPacket from 'dns-packet';
-import { parseSubnet } from '../../host-net/net/derive-slot-address';
+import { createStubGuestNetwork } from '../../test-utils/host-net/create-stub-guest-network';
 import { buildMockDnsQuery } from '../../test-utils/network/build-mock-dns-query';
 import { buildMockDnsReply } from '../../test-utils/network/build-mock-dns-reply';
 import { buildMockNetworkMember } from '../../test-utils/network/build-mock-network-member';
-import { buildStubEgressService } from '../../test-utils/network/build-stub-egress-service';
+import { createStubEgressService } from '../../test-utils/network/create-stub-egress-service';
 import { startStubDnsUpstream } from '../../test-utils/network/start-stub-dns-upstream';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createDnsForward } from './create-dns-forward';
@@ -20,7 +20,7 @@ import {
 import type { QueryHandler } from './create-query-handler';
 
 test('#createQueryHandler admits the CNAME chain and its A records, and nothing off the chain', async () => {
-  const egress = buildStubEgressService({
+  const egress = createStubEgressService({
     verdicts: { 1: { 'registry.npmjs.org': 'admit' } },
     upstream: {
       'registry.npmjs.org': [
@@ -34,7 +34,10 @@ test('#createQueryHandler admits the CNAME chain and its A records, and nothing 
 
   const handle = createQueryHandler(egress.deps);
 
-  await handle('10.66.0.6', buildMockDnsQuery({ name: 'Registry.NPMJS.org.', type: 'A' }));
+  await handle(
+    { address: '10.66.0.6', port: 5300 },
+    buildMockDnsQuery({ name: 'Registry.NPMJS.org.', type: 'A' }),
+  );
 
   expect(egress.admitted).toStrictEqual([
     {
@@ -49,7 +52,7 @@ test('#createQueryHandler admits the CNAME chain and its A records, and nothing 
 });
 
 test('#createQueryHandler caps each TTL of a reply at maxTtlS', async () => {
-  const egress = buildStubEgressService({
+  const egress = createStubEgressService({
     verdicts: { 1: { 'registry.npmjs.org': 'admit' } },
     upstream: {
       'registry.npmjs.org': [
@@ -62,7 +65,7 @@ test('#createQueryHandler caps each TTL of a reply at maxTtlS', async () => {
   const handle = createQueryHandler({ ...egress.deps, maxTtlS: 300 });
 
   const reply = await handle(
-    '10.66.0.6',
+    { address: '10.66.0.6', port: 5300 },
     buildMockDnsQuery({ name: 'registry.npmjs.org', type: 'A' }),
   );
 
@@ -72,7 +75,7 @@ test('#createQueryHandler caps each TTL of a reply at maxTtlS', async () => {
 });
 
 test('#createQueryHandler stops at a CNAME loop, and admits only the records on the chain', async () => {
-  const egress = buildStubEgressService({
+  const egress = createStubEgressService({
     verdicts: { 1: { 'a.test': 'admit' } },
     upstream: {
       'a.test': [
@@ -85,7 +88,10 @@ test('#createQueryHandler stops at a CNAME loop, and admits only the records on 
 
   const handle = createQueryHandler(egress.deps);
 
-  await handle('10.66.0.6', buildMockDnsQuery({ name: 'a.test', type: 'A' }));
+  await handle(
+    { address: '10.66.0.6', port: 5300 },
+    buildMockDnsQuery({ name: 'a.test', type: 'A' }),
+  );
 
   expect(egress.admitted).toStrictEqual([
     { slot: 1, names: ['a.test', 'b.test'], answers: [{ address: '192.0.2.1', ttlS: 300 }] },
@@ -93,11 +99,11 @@ test('#createQueryHandler stops at a CNAME loop, and admits only the records on 
 });
 
 test('#createQueryHandler forwards an admitted query of another type without a set write', async () => {
-  const egress = buildStubEgressService({ verdicts: { 1: { 'github.com': 'admit' } } });
+  const egress = createStubEgressService({ verdicts: { 1: { 'github.com': 'admit' } } });
   const handle = createQueryHandler(egress.deps);
   const query = buildMockDnsQuery({ name: 'github.com', type: 'MX' });
 
-  const reply = await handle('10.66.0.6', query);
+  const reply = await handle({ address: '10.66.0.6', port: 5300 }, query);
 
   expect(reply).toStrictEqual(buildMockDnsReply(query));
   expect(egress.forwarded).toStrictEqual(['github.com']);
@@ -105,7 +111,7 @@ test('#createQueryHandler forwards an admitted query of another type without a s
 });
 
 test('#createQueryHandler drops the addresses a public imp may not reach from every section of a screened reply', async () => {
-  const egress = buildStubEgressService({
+  const egress = createStubEgressService({
     verdicts: { 1: { 'rebind.test': 'screen' } },
     screened: ['10.250.77.1', '::ffff:a00:1', '10.0.0.53', '10.0.0.54'],
   });
@@ -131,7 +137,10 @@ test('#createQueryHandler drops the addresses a public imp may not reach from ev
       ),
   });
 
-  const reply = await handle('10.66.0.6', buildMockDnsQuery({ name: 'rebind.test', type: 'A' }));
+  const reply = await handle(
+    { address: '10.66.0.6', port: 5300 },
+    buildMockDnsQuery({ name: 'rebind.test', type: 'A' }),
+  );
 
   expect(dnsPacket.decode(Buffer.from(reply))).toMatchObject({
     answers: [
@@ -147,7 +156,7 @@ test('#createQueryHandler drops the addresses a public imp may not reach from ev
 });
 
 test('#createQueryHandler replies only once the addresses are in nft', async () => {
-  const egress = buildStubEgressService({
+  const egress = createStubEgressService({
     verdicts: { 1: { 'github.com': 'admit' } },
     upstream: { 'github.com': [{ type: 'A', name: 'github.com', ttl: 60, data: '140.82.112.3' }] },
   });
@@ -166,7 +175,10 @@ test('#createQueryHandler replies only once the addresses are in nft', async () 
   });
 
   const reply = (async () => {
-    await handle('10.66.0.6', buildMockDnsQuery({ name: 'github.com', type: 'A' }));
+    await handle(
+      { address: '10.66.0.6', port: 5300 },
+      buildMockDnsQuery({ name: 'github.com', type: 'A' }),
+    );
 
     state.replied = true;
   })();
@@ -184,7 +196,7 @@ test('#createQueryHandler replies only once the addresses are in nft', async () 
 });
 
 test("#createQueryHandler never writes the answer of an old imp's query that returns after a new imp holds its slot", async () => {
-  const egress = buildStubEgressService({
+  const egress = createStubEgressService({
     verdicts: { 1: { 'github.com': 'admit' } },
     upstream: { 'github.com': [{ type: 'A', name: 'github.com', ttl: 60, data: '140.82.112.3' }] },
   });
@@ -203,11 +215,14 @@ test("#createQueryHandler never writes the answer of an old imp's query that ret
     },
   });
 
-  const reply = handle('10.66.0.6', buildMockDnsQuery({ name: 'github.com', type: 'A' }));
+  const reply = handle(
+    { address: '10.66.0.6', port: 5300 },
+    buildMockDnsQuery({ name: 'github.com', type: 'A' }),
+  );
 
   await reached.promise;
 
-  egress.replaceOccupant(1, 'imp-replacement');
+  egress.replaceLease(1, 'imp-replacement');
   held.resolve();
 
   await reply;
@@ -216,10 +231,13 @@ test("#createQueryHandler never writes the answer of an old imp's query that ret
 });
 
 test('#createQueryHandler refuses a denied name with EDE 18, and never sends it upstream', async () => {
-  const egress = buildStubEgressService({ verdicts: { 1: {} } });
+  const egress = createStubEgressService({ verdicts: { 1: {} } });
   const handle = createQueryHandler(egress.deps);
 
-  const reply = await handle('10.66.0.6', buildMockDnsQuery({ name: 'example.org', type: 'A' }));
+  const reply = await handle(
+    { address: '10.66.0.6', port: 5300 },
+    buildMockDnsQuery({ name: 'example.org', type: 'A' }),
+  );
 
   expect(dnsPacket.decode(Buffer.from(reply))).toMatchObject({
     rcode: 'REFUSED',
@@ -232,11 +250,11 @@ test('#createQueryHandler refuses a denied name with EDE 18, and never sends it 
 });
 
 test('#createQueryHandler refuses a denied name with no OPT record when the query had none', async () => {
-  const egress = buildStubEgressService({ verdicts: { 1: {} } });
+  const egress = createStubEgressService({ verdicts: { 1: {} } });
   const handle = createQueryHandler(egress.deps);
 
   const reply = await handle(
-    '10.66.0.6',
+    { address: '10.66.0.6', port: 5300 },
     buildMockDnsQuery({ name: 'example.org', type: 'A', edns: false }),
   );
 
@@ -249,10 +267,13 @@ test('#createQueryHandler refuses a denied name with no OPT record when the quer
 test.each(['10.66.0.7', '10.66.0.5', '10.66.0.2', '192.0.2.1'])(
   '#createQueryHandler refuses a query from %p, which is no guest with an imp',
   async (source) => {
-    const egress = buildStubEgressService({ verdicts: { 1: { 'github.com': 'admit' } } });
+    const egress = createStubEgressService({ verdicts: { 1: { 'github.com': 'admit' } } });
     const handle = createQueryHandler(egress.deps);
 
-    const reply = await handle(source, buildMockDnsQuery({ name: 'github.com', type: 'A' }));
+    const reply = await handle(
+      { address: source, port: 5300 },
+      buildMockDnsQuery({ name: 'github.com', type: 'A' }),
+    );
 
     expect(dnsPacket.decode(Buffer.from(reply))).toMatchObject({ rcode: 'REFUSED' });
     expect(egress.forwarded).toStrictEqual([]);
@@ -260,24 +281,27 @@ test.each(['10.66.0.7', '10.66.0.5', '10.66.0.2', '192.0.2.1'])(
 );
 
 test('#createQueryHandler refuses a query with two questions, and never sends it upstream', async () => {
-  const egress = buildStubEgressService({ verdicts: { 1: { 'github.com': 'admit' } } });
+  const egress = createStubEgressService({ verdicts: { 1: { 'github.com': 'admit' } } });
   const handle = createQueryHandler(egress.deps);
   const single = buildMockDnsQuery({ name: 'github.com', type: 'A', edns: false });
   const twice = Uint8Array.from([...single, ...single.subarray(12)]);
 
   twice[5] = 2;
 
-  const reply = await handle('10.66.0.6', twice);
+  const reply = await handle({ address: '10.66.0.6', port: 5300 }, twice);
 
   expect(dnsPacket.decode(Buffer.from(reply))).toMatchObject({ rcode: 'REFUSED' });
   expect(egress.forwarded).toStrictEqual([]);
 });
 
 test('#createQueryHandler answers AAAA with no data and never sends it upstream when imps have no IPv6', async () => {
-  const egress = buildStubEgressService({ verdicts: { 1: { 'github.com': 'admit' } } });
+  const egress = createStubEgressService({ verdicts: { 1: { 'github.com': 'admit' } } });
   const handle = createQueryHandler(egress.deps);
 
-  const reply = await handle('10.66.0.6', buildMockDnsQuery({ name: 'github.com', type: 'AAAA' }));
+  const reply = await handle(
+    { address: '10.66.0.6', port: 5300 },
+    buildMockDnsQuery({ name: 'github.com', type: 'AAAA' }),
+  );
 
   expect(dnsPacket.decode(Buffer.from(reply))).toMatchObject({ rcode: 'NOERROR', answers: [] });
   expect(egress.forwarded).toStrictEqual([]);
@@ -285,7 +309,7 @@ test('#createQueryHandler answers AAAA with no data and never sends it upstream 
 });
 
 test('#createQueryHandler admits an allowed AAAA answer as it does an A one when imps have IPv6', async () => {
-  const egress = buildStubEgressService({
+  const egress = createStubEgressService({
     verdicts: { 1: { 'registry.npmjs.org': 'admit' } },
     upstream: {
       'registry.npmjs.org': [
@@ -298,7 +322,10 @@ test('#createQueryHandler admits an allowed AAAA answer as it does an A one when
 
   const handle = createQueryHandler({ ...egress.deps, ipv6: true });
 
-  await handle('10.66.0.6', buildMockDnsQuery({ name: 'registry.npmjs.org', type: 'AAAA' }));
+  await handle(
+    { address: '10.66.0.6', port: 5300 },
+    buildMockDnsQuery({ name: 'registry.npmjs.org', type: 'AAAA' }),
+  );
 
   expect(egress.admitted).toStrictEqual([
     {
@@ -310,7 +337,7 @@ test('#createQueryHandler admits an allowed AAAA answer as it does an A one when
 });
 
 test('#createQueryHandler forwards the name of a host the broker serves, and adds nothing', async () => {
-  const egress = buildStubEgressService({
+  const egress = createStubEgressService({
     verdicts: { 1: { 'api.github.com': 'answer' } },
     upstream: {
       'api.github.com': [{ type: 'A', name: 'api.github.com', ttl: 60, data: '140.82.112.6' }],
@@ -319,60 +346,223 @@ test('#createQueryHandler forwards the name of a host the broker serves, and add
 
   const handle = createQueryHandler(egress.deps);
 
-  await handle('10.66.0.6', buildMockDnsQuery({ name: 'api.github.com', type: 'A' }));
+  await handle(
+    { address: '10.66.0.6', port: 5300 },
+    buildMockDnsQuery({ name: 'api.github.com', type: 'A' }),
+  );
 
   expect(egress.forwarded).toStrictEqual(['api.github.com']);
   expect(egress.admitted).toStrictEqual([]);
 });
 
 test('#createQueryHandler refuses a slot past its burst', async () => {
-  const egress = buildStubEgressService({ verdicts: { 1: { 'github.com': 'answer' } } });
+  const egress = createStubEgressService({ verdicts: { 1: { 'github.com': 'answer' } } });
 
   const handle = createQueryHandler({
     ...egress.deps,
     readRate: () => ({ size: 2, refillMs: 1000 }),
   });
 
-  await handle('10.66.0.6', buildMockDnsQuery({ name: 'github.com', type: 'A' }));
-  await handle('10.66.0.6', buildMockDnsQuery({ name: 'github.com', type: 'A' }));
+  await handle(
+    { address: '10.66.0.6', port: 5300 },
+    buildMockDnsQuery({ name: 'github.com', type: 'A' }),
+  );
 
-  const limited = await handle('10.66.0.6', buildMockDnsQuery({ name: 'github.com', type: 'A' }));
+  await handle(
+    { address: '10.66.0.6', port: 5300 },
+    buildMockDnsQuery({ name: 'github.com', type: 'A' }),
+  );
+
+  const limited = await handle(
+    { address: '10.66.0.6', port: 5300 },
+    buildMockDnsQuery({ name: 'github.com', type: 'A' }),
+  );
 
   expect(dnsPacket.decode(Buffer.from(limited))).toMatchObject({ rcode: 'REFUSED' });
 });
 
+test('#createQueryHandler gives the next lease of a slot a full bucket', async () => {
+  const egress = createStubEgressService({ verdicts: { 1: { 'github.com': 'answer' } } });
+
+  const handle = createQueryHandler({
+    ...egress.deps,
+    readRate: () => ({ size: 1, refillMs: 1_000_000 }),
+  });
+
+  const query = buildMockDnsQuery({ name: 'github.com', type: 'A' });
+
+  await handle({ address: '10.66.0.6', port: 5300 }, query);
+
+  egress.replaceLease(1, 'imp-1');
+
+  const reply = await handle({ address: '10.66.0.6', port: 5300 }, query);
+
+  expect(reply).toStrictEqual(buildMockDnsReply(query));
+});
+
+test('#createQueryHandler forgets the bucket of a lease, so a lease of the same ID starts full', async () => {
+  const egress = createStubEgressService({ verdicts: { 1: { 'github.com': 'answer' } } });
+
+  const handle = createQueryHandler({
+    ...egress.deps,
+    readRate: () => ({ size: 1, refillMs: 1_000_000 }),
+  });
+
+  const query = buildMockDnsQuery({ name: 'github.com', type: 'A' });
+
+  await handle({ address: '10.66.0.6', port: 5300 }, query);
+
+  handle.forgetLease('lease-1-0');
+
+  const reply = await handle({ address: '10.66.0.6', port: 5300 }, query);
+
+  expect(reply).toStrictEqual(buildMockDnsReply(query));
+});
+
+test('#createQueryHandler refuses a query from a guest whose lease retired, with EDE 18', async () => {
+  const egress = createStubEgressService({ verdicts: { 1: { 'github.com': 'answer' } } });
+  const handle = createQueryHandler(egress.deps);
+  const query = buildMockDnsQuery({ name: 'github.com', type: 'A' });
+  const noData = buildMockDnsReply(query);
+
+  egress.retireLease(1);
+
+  const reply = await handle({ address: '10.66.0.6', port: 5300 }, query);
+
+  // RFC 8914: an OPT record with extended error 18, Prohibited, after the question
+  expect(reply).toStrictEqual(
+    Uint8Array.from([
+      ...noData.slice(0, 3),
+      0x85,
+      ...noData.slice(4, 11),
+      1,
+      ...noData.slice(12),
+      0,
+      0,
+      41,
+      16,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      6,
+      0,
+      15,
+      0,
+      2,
+      0,
+      18,
+    ]),
+  );
+});
+
+test.each([
+  ['answer', 'A', 'imp-replacement'],
+  ['screen', 'A', 'imp-replacement'],
+  ['admit', 'A', 'imp-replacement'],
+  ['admit', 'MX', 'imp-replacement'],
+  ['answer', 'A', 'imp-1'],
+  ['screen', 'A', 'imp-1'],
+  ['admit', 'A', 'imp-1'],
+  ['admit', 'MX', 'imp-1'],
+] as const)(
+  '#createQueryHandler answers SERVFAIL to a %s %s query whose lease was replaced by a lease of %s while the upstream held its reply',
+  async (verdict, type, replacementImp) => {
+    const egress = createStubEgressService({
+      verdicts: { 1: { 'github.com': verdict } },
+      upstream: {
+        'github.com': [{ type: 'A', name: 'github.com', ttl: 60, data: '140.82.112.3' }],
+      },
+    });
+
+    const held = Promise.withResolvers<void>();
+    const reached = Promise.withResolvers<void>();
+
+    const handle = createQueryHandler({
+      ...egress.deps,
+      forward: async (query) => {
+        reached.resolve();
+
+        await held.promise;
+
+        return egress.deps.forward(query);
+      },
+    });
+
+    const query = buildMockDnsQuery({ name: 'github.com', type, id: 7 });
+    const reply = handle({ address: '10.66.0.6', port: 5300 }, query);
+
+    await reached.promise;
+
+    egress.replaceLease(1, replacementImp);
+    held.resolve();
+
+    const noData = buildMockDnsReply(query);
+
+    const answered = await reply;
+
+    // the same reply with the rcode of SERVFAIL
+    expect(answered).toStrictEqual(
+      Uint8Array.from(noData, (byte, index) => (index === 3 ? 0x82 : byte)),
+    );
+
+    expect(egress.admitted).toStrictEqual([]);
+  },
+);
+
 test('#createQueryHandler answers a slot past its burst again once its bucket refills', async () => {
-  const egress = buildStubEgressService({ verdicts: { 1: { 'github.com': 'answer' } } });
+  const egress = createStubEgressService({ verdicts: { 1: { 'github.com': 'answer' } } });
 
   const handle = createQueryHandler({
     ...egress.deps,
     readRate: () => ({ size: 2, refillMs: 1000 }),
   });
 
-  await handle('10.66.0.6', buildMockDnsQuery({ name: 'github.com', type: 'A' }));
-  await handle('10.66.0.6', buildMockDnsQuery({ name: 'github.com', type: 'A' }));
+  await handle(
+    { address: '10.66.0.6', port: 5300 },
+    buildMockDnsQuery({ name: 'github.com', type: 'A' }),
+  );
 
-  const limited = await handle('10.66.0.6', buildMockDnsQuery({ name: 'github.com', type: 'A' }));
+  await handle(
+    { address: '10.66.0.6', port: 5300 },
+    buildMockDnsQuery({ name: 'github.com', type: 'A' }),
+  );
+
+  const limited = await handle(
+    { address: '10.66.0.6', port: 5300 },
+    buildMockDnsQuery({ name: 'github.com', type: 'A' }),
+  );
 
   egress.advance(1000);
 
-  const refilled = await handle('10.66.0.6', buildMockDnsQuery({ name: 'github.com', type: 'A' }));
+  const refilled = await handle(
+    { address: '10.66.0.6', port: 5300 },
+    buildMockDnsQuery({ name: 'github.com', type: 'A' }),
+  );
 
   expect(dnsPacket.decode(Buffer.from(limited))).toMatchObject({ rcode: 'REFUSED' });
   expect(dnsPacket.decode(Buffer.from(refilled))).toMatchObject({ rcode: 'NOERROR' });
 });
 
 test('#createQueryHandler refuses a rate-limited query plainly, with no EDE 18', async () => {
-  const egress = buildStubEgressService({ verdicts: { 1: { 'github.com': 'answer' } } });
+  const egress = createStubEgressService({ verdicts: { 1: { 'github.com': 'answer' } } });
 
   const handle = createQueryHandler({
     ...egress.deps,
     readRate: () => ({ size: 1, refillMs: 1000 }),
   });
 
-  await handle('10.66.0.6', buildMockDnsQuery({ name: 'github.com', type: 'A' }));
+  await handle(
+    { address: '10.66.0.6', port: 5300 },
+    buildMockDnsQuery({ name: 'github.com', type: 'A' }),
+  );
 
-  const limited = await handle('10.66.0.6', buildMockDnsQuery({ name: 'github.com', type: 'A' }));
+  const limited = await handle(
+    { address: '10.66.0.6', port: 5300 },
+    buildMockDnsQuery({ name: 'github.com', type: 'A' }),
+  );
 
   expect(dnsPacket.decode(Buffer.from(limited))).toMatchObject({
     rcode: 'REFUSED',
@@ -381,7 +571,7 @@ test('#createQueryHandler refuses a rate-limited query plainly, with no EDE 18',
 });
 
 test("#createQueryHandler keeps each slot's rate its own", async () => {
-  const egress = buildStubEgressService({
+  const egress = createStubEgressService({
     verdicts: { 0: { 'github.com': 'answer' }, 1: { 'github.com': 'answer' } },
   });
 
@@ -390,15 +580,21 @@ test("#createQueryHandler keeps each slot's rate its own", async () => {
     readRate: () => ({ size: 1, refillMs: Infinity }),
   });
 
-  await handle('10.66.0.6', buildMockDnsQuery({ name: 'github.com', type: 'A' }));
+  await handle(
+    { address: '10.66.0.6', port: 5300 },
+    buildMockDnsQuery({ name: 'github.com', type: 'A' }),
+  );
 
-  const other = await handle('10.66.0.2', buildMockDnsQuery({ name: 'github.com', type: 'A' }));
+  const other = await handle(
+    { address: '10.66.0.2', port: 5300 },
+    buildMockDnsQuery({ name: 'github.com', type: 'A' }),
+  );
 
   expect(dnsPacket.decode(Buffer.from(other))).toMatchObject({ rcode: 'NOERROR' });
 });
 
 test("#createQueryHandler answers a peer's name itself, with authority, whatever the policy refuses", async () => {
-  const egress = buildStubEgressService({
+  const egress = createStubEgressService({
     verdicts: { 1: {} },
     networks: ['lab'],
     members: [
@@ -410,7 +606,7 @@ test("#createQueryHandler answers a peer's name itself, with authority, whatever
   const handle = createQueryHandler(egress.deps);
 
   const reply = await handle(
-    '10.66.0.6',
+    { address: '10.66.0.6', port: 5300 },
     buildMockDnsQuery({ name: 'Web.Lab.Internal.', type: 'A' }),
   );
 
@@ -424,7 +620,7 @@ test("#createQueryHandler answers a peer's name itself, with authority, whatever
 });
 
 test("#createQueryHandler answers AAAA for a peer's name with no data, and never sends it upstream, with IPv6", async () => {
-  const egress = buildStubEgressService({
+  const egress = createStubEgressService({
     verdicts: { 1: {} },
     networks: ['lab'],
     members: [
@@ -436,7 +632,7 @@ test("#createQueryHandler answers AAAA for a peer's name with no data, and never
   const handle = createQueryHandler({ ...egress.deps, ipv6: true });
 
   const reply = await handle(
-    '10.66.0.6',
+    { address: '10.66.0.6', port: 5300 },
     buildMockDnsQuery({ name: 'web.lab.internal', type: 'AAAA' }),
   );
 
@@ -450,7 +646,7 @@ test.each([
 ])(
   '#createQueryHandler answers %p NXDOMAIN for %p, a network name it may not see, and never sends it upstream',
   async (source, name) => {
-    const egress = buildStubEgressService({
+    const egress = createStubEgressService({
       verdicts: { 1: {}, 2: {} },
       networks: ['lab'],
       members: [
@@ -461,7 +657,10 @@ test.each([
 
     const handle = createQueryHandler(egress.deps);
 
-    const reply = await handle(source, buildMockDnsQuery({ name, type: 'A' }));
+    const reply = await handle(
+      { address: source, port: 5300 },
+      buildMockDnsQuery({ name, type: 'A' }),
+    );
 
     expect(dnsPacket.decode(Buffer.from(reply))).toMatchObject({ rcode: 'NXDOMAIN' });
     expect(egress.forwarded).toStrictEqual([]);
@@ -470,14 +669,17 @@ test.each([
 
 test('#createQueryHandler answers SERVFAIL and logs why when no upstream answers', async () => {
   const logs = captureImpdLogs();
-  const egress = buildStubEgressService({ verdicts: { 1: { 'github.com': 'admit' } } });
+  const egress = createStubEgressService({ verdicts: { 1: { 'github.com': 'admit' } } });
 
   const handle = createQueryHandler({
     ...egress.deps,
     forward: () => Promise.reject(new Error('no upstream resolver answered')),
   });
 
-  const reply = await handle('10.66.0.6', buildMockDnsQuery({ name: 'github.com', type: 'A' }));
+  const reply = await handle(
+    { address: '10.66.0.6', port: 5300 },
+    buildMockDnsQuery({ name: 'github.com', type: 'A' }),
+  );
 
   expect(dnsPacket.decode(Buffer.from(reply))).toMatchObject({ rcode: 'SERVFAIL' });
 
@@ -489,7 +691,7 @@ test('#createQueryHandler answers SERVFAIL and logs why when no upstream answers
 test('#createQueryHandler answers SERVFAIL and logs why when the set cannot take the answer', async () => {
   const logs = captureImpdLogs();
 
-  const egress = buildStubEgressService({
+  const egress = createStubEgressService({
     verdicts: { 1: { 'github.com': 'admit' } },
     upstream: { 'github.com': [{ type: 'A', name: 'github.com', ttl: 60, data: '140.82.112.3' }] },
   });
@@ -499,7 +701,10 @@ test('#createQueryHandler answers SERVFAIL and logs why when the set cannot take
     writeAnswers: () => Promise.reject(new Error('nft exited 1: set is full')),
   });
 
-  const reply = await handle('10.66.0.6', buildMockDnsQuery({ name: 'github.com', type: 'A' }));
+  const reply = await handle(
+    { address: '10.66.0.6', port: 5300 },
+    buildMockDnsQuery({ name: 'github.com', type: 'A' }),
+  );
 
   expect(dnsPacket.decode(Buffer.from(reply))).toMatchObject({ rcode: 'SERVFAIL' });
 
@@ -511,7 +716,7 @@ test('#createQueryHandler answers SERVFAIL and logs why when the set cannot take
 test('#startResolverServer answers over UDP, through an upstream whose truncated reply goes again over TCP', async () => {
   const ports = claimFreePorts(2);
 
-  const egress = buildStubEgressService({
+  const egress = createStubEgressService({
     subnet: '127.0.0.0/16',
     verdicts: { 0: { 'registry.npmjs.org': 'admit' } },
   });
@@ -527,7 +732,12 @@ test('#startResolverServer answers over UDP, through an upstream whose truncated
     forward: createDnsForward(['127.0.0.1'], upstream.port),
   });
 
-  const server = await startResolverServer(ports.take(), parseSubnet('127.0.0.0/16'), handle, {});
+  const server = await startResolverServer(
+    ports.take(),
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
+    handle,
+    {},
+  );
 
   onTestFinished(() => {
     server.stop();
@@ -565,7 +775,7 @@ test('#startResolverServer answers over UDP, through an upstream whose truncated
 });
 
 test('#startResolverServer answers a TCP query that comes in two writes', async () => {
-  const egress = buildStubEgressService({
+  const egress = createStubEgressService({
     subnet: '127.0.0.0/16',
     verdicts: { 0: { 'github.com': 'answer' } },
     upstream: { 'github.com': [{ type: 'A', name: 'github.com', ttl: 60, data: '140.82.112.3' }] },
@@ -573,7 +783,7 @@ test('#startResolverServer answers a TCP query that comes in two writes', async 
 
   const server = await startResolverServer(
     claimFreePorts(1).take(),
-    parseSubnet('127.0.0.0/16'),
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
     {},
   );
@@ -619,14 +829,14 @@ test('#startResolverServer answers a TCP query that comes in two writes', async 
 });
 
 test('#startResolverServer answers each of several TCP queries that share one write', async () => {
-  const egress = buildStubEgressService({
+  const egress = createStubEgressService({
     subnet: '127.0.0.0/16',
     verdicts: { 0: { 'a.test': 'answer', 'b.test': 'answer' } },
   });
 
   const server = await startResolverServer(
     claimFreePorts(1).take(),
-    parseSubnet('127.0.0.0/16'),
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
     {},
   );
@@ -670,7 +880,7 @@ test('#startResolverServer answers each of several TCP queries that share one wr
 });
 
 test("#startResolverServer closes at once a TCP client past its slot's cap, and serves another slot's", async () => {
-  const egress = buildStubEgressService({
+  const egress = createStubEgressService({
     subnet: '127.0.0.0/16',
     verdicts: { 0: { 'github.com': 'answer' }, 1: { 'github.com': 'answer' } },
   });
@@ -678,7 +888,7 @@ test("#startResolverServer closes at once a TCP client past its slot's cap, and 
   // UDP and TCP on one number: a picked port, not 0
   const server = await startResolverServer(
     claimFreePorts(1).take(),
-    parseSubnet('127.0.0.0/16'),
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
     { limits: { idleS: 60, maxPerSlot: 2 } },
   );
@@ -723,19 +933,79 @@ test("#startResolverServer closes at once a TCP client past its slot's cap, and 
   expect(outcomes[3]).toBe('answered');
 });
 
-test('#startResolverServer gives TCP clients 10 s idle and 16 to a slot by default', () => {
-  expect(DEFAULT_TCP_LIMITS).toStrictEqual({ idleS: 10, maxPerSlot: 16 });
-});
-
-test('#startResolverServer closes at once the 17th TCP client of a slot without limits given', async () => {
-  const egress = buildStubEgressService({
+test('#startResolverServer serves a TCP client of the next lease of a slot while the last lease holds the whole cap', async () => {
+  const egress = createStubEgressService({
     subnet: '127.0.0.0/16',
     verdicts: { 0: { 'github.com': 'answer' } },
   });
 
   const server = await startResolverServer(
     claimFreePorts(1).take(),
-    parseSubnet('127.0.0.0/16'),
+    egress.attribution,
+    createQueryHandler(egress.deps),
+    { limits: { idleS: 60, maxPerSlot: 1 } },
+  );
+
+  onTestFinished(() => {
+    server.stop();
+  });
+
+  const query = buildMockDnsQuery({ name: 'github.com', type: 'A', id: 7 });
+  const framed = Buffer.alloc(2 + query.byteLength);
+
+  framed.writeUInt16BE(query.byteLength, 0);
+  framed.set(query, 2);
+
+  const ask = () => {
+    const outcome = Promise.withResolvers<'answered' | 'closed'>();
+
+    const socket = connect(
+      { host: '127.0.0.1', port: server.port, localAddress: '127.0.0.2' },
+      () => {
+        socket.write(framed);
+      },
+    );
+
+    onTestFinished(() => {
+      socket.destroy();
+    });
+
+    socket.on('error', () => {});
+
+    socket.once('data', () => {
+      outcome.resolve('answered');
+    });
+
+    socket.once('close', () => {
+      outcome.resolve('closed');
+    });
+
+    return outcome.promise;
+  };
+
+  // the first client stays open, and holds the cap of its lease
+  await ask();
+
+  egress.replaceLease(0, 'imp-0');
+
+  const second = await ask();
+
+  expect(second).toBe('answered');
+});
+
+test('#startResolverServer gives TCP clients 10 s idle and 16 to a slot by default', () => {
+  expect(DEFAULT_TCP_LIMITS).toStrictEqual({ idleS: 10, maxPerSlot: 16 });
+});
+
+test('#startResolverServer closes at once the 17th TCP client of a slot without limits given', async () => {
+  const egress = createStubEgressService({
+    subnet: '127.0.0.0/16',
+    verdicts: { 0: { 'github.com': 'answer' } },
+  });
+
+  const server = await startResolverServer(
+    claimFreePorts(1).take(),
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
     {},
   );
@@ -787,14 +1057,14 @@ test('#startResolverServer closes at once the 17th TCP client of a slot without 
 test('#startResolverServer closes a TCP client idle past idleS', async () => {
   const ports = claimFreePorts(2);
 
-  const egress = buildStubEgressService({
+  const egress = createStubEgressService({
     subnet: '127.0.0.0/16',
     verdicts: { 0: { 'github.com': 'answer' } },
   });
 
   const short = await startResolverServer(
     ports.take(),
-    parseSubnet('127.0.0.0/16'),
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
     { limits: { idleS: 1, maxPerSlot: 2 } },
   );
@@ -805,7 +1075,7 @@ test('#startResolverServer closes a TCP client idle past idleS', async () => {
 
   const long = await startResolverServer(
     ports.take(),
-    parseSubnet('127.0.0.0/16'),
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
     { limits: { idleS: 60, maxPerSlot: 2 } },
   );
@@ -869,7 +1139,7 @@ test('#startResolverServer stays up when a guest goes before its reply, and logs
 
   const server = await startResolverServer(
     ports.take(),
-    parseSubnet('127.0.0.0/16'),
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     async (_source, message) => {
       reached.resolve();
 
@@ -943,7 +1213,7 @@ test('#startResolverServer logs a reply that the kernel refuses after a guest we
 
   const server = await startResolverServer(
     ports.take(),
-    parseSubnet('127.0.0.0/16'),
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     async (_source, message) => {
       const name = dnsPacket.decode(Buffer.from(message)).questions?.[0]?.name ?? '';
 
@@ -1021,7 +1291,7 @@ test('#startResolverServer reports a TCP query whose handler fails, and answers 
 
   const server = await startResolverServer(
     ports.take(),
-    parseSubnet('127.0.0.0/16'),
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     (_source, message) => {
       const name = dnsPacket.decode(Buffer.from(message)).questions?.[0]?.name;
 
@@ -1173,7 +1443,7 @@ test('#startResolverServer drainSource drops the reply of a query that was in fl
 
   const server = await startResolverServer(
     claimFreePorts(1).take(),
-    parseSubnet('127.0.0.0/16'),
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     answerQuery,
     {},
   );
@@ -1231,16 +1501,20 @@ test('#startResolverServer reads no query of a guest whose lease is not open', a
   const handled: string[] = [];
 
   const answerQuery: QueryHandler = (source, message) => {
-    handled.push(source);
+    handled.push(source.address);
 
     return Promise.resolve(message);
   };
 
+  const guests = createStubGuestNetwork({ subnet: '127.0.0.0/16' });
+
+  guests.retireLease(0);
+
   const server = await startResolverServer(
     claimFreePorts(1).take(),
-    parseSubnet('127.0.0.0/16'),
+    guests.attribution,
     answerQuery,
-    { isSourceOpen: (address) => address === '127.0.0.3' },
+    {},
   );
 
   onTestFinished(() => {
@@ -1250,7 +1524,7 @@ test('#startResolverServer reads no query of a guest whose lease is not open', a
   const answered = Promise.withResolvers<void>();
 
   const open = await Bun.udpSocket({
-    hostname: '127.0.0.3',
+    hostname: '127.0.0.6',
     socket: {
       data: () => {
         answered.resolve();
@@ -1272,7 +1546,7 @@ test('#startResolverServer reads no query of a guest whose lease is not open', a
 
   await answered.promise;
 
-  expect(handled).toStrictEqual(['127.0.0.3']);
+  expect(handled).toStrictEqual(['127.0.0.6']);
 });
 
 test('#startResolverServer drainSource fails when a query of the address is still unanswered at its limit', async () => {
@@ -1287,7 +1561,7 @@ test('#startResolverServer drainSource fails when a query of the address is stil
 
   const server = await startResolverServer(
     claimFreePorts(1).take(),
-    parseSubnet('127.0.0.0/16'),
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     answerQuery,
     {
       startTimer: (fire) => {
@@ -1320,11 +1594,11 @@ test('#startResolverServer drainSource fails when a query of the address is stil
 });
 
 test('#startResolverServer drainSource cuts the open TCP connection of the address', async () => {
-  const egress = buildStubEgressService({ subnet: '127.0.0.0/16', verdicts: {} });
+  const egress = createStubEgressService({ subnet: '127.0.0.0/16', verdicts: {} });
 
   const server = await startResolverServer(
     claimFreePorts(1).take(),
-    parseSubnet('127.0.0.0/16'),
+    createStubGuestNetwork({ subnet: '127.0.0.0/16' }).attribution,
     createQueryHandler(egress.deps),
     {},
   );

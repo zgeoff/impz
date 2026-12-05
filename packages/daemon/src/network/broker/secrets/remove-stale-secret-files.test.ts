@@ -14,6 +14,7 @@ import {
 import { openDatabase } from '../../../platform/db/open-database';
 import { writeConsistentCopy } from '../../../platform/db/write-database-copy';
 import { buildStubHostRoutes } from '../../../test-utils/host-net/build-stub-host-routes';
+import { createStubGuestNetwork } from '../../../test-utils/host-net/create-stub-guest-network';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { createBroker } from '../broker-service';
 import { resolvePublicUpstream } from '../tls/resolve-public-upstream';
@@ -48,6 +49,7 @@ test('it keeps aside a value no row of an older database names', async () => {
   const ctx = await setupTest();
 
   const first = await createBroker({
+    ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
     timer: ctx.timer,
@@ -77,6 +79,7 @@ test('it keeps aside a value no row of an older database names', async () => {
   const logs = captureImpdLogs();
 
   const restored = await createBroker({
+    ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: older,
     timer: ctx.timer,
@@ -104,6 +107,7 @@ test('it removes the old file of a delete that stopped before removing it, on th
   const ctx = await setupTest();
 
   const first = await createBroker({
+    ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
     timer: ctx.timer,
@@ -133,6 +137,7 @@ test('it removes the old file of a delete that stopped before removing it, on th
   await writeFile(oldFile, 'ghp_OLD');
 
   const restarted = await createBroker({
+    ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
     timer: ctx.timer,
@@ -153,6 +158,7 @@ test('it removes the old file of a replace that stopped before removing it, on t
   const ctx = await setupTest();
 
   const first = await createBroker({
+    ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
     timer: ctx.timer,
@@ -182,6 +188,7 @@ test('it removes the old file of a replace that stopped before removing it, on t
   await writeFile(oldFile, 'ghp_OLD');
 
   const restarted = await createBroker({
+    ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
     timer: ctx.timer,
@@ -206,6 +213,7 @@ test('it keeps the record of a file whose removal fails again, and keeps the fil
   const ctx = await setupTest();
 
   const first = await createBroker({
+    ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
     timer: ctx.timer,
@@ -234,6 +242,7 @@ test('it keeps the record of a file whose removal fails again, and keeps the fil
   const logs = captureImpdLogs();
 
   const restarted = await createBroker({
+    ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
     timer: ctx.timer,
@@ -258,6 +267,7 @@ test('it never removes a recorded file that a row still names', async () => {
   const ctx = await setupTest();
 
   const first = await createBroker({
+    ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
     timer: ctx.timer,
@@ -277,6 +287,7 @@ test('it never removes a recorded file that a row still names', async () => {
   await createFileRemoval(ctx.db, saved.valueFile);
 
   const restarted = await createBroker({
+    ...createStubGuestNetwork().deps,
     config: ctx.config,
     db: ctx.db,
     timer: ctx.timer,

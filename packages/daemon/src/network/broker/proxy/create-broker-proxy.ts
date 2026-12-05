@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { EgressMode } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import type { GuestAttribution } from '../../../host-net/attribution/types';
+import type { GuestNetwork } from '../../../host-net/leases/types';
 import type { ReachPolicy } from '../../../host-net/net/reach-policy';
 import { readRouteDevice } from '../../../host-net/net/read-uplinks';
 import {
@@ -37,7 +39,11 @@ import { createRefusalBudget } from './refusal-budget';
 interface BrokerProxy {
   readonly isGranted: (impId: string, host: string) => Promise<boolean>;
 
+  // once the dropped terminators have stopped, also drops the refusal count of each lease that is
+  // no longer open
   readonly prune: (keep: (key: TerminatorKey) => boolean) => Promise<void>;
+
+  readonly hasRefusalCount: (leaseId: string) => boolean;
 
   readonly closeTunnels: (impId: string, keep: (host: string) => boolean) => void;
 
@@ -64,7 +70,10 @@ interface BrokerProxyDeps {
   readonly identity: Identity | null;
 
   readonly refreshAfterRejection?: ForwardDeps['refreshAfterRejection'] | undefined;
-  readonly isLeaseOpen?: ((slot: number) => boolean) | undefined;
+
+  // each connection and each audit row belongs to the open lease of its source
+  readonly attribution: Pick<GuestAttribution, 'attributeConnection'>;
+  readonly findLease: GuestNetwork['findLease'];
 }
 
 const REFUSED_AUDITS_PER_SECOND = 20;
@@ -94,14 +103,21 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
     return address;
   };
 
-  const readRule = async (impId: string, host: string): Promise<GrantedRule | undefined> => {
-    const rules = await listGrantedRules(db, impId);
+  // a lease that is no longer open holds no grant, so a slot's next lease never reads the last one's
+  const readRule = async (leaseId: string, host: string): Promise<GrantedRule | undefined> => {
+    const lease = deps.findLease({ leaseId });
+
+    if (lease === null) {
+      return undefined;
+    }
+
+    const rules = await listGrantedRules(db, lease.impId);
 
     return rules.find((granted) => granted.rule.host === host);
   };
 
-  const readCredential = async (impId: string, host: string): Promise<Credential | null> => {
-    const granted = await readRule(impId, host);
+  const readCredential = async (leaseId: string, host: string): Promise<Credential | null> => {
+    const granted = await readRule(leaseId, host);
 
     const stored = granted === undefined ? null : files.read(granted.valueFile);
 
@@ -137,8 +153,13 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
 
   const refusals = createRefusalBudget({ perSecond: REFUSED_AUDITS_PER_SECOND, now });
 
-  const writeBudgetedAudit = (entry: NewAuditEntry): void => {
-    if (entry.reason === null || refusals.tryClaim(entry.impId)) {
+  // A lease that is no longer open has no budget, so a refusal that ends during its drain writes
+  // no row and leaves no count behind, as the front does for a lease that retired.
+  const writeBudgetedAudit = (entry: NewAuditEntry, leaseId: string): void => {
+    if (
+      entry.reason === null ||
+      (deps.findLease({ leaseId }) !== null && refusals.tryClaim(leaseId))
+    ) {
       void writeAudit(entry);
     }
   };
@@ -151,14 +172,19 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
       const mintIdentityToken = (audience: string): string | null =>
         deps.identity?.mintToken({ id: key.impId, name: key.impName }, audience) ?? null;
 
+      const readLeaseCredential = (_impId: string, host: string): Promise<Credential | null> =>
+        readCredential(key.leaseId, host);
+
       const forward = createForwarder({
         mintIdentityToken,
         impId: key.impId,
         impName: key.impName,
         host: key.host,
-        findCredential: readCredential,
+        findCredential: readLeaseCredential,
         resolveUpstream: deps.resolveUpstream,
-        recordAudit: writeBudgetedAudit,
+        recordAudit: (entry) => {
+          writeBudgetedAudit(entry, key.leaseId);
+        },
         ...(deps.fetch !== undefined && { fetch: deps.fetch }),
         ...(deps.refreshAfterRejection !== undefined && {
           refreshAfterRejection: deps.refreshAfterRejection,
@@ -172,10 +198,12 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
                 impId: key.impId,
                 impName: key.impName,
                 host: key.host,
-                findCredential: readCredential,
+                findCredential: readLeaseCredential,
                 resolveUpstream: deps.resolveUpstream,
                 mintIdentityToken,
-                recordAudit: writeBudgetedAudit,
+                recordAudit: (entry) => {
+                  writeBudgetedAudit(entry, key.leaseId);
+                },
                 connections,
                 openUpstreamSocket,
               },
@@ -191,13 +219,25 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
     port: config.brokerPort,
   };
 
-  const probeGranted = async (impId: string, host: string): Promise<boolean> =>
-    (await readRule(impId, host)) !== undefined;
+  const probeLeaseGranted = async (leaseId: string, host: string): Promise<boolean> =>
+    (await readRule(leaseId, host)) !== undefined;
+
+  const probeGranted = async (impId: string, host: string): Promise<boolean> => {
+    const rules = await listGrantedRules(db, impId);
+
+    return rules.some((granted) => granted.rule.host === host);
+  };
 
   return {
     isGranted: probeGranted,
 
-    prune: (keep) => terminators.prune(keep),
+    prune: async (keep) => {
+      await terminators.prune(keep);
+
+      refusals.forgetExcept((leaseId) => deps.findLease({ leaseId }) !== null);
+    },
+
+    hasRefusalCount: refusals.hasCount,
 
     closeTunnels: (impId, keep) => {
       state.front?.closeTunnels(impId, keep);
@@ -209,14 +249,14 @@ export function createBrokerProxy(deps: BrokerProxyDeps): BrokerProxy {
 
     listen: async (port) => {
       const front = await startBrokerFront(port, {
-        subnet: config.subnet,
-        readPeer: (slot) => readBrokerPeer(db, slot),
-        isGranted: probeGranted,
+        attribution: deps.attribution,
+        findLease: deps.findLease,
+        readPeer: (impId) => readBrokerPeer(db, impId),
+        isGranted: probeLeaseGranted,
         openTerminator: terminators.open,
         resolveTunnelTarget: deps.resolveTunnelTarget ?? resolveTarget,
         ...(deps.dialTunnel !== undefined && { dialTunnel: deps.dialTunnel }),
         recordAudit: writeBudgetedAudit,
-        ...(deps.isLeaseOpen !== undefined && { isLeaseOpen: deps.isLeaseOpen }),
       });
 
       const address = front.server.address();

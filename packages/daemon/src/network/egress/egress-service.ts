@@ -1,7 +1,8 @@
 import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { EgressPolicy } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
-import type { LeaseOpenCheck } from '../../host-net/leases/types';
+import type { GuestAttribution } from '../../host-net/attribution/types';
+import type { SlotLease } from '../../host-net/leases/types';
 import { buildRangeMatcher } from '../../host-net/net/build-range-matcher';
 import { deriveGuestIp6 } from '../../host-net/net/derive-guest-ip6';
 import { formatSubnet, parseIpv4 } from '../../host-net/net/derive-slot-address';
@@ -30,7 +31,7 @@ import { createDnsForward } from './create-dns-forward';
 import type { DnsForward } from './create-dns-forward';
 import { createExactResolver } from './create-exact-resolver';
 import { createQueryHandler, startResolverServer } from './create-query-handler';
-import type { QueryVerdict, ResolverServer } from './create-query-handler';
+import type { LeaseQueryHandler, QueryVerdict, ResolverServer } from './create-query-handler';
 import { createEgressSets } from './egress-sets';
 import type { AddressAnswer, HeldAnswer } from './egress-sets';
 import { isMissingHostAddresses } from './is-missing-host-addresses';
@@ -75,9 +76,9 @@ export interface EgressDeps {
 
   readonly repeat?: (run: () => void, durationMs: number) => () => void;
 
-  // whether the lease of a guest address is open; with namespaces on, the resolver reads no query
-  // of a lease that is not
-  readonly isLeaseOpen?: LeaseOpenCheck;
+  // the resolver reads no query of a source with no open lease, and keys its per-guest state by
+  // the lease
+  readonly attribution: GuestAttribution;
 }
 
 export interface EgressService {
@@ -96,9 +97,9 @@ export interface EgressService {
   // closes every connection tracked from the guest address
   readonly flushFlows: (guestIp: string) => Promise<void>;
 
-  // Refuses the resolver queries of the guest address, and returns once those that it sent before
-  // are read; none when the resolver is not running.
-  readonly drainResolver: (guestIp: string) => Promise<void>;
+  // Refuses the resolver queries of the lease's address, and returns once those that it sent before
+  // are read; then drops the resolver's state for the lease. None when the resolver is not running.
+  readonly drainResolver: (lease: Pick<SlotLease, 'leaseId' | 'outsideIp'>) => Promise<void>;
 
   readonly changeNetworks: <T>(change: NetworkChange<T>) => Promise<T>;
   readonly readPolicy: (name: string) => Promise<EgressPolicy>;
@@ -172,6 +173,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
     released: Set<number>;
     unenforced: string | null;
     server: ResolverServer | null;
+    handle: LeaseQueryHandler | null;
     stopSweep: (() => void) | null;
 
     isScreened: (address: string) => boolean;
@@ -186,6 +188,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
     released: new Set(),
     unenforced: null,
     server: null,
+    handle: null,
     stopSweep: null,
     isScreened: buildRangeMatcher([...startRanges.public4, ...startRanges.public6]),
     publicUnenforced: null,
@@ -456,7 +459,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
       }
 
       const handle = createQueryHandler({
-        subnet: deps.config.subnet,
+        attribution: deps.attribution,
         ipv6: ipv6 !== null,
         resolveLocal: (slot, query) =>
           resolveNetworkName(
@@ -464,7 +467,6 @@ export function createEgressService(deps: EgressDeps): EgressService {
             deps.config.subnet,
             { slot, ...query },
           ),
-        readOccupant: (slot) => state.slots.get(slot)?.entry.impId ?? null,
         checkName,
         writeAnswers,
         forward,
@@ -474,16 +476,13 @@ export function createEgressService(deps: EgressDeps): EgressService {
         now,
       });
 
+      state.handle = handle;
+
       state.server = await startResolverServer(
         deps.config.egressDnsPort,
-        deps.config.subnet,
+        deps.attribution,
         handle,
-        {
-          now,
-          ...(deps.isLeaseOpen !== undefined && {
-            isSourceOpen: (address) => deps.isLeaseOpen?.({ outsideIp: address }) === true,
-          }),
-        },
+        { now },
       );
 
       state.stopSweep = repeat(() => {
@@ -539,8 +538,11 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
     flushFlows: flushConnections,
 
-    drainResolver: async (guestIp) => {
-      await state.server?.drainSource(guestIp);
+    drainResolver: async (lease) => {
+      await state.server?.drainSource(lease.outsideIp);
+
+      // after the drain, so no query still in flight makes the bucket again
+      state.handle?.forgetLease(lease.leaseId);
     },
 
     changeNetworks,
