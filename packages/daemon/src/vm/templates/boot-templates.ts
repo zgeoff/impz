@@ -1,22 +1,12 @@
-import {
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  statSync,
-  truncateSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getErrorMessage } from '@impz/shared';
 import { withContext } from '@logtape/logtape';
+import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
-import * as z from 'zod';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
 import type { TapDevices } from '../../host-net/net/tap-devices';
-import { buildBackoffMs } from '../../platform/process/build-backoff-ms';
+import type { ImpDatabase } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { runCommand } from '../../platform/process/run-command';
 import { createSemaphore } from '../../platform/process/semaphore';
@@ -27,14 +17,26 @@ import type { TemplateBuildPlan, TemplateFault } from '../backends/firecracker/c
 import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { RamAdmission } from '../imps-contract/ram-admission';
 import type { HostIdentity } from '../sleep/vm-identity';
+import { readBootTemplates } from '../storage/artifacts/read-boot-templates';
+import type { Artifact, ArtifactService } from '../storage/artifacts/types';
+import { buildTemplateWorkDirectory } from '../storage/build-imp-paths';
+import { buildTemplateStageKey } from '../storage/build-template-stage-key';
+import { TEMPLATE_PLACEHOLDER_NAME } from '../storage/constants';
 import type { DiskBudget } from '../storage/disk-budget';
+import type { StorageBackend } from '../storage/storage-backend';
+import type { StorageGate } from '../storage/storage-gate';
 import { buildTemplateBootArgs, buildTemplateKey } from './build-template-key';
 import type { TemplateShape } from './build-template-key';
+import { buildTemplateTag } from './build-template-tag';
+import { BuildRefusedError, createTemplateRecords } from './create-template-records';
+import { pickLeastUsedKeys } from './pick-least-used-keys';
 import { pickRestoreFailureOutcome } from './pick-restore-failure-outcome';
 import { setupTemplateNetwork } from './setup-template-network';
 import type { TemplateNetworkDeps } from './setup-template-network';
 import { createTemplateLocks } from './template-locks';
 import type { TemplateLockDeps } from './template-locks';
+import { parseTemplateMeta } from './template-meta';
+import type { TemplateMeta } from './template-meta';
 
 const TEMPLATE_ADDRESS: SlotAddress = {
   slot: -1,
@@ -52,25 +54,15 @@ const TEMPLATE_ADDRESS: SlotAddress = {
 const BUILD_JAIL_ID = 'tpl-build';
 const BUILD_CPU = { limit: null, weight: 100 };
 const PLACEHOLDER_BYTES = 1024 * 1024;
-const PLACEHOLDER_NAME = 'placeholder.ext4';
 const MIB = 1024 * 1024;
 const MIN_MISSES = 2;
 const MAX_TEMPLATES = 4;
-const MAX_BUILD_FAILURES = 3;
-const BUILD_RETRY_MS = 60_000;
-
-const TemplateMetaSchema = z.object({
-  buildId: z.string(),
-  vcpus: z.int().positive(),
-  memoryMib: z.int().positive(),
-  hugePages: z.enum(['None', '2M', 'Transparent']).default('None'),
-  systemDrivePath: z.string(),
-});
-
-type TemplateMeta = z.infer<typeof TemplateMetaSchema>;
 
 interface TemplateFiles {
   readonly key: string;
+
+  // the artifact whose `mem` part a restored guest maps
+  readonly artifactId: string;
   readonly buildId: string;
   readonly vmstate: string;
   readonly memFile: string;
@@ -88,7 +80,12 @@ interface RestoreFailure {
 }
 
 export interface BootTemplates {
-  readonly requestTemplate: (shape: Readonly<TemplateShape>) => TemplateFiles | null;
+  readonly requestTemplate: (shape: Readonly<TemplateShape>) => Promise<TemplateFiles | null>;
+
+  // Keeps the template for an imp whose guest maps its memory, until the imp's next sleep or stop
+  // commits. It returns false when the template is gone, and the imp boots the kernel.
+  readonly hold: (files: Readonly<TemplateFiles>, impId: string) => Promise<boolean>;
+  readonly release: (files: Readonly<TemplateFiles>, impId: string) => Promise<void>;
   readonly buildTemplate: (shape: Readonly<TemplateShape>) => Promise<TemplateFiles>;
 
   // restoredBefore is the build's restore count when the failed restore began,
@@ -96,19 +93,28 @@ export interface BootTemplates {
   readonly reportFailure: (
     files: Readonly<TemplateFiles>,
     failure: Readonly<RestoreFailure>,
-  ) => void;
+  ) => Promise<void>;
   readonly reportRestored: (files: Readonly<TemplateFiles>) => void;
   readonly countRestored: (files: Readonly<TemplateFiles>) => number;
-  readonly removeStale: () => string[];
-  readonly listDrivePaths: () => string[];
+  readonly removeStale: () => Promise<string[]>;
+  readonly listDrivePaths: () => Promise<string[]>;
   readonly lockKept: () => Promise<void>;
   readonly readLockedMib: () => number;
-  readonly readReadyCount: () => number;
+  readonly readReadyCount: () => Promise<number>;
   readonly stop: () => Promise<void>;
 }
 
 export interface BootTemplateDeps {
   readonly dataDir: string;
+  readonly db: ImpDatabase;
+  readonly artifacts: Pick<
+    ArtifactService,
+    'commitStaged' | 'readTagged' | 'holdArtifact' | 'releaseArtifact'
+  >;
+  readonly storage: Pick<StorageBackend, 'openPart'>;
+
+  // a build's work folder is storage that no row names yet, so a build runs in the gate's `join`
+  readonly gate: Pick<StorageGate, 'join'>;
   readonly identity: HostIdentity;
   readonly firecrackerBin: string;
   readonly kernelPath: string;
@@ -126,137 +132,93 @@ export interface BootTemplateDeps {
   readonly now?: () => number;
 }
 
-class BuildRefusedError extends Error {
-  override name = 'BuildRefusedError';
-}
-
-interface KeyRecord {
-  misses: number;
-  buildFailures: number;
-  restoreFailures: number;
-  retryAt: number;
-  isOff: boolean;
-}
-
 export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
   const root = join(deps.dataDir, 'templates');
   const now = deps.now ?? Date.now;
 
   // A Firecracker snapshot records its drive paths, so every template shares this one.
-  const placeholder = join(root, PLACEHOLDER_NAME);
+  const placeholder = join(root, TEMPLATE_PLACEHOLDER_NAME);
   const building = createSingleFlight<TemplateFiles>();
+  const records = createTemplateRecords(now);
 
-  const records = new Map<string, KeyRecord>();
   const lastUsed = new Map<string, number>();
   const restoredByBuild = new Map<string, number>();
 
   const lane = createSemaphore(1);
 
-  const getRecord = (key: string): KeyRecord => {
-    const found = records.get(key);
+  const starting = new Set<Promise<void>>();
 
-    if (found !== undefined) {
-      return found;
-    }
+  // the build that each tagged template is, for a lock that finishes after its template was replaced
+  const currentBuilds = new Map<string, string>();
 
-    const record = { misses: 0, buildFailures: 0, restoreFailures: 0, retryAt: 0, isOff: false };
+  const readFiles = async (
+    key: string,
+    artifact: Readonly<Artifact>,
+  ): Promise<TemplateFiles | null> => {
+    const meta = parseTemplateMeta(artifact.meta);
 
-    records.set(key, record);
-
-    return record;
-  };
-
-  const readMeta = (key: string): TemplateMeta | null => {
-    try {
-      const text = readFileSync(join(root, key, 'meta.json'), 'utf8');
-
-      return TemplateMetaSchema.parse(JSON.parse(text));
-    } catch {
+    if (meta === null) {
       return null;
     }
-  };
 
-  const probeCurrent = (name: string): boolean => {
-    const meta = readMeta(name);
+    const vmstate = await deps.storage.openPart(artifact.storageKey, 'vmstate');
+    const memFile = await deps.storage.openPart(artifact.storageKey, 'mem');
 
-    return meta !== null && buildTemplateKey(deps.identity, meta) === name;
-  };
-
-  const readReady = (key: string): TemplateFiles | null => {
-    const directory = join(root, key);
-    const meta = readMeta(key);
-    const files = { vmstate: join(directory, 'vmstate'), memFile: join(directory, 'mem') };
-
-    if (meta === null || !existsSync(files.vmstate) || !existsSync(files.memFile)) {
+    if (!existsSync(vmstate) || !existsSync(memFile)) {
       return null;
     }
+
+    currentBuilds.set(key, meta.buildId);
 
     return {
       key,
+      artifactId: artifact.id,
       buildId: meta.buildId,
-      ...files,
+      vmstate,
+      memFile,
       hugePages: meta.hugePages,
       systemDrivePath: meta.systemDrivePath,
       placeholderPath: placeholder,
     };
   };
 
-  const listTemplateKeys = (): string[] =>
-    existsSync(root)
-      ? readdirSync(root).filter((name) => name !== PLACEHOLDER_NAME && !name.startsWith('.'))
-      : [];
+  const readReady = async (key: string): Promise<TemplateFiles | null> => {
+    const tagged = await deps.artifacts.readTagged(buildTemplateTag(key));
 
-  // Linux keeps a mapped mem file alive until its last VM exits, so a directory that a restore may
-  // still map is renamed away before it is removed.
-  const removeDir = (name: string): void => {
-    templateLocks.release(name);
+    return tagged === undefined ? null : readFiles(key, tagged);
+  };
 
-    const gone = join(root, `.gone-${Bun.randomUUIDv7()}`);
+  // A restore maps the memory file until its guest exits, and an imp's hold on the artifact keeps
+  // retention from removing the files until then, so dropping the tag is the whole removal.
+  const removeTemplate = async (key: string): Promise<void> => {
+    templateLocks.release(key);
+    lastUsed.delete(key);
+    currentBuilds.delete(key);
 
-    try {
-      renameSync(join(root, name), gone);
-    } catch {
-      return;
+    const tagged = await deps.artifacts.readTagged(buildTemplateTag(key));
+
+    if (tagged !== undefined) {
+      await deps.artifacts.releaseArtifact(tagged.id, { tag: buildTemplateTag(key) });
     }
-
-    rmSync(gone, { recursive: true, force: true });
-
-    lastUsed.delete(name);
   };
 
   const templateLocks = createTemplateLocks({
     lockMemory: deps.lockMemory,
-    probeCurrent: (target) => readMeta(target.key)?.buildId === target.buildId,
+    probeCurrent: (target) => currentBuilds.get(target.key) === target.buildId,
     ramBudgetMib: deps.ramBudgetMib,
     logger: getImpdLogger('boot'),
   });
 
-  const readLastUsed = (key: string): number => {
-    const used = lastUsed.get(key);
+  const removeLeastUsed = async (keep: string): Promise<void> => {
+    const tagged = await readBootTemplates(deps.db);
 
-    if (used !== undefined) {
-      return used;
-    }
+    const templates = tagged.map((template) => ({
+      key: template.key,
+      lastUsedMs: lastUsed.get(template.key) ?? template.artifact.lastUsedAt.getTime(),
+    }));
 
-    try {
-      return statSync(join(root, key)).mtimeMs;
-    } catch {
-      return 0;
-    }
-  };
-
-  const removeLeastUsed = (keep: string): void => {
-    const keys = listTemplateKeys().filter((key) => key !== keep);
-    const excess = keys.length + 1 - MAX_TEMPLATES;
-
-    if (excess <= 0) {
-      return;
-    }
-
-    const byAge = keys.toSorted((left, right) => readLastUsed(left) - readLastUsed(right));
-
-    for (const key of byAge.slice(0, excess)) {
-      removeDir(key);
+    for (const key of pickLeastUsedKeys(templates, keep, MAX_TEMPLATES)) {
+      await removeTemplate(key);
 
       getImpdLogger('boot').info('removed boot template {key}: least recently used', {
         key: key.slice(0, 12),
@@ -343,12 +305,22 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
       systemDrivePath: deps.identity.systemDrivePath,
     };
 
-    writeFileSync(join(snapshotDir, 'meta.json'), `${JSON.stringify(meta, null, 2)}\n`);
-    renameSync(snapshotDir, join(root, key));
+    // a rebuild of a key whose files are unusable replaces the tag that still names them
+    await removeTemplate(key);
+
+    const artifact = await deps.artifacts.commitStaged({
+      kind: 'boot-template',
+      origin: null,
+      operationId: buildId,
+      stageKey: buildTemplateStageKey(buildId),
+      parts: ['vmstate', 'mem'],
+      meta,
+      tag: buildTemplateTag(key),
+    });
 
     lastUsed.set(key, now());
 
-    removeLeastUsed(key);
+    await removeLeastUsed(key);
 
     const durationMs = Math.round(performance.now() - started);
 
@@ -357,31 +329,24 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
       durationMs: String(durationMs),
     });
 
-    const files = {
-      key,
-      buildId,
-      vmstate: join(root, key, 'vmstate'),
-      memFile: join(root, key, 'mem'),
-      hugePages: meta.hugePages,
-      systemDrivePath: meta.systemDrivePath,
-      placeholderPath: placeholder,
-    };
+    const files = await readFiles(key, artifact);
 
+    invariant(files, `the boot template ${key} was committed and is not whole`);
     void templateLocks.lock(files);
 
     return files;
   };
 
   const runBuild = async (shape: Readonly<TemplateShape>, key: string): Promise<TemplateFiles> => {
-    const work = join(root, `.build-${Bun.randomUUIDv7()}`);
-    const id = `template-${key.slice(0, 12)}`;
     const buildId = Bun.randomUUIDv7();
+    const work = buildTemplateWorkDirectory(deps.dataDir, buildId);
+    const id = `template-${key.slice(0, 12)}`;
     const progress = { isBuilding: false };
 
     const writeAdmitted = (): Promise<TemplateFiles> => {
       progress.isBuilding = true;
 
-      return writeTemplate(shape, key, work, buildId);
+      return deps.gate.join(() => writeTemplate(shape, key, work, buildId));
     };
 
     try {
@@ -411,54 +376,18 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
     }
   };
 
-  const setBuildFailed = (key: string, error: unknown): void => {
-    const record = getRecord(key);
-
-    if (error instanceof BuildRefusedError) {
-      record.retryAt = now() + BUILD_RETRY_MS;
-
-      getImpdLogger('boot').warning(
-        'boot template {key} build refused (next try in {retryS}s): {message}',
-        { key: key.slice(0, 12), retryS: String(BUILD_RETRY_MS / 1000), message: error.message },
-      );
-
-      return;
-    }
-
-    record.buildFailures += 1;
-
-    record.retryAt =
-      now() +
-      buildBackoffMs(record.buildFailures, {
-        baseMs: BUILD_RETRY_MS,
-        capMs: Number.POSITIVE_INFINITY,
-      });
-
-    record.isOff = record.buildFailures >= MAX_BUILD_FAILURES;
-
-    const next = record.isOff
-      ? 'off until impd restarts'
-      : `next try in ${String(Math.round((record.retryAt - now()) / 1000))}s`;
-
-    getImpdLogger('boot').warning('boot template {key} build failed ({next}): {error}', {
-      key: key.slice(0, 12),
-      next,
-      error: getErrorMessage(error),
-    });
-  };
-
-  const createTemplateFiles = (shape: Readonly<TemplateShape>): Promise<TemplateFiles> => {
+  const createTemplateFiles = async (shape: Readonly<TemplateShape>): Promise<TemplateFiles> => {
     const key = buildTemplateKey(deps.identity, shape);
-    const record = getRecord(key);
+    const record = records.getRecord(key);
 
     if (record.isOff) {
-      return Promise.reject(new Error('boot templates of this shape are off until impd restarts'));
+      throw new Error('boot templates of this shape are off until impd restarts');
     }
 
-    const ready = readReady(key);
+    const ready = await readReady(key);
 
     if (ready !== null) {
-      return Promise.resolve(ready);
+      return ready;
     }
 
     const inFlight = building.findRun(key);
@@ -468,16 +397,14 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
     }
 
     if (now() < record.retryAt) {
-      return Promise.reject(
-        new Error('boot template builds of this shape back off; try again later'),
-      );
+      throw new Error('boot template builds of this shape back off; try again later');
     }
 
     return building.run(key, async () => {
       try {
         return await lane.run(() => runBuild(shape, key));
       } catch (error) {
-        setBuildFailed(key, error);
+        records.setBuildFailed(key, error);
         throw error;
       }
     });
@@ -491,16 +418,29 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
     }
   };
 
+  // the builds that a miss started, which stop waits for from the moment the miss counted
+  const runStart = async (shape: Readonly<TemplateShape>): Promise<void> => {
+    const started = withContext({ imp: undefined }, () => createInBackground(shape));
+
+    starting.add(started);
+
+    try {
+      await started;
+    } finally {
+      starting.delete(started);
+    }
+  };
+
   return {
-    requestTemplate: (shape) => {
+    requestTemplate: async (shape) => {
       const key = buildTemplateKey(deps.identity, shape);
-      const record = getRecord(key);
+      const record = records.getRecord(key);
 
       if (record.isOff) {
         return null;
       }
 
-      const ready = readReady(key);
+      const ready = await readReady(key);
 
       if (ready !== null) {
         lastUsed.set(key, now());
@@ -513,41 +453,53 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
       if (record.misses >= MIN_MISSES && now() >= record.retryAt) {
         // the build serves every imp of the shape, so its lines leave out the imp whose boot
         // started it, which LogTape's implicit context would otherwise add
-        void withContext({ imp: undefined }, () => createInBackground(shape));
+        void runStart(shape);
       }
 
       return null;
     },
     buildTemplate: createTemplateFiles,
-    reportFailure: (files, failure) => {
-      const record = getRecord(files.key);
+    hold: async (files, impId) => {
+      const held = await deps.artifacts.holdArtifact(files.artifactId, { holder: `imp:${impId}` });
+
+      return held.kind === 'held';
+    },
+    release: (files, impId) =>
+      deps.artifacts.releaseArtifact(files.artifactId, { holder: `imp:${impId}` }),
+    reportFailure: async (files, failure) => {
+      const record = records.getRecord(files.key);
+
+      const tagged = await deps.artifacts.readTagged(buildTemplateTag(files.key));
 
       const outcome = pickRestoreFailureOutcome({
         fault: failure.fault,
-        isCurrentBuild: readMeta(files.key)?.buildId === files.buildId,
+        isCurrentBuild:
+          tagged !== undefined && parseTemplateMeta(tagged.meta)?.buildId === files.buildId,
         restoredBefore: failure.restoredBefore,
         restoredNow: restoredByBuild.get(files.buildId) ?? 0,
         failuresBefore: record.restoreFailures,
         isOff: record.isOff,
       });
 
-      const removeFailed = (): void => {
+      const removeFailed = async (): Promise<void> => {
         record.restoreFailures += 1;
 
-        removeDir(files.key);
+        await removeTemplate(files.key);
       };
 
-      match(outcome)
-        .with('ignore', () => {})
+      await match(outcome)
+        .with('ignore', () => Promise.resolve())
         .with('keep', () => {
           getImpdLogger('boot').info(
             'boot template {key} kept: its agent timed out while another restore of it succeeded',
             { key: files.key.slice(0, 12) },
           );
+
+          return Promise.resolve();
         })
         .with('remove', removeFailed)
-        .with('disable', () => {
-          removeFailed();
+        .with('disable', async () => {
+          await removeFailed();
 
           record.isOff = true;
 
@@ -559,40 +511,53 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
         .exhaustive();
     },
     reportRestored: (files) => {
-      getRecord(files.key).restoreFailures = 0;
+      records.getRecord(files.key).restoreFailures = 0;
 
       restoredByBuild.set(files.buildId, (restoredByBuild.get(files.buildId) ?? 0) + 1);
     },
     countRestored: (files) => restoredByBuild.get(files.buildId) ?? 0,
-    removeStale: () => {
-      if (!existsSync(root)) {
-        return [];
+    removeStale: async () => {
+      if (existsSync(root)) {
+        const live = new Set(building.listKeys());
+
+        // the work folder of a build that a restart cut, or of a removal that a restart cut
+        for (const name of readdirSync(root)) {
+          if (name.startsWith('.') && !live.has(name)) {
+            rmSync(join(root, name), { recursive: true, force: true });
+          }
+        }
       }
 
-      const live = new Set(building.listKeys());
+      const stale: string[] = [];
 
-      const stale = readdirSync(root).filter(
-        (name) =>
-          name !== PLACEHOLDER_NAME &&
-          !live.has(name) &&
-          (name.startsWith('.') || !probeCurrent(name)),
-      );
+      const tagged = await readBootTemplates(deps.db);
 
-      for (const name of stale) {
-        removeDir(name);
+      for (const template of tagged) {
+        const meta = parseTemplateMeta(template.artifact.meta);
+
+        if (meta === null || buildTemplateKey(deps.identity, meta) !== template.key) {
+          await removeTemplate(template.key);
+
+          stale.push(template.key);
+        }
       }
 
-      return stale.filter((name) => !name.startsWith('.'));
+      return stale;
     },
-    listDrivePaths: () =>
-      listTemplateKeys().flatMap((key) => {
-        const meta = readMeta(key);
+    listDrivePaths: async () => {
+      const tagged = await readBootTemplates(deps.db);
+
+      return tagged.flatMap((template) => {
+        const meta = parseTemplateMeta(template.artifact.meta);
 
         return meta === null ? [] : [meta.systemDrivePath];
-      }),
+      });
+    },
     lockKept: async () => {
-      for (const key of listTemplateKeys()) {
-        const ready = readReady(key);
+      const tagged = await readBootTemplates(deps.db);
+
+      for (const template of tagged) {
+        const ready = await readFiles(template.key, template.artifact);
 
         if (ready !== null) {
           await templateLocks.lock(ready);
@@ -600,11 +565,19 @@ export function createBootTemplates(deps: BootTemplateDeps): BootTemplates {
       }
     },
     readLockedMib: templateLocks.readLockedMib,
-    readReadyCount: () => listTemplateKeys().filter((key) => readReady(key) !== null).length,
+    readReadyCount: async () => {
+      const tagged = await readBootTemplates(deps.db);
+
+      const ready = await Promise.all(
+        tagged.map((template) => readFiles(template.key, template.artifact)),
+      );
+
+      return ready.filter((files) => files !== null).length;
+    },
 
     // the locks stop first, so a build that finishes during the wait starts no lock
     stop: async () => {
-      await Promise.all([templateLocks.stop(), building.waitForAll()]);
+      await Promise.all([templateLocks.stop(), building.waitForAll(), ...starting]);
     },
   };
 }

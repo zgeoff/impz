@@ -31,6 +31,9 @@ export async function openDatabase(
 ): Promise<ImpDatabase> {
   const sqlite = typeof source === 'string' ? new Database(source, { create: true }) : source;
 
+  // impd and a script that opens the same file write to it at the same time; wait for the other
+  // writer's lock instead of failing at once with "database is locked".
+  sqlite.run('PRAGMA busy_timeout = 10000;');
   sqlite.run('PRAGMA journal_mode = WAL;');
   sqlite.run('PRAGMA foreign_keys = ON;');
 

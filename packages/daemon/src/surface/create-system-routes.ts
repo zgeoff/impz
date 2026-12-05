@@ -70,8 +70,8 @@ async function readSystemInfo(deps: RouterDeps): Promise<SystemInfo> {
       .reduce((sum, imp) => sum + imp.memoryMib, 0),
     awakeCount: running.length,
     impCount: imps.length,
-    sessionCount: imps.reduce((sum, imp) => sum + (deps.imps.countSessions(imp) ?? 0), 0),
-    bootStatus: countBootStatuses(imps, deps.imps.readBootStatus),
+    sessionCount: await countAllSessions(imps, deps.imps.countSessions),
+    bootStatus: await countBootStatuses(imps, deps.imps.readBootStatus),
     firecrackerVersion: deps.firecrackerVersion,
     guestArch: deps.config.guestArch,
     guestKernel: deps.systemFiles.guestKernel,
@@ -98,8 +98,17 @@ async function readSystemInfo(deps: RouterDeps): Promise<SystemInfo> {
     https: await readHttpsInfo(deps),
     features: readFeatures(deps),
     ...readIdentityInfo(deps),
-    host: deps.readHostInfo(),
+    host: await deps.readHostInfo(),
   };
+}
+
+async function countAllSessions(
+  imps: readonly ImpRecord[],
+  count: (imp: ImpRecord) => Promise<number | undefined>,
+): Promise<number> {
+  const counts = await Promise.all(imps.map((imp) => count(imp)));
+
+  return counts.reduce<number>((sum, each) => sum + (each ?? 0), 0);
 }
 
 function readKsmInfo(

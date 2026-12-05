@@ -14,18 +14,14 @@ import type { VmHandle } from '../../vm/imps-contract/vm-handle';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import { shrinkGuest } from '../../vm/memory/shrink-guest';
 import { dropTouchedBlocks, keepTouchedBlocks } from '../../vm/runtime';
-import {
-  buildSnapshotIdentity,
-  encodeSnapshotMeta,
-  removeSnapshot,
-  removeSnapshotMeta,
-} from '../../vm/sleep/snapshot-meta';
+import { buildSnapshotIdentity, encodeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import type { VmIdentity } from '../../vm/sleep/vm-identity';
 import { waitForGuestAge } from '../../vm/sleep/wait-for-guest-age';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { buildPlacement } from './build-placement';
 import { dialImpAgent } from './dial-imp-agent';
+import { dropSleepMemory } from './drop-sleep-memory';
 import { findImpHandle } from './find-imp-handle';
 import { formatTimings } from './format-timings';
 import type { ImpContext } from './imp-context';
@@ -161,8 +157,9 @@ export function makeSleepImpVm(
 
     const started = context.sleepTiming.now();
 
-    removeSnapshotMeta(paths);
     dropTouchedBlocks(paths);
+
+    const base = await context.sleepMemory.readBase(imp.id);
 
     const booted = readVmIdentity(paths);
     const isOnHugePages = booted?.hugePages === '2M';
@@ -187,7 +184,9 @@ export function makeSleepImpVm(
       timings = await deps.withSleepSlot(() =>
         context.vms.sleepVm(handle, {
           ...buildPlacement(imp),
-          target: paths,
+          ...(base !== null && {
+            base: { artifactId: base.artifact.id, storageKey: base.artifact.storageKey },
+          }),
           ...(pluggedMib !== null && { pluggedMib }),
           commit: { trigger: reason, prepareMs: Math.round(started - options.requestedAt), meta },
         }),
@@ -226,7 +225,7 @@ export function makeSleepImpVm(
         .with({ imp: imp.name })
         .warning('sleep failed after firecracker stopped: {failure}', { failure });
 
-      removeSnapshot(paths);
+      await dropSleepMemory(context, imp.id);
 
       context.admission.release(imp.id);
 
@@ -249,7 +248,10 @@ export function makeSleepImpVm(
 
     const sleepMs = Math.round(context.sleepTiming.now() - started);
     const waited = waitedMs > 0 ? `, waited ${String(waitedMs)}ms for a young guest` : '';
-    const memFileMib = readDiskMib(paths.memFile);
+
+    const slept = await context.sleepMemory.read(imp.id);
+
+    const memFileMib = slept === null ? 0 : readDiskMib(slept.memFile);
     const plugged = pluggedMib === null ? '' : `, ${String(pluggedMib)} MiB plugged`;
 
     getImpdLogger('imps')
@@ -281,11 +283,11 @@ export function makeSleepImpVm(
 
     // On ZFS a sleep leaves the new file out of the page cache, so the next
     // wake's handler would read each block cold.
-    if (isOnHugePages) {
+    if (isOnHugePages && slept !== null) {
       context.memoryWarm?.start({
         impID: imp.id,
         name: imp.name,
-        memFile: paths.memFile,
+        memFile: slept.memFile,
         blockList: paths.memTouched,
       });
     }

@@ -53,6 +53,13 @@ export interface ImpDiskUsage {
 }
 
 /* @internal */
+// One imp for the usage measure: its checkpoints, and the sleep artifacts that hold its memory
+export interface ImpUsageRequest {
+  readonly impId: string;
+  readonly checkpointIds: readonly string[];
+  readonly sleepKeys: readonly string[];
+}
+
 export interface DiskUsageReport {
   readonly imps: ReadonlyMap<string, ImpDiskUsage>;
   readonly isPartial: boolean;
@@ -65,6 +72,9 @@ export interface LiveStorage {
 
   // the storage key of every new artifact's row, in any state
   readonly artifactKeys: ReadonlySet<string>;
+
+  // the folder name of each boot template that an older impd built and a row names
+  readonly templateKeys: ReadonlySet<string>;
 
   // the operations that are queued or running, whose staging the sweep never touches
   readonly openOperationIds: ReadonlySet<string>;
@@ -192,7 +202,17 @@ export interface StorageBackend {
   // the caller holds the imp's freeze, so the copy is crash-consistent
   readonly captureArtifactDisk: (key: StorageKey, impId: string) => Promise<number>;
 
+  // Moves a staged artifact to its key, or a sleep's staging folder to the new sleep artifact's
+  // key. A rerun finds the move done.
   readonly renameArtifact: (from: StorageKey, to: StorageKey) => Promise<void>;
+
+  // Makes a sleep's staging folder in the imp's snapshot folder, where its jail can write, and
+  // returns its path. A folder that exists stays as it is.
+  readonly openStage: (key: StorageKey) => Promise<string>;
+
+  // Copies the `mem` part of one artifact into a sleep's staging folder, sharing blocks when the
+  // filesystem can and keeping holes: the base that a diff sleep builds on.
+  readonly cloneMemory: (from: StorageKey, to: StorageKey) => Promise<void>;
 
   // the path of a part's file, read at the artifact's own mount point on every backend
   readonly openPart: (key: StorageKey, part: PartName) => Promise<string>;
@@ -204,9 +224,7 @@ export interface StorageBackend {
 
   readonly readUsage: () => Promise<StorageUsage>;
   readonly readWarnings: () => readonly string[];
-  readonly measureUsage: (
-    imps: readonly { readonly impId: string; readonly checkpointIds: readonly string[] }[],
-  ) => Promise<DiskUsageReport>;
+  readonly measureUsage: (imps: readonly ImpUsageRequest[]) => Promise<DiskUsageReport>;
   readonly stop: () => Promise<void>;
 }
 

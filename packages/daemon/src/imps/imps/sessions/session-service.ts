@@ -9,7 +9,7 @@ import { isAgentError } from '../../../vm/agent-client/is-agent-error';
 import { toSeenSessions } from '../../../vm/agent-client/seen-session';
 import { sendActivity, sendSessionKill } from '../../../vm/agent-client/send-agent-request';
 import { dialImpAgent } from '../dial-imp-agent';
-import type { ImpGuest, ImpHost, ImpVms } from '../imp-context';
+import type { ImpDisk, ImpGuest, ImpHost, ImpVms } from '../imp-context';
 import type { ImpLock } from '../imp-lock';
 import type { ImpRuntime } from '../imp-runtime';
 import { findSessionLogImp } from '../session-logs/find-session-log-imp';
@@ -30,7 +30,7 @@ export interface SessionService {
 }
 
 interface SessionServiceParts {
-  readonly context: ImpHost & ImpVms & ImpGuest;
+  readonly context: ImpHost & ImpVms & ImpGuest & Pick<ImpDisk, 'sleepMemory'>;
   readonly lock: Pick<ImpLock, 'findImp'>;
   readonly requireRunning: ImpRuntime['requireRunning'];
 }
@@ -54,7 +54,9 @@ export function createSessionService(parts: SessionServiceParts): SessionService
       }
     }
 
-    return readSeenSessions(context, imp) ?? [];
+    const seen = await readSeenSessions(context, imp);
+
+    return seen ?? [];
   };
 
   const readLogImp = async (name: string) => {

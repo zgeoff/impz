@@ -1,14 +1,12 @@
-import { existsSync, rmSync } from 'node:fs';
 import { toJson } from '@bufbuild/protobuf';
 import type { JsonValue } from '@bufbuild/protobuf';
 import { ServicesListSchema, SessionInfoSchema, decodeAgentMessage } from '@impz/agent-protocol';
 import type { ServicesList } from '@impz/agent-protocol';
 import { GuestArchSchema } from '@impz/api';
 import * as z from 'zod';
-import { writeFileDurably, writeRenamed } from '../../platform/process/write-file-durably';
+import { writeFileDurably } from '../../platform/process/write-file-durably';
 import { hasAgentNameForms } from '../agent-client/has-agent-name-forms';
 import type { SeenSession } from '../agent-client/seen-session';
-import { readRegularFile } from '../files/write-regular-file';
 import type { ImpPaths } from '../storage/build-imp-paths';
 import type { HostIdentity, VmIdentity } from './vm-identity';
 
@@ -152,53 +150,4 @@ function encodeSeenSession(session: SeenSession): JsonValue {
   }
 
   return { ...json, observed_unix_ms: session.observedUnixMs };
-}
-
-export function removeSnapshotMeta(paths: Readonly<ImpPaths>): void {
-  rmSync(paths.snapshotMeta, { force: true });
-  rmSync(buildLoadingPath(paths), { force: true });
-}
-
-function buildLoadingPath(paths: Pick<ImpPaths, 'snapshotMeta'>): string {
-  return `${paths.snapshotMeta}.loading`;
-}
-
-export function setSnapshotLoading(paths: Readonly<ImpPaths>): void {
-  // Once a load starts, the guest may run and write its disk, so after a crash the snapshot no
-  // longer loads.
-  writeRenamed(paths.snapshotMeta, buildLoadingPath(paths));
-}
-
-export function resetSnapshotLoading(paths: Readonly<ImpPaths>): void {
-  writeRenamed(buildLoadingPath(paths), paths.snapshotMeta);
-}
-
-export function readLoadingMeta(paths: Readonly<ImpPaths>): SnapshotMeta | null {
-  const path = buildLoadingPath(paths);
-
-  try {
-    return SnapshotMetaSchema.parse(JSON.parse(readRegularFile(path)));
-  } catch {
-    return null;
-  }
-}
-
-export function readSnapshotMeta(paths: Readonly<ImpPaths>): SnapshotMeta | null {
-  if (!existsSync(paths.vmstate) || !existsSync(paths.memFile)) {
-    return null;
-  }
-
-  try {
-    return SnapshotMetaSchema.parse(JSON.parse(readRegularFile(paths.snapshotMeta)));
-  } catch {
-    return null;
-  }
-}
-
-export function probeSnapshot(paths: Readonly<ImpPaths>): boolean {
-  return readSnapshotMeta(paths) !== null;
-}
-
-export function removeSnapshot(paths: Readonly<ImpPaths>): void {
-  rmSync(paths.snapshotDir, { recursive: true, force: true });
 }

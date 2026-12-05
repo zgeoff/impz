@@ -8,17 +8,20 @@ import invariant from 'tiny-invariant';
 import { createImp, readImpByName } from '../../platform/db/list-imps';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { buildStubDiskTools } from '../../test-utils/imps/build-stub-disk-tools';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
-import { writeTestSnapshot } from '../../test-utils/vm/write-test-snapshot';
+import { readArtifactHolders } from '../../test-utils/vm/read-artifact-holders';
+import { seedSleepMemory } from '../../test-utils/vm/seed-sleep-memory';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import type { VmRuntime } from '../../vm/runtime/vm-runtime';
 import { WAKE_KIND } from '../../vm/runtime/wake-params';
-import { removeSnapshot } from '../../vm/sleep/snapshot-meta';
-import { buildImpPaths } from '../../vm/storage/build-imp-paths';
+import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
+import { readBootTemplates } from '../../vm/storage/artifacts/read-boot-templates';
+import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
 import { checkLiveness } from './check-liveness';
 import { createImpContext } from './imp-context';
 import { NO_KERNEL_OOPS } from './kernel-oops-watch';
@@ -112,7 +115,13 @@ async function setupTest(options: TestImpdOptions = {}) {
 
     await harness.client.imps.sleep({ name: 'dev' });
 
-    removeSnapshot(buildImpPaths(harness.dataDir, created.id));
+    const memory = await readTaggedArtifact(harness.db, buildSleepTag(created.id));
+
+    invariant(memory);
+
+    const memFile = await harness.storage.openPart(memory.storageKey, 'mem');
+
+    rmSync(memFile);
 
     return created;
   };
@@ -134,11 +143,7 @@ test('it finds a VM that died after its sleep wrote the snapshot asleep, not sto
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  writeTestSnapshot(
-    buildImpPaths(ctx.dataDir, imp.id),
-    imp.lastActiveAt.getTime() + 1000,
-    ctx.readIdentity(),
-  );
+  await seedSleepMemory(ctx, imp.id, imp.lastActiveAt.getTime() + 1000, ctx.readIdentity());
 
   ctx.fake.alive.clear();
 
@@ -154,11 +159,7 @@ test('it wakes an imp found asleep after its VM died from the snapshot', async (
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  writeTestSnapshot(
-    buildImpPaths(ctx.dataDir, imp.id),
-    imp.lastActiveAt.getTime() + 1000,
-    ctx.readIdentity(),
-  );
+  await seedSleepMemory(ctx, imp.id, imp.lastActiveAt.getTime() + 1000, ctx.readIdentity());
 
   ctx.fake.alive.clear();
 
@@ -177,11 +178,7 @@ test('it finds a dead VM with a snapshot from before its last activity stopped',
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  writeTestSnapshot(
-    buildImpPaths(ctx.dataDir, imp.id),
-    imp.lastActiveAt.getTime() - 1000,
-    ctx.readIdentity(),
-  );
+  await seedSleepMemory(ctx, imp.id, imp.lastActiveAt.getTime() - 1000, ctx.readIdentity());
 
   ctx.fake.alive.clear();
 
@@ -350,11 +347,7 @@ test('it refuses to wake an imp whose VM a kernel oops killed after its sleep wr
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  writeTestSnapshot(
-    buildImpPaths(ctx.dataDir, imp.id),
-    imp.lastActiveAt.getTime() + 1000,
-    ctx.readIdentity(),
-  );
+  await seedSleepMemory(ctx, imp.id, imp.lastActiveAt.getTime() + 1000, ctx.readIdentity());
 
   writeFileSync(ctx.taintPath, '128\n');
 
@@ -1035,6 +1028,36 @@ test('it stops the group of a VM that the runtime reports gone, and marks its im
     state: 'stopped',
     stops: [{ handle: { vmm: 'firecracker', vmId: 'v_gone' }, options: { isGraceful: false } }],
   });
+});
+
+test('it lets go of the boot template that a lost VM restored from', async () => {
+  const disk = buildStubDiskTools();
+
+  const ctx = await setupTest({
+    env: { IMP_BOOT_TEMPLATES: 'true' },
+    cloneDisk: disk.cloneDisk,
+    growFilesystem: disk.growFilesystem,
+  });
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+  await ctx.imps.bootTemplates?.buildTemplate({ vcpus: 1, memoryMib: 256 });
+  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  const [template] = await readBootTemplates(ctx.db);
+
+  invariant(template);
+
+  const context = ctx.createContext(() => Promise.resolve());
+
+  const running = await readImpByName(ctx.db, 'second');
+
+  invariant(running);
+
+  const repaired = await checkLiveness(context, running, true);
+  const holders = await readArtifactHolders(ctx.db, template.artifact.id);
+
+  expect({ state: repaired.state, holders }).toStrictEqual({ state: 'stopped', holders: [] });
 });
 
 test('it sends an imp to error, keeping its handle, when a stray outlives the VM the row names', async () => {

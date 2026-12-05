@@ -7,6 +7,7 @@ import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
 import { readContainerGateway, runChecked, runCommand } from '@impz/e2e-harness/instance';
 import { countKeyTraces, readKeyPatterns } from '@impz/e2e-harness/key-traces';
+import { readSleepMemoryPath } from '@impz/e2e-harness/read-sleep-memory-path';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent } from '@impz/e2e-harness/reset-baseline';
 import {
@@ -431,12 +432,8 @@ test('it never lets the key reach the imp: not its disk, not its slept memory', 
   await runImp('sleep', name);
 
   const info = await readInfo();
-
-  const inMemory = await countKeyTraces(
-    `/var/lib/imp/imps/${imp.id}/snapshot/mem`,
-    patterns,
-    'Linux version',
-  );
+  const memoryPath = await readSleepMemoryPath(name);
+  const inMemory = await countKeyTraces(memoryPath, patterns, 'Linux version');
 
   const onDisk = await countKeyTraces(
     buildImpDiskPath(info.storage.backend, imp.id),

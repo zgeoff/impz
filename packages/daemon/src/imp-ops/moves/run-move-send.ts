@@ -13,13 +13,14 @@ import { updateMoveSendStep } from '../../platform/db/read-move-send';
 import type { StartTimer } from '../../platform/process/start-timer';
 import { parseOpaqueToken } from '../../platform/secrets/parse-opaque-token';
 import { encodeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
+import type { SleepMemory } from '../../vm/sleep/types';
 import type { MoveMode, StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpGrants } from '../imp-grants';
 import type { ImpOpsConfig } from '../imp-ops-config';
 import { buildReceivedDigest } from './build-received-digest';
 import { MOVE_TICKET_PREFIX, ReceiptSchema, readReceipt } from './build-ticket-header';
 import type { ReadonlyReceiptBody, ReceiptBody } from './build-ticket-header';
-import { readWarmHeader, requireSnapshotMeta } from './check-warm-move';
+import { readWarmHeader } from './check-warm-move';
 import type { WarmParts } from './check-warm-move';
 import { sendInParts } from './create-part-pipe';
 import { MOVE_FRAMES, encodeCommand, encodeFile, encodeJsonFrame } from './move-frames';
@@ -33,6 +34,7 @@ import { pickMoveHeaderVersion } from './pick-move-header-version';
 import { readMovedLeases, requireLeasesKept } from './read-moved-leases';
 import { removeMoveParts } from './remove-move-parts';
 import { requireOk } from './require-ok';
+import { requireSleepMemory } from './require-sleep-memory';
 import { sendToPeer } from './send-to-peer';
 
 interface MoveSendDeps {
@@ -40,6 +42,7 @@ interface MoveSendDeps {
   readonly db: ImpDatabase;
   readonly dataDir: string;
   readonly storage: Pick<StorageBackend, 'openMoveSource' | 'resolveImpPaths' | 'openPart'>;
+  readonly sleepMemory: Pick<SleepMemory, 'read'>;
   readonly grants: Pick<ImpGrants, 'listGrantDetails'>;
   readonly egress: Pick<EgressService, 'readPolicy' | 'readAnswers'>;
   readonly readWarmHost: () => WarmHost;
@@ -82,7 +85,8 @@ export async function runMoveSend(
       ? undefined
       : await readImageArtifact(deps.db, imp.imageArtifactId);
 
-  const meta = target.isWarm ? requireSnapshotMeta(deps, imp) : null;
+  const memory = target.isWarm ? await requireSleepMemory(deps, imp) : null;
+  const meta = memory?.meta ?? null;
 
   const reply = await deps.connectPeer({ peer, ticket }).offer(
     {
@@ -119,7 +123,15 @@ export async function runMoveSend(
     );
   }
 
-  const warm = meta === null ? null : { meta, isDriveIncluded: reply.needsSystemDrive };
+  const warm =
+    memory === null
+      ? null
+      : {
+          meta: memory.meta,
+          isDriveIncluded: reply.needsSystemDrive,
+          vmstate: memory.vmstate,
+          memFile: memory.memFile,
+        };
 
   const opened = await openMoveParts(deps, {
     imp,

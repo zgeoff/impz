@@ -4,16 +4,20 @@ An artifact is a set of stored files that impd keeps for as long as something re
 kind (`image`, `template`, `checkpoint`, `sleep` or `boot-template`), an ID, and tags and holders,
 each a reason for it to stay. impd removes an artifact only when no tag and no holder names it.
 
-Images, templates and checkpoints are artifacts. An image name is a name tag in the `images` scope,
-an alias is a second tag on the same artifact that records the name it points at, and an imp's
-checkpoint label is a tag in the scope of that imp. Sleeps and boot templates are not on the tables
-yet. The old `images`, `image_aliases`, `image_removals` and `checkpoints` tables stay in the
-database, unread, for one release. Read the [design](../../design/artifacts.md) for the full
-contracts.
+Images, templates, checkpoints, sleeps and boot templates are artifacts. An image name is a name tag
+in the `images` scope, an alias is a second tag on the same artifact that records the name it points
+at, and an imp's checkpoint label is a tag in the scope of that imp. An imp's `sleep` tag, in the
+same scope, names the snapshot its next wake loads
+([sleep and wake](../lifecycle/sleep-and-wake.md)). A boot template is a tag in the `boot` scope,
+named by the template's key, and each imp restored from it holds it
+([boot templates](../lifecycle/boot-templates.md)). The old `images`, `image_aliases`,
+`image_removals` and `checkpoints` tables stay in the database, unread, for one release. Read the
+[design](../../design/artifacts.md) for the full contracts.
 
 A migrated artifact keeps its files where they were. Its storage key is the image's digest, or
-`<imp ID>/<checkpoint ID>` for a checkpoint, and the backend finds the files at the old place. A new
-artifact's storage key is its ID, and its files sit in `artifacts/<ID>/`.
+`<imp ID>/<checkpoint ID>` for a checkpoint, `<imp ID>/sleep` for a sleep's memory,
+`templates/<key>` for a boot template that an older impd built, and the backend finds the files at
+the old place. A new artifact's storage key is its ID, and its files sit in `artifacts/<ID>/`.
 
 ## The tables
 
@@ -50,10 +54,20 @@ sit in a dataset of that name under the `artifacts` dataset, mounted at the same
 orphaned storage lists that folder or dataset ([the sweep](./disk-space.md#the-sweep)).
 
 A new artifact's key is one path segment of letters, digits and hyphens. A migrated key is an
-image's digest, or `<imp ID>/<checkpoint ID>`, and each part of it must be one path segment with no
-`..`. Each backend call refuses any other key before it touches a path, because removal deletes
-whatever the path resolves to, and a damaged row must never point it outside the folder that holds
-the files.
+image's digest, `<imp ID>/<checkpoint ID>`, `<imp ID>/sleep` for the memory an older impd left in
+the imp's snapshot folder, or `templates/<key>` for a boot template an older impd built. Each part
+of it, split at the `/`, must be one path segment with no `..`, and the backend accepts only these
+four forms. Each backend call refuses any other key before it touches a path, because removal
+deletes whatever the path resolves to, and a damaged row must never point it outside the folder that
+holds the files.
+
+A sleep writes into a staging folder, `<imp ID>/new-<operation ID>`, inside the imp's snapshot
+folder on XFS and its `mem` folder on ZFS, because the jail sees only the imp's own folders. The
+service's `commitStaged` call makes that folder a new artifact by a rename, or on ZFS by a clone
+into a new dataset, and writes the row, the tag and the holders in one transaction. It is idempotent
+per operation, because the commit step reruns after a cut. The rename on XFS and the copies on ZFS
+reach the disk before the call returns, so a power loss never leaves a row without its files. At
+startup, impd removes the staging folder of each operation that is no longer open.
 
 ## The service
 

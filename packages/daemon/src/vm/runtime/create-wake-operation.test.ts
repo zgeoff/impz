@@ -234,7 +234,13 @@ test('it launches the VM of a guest in a namespace inside it and loads its memor
 
   expect({ launch: ctx.launchPlans, load: ctx.loadPlans }).toStrictEqual({
     launch: [expect.objectContaining({ netns: 'imp-dev-7' })],
-    load: [{ tap: 'tap0' }],
+    load: [
+      {
+        tap: 'tap0',
+        vmstate: '/artifacts/sl-1/vmstate',
+        memFile: '/artifacts/sl-1/mem',
+      },
+    ],
   });
 });
 
@@ -245,6 +251,6 @@ test('it loads the memory of a guest on a host tap with no NIC override', async 
 
   expect({ launch: ctx.launchPlans, load: ctx.loadPlans }).toStrictEqual({
     launch: [expect.objectContaining({ netns: null })],
-    load: [{}],
+    load: [{ vmstate: '/artifacts/sl-1/vmstate', memFile: '/artifacts/sl-1/mem' }],
   });
 });

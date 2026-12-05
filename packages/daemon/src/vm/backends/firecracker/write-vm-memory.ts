@@ -15,19 +15,14 @@ export async function writeVmMemory(
   createClient: CreateFirecrackerClient,
   plan: Readonly<VmMemoryPlan>,
 ): Promise<void> {
-  const paths = plan.paths;
   const target = plan.target;
-  const files = { snapshotPath: `${target.vmstate}.new`, memFilePath: `${target.memFile}.new` };
+  const files = { snapshotPath: target.vmstate, memFilePath: target.memFile };
 
   try {
-    await createClient(paths.apiSocket).createSnapshot(files, plan.snapshotType);
+    await createClient(plan.paths.apiSocket).createSnapshot(files, plan.snapshotType);
   } catch (error) {
     rmSync(files.snapshotPath, { force: true });
     rmSync(files.memFilePath, { force: true });
-
-    // a snapshot that failed late may have cleared the dirty page log: with
-    // no file to copy, the next sleep takes a Full; the VM keeps its mapping
-    rmSync(paths.memFile, { force: true });
     throw error;
   }
 }

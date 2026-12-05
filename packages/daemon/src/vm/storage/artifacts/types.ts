@@ -107,6 +107,29 @@ export interface CreateArtifactRequest {
   readonly holder?: ArtifactHolder;
 }
 
+// The files of an artifact that its caller wrote into a staged folder
+export interface CommitStagedRequest {
+  readonly kind: 'sleep' | 'boot-template';
+  readonly origin: { readonly impId: string } | null;
+
+  // the durable operation that wrote the folder: a second commit under it finds the first
+  readonly operationId: string;
+  readonly stageKey: string;
+  readonly parts: readonly PartName[];
+  readonly meta: JsonValue;
+  readonly tag?: Tag;
+  readonly holder?: ArtifactHolder;
+
+  // holds that go in the same transaction
+  readonly releases?: readonly { readonly artifactId: string; readonly holder: ArtifactHolder }[];
+
+  // holds of one holder on every artifact of a kind, which go in the same transaction
+  readonly releaseKinds?: readonly {
+    readonly kind: ArtifactKind;
+    readonly holder: ArtifactHolder;
+  }[];
+}
+
 export type CreateArtifactResult =
   | { readonly kind: 'created'; readonly artifact: Artifact }
   | { readonly kind: 'refused'; readonly refusal: ArtifactRefusal };
@@ -120,6 +143,11 @@ export interface ArtifactService {
   // cannot pass one: the database has one connection, and an open transaction would hold it
   // while the operation waits for it.
   readonly createArtifact: (request: CreateArtifactRequest) => Promise<CreateArtifactResult>;
+
+  // Makes the folder that the caller wrote an artifact, with no copy, and writes its row, its tag
+  // and its holders in one transaction of its own. A rerun under the same operation returns the
+  // artifact that the first run made.
+  readonly commitStaged: (request: CommitStagedRequest) => Promise<Artifact>;
   readonly holdArtifact: (
     id: string,
     by: Hold,

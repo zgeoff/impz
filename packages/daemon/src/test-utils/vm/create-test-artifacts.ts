@@ -33,6 +33,7 @@ import type {
 import { buildArtifactsDir } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
 import type { StorageBackend } from '../../vm/storage/storage-backend';
+import { createStorageGate } from '../../vm/storage/storage-gate';
 import { writeDiskPart } from '../../vm/storage/write-disk-part';
 import { seedMigratedArtifact } from './seed-migrated-artifact';
 import { seedRemovingArtifact } from './seed-removing-artifact';
@@ -94,6 +95,7 @@ export async function createTestArtifacts(
     });
 
   const artifactsDir = buildArtifactsDir(dataDir);
+  const gate = createStorageGate();
 
   const createStack = (stackOptions: StackOptions = {}) => {
     const stackStorage = stackOptions.storage ?? storage;
@@ -141,7 +143,9 @@ export async function createTestArtifacts(
 
     const artifacts = createArtifactService({
       db,
+      storage: stackStorage,
       now: clock.now,
+      gate,
       findRunner: () => serviceRunner,
       createOperation: operation.definition,
       markLive: operation.markLive,
@@ -179,6 +183,7 @@ export async function createTestArtifacts(
     dataDir,
     clock,
     storage,
+    gate,
     ...base,
     createStack,
     refusedRetention,

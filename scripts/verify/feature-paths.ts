@@ -68,7 +68,14 @@ export const featurePaths = {
       ],
     }),
   ),
-  'cli-create-exec': [...vm, 'packages/cli/**', 'packages/daemon/src/imps/exec/**'],
+  'cli-create-exec': [
+    ...vm,
+    'packages/cli/**',
+    'packages/daemon/src/imps/exec/**',
+
+    // a create restores from a boot template, which impd imports at start from an older impd's folder
+    'packages/daemon/src/imps/imps/{start-cold-vm,import-boot-templates}.ts',
+  ],
   'sleep-wake': [
     ...vm,
     'packages/daemon/src/imps/exec/**',

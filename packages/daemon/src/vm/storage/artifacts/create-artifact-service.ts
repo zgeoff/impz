@@ -4,8 +4,11 @@ import type { ImpDatabase } from '../../../platform/db/open-database';
 import type { ImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { withImpTransaction } from '../../../platform/db/with-imp-transaction';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
+import type { StorageBackend } from '../storage-backend';
+import type { StorageGate } from '../storage-gate';
 import { ArtifactCreateParamsSchema } from './artifact-create-params-schema';
 import { buildArtifactID } from './build-artifact-id';
+import { commitStagedArtifact } from './commit-staged-artifact';
 import type { ArtifactSealer } from './create-artifact-sealer';
 import { isArtifactHolder } from './is-artifact-holder';
 import { pickTagWrite } from './pick-tag-write';
@@ -25,7 +28,9 @@ import { writeHold } from './write-hold';
 
 export interface ArtifactServiceDeps {
   readonly db: ImpDatabase;
+  readonly storage: Pick<StorageBackend, 'renameArtifact' | 'openPart'>;
   readonly now: () => number;
+  readonly gate: Pick<StorageGate, 'join'>;
 
   // built with the VM runtime's runner, so the service reaches it late
   readonly findRunner: () => OperationRunner<ImpTransaction>;
@@ -194,6 +199,12 @@ export function createArtifactService(deps: Readonly<ArtifactServiceDeps>): Arti
 
   return {
     createArtifact,
+
+    commitStaged: (request) =>
+      commitStagedArtifact(
+        { db: deps.db, storage: deps.storage, now: deps.now, gate: deps.gate },
+        request,
+      ),
 
     holdArtifact: async (id, by, trx) => {
       const result = await runInTransaction(trx, (open) => writeHold(open, id, by));

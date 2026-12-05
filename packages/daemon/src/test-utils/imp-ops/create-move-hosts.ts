@@ -214,6 +214,7 @@ export async function createZfsUbuntuImage(
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   const stage = join(host.dataDir, 'ubuntu-stage');

@@ -32,7 +32,7 @@ import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import { mintOpaqueToken } from '../../platform/secrets/mint-opaque-token';
-import { readSnapshotMeta } from '../../vm/sleep/snapshot-meta';
+import type { SleepMemory } from '../../vm/sleep/types';
 import type { HostIdentity } from '../../vm/sleep/vm-identity';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
 import { buildSystemDrivePath } from '../../vm/storage/build-imp-paths';
@@ -85,9 +85,10 @@ export interface MoveReceiverDeps {
   readonly dataDir: string;
   readonly storage: Pick<
     StorageBackend,
-    'kind' | 'resolveImpPaths' | 'createImpDisk' | 'receiveMoveSnapshots'
+    'kind' | 'resolveImpPaths' | 'createImpDisk' | 'receiveMoveSnapshots' | 'openStage'
   >;
-  readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact'>;
+  readonly sleepMemory: Pick<SleepMemory, 'read'>;
+  readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact' | 'commitStaged'>;
   readonly storageGate: Pick<StorageGate, 'join'>;
   readonly diskBudget: Pick<DiskBudget, 'requireRoom' | 'withRoom'>;
   readonly images: Pick<ImageService, 'resolveImage'>;
@@ -275,7 +276,7 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
   const writeCommit = async (imp: ImpRecord, row: MoveTicketRow): Promise<void> => {
     const isWarm = row.slot !== null;
 
-    if (isWarm && readSnapshotMeta(deps.storage.resolveImpPaths(imp.id)) === null) {
+    if (isWarm && (await deps.sleepMemory.read(imp.id)) === null) {
       throw new MoveRequestError('CONFLICT', 'the received memory snapshot is not complete');
     }
 

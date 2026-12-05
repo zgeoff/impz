@@ -3,10 +3,8 @@ import { shouldReplaceWakeLease } from '../../host-net/leases/should-replace-wak
 import { shouldSetUpSlot } from '../../host-net/leases/should-set-up-slot';
 import { readImpById, updateImpAddress } from '../../platform/db/list-imps';
 import { readGuestLink } from '../../platform/db/read-guest-link';
-import { readSpentMemoryAt } from '../../platform/db/read-spent-memory-at';
 import { updateImpState } from '../../platform/db/update-imp-state';
 import type { WakeDependencies } from '../../vm/runtime/types';
-import { readSnapshotMeta, removeSnapshot } from '../../vm/sleep/snapshot-meta';
 import type { ImpContext } from './imp-context';
 import { OOM_KILL_TRIGGER } from './oom-kill-trigger';
 
@@ -71,8 +69,9 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
     },
     admitImp: async (impId, options) => {
       const imp = await requireImp(impId);
+      const memory = await context.sleepMemory.readLoaded(impId);
 
-      const meta = readSnapshotMeta(context.findPaths(impId));
+      const meta = memory?.meta;
 
       await context.admission.admit({
         id: imp.id,
@@ -85,8 +84,9 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
     },
     limitGuestMemory: async (impId, pluggedMib) => {
       const imp = await requireImp(impId);
+      const memory = await context.sleepMemory.readLoaded(impId);
 
-      const meta = readSnapshotMeta(context.findPaths(impId));
+      const meta = memory?.meta;
 
       // The load restores what the guest held plugged, so the host limit allows it first.
       const plugged = pluggedMib ?? meta?.pluggedMib;
@@ -103,7 +103,7 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
       return imp?.state === 'running' && imp.vmId === vmId;
     },
     stopOomKilledImp: async (impId, vmId) => {
-      removeSnapshot(context.findPaths(impId));
+      await context.sleepMemory.drop(impId);
 
       context.admission.release(impId);
 
@@ -121,6 +121,7 @@ export function createWakeDependencies(context: ImpContext): WakeDependencies {
       );
     },
     readOomKills: (impId) => context.host.cgroups?.readOomKills(impId) ?? null,
-    readSpentMemoryAt: (impId) => readSpentMemoryAt(context.db, impId),
+    probeMemoryKept: async (impId) => (await context.sleepMemory.read(impId)) !== null,
+    releaseMemory: (impId) => context.sleepMemory.release(impId),
   };
 }

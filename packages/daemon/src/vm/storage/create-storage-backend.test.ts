@@ -157,6 +157,7 @@ test('#createStorageBackend writes no marker when start fails', async () => {
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   expect(started).rejects.toThrowWithMessage(
@@ -181,6 +182,7 @@ test('#createStorageBackend marks the data dir xfs once start succeeds', async (
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   expect(readFileSync(join(ctx.dataDir, 'storage-backend'), 'utf8')).toBe('xfs\n');
@@ -203,6 +205,7 @@ test('#createStorageBackend accepts a data dir with imps and no marker, and mark
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   expect(readFileSync(join(ctx.dataDir, 'storage-backend'), 'utf8')).toBe('xfs\n');
@@ -231,6 +234,7 @@ test('#createStorageBackend marks the data dir zfs once start succeeds', async (
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   expect(readFileSync(join(ctx.dataDir, 'storage-backend'), 'utf8')).toBe('zfs\n');
@@ -260,6 +264,7 @@ test('#createStorageBackend refuses a zfs module with the zfs_uiomove bug by def
       imageDigests: new Set(),
       artifactKeys: new Set(),
       openOperationIds: new Set(),
+      templateKeys: new Set(),
     })
     .catch((error: unknown) => error);
 
@@ -300,6 +305,7 @@ test('#createStorageBackend starts on a zfs module with the zfs_uiomove bug with
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   expect(backend.readWarnings()).toStrictEqual([expect.toInclude('module 2.4.1 ')]);

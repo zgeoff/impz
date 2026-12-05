@@ -1,24 +1,27 @@
 import type { ImpRecord } from '../../../platform/db/list-imps';
-import { readSnapshotMeta } from '../../../vm/sleep/snapshot-meta';
 import type { ImpContext } from '../imp-context';
 
-type SessionSources = Pick<ImpContext, 'sessions' | 'findPaths'>;
+type SessionSources = Pick<ImpContext, 'sessions' | 'sleepMemory'>;
 
-export function readSeenSessions(context: SessionSources, imp: Readonly<ImpRecord>) {
+export async function readSeenSessions(context: SessionSources, imp: Readonly<ImpRecord>) {
   if (imp.state === 'running') {
     return context.sessions.read(imp.id);
   }
 
   if (imp.state === 'sleeping') {
-    return readSnapshotMeta(context.findPaths(imp.id))?.sessions;
+    const meta = await context.sleepMemory.readMeta(imp.id);
+
+    return meta?.sessions;
   }
 
   return [];
 }
 
-export function countSessions(
+export async function countSessions(
   context: SessionSources,
   imp: Readonly<ImpRecord>,
-): number | undefined {
-  return readSeenSessions(context, imp)?.length;
+): Promise<number | undefined> {
+  const sessions = await readSeenSessions(context, imp);
+
+  return sessions?.length;
 }

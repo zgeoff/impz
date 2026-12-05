@@ -11,7 +11,6 @@ export async function seedPidReleaseImp(
   await sql`DROP TABLE IF EXISTS imp_legacy_vms`.execute(db);
   await sql`ALTER TABLE imps ADD COLUMN pid INTEGER`.execute(db);
   await sql`UPDATE imps SET pid = ${imp.pid}, vm_id = NULL WHERE id = ${imp.id}`.execute(db);
-  await sql`ALTER TABLE imps DROP COLUMN spent_memory_at`.execute(db);
   await sql`ALTER TABLE imps DROP COLUMN guest_link`.execute(db);
   await sql`DROP TABLE IF EXISTS slot_leases`.execute(db);
   await sql`DROP TABLE IF EXISTS artifact_holders`.execute(db);

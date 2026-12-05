@@ -12,6 +12,7 @@ export async function readLiveStorage(db: ImpDatabase): Promise<LiveStorage> {
   const checkpointIds = new Set<string>();
   const imageDigests = new Set<string>();
   const artifactKeys = new Set<string>();
+  const templateKeys = new Set<string>();
 
   for (const row of rows) {
     const parsed = parseStorageKey(row.storage_key);
@@ -27,6 +28,10 @@ export async function readLiveStorage(db: ImpDatabase): Promise<LiveStorage> {
     if (parsed.kind === 'artifact') {
       artifactKeys.add(parsed.key);
     }
+
+    if (parsed.kind === 'legacy-template') {
+      templateKeys.add(parsed.key);
+    }
   }
 
   const open = await db
@@ -40,6 +45,7 @@ export async function readLiveStorage(db: ImpDatabase): Promise<LiveStorage> {
     checkpointIds,
     imageDigests,
     artifactKeys,
+    templateKeys,
     openOperationIds: new Set(open.map((row) => row.id)),
   };
 }

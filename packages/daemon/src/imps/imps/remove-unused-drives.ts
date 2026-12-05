@@ -1,8 +1,9 @@
 import { basename } from 'node:path';
+import * as z from 'zod';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readOpenWakes } from '../../vm/runtime/read-open-wakes';
-import { readLoadingMeta, readSnapshotMeta } from '../../vm/sleep/snapshot-meta';
+import { SnapshotMetaSchema } from '../../vm/sleep/snapshot-meta';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { removeUnusedSystemDrives } from '../../vm/storage/remove-unused-system-drives';
@@ -43,14 +44,43 @@ async function listDrivesInUse(
     }
   }
 
+  // every sleep artifact in use: the memory that an imp sleeps on, and the memory that its guest
+  // woke from, which the next sleep builds on. A sleep that no tag names and no holder keeps waits
+  // only for retention to remove it.
+  const sleeps = await db
+    .selectFrom('artifacts')
+    .select('meta')
+    .where('kind', '=', 'sleep')
+    .where('state', '=', 'ready')
+    .where((eb) =>
+      eb.or([
+        eb.exists(
+          eb
+            .selectFrom('artifact_tags')
+            .select('artifact_tags.artifact_id')
+            .whereRef('artifact_tags.artifact_id', '=', 'artifacts.id'),
+        ),
+        eb.exists(
+          eb
+            .selectFrom('artifact_holders')
+            .select('artifact_holders.artifact_id')
+            .whereRef('artifact_holders.artifact_id', '=', 'artifacts.id'),
+        ),
+      ]),
+    )
+    .execute();
+
+  for (const sleep of sleeps) {
+    const raw = sleep.meta === null ? null : z.json().parse(JSON.parse(sleep.meta));
+    const meta = SnapshotMetaSchema.safeParse(raw);
+
+    if (meta.success && meta.data.systemDrivePath !== undefined) {
+      drives.add(basename(meta.data.systemDrivePath));
+    }
+  }
+
   for (const imp of await listImps(db)) {
     const paths = findPaths(imp.id);
-    const meta = readSnapshotMeta(paths) ?? readLoadingMeta(paths);
-
-    if (meta?.systemDrivePath !== undefined) {
-      drives.add(basename(meta.systemDrivePath));
-    }
-
     const vm = imp.vmId === null ? null : readVmIdentity(paths);
 
     if (vm !== null) {

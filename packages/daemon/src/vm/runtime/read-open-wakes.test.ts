@@ -68,3 +68,32 @@ test('#probeOpenWake says whether an open wake targets the imp', async () => {
 
   expect(answers).toStrictEqual([true, false]);
 });
+
+test('#readOpenWakes returns a wake that an earlier impd queued, which names its memory by creation time', async () => {
+  const ctx = await createTestDatabase();
+
+  await seedOperation(ctx.db, {
+    kind: WAKE_KIND,
+    params: {
+      vmId: 'v_old',
+      impId: 'imp-old',
+      slot: 1,
+      cpu: { limit: null, weight: 100 },
+      memoryMib: 256,
+      jailUid: null,
+      readOnlyFiles: [],
+      hugePages: null,
+      memoryCreatedAt: 1_700_000_000_000,
+      expectedAgentVersion: null,
+    },
+    targetId: 'imp-old',
+    state: 'undoing',
+    nowMs: 1000,
+  });
+
+  const open = await readOpenWakes(ctx.db);
+
+  expect(open.map((wake) => ({ vmId: wake.vmId, memory: wake.memory }))).toStrictEqual([
+    { vmId: 'v_old', memory: null },
+  ]);
+});

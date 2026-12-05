@@ -24,15 +24,17 @@ import {
 import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { StartTimer } from '../../platform/process/start-timer';
+import type { SleepMemory } from '../../vm/sleep/types';
 import type { MoveMode, StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpGrants } from '../imp-grants';
 import type { ImpOpsConfig } from '../imp-ops-config';
 import { parsePeerUrlAddress } from './build-peer-ranges';
 import type { PeerRanges } from './build-peer-ranges';
-import { checkWarmMove, requireSnapshotMeta } from './check-warm-move';
+import { checkWarmMove } from './check-warm-move';
 import { countMoveBytes } from './count-move-bytes';
 import type { ConnectMovePeer } from './move-peer';
 import { OfferRefusalError } from './offer-refusal-error';
+import { requireSleepMemory } from './require-sleep-memory';
 import { runMoveSend } from './run-move-send';
 import type { SendTarget } from './run-move-send';
 import { sendMoveAbort } from './send-move-abort';
@@ -62,6 +64,7 @@ export interface MoveSenderDeps {
     StorageBackend,
     'kind' | 'openMoveSource' | 'resolveImpPaths' | 'openPart'
   >;
+  readonly sleepMemory: Pick<SleepMemory, 'read'>;
   readonly imps: Pick<
     Imps,
     | 'lockImp'
@@ -273,12 +276,15 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
     marks: Readonly<{ isWarm: boolean; isHalted: boolean }>,
   ): Promise<MovePlan> => {
     const isWarm = marks.isWarm;
-    const meta = isWarm ? requireSnapshotMeta(deps, imp) : null;
-    const warm = meta === null ? null : await checkWarmMove(deps, imp, meta, options.target);
+    const memory = isWarm ? await requireSleepMemory(deps, imp) : null;
+
+    const warm =
+      memory === null ? null : await checkWarmMove(deps, imp, memory.meta, options.target);
+
     const isZfs = deps.storage.kind === 'zfs' && options.targetStorage === 'zfs';
     const mode: MoveMode = isZfs ? 'zfs' : 'files';
 
-    const bytes = await countMoveBytes(deps, imp, mode, meta);
+    const bytes = await countMoveBytes(deps, imp, mode, memory);
 
     await writeMoveSend(deps.db, {
       imp_id: imp.id,

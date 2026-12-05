@@ -5,10 +5,10 @@ import invariant from 'tiny-invariant';
 import { readImpByName } from '../../../platform/db/list-imps';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { dialStubAgent } from '../../../test-utils/vm/dial-stub-agent';
+import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
 import { startStubSessionAgent } from '../../../test-utils/vm/start-stub-session-agent';
 import { openExecStream } from '../../../vm/agent-client/exec-stream';
 import { sendActivity } from '../../../vm/agent-client/send-agent-request';
-import { readSnapshotMeta } from '../../../vm/sleep/snapshot-meta';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -218,7 +218,7 @@ test('it records a sleeping imp’s sessions as detached in its snapshot', async
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const meta = readSnapshotMeta(buildTestVmPaths(ctx.dataDir, imp.id));
+  const meta = await readSleepMeta(ctx.db, buildTestVmPaths(ctx.dataDir, imp.id).impId);
 
   expect(attached.attached).toBeTrue();
 

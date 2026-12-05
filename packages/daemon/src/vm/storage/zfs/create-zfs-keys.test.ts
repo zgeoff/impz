@@ -26,6 +26,7 @@ async function setupTest() {
     dataDir,
     datasets: { images: 'tank/imp/images', artifacts: 'tank/imp/artifacts' },
     listAll: () => zfs.list('tank/imp'),
+    resolveSnapshotDir: (impId) => `${dataDir}/mem/${impId}`,
   });
 
   return { dataDir, fake, zfs, keys };
@@ -128,4 +129,16 @@ test('#resolveSnapshot answers from a listing without taking a snapshot', async 
 
   expect(ctx.keys.resolveSnapshot(entries, 'a/cp-one')).toBe('tank/imp/disks/a@cp-one');
   expect(ctx.keys.resolveSnapshot(entries, 'img-one')).toBe('tank/imp/artifacts/img-one@base');
+});
+
+test('#resolveKeyDirectory puts the sleep memory and a sleep stage in the imp snapshot folder', async () => {
+  const ctx = await setupTest();
+
+  expect({
+    sleep: ctx.keys.resolveKeyDirectory('imp-a/sleep'),
+    stage: ctx.keys.resolveKeyDirectory('imp-a/new-0193'),
+  }).toStrictEqual({
+    sleep: `${ctx.dataDir}/mem/imp-a`,
+    stage: `${ctx.dataDir}/mem/imp-a/new-0193`,
+  });
 });

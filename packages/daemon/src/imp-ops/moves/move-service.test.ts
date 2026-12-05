@@ -51,6 +51,8 @@ import { seedImpMoveState } from '../../test-utils/platform/seed-imp-move-state'
 import { buildStubStorageFaults } from '../../test-utils/vm/build-stub-storage-faults';
 import { buildStubStoragePressure } from '../../test-utils/vm/build-stub-storage-pressure';
 import { buildStubZfsStorage } from '../../test-utils/vm/build-stub-zfs-storage';
+import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
+import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
 import { runArtifactRetention } from '../../test-utils/vm/run-artifact-retention';
 import { buildImagePaths } from '../../vm/storage/build-imp-paths';
 import { createXfsBackend } from '../../vm/storage/create-xfs-backend';
@@ -3019,6 +3021,53 @@ test('it refuses ZFS streams on a target that is not on ZFS', async () => {
   const status = await ctx.runMove('dev');
 
   expect(status.error).toContain('this host is not on ZFS: it takes a move as files only');
+});
+
+test('it moves the memory of a sleeping imp between two ZFS hosts with its parts and its meta, and wakes it there', async () => {
+  const sourceZfs = buildStubZfsStorage('tank/imp');
+  const targetZfs = buildStubZfsStorage('tank/imp');
+
+  const ctx = await setupTest({
+    isShared: true,
+    source: { createStorage: sourceZfs.createStorage },
+    target: { createStorage: targetZfs.createStorage },
+  });
+
+  await createZfsUbuntuImage(ctx.source);
+  await createZfsUbuntuImage(ctx.target);
+
+  const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
+
+  const sent = await readSleepFiles(ctx.source, created.id);
+  const sentMeta = await readSleepMeta(ctx.source.db, created.id);
+
+  invariant(sent);
+
+  const sentBytes = {
+    vmstate: readFileSync(sent.vmstate, 'utf8'),
+    mem: readFileSync(sent.memFile, 'utf8'),
+  };
+
+  const status = await ctx.runMove('dev');
+  const received = await readSleepFiles(ctx.target, created.id);
+  const receivedMeta = await readSleepMeta(ctx.target.db, created.id);
+
+  invariant(received);
+
+  const woken = await ctx.targetApp.client.imps.wake({ name: 'dev' });
+
+  expect(status.error).toBeNull();
+
+  expect({
+    vmstate: readFileSync(received.vmstate, 'utf8'),
+    mem: readFileSync(received.memFile, 'utf8'),
+  }).toStrictEqual(sentBytes);
+
+  expect(receivedMeta).toStrictEqual(sentMeta);
+  expect(woken.state).toBe('running');
+  expect(ctx.target.fake.wakes).toHaveLength(1);
 });
 
 test('it sends the disk and its checkpoints between two ZFS hosts as ZFS streams', async () => {

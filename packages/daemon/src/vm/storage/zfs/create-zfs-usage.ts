@@ -1,5 +1,6 @@
 import { existsSync, statSync } from 'node:fs';
 import type { ImpPaths } from '../build-imp-paths';
+import { parseStorageKey } from '../parse-storage-key';
 import type { StorageBackend } from '../storage-backend';
 import { CHECKPOINT_SNAPSHOT, getSnapshotId } from './zfs-commands';
 import type { ZfsCommands } from './zfs-commands';
@@ -10,6 +11,7 @@ interface ZfsUsageContext {
   readonly datasets: { readonly retired: string };
   readonly buildDiskName: (impId: string) => string;
   readonly resolveImpPaths: (impId: string) => ImpPaths;
+  readonly buildArtifactName: (key: string) => string;
 }
 
 export function createZfsUsage(ctx: ZfsUsageContext): Pick<StorageBackend, 'measureUsage'> {
@@ -49,7 +51,10 @@ export function createZfsUsage(ctx: ZfsUsageContext): Pick<StorageBackend, 'meas
             exclusiveBytes:
               (found?.used ?? 0) +
               [...retiredNames].reduce((sum, name) => sum + (byName.get(name)?.used ?? 0), 0) +
-              readAllocatedBytes(ctx.resolveImpPaths(imp.impId).memFile),
+              readAllocatedBytes(ctx.resolveImpPaths(imp.impId).memFile) +
+              imp.sleepKeys
+                .filter((key) => parseStorageKey(key).kind === 'artifact')
+                .reduce((sum, key) => sum + (byName.get(ctx.buildArtifactName(key))?.used ?? 0), 0),
             sharedBytes: Math.max(0, (found?.referenced ?? 0) - (found?.usedByDataset ?? 0)),
 
             // A fork's ZFS clone holds blocks that a destroy would otherwise free.

@@ -35,8 +35,8 @@ import type {
 } from './firecracker-client';
 import { readGroupRecord } from './group-record';
 import type { GroupRecord } from './group-record';
+import { makeMemoryCheck } from './make-memory-check';
 import { pickResumeAction } from './pick-resume-action';
-import { requireReadableMemory } from './require-readable-memory';
 import { BLOCK_MIB, SLOT_MIB, getRegionMib } from './resolve-max-memory-mib';
 import { VM_DEVICES, createMarks, setupVm } from './setup-vm';
 import type { FoundVm, VmOwner } from './start-firecracker';
@@ -134,7 +134,11 @@ export interface VmRunner {
   readonly checkMemory: (paths: ImpVmPaths) => void;
 
   // makes the files of the snapshot and copies its base into them, while the guest runs
-  readonly copyMemoryBase: (paths: ImpVmPaths, target: SnapshotPaths) => Promise<MemoryBase>;
+  readonly copyMemoryBase: (
+    paths: ImpVmPaths,
+    target: SnapshotPaths,
+    cloneBase: (() => Promise<void>) | null,
+  ) => Promise<MemoryBase>;
   readonly pause: (group: ProcessGroup, paths: ImpVmPaths) => Promise<void>;
 
   // snapshots a paused VM into the files that copyMemoryBase made
@@ -418,7 +422,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
           };
 
       await createClient(paths.apiSocket).loadSnapshot(
-        { snapshotPath: paths.vmstate, memFilePath: paths.memFile },
+        { snapshotPath: plan.vmstate, memFilePath: plan.memFile },
         loadOptions,
       );
 
@@ -452,11 +456,9 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     },
     waitForGuest: (_group, paths, expect) =>
       waitForGuest({ createClient, clock, readFile, bootVersions }, paths, expect),
-    checkMemory: (paths) => {
-      requireReadableMemory(paths, procRoot);
-    },
-    copyMemoryBase: (paths, target) =>
-      copyMemoryBase({ createClient, procRoot }, { paths, target }),
+    checkMemory: makeMemoryCheck(procRoot),
+    copyMemoryBase: (paths, target, cloneBase) =>
+      copyMemoryBase({ createClient, procRoot }, { paths, target, cloneBase }),
     pause: async (group, paths) => {
       // a pause that times out may still land, so the stage says paused before the call
       setStage(group.vmId, paths, 'paused');
@@ -465,7 +467,7 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
     },
     writeMemory: (paths, target, snapshotType) =>
       writeVmMemory(createClient, { paths, target, snapshotType }),
-    commitMemory: (paths, target) => commitVmMemory(paths, target),
+    commitMemory: commitVmMemory,
     describeFailure: (paths, error, kind) =>
       kind === 'boot'
         ? { reason: getErrorMessage(error), logTail: readLogTail(paths.logFile) }
@@ -505,9 +507,8 @@ export function createVmRunner(jails: Jails, options: Readonly<VmRunnerOptions>)
 
       return { ...hotplug, ...stats };
     },
-    requestPluggedMib: async (paths, mib) => {
-      await createClient(paths.apiSocket, GUEST_MEMORY_TIMEOUTS).patchHotplugMemory(mib);
-    },
+    requestPluggedMib: (paths, mib) =>
+      createClient(paths.apiSocket, GUEST_MEMORY_TIMEOUTS).patchHotplugMemory(mib),
     probeVmAlive: (pid, paths) => probeProcessAlive(pid, paths.apiSocket, procRoot),
     readVmStartTicks: (pid) => readStartTicks(pid, procRoot),
     probeAgentReady: async (paths, deadlineMs = 2000) => {

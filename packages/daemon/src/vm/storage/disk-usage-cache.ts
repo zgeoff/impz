@@ -5,6 +5,7 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { startRealTimer } from '../../platform/process/start-real-timer';
 import type { StartTimer } from '../../platform/process/start-timer';
+import { listSleepKeys } from './artifacts/list-sleep-keys';
 import type { ImpDiskUsage, StorageBackend } from './storage-backend';
 
 const REFRESH_DELAY_MS = 10_000;
@@ -60,7 +61,11 @@ export function createDiskUsageCache(deps: DiskUsageCacheDeps): DiskUsageCache {
         imps.map(async (imp) => {
           const checkpoints = await listCheckpoints(deps.db, imp.id);
 
-          return { impId: imp.id, checkpointIds: checkpoints.map((checkpoint) => checkpoint.id) };
+          return {
+            impId: imp.id,
+            checkpointIds: checkpoints.map((checkpoint) => checkpoint.id),
+            sleepKeys: await listSleepKeys(deps.db, imp.id),
+          };
         }),
       );
 

@@ -11,7 +11,7 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
 import { buildStubCpuCgroups } from '../../../test-utils/vm/build-stub-cpu-cgroups';
-import { readSnapshotMeta } from '../../sleep/snapshot-meta';
+import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
 import { buildImpPaths } from '../../storage/build-imp-paths';
 import { buildMemoryMax, createCpuCgroups } from './cpu-cgroups';
 import {
@@ -199,7 +199,9 @@ test('it unplugs on a sleep what the guest can spare', async () => {
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  expect(readSnapshotMeta(paths)).toMatchObject({ memoryMib: 256, pluggedMib: 256 });
+  const sleptMeta = await readSleepMeta(ctx.db, paths.impId);
+
+  expect(sleptMeta).toMatchObject({ memoryMib: 256, pluggedMib: 256 });
   expect(ctx.fake.guestMemory.get(paths.directory)?.requestedMib).toBe(256);
   expect(ctx.logs).toSatisfyAny((line: string) => line.includes('256 MiB plugged'));
 });
@@ -248,7 +250,9 @@ test('it records what a plug under way asked for at a sleep', async () => {
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  expect(readSnapshotMeta(paths)).toMatchObject({ pluggedMib: 512 });
+  const sleptMeta = await readSleepMeta(ctx.db, paths.impId);
+
+  expect(sleptMeta).toMatchObject({ pluggedMib: 512 });
 });
 
 test('it sleeps with the plugged memory, and logs why, when the shrink before the sleep fails', async () => {
@@ -275,7 +279,10 @@ test('it sleeps with the plugged memory, and logs why, when the shrink before th
   const asleep = await ctx.client.imps.sleep({ name: 'dev' });
 
   expect(asleep.state).toBe('sleeping');
-  expect(readSnapshotMeta(paths)).toMatchObject({ pluggedMib: 512 });
+
+  const sleptMeta = await readSleepMeta(ctx.db, paths.impId);
+
+  expect(sleptMeta).toMatchObject({ pluggedMib: 512 });
   expect(lines).toContain('WARNING impd.imps imp=dev no shrink before the sleep: plug failed');
 });
 
@@ -315,7 +322,7 @@ test('it sleeps an imp that does not grow without asking its guest', async () =>
 
   await ctx.client.imps.sleep({ name: 'plain' });
 
-  const meta = readSnapshotMeta(paths);
+  const meta = await readSleepMeta(ctx.db, paths.impId);
 
   invariant(meta);
 
@@ -405,7 +412,9 @@ test('it consumes the snapshot meta of an elastic imp on a wake', async () => {
   await ctx.client.imps.sleep({ name: 'dev' });
   await ctx.client.imps.wake({ name: 'dev' });
 
-  expect(readSnapshotMeta(paths)).toBeNull();
+  const sleptMeta = await readSleepMeta(ctx.db, paths.impId);
+
+  expect(sleptMeta).toBeNull();
 });
 
 test('it keeps memory.max at the plugged size across a sleep and a wake', async () => {
@@ -556,7 +565,10 @@ test('it keeps the adopted memory.max through a sleep before any tick after a re
   const memoryMax = await readFile(join(root, 'imps', created.id, 'memory.max'), 'utf8');
 
   expect(memoryMax).toBe(buildMemoryMax(768));
-  expect(readSnapshotMeta(paths)).toMatchObject({ pluggedMib: 512 });
+
+  const sleptMeta = await readSleepMeta(ctx.db, paths.impId);
+
+  expect(sleptMeta).toMatchObject({ pluggedMib: 512 });
 });
 
 test('it never grows an elastic imp whose agent predates elastic memory, and logs why', async () => {

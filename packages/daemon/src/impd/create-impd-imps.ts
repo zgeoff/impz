@@ -168,7 +168,9 @@ export function createImpdImps(
 
   const artifacts = createArtifactService({
     db: deps.db,
+    storage: joinedStorage,
     now,
+    gate: parts.storage.storageGate,
     findRunner: () => {
       invariant(operationsHolder.runner, 'the VM runtime builds the operation runner');
 
@@ -221,7 +223,8 @@ export function createImpdImps(
       probeRunningVm: (impId, vmId) => requireWake().probeRunningVm(impId, vmId),
       stopOomKilledImp: (impId, vmId) => requireWake().stopOomKilledImp(impId, vmId),
       readOomKills: (impId) => requireWake().readOomKills(impId),
-      readSpentMemoryAt: (impId) => requireWake().readSpentMemoryAt(impId),
+      probeMemoryKept: (impId) => requireWake().probeMemoryKept(impId),
+      releaseMemory: (impId) => requireWake().releaseMemory(impId),
     },
     operations: {
       now,
@@ -247,6 +250,8 @@ export function createImpdImps(
     isJailed: config.jailerBin !== null,
     dataDir: config.dataDir,
     findPaths: (impId) => deps.storage.resolveImpPaths(impId),
+    storage: deps.storage,
+    artifacts,
     findAddress: (slot) => deriveSlotAddress(slot, slotPlan),
     readNic: async (slot) => {
       const lease = await readSlotLease(deps.db, { slot });

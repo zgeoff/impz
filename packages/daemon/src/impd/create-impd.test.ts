@@ -1,8 +1,8 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { BUILD_CONTEXT_PATH, BuildContextUploadSchema } from '@impz/api';
 import {
   defineOperation,
@@ -29,7 +29,6 @@ import { createImp, listImps, readImpByName } from '../platform/db/list-imps';
 import { openDatabase } from '../platform/db/open-database';
 import type { ImpDatabase } from '../platform/db/open-database';
 import { writeMoveTicket } from '../platform/db/read-move-ticket';
-import { readSpentMemoryAt } from '../platform/db/read-spent-memory-at';
 import { runChecked } from '../platform/process/run-command';
 import { buildMockNewImage } from '../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../test-utils/imps/build-mock-new-imp';
@@ -37,6 +36,7 @@ import { buildStubImageBuilder } from '../test-utils/imps/build-stub-image-build
 import { createFilesTar } from '../test-utils/imps/create-files-tar';
 import { createStubOciFetch } from '../test-utils/imps/create-stub-oci-fetch';
 import { getStubPid } from '../test-utils/imps/get-stub-pid';
+import { readBrokenInvariants } from '../test-utils/imps/read-broken-invariants';
 import { startBuilderImpd } from '../test-utils/imps/start-builder-impd';
 import { buildOperationKiller } from '../test-utils/platform/build-operation-killer';
 import { buildQueryGate } from '../test-utils/platform/build-query-gate';
@@ -45,11 +45,14 @@ import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubHostResources } from '../test-utils/vm/build-stub-host-resources';
 import { readArtifactHolders } from '../test-utils/vm/read-artifact-holders';
 import { readArtifacts } from '../test-utils/vm/read-artifacts';
+import { readSleepMeta } from '../test-utils/vm/read-sleep-meta';
+import { seedLegacyTemplateFolder } from '../test-utils/vm/seed-legacy-template-folder';
 import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import { readGroupRecord } from '../vm/backends/firecracker/group-record';
 import { SLEEP_KIND } from '../vm/runtime/sleep-params';
 import { WAKE_KIND } from '../vm/runtime/wake-params';
-import { readSnapshotMeta } from '../vm/sleep/snapshot-meta';
+import { buildSleepTag } from '../vm/sleep/build-sleep-tag';
+import { readTaggedArtifact } from '../vm/storage/artifacts/read-tagged-artifact';
 import { runPartHashes } from '../vm/storage/artifacts/run-part-hashes';
 import {
   buildArtifactsDir,
@@ -229,7 +232,23 @@ test('it removes a boot template of another host when it boots', async () => {
 
   const ctx = await setupTest();
 
-  await mkdir(join(ctx.dataDir, 'templates', 'ab'.repeat(32)), { recursive: true });
+  // a whole template folder of an older impd, named by a key that this host does not make
+  const folder = join(ctx.dataDir, 'templates', 'ab'.repeat(32));
+
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, 'vmstate'), 'vmstate');
+  await writeFile(join(folder, 'mem'), 'mem');
+
+  await writeFile(
+    join(folder, 'meta.json'),
+    JSON.stringify({
+      buildId: 'build-1',
+      vcpus: 1,
+      memoryMib: 256,
+      hugePages: 'None',
+      systemDrivePath: '/data/system/drives/old.squashfs',
+    }),
+  );
 
   const lines = captureImpdLogs();
 
@@ -238,6 +257,43 @@ test('it removes a boot template of another host when it boots', async () => {
   expect(lines).toContain(
     'INFO impd.boot removed boot template abababababab: this host boots something else',
   );
+});
+
+test('it removes a boot template folder with no whole meta.json when it boots', async () => {
+  updateEnv('IMP_BOOT_TEMPLATES', 'true');
+
+  const ctx = await setupTest();
+
+  const folder = join(ctx.dataDir, 'templates', 'cd'.repeat(32));
+
+  await mkdir(folder, { recursive: true });
+  await writeFile(join(folder, 'mem'), 'mem');
+
+  await ctx.restartImpd();
+
+  expect(existsSync(folder)).toBeFalse();
+});
+
+test('it restores an imp from the template folder of an older impd after it boots', async () => {
+  updateEnv('IMP_BOOT_TEMPLATES', 'true');
+
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'first', vcpus: 1, memoryMib: 256 });
+
+  const built = await ctx.imps.bootTemplates?.buildTemplate({ vcpus: 1, memoryMib: 256 });
+
+  invariant(built);
+
+  const folder = await seedLegacyTemplateFolder(ctx, built.key);
+
+  await ctx.restartImpd();
+  await ctx.client.imps.create({ name: 'second', vcpus: 1, memoryMib: 256 });
+
+  expect(ctx.fake.restores).toStrictEqual([
+    { hostname: 'second', isIdentityReset: false, memFile: join(folder, 'mem') },
+  ]);
 });
 
 test('it drops the holder of an operation that is not running when it boots, and keeps the other holders', async () => {
@@ -1194,6 +1250,7 @@ test.each(['before-commit', 'after-commit'] as const)(
       loads: number;
       resumed: number;
       cutResume: boolean;
+      broken: string[];
     }[] = [];
 
     // the writes of the operations that create and sleep the imp, which the death skips
@@ -1251,18 +1308,21 @@ test.each(['before-commit', 'after-commit'] as const)(
 
       invariant(imp);
 
-      const meta = readSnapshotMeta(buildImpPaths(ctx.dataDir, imp.id));
+      const tagged = await readTaggedArtifact(ctx.db, buildSleepTag(imp.id));
 
-      const spentAt = await readSpentMemoryAt(ctx.db, imp.id);
+      const taggedMemory =
+        tagged === undefined ? null : await ctx.storage.openPart(tagged.storageKey, 'mem');
 
       outcomes.push({
         stopAt,
         state: imp.state,
         vms: ctx.fake.alive.size,
-        isSpentMemoryKept: imp.state === 'sleeping' && meta !== null && meta.createdAt === spentAt,
+        isSpentMemoryKept:
+          taggedMemory !== null && ctx.fake.usedSnapshots.has(dirname(taggedMemory)),
         loads: ctx.fake.loads.length,
         resumed: ctx.fake.usedSnapshots.size,
         cutResume: resume?.state === 'running',
+        broken: await readBrokenInvariants(ctx, true),
       });
     }
 
@@ -1273,6 +1333,9 @@ test.each(['before-commit', 'after-commit'] as const)(
     expect(outcomes).toSatisfyAll(
       (outcome: (typeof outcomes)[number]) => !outcome.isSpentMemoryKept,
     );
+
+    // no memory that a guest resumed from keeps its sleep tag, and no staging outlives its operation
+    expect(outcomes.flatMap((outcome) => outcome.broken)).toBeEmpty();
 
     // a restart resumes a loaded VM, and never loads the same memory a second time
     expect(outcomes).toSatisfyAll((outcome: (typeof outcomes)[number]) => outcome.loads <= 1);
@@ -1300,6 +1363,7 @@ test.each(['before-commit', 'after-commit'] as const)(
       isMetaWhole: boolean;
       groups: number;
       cutStep: string | undefined;
+      broken: string[];
     }[] = [];
 
     await using baselineStack = new AsyncDisposableStack();
@@ -1360,9 +1424,10 @@ test.each(['before-commit', 'after-commit'] as const)(
         stopAt,
         state: imp.state,
         vms: ctx.fake.alive.size,
-        isMetaWhole: readSnapshotMeta(paths) !== null,
+        isMetaWhole: (await readSleepMeta(ctx.db, paths.impId)) !== null,
         groups: readGroupRecord(buildImpVmPaths(paths)) === null ? 0 : 1,
         cutStep: cut?.state === 'running' ? cut.name : undefined,
+        broken: await readBrokenInvariants(ctx, true),
       });
     }
 
@@ -1374,6 +1439,9 @@ test.each(['before-commit', 'after-commit'] as const)(
           outcome.isMetaWhole &&
           outcome.groups === 0,
     );
+
+    // every imp has one process group or none, and no staging outlives its sleep
+    expect(outcomes.flatMap((outcome) => outcome.broken)).toBeEmpty();
 
     // a sleep cut in its memory write rolls back, and one cut in any other step finishes
     expect(outcomes.filter((outcome) => outcome.cutStep === 'writeMemory')).toSatisfyAll(

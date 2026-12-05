@@ -17,8 +17,10 @@ import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
+import { readSleepFiles } from '../../test-utils/vm/read-sleep-files';
+import { readSleepMeta } from '../../test-utils/vm/read-sleep-meta';
+import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
 import { WAKE_KIND } from '../../vm/runtime/wake-params';
-import { readSnapshotMeta, writeSnapshotMeta } from '../../vm/sleep/snapshot-meta';
 import { readVmIdentity } from '../../vm/sleep/vm-identity';
 import { buildImpPaths, buildSystemDrivePath } from '../../vm/storage/build-imp-paths';
 import { removeUnusedDrives } from './remove-unused-drives';
@@ -254,7 +256,9 @@ test('it records in the snapshot the drive a re-adopted VM booted from', async (
   await ctx.restartImpd(ctx.createSystemDrive('d2'.repeat(32)));
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  expect(readSnapshotMeta(buildImpPaths(ctx.dataDir, created.id))).toMatchObject({
+  const sleptMeta = await readSleepMeta(ctx.db, created.id);
+
+  expect(sleptMeta).toMatchObject({
     systemDrive: ctx.oldDrive,
     systemDrivePath: oldDrivePath,
   });
@@ -352,13 +356,14 @@ test('it says a snapshot from an older impd boots cold', async () => {
   await ctx.client.imps.sleep({ name: 'dev' });
 
   const paths = buildImpPaths(ctx.dataDir, created.id);
-  const meta = readSnapshotMeta(paths);
+
+  const meta = await readSleepMeta(ctx.db, paths.impId);
 
   invariant(meta);
 
   const { systemDrivePath: _path, agentVersion: _agent, ...legacy } = meta;
 
-  writeSnapshotMeta(paths, { ...legacy, systemDrive: '9f3c51a07e2b44d1' });
+  await seedSleepMeta(ctx.db, paths.impId, { ...legacy, systemDrive: '9f3c51a07e2b44d1' });
 
   await ctx.restartImpd(ctx.createSystemDrive('d2'.repeat(32)));
 
@@ -383,13 +388,13 @@ test('it boots cold once a snapshot from an older impd, and keeps the disk', asy
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const meta = readSnapshotMeta(paths);
+  const meta = await readSleepMeta(ctx.db, paths.impId);
 
   invariant(meta);
 
   const { systemDrivePath: _path, agentVersion: _agent, ...legacy } = meta;
 
-  writeSnapshotMeta(paths, { ...legacy, systemDrive: '9f3c51a07e2b44d1' });
+  await seedSleepMeta(ctx.db, paths.impId, { ...legacy, systemDrive: '9f3c51a07e2b44d1' });
 
   await ctx.restartImpd(ctx.createSystemDrive('d2'.repeat(32)));
 
@@ -416,10 +421,12 @@ test('it boots cold when the woken agent is not the one the snapshot recorded', 
   await ctx.client.imps.sleep({ name: 'dev' });
 
   const paths = buildImpPaths(ctx.dataDir, created.id);
-  const meta = readSnapshotMeta(paths);
+
+  const meta = await readSleepMeta(ctx.db, paths.impId);
 
   invariant(meta);
-  writeSnapshotMeta(paths, { ...meta, agentVersion: '0.0.9' });
+
+  await seedSleepMeta(ctx.db, paths.impId, { ...meta, agentVersion: '0.0.9' });
 
   const woken = await ctx.client.imps.wake({ name: 'dev' });
 
@@ -442,10 +449,12 @@ test('it keeps the disk to a woken VM with the wrong agent that will not stop', 
   await ctx.client.imps.sleep({ name: 'dev' });
 
   const paths = buildImpPaths(ctx.dataDir, created.id);
-  const meta = readSnapshotMeta(paths);
+
+  const meta = await readSleepMeta(ctx.db, paths.impId);
 
   invariant(meta);
-  writeSnapshotMeta(paths, { ...meta, agentVersion: '0.0.9' });
+
+  await seedSleepMeta(ctx.db, paths.impId, { ...meta, agentVersion: '0.0.9' });
 
   ctx.fake.queue('stop', 'fail');
 
@@ -466,7 +475,7 @@ test('it keeps the disk to a woken VM with the wrong agent that will not stop', 
     'u',
   );
 
-  expect(lines).toStrictEqual([
+  expect(lines.filter((line) => !line.startsWith('INFO impd.artifact'))).toStrictEqual([
     expect.stringMatching(undoWarning),
     `WARNING impd.imps imp=dev could not stop the woken VM: firecracker ${survivedPid} survived SIGKILL`,
   ]);
@@ -582,11 +591,12 @@ test('it never removes a drive in use when the data dir moved, by its file name'
   await ctx.client.imps.sleep({ name: 'dev' });
 
   const paths = buildImpPaths(ctx.dataDir, created.id);
-  const meta = readSnapshotMeta(paths);
+
+  const meta = await readSleepMeta(ctx.db, paths.impId);
 
   invariant(meta);
 
-  writeSnapshotMeta(paths, {
+  await seedSleepMeta(ctx.db, paths.impId, {
     ...meta,
     systemDrivePath: `/old/imp/system/drives/${ctx.oldDrive}.squashfs`,
   });
@@ -614,7 +624,10 @@ test('it counts in system.info the imps an agent upgrade left outdated or withou
   await ctx.imps.sleepAllImps();
   await ctx.restartImpd(ctx.createSystemDrive('d2'.repeat(32)));
 
-  rmSync(buildImpPaths(ctx.dataDir, lost.id).snapshotDir, { recursive: true });
+  const lostMemory = await readSleepFiles(ctx, lost.id);
+
+  invariant(lostMemory);
+  rmSync(lostMemory.memFile);
 
   const info = await ctx.client.system.info();
 
@@ -634,7 +647,10 @@ test('it boots cold a sleeping imp whose snapshot is gone after an agent upgrade
   await ctx.imps.sleepAllImps();
   await ctx.restartImpd(ctx.createSystemDrive('d2'.repeat(32)));
 
-  rmSync(buildImpPaths(ctx.dataDir, lost.id).snapshotDir, { recursive: true });
+  const lostMemory = await readSleepFiles(ctx, lost.id);
+
+  invariant(lostMemory);
+  rmSync(lostMemory.memFile);
 
   const wakesBefore = ctx.fake.wakes.length;
 

@@ -9,15 +9,10 @@ import {
 import { config } from '@impz/e2e-harness/config';
 import { resolveImageName } from '@impz/e2e-harness/create-missing-images';
 import { readContainerGateway, runInContainer } from '@impz/e2e-harness/instance';
+import { readSleepMemoryPath } from '@impz/e2e-harness/read-sleep-memory-path';
 import { registerRemoval } from '@impz/e2e-harness/register-removal';
 import { removeImpIfPresent, removeSecretIfPresent } from '@impz/e2e-harness/reset-baseline';
-import {
-  createInstanceClient,
-  requireImp,
-  runImp,
-  runShellInImp,
-  tryImp,
-} from '@impz/e2e-harness/run-imp';
+import { createInstanceClient, runImp, runShellInImp, tryImp } from '@impz/e2e-harness/run-imp';
 import { startStubUpstream } from '@impz/e2e-harness/start-stub-upstream';
 import { getSuitePrefix } from '@impz/e2e-harness/suites';
 import { holdImp, waitForExec } from '@impz/e2e-harness/wait-for-exec';
@@ -137,19 +132,13 @@ test('it signs an oauth secret in, rotates its tokens on a forced refresh, refus
     `grep -rIl -F -e e2e-access- -e e2e-refresh- / --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev 2>/dev/null | head -5; true`,
   );
 
-  const row = await requireImp(name);
-
   await runImp('sleep', name);
+
+  const memoryPath = await readSleepMemoryPath(name);
 
   const inMemory = await Promise.all(
     tokens.map(async (value) => {
-      const found = await runInContainer([
-        'grep',
-        '-c',
-        '-a',
-        value,
-        `/var/lib/imp/imps/${row.id}/snapshot/mem`,
-      ]);
+      const found = await runInContainer(['grep', '-c', '-a', value, memoryPath]);
 
       return found.stdout.trim();
     }),

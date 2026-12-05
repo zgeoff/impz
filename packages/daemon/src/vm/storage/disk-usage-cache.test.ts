@@ -9,7 +9,9 @@ import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { buildMockImpDiskUsage } from '../../test-utils/vm/build-mock-imp-disk-usage';
+import { createTestArtifacts } from '../../test-utils/vm/create-test-artifacts';
 import { makeStubSlowMeasure } from '../../test-utils/vm/make-stub-slow-measure';
+import { seedSleepMemory } from '../../test-utils/vm/seed-sleep-memory';
 import { createDiskUsageCache } from './disk-usage-cache';
 import type { DiskUsageReport, StorageBackend } from './storage-backend';
 
@@ -58,7 +60,53 @@ test('it measures every imp with its checkpoints', async () => {
   await cache.runPass();
 
   expect(measureUsage).toHaveBeenCalledExactlyOnceWith([
-    { impId: imp.id, checkpointIds: [checkpoint.id] },
+    { impId: imp.id, checkpointIds: [checkpoint.id], sleepKeys: [] },
+  ]);
+});
+
+test('it measures an imp with the sleep artifacts that hold its memory', async () => {
+  const ctx = await createTestArtifacts();
+
+  const image = await createImage(ctx.db, {
+    name: 'base',
+    ref: 'imp/base:latest',
+    digest: 'sha256:0000',
+    sizeBytes: 1024,
+  });
+
+  const imp = await createImp(ctx.db, {
+    name: 'dev',
+    imageName: image.name,
+    imageArtifactId: image.id,
+    imageDigest: image.digest,
+    vcpus: 1,
+    memoryMib: 512,
+    slot: 0,
+    ip: '10.66.0.2',
+  });
+
+  const slept = await seedSleepMemory(ctx, imp.id, 1234, {
+    firecrackerVersion: 'v1.17.0',
+    snapshotVersion: 'v12.0.0',
+    hostKernel: 'test',
+    guestKernel: 'k',
+    systemDrive: 'd1',
+  });
+
+  const measureUsage = mock<StorageBackend['measureUsage']>(() =>
+    Promise.resolve({ imps: new Map(), isPartial: false }),
+  );
+
+  const cache = createDiskUsageCache({ db: ctx.db, storage: { measureUsage } });
+
+  onTestFinished(() => {
+    cache.stop();
+  });
+
+  await cache.runPass();
+
+  expect(measureUsage).toHaveBeenCalledExactlyOnceWith([
+    { impId: imp.id, checkpointIds: [], sleepKeys: [slept.storageKey] },
   ]);
 });
 

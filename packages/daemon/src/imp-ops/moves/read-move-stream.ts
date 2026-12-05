@@ -66,9 +66,9 @@ interface ReceiveStreamDeps {
   readonly dataDir: string;
   readonly storage: Pick<
     StorageBackend,
-    'kind' | 'resolveImpPaths' | 'createImpDisk' | 'receiveMoveSnapshots'
+    'kind' | 'resolveImpPaths' | 'createImpDisk' | 'receiveMoveSnapshots' | 'openStage'
   >;
-  readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact'>;
+  readonly artifacts: Pick<ArtifactService, 'createArtifact' | 'holdArtifact' | 'commitStaged'>;
   readonly storageGate: Pick<StorageGate, 'join'>;
   readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
   readonly images: Pick<ImageService, 'resolveImage'>;

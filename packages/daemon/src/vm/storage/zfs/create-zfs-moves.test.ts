@@ -10,10 +10,11 @@ import { createMoveHosts } from '../../../test-utils/imp-ops/create-move-hosts';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { writeSyncedFile } from '../../../test-utils/platform/write-synced-file';
 import { createZfsTestDataset } from '../../../test-utils/vm/create-zfs-test-dataset';
+import { readSleepFiles } from '../../../test-utils/vm/read-sleep-files';
+import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
 import { readZfsTestPool } from '../../../test-utils/vm/read-zfs-test-pool';
 import { seedLegacyZfsCheckpoint } from '../../../test-utils/vm/seed-legacy-zfs-checkpoint';
 import { seedLegacyZfsImage } from '../../../test-utils/vm/seed-legacy-zfs-image';
-import { readSnapshotMeta } from '../../sleep/snapshot-meta';
 import { writeChangedBlocks } from '../write-changed-blocks';
 import { createZfsBackend } from './zfs-backend';
 import type { ZfsBackend } from './zfs-backend';
@@ -75,6 +76,7 @@ async function setupTest(options: Readonly<{ isShared?: boolean }> = {}) {
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   await hosts.target.storage.start({
@@ -83,6 +85,7 @@ async function setupTest(options: Readonly<{ isShared?: boolean }> = {}) {
     imageDigests: new Set(),
     artifactKeys: new Set(),
     openOperationIds: new Set(),
+    templateKeys: new Set(),
   });
 
   return {
@@ -265,8 +268,13 @@ test.skipIf(readZfsTestPool() === null)(
     const moved = await readImpByName(ctx.target.db, 'dev');
 
     const paths = ctx.target.storage.resolveImpPaths(created.id);
-    const meta = readSnapshotMeta(paths);
-    const mem = readFileSync(paths.memFile, 'utf8');
+
+    const meta = await readSleepMeta(ctx.target.db, paths.impId);
+    const files = await readSleepFiles(ctx.target, created.id);
+
+    invariant(files);
+
+    const mem = readFileSync(files.memFile, 'utf8');
     const movedDisk = readFileSync(paths.disk, 'utf8');
 
     const left = await readImpByName(ctx.source.db, 'dev');
