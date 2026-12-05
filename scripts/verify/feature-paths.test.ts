@@ -115,7 +115,9 @@ test.each([
 ])('it flags only the features whose journey reaches $path', async (row) => {
   const ctx = await setupTest();
 
-  expect(ctx.collectFlagged(row.path).toSorted()).toStrictEqual(row.flagged.toSorted());
+  expect(
+    ctx.collectFlagged(row.path).toSorted((left, right) => left.localeCompare(right)),
+  ).toStrictEqual(row.flagged.toSorted((left, right) => left.localeCompare(right)));
 });
 
 test.each([
