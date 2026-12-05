@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { claimFreePorts } from '@zgeoff/testing/process';
 import { Elysia } from 'elysia';
 import { buildMockCaller } from '../test-utils/identity/build-mock-caller';
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
@@ -127,11 +128,13 @@ test('it refuses a tunnel into an imp in a project for a dev-* token, as it refu
     closeOnRevocation: () => () => {},
   });
 
-  const app = new Elysia().use(tunnels.route).listen({ hostname: '127.0.0.1', port: 0 });
+  const port = claimFreePorts(1).take();
+
+  const app = new Elysia().use(tunnels.route).listen({ hostname: '127.0.0.1', port });
 
   onTestFinished(() => app.stop(true));
 
-  const reply = await tryTunnelSocket(String(app.server?.port), '', {}, 'dev-a');
+  const reply = await tryTunnelSocket(String(port), '', {}, 'dev-a');
 
   expect(JSON.parse(reply)).toMatchObject({
     type: 'error',
