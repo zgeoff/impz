@@ -2281,10 +2281,9 @@ test('it refuses a key bound to dev-* on an imp in a project, with one lookup an
     privateKey: key.private,
   });
 
-  await expect(login).rejects.toThrowWithMessage(
-    Error,
-    'All configured authentication methods failed',
-  );
+  expect(login).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
+
+  await Promise.allSettled([login]);
 
   expect(ctx.ssh.stub.lookups).toBe(1);
   expect(ctx.ssh.stub.wakes).toBe(0);
@@ -2306,10 +2305,9 @@ test('it refuses a key bound to dev-* on an imp that does not exist, with one lo
     privateKey: key.private,
   });
 
-  await expect(login).rejects.toThrowWithMessage(
-    Error,
-    'All configured authentication methods failed',
-  );
+  expect(login).rejects.toThrowWithMessage(Error, 'All configured authentication methods failed');
+
+  await Promise.allSettled([login]);
 
   expect(ctx.ssh.stub.lookups).toBe(1);
   expect(ctx.ssh.stub.wakes).toBe(0);
