@@ -58,7 +58,7 @@ export function buildOAuthCaller(
       kind: 'oauth',
       display: caller.name,
       grants: toLegacyGrants(caller),
-      grantable: [],
+      grantable: caller.grantable,
       imageRefPrefix: null,
       credentialId: access.grantID,
       revokedBy,

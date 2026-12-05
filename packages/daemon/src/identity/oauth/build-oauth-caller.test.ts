@@ -129,6 +129,6 @@ test('#buildOAuthCaller builds a principal of a grant an imp token approved that
     id: { iss: 'host:h1', sub: 'grant:grant-1' },
     credentialId: 'grant-1',
     revokedBy: ['grant-1', 'tok-1'],
-    grantable: [],
+    grantable: [{ name: 'gh', generation: 'gen-1' }],
   });
 });

@@ -58,7 +58,7 @@ test('it refuses a stop move of a leased running imp without force, before it ha
 
   const job = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:n1',
+    principal: 'tailnet:nRunner1CNTRL',
     label: 'job',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),
@@ -91,7 +91,7 @@ test('it refuses a stop move of a leased sleeping imp without force, and leaves 
 
   const job = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:n1',
+    principal: 'tailnet:nRunner1CNTRL',
     label: 'job',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),
@@ -132,7 +132,7 @@ test('it ends the leases from leases.* on a forced stop move, and moves the hold
 
   const job = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:n1',
+    principal: 'tailnet:nRunner1CNTRL',
     label: 'job',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),
@@ -186,7 +186,7 @@ test('it keeps each lease of a warm move, with its owner and its time left on th
 
   const job = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:n1',
+    principal: 'tailnet:nRunner1CNTRL',
     label: 'job',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),
@@ -225,7 +225,7 @@ test('it keeps each lease of a warm move, with its owner and its time left on th
   expect(leases).toMatchObject([
     { principal: 'legacy', label: 'hold', display: 'legacy', until: null },
     {
-      principal: 'tailnet:n1',
+      principal: 'tailnet:nRunner1CNTRL',
       label: 'job',
       display: 'laptop',
       until: new Date(targetStart + 600_000),
@@ -290,7 +290,7 @@ test('it lets the same tailnet node renew its warm-moved lease on the target', a
 
   const job = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:n1',
+    principal: 'tailnet:nRunner1CNTRL',
     label: 'job',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),
@@ -301,7 +301,7 @@ test('it lets the same tailnet node renew its warm-moved lease on the target', a
 
   await ctx.runMove('dev');
 
-  const holder = { principal: 'tailnet:n1', display: 'laptop' };
+  const holder = { principal: 'tailnet:nRunner1CNTRL', display: 'laptop' };
 
   const renewed = await ctx.target.imps.renewLease('dev', holder, 'job', 60);
 
@@ -464,7 +464,7 @@ test('it ends each lease from when the target read the header, and leaves out on
 
   const long = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:n1',
+    principal: 'tailnet:nRunner1CNTRL',
     label: 'hold',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),
@@ -481,7 +481,7 @@ test('it ends each lease from when the target read the header, and leaves out on
   expect(ctx.target.now()).toBe(headerAt + 30_000);
 
   expect(leases).toMatchObject([
-    { principal: 'tailnet:n1', label: 'hold', until: new Date(headerAt + 600_000) },
+    { principal: 'tailnet:nRunner1CNTRL', label: 'hold', until: new Date(headerAt + 600_000) },
   ]);
 });
 
@@ -496,7 +496,7 @@ test('it keeps the leases and runs the imp again when a forced prepare fails aft
 
   const job = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:n1',
+    principal: 'tailnet:nRunner1CNTRL',
     label: 'job',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),
@@ -531,7 +531,7 @@ test('it logs a halted imp that does not start again when a forced prepare fails
 
   const job = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:n1',
+    principal: 'tailnet:nRunner1CNTRL',
     label: 'job',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),
@@ -565,7 +565,7 @@ test('it moves the imp once the fault that failed its forced prepare is gone', a
 
   const job = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:n1',
+    principal: 'tailnet:nRunner1CNTRL',
     label: 'job',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),
@@ -606,7 +606,7 @@ test.each([
 
     const job = buildMockLeaseRecord({
       impId: created.id,
-      principal: 'tailnet:n1',
+      principal: 'tailnet:nRunner1CNTRL',
       label: 'job',
       display: 'laptop',
       until: new Date(sourceNow + 600_000),
@@ -899,7 +899,7 @@ test("it leaves a warm-moved leased imp awake through the target's idle loop", a
 
   const job = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:n1',
+    principal: 'tailnet:nRunner1CNTRL',
     label: 'job',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),
@@ -971,7 +971,7 @@ test('it refuses a RAM admission that needs a warm-moved leased imp asleep on th
 
   const job = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:n1',
+    principal: 'tailnet:nRunner1CNTRL',
     label: 'job',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),
@@ -1033,7 +1033,7 @@ test('it undoes the mark, keeps the leases and runs the imp when an expose lands
 
   const job = buildMockLeaseRecord({
     impId: created.id,
-    principal: 'tailnet:n1',
+    principal: 'tailnet:nRunner1CNTRL',
     label: 'job',
     display: 'laptop',
     until: new Date(sourceNow + 600_000),
