@@ -38,7 +38,10 @@ export function buildStubExecBackend(options: StubExecBackendOptions = {}) {
     openAttach: (name, request) => {
       opens.push({ kind: 'attach', name, request });
 
-      return openOutcome(options.attach);
+      return openOutcome(options.attach).then((stream): OpenedExec => ({
+        ...stream,
+        impId: `imp-${name}`,
+      }));
     },
     recordActivity: (name) => {
       activity.push(name);

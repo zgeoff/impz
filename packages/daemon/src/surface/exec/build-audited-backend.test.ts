@@ -15,7 +15,7 @@ test('it audits a terminal exec as a console, with what it failed with', async (
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record },
-    readImp: () => Promise.resolve(undefined),
+    readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-dev', name: 'dev' })),
     actor: { kind: 'dashboard', display: 'laptop' },
     events: buildStubEventWriter(),
     now: () => 5,
@@ -31,7 +31,7 @@ test('it audits a terminal exec as a console, with what it failed with', async (
     {
       procedure: 'console',
       actor: { kind: 'dashboard', display: 'laptop' },
-      imp: { id: null, project: null, name: 'dev' },
+      imp: { id: 'imp-dev', project: null, name: 'dev' },
       startedAt: 5,
     },
     failure,
@@ -45,7 +45,7 @@ test('it audits a plain exec as an exec, with no failure once it opens', async (
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record },
-    readImp: () => Promise.resolve(undefined),
+    readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-dev', name: 'dev' })),
     actor: { kind: 'dashboard', display: 'laptop' },
     events: buildStubEventWriter(),
     now: () => 5,
@@ -57,7 +57,7 @@ test('it audits a plain exec as an exec, with no failure once it opens', async (
     {
       procedure: 'exec',
       actor: { kind: 'dashboard', display: 'laptop' },
-      imp: { id: null, project: null, name: 'dev' },
+      imp: { id: 'imp-dev', project: null, name: 'dev' },
       startedAt: 5,
     },
     null,
@@ -71,7 +71,7 @@ test('it audits the tar tool as cp', async () => {
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record },
-    readImp: () => Promise.resolve(undefined),
+    readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-dev', name: 'dev' })),
     actor: { kind: 'dashboard', display: 'laptop' },
     events: buildStubEventWriter(),
     now: () => 5,
@@ -83,7 +83,7 @@ test('it audits the tar tool as cp', async () => {
     {
       procedure: 'cp',
       actor: { kind: 'dashboard', display: 'laptop' },
-      imp: { id: null, project: null, name: 'dev' },
+      imp: { id: 'imp-dev', project: null, name: 'dev' },
       startedAt: 5,
     },
     null,
@@ -99,7 +99,7 @@ test('it audits an attach as an attach', async () => {
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record },
-    readImp: () => Promise.resolve(undefined),
+    readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-dev', name: 'dev' })),
     actor: { kind: 'dashboard', display: 'laptop' },
     events: buildStubEventWriter(),
     now: () => 5,
@@ -115,7 +115,7 @@ test('it audits an attach as an attach', async () => {
     {
       procedure: 'attach',
       actor: { kind: 'dashboard', display: 'laptop' },
-      imp: { id: null, project: null, name: 'dev' },
+      imp: { id: 'imp-dev', project: null, name: 'dev' },
       startedAt: 5,
     },
     failure,
@@ -129,7 +129,7 @@ test('it audits an exec in the agent as exec-agent', async () => {
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record },
-    readImp: () => Promise.resolve(undefined),
+    readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-dev', name: 'dev' })),
     actor: { kind: 'token', display: 'admin' },
     events: buildStubEventWriter(),
     now: () => 5,
@@ -141,7 +141,7 @@ test('it audits an exec in the agent as exec-agent', async () => {
     {
       procedure: 'exec-agent',
       actor: { kind: 'token', display: 'admin' },
-      imp: { id: null, project: null, name: 'dev' },
+      imp: { id: 'imp-dev', project: null, name: 'dev' },
       startedAt: 5,
     },
     null,
@@ -155,7 +155,7 @@ test('it publishes an exec in the agent once the agent took it, naming only the 
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record: mock<ApiAudit['record']>() },
-    readImp: () => Promise.resolve(undefined),
+    readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-dev', name: 'dev' })),
     actor: { kind: 'token', display: 'admin' },
     events,
     now: () => 5,
@@ -190,7 +190,7 @@ test('it publishes nothing for an exec in the agent that the agent refused', asy
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record: mock<ApiAudit['record']>() },
-    readImp: () => Promise.resolve(undefined),
+    readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-dev', name: 'dev' })),
     actor: { kind: 'token', display: 'admin' },
     events,
     now: () => 5,
@@ -212,7 +212,7 @@ test('it publishes nothing for a plain exec', async () => {
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record: mock<ApiAudit['record']>() },
-    readImp: () => Promise.resolve(undefined),
+    readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-dev', name: 'dev' })),
     actor: { kind: 'token', display: 'admin' },
     events,
     now: () => 5,
@@ -226,7 +226,7 @@ test('it publishes nothing for a plain exec', async () => {
 test('it audits an exec against the imp its name held when the exec opened', async () => {
   const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
   const record = mock<ApiAudit['record']>();
-  const imp = buildMockImpRecord({ name: 'dev' });
+  const imp = buildMockImpRecord({ id: 'imp-dev', name: 'dev' });
 
   const audited = buildAuditedBackend({
     backend: stub.backend,
@@ -248,4 +248,57 @@ test('it audits an exec against the imp its name held when the exec opened', asy
     },
     null,
   );
+});
+
+test('it fails an exec and records the imp read before it when the name moved to another imp', async () => {
+  const agent = buildStubAgentExecStream();
+  const stub = buildStubExecBackend({ exec: agent.stream });
+  const record = mock<ApiAudit['record']>();
+
+  const audited = buildAuditedBackend({
+    backend: stub.backend,
+    audit: { record },
+    readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-before', name: 'dev' })),
+    actor: { kind: 'token', display: 'ci' },
+    events: buildStubEventWriter(),
+    now: () => 5,
+  });
+
+  const opening = audited.openExec('dev', { argv: ['ls'], tty: false });
+
+  expect(opening).rejects.toThrow('imp dev is no longer the imp with id imp-before');
+
+  await Promise.allSettled([opening]);
+
+  expect(record).toHaveBeenCalledTimes(1);
+
+  expect(record.mock.calls[0]?.[0].imp).toStrictEqual({
+    id: 'imp-before',
+    project: null,
+    name: 'dev',
+  });
+
+  expect(agent.input).toContain('close');
+});
+
+test('it fails an attach when the name moved to another imp', async () => {
+  const stub = buildStubExecBackend({ attach: buildStubAgentExecStream().stream });
+  const record = mock<ApiAudit['record']>();
+
+  const audited = buildAuditedBackend({
+    backend: stub.backend,
+    audit: { record },
+    readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-before', name: 'dev' })),
+    actor: { kind: 'token', display: 'ci' },
+    events: buildStubEventWriter(),
+    now: () => 5,
+  });
+
+  const attaching = audited.openAttach('dev', { session: 's1' });
+
+  expect(attaching).rejects.toThrow('imp dev is no longer the imp with id imp-before');
+
+  await Promise.allSettled([attaching]);
+
+  expect(record).toHaveBeenCalledTimes(1);
 });

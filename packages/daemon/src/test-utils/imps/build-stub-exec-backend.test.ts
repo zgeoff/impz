@@ -41,7 +41,7 @@ test('it opens an attach to the stream it was given and records the open', async
 
   const stream = await stub.backend.openAttach('dev', { session: 'main' });
 
-  expect(stream).toBe(fake.stream);
+  expect(stream).toStrictEqual({ ...fake.stream, impId: 'imp-dev' });
   expect(stub.opens).toStrictEqual([{ kind: 'attach', name: 'dev', request: { session: 'main' } }]);
 });
 

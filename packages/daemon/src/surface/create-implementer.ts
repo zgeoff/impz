@@ -86,7 +86,15 @@ export function createImplementer(deps: ImplementerDeps) {
 
       // read before the call, so a destroy still records the imp it removed
       const audited = isAuditedAccess(access) || isRefusalAuditedAccess(access);
-      const imp = audited ? await readAuditedImp(procedure, input, readImp) : null;
+
+      const read = audited
+        ? await readAuditedImp(procedure, input, readImp).then(
+            (found) => ({ imp: found, error: null }),
+            (error: unknown) => ({ imp: unresolvedImp(procedure, input), error }),
+          )
+        : { imp: null, error: null };
+
+      const imp = read.imp;
 
       const buildCall = (touched: Readonly<AuditedImp> | null) => ({
         procedure,
@@ -98,6 +106,12 @@ export function createImplementer(deps: ImplementerDeps) {
 
       const toApiError = (error: unknown) =>
         toORPCError(toCallerError(error, { principal, nowMs }));
+
+      // the read failed, so the call never ran; it still leaves its row, by the name it was given
+      if (read.error !== null) {
+        deps.audit.record(buildCall(imp), read.error);
+        throw toApiError(read.error);
+      }
 
       if (!isAuditedAccess(access)) {
         const resolved = await requireAccess().catch((error: unknown) => {
@@ -178,6 +192,23 @@ function findStringField(value: unknown, key: string): string | null {
   const field: unknown = Reflect.get(value, key);
 
   return typeof field === 'string' ? field : null;
+}
+
+// The imp a call names when reading it failed: the names the call spelled, with no ID.
+function unresolvedImp(procedure: string, input: unknown): AuditedImp | null {
+  const text = findImpName(procedure, input);
+
+  if (!NEW_NAME_PROCEDURES.has(procedure)) {
+    return toAuditedImp(text, undefined);
+  }
+
+  if (text === null) {
+    return null;
+  }
+
+  const sourceText = procedure === 'imps.fork' ? findStringField(input, 'source') : null;
+
+  return { id: null, project: toAuditedImp(sourceText, undefined)?.project ?? null, name: text };
 }
 
 // a stream's error comes after the procedure returned, outside the catch above

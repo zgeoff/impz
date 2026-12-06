@@ -60,7 +60,7 @@ export interface ImpRuntime {
 
   readonly openBuilderExec: (name: string, request: AgentExecRequest) => Promise<ExecStream>;
 
-  readonly openAttach: (name: string, request: AgentAttachRequest) => Promise<ExecStream>;
+  readonly openAttach: (name: string, request: AgentAttachRequest) => Promise<OpenedExec>;
 
   readonly openDial: (
     name: string,
@@ -351,7 +351,10 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       openStream({
         name,
         kind: 'exec',
-        open: (_paths, imp, dial) => withColdBoots(context, imp, openAttachStream(dial, request)),
+        open: async (_paths, imp, dial): Promise<OpenedExec> => ({
+          ...(await withColdBoots(context, imp, openAttachStream(dial, request))),
+          impId: imp.id,
+        }),
         wake: request.wake ?? true,
       }),
     openDial: (name, target, kind) =>

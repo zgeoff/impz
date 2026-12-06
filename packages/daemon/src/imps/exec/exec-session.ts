@@ -42,7 +42,7 @@ export interface ExecBackend {
     request: AgentExecRequest,
     feature?: AgentFeature,
   ) => Promise<OpenedExec>;
-  readonly openAttach: (name: string, request: AgentAttachRequest) => Promise<ExecStream>;
+  readonly openAttach: (name: string, request: AgentAttachRequest) => Promise<OpenedExec>;
   readonly recordActivity: (name: string) => Promise<void>;
 }
 

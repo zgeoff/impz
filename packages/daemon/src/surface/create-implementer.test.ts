@@ -205,3 +205,37 @@ test('it records a successful fork against the ID in its output and the source p
     null,
   );
 });
+
+test('it records a fork whose source read failed, by its new name in the source project, and never runs it', async () => {
+  const ctx = setupTest();
+
+  const failure = new Error('source read failed');
+
+  ctx.readImpRecordByRef.mockImplementation(() => Promise.reject(failure));
+
+  const handler = mock(() => buildMockImp({ name: 'dev', id: 'imp-made' }));
+  const procedure = ctx.implementer.imps.fork.handler(handler);
+
+  const forking = call(
+    procedure,
+    { source: 'shop/pr-142', name: 'dev' },
+    {
+      context: { principal: buildMockPrincipal(), ends: null },
+      path: ['imps', 'fork'],
+    },
+  );
+
+  expect(forking).rejects.toThrow();
+
+  await Promise.allSettled([forking]);
+
+  expect(handler).not.toHaveBeenCalled();
+
+  expect(ctx.record).toHaveBeenCalledWith(
+    expect.objectContaining({
+      procedure: 'imps.fork',
+      imp: { id: null, project: 'shop', name: 'dev' },
+    }),
+    failure,
+  );
+});
