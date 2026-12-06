@@ -350,7 +350,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
         target,
         kind: 'exec',
         open: async (paths, imp): Promise<OpenedExec> => ({
-          ...(await openImpExec(parts, { name, request, feature, paths, imp })),
+          ...(await openImpExec(parts, { request, feature, paths, imp })),
           impId: imp.id,
         }),
       }),
