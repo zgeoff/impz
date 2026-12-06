@@ -1,3 +1,4 @@
+import { parseImpRef } from '@impz/api';
 import type { ApiCall } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { listApiCalls, writeApiCall } from '../db/list-api-calls';
@@ -77,6 +78,19 @@ export function findImpName(procedure: string, input: unknown, output: unknown):
   }
 
   return findField(input, 'name') ?? findField(output, 'name');
+}
+
+// An imp is recorded as `project/name`, or its plain name with no project, whatever reference the
+// call named it by. A reference to no imp records its name, and an ID of no imp records none.
+export function buildAuditedImpName(
+  referenced: string | null,
+  imp: Readonly<{ name: string; project: string | null }> | null | undefined,
+): string | null {
+  if (imp !== null && imp !== undefined) {
+    return imp.project === null ? imp.name : `${imp.project}/${imp.name}`;
+  }
+
+  return referenced !== null && parseImpRef(referenced)?.kind === 'id' ? null : referenced;
 }
 
 function findField(value: unknown, key: string): string | null {

@@ -1,8 +1,9 @@
-import { callerContract } from '@impz/api';
+import { callerContract, parseImpRef } from '@impz/api';
+import type { ImpRef } from '@impz/api';
 import { mapEventIterator } from '@orpc/client';
 import { implement } from '@orpc/server';
 import { toCallerError } from '../identity/auth/require-lease-holder';
-import { findImpName } from '../platform/audit/api-audit';
+import { buildAuditedImpName, findImpName } from '../platform/audit/api-audit';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { buildBuilderError } from '../platform/errors/build-not-found-error';
 import type { Principal } from '../platform/principal/types';
@@ -10,6 +11,7 @@ import type { RouterDeps } from './create-router';
 import { findDeclaredAccess, isAuditedAccess, isRefusalAuditedAccess } from './procedure-access';
 import { readChangedImps } from './read-changed-imps';
 import { requireCallAccess } from './require-call-access';
+import type { ResolvedImps } from './require-call-access';
 import { toORPCError } from './to-orpc-error';
 
 export interface RpcContext {
@@ -25,7 +27,7 @@ export type RpcImplementer = ReturnType<typeof createImplementer>;
 
 interface ImplementerDeps {
   readonly broker: Pick<RouterDeps['broker'], 'readSecretGeneration'>;
-  readonly imps: Pick<RouterDeps['imps'], 'readImpRecord'>;
+  readonly imps: Pick<RouterDeps['imps'], 'readImpRecordByRef'>;
   readonly images: Pick<RouterDeps['images'], 'readImage'>;
   readonly audit: Pick<RouterDeps['audit'], 'record'>;
   readonly now: () => number;
@@ -46,16 +48,17 @@ export function createImplementer(deps: ImplementerDeps) {
       // each imp is read once, for the access check, the builder refusal and the audit
       const reads = new Map<string, Promise<ImpRecord | undefined>>();
 
-      const readImp = (name: string): Promise<ImpRecord | undefined> => {
-        const read = reads.get(name) ?? deps.imps.readImpRecord(name);
+      const readImp = (ref: Readonly<ImpRef>): Promise<ImpRecord | undefined> => {
+        const key = ref.kind === 'id' ? ref.id : `${ref.project ?? ''}/${ref.name}`;
+        const read = reads.get(key) ?? deps.imps.readImpRecordByRef(ref);
 
-        reads.set(name, read);
+        reads.set(key, read);
 
         return read;
       };
 
-      const requireAccess = async (): Promise<void> => {
-        await requireCallAccess(
+      const requireAccess = async (): Promise<ResolvedImps> => {
+        const resolved = await requireCallAccess(
           { procedure, access, principal, input },
           {
             readImp,
@@ -65,13 +68,16 @@ export function createImplementer(deps: ImplementerDeps) {
           },
         );
 
-        for (const name of readChangedImps(procedure, access, input)) {
-          const imp = await readImp(name);
+        for (const text of readChangedImps(procedure, access, input)) {
+          const ref = parseImpRef(text);
+          const imp = ref === null ? undefined : await readImp(ref);
 
           if (imp?.kind === 'builder') {
-            throw buildBuilderError(name);
+            throw buildBuilderError(imp.name);
           }
         }
+
+        return resolved;
       };
 
       const auditDetail: AuditDetail = { value: null };
@@ -80,7 +86,8 @@ export function createImplementer(deps: ImplementerDeps) {
 
       // read before the call, so a destroy still records the imp it removed
       const isRead = isAuditedAccess(access) && inputName !== null;
-      const before = isRead ? await readImp(inputName) : undefined;
+      const inputRef = inputName === null ? null : parseImpRef(inputName);
+      const before = isRead && inputRef !== null ? await readImp(inputRef) : undefined;
 
       // the audit never reads the name itself, so a later imp that takes the name of a missing one
       // is not recorded in its place; a call that succeeded may have created the imp, and records
@@ -88,8 +95,8 @@ export function createImplementer(deps: ImplementerDeps) {
       const buildCall = (output: unknown, created: Readonly<ImpRecord> | null) => ({
         procedure,
         actor: principal,
-        impName: findImpName(procedure, input, output),
-        imp: toAuditedImp({ before, isRead, created }),
+        impName: buildAuditedImpName(findImpName(procedure, input, output), before ?? created),
+        imp: toAuditedImp({ before, isRead: isRead && inputRef !== null, created }),
         startedAt,
         detail: auditDetail.value,
       });
@@ -100,34 +107,33 @@ export function createImplementer(deps: ImplementerDeps) {
         }
 
         const id = findStringField(output, 'id');
-        const name = findImpName(procedure, input, output);
 
-        if (id === null || name === null) {
+        if (id === null || findImpName(procedure, input, output) === null) {
           return null;
         }
 
         // a failed read leaves the call recorded against no imp, and the call stays a success
-        const created = await deps.imps.readImpRecord(name).catch(() => null);
+        const created = await deps.imps.readImpRecordByRef({ kind: 'id', id }).catch(() => null);
 
-        return created?.id === id ? created : null;
+        return created ?? null;
       };
 
       const toApiError = (error: unknown) =>
         toORPCError(toCallerError(error, { principal, nowMs }));
 
       if (!isAuditedAccess(access)) {
-        try {
-          await requireAccess();
-        } catch (error) {
+        const resolved = await requireAccess().catch((error: unknown) => {
           if (isRefusalAuditedAccess(access)) {
             deps.audit.record(buildCall(null, null), error);
           }
 
           throw toApiError(error);
-        }
+        });
 
         try {
-          const result = await options.next({ context: { auditDetail, principal, nowMs } });
+          const result = await options.next({
+            context: { auditDetail, principal, nowMs, imps: resolved },
+          });
 
           return withStreamErrors(result, toApiError);
         } catch (error) {
@@ -136,9 +142,12 @@ export function createImplementer(deps: ImplementerDeps) {
       }
 
       try {
-        await requireAccess();
+        const resolved = await requireAccess();
 
-        const result = await options.next({ context: { auditDetail, principal, nowMs } });
+        const result = await options.next({
+          context: { auditDetail, principal, nowMs, imps: resolved },
+        });
+
         const created = await readCreated(result.output);
 
         deps.audit.record(buildCall(result.output, created), null);

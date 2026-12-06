@@ -1,4 +1,5 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
+import type { ImpRef } from '@impz/api';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { call } from '@orpc/server';
 import type { ImpRecord } from '../platform/db/list-imps';
@@ -34,6 +35,11 @@ async function setupTest() {
 
   const imps = {
     readImpRecord: (name: string) => Promise.resolve(records.get(name)),
+    readImpRecordByRef: (ref: ImpRef) => {
+      const name = ref.kind === 'name' ? ref.name : '';
+
+      return Promise.resolve(records.get(name));
+    },
     listServices: () => Promise.reject(new Error('the test lists no service')),
     addService: () => Promise.reject(new Error('the test adds no service')),
     removeService: () => Promise.reject(new Error('the test removes no service')),

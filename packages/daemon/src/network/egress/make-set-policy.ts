@@ -1,8 +1,9 @@
 import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { EgressPolicy } from '@impz/api';
-import { readImpByName } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readEgressPolicy, writeEgressPolicy } from '../../platform/db/read-egress-policy';
+import { readImpByTarget, toImpTargetText } from '../../platform/db/read-imp-by-target';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { buildMovingError, buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import type { KeyedMutex } from '../../platform/process/keyed-mutex';
 import { buildAllowRules, isNameAllowed, isTunnelAllowed } from './build-allow-rules';
@@ -23,21 +24,21 @@ interface SetPolicyDeps {
 
 export function makeSetPolicy(
   deps: SetPolicyDeps,
-): (name: string, policy: EgressPolicy) => Promise<EgressPolicy> {
-  return (name, policy) =>
+): (target: ImpTarget, policy: EgressPolicy) => Promise<EgressPolicy> {
+  return (target, policy) =>
     deps.mutex.runExclusive('policy', async () => {
       deps.requireFirewall(policy);
 
-      const imp = await readImpByName(deps.db, name);
+      const imp = await readImpByTarget(deps.db, target);
 
       const previous = imp === undefined ? undefined : await readEgressPolicy(deps.db, imp.id);
 
       if (imp === undefined || previous === undefined) {
-        throw buildNotFoundError('imp', name);
+        throw buildNotFoundError('imp', toImpTargetText(target));
       }
 
       if (imp.moveState !== null) {
-        throw buildMovingError(name);
+        throw buildMovingError(imp.name);
       }
 
       await writeEgressPolicy(deps.db, imp.id, policy);

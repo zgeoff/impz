@@ -17,10 +17,18 @@ function setupTest(imps: readonly ImpRecord[] = []) {
         input,
       },
       {
-        readImp: (name) => {
-          reads.push(name);
+        readImp: (ref) => {
+          const text = ref.kind === 'id' ? ref.id : `${ref.project ?? ''}/${ref.name}`;
 
-          return Promise.resolve(imps.find((imp) => imp.name === name));
+          reads.push(text);
+
+          const found = imps.find((imp) =>
+            ref.kind === 'id'
+              ? imp.id === ref.id
+              : imp.name === ref.name && imp.project === ref.project,
+          );
+
+          return Promise.resolve(found);
         },
         readSecretGeneration: () => Promise.resolve(null),
         readImage: () => Promise.resolve(undefined),
@@ -59,11 +67,12 @@ test.each([['imps.get'], ['imps.destroy']])(
   },
 );
 
-test('it lets a manage caller with patterns expose an imp inside them', () => {
+test('it lets a manage caller with patterns expose an imp inside them', async () => {
   const ctx = setupTest([buildMockImpRecord({ name: 'dev-a' })]);
   const caller = buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['dev-*'] } }] });
+  const outcome = ctx.run('imps.expose', caller, { name: 'dev-a' });
 
-  expect(ctx.run('imps.expose', caller, { name: 'dev-a' })).resolves.toBeUndefined();
+  await expect(outcome).toResolve();
 });
 
 test('it refuses an exec caller an expose of an imp it sees', () => {
@@ -78,11 +87,12 @@ test('it refuses an exec caller an expose of an imp it sees', () => {
 
 test.each([['networks.join'], ['networks.leave']])(
   'it lets a manage caller with patterns change the network of an imp inside them with %s',
-  (procedure) => {
+  async (procedure) => {
     const ctx = setupTest([buildMockImpRecord({ name: 'dev-a' })]);
     const caller = buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['dev-*'] } }] });
+    const outcome = ctx.run(procedure, caller, { network: 'lab', name: 'dev-a' });
 
-    expect(ctx.run(procedure, caller, { network: 'lab', name: 'dev-a' })).resolves.toBeUndefined();
+    await expect(outcome).toResolve();
   },
 );
 
@@ -113,7 +123,7 @@ test('it reads the imp a call names once', async () => {
     name: 'dev-a',
   });
 
-  expect(ctx.reads).toStrictEqual(['dev-a']);
+  expect(ctx.reads).toStrictEqual(['/dev-a']);
 });
 
 test('it fails a read caller destroying a missing name inside its patterns as not found', () => {
@@ -144,9 +154,56 @@ test.each([
   });
 });
 
-test('it lets a caller with no imp limit create an imp with no name', () => {
+test('it lets a caller with no imp limit create an imp with no name', async () => {
   const ctx = setupTest();
   const caller = buildMockPrincipal({ grants: [{ scope: 'manage', on: 'all' }] });
+  const outcome = ctx.run('imps.create', caller, {});
 
-  expect(ctx.run('imps.create', caller, {})).resolves.toBeUndefined();
+  await expect(outcome).toResolve();
 });
+
+test('it returns the imp a project reference names, by the field that holds it', async () => {
+  const imp = buildMockImpRecord({ name: 'pr-142', project: 'shop' });
+  const ctx = setupTest([imp]);
+  const caller = buildMockPrincipal({ grants: [{ scope: 'manage', on: { projects: ['shop'] } }] });
+
+  const resolved = await ctx.run('imps.sleep', caller, { name: 'shop/pr-142' });
+
+  expect(resolved).toStrictEqual({ name: imp });
+});
+
+test('it returns the imp an ID names', async () => {
+  const imp = buildMockImpRecord({ name: 'pr-142', project: 'shop' });
+  const ctx = setupTest([imp]);
+  const caller = buildMockPrincipal({ grants: [{ scope: 'manage', on: { projects: ['shop'] } }] });
+
+  const resolved = await ctx.run('imps.sleep', caller, { name: imp.id });
+
+  expect(resolved).toStrictEqual({ name: imp });
+});
+
+test('it reads a plain name as the imp with no project', async () => {
+  const ctx = setupTest([buildMockImpRecord({ name: 'pr-142', project: 'shop' })]);
+  const caller = buildMockPrincipal({ grants: [{ scope: 'manage', on: 'all' }] });
+
+  const resolved = await ctx.run('imps.sleep', caller, { name: 'pr-142' });
+
+  expect(resolved).toStrictEqual({});
+});
+
+test.each([['shop/pr-142'], ['shop/missing']])(
+  'it fails %s with the not found of a caller whose grant names another project',
+  (name) => {
+    const ctx = setupTest([buildMockImpRecord({ name: 'pr-142', project: 'shop' })]);
+
+    const caller = buildMockPrincipal({
+      grants: [{ scope: 'manage', on: { projects: ['blog'] } }],
+    });
+
+    expect(ctx.run('imps.get', caller, { name })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      message: `imp ${name} not found`,
+      data: { kind: 'imp', name },
+    });
+  },
+);

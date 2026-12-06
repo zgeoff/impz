@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'bun:test';
+import type { ImpRef } from '@impz/api';
 import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
 import { Procedure, call } from '@orpc/server';
 import type { ImpRecord } from '../platform/db/list-imps';
@@ -7,7 +8,7 @@ import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { createImplementer } from './create-implementer';
 
 function setupTest() {
-  const readImpRecord = mock<(name: string) => Promise<ImpRecord | undefined>>(() =>
+  const readImpRecordByRef = mock<(ref: ImpRef) => Promise<ImpRecord | undefined>>(() =>
     Promise.resolve(buildMockImpRecord({ name: 'dev-a' })),
   );
 
@@ -15,13 +16,13 @@ function setupTest() {
 
   const implementer = createImplementer({
     broker: { readSecretGeneration: () => Promise.resolve(null) },
-    imps: { readImpRecord },
+    imps: { readImpRecordByRef },
     images: { readImage: () => Promise.resolve(undefined) },
     audit: { record },
     now: () => 0,
   });
 
-  return { implementer, readImpRecord, record };
+  return { implementer, readImpRecordByRef, record };
 }
 
 test('it runs a procedure whose metadata lets the caller in', () => {
@@ -83,13 +84,13 @@ test('it reads the imp a call names once for the access check, the builder refus
   await outcome.catch(() => null);
 
   expect(outcome).rejects.toThrow();
-  expect(ctx.readImpRecord).toHaveBeenCalledTimes(1);
+  expect(ctx.readImpRecordByRef).toHaveBeenCalledTimes(1);
 });
 
 test('it records a failed destroy of a missing name against no imp, after one read of the name', async () => {
   const ctx = setupTest();
 
-  ctx.readImpRecord.mockImplementation(() => Promise.resolve(undefined));
+  ctx.readImpRecordByRef.mockImplementation(() => Promise.resolve(undefined));
 
   const procedure = ctx.implementer.imps.destroy.handler((): never => {
     throw new Error('the handler ran');
@@ -107,7 +108,7 @@ test('it records a failed destroy of a missing name against no imp, after one re
   await outcome.catch(() => null);
 
   expect(outcome).rejects.toThrow();
-  expect(ctx.readImpRecord).toHaveBeenCalledTimes(1);
+  expect(ctx.readImpRecordByRef).toHaveBeenCalledTimes(1);
 
   expect(ctx.record).toHaveBeenCalledWith(
     expect.objectContaining({ procedure: 'imps.destroy', impName: 'dev-a', imp: null }),
@@ -118,7 +119,7 @@ test('it records a failed destroy of a missing name against no imp, after one re
 test('it records a successful destroy of a name that was missing at the read against no imp, without reading the name again', async () => {
   const ctx = setupTest();
 
-  ctx.readImpRecord.mockImplementation(() => Promise.resolve(undefined));
+  ctx.readImpRecordByRef.mockImplementation(() => Promise.resolve(undefined));
 
   const procedure = ctx.implementer.imps.destroy.handler(() => ({}));
 
@@ -131,7 +132,7 @@ test('it records a successful destroy of a name that was missing at the read aga
     },
   );
 
-  expect(ctx.readImpRecord).toHaveBeenCalledTimes(1);
+  expect(ctx.readImpRecordByRef).toHaveBeenCalledTimes(1);
 
   expect(ctx.record).toHaveBeenCalledWith(
     expect.objectContaining({ procedure: 'imps.destroy', impName: 'dev-a', imp: null }),
@@ -143,7 +144,7 @@ test('it records a successful create against the imp it made, found by the ID in
   const ctx = setupTest();
   const made = buildMockImpRecord({ name: 'dev-a', id: 'imp-made', project: 'garden' });
 
-  ctx.readImpRecord
+  ctx.readImpRecordByRef
     .mockImplementationOnce(() => Promise.resolve(undefined))
     .mockImplementation(() => Promise.resolve(made));
 

@@ -26,6 +26,7 @@ import { readImpByName, updateImpDisk } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readEgressPolicy } from '../../platform/db/read-egress-policy';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import {
   buildConflictError,
@@ -45,7 +46,7 @@ export const CHECKPOINT_ID_ALPHABET = 'abcdefghijkmnpqrstuvwxyz23456789';
 const CHECKPOINT_ID_PREFIX = 'cp-';
 
 interface ForkInput {
-  readonly source: string;
+  readonly source: ImpTarget;
   readonly name: string;
   readonly checkpoint?: string | undefined;
 
@@ -430,7 +431,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       const requireSameSource = (imp: Readonly<ImpRecord> | null): void => {
         if (imp === null || imp.id !== source.imp.id) {
           made.isSourceChanged = true;
-          throw buildSourceChangedError(input.source);
+          throw buildSourceChangedError(source.imp.name);
         }
       };
 

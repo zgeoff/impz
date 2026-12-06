@@ -1,6 +1,8 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, mock, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { call } from '@orpc/server';
+import { waitFor } from '@zgeoff/testing';
+import { readImpByRef } from '../platform/db/read-imp-by-ref';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 import { buildCallerImps } from './build-caller-imps';
@@ -39,11 +41,13 @@ async function setupTest() {
     },
   });
 
+  const record = mock(() => {});
+
   const os = createImplementer({
     broker: harness.impd.broker,
     imps: harness.impd.imps,
     images: harness.impd.images,
-    audit: { record: () => {} },
+    audit: { record },
     now: () => Date.now(),
   });
 
@@ -60,6 +64,17 @@ async function setupTest() {
   );
 
   return {
+    record,
+    routes,
+    shopManager: buildMockPrincipal({
+      grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
+    }),
+    impd: harness.impd,
+    createProjectImp: async (project: string, name: string) => {
+      const image = await harness.createTestImage('base-1');
+
+      return harness.impd.imps.createImp({ name, image, project });
+    },
     createForPrincipal: (principal: ReturnType<typeof buildMockPrincipal>) =>
       call(
         routes.create,
@@ -238,4 +253,147 @@ test('#imps.create refuses a network to a principal with read on every imp and m
   );
 
   expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+});
+
+test.each([
+  { title: 'project and name', refer: () => 'shop/pr-142' },
+  { title: 'ID', refer: (id: string) => id },
+])('#imps.get reaches an imp in a project by its $title', async (row) => {
+  const ctx = await setupTest();
+  const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+
+  const imp = await call(
+    ctx.routes.get,
+    { name: row.refer(seeded.id) },
+    { context: { principal: ctx.shopManager, ends: null }, path: ['imps', 'get'] },
+  );
+
+  expect(imp.id).toBe(seeded.id);
+});
+
+test.each([
+  { title: 'project and name', refer: () => 'shop/pr-142' },
+  { title: 'ID', refer: (id: string) => id },
+])('#imps.sleep reaches an imp in a project by its $title', async (row) => {
+  const ctx = await setupTest();
+  const seeded = await ctx.createProjectImp('shop', 'pr-142');
+
+  const imp = await call(
+    ctx.routes.sleep,
+    { name: row.refer(seeded.id) },
+    { context: { principal: ctx.shopManager, ends: null }, path: ['imps', 'sleep'] },
+  );
+
+  expect(imp.state).toBe('sleeping');
+});
+
+test.each([
+  { title: 'project and name', refer: () => 'shop/pr-142' },
+  { title: 'ID', refer: (id: string) => id },
+])('#imps.fork puts the fork of an imp named by $title in its project', async (row) => {
+  const ctx = await setupTest();
+  const seeded = await ctx.createProjectImp('shop', 'pr-142');
+
+  const forked = await call(
+    ctx.routes.fork,
+    { source: row.refer(seeded.id), name: 'pr-143' },
+    { context: { principal: ctx.shopManager, ends: null }, path: ['imps', 'fork'] },
+  );
+
+  const fork = await readImpByRef(ctx.db, { kind: 'id', id: forked.id });
+
+  expect(fork).toMatchObject({ name: 'pr-143', project: 'shop' });
+});
+
+test.each([['shop/pr-142'], ['shop/missing']])(
+  '#imps.get fails %s with one not found for a caller whose grant names another project',
+  async (name) => {
+    const ctx = await setupTest();
+
+    await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+
+    const principal = buildMockPrincipal({
+      grants: [{ scope: 'manage', on: { projects: ['blog'] } }],
+    });
+
+    const getting = call(
+      ctx.routes.get,
+      { name },
+      { context: { principal, ends: null }, path: ['imps', 'get'] },
+    );
+
+    expect(getting).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+      message: `imp ${name} not found`,
+      data: { kind: 'imp', name },
+    });
+  },
+);
+
+test('#imps.get fails a reference to no imp for a caller whose grants reach every imp', async () => {
+  const ctx = await setupTest();
+
+  const principal = buildMockPrincipal({ grants: [{ scope: 'manage', on: 'all' }] });
+
+  const getting = call(
+    ctx.routes.get,
+    { name: 'shop/missing' },
+    { context: { principal, ends: null }, path: ['imps', 'get'] },
+  );
+
+  expect(getting).rejects.toMatchObject({ code: 'NOT_FOUND', data: { name: 'shop/missing' } });
+});
+
+test('#imps.update takes one lock for the two references of one imp', async () => {
+  const ctx = await setupTest();
+  const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+
+  const held = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    held.resolve();
+  });
+
+  const holding = ctx.impd.imps.lockImpId(seeded.id, () => held.promise);
+
+  const calls = ['shop/pr-142', seeded.id].map((name) =>
+    call(
+      ctx.routes.update,
+      { name },
+      { context: { principal: ctx.shopManager, ends: null }, path: ['imps', 'update'] },
+    ),
+  );
+
+  await waitFor(() => {
+    // the lock's holder and the two calls
+    expect(ctx.impd.imps.countLockQueue(seeded.id)).toBe(3);
+  });
+
+  held.resolve();
+
+  await holding;
+
+  const updated = await Promise.all(calls);
+
+  expect(updated.map((imp) => imp.id)).toStrictEqual([seeded.id, seeded.id]);
+});
+
+test('#imps.sleep records a call made by ID against the imp ID and its project and name', async () => {
+  const ctx = await setupTest();
+  const seeded = await ctx.createProjectImp('shop', 'pr-142');
+
+  await call(
+    ctx.routes.sleep,
+    { name: seeded.id },
+    { context: { principal: ctx.shopManager, ends: null }, path: ['imps', 'sleep'] },
+  );
+
+  expect(ctx.record).toHaveBeenCalledWith(
+    expect.objectContaining({
+      procedure: 'imps.sleep',
+      impName: 'shop/pr-142',
+      imp: { id: seeded.id, project: 'shop' },
+    }),
+    null,
+  );
 });

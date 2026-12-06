@@ -10,7 +10,6 @@ test('it renders a procedure under its RPC path as JSON Schema', () => {
             "type": "string",
           },
           "name": {
-            "pattern": "^[a-z][a-z0-9-]{0,30}$",
             "type": "string",
           },
         },

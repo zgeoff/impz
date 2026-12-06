@@ -9,6 +9,7 @@ import {
   writeLease,
 } from '../../platform/db/list-leases';
 import type { LeaseRecord } from '../../platform/db/list-leases';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { buildLeaseNotHeldError } from '../../platform/errors/build-not-found-error';
 import { LeasedError } from '../../platform/errors/leased-error';
 import { toLegacyPrincipal } from '../../platform/principal/to-legacy-principal';
@@ -53,7 +54,7 @@ export interface ImpLeases {
 
   readonly readLeases: (impIds: readonly string[]) => Promise<Map<string, LeaseRecord[]>>;
 
-  readonly holdImp: (name: string, seconds: number, holder: LeaseHolder) => Promise<Imp>;
+  readonly holdImp: (name: ImpTarget, seconds: number, holder: LeaseHolder) => Promise<Imp>;
 
   readonly requireUnleased: (imp: LockedImp, force: boolean) => Promise<void>;
 

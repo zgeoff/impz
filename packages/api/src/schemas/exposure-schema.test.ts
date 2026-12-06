@@ -68,13 +68,19 @@ test('#ExposeInputSchema rejects a user with token auth', () => {
   });
 });
 
-test('#ExposeInputSchema rejects a name that is not a valid name', () => {
+test('#ExposeInputSchema rejects a name that is not an imp reference', () => {
   const result = ExposeInputSchema.safeParse({ name: 'Dev', auth: 'basic', user: 'alice' });
 
   expect(result.error?.issues).toPartiallyContain({
     path: ['name'],
-    message: 'must be a lowercase letter followed by up to 30 lowercase letters, digits or hyphens',
+    message: 'an imp ID, a name, or project/name',
   });
+});
+
+test('#ExposeInputSchema accepts a project and a name', () => {
+  const result = ExposeInputSchema.safeParse({ name: 'shop/pr-142' });
+
+  expect(result.data).toStrictEqual({ name: 'shop/pr-142', auth: 'token' });
 });
 
 test('#ExposeInputSchema rejects an auth outside the auth list', () => {

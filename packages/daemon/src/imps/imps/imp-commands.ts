@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import type { EgressPolicy, Imp, ImpKind, PrincipalId } from '@impz/api';
+import type { EgressPolicy, Imp, ImpKind, ImpRef, PrincipalId } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
 import {
@@ -16,6 +16,8 @@ import {
   updateImpSettings,
 } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import { readImpByRef } from '../../platform/db/read-imp-by-ref';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { requireTransition } from '../../platform/db/require-transition';
 import {
   buildIdChangedError,
@@ -101,26 +103,29 @@ export interface ImpCommands {
   // refuses a name that clashes with the API host, before anything is written
   readonly requireFreeName: (name: string) => void;
   readonly listImps: () => Promise<Imp[]>;
-  readonly readImp: (name: string) => Promise<Imp>;
+  readonly readImp: (name: ImpTarget) => Promise<Imp>;
   readonly listImpRecords: () => Promise<ImpRecord[]>;
   readonly readImpRecord: (name: string) => Promise<ImpRecord | undefined>;
-  readonly startImp: (name: string) => Promise<Imp>;
 
-  readonly stopImp: (name: string, force?: boolean) => Promise<Imp>;
-  readonly destroyImp: (name: string, options?: DestroyOptions) => Promise<void>;
+  // the imp a caller's reference names, read once for the call that carries it
+  readonly readImpRecordByRef: (ref: Readonly<ImpRef>) => Promise<ImpRecord | undefined>;
+  readonly startImp: (name: ImpTarget) => Promise<Imp>;
+
+  readonly stopImp: (name: ImpTarget, force?: boolean) => Promise<Imp>;
+  readonly destroyImp: (name: ImpTarget, options?: DestroyOptions) => Promise<void>;
 
   readonly destroyImpId: (id: string, kind?: ImpKind) => Promise<void>;
-  readonly readUrls: (name: string) => Promise<ImpUrls>;
+  readonly readUrls: (name: ImpTarget) => Promise<ImpUrls>;
 
-  readonly sleepImp: (name: string, force?: boolean) => Promise<Imp>;
+  readonly sleepImp: (name: ImpTarget, force?: boolean) => Promise<Imp>;
 
-  readonly wakeImp: (name: string, restartError?: boolean) => Promise<Imp>;
+  readonly wakeImp: (name: ImpTarget, restartError?: boolean) => Promise<Imp>;
 
-  readonly resizeDisk: (name: string, diskMib: number) => Promise<Imp>;
+  readonly resizeDisk: (name: ImpTarget, diskMib: number) => Promise<Imp>;
 
   // A memory snapshot fixes the vCPU count, so it changes only while the imp
   // is stopped.
-  readonly updateImp: (name: string, change: ImpUpdate) => Promise<Imp>;
+  readonly updateImp: (name: ImpTarget, change: ImpUpdate) => Promise<Imp>;
 }
 
 interface ImpCommandParts {
@@ -395,6 +400,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
     listImpRecords: () => listImps(context.db),
     readImpRecord: (name) => readImpByName(context.db, name),
+    readImpRecordByRef: (ref) => readImpByRef(context.db, ref),
 
     startImp: (name) =>
       lock.withImp(name, async (imp) => {
@@ -430,7 +436,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
         name,
         async (imp) => {
           if (options.id !== undefined && imp.id !== options.id) {
-            throw buildIdChangedError(name, options.id);
+            throw buildIdChangedError(imp.name, options.id);
           }
 
           await removeLockedImp(imp);

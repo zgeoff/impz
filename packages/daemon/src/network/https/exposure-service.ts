@@ -1,7 +1,9 @@
 import type { ExposeResult, PublicAuth } from '@impz/api';
-import { readImpByName, updateImpExposure } from '../../platform/db/list-imps';
+import { updateImpExposure } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { readImpByTarget, toImpTargetText } from '../../platform/db/read-imp-by-target';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { buildMovingError, buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { mintSecret } from '../../platform/secrets/mint-secret';
@@ -12,14 +14,14 @@ import type { RecordsStatus } from './https-service';
 const DEFAULT_USER = 'imp';
 
 interface ExposeRequest {
-  readonly name: string;
+  readonly name: ImpTarget;
   readonly auth: PublicAuth;
   readonly user?: string | undefined;
 }
 
 export interface ExposureService {
   readonly expose: (request: ExposeRequest) => Promise<ExposeResult>;
-  readonly unexpose: (name: string) => Promise<ImpRecord>;
+  readonly unexpose: (name: ImpTarget) => Promise<ImpRecord>;
 }
 
 interface ExposureDeps {
@@ -30,15 +32,15 @@ interface ExposureDeps {
 }
 
 export function createExposureService(deps: ExposureDeps): ExposureService {
-  const requireImp = async (name: string): Promise<ImpRecord> => {
-    const imp = await readImpByName(deps.db, name);
+  const requireImp = async (target: ImpTarget): Promise<ImpRecord> => {
+    const imp = await readImpByTarget(deps.db, target);
 
     if (imp === undefined) {
-      throw buildNotFoundError('imp', name);
+      throw buildNotFoundError('imp', toImpTargetText(target));
     }
 
     if (imp.moveState !== null) {
-      throw buildMovingError(name);
+      throw buildMovingError(imp.name);
     }
 
     return imp;

@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { NameSchema } from './name-schema';
+import { ImpRefSchema } from './imp-ref-schema';
 
 /* @internal */
 export const ExposureSchema = z.enum(['tailnet', 'public']);
@@ -14,7 +14,7 @@ export const BasicUserSchema = z
 
 export const ExposeInputSchema = z
   .object({
-    name: NameSchema,
+    name: ImpRefSchema,
 
     auth: PublicAuthSchema.default('token'),
 

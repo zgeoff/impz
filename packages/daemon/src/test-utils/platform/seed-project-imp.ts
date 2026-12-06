@@ -1,3 +1,4 @@
+import { faker } from '@faker-js/faker';
 import { createImage } from '../../platform/db/create-image';
 import { createImp } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -24,7 +25,11 @@ export async function seedProjectImp(
   deps: SeedDeps,
   input: Readonly<ProjectImpInput>,
 ): Promise<ImpRecord> {
-  const image = await createImage(deps.db, buildMockNewImage());
+  // a name that the API shows, which never starts with a digit
+  const image = await createImage(
+    deps.db,
+    buildMockNewImage({ name: faker.string.alpha({ length: 12, casing: 'lower' }) }),
+  );
 
   const networks =
     input.network === undefined

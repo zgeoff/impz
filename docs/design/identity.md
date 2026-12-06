@@ -44,13 +44,18 @@ type ImpRef =
 const ImpRefInputSchema = z.object({ name: ImpRefSchema });
 ```
 
-- These fields take an `ImpRef`: every `name` input that names an existing imp, a fork's `source`,
-  an image's `imp`, `secret.imp`, `network.imps[]`, an exposure's `name` and a move's `imp`.
-  `imps.create`'s `name` and a fork's `name` are new names.
+- These fields take an `ImpRef`: every `name` input that names an existing imp, a fork's `source`
+  and an image's `imp`. The wire field stays `name`. `imps.create`'s `name` and a fork's `name` are
+  new names. A field that still holds a plain name until its procedure moves to `ImpRef` reads as a
+  reference to the imp with no project.
 - A plain name means the imp with no project. It never falls back to an imp in a project.
 - When an input carries both an `id` and an `ImpRef`, they must name the same imp, or the call fails
   with `BAD_REQUEST`.
-- A name the caller may not see fails with the same `not_found` as a name that doesn't exist.
+- A reference to an imp that doesn't exist, or that the caller may not see, fails with the same
+  `not_found`. A `names` or `projects` selector decides a reference to no imp as it would an imp
+  with that project and name, so the two cases give a caller the same answer. A handler acts on the
+  imp the check resolved, by its ID, and a lock never takes a reference's text as its key, so two
+  spellings of one imp share one lock.
 
 ### Projects and labels
 
@@ -227,8 +232,9 @@ declare function decide(request: AccessRequest): Decision;
 ### Where callers check
 
 - The implementer middleware resolves every imp reference in the input, builds the `Target`, calls
-  `decide()`, and hands the resolved `ImpAttributes` to the handler. A handler never resolves a name
-  again.
+  `decide()`, and hands the resolved imp records to the handler, keyed by the input's field name. A
+  handler never resolves a reference again, and the audit records the resolved imp's ID and
+  `project/name`, never the reference text.
 - Every handler that writes re-reads the principal's credential inside its write transaction, and
   fails when it was revoked or expired. A write that changes grants, secrets, a project or labels
   also runs `decide()` again in that transaction, as `create-checked-grant` does today.

@@ -1,10 +1,13 @@
 import { requireLeaseHolder } from '../identity/auth/require-lease-holder';
+import type { ImpRecord } from '../platform/db/list-imps';
 import { findForkAuthority } from '../platform/principal/find-fork-authority';
 import { toImpOwner } from '../platform/principal/to-imp-owner';
 import type { CallerImps } from './build-caller-imps';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
+import type { ResolvedImps } from './require-call-access';
 import { requireNetworkScope } from './require-network-scope';
+import { requireResolvedImp } from './require-resolved-imp';
 import { requireTemplateSource } from './require-template-source';
 
 type ImpRouteDeps = Pick<
@@ -55,74 +58,114 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
         imps.filter((imp) => builders || imp.kind !== 'builder'),
       );
     }),
-    get: os.imps.get.handler((context) =>
-      views.readCallerImp(context.context, deps.imps.readImp(context.input.name)),
-    ),
+    get: os.imps.get.handler((context) => {
+      const imp = readNamedImp(context);
+
+      return views.readCallerImp(context.context, deps.imps.readImp({ id: imp.id }));
+    }),
     destroy: os.imps.destroy.handler(async (context) => {
-      await deps.imps.destroyImp(context.input.name, { id: context.input.id });
+      const imp = readNamedImp(context);
+
+      await deps.imps.destroyImp({ id: imp.id }, { id: context.input.id });
 
       return {};
     }),
-    start: os.imps.start.handler((context) =>
-      views.readCallerImp(context.context, deps.imps.startImp(context.input.name)),
-    ),
-    stop: os.imps.stop.handler((context) =>
-      views.readCallerImp(
+    start: os.imps.start.handler((context) => {
+      const imp = readNamedImp(context);
+
+      return views.readCallerImp(context.context, deps.imps.startImp({ id: imp.id }));
+    }),
+    stop: os.imps.stop.handler((context) => {
+      const imp = readNamedImp(context);
+
+      return views.readCallerImp(
         context.context,
-        deps.imps.stopImp(context.input.name, context.input.force ?? false),
-      ),
-    ),
-    sleep: os.imps.sleep.handler((context) =>
-      views.readCallerImp(
+        deps.imps.stopImp({ id: imp.id }, context.input.force ?? false),
+      );
+    }),
+    sleep: os.imps.sleep.handler((context) => {
+      const imp = readNamedImp(context);
+
+      return views.readCallerImp(
         context.context,
-        deps.imps.sleepImp(context.input.name, context.input.force ?? false),
-      ),
-    ),
-    wake: os.imps.wake.handler((context) =>
-      views.readCallerImp(
+        deps.imps.sleepImp({ id: imp.id }, context.input.force ?? false),
+      );
+    }),
+    wake: os.imps.wake.handler((context) => {
+      const imp = readNamedImp(context);
+
+      return views.readCallerImp(
         context.context,
-        deps.imps.wakeImp(context.input.name, context.input.restartError),
-      ),
-    ),
-    hold: os.imps.hold.handler((context) =>
-      views.readCallerImp(
+        deps.imps.wakeImp({ id: imp.id }, context.input.restartError),
+      );
+    }),
+    hold: os.imps.hold.handler((context) => {
+      const imp = readNamedImp(context);
+
+      return views.readCallerImp(
         context.context,
         deps.imps.holdImp(
-          context.input.name,
+          { id: imp.id },
           context.input.seconds,
           requireLeaseHolder(context.context.principal),
         ),
-      ),
-    ),
-    resizeDisk: os.imps.resizeDisk.handler((context) =>
-      views.readCallerImp(
+      );
+    }),
+    resizeDisk: os.imps.resizeDisk.handler((context) => {
+      const imp = readNamedImp(context);
+
+      return views.readCallerImp(
         context.context,
-        deps.imps.resizeDisk(context.input.name, context.input.diskMib),
-      ),
-    ),
-    update: os.imps.update.handler((context) =>
-      views.readCallerImp(context.context, deps.imps.updateImp(context.input.name, context.input)),
-    ),
-    url: os.imps.url.handler((context) => deps.imps.readUrls(context.input.name)),
-    policy: os.imps.policy.handler((context) => deps.egress.readPolicy(context.input.name)),
-    setPolicy: os.imps.setPolicy.handler((context) =>
-      deps.egress.setPolicy(context.input.name, context.input.policy),
-    ),
+        deps.imps.resizeDisk({ id: imp.id }, context.input.diskMib),
+      );
+    }),
+    update: os.imps.update.handler((context) => {
+      const imp = readNamedImp(context);
 
-    expose: os.imps.expose.handler((context) => deps.exposure.expose(context.input)),
+      return views.readCallerImp(
+        context.context,
+        deps.imps.updateImp({ id: imp.id }, context.input),
+      );
+    }),
+    url: os.imps.url.handler((context) => {
+      const imp = readNamedImp(context);
+
+      return deps.imps.readUrls({ id: imp.id });
+    }),
+    policy: os.imps.policy.handler((context) => {
+      const imp = readNamedImp(context);
+
+      return deps.egress.readPolicy({ id: imp.id });
+    }),
+    setPolicy: os.imps.setPolicy.handler((context) => {
+      const imp = readNamedImp(context);
+
+      return deps.egress.setPolicy({ id: imp.id }, context.input.policy);
+    }),
+
+    expose: os.imps.expose.handler((context) => {
+      const imp = readNamedImp(context);
+
+      return deps.exposure.expose({ ...context.input, name: { id: imp.id } });
+    }),
     unexpose: os.imps.unexpose.handler(async (context) => {
-      await deps.exposure.unexpose(context.input.name);
+      const imp = readNamedImp(context);
 
-      return views.readCallerImp(context.context, deps.imps.readImp(context.input.name));
+      await deps.exposure.unexpose({ id: imp.id });
+
+      return views.readCallerImp(context.context, deps.imps.readImp({ id: imp.id }));
     }),
     fork: os.imps.fork.handler(async (context) => {
+      const source = requireResolvedImp(context.context.imps, 'source', context.input.source);
+
       const forked = await deps.checkpoints.forkImp({
         ...context.input,
+        source: { id: source.id },
         owner: toImpOwner(context.context.principal),
       });
 
       const copied = await deps.broker.createForkGrants(
-        { id: forked.sourceId, name: context.input.source },
+        { id: forked.sourceId, name: source.name },
         forked.imp,
         findForkAuthority(context.context.principal),
       );
@@ -134,4 +177,14 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
       };
     }),
   };
+}
+
+interface NamedCall {
+  readonly context: { readonly imps: ResolvedImps };
+  readonly input: { readonly name: string };
+}
+
+// the imp a call's `name` field resolved to, which the handler acts on by its ID
+function readNamedImp(context: Readonly<NamedCall>): ImpRecord {
+  return requireResolvedImp(context.context.imps, 'name', context.input.name);
 }
