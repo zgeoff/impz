@@ -4,7 +4,7 @@ import type { TokenStore } from '../../identity/auth/token-store';
 import type { ImpRuntime } from '../../imps/imps/imp-runtime';
 import type { ImpService } from '../../imps/imps/imp-service';
 import type { AuthorizedKeys } from '../../imps/ssh/authorized-keys';
-import { withAuditedOpen } from '../../platform/audit/api-audit';
+import { toAuditedImp, withAuditedOpen } from '../../platform/audit/api-audit';
 import type { ApiAudit } from '../../platform/audit/api-audit';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { SurfaceConfig } from '../surface-config';
@@ -64,17 +64,18 @@ export async function startSsh(deps: StartSshDeps): Promise<SshGateway | null> {
         backend: {
           requireRunning: imps.requireRunning,
           tracker: imps.tracker,
-          openExec: (name, request, feature, actor) =>
-            withAuditedOpen(
-              deps.audit,
-              {
-                procedure: 'ssh',
-                actor,
-                impName: name,
-                startedAt: deps.now(),
-              },
-              () => imps.openExec(name, request, feature),
-            ),
+          openExec: async (name, request, feature, actor) => {
+            const startedAt = deps.now();
+
+            // read before the open, so the call records the imp the name held when it ran
+            const record = await imps.readImpRecord(name);
+
+            const imp = toAuditedImp(name, record);
+
+            return withAuditedOpen(deps.audit, { procedure: 'ssh', actor, imp, startedAt }, () =>
+              imps.openExec(name, request, feature),
+            );
+          },
           openDial: imps.openDial,
           openListener: imps.openListener,
           openAccept: imps.openAccept,

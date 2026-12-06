@@ -162,10 +162,7 @@ export function createBuildContextRoute(deps: BuildContextDeps): BuildContextRou
       const params = Object.fromEntries(new URL(request.url).searchParams);
 
       const sendFailure = (error: unknown): Response => {
-        deps.audit.record(
-          { procedure: PROCEDURE, actor: principal, impName: null, startedAt },
-          error,
-        );
+        deps.audit.record({ procedure: PROCEDURE, actor: principal, imp: null, startedAt }, error);
 
         return sendError(toFailure(error));
       };

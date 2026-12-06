@@ -3,7 +3,8 @@ import type { ImpRef } from '@impz/api';
 import { mapEventIterator } from '@orpc/client';
 import { implement } from '@orpc/server';
 import { toCallerError } from '../identity/auth/require-lease-holder';
-import { buildAuditedImpName, findImpName } from '../platform/audit/api-audit';
+import { findImpName, toAuditedImp } from '../platform/audit/api-audit';
+import type { AuditedImp } from '../platform/audit/api-audit';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { buildBuilderError } from '../platform/errors/build-not-found-error';
 import type { Principal } from '../platform/principal/types';
@@ -82,45 +83,18 @@ export function createImplementer(deps: ImplementerDeps) {
 
       const auditDetail: AuditDetail = { value: null };
       const startedAt = deps.now();
-      const inputName = findImpName(procedure, input, null);
 
       // read before the call, so a destroy still records the imp it removed
-      // a procedure that makes an imp names a new one, which may land in a project the name alone
-      // does not say, so no existing imp is read for it
-      const isRead =
-        isAuditedAccess(access) && inputName !== null && !NEW_NAME_PROCEDURES.has(procedure);
+      const audited = isAuditedAccess(access) || isRefusalAuditedAccess(access);
+      const imp = audited ? await readAuditedImp(procedure, input, readImp) : null;
 
-      const inputRef = inputName === null ? null : parseImpRef(inputName);
-      const before = isRead && inputRef !== null ? await readImp(inputRef) : undefined;
-
-      // the audit never reads the name itself, so an imp that holds the name of a missing one, or of
-      // a failed create or fork, is not recorded in its place; a call that succeeded may have created the imp, and records
-      // it only when its output names that imp's ID
-      const buildCall = (output: unknown, created: Readonly<ImpRecord> | null) => ({
+      const buildCall = (touched: Readonly<AuditedImp> | null) => ({
         procedure,
         actor: principal,
-        impName: buildAuditedImpName(findImpName(procedure, input, output), before ?? created),
-        imp: toAuditedImp(before ?? created),
+        imp: touched,
         startedAt,
         detail: auditDetail.value,
       });
-
-      const readCreated = async (output: unknown): Promise<ImpRecord | null> => {
-        if (before !== undefined) {
-          return null;
-        }
-
-        const id = findStringField(output, 'id');
-
-        if (id === null || findImpName(procedure, input, output) === null) {
-          return null;
-        }
-
-        // a failed read leaves the call recorded against no imp, and the call stays a success
-        const created = await deps.imps.readImpRecordByRef({ kind: 'id', id }).catch(() => null);
-
-        return created ?? null;
-      };
 
       const toApiError = (error: unknown) =>
         toORPCError(toCallerError(error, { principal, nowMs }));
@@ -128,7 +102,7 @@ export function createImplementer(deps: ImplementerDeps) {
       if (!isAuditedAccess(access)) {
         const resolved = await requireAccess().catch((error: unknown) => {
           if (isRefusalAuditedAccess(access)) {
-            deps.audit.record(buildCall(null, null), error);
+            deps.audit.record(buildCall(imp), error);
           }
 
           throw toApiError(error);
@@ -152,23 +126,48 @@ export function createImplementer(deps: ImplementerDeps) {
           context: { auditDetail, principal, nowMs, imps: resolved },
         });
 
-        const created = await readCreated(result.output);
-
-        deps.audit.record(buildCall(result.output, created), null);
+        deps.audit.record(buildCall(toMadeImp(procedure, imp, result.output)), null);
 
         return withStreamErrors(result, toApiError);
       } catch (error) {
-        deps.audit.record(buildCall(null, null), error);
+        deps.audit.record(buildCall(imp), error);
         throw toApiError(error);
       }
     });
 }
 
+// a procedure that makes an imp names a new one, which no existing imp is read for
 const NEW_NAME_PROCEDURES: ReadonlySet<string> = new Set(['imps.create', 'imps.fork']);
 
-// null when no imp was found, so the audit never looks the name up itself
-function toAuditedImp(imp: Readonly<ImpRecord> | null | undefined) {
-  return imp === null || imp === undefined ? null : { id: imp.id, project: imp.project };
+// The imp a call names, read before it runs. A new name is never read: it names the imp the call
+// makes, in its source's project for a fork.
+async function readAuditedImp(
+  procedure: string,
+  input: unknown,
+  readImp: (ref: Readonly<ImpRef>) => Promise<ImpRecord | undefined>,
+): Promise<AuditedImp | null> {
+  const text = findImpName(procedure, input);
+
+  if (!NEW_NAME_PROCEDURES.has(procedure)) {
+    const ref = text === null ? null : parseImpRef(text);
+    const record = ref === null ? undefined : await readImp(ref);
+
+    return toAuditedImp(text, record);
+  }
+
+  if (text === null) {
+    return null;
+  }
+
+  const sourceText = procedure === 'imps.fork' ? findStringField(input, 'source') : null;
+  const sourceRef = sourceText === null ? null : parseImpRef(sourceText);
+  const source = sourceRef === null ? undefined : await readImp(sourceRef);
+
+  return {
+    id: null,
+    project: source?.project ?? toAuditedImp(sourceText, undefined)?.project ?? null,
+    name: text,
+  };
 }
 
 function findStringField(value: unknown, key: string): string | null {
@@ -200,4 +199,21 @@ function withStreamErrors<T extends { readonly output: unknown }>(
 
 function isAsyncIterator(value: unknown): value is AsyncIterator<unknown> {
   return typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
+}
+
+// The imp a create or a fork made takes its ID and name from the call's own result, and keeps the
+// project the call put it in; any other call keeps the imp it named.
+function toMadeImp(
+  procedure: string,
+  named: Readonly<AuditedImp> | null,
+  output: unknown,
+): AuditedImp | null {
+  if (!NEW_NAME_PROCEDURES.has(procedure)) {
+    return named;
+  }
+
+  const id = findStringField(output, 'id');
+  const name = findStringField(output, 'name');
+
+  return id === null || name === null ? named : { id, project: named?.project ?? null, name };
 }

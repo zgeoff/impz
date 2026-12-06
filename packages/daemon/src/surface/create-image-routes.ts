@@ -4,7 +4,7 @@ import { ORPCError } from '@orpc/server';
 import invariant from 'tiny-invariant';
 import { runImageOp } from '../imps/images/build/run-image-op';
 import type { ImageOpStreamOptions } from '../imps/images/build/run-image-op';
-import { findImpName } from '../platform/audit/api-audit';
+import { findImpName, toAuditedImp } from '../platform/audit/api-audit';
 import type { ImageRecord } from '../platform/db/create-image';
 import { ImpdError } from '../platform/errors/impd-error';
 import { hasAllGrant } from '../platform/principal/has-all-grant';
@@ -12,6 +12,7 @@ import type { Principal } from '../platform/principal/types';
 import { mergeSignals } from '../platform/process/merge-signals';
 import type { AuditDetail, RpcContext, RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
+import type { ResolvedImps } from './require-call-access';
 import { toApiImage } from './to-api-image';
 
 export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
@@ -188,7 +189,10 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
 }
 
 interface ImageOpCall {
-  readonly context: RpcContext & { readonly auditDetail: Readonly<AuditDetail> };
+  readonly context: RpcContext & {
+    readonly auditDetail: Readonly<AuditDetail>;
+    readonly imps: ResolvedImps;
+  };
   readonly input: unknown;
   readonly signal?: AbortSignal | undefined;
 }
@@ -208,13 +212,14 @@ function buildImageOpOptions(
     ...(deps.imageKeepaliveRepeat !== undefined && { repeat: deps.imageKeepaliveRepeat }),
     now: deps.now,
     record: (failure) => {
-      const impName = findImpName(procedure, call.input, null);
+      // the imp the access check resolved before the op ran
+      const reference = findImpName(procedure, call.input);
 
       deps.audit.record(
         {
           procedure,
           actor: call.context.principal,
-          impName,
+          imp: toAuditedImp(reference, call.context.imps['imp']),
           startedAt,
           detail: call.context.auditDetail.value,
         },

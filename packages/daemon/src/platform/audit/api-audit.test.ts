@@ -9,7 +9,7 @@ import { createImage } from '../db/create-image';
 import { listApiCalls } from '../db/list-api-calls';
 import { createImp } from '../db/list-imps';
 import { ImpdError } from '../errors/impd-error';
-import { createApiAudit, findImpName, withAuditedOpen } from './api-audit';
+import { createApiAudit, findImpName, toAuditedImp, withAuditedOpen } from './api-audit';
 
 async function setupTest() {
   const database = await createTestDatabase();
@@ -26,27 +26,61 @@ async function setupTest() {
 }
 
 test.each([
-  ['imps.stop', { name: 'dev' }, {}, 'dev'],
-  ['checkpoints.create', { name: 'dev', label: 'before' }, {}, 'dev'],
-  ['files.write', { name: 'dev', path: 'notes/today.json', content: '{}' }, {}, 'dev'],
-  ['imps.create', {}, { name: 'fresh' }, 'fresh'],
-  ['moves.send', { name: 'dev', to: 'https://peer', ticket: 't' }, {}, 'dev'],
-  ['services.remove', { name: 'dev', service: 'web' }, {}, 'dev'],
-  ['leases.release', { name: 'dev', label: 'job' }, {}, 'dev'],
-  ['networks.join', { network: 'lan', name: 'dev' }, {}, 'dev'],
-  ['networks.create', { name: 'lan' }, {}, null],
-  ['images.add', { name: 'snap', imp: 'dev' }, {}, 'dev'],
-  ['images.addStream', { name: 'snap', imp: 'dev' }, {}, 'dev'],
-  ['secrets.add', { name: 'gh', value: 'v' }, {}, null],
-  ['images.delete', { name: 'ubuntu' }, {}, null],
-  ['imps.stop', { name: 42 }, {}, null],
-  ['imps.list', null, [], null],
-])(
-  '#readImpName reads the imp of %s from %j and %j as %p',
-  (procedure, input, output, expected) => {
-    expect(findImpName(procedure, input, output)).toBe(expected);
+  ['imps.stop', { name: 'dev' }, 'dev'],
+  ['checkpoints.create', { name: 'dev', label: 'before' }, 'dev'],
+  ['files.write', { name: 'dev', path: 'notes/today.json', content: '{}' }, 'dev'],
+  ['imps.create', { name: 'fresh' }, 'fresh'],
+  ['imps.create', {}, null],
+  ['moves.send', { name: 'dev', to: 'https://peer', ticket: 't' }, 'dev'],
+  ['services.remove', { name: 'dev', service: 'web' }, 'dev'],
+  ['leases.release', { name: 'dev', label: 'job' }, 'dev'],
+  ['networks.join', { network: 'lan', name: 'dev' }, 'dev'],
+  ['networks.create', { name: 'lan' }, null],
+  ['images.add', { name: 'snap', imp: 'dev' }, 'dev'],
+  ['images.addStream', { name: 'snap', imp: 'dev' }, 'dev'],
+  ['secrets.add', { name: 'gh', value: 'v' }, null],
+  ['images.delete', { name: 'ubuntu' }, null],
+  ['imps.stop', { name: 42 }, null],
+  ['imps.list', null, null],
+])('#findImpName reads the imp of %s from %j as %p', (procedure, input, expected) => {
+  expect(findImpName(procedure, input)).toBe(expected);
+});
+
+test.each([
+  {
+    title: 'the record a reference resolved to',
+    reference: 'shop/pr-142',
+    record: { id: 'imp-1', project: 'shop', name: 'pr-142' },
+    imp: { id: 'imp-1', project: 'shop', name: 'pr-142' },
   },
-);
+  {
+    title: 'the project and name of a reference to no imp',
+    reference: 'shop/pr-142',
+    record: undefined,
+    imp: { id: null, project: 'shop', name: 'pr-142' },
+  },
+  {
+    title: 'the plain name of a reference to no imp',
+    reference: 'dev',
+    record: undefined,
+    imp: { id: null, project: null, name: 'dev' },
+  },
+  {
+    title: 'no imp for an ID of no imp',
+    reference: '0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b',
+    record: undefined,
+    imp: null,
+  },
+  {
+    title: 'the text of a reference that does not parse',
+    reference: 'Not An Imp',
+    record: undefined,
+    imp: { id: null, project: null, name: 'Not An Imp' },
+  },
+  { title: 'no imp for no reference', reference: null, record: undefined, imp: null },
+])('#toAuditedImp records $title', (row) => {
+  expect(toAuditedImp(row.reference, row.record)).toStrictEqual(row.imp);
+});
 
 test('#withAuditedOpen records an open that succeeds as ok, with its duration', async () => {
   const ctx = await setupTest();
@@ -58,7 +92,7 @@ test('#withAuditedOpen records an open that succeeds as ok, with its duration', 
     {
       procedure: 'ssh',
       actor: { kind: 'ssh', display: 'laptop' },
-      impName: 'dev',
+      imp: { id: null, project: null, name: 'dev' },
       startedAt: 990,
       detail: 'port 22',
     },
@@ -96,7 +130,12 @@ test('#withAuditedOpen records the code of a refused open and rethrows its error
 
   const opening = withAuditedOpen(
     ctx.audit,
-    { procedure: 'ssh', actor: { kind: 'ssh', display: 'laptop' }, impName: 'dev', startedAt: 990 },
+    {
+      procedure: 'ssh',
+      actor: { kind: 'ssh', display: 'laptop' },
+      imp: { id: null, project: null, name: 'dev' },
+      startedAt: 990,
+    },
     () => Promise.reject(refusal),
   );
 
@@ -118,7 +157,12 @@ test('#withAuditedOpen records an open that throws a plain error as INTERNAL_SER
 
   const opening = withAuditedOpen(
     ctx.audit,
-    { procedure: 'exec', actor: { kind: 'token', display: 'ci' }, impName: 'dev', startedAt: 990 },
+    {
+      procedure: 'exec',
+      actor: { kind: 'token', display: 'ci' },
+      imp: { id: null, project: null, name: 'dev' },
+      startedAt: 990,
+    },
     () => Promise.reject(new Error('socket closed')),
   );
 
@@ -144,7 +188,7 @@ test('#createApiAudit records a call that started after the clock reads as takin
     {
       procedure: 'imps.stop',
       actor: { kind: 'token', display: 'root' },
-      impName: 'dev',
+      imp: { id: null, project: null, name: 'dev' },
       startedAt: 1200,
     },
     null,
@@ -169,7 +213,12 @@ test('#createApiAudit logs a row it could not write', async () => {
   const logs = captureImpdLogs();
 
   ctx.audit.record(
-    { procedure: 'ssh', actor: { kind: 'ssh', display: 'laptop' }, impName: 'dev', startedAt: 990 },
+    {
+      procedure: 'ssh',
+      actor: { kind: 'ssh', display: 'laptop' },
+      imp: { id: null, project: null, name: 'dev' },
+      startedAt: 990,
+    },
     null,
   );
 
@@ -180,21 +229,20 @@ test('#createApiAudit logs a row it could not write', async () => {
   expect(logs).toStrictEqual(['WARNING impd.audit ssh: no such table: api_audit']);
 });
 
-test('#record writes the ID of the imp with no project that the call named', async () => {
+test('#record writes the imp it is given, not the imp with no project that holds its name', async () => {
   const ctx = await setupTest();
   const image = await createImage(ctx.db, buildMockNewImage());
 
-  const base = { name: 'dev', imageName: image.name, imageArtifactId: image.id };
-
-  await createImp(ctx.db, buildMockNewImp({ ...base, project: 'shop', slot: 0 }));
-
-  const imp = await createImp(ctx.db, buildMockNewImp({ ...base, slot: 1, ip: '10.66.0.3' }));
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
 
   ctx.audit.record(
     {
-      procedure: 'imps.stop',
+      procedure: 'imps.fork',
       actor: { kind: 'token', display: 'ci' },
-      impName: 'dev',
+      imp: { id: null, project: 'shop', name: 'dev' },
       startedAt: 0,
     },
     null,
@@ -208,7 +256,7 @@ test('#record writes the ID of the imp with no project that the call named', asy
     return found;
   });
 
-  expect(rows[0]).toMatchObject({ imp_name: 'dev', imp_id: imp.id, imp_project: null });
+  expect(rows[0]).toMatchObject({ imp_name: 'dev', imp_id: null, imp_project: 'shop' });
 });
 
 test('#record writes the imp it is given for an imp that no longer exists', async () => {
@@ -218,8 +266,7 @@ test('#record writes the imp it is given for an imp that no longer exists', asyn
     {
       procedure: 'imps.destroy',
       actor: { kind: 'token', display: 'ci' },
-      impName: 'gone',
-      imp: { id: 'imp-gone', project: null },
+      imp: { id: 'imp-gone', project: null, name: 'gone' },
       startedAt: 0,
     },
     null,

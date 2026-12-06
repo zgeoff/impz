@@ -1,7 +1,8 @@
 import type { ExecBackend } from '../../imps/exec/exec-session';
-import { withAuditedOpen } from '../../platform/audit/api-audit';
+import { toAuditedImp, withAuditedOpen } from '../../platform/audit/api-audit';
 import type { ApiAudit } from '../../platform/audit/api-audit';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
+import type { ImpRecord } from '../../platform/db/list-imps';
 import { toApiActor } from '../../platform/principal/to-api-actor';
 import type { AuditActor } from '../../platform/principal/types';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
@@ -10,6 +11,7 @@ import type { AgentExecRequest } from '../../vm/agent-client/exec-stream';
 interface BuildAuditedBackendOptions {
   readonly backend: ExecBackend;
   readonly audit: Pick<ApiAudit, 'record'>;
+  readonly readImp: (name: string) => Promise<ImpRecord | undefined>;
   readonly actor: AuditActor;
   readonly events: Pick<ImpEventLog, 'write'>;
   readonly now: () => number;
@@ -22,18 +24,22 @@ export function buildAuditedBackend(options: BuildAuditedBackendOptions): ExecBa
   const events = options.events;
   const now = options.now;
 
-  const buildCall = (procedure: string, name: string) => ({
-    procedure,
-    actor,
-    impName: name,
-    startedAt: now(),
-  });
+  // read before the open, so the call records the imp the name held when it ran
+  const readCall = async (procedure: string, name: string) => {
+    const startedAt = now();
+
+    const imp = await options.readImp(name);
+
+    return { procedure, actor, imp: toAuditedImp(name, imp), startedAt };
+  };
 
   return {
     openExec: async (name, request, feature) => {
       const procedure = readProcedure(request, feature);
 
-      const stream = await withAuditedOpen(audit, buildCall(procedure, name), () =>
+      const call = await readCall(procedure, name);
+
+      const stream = await withAuditedOpen(audit, call, () =>
         backend.openExec(name, request, feature),
       );
 
@@ -54,8 +60,11 @@ export function buildAuditedBackend(options: BuildAuditedBackendOptions): ExecBa
 
       return stream;
     },
-    openAttach: (name, request) =>
-      withAuditedOpen(audit, buildCall('attach', name), () => backend.openAttach(name, request)),
+    openAttach: async (name, request) => {
+      const call = await readCall('attach', name);
+
+      return withAuditedOpen(audit, call, () => backend.openAttach(name, request));
+    },
     recordActivity: (name) => backend.recordActivity(name),
   };
 }

@@ -1,3 +1,4 @@
+import { formatImpRef } from '@impz/api';
 import type { ApiActor, ApiCall } from '@impz/api';
 import type { Selectable } from 'kysely';
 import type { ApiAudit } from './db';
@@ -93,7 +94,7 @@ function toApiCall(row: Readonly<Selectable<ApiAudit>>): ApiCall {
   }
 
   if (row.imp_name !== null) {
-    call.imp = row.imp_project === null ? row.imp_name : `${row.imp_project}/${row.imp_name}`;
+    call.imp = formatImpRef({ project: row.imp_project, name: row.imp_name });
   }
 
   if (row.detail !== null) {

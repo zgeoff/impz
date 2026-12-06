@@ -233,8 +233,11 @@ declare function decide(request: AccessRequest): Decision;
 
 - The implementer middleware resolves every imp reference in the input, builds the `Target`, calls
   `decide()`, and hands the resolved imp records to the handler, keyed by the input's field name. A
-  handler never resolves a reference again, and the audit records the resolved imp's ID and
-  `project/name`, never the reference text.
+  handler never resolves a reference again. The audit row takes the imp's ID, project and name as
+  the middleware resolved them before the handler ran, so a destroy still records them, and the
+  audit reads no imp after the call. A reference to no imp records the project and name it spells,
+  with no ID. A create or a fork records its new name, in the source's project for a fork, and takes
+  the new imp's ID only from the handler's result.
 - Every handler that writes re-reads the principal's credential inside its write transaction, and
   fails when it was revoked or expired. A write that changes grants, secrets, a project or labels
   also runs `decide()` again in that transaction, as `create-checked-grant` does today.

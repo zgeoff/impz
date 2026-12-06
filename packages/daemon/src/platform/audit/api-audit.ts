@@ -1,8 +1,9 @@
 import { parseImpRef } from '@impz/api';
 import type { ApiCall } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { match } from 'ts-pattern';
 import { listApiCalls, writeApiCall } from '../db/list-api-calls';
-import { readImpByName } from '../db/list-imps';
+import type { ImpRecord } from '../db/list-imps';
 import type { AuditedImpRef } from '../db/list-visible-rows';
 import type { ImpDatabase } from '../db/open-database';
 import { toApiActor } from '../principal/to-api-actor';
@@ -29,14 +30,18 @@ const NETWORK_IMP_PROCEDURES: ReadonlySet<string> = new Set([
   'networks.warnings',
 ]);
 
+// The imp a call touched, as the caller resolved it before the call ran, so a destroy still records
+// the imp it removed. A reference to no imp has no ID.
+export interface AuditedImp {
+  readonly id: string | null;
+  readonly project: string | null;
+  readonly name: string;
+}
+
 export interface AuditedCall {
   readonly procedure: string;
   readonly actor: AuditActor;
-  readonly impName: string | null;
-
-  // the imp as it stood before the call, so a destroy still records its ID; null when the name had
-  // no imp then; left out, the audit looks the imp up by name when it writes
-  readonly imp?: { readonly id: string; readonly project: string | null } | null | undefined;
+  readonly imp: AuditedImp | null;
   readonly startedAt: number;
 
   readonly detail?: string | null;
@@ -66,7 +71,7 @@ export function createApiAudit(deps: ApiAuditDeps): ApiAudit {
   };
 }
 
-export function findImpName(procedure: string, input: unknown, output: unknown): string | null {
+export function findImpName(procedure: string, input: unknown): string | null {
   const namespace = procedure.split('.')[0] ?? '';
 
   if (procedure === 'images.add' || procedure === 'images.addStream') {
@@ -77,20 +82,33 @@ export function findImpName(procedure: string, input: unknown, output: unknown):
     return null;
   }
 
-  return findField(input, 'name') ?? findField(output, 'name');
+  return findField(input, 'name');
 }
 
-// An imp is recorded by its plain name, whatever reference the call named it by; its project goes
-// in its own column. A reference to no imp records its text, and an ID of no imp records none.
-export function buildAuditedImpName(
-  referenced: string | null,
-  imp: Readonly<{ name: string; project: string | null }> | null | undefined,
-): string | null {
-  if (imp !== null && imp !== undefined) {
-    return imp.name;
+// The imp a reference names: the record it resolved to before the call, or else the project and
+// name the reference spells. An ID that resolved to no imp names none.
+export function toAuditedImp(
+  reference: string | null,
+  record: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>> | undefined,
+): AuditedImp | null {
+  if (record !== undefined) {
+    return { id: record.id, project: record.project, name: record.name };
   }
 
-  return referenced !== null && parseImpRef(referenced)?.kind === 'id' ? null : referenced;
+  if (reference === null) {
+    return null;
+  }
+
+  const ref = parseImpRef(reference);
+
+  if (ref === null) {
+    return { id: null, project: null, name: reference };
+  }
+
+  return match(ref)
+    .with({ kind: 'id' }, () => null)
+    .with({ kind: 'name' }, (named) => ({ id: null, project: named.project, name: named.name }))
+    .exhaustive();
 }
 
 function findField(value: unknown, key: string): string | null {
@@ -124,16 +142,14 @@ async function writeCall(deps: ApiAuditDeps, call: AuditedCall, failure: unknown
   const now = deps.now();
 
   try {
-    const imp = await readAuditedImp(deps.db, call);
-
     await writeApiCall(deps.db, {
       at: new Date(now),
       procedure: call.procedure,
       actor: toApiActor(call.actor.kind),
       actorName: call.actor.display,
-      impName: call.impName,
-      impId: imp?.id ?? null,
-      impProject: imp?.project ?? null,
+      impName: call.imp?.name ?? null,
+      impId: call.imp?.id ?? null,
+      impProject: call.imp?.project ?? null,
       outcome: failure === null ? 'ok' : deps.readErrorCode(failure),
       durationMs: Math.max(0, Math.round(now - call.startedAt)),
       detail: call.detail ?? null,
@@ -144,19 +160,4 @@ async function writeCall(deps: ApiAuditDeps, call: AuditedCall, failure: unknown
       error: getErrorMessage(error),
     });
   }
-}
-
-function readAuditedImp(
-  db: ImpDatabase,
-  call: AuditedCall,
-): Promise<{ readonly id: string; readonly project: string | null } | undefined> {
-  if (call.imp !== undefined) {
-    return Promise.resolve(call.imp ?? undefined);
-  }
-
-  if (call.impName === null) {
-    return Promise.resolve(undefined);
-  }
-
-  return readImpByName(db, call.impName);
 }

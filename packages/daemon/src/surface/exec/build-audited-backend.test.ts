@@ -1,11 +1,12 @@
 import { expect, mock, test } from 'bun:test';
 import type { ApiAudit } from '../../platform/audit/api-audit';
+import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
 import { buildStubExecBackend } from '../../test-utils/imps/build-stub-exec-backend';
 import { buildStubEventWriter } from '../../test-utils/platform/build-stub-event-writer';
 import { buildStubAgentExecStream } from '../../test-utils/vm/build-stub-agent-exec-stream';
 import { buildAuditedBackend } from './build-audited-backend';
 
-test('it audits a terminal exec as a console, with what it failed with', () => {
+test('it audits a terminal exec as a console, with what it failed with', async () => {
   const failure = new Error('dev is stopped');
 
   const stub = buildStubExecBackend({ exec: failure });
@@ -14,18 +15,23 @@ test('it audits a terminal exec as a console, with what it failed with', () => {
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record },
+    readImp: () => Promise.resolve(undefined),
     actor: { kind: 'dashboard', display: 'laptop' },
     events: buildStubEventWriter(),
     now: () => 5,
   });
 
-  expect(audited.openExec('dev', { argv: ['bash'], tty: true })).rejects.toBe(failure);
+  const opening = audited.openExec('dev', { argv: ['bash'], tty: true });
+
+  expect(opening).rejects.toBe(failure);
+
+  await Promise.allSettled([opening]);
 
   expect(record).toHaveBeenCalledExactlyOnceWith(
     {
       procedure: 'console',
       actor: { kind: 'dashboard', display: 'laptop' },
-      impName: 'dev',
+      imp: { id: null, project: null, name: 'dev' },
       startedAt: 5,
     },
     failure,
@@ -39,6 +45,7 @@ test('it audits a plain exec as an exec, with no failure once it opens', async (
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record },
+    readImp: () => Promise.resolve(undefined),
     actor: { kind: 'dashboard', display: 'laptop' },
     events: buildStubEventWriter(),
     now: () => 5,
@@ -50,7 +57,7 @@ test('it audits a plain exec as an exec, with no failure once it opens', async (
     {
       procedure: 'exec',
       actor: { kind: 'dashboard', display: 'laptop' },
-      impName: 'dev',
+      imp: { id: null, project: null, name: 'dev' },
       startedAt: 5,
     },
     null,
@@ -64,6 +71,7 @@ test('it audits the tar tool as cp', async () => {
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record },
+    readImp: () => Promise.resolve(undefined),
     actor: { kind: 'dashboard', display: 'laptop' },
     events: buildStubEventWriter(),
     now: () => 5,
@@ -75,14 +83,14 @@ test('it audits the tar tool as cp', async () => {
     {
       procedure: 'cp',
       actor: { kind: 'dashboard', display: 'laptop' },
-      impName: 'dev',
+      imp: { id: null, project: null, name: 'dev' },
       startedAt: 5,
     },
     null,
   );
 });
 
-test('it audits an attach as an attach', () => {
+test('it audits an attach as an attach', async () => {
   const failure = new Error('no such session');
 
   const stub = buildStubExecBackend({ attach: failure });
@@ -91,18 +99,23 @@ test('it audits an attach as an attach', () => {
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record },
+    readImp: () => Promise.resolve(undefined),
     actor: { kind: 'dashboard', display: 'laptop' },
     events: buildStubEventWriter(),
     now: () => 5,
   });
 
-  expect(audited.openAttach('dev', { session: 's1' })).rejects.toBe(failure);
+  const attaching = audited.openAttach('dev', { session: 's1' });
+
+  expect(attaching).rejects.toBe(failure);
+
+  await Promise.allSettled([attaching]);
 
   expect(record).toHaveBeenCalledExactlyOnceWith(
     {
       procedure: 'attach',
       actor: { kind: 'dashboard', display: 'laptop' },
-      impName: 'dev',
+      imp: { id: null, project: null, name: 'dev' },
       startedAt: 5,
     },
     failure,
@@ -116,6 +129,7 @@ test('it audits an exec in the agent as exec-agent', async () => {
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record },
+    readImp: () => Promise.resolve(undefined),
     actor: { kind: 'token', display: 'admin' },
     events: buildStubEventWriter(),
     now: () => 5,
@@ -127,7 +141,7 @@ test('it audits an exec in the agent as exec-agent', async () => {
     {
       procedure: 'exec-agent',
       actor: { kind: 'token', display: 'admin' },
-      impName: 'dev',
+      imp: { id: null, project: null, name: 'dev' },
       startedAt: 5,
     },
     null,
@@ -141,6 +155,7 @@ test('it publishes an exec in the agent once the agent took it, naming only the 
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record: mock<ApiAudit['record']>() },
+    readImp: () => Promise.resolve(undefined),
     actor: { kind: 'token', display: 'admin' },
     events,
     now: () => 5,
@@ -166,7 +181,7 @@ test('it publishes an exec in the agent once the agent took it, naming only the 
   ]);
 });
 
-test('it publishes nothing for an exec in the agent that the agent refused', () => {
+test('it publishes nothing for an exec in the agent that the agent refused', async () => {
   const failure = new Error('AGENT_OUTDATED');
 
   const stub = buildStubExecBackend({ exec: failure });
@@ -175,14 +190,17 @@ test('it publishes nothing for an exec in the agent that the agent refused', () 
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record: mock<ApiAudit['record']>() },
+    readImp: () => Promise.resolve(undefined),
     actor: { kind: 'token', display: 'admin' },
     events,
     now: () => 5,
   });
 
-  expect(
-    audited.openExec('dev', { argv: ['sh'], tty: true, outer: true }, 'outer-exec'),
-  ).rejects.toBe(failure);
+  const opening = audited.openExec('dev', { argv: ['sh'], tty: true, outer: true }, 'outer-exec');
+
+  expect(opening).rejects.toBe(failure);
+
+  await Promise.allSettled([opening]);
 
   expect(events.written).toStrictEqual([]);
 });
@@ -194,6 +212,7 @@ test('it publishes nothing for a plain exec', async () => {
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record: mock<ApiAudit['record']>() },
+    readImp: () => Promise.resolve(undefined),
     actor: { kind: 'token', display: 'admin' },
     events,
     now: () => 5,
@@ -202,4 +221,31 @@ test('it publishes nothing for a plain exec', async () => {
   await audited.openExec('dev', { argv: ['ls'], tty: false });
 
   expect(events.written).toStrictEqual([]);
+});
+
+test('it audits an exec against the imp its name held when the exec opened', async () => {
+  const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
+  const record = mock<ApiAudit['record']>();
+  const imp = buildMockImpRecord({ name: 'dev' });
+
+  const audited = buildAuditedBackend({
+    backend: stub.backend,
+    audit: { record },
+    readImp: () => Promise.resolve(imp),
+    actor: { kind: 'token', display: 'ci' },
+    events: buildStubEventWriter(),
+    now: () => 5,
+  });
+
+  await audited.openExec('dev', { argv: ['ls'], tty: false });
+
+  expect(record).toHaveBeenCalledExactlyOnceWith(
+    {
+      procedure: 'exec',
+      actor: { kind: 'token', display: 'ci' },
+      imp: { id: imp.id, project: null, name: 'dev' },
+      startedAt: 5,
+    },
+    null,
+  );
 });

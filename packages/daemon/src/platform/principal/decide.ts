@@ -1,4 +1,11 @@
-import { ImageRefSchema, ScopeSchema, hasScope, isGrantMatching, isImpAllowed } from '@impz/api';
+import {
+  ImageRefSchema,
+  ScopeSchema,
+  formatImpRef,
+  hasScope,
+  isGrantMatching,
+  isImpAllowed,
+} from '@impz/api';
 import type { AccessGrant, ImpAttributes } from '@impz/api';
 import { match } from 'ts-pattern';
 import { toImpOwner } from './to-imp-owner';
@@ -175,11 +182,7 @@ function describeUnreached(
 ): string {
   return imp.name === ''
     ? `${context.who} is limited to some imps, so the call must name the imp`
-    : `${context.who} may not ${verb} imp ${formatImp(imp)}`;
-}
-
-function formatImp(imp: Readonly<Pick<ImpAttributes, 'project' | 'name'>>): string {
-  return imp.project === null ? imp.name : `${imp.project}/${imp.name}`;
+    : `${context.who} may not ${verb} imp ${formatImpRef(imp)}`;
 }
 
 type CreateTarget = Extract<Target, { readonly on: 'create' }>;
