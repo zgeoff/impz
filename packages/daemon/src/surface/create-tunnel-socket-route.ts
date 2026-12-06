@@ -2,8 +2,8 @@ import { TUNNEL_CLOSE_RESTARTING, TUNNEL_PATH } from '@impz/api';
 import { Elysia, status } from 'elysia';
 import { websocket } from 'elysia/websocket';
 import type { ImpService } from '../imps/imps/imp-service';
-import { toAuditedImp, withAuditedOpen } from '../platform/audit/api-audit';
 import type { ApiAudit } from '../platform/audit/api-audit';
+import { withAuditedImpOpen } from '../platform/audit/with-audited-imp-open';
 import { buildForbiddenError } from '../platform/errors/build-not-found-error';
 import { findTokenID } from '../platform/principal/find-token-id';
 import { formatPrincipal } from '../platform/principal/format-principal';
@@ -63,14 +63,7 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
         raw.close(code, reason);
       };
 
-      // read before the open, so the call records the imp the name held when it ran
-      const readCall = async (procedure: string, name: string) => {
-        const startedAt = deps.now();
-
-        const record = await deps.imps.readImpRecord(name);
-
-        return { procedure, actor: principal, imp: toAuditedImp(name, record), startedAt };
-      };
+      const auditDeps = { audit: deps.audit, readImp: deps.imps.readImpRecord, now: deps.now };
 
       const session = createTunnelSession(
         {
@@ -101,22 +94,20 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
 
             return imp.id;
           },
-          openDial: async (name, target) => {
+          openDial: (name, target) => {
             const port = target.address.split(':').at(-1) ?? '';
+            const call = { procedure: `tunnel:${port}`, actor: principal, name };
 
-            const call = await readCall(`tunnel:${port}`, name);
-
-            return withAuditedOpen(deps.audit, call, () =>
-              deps.imps.openDial(name, target, 'tunnel'),
+            return withAuditedImpOpen(auditDeps, call, (imp) =>
+              deps.imps.openDial(name, target, 'tunnel', imp),
             );
           },
-          openListener: async (name, spec) => {
+          openListener: (name, spec) => {
             const where = 'port' in spec ? String(spec.port) : readListenPath(spec);
+            const call = { procedure: `reverse:${where}`, actor: principal, name };
 
-            const call = await readCall(`reverse:${where}`, name);
-
-            return withAuditedOpen(deps.audit, call, () =>
-              deps.imps.openListener(name, spec, null),
+            return withAuditedImpOpen(auditDeps, call, (imp) =>
+              deps.imps.openListener(name, spec, null, imp),
             );
           },
           openAccept: (name, listener, connection) =>

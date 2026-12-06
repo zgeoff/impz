@@ -6,6 +6,7 @@ import { systemClock } from '@zgeoff/std';
 import { readImageArtifact, readImageByName } from '../../platform/db/create-image';
 import type { ImageRecord } from '../../platform/db/create-image';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import {
   buildConflictError,
   buildInvalidStateError,
@@ -30,7 +31,8 @@ import { throwImageRefusal } from './throw-image-refusal';
 const TEMPLATE_DIGEST_PREFIX = 'imp-';
 
 export interface TemplateService {
-  readonly createTemplate: (impName: string, name: string) => Promise<ImageRecord>;
+  // the imp to copy, read again under its lock; a resolved imp is read by its ID
+  readonly createTemplate: (imp: Readonly<ImpTarget>, name: string) => Promise<ImageRecord>;
 }
 
 interface TemplateServiceDeps {
@@ -79,7 +81,7 @@ export function createTemplateService(deps: TemplateServiceDeps): TemplateServic
     return target;
   };
 
-  const writeTemplate = async (impName: string, name: string): Promise<ImageRecord> => {
+  const writeTemplate = async (target: Readonly<ImpTarget>, name: string): Promise<ImageRecord> => {
     requireClientImageName(name);
 
     await requireUnaliasedName(deps.db, name);
@@ -88,7 +90,7 @@ export function createTemplateService(deps: TemplateServiceDeps): TemplateServic
 
     // The storage gate is joined before the imp lock, in the order a backup run takes them.
     return deps.storageGate.join(() =>
-      deps.imps.lockImp({ kind: 'name', name: impName }, async (imp) => {
+      deps.imps.lockImp(target, async (imp) => {
         if (imp.state === 'creating') {
           throw buildInvalidStateError(
             imp.state,
@@ -161,9 +163,9 @@ export function createTemplateService(deps: TemplateServiceDeps): TemplateServic
   };
 
   return {
-    createTemplate: async (impName, name) => {
+    createTemplate: async (target, name) => {
       try {
-        return await writeTemplate(impName, name);
+        return await writeTemplate(target, name);
       } finally {
         await deps.runImageEviction();
       }

@@ -1,6 +1,6 @@
 import type { ExecBackend } from '../../imps/exec/exec-session';
-import { toAuditedImp, withAuditedOpen } from '../../platform/audit/api-audit';
 import type { ApiAudit } from '../../platform/audit/api-audit';
+import { withAuditedImpOpen } from '../../platform/audit/with-audited-imp-open';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { toApiActor } from '../../platform/principal/to-api-actor';
@@ -23,24 +23,14 @@ export function buildAuditedBackend(options: BuildAuditedBackendOptions): ExecBa
   const actor = options.actor;
   const events = options.events;
   const now = options.now;
-
-  // read before the open, which refuses any other imp than the one the call records
-  const readCall = async (procedure: string, name: string) => {
-    const startedAt = now();
-
-    const imp = await options.readImp(name);
-
-    return { call: { procedure, actor, imp: toAuditedImp(name, imp), startedAt }, imp };
-  };
+  const auditDeps = { audit, readImp: options.readImp, now };
 
   return {
     openExec: async (name, request, feature) => {
       const procedure = readProcedure(request, feature);
 
-      const read = await readCall(procedure, name);
-
-      const stream = await withAuditedOpen(audit, read.call, () =>
-        backend.openExec(name, request, feature, { impId: read.imp?.id ?? null }),
+      const stream = await withAuditedImpOpen(auditDeps, { procedure, actor, name }, (target) =>
+        backend.openExec(name, request, feature, target),
       );
 
       if (request.outer === true) {
@@ -60,13 +50,10 @@ export function buildAuditedBackend(options: BuildAuditedBackendOptions): ExecBa
 
       return stream;
     },
-    openAttach: async (name, request) => {
-      const read = await readCall('attach', name);
-
-      return withAuditedOpen(audit, read.call, () =>
-        backend.openAttach(name, request, { impId: read.imp?.id ?? null }),
-      );
-    },
+    openAttach: (name, request) =>
+      withAuditedImpOpen(auditDeps, { procedure: 'attach', actor, name }, (target) =>
+        backend.openAttach(name, request, target),
+      ),
     recordActivity: (name) => backend.recordActivity(name),
   };
 }

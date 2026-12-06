@@ -818,17 +818,49 @@ test('it opens an exec with the ID of the imp it opened in', async () => {
   expect(stream.impId).toBe(imp.id);
 });
 
-test('it refuses an exec before it starts when the name holds another imp than the one expected', async () => {
+test('it fails an exec on an imp read before its name moved to another imp as not found, and runs nothing in the other', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dev' });
+
+  const read = await ctx.imps.readImpRecord('dev');
+
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  const after = await ctx.imps.createImp({ name: 'dev' });
+
+  const agent = await startStubAgent(
+    buildTestVmPaths(ctx.dataDir, after.id).vsockSocket,
+    (socket) => {
+      socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
+    },
+    { stack: ctx.stack },
+  );
+
+  invariant(read !== undefined, 'the read found the first imp');
+
+  const opening = ctx.imps.openExec('dev', { argv: ['sh'], tty: false }, undefined, {
+    kind: 'resolved',
+    imp: read,
+  });
+
+  expect(opening).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'imp dev not found' });
+
+  await Promise.allSettled([opening]);
+
+  expect(agent.received).toStrictEqual([]);
+});
+
+test('it fails an exec on a name read as holding no imp as not found, and runs nothing in an imp made under it since', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
 
-  const imp = await ctx.imps.createImp({ name: 'dev' });
-
-  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+  const after = await ctx.imps.createImp({ name: 'dev' });
 
   const agent = await startStubAgent(
-    paths.vsockSocket,
+    buildTestVmPaths(ctx.dataDir, after.id).vsockSocket,
     (socket) => {
       socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
     },
@@ -836,36 +868,42 @@ test('it refuses an exec before it starts when the name holds another imp than t
   );
 
   const opening = ctx.imps.openExec('dev', { argv: ['sh'], tty: false }, undefined, {
-    impId: 'imp-before',
+    kind: 'none',
+    name: 'dev',
   });
 
-  expect(opening).rejects.toThrow('imp dev is no longer the imp with id imp-before');
+  expect(opening).rejects.toMatchObject({ code: 'NOT_FOUND', message: 'imp dev not found' });
 
   await Promise.allSettled([opening]);
 
   expect(agent.received).toStrictEqual([]);
 });
 
-test('it refuses an attach before it starts when the name holds another imp than the one expected', async () => {
+test('it fails an attach on an imp read before its name moved to another imp as not found, and runs nothing in the other', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'dev' });
 
-  const imp = await ctx.imps.createImp({ name: 'dev' });
+  const read = await ctx.imps.readImpRecord('dev');
 
-  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  const after = await ctx.imps.createImp({ name: 'dev' });
 
   const agent = await startStubAgent(
-    paths.vsockSocket,
+    buildTestVmPaths(ctx.dataDir, after.id).vsockSocket,
     (socket) => {
       socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
     },
     { stack: ctx.stack },
   );
 
-  const attaching = ctx.imps.openAttach('dev', { session: 's1' }, { impId: null });
+  invariant(read !== undefined, 'the read found the first imp');
 
-  expect(attaching).rejects.toThrow('imp dev is no longer the imp with id none');
+  const attaching = ctx.imps.openAttach('dev', { session: 's1' }, { kind: 'resolved', imp: read });
+
+  expect(attaching).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
   await Promise.allSettled([attaching]);
 

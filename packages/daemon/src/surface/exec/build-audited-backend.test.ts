@@ -250,13 +250,15 @@ test('it audits an exec against the imp its name held when the exec opened', asy
   );
 });
 
-test('it opens an exec on the imp it read, so the open refuses a name that moved', async () => {
+test('it opens an exec on the imp it records, by that imp', async () => {
   const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
+  const record = mock<ApiAudit['record']>();
+  const imp = buildMockImpRecord({ id: 'imp-before', name: 'dev' });
 
   const audited = buildAuditedBackend({
     backend: stub.backend,
-    audit: { record: mock<ApiAudit['record']>() },
-    readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-before', name: 'dev' })),
+    audit: { record },
+    readImp: () => Promise.resolve(imp),
     actor: { kind: 'token', display: 'ci' },
     events: buildStubEventWriter(),
     now: () => 5,
@@ -270,18 +272,24 @@ test('it opens an exec on the imp it read, so the open refuses a name that moved
       name: 'dev',
       request: { argv: ['ls'], tty: false },
       feature: undefined,
-      expect: { impId: 'imp-before' },
+      target: { kind: 'resolved', imp },
     },
   ]);
+
+  expect(record).toHaveBeenCalledWith(
+    expect.objectContaining({ imp: { id: 'imp-before', project: null, name: 'dev' } }),
+    null,
+  );
 });
 
-test('it opens an attach on the imp it read', async () => {
+test('it opens an attach on the imp it records, by that imp', async () => {
   const stub = buildStubExecBackend({ attach: buildStubAgentExecStream().stream });
+  const imp = buildMockImpRecord({ id: 'imp-before', name: 'dev' });
 
   const audited = buildAuditedBackend({
     backend: stub.backend,
     audit: { record: mock<ApiAudit['record']>() },
-    readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-before', name: 'dev' })),
+    readImp: () => Promise.resolve(imp),
     actor: { kind: 'token', display: 'ci' },
     events: buildStubEventWriter(),
     now: () => 5,
@@ -290,16 +298,11 @@ test('it opens an attach on the imp it read', async () => {
   await audited.openAttach('dev', { session: 's1' });
 
   expect(stub.opens).toStrictEqual([
-    {
-      kind: 'attach',
-      name: 'dev',
-      request: { session: 's1' },
-      expect: { impId: 'imp-before' },
-    },
+    { kind: 'attach', name: 'dev', request: { session: 's1' }, target: { kind: 'resolved', imp } },
   ]);
 });
 
-test('it opens an exec expecting no imp when the name held none', async () => {
+test('it opens an exec on a name that held no imp on a target that no read finds an imp for', async () => {
   const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
 
   const audited = buildAuditedBackend({
@@ -313,5 +316,42 @@ test('it opens an exec expecting no imp when the name held none', async () => {
 
   await audited.openExec('dev', { argv: ['ls'], tty: false });
 
-  expect(stub.opens[0]).toMatchObject({ expect: { impId: null } });
+  expect(stub.opens.map((open) => open.target)).toStrictEqual([{ kind: 'none', name: 'dev' }]);
+});
+
+test('it records an exec whose read of the name fails, with that failure, and opens nothing', async () => {
+  const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
+  const record = mock<ApiAudit['record']>();
+
+  const failure = new Error('database is locked');
+
+  const audited = buildAuditedBackend({
+    backend: stub.backend,
+    audit: { record },
+    readImp: () => Promise.reject(failure),
+    actor: { kind: 'token', display: 'ci' },
+    events: buildStubEventWriter(),
+    now: () => 5,
+  });
+
+  const opening = audited.openExec('dev', { argv: ['ls'], tty: false });
+
+  expect(opening).rejects.toBe(failure);
+
+  await Promise.allSettled([opening]);
+
+  expect({ opens: stub.opens, calls: record.mock.calls }).toStrictEqual({
+    opens: [],
+    calls: [
+      [
+        {
+          procedure: 'exec',
+          actor: { kind: 'token', display: 'ci' },
+          imp: { id: null, project: null, name: 'dev' },
+          startedAt: 5,
+        },
+        failure,
+      ],
+    ],
+  });
 });

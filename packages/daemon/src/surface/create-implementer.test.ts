@@ -270,3 +270,37 @@ test('it records a fork whose source named by ID failed to read with no imp, not
     failure,
   );
 });
+
+test('it records a destroy whose read of the imp failed once, by the project and name it spells, and never runs it', async () => {
+  const ctx = setupTest();
+
+  const failure = new Error('database is locked');
+
+  ctx.readImpRecordByRef.mockImplementation(() => Promise.reject(failure));
+
+  const handler = mock(() => ({}));
+  const procedure = ctx.implementer.imps.destroy.handler(handler);
+
+  const destroying = call(
+    procedure,
+    { name: 'orchard/plot-7' },
+    {
+      context: { principal: buildMockPrincipal(), ends: null },
+      path: ['imps', 'destroy'],
+    },
+  );
+
+  expect(destroying).rejects.toThrow();
+
+  await Promise.allSettled([destroying]);
+
+  expect(handler).not.toHaveBeenCalled();
+
+  expect(ctx.record).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      procedure: 'imps.destroy',
+      imp: { id: null, project: 'orchard', name: 'plot-7' },
+    }),
+    failure,
+  );
+});

@@ -11,6 +11,7 @@ import {
 } from '@impz/api';
 import type { DetachReason, ExecChannel, ExecServerMessage, SessionOutput } from '@impz/api';
 import { match } from 'ts-pattern';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
 import type {
   AgentAttachRequest,
@@ -36,23 +37,20 @@ export interface OpenedExec extends ExecStream {
   readonly impId: string;
 }
 
-// The imp a caller read before it opened, or null when it read none. The open refuses, before it
-// starts anything, when the name holds another imp by then.
-export interface ExpectedImp {
-  readonly impId: string | null;
-}
-
+// `target` is the imp to open on, such as the one a caller already read and recorded, which the open
+// reads again by its ID, so a name that moved to another imp fails as not found. Left out, the open
+// reads the imp with no project that holds the name.
 export interface ExecBackend {
   readonly openExec: (
     name: string,
     request: AgentExecRequest,
     feature?: AgentFeature,
-    expect?: Readonly<ExpectedImp>,
+    target?: Readonly<ImpTarget>,
   ) => Promise<OpenedExec>;
   readonly openAttach: (
     name: string,
     request: AgentAttachRequest,
-    expect?: Readonly<ExpectedImp>,
+    target?: Readonly<ImpTarget>,
   ) => Promise<OpenedExec>;
   readonly recordActivity: (name: string) => Promise<void>;
 }

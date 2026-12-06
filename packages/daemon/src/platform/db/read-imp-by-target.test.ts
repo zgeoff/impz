@@ -27,9 +27,22 @@ test('#readImpByTarget reads a resolved imp again by its ID', async () => {
   expect(imp?.id).toBe(shop.id);
 });
 
-test('#formatImpTarget names a plain name as the caller gave it', () => {
-  expect(formatImpTarget({ kind: 'name', name: 'dev' })).toBe('dev');
+test('#readImpByTarget reads no imp for a name the caller found none for, even once an imp holds it', async () => {
+  const ctx = await setupTest();
+
+  await seedProjectImp(ctx, { name: 'dev' });
+
+  const imp = await readImpByTarget(ctx.db, { kind: 'none', name: 'dev' });
+
+  expect(imp).toBeUndefined();
 });
+
+test.each([{ kind: 'name' }, { kind: 'none' }] as const)(
+  '#formatImpTarget names a $kind target by the name the caller gave',
+  (row) => {
+    expect(formatImpTarget({ kind: row.kind, name: 'dev' })).toBe('dev');
+  },
+);
 
 test.each([
   { project: null, text: 'dev' },

@@ -4,15 +4,16 @@ import { readImpById, readImpByName } from './list-imps';
 import type { ImpRecord } from './list-imps';
 import type { ImpDatabase } from './open-database';
 
-// The imp a service acts on: the imp with no project that holds a plain name, or an imp the
-// caller's reference already resolved to, which the service reads again by its ID, so no later read
-// of the reference can move it to another imp.
+// The imp a service acts on: the no-project imp a plain name holds; an imp a reference resolved to,
+// read again by its ID so the name can't move it; or a name the caller found no imp for, which no
+// later read finds one for, so an imp made under it in between is never acted on.
 export type ImpTarget =
   | { readonly kind: 'name'; readonly name: string }
   | {
       readonly kind: 'resolved';
       readonly imp: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>;
-    };
+    }
+  | { readonly kind: 'none'; readonly name: string };
 
 export function readImpByTarget(
   db: ImpDatabase,
@@ -21,6 +22,7 @@ export function readImpByTarget(
   return match(target)
     .with({ kind: 'name' }, (named) => readImpByName(db, named.name))
     .with({ kind: 'resolved' }, (resolved) => readImpById(db, resolved.imp.id))
+    .with({ kind: 'none' }, () => Promise.resolve(undefined))
     .exhaustive();
 }
 
@@ -29,5 +31,6 @@ export function formatImpTarget(target: Readonly<ImpTarget>): string {
   return match(target)
     .with({ kind: 'name' }, (named) => named.name)
     .with({ kind: 'resolved' }, (resolved) => formatImpRef(resolved.imp))
+    .with({ kind: 'none' }, (none) => none.name)
     .exhaustive();
 }

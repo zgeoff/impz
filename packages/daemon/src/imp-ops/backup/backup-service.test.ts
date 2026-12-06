@@ -978,8 +978,8 @@ test('#runBackup records templates with their source imp and an identity reset s
 
   await ctx.imps.createImp({ name: 'dev' });
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
-  await templates.createTemplate('dev', 'tools');
-  await templates.createTemplate('dev', 'spare');
+  await templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await templates.createTemplate({ kind: 'name', name: 'dev' }, 'spare');
   await ctx.imps.createImp({ name: 'copy', image: 'tools', start: false });
 
   const run = await backups.runBackup();
@@ -1027,8 +1027,8 @@ test('#restoreBackup restores unused templates with all imps, tagging one whose 
   writeFileSync(buildImpPaths(ctx.dataDir, dev.id).disk, 'now');
 
   await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
-  await templates.createTemplate('dev', 'tools');
-  await templates.createTemplate('dev', 'spare');
+  await templates.createTemplate({ kind: 'name', name: 'dev' }, 'tools');
+  await templates.createTemplate({ kind: 'name', name: 'dev' }, 'spare');
   await ctx.imps.createImp({ name: 'copy', image: 'tools', start: false });
   await backups.runBackup();
 
