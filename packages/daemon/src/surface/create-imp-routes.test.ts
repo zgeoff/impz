@@ -327,6 +327,49 @@ test('#imps.fork records the new fork, not a no-project imp that holds the fork 
   );
 });
 
+test('#imps.fork records a failed fork against no imp, not a no-project imp that holds the fork name', async () => {
+  const ctx = await setupTest();
+  const source = await ctx.createProjectImp('shop', 'pr-142');
+  const holder = await ctx.impd.imps.createImp({ name: 'dev', image: source.image });
+
+  const forking = call(
+    ctx.routes.fork,
+    { source: 'shop/missing', name: 'dev' },
+    { context: { principal: ctx.shopManager, ends: null }, path: ['imps', 'fork'] },
+  );
+
+  expect(forking).rejects.toThrow();
+
+  await Promise.allSettled([forking]);
+
+  expect(ctx.record).toHaveBeenCalledWith(
+    expect.objectContaining({ procedure: 'imps.fork', impName: 'dev', imp: null }),
+    expect.anything(),
+  );
+
+  expect(ctx.record).not.toHaveBeenCalledWith(
+    expect.objectContaining({ imp: { id: holder.id, project: null } }),
+    expect.anything(),
+  );
+});
+
+test('#audit.calls shows the calls on a destroyed project imp by its project and name', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createProjectImp('shop', 'pr-142');
+  await ctx.client.imps.destroy({ name: 'shop/pr-142' });
+
+  const calls = await waitFor(async () => {
+    const found = await ctx.client.audit.calls({});
+
+    expect(found.map((each) => each.procedure)).toContain('imps.destroy');
+
+    return found;
+  });
+
+  expect(calls.find((each) => each.procedure === 'imps.destroy')?.imp).toBe('shop/pr-142');
+});
+
 test.each([['shop/pr-142'], ['shop/missing']])(
   '#imps.get fails %s with one not found for a caller whose grant names another project',
   async (name) => {

@@ -93,14 +93,14 @@ export function createImplementer(deps: ImplementerDeps) {
       const inputRef = inputName === null ? null : parseImpRef(inputName);
       const before = isRead && inputRef !== null ? await readImp(inputRef) : undefined;
 
-      // the audit never reads the name itself, so a later imp that takes the name of a missing one
-      // is not recorded in its place; a call that succeeded may have created the imp, and records
+      // the audit never reads the name itself, so an imp that holds the name of a missing one, or of
+      // a failed create or fork, is not recorded in its place; a call that succeeded may have created the imp, and records
       // it only when its output names that imp's ID
       const buildCall = (output: unknown, created: Readonly<ImpRecord> | null) => ({
         procedure,
         actor: principal,
         impName: buildAuditedImpName(findImpName(procedure, input, output), before ?? created),
-        imp: toAuditedImp({ before, isRead: isRead && inputRef !== null, created }),
+        imp: toAuditedImp(before ?? created),
         startedAt,
         detail: auditDetail.value,
       });
@@ -166,20 +166,9 @@ export function createImplementer(deps: ImplementerDeps) {
 
 const NEW_NAME_PROCEDURES: ReadonlySet<string> = new Set(['imps.create', 'imps.fork']);
 
-interface AuditedLookup {
-  readonly before: Readonly<ImpRecord> | undefined;
-  readonly isRead: boolean;
-  readonly created: Readonly<ImpRecord> | null;
-}
-
-function toAuditedImp(lookup: AuditedLookup) {
-  const imp = lookup.before ?? lookup.created;
-
-  if (imp !== null && imp !== undefined) {
-    return { id: imp.id, project: imp.project };
-  }
-
-  return lookup.isRead ? null : undefined;
+// null when no imp was found, so the audit never looks the name up itself
+function toAuditedImp(imp: Readonly<ImpRecord> | null | undefined) {
+  return imp === null || imp === undefined ? null : { id: imp.id, project: imp.project };
 }
 
 function findStringField(value: unknown, key: string): string | null {

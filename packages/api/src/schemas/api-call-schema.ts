@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { NameSchema } from './name-schema';
+import { ImpRefSchema } from './imp-ref-schema';
 
 // `oauth` is a caller that signed in to impd through its own OAuth server. An
 // `oauth` secret kind is another thing: a refresh token for another service.
@@ -16,7 +16,8 @@ export const ApiCallSchema = z.object({
 
   actorName: z.string().optional(),
 
-  imp: NameSchema.optional(),
+  // the imp's name, with its project before it as project/name
+  imp: ImpRefSchema.optional(),
 
   outcome: z.string(),
   durationMs: z.int().nonnegative(),

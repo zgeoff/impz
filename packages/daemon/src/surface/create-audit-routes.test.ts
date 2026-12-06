@@ -157,7 +157,7 @@ test('#audit.calls keeps showing the calls on a destroyed imp to a grant naming 
       procedure: 'imps.gone',
       actor: 'token',
       actorName: expect.any(String),
-      imp: 'old',
+      imp: 'acme/old',
       outcome: 'ok',
       durationMs: expect.any(Number),
     },

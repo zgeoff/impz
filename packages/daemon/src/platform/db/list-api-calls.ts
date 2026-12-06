@@ -93,7 +93,7 @@ function toApiCall(row: Readonly<Selectable<ApiAudit>>): ApiCall {
   }
 
   if (row.imp_name !== null) {
-    call.imp = row.imp_name;
+    call.imp = row.imp_project === null ? row.imp_name : `${row.imp_project}/${row.imp_name}`;
   }
 
   if (row.detail !== null) {
