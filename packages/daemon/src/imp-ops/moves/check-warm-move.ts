@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { EGRESS_MODE_TRAITS } from '@impz/api';
+import { EGRESS_MODE_TRAITS, formatImpRef } from '@impz/api';
 import type { WarmHost, WarmMove } from '@impz/api';
 import * as z from 'zod';
 import { buildHostTapLink } from '../../host-net/leases/build-host-tap-link';
@@ -86,7 +86,7 @@ export async function checkWarmMove(
 
   if (mismatches.length > 0) {
     throw new ImpdError('PRECONDITION_FAILED', {
-      message: `${imp.name} cannot move with its memory: ${mismatches.join('; ')}. impz move --stop moves it cold`,
+      message: `${formatImpRef(imp)} cannot move with its memory: ${mismatches.join('; ')}. impz move --stop moves it cold`,
     });
   }
 

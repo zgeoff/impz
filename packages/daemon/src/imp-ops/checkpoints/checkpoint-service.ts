@@ -223,7 +223,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         if (refusal !== null) {
           throw new ImpdError('CHECKPOINT_BUDGET_EXCEEDED', {
             status: 409,
-            message: `${imp.name} holds ${String(refusal.used)} of ${String(refusal.limit)} ${refusal.budget === 'count' ? 'checkpoints' : 'checkpoint bytes'}; delete one first (IMP_CHECKPOINT_MAX_${refusal.budget.toUpperCase()})`,
+            message: `${formatImpRef(imp)} holds ${String(refusal.used)} of ${String(refusal.limit)} ${refusal.budget === 'count' ? 'checkpoints' : 'checkpoint bytes'}; delete one first (IMP_CHECKPOINT_MAX_${refusal.budget.toUpperCase()})`,
             data: refusal,
           });
         }

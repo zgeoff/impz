@@ -1,4 +1,5 @@
 import { statSync } from 'node:fs';
+import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { readImpById } from '../../platform/db/list-imps';
@@ -312,7 +313,7 @@ export function makeSleepImpVm(
     const handle = findImpHandle(imp);
 
     if (handle === null) {
-      throw new Error(`${imp.name} is running without a VM`);
+      throw new Error(`${formatImpRef(imp)} is running without a VM`);
     }
 
     // The memory file is written in full before its holes are dug, so no wait

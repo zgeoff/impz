@@ -1,4 +1,5 @@
 import { dirname, join } from 'node:path';
+import { formatImpRef } from '@impz/api';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { readImageArtifact } from '../../platform/db/create-image';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -74,7 +75,7 @@ async function openDiskParts(
       : await readImageArtifact(deps.db, imp.imageArtifactId);
 
   if (image === undefined) {
-    throw new Error(`${imp.name} has no image row`);
+    throw new Error(`${formatImpRef(imp)} has no image row`);
   }
 
   const listed = await listCheckpoints(deps.db, imp.id);

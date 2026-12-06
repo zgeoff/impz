@@ -1,3 +1,4 @@
+import { formatImpRef } from '@impz/api';
 import type { ColdBootCause } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { pickColdBootLink } from '../../host-net/leases/pick-cold-boot-link';
@@ -447,7 +448,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
       const handle = findImpHandle(imp);
 
       if (handle === null) {
-        throw new Error(`${imp.name} has no VM to grow into its disk`);
+        throw new Error(`${formatImpRef(imp)} has no VM to grow into its disk`);
       }
 
       await context.vms.growDisk(handle, imp.diskBytes);

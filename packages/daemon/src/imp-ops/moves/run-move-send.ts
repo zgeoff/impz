@@ -1,4 +1,4 @@
-import { EGRESS_MODE_TRAITS, MOVE_RECEIVE_PATH } from '@impz/api';
+import { EGRESS_MODE_TRAITS, MOVE_RECEIVE_PATH, formatImpRef } from '@impz/api';
 import type { WarmHost } from '@impz/api';
 import { buildHostTapLink } from '../../host-net/leases/build-host-tap-link';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
@@ -229,7 +229,7 @@ async function readHeader(deps: MoveSendDeps, options: ReadHeaderOptions): Promi
       : await readImageArtifact(deps.db, imp.imageArtifactId);
 
   if (image === undefined) {
-    throw new Error(`${imp.name} has no image row`);
+    throw new Error(`${formatImpRef(imp)} has no image row`);
   }
 
   const listed = await listCheckpoints(deps.db, imp.id);

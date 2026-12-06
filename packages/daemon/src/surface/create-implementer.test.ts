@@ -174,3 +174,34 @@ test('it records a successful create against the ID in its output, not an imp th
     null,
   );
 });
+
+test('it records a successful fork against the ID in its output and the source project, with no read by that ID', async () => {
+  const ctx = setupTest();
+
+  ctx.readImpRecordByRef.mockImplementation((ref) =>
+    ref.kind === 'id'
+      ? Promise.reject(new Error('the audit read the new imp by its ID'))
+      : Promise.resolve(buildMockImpRecord({ name: ref.name, project: ref.project })),
+  );
+
+  const procedure = ctx.implementer.imps.fork.handler(() =>
+    buildMockImp({ name: 'dev', id: 'imp-made' }),
+  );
+
+  await call(
+    procedure,
+    { source: 'shop/pr-142', name: 'dev' },
+    {
+      context: { principal: buildMockPrincipal(), ends: null },
+      path: ['imps', 'fork'],
+    },
+  );
+
+  expect(ctx.record).toHaveBeenCalledWith(
+    expect.objectContaining({
+      procedure: 'imps.fork',
+      imp: { id: 'imp-made', project: 'shop', name: 'dev' },
+    }),
+    null,
+  );
+});
