@@ -85,7 +85,11 @@ export function createImplementer(deps: ImplementerDeps) {
       const inputName = findImpName(procedure, input, null);
 
       // read before the call, so a destroy still records the imp it removed
-      const isRead = isAuditedAccess(access) && inputName !== null;
+      // a procedure that makes an imp names a new one, which may land in a project the name alone
+      // does not say, so no existing imp is read for it
+      const isRead =
+        isAuditedAccess(access) && inputName !== null && !NEW_NAME_PROCEDURES.has(procedure);
+
       const inputRef = inputName === null ? null : parseImpRef(inputName);
       const before = isRead && inputRef !== null ? await readImp(inputRef) : undefined;
 
@@ -159,6 +163,8 @@ export function createImplementer(deps: ImplementerDeps) {
       }
     });
 }
+
+const NEW_NAME_PROCEDURES: ReadonlySet<string> = new Set(['imps.create', 'imps.fork']);
 
 interface AuditedLookup {
   readonly before: Readonly<ImpRecord> | undefined;

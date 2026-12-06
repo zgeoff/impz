@@ -164,6 +164,26 @@ test('#audit.calls keeps showing the calls on a destroyed imp to a grant naming 
   ]);
 });
 
+test('#audit.calls keeps showing the calls on a destroyed project imp to a grant on its project and name', async () => {
+  const ctx = await setupTest();
+
+  await writeApiCall(
+    ctx.db,
+    buildMockNewApiCall({
+      procedure: 'imps.destroy',
+      impName: 'pr-142',
+      impId: 'destroyed-id',
+      impProject: 'shop',
+    }),
+  );
+
+  const calls = await ctx.listCalls([
+    { scope: 'read', on: { projects: ['shop'], names: ['pr-*'] } },
+  ]);
+
+  expect(calls.map((each) => each.procedure)).toStrictEqual(['imps.destroy']);
+});
+
 test('#audit.calls hides the calls on a destroyed project imp from a names grant matching its name', async () => {
   const ctx = await setupTest();
 

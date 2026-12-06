@@ -80,14 +80,14 @@ export function findImpName(procedure: string, input: unknown, output: unknown):
   return findField(input, 'name') ?? findField(output, 'name');
 }
 
-// An imp is recorded as `project/name`, or its plain name with no project, whatever reference the
-// call named it by. A reference to no imp records its name, and an ID of no imp records none.
+// An imp is recorded by its plain name, whatever reference the call named it by; its project goes
+// in its own column. A reference to no imp records its text, and an ID of no imp records none.
 export function buildAuditedImpName(
   referenced: string | null,
   imp: Readonly<{ name: string; project: string | null }> | null | undefined,
 ): string | null {
   if (imp !== null && imp !== undefined) {
-    return imp.project === null ? imp.name : `${imp.project}/${imp.name}`;
+    return imp.name;
   }
 
   return referenced !== null && parseImpRef(referenced)?.kind === 'id' ? null : referenced;

@@ -305,6 +305,28 @@ test.each([
   expect(fork).toMatchObject({ name: 'pr-143', project: 'shop' });
 });
 
+test('#imps.fork records the new fork, not a no-project imp that holds the fork name', async () => {
+  const ctx = await setupTest();
+  const source = await ctx.createProjectImp('shop', 'pr-142');
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: source.image });
+
+  const forked = await call(
+    ctx.routes.fork,
+    { source: 'shop/pr-142', name: 'dev' },
+    { context: { principal: ctx.shopManager, ends: null }, path: ['imps', 'fork'] },
+  );
+
+  expect(ctx.record).toHaveBeenCalledWith(
+    expect.objectContaining({
+      procedure: 'imps.fork',
+      impName: 'dev',
+      imp: { id: forked.id, project: 'shop' },
+    }),
+    null,
+  );
+});
+
 test.each([['shop/pr-142'], ['shop/missing']])(
   '#imps.get fails %s with one not found for a caller whose grant names another project',
   async (name) => {
@@ -378,7 +400,7 @@ test('#imps.update takes one lock for the two references of one imp', async () =
   expect(updated.map((imp) => imp.id)).toStrictEqual([seeded.id, seeded.id]);
 });
 
-test('#imps.sleep records a call made by ID against the imp ID and its project and name', async () => {
+test('#imps.sleep records a call made by ID against the imp ID, its name and its project', async () => {
   const ctx = await setupTest();
   const seeded = await ctx.createProjectImp('shop', 'pr-142');
 
@@ -391,7 +413,7 @@ test('#imps.sleep records a call made by ID against the imp ID and its project a
   expect(ctx.record).toHaveBeenCalledWith(
     expect.objectContaining({
       procedure: 'imps.sleep',
-      impName: 'shop/pr-142',
+      impName: 'pr-142',
       imp: { id: seeded.id, project: 'shop' },
     }),
     null,
