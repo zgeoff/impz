@@ -5,8 +5,9 @@
 Read this before you build or change impd's identity, names or authorization. Every procedure takes
 an imp by ID or by name, and names can sit in a project. Every caller becomes one `Principal`, an
 issuer and a subject with a list of access grants, and one pure function, `decide()`, answers every
-call. An imp can be a caller too. The broker and the resolver learn which imp a guest connection
-came from through its slot lease. Hosts trust each other through pinned keys, and a fleet controller
+call. The `imp` principal kind and the `self` grant are ready for an imp to become a caller, but no
+authenticator issues one yet. The broker and the resolver learn which imp a guest connection came
+from through its slot lease. Hosts trust each other through pinned keys, and a fleet controller
 later becomes one more trusted issuer.
 
 ## Shape
@@ -334,7 +335,7 @@ interface GuestAttribution {
 
 ```ts
 await impz.hosts.trust({ name: 'cobalt', key: peerJwk }); // run on each host
-await impz.moves.send({ imp: 'shop/pr-142', to: 'cobalt' });
+await impz.moves.send({ name: 'shop/pr-142', to: 'cobalt' });
 ```
 
 ```ts
