@@ -187,7 +187,7 @@ test('it skips a background sleep of an imp whose lock is taken', async () => {
     gate.resolve();
   });
 
-  const holding = ctx.imps.lockImp('dev', () => gate.promise);
+  const holding = ctx.imps.lockImp({ kind: 'name', name: 'dev' }, () => gate.promise);
 
   await waitFor(() => {
     expect(ctx.imps.isImpBusy(imp.id)).toBeTrue();
@@ -213,7 +213,7 @@ test('it waits for a young guest to reach the minimum uptime before it sleeps it
 
   ctx.fake.setGuestUptime(100);
 
-  const asleep = await ctx.imps.sleepImp('dev');
+  const asleep = await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
 
   const waitedMs = ctx.logs
     .map((line) => /waited (?<ms>\d+)ms for a young guest/u.exec(line)?.groups?.['ms'])
@@ -361,7 +361,7 @@ test('it counts an exec before its wake and drops it when the wake fails', async
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   const gate = ctx.fake.hold('boot');
 
@@ -387,7 +387,7 @@ test('it counts a tunnel as a tunnel, not an exec, from before its wake', async 
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   const gate = ctx.fake.hold('boot');
 
@@ -415,10 +415,10 @@ test('it waits for a boot under way and sleeps that imp when impd stops', async 
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   const gate = ctx.fake.hold('boot');
-  const starting = ctx.imps.startImp('dev');
+  const starting = ctx.imps.startImp({ kind: 'name', name: 'dev' });
 
   await gate.reached;
 
@@ -442,10 +442,10 @@ test('it refuses a boot once impd is stopping', async () => {
 
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
   await ctx.imps.sleepAllImps();
 
-  expect(ctx.imps.startImp('dev')).rejects.toMatchObject({
+  expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
     code: 'SERVICE_UNAVAILABLE',
     message: 'impd is stopping',
   });
@@ -506,7 +506,7 @@ test('it removes the imp once a create under way when its destroy was issued has
 
   invariant(found);
 
-  const destroying = ctx.imps.destroyImp('dev');
+  const destroying = ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
   await waitFor(() => {
     expect(ctx.imps.countLockQueue(found.id)).toBe(2);
@@ -539,7 +539,7 @@ test('it removes a running imp whose VM takes long to exit on the first call', a
   // scans in which a process that still runs counts as surviving its kills.
   ctx.processes.exitSlowly(4242, 200);
 
-  await ctx.imps.destroyImp('dev');
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
   const left = await readImpByName(ctx.db, 'dev');
 
@@ -558,7 +558,7 @@ test('it lists the imps while a removal waits for its VM to exit', async () => {
   ctx.processes.exitSlowly(4242, 200);
 
   const pause = ctx.processes.holdPause(100);
-  const removing = ctx.imps.destroyImp('dev');
+  const removing = ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
   await Promise.race([pause.reached, removing]);
 
@@ -1022,7 +1022,7 @@ test("it removes an imp's session logs when the imp is destroyed", async () => {
 
   stream.close();
 
-  await ctx.imps.destroyImp('dev');
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
 
   expect(existsSync(paths.sessionLogsDir)).toBeFalse();
 });
@@ -1082,7 +1082,7 @@ test('it logs again for an imp made again under the id of one destroyed, as on a
   firstStream.close();
   firstAgent.close();
 
-  await ctx.imps.destroyImp('dev');
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
   await ctx.imps.createImp({ name: 'dev', id: first.id });
 
   const secondIdentity = readVmIdentity(paths);
@@ -1206,9 +1206,9 @@ test('it shows no inner container from before a sleep once the imp wakes', async
 
   agent.close();
 
-  await ctx.imps.sleepImp('dev');
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
 
-  const awake = await ctx.imps.wakeImp('dev');
+  const awake = await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
 
   expect(awake.state).toBe('running');
   expect(awake).not.toContainKey('inner');
@@ -1455,7 +1455,7 @@ test('it runs the CA bundle step again after a reboot', async () => {
 
   first.close();
 
-  await ctx.imps.lockImp('dev', async (locked) => {
+  await ctx.imps.lockImp({ kind: 'name', name: 'dev' }, async (locked) => {
     const halted = await ctx.imps.haltImp(locked, false);
 
     await ctx.imps.bootImp(halted);
@@ -1481,11 +1481,11 @@ test('it installs the broker CA within the wake a warm move left it to', async (
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_EXAMPLE' });
   await ctx.broker.addGrant('dev', 'gh');
-  await ctx.imps.sleepImp('dev');
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
 
   await seedImpTrustPending(ctx, imp.id);
 
-  await ctx.imps.wakeImp('dev');
+  await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
 
   expect(ctx.bundleInstalls).toHaveLength(1);
 });
@@ -1497,11 +1497,11 @@ test('it clears the pending CA install in the wake that does it', async () => {
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.sleepImp('dev');
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
 
   await seedImpTrustPending(ctx, imp.id);
 
-  await ctx.imps.wakeImp('dev');
+  await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -1515,7 +1515,7 @@ test('it wakes the imp, and logs why, when the pending broker CA install cannot 
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.sleepImp('dev');
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
 
   await seedImpTrustPending(ctx, imp.id);
 
@@ -1527,7 +1527,7 @@ test('it wakes the imp, and logs why, when the pending broker CA install cannot 
 
   const lines = captureImpdLogs();
 
-  const woken = await ctx.imps.wakeImp('dev');
+  const woken = await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
 
   expect(woken.state).toBe('running');
 
@@ -1543,8 +1543,8 @@ test('it installs no broker CA in a wake with no install pending', async () => {
   await ctx.imps.createImp({ name: 'dev' });
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_EXAMPLE' });
   await ctx.broker.addGrant('dev', 'gh');
-  await ctx.imps.sleepImp('dev');
-  await ctx.imps.wakeImp('dev');
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+  await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
 
   expect(ctx.bundleInstalls).toBeEmpty();
 });
@@ -1677,7 +1677,7 @@ test('it runs no lifecycle operation between the CA bundle step and the start', 
 
   await reached;
 
-  const locked = ctx.imps.lockImp('dev', () => {
+  const locked = ctx.imps.lockImp({ kind: 'name', name: 'dev' }, () => {
     order.push('lifecycle');
 
     return Promise.resolve();
@@ -1725,7 +1725,7 @@ test('it boots the imp again and checks again when a stop takes the lock before 
     stopGate.resolve();
   });
 
-  const stopping = ctx.imps.lockImp('dev', async (locked) => {
+  const stopping = ctx.imps.lockImp({ kind: 'name', name: 'dev' }, async (locked) => {
     await stopGate.promise;
 
     await ctx.imps.haltImp(locked, false);

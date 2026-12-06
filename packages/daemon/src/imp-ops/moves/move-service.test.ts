@@ -2049,7 +2049,7 @@ test('it lands a public imp public on a target that knows the policy', async () 
   });
 
   const status = await ctx.runMove('dev', true);
-  const policy = await ctx.target.egress.readPolicy('dev');
+  const policy = await ctx.target.egress.readPolicy({ kind: 'name', name: 'dev' });
 
   expect(status).toMatchObject({ isDone: true, error: null });
   expect(policy).toStrictEqual({ mode: 'public', allow: [] });
@@ -2186,7 +2186,9 @@ test('it refuses an egress policy change to a marked imp', async () => {
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
   await ctx.sourceApp.client.moves.prepare({ name: 'dev' });
 
-  expect(ctx.source.egress.setPolicy('dev', { mode: 'none', allow: [] })).rejects.toMatchObject({
+  expect(
+    ctx.source.egress.setPolicy({ kind: 'name', name: 'dev' }, { mode: 'none', allow: [] }),
+  ).rejects.toMatchObject({
     code: 'MOVING',
   });
 });
@@ -2322,7 +2324,7 @@ test('it logs a commit on restart that the target refuses, and the source keeps 
   await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
   await ctx.runMove('dev');
-  await ctx.target.imps.destroyImp('dev', { isMove: true });
+  await ctx.target.imps.destroyImp({ kind: 'name', name: 'dev' }, { isMove: true });
 
   const lines = captureImpdLogs();
 
@@ -2465,7 +2467,7 @@ test('it refuses a resume whose received copy is gone, and the source keeps its 
   await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
   await ctx.runMove('dev');
-  await ctx.target.imps.destroyImp('dev', { isMove: true });
+  await ctx.target.imps.destroyImp({ kind: 'name', name: 'dev' }, { isMove: true });
 
   expect(ctx.sourceApp.client.moves.resume({ name: 'dev' })).rejects.toMatchObject({
     code: 'BAD_GATEWAY',

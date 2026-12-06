@@ -52,7 +52,7 @@ export async function checkWarmMove(
   meta: SnapshotMeta,
   target: WarmHost | null,
 ): Promise<WarmMove> {
-  const egress = await deps.egress.readPolicy(imp.name);
+  const egress = await deps.egress.readPolicy({ kind: 'name', name: imp.name });
 
   const move = buildWarmMove(imp.slot, egress.mode, meta, deps.readWarmHost());
 
@@ -131,7 +131,7 @@ export async function readWarmHeader(
   imp: ImpRecord,
   warm: WarmParts,
 ): Promise<NonNullable<MoveHeader['warm']>> {
-  const egress = await deps.egress.readPolicy(imp.name);
+  const egress = await deps.egress.readPolicy({ kind: 'name', name: imp.name });
   const lease = await readSlotLease(deps.db, { impId: imp.id });
   const storedLink = await readGuestLink(deps.db, imp.id);
 

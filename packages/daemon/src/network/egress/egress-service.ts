@@ -14,7 +14,7 @@ import type { NetworkMember } from '../../platform/db/list-networks';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { listEgressSlots, readEgressPolicy } from '../../platform/db/read-egress-policy';
 import type { EgressSlot } from '../../platform/db/read-egress-policy';
-import { readImpByTarget, toImpTargetText } from '../../platform/db/read-imp-by-target';
+import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
@@ -554,7 +554,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
       const policy = imp === undefined ? undefined : await readEgressPolicy(deps.db, imp.id);
 
       if (policy === undefined) {
-        throw buildNotFoundError('imp', toImpTargetText(name));
+        throw buildNotFoundError('imp', formatImpTarget(name));
       }
 
       return policy;

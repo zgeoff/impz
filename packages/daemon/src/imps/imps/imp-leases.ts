@@ -91,7 +91,7 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
 
   return {
     acquireLease: (name, holder, label, ttlSeconds) =>
-      lock.withImp(name, async (imp) => {
+      lock.withImp({ kind: 'name', name }, async (imp) => {
         await updateImpActivity(context.db, imp.id, new Date());
 
         await ops.requireRunningImp(imp);
@@ -115,7 +115,7 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
       }),
 
     renewLease: (name, holder, label, ttlSeconds) =>
-      lock.withImp(name, async (imp) => {
+      lock.withImp({ kind: 'name', name }, async (imp) => {
         const at = context.now();
 
         const live = await readLease(imp.id, holder.principal, label, at);
@@ -136,7 +136,7 @@ export function createImpLeases(parts: ImpLeaseParts): ImpLeases {
       }),
 
     releaseLease: (name, holder, label) =>
-      lock.withImp(name, async (imp) => {
+      lock.withImp({ kind: 'name', name }, async (imp) => {
         const at = context.now();
 
         const held = await readHeldKeys(imp.id, holder.principal, label, at);

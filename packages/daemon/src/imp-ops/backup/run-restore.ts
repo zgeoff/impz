@@ -417,7 +417,7 @@ async function removeFailedImp(
     return;
   }
 
-  await deps.imps.destroyImp(name).catch((error: unknown) => {
+  await deps.imps.destroyImp({ kind: 'name', name }).catch((error: unknown) => {
     getImpdLogger('backup')
       .with({ imp: name })
       .warning('a failed restore left the imp: {error}', { error: getErrorMessage(error) });

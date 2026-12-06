@@ -198,7 +198,7 @@ test('it removes the watchdog slot with a destroyed imp', async () => {
   ctx.impd.imps.watchdog.observe(created, false);
 
   await ctx.impd.imps.watchdog.settle();
-  await ctx.impd.imps.destroyImp('dev');
+  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
 
   const slot = buildWatchdogSlot(buildImpPaths(ctx.dataDir, created.id).directory);
 

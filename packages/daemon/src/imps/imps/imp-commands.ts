@@ -1,4 +1,5 @@
 import { rmSync } from 'node:fs';
+import { formatImpRef } from '@impz/api';
 import type { EgressPolicy, Imp, ImpKind, ImpRef, PrincipalId } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
@@ -436,7 +437,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
         name,
         async (imp) => {
           if (options.id !== undefined && imp.id !== options.id) {
-            throw buildIdChangedError(imp.name, options.id);
+            throw buildIdChangedError(formatImpRef(imp), options.id);
           }
 
           await removeLockedImp(imp);

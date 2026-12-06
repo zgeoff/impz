@@ -1,4 +1,4 @@
-import { callerContract, parseImpRef } from '@impz/api';
+import { callerContract, formatImpRef, parseImpRef } from '@impz/api';
 import type { ImpRef } from '@impz/api';
 import { mapEventIterator } from '@orpc/client';
 import { implement } from '@orpc/server';
@@ -74,7 +74,7 @@ export function createImplementer(deps: ImplementerDeps) {
           const imp = ref === null ? undefined : await readImp(ref);
 
           if (imp?.kind === 'builder') {
-            throw buildBuilderError(imp.name);
+            throw buildBuilderError(formatImpRef(imp));
           }
         }
 

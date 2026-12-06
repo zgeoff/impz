@@ -115,7 +115,7 @@ export async function runMoveSend(
     );
   }
 
-  const policy = await deps.egress.readPolicy(imp.name);
+  const policy = await deps.egress.readPolicy({ kind: 'name', name: imp.name });
 
   if (EGRESS_MODE_TRAITS[policy.mode].isPublic && !reply.keepsPublicEgress) {
     throw new OfferRefusalError(
@@ -236,7 +236,7 @@ async function readHeader(deps: MoveSendDeps, options: ReadHeaderOptions): Promi
 
   const checkpoints = listed.toReversed();
 
-  const egress = await deps.egress.readPolicy(imp.name);
+  const egress = await deps.egress.readPolicy({ kind: 'name', name: imp.name });
   const grants = await deps.grants.listGrantDetails(imp.name);
   const leases = await readMovedLeases(deps, imp);
 

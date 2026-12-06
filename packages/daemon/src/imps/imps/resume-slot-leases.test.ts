@@ -101,7 +101,7 @@ test('it starts with namespaces off when a running imp lost its VM and its tap c
   ctx.tapFailure.on = true;
 
   const restarted = await ctx.restartImpd();
-  const imp = await restarted.imps.readImp('dev');
+  const imp = await restarted.imps.readImp({ kind: 'name', name: 'dev' });
 
   expect(imp.state).toBe('stopped');
 });

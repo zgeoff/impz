@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { formatImpRef } from '@impz/api';
 import type { Clock } from '@zgeoff/std';
 import { systemClock } from '@zgeoff/std';
 import { readImageArtifact, readImageByName } from '../../platform/db/create-image';
@@ -87,7 +88,7 @@ export function createTemplateService(deps: TemplateServiceDeps): TemplateServic
 
     // The storage gate is joined before the imp lock, in the order a backup run takes them.
     return deps.storageGate.join(() =>
-      deps.imps.lockImp(impName, async (imp) => {
+      deps.imps.lockImp({ kind: 'name', name: impName }, async (imp) => {
         if (imp.state === 'creating') {
           throw buildInvalidStateError(
             imp.state,
@@ -98,7 +99,7 @@ export function createTemplateService(deps: TemplateServiceDeps): TemplateServic
 
         if (!imp.isBackedUp) {
           throw buildNotBackedUpError(
-            imp.name,
+            formatImpRef(imp),
             'a template of it would put its disk in every backup',
           );
         }

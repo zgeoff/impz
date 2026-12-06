@@ -1,4 +1,5 @@
 import type { Activity, InnerStatus } from '@impz/agent-protocol';
+import { formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { listColdBoots } from '../../platform/db/list-cold-boots';
 import {
@@ -174,10 +175,10 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
     onFound: ((imp: ImpRecord) => void) | undefined,
     isBuilderAllowed: boolean,
   ) => {
-    const found = await lock.findImp(name);
+    const found = await lock.findImp({ kind: 'name', name });
 
     if (found.kind === 'builder' && !isBuilderAllowed) {
-      throw buildBuilderError(found.name);
+      throw buildBuilderError(formatImpRef(found));
     }
 
     onFound?.(found);
@@ -188,7 +189,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
 
     const started = performance.now();
 
-    return lock.withImp(name, async (imp) => {
+    return lock.withImp({ kind: 'name', name }, async (imp) => {
       if (imp.state === 'running') {
         return { imp, wokeMs: null };
       }
@@ -203,10 +204,10 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
     requireRunningImp(name, onFound, false);
 
   const requireAwake: ImpRuntime['requireRunning'] = async (name, onFound) => {
-    const found = await lock.findImp(name);
+    const found = await lock.findImp({ kind: 'name', name });
 
     if (found.kind === 'builder') {
-      throw buildBuilderError(found.name);
+      throw buildBuilderError(formatImpRef(found));
     }
 
     if (found.state === 'running' && !lock.isLocked(found.id)) {
@@ -215,7 +216,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       return { imp: found, wokeMs: null };
     }
 
-    return lock.withImp(name, async (imp) => {
+    return lock.withImp({ kind: 'name', name }, async (imp) => {
       if (imp.state !== 'running') {
         throw await readNotAwakeError(context, imp);
       }
@@ -421,10 +422,10 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       }),
 
     readAgent: async (name, feature) => {
-      const imp = await lock.findImp(name);
+      const imp = await lock.findImp({ kind: 'name', name });
 
       if (imp.kind === 'builder') {
-        throw buildBuilderError(imp.name);
+        throw buildBuilderError(formatImpRef(imp));
       }
 
       if (imp.state !== 'running' || lock.isLocked(imp.id)) {

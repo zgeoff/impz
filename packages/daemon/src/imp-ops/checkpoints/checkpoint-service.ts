@@ -1,3 +1,4 @@
+import { formatImpRef } from '@impz/api';
 import type { Checkpoint, CheckpointDetail, Imp, KeptCheckpoint, PrincipalId } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { customAlphabet, customRandom } from 'nanoid';
@@ -192,7 +193,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
 
   return {
     createCheckpoint: (name, label) =>
-      deps.imps.lockImp(name, async (imp) => {
+      deps.imps.lockImp({ kind: 'name', name }, async (imp) => {
         if (label !== undefined) {
           if (!isValidCheckpointLabel(label)) {
             throw new ImpdError('BAD_REQUEST', {
@@ -283,7 +284,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
     },
 
     pinCheckpoint: (name, ref, subject) =>
-      deps.imps.lockImp(name, async (imp) => {
+      deps.imps.lockImp({ kind: 'name', name }, async (imp) => {
         const checkpoint = await readCheckpointOrThrow(imp, ref);
         const held = await deps.artifacts.holdArtifact(checkpoint.id, { holder: `pin:${subject}` });
 
@@ -293,7 +294,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       }),
 
     unpinCheckpoint: (name, ref, caller) =>
-      deps.imps.lockImp(name, async (imp) => {
+      deps.imps.lockImp({ kind: 'name', name }, async (imp) => {
         const checkpoint = await readCheckpointOrThrow(imp, ref);
 
         const ownSubject = caller.isScoped ? caller.subject : null;
@@ -313,7 +314,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
     },
 
     removeCheckpoint: (name, ref) =>
-      deps.imps.lockImp(name, async (imp) => {
+      deps.imps.lockImp({ kind: 'name', name }, async (imp) => {
         const checkpoint = await readCheckpointOrThrow(imp, ref);
 
         // the label and the imp's hold go together, and retention removes the files once no other
@@ -336,7 +337,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       }),
 
     restoreCheckpoint: (name, ref) =>
-      deps.imps.lockImp(name, async (imp) => {
+      deps.imps.lockImp({ kind: 'name', name }, async (imp) => {
         const checkpoint = await readCheckpointOrThrow(imp, ref);
 
         if (imp.state === 'creating') {
@@ -431,7 +432,10 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       const requireSameSource = (imp: Readonly<ImpRecord> | null): void => {
         if (imp === null || imp.id !== source.imp.id) {
           made.isSourceChanged = true;
-          throw buildSourceChangedError(source.imp.name);
+
+          throw buildSourceChangedError(
+            formatImpRef({ project: source.project, name: source.imp.name }),
+          );
         }
       };
 

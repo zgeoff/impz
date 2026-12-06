@@ -312,14 +312,16 @@ test('it leaves a jailed imp asleep, with its memory, when its cgroup cannot be 
 
   const created = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.sleepImp('dev');
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
 
   const groupDir = join(cgroupRoot, 'imps', created.id);
 
   rmSync(groupDir, { recursive: true, force: true });
   writeFileSync(groupDir, '');
 
-  expect(ctx.imps.wakeImp('dev')).rejects.toStrictEqual(new NoJailCgroupError());
+  expect(ctx.imps.wakeImp({ kind: 'name', name: 'dev' })).rejects.toStrictEqual(
+    new NoJailCgroupError(),
+  );
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -357,7 +359,7 @@ test('it leaves the other imps running when a wake is refused for its cgroup', a
 
   const created = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.sleepImp('dev');
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
   await ctx.imps.createImp({ name: 'other', memoryMib: 720 });
 
   const groupDir = join(cgroupRoot, 'imps', created.id);
@@ -367,7 +369,7 @@ test('it leaves the other imps running when a wake is refused for its cgroup', a
 
   ctx.advance(30_000);
 
-  const [refused] = await Promise.allSettled([ctx.imps.wakeImp('dev')]);
+  const [refused] = await Promise.allSettled([ctx.imps.wakeImp({ kind: 'name', name: 'dev' })]);
   const other = await readImpByName(ctx.db, 'other');
 
   expect({ refused: refused.status, other: other?.state }).toStrictEqual({
@@ -395,18 +397,18 @@ test('it wakes a jailed imp once its cgroup can be made again', async () => {
 
   const created = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.sleepImp('dev');
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
 
   const groupDir = join(cgroupRoot, 'imps', created.id);
 
   rmSync(groupDir, { recursive: true, force: true });
   writeFileSync(groupDir, '');
 
-  const [refused] = await Promise.allSettled([ctx.imps.wakeImp('dev')]);
+  const [refused] = await Promise.allSettled([ctx.imps.wakeImp({ kind: 'name', name: 'dev' })]);
 
   rmSync(groupDir);
 
-  const woken = await ctx.imps.wakeImp('dev');
+  const woken = await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
 
   expect(refused).toStrictEqual({
     status: 'rejected',

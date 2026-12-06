@@ -147,7 +147,7 @@ test('it finds a VM that died after its sleep wrote the snapshot asleep, not sto
 
   ctx.fake.alive.clear();
 
-  const found = await ctx.imps.readImp('dev');
+  const found = await ctx.imps.readImp({ kind: 'name', name: 'dev' });
 
   expect(found.state).toBe('sleeping');
 });
@@ -163,9 +163,9 @@ test('it wakes an imp found asleep after its VM died from the snapshot', async (
 
   ctx.fake.alive.clear();
 
-  await ctx.imps.readImp('dev');
+  await ctx.imps.readImp({ kind: 'name', name: 'dev' });
 
-  const woken = await ctx.imps.wakeImp('dev');
+  const woken = await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
 
   expect(woken.state).toBe('running');
   expect(ctx.fake.wakes).toHaveLength(1);
@@ -182,7 +182,7 @@ test('it finds a dead VM with a snapshot from before its last activity stopped',
 
   ctx.fake.alive.clear();
 
-  const found = await ctx.imps.readImp('dev');
+  const found = await ctx.imps.readImp({ kind: 'name', name: 'dev' });
 
   expect(found.state).toBe('stopped');
 });
@@ -192,12 +192,12 @@ test('it finds a dead VM stopped after a real sleep and wake left the snapshot b
 
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.imps.sleepImp('dev');
-  await ctx.imps.wakeImp('dev');
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+  await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
 
   ctx.fake.alive.clear();
 
-  const found = await ctx.imps.readImp('dev');
+  const found = await ctx.imps.readImp({ kind: 'name', name: 'dev' });
 
   expect(found.state).toBe('stopped');
 });
@@ -214,7 +214,7 @@ test('it finds a VM that its memory limit killed stopped, and says so', async ()
   stub.oomKills.set(imp.id, 1);
   ctx.fake.alive.clear();
 
-  const found = await ctx.imps.readImp('dev');
+  const found = await ctx.imps.readImp({ kind: 'name', name: 'dev' });
 
   expect(found.state).toBe('stopped');
   expect(found.error).toBe('its memory limit killed firecracker');
@@ -234,7 +234,7 @@ test('it finds a VM lost after a kernel oops stopped, and says so', async () => 
 
   ctx.fake.alive.clear();
 
-  const found = await ctx.imps.readImp('dev');
+  const found = await ctx.imps.readImp({ kind: 'name', name: 'dev' });
   const record = await readImpByName(ctx.db, 'dev');
 
   expect(found.state).toBe('stopped');
@@ -264,7 +264,7 @@ test('it gives the kernel oops as the trigger of the state change', async () => 
 
   ctx.fake.alive.clear();
 
-  await ctx.imps.readImp('dev');
+  await ctx.imps.readImp({ kind: 'name', name: 'dev' });
 
   expect(changes).toStrictEqual([{ trigger: 'a kernel oops killed firecracker' }]);
 });
@@ -283,7 +283,7 @@ test('it logs that an imp a kernel oops killed stays off its disk until the host
 
   ctx.fake.alive.clear();
 
-  await ctx.imps.readImp('dev');
+  await ctx.imps.readImp({ kind: 'name', name: 'dev' });
 
   expect(ctx.logs).toContain(
     'INFO impd.imps imp=dev a kernel oops killed firecracker; marked it stopped; it stays off its disk until the host reboots',
@@ -304,9 +304,9 @@ test('it refuses to start an imp a kernel oops killed until the host reboots', a
 
   ctx.fake.alive.clear();
 
-  await ctx.imps.readImp('dev');
+  await ctx.imps.readImp({ kind: 'name', name: 'dev' });
 
-  expect(ctx.imps.startImp('dev')).rejects.toMatchObject({
+  expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message:
       'the host needs a reboot: a kernel oops holds the disk of dev; reboot the host, then start it',
@@ -327,11 +327,11 @@ test('it boots no VM on the disk of an imp a kernel oops killed', async () => {
 
   ctx.fake.alive.clear();
 
-  await ctx.imps.readImp('dev');
+  await ctx.imps.readImp({ kind: 'name', name: 'dev' });
 
   const bootsBefore = ctx.fake.boots.length;
 
-  await expect(ctx.imps.startImp('dev')).toReject();
+  await expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).toReject();
 
   expect(ctx.fake.boots).toHaveLength(bootsBefore);
 });
@@ -353,9 +353,9 @@ test('it refuses to wake an imp whose VM a kernel oops killed after its sleep wr
 
   ctx.fake.alive.clear();
 
-  await ctx.imps.readImp('dev');
+  await ctx.imps.readImp({ kind: 'name', name: 'dev' });
 
-  expect(ctx.imps.wakeImp('dev')).rejects.toMatchObject({
+  expect(ctx.imps.wakeImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message:
       'the host needs a reboot: a kernel oops holds the disk of dev; reboot the host, then start it',
@@ -380,7 +380,7 @@ test('it gives no kernel oops trigger to a VM that booted after impd saw the oop
 
   ctx.fake.alive.clear();
 
-  const found = await ctx.imps.readImp('dev');
+  const found = await ctx.imps.readImp({ kind: 'name', name: 'dev' });
 
   expect(found.state).toBe('stopped');
   expect(found).not.toContainKey('error');
@@ -398,7 +398,7 @@ test('it gives no kernel oops trigger to a VM lost while the flag stays as impd 
 
   ctx.fake.alive.clear();
 
-  const found = await ctx.imps.readImp('dev');
+  const found = await ctx.imps.readImp({ kind: 'name', name: 'dev' });
 
   expect(found.state).toBe('stopped');
   expect(found).not.toContainKey('error');
@@ -452,8 +452,8 @@ test('it holds only the imp whose Firecracker owned the thread a kernel oops kil
 
   ctx.fake.alive.clear();
 
-  const foundHit = await ctx.imps.readImp('hit');
-  const foundOther = await ctx.imps.readImp('other');
+  const foundHit = await ctx.imps.readImp({ kind: 'name', name: 'hit' });
+  const foundOther = await ctx.imps.readImp({ kind: 'name', name: 'other' });
 
   expect(foundHit.error).toBe('a kernel oops killed firecracker');
   expect(foundOther.state).toBe('stopped');
@@ -503,14 +503,14 @@ test('it starts an imp whose VM died after a kernel oops killed a thread of anot
 
   ctx.fake.alive.delete(getStubPid(ctx.fake, hit));
 
-  await ctx.imps.readImp('hit');
+  await ctx.imps.readImp({ kind: 'name', name: 'hit' });
   await ctx.imps.sampleResources();
 
   ctx.fake.alive.delete(getStubPid(ctx.fake, other));
 
-  await ctx.imps.readImp('other');
+  await ctx.imps.readImp({ kind: 'name', name: 'other' });
 
-  const started = await ctx.imps.startImp('other');
+  const started = await ctx.imps.startImp({ kind: 'name', name: 'other' });
 
   expect(started.state).toBe('running');
 });
@@ -558,8 +558,8 @@ test('it holds every imp lost after a kernel oops killed a thread that no VM own
 
   ctx.fake.alive.clear();
 
-  const foundFirst = await ctx.imps.readImp('first');
-  const foundSecond = await ctx.imps.readImp('second');
+  const foundFirst = await ctx.imps.readImp({ kind: 'name', name: 'first' });
+  const foundSecond = await ctx.imps.readImp({ kind: 'name', name: 'second' });
 
   expect(foundFirst.error).toBe('a kernel oops killed firecracker');
   expect(foundSecond.error).toBe('a kernel oops killed firecracker');
@@ -584,7 +584,7 @@ test('it starts an imp a kernel oops killed once the host has rebooted', async (
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
@@ -596,7 +596,7 @@ test('it starts an imp a kernel oops killed once the host has rebooted', async (
 
   writeFileSync(ctx.taintPath, '0\n');
 
-  const started = await ctx.imps.startImp('dev');
+  const started = await ctx.imps.startImp({ kind: 'name', name: 'dev' });
   const record = await readImpByName(ctx.db, 'dev');
 
   expect(started.state).toBe('running');
@@ -610,7 +610,7 @@ test('it starts an imp held by an oops of an earlier boot after a new oops in an
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
@@ -626,7 +626,7 @@ test('it starts an imp held by an oops of an earlier boot after a new oops in an
 
   writeFileSync(ctx.taintPath, '128\n');
 
-  const started = await ctx.imps.startImp('dev');
+  const started = await ctx.imps.startImp({ kind: 'name', name: 'dev' });
 
   expect(started.state).toBe('running');
 });
@@ -638,7 +638,7 @@ test('it keeps the hold of an imp a kernel oops killed when impd starts with the
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
@@ -652,7 +652,9 @@ test('it keeps the hold of an imp a kernel oops killed when impd starts with the
 
   await ctx.imps.reconcileImps();
 
-  expect(ctx.imps.startImp('dev')).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+  expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+  });
 });
 
 test('it clears the hold of an imp a kernel oops killed when impd starts with flag D clear', async () => {
@@ -662,7 +664,7 @@ test('it clears the hold of an imp a kernel oops killed when impd starts with fl
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
@@ -700,7 +702,7 @@ test('it records the boot a kernel oops held the disk of an imp in', async () =>
 
   ctx.fake.alive.clear();
 
-  await ctx.imps.readImp('dev');
+  await ctx.imps.readImp({ kind: 'name', name: 'dev' });
 
   const record = await readImpByName(ctx.db, 'dev');
 
@@ -714,7 +716,7 @@ test('it clears the hold of an earlier boot when an oops set flag D before impd 
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
@@ -746,7 +748,7 @@ test('it starts an imp held in an earlier boot when an oops set flag D before im
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
@@ -762,7 +764,7 @@ test('it starts an imp held in an earlier boot when an oops set flag D before im
 
   await ctx.imps.reconcileImps();
 
-  const started = await ctx.imps.startImp('dev');
+  const started = await ctx.imps.startImp({ kind: 'name', name: 'dev' });
 
   expect(started.state).toBe('running');
 });
@@ -774,7 +776,7 @@ test('it clears the hold of an earlier boot when impd cannot read the taint flag
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
@@ -802,7 +804,7 @@ test('it keeps the record of a hold of this boot when impd starts again with fla
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
@@ -830,7 +832,7 @@ test('it refuses to start an imp held in this boot until the host reboots', asyn
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
@@ -846,7 +848,9 @@ test('it refuses to start an imp held in this boot until the host reboots', asyn
 
   await ctx.imps.reconcileImps();
 
-  expect(ctx.imps.startImp('dev')).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+  expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+  });
 });
 
 test('it keeps the hold of an earlier boot when impd cannot read the boot id', async () => {
@@ -856,7 +860,7 @@ test('it keeps the hold of an earlier boot when impd cannot read the boot id', a
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
@@ -883,7 +887,7 @@ test('it keeps the record of a hold when impd starts with flag D set', async () 
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
@@ -910,8 +914,8 @@ test('it keeps every hold when impd starts without the taint file', async () => 
   const first = await ctx.imps.createImp({ name: 'dev' });
   const second = await ctx.imps.createImp({ name: 'build' });
 
-  await ctx.imps.stopImp('dev');
-  await ctx.imps.stopImp('build');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
+  await ctx.imps.stopImp({ kind: 'name', name: 'build' });
 
   for (const impId of [first.id, second.id]) {
     await updateImpState(ctx.db, impId, {
@@ -932,8 +936,13 @@ test('it keeps every hold when impd starts without the taint file', async () => 
     'a kernel oops killed firecracker',
   ]);
 
-  expect(ctx.imps.startImp('dev')).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
-  expect(ctx.imps.startImp('build')).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+  expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+  });
+
+  expect(ctx.imps.startImp({ kind: 'name', name: 'build' })).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+  });
 });
 
 test('it keeps the hold when impd starts with a taint file it cannot read', async () => {
@@ -943,7 +952,7 @@ test('it keeps the hold when impd starts with a taint file it cannot read', asyn
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
@@ -960,7 +969,10 @@ test('it keeps the hold when impd starts with a taint file it cannot read', asyn
   const record = await readImpByName(ctx.db, 'dev');
 
   expect(record?.error).toBe('a kernel oops killed firecracker');
-  expect(ctx.imps.startImp('dev')).rejects.toMatchObject({ code: 'PRECONDITION_FAILED' });
+
+  expect(ctx.imps.startImp({ kind: 'name', name: 'dev' })).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+  });
 });
 
 test('it keeps the hold when impd starts with a malformed taint file', async () => {
@@ -970,7 +982,7 @@ test('it keeps the hold when impd starts with a malformed taint file', async () 
 
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   await updateImpState(ctx.db, imp.id, {
     reason: 'repaired',
@@ -1087,7 +1099,7 @@ test('it finds a sleeping imp whose memory is gone stopped', async () => {
 
   await ctx.createSleepingImpWithoutMemory();
 
-  const found = await ctx.imps.readImp('dev');
+  const found = await ctx.imps.readImp({ kind: 'name', name: 'dev' });
 
   expect(found.state).toBe('stopped');
 });
@@ -1104,7 +1116,7 @@ test('it leaves a sleeping imp whose memory an open wake holds asleep', async ()
     nowMs: ctx.now(),
   });
 
-  const found = await ctx.imps.readImp('dev');
+  const found = await ctx.imps.readImp({ kind: 'name', name: 'dev' });
 
   expect(found.state).toBe('sleeping');
 });

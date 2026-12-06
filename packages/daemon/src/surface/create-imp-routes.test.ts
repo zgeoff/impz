@@ -425,6 +425,28 @@ test('#imps.destroy records the destroy of a project imp and a later call on it 
   ]);
 });
 
+test('#imps.destroy names a project imp by its project and name when its ID no longer matches', async () => {
+  const ctx = await setupTest();
+
+  await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+
+  const principal = buildMockPrincipal({
+    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
+  });
+
+  const destroying = call(
+    ctx.routes.destroy,
+    { name: 'shop/pr-142', id: '0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b' },
+    { context: { principal, ends: null }, path: ['imps', 'destroy'] },
+  );
+
+  expect(destroying).rejects.toMatchObject({
+    code: 'CONFLICT',
+    message: 'imp shop/pr-142 is no longer the imp with id 0193a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b',
+    data: { kind: 'imp', name: 'shop/pr-142', reason: 'id_changed' },
+  });
+});
+
 test.each([['shop/pr-142'], ['shop/missing']])(
   '#imps.get fails %s with one not found for a caller whose grant names another project',
   async (name) => {

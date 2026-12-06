@@ -1422,13 +1422,13 @@ test('it starts an imp created under a priority name into the kept RAM again aft
 
   await ctx.createTestImage('ubuntu');
   await ctx.impd.imps.createImp({ name: 'build-a', memoryMib: 512, priorityName: 'chat-notes' });
-  await ctx.impd.imps.stopImp('build-a');
+  await ctx.impd.imps.stopImp({ kind: 'name', name: 'build-a' });
   await ctx.client.imps.create({ name: 'agent-a', memoryMib: 768 });
   await ctx.client.imps.create({ name: 'agent-b', memoryMib: 768 });
   await ctx.client.leases.acquire({ name: 'agent-a', label: 'job', ttlSeconds: 600 });
   await ctx.client.leases.acquire({ name: 'agent-b', label: 'job', ttlSeconds: 600 });
 
-  const started = await ctx.impd.imps.startImp('build-a');
+  const started = await ctx.impd.imps.startImp({ kind: 'name', name: 'build-a' });
 
   expect(started.state).toBe('running');
 });
@@ -2129,9 +2129,9 @@ test('it boots a stopped imp in a namespace that translates to the address the h
 
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'dev', policy: { mode: 'open', allow: [] } });
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
   await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.77.0.0/16' } });
-  await ctx.imps.startImp('dev');
+  await ctx.imps.startImp({ kind: 'name', name: 'dev' });
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -2178,14 +2178,14 @@ test('it restores the egress chain of a stopped imp in a namespace when its firs
 
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'dev', policy: { mode: 'open', allow: [] } });
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
   await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.77.0.0/16' } });
 
-  const failed = ctx.imps.startImp('dev');
+  const failed = ctx.imps.startImp({ kind: 'name', name: 'dev' });
 
   await expect(failed).toReject();
 
-  await ctx.imps.startImp('dev');
+  await ctx.imps.startImp({ kind: 'name', name: 'dev' });
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -2209,7 +2209,7 @@ test('it boots cold a sleeping imp on a host tap whose snapshot never recorded i
     policy: { mode: 'open', allow: [] },
   });
 
-  await ctx.imps.sleepImp('dev');
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
 
   const paths = buildTestVmPaths(ctx.dataDir, created.id);
 
@@ -2245,7 +2245,7 @@ test('it boots a stopped imp in a namespace that translates to the addresses the
 
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'dev', policy: { mode: 'open', allow: [] } });
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   const prefix = parsePrefix64('2001:db8:77::/64');
 
@@ -2256,7 +2256,7 @@ test('it boots a stopped imp in a namespace that translates to the addresses the
     ipv6: { prefix, nat66: true, uplink: 'eth0' },
   });
 
-  await ctx.imps.startImp('dev');
+  await ctx.imps.startImp({ kind: 'name', name: 'dev' });
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -2293,7 +2293,7 @@ test('it corrects the row and the host rules of a stopped imp whose namespace al
     policy: { mode: 'open', allow: [] },
   });
 
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
 
   // a crash after the lease moved to the slot's address and before the row did
   await updateImpAddress(ctx.db, created.id, '10.66.0.2');
@@ -2302,7 +2302,7 @@ test('it corrects the row and the host rules of a stopped imp whose namespace al
 
   const plansBefore = ctx.netnsPlans.length;
 
-  await ctx.imps.startImp('dev');
+  await ctx.imps.startImp({ kind: 'name', name: 'dev' });
 
   const imp = await readImpByName(ctx.db, 'dev');
 
@@ -2323,9 +2323,9 @@ test('it boots a stopped imp on a host tap with the address its lease and the ho
 
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'dev', policy: { mode: 'open', allow: [] } });
-  await ctx.imps.stopImp('dev');
+  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
   await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.77.0.0/16' } });
-  await ctx.imps.startImp('dev');
+  await ctx.imps.startImp({ kind: 'name', name: 'dev' });
 
   const imp = await readImpByName(ctx.db, 'dev');
   const leases = await listSlotLeases(ctx.db);
@@ -2353,7 +2353,7 @@ test('it boots cold a sleeping imp on a host tap that wakes after a restart onto
 
   await ctx.createTestImage('ubuntu');
   await ctx.client.imps.create({ name: 'dev', policy: { mode: 'open', allow: [] } });
-  await ctx.imps.sleepImp('dev');
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
   await ctx.restartImpd(undefined, { env: { IMP_SUBNET: '10.77.0.0/16' } });
   await ctx.client.imps.wake({ name: 'dev' });
 

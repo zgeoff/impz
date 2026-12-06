@@ -146,7 +146,7 @@ export function openImpExec(parts: ExecParts, options: OpenImpExecOptions): Prom
     return startWithBroker(options.imp);
   }
 
-  return lock.withImp(options.name, async (locked) => {
+  return lock.withImp({ kind: 'name', name: options.name }, async (locked) => {
     const running = locked.state === 'running' ? locked : await ops.requireRunningImp(locked);
 
     return startWithBroker(running);

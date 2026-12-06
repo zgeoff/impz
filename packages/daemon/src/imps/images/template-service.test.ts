@@ -187,7 +187,7 @@ test('it wakes a sleeping imp and freezes it before the clone', async () => {
   await createImage(ctx.db, baseImage);
 
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
-  await ctx.impd.imps.sleepImp('dev');
+  await ctx.impd.imps.sleepImp({ kind: 'name', name: 'dev' });
 
   const before = ctx.events.length;
 
@@ -208,7 +208,7 @@ test('it clones a stopped imp without a freeze', async () => {
 
   const dev = await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
 
-  await ctx.impd.imps.stopImp('dev');
+  await ctx.impd.imps.stopImp({ kind: 'name', name: 'dev' });
 
   const before = ctx.events.length;
 
@@ -334,11 +334,11 @@ test('it boots a template copy without a reset after its first boot', async () =
   await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
   await ctx.impd.templates.createTemplate('dev', 'tools');
   await ctx.impd.imps.createImp({ name: 'copy', image: 'tools' });
-  await ctx.impd.imps.stopImp('copy');
+  await ctx.impd.imps.stopImp({ kind: 'name', name: 'copy' });
 
   const before = ctx.fake.boots.length;
 
-  await ctx.impd.imps.startImp('copy');
+  await ctx.impd.imps.startImp({ kind: 'name', name: 'copy' });
 
   expect(ctx.fake.boots.slice(before)).toStrictEqual([
     { hostname: 'copy', isIdentityReset: false },
@@ -392,7 +392,7 @@ test('it resets a template copy made stopped on its first boot', async () => {
 
   const before = ctx.fake.boots.length;
 
-  await ctx.impd.imps.startImp('copy');
+  await ctx.impd.imps.startImp({ kind: 'name', name: 'copy' });
 
   expect(ctx.fake.boots.slice(before)).toStrictEqual([{ hostname: 'copy', isIdentityReset: true }]);
 });
@@ -662,7 +662,7 @@ test('it resets a fork of a template copy that never booted', async () => {
 
   const before = ctx.fake.boots.length;
 
-  await ctx.impd.checkpoints.forkImp({ source: 'copy', name: 'fork' });
+  await ctx.impd.checkpoints.forkImp({ source: { kind: 'name', name: 'copy' }, name: 'fork' });
 
   expect(ctx.fake.boots.slice(before)).toStrictEqual([{ hostname: 'fork', isIdentityReset: true }]);
 });
@@ -682,7 +682,7 @@ test('it resets a fork of a template copy that already reset', async () => {
 
   const before = ctx.fake.boots.length;
 
-  await ctx.impd.checkpoints.forkImp({ source: 'copy', name: 'later' });
+  await ctx.impd.checkpoints.forkImp({ source: { kind: 'name', name: 'copy' }, name: 'later' });
 
   expect(ctx.fake.boots.slice(before)).toStrictEqual([
     { hostname: 'later', isIdentityReset: true },
@@ -731,13 +731,13 @@ test('it keeps the reset pending when a boot reports nothing of it', async () =>
   ctx.fake.setIdentityReset('failed');
 
   await ctx.impd.imps.createImp({ name: 'copy', image: 'tools' });
-  await ctx.impd.imps.stopImp('copy');
+  await ctx.impd.imps.stopImp({ kind: 'name', name: 'copy' });
 
   ctx.fake.setIdentityReset(undefined);
 
   const lines = captureImpdLogs();
 
-  await ctx.impd.imps.startImp('copy');
+  await ctx.impd.imps.startImp({ kind: 'name', name: 'copy' });
 
   const copy = await readImpByName(ctx.db, 'copy');
 
@@ -763,11 +763,11 @@ test('it clears a pending reset once a later boot reports it done', async () => 
   ctx.fake.setIdentityReset('failed');
 
   await ctx.impd.imps.createImp({ name: 'copy', image: 'tools' });
-  await ctx.impd.imps.stopImp('copy');
+  await ctx.impd.imps.stopImp({ kind: 'name', name: 'copy' });
 
   ctx.fake.setIdentityReset('ok');
 
-  await ctx.impd.imps.startImp('copy');
+  await ctx.impd.imps.startImp({ kind: 'name', name: 'copy' });
 
   const copy = await readImpByName(ctx.db, 'copy');
 

@@ -1,8 +1,9 @@
+import { formatImpRef } from '@impz/api';
 import type { ExposeResult, PublicAuth } from '@impz/api';
 import { updateImpExposure } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
-import { readImpByTarget, toImpTargetText } from '../../platform/db/read-imp-by-target';
+import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { buildMovingError, buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
@@ -36,11 +37,11 @@ export function createExposureService(deps: ExposureDeps): ExposureService {
     const imp = await readImpByTarget(deps.db, target);
 
     if (imp === undefined) {
-      throw buildNotFoundError('imp', toImpTargetText(target));
+      throw buildNotFoundError('imp', formatImpTarget(target));
     }
 
     if (imp.moveState !== null) {
-      throw buildMovingError(imp.name);
+      throw buildMovingError(formatImpRef(imp));
     }
 
     return imp;
@@ -68,7 +69,7 @@ export function createExposureService(deps: ExposureDeps): ExposureService {
       });
 
       if (changed === undefined) {
-        throw buildMovingError(imp.name);
+        throw buildMovingError(formatImpRef(imp));
       }
 
       const records = await deps.updateRecords();
@@ -90,7 +91,7 @@ export function createExposureService(deps: ExposureDeps): ExposureService {
       const changed = await updateImpExposure(deps.db, imp.id, null);
 
       if (changed === undefined) {
-        throw buildMovingError(imp.name);
+        throw buildMovingError(formatImpRef(imp));
       }
 
       await deps.updateRecords();

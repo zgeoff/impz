@@ -97,7 +97,7 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
               );
             }
 
-            const imp = await deps.imps.readImp(name);
+            const imp = await deps.imps.readImp({ kind: 'name', name });
 
             return imp.id;
           },

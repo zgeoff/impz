@@ -1,8 +1,8 @@
-import { EGRESS_MODE_TRAITS } from '@impz/api';
+import { EGRESS_MODE_TRAITS, formatImpRef } from '@impz/api';
 import type { EgressPolicy } from '@impz/api';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readEgressPolicy, writeEgressPolicy } from '../../platform/db/read-egress-policy';
-import { readImpByTarget, toImpTargetText } from '../../platform/db/read-imp-by-target';
+import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { buildMovingError, buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import type { KeyedMutex } from '../../platform/process/keyed-mutex';
@@ -34,11 +34,11 @@ export function makeSetPolicy(
       const previous = imp === undefined ? undefined : await readEgressPolicy(deps.db, imp.id);
 
       if (imp === undefined || previous === undefined) {
-        throw buildNotFoundError('imp', toImpTargetText(target));
+        throw buildNotFoundError('imp', formatImpTarget(target));
       }
 
       if (imp.moveState !== null) {
-        throw buildMovingError(imp.name);
+        throw buildMovingError(formatImpRef(imp));
       }
 
       await writeEgressPolicy(deps.db, imp.id, policy);

@@ -60,7 +60,7 @@ export function createSessionService(parts: SessionServiceParts): SessionService
   };
 
   const readLogImp = async (name: string) => {
-    const imp = await parts.lock.findImp(name);
+    const imp = await parts.lock.findImp({ kind: 'name', name });
 
     return findSessionLogImp(context, imp);
   };
@@ -83,7 +83,7 @@ export function createSessionService(parts: SessionServiceParts): SessionService
     },
 
     listSessions: async (name) => {
-      const imp = await parts.lock.findImp(name);
+      const imp = await parts.lock.findImp({ kind: 'name', name });
       const sessions = await readSessions(imp);
 
       return sessions.map((session) => toApiSession(session));
