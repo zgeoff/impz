@@ -12,6 +12,7 @@ import {
 import type { ImpRecord } from '../../platform/db/list-imps';
 import {
   buildBuilderError,
+  buildIdChangedError,
   buildInvalidStateError,
   isMovingError,
 } from '../../platform/errors/build-not-found-error';
@@ -35,7 +36,7 @@ import type { MemoryWarm } from '../../vm/runtime';
 import type { ImpPaths } from '../../vm/storage/build-imp-paths';
 import { isDiskFullError } from '../../vm/storage/disk-full-error';
 import type { BootTemplates } from '../../vm/templates/boot-templates';
-import type { OpenedExec } from '../exec/exec-session';
+import type { ExpectedImp, OpenedExec } from '../exec/exec-session';
 import type { ActivityTracker, ConnectionKind } from './activity-tracker';
 import { dialImpAgent } from './dial-imp-agent';
 import type { ImpClock, ImpDisk, ImpGuest, ImpHost, ImpMemory, ImpVms } from './imp-context';
@@ -56,11 +57,16 @@ export interface ImpRuntime {
     name: string,
     request: AgentExecRequest,
     feature?: AgentFeature,
+    expect?: Readonly<ExpectedImp>,
   ) => Promise<OpenedExec>;
 
   readonly openBuilderExec: (name: string, request: AgentExecRequest) => Promise<ExecStream>;
 
-  readonly openAttach: (name: string, request: AgentAttachRequest) => Promise<OpenedExec>;
+  readonly openAttach: (
+    name: string,
+    request: AgentAttachRequest,
+    expect?: Readonly<ExpectedImp>,
+  ) => Promise<OpenedExec>;
 
   readonly openDial: (
     name: string,
@@ -160,6 +166,7 @@ interface OpenStreamOptions<T extends { readonly close: () => void }> {
   readonly open: (paths: ImpPaths, imp: ImpRecord, dial: AgentDial) => Promise<T>;
   readonly wake?: boolean;
   readonly isBuilderAllowed?: boolean;
+  readonly expect?: Readonly<ExpectedImp> | undefined;
 }
 
 export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
@@ -189,7 +196,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
 
     const started = performance.now();
 
-    return lock.withImp({ kind: 'name', name }, async (imp) => {
+    return lock.withImp({ kind: 'resolved', imp: found }, async (imp) => {
       if (imp.state === 'running') {
         return { imp, wokeMs: null };
       }
@@ -216,7 +223,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       return { imp: found, wokeMs: null };
     }
 
-    return lock.withImp({ kind: 'name', name }, async (imp) => {
+    return lock.withImp({ kind: 'resolved', imp: found }, async (imp) => {
       if (imp.state !== 'running') {
         throw await readNotAwakeError(context, imp);
       }
@@ -237,6 +244,10 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
     const opened = { release: () => {} };
 
     const onFound = (found: ImpRecord) => {
+      if (options.expect !== undefined && found.id !== options.expect.impId) {
+        throw buildIdChangedError(formatImpRef(found), options.expect.impId ?? 'none');
+      }
+
       if (kind !== null) {
         opened.release = context.tracker.open(found.id, kind);
       }
@@ -329,9 +340,10 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
   };
 
   return {
-    openExec: (name, request, feature) =>
+    openExec: (name, request, feature, expect) =>
       openStream({
         name,
+        expect,
         kind: 'exec',
         open: async (paths, imp): Promise<OpenedExec> => ({
           ...(await openImpExec(parts, { name, request, feature, paths, imp })),
@@ -347,9 +359,10 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
         wake: true,
         isBuilderAllowed: true,
       }),
-    openAttach: (name, request) =>
+    openAttach: (name, request, expect) =>
       openStream({
         name,
+        expect,
         kind: 'exec',
         open: async (_paths, imp, dial): Promise<OpenedExec> => ({
           ...(await withColdBoots(context, imp, openAttachStream(dial, request))),

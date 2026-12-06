@@ -818,6 +818,60 @@ test('it opens an exec with the ID of the imp it opened in', async () => {
   expect(stream.impId).toBe(imp.id);
 });
 
+test('it refuses an exec before it starts when the name holds another imp than the one expected', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+
+  const agent = await startStubAgent(
+    paths.vsockSocket,
+    (socket) => {
+      socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
+    },
+    { stack: ctx.stack },
+  );
+
+  const opening = ctx.imps.openExec('dev', { argv: ['sh'], tty: false }, undefined, {
+    impId: 'imp-before',
+  });
+
+  expect(opening).rejects.toThrow('imp dev is no longer the imp with id imp-before');
+
+  await Promise.allSettled([opening]);
+
+  expect(agent.received).toStrictEqual([]);
+});
+
+test('it refuses an attach before it starts when the name holds another imp than the one expected', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const imp = await ctx.imps.createImp({ name: 'dev' });
+
+  const paths = buildTestVmPaths(ctx.dataDir, imp.id);
+
+  const agent = await startStubAgent(
+    paths.vsockSocket,
+    (socket) => {
+      socket.write(encodeMessageFrame(FRAME_TYPES.started, StartedSchema, { pid: 9 }));
+    },
+    { stack: ctx.stack },
+  );
+
+  const attaching = ctx.imps.openAttach('dev', { session: 's1' }, { impId: null });
+
+  expect(attaching).rejects.toThrow('imp dev is no longer the imp with id none');
+
+  await Promise.allSettled([attaching]);
+
+  expect(agent.received).toStrictEqual([]);
+});
+
 test('it refuses an exec without CAP_SYS_ADMIN to an agent from before 0.20.0', async () => {
   const ctx = await setupTest();
 

@@ -67,13 +67,13 @@ export async function startSsh(deps: StartSshDeps): Promise<SshGateway | null> {
           openExec: async (name, request, feature, actor) => {
             const startedAt = deps.now();
 
-            // read before the open, so the call records the imp the name held when it ran
+            // read before the open, which refuses any other imp than the one the call records
             const record = await imps.readImpRecord(name);
 
             const imp = toAuditedImp(name, record);
 
             return withAuditedOpen(deps.audit, { procedure: 'ssh', actor, imp, startedAt }, () =>
-              imps.openExec(name, request, feature),
+              imps.openExec(name, request, feature, { impId: record?.id ?? null }),
             );
           },
           openDial: imps.openDial,

@@ -1,4 +1,4 @@
-import type { OpenedExec } from '../../imps/exec/exec-session';
+import type { ExpectedImp, OpenedExec } from '../../imps/exec/exec-session';
 import { buildActivityTracker } from '../../imps/imps/activity-tracker';
 import type { ConnectionKind } from '../../imps/imps/activity-tracker';
 import type { ImpRuntime } from '../../imps/imps/imp-runtime';
@@ -100,10 +100,10 @@ export function buildStubSshBackend() {
     name: string,
     request: AgentExecRequest,
     feature: string | undefined,
-    actor?: AuditActor,
+    caller?: Readonly<AuditActor> | Readonly<ExpectedImp>,
   ): Promise<OpenedExec> => {
-    if (actor !== undefined) {
-      actors.push(actor);
+    if (caller !== undefined && 'kind' in caller) {
+      actors.push(caller);
     }
 
     if (stub.execError !== null) {

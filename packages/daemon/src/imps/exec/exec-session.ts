@@ -36,13 +36,24 @@ export interface OpenedExec extends ExecStream {
   readonly impId: string;
 }
 
+// The imp a caller read before it opened, or null when it read none. The open refuses, before it
+// starts anything, when the name holds another imp by then.
+export interface ExpectedImp {
+  readonly impId: string | null;
+}
+
 export interface ExecBackend {
   readonly openExec: (
     name: string,
     request: AgentExecRequest,
     feature?: AgentFeature,
+    expect?: Readonly<ExpectedImp>,
   ) => Promise<OpenedExec>;
-  readonly openAttach: (name: string, request: AgentAttachRequest) => Promise<OpenedExec>;
+  readonly openAttach: (
+    name: string,
+    request: AgentAttachRequest,
+    expect?: Readonly<ExpectedImp>,
+  ) => Promise<OpenedExec>;
   readonly recordActivity: (name: string) => Promise<void>;
 }
 

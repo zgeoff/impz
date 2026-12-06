@@ -169,19 +169,11 @@ async function readAuditedImp(
     return toAuditedImp(text, record);
   }
 
-  if (text === null) {
-    return null;
-  }
-
   const sourceText = procedure === 'imps.fork' ? findStringField(input, 'source') : null;
   const sourceRef = sourceText === null ? null : parseImpRef(sourceText);
   const source = sourceRef === null ? undefined : await readImp(sourceRef);
 
-  return {
-    id: null,
-    project: source?.project ?? toAuditedImp(sourceText, undefined)?.project ?? null,
-    name: text,
-  };
+  return toNewAuditedImp(text, sourceText, source);
 }
 
 function findStringField(value: unknown, key: string): string | null {
@@ -194,6 +186,27 @@ function findStringField(value: unknown, key: string): string | null {
   return typeof field === 'string' ? field : null;
 }
 
+// The imp a create or a fork makes, which has no ID yet. A fork lands in its source's project, so a
+// fork whose source no read found by ID names no project to record the new name in, and records no
+// imp rather than the new name with no project.
+function toNewAuditedImp(
+  text: string | null,
+  sourceText: string | null,
+  source: Readonly<ImpRecord> | undefined,
+): AuditedImp | null {
+  if (text === null) {
+    return null;
+  }
+
+  if (sourceText === null) {
+    return toAuditedImp(text, undefined) ?? { id: null, project: null, name: text };
+  }
+
+  const placed = toAuditedImp(sourceText, source);
+
+  return placed === null ? null : { id: null, project: placed.project, name: text };
+}
+
 // The imp a call names when reading it failed: the names the call spelled, with no ID.
 function unresolvedImp(procedure: string, input: unknown): AuditedImp | null {
   const text = findImpName(procedure, input);
@@ -202,13 +215,9 @@ function unresolvedImp(procedure: string, input: unknown): AuditedImp | null {
     return toAuditedImp(text, undefined);
   }
 
-  if (text === null) {
-    return null;
-  }
-
   const sourceText = procedure === 'imps.fork' ? findStringField(input, 'source') : null;
 
-  return { id: null, project: toAuditedImp(sourceText, undefined)?.project ?? null, name: text };
+  return toNewAuditedImp(text, sourceText, undefined);
 }
 
 // a stream's error comes after the procedure returned, outside the catch above

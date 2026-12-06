@@ -250,55 +250,68 @@ test('it audits an exec against the imp its name held when the exec opened', asy
   );
 });
 
-test('it fails an exec and records the imp read before it when the name moved to another imp', async () => {
-  const agent = buildStubAgentExecStream();
-  const stub = buildStubExecBackend({ exec: agent.stream });
-  const record = mock<ApiAudit['record']>();
+test('it opens an exec on the imp it read, so the open refuses a name that moved', async () => {
+  const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
 
   const audited = buildAuditedBackend({
     backend: stub.backend,
-    audit: { record },
+    audit: { record: mock<ApiAudit['record']>() },
     readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-before', name: 'dev' })),
     actor: { kind: 'token', display: 'ci' },
     events: buildStubEventWriter(),
     now: () => 5,
   });
 
-  const opening = audited.openExec('dev', { argv: ['ls'], tty: false });
+  await audited.openExec('dev', { argv: ['ls'], tty: false });
 
-  expect(opening).rejects.toThrow('imp dev is no longer the imp with id imp-before');
-
-  await Promise.allSettled([opening]);
-
-  expect(record).toHaveBeenCalledTimes(1);
-
-  expect(record.mock.calls[0]?.[0].imp).toStrictEqual({
-    id: 'imp-before',
-    project: null,
-    name: 'dev',
-  });
-
-  expect(agent.input).toContain('close');
+  expect(stub.opens).toStrictEqual([
+    {
+      kind: 'exec',
+      name: 'dev',
+      request: { argv: ['ls'], tty: false },
+      feature: undefined,
+      expect: { impId: 'imp-before' },
+    },
+  ]);
 });
 
-test('it fails an attach when the name moved to another imp', async () => {
+test('it opens an attach on the imp it read', async () => {
   const stub = buildStubExecBackend({ attach: buildStubAgentExecStream().stream });
-  const record = mock<ApiAudit['record']>();
 
   const audited = buildAuditedBackend({
     backend: stub.backend,
-    audit: { record },
+    audit: { record: mock<ApiAudit['record']>() },
     readImp: () => Promise.resolve(buildMockImpRecord({ id: 'imp-before', name: 'dev' })),
     actor: { kind: 'token', display: 'ci' },
     events: buildStubEventWriter(),
     now: () => 5,
   });
 
-  const attaching = audited.openAttach('dev', { session: 's1' });
+  await audited.openAttach('dev', { session: 's1' });
 
-  expect(attaching).rejects.toThrow('imp dev is no longer the imp with id imp-before');
+  expect(stub.opens).toStrictEqual([
+    {
+      kind: 'attach',
+      name: 'dev',
+      request: { session: 's1' },
+      expect: { impId: 'imp-before' },
+    },
+  ]);
+});
 
-  await Promise.allSettled([attaching]);
+test('it opens an exec expecting no imp when the name held none', async () => {
+  const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
 
-  expect(record).toHaveBeenCalledTimes(1);
+  const audited = buildAuditedBackend({
+    backend: stub.backend,
+    audit: { record: mock<ApiAudit['record']>() },
+    readImp: () => Promise.resolve(undefined),
+    actor: { kind: 'token', display: 'ci' },
+    events: buildStubEventWriter(),
+    now: () => 5,
+  });
+
+  await audited.openExec('dev', { argv: ['ls'], tty: false });
+
+  expect(stub.opens[0]).toMatchObject({ expect: { impId: null } });
 });
