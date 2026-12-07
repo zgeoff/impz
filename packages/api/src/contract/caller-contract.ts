@@ -30,10 +30,12 @@ import { ImpRefSchema } from '../schemas/imp-ref-schema';
 import { ImpSchema } from '../schemas/imp-schema';
 import { LeaseLabelSchema, LeaseSchema, LeaseTtlSchema } from '../schemas/lease-schema';
 import {
+  MoveIssuerSchema,
   MovePlanSchema,
+  MoveResumeInputSchema,
+  MoveSendInputSchema,
   MoveStatusSchema,
   MoveTicketSchema,
-  PeerUrlSchema,
   WarmHostSchema,
   WarmMoveSchema,
 } from '../schemas/move-status-schema';
@@ -158,6 +160,9 @@ export const callerContract = {
         z.object({
           name: NameSchema,
 
+          // the sending host's issuer, whose requests the ticket takes; needed with `signedMoves`
+          from: MoveIssuerSchema.optional(),
+
           // the project the imp sits in on the source; a name is free per project
           project: ProjectNameSchema.nullable().optional(),
           bytes: z.int().nonnegative(),
@@ -168,7 +173,7 @@ export const callerContract = {
 
     send: base
       .meta(ACCESS.manageImpNoGrantable)
-      .input(z.object({ name: ImpRefSchema, to: PeerUrlSchema, ticket: z.string() }))
+      .input(MoveSendInputSchema)
       .output(MoveStatusSchema),
 
     status: base
@@ -179,12 +184,12 @@ export const callerContract = {
     // the ID or reference of the imp that waits for its commit
     reissue: base
       .meta(ACCESS.manageHost)
-      .input(z.object({ name: ImpRefSchema }))
+      .input(z.object({ name: ImpRefSchema, from: MoveIssuerSchema.optional() }))
       .output(MoveTicketSchema),
 
     resume: base
       .meta(ACCESS.manageImpNoGrantable)
-      .input(z.object({ name: ImpRefSchema, ticket: z.string().optional() }))
+      .input(MoveResumeInputSchema)
       .output(MoveStatusSchema),
 
     abort: base
