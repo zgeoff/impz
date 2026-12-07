@@ -251,8 +251,23 @@ function buildSecretBinding(args: BindingArgs): SecretBinding {
     throw new UsageError('--identity needs --kind static or oauth; a preset takes none');
   }
 
-  const rules = buildRuleFlags(args);
   const isGithubApp = args.kind === 'github-app';
+  const named = args.kind === undefined ? `--preset ${args.preset ?? ''}` : `--kind ${args.kind}`;
+
+  const strayFlags = isGithubApp
+    ? [
+        ...(args.tokenUrl === undefined ? [] : ['--token-url']),
+        ...(args.tokenFormat === undefined ? [] : ['--token-format']),
+      ]
+    : args.installationId === undefined
+      ? []
+      : ['--installation-id'];
+
+  if (strayFlags.length > 0) {
+    throw new UsageError(`${named} takes no ${strayFlags.join(', ')}`);
+  }
+
+  const rules = buildRuleFlags(args);
   const oauth = isGithubApp ? undefined : buildOAuthFlags(args);
   const githubApp = isGithubApp ? buildGithubAppFlags(args) : undefined;
   const env = args.env?.split(',').map((name) => name.trim());
@@ -267,8 +282,6 @@ function buildSecretBinding(args: BindingArgs): SecretBinding {
   });
 
   if (!parsed.success) {
-    const named = args.kind === undefined ? `--preset ${args.preset ?? ''}` : `--kind ${args.kind}`;
-
     throw new UsageError(
       parsed.error.issues.map((issue) => formatBindingIssue(issue, named)).join('; '),
     );
