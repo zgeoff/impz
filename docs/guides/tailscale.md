@@ -241,7 +241,8 @@ Keep it in a file only root can read, and give it no other scope.
   serve config for a service that is gone from the tailnet or that another owner holds, and never
   writes it.
 - When a write for an imp fails, impd clears any other target the service held. Another target stays
-  only while that clear fails.
+  only while that clear fails, or, for a target that is not a slot's port, while the API call fails:
+  with no answer from the API, impd writes nothing and clears only a slot-port target.
 - A service whose imp is gone, and whose removal failed, points at a socket that no listener serves.
   It reaches nothing, and not the imp that takes the old imp's slot, until a pass removes it.
 - A service made before impd served sockets targets the imp's port on loopback, and reaches
