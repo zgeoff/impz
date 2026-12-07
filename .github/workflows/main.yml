@@ -1345,6 +1345,9 @@ jobs:
       # queue: a check still pending at the deadline leaves the release PR
       # open, unmerged, until the next push to main
       checks-timeout-minutes: 60
+    secrets:
+      # the key lives in the release environment, and the called job reads it only through this line
+      app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
 
   # Attaches what this run built to its own release, v<package.json version>, when that tags this
   # run's commit: each file of release-assets that the release lacks, then SHA256SUMS, with an
