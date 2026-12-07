@@ -51,7 +51,7 @@
     },
     "packages/api": {
       "name": "@impz/api",
-      "version": "9.0.0",
+      "version": "8.25.0",
       "dependencies": {
         "@orpc/client": "catalog:",
         "@orpc/contract": "catalog:",
@@ -63,7 +63,7 @@
     },
     "packages/cli": {
       "name": "@impz/cli",
-      "version": "9.0.0",
+      "version": "8.25.0",
       "bin": {
         "impz": "src/main.ts",
       },
@@ -90,7 +90,7 @@
     },
     "packages/client": {
       "name": "@impz/client",
-      "version": "9.0.0",
+      "version": "8.25.0",
       "dependencies": {
         "@orpc/client": "catalog:",
         "@orpc/contract": "catalog:",
@@ -120,7 +120,7 @@
     },
     "packages/daemon": {
       "name": "@impz/daemon",
-      "version": "9.0.0",
+      "version": "8.25.0",
       "dependencies": {
         "@bufbuild/protobuf": "catalog:",
         "@impz/agent-protocol": "workspace:*",
@@ -276,7 +276,7 @@
     },
     "packages/pulumi": {
       "name": "@impz/pulumi",
-      "version": "9.0.0",
+      "version": "8.25.0",
       "dependencies": {
         "@impz/api": "workspace:*",
         "@impz/client": "workspace:*",
@@ -310,7 +310,7 @@
     },
     "packages/testing": {
       "name": "@impz/testing",
-      "version": "9.0.0",
+      "version": "8.25.0",
       "dependencies": {
         "@impz/client": "workspace:*",
       },
