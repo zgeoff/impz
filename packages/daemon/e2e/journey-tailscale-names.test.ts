@@ -11,6 +11,7 @@ import {
   readImpUrls,
   readInfo,
   runImp,
+  runShellInImp,
 } from '@impz/e2e-harness/run-imp';
 import { getSuitePrefix, readSuiteSettings } from '@impz/e2e-harness/suites';
 import { waitFor } from '@impz/e2e-harness/wait-for';
@@ -22,6 +23,7 @@ import {
   readTailnetMember,
   waitForTailnetIp,
 } from '@impz/e2e-harness/wait-for-tailnet-ip';
+import { parseServeStatus } from '../src/host-net/net/read-serve-ports';
 
 // One stack for every release, so the reboot back to the suite's settings
 // runs once the imp is gone.
@@ -100,6 +102,33 @@ test.skipIf(tailnetNamesMissing)(
     expect(live).toStartWith(`https://e2e-${named}.`);
     expect(byHttp).toBe('e2e-tiny-ok');
     expect(byHttps).toBe('e2e-tiny-ok');
+
+    // busybox httpd runs a script under cgi-bin and gives it the request's Host as HTTP_HOST
+    await runShellInImp(
+      named,
+      String.raw`mkdir -p /srv/www/cgi-bin && printf '#!/bin/sh\necho Content-Type: text/plain\necho\necho "$HTTP_HOST"\n' > /srv/www/cgi-bin/host && chmod +x /srv/www/cgi-bin/host`,
+    );
+
+    const guestHost = await readMemberBody(member, `${live}/cgi-bin/host`);
+
+    const status = await runChecked([
+      'docker',
+      'exec',
+      instance.container,
+      'tailscale',
+      'serve',
+      'status',
+      '--json',
+    ]);
+
+    const served = parseServeStatus(status).services.get(`svc:e2e-${named}`);
+
+    expect(guestHost).toBe(new URL(live).host);
+    expect(served).toBeArrayOfSize(2);
+
+    expect(served).toSatisfyAll((entry: string) =>
+      /^(?:80|443) unix:\/.+\/tailnet-names\/sockets\/[0-9a-f]{32}\.sock$/v.test(entry),
+    );
 
     await runImp('sleep', named);
     await waitFor(`${named} to sleep`, () => assertState(named, 'sleeping'));
