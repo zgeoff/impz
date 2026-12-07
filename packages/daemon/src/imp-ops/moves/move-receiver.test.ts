@@ -16,6 +16,7 @@ import { createStubPeerHost } from '../../test-utils/imp-ops/create-stub-peer-ho
 import { makeStubDroppedCommit } from '../../test-utils/imp-ops/make-stub-dropped-commit';
 import { makeStubHeldMoveEnd } from '../../test-utils/imp-ops/make-stub-held-move-end';
 import { stageMoveAwaitingCommit } from '../../test-utils/imp-ops/stage-move-awaiting-commit';
+import { buildCommitGate } from '../../test-utils/platform/build-commit-gate';
 import { buildTicketHeader } from './build-ticket-header';
 import { MOVE_PART_HEADER } from './move-header';
 import { signPeerRequest } from './sign-peer-request';
@@ -452,10 +453,54 @@ test('it keeps the imp that a commit made between the two steps of an abort', as
   expect(left).toMatchObject({ id: staged.impId, moveState: null });
 });
 
-test.each([
-  { row: 'before the part reaches the target', isConcurrent: false },
-  { row: 'while the target takes the part', isConcurrent: true },
-])('it leaves no staged copy when the host is untrusted $row', async (row) => {
+test('it fails the stream of a host untrusted after its ticket claim commits and before the claim returns', async () => {
+  const gate = buildCommitGate('move_tickets');
+  const firstParts: unknown[] = [];
+
+  const ctx = await setupTest({
+    target: { wrapDatabase: gate.wrap },
+    hook: async (request, forward) => {
+      const response = await forward();
+
+      if (request.headers.get(MOVE_PART_HEADER) === '0') {
+        const body: unknown = await response.clone().json();
+
+        firstParts.push({ status: response.status, body });
+      }
+
+      return response;
+    },
+  });
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const moving = ctx.runMove('dev');
+
+  await gate.reached;
+
+  await ctx.targetApp.client.hosts.untrust({ name: 'source' });
+
+  gate.release();
+
+  await moving;
+
+  const staged = await readImpByName(ctx.target.db, 'dev');
+
+  expect(firstParts).toStrictEqual([
+    {
+      status: 401,
+      body: expect.objectContaining({ message: 'the sending host is not trusted any more' }),
+    },
+  ]);
+
+  expect(staged).toBeUndefined();
+});
+
+test('it leaves no staged copy when the host is untrusted before the first part reaches the target', async () => {
   const holder: { untrust: () => Promise<unknown> } = { untrust: () => Promise.resolve() };
 
   const ctx = await setupTest({
@@ -463,19 +508,11 @@ test.each([
       const isFirstPart =
         request.url.endsWith('/move/receive') && request.headers.get(MOVE_PART_HEADER) === '0';
 
-      if (!isFirstPart) {
-        return forward();
-      }
-
-      if (!row.isConcurrent) {
+      if (isFirstPart) {
         await holder.untrust();
-
-        return forward();
       }
 
-      const [answer] = await Promise.all([forward(), holder.untrust()]);
-
-      return answer;
+      return forward();
     },
   });
 
