@@ -154,6 +154,7 @@ test('it serves system.info from config and the database', async () => {
       destroyIdCheck: true,
       eventCursor: true,
       secretGenerations: true,
+      projects: true,
       secretIdentity: false,
       tokenGrants: true,
       hostTrust: true,

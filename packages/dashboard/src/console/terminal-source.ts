@@ -1,5 +1,4 @@
 export interface TerminalSource {
-  readonly label: string;
   readonly open: (size: TerminalSize, signal: AbortSignal) => Promise<TerminalConnection>;
 }
 

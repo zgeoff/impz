@@ -699,3 +699,36 @@ test('#sleep sleeps an imp that holds a lease and ends the lease', async () => {
   expect(imp?.state).toBe('sleeping');
   expect(leases).toStrictEqual([]);
 });
+
+test('#fork refuses --label on an impd from before projects, and makes no fork', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
+
+  await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
+
+  await createImage(box.db, image);
+
+  await box.client.imps.create({ name: 'dev' });
+
+  const older = startStubImpdRelease(ctx.stack, box.sendRequest, {
+    withoutFeatures: ['projects'],
+  });
+
+  const result = await runCLIInProcess({
+    args: ['fork', 'dev', 'dev-b', '--label', 'tier=web'],
+    env: { ...ctx.home, IMP_URL: older.url, IMP_TOKEN: box.rootToken },
+  });
+
+  const fork = await readImpByName(box.db, 'dev-b');
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr:
+      'impz: this impd has no projects or labels on an imp and would make the fork without them; nothing was changed. Upgrade impd, or use an older imp CLI\n',
+    code: 1,
+  });
+
+  expect(fork).toBeUndefined();
+});

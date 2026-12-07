@@ -38,3 +38,9 @@ test('#formatImpInfo shows the container not running for a sleeping imp', () => 
 
   expect(formatImpInfo(imp).split('\n')).toContain('container   not running');
 });
+
+test('#formatImpInfo names an imp in a project as project/name', () => {
+  const imp = buildMockImp({ name: 'pr-142', project: 'shop' });
+
+  expect(formatImpInfo(imp).split('\n')[0]).toBe('name        shop/pr-142');
+});

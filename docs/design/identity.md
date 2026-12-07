@@ -45,16 +45,16 @@ type ImpRef =
 const ImpRefInputSchema = z.object({ name: ImpRefSchema });
 ```
 
-- These fields take an `ImpRef`: every `name` input that names an existing imp, a fork's `source`
-  and an image's `imp`. The wire field stays `name`. `imps.create`'s `name` and a fork's `name` are
-  new names, as are `moves.receive`'s and `backups.restore`'s `as`.
+- Each `name` input that names an existing imp takes an `ImpRef`, as do a fork's `source` and an
+  image's `imp`. The wire field stays `name`. `imps.create`'s `name` and a fork's `name` are new
+  names, as are `moves.receive`'s and `backups.restore`'s `as`.
 - The exec and tunnel socket messages and the SSH login username take a reference too, and resolve
   it the way a route does. An exec ticket holds the resolved imp's ID and compares by ID, so a
   ticket issued for one spelling works for another spelling of the same imp.
-- `imps.destroy`'s `id` is an imp ID.
+- `imps.destroy`'s `id` is an imp ID. It must name the imp the reference resolves to, or the call
+  fails with `CONFLICT` and the reason `id_changed`: the name passed to another imp after the caller
+  read it, which the caller couldn't prevent.
 - A plain name means the imp with no project. It never falls back to an imp in a project.
-- When an input carries both an `id` and an `ImpRef`, they must name the same imp, or the call fails
-  with `BAD_REQUEST`.
 - A reference to an imp that doesn't exist, or that the caller may not see, fails with the same
   `not_found`. A `names` or `projects` selector decides a reference to no imp as it would an imp
   with that project and name, so the two cases give a caller the same answer. A handler acts on the
@@ -87,8 +87,26 @@ const ImpRefInputSchema = z.object({ name: ImpRefSchema });
 - The imps table gains `owner_iss`, `owner_sub`, `project` and `labels`. Names are unique per
   project, with no project counted as one project.
 - `imps.create` and a fork take `project` and `labels`. A fork's default is its source's project and
-  labels, and its owner is the caller. `imps.update` changes `project` and `labels`. No procedure
-  changes an owner.
+  labels, and its owner is the caller. No procedure changes an owner.
+- `imps.update` takes `project` and `labels`. `labels` replaces the whole set, and an update that
+  leaves `labels` out keeps the set. `project: null` takes the imp out of its project, and an update
+  that leaves `project` out keeps it. A fork that names `project: null` is made in no project, and
+  the check decides on that fork, not on the source's project.
+- A call that breaks one of these rules changes nothing: a name that does not fit a project (under 3
+  characters, or holding `--`) on a create, a fork or an update, a name that is taken in the new
+  project, and a host label that another imp holds. An update checks the label in the transaction
+  that writes it, as an insert does.
+- A changed project changes the imp's host label, and with it the name of its tailnet service. Its
+  URLs, public record and private network names follow at once. From the update's commit, a new
+  request through the old tailnet name reaches no imp: while the old name's socket is open, its
+  listener answers 404, because it checks the imp's current service name on each request. The
+  update's change event then makes impd close that socket, which ends any connection still open
+  through it, and run a names pass, which removes the old service and publishes the new one.
+- The guest hostname stays the bare name. The update returns once impd has tried to write the public
+  record of the new label, with a warning when the record is not written yet. The same change event
+  restarts the slot's listener in the wake proxy under the new host label, and the listener serves
+  only the imp that held the slot when it started. The egress table, which holds the private network
+  names, rebuilds from the database.
 - A tagged tailnet node with no stable ID owns nothing, because a later node can take its name, so
   the imps it creates have no owner. An imp that a tagged node created before nodes had their own
   `tailnet-node:` form keeps the `tailnet:<stable node ID>` owner it was stored with.
@@ -226,7 +244,11 @@ declare function decide(request: AccessRequest): Decision;
   target matches any grant at or above the request's scope. `decide()` ignores grants for a `move`
   target and runs the checks below.
 - For `imps` with `becomes`, a grant must match both the imp and what it becomes, so a caller can't
-  relabel an imp out of reach of its own grants or into another's.
+  relabel an imp out of reach of its own grants or into another's. An `imps.update` that changes the
+  project or the labels passes `becomes`, built by the same function that the handler uses for the
+  write. The handler also writes only to an imp whose project and labels still match the imp the
+  check read, and an update or a fork that finds them changed fails with a conflict and writes
+  nothing, so the check and the write can't differ.
 - A fork checks its source as an `imps` target and its new imp as a `create` target, both at the
   procedure's scope. A `create` target is matched by its project, labels and new name.
 - An `image` target is matched by a grant whose `names` or `'all'` covers the image's name, as
@@ -251,8 +273,9 @@ declare function decide(request: AccessRequest): Decision;
   handler never resolves a reference again. The audit row takes the imp's ID, project and name as
   the middleware resolved them before the handler ran, so a destroy still records them, and the
   audit reads no imp after the call. A reference to no imp records the project and name it spells,
-  with no ID. A create or a fork records its new name, in the source's project for a fork, and takes
-  the new imp's ID only from the handler's result.
+  with no ID. A create or a fork records its new name in the project its input names, in the
+  source's project for a fork that names none, and takes the new imp's ID and project only from the
+  handler's result.
 - Every handler that writes re-reads the principal's credential where it writes, and fails when the
   credential was removed or has expired. A credential is live when its row exists:
   - a `token` or `dashboard` caller needs its row in `tokens`;
@@ -270,15 +293,19 @@ declare function decide(request: AccessRequest): Decision;
     takes the caller or the caller's check as an argument. Removing a token is a transaction on the
     same single connection, so the write commits only when the credential was live in its
     transaction. A create runs the check in the transaction that writes the imp's row, its holds and
-    the image's use.
+    the image's use, and decides the create again there, and a fork also the fork of its source, on
+    the principal as its token's row holds it, so grants narrowed since the access check refuse the
+    write.
   - Every other call runs the check after its last wait that can be long, such as the imp's lock, a
     mutex, the storage gate, the backup lock or the wait for a builder, and right before the first
     effect the caller asked for. Under the imp's lock, the lock re-reads the imp, probes its VM and
     makes any repair the probe calls for, then runs the check, then the action. A repair is impd's
-    own fix of a dead VM's row, so it runs whole whatever the credential. A storage collection runs
-    the check inside the backend's sweep, after the sweep lists what it drops and before its first
-    removal. An OAuth client update or delete runs it right before the call into the OAuth library,
-    which reads the client again before its own write, out of impd's reach.
+    own fix of a dead VM's row, so it runs whole whatever the credential. A call on an imp named by
+    the access check also fails with `CONFLICT` when the imp holds another project or labels once
+    the lock is held. A storage collection runs the check inside the backend's sweep, after the
+    sweep lists what it drops and before its first removal. An OAuth client update or delete runs it
+    right before the call into the OAuth library, which reads the client again before its own write,
+    out of impd's reach.
 
   A check holds only at its point. A call that passed its check runs to its end, and removing the
   token later neither stops nor undoes it: an image add that passed its check before the pull still
@@ -295,7 +322,10 @@ declare function decide(request: AccessRequest): Decision;
   does, including a token with `manage` on every imp: its row is read in the same transaction, and
   the `grantable` list is the only part that skipped. A secret's replacement runs the check and the
   second `decide()` inside the upsert transaction. `tokens.create` runs its cover rule in its write
-  transaction, after the check. A write that changes a project or labels will call the same check.
+  transaction, after the check. `imps.update` takes the imp's lock and runs the check once the lock
+  is held. It then runs `decide()` again on the principal the check read, against the target the
+  access check used, `becomes` included, before it writes the project and labels. A create or a fork
+  writes its project and labels in the transaction that runs its check.
 
 - Exec tickets, lease routes, event, network and secret lists, and `imps.list` filter with
   `decide({ principal, scope: 'read', target: { on: 'imps', imps: [imp], becomes: null }, now })`.

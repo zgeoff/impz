@@ -1,5 +1,13 @@
+import { isDeepStrictEqual } from 'node:util';
 import { formatImpRef } from '@impz/api';
-import type { Checkpoint, CheckpointDetail, Imp, KeptCheckpoint, PrincipalId } from '@impz/api';
+import type {
+  Checkpoint,
+  CheckpointDetail,
+  Imp,
+  ImpAttributes,
+  KeptCheckpoint,
+  PrincipalId,
+} from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { customAlphabet, customRandom } from 'nanoid';
 import type { ImageService } from '../../imps/images/image-service';
@@ -29,6 +37,7 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { readEgressPolicy } from '../../platform/db/read-egress-policy';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { requireApprovedPlacement } from '../../platform/db/require-approved-placement';
 import type { LiveGuard } from '../../platform/db/types';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import {
@@ -52,6 +61,15 @@ interface ForkInput {
   readonly source: ImpTarget;
   readonly name: string;
   readonly checkpoint?: string | undefined;
+
+  // the fork's project and labels; the source's when left out, and none for a null project
+  readonly project?: string | null | undefined;
+  readonly labels?: Readonly<Record<string, string>> | undefined;
+
+  // the source as the access check read it; the fork fails when the source's project or labels no
+  // longer match, so a fork never inherits a placement the check did not see. None when impd
+  // itself forks.
+  readonly approved?: Readonly<ImpAttributes> | undefined;
 
   // the caller, who owns the fork; none when impd itself forks
   readonly owner?: PrincipalId | null;
@@ -419,6 +437,10 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       const { caller, ...sourceTarget } = input.source;
 
       const source = await deps.imps.lockImp(sourceTarget, async (imp) => {
+        if (input.approved !== undefined) {
+          requireApprovedPlacement(imp, input.approved);
+        }
+
         const policy = await readEgressPolicy(deps.db, imp.id);
 
         const checkpoint =
@@ -453,8 +475,15 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         isSourceChanged: false,
       };
 
+      // a source that moved or was relabelled since the first lock is not the one the fork's
+      // project, labels and access check came from
       const requireSameSource = (imp: Readonly<ImpRecord> | null): void => {
-        if (imp === null || imp.id !== source.imp.id) {
+        if (
+          imp === null ||
+          imp.id !== source.imp.id ||
+          imp.project !== source.project ||
+          !isDeepStrictEqual(imp.labels, source.labels)
+        ) {
           made.isSourceChanged = true;
 
           throw buildSourceChangedError(
@@ -512,10 +541,11 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
           isIdentityResetPending: true,
           isBackedUp: source.isBackedUp,
           ...(input.owner !== undefined && { owner: input.owner }),
-          project: source.project,
-          labels: source.labels,
+          project: input.project === undefined ? source.project : input.project,
+          labels: input.labels ?? source.labels,
           prepareDisk: createForkDisk,
           ...(caller !== undefined && { caller }),
+          ...(input.approved !== undefined && { forkedFrom: input.approved }),
         });
 
         return { imp: fork, sourceId: source.imp.id };

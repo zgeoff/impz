@@ -24,6 +24,10 @@ interface ExposeRequest {
 export interface ExposureService {
   readonly expose: (request: ExposeRequest) => Promise<ExposeResult>;
   readonly unexpose: (name: ImpTarget) => Promise<ImpRecord>;
+
+  // Writes the public records once a public imp holds another host label, and returns a warning
+  // when the record of that label is not written yet.
+  readonly writeRecords: (hostLabel: string) => Promise<string | null>;
 }
 
 interface ExposureDeps {
@@ -82,16 +86,14 @@ export function createExposureService(deps: ExposureDeps): ExposureService {
       const records = await deps.updateRecords();
 
       const host = `${formatHostLabel(imp)}.${https.domain}`;
-      const isWritten = records === null || records.isOk;
+      const warning = buildRecordWarning(host, records);
 
       return {
         url: `https://${host}`,
         auth: request.auth,
         user,
         credential,
-        ...(!isWritten && {
-          warning: `the DNS record for ${host} is not written yet (${records.error ?? 'unknown error'}); impd tries again every 10 minutes`,
-        }),
+        ...(warning !== null && { warning }),
       };
     },
     unexpose: async (name) => {
@@ -109,5 +111,20 @@ export function createExposureService(deps: ExposureDeps): ExposureService {
 
       return changed;
     },
+    writeRecords: async (hostLabel) => {
+      if (deps.https === null || deps.https.public === null) {
+        return null;
+      }
+
+      const records = await deps.updateRecords();
+
+      return buildRecordWarning(`${hostLabel}.${deps.https.domain}`, records);
+    },
   };
+}
+
+function buildRecordWarning(host: string, records: RecordsStatus | null): string | null {
+  return records === null || records.isOk
+    ? null
+    : `the DNS record for ${host} is not written yet (${records.error ?? 'unknown error'}); impd tries again every 10 minutes`;
 }

@@ -38,13 +38,13 @@ const impsRoute = createRoute({
 
 const impRoute = createRoute({
   getParentRoute: () => appRoute,
-  path: '/imps/$name',
+  path: '/imps/$id',
   component: ImpRouteView,
 });
 
 const consoleRoute = createRoute({
   getParentRoute: () => appRoute,
-  path: '/imps/$name/console',
+  path: '/imps/$id/console',
   component: ConsoleRouteView,
 });
 
@@ -75,17 +75,17 @@ export function buildRouter(history?: RouterHistory) {
   return createRouter({ routeTree, basepath: '/ui', ...(history !== undefined && { history }) });
 }
 
-// keyed by name, so a page for another imp starts fresh
+// keyed by ID, so a page for another imp starts fresh
 function ImpRouteView() {
   const params = impRoute.useParams();
 
-  return <ImpPage key={params.name} name={params.name} />;
+  return <ImpPage key={params.id} id={params.id} />;
 }
 
 function ConsoleRouteView() {
   const params = consoleRoute.useParams();
 
-  return <ConsolePage key={params.name} name={params.name} />;
+  return <ConsolePage key={params.id} id={params.id} />;
 }
 
 declare module '@tanstack/react-router' {

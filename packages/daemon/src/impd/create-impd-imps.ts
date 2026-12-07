@@ -25,6 +25,7 @@ import { createKernelOopsWatch } from '../imps/imps/kernel-oops-watch';
 import type { BrokerService } from '../network/broker/broker-service';
 import type { EgressService } from '../network/egress/egress-service';
 import { countImpsByState, listImps } from '../platform/db/list-imps';
+import type { ImpRecord } from '../platform/db/list-imps';
 import { readSlotLease } from '../platform/db/read-slot-lease';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import type { ImpTransaction } from '../platform/db/with-imp-transaction';
@@ -68,7 +69,9 @@ export interface GovernedParts {
   readonly broker: Pick<BrokerService, 'readExecEnv'>;
   readonly egress: EgressService;
   readonly ipv6: Ipv6Plan | null;
-  readonly readServiceUrl: (impId: string) => string | null;
+  readonly readServiceUrl: (
+    imp: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>,
+  ) => string | null;
   readonly readTailscale: () => Promise<TailscaleStatus>;
 
   // wakes the seal reconciler, which starts after the imps are built

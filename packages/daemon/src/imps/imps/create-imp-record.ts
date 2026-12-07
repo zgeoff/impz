@@ -1,5 +1,4 @@
-import { formatImpRef } from '@impz/api';
-import type { EgressPolicy, ImpKind, PrincipalId } from '@impz/api';
+import type { EgressPolicy, ImpAttributes, ImpKind, PrincipalId } from '@impz/api';
 import { countSlots } from '../../host-net/net/derive-slot-address';
 import { buildImpDiskHolder } from '../../platform/db/build-imp-disk-holder';
 import { updateImageUse } from '../../platform/db/create-image';
@@ -7,11 +6,12 @@ import type { ImageRecord } from '../../platform/db/create-image';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
 import { createImpInFreeSlot } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import { requireLiveCaller } from '../../platform/db/require-live-caller';
-import { buildConflictError } from '../../platform/errors/build-not-found-error';
+import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import { ImpdError } from '../../platform/errors/impd-error';
+import { requireAllowed } from '../../platform/principal/require-allowed';
 import type { Principal } from '../../platform/principal/types';
 import type { ArtifactHolder } from '../../vm/storage/artifacts/types';
+import { buildImpClashError } from './build-imp-clash-error';
 import type { ImpClock, ImpDisk, ImpHost, ImpVms } from './imp-context';
 import { resolveCpuSettings } from './resolve-cpu-settings';
 import { resolveImpName } from './resolve-imp-name';
@@ -45,8 +45,12 @@ interface NewImpInput {
 
   readonly slot?: number | undefined;
 
-  // the principal behind the create; the transaction that writes the row checks it first
+  // The principal behind the create. The transaction that writes the row checks its credential
+  // first and decides the create again on the principal as its token's row holds it.
   readonly caller?: Readonly<Principal> | undefined;
+
+  // the imp a fork copies, which that decision also checks the caller may still fork
+  readonly forkedFrom?: Readonly<ImpAttributes> | undefined;
 }
 
 export async function createImpRecord(
@@ -57,7 +61,7 @@ export async function createImpRecord(
 ): Promise<ImpRecord> {
   const cpu = resolveCpuSettings(input, null, context.host.hostCpus);
 
-  const name = await resolveImpName(context, input.name);
+  const name = await resolveImpName(context, input.name, input.project ?? null);
 
   const artifactId = input.imageArtifactId === undefined ? image.id : input.imageArtifactId;
 
@@ -91,7 +95,31 @@ export async function createImpRecord(
         findIp: (slot) => context.findAddress(slot).guestIp,
         slot: input.slot,
         now: context.now,
-        check: (trx) => requireLiveCaller(trx, input.caller, context.now()),
+        check: async (trx) => {
+          const live =
+            input.caller === undefined
+              ? undefined
+              : await requireLiveCredential(trx, input.caller, context.now());
+
+          if (input.forkedFrom !== undefined) {
+            requireAllowed(live, 'manage', {
+              on: 'imps',
+              imps: [input.forkedFrom],
+              becomes: null,
+              forksOrMoves: true,
+            });
+          }
+
+          // the target of the access check: a create that names no imp is the empty name
+          requireAllowed(live, 'manage', {
+            on: 'create',
+            creates: {
+              name: input.name ?? '',
+              project: input.project ?? null,
+              labels: input.labels ?? {},
+            },
+          });
+        },
 
         // The hold and the image's use commit with the row, after the caller's check, so the
         // artifact cannot go between the two, and a refused create leaves the image's use as it was.
@@ -138,11 +166,7 @@ export async function createImpRecord(
       }
 
       if (clash !== null && clash !== 'jail_uid') {
-        throw buildConflictError(
-          'imp',
-          formatImpRef({ project: input.project ?? null, name }),
-          toClashMessage(error, input.project ?? null, name),
-        );
+        throw buildImpClashError(error, input.project ?? null, name);
       }
 
       throw error;
@@ -155,15 +179,4 @@ function buildGoneImageError(name: string, refusal: string): ImpdError {
     message: `image ${name} was removed before the imp could hold it (${refusal}); retry the create`,
     data: { kind: 'image', name },
   });
-}
-
-// A label another imp holds says which imp holds it; the same project and name is plainly a repeat.
-function toClashMessage(error: unknown, project: string | null, name: string): string | undefined {
-  const holder = error instanceof ImpClashError ? error.holder : undefined;
-
-  if (holder === undefined || formatImpRef(holder) === formatImpRef({ project, name })) {
-    return undefined;
-  }
-
-  return `imp ${formatImpRef({ project, name })} would share its host label with imp ${formatImpRef(holder)}`;
 }

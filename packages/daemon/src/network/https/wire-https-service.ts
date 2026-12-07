@@ -50,6 +50,8 @@ export function wireHttpsService(options: BuildHttpsOptions): HttpsService {
     readPublicImpByLabel: (label) => readPublicImp(options.db, label),
   });
 
+  // The update call writes the records of an imp that took another host label itself, so its
+  // caller learns when the record is not written yet.
   const unsubscribe = options.db.log.subscribe((event) => {
     if (event.ev === 'ImpRemoved' && event.imp.publicAuth !== null) {
       void service.updatePublicRecords();

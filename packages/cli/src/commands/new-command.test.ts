@@ -626,3 +626,111 @@ test('#new names the host of a failure after a placed create, and still writes t
   expect(body).toStrictEqual(sent);
   expect(placed.code).toBe(1);
 });
+
+test('#new creates an imp in a project with its labels for --project and --label', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
+
+  await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
+
+  await createImage(box.db, image);
+
+  const result = await runCLIInProcess({
+    args: [
+      'new',
+      'pr-142',
+      '--image',
+      'base',
+      '--project',
+      'shop',
+      '--label',
+      'tier=web',
+      '--json',
+    ],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: box.rootToken },
+  });
+
+  const read = await box.client.imps.get({ name: 'shop/pr-142' });
+
+  expect(result.code).toBe(0);
+
+  expect(JSON.parse(result.stdout)).toMatchObject({
+    id: read.id,
+    project: 'shop',
+    labels: { tier: 'web' },
+  });
+});
+
+test('#new refuses a label with no value before any call to impd', async () => {
+  const result = await runCLIInProcess({
+    args: ['new', 'box', '--label', 'tier'],
+    env: { IMP_URL: 'http://127.0.0.1:1' },
+  });
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr: 'impz: --label tier: want KEY=VALUE\n',
+    code: 2,
+  });
+});
+
+test('#new refuses --project on an impd from before projects, and creates nothing', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
+
+  await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
+
+  await createImage(box.db, image);
+
+  const older = startStubImpdRelease(ctx.stack, box.sendRequest, {
+    withoutFeatures: ['projects'],
+  });
+
+  const result = await runCLIInProcess({
+    args: ['new', 'web', '--image', 'base', '--project', 'shop', '--label', 'tier=web'],
+    env: { ...ctx.home, IMP_URL: older.url, IMP_TOKEN: box.rootToken },
+  });
+
+  const created = await readImpByName(box.db, 'web');
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr:
+      'impz: this impd has no projects or labels on an imp and would make a plain imp without them; nothing was changed. Upgrade impd, or use an older imp CLI\n',
+    code: 1,
+  });
+
+  expect(created).toBeUndefined();
+});
+
+test('#new places a project imp under --place on a host that holds the bare name', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
+
+  await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
+
+  await createImage(box.db, image);
+
+  await box.client.imps.create({ name: 'web', image: 'base' });
+
+  writeHostConfig(ctx.home, {
+    current: 'box',
+    hosts: { box: { url: box.url, token: box.rootToken } },
+  });
+
+  const placed = await runCLIInProcess({
+    args: ['new', 'web', '--image', 'base', '--project', 'shop', '--label', 'tier=web', '--place'],
+    env: ctx.home,
+  });
+
+  const created = await box.client.imps.get({ name: 'shop/web' });
+
+  expect(placed.code).toBe(0);
+  expect(created).toMatchObject({ project: 'shop', labels: { tier: 'web' } });
+});

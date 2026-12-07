@@ -27,7 +27,6 @@ import {
   updateImpDisk,
   updateImpMove,
   updateImpRequest,
-  updateImpSettings,
 } from './list-imps';
 import { writeMovedLeases } from './list-leases';
 import { writeTokenRecord } from './list-token-records';
@@ -819,48 +818,6 @@ test('#updateImpDisk records a grow the guest still owes', async () => {
   const sized = await updateImpDisk(ctx.db, imp.id, { diskBytes: 2048, isGrowPending: true });
 
   expect(sized).toMatchObject({ diskBytes: 2048, isDiskGrowPending: true });
-});
-
-test('#updateImpSettings changes the CPU, the vcpus and the port', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id, vcpus: 1 }),
-  );
-
-  const updated = await updateImpSettings(ctx.db, imp.id, {
-    cpu: { limit: 1.5, weight: 200 },
-    vcpus: 4,
-    httpPort: 3000,
-  });
-
-  expect(updated).toMatchObject({ cpu: { limit: 1.5, weight: 200 }, vcpus: 4, httpPort: 3000 });
-});
-
-test('#updateImpSettings emits ImpChanged updated', async () => {
-  const ctx = await createTestDatabase();
-  const image = await createImage(ctx.db, buildMockNewImage());
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ imageName: image.name, imageArtifactId: image.id }),
-  );
-
-  const head = await ctx.db.log.readHead();
-
-  const updated = await updateImpSettings(ctx.db, imp.id, {
-    cpu: { limit: null, weight: 100 },
-    vcpus: 2,
-    httpPort: 8080,
-  });
-
-  const logged = await readLoggedEvents(ctx.db, head);
-
-  expect(logged).toStrictEqual([
-    { ev: 'ImpChanged', imp: updated, reason: 'updated', seq: head + 1, at: expect.any(Date) },
-  ]);
 });
 
 test('#updateImpCommitted takes the move mark off and commits the imp’s tickets', async () => {

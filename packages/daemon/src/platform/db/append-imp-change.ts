@@ -6,6 +6,7 @@ import type { ImpQueries } from './open-database';
 interface ImpChange {
   readonly reason: ImpChangeReason;
   readonly detail?: ImpEventDetail | undefined;
+  readonly fromHostLabel?: string | undefined;
 }
 
 // Run it in the transaction that changed the imp's row.
@@ -22,6 +23,7 @@ export async function appendImpChange(
       imp,
       reason: change.reason,
       ...(change.detail !== undefined && { detail: change.detail }),
+      ...(change.fromHostLabel !== undefined && { fromHostLabel: change.fromHostLabel }),
     },
     at,
   );

@@ -81,6 +81,10 @@ export const ImpLogEntrySchema = z.discriminatedUnion('ev', [
     imp: StoredImpSchema,
     reason: ImpChangeReasonSchema,
     detail: ImpEventDetailSchema.optional(),
+
+    // The host label the imp held before a change that gave it another. impd's own followers read
+    // it, and the API's form of the event leaves it out.
+    fromHostLabel: z.string().optional(),
   }),
   z.object({ ev: z.literal('ImpRemoved'), imp: StoredImpSchema }),
   z.object({

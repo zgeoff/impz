@@ -30,14 +30,19 @@ export function requireResolvedTarget(
 }
 
 // The target of a call that writes: the imp's lock, or the write's transaction, checks that the
-// caller's credential is still live before it acts.
+// caller's credential is still live before it acts, and the lock that the imp still has the project
+// and labels the access check read.
 export function requireWriteTarget(
   call: Readonly<{ imps: ResolvedImps; principal: Principal }>,
   field: string,
   reference: string,
 ): ImpTarget {
+  const imp = requireResolvedImp(call.imps, field, reference);
+
   return {
-    ...requireResolvedTarget(call.imps, field, reference),
+    kind: 'resolved',
+    imp,
     caller: call.principal,
+    approved: { project: imp.project, labels: imp.labels },
   };
 }

@@ -28,7 +28,7 @@ export function CpuPanel(props: CpuPanelProps) {
   const update = useMutation({
     mutationFn: (change: CpuChange) =>
       impd.client.imps.update({
-        name: imp.name,
+        name: imp.id,
         cpuLimit: change.cpuLimit,
         ...(change.cpuWeight !== undefined && { cpuWeight: change.cpuWeight }),
       }),

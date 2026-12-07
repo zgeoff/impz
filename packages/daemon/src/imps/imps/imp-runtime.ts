@@ -569,12 +569,14 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
   };
 }
 
-// the imp as found, read again by its ID under the lock, with the caller the call named
+// the imp as found, read again by its ID under the lock, with the caller and the approved placement
+// the call named
 function buildLockTarget(found: Readonly<ImpRecord>, named: Readonly<ImpTarget>): ImpTarget {
   return {
     kind: 'resolved',
     imp: found,
     ...(named.caller !== undefined && { caller: named.caller }),
+    ...(named.approved !== undefined && { approved: named.approved }),
   };
 }
 

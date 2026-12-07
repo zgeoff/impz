@@ -1,5 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { Fallback } from '@impz/api';
+import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
+import { buildExplanation } from './build-explanation';
 import type { Explanation } from './build-explanation';
 import { formatExplain } from './format-explain';
 
@@ -282,4 +284,24 @@ test.each([
   };
 
   expect(formatExplain(explanation).split('\n').slice(3)).toStrictEqual([...row.expected]);
+});
+
+test('#formatExplain shows the project, owner and labels of an imp', () => {
+  const explanation = buildExplanation(
+    buildMockImp({
+      name: 'pr-142',
+      project: 'shop',
+      labels: { tier: 'web', env: 'dev' },
+      owner: { iss: 'host:h1', sub: 'token:t1' },
+    }),
+    { cause: 'restored' },
+  );
+
+  expect(formatExplain(explanation).split('\n').slice(0, 5)).toStrictEqual([
+    'name        pr-142',
+    'project     shop',
+    'owner       token:t1 (host:h1)',
+    'labels      tier=web env=dev',
+    'state       running',
+  ]);
 });

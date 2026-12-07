@@ -8,7 +8,11 @@ type Nested<T> = T extends Date | Fallback | readonly unknown[] | null
     ? Partial<T>
     : T;
 
-type ImpOverrides = { readonly [K in keyof Imp]?: Nested<Exclude<Imp[K], undefined>> };
+type WholeKey = 'labels' | 'owner';
+
+type ImpOverrides = {
+  readonly [K in Exclude<keyof Imp, WholeKey>]?: Nested<Exclude<Imp[K], undefined>>;
+} & { readonly [K in WholeKey]?: Imp[K] };
 
 export function buildMockImp(overrides: ImpOverrides = {}): Imp {
   const createdAt = faker.date.past();

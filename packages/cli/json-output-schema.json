@@ -608,6 +608,9 @@
               },
               "hostTrust": {
                 "type": "boolean"
+              },
+              "projects": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -808,6 +811,36 @@
           "project": {
             "type": "string",
             "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
+          },
+          "labels": {
+            "readOnly": true,
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-z0-9._-]{1,63}$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[a-z0-9._-]{1,63}$"
+            }
+          },
+          "owner": {
+            "type": "object",
+            "properties": {
+              "iss": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sub": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "iss",
+              "sub"
+            ],
+            "additionalProperties": false
           },
           "image": {
             "type": "string",
@@ -1340,6 +1373,36 @@
             "project": {
               "type": "string",
               "pattern": "^(?!-)(?!.*--)(?!.*-$)[a-z0-9-]{3,30}$"
+            },
+            "labels": {
+              "readOnly": true,
+              "type": "object",
+              "propertyNames": {
+                "type": "string",
+                "pattern": "^[a-z0-9._-]{1,63}$"
+              },
+              "additionalProperties": {
+                "type": "string",
+                "pattern": "^[a-z0-9._-]{1,63}$"
+              }
+            },
+            "owner": {
+              "type": "object",
+              "properties": {
+                "iss": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "sub": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "iss",
+                "sub"
+              ],
+              "additionalProperties": false
             },
             "image": {
               "type": "string",

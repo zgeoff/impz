@@ -192,7 +192,7 @@ test('it records a successful fork against the ID in its output and the source p
   );
 
   const procedure = ctx.implementer.imps.fork.handler(() =>
-    buildMockImp({ name: 'dev', id: 'imp-made' }),
+    buildMockImp({ name: 'dev', id: 'imp-made', project: 'shop' }),
   );
 
   await call(
@@ -330,4 +330,62 @@ test('it records the refusal of an exec ticket whose credential went before the 
   await Promise.allSettled([calling]);
 
   expect(ctx.record).toHaveBeenCalledTimes(1);
+});
+
+test('it records a failed create in the project its input names', async () => {
+  const ctx = await setupTest();
+
+  const failure = new Error('create failed');
+
+  ctx.readImpRecordByRef.mockImplementation(() => Promise.resolve(undefined));
+
+  const procedure = ctx.implementer.imps.create.handler((): never => {
+    throw failure;
+  });
+
+  const creating = call(
+    procedure,
+    { name: 'pr-142', project: 'shop' },
+    {
+      context: { principal: buildMockPrincipal(), ends: null },
+      path: ['imps', 'create'],
+    },
+  );
+
+  expect(creating).rejects.toThrow();
+
+  await Promise.allSettled([creating]);
+
+  expect(ctx.record).toHaveBeenCalledWith(
+    expect.objectContaining({
+      procedure: 'imps.create',
+      imp: { id: null, project: 'shop', name: 'pr-142' },
+    }),
+    failure,
+  );
+});
+
+test('it records a successful create in the project its input names, with a generated name', async () => {
+  const ctx = await setupTest();
+
+  const procedure = ctx.implementer.imps.create.handler(() =>
+    buildMockImp({ name: 'imp-abcd', id: 'imp-made', project: 'shop' }),
+  );
+
+  await call(
+    procedure,
+    { project: 'shop' },
+    {
+      context: { principal: buildMockPrincipal(), ends: null },
+      path: ['imps', 'create'],
+    },
+  );
+
+  expect(ctx.record).toHaveBeenCalledWith(
+    expect.objectContaining({
+      procedure: 'imps.create',
+      imp: { id: 'imp-made', project: 'shop', name: 'imp-abcd' },
+    }),
+    null,
+  );
 });

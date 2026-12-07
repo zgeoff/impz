@@ -34,7 +34,9 @@ export interface TailnetNames {
   readonly runSync: () => Promise<void>;
   readonly trySync: () => Promise<void>;
 
-  readonly readUrl: (impId: string) => string | null;
+  // null until a pass has published the imp's current host label: the last published name can be
+  // one that the imp left, and no longer answers
+  readonly readUrl: (imp: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>) => string | null;
   readonly readStatus: () => TailnetNamesStatus;
 }
 
@@ -271,10 +273,12 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
         });
       }
     },
-    readUrl: (impId) => {
-      const named = states.get(impId);
+    readUrl: (imp) => {
+      const named = states.get(imp.id);
 
-      return named?.state.live === true && view.suffix !== null
+      return named?.state.live === true &&
+        named.label === formatHostLabel(imp) &&
+        view.suffix !== null
         ? `https://${deps.config.prefix}${named.label}.${view.suffix}`
         : null;
     },

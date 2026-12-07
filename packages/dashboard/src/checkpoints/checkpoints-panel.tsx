@@ -1,4 +1,5 @@
-import type { Checkpoint } from '@impz/client';
+import { formatImpRef } from '@impz/client';
+import type { Checkpoint, Imp } from '@impz/client';
 import { formatBytes } from '@impz/shared';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -15,7 +16,7 @@ import tableStyles from '../table/table.module.css';
 import styles from './checkpoints-panel.module.css';
 
 interface CheckpointsPanelProps {
-  readonly name: string;
+  readonly imp: Pick<Imp, 'id' | 'name' | 'project'>;
   readonly nowMs: number;
 }
 
@@ -29,13 +30,13 @@ export function CheckpointsPanel(props: CheckpointsPanelProps) {
   const [pending, setPending] = useState<Pending>({ kind: 'none' });
 
   const checkpoints = useQuery({
-    ...impd.query.checkpoints.list.queryOptions({ input: { name: props.name } }),
+    ...impd.query.checkpoints.list.queryOptions({ input: { name: props.imp.id } }),
     ...SLOW,
   });
 
   const create = useMutation({
     mutationFn: (label: string | undefined) =>
-      impd.client.checkpoints.create({ name: props.name, ...(label !== undefined && { label }) }),
+      impd.client.checkpoints.create({ name: props.imp.id, ...(label !== undefined && { label }) }),
     onSettled: refresh,
   });
 
@@ -119,12 +120,12 @@ export function CheckpointsPanel(props: CheckpointsPanelProps) {
         <ConfirmDialog
           open
           onOpenChange={handleDialogChange}
-          title={`Restore ${props.name}?`}
+          title={`Restore ${formatImpRef(props.imp)}?`}
           description={`The disk goes back to ${formatCheckpoint(pending.checkpoint)}; what changed since is lost.`}
           confirmLabel="Restore"
           onConfirm={async () => {
             await impd.client.checkpoints.restore({
-              name: props.name,
+              name: props.imp.id,
               checkpoint: pending.checkpoint.id,
             });
 
@@ -141,7 +142,7 @@ export function CheckpointsPanel(props: CheckpointsPanelProps) {
           confirmLabel="Delete"
           onConfirm={async () => {
             await impd.client.checkpoints.delete({
-              name: props.name,
+              name: props.imp.id,
               checkpoint: pending.checkpoint.id,
             });
 
@@ -153,7 +154,7 @@ export function CheckpointsPanel(props: CheckpointsPanelProps) {
         <ForkDialog
           open
           onOpenChange={handleDialogChange}
-          source={props.name}
+          source={props.imp}
           checkpoint={pending.checkpoint.id}
         />
       )}

@@ -39,7 +39,9 @@ async function setupTest() {
     });
   };
 
-  return { box, env, useToken };
+  const readImp = (name: string) => box.client.imps.get({ name });
+
+  return { box, env, useToken, readImp };
 }
 
 test('it shows a new imp’s first boot as cold, not restored', async () => {
@@ -47,13 +49,17 @@ test('it shows a new imp’s first boot as cold, not restored', async () => {
 
   await ctx.box.client.imps.create({ name: 'web' });
 
+  const imp = await ctx.readImp('web');
+
+  const ownerLine = `owner       ${imp.owner?.sub ?? ''} (${imp.owner?.iss ?? ''})\n`;
+
   const shown = await runCLIInProcess({
     args: ['explain', 'web'],
     env: ctx.env,
   });
 
   expect(shown).toStrictEqual({
-    stdout: 'name        web\nstate       running\nlast boot   cold boot\n',
+    stdout: `name        web\n${ownerLine}state       running\nlast boot   cold boot\n`,
     stderr: '',
     code: 0,
   });
@@ -66,13 +72,17 @@ test('it shows a woken imp’s last boot as restored from memory', async () => {
   await ctx.box.client.imps.sleep({ name: 'web' });
   await ctx.box.client.imps.wake({ name: 'web' });
 
+  const imp = await ctx.readImp('web');
+
+  const ownerLine = `owner       ${imp.owner?.sub ?? ''} (${imp.owner?.iss ?? ''})\n`;
+
   const shown = await runCLIInProcess({
     args: ['explain', 'web'],
     env: ctx.env,
   });
 
   expect(shown).toStrictEqual({
-    stdout: 'name        web\nstate       running\nlast boot   restored from memory\n',
+    stdout: `name        web\n${ownerLine}state       running\nlast boot   restored from memory\n`,
     stderr: '',
     code: 0,
   });
@@ -86,13 +96,17 @@ test('it shows the last boot of a sleeping imp', async () => {
   await ctx.box.client.imps.wake({ name: 'web' });
   await ctx.box.client.imps.sleep({ name: 'web' });
 
+  const imp = await ctx.readImp('web');
+
+  const ownerLine = `owner       ${imp.owner?.sub ?? ''} (${imp.owner?.iss ?? ''})\n`;
+
   const shown = await runCLIInProcess({
     args: ['explain', 'web'],
     env: ctx.env,
   });
 
   expect(shown).toStrictEqual({
-    stdout: 'name        web\nstate       sleeping\nlast boot   restored from memory\n',
+    stdout: `name        web\n${ownerLine}state       sleeping\nlast boot   restored from memory\n`,
     stderr: '',
     code: 0,
   });
@@ -115,7 +129,7 @@ test('it shows a failed memory load as a fallback, with its detail and time', as
 
   expect(shown).toStrictEqual({
     stdout: expect.stringMatching(
-      /^name {8}web\nstate {7}running\nlast boot {3}cold boot: wake failed: load failed\nfallback {4}load-failed\ndetail {6}wake failed: load failed\noom kill {4}no\nat {10}\d{4}-\d\d-\d\dT[\d:.]+Z\nmemory kept no\n$/u,
+      /^name {8}web\nowner {7}token:root \(host:[0-9a-f]+\)\nstate {7}running\nlast boot {3}cold boot: wake failed: load failed\nfallback {4}load-failed\ndetail {6}wake failed: load failed\noom kill {4}no\nat {10}\d{4}-\d\d-\d\dT[\d:.]+Z\nmemory kept no\n$/u,
     ),
     stderr: '',
     code: 0,
@@ -142,6 +156,7 @@ test('it prints --json with the fallback as the API sends it', async () => {
   expect({ ...shown, stdout }).toStrictEqual({
     stdout: {
       name: 'web',
+      owner: { iss: expect.stringMatching(/^host:/v), sub: 'token:root' },
       state: 'running',
       lastBoot: { cause: 'cold', reason: 'wake failed: load failed' },
       fallback: {
@@ -217,11 +232,60 @@ test('it lists a pinned and an unpinned checkpoint and what destroying the imp k
   expect(shown).toStrictEqual({
     stdout: expect.stringMatching(
       new RegExp(
-        `^name {8}web\\nstate {7}running\\nlast boot {3}cold boot\\ncheckpoints ${dropped.id} \\(scratch\\), not pinned, [^\\n]+\\n {12}${kept.id} \\(good\\), pinned, [^\\n]+\\ndestroying {2}deletes the disk, ${dropped.id}; keeps ${kept.id}\\n$`,
+        `^name {8}web\\nowner {7}token:root \\(host:[0-9a-f]+\\)\\nstate {7}running\\nlast boot {3}cold boot\\ncheckpoints ${dropped.id} \\(scratch\\), not pinned, [^\\n]+\\n {12}${kept.id} \\(good\\), pinned, [^\\n]+\\ndestroying {2}deletes the disk, ${dropped.id}; keeps ${kept.id}\\n$`,
         'u',
       ),
     ),
     stderr: '',
     code: 0,
+  });
+});
+
+test('it shows the owner, project and labels of an imp in a project', async () => {
+  const ctx = await setupTest();
+
+  await ctx.box.client.imps.create({
+    name: 'pr-142',
+    project: 'shop',
+    labels: { tier: 'web', env: 'dev' },
+  });
+
+  const imp = await ctx.readImp('shop/pr-142');
+
+  const ownerLine = `owner       ${imp.owner?.sub ?? ''} (${imp.owner?.iss ?? ''})\n`;
+
+  const shown = await runCLIInProcess({
+    args: ['explain', 'shop/pr-142'],
+    env: ctx.env,
+  });
+
+  expect(shown).toStrictEqual({
+    stdout: `name        pr-142\nproject     shop\n${ownerLine}labels      tier=web env=dev\nstate       running\nlast boot   cold boot\n`,
+    stderr: '',
+    code: 0,
+  });
+});
+
+test('it explains the imp in the project, not the imp of that name with no project', async () => {
+  const ctx = await setupTest();
+
+  await ctx.box.client.imps.create({ name: 'pr-142', project: 'shop' });
+  await ctx.box.client.imps.create({ name: 'pr-142' });
+  await ctx.box.client.imps.sleep({ name: 'pr-142' });
+  await ctx.box.client.imps.wake({ name: 'pr-142' });
+  await ctx.box.client.checkpoints.create({ name: 'pr-142', label: 'bare' });
+
+  const kept = await ctx.box.client.checkpoints.create({ name: 'shop/pr-142', label: 'in-shop' });
+
+  const shown = await runCLIInProcess({
+    args: ['explain', 'shop/pr-142', '--json'],
+    env: ctx.env,
+  });
+
+  expect(JSON.parse(shown.stdout)).toMatchObject({
+    name: 'pr-142',
+    project: 'shop',
+    lastBoot: { cause: 'cold' },
+    checkpoints: [{ id: kept.id, label: 'in-shop' }],
   });
 });

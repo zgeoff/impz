@@ -1,5 +1,7 @@
+import { formatHostLabel } from '@impz/api';
 import { requireLeaseHolder } from '../identity/auth/require-lease-holder';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
+import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { findForkAuthority } from '../platform/principal/find-fork-authority';
 import { toImpOwner } from '../platform/principal/to-imp-owner';
 import type { Principal } from '../platform/principal/types';
@@ -18,7 +20,9 @@ import { requireTemplateSource } from './require-template-source';
 type ImpRouteDeps = Pick<
   RouterDeps,
   'broker' | 'checkpoints' | 'egress' | 'images' | 'imps' | 'networks'
-> & { readonly exposure: Pick<RouterDeps['exposure'], 'expose' | 'unexpose'> };
+> & {
+  readonly exposure: Pick<RouterDeps['exposure'], 'expose' | 'unexpose' | 'writeRecords'>;
+};
 
 export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: CallerImps) {
   return {
@@ -125,10 +129,26 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
         deps.imps.resizeDisk(target, context.input.diskMib),
       );
     }),
-    update: os.imps.update.handler((context) => {
-      const target = readWriteTarget(context);
+    update: os.imps.update.handler(async (context) => {
+      const imp = requireResolvedImp(context.context.imps, 'name', context.input.name);
 
-      return views.readCallerImp(context.context, deps.imps.updateImp(target, context.input));
+      const updated = await deps.imps.updateImp(
+        { kind: 'resolved', imp, caller: context.context.principal },
+        context.input,
+        toImpAttributes(imp),
+      );
+
+      const hostLabel = formatHostLabel({ project: updated.project ?? null, name: updated.name });
+
+      const warning =
+        updated.public !== undefined && hostLabel !== formatHostLabel(imp)
+          ? await deps.exposure.writeRecords(hostLabel)
+          : null;
+
+      return {
+        ...(await views.readCallerImp(context.context, updated)),
+        ...(warning !== null && { warning }),
+      };
     }),
     url: os.imps.url.handler((context) => {
       const target = readNamedTarget(context);
@@ -168,6 +188,7 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
           imp: source,
           caller: context.context.principal,
         },
+        approved: toImpAttributes(source),
         owner: toImpOwner(context.context.principal),
       });
 

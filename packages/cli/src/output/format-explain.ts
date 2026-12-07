@@ -9,6 +9,11 @@ export function formatExplain(explanation: Explanation): string {
 
   const lines = [
     ['name', explanation.name],
+    ...(explanation.project === undefined ? [] : [['project', explanation.project]]),
+    ...(explanation.owner === undefined
+      ? []
+      : [['owner', `${explanation.owner.sub} (${explanation.owner.iss})`]]),
+    ...formatLabels(explanation.labels ?? {}),
     ['state', explanation.state],
     ['last boot', formatCause(explanation.lastBoot)],
     ...(fallback === undefined ? [] : formatFallback(fallback)),
@@ -19,6 +24,14 @@ export function formatExplain(explanation: Explanation): string {
   ];
 
   return lines.map(([label = '', value = '']) => `${label.padEnd(LABEL_WIDTH)}${value}`).join('\n');
+}
+
+function formatLabels(labels: Readonly<Record<string, string>>): string[][] {
+  const text = Object.entries(labels)
+    .map(([key, value]) => `${key}=${value}`)
+    .join(' ');
+
+  return text === '' ? [] : [['labels', text]];
 }
 
 function formatCause(boot: Explanation['lastBoot']): string {

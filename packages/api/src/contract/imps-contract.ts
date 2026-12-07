@@ -9,9 +9,11 @@ import { ImpCreateInputSchema } from '../schemas/imp-create-input-schema';
 import { ImpIDSchema } from '../schemas/imp-id-schema';
 import { ImpRefInputSchema } from '../schemas/imp-ref-input-schema';
 import { ImpRefSchema } from '../schemas/imp-ref-schema';
-import { ForkResultSchema, ImpSchema } from '../schemas/imp-schema';
+import { ForkResultSchema, ImpSchema, UpdateResultSchema } from '../schemas/imp-schema';
+import { LabelsSchema } from '../schemas/labels-schema';
 import { NameSchema } from '../schemas/name-schema';
 import { PortSchema } from '../schemas/port-schema';
+import { ProjectNameSchema } from '../schemas/project-name-schema';
 import { VcpusSchema } from '../schemas/vcpus-schema';
 import { ACCESS } from './access';
 import { contractBase as base } from './contract-base';
@@ -89,13 +91,18 @@ export const impsContract = {
       z.object({
         source: ImpRefSchema,
         name: NameSchema,
+
+        // the source's project and labels when left out; null puts the fork in no project
+        project: ProjectNameSchema.nullable().optional(),
+        labels: LabelsSchema.optional(),
         checkpoint: CheckpointRefSchema.optional(),
       }),
     )
     .output(ForkResultSchema),
 
   // a CPU limit or weight takes from, or gives back to, the other imps, and
-  // a new HTTP port moves the imp's URL to another service
+  // a new HTTP port moves the imp's URL to another service, and a new project moves it to the host
+  // label of that project
   update: base
     .meta(ACCESS.manageImp)
     .input(
@@ -105,7 +112,13 @@ export const impsContract = {
         cpuWeight: CpuWeightSchema.optional(),
         vcpus: VcpusSchema.optional(),
         httpPort: PortSchema.optional(),
+
+        // null takes the imp out of its project, and a project that is left out stays
+        project: ProjectNameSchema.nullable().optional(),
+
+        // replaces the whole set; labels that are left out stay
+        labels: LabelsSchema.optional(),
       }),
     )
-    .output(ImpSchema),
+    .output(UpdateResultSchema),
 };

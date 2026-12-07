@@ -6,32 +6,38 @@ import { pickLastBoot } from './pick-last-boot';
 
 test('#pickLastBoot keeps the previous boot when the events hold none of the imp', () => {
   const events = [
-    buildMockImpChanged({ reason: 'woke', imp: buildMockImp({ name: 'other' }) }),
-    buildMockImpChanged({ reason: 'slept', imp: buildMockImp({ name: 'web' }) }),
+    buildMockImpChanged({ reason: 'woke', imp: buildMockImp({ id: 'imp-other', name: 'other' }) }),
+    buildMockImpChanged({ reason: 'slept', imp: buildMockImp({ id: 'imp-web', name: 'web' }) }),
   ];
 
-  expect(pickLastBoot(events, 'web', { cause: 'restored' })).toStrictEqual({ cause: 'restored' });
+  expect(pickLastBoot(events, 'imp-web', { cause: 'restored' })).toStrictEqual({
+    cause: 'restored',
+  });
 });
 
 test('#pickLastBoot says a booted event with no reason is a cold boot', () => {
-  const events = [buildMockImpChanged({ reason: 'booted', imp: buildMockImp({ name: 'web' }) })];
+  const events = [
+    buildMockImpChanged({ reason: 'booted', imp: buildMockImp({ id: 'imp-web', name: 'web' }) }),
+  ];
 
-  expect(pickLastBoot(events, 'web', { cause: 'unknown' })).toStrictEqual({ cause: 'cold' });
+  expect(pickLastBoot(events, 'imp-web', { cause: 'unknown' })).toStrictEqual({ cause: 'cold' });
 });
 
 test('#pickLastBoot says a woke event after a booted event is a restore', () => {
-  const imp = buildMockImp({ name: 'web' });
+  const imp = buildMockImp({ id: 'imp-web', name: 'web' });
 
   const events = [
     buildMockImpChanged({ reason: 'booted', imp }),
     buildMockImpChanged({ reason: 'woke', imp }),
   ];
 
-  expect(pickLastBoot(events, 'web', { cause: 'unknown' })).toStrictEqual({ cause: 'restored' });
+  expect(pickLastBoot(events, 'imp-web', { cause: 'unknown' })).toStrictEqual({
+    cause: 'restored',
+  });
 });
 
 test('#pickLastBoot says a booted event after a woke event is a cold boot with its reason and fallback', () => {
-  const imp = buildMockImp({ name: 'web' });
+  const imp = buildMockImp({ id: 'imp-web', name: 'web' });
 
   const fallback: Fallback = {
     reason: { code: 'no-room', detail: 'needs 512 MiB' },
@@ -48,9 +54,22 @@ test('#pickLastBoot says a booted event after a woke event is a cold boot with i
     }),
   ];
 
-  expect(pickLastBoot(events, 'web', { cause: 'unknown' })).toStrictEqual({
+  expect(pickLastBoot(events, 'imp-web', { cause: 'unknown' })).toStrictEqual({
     cause: 'cold',
     reason: 'memory unusable',
     fallback,
+  });
+});
+
+test('#pickLastBoot ignores the boot of an imp that shares the name in another project', () => {
+  const events = [
+    buildMockImpChanged({
+      reason: 'booted',
+      imp: buildMockImp({ id: 'imp-shop', name: 'pr-142', project: 'shop' }),
+    }),
+  ];
+
+  expect(pickLastBoot(events, 'imp-plain', { cause: 'unknown' })).toStrictEqual({
+    cause: 'unknown',
   });
 });

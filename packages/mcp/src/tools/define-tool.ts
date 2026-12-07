@@ -73,7 +73,9 @@ export function defineTool<Input extends z.ZodObject>(spec: Readonly<ToolSpec<In
     title: spec.annotations.title,
     description: spec.description,
     inputSchema: {
-      ...JsonObjectSchema.parse(z.toJSONSchema(spec.input, { io: 'input' })),
+      ...JsonObjectSchema.parse(
+        z.toJSONSchema(spec.input, { io: 'input', unrepresentable: 'any' }),
+      ),
       type: 'object',
     },
     annotations: spec.annotations,

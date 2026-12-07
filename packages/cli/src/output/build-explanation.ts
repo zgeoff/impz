@@ -1,4 +1,4 @@
-import type { CheckpointDetail, Fallback, Imp } from '@impz/api';
+import type { CheckpointDetail, Fallback, Imp, PrincipalId } from '@impz/api';
 import type { LastBoot } from './pick-last-boot';
 
 export interface ExplainedCheckpoint {
@@ -12,6 +12,15 @@ export interface ExplainedCheckpoint {
 
 export interface Explanation {
   readonly name: string;
+
+  // left out for an imp with no project
+  readonly project?: string;
+
+  // left out for an imp with no labels
+  readonly labels?: Readonly<Record<string, string>>;
+
+  // left out for an imp with no owner
+  readonly owner?: PrincipalId;
   readonly state: Imp['state'];
   readonly lastBoot: Omit<LastBoot, 'fallback'>;
   readonly fallback?: Fallback;
@@ -32,6 +41,9 @@ export function buildExplanation(
 
   return {
     name: imp.name,
+    ...(imp.project !== undefined && { project: imp.project }),
+    ...(imp.labels !== undefined && { labels: imp.labels }),
+    ...(imp.owner !== undefined && { owner: imp.owner }),
     state: imp.state,
     lastBoot: boot,
     ...(fallback !== undefined && { fallback }),

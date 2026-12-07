@@ -24,7 +24,7 @@ use `scripts/impz`.
 | `backup run`, `ls`, `restore`, `check`     | back imps up off the host and restore them                                                                           |
 | `sleep`, `wake`, `hold <name> <time>`      | sleep by hand; keep an imp awake for a while                                                                         |
 | `start`, `stop`, `rm`                      | boot cold, shut down, destroy                                                                                        |
-| `set <name>`, `top`                        | change CPU limit, weight, vCPUs; watch resource use                                                                  |
+| `set <name>`, `top`                        | change CPU limit, weight, vCPUs, port, project, labels; watch resource use                                           |
 | `url <name>`                               | print the imp's local and tailnet URLs, and its own tailnet name                                                     |
 | `proxy <name> <port>...`                   | reach ports in the imp from this machine (`--reverse` the other way)                                                 |
 | `cp <src> <dest>`                          | copy files and directories into or out of an imp                                                                     |
@@ -50,6 +50,16 @@ For the flags and rules missing from the table, read each topic's own guide besi
 [networks](./networks.md), [images](./images.md), [templates](./templates.md),
 [backups](./backups.md), [hosts and moves](./hosts.md), [events](./events.md) and [MCP](./mcp.md).
 
+`impz new` and `impz fork` take `--project <name>` and a repeatable `--label key=value`. An imp in a
+project is named `project/name` in every command, `impz ls` and `impz info` show it that way, and
+its URL is its host label, `name--project`. A fork keeps its source's project and labels unless you
+name others. `impz set` takes `--project <name>` to move an imp, `--no-project` to take it out of
+its project, and `--label key=value` to give it a new set of labels: the labels you give replace
+every label it has. When the imp is public and impd cannot write the DNS record of its new URL yet,
+`impz set` warns and exits 0, and impd tries again every 10 minutes. A name in a project is 3 or
+more characters with no `--`. Each of these refuses against an impd from before projects, which
+would drop them, and changes nothing. `impz new --place` skips such a host.
+
 `--memory` and `--disk` take MiB or a unit (`512m`, `2g`, `1t`); a disk is 32 GiB by default.
 `impz new` and `impz set` take `--cpu-limit` and `--cpu-weight` ([CPU limits](./cpu-limits.md)).
 `--max-memory` (up to 4 × `--memory`) lets the guest grow under memory pressure and shrink when idle
@@ -62,14 +72,14 @@ read the [artifacts doc](../architecture/storage/artifacts.md#checking-the-files
 checks.
 
 To find out why an imp's last boot was cold or restored, run `impz explain <name>`. It shows how the
-boot went, one fact per line: the imp's name and state, and whether the last boot restored the imp's
-memory or was cold, with the reason. A sleeping imp still shows its last boot, and a `next boot`
-line when its next wake will be cold. When a wake could not use the saved memory, it also shows the
-fallback: the reason's code (`none`, `incompatible`, `no-room`, `load-failed` or `wrong-guest`), its
-detail, when it happened, and whether the saved memory is still on disk. impd reads the last boot
-from its event log, which it prunes after seven days, so an imp with no boot in the log shows
-`not in impd's event log`. `--json` prints the same facts as one object, with the fallback as impd
-sends it.
+boot went, one fact per line: the imp's name, its project, owner and labels when it has them, its
+state, and whether the last boot restored the imp's memory or was cold, with the reason. A sleeping
+imp still shows its last boot, and a `next boot` line when its next wake will be cold. When a wake
+could not use the saved memory, it also shows the fallback: the reason's code (`none`,
+`incompatible`, `no-room`, `load-failed` or `wrong-guest`), its detail, when it happened, and
+whether the saved memory is still on disk. impd reads the last boot from its event log, which it
+prunes after seven days, so an imp with no boot in the log shows `not in impd's event log`. `--json`
+prints the same facts as one object, with the fallback as impd sends it.
 
 An imp with checkpoints also shows them: each one's label, whether it is pinned, and its digest or
 `sealing`, then a `destroying` line that says what a destroy deletes (the disk and each unpinned

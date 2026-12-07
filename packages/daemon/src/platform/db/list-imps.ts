@@ -6,19 +6,17 @@ import type {
   PrincipalId,
   PublicAuth,
 } from '@impz/api';
-import { formatHostLabel } from '@impz/api';
-import { getErrorMessage } from '@impz/shared';
 import { sql } from 'kysely';
 import { allocateSlot } from './allocate-slot';
 import { appendImpChange } from './append-imp-change';
 import { appendImpEvent } from './append-imp-event';
 import { buildImpDiskHolder } from './build-imp-disk-holder';
-import { ImpClashError } from './imp-clash-error';
 import { MOVE_TRANSITIONS } from './move-transitions';
 import type { ImpDatabase, ImpQueries } from './open-database';
-import { readImpsByLabel } from './read-imps-by-label';
+import { requireFreeHostLabel } from './require-free-host-label';
 import { requireTransition } from './require-transition';
 import { SlotTakenError } from './slot-taken-error';
+import { toImpClash } from './to-imp-clash';
 import { toImpRecord } from './to-imp-record';
 import type { LiveCheck } from './types';
 import { withImpTransaction } from './with-imp-transaction';
@@ -170,14 +168,7 @@ async function writeImpRow(
   const now = Date.now();
   const project = imp.project ?? null;
 
-  const [labelHolder] = await readImpsByLabel(db, formatHostLabel({ project, name: imp.name }));
-
-  if (labelHolder !== undefined) {
-    const isSameRef = labelHolder.project === project && labelHolder.name === imp.name;
-    const column = isSameRef ? 'name' : 'label';
-
-    throw new ImpClashError(column, labelHolder);
-  }
+  await requireFreeHostLabel(db, { project, name: imp.name });
 
   const jailUid = await allocateJailUid(db);
 
@@ -236,22 +227,6 @@ async function writeImpRow(
   await appendImpEvent(db, { ev: 'ImpAdded', imp: created }, at);
 
   return created;
-}
-
-// SQLite names the column in its message: `UNIQUE constraint failed: imps.slot`. The name's index
-// covers an expression, so it names the index: `UNIQUE constraint failed: index 'imps_project_name'`.
-function toImpClash(error: unknown): ImpClashError | null {
-  const isUnique =
-    typeof error === 'object' &&
-    error !== null &&
-    'code' in error &&
-    error.code === 'SQLITE_CONSTRAINT_UNIQUE';
-
-  const message = isUnique ? getErrorMessage(error) : '';
-  const match = /\bimps\.(?<column>\w+)/v.exec(message);
-  const column = message.includes("index 'imps_project_name'") ? 'name' : match?.groups?.['column'];
-
-  return column === undefined ? null : new ImpClashError(column);
 }
 
 interface FreeSlots {
@@ -335,36 +310,6 @@ export async function countImpsByState(db: ImpDatabase): Promise<Map<ImpState, n
     .execute();
 
   return new Map(rows.map((row) => [row.state, row.count]));
-}
-
-interface ImpSettings {
-  readonly cpu: Readonly<CpuSettings>;
-  readonly vcpus: number;
-  readonly httpPort: number;
-}
-
-export function updateImpSettings(
-  db: ImpDatabase,
-  id: string,
-  settings: Readonly<ImpSettings>,
-): Promise<ImpRecord> {
-  const cpu = settings.cpu;
-
-  return withImpTransaction(db, async (trx, at) => {
-    const row = await trx
-      .updateTable('imps')
-      .set({
-        cpu_limit: cpu.limit,
-        cpu_weight: cpu.weight,
-        vcpus: settings.vcpus,
-        http_port: settings.httpPort,
-      })
-      .where('id', '=', id)
-      .returningAll()
-      .executeTakeFirstOrThrow();
-
-    return appendImpChange(trx, at, toImpRecord(row), { reason: 'updated' });
-  });
 }
 
 export function updateImpCommitted(

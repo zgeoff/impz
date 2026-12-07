@@ -1,13 +1,48 @@
-import { ImpCreateInputSchema, ImpRefSchema, NameSchema } from '@impz/api';
+import {
+  ImpCreateInputSchema,
+  ImpRefSchema,
+  LabelsSchema,
+  NameSchema,
+  ProjectNameSchema,
+  formatImpRef,
+} from '@impz/api';
+import { requireFeatures } from '@impz/client';
 import * as z from 'zod';
 import { defineTool } from './define-tool';
-import type { Tool } from './define-tool';
+import type { Tool, ToolContext } from './define-tool';
 
 export const ImpNameInput = ImpRefSchema.describe(
   'The imp: its name, project/name or ID, from imp_list',
 );
 
 const NameOnly = z.strictObject({ name: ImpNameInput });
+
+const CreateProject = ProjectNameSchema.optional().describe(
+  "The project the imp sits in: 3 to 30 lowercase letters, digits or hyphens, with no leading, trailing or doubled hyphen, such as 'shop'. The imp's name must then be 3 or more characters with no '--'. Omit for an imp in no project.",
+);
+
+const CreateLabels = buildLabelsInput(
+  "Labels on the imp, as an object of text pairs such as {\"tier\": \"web\"}. A key and a value are each 1 to 63 of a-z, 0-9, '-', '_' and '.'; at most 32 labels. Omit for none.",
+);
+
+const ForkProject = ProjectNameSchema.optional().describe(
+  "The fork's project, such as 'shop'; the source's project when omitted. The fork's name must then be 3 or more characters with no '--'.",
+);
+
+const ForkLabels = buildLabelsInput(
+  'The fork\'s labels, as an object of text pairs such as {"tier": "web"}; they replace the source\'s labels. Omit to keep the source\'s labels.',
+);
+
+// The API's schema refuses an own `__proto__` key, which a plain record parse would drop and so
+// turn into an empty set. It has no JSON form of its own, so the meta gives the form that the
+// tool's schema shows.
+function buildLabelsInput(description: string) {
+  return LabelsSchema.optional().meta({
+    type: 'object',
+    additionalProperties: { type: 'string' },
+    description,
+  });
+}
 
 // No tool takes a host path, such as an image build's context directory:
 // every path a tool takes stays in the guest.
@@ -36,11 +71,13 @@ export const IMP_TOOLS: readonly Tool[] = [
     scope: 'manage',
     cancellable: false,
     description:
-      'Create an imp, a persistent Linux microVM, and boot it. Its disk survives sleeps and restarts until imp_destroy. Without a name, the server picks one inside its guard. Returns the imp. A cancel does not stop the create, and its result still comes back.',
+      'Create an imp, a persistent Linux microVM, and boot it, and return the imp. Use it when you need a new machine; to copy an existing imp with its disk, use imp_fork. Its disk survives sleeps and restarts until imp_destroy. Without a name, the server picks one inside its guard. Put the imp in a project to group it with others and to serve it at name--project; a token limited by name patterns cannot create in a project, and it cannot reach one afterwards. A cancel does not stop the create, and its result still comes back.',
     input: z.strictObject({
       name: ImpCreateInputSchema.shape.name.describe(
         "The new imp's name: a lowercase letter, then up to 30 lowercase letters, digits or hyphens. Omit to have one picked.",
       ),
+      project: CreateProject,
+      labels: CreateLabels,
       image: ImpCreateInputSchema.shape.image.describe(
         "The image to boot, from imp_image_list; impd's default when omitted",
       ),
@@ -59,10 +96,12 @@ export const IMP_TOOLS: readonly Tool[] = [
       openWorldHint: false,
     },
     run: async (input, context) => {
+      await requirePlacementFeature(context, input, 'make a plain imp without them');
+
       const name = input.name ?? context.guard.pickNewName();
 
       if (name !== null) {
-        context.guard.require(name);
+        context.guard.require(formatImpRef({ project: input.project, name }));
       }
 
       const imp = await context.client.imps.create({
@@ -134,10 +173,12 @@ export const IMP_TOOLS: readonly Tool[] = [
     scope: 'manage',
     cancellable: false,
     description:
-      "Create a new imp from the disk of another, now or as it was at one of its checkpoints. The fork boots fresh: it has the disk, not the running processes. Use it to try two approaches side by side. A token limited to some imps gives the fork only the source's secret grants it could make itself; grantsNotCopied names each grant the fork did not get, and grantsError says why it got none. A cancel does not stop the fork, and its result still comes back.",
+      "Create a new imp from the disk of another, now or as it was at one of its checkpoints, and return it. The fork boots fresh: it has the disk, not the running processes. Use it to try two approaches side by side; to start from an image instead, use imp_create. The fork sits in the source's project with the source's labels, unless you name others. A token limited to some imps gives the fork only the source's secret grants it could make itself; grantsNotCopied names each grant the fork did not get, and grantsError says why it got none. A cancel does not stop the fork, and its result still comes back.",
     input: z.strictObject({
       source: ImpRefSchema.describe('The imp to fork: its name, project/name or ID, from imp_list'),
       name: NameSchema.optional().describe("The fork's name; omit to have one picked"),
+      project: ForkProject,
+      labels: ForkLabels,
       checkpoint: z
         .string()
         .min(1)
@@ -153,6 +194,8 @@ export const IMP_TOOLS: readonly Tool[] = [
       openWorldHint: false,
     },
     run: async (input, context) => {
+      await requirePlacementFeature(context, input, 'make the fork without them');
+
       context.guard.require(input.source);
 
       const name = input.name ?? context.guard.pickNewName();
@@ -161,11 +204,21 @@ export const IMP_TOOLS: readonly Tool[] = [
         throw new Error('give the fork a name');
       }
 
-      context.guard.require(name);
+      // The fork sits in the source's project unless the call names another. The call sends the
+      // project the guard checked, so a source that moves in between cannot put the fork in a
+      // project the guard never saw.
+      const source =
+        input.project === undefined ? await context.client.imps.get({ name: input.source }) : null;
+
+      const project = input.project ?? source?.project ?? null;
+
+      context.guard.require(formatImpRef({ project, name }));
 
       const { grantsNotCopied, grantsError, ...imp } = await context.client.imps.fork({
         source: input.source,
         name,
+        project,
+        ...(input.labels !== undefined && { labels: input.labels }),
         ...(input.checkpoint !== undefined && { checkpoint: input.checkpoint }),
       });
 
@@ -193,3 +246,17 @@ export const IMP_TOOLS: readonly Tool[] = [
     },
   }),
 ];
+
+// An impd from before projects drops a project and labels unread, so it would report a create or
+// fork that ignored them as a success.
+async function requirePlacementFeature(
+  context: Readonly<ToolContext>,
+  placement: Readonly<{ project?: string | undefined; labels?: unknown }>,
+  outcome: string,
+): Promise<void> {
+  if (placement.project === undefined && placement.labels === undefined) {
+    return;
+  }
+
+  await requireFeatures(context.client, { projects: outcome });
+}

@@ -92,6 +92,10 @@ export interface EgressService {
 
   readonly addSlot: (slot: number) => Promise<void>;
 
+  // Rebuilds the table and the network members from the database, so the private DNS answers with
+  // the names of imps that moved to another project. A failure is logged, not thrown.
+  readonly refreshTable: () => Promise<void>;
+
   // closes the slot's rules and clears its address sets; idempotent
   readonly releaseSlot: (slot: number) => Promise<void>;
 
@@ -252,27 +256,40 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
       const networkNames = await listNetworkNames(deps.db);
 
-      if (state.unenforced === null) {
-        const hasPublic = [...slots.values()].some(
-          (view) => EGRESS_MODE_TRAITS[view.entry.policy.mode].isPublic,
-        );
+      // A renamed member takes its new name before the write, which can wait on nft; a member that
+      // joins waits for it, so no name resolves to a pair the table does not yet connect.
+      state.members = pickRenamedMembers(state.members, members);
 
-        const host = await readHostRanges(hasPublic);
-
-        await write(buildScript(slots, host, members));
-
-        state.isScreened = buildRangeMatcher([...host.ranges.public4, ...host.ranges.public6]);
-        state.publicUnenforced = host.error;
-
-        const isMissing = isMissingHostAddresses(hasPublic, deps.config.hostAddresses);
-
-        if (isMissing && !state.denyListMissing) {
-          getImpdLogger('egress').warning(
-            "a public imp exists and IMP_HOST_ADDRESSES is empty, so only IMP_EGRESS_DENY keeps it from the Docker host's own addresses and networks; the systemd unit and the NixOS module fill it at each start, compose does not (docs/architecture/network/egress.md#public)",
+      // The private DNS reads the members and the names, and they come from the database, not
+      // from the ruleset, so a rejected write leaves them current: a stale answer would name the
+      // placement an imp had before it moved.
+      try {
+        if (state.unenforced === null) {
+          const hasPublic = [...slots.values()].some(
+            (view) => EGRESS_MODE_TRAITS[view.entry.policy.mode].isPublic,
           );
-        }
 
-        state.denyListMissing = isMissing;
+          const host = await readHostRanges(hasPublic);
+
+          await write(buildScript(slots, host, members));
+
+          state.isScreened = buildRangeMatcher([...host.ranges.public4, ...host.ranges.public6]);
+          state.publicUnenforced = host.error;
+
+          const isMissing = isMissingHostAddresses(hasPublic, deps.config.hostAddresses);
+
+          if (isMissing && !state.denyListMissing) {
+            getImpdLogger('egress').warning(
+              "a public imp exists and IMP_HOST_ADDRESSES is empty, so only IMP_EGRESS_DENY keeps it from the Docker host's own addresses and networks; the systemd unit and the NixOS module fill it at each start, compose does not (docs/architecture/network/egress.md#public)",
+            );
+          }
+
+          state.denyListMissing = isMissing;
+        }
+      } finally {
+        state.members = members;
+
+        state.networkNames = new Set(networkNames);
       }
 
       for (const slot of state.slots.keys()) {
@@ -282,7 +299,6 @@ export function createEgressService(deps: EgressDeps): EgressService {
       }
 
       state.slots = slots;
-      state.members = members;
 
       if (state.unenforced === null && members.length > 0) {
         state.peerAcceptMissing = await checkPeerAccept({
@@ -290,8 +306,6 @@ export function createEgressService(deps: EgressDeps): EgressService {
           wasMissing: state.peerAcceptMissing,
         });
       }
-
-      state.networkNames = new Set(networkNames);
     });
 
   const tryApplyTable = async (): Promise<void> => {
@@ -530,6 +544,8 @@ export function createEgressService(deps: EgressDeps): EgressService {
         void resolveExactNames(slot);
       }),
 
+    refreshTable: tryApplyTable,
+
     releaseSlot: (slot) =>
       mutex.runExclusive('policy', async () => {
         state.released.add(slot);
@@ -568,6 +584,21 @@ export function createEgressService(deps: EgressDeps): EgressService {
     runSweep,
     readAnswers: (slot) => sets.listAnswers(slot, now()),
   };
+}
+
+// the members that stay in the same network at the same slot and address, with their names from
+// the rows; a member that joins or leaves is left out
+function pickRenamedMembers(
+  current: readonly NetworkMember[],
+  rows: readonly NetworkMember[],
+): NetworkMember[] {
+  const placements = new Set(current.map((member) => formatPlacement(member)));
+
+  return rows.filter((member) => placements.has(formatPlacement(member)));
+}
+
+function formatPlacement(member: Readonly<NetworkMember>): string {
+  return `${member.network} ${member.impId} ${String(member.slot)} ${member.guestIp}`;
 }
 
 function hasAllowList(view: SlotView | undefined): boolean {

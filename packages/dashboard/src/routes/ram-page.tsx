@@ -1,3 +1,4 @@
+import { formatImpRef } from '@impz/client';
 import type { Imp } from '@impz/client';
 import { formatMib } from '@impz/shared';
 import { useQuery } from '@tanstack/react-query';
@@ -41,8 +42,8 @@ export function RamPage() {
           {awake.map((imp) => (
             <tr key={imp.id}>
               <td>
-                <Link to="/imps/$name" params={{ name: imp.name }}>
-                  {imp.name}
+                <Link to="/imps/$id" params={{ id: imp.id }}>
+                  {formatImpRef(imp)}
                 </Link>
               </td>
               <td>
