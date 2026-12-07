@@ -21,6 +21,7 @@ import { probeUpdateReadOnly } from '@impz/shared/test-utils/probe-update-read-o
 import { updateReadOnly } from '@impz/shared/test-utils/update-read-only';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
+import * as z from 'zod';
 import { readHostConfig, resolveConfigPath, writeHostConfig } from '../config/read-host-config';
 import { runCLIInProcess } from '../test-utils/run-cli-in-process';
 
@@ -599,7 +600,7 @@ test('#host trusted prints the rows, and the rows as JSON with --json', async ()
   const json = await runCLIInProcess({ args: ['host', 'trusted', '--json'], env });
   const rows = await ctx.client.hosts.list();
 
-  expect({ text, json: JSON.parse(json.stdout) }).toStrictEqual({
+  expect({ text, json: z.unknown().parse(JSON.parse(json.stdout)) }).toStrictEqual({
     text: {
       stdout: expect.stringContaining(`cobalt  ${key.kid}  ${rows[0]?.thumbprints[0]}`),
       stderr: '',
@@ -627,7 +628,7 @@ test('#host key prints this host’s key document, and its issuer and thumbprint
     env: { ...ctx.env, IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken },
   });
 
-  expect({ result, document: JSON.parse(result.stdout) }).toStrictEqual({
+  expect({ result, document: z.unknown().parse(JSON.parse(result.stdout)) }).toStrictEqual({
     result: {
       stdout: expect.any(String),
       stderr: `impz: issuer ${own.issuer}, thumbprint ${own.thumbprint}\n`,
@@ -687,8 +688,8 @@ test('#host trust and #host untrust print what impd answered with --json', async
   const untrusted = await runCLIInProcess({ args: ['host', 'untrust', 'cobalt', '--json'], env });
 
   expect({
-    trusted: JSON.parse(trusted.stdout),
-    untrusted: JSON.parse(untrusted.stdout),
+    trusted: z.unknown().parse(JSON.parse(trusted.stdout)),
+    untrusted: z.unknown().parse(JSON.parse(untrusted.stdout)),
   }).toStrictEqual({
     trusted: { ...rows[0], createdAt: rows[0]?.createdAt.toISOString() },
     untrusted: {},

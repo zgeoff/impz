@@ -85,7 +85,7 @@ test('it fails the start for a file that holds an EC key, and names the file', a
     }),
   );
 
-  await expect(loadOrCreateHostKey(ctx.dataDir, ctx.hostId)).rejects.toThrowWithMessage(
+  expect(loadOrCreateHostKey(ctx.dataDir, ctx.hostId)).rejects.toThrowWithMessage(
     Error,
     /identity\/host-key\.pem is not an Ed25519 private key/v,
   );
@@ -98,7 +98,7 @@ test('it fails the start for a file that holds no key', async () => {
 
   writeFileSync(ctx.path, 'not a key');
 
-  await expect(loadOrCreateHostKey(ctx.dataDir, ctx.hostId)).rejects.toThrowWithMessage(
+  expect(loadOrCreateHostKey(ctx.dataDir, ctx.hostId)).rejects.toThrowWithMessage(
     Error,
     /not an Ed25519 private key/v,
   );

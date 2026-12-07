@@ -216,7 +216,13 @@ test('it refuses a token with manage on a project trust, untrust and list, and l
   expect({
     refused: outcomes
       .slice(0, 3)
-      .map((outcome) => outcome.status === 'rejected' && outcome.reason.code === 'FORBIDDEN'),
+      .map(
+        (outcome) =>
+          outcome.status === 'rejected' &&
+          outcome.reason instanceof Error &&
+          'code' in outcome.reason &&
+          outcome.reason.code === 'FORBIDDEN',
+      ),
     readKey: outcomes[3]?.status,
     rows: rows.map((row) => row.name),
   }).toStrictEqual({ refused: [true, true, true], readKey: 'fulfilled', rows: ['cobalt'] });
