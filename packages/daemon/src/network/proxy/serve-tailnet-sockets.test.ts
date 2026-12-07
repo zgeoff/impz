@@ -1,8 +1,8 @@
 import { expect, onTestFinished, test } from 'bun:test';
-import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { removeImp, updateImpMove } from '../../platform/db/list-imps';
+import { updateImpMove } from '../../platform/db/list-imps';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
 import { runSql } from '../../test-utils/platform/run-sql';
@@ -150,19 +150,65 @@ test('it refuses a connection to the socket of a destroyed imp, and the imp that
 
   ctx.stack.defer(() => upstream.stop(true));
 
-  const old = await seedLoopbackImp(ctx, { name: 'old', httpPort: 1 });
+  const old = await seedLoopbackImp(ctx, { name: 'box', httpPort: 1 });
 
   await ctx.proxy.syncListeners();
 
-  const oldPath = ctx.socketPath(old.id, 'old');
+  const oldPath = ctx.socketPath(old.id, 'box');
 
-  await removeImp(ctx.db, old.id);
-  await seedLoopbackImp(ctx, { name: 'new', httpPort: upstream.port });
+  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'box' });
+
+  const taker = await seedLoopbackImp(ctx, { name: 'box', httpPort: upstream.port });
 
   await ctx.proxy.syncListeners();
 
+  expect(taker.slot).toBe(old.slot);
   expect(fetch('http://localhost/', { unix: oldPath })).rejects.toThrow();
   expect(replacement).toStrictEqual([]);
+});
+
+test('it answers 404 on the old socket of a destroyed imp before a listener sync runs', async () => {
+  const ctx = await setupTest();
+
+  const replacement: string[] = [];
+
+  const upstream = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: (request) => {
+      replacement.push(request.url);
+
+      return new Response('replacement');
+    },
+  });
+
+  ctx.stack.defer(() => upstream.stop(true));
+
+  const old = await seedLoopbackImp(ctx, { name: 'box', httpPort: 1 });
+
+  await ctx.proxy.syncListeners();
+  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'box' });
+
+  await seedLoopbackImp(ctx, { name: 'box', httpPort: upstream.port });
+
+  const response = await fetch('http://localhost/', { unix: ctx.socketPath(old.id, 'box') });
+
+  expect(response.status).toBe(404);
+  expect(replacement).toStrictEqual([]);
+});
+
+test('it syncs the listeners of the imps when the sockets folder cannot be made', async () => {
+  const ctx = await setupTest();
+  const imp = await seedLoopbackImp(ctx, { name: 'box', httpPort: 1 });
+
+  // a file where the parent of the sockets folder belongs
+  await rm(join(ctx.dataDir, 'tailnet-names'), { recursive: true, force: true });
+  await writeFile(join(ctx.dataDir, 'tailnet-names'), '');
+
+  await ctx.proxy.syncListeners();
+
+  expect(ctx.proxy.readImpPort(imp.id)).toBeNumber();
+  expect(ctx.proxy.readSocketPath(imp.id)).toBeNull();
 });
 
 test('it stops the socket of an imp that moves away', async () => {

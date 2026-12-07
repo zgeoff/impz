@@ -11,7 +11,16 @@ export interface ServiceServe {
 }
 
 export function listServeEntries(target: string): readonly string[] {
-  return [`443 ${target}`, `80 ${target}`];
+  return [`https:443 ${target}`, `http:80 ${target}`];
+}
+
+// an entry is the listener, such as https:443, then a mount other than /, then the target
+export function isMountEntry(entry: string): boolean {
+  return entry.split(' ').length > 2;
+}
+
+export function readEntryTarget(entry: string): string {
+  return entry.split(' ').at(-1) ?? '';
 }
 
 export function createServiceServe(

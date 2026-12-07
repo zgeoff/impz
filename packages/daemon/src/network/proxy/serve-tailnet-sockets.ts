@@ -1,6 +1,7 @@
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { formatImpRef } from '@impz/api';
+import { getErrorMessage } from '@impz/shared';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import {
@@ -64,9 +65,13 @@ export function serveTailnetSockets(deps: ServeTailnetSocketsDeps): TailnetSocke
 
     sockets.delete(id);
 
-    await socket.server.stop(true);
+    try {
+      await socket.server.stop(true);
 
-    await rm(socket.path, { force: true });
+      await rm(socket.path, { force: true });
+    } catch (error) {
+      warnSocketFailure(`cannot stop the socket ${socket.path}`, error);
+    }
   };
 
   const startSocket = async (id: string, path: string, label: string): Promise<void> => {
@@ -112,15 +117,19 @@ export function serveTailnetSockets(deps: ServeTailnetSocketsDeps): TailnetSocke
         }
       }
 
-      await mkdir(directory, { recursive: true, mode: 0o700 });
+      try {
+        await mkdir(directory, { recursive: true, mode: 0o700 });
 
-      // a file that no imp's service uses is what a killed impd or a removed imp left
-      const kept = new Set([...wanted.values()].map((entry) => basename(entry.path)));
+        // a file that no imp's service uses is what a killed impd or a removed imp left
+        const kept = new Set([...wanted.values()].map((entry) => basename(entry.path)));
 
-      for (const file of await readdir(directory)) {
-        if (!kept.has(file)) {
-          await rm(join(directory, file), { recursive: true, force: true });
+        for (const file of await readdir(directory)) {
+          if (!kept.has(file)) {
+            await rm(join(directory, file), { recursive: true, force: true });
+          }
         }
+      } catch (error) {
+        warnSocketFailure(`cannot prepare the sockets folder ${directory}`, error);
       }
 
       for (const [id, entry] of wanted) {
@@ -134,4 +143,9 @@ export function serveTailnetSockets(deps: ServeTailnetSocketsDeps): TailnetSocke
       await Promise.all([...sockets.keys()].map((id) => removeSocket(id)));
     },
   };
+}
+
+// an optional feature never fails the sync, or the start of impd that runs it
+function warnSocketFailure(what: string, error: unknown): void {
+  getImpdLogger('proxy').warning('{what}: {error}', { what, error: getErrorMessage(error) });
 }

@@ -4,8 +4,8 @@ import { createServiceServe, listServeEntries } from './service-serve';
 
 test('it lists HTTPS on 443 and HTTP on 80 as what a service to a target serves', () => {
   expect(listServeEntries('http://127.0.0.1:20000')).toStrictEqual([
-    '443 http://127.0.0.1:20000',
-    '80 http://127.0.0.1:20000',
+    'https:443 http://127.0.0.1:20000',
+    'http:80 http://127.0.0.1:20000',
   ]);
 });
 
@@ -39,7 +39,7 @@ test('it reads back what it served from tailscale serve status', async () => {
   const served = await serve.readServed();
 
   expect(served).toStrictEqual(
-    new Map([['svc:box', ['80 http://127.0.0.1:20000', '443 http://127.0.0.1:20000']]]),
+    new Map([['svc:box', ['http:80 http://127.0.0.1:20000', 'https:443 http://127.0.0.1:20000']]]),
   );
 });
 

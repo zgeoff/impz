@@ -21,7 +21,7 @@ test('#parseServeStatus reads the ports tailscale serve holds, and each served s
   expect(parseServeStatus(json)).toStrictEqual({
     ports: [443, 20_000],
     services: new Map([
-      ['svc:box', ['80 http://127.0.0.1:20000', '443 http://127.0.0.1:20000']],
+      ['svc:box', ['http:80 http://127.0.0.1:20000', 'https:443 http://127.0.0.1:20000']],
       ['svc:raw', []],
     ]),
   });

@@ -239,8 +239,11 @@ Keep it in a file only root can read, and give it no other scope.
 - Serve config for a service that is gone from the tailnet is cleared.
 - A service whose imp is gone, and whose removal failed, points at a socket that no listener serves.
   It reaches nothing, and not the imp that takes the old imp's slot, until a pass removes it.
-- A service made before impd served sockets keeps its old target, the imp's port on loopback, until
-  the first pass after the upgrade rewrites it. Until then it reaches whichever imp holds that slot.
+- A service made before impd served sockets targets the imp's port on loopback, and reaches
+  whichever imp holds that slot until the first pass after the upgrade. That pass reads the local
+  serve config before it calls the API. It moves the service of a current imp to that imp's socket,
+  and clears the service of an imp that is gone, even when the API call then fails. If that clear
+  fails too, impd logs it and the service stays on its old target until a pass clears it.
 - A failure (the API, a name a device holds, a missing policy) fails that name only. It never fails
   the create, and the next pass tries again.
 

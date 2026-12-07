@@ -1712,14 +1712,24 @@ test('it sends a request to the imp a route authorized, though another imp holds
   expect(body).toBe('the authorized imp');
 });
 
-test('it answers 404 on a slot listener for the old owner once another imp holds the label', async () => {
+test('it answers 404 on the slot listener of a destroyed imp, and the imp that takes its slot sees no request', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('ubuntu');
 
-  const upstream = startStubHeaderEcho(ctx.stack);
+  const seen: string[] = [];
 
-  await seedLoopbackImp(ctx, { name: 'box', httpPort: upstream.port });
+  const upstream = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    fetch: (request) => {
+      seen.push(request.url);
+
+      return new Response('replacement');
+    },
+  });
+
+  ctx.stack.defer(() => upstream.stop(true));
 
   const proxy = startWakeProxy({
     config: ctx.config,
@@ -1731,15 +1741,20 @@ test('it answers 404 on a slot listener for the old owner once another imp holds
 
   ctx.stack.defer(() => proxy.stop());
 
-  const listener = proxy.startListener({
-    port: 0,
-    hostname: '127.0.0.1',
-    route: () => ({ kind: 'imp', label: 'box', ownerId: 'an-imp-that-is-gone' }),
-  });
+  const old = await seedLoopbackImp(ctx, { name: 'box', httpPort: 1 });
 
-  ctx.stack.defer(() => listener.stop(true));
+  await proxy.syncListeners();
 
-  const response = await fetch(`http://127.0.0.1:${String(listener.port)}/`);
+  const oldPort = proxy.readImpPort(old.id);
 
+  invariant(oldPort !== null);
+
+  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'box' });
+
+  const replacement = await seedLoopbackImp(ctx, { name: 'box', httpPort: upstream.port });
+  const response = await fetch(`http://127.0.0.1:${String(oldPort)}/`);
+
+  expect(replacement.slot).toBe(old.slot);
   expect(response.status).toBe(404);
+  expect(seen).toStrictEqual([]);
 });

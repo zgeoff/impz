@@ -69,6 +69,12 @@ path. impd checks no Host, `X-Forwarded-Host` or path to pick the imp. Tailscale
 listener hands that value to the imp as its Host. The slot's port on the tailnet stays for direct
 access, and its listener answers 404 once another imp holds the slot.
 
+A service made before this change targets a slot's port, so it reaches whichever imp holds that slot
+until a names pass replaces its target. The first pass after the upgrade reads the local serve
+config before the Tailscale API: it moves the service of a current imp to that imp's socket in
+place, and clears the service of a gone imp, even when the API call fails. If the clear fails, the
+old target survives until a later pass clears it.
+
 impd owns only the services it tagged and marked with this host's ID, and never overwrites one it
 does not own. A service is named by the prefix and the imp's host label, and an imp whose service
 name passes the 63 characters a tailnet allows, or ends in a hyphen, gets no service, which impd

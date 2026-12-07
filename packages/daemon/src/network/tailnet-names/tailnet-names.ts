@@ -2,12 +2,13 @@ import { formatHostLabel, formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { ServedServices } from '../../host-net/net/read-serve-ports';
 import { listImps } from '../../platform/db/list-imps';
+import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
 import { buildTailnetSocketPath } from './build-tailnet-socket-path';
 import { collectTailnetServices, formatTailnetService } from './collect-tailnet-services';
-import { listServeEntries } from './service-serve';
+import { isMountEntry, listServeEntries, readEntryTarget } from './service-serve';
 import type { ServiceServe } from './service-serve';
 import type { ServiceDefinition, ServicesApi, TailnetService } from './services-api';
 import type { TailnetNamesConfig } from './tailnet-names-config';
@@ -49,6 +50,9 @@ export interface TailnetNamesDeps {
     readonly sync: () => Promise<void>;
     readonly readPath: (impId: string) => string | null;
   };
+
+  // a serve target on a slot's port, which an impd from before the sockets wrote
+  readonly isSlotTarget: (target: string) => boolean;
 
   readonly isImpPresent: (label: string) => Promise<boolean>;
 
@@ -125,6 +129,76 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
     await deps.api.writeService(definition);
   };
 
+  const publishTarget = async (service: string, imp: ImpRecord, stored: readonly string[]) => {
+    const path = buildTailnetSocketPath(deps.dataDir, imp.id, service);
+
+    if (deps.sockets.readPath(imp.id) !== path) {
+      throw new Error(`impd does not serve the socket for ${service} yet`);
+    }
+
+    const target = `unix:${path}`;
+
+    if (isSameEntries(stored, listServeEntries(target))) {
+      return;
+    }
+
+    // a write sets only the / mount, so a mount someone added would stay; any other stored
+    // config is replaced in place, so the service keeps a target while it changes
+    if (stored.some((entry) => isMountEntry(entry))) {
+      await deps.serve.clearServe(service);
+    }
+
+    await deps.serve.writeServe(service, target);
+
+    // the imp can go while the service is written, and its socket with it
+    if (deps.sockets.readPath(imp.id) !== path) {
+      await deps.serve.clearServe(service);
+
+      throw new Error(
+        `impd stopped serving the socket for ${service} while the service was written`,
+      );
+    }
+  };
+
+  // A service that an impd from before the sockets wrote targets a slot's port, and reaches whichever
+  // imp holds that slot now. It needs no API call to find, so it goes before the API is read: a service
+  // of a gone imp is cleared, and one of a current imp moves to its socket.
+  const repairSlotServices = async (
+    served: ServedServices,
+    wanted: ReadonlyMap<string, ImpRecord>,
+  ): Promise<boolean> => {
+    let repaired = false;
+
+    for (const [service, entries] of served) {
+      const isSlotService =
+        entries.length > 0 && entries.every((entry) => deps.isSlotTarget(readEntryTarget(entry)));
+
+      if (!isSlotService) {
+        continue;
+      }
+
+      repaired = true;
+
+      const imp = wanted.get(service);
+
+      await tryCleanUp(service, async () => {
+        if (imp === undefined) {
+          await deps.serve.clearServe(service);
+
+          return;
+        }
+
+        try {
+          await publishTarget(service, imp, entries);
+        } catch {
+          await deps.serve.clearServe(service);
+        }
+      });
+    }
+
+    return repaired;
+  };
+
   const removeService = async (service: string, isServed: boolean) => {
     const label = service.slice(`svc:${deps.config.prefix}`.length);
 
@@ -172,8 +246,15 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
     let served: ServedServices;
 
     try {
-      services = await deps.api.listServices();
       served = await deps.serve.readServed();
+
+      const repaired = await repairSlotServices(served, wanted);
+
+      if (repaired) {
+        served = await deps.serve.readServed();
+      }
+
+      services = await deps.api.listServices();
     } catch (error) {
       for (const imp of wanted.values()) {
         writeState(imp, { live: false, error: getErrorMessage(error) });
@@ -187,24 +268,7 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
     for (const [service, imp] of wanted) {
       try {
         await claimService(service, byName.get(service));
-
-        const path = buildTailnetSocketPath(deps.dataDir, imp.id, service);
-
-        if (deps.sockets.readPath(imp.id) !== path) {
-          throw new Error(`impd does not serve the socket for ${service} yet`);
-        }
-
-        const target = `unix:${path}`;
-        const stored = served.get(service) ?? [];
-
-        if (!isSameEntries(stored, listServeEntries(target))) {
-          // a write sets only the / mount, so a mount someone added would stay
-          if (stored.length > 0) {
-            await deps.serve.clearServe(service);
-          }
-
-          await deps.serve.writeServe(service, target);
-        }
+        await publishTarget(service, imp, served.get(service) ?? []);
 
         writeState(imp, { live: true });
       } catch (error) {
@@ -214,13 +278,13 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
 
     for (const service of services) {
       if (isOurs(service) && !wanted.has(service.name)) {
-        await tryRemove(service.name, () => removeService(service.name, served.has(service.name)));
+        await tryCleanUp(service.name, () => removeService(service.name, served.has(service.name)));
       }
     }
 
     for (const service of served.keys()) {
       if (!wanted.has(service) && !byName.has(service)) {
-        await tryRemove(service, () => deps.serve.clearServe(service));
+        await tryCleanUp(service, () => deps.serve.clearServe(service));
       }
     }
   };
@@ -268,11 +332,11 @@ function isSameEntries(have: readonly string[], want: readonly string[]): boolea
   return have.length === want.length && want.every((entry) => have.includes(entry));
 }
 
-async function tryRemove(service: string, remove: () => Promise<void>): Promise<void> {
+async function tryCleanUp(service: string, remove: () => Promise<void>): Promise<void> {
   try {
     await remove();
   } catch (error) {
-    getImpdLogger('tailnet').warning('tailnet names: removing {service}: {error}', {
+    getImpdLogger('tailnet').warning('tailnet names: cleaning up {service}: {error}', {
       service,
       error: getErrorMessage(error),
     });
