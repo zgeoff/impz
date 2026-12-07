@@ -7,11 +7,14 @@ import {
   updateImpExposure,
   updateImpMove,
 } from '../../platform/db/list-imps';
+import { writeTokenRecord } from '../../platform/db/list-token-records';
 import { readPublicImp } from '../../platform/db/read-public-imp';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
+import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { buildCredentialHash } from './build-credential-hash';
@@ -657,4 +660,75 @@ test('#unexpose refuses a caller whose token was removed and leaves the imp as i
   const after = await readImpById(ctx.db, imp.id);
 
   expect(after).toStrictEqual(imp);
+});
+
+test('#expose reads the caller first in the transaction that writes the exposure', async () => {
+  const ctx = await setupTest();
+
+  const exposure = createExposureService({
+    db: ctx.db,
+    https: loadConfig({
+      IMP_DOMAIN: 'imp.example.com',
+      IMP_DNS_PROVIDER: 'cloudflare',
+      IMP_DNS_API_TOKEN: 'unused',
+      IMP_PUBLIC_IP: '203.0.113.7',
+    }).https,
+    updateRecords: () => Promise.resolve(null),
+  });
+
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
+
+  await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const name = { kind: 'name', name: 'web', caller } as const;
+  const log = buildStatementLog(ctx.db);
+
+  await exposure.expose({ name, auth: 'none' });
+
+  expect(log.readWriteTransaction('imps').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
+});
+
+test('#unexpose reads the caller first in the transaction that writes the exposure', async () => {
+  const ctx = await setupTest();
+
+  const exposure = createExposureService({
+    db: ctx.db,
+    https: loadConfig({}).https,
+    updateRecords: () => Promise.resolve(null),
+  });
+
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await updateImpExposure(ctx.db, imp.id, { auth: 'none', user: null, hash: null });
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const name = { kind: 'name', name: 'web', caller } as const;
+  const log = buildStatementLog(ctx.db);
+
+  await exposure.unexpose(name);
+
+  expect(log.readWriteTransaction('imps').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
 });

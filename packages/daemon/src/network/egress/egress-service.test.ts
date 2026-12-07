@@ -14,11 +14,14 @@ import {
   writeMember,
   writeNetwork,
 } from '../../platform/db/list-networks';
+import { writeTokenRecord } from '../../platform/db/list-token-records';
 import { readEgressPolicy } from '../../platform/db/read-egress-policy';
 import { buildStubHostRoutes } from '../../test-utils/host-net/build-stub-host-routes';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildStubNft } from '../../test-utils/network/build-stub-nft';
 import { startStubEchoServer } from '../../test-utils/network/start-stub-echo-server';
+import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import type { EgressDeps } from './egress-service';
 
@@ -1631,4 +1634,28 @@ test('#setPolicy refuses a caller whose token was removed, and keeps the policy 
   const policy = await readEgressPolicy(ctx.db, dev.id);
 
   expect(policy).toStrictEqual({ mode: 'box', allow: ['github.com'] });
+});
+
+test('#setPolicy reads the caller first in the transaction that writes the policy', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev', policy: { mode: 'box', allow: ['github.com'] } });
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const log = buildStatementLog(ctx.db);
+
+  await ctx.impd.egress.setPolicy(
+    { kind: 'name', name: 'dev', caller },
+    { mode: 'open', allow: [] },
+  );
+
+  expect(log.readWriteTransaction('imps').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
 });

@@ -20,12 +20,15 @@ import {
   updateImpExposure,
   updateImpMove,
 } from '../../platform/db/list-imps';
+import { writeTokenRecord } from '../../platform/db/list-token-records';
 import { MOVE_TRANSITIONS } from '../../platform/db/move-transitions';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { readMoveSend, updateMoveSendStep } from '../../platform/db/read-move-send';
 import { listMoveTickets, writeMoveTicket } from '../../platform/db/read-move-ticket';
+import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
 import { buildStubOverlappingMove } from '../../test-utils/imp-ops/build-stub-overlapping-move';
 import {
@@ -45,6 +48,7 @@ import { makeStubOlderMoveTarget } from '../../test-utils/imp-ops/make-stub-olde
 import { makeStubSwitchedStorageTarget } from '../../test-utils/imp-ops/make-stub-switched-storage-target';
 import { buildStubTailscale } from '../../test-utils/network/build-stub-tailscale';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
+import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { runSql } from '../../test-utils/platform/run-sql';
@@ -4061,20 +4065,40 @@ test('#abort runs its guard once, and a refusal leaves the imp marked', async ()
   expect([checks.count, listed.move]).toStrictEqual([1, 'sending']);
 });
 
-test('#issueTicket runs its guard in the transaction that writes the ticket', async () => {
+test('#issueTicket refuses a caller whose token row is gone, and writes no ticket', async () => {
   const ctx = await setupTest();
 
-  const seen: (boolean | undefined)[] = [];
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
 
-  await ctx.target.impd.moves.issueTicket('dev', null, 1, {
-    guard: (queries) => {
-      seen.push(queries?.isTransaction);
-
-      return Promise.resolve({ principal: buildMockPrincipal(), nowMs: 0 });
-    },
+  const issuing = ctx.target.impd.moves.issueTicket('dev', null, 1, {
+    guard: (queries = ctx.target.db) => requireLiveCredential(queries, caller, Date.now()),
   });
 
-  const tickets = await ctx.target.db.selectFrom('move_tickets').select('name').execute();
+  expect(issuing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
 
-  expect([seen, tickets]).toStrictEqual([[true], [{ name: 'dev' }]]);
+  await Promise.allSettled([issuing]);
+
+  const tickets = await listMoveTickets(ctx.target.db);
+
+  expect(tickets).toStrictEqual([]);
+});
+
+test('#issueTicket reads the caller first in the transaction that writes the ticket', async () => {
+  const ctx = await setupTest();
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.target.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const log = buildStatementLog(ctx.target.db);
+
+  await ctx.target.impd.moves.issueTicket('dev', null, 1, {
+    guard: (queries = ctx.target.db) => requireLiveCredential(queries, caller, Date.now()),
+  });
+
+  expect(log.readWriteTransaction('move_tickets').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
 });

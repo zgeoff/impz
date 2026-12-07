@@ -13,12 +13,17 @@ import { createReachPolicy } from '../../../host-net/net/reach-policy';
 import { readSecret, removeSecret, upsertSecret } from '../../../platform/db/create-checked-grant';
 import type { SecretRecord } from '../../../platform/db/create-checked-grant';
 import { readImpByName } from '../../../platform/db/list-imps';
+import { writeTokenRecord } from '../../../platform/db/list-token-records';
+import { requireLiveCredential } from '../../../platform/db/require-live-credential';
 import type { LiveGuard } from '../../../platform/db/types';
 import { buildCredentialGoneError } from '../../../platform/errors/build-credential-gone-error';
 import { buildStubHostRoutes } from '../../../test-utils/host-net/build-stub-host-routes';
 import { createStubGuestNetwork } from '../../../test-utils/host-net/create-stub-guest-network';
+import { buildMockPrincipal } from '../../../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
 import { buildStubBrokerJwt } from '../../../test-utils/network/build-stub-broker-jwt';
 import { createStubBrokerTokenEndpoint } from '../../../test-utils/network/create-stub-broker-token-endpoint';
+import { buildStatementLog } from '../../../test-utils/platform/build-statement-log';
 import { buildStubLiveGuard } from '../../../test-utils/platform/build-stub-live-guard';
 import { runSql } from '../../../test-utils/platform/run-sql';
 import { seedGrantGeneration } from '../../../test-utils/platform/seed-grant-generation';
@@ -1735,17 +1740,44 @@ test('it refuses a rule whose header is imp-identity', async () => {
   ).rejects.toThrow();
 });
 
-test('#addSecret runs its guard in the transaction of the row it writes', async () => {
+test('#addSecret refuses a caller whose token row is gone, and writes no secret', async () => {
   const ctx = await setupTest();
 
-  const stub = buildStubLiveGuard();
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+
+  const adding = ctx.impd.broker.addSecret(
+    { name: 'gh', kind: 'github', value: 'sk-synthetic-1' },
+    (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([adding]);
+
+  const stored = await readSecret(ctx.db, 'gh');
+
+  expect(stored).toBeUndefined();
+});
+
+test('#addSecret reads the caller first in the transaction that writes the secret', async () => {
+  const ctx = await setupTest();
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const log = buildStatementLog(ctx.db);
 
   await ctx.impd.broker.addSecret(
     { name: 'gh', kind: 'github', value: 'sk-synthetic-1' },
-    stub.guard,
+    (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
   );
 
-  expect(stub.inTransaction).toContain(true);
+  expect(log.readWriteTransaction('secrets').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
 });
 
 test('#addSecret refuses a replacement whose credential went after the first check, and keeps the old row', async () => {

@@ -1,6 +1,10 @@
 import { expect, test } from 'bun:test';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
+import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { writeTokenRecord } from './list-token-records';
 import {
   claimMoveTicketStream,
   createMoveTicketInFreeSlot,
@@ -11,6 +15,7 @@ import {
   updateMoveTicket,
   writeMoveTicket,
 } from './read-move-ticket';
+import { requireLiveCredential } from './require-live-credential';
 
 async function setupTest() {
   const database = await createTestDatabase();
@@ -107,6 +112,49 @@ test('#createMoveTicketInFreeSlot refuses a slot a live ticket keeps, writing no
 
   expect(isKept).toBe(false);
   expect(found).toBeUndefined();
+});
+
+test('#createMoveTicketInFreeSlot refuses a caller whose token row is gone, and writes no ticket', async () => {
+  const ctx = await setupTest();
+
+  const row = buildMockMoveTicketRow({ id: 'warm', slot: 3 });
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+
+  const creating = createMoveTicketInFreeSlot(
+    ctx.db,
+    { ...row, slot: 3 },
+    row.issued_at,
+    (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(creating).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([creating]);
+
+  const found = await readMoveTicket(ctx.db, 'warm');
+
+  expect(found).toBeUndefined();
+});
+
+test('#createMoveTicketInFreeSlot reads the caller first in the transaction that writes the ticket', async () => {
+  const ctx = await setupTest();
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const row = buildMockMoveTicketRow({ id: 'warm', slot: 3 });
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const log = buildStatementLog(ctx.db);
+
+  await createMoveTicketInFreeSlot(ctx.db, { ...row, slot: 3 }, row.issued_at, (queries = ctx.db) =>
+    requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(log.readWriteTransaction('move_tickets').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
 });
 
 test('#updateMoveTicket sets the fields it is given', async () => {
