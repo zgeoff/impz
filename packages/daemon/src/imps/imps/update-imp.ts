@@ -1,0 +1,88 @@
+import type { Imp, ImpAttributes } from '@impz/api';
+import { ImpClashError } from '../../platform/db/imp-clash-error';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { requireApprovedPlacement } from '../../platform/db/require-approved-placement';
+import { updateImpSettings } from '../../platform/db/update-imp-settings';
+import { buildInvalidStateError } from '../../platform/errors/build-not-found-error';
+import { requireAllowed } from '../../platform/principal/require-allowed';
+import { resolveImpBecomes } from '../../platform/principal/resolve-imp-becomes';
+import { buildImpClashError } from './build-imp-clash-error';
+import type { ImpHost, ImpVms } from './imp-context';
+import { toLockedImp } from './imp-lock';
+import type { ImpLock } from './imp-lock';
+import type { ImpPresenter } from './imp-presenter';
+import { requireFreeName } from './require-free-name';
+import { requireProjectImpName } from './require-project-imp-name';
+import { resolveCpuSettings } from './resolve-cpu-settings';
+
+export interface ImpUpdate {
+  readonly cpuLimit?: number | null | undefined;
+  readonly cpuWeight?: number | undefined;
+  readonly vcpus?: number | undefined;
+  readonly httpPort?: number | undefined;
+
+  // null takes the imp out of its project
+  readonly project?: string | null | undefined;
+  readonly labels?: Readonly<Record<string, string>> | undefined;
+}
+
+interface UpdateImpParts {
+  readonly context: ImpHost & Pick<ImpVms, 'cgroups'>;
+  readonly lock: Pick<ImpLock, 'withImp'>;
+  readonly presenter: Pick<ImpPresenter, 'readApi'>;
+}
+
+// Changes an imp's settings, project and labels under its lock. The lock checks the caller's
+// credential once it is held; the change is then decided again on the principal that check read,
+// against the target the access check used, before the one transaction that writes it.
+export function updateImp(
+  parts: UpdateImpParts,
+  name: ImpTarget,
+  change: ImpUpdate,
+  approved: ImpAttributes,
+): Promise<Imp> {
+  const context = parts.context;
+
+  return parts.lock.withImp(name, async (imp, live) => {
+    requireApprovedPlacement(imp, approved);
+
+    const vcpus = change.vcpus ?? imp.vcpus;
+
+    if (vcpus !== imp.vcpus && imp.state !== 'stopped') {
+      throw buildInvalidStateError(imp.state, ['stopped'], 'change the vCPU count of');
+    }
+
+    const cpu = resolveCpuSettings(change, imp.cpu, context.host.hostCpus);
+    const becomes = resolveImpBecomes(approved, change);
+    const isPlaced = change.project !== undefined || change.labels !== undefined;
+
+    requireAllowed(live, 'manage', {
+      on: 'imps',
+      imps: [approved],
+      becomes: isPlaced ? becomes : null,
+    });
+
+    if (becomes.project !== imp.project) {
+      requireProjectImpName(imp.name, becomes.project);
+      requireFreeName(context.config.https, imp.name, becomes.project);
+    }
+
+    const updated = await updateImpSettings(context.db, imp.id, {
+      cpu,
+      vcpus,
+      httpPort: change.httpPort ?? imp.httpPort,
+      ...(change.project !== undefined && { project: becomes.project }),
+      ...(change.labels !== undefined && { labels: becomes.labels }),
+    }).catch((error: unknown) => {
+      throw error instanceof ImpClashError
+        ? buildImpClashError(error, becomes.project, imp.name)
+        : error;
+    });
+
+    if (updated.state === 'running') {
+      context.cgroups.apply(imp.id, cpu);
+    }
+
+    return parts.presenter.readApi(toLockedImp(imp, updated));
+  });
+}

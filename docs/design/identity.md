@@ -96,16 +96,16 @@ const ImpRefInputSchema = z.object({ name: ImpRefSchema });
   project, and a host label that another imp holds. An update checks the label in the transaction
   that writes it, as an insert does.
 - A changed project changes the imp's host label, and with it the name of its tailnet service. Its
-  URLs, public record and private network names follow at once. From the update's commit, a request
-  through the old tailnet name gets 404, because the socket's listener checks the imp's current
-  service name on each request. The update's change event then makes impd close the old name's
-  socket, which ends any connection still open through it, and run a names pass, which removes the
-  old service and publishes the new one.
+  URLs, public record and private network names follow at once. From the update's commit, a new
+  request through the old tailnet name reaches no imp: while the old name's socket is open, its
+  listener answers 404, because it checks the imp's current service name on each request. The
+  update's change event then makes impd close that socket, which ends any connection still open
+  through it, and run a names pass, which removes the old service and publishes the new one.
 - The guest hostname stays the bare name. The update returns once impd has tried to write the public
   record of the new label, with a warning when the record is not written yet. The same change event
   restarts the slot's listener in the wake proxy under the new host label, and the listener serves
-  only the imp that held the slot when it started. The egress table, which holds the private network names, rebuilds from the
-  database.
+  only the imp that held the slot when it started. The egress table, which holds the private network
+  names, rebuilds from the database.
 - A tagged tailnet node with no stable ID owns nothing, because a later node can take its name, so
   the imps it creates have no owner. An imp that a tagged node created before nodes had their own
   `tailnet-node:` form keeps the `tailnet:<stable node ID>` owner it was stored with.

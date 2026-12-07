@@ -9,24 +9,20 @@ import {
   readCheckpointDetails,
 } from '../../platform/db/checkpoint-record';
 import type { ImageRecord } from '../../platform/db/create-image';
-import { ImpClashError } from '../../platform/db/imp-clash-error';
-import { listImps, removeImp, updateImpDisk, updateImpSettings } from '../../platform/db/list-imps';
+import { listImps, removeImp, updateImpDisk } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
-import { requireApprovedPlacement } from '../../platform/db/require-approved-placement';
 import { requireTransition } from '../../platform/db/require-transition';
 import {
   buildIdChangedError,
   buildInvalidStateError,
 } from '../../platform/errors/build-not-found-error';
-import { resolveImpBecomes } from '../../platform/principal/resolve-imp-becomes';
 import type { Principal } from '../../platform/principal/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { isRamBudgetError } from '../../vm/imps-contract/ram-budget-error';
 import { resolveMaxMemoryMib } from '../../vm/runtime';
 import type { RemovedCheckpoint } from '../../vm/storage/storage-backend';
-import { buildImpClashError } from './build-imp-clash-error';
 import { checkLiveness } from './check-liveness';
 import { createImpRecord } from './create-imp-record';
 import { findImpHandle } from './find-imp-handle';
@@ -39,7 +35,8 @@ import type { ImpPresenter, ImpUrls } from './imp-presenter';
 import type { ImpVmOps } from './imp-vm-ops';
 import { requireFreeName } from './require-free-name';
 import { requireProjectImpName } from './require-project-imp-name';
-import { resolveCpuSettings } from './resolve-cpu-settings';
+import { updateImp } from './update-imp';
+import type { ImpUpdate } from './update-imp';
 
 interface CreateImpInput {
   readonly name?: string | undefined;
@@ -93,17 +90,6 @@ interface CreateImpInput {
 interface DestroyOptions {
   readonly isMove?: boolean;
   readonly id?: string | undefined;
-}
-
-interface ImpUpdate {
-  readonly cpuLimit?: number | null | undefined;
-  readonly cpuWeight?: number | undefined;
-  readonly vcpus?: number | undefined;
-  readonly httpPort?: number | undefined;
-
-  // null takes the imp out of its project
-  readonly project?: string | null | undefined;
-  readonly labels?: Readonly<Record<string, string>> | undefined;
 }
 
 export interface ImpCommands {
@@ -567,41 +553,7 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
       }),
 
     updateImp: (name, change, approved) =>
-      lock.withImp(name, async (imp) => {
-        requireApprovedPlacement(imp, approved);
-
-        const vcpus = change.vcpus ?? imp.vcpus;
-
-        if (vcpus !== imp.vcpus && imp.state !== 'stopped') {
-          throw buildInvalidStateError(imp.state, ['stopped'], 'change the vCPU count of');
-        }
-
-        const cpu = resolveCpuSettings(change, imp.cpu, context.host.hostCpus);
-        const becomes = resolveImpBecomes(approved, change);
-
-        if (becomes.project !== imp.project) {
-          requireProjectImpName(imp.name, becomes.project);
-          requireFreeName(context.config.https, imp.name, becomes.project);
-        }
-
-        const updated = await updateImpSettings(context.db, imp.id, {
-          cpu,
-          vcpus,
-          httpPort: change.httpPort ?? imp.httpPort,
-          ...(change.project !== undefined && { project: becomes.project }),
-          ...(change.labels !== undefined && { labels: becomes.labels }),
-        }).catch((error: unknown) => {
-          throw error instanceof ImpClashError
-            ? buildImpClashError(error, becomes.project, imp.name)
-            : error;
-        });
-
-        if (updated.state === 'running') {
-          context.cgroups.apply(imp.id, cpu);
-        }
-
-        return presenter.readApi(toLockedImp(imp, updated));
-      }),
+      updateImp({ context, lock, presenter }, name, change, approved),
   };
 }
 

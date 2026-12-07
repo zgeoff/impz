@@ -1452,7 +1452,7 @@ test('it refuses every procedure above read scope for a token removed after the 
   const fingerprint = keyed?.sshKeys[0]?.fingerprint ?? '';
 
   const inputs: Readonly<Record<string, unknown>> = {
-    'imps.create': { name: 'plot-8', image: 'base' },
+    'imps.create': { name: 'plot-8', image: 'base', project: 'shop', labels: { tier: 'web' } },
     'imps.destroy': { name: 'plot-7' },
     'imps.start': { name: 'plot-7' },
     'imps.stop': { name: 'plot-7' },
@@ -1462,8 +1462,8 @@ test('it refuses every procedure above read scope for a token removed after the 
     'imps.resizeDisk': { name: 'plot-7', diskMib: 4096 },
     'imps.setPolicy': { name: 'plot-7', policy: { mode: 'open', allow: [] } },
     'imps.unexpose': { name: 'plot-7' },
-    'imps.fork': { source: 'plot-7', name: 'plot-9' },
-    'imps.update': { name: 'plot-7', cpuWeight: 200 },
+    'imps.fork': { source: 'plot-7', name: 'plot-9', project: 'shop', labels: { tier: 'web' } },
+    'imps.update': { name: 'plot-7', cpuWeight: 200, project: 'shop', labels: { tier: 'web' } },
     'leases.acquire': { name: 'plot-7', label: 'ci', ttlSeconds: 60 },
     'leases.renew': { name: 'plot-7', label: 'ci', ttlSeconds: 60 },
     'leases.release': { name: 'plot-7', label: 'ci' },

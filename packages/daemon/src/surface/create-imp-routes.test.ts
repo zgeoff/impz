@@ -4,9 +4,10 @@ import { call } from '@orpc/server';
 import { isRecord } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { updateImpExposure, updateImpSettings } from '../platform/db/list-imps';
+import { updateImpExposure } from '../platform/db/list-imps';
 import { removeTokenRecord, writeTokenRecord } from '../platform/db/list-token-records';
 import { readImpByRef } from '../platform/db/read-imp-by-ref';
+import { updateImpSettings } from '../platform/db/update-imp-settings';
 import type { Principal } from '../platform/principal/types';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
@@ -30,6 +31,13 @@ interface CreateInput {
 interface ForkInput {
   readonly source: string;
   readonly name: string;
+}
+
+interface UpdateInput {
+  readonly name: string;
+  readonly httpPort?: number;
+  readonly project?: string | null;
+  readonly labels?: Record<string, string>;
 }
 
 async function setupTest() {
@@ -146,9 +154,16 @@ async function setupTest() {
     releaseCreate: () => {
       gate.released.resolve();
     },
-    updateImp: (input: Parameters<typeof harness.client.imps.update>[0]) =>
+
+    // a caller with no row to remove, as a tailnet caller is
+    updateImp: (input: UpdateInput) =>
       call(routes.update, input, {
-        context: { principal: buildMockPrincipal(), ends: null },
+        context: { principal: buildMockPrincipal({ revokedBy: [] }), ends: null },
+        path: ['imps', 'update'],
+      }),
+    callUpdate: (principal: Principal, input: UpdateInput) =>
+      call(routes.update, input, {
+        context: { principal, ends: null },
         path: ['imps', 'update'],
       }),
     writtenRecords,
@@ -388,7 +403,10 @@ test('#imps.fork puts the fork of an imp in a project in no project when the cal
   const ctx = await setupTest();
   const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
 
-  const principal = buildMockPrincipal({ grants: [{ scope: 'manage', on: 'all' }] });
+  const principal = buildMockPrincipal({
+    revokedBy: [],
+    grants: [{ scope: 'manage', on: 'all' }],
+  });
 
   const forked = await call(
     ctx.routes.fork,
@@ -818,6 +836,70 @@ test.each([
   expect(stopped.state).toBe('stopped');
 });
 
+test('#imps.update refuses a move to another project by a token removed while it waited on the lock, and changes nothing', async () => {
+  const ctx = await setupTest();
+  const seeded = await seedProjectImp(ctx, { name: 'plot-7', isRunning: true });
+  const caller = await ctx.createCaller();
+  const before = await readImpByRef(ctx.db, { kind: 'id', id: seeded.id });
+
+  const held = Promise.withResolvers<void>();
+  const holding = ctx.impd.imps.lockImpId(seeded.id, () => held.promise);
+
+  const waiting = ctx.callUpdate(caller, {
+    name: seeded.id,
+    project: 'shop',
+    labels: { tier: 'web' },
+  });
+
+  const outcome = Promise.allSettled([waiting]);
+
+  await waitFor(() => {
+    expect(ctx.impd.imps.countLockQueue(seeded.id)).toBe(2);
+  });
+
+  await ctx.removeToken(caller);
+
+  held.resolve();
+
+  await holding;
+
+  const [settled] = await outcome;
+  const after = await readImpByRef(ctx.db, { kind: 'id', id: seeded.id });
+
+  expect(settled).toMatchObject({ status: 'rejected', reason: { code: 'UNAUTHORIZED' } });
+  expect(after).toStrictEqual(before);
+});
+
+test('#imps.update decides a move to another project again on the grants its token’s row holds, and changes nothing', async () => {
+  const ctx = await setupTest();
+  const seeded = await seedProjectImp(ctx, { name: 'plot-7', isRunning: true });
+
+  const token = buildMockTokenRecord({
+    grants: [{ scope: 'manage', on: { names: ['plot-*'] } }],
+  });
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  // the grants the call started with reach every imp; the row's reach only imps with no project
+  const caller = buildMockPrincipal({
+    credentialId: token.id,
+    revokedBy: [token.id],
+    grants: [{ scope: 'manage', on: 'all' }],
+  });
+
+  const before = await readImpByRef(ctx.db, { kind: 'id', id: seeded.id });
+
+  const updating = ctx.callUpdate(caller, { name: seeded.id, project: 'shop' });
+
+  expect(updating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+  await Promise.allSettled([updating]);
+
+  const after = await readImpByRef(ctx.db, { kind: 'id', id: seeded.id });
+
+  expect(after).toStrictEqual(before);
+});
+
 test('#imps.create refuses a token removed after the image was read, and leaves the image as it was', async () => {
   const ctx = await setupTest();
 
@@ -1145,6 +1227,7 @@ test('#imps.update refuses a change when the imp changed its project after the a
   const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
 
   const principal = buildMockPrincipal({
+    revokedBy: [],
     grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
   });
 
@@ -1192,6 +1275,7 @@ test('#imps.fork refuses a source that changed its labels after the access check
   const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
 
   const principal = buildMockPrincipal({
+    revokedBy: [],
     grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
   });
 

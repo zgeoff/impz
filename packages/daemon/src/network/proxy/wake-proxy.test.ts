@@ -13,8 +13,8 @@ import {
   updateImpActivity,
   updateImpAddress,
   updateImpMove,
-  updateImpSettings,
 } from '../../platform/db/list-imps';
+import { updateImpSettings } from '../../platform/db/update-imp-settings';
 import { seedLoopbackImp } from '../../test-utils/imps/seed-loopback-imp';
 import { startStubBrokerSocketUpstream } from '../../test-utils/network/start-stub-broker-socket-upstream';
 import { startStubCutStream } from '../../test-utils/network/start-stub-cut-stream';
@@ -1801,8 +1801,9 @@ test('it serves an imp that moved to another project on its slot listener under 
   invariant(port !== null);
 
   const response = await fetch(`http://127.0.0.1:${String(port)}/`);
+  const body = await response.text();
 
-  expect(await response.text()).toBe('imp');
+  expect(body).toBe('imp');
 });
 
 test('it serves no other imp on a slot listener whose imp left the host label that imp now holds', async () => {
@@ -1834,7 +1835,12 @@ test('it serves no other imp on a slot listener whose imp left the host label th
 
   ctx.stack.defer(() => proxy.stop());
 
-  const mover = await seedLoopbackImp(ctx, { name: 'web', httpPort: 1 });
+  await ctx.impd.imps.createImp({ name: 'web' });
+
+  // a loopback address would clash with the taker's
+  const mover = await readImpByName(ctx.db, 'web');
+
+  invariant(mover !== undefined);
 
   await proxy.syncListeners();
 
