@@ -920,11 +920,11 @@ test('#restoreBackup refuses a malformed imp name even when the caller clears it
   const backups = createBackupService({
     ...ctx.deps,
     restic: {
-      ...ctx.deps.restic,
+      ...ctx.restic.restic,
       unlock: async () => {
         input.name = undefined;
 
-        await ctx.deps.restic.unlock();
+        await ctx.restic.restic.unlock();
       },
     },
     backup: buildMockBackupConfig(),
