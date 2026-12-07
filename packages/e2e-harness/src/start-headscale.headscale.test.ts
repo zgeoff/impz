@@ -361,3 +361,89 @@ test('it hands a Unix target Host: localhost with the client’s Host in X-Forwa
     { upgrade: 'websocket', host: 'localhost', forwardedHost: served },
   ]);
 });
+
+// impd writes a service's two handlers with this set-config call, so this proves the file format, the
+// Unix targets and the replacement on the pinned binary
+test('it replaces every handler of a service in one set-config, and keeps them when a file is refused', async () => {
+  const ctx = setupTest();
+
+  const tailnet = await startHeadscale(ctx.runners, ctx.container);
+
+  const node = `${ctx.container}-node`;
+
+  await runChecked([
+    'docker',
+    'run',
+    '-d',
+    '--name',
+    node,
+    '--network',
+    tailnet.network,
+    '-e',
+    `TS_AUTHKEY=${tailnet.key}`,
+    '-e',
+    'TS_USERSPACE=true',
+    '-e',
+    `TS_EXTRA_ARGS=--login-server=${HEADSCALE_LOGIN_SERVER}`,
+    HEADSCALE_IMAGES.tailscale,
+  ]);
+
+  onTestFinished(() => runCommand(['docker', 'rm', '-f', node]));
+
+  await waitFor(`${node}’s tailnet address`, () =>
+    runChecked(['docker', 'exec', node, 'tailscale', 'ip', '-4']),
+  );
+
+  const setConfig = (endpoints: Readonly<Record<string, string>>) =>
+    runCommand(
+      [
+        'docker',
+        'exec',
+        '-i',
+        node,
+        'tailscale',
+        'serve',
+        'set-config',
+        '--service=svc:box',
+        '/dev/stdin',
+      ],
+      { stdin: JSON.stringify({ version: '0.0.1', endpoints }) },
+    );
+
+  await setConfig({
+    'tcp:80': 'http://127.0.0.1:9',
+    'tcp:443': 'https://127.0.0.1:9',
+    'tcp:8443': 'https://127.0.0.1:9',
+  });
+
+  const written = await setConfig({
+    'tcp:80': 'http://unix:/tmp/box.sock',
+    'tcp:443': 'https://unix:/tmp/box.sock',
+  });
+
+  const refused = await setConfig({ 'tcp:80': 'http://unix:/tmp/other.sock', 'tcp:443': 'unix' });
+
+  const status = await runChecked([
+    'docker',
+    'exec',
+    node,
+    'tailscale',
+    'serve',
+    'status',
+    '--json',
+  ]);
+
+  expect([written.exitCode, refused.exitCode]).toStrictEqual([0, 1]);
+
+  expect(JSON.parse(status)).toStrictEqual({
+    Services: {
+      'svc:box': {
+        TCP: { '80': { HTTP: true }, '443': { HTTPS: true } },
+        Web: {
+          'box.imp-e2e.test:80': { Handlers: { '/': { Proxy: 'unix:/tmp/box.sock' } } },
+          'box.imp-e2e.test:443': { Handlers: { '/': { Proxy: 'unix:/tmp/box.sock' } } },
+        },
+      },
+    },
+  });
+});
