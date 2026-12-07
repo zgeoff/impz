@@ -161,9 +161,7 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
       };
 
       const saved = await refresher.withLock(input.name, async () => {
-        // before the value file, which is the first effect; the row's write checks again
-        await check(db);
-
+        // the row's write runs the one check, and a refusal there removes this value file again
         const valueFile = buildValueFile(input.name);
 
         files.write(valueFile, kind.formatValueFile(input.value));

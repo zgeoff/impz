@@ -89,8 +89,6 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
       if ('upload' in input) {
         return runImageOp(
           makeShownFailureRun(async (signal, report) => {
-            await context.context.requireLive();
-
             const upload = deps.buildContexts.takeUpload(input.upload, context.context.principal);
             const run = upload.run;
 

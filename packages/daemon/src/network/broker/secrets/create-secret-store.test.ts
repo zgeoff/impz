@@ -1740,7 +1740,7 @@ test('it refuses a rule whose header is imp-identity', async () => {
   ).rejects.toThrow();
 });
 
-test('#addSecret refuses a caller whose token row is gone, and writes no secret', async () => {
+test('#addSecret refuses a caller whose token row is gone, and leaves no secret or value file', async () => {
   const ctx = await setupTest();
 
   const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
@@ -1755,8 +1755,10 @@ test('#addSecret refuses a caller whose token row is gone, and writes no secret'
   await Promise.allSettled([adding]);
 
   const stored = await readSecret(ctx.db, 'gh');
+  const files = await readdir(join(ctx.dataDir, 'secrets'));
 
   expect(stored).toBeUndefined();
+  expect(files).toStrictEqual([]);
 });
 
 test('#addSecret reads the caller first in the transaction that writes the secret', async () => {
@@ -1780,24 +1782,18 @@ test('#addSecret reads the caller first in the transaction that writes the secre
   ]);
 });
 
-test('#addSecret refuses a replacement whose credential went after the first check, and keeps the old row', async () => {
+test('#addSecret refuses a replacement whose credential is gone, and keeps the old row and value file', async () => {
   const ctx = await setupTest();
 
   await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'sk-synthetic-1' });
 
   const before = await readSecret(ctx.db, 'gh');
 
-  const stub = buildStubLiveGuard();
-
-  // the first call is the check before the value file; each later one is a write's own
-  const guard: LiveGuard = (queries) =>
-    stub.inTransaction.length === 0
-      ? stub.guard(queries)
-      : Promise.reject(buildCredentialGoneError());
+  invariant(before);
 
   const replacing = ctx.impd.broker.addSecret(
     { name: 'gh', kind: 'github', value: 'sk-synthetic-2', replace: true },
-    guard,
+    () => Promise.reject(buildCredentialGoneError()),
   );
 
   expect(replacing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
@@ -1805,8 +1801,10 @@ test('#addSecret refuses a replacement whose credential went after the first che
   await Promise.allSettled([replacing]);
 
   const after = await readSecret(ctx.db, 'gh');
+  const files = await readdir(join(ctx.dataDir, 'secrets'));
 
   expect(after).toStrictEqual(before);
+  expect(files).toStrictEqual([before.valueFile]);
 });
 
 test('#refreshSecret refuses a caller whose credential went while it waited for the secret’s lock, and sends no refresh', async () => {
