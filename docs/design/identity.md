@@ -513,10 +513,10 @@ The host key and the trust list:
   `from`, and `moves.send` and `moves.resume` take the target's as `peer`. A trusted host that
   presents a ticket made for another host is refused, and so is a stream whose header names another
   project than the ticket's.
-- **A part is 4 MiB.** The part size was measured by moving a 4 GiB disk between two test impds
-  twice each through the `partBytes` override. At 4 MiB the runs took 41.7 s and 41.8 s, and at 16
-  MiB 44.5 s and 42.0 s, so 16 MiB is within 5% of 4 MiB. Both 64 MiB runs failed at once, because
-  the target refuses a body of more than a part and 1 MiB with a `413`, so 64 MiB has no time. The
+- **A part is 4 MiB.** The part size was measured by moving a 4 GiB disk of random bytes between two
+  test impds, three times at each of 4, 16 and 64 MiB through the `partBytes` override, with the
+  target's body limit raised to fit the largest part. The medians of the stream time were 42.2 s at
+  4 MiB, 42.3 s at 16 MiB and 43.3 s at 64 MiB, so all three are within 5% of the fastest. The
   smallest size within 5% of the fastest is used, which also holds the least memory on each side.
 - **A part reaches no reader before its digest matches.** The target reads a part whole, compares it
   with its `Content-Digest`, and passes it on only when the two agree. A part that differs stages
