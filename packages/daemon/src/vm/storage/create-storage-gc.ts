@@ -1,5 +1,6 @@
 import type { DroppedStorage, OrphanStorage, StorageGc } from '@impz/api';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import type { LiveGuard } from '../../platform/db/types';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { KeptSecretFiles } from './kept-secret-files';
@@ -29,6 +30,10 @@ interface GcOptions {
 interface ManualGcOptions extends GcOptions {
   readonly isSecretFiles?: boolean;
   readonly isRemoveSecretFiles?: boolean;
+
+  // runs once, in the backend's sweep, after its last wait and listing and right before its first
+  // removal; the kept secret files go later without another check
+  readonly guard?: LiveGuard;
 }
 
 export interface StorageGcService {
@@ -39,11 +44,15 @@ export interface StorageGcService {
 export function createStorageGc(deps: StorageGcDeps): StorageGcService {
   const hourly: { lastKept: string | null } = { lastKept: null };
 
-  const runAlone = async (options: GcOptions, waitMs: number, isScheduled: boolean) => {
+  const runAlone = async (options: ManualGcOptions, waitMs: number, isScheduled: boolean) => {
     const result = await deps.storageGate.runAlone(async () => {
       const live = await readLiveStorage(deps.db);
 
-      return deps.storage.dropUnnamed(live, options);
+      return deps.storage.dropUnnamed(live, {
+        isDryRun: options.isDryRun,
+        isOrphans: options.isOrphans,
+        beforeDrop: options.guard,
+      });
     }, waitMs);
 
     if (result.ran && !options.isDryRun) {

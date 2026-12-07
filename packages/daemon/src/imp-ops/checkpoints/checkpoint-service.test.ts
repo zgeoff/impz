@@ -10,11 +10,17 @@ import { adoptCheckpoint, listCheckpoints } from '../../platform/db/checkpoint-r
 import { createImage } from '../../platform/db/create-image';
 import { createImp, readImpById, readImpByName } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import { writeTokenRecord } from '../../platform/db/list-token-records';
+import { requireLiveCredential } from '../../platform/db/require-live-credential';
+import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { getStubPid } from '../../test-utils/imps/get-stub-pid';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
+import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { runSql } from '../../test-utils/platform/run-sql';
 import { seedImageContent } from '../../test-utils/platform/seed-image-content';
@@ -1429,4 +1435,208 @@ test('it refuses to unpin a kept checkpoint that no pin keeps', async () => {
   expect(ctx.impd.checkpoints.unpinKeptCheckpoint('cp-none')).rejects.toMatchObject({
     code: 'NOT_FOUND',
   });
+});
+
+test('#pinCheckpoint refuses a caller whose token row is gone, and pins nothing', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'clean');
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+
+  const pinning = ctx.impd.checkpoints.pinCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'clean',
+    'token:ci',
+    (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(pinning).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([pinning]);
+
+  const details = await ctx.impd.checkpoints.listCheckpointDetails({ kind: 'name', name: 'dev' });
+
+  expect(details.map((detail) => detail.pinned)).toStrictEqual([false]);
+});
+
+test('#pinCheckpoint reads the caller first in the transaction that writes the pin', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'clean');
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const log = buildStatementLog(ctx.db);
+
+  await ctx.impd.checkpoints.pinCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'clean',
+    'token:ci',
+    (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(log.readWriteTransaction('artifact_holders').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
+});
+
+test('#unpinCheckpoint refuses a caller whose token row is gone, and keeps the pin', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'clean');
+  await ctx.impd.checkpoints.pinCheckpoint({ kind: 'name', name: 'dev' }, 'clean', 'token:ci');
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+
+  const unpinning = ctx.impd.checkpoints.unpinCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'clean',
+    { subject: 'token:ci', isScoped: false },
+    (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(unpinning).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([unpinning]);
+
+  const details = await ctx.impd.checkpoints.listCheckpointDetails({ kind: 'name', name: 'dev' });
+
+  expect(details.map((detail) => detail.pinned)).toStrictEqual([true]);
+});
+
+test('#unpinCheckpoint reads the caller first in the transaction that removes the pin', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'clean');
+  await ctx.impd.checkpoints.pinCheckpoint({ kind: 'name', name: 'dev' }, 'clean', 'token:ci');
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const log = buildStatementLog(ctx.db);
+
+  await ctx.impd.checkpoints.unpinCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'clean',
+    { subject: 'token:ci', isScoped: false },
+    (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(log.readWriteTransaction('artifact_holders').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
+});
+
+test('#removeCheckpoint refuses a caller whose guard fails, and keeps the checkpoint', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'clean');
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+
+  const removing = ctx.impd.checkpoints.removeCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'clean',
+    (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([removing]);
+
+  const details = await ctx.impd.checkpoints.listCheckpointDetails({ kind: 'name', name: 'dev' });
+
+  expect(details.map((detail) => detail.label)).toStrictEqual(['clean']);
+});
+
+test('#removeCheckpoint reads the caller first in the transaction that removes the checkpoint', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+  await ctx.impd.checkpoints.createCheckpoint({ kind: 'name', name: 'dev' }, 'clean');
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const log = buildStatementLog(ctx.db);
+
+  await ctx.impd.checkpoints.removeCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'clean',
+    (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(log.readWriteTransaction('artifact_tags').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
+});
+
+test('#unpinKeptCheckpoint refuses a caller whose guard fails, and keeps the pin', async () => {
+  const ctx = await setupTest({ storage: 'xfs' });
+
+  await Bun.write(join(ctx.dataDir, 'images', 'base', 'rootfs.ext4'), 'rootfs');
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base', digest: 'sha256:base' }));
+
+  await ctx.impd.imps.createImp({ name: 'dev', image: 'base' });
+
+  const pinned = await ctx.impd.checkpoints.createCheckpoint(
+    { kind: 'name', name: 'dev' },
+    'pinned',
+  );
+
+  await ctx.impd.checkpoints.pinCheckpoint({ kind: 'name', name: 'dev' }, 'pinned', 'token:ci');
+  await ctx.impd.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  const unpinning = ctx.impd.checkpoints.unpinKeptCheckpoint(pinned.id, () =>
+    Promise.reject(buildCredentialGoneError()),
+  );
+
+  expect(unpinning).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([unpinning]);
+
+  const kept = await ctx.impd.checkpoints.listKeptCheckpoints();
+
+  expect(kept.map((detail) => detail.id)).toStrictEqual([pinned.id]);
 });

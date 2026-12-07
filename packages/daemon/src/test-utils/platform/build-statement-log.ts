@@ -1,0 +1,18 @@
+import { hookSQLiteStatements } from '@zgeoff/mcp-auth/testing';
+import type { ImpDatabase } from '../../platform/db/open-database';
+import { collectWriteTransaction } from './collect-write-transaction';
+
+// Records each statement the database runs from now on, `begin` and `commit` included, so a test
+// can read which statements one transaction held.
+export function buildStatementLog(db: ImpDatabase) {
+  const statements: string[] = [];
+
+  hookSQLiteStatements(db.sqlite, (statement) => {
+    statements.push(statement);
+  });
+
+  return {
+    statements,
+    readWriteTransaction: (table: string): string[] => collectWriteTransaction(statements, table),
+  };
+}

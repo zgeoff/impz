@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import invariant from 'tiny-invariant';
 import { buildSessionValue } from '../../platform/http/session-cookie';
+import { ROOT_TOKEN_ID } from '../../platform/principal/constants';
 import type { Principal } from '../../platform/principal/types';
 import { generateEd25519Key } from '../../surface/ssh/load-or-create-host-key';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
@@ -9,7 +10,7 @@ import { createTestDatabase } from '../../test-utils/platform/create-test-databa
 import { authenticate } from './authenticate';
 import { createTailnetIdentities, runWhois } from './create-tailnet-identities';
 import { createKnownHosts } from './is-allowed-ambient-request';
-import { ROOT_TOKEN_ID, loadTokenStore } from './token-store';
+import { loadTokenStore } from './token-store';
 
 async function setupTest() {
   const database = await createTestDatabase();

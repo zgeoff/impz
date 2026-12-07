@@ -1,4 +1,5 @@
 import type { ImpDatabase } from './open-database';
+import type { LiveCheck } from './types';
 
 export interface NetworkRecord {
   readonly id: string;
@@ -17,13 +18,21 @@ export interface NetworkMember {
   readonly guestIp: string;
 }
 
-export async function writeNetwork(db: ImpDatabase, name: string): Promise<NetworkRecord | null> {
-  const row = await db
-    .insertInto('networks')
-    .values({ id: Bun.randomUUIDv7(), name, created_at: Date.now() })
-    .onConflict((conflict) => conflict.column('name').doNothing())
-    .returningAll()
-    .executeTakeFirst();
+export async function writeNetwork(
+  db: ImpDatabase,
+  name: string,
+  check?: LiveCheck,
+): Promise<NetworkRecord | null> {
+  const row = await db.transaction().execute(async (trx) => {
+    await check?.(trx);
+
+    return trx
+      .insertInto('networks')
+      .values({ id: Bun.randomUUIDv7(), name, created_at: Date.now() })
+      .onConflict((conflict) => conflict.column('name').doNothing())
+      .returningAll()
+      .executeTakeFirst();
+  });
 
   return row === undefined
     ? null
@@ -57,8 +66,12 @@ export async function listNetworks(db: ImpDatabase): Promise<NetworkRecord[]> {
   }));
 }
 
-export async function removeNetwork(db: ImpDatabase, id: string): Promise<void> {
-  await db.deleteFrom('networks').where('id', '=', id).execute();
+export async function removeNetwork(db: ImpDatabase, id: string, check?: LiveCheck): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    await check?.(trx);
+
+    await trx.deleteFrom('networks').where('id', '=', id).execute();
+  });
 }
 
 export async function writeNetworkWithMembers(
@@ -85,12 +98,17 @@ export async function writeMember(
   db: ImpDatabase,
   networkId: string,
   impId: string,
+  check?: LiveCheck,
 ): Promise<boolean> {
-  const result = await db
-    .insertInto('network_members')
-    .values({ network_id: networkId, imp_id: impId })
-    .onConflict((conflict) => conflict.doNothing())
-    .executeTakeFirst();
+  const result = await db.transaction().execute(async (trx) => {
+    await check?.(trx);
+
+    return trx
+      .insertInto('network_members')
+      .values({ network_id: networkId, imp_id: impId })
+      .onConflict((conflict) => conflict.doNothing())
+      .executeTakeFirst();
+  });
 
   return result.numInsertedOrUpdatedRows === 1n;
 }
@@ -99,12 +117,17 @@ export async function removeMember(
   db: ImpDatabase,
   networkId: string,
   impId: string,
+  check?: LiveCheck,
 ): Promise<boolean> {
-  const result = await db
-    .deleteFrom('network_members')
-    .where('network_id', '=', networkId)
-    .where('imp_id', '=', impId)
-    .executeTakeFirst();
+  const result = await db.transaction().execute(async (trx) => {
+    await check?.(trx);
+
+    return trx
+      .deleteFrom('network_members')
+      .where('network_id', '=', networkId)
+      .where('imp_id', '=', impId)
+      .executeTakeFirst();
+  });
 
   return result.numDeletedRows === 1n;
 }

@@ -1,6 +1,9 @@
 import { expect, test } from 'bun:test';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { seedImageLastUsed } from '../../test-utils/platform/seed-image-last-used';
 import { readHostGuestArch } from '../arch/read-host-guest-arch';
@@ -18,6 +21,9 @@ import {
   updateImageUse,
 } from './create-image';
 import { createImp } from './list-imps';
+import { writeTokenRecord } from './list-token-records';
+import { readImageByAlias } from './read-image-by-alias';
+import { requireLiveCredential } from './require-live-credential';
 import { updateImageAlias } from './update-image-alias';
 
 test('#createImage returns the stored image, a docker image by default', async () => {
@@ -293,6 +299,94 @@ test('#updateImagePin pins an image and returns it', async () => {
   const pinned = await updateImagePin(ctx.db, 'kept', { isPinned: true, subject: 'tester' });
 
   expect(pinned?.isPinned).toBeTrue();
+});
+
+test('#updateImagePin refuses a caller whose token row is gone, and leaves the image unpinned', async () => {
+  const ctx = await createTestDatabase();
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'kept' }));
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+
+  const pinning = updateImagePin(ctx.db, 'kept', {
+    isPinned: true,
+    subject: 'tester',
+    guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  });
+
+  expect(pinning).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([pinning]);
+
+  const image = await readImageByName(ctx.db, 'kept');
+
+  expect(image?.isPinned).toBeFalse();
+});
+
+test('#updateImagePin reads the caller first in the transaction that writes the pin', async () => {
+  const ctx = await createTestDatabase();
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'kept' }));
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const log = buildStatementLog(ctx.db);
+
+  await updateImagePin(ctx.db, 'kept', {
+    isPinned: true,
+    subject: 'tester',
+    guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  });
+
+  expect(log.readWriteTransaction('artifact_holders').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
+});
+
+test('#updateImageAlias refuses a caller whose token row is gone, and sets no alias', async () => {
+  const ctx = await createTestDatabase();
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+
+  const aliasing = updateImageAlias(ctx.db, 'agent', 'base', {
+    guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  });
+
+  expect(aliasing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([aliasing]);
+
+  const found = await readImageByAlias(ctx.db, 'agent');
+
+  expect(found).toBeUndefined();
+});
+
+test('#updateImageAlias reads the caller first in the transaction that writes the alias', async () => {
+  const ctx = await createTestDatabase();
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'base' }));
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const log = buildStatementLog(ctx.db);
+
+  await updateImageAlias(ctx.db, 'agent', 'base', {
+    guard: (queries = ctx.db) => requireLiveCredential(queries, caller, Date.now()),
+  });
+
+  expect(log.readWriteTransaction('artifact_tags').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
 });
 
 test('#updateImagePin pins the artifact with a holder of the caller’s own', async () => {

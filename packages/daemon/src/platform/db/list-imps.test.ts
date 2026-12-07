@@ -1,9 +1,12 @@
 import { expect, test } from 'bun:test';
 import { sql } from 'kysely';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
 import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { readLoggedEvents } from '../../test-utils/platform/read-logged-events';
 import { countImpsUsingImage, createImage } from './create-image';
@@ -27,6 +30,8 @@ import {
   updateImpSettings,
 } from './list-imps';
 import { writeMovedLeases } from './list-leases';
+import { writeTokenRecord } from './list-token-records';
+import { requireLiveCredential } from './require-live-credential';
 import { SlotTakenError } from './slot-taken-error';
 import { updateImpState } from './update-imp-state';
 
@@ -516,6 +521,72 @@ test('#createImpInFreeSlot puts the imp in the lowest free slot', async () => {
   );
 
   expect(imp).toMatchObject({ slot: 1, ip: '10.66.0.6' });
+});
+
+test('#createImpInFreeSlot refuses a caller whose token row is gone, and writes no imp', async () => {
+  const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+
+  const creating = createImpInFreeSlot(
+    ctx.db,
+    {
+      name: 'dev',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      imageDigest: image.digest,
+      vcpus: 2,
+      memoryMib: 2048,
+    },
+    {
+      count: 16,
+      findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}`,
+      check: (queries) => requireLiveCredential(queries, caller, Date.now()),
+    },
+  );
+
+  expect(creating).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([creating]);
+
+  const imps = await listImps(ctx.db);
+
+  expect(imps).toStrictEqual([]);
+});
+
+test('#createImpInFreeSlot reads the caller first in the transaction that writes the imp', async () => {
+  const ctx = await createTestDatabase();
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const log = buildStatementLog(ctx.db);
+
+  await createImpInFreeSlot(
+    ctx.db,
+    {
+      name: 'dev',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      imageDigest: image.digest,
+      vcpus: 2,
+      memoryMib: 2048,
+    },
+    {
+      count: 16,
+      findIp: (slot) => `10.66.0.${String(slot * 4 + 2)}`,
+      check: (queries) => requireLiveCredential(queries, caller, Date.now()),
+    },
+  );
+
+  expect(log.readWriteTransaction('imps').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
 });
 
 test('#createImpInFreeSlot emits one ImpAdded, once it commits', async () => {

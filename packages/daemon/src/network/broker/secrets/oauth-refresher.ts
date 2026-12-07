@@ -40,7 +40,13 @@ type RefreshOutcome =
   | { readonly kind: 'skipped' };
 
 export interface OAuthRefresher {
-  readonly refresh: (name: string, force: boolean) => Promise<RefreshOutcome>;
+  // `check` runs once the secret's lock is held, before the refresh writes; a refresh that names
+  // one takes the lock itself instead of joining a refresh in flight, so its failure is its own
+  readonly refresh: (
+    name: string,
+    force: boolean,
+    check?: () => Promise<unknown>,
+  ) => Promise<RefreshOutcome>;
 
   readonly refreshAfterRejection: (name: string, refreshedAt: number | null) => Promise<boolean>;
 
@@ -170,7 +176,13 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
     return parseTokenAnswer(response.status, text);
   };
 
-  const runRefresh = async (name: string, force: boolean): Promise<RefreshOutcome> => {
+  // `check` runs after the reads and before the first write or the provider call, so a credential
+  // that went during the reads leaves the secret as it was
+  const runRefresh = async (
+    name: string,
+    force: boolean,
+    check?: () => Promise<unknown>,
+  ): Promise<RefreshOutcome> => {
     const secret = await readSecret(deps.db, name);
 
     if (secret?.kind !== 'oauth' || secret.oauth === null) {
@@ -189,6 +201,8 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
 
       return { kind: 'unreadable' };
     }
+
+    await check?.();
 
     if (unsaved.has(name) && !writeState(name, secret.valueFile, state)) {
       return { kind: 'transient', error: 'value file not writable' };
@@ -327,13 +341,26 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
     return { kind: 'needs-login', error: failure.error };
   };
 
-  const startRefresh = async (name: string, force: boolean): Promise<RefreshOutcome> => {
+  const startRefresh = async (
+    name: string,
+    force: boolean,
+    check?: () => Promise<unknown>,
+  ): Promise<RefreshOutcome> => {
     if (lifecycle.stopping) {
       return { kind: 'transient', error: 'impd is stopping' };
     }
 
+    const runChecked = (): Promise<RefreshOutcome> =>
+      withLock(name, async () => {
+        await check?.();
+
+        return runRefresh(name, force, check);
+      });
+
     const run = (): Promise<RefreshOutcome> =>
-      inflight.run(name, () => withLock(name, () => runRefresh(name, force)));
+      check === undefined
+        ? inflight.run(name, () => withLock(name, () => runRefresh(name, force)))
+        : runChecked();
 
     const outcome = await run();
 

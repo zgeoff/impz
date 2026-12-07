@@ -17,6 +17,7 @@ export function createSystemRoutes(os: RpcImplementer, deps: RouterDeps) {
     })),
     gc: os.system.gc.handler((context) =>
       deps.gc.runGc({
+        guard: context.context.requireLive,
         isDryRun: context.input.dryRun ?? false,
         isOrphans: context.input.orphans ?? false,
         isSecretFiles: context.input.secretFiles ?? false,
@@ -24,6 +25,8 @@ export function createSystemRoutes(os: RpcImplementer, deps: RouterDeps) {
       }),
     ),
     copyDatabase: os.system.copyDatabase.handler(async (context) => {
+      await context.context.requireLive();
+
       const copy = await deps.writeDatabaseCopy(context.input.name ?? buildCopyName(deps.now()));
 
       // A restore script prints these fields in this order.

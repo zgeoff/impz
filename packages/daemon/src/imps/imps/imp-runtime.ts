@@ -11,6 +11,7 @@ import {
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import {
   buildBuilderError,
   buildInvalidStateError,
@@ -195,12 +196,14 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
     onFound?.(found);
 
     if (found.state === 'running' && !lock.isLocked(found.id)) {
+      await requireLiveCaller(context.db, target.caller, context.now());
+
       return { imp: found, wokeMs: null };
     }
 
     const started = performance.now();
 
-    return lock.withImp({ kind: 'resolved', imp: found }, async (imp) => {
+    return lock.withImp(buildLockTarget(found, target), async (imp) => {
       if (imp.state === 'running') {
         return { imp, wokeMs: null };
       }
@@ -225,12 +228,14 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
     }
 
     if (found.state === 'running' && !lock.isLocked(found.id)) {
+      await requireLiveCaller(context.db, target.caller, context.now());
+
       onFound?.(found);
 
       return { imp: found, wokeMs: null };
     }
 
-    return lock.withImp({ kind: 'resolved', imp: found }, async (imp) => {
+    return lock.withImp(buildLockTarget(found, target), async (imp) => {
       if (imp.state !== 'running') {
         throw await readNotAwakeError(context, imp);
       }
@@ -348,7 +353,13 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
         target: target ?? { kind: 'name', name },
         kind: 'exec',
         open: async (paths, imp): Promise<OpenedExec> => ({
-          ...(await openImpExec(parts, { request, feature, paths, imp })),
+          ...(await openImpExec(parts, {
+            request,
+            feature,
+            paths,
+            imp,
+            caller: target?.caller,
+          })),
           impId: imp.id,
           name: imp.name,
         }),
@@ -441,6 +452,9 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       }),
 
     readAgent: async (target, feature) => {
+      // a follow reads again each time it reopens a stream, so a credential that went ends it
+      await requireLiveCaller(context.db, target.caller, context.now());
+
       const imp = await lock.findImp(target);
 
       if (imp.kind === 'builder') {
@@ -552,6 +566,15 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
     bootTemplates: context.templates,
     memoryWarm: context.memoryWarm,
     readDiskFullError: () => lastDiskFull.error,
+  };
+}
+
+// the imp as found, read again by its ID under the lock, with the caller the call named
+function buildLockTarget(found: Readonly<ImpRecord>, named: Readonly<ImpTarget>): ImpTarget {
+  return {
+    kind: 'resolved',
+    imp: found,
+    ...(named.caller !== undefined && { caller: named.caller }),
   };
 }
 

@@ -10,11 +10,13 @@ import {
 } from '../../../platform/db/create-checked-grant';
 import type { NewSecret, SecretRecord } from '../../../platform/db/create-checked-grant';
 import type { ImpDatabase } from '../../../platform/db/open-database';
+import type { LiveCheck, LiveGuard } from '../../../platform/db/types';
 import {
   buildConflictError,
   buildNotFoundError,
 } from '../../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
+import { requireAllowed } from '../../../platform/principal/require-allowed';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { buildStoredBinding } from './build-stored-binding';
 import type { OAuthRefresher } from './oauth-refresher';
@@ -24,13 +26,13 @@ import type { SecretFiles } from './secret-files';
 import { SECRET_KINDS } from './secret-kinds';
 
 interface SecretStore {
-  readonly addSecret: (input: Readonly<SecretAdd>) => Promise<SecretAdded>;
+  readonly addSecret: (input: Readonly<SecretAdd>, guard?: LiveGuard) => Promise<SecretAdded>;
 
   // `canSee` says by ID which granted imps the caller may see; a secret names no other imp
   readonly listSecrets: (canSee: (impId: string) => boolean) => Promise<Secret[]>;
 
-  readonly refreshSecret: (name: string) => Promise<Secret>;
-  readonly removeSecret: (name: string) => Promise<void>;
+  readonly refreshSecret: (name: string, guard?: LiveGuard) => Promise<Secret>;
+  readonly removeSecret: (name: string, guard?: LiveGuard) => Promise<void>;
 }
 
 interface SecretStoreDeps {
@@ -92,6 +94,7 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
   const writeSecretRow = async (
     secret: Readonly<NewSecret>,
     input: Readonly<SecretAdd>,
+    check: LiveCheck,
   ): Promise<{
     readonly secret: SecretRecord;
     readonly oldValueFile: string | null;
@@ -99,7 +102,11 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
   }> => {
     try {
       if (input.replace !== true) {
-        const made = await createSecret(db, secret);
+        const made = await db.transaction().execute(async (trx) => {
+          await check(trx);
+
+          return createSecret(trx, secret);
+        });
 
         if (made === null) {
           throw buildConflictError('secret', secret.name);
@@ -108,7 +115,7 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
         return { secret: made, oldValueFile: null, droppedGrants: 0 };
       }
 
-      const outcome = await upsertSecret(db, secret, input.rebind === true);
+      const outcome = await upsertSecret(db, secret, input.rebind === true, check);
 
       if (outcome.kind === 'binding-changed') {
         throw buildBindingChangedError(secret.name);
@@ -134,7 +141,7 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
   };
 
   return {
-    addSecret: async (input) => {
+    addSecret: async (input, guard) => {
       const binding = buildStoredBinding(input);
 
       if (!deps.isIdentityOn && binding.rules.some((rule) => rule.identity === true)) {
@@ -149,9 +156,22 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
       const saved = await refresher.withLock(input.name, async () => {
         const valueFile = buildValueFile(input.name);
 
-        files.write(valueFile, kind.formatValueFile(input.value));
+        // decides the caller's grants again, on the row as the write's own transaction reads it,
+        // then writes the value file, so nothing reaches the disk for a caller it refuses; a later
+        // failure removes the file again
+        const check: LiveCheck = async (trx) => {
+          const live = await guard?.(trx);
 
-        const written = await writeSecretRow({ name: input.name, ...binding, valueFile }, input);
+          requireAllowed(live, 'manage', { on: 'host' });
+
+          files.write(valueFile, kind.formatValueFile(input.value));
+        };
+
+        const written = await writeSecretRow(
+          { name: input.name, ...binding, valueFile },
+          input,
+          check,
+        );
 
         if (written.oldValueFile !== null) {
           await removeDisplacedFile(written.oldValueFile);
@@ -183,7 +203,7 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
       );
     },
 
-    refreshSecret: async (name) => {
+    refreshSecret: async (name, guard) => {
       const secret = await readSecret(db, name);
 
       if (secret === undefined) {
@@ -194,7 +214,16 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
         throw new ImpdError('BAD_REQUEST', { message: `secret ${name} is not an oauth secret` });
       }
 
-      await refresher.refresh(name, true);
+      const checkLive =
+        guard === undefined
+          ? undefined
+          : async () => {
+              const fresh = await guard();
+
+              requireAllowed(fresh, 'manage', { on: 'host' });
+            };
+
+      await refresher.refresh(name, true, checkLive);
 
       const current = await readSecret(db, name);
 
@@ -205,9 +234,9 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
       return readApiSecret(current);
     },
 
-    removeSecret: async (name) => {
+    removeSecret: async (name, guard) => {
       await refresher.withLock(name, async () => {
-        const valueFile = await removeSecret(db, name);
+        const valueFile = await removeSecret(db, name, guard);
 
         if (valueFile === null) {
           throw buildNotFoundError('secret', name);

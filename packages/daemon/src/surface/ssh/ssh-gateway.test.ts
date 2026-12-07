@@ -804,6 +804,35 @@ test('it wakes the imp once for a login that opens no channel', async () => {
   expect(ctx.ssh.stub.wakes).toBe(1);
 });
 
+test('it wakes the imp for a login with the principal of that login as the caller', async () => {
+  const ctx = await setupTest();
+
+  const imp = buildMockImpRecord();
+  const key = generateEd25519Key();
+
+  ctx.ssh.putImp(imp);
+
+  writeFileSync(ctx.keysPath, `${key.public}\n`, { mode: 0o600 });
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.gateway.port,
+    username: imp.name,
+    privateKey: key.private,
+  });
+
+  client.end();
+
+  await waitFor(() => {
+    expect(ctx.ssh.wakeTargets).toHaveLength(1);
+  });
+
+  expect(ctx.ssh.wakeTargets[0]).toMatchObject({
+    kind: 'resolved',
+    caller: expect.objectContaining({ kind: 'ssh' }),
+  });
+});
+
 test('it logs how long the wake of a login took', async () => {
   const ctx = await setupTest();
 
@@ -1358,6 +1387,36 @@ test.each([
 
   expect(ctx.ssh.dials).toStrictEqual([
     { target: { network: 'tcp', address }, kind: 'ssh', input: ['request'] },
+  ]);
+});
+
+test('it dials a forward with the principal of the login as the caller', async () => {
+  const ctx = await setupTest();
+
+  const imp = buildMockImpRecord();
+  const key = generateEd25519Key();
+
+  ctx.ssh.putImp(imp);
+
+  writeFileSync(ctx.keysPath, `${key.public}\n`, { mode: 0o600 });
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: ctx.gateway.port,
+    username: imp.name,
+    privateKey: key.private,
+  });
+
+  const opened = await openSshChannel((done) => {
+    client.forwardOut('127.0.0.1', 50_000, 'localhost', 8080, done);
+  });
+
+  opened.channel.end('request');
+
+  await opened.result;
+
+  expect(ctx.ssh.dialImps).toStrictEqual([
+    expect.objectContaining({ kind: 'resolved', caller: expect.objectContaining({ kind: 'ssh' }) }),
   ]);
 });
 

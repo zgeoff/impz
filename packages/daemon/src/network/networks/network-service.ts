@@ -17,6 +17,8 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { listEgressSlots } from '../../platform/db/read-egress-policy';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { requireLiveCaller } from '../../platform/db/require-live-caller';
+import type { LiveGuard } from '../../platform/db/types';
 import {
   buildConflictError,
   buildNotFoundError,
@@ -25,6 +27,7 @@ import type { EgressService } from '../egress/egress-service';
 
 export interface NetworkDeps {
   readonly db: ImpDatabase;
+  readonly now?: () => number;
   readonly egress: Pick<EgressService, 'changeNetworks'>;
 
   readonly imps: Pick<ImpCheckpointHooks, 'lockImp'>;
@@ -37,8 +40,8 @@ type Member = Pick<NetworkMember, 'impId' | 'name'>;
 
 export interface NetworkService {
   readonly listNetworks: (canSee: CanSeeImp) => Promise<Network[]>;
-  readonly createNetwork: (name: string) => Promise<Network>;
-  readonly removeNetwork: (name: string) => Promise<void>;
+  readonly createNetwork: (name: string, guard?: LiveGuard) => Promise<Network>;
+  readonly removeNetwork: (name: string, guard?: LiveGuard) => Promise<void>;
 
   // `canSee` says by ID which imps the caller may see; the answer names no other imp
   readonly joinNetwork: (
@@ -175,9 +178,9 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
       );
     },
 
-    createNetwork: async (name) => {
+    createNetwork: async (name, guard) => {
       const network = await deps.egress.changeNetworks({
-        write: () => writeNetwork(db, name),
+        write: () => writeNetwork(db, name, guard),
         undo: async (created) => {
           if (created !== null) {
             await removeNetwork(db, created.id);
@@ -192,14 +195,14 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
       return toApiNetwork(network, []);
     },
 
-    removeNetwork: async (name) => {
+    removeNetwork: async (name, guard) => {
       const network = await requireNetwork(name);
 
       await deps.egress.changeNetworks({
         write: async () => {
           const members = await listNetworkMembers(db);
 
-          await removeNetwork(db, network.id);
+          await removeNetwork(db, network.id, guard);
 
           return members.filter((member) => member.network === name).map((member) => member.impId);
         },
@@ -212,7 +215,10 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
 
       const joinedImp = await deps.imps.lockImp(target, async (imp) => {
         await deps.egress.changeNetworks({
-          write: () => writeMember(db, network.id, imp.id),
+          write: () =>
+            writeMember(db, network.id, imp.id, (trx) =>
+              requireLiveCaller(trx, target.caller, (deps.now ?? Date.now)()),
+            ),
           undo: async (added) => {
             if (added) {
               await removeMember(db, network.id, imp.id);
@@ -236,7 +242,10 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
       const impId = imp.id;
 
       await deps.egress.changeNetworks({
-        write: () => removeMember(db, network.id, impId),
+        write: () =>
+          removeMember(db, network.id, impId, (trx) =>
+            requireLiveCaller(trx, target.caller, (deps.now ?? Date.now)()),
+          ),
         undo: async (removed) => {
           if (removed) {
             await writeMember(db, network.id, impId);

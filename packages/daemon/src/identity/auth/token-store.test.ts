@@ -11,13 +11,16 @@ import {
   removeTokenRecord,
   writeTokenRecord,
 } from '../../platform/db/list-token-records';
+import { requireLiveCredential } from '../../platform/db/require-live-credential';
+import { ROOT_TOKEN_ID } from '../../platform/principal/constants';
 import { generateEd25519Key } from '../../surface/ssh/load-or-create-host-key';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockTokenSshKeyRecord } from '../../test-utils/identity/build-mock-token-ssh-key-record';
+import { buildStatementLog } from '../../test-utils/platform/build-statement-log';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { runSql } from '../../test-utils/platform/run-sql';
-import { ROOT_TOKEN_ID, findBearer, loadTokenStore } from './token-store';
+import { findBearer, loadTokenStore } from './token-store';
 
 async function setupTest() {
   const database = await createTestDatabase();
@@ -102,6 +105,50 @@ test('#create stores the secret only as its hash', async () => {
   const [, secret = made.secret] = made.secret.split('.');
 
   expect(JSON.stringify(row)).not.toInclude(secret);
+});
+
+test('#create refuses a caller whose token row is gone, and stores no token', async () => {
+  const ctx = await setupTest();
+  const tokens = await ctx.load('root-secret');
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+
+  const creating = tokens.create({ name: 'ci', scope: 'exec' }, caller, (queries = ctx.db) =>
+    requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(creating).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([creating]);
+
+  const stored = await listTokenRecords(ctx.db);
+
+  expect(stored).toStrictEqual([]);
+});
+
+test('#create reads the caller first in the transaction that writes the token', async () => {
+  const ctx = await setupTest();
+  const tokens = await ctx.load('root-secret');
+
+  const callerRecord = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, callerRecord, []);
+
+  const caller = buildMockPrincipal({
+    credentialId: callerRecord.id,
+    revokedBy: [callerRecord.id],
+  });
+
+  const log = buildStatementLog(ctx.db);
+
+  await tokens.create({ name: 'ci', scope: 'exec' }, caller, (queries = ctx.db) =>
+    requireLiveCredential(queries, caller, Date.now()),
+  );
+
+  expect(log.readWriteTransaction('tokens').slice(0, 2)).toStrictEqual([
+    'begin',
+    expect.stringMatching(/^select \* from "tokens" where "id" in/u),
+  ]);
 });
 
 test('#create gives the token and its secret once, as imp_<id>.<secret>', async () => {

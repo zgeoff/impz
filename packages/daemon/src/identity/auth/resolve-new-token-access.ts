@@ -30,15 +30,25 @@ export function resolveNewTokenAccess(
   caller: Readonly<Pick<Principal, 'grants'>>,
 ): ResolvedAccess {
   const access = resolveAccess(token);
-  const uncovered = pickUncoveredGrant(caller.grants, access.grants);
+
+  requireCoveredGrants(caller.grants, access.grants);
+
+  return access;
+}
+
+// The write runs this again in its transaction with the caller's grants as its row holds them
+// then.
+export function requireCoveredGrants(
+  own: readonly AccessGrant[],
+  wanted: readonly AccessGrant[],
+): void {
+  const uncovered = pickUncoveredGrant(own, wanted);
 
   if (uncovered !== null) {
     throw new ImpdError('FORBIDDEN', {
       message: `a grant of scope ${uncovered.scope} that none of your grants covers`,
     });
   }
-
-  return access;
 }
 
 function resolveAccess(token: Readonly<TokenAccessInput>): ResolvedAccess {

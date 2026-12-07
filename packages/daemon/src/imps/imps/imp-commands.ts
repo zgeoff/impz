@@ -18,6 +18,7 @@ import {
   buildIdChangedError,
   buildInvalidStateError,
 } from '../../platform/errors/build-not-found-error';
+import type { Principal } from '../../platform/principal/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { isRamBudgetError } from '../../vm/imps-contract/ram-budget-error';
 import { resolveMaxMemoryMib } from '../../vm/runtime';
@@ -76,6 +77,10 @@ interface CreateImpInput {
   readonly priorityName?: string;
 
   readonly owner?: PrincipalId | null;
+
+  // the principal behind a call that makes the imp; the transaction that writes the imp's row
+  // checks its credential first
+  readonly caller?: Readonly<Principal>;
   readonly project?: string | null;
   readonly labels?: Readonly<Record<string, string>>;
 }
@@ -276,14 +281,19 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
           await (
             input.prepareDisk ??
             ((impId) =>
-              context.storage.createImpDisk(impId, { kind: 'artifact', key: image.storageKey }))
+              context.storage.createImpDisk(impId, {
+                kind: 'artifact',
+                key: image.storageKey,
+              }))
           )(imp.id);
 
           timing.cloneMs = Math.round(performance.now() - started);
 
           getImpdLogger('imps')
             .with({ imp: imp.name })
-            .info('disk cloned in {cloneMs}ms', { cloneMs: String(timing.cloneMs) });
+            .info('disk cloned in {cloneMs}ms', {
+              cloneMs: String(timing.cloneMs),
+            });
         };
 
         const growNewDisk = async () => {
@@ -320,7 +330,10 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
             throw error;
           }
 
-          const stopped = await ops.updateState(imp, { reason: 'stopped', state: 'stopped' });
+          const stopped = await ops.updateState(imp, {
+            reason: 'stopped',
+            state: 'stopped',
+          });
 
           return presenter.readApi(stopped);
         }

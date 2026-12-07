@@ -41,7 +41,9 @@ import type { AuditedImpRef } from '../../platform/db/list-visible-rows';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import type { LiveGuard } from '../../platform/db/types';
 import { listAuditEntries, listRefusedRequests } from '../../platform/db/write-audit-entry';
+import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import {
   buildConflictError,
   buildForbiddenError,
@@ -84,11 +86,11 @@ interface ForkEnd {
 }
 
 export interface BrokerService {
-  readonly addSecret: (input: Readonly<SecretAdd>) => Promise<SecretAdded>;
+  readonly addSecret: (input: Readonly<SecretAdd>, guard?: LiveGuard) => Promise<SecretAdded>;
   readonly listSecrets: (canSee: (impId: string) => boolean) => Promise<Secret[]>;
 
-  readonly refreshSecret: (name: string) => Promise<Secret>;
-  readonly deleteSecret: (name: string) => Promise<void>;
+  readonly refreshSecret: (name: string, guard?: LiveGuard) => Promise<Secret>;
+  readonly deleteSecret: (name: string, guard?: LiveGuard) => Promise<void>;
   readonly readSecretGeneration: (name: string) => Promise<string | null>;
 
   readonly addGrant: (
@@ -101,6 +103,7 @@ export interface BrokerService {
     target: ImpTarget,
     secretName: string,
     authority?: Readonly<GrantAuthority> | null,
+    guard?: LiveGuard,
   ) => Promise<void>;
   readonly listGrants: (target: ImpTarget) => Promise<string[]>;
 
@@ -329,6 +332,7 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
         authority: authority ?? null,
         filter: options?.filter,
         generation: options?.generation,
+        guard: options?.guard,
       });
 
       if (outcome.kind === 'granted') {
@@ -337,14 +341,14 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
 
       throw match(outcome)
         .with({ kind: 'no-secret' }, () => buildNotFoundError('secret', secretName))
-        .with({ kind: 'no-token' }, () => buildTokenGoneError())
+        .with({ kind: 'no-token' }, () => buildCredentialGoneError())
         .with({ kind: 'generation-changed' }, () => buildGenerationChangedError(secretName))
         .with({ kind: 'not-grantable' }, () => buildStaleError(secretName))
         .with({ kind: 'clash' }, (refused) => buildClashError(impName, secretName, refused.clash))
         .exhaustive();
     },
 
-    removeGrant: async (target, secretName, authority = null) => {
+    removeGrant: async (target, secretName, authority, guard) => {
       const imp = await requireImp(target);
 
       const impName = formatImpRef(imp);
@@ -353,11 +357,14 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
         throw buildMovingError(impName);
       }
 
-      const outcome = await removeCheckedGrant(db, imp.id, secretName, authority);
+      const outcome = await removeCheckedGrant(db, imp.id, secretName, {
+        authority: authority ?? null,
+        ...(guard !== undefined && { guard }),
+      });
 
       if (outcome.kind !== 'revoked') {
         throw match(outcome)
-          .with({ kind: 'no-token' }, () => buildTokenGoneError())
+          .with({ kind: 'no-token' }, () => buildCredentialGoneError())
           .with({ kind: 'not-grantable' }, () => buildStaleError(secretName))
           .with({ kind: 'no-grant' }, () => buildNotFoundError('grant', `${impName}/${secretName}`))
           .exhaustive();
@@ -496,10 +503,6 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       await proxy.stop();
     },
   };
-}
-
-function buildTokenGoneError() {
-  return new ImpdError('UNAUTHORIZED', { message: 'the token behind this call was removed' });
 }
 
 function buildGenerationChangedError(secretName: string) {

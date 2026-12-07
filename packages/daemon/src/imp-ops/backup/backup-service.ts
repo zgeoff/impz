@@ -20,6 +20,7 @@ import type { Imps } from '../../imps/imps/imp-service';
 import type { NetworkService } from '../../network/networks/network-service';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { parseStoredPolicy } from '../../platform/db/read-egress-policy';
+import type { LiveGuard } from '../../platform/db/types';
 import { NOT_BACKED_UP_REASON } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { buildBackoffMs } from '../../platform/process/build-backoff-ms';
@@ -71,10 +72,12 @@ interface DiskCopy {
 }
 
 export interface BackupService {
-  readonly runBackup: () => Promise<BackupRun>;
+  // `guard` runs once the backup mutex is held and the storage gate admits the backup, before its
+  // first repository work
+  readonly runBackup: (guard?: LiveGuard) => Promise<BackupRun>;
   readonly readStatus: () => Promise<BackupStatus>;
-  readonly restoreBackup: (input: RestoreInput) => Promise<BackupRestore>;
-  readonly checkBackups: (subset?: string) => Promise<void>;
+  readonly restoreBackup: (input: RestoreInput, guard?: LiveGuard) => Promise<BackupRestore>;
+  readonly checkBackups: (subset?: string, guard?: LiveGuard) => Promise<void>;
   readonly runScheduled: () => Promise<void>;
 }
 
@@ -271,10 +274,15 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     };
   };
 
-  const runBackup = async (): Promise<BackupRun> => {
+  // `guard` runs once the storage gate admits the backup, before its first repository work
+  const runBackup = async (guard?: LiveGuard): Promise<BackupRun> => {
     await diskBudget.requireRoom(0);
 
-    return storageGate.join(runJoinedBackup);
+    return storageGate.join(async () => {
+      await guard?.();
+
+      return runJoinedBackup();
+    });
   };
 
   const runJoinedBackup = async (): Promise<BackupRun> => {
@@ -467,7 +475,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
   };
 
   return {
-    runBackup: () => runExclusive(runBackup),
+    runBackup: (guard) => runExclusive(() => runBackup(guard)),
 
     readStatus: async () => {
       const points = await restic.listSnapshots();
@@ -492,9 +500,19 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       };
     },
 
-    restoreBackup: (input) => runExclusive(() => runRestore(restoreDeps, input)),
+    restoreBackup: (input, guard) =>
+      runExclusive(async () => {
+        await guard?.();
 
-    checkBackups: (subset) => runExclusive(() => runCheck(subset ?? CHECK_SUBSET)),
+        return runRestore(restoreDeps, input);
+      }),
+
+    checkBackups: (subset, guard) =>
+      runExclusive(async () => {
+        await guard?.();
+
+        return runCheck(subset ?? CHECK_SUBSET);
+      }),
 
     runScheduled: () =>
       runExclusive(async () => {

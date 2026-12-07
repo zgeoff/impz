@@ -18,6 +18,7 @@ import type { PublicRecordsLink } from '../network/https/public-records-link';
 import type { NetworkService } from '../network/networks/network-service';
 import type { TailnetNamesStatus } from '../network/tailnet-names/tailnet-names';
 import type { ApiAudit } from '../platform/audit/api-audit';
+import type { ImpDatabase } from '../platform/db/open-database';
 import type { DatabaseCopyFile } from '../platform/db/write-database-copy';
 import type { KsmHostStats } from '../vm/host/host-resources';
 import type { ArtifactService } from '../vm/storage/artifacts/types';
@@ -51,6 +52,7 @@ import type { BuildContextRoute } from './images/build-context-route';
 import type { SurfaceConfig } from './surface-config';
 
 export interface RouterDeps {
+  readonly db: ImpDatabase;
   readonly config: SurfaceConfig;
   readonly exposure: ExposureService;
   readonly writeDatabaseCopy: (name: string) => Promise<DatabaseCopyFile>;

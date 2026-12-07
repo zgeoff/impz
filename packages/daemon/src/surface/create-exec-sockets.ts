@@ -47,6 +47,7 @@ export function createExecSockets(deps: ExecSocketDeps) {
       audit: deps.audit,
       readImp: deps.imps.readImpRecord,
       actor: grant.principal,
+      caller: grant.principal,
       events: deps.imps.events,
       now: deps.now,
     });

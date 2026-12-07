@@ -2,6 +2,7 @@ import type { Insertable, Selectable, Updateable } from 'kysely';
 import type { DB } from './db';
 import type { ImpDatabase, ImpQueries } from './open-database';
 import { probeSlotFree } from './probe-slot-free';
+import type { LiveGuard } from './types';
 
 export type MoveTicketRow = Selectable<DB['move_tickets']>;
 
@@ -35,8 +36,11 @@ export function createMoveTicketInFreeSlot(
   db: ImpDatabase,
   row: NewMoveTicketRow & { readonly slot: number },
   now: number,
+  guard?: LiveGuard,
 ): Promise<boolean> {
   return db.transaction().execute(async (trx) => {
+    await guard?.(trx);
+
     if (!(await probeSlotFree(trx, row.slot, now))) {
       return false;
     }

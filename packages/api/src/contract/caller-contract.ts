@@ -303,7 +303,7 @@ export const callerContract = {
 
   exec: {
     ticket: base
-      .meta({ access: { scope: 'exec', on: 'imp', fields: ['name'], audit: false } })
+      .meta({ access: { scope: 'exec', on: 'imp', fields: ['name'], audit: 'refusals' } })
       .input(ImpRefInputSchema)
       .output(z.object({ ticket: z.string(), expiresAt: z.date() })),
   },

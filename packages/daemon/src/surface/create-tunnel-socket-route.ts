@@ -104,7 +104,13 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
           },
           openDial: (impId, target) => {
             const port = target.address.split(':').at(-1) ?? '';
-            const call = { procedure: `tunnel:${port}`, actor: principal, name: impId };
+
+            const call = {
+              procedure: `tunnel:${port}`,
+              actor: principal,
+              name: impId,
+              caller: principal,
+            };
 
             return withAuditedImpOpen(auditDeps, call, (imp) =>
               deps.imps.openDial(impId, target, 'tunnel', imp),
@@ -112,7 +118,13 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
           },
           openListener: (impId, spec) => {
             const where = 'port' in spec ? String(spec.port) : readListenPath(spec);
-            const call = { procedure: `reverse:${where}`, actor: principal, name: impId };
+
+            const call = {
+              procedure: `reverse:${where}`,
+              actor: principal,
+              name: impId,
+              caller: principal,
+            };
 
             return withAuditedImpOpen(auditDeps, call, (imp) =>
               deps.imps.openListener(impId, spec, null, imp),

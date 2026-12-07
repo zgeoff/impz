@@ -3,6 +3,7 @@ import * as z from 'zod';
 import { appendImpEvent } from './append-imp-event';
 import { buildImpDiskHolder } from './build-imp-disk-holder';
 import type { ImpDatabase, ImpQueries } from './open-database';
+import type { LiveCheck } from './types';
 import { withImpTransaction } from './with-imp-transaction';
 
 export interface CheckpointRecord {
@@ -331,17 +332,22 @@ export async function listKeptCheckpoints(
 
 // Drops the pins of a checkpoint: only `subject`'s own when one is named, and every pin otherwise.
 export async function removeCheckpointPins(
-  db: ImpQueries,
+  db: ImpDatabase,
   checkpointId: string,
   subject: string | null,
+  check?: LiveCheck,
 ): Promise<void> {
-  await db
-    .deleteFrom('artifact_holders')
-    .where('artifact_id', '=', checkpointId)
-    .where((eb) =>
-      subject === null ? eb('holder', 'like', 'pin:%') : eb('holder', '=', `pin:${subject}`),
-    )
-    .execute();
+  await db.transaction().execute(async (trx) => {
+    await check?.(trx);
+
+    await trx
+      .deleteFrom('artifact_holders')
+      .where('artifact_id', '=', checkpointId)
+      .where((eb) =>
+        subject === null ? eb('holder', 'like', 'pin:%') : eb('holder', '=', `pin:${subject}`),
+      )
+      .execute();
+  });
 }
 
 export function toApiCheckpointDetail(detail: Readonly<CheckpointDetailRecord>): CheckpointDetail {

@@ -2,11 +2,15 @@ import { formatImpRef } from '@impz/api';
 import type { EgressPolicy, ImpKind, PrincipalId } from '@impz/api';
 import { countSlots } from '../../host-net/net/derive-slot-address';
 import { buildImpDiskHolder } from '../../platform/db/build-imp-disk-holder';
+import { updateImageUse } from '../../platform/db/create-image';
 import type { ImageRecord } from '../../platform/db/create-image';
 import { ImpClashError } from '../../platform/db/imp-clash-error';
 import { createImpInFreeSlot } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import { buildConflictError } from '../../platform/errors/build-not-found-error';
+import { ImpdError } from '../../platform/errors/impd-error';
+import type { Principal } from '../../platform/principal/types';
 import type { ArtifactHolder } from '../../vm/storage/artifacts/types';
 import type { ImpClock, ImpDisk, ImpHost, ImpVms } from './imp-context';
 import { resolveCpuSettings } from './resolve-cpu-settings';
@@ -40,6 +44,9 @@ interface NewImpInput {
   readonly labels?: Readonly<Record<string, string>> | undefined;
 
   readonly slot?: number | undefined;
+
+  // the principal behind the create; the transaction that writes the row checks it first
+  readonly caller?: Readonly<Principal> | undefined;
 }
 
 export async function createImpRecord(
@@ -84,9 +91,13 @@ export async function createImpRecord(
         findIp: (slot) => context.findAddress(slot).guestIp,
         slot: input.slot,
         now: context.now,
+        check: (trx) => requireLiveCaller(trx, input.caller, context.now()),
 
-        // the hold commits with the row, so the artifact cannot go between the two
+        // The hold and the image's use commit with the row, after the caller's check, so the
+        // artifact cannot go between the two, and a refused create leaves the image's use as it was.
         onInserted: async (trx, created) => {
+          await updateImageUse(trx, 'id', [image.id], context.now());
+
           const hold = async (heldId: string, holder: ArtifactHolder): Promise<void> => {
             const held = await context.artifacts.holdArtifact(heldId, { holder }, trx);
 
@@ -96,7 +107,17 @@ export async function createImpRecord(
           };
 
           if (artifactId !== null) {
-            await hold(artifactId, `imp:${created.id}`);
+            const held = await context.artifacts.holdArtifact(
+              artifactId,
+              { holder: `imp:${created.id}` },
+              trx,
+            );
+
+            // The image is read before this transaction and its use recorded only here, so an
+            // eviction can remove it in between; the caller can retry, as with any missing image.
+            if (held.kind === 'refused') {
+              throw buildGoneImageError(image.name, held.refusal.code);
+            }
           }
 
           for (const diskArtifactId of input.holdArtifactIds ?? []) {
@@ -127,6 +148,13 @@ export async function createImpRecord(
       throw error;
     }
   }
+}
+
+function buildGoneImageError(name: string, refusal: string): ImpdError {
+  return new ImpdError('NOT_FOUND', {
+    message: `image ${name} was removed before the imp could hold it (${refusal}); retry the create`,
+    data: { kind: 'image', name },
+  });
 }
 
 // A label another imp holds says which imp holds it; the same project and name is plainly a repeat.

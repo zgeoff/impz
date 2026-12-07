@@ -20,6 +20,7 @@ async function setupTest() {
   const harness = await startTestImpd(stack);
 
   const os = createImplementer({
+    db: harness.db,
     broker: { readSecretGeneration: () => Promise.resolve(null) },
     imps: harness.impd.imps,
     images: { readImage: () => Promise.resolve(undefined) },

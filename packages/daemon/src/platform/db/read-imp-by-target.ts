@@ -1,5 +1,6 @@
 import { formatImpRef } from '@impz/api';
 import { match } from 'ts-pattern';
+import type { Principal } from '../principal/types';
 import { readImpById, readImpByName } from './list-imps';
 import type { ImpRecord } from './list-imps';
 import type { ImpDatabase } from './open-database';
@@ -7,13 +8,14 @@ import type { ImpDatabase } from './open-database';
 // The imp a service acts on: the no-project imp a plain name holds; an imp a reference resolved to,
 // read again by its ID so the name can't move it; or a name the caller found no imp for, which no
 // later read finds one for, so an imp made under it in between is never acted on.
-export type ImpTarget =
+export type ImpTarget = (
   | { readonly kind: 'name'; readonly name: string }
   | {
       readonly kind: 'resolved';
       readonly imp: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>;
     }
-  | { readonly kind: 'none'; readonly name: string };
+  | { readonly kind: 'none'; readonly name: string }
+) & { readonly caller?: Readonly<Principal> };
 
 export function readImpByTarget(
   db: ImpDatabase,

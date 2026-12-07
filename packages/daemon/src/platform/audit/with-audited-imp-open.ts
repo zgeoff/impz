@@ -1,6 +1,6 @@
 import type { ImpRecord } from '../db/list-imps';
 import type { ImpTarget } from '../db/read-imp-by-target';
-import type { AuditActor } from '../principal/types';
+import type { AuditActor, Principal } from '../principal/types';
 import { toAuditedImp, withAuditedOpen } from './api-audit';
 import type { ApiAudit } from './api-audit';
 
@@ -16,6 +16,10 @@ interface AuditedImpOpen {
 
   // a plain name, which reads the imp with no project that holds it
   readonly name: string;
+
+  // the principal behind the call, which the open checks is still live; a call from impd itself
+  // has none
+  readonly caller?: Readonly<Principal>;
 }
 
 // Reads the imp a name holds once, records the call against it, and opens on it by its ID, so a name
@@ -48,7 +52,11 @@ export async function withAuditedImpOpen<T>(
     const target: ImpTarget =
       read.imp === undefined
         ? { kind: 'none', name: call.name }
-        : { kind: 'resolved', imp: read.imp };
+        : {
+            kind: 'resolved',
+            imp: read.imp,
+            ...(call.caller !== undefined && { caller: call.caller }),
+          };
 
     const opened = await open(target);
 

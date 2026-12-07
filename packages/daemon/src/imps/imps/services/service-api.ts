@@ -13,6 +13,7 @@ import {
   buildNotFoundError,
 } from '../../../platform/errors/build-not-found-error';
 import { ImpdError, isImpdError } from '../../../platform/errors/impd-error';
+import type { Principal } from '../../../platform/principal/types';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
 import type { StartTimer } from '../../../platform/process/start-timer';
 import { AgentError } from '../../../vm/agent-client/agent-connection';
@@ -74,6 +75,9 @@ interface ServiceApiParts {
 
   readonly readSleptServices: (imp: ImpRecord) => Promise<ServicesList | undefined>;
 
+  // fails when the caller's credential is gone; a call from impd itself names no caller
+  readonly requireLive?: (caller: Readonly<Principal> | undefined) => Promise<void>;
+
   readonly now?: () => number;
   readonly startTimer?: StartTimer;
 }
@@ -93,6 +97,7 @@ interface FollowControl {
 }
 
 interface FollowContext extends WaitContext {
+  readonly requireLive: (caller: Readonly<Principal> | undefined) => Promise<void>;
   readonly events: Pick<ImpEventLog, 'subscribe'>;
   readonly restart: { readonly started: boolean };
 }
@@ -107,6 +112,7 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
   const followContext: FollowContext = {
     runtime,
     events: parts.events,
+    requireLive: parts.requireLive ?? (() => Promise.resolve()),
     restart,
     now: parts.now ?? Date.now,
     startTimer: parts.startTimer ?? startRealTimer,
@@ -119,6 +125,10 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
           target,
           async (dial) => {
             const services = await listServiceNames(dial, request);
+
+            // the listing awaits, so the credential is checked again right before the streams open
+            await followContext.requireLive(target.caller);
+
             const streams = await openLogStreams(dial, services, request, new Map());
 
             return {
@@ -141,6 +151,9 @@ export function createServiceApi(parts: ServiceApiParts): ServiceApi {
 
     if (found.dial !== null) {
       const services = await listServiceNames(found.dial, request).catch(handleAgentError(''));
+
+      await followContext.requireLive(target.caller);
+
       const streams = await openLogStreams(found.dial, services, request, new Map());
 
       control.setStreams(streams);
@@ -406,12 +419,20 @@ async function* readFollowedLogs(
 
       try {
         const services = await listServiceNames(found.dial, request);
+
+        await context.requireLive(target.caller);
+
         const streams = await openLogStreams(found.dial, services, request, cursors);
 
         control.setStreams(streams);
 
         failures = 0;
       } catch (error) {
+        // a credential that went ends the follow, with no retry
+        if (isImpdError(error, 'UNAUTHORIZED') || isImpdError(error, 'FORBIDDEN')) {
+          throw error;
+        }
+
         failures += 1;
 
         if (failures >= FOLLOW_OPEN_TRIES) {

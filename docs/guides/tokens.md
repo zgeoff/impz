@@ -144,6 +144,11 @@ Removing a token ends what it opened at once: its dashboard sessions, its event 
 `/exec` and `/tunnel` sockets (close code 1008), the SSH logins made with its keys, and exec tickets
 it asked for that are not used yet.
 
+A call that is already waiting when you remove its token, such as a stop queued behind another call
+on the same imp, fails with `UNAUTHORIZED` and changes nothing. A call whose token expires while it
+waits fails with `FORBIDDEN`. A call that has already started its work, such as an image pull, runs
+to its end. The root token and a tailnet caller have nothing to remove, so their calls still run.
+
 ## Granting secrets
 
 A `manage` token with imp patterns can also be given secrets it may grant to its imps and revoke
@@ -348,8 +353,8 @@ IMP_TAILNET_IDENTITIES='[
 | `tag:<tag>`    | a tagged node with that tag; a tagged node matches by tags only |
 | `*`            | any tailnet peer                                                |
 
-The identity is named by the user's login, or by the node's name for a tagged node. impd keeps each
-whois answer for a minute.
+impd shows the identity by the user's login, or by the node's name for a tagged node, which has no
+login. impd keeps each whois answer for a minute.
 
 The address must be the client's own:
 

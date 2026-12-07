@@ -8,7 +8,9 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { createSecretFiles } from '../../network/broker/secrets/secret-files';
 import { createImage } from '../../platform/db/create-image';
+import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { runChecked } from '../../platform/process/run-command';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
@@ -565,4 +567,203 @@ test('it removes the secret values kept aside when told to with orphans', async 
   expect(lines).toContain(`INFO impd.gc removed kept secret values ${kept.directory}`);
   expect(existsSync(kept.directory)).toBeFalse();
   expect(files.listKept()).toStrictEqual([]);
+});
+
+test('it runs its guard once, in the sweep, with secret values to remove as well', async () => {
+  const ctx = await setupTest();
+
+  const gc = createStorageGc({
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+  });
+
+  const checks = { count: 0 };
+
+  await gc.runGc({
+    isDryRun: false,
+    isOrphans: true,
+    isRemoveSecretFiles: true,
+    guard: () => {
+      checks.count += 1;
+
+      return Promise.resolve({ principal: buildMockPrincipal(), nowMs: 0 });
+    },
+  });
+
+  expect(checks.count).toBe(1);
+});
+
+test('it refuses an XFS collection whose credential went while it waited on the gate, and removes nothing', async () => {
+  const ctx = await setupTest();
+
+  const lost = buildTestVmPaths(ctx.dataDir, 'lost');
+
+  await mkdir(lost.directory, { recursive: true });
+  await writeFile(lost.disk, 'disk');
+
+  const stuck = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    stuck.resolve();
+  });
+
+  void ctx.impd.storageGate.join(() => stuck.promise);
+
+  const gc = createStorageGc({
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
+    manualWaitMs: 5000,
+  });
+
+  const live = { isGone: false };
+
+  const refused = gc.runGc({
+    isDryRun: false,
+    isOrphans: true,
+    guard: () =>
+      live.isGone
+        ? Promise.reject(buildCredentialGoneError())
+        : Promise.resolve({ principal: buildMockPrincipal(), nowMs: 0 }),
+  });
+
+  live.isGone = true;
+
+  stuck.resolve();
+
+  expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([refused]);
+
+  expect(existsSync(lost.disk)).toBeTrue();
+});
+
+test('it checks a ZFS collection after the sweep lists the pool and before its first destroy, and a refusal destroys nothing', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'storage-gc-zfs-'));
+
+  onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
+
+  const database = await createTestDatabase();
+
+  const zfs = buildStubZfs({ root: 'tank/imp', rootDir: dataDir });
+  const commands: string[] = [];
+
+  const backend = createZfsBackend({
+    dataDir,
+    root: 'tank/imp',
+    run: (argv) => {
+      commands.push(argv.slice(0, 2).join(' '));
+
+      return zfs.run(argv);
+    },
+    readMounts: zfs.readMounts,
+    readModuleVersion: () => '2.4.4',
+  });
+
+  const live = await readLiveStorage(database.db);
+
+  await backend.start(live);
+  await backend.createImpDisk('a', { kind: 'empty' });
+
+  const gc = createStorageGc({
+    db: database.db,
+    storage: backend,
+    storageGate: createStorageGate(),
+  });
+
+  const seen: string[][] = [];
+
+  // only the collection's own commands count
+  commands.length = 0;
+
+  const refused = gc.runGc({
+    isDryRun: false,
+    isOrphans: true,
+    guard: () => {
+      seen.push([...commands]);
+
+      return Promise.reject(buildCredentialGoneError());
+    },
+  });
+
+  const [settled] = await Promise.allSettled([refused]);
+
+  const ranBefore = seen.flat();
+  const reason: unknown = settled.status === 'rejected' ? settled.reason : null;
+
+  expect({
+    settled: reason,
+    isListed: ranBefore.includes('zfs list'),
+    isDestroyed: commands.some((command) => command === 'zfs destroy'),
+    datasets: zfs.listDatasets(),
+  }).toMatchObject({
+    settled: { code: 'UNAUTHORIZED' },
+    isListed: true,
+    isDestroyed: false,
+    datasets: expect.arrayContaining(['tank/imp/disks/a']),
+  });
+});
+
+test('it reads the ZFS mount table before the check when an orphan imp folder is the only candidate, and a refusal keeps the folder', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'storage-gc-zfs-'));
+
+  onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
+
+  const database = await createTestDatabase();
+
+  const zfs = buildStubZfs({ root: 'tank/imp', rootDir: dataDir });
+  const events: string[] = [];
+
+  const backend = createZfsBackend({
+    dataDir,
+    root: 'tank/imp',
+    run: zfs.run,
+    readMounts: () => {
+      events.push('mounts');
+
+      return zfs.readMounts();
+    },
+    readModuleVersion: () => '2.4.4',
+  });
+
+  const live = await readLiveStorage(database.db);
+
+  await backend.start(live);
+
+  const orphan = backend.resolveImpPaths('orphan').directory;
+
+  await mkdir(orphan, { recursive: true });
+
+  const gc = createStorageGc({
+    db: database.db,
+    storage: backend,
+    storageGate: createStorageGate(),
+  });
+
+  events.length = 0;
+
+  const [settled] = await Promise.allSettled([
+    gc.runGc({
+      isDryRun: false,
+      isOrphans: true,
+      guard: () => {
+        events.push('check');
+
+        return Promise.reject(buildCredentialGoneError());
+      },
+    }),
+  ]);
+
+  const reason: unknown = settled.status === 'rejected' ? settled.reason : null;
+
+  expect({
+    settled: reason,
+    events,
+    isFolderKept: existsSync(orphan),
+  }).toMatchObject({
+    settled: { code: 'UNAUTHORIZED' },
+    events: ['mounts', 'check'],
+    isFolderKept: true,
+  });
 });

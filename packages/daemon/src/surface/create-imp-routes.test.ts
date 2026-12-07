@@ -1,15 +1,35 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { call } from '@orpc/server';
+import { isRecord } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
+import { removeTokenRecord, writeTokenRecord } from '../platform/db/list-token-records';
 import { readImpByRef } from '../platform/db/read-imp-by-ref';
 import type { Principal } from '../platform/principal/types';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
+import { getStubPid } from '../test-utils/imps/get-stub-pid';
+import { seedDeletedUser } from '../test-utils/platform/seed-deleted-user';
+import { seedOAuthUser } from '../test-utils/platform/seed-oauth-user';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
+import { runArtifactRetention } from '../test-utils/vm/run-artifact-retention';
 import { buildCallerImps } from './build-caller-imps';
 import { createAuditRoutes } from './create-audit-routes';
 import { createImpRoutes } from './create-imp-routes';
 import { createImplementer } from './create-implementer';
+
+type Ctx = Awaited<ReturnType<typeof setupTest>>;
+
+interface CreateInput {
+  readonly name: string;
+  readonly image: string;
+}
+
+interface ForkInput {
+  readonly source: string;
+  readonly name: string;
+}
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -44,6 +64,7 @@ async function setupTest() {
   });
 
   const os = createImplementer({
+    db: harness.db,
     broker: harness.impd.broker,
     imps: harness.impd.imps,
     images: harness.impd.images,
@@ -79,6 +100,34 @@ async function setupTest() {
         { name: 'dev-a', networks: ['lab'] },
         { context: { principal, ends: null }, path: ['imps', 'create'] },
       ),
+    createCaller: async (overrides: Partial<Principal> = {}) => {
+      const token = buildMockTokenRecord();
+
+      await writeTokenRecord(harness.db, token, []);
+
+      return buildMockPrincipal({
+        credentialId: token.id,
+        revokedBy: [token.id],
+        ...overrides,
+      });
+    },
+    removeToken: (principal: Principal) => removeTokenRecord(harness.db, principal.credentialId),
+    callStop: (principal: Principal, name: string) =>
+      call(routes.stop, { name }, { context: { principal, ends: null }, path: ['imps', 'stop'] }),
+    callSleep: (principal: Principal, name: string) =>
+      call(routes.sleep, { name }, { context: { principal, ends: null }, path: ['imps', 'sleep'] }),
+    callDestroy: (principal: Principal, name: string) =>
+      call(
+        routes.destroy,
+        { name },
+        { context: { principal, ends: null }, path: ['imps', 'destroy'] },
+      ),
+    fake: harness.fake,
+    advance: harness.advance,
+    callCreate: (principal: Principal, input: CreateInput) =>
+      call(routes.create, input, { context: { principal, ends: null }, path: ['imps', 'create'] }),
+    callFork: (principal: Principal, input: ForkInput) =>
+      call(routes.fork, input, { context: { principal, ends: null }, path: ['imps', 'fork'] }),
     client: harness.client,
     buildClient: harness.buildClient,
     holdNextCreate: () => {
@@ -90,6 +139,7 @@ async function setupTest() {
     },
     createTestImage: harness.createTestImage,
     db: harness.db,
+    storage: harness.storage,
   };
 }
 
@@ -243,6 +293,7 @@ test('#imps.create refuses a network to a principal with read on every imp and m
 
   const creating = ctx.createForPrincipal(
     buildMockPrincipal({
+      revokedBy: [],
       grants: [
         { scope: 'read', on: 'all' },
         { scope: 'manage', on: { names: ['dev-*'] } },
@@ -261,6 +312,7 @@ test.each([
   const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
 
   const principal = buildMockPrincipal({
+    revokedBy: [],
     grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
   });
 
@@ -281,6 +333,7 @@ test.each([
   const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
 
   const principal = buildMockPrincipal({
+    revokedBy: [],
     grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
   });
 
@@ -301,6 +354,7 @@ test.each([
   const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
 
   const principal = buildMockPrincipal({
+    revokedBy: [],
     grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
   });
 
@@ -322,6 +376,7 @@ test('#imps.fork records a fork by its own ID, which a grant on its owner reache
   await seedProjectImp(ctx, { name: 'dev' });
 
   const forker = buildMockPrincipal({
+    revokedBy: [],
     id: { iss: 'host:test', sub: 'token:forker' },
     grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
   });
@@ -333,7 +388,13 @@ test('#imps.fork records a fork by its own ID, which a grant on its owner reache
   );
 
   const reader = buildMockPrincipal({
-    grants: [{ scope: 'read', on: { owners: [{ iss: 'host:test', sub: 'token:forker' }] } }],
+    revokedBy: [],
+    grants: [
+      {
+        scope: 'read',
+        on: { owners: [{ iss: 'host:test', sub: 'token:forker' }] },
+      },
+    ],
   });
 
   const calls = await waitFor(async () => {
@@ -355,6 +416,7 @@ test('#imps.fork records a failed fork by its new name in the source project, no
   await seedProjectImp(ctx, { name: 'dev' });
 
   const principal = buildMockPrincipal({
+    revokedBy: [],
     grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
   });
 
@@ -368,7 +430,10 @@ test('#imps.fork records a failed fork by its new name in the source project, no
 
   await Promise.allSettled([forking]);
 
-  const root = buildMockPrincipal({ grants: [{ scope: 'manage', on: 'all' }] });
+  const root = buildMockPrincipal({
+    revokedBy: [],
+    grants: [{ scope: 'manage', on: 'all' }],
+  });
 
   const all = await waitFor(async () => {
     const found = await ctx.listCalls(root);
@@ -392,6 +457,7 @@ test('#imps.destroy records the destroy of a project imp and a later call on it 
   await seedProjectImp(ctx, { name: 'plot-7', project: 'orchard' });
 
   const principal = buildMockPrincipal({
+    revokedBy: [],
     grants: [{ scope: 'manage', on: { projects: ['orchard'] } }],
   });
 
@@ -431,6 +497,7 @@ test('#imps.destroy names a project imp by its project and name when its ID no l
   await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
 
   const principal = buildMockPrincipal({
+    revokedBy: [],
     grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
   });
 
@@ -455,6 +522,7 @@ test.each([['shop/pr-142'], ['shop/missing']])(
     await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
 
     const principal = buildMockPrincipal({
+      revokedBy: [],
       grants: [{ scope: 'manage', on: { projects: ['blog'] } }],
     });
 
@@ -475,7 +543,10 @@ test.each([['shop/pr-142'], ['shop/missing']])(
 test('#imps.get fails a reference to no imp for a caller whose grants reach every imp', async () => {
   const ctx = await setupTest();
 
-  const principal = buildMockPrincipal({ grants: [{ scope: 'manage', on: 'all' }] });
+  const principal = buildMockPrincipal({
+    revokedBy: [],
+    grants: [{ scope: 'manage', on: 'all' }],
+  });
 
   const getting = call(
     ctx.routes.get,
@@ -491,6 +562,7 @@ test('#imps.update takes one lock for the two references of one imp', async () =
   const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
 
   const principal = buildMockPrincipal({
+    revokedBy: [],
     grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
   });
 
@@ -529,6 +601,7 @@ test('#imps.sleep records a call made by ID against the project and name of the 
   const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
 
   const principal = buildMockPrincipal({
+    revokedBy: [],
     grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
   });
 
@@ -548,5 +621,262 @@ test('#imps.sleep records a call made by ID against the project and name of the 
 
   expect(calls.map((each) => [each.procedure, each.imp, each.outcome])).toStrictEqual([
     ['imps.sleep', 'shop/pr-142', 'ok'],
+  ]);
+});
+
+test.each([
+  { route: 'stop', run: (ctx: Ctx) => ctx.callStop },
+  { route: 'sleep', run: (ctx: Ctx) => ctx.callSleep },
+  { route: 'destroy', run: (ctx: Ctx) => ctx.callDestroy },
+])('it refuses a $route call whose token went while it waited on the imp’s lock', async (row) => {
+  const ctx = await setupTest();
+
+  const seeded = await seedProjectImp(ctx, {
+    name: 'plot-7',
+    isRunning: true,
+  });
+
+  const caller = await ctx.createCaller();
+
+  const viewer = buildMockPrincipal({
+    revokedBy: [],
+    grants: [{ scope: 'manage', on: 'all' }],
+  });
+
+  const before = await readImpByRef(ctx.db, { kind: 'id', id: seeded.id });
+
+  invariant(before !== undefined);
+
+  const held = Promise.withResolvers<void>();
+  const holding = ctx.impd.imps.lockImpId(seeded.id, () => held.promise);
+  const waiting = row.run(ctx)(caller, seeded.id);
+  const outcome = Promise.allSettled([waiting]);
+
+  await waitFor(() => {
+    expect(ctx.impd.imps.countLockQueue(seeded.id)).toBe(2);
+  });
+
+  await ctx.removeToken(caller);
+
+  held.resolve();
+
+  await holding;
+
+  const [settled] = await outcome;
+  const after = await readImpByRef(ctx.db, { kind: 'id', id: seeded.id });
+  const calls = await ctx.listCalls(viewer);
+
+  invariant(after !== undefined);
+
+  const reason: unknown = settled.status === 'rejected' ? settled.reason : null;
+
+  expect({
+    settled: isRecord(reason) ? reason['code'] : 'resolved',
+    row: after,
+    isVmAlive: ctx.fake.alive.has(getStubPid(ctx.fake, after)),
+    vmStops: ctx.fake.stops,
+    outcomes: calls.map((each) => [each.procedure, each.outcome]),
+  }).toStrictEqual({
+    settled: 'UNAUTHORIZED',
+    row: before,
+    isVmAlive: true,
+    vmStops: [],
+    outcomes: [[`imps.${row.route}`, 'UNAUTHORIZED']],
+  });
+});
+
+test('it refuses a stop of a dashboard session whose cookie expired while its call waited on the lock', async () => {
+  const ctx = await setupTest();
+  const seeded = await seedProjectImp(ctx, { name: 'plot-7', isRunning: true });
+
+  const session = await ctx.createCaller({
+    kind: 'dashboard',
+    expiresAt: Date.now() + 300,
+  });
+
+  const held = Promise.withResolvers<void>();
+  const holding = ctx.impd.imps.lockImpId(seeded.id, () => held.promise);
+  const waiting = ctx.callStop(session, seeded.id);
+  const outcome = Promise.allSettled([waiting]);
+
+  await waitFor(() => {
+    expect(ctx.impd.imps.countLockQueue(seeded.id)).toBe(2);
+    expect(Date.now()).toBeGreaterThan(session.expiresAt ?? 0);
+  });
+
+  held.resolve();
+
+  await holding;
+
+  const [settled] = await outcome;
+
+  expect([settled, ctx.fake.stops]).toMatchObject([
+    { status: 'rejected', reason: { code: 'FORBIDDEN' } },
+    [],
+  ]);
+});
+
+test('it refuses a stop of an oauth grant revoked while its call waited on the lock', async () => {
+  const ctx = await setupTest();
+  const seeded = await seedProjectImp(ctx, { name: 'plot-7', isRunning: true });
+
+  await seedOAuthUser(ctx, 'grant-1');
+
+  const grant = buildMockPrincipal({
+    kind: 'oauth',
+    credentialId: 'grant-1',
+    revokedBy: ['grant-1'],
+  });
+
+  const held = Promise.withResolvers<void>();
+  const holding = ctx.impd.imps.lockImpId(seeded.id, () => held.promise);
+  const waiting = ctx.callStop(grant, seeded.id);
+  const outcome = Promise.allSettled([waiting]);
+
+  await waitFor(() => {
+    expect(ctx.impd.imps.countLockQueue(seeded.id)).toBe(2);
+  });
+
+  await seedDeletedUser(ctx, 'grant-1');
+
+  held.resolve();
+
+  await holding;
+
+  const [settled] = await outcome;
+
+  expect([settled, ctx.fake.stops]).toMatchObject([
+    { status: 'rejected', reason: { code: 'UNAUTHORIZED' } },
+    [],
+  ]);
+});
+
+test.each([
+  {
+    title: 'the root token',
+    overrides: { credentialId: 'root', revokedBy: ['root'] },
+  },
+  {
+    title: 'a tailnet caller',
+    overrides: { kind: 'tailnet' as const, revokedBy: [] },
+  },
+])('it still runs a stop of $title that waited on the lock', async (row) => {
+  const ctx = await setupTest();
+
+  const seeded = await seedProjectImp(ctx, {
+    name: 'plot-7',
+    isRunning: true,
+  });
+
+  const caller = buildMockPrincipal(row.overrides);
+  const held = Promise.withResolvers<void>();
+  const holding = ctx.impd.imps.lockImpId(seeded.id, () => held.promise);
+  const waiting = ctx.callStop(caller, seeded.id);
+
+  await waitFor(() => {
+    expect(ctx.impd.imps.countLockQueue(seeded.id)).toBe(2);
+  });
+
+  held.resolve();
+
+  await holding;
+
+  const stopped = await waiting;
+
+  expect(stopped.state).toBe('stopped');
+});
+
+test('#imps.create refuses a token removed after the image was read, and leaves the image as it was', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+
+  const caller = await ctx.createCaller();
+
+  // a use written at the later time would show in the image's row
+  ctx.advance(60_000);
+
+  const before = await ctx.db.selectFrom('artifacts').selectAll().execute();
+
+  ctx.holdNextCreate();
+
+  const creating = ctx.callCreate(caller, { name: 'dev-a', image: 'base-1' });
+  const outcome = Promise.allSettled([creating]);
+
+  await ctx.reachedCreate;
+
+  await ctx.removeToken(caller);
+
+  ctx.releaseCreate();
+
+  const [settled] = await outcome;
+  const after = await ctx.db.selectFrom('artifacts').selectAll().execute();
+  const imps = await ctx.db.selectFrom('imps').select('name').execute();
+
+  expect([settled, after, imps]).toMatchObject([
+    { status: 'rejected', reason: { code: 'UNAUTHORIZED' } },
+    before,
+    [],
+  ]);
+});
+
+test('#imps.create fails with NOT_FOUND when its image is removed after the route read it, and makes no imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+
+  const caller = await ctx.createCaller();
+
+  ctx.holdNextCreate();
+
+  const creating = ctx.callCreate(caller, { name: 'dev-a', image: 'base-1' });
+  const outcome = Promise.allSettled([creating]);
+
+  await ctx.reachedCreate;
+
+  await ctx.client.images.delete({ name: 'base-1' });
+
+  await runArtifactRetention(ctx);
+
+  ctx.releaseCreate();
+
+  const [settled] = await outcome;
+  const imps = await ctx.db.selectFrom('imps').select('name').execute();
+
+  expect([settled, imps]).toMatchObject([
+    { status: 'rejected', reason: { code: 'NOT_FOUND', data: { kind: 'image', name: 'base-1' } } },
+    [],
+  ]);
+});
+
+test('#imps.fork refuses a token removed after the source was read, and leaves no fork behind and the image as it was', async () => {
+  const ctx = await setupTest();
+  const source = await seedProjectImp(ctx, { name: 'plot-7', isRunning: true });
+  const caller = await ctx.createCaller();
+
+  // a use written at the later time would show in the image's row
+  ctx.advance(60_000);
+
+  const before = await ctx.db.selectFrom('artifacts').selectAll().execute();
+
+  ctx.holdNextCreate();
+
+  const forking = ctx.callFork(caller, { source: source.id, name: 'plot-8' });
+  const outcome = Promise.allSettled([forking]);
+
+  await ctx.reachedCreate;
+
+  await ctx.removeToken(caller);
+
+  ctx.releaseCreate();
+
+  const [settled] = await outcome;
+  const after = await ctx.db.selectFrom('artifacts').selectAll().execute();
+  const imps = await ctx.db.selectFrom('imps').select('name').execute();
+
+  expect([settled, after, imps]).toMatchObject([
+    { status: 'rejected', reason: { code: 'UNAUTHORIZED' } },
+    before,
+    [{ name: 'plot-7' }],
   ]);
 });

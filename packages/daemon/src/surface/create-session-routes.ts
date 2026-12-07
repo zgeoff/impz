@@ -1,6 +1,6 @@
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
-import { requireResolvedTarget } from './require-resolved-imp';
+import { requireResolvedTarget, requireWriteTarget } from './require-resolved-imp';
 
 export function createSessionRoutes(os: RpcImplementer, deps: RouterDeps) {
   return {
@@ -11,7 +11,7 @@ export function createSessionRoutes(os: RpcImplementer, deps: RouterDeps) {
     ),
     kill: os.sessions.kill.handler(async (context) => {
       await deps.imps.killSession(
-        requireResolvedTarget(context.context.imps, 'name', context.input.name),
+        requireWriteTarget(context.context, 'name', context.input.name),
         context.input.session,
       );
 
@@ -23,7 +23,9 @@ export function createSessionRoutes(os: RpcImplementer, deps: RouterDeps) {
         context.input.session,
       ),
     ),
-    readLog: os.sessions.readLog.handler((context) => {
+    readLog: os.sessions.readLog.handler(async (context) => {
+      await context.context.requireLive();
+
       const { name, ...request } = context.input;
 
       return deps.imps.readSessionLog(
@@ -33,9 +35,11 @@ export function createSessionRoutes(os: RpcImplementer, deps: RouterDeps) {
     }),
     deleteLog: os.sessions.deleteLog.handler(async (context) => {
       const { name, ...logs } = context.input;
-      const target = requireResolvedTarget(context.context.imps, 'name', name);
+      const target = requireWriteTarget(context.context, 'name', name);
 
-      return { deleted: await deps.imps.removeSessionLogs(target, logs) };
+      return {
+        deleted: await deps.imps.removeSessionLogs(target, logs, context.context.requireLive),
+      };
     }),
   };
 }

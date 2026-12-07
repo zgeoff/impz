@@ -4,8 +4,13 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { ContractRouterClient } from '@orpc/contract';
+import { call as callProcedure } from '@orpc/server';
 import invariant from 'tiny-invariant';
 import { listApiCalls } from '../platform/db/list-api-calls';
+import { removeTokenRecord, removeTokenSshKeyRecord } from '../platform/db/list-token-records';
+import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
+import { buildRemovedAfterAccessPrincipal } from '../test-utils/identity/build-removed-after-access-principal';
+import { generateEd25519Key } from './ssh/load-or-create-host-key';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -197,4 +202,105 @@ test('it puts no secret value in an answer, error, log line or audit row', async
   expect(calls.map((call) => call.outcome)).toContain('FORBIDDEN');
   expect(everything).toContain('gh-api');
   expect(everything).not.toContain('sk-synthetic-201');
+});
+
+test('#grants.add refuses a manage-on-all token that was removed after the access check, and grants nothing', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev-a' });
+
+  await ctx.client.secrets.add({
+    name: 'gh',
+    kind: 'github',
+    value: 'sk-synthetic-9h-2',
+  });
+
+  await ctx.client.tokens.create({ name: 'manager', scope: 'manage' });
+
+  const row = await ctx.db
+    .selectFrom('tokens')
+    .select('id')
+    .where('name', '=', 'manager')
+    .executeTakeFirstOrThrow();
+
+  const removed = buildRemovedAfterAccessPrincipal(
+    buildMockPrincipal({
+      credentialId: row.id,
+      revokedBy: [row.id],
+      grants: [{ scope: 'manage', on: 'all' }],
+    }),
+    () => removeTokenRecord(ctx.db, row.id),
+  );
+
+  const refused = callProcedure(
+    ctx.impd.api.router.grants.add,
+    { name: 'dev-a', secret: 'gh' },
+    { context: { principal: removed, ends: null }, path: ['grants', 'add'] },
+  );
+
+  expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  const left = await ctx.client.grants.list({ name: 'dev-a' });
+
+  expect(left).toStrictEqual([]);
+});
+
+test('#grants.add refuses an SSH key removed after the handler began, and grants nothing', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev-a' });
+
+  await ctx.client.secrets.add({
+    name: 'gh',
+    kind: 'github',
+    value: 'sk-synthetic-9h-3',
+  });
+
+  await ctx.client.tokens.create({
+    name: 'keyed-manager',
+    scope: 'manage',
+    sshKeys: [generateEd25519Key().public],
+  });
+
+  const token = await ctx.db
+    .selectFrom('tokens')
+    .select('id')
+    .where('name', '=', 'keyed-manager')
+    .executeTakeFirstOrThrow();
+
+  const key = await ctx.db
+    .selectFrom('token_ssh_keys')
+    .select('id')
+    .where('token_id', '=', token.id)
+    .executeTakeFirstOrThrow();
+
+  // An SSH caller has no token row of its own for the grant authority check to read, so only the
+  // check in the grant's transaction finds the removal. The removal starts on the read of the
+  // grants that the handler's authority lookup makes: the access check reads them twice.
+  const removed = buildRemovedAfterAccessPrincipal(
+    buildMockPrincipal({
+      kind: 'ssh',
+      credentialId: key.id,
+      revokedBy: [key.id, token.id],
+      grants: [{ scope: 'manage', on: 'all' }],
+    }),
+    () => removeTokenSshKeyRecord(ctx.db, key.id),
+    { onRead: 'grants', afterReads: 2 },
+  );
+
+  const refused = callProcedure(
+    ctx.impd.api.router.grants.add,
+    { name: 'dev-a', secret: 'gh' },
+    { context: { principal: removed, ends: null }, path: ['grants', 'add'] },
+  );
+
+  expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([refused]);
+
+  const left = await ctx.client.grants.list({ name: 'dev-a' });
+
+  expect(left).toStrictEqual([]);
 });

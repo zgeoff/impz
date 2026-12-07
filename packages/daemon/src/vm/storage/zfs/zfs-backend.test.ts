@@ -2565,6 +2565,65 @@ test('#dropUnnamed with orphans retires every orphan of a lost database', async 
   expect(readdirSync(join(ctx.dataDir, 'imps'))).toStrictEqual([]);
 });
 
+test('#dropUnnamed with orphans reads no mount table after its check and still removes the folder of an unmounted disk', async () => {
+  const ctx = setupTest();
+
+  await ctx.backend.start({
+    impIds: new Set(),
+    checkpointIds: new Set(),
+    imageDigests: new Set(),
+    artifactKeys: new Set(),
+    openOperationIds: new Set(),
+    templateKeys: new Set(),
+  });
+
+  await seedLegacyZfsImage(ctx.host, 'sha256:9f2c', () => Promise.resolve());
+
+  await ctx.backend.createImpDisk('a', { kind: 'artifact', key: 'sha256:9f2c' });
+
+  writeFileSync(join(ctx.dataDir, 'imps', 'a', 'vm.json'), '{}');
+
+  const steps: string[] = [];
+
+  const counted = createZfsBackend({
+    dataDir: ctx.dataDir,
+    root: 'tank/imp',
+    run: ctx.fake.run,
+    streams: ctx.fake.streams,
+    readMounts: () => {
+      steps.push('mounts');
+
+      return ctx.fake.readMounts();
+    },
+    readModuleVersion: () => '2.4.4',
+    writeToDisk: () => {},
+  });
+
+  const empty = {
+    impIds: new Set<string>(),
+    checkpointIds: new Set<string>(),
+    imageDigests: new Set<string>(),
+    artifactKeys: new Set<string>(),
+    openOperationIds: new Set<string>(),
+    templateKeys: new Set<string>(),
+  };
+
+  await counted.dropUnnamed(empty, {
+    isDryRun: false,
+    isOrphans: true,
+    beforeDrop: () => {
+      steps.push('check');
+
+      return Promise.resolve();
+    },
+  });
+
+  await counted.waitForReclaim();
+
+  expect(steps.slice(steps.indexOf('check') + 1)).toStrictEqual([]);
+  expect(readdirSync(join(ctx.dataDir, 'imps'))).toStrictEqual([]);
+});
+
 test('#dropUnnamed in a dry run lists the memory of an imp long gone and keeps an unnamed disk', async () => {
   const ctx = setupTest();
 

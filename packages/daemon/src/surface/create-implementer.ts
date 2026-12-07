@@ -6,7 +6,11 @@ import { toCallerError } from '../identity/auth/require-lease-holder';
 import { findImpName, toAuditedImp } from '../platform/audit/api-audit';
 import type { AuditedImp } from '../platform/audit/api-audit';
 import type { ImpRecord } from '../platform/db/list-imps';
+import type { ImpQueries } from '../platform/db/open-database';
+import { requireLiveCredential } from '../platform/db/require-live-credential';
+import type { LiveGuard } from '../platform/db/types';
 import { buildBuilderError } from '../platform/errors/build-not-found-error';
+import { isImpdError } from '../platform/errors/impd-error';
 import type { Principal } from '../platform/principal/types';
 import type { RouterDeps } from './create-router';
 import { findDeclaredAccess, isAuditedAccess, isRefusalAuditedAccess } from './procedure-access';
@@ -27,6 +31,7 @@ export interface AuditDetail {
 export type RpcImplementer = ReturnType<typeof createImplementer>;
 
 interface ImplementerDeps {
+  readonly db: ImpQueries;
   readonly broker: Pick<RouterDeps['broker'], 'readSecretGeneration'>;
   readonly imps: Pick<RouterDeps['imps'], 'readImpRecordByRef'>;
   readonly images: Pick<RouterDeps['images'], 'readImage'>;
@@ -81,6 +86,12 @@ export function createImplementer(deps: ImplementerDeps) {
         return resolved;
       };
 
+      // A handler runs this at its write, or hands it to the service that writes, which runs it
+      // first in its transaction. `nowMs` is the access check's instant: this reads the clock
+      // again, so a credential that expired while the call waited is refused.
+      const requireLive: LiveGuard = (queries = deps.db) =>
+        requireLiveCredential(queries, principal, deps.now());
+
       const auditDetail: AuditDetail = { value: null };
       const startedAt = deps.now();
 
@@ -124,11 +135,25 @@ export function createImplementer(deps: ImplementerDeps) {
 
         try {
           const result = await options.next({
-            context: { auditDetail, principal, nowMs, imps: resolved },
+            context: {
+              auditDetail,
+              principal,
+              nowMs,
+              imps: resolved,
+              requireLive,
+            },
           });
 
           return withStreamErrors(result, toApiError);
         } catch (error) {
+          // a call that audits only its refusals leaves a row when its credential went while it ran
+          if (
+            isRefusalAuditedAccess(access) &&
+            (isImpdError(error, 'UNAUTHORIZED') || isImpdError(error, 'FORBIDDEN'))
+          ) {
+            deps.audit.record(buildCall(imp), error);
+          }
+
           throw toApiError(error);
         }
       }
@@ -137,7 +162,13 @@ export function createImplementer(deps: ImplementerDeps) {
         const resolved = await requireAccess();
 
         const result = await options.next({
-          context: { auditDetail, principal, nowMs, imps: resolved },
+          context: {
+            auditDetail,
+            principal,
+            nowMs,
+            imps: resolved,
+            requireLive,
+          },
         });
 
         deps.audit.record(buildCall(toMadeImp(procedure, imp, result.output)), null);

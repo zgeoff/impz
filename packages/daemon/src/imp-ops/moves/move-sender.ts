@@ -20,6 +20,7 @@ import {
   updateMoveSendStep,
   writeMoveSend,
 } from '../../platform/db/read-move-send';
+import type { LiveGuard } from '../../platform/db/types';
 import {
   buildInvalidStateError,
   buildNotFoundError,
@@ -51,10 +52,22 @@ interface PrepareOptions {
 
 export interface MoveSender {
   readonly prepare: (target: ImpTarget, options: PrepareOptions) => Promise<MovePlan>;
-  readonly send: (target: ImpTarget, to: string, ticket: string) => Promise<MoveStatus>;
+
+  // `guard` of send, resume and abort runs after the call reads the imp's move state and before its
+  // first effect
+  readonly send: (
+    target: ImpTarget,
+    to: string,
+    ticket: string,
+    guard?: LiveGuard,
+  ) => Promise<MoveStatus>;
   readonly readStatus: (target: ImpTarget) => Promise<MoveStatus>;
-  readonly resume: (target: ImpTarget, ticket: string | undefined) => Promise<MoveStatus>;
-  readonly abort: (target: ImpTarget) => Promise<MoveStatus>;
+  readonly resume: (
+    target: ImpTarget,
+    ticket: string | undefined,
+    guard?: LiveGuard,
+  ) => Promise<MoveStatus>;
+  readonly abort: (target: ImpTarget, guard?: LiveGuard) => Promise<MoveStatus>;
   readonly recover: () => Promise<void>;
   readonly waitForRecovery: () => Promise<void>;
 }
@@ -431,7 +444,7 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
         return writeHaltedMark(imp, stopped, options);
       }),
 
-    send: async (target, to, ticket) => {
+    send: async (target, to, ticket, guard) => {
       const peer = requirePeer(to);
 
       const imp = await requireImp(target);
@@ -452,6 +465,7 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
         });
       }
 
+      await guard?.();
       await startSend(imp, { peer, ticket, mode: row.mode, isWarm: row.warm === 1 }, row);
 
       return readStatusOf(imp);
@@ -467,7 +481,7 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
       return readStatusOf(imp);
     },
 
-    resume: async (target, ticket) => {
+    resume: async (target, ticket, guard) => {
       const imp = await requireImp(target);
 
       const name = formatImpRef(imp);
@@ -482,6 +496,8 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
           data: { kind: 'imp' as const, name },
         });
       }
+
+      await guard?.();
 
       if (ticket !== undefined) {
         await updateMoveSend(deps.db, imp.id, { ticket });
@@ -513,12 +529,15 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
       return readStatusOf(imp);
     },
 
-    abort: async (target) => {
+    abort: async (target, guard) => {
       const imp = await requireImp(target);
 
       const task = tasks.get(imp.id);
 
+      // each branch runs the call's one check right before its first effect
       if (task !== undefined) {
+        await guard?.();
+
         task.abort.abort();
 
         await task.done;
@@ -529,6 +548,8 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
       }
 
       const row = await readMoveSend(deps.db, imp.id);
+
+      await guard?.();
 
       const peer = row?.peer_url ?? null;
       const ticket = row?.ticket ?? null;

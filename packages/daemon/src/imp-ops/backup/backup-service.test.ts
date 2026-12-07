@@ -25,6 +25,7 @@ import { readSecret } from '../../platform/db/create-checked-grant';
 import { readImageByName } from '../../platform/db/create-image';
 import { createImp, listImps, readImpByName } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
+import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
@@ -3428,4 +3429,52 @@ test('#runBackup keeps the identity key out of a snapshot, a staged key as well'
   });
 
   expect(files.filter((file) => /\.pem$|identity/u.test(file))).toStrictEqual([]);
+});
+
+test('#runBackup refuses a caller whose guard fails once it holds the backup lock, and freezes nothing', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+  await ctx.imps.createImp({ name: 'dev' });
+
+  const refused = backups.runBackup(() => Promise.reject(buildCredentialGoneError()));
+
+  expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([refused]);
+
+  expect([ctx.freezes, readdirSync(ctx.repoDir)]).toStrictEqual([[], []]);
+});
+
+test('#restoreBackup refuses a caller whose guard fails once it holds the backup lock, and restores nothing', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  const refused = backups.restoreBackup({ all: true }, () =>
+    Promise.reject(buildCredentialGoneError()),
+  );
+
+  expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([refused]);
+
+  const imps = await listImps(ctx.db);
+
+  expect(imps).toStrictEqual([]);
+});
+
+test('#checkBackups refuses a caller whose guard fails once it holds the backup lock, and checks nothing', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+  const refused = backups.checkBackups(undefined, () => Promise.reject(buildCredentialGoneError()));
+
+  expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([refused]);
+
+  expect(ctx.restic.calls).toStrictEqual([]);
 });

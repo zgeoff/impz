@@ -3,6 +3,7 @@ import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import {
   buildMovingError,
   buildNotFoundError,
@@ -12,7 +13,7 @@ import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import { withImpLogContext } from '../../platform/process/with-imp-log-context';
 import { checkLiveness } from './check-liveness';
-import type { ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
+import type { ImpClock, ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
 
 const LOCKED = Symbol('locked');
 const MOVING: unique symbol = Symbol('moving');
@@ -44,6 +45,7 @@ export interface ImpLock {
     options?: WithImpOptions,
   ) => Promise<T>;
 
+  // `insert` checks the caller's credential first in the transaction that writes the imp
   readonly withNewImp: <T>(
     id: string,
     insert: () => Promise<ImpRecord>,
@@ -77,7 +79,7 @@ export function toLockedImp(held: LockedImp, next: ImpRecord): LockedImp {
   return { ...next, [LOCKED]: held[LOCKED] };
 }
 
-export function createImpLock(context: ImpHost & ImpVms & ImpMemory & ImpDisk): ImpLock {
+export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory & ImpDisk): ImpLock {
   const mutex = buildKeyedMutex();
   const runJoined = <T>(task: () => Promise<T>) => context.storageGate.join(task);
 
@@ -122,6 +124,10 @@ export function createImpLock(context: ImpHost & ImpVms & ImpMemory & ImpDisk): 
           if (imp === undefined) {
             throw buildNotFoundError('imp', formatImpTarget(target));
           }
+
+          // The call's one credential check: after the waits for the lock and the storage gate, and
+          // after the locked read with its repair, which is impd's own and runs whole either way.
+          await requireLiveCaller(context.db, target.caller, context.now());
 
           return runAbout(imp, action);
         }),

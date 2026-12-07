@@ -2811,3 +2811,44 @@ test('it answers a rejection for a secret that does not exist as no new token', 
 
   expect(renewed).toBeFalse();
 });
+
+test('it refuses a refresh whose credential went during the secret read, and sends no request', async () => {
+  const ctx = await setupTest();
+
+  const endpoint = createStubBrokerTokenEndpoint('https://auth.example.com/oauth/token');
+
+  network.use(endpoint.handler);
+  endpoint.issue('fake-refresh-0', { access_token: 'fake-access-1', expires_in: 3600 });
+
+  const valueFile = buildValueFile('codex');
+
+  ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
+
+  await createSecret(ctx.db, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
+
+  const refresher = createOAuthRefresher({
+    db: ctx.db,
+    files: ctx.files,
+    resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
+  });
+
+  const checks = { count: 0 };
+
+  const refreshing = refresher.refresh('codex', true, () => {
+    checks.count += 1;
+
+    return checks.count === 1 ? Promise.resolve() : Promise.reject(new Error('credential gone'));
+  });
+
+  expect(refreshing).rejects.toThrow('credential gone');
+
+  await Promise.allSettled([refreshing]);
+
+  expect(endpoint.requests).toStrictEqual([]);
+});

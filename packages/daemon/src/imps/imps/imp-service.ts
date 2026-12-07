@@ -2,6 +2,7 @@ import type { Imp } from '@impz/api';
 import type { ImpEventLog } from '../../platform/db/create-imp-event-log';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import type { ResourceDelta } from '../../platform/telemetry/resource-delta';
 import type { AgentDial } from '../../vm/imps-contract/agent-dial';
@@ -140,6 +141,7 @@ export function createImpService(deps: ImpServiceDeps, createWatchdog: CreateImp
     ...createServiceApi({
       runtime,
       events,
+      requireLive: (caller) => requireLiveCaller(context.db, caller, context.now()),
       readSleptServices: async (imp) => {
         const meta = await context.sleepMemory.readMeta(imp.id);
 
