@@ -36,7 +36,7 @@ test('it throws on a key that is not a private key', () => {
 
 test('it refuses to sign with a key that is not an RSA key, rather than label it RS256', () => {
   const pair = generateKeyPairSync('ec', { namedCurve: 'P-256' });
-  const pem = pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString();
+  const pem = pair.privateKey.export({ type: 'pkcs8', format: 'pem' });
 
   expect(() => signAppJwt(pem, 'Iv1.fakeclient', 0)).toThrow('the private key is not an RSA key');
 });

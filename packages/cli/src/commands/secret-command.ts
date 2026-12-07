@@ -254,14 +254,13 @@ function buildSecretBinding(args: BindingArgs): SecretBinding {
   const isGithubApp = args.kind === 'github-app';
   const named = args.kind === undefined ? `--preset ${args.preset ?? ''}` : `--kind ${args.kind}`;
 
-  const strayFlags = isGithubApp
-    ? [
-        ...(args.tokenUrl === undefined ? [] : ['--token-url']),
-        ...(args.tokenFormat === undefined ? [] : ['--token-format']),
-      ]
-    : args.installationId === undefined
-      ? []
-      : ['--installation-id'];
+  const flagsOfAnotherKind = isGithubApp
+    ? { '--token-url': args.tokenUrl, '--token-format': args.tokenFormat }
+    : { '--installation-id': args.installationId };
+
+  const strayFlags = Object.entries(flagsOfAnotherKind)
+    .filter(([, value]) => value !== undefined)
+    .map(([flag]) => flag);
 
   if (strayFlags.length > 0) {
     throw new UsageError(`${named} takes no ${strayFlags.join(', ')}`);

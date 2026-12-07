@@ -10,7 +10,7 @@ export function buildMockGithubAppKey(): MockGithubAppKey {
   const pair = generateKeyPairSync('rsa', { modulusLength: 2048 });
 
   return {
-    privateKeyPem: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+    privateKeyPem: pair.privateKey.export({ type: 'pkcs8', format: 'pem' }),
     publicKey: pair.publicKey,
   };
 }
