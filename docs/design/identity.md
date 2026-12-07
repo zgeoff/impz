@@ -497,18 +497,18 @@ The host key and the trust list:
 - **A database restore on the same host brings back the trust list as of the copy**, as it brings
   back the tokens. A backup restore onto a new host brings no trust: it reads no trust row, and the
   new host has a key of its own, so each peer trusts it again.
-- **A peer call is signed by one trusted key.** The four move routes, `offer`, `receive`, `commit`
-  and `abort`, take only a request that a key of a `trusted_issuers` row signed, with the issuer as
-  the `keyid`. The signature must cover the method, the target URI and the `Imp-Move-Ticket` header,
-  and `Content-Digest`, `X-Imp-Move-Part` and `X-Imp-Move-Finish` when the request carries them. A
-  request that fails here gets an unsigned answer and writes no nonce, so a host that is not trusted
-  cannot fill the nonce table.
+- **A peer call is signed by one trusted key.** The four peer routes, `offer`, `receive` (the
+  stream's parts and finish), `commit` and `abort`, take only a request that a key of a
+  `trusted_issuers` row signed, with the issuer as the `keyid`. The signature must cover the method,
+  the target URI and the `Imp-Move-Ticket` header, and `Content-Digest`, `X-Imp-Move-Part` and
+  `X-Imp-Move-Finish` when the request carries them. A request that fails here gets an unsigned
+  answer and writes no nonce, so a host that is not trusted cannot fill the nonce table.
 - **The checks run in this order:** the tailnet address, the signature, that the path is one of the
-  four calls (an unknown one gets a signed `404`), the ticket's secret, the ticket's issuer against
-  the signer, the nonce, the body against its `Content-Digest`, then `decide()`. The signature is
-  checked against this host's own peer URL with the request's path and query, never the URL the
-  server saw, which a proxy can rewrite. A repeated nonce is refused with `CONFLICT`. impd keeps at
-  most 20,000 live nonces per issuer, and refuses more with `TOO_MANY_REQUESTS`.
+  four peer routes (an unknown one gets a signed `404`), the ticket's secret, the ticket's issuer
+  against the signer, the nonce, the body against its `Content-Digest`, then `decide()`. The
+  signature is checked against this host's own peer URL with the request's path and query, never the
+  URL the server saw, which a proxy can rewrite. A repeated nonce is refused with `CONFLICT`. impd
+  keeps at most 20,000 live nonces per issuer, and refuses more with `TOO_MANY_REQUESTS`.
 - **A ticket belongs to one host and one project.** `moves.receive` takes the sender's issuer as
   `from`, and `moves.send` and `moves.resume` take the target's as `peer`. A trusted host that
   presents a ticket made for another host is refused, and so is a stream whose header names another

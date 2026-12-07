@@ -25,24 +25,24 @@ sequenceDiagram
   S->>S: destroy its copy
 ```
 
-The CLI makes the first three calls, each with that host's own saved token, so the two impds never
-share a token. A receive takes in an image and grants, which are host-wide, so it needs `manage`
-scope on the whole target. Each host must trust the other's key first
-([host trust](../../guides/hosts.md#trusting-a-host)), and the CLI names each issuer in the calls:
-`from` on the receive, `peer` on the send. The source then talks to the target on routes that take
-no token. Each request carries the ticket and an RFC 9421 signature of the source's host key, and
-the target answers only a peer on the tailnet, judged by the connected socket's address, never by a
-header or a lookup. The target signs each answer for the request it answers, and the source refuses
-an answer that no trusted key signed. [Host trust](../../design/identity.md#host-trust) holds the
-checks and their order.
+The CLI makes the first three calls (the receive issues the ticket, and is not the peer route
+`receive`), each with that host's own saved token, so the two impds never share a token. A receive
+takes in an image and grants, which are host-wide, so it needs `manage` scope on the whole target.
+Each host must trust the other's key first ([host trust](../../guides/hosts.md#trusting-a-host)),
+and the CLI names each issuer in the calls: `from` on the receive, `peer` on the send. The source
+then talks to the target on routes that take no token. Each request carries the ticket and an RFC
+9421 signature of the source's host key, and the target answers only a peer on the tailnet, judged
+by the connected socket's address, never by a header or a lookup. The target signs each answer for
+the request it answers, and the source refuses an answer that no trusted key signed.
+[Host trust](../../design/identity.md#host-trust) holds the checks and their order.
 
 The offer, the commit and the abort are the procedures of a typed oRPC contract that both impds
 share, and each goes as a plain JSON POST to a fixed path. The stream goes beside the contract, as
-plain POSTs of raw frames behind the same ticket check, because oRPC holds a file input whole in
-memory. Those paths and bodies are the ones an impd of an earlier release sends and reads, so hosts
-on different releases move imps both ways. Each error body also carries its text under `error`, the
-only field an earlier source reads. The source reads an earlier target's bare `error` bodies, and
-its 409 for the abort of a committed move, as the same answers.
+plain POSTs of raw frames to the fourth peer route, `receive`, behind the same ticket check, because
+oRPC holds a file input whole in memory. Those paths and bodies are the ones an impd of an earlier
+release sends and reads, so hosts on different releases move imps both ways. Each error body also
+carries its text under `error`, the only field an earlier source reads. The source reads an earlier
+target's bare `error` bodies, and its 409 for the abort of a committed move, as the same answers.
 
 The target answers the offer with whether it needs the image and what it can keep: an elastic imp's
 max memory, the imp's leases, and the `public` egress policy. Before the stream starts, the source

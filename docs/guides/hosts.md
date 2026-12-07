@@ -5,11 +5,12 @@ list them all, or move one with the commands below.
 
 Each imp host runs its own impd, with its own imps, images, networks, tokens and secrets. The CLI
 saves each host (`impz login`, `impz host ls`, [configuration](./configuration.md#cli)) and calls
-one at a time: the current host, or the one `--host` names. Two commands reach every saved host.
+one host at a time: the current host, or the one `--host` names. Three commands reach more than one.
 `impz new --place` creates an imp on the host that scores the most free RAM, or on the next one when
-that host turns the boot away. `impz ls --all` lists the imps on all of them. `impz move` takes an
-imp from one host to another over the tailnet: a stopped one cold, a sleeping one with its memory.
-[Moves](../architecture/storage/moves.md) covers the stream and the tickets.
+that host turns the boot away. `impz ls --all` lists the imps on all of them. `impz move` calls the
+source and the target in turn, and takes an imp from one host to another over the tailnet: a stopped
+one cold, a sleeping one with its memory. [Moves](../architecture/storage/moves.md) covers the
+stream and the tickets.
 
 Placement and `impz ls --all` run in the CLI, never in impd. Each saved host has its own token, and
 no impd holds another's, so the API of each impd stays one host's. The dashboard shows one host.
