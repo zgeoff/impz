@@ -88,6 +88,7 @@ test('#new refuses --public for a token limited to some imps, and creates nothin
   });
 
   const dev = await readImpByName(box.db, 'dev');
+  const calls = await box.client.audit.calls({ name: 'dev' });
 
   expect(result).toStrictEqual({
     stdout: '',
@@ -96,6 +97,7 @@ test('#new refuses --public for a token limited to some imps, and creates nothin
   });
 
   expect(dev).toBeUndefined();
+  expect(calls).toStrictEqual([]);
 });
 
 test('#new refuses --public for a token with read on every imp and manage on a project, and creates nothing', async () => {
@@ -122,6 +124,7 @@ test('#new refuses --public for a token with read on every imp and manage on a p
   });
 
   const dev = await readImpByName(box.db, 'dev');
+  const calls = await box.client.audit.calls({ name: 'dev' });
 
   expect(result).toStrictEqual({
     stdout: '',
@@ -130,6 +133,7 @@ test('#new refuses --public for a token with read on every imp and manage on a p
   });
 
   expect(dev).toBeUndefined();
+  expect(calls).toStrictEqual([]);
 });
 
 test('#new creates the imp for --public with a token that has manage on every imp', async () => {

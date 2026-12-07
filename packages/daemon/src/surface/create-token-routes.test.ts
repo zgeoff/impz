@@ -719,6 +719,7 @@ test('#tokens.create fills scope and imps as a summary of the grants, and list a
   ]);
 
   expect(identity.grants).toStrictEqual([{ scope: 'exec', on: { projects: ['shop'] } }]);
+  expect(identity.imps).toStrictEqual([]);
 });
 
 test('#tokens.create summarises a token with one grant on names as the name patterns', async () => {

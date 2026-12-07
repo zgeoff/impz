@@ -24,13 +24,13 @@ export function parseGrantSpelling(text: string): ParsedGrant {
     return { error: `${text} is not <scope>:<selector>, with scope read, exec or manage` };
   }
 
-  const selector = text.slice(colon + 1).trim();
+  const selector = text.slice(colon + 1);
 
-  if (selector === 'all') {
+  if (selector.trim() === 'all') {
     return { grant: { scope: scope.data, on: 'all' } };
   }
 
-  if (selector === '{}') {
+  if (selector.trim() === '{}') {
     return { grant: { scope: scope.data, on: {} } };
   }
 
@@ -71,7 +71,7 @@ function splitEntries(selector: string): string[] {
       current += char + selector.charAt(index + 1);
       index += 1;
     } else if (char === ',') {
-      entries.push(current.trim());
+      entries.push(trimEntry(current));
 
       current = '';
     } else {
@@ -79,9 +79,31 @@ function splitEntries(selector: string): string[] {
     }
   }
 
-  entries.push(current.trim());
+  entries.push(trimEntry(current));
 
   return entries;
+}
+
+// Trims the whitespace around an entry, but keeps a trailing whitespace character that a backslash
+// escapes: an owner subject may end in one.
+function trimEntry(entry: string): string {
+  let end = entry.length;
+
+  while (end > 0 && /\s/u.test(entry.charAt(end - 1)) && !isEscaped(entry, end - 1)) {
+    end -= 1;
+  }
+
+  return entry.slice(0, end).trimStart();
+}
+
+function isEscaped(text: string, index: number): boolean {
+  let slashes = 0;
+
+  while (index - slashes > 0 && text.charAt(index - slashes - 1) === '\\') {
+    slashes += 1;
+  }
+
+  return slashes % 2 === 1;
 }
 
 const SELECTOR_KEYS = 'project, label, name or owner';
@@ -121,10 +143,9 @@ function addEntry(parts: SelectorParts, entry: string): string | null {
     }
 
     const labelValue = value.slice(split + 1);
-    const held = parts.labels.get(labelKey);
 
-    if (held !== undefined && held !== labelValue) {
-      return `${entry} gives label ${labelKey} a second value; a label key holds one value`;
+    if (parts.labels.has(labelKey)) {
+      return `${entry} repeats label ${labelKey}; a label key holds one value, given once`;
     }
 
     parts.labels.set(labelKey, labelValue);
@@ -163,5 +184,5 @@ function pickBarIndex(text: string): number {
 }
 
 function unescape(text: string): string {
-  return text.replaceAll(/\\(?<char>.)/gu, '$<char>');
+  return text.replaceAll(/\\(?<char>[\s\S])/gu, '$<char>');
 }

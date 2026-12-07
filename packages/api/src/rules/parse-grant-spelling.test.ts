@@ -57,7 +57,8 @@ test.each([
   ['a bad project name', 'exec:project=Shop', /3 to 30 lowercase/u],
   ['a bad name glob', 'exec:name=Dev', /must be an imp name/u],
   ['a trailing comma', 'exec:project=shop,', /an empty entry/u],
-  ['a label key twice with two values', 'exec:label=tier=web,label=tier=db', /second value/u],
+  ['a label key twice with two values', 'exec:label=tier=web,label=tier=db', /repeats label tier/u],
+  ['a label key twice with one value', 'exec:label=tier=web,label=tier=web', /repeats label tier/u],
   ['a label key named __proto__', 'exec:label=__proto__=x', /__proto__ is reserved/u],
 ])('#parseGrantSpelling refuses %s', (_label, text, message) => {
   expect(parseGrantSpelling(text).error).toMatch(message);
@@ -77,8 +78,11 @@ test('#formatGrantSpelling prints a self grant', () => {
   expect(formatGrantSpelling({ scope: 'exec', on: 'self' })).toBe('exec:self');
 });
 
-test('#parseGrantSpelling reads a label key twice with one value as one label', () => {
-  expect(parseGrantSpelling('exec:label=tier=web,label=tier=web')).toStrictEqual({
-    grant: { scope: 'exec', on: { labels: { tier: 'web' } } },
-  });
+test('#parseGrantSpelling reads back an owner subject that ends in a space', () => {
+  const grant: AccessGrant = {
+    scope: 'read',
+    on: { owners: [{ iss: 'host:a', sub: 'alpha,beta ' }] },
+  };
+
+  expect(parseGrantSpelling(formatGrantSpelling(grant))).toStrictEqual({ grant });
 });

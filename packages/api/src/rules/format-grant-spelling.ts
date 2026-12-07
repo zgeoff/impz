@@ -14,7 +14,8 @@ export function formatGrantSpelling(grant: Readonly<AccessGrant>): string {
     ...Object.entries(selector.labels ?? {}).map(([key, value]) => `label=${key}=${value}`),
     ...(selector.names ?? []).map((name) => `name=${name}`),
     ...(selector.owners ?? []).map(
-      (owner) => `owner=${escapeText(owner.iss, /[\\,|]/gu)}|${escapeText(owner.sub, /[\\,]/gu)}`,
+      (owner) =>
+        `owner=${escapeText(owner.iss, /[\\,|]/gu)}|${escapeEnd(escapeText(owner.sub, /[\\,]/gu))}`,
     ),
   ];
 
@@ -23,4 +24,9 @@ export function formatGrantSpelling(grant: Readonly<AccessGrant>): string {
 
 function escapeText(text: string, special: RegExp): string {
   return text.replaceAll(special, String.raw`\$&`);
+}
+
+// The parser trims an entry, so a trailing whitespace character needs its own escape to survive.
+function escapeEnd(text: string): string {
+  return text.replace(/\s$/u, String.raw`\$&`);
 }

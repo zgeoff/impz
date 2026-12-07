@@ -68,7 +68,7 @@ export function TokensPage() {
           </label>
           <label className={formStyles['field']}>
             Scope
-            <select name="scope" defaultValue="read">
+            <select name="scope" defaultValue="">
               <option value="">none, only the grants below</option>
               {ScopeSchema.options.map((scope) => (
                 <option key={scope} value={scope}>

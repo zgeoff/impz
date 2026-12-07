@@ -77,6 +77,32 @@ test('it makes a token with only an added grant when the scope is none, and show
   ]);
 });
 
+test('it makes a token with only an added grant when the scope is left as it was', async () => {
+  const user = userEvent.setup();
+
+  const ctx = await setupTest();
+  const admin = await ctx.client.tokens.create({ name: 'admin', scope: 'manage' });
+
+  await ctx.logIn(admin.secret);
+
+  const rendered = renderApp('/tokens');
+
+  const field = await rendered.findByLabelText('Name');
+
+  await user.type(field, 'ci');
+  await user.click(rendered.getByRole('button', { name: 'Add grant' }));
+  await user.selectOptions(rendered.getByLabelText('Grant scope'), 'exec');
+  await user.type(rendered.getByLabelText('Grant selector'), 'project=shop');
+  await user.click(rendered.getByRole('button', { name: 'Make token' }));
+  await rendered.findByRole('row', { name: /ci/u });
+
+  const tokens = await ctx.client.tokens.list();
+
+  expect(tokens.find((listed) => listed.name === 'ci')?.grants).toStrictEqual([
+    { scope: 'exec', on: { projects: ['shop'] } },
+  ]);
+});
+
 test('it deletes a token after a confirm', async () => {
   const user = userEvent.setup();
 
