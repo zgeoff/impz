@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { formatImpRef } from '@impz/api';
 import type { MoveState } from '@impz/api';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { readNextDelayMs } from '@impz/shared/test-utils/read-next-delay-ms';
@@ -3010,11 +3011,27 @@ test("it takes a stream whose header names its ticket's imp", async () => {
 });
 
 test.each([
-  ['a different name', 'other', 'not other'],
-  ['a case variant', 'Dev', 'not Dev'],
-  ['an empty name', '', 'not'],
-  ['a name with whitespace', 'dev ', 'not dev'],
-  ['a unicode look-alike', 'd\u0435v', 'not d\u0435v'],
+  ['a different name', 'other', '403 the ticket is for dev, not other'],
+  [
+    'a case variant',
+    'Dev',
+    "400 the stream's header is not valid: imp.name must be a lowercase letter",
+  ],
+  [
+    'an empty name',
+    '',
+    "400 the stream's header is not valid: imp.name must be a lowercase letter",
+  ],
+  [
+    'a name with whitespace',
+    'dev ',
+    "400 the stream's header is not valid: imp.name must be a lowercase letter",
+  ],
+  [
+    'a unicode look-alike',
+    'd\u0435v',
+    "400 the stream's header is not valid: imp.name must be a lowercase letter",
+  ],
 ])(
   "it refuses a stream whose header names %s for its ticket's imp",
   async (_kind, name, refusal) => {
@@ -3041,7 +3058,7 @@ test.each([
     const status = await ctx.runMove('dev');
     const staged = await listImps(ctx.target.db);
 
-    expect(status.error).toBe(`receive: the target answered 403 the ticket is for dev, ${refusal}`);
+    expect(status.error).toStartWith(`receive: the target answered ${refusal}`);
     expect(staged).toStrictEqual([]);
   },
 );
@@ -3737,7 +3754,7 @@ test('it refuses a commit for a name that became the API host after the stream l
 });
 
 test('it leaves a ticket unused when its name became the API host before the stream', async () => {
-  const used: (number | null)[] = [];
+  const refused: boolean[] = [];
 
   const ctx = await setupTest({
     hook: async (request, forward, hosts) => {
@@ -3755,9 +3772,15 @@ test('it leaves a ticket unused when its name became the API host before the str
       });
 
       const response = await forward();
-      const tickets = await listMoveTickets(hosts.target.db);
 
-      used.push(...tickets.map((ticket) => ticket.stream_used_at));
+      // the receiver claims the ticket for the stream, then gives the claim back on a refusal
+      await waitFor(async () => {
+        const tickets = await listMoveTickets(hosts.target.db);
+
+        expect(tickets.map((ticket) => ticket.stream_used_at)).toStrictEqual([null]);
+      });
+
+      refused.push(true);
 
       return response;
     },
@@ -3772,5 +3795,39 @@ test('it leaves a ticket unused when its name became the API host before the str
   const status = await ctx.runMove('dev');
 
   expect(status.error).toContain('imp name dev is taken');
-  expect(used).toStrictEqual([null]);
+  expect(refused).toStrictEqual([true]);
+});
+
+test('it moves an imp in a project whose bare name is the API host', async () => {
+  const ctx = await setupTest({
+    hook: (_request, forward, hosts) => {
+      Object.assign(hosts.target.config, {
+        https: {
+          domain: 'imp.example.com',
+          apiHost: 'forge.imp.example.com',
+          httpsPort: 443,
+          public: null,
+        },
+      });
+
+      return forward();
+    },
+  });
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.source.imps.createImp({
+    name: 'forge',
+    image: await ctx.source.images.resolveImage('ubuntu'),
+    project: 'yard',
+  });
+
+  await ctx.sourceApp.client.imps.stop({ name: 'yard/forge' });
+
+  const status = await ctx.runMove('yard/forge');
+  const held = await listImps(ctx.target.db);
+
+  expect(status.error).toBeNull();
+  expect(held.map((imp) => formatImpRef(imp))).toStrictEqual(['yard/forge']);
 });

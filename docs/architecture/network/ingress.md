@@ -61,9 +61,9 @@ As an opt-in, each imp becomes a Tailscale Service of its own, served by the con
 to the imp's own proxy port, so a request through the name wakes the imp as any other does and can
 never reach impd's API. impd owns only the services it tagged and marked with this host's ID, and
 never overwrites one it does not own. A service is named by the prefix and the imp's host label, and
-an imp whose service name passes the 63 characters a tailnet allows gets no service, which impd
-logs. impd makes and removes the services in a pass after every create and destroy, and on a timer.
-A failure fails that name only, never the create.
+an imp whose service name passes the 63 characters a tailnet allows, or ends in a hyphen, gets no
+service, which impd logs. impd makes and removes the services in a pass after every create and
+destroy, and on a timer. A failure fails that name only, never the create.
 
 ## The SSH gateway
 

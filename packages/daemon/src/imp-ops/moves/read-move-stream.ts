@@ -56,6 +56,7 @@ import {
 import type { FrameReader, MoveFile } from './move-frames';
 import { MoveHeaderSchema } from './move-header';
 import type { MoveHeader } from './move-header';
+import { MoveHeaderRefusedError } from './move-header-refused-error';
 import { MoveRequestError } from './move-request-error';
 import { writeReceivedLeases } from './read-moved-leases';
 import { removeStagedImp } from './remove-staged-imp';
@@ -107,7 +108,7 @@ export async function readMoveStream(
   const parsedHeader = MoveHeaderSchema.safeParse(readJsonPayload(first.payload));
 
   if (!parsedHeader.success) {
-    throw new MoveRequestError(
+    throw new MoveHeaderRefusedError(
       'BAD_REQUEST',
       `the stream's header is not valid: ${parsedHeader.error.issues
         .map((issue) => `${issue.path.join('.')} ${issue.message}`)
@@ -120,14 +121,20 @@ export async function readMoveStream(
 
   requireTicketedName(row.name, header.imp.name);
 
-  deps.imps.requireFreeName(header.imp.name, header.imp.project ?? null);
+  try {
+    deps.imps.requireFreeName(header.imp.name, header.imp.project ?? null);
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'the imp name is taken';
+
+    throw new MoveHeaderRefusedError('BAD_REQUEST', reason);
+  }
 
   const incoming = { project: header.imp.project ?? null, name: header.imp.name };
 
   const [holder] = await readImpsByLabel(deps.db, formatHostLabel(incoming));
 
   if (holder !== undefined) {
-    throw new MoveRequestError(
+    throw new MoveHeaderRefusedError(
       'CONFLICT',
       `this host has imp ${formatImpRef(holder)}, which holds the host label of ${formatImpRef(incoming)}`,
     );

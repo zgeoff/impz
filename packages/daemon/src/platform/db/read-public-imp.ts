@@ -6,6 +6,8 @@ import { readImpByLabel } from './read-imp-by-label';
 
 export interface PublicImp {
   readonly id: string;
+  readonly project: string | null;
+  readonly name: string;
 
   readonly state: ImpState;
   readonly stored: StoredPublicAuth;
@@ -41,7 +43,9 @@ export async function readPublicImp(
   }
 
   return {
-    id: row.id,
+    id: imp.id,
+    project: imp.project,
+    name: imp.name,
     state: row.state,
     stored: { auth: auth.data, user: row.public_user, hash: row.public_hash },
   };

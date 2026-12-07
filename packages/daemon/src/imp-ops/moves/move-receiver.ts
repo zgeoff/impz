@@ -53,6 +53,7 @@ import { COMMIT_WINDOW_MS } from './commit-window-ms';
 import { PART_WAIT_MS, createPartPipe } from './create-part-pipe';
 import type { PartPipe } from './create-part-pipe';
 import { MOVE_FINISH_HEADER, MOVE_PART_HEADER } from './move-header';
+import { MoveHeaderRefusedError } from './move-header-refused-error';
 import { MoveRequestError } from './move-request-error';
 import { readMoveStream } from './read-move-stream';
 import { collectWarmMismatches } from './read-warm-host';
@@ -193,9 +194,13 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
         .with({ imp: row.name })
         .warning('the move stream failed: {error}', { error: failure.message });
 
-      pipe.fail(failure);
+      // A refused header wrote nothing: the claim goes back, and the slot stays held, so a
+      // corrected stream can use the same ticket. The ticket is free before the client hears.
+      await (error instanceof MoveHeaderRefusedError
+        ? updateMoveTicket(deps.db, row.id, { stream_used_at: null })
+        : updateMoveTicket(deps.db, row.id, { slot: null }));
 
-      await updateMoveTicket(deps.db, row.id, { slot: null });
+      pipe.fail(failure);
 
       return { error: failure };
     }
@@ -206,9 +211,8 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
       throw new MoveRequestError('GONE', 'the move ticket expired before its stream started');
     }
 
-    // an old ticket must stay unused when its name has since become the API host's
-    deps.imps.requireFreeName(row.name);
-
+    // The ticket holds no project, so the header's check of the host label (the API host's too)
+    // runs once the stream starts; a header it rejects leaves the ticket unused again.
     const isClaimed = await claimMoveTicketStream(deps.db, row.id, deps.now());
 
     if (!isClaimed) {

@@ -5,6 +5,7 @@ import {
   ImageSourceSchema,
   LabelsSchema,
   LeaseLabelSchema,
+  NameSchema,
   PrincipalIdSchema,
   ProjectNameSchema,
   SystemDriveSchema,
@@ -59,7 +60,7 @@ const ImpSchema = z
   .object({
     // The id names the target's datasets and paths, so only a UUID passes.
     id: z.uuid(),
-    name: z.string(),
+    name: NameSchema,
 
     // Optional, so a source that predates it lands the imp with the image's digest.
     clonedDigest: z.string().optional(),

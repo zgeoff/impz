@@ -275,3 +275,41 @@ test('it points the address of a member in a project back to its host label', ()
     ],
   });
 });
+
+test('it serves neither of two members of a network that share a host label', () => {
+  const view = {
+    names: new Set(['lab']),
+    members: [
+      buildMockNetworkMember({ network: 'lab', name: 'web', slot: 0, guestIp: '10.66.0.2' }),
+      buildMockNetworkMember({
+        network: 'lab',
+        name: 'forge',
+        project: 'yard',
+        slot: 1,
+        guestIp: '10.66.0.6',
+      }),
+      buildMockNetworkMember({
+        network: 'lab',
+        name: 'forge--yard',
+        slot: 2,
+        guestIp: '10.66.0.10',
+      }),
+    ],
+  };
+
+  const subnet = parseSubnet('10.66.0.0/16');
+
+  const answers = [
+    { name: 'forge--yard.lab.internal', type: 'A' },
+    { name: 'forge--yard', type: 'A' },
+    { name: '6.0.66.10.in-addr.arpa', type: 'PTR' },
+    { name: '10.0.66.10.in-addr.arpa', type: 'PTR' },
+  ].map((query) => resolveNetworkName(view, subnet, { slot: 0, ...query }));
+
+  expect(answers).toStrictEqual([
+    { kind: 'nxdomain' },
+    null,
+    { kind: 'nxdomain' },
+    { kind: 'nxdomain' },
+  ]);
+});

@@ -3,6 +3,7 @@ import {
   GuestArchSchema,
   ImageSourceSchema,
   LabelsSchema,
+  NameSchema,
   PrincipalIdSchema,
   ProjectNameSchema,
   isProjectImpName,
@@ -27,7 +28,7 @@ const FilteredGrantSchema = z.object({ secret: z.string(), filter: GrantFilterSc
 const ManifestImpSchema = z
   .object({
     id: z.string(),
-    name: z.string(),
+    name: NameSchema,
     imageDigest: z.string(),
 
     // Optional, so a manifest from before it restores with the image's digest.

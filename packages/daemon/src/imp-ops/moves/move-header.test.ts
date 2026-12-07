@@ -773,6 +773,8 @@ test.each([
   { form: 'a project with a doubled hyphen', name: 'pr-142', project: 'sh--op' },
   { form: 'a name of two characters in a project', name: 'pr', project: 'shop' },
   { form: 'a name with a doubled hyphen in a project', name: 'pr--142', project: 'shop' },
+  { form: 'a name of 32 characters', name: 'a'.repeat(32), project: 'shop' },
+  { form: 'a name with a capital', name: 'Web', project: null },
 ])('it refuses $form', (row) => {
   const result = MoveHeaderSchema.safeParse({
     version: 1,

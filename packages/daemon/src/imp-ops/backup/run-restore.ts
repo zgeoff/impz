@@ -128,12 +128,18 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
     });
   }
 
+  // each entry counts the entries before it, so two that share a host label fail here, before
+  // anything is written, and not at the second insert
+  const claimed: Pick<ImpRecord, 'project' | 'name'>[] = [...present];
+
   for (const imp of chosen) {
     const name = input.as ?? imp.name;
 
     deps.imps.requireFreeName(name, imp.project);
 
-    requireRestorableName(present, imp, name);
+    requireRestorableName(claimed, imp, name);
+
+    claimed.push({ project: imp.project, name });
   }
 
   const workDir = join(deps.paths.restoreDir, Bun.randomUUIDv7());

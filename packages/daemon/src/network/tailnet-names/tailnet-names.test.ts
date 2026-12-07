@@ -9,10 +9,12 @@ import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
-import { readImpByName, updateImpMove } from '../../platform/db/list-imps';
+import { createImp, readImpByName, updateImpMove } from '../../platform/db/list-imps';
+import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubTailscaleServe } from '../../test-utils/network/build-stub-tailscale-serve';
 import { createStubTailscaleApi } from '../../test-utils/network/create-stub-tailscale-api';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { runSql } from '../../test-utils/platform/run-sql';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { createServiceServe } from './service-serve';
 import { createServicesApi } from './services-api';
@@ -803,5 +805,60 @@ test('it gives an imp whose service name passes the tailnet limit no service, an
 
   expect(ctx.logs.filter((line) => line.includes(' impd.tailnet '))).toStrictEqual([
     expect.stringContaining('is longer than the 63 characters a tailnet allows'),
+  ]);
+});
+
+test('it gives no service to an imp whose host label a row that is moving in also holds', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('base');
+  const plain = await seedProjectImp(ctx, { name: 'forge--yard' });
+
+  const moving = await createImp(
+    ctx.db,
+    buildMockNewImp({
+      name: 'incoming',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      moveState: 'receiving',
+      slot: 3999,
+      ip: '10.66.15.158',
+    }),
+  );
+
+  // a row from before impd refused a shared label
+  await runSql(ctx.db, "UPDATE imps SET name = 'forge', project = 'yard' WHERE id = ?", [
+    moving.id,
+  ]);
+
+  const names = createTailnetNames({
+    ...ctx.namesDeps,
+    hostId: 'host-a',
+    readSuffix: () => Promise.resolve('tail1234.ts.net'),
+  });
+
+  await names.runSync();
+
+  expect(ctx.tailscaleApi.services.all()).toStrictEqual([]);
+  expect(names.readUrl(plain.id)).toBeNull();
+  expect(names.readStatus().live).toBe(0);
+});
+
+test('it gives an imp whose service name would end in a hyphen no service, and logs why', async () => {
+  const ctx = await setupTest();
+  const imp = await seedProjectImp(ctx, { name: 'forge-' });
+
+  const names = createTailnetNames({
+    ...ctx.namesDeps,
+    hostId: 'host-a',
+    readSuffix: () => Promise.resolve('tail1234.ts.net'),
+  });
+
+  await names.runSync();
+
+  expect(ctx.tailscaleApi.services.all()).toStrictEqual([]);
+  expect(names.readUrl(imp.id)).toBeNull();
+
+  expect(ctx.logs.filter((line) => line.includes(' impd.tailnet '))).toStrictEqual([
+    expect.stringContaining('ends in a hyphen'),
   ]);
 });

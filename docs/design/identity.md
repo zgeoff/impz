@@ -80,8 +80,8 @@ const ImpRefInputSchema = z.object({ name: ImpRefSchema });
   two imps with one label, from before impd refused it, serves neither at that label, and logs both
   at start.
 - A tailnet service is named by the prefix and the label. When that is longer than the 63 characters
-  a tailnet allows, the imp gets no tailnet service, `imps.url` returns no `service` for it, and
-  impd logs why.
+  a tailnet allows, or when it ends in a hyphen, the imp gets no tailnet service, `imps.url` returns
+  no `service` for it, and impd logs why.
 - An imp has at most 32 labels. Keys and values are 1 to 63 characters of `a-z`, `0-9`, `-`, `_` and
   `.`.
 - The imps table gains `owner_iss`, `owner_sub`, `project` and `labels`. Names are unique per

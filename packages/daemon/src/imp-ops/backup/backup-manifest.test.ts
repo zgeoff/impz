@@ -138,6 +138,8 @@ test.each([
   { form: 'a project with a doubled hyphen', imp: { name: 'pr-142', project: 'sh--op' } },
   { form: 'a name of two characters in a project', imp: { name: 'pr', project: 'shop' } },
   { form: 'a doubled hyphen in a name in a project', imp: { name: 'pr--142', project: 'shop' } },
+  { form: 'a name of 32 characters', imp: { name: 'a'.repeat(32), project: 'shop' } },
+  { form: 'a name with a capital', imp: { name: 'Web', project: null } },
 ])('it refuses $form', (row) => {
   const result = BackupManifestSchema.safeParse({
     version: 1,

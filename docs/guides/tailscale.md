@@ -153,7 +153,8 @@ that case. `scripts/dev/dev.sh` also starts the host container with `--dns 1.1.1
 ## Per-imp names
 
 With `IMP_TAILNET_NAMES=1`, each imp also gets a name of its own on the tailnet,
-`https://<name>.<tailnet>.ts.net` and `http://` the same, with no port. impd makes each name a
+`https://<label>.<tailnet>.ts.net` and `http://` the same, with no port. The label is the imp's
+name, or `<name>--<project>` for an imp in a project. impd makes each name a
 [Tailscale Service](https://tailscale.com/kb/1552/tailscale-services): a virtual IP and a MagicDNS
 name that this host serves. Per-imp names are off by default.
 
@@ -269,12 +270,13 @@ Or delete those services in the admin console; the next pass makes them again wi
   `http://` keeps working.
 - A service cannot take a name a device already has. That imp's name fails; set a prefix.
 - A service name is one DNS label, so the prefix and the imp's label together stay within 63
-  characters. An imp in a project whose service name is longer gets no tailnet service, `impz url`
-  prints none for it, and `impz info` lists it as failed with that reason.
+  characters, and does not end in a hyphen. An imp whose service name is longer, or ends in one,
+  gets no tailnet service, `impz url` prints none for it, and `impz info` lists it as failed with
+  that reason.
 
 ## Limits
 
-- No wildcard MagicDNS names, so no `<name>.imp.<tailnet>.ts.net`. Per-imp URLs on the tailnet are
+- No wildcard MagicDNS names, so no `<label>.imp.<tailnet>.ts.net`. Per-imp URLs on the tailnet are
   per-port, unless you give impd a domain of your own ([HTTPS](./https.md)) or turn on
   [per-imp names](#per-imp-names).
 - A plain `tailscale serve` port has one cert for one name, the node's FQDN.

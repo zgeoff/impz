@@ -23,7 +23,7 @@ import { createNetworkService } from '../../network/networks/network-service';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { readSecret } from '../../platform/db/create-checked-grant';
 import { readImageByName } from '../../platform/db/create-image';
-import { createImp, readImpByName } from '../../platform/db/list-imps';
+import { createImp, listImps, readImpByName } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
@@ -1070,6 +1070,56 @@ test('#restoreBackup restores every imp and its image on a fresh host, renaming 
   ]);
 
   expect(readFileSync(buildImpPaths(fresh.dataDir, freshDev.id).disk, 'utf8')).toBe('now');
+});
+
+test('#restoreBackup refuses a restore of all imps whose entries share a host label, and writes none of them', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  const inYard = await ctx.imps.createImp({ name: 'one' });
+
+  await ctx.imps.createImp({ name: 'forge--yard' });
+
+  // a row from before impd refused a shared label
+  await runSql(ctx.db, "UPDATE imps SET name = 'forge', project = 'yard' WHERE id = ?", [
+    inYard.id,
+  ]);
+
+  await backups.runBackup();
+
+  const fresh = await startTestImpd(ctx.stack);
+
+  const freshBackups = createBackupService({
+    artifacts: fresh.artifacts,
+    dataDir: fresh.dataDir,
+    backup: buildMockBackupConfig(),
+    db: fresh.db,
+    imps: fresh.imps,
+    grants: fresh.broker,
+    tokens: fresh.tokens,
+    networks: createNetworkService({ db: fresh.db, egress: fresh.egress, imps: fresh.imps }),
+    storage: fresh.storage,
+    images: fresh.images,
+    storageGate: fresh.storageGate,
+    diskBudget: fresh.diskBudget,
+    restic: buildStubRestic({ repoDir: ctx.repoDir, now: () => new Date(ctx.now()) }).restic,
+    now: () => new Date(ctx.now()),
+    freezer: { freeze: () => Promise.resolve(), thaw: () => Promise.resolve() },
+  });
+
+  expect(freshBackups.restoreBackup({ all: true })).rejects.toMatchObject({
+    code: 'CONFLICT',
+    message: expect.stringContaining('would share its host label forge--yard with imp'),
+  });
+
+  const left = await listImps(fresh.db);
+
+  expect(left).toStrictEqual([]);
 });
 
 test('#restoreBackup refuses a reserved name before it restores any imp of a bulk restore', async () => {

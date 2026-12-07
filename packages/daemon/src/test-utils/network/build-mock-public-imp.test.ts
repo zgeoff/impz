@@ -4,6 +4,8 @@ import { buildMockPublicImp } from './build-mock-public-imp';
 test('it builds a default public imp', () => {
   expect(buildMockPublicImp()).toStrictEqual({
     id: expect.toSatisfy((id: string) => /^[\da-f\-]{36}$/v.test(id)),
+    project: null,
+    name: 'web',
     state: 'running',
     stored: {
       auth: 'basic',
@@ -16,12 +18,16 @@ test('it builds a default public imp', () => {
 test('it applies overrides on top of the defaults', () => {
   const imp = buildMockPublicImp({
     id: 'i1',
+    project: 'shop',
+    name: 'pr-142',
     state: 'sleeping',
     stored: { auth: 'token', user: null, hash: 'h' },
   });
 
   expect(imp).toStrictEqual({
     id: 'i1',
+    project: 'shop',
+    name: 'pr-142',
     state: 'sleeping',
     stored: { auth: 'token', user: null, hash: 'h' },
   });

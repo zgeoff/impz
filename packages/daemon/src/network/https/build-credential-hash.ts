@@ -75,6 +75,7 @@ export function createPublicRoute(
     return {
       kind: 'imp',
       label,
+      authorized: { id: found.id, project: found.project, name: found.name },
       public: { dropAuthorization: stored.auth !== 'none', release },
     };
   };

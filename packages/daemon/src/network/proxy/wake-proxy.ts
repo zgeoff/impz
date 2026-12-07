@@ -73,7 +73,14 @@ interface PublicRequest {
 }
 
 export type ProxyRoute =
-  | { readonly kind: 'imp'; readonly label: string; readonly public?: PublicRequest }
+  | {
+      readonly kind: 'imp';
+      readonly label: string;
+
+      // the imp a check already approved; the request goes to it, never to whichever imp holds the label by then
+      readonly authorized?: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>;
+      readonly public?: PublicRequest;
+    }
   | { readonly kind: 'api' }
   | { readonly kind: 'none'; readonly hint: string }
   | { readonly kind: 'unauthorized'; readonly challenge: string }
@@ -212,7 +219,8 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
     let running: { readonly imp: ImpRecord; readonly wokeMs: number | null };
 
     try {
-      const found = await readImpByLabel(deps.db, name);
+      const found =
+        route.authorized === undefined ? await readImpByLabel(deps.db, name) : route.authorized;
 
       if (found === undefined) {
         throw buildNotFoundError('imp', name);

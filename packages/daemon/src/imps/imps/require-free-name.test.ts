@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createImp } from '../../platform/db/list-imps';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
+import { runSql } from '../../test-utils/platform/run-sql';
 import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { requireFreeName, requireNoImpNamedLikeApiHost } from './require-free-name';
 
@@ -121,6 +122,37 @@ test('it refuses to start when an imp in a project has the label of the API host
   const ctx = await setupTest();
 
   await seedProjectImp(ctx, { name: 'dash', project: 'shop' });
+
+  const failure = await requireNoImpNamedLikeApiHost(ctx.db, {
+    ...ctx.https,
+    apiHost: 'dash--shop.imp.example.com',
+  }).catch((error: unknown) => error);
+
+  expect(failure).toStrictEqual(
+    new Error(
+      'IMP_API_HOST dash--shop.imp.example.com is the hostname of the imp shop/dash; destroy that imp, or choose another host',
+    ),
+  );
+});
+
+test('it refuses to start when a live imp shares the API host label with an abandoned incoming move listed first', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const abandoned = await createImp(
+    ctx.db,
+    buildMockNewImp({
+      name: 'abandoned',
+      imageName: image.name,
+      imageArtifactId: image.id,
+      moveState: 'receiving',
+    }),
+  );
+
+  await seedProjectImp(ctx, { name: 'dash', project: 'shop' });
+
+  // a row from before impd refused a shared label
+  await runSql(ctx.db, "UPDATE imps SET name = 'dash--shop' WHERE id = ?", [abandoned.id]);
 
   const failure = await requireNoImpNamedLikeApiHost(ctx.db, {
     ...ctx.https,

@@ -38,6 +38,8 @@ test('#readPublicImp reads a public imp in a project at its host label', async (
 
   expect(read).toStrictEqual({
     id: shop.id,
+    project: 'shop',
+    name: 'pr-142',
     state: 'creating',
     stored: { auth: 'none', user: null, hash: null },
   });

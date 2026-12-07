@@ -146,25 +146,34 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
     const listed = await listImps(deps.db);
 
     const imps = listed.filter((imp) => imp.moveState === null && imp.kind === 'user');
-    const sharers = Map.groupBy(imps, (imp) => formatHostLabel(imp));
+
+    // Every row counts as a holder of its label, a moving or builder row too, because the listeners
+    // look the label up among all rows and serve none when more than one holds it.
+    const sharers = Map.groupBy(listed, (imp) => formatHostLabel(imp));
 
     const wanted = new Map<string, (typeof imps)[number]>();
 
     for (const [label, holders] of sharers) {
       const service = toService(label);
-      const [holder] = holders;
+      const named = holders.filter((holder) => imps.includes(holder));
+      const [holder] = named;
 
       if (holder === undefined) {
         continue;
       }
 
       if (holders.length > 1) {
-        for (const sharer of holders) {
+        for (const sharer of named) {
           writeState(sharer, {
             live: false,
             error: `${formatImpRef(sharer)} shares its host label ${label} with another imp, so no imp has the service ${service}`,
           });
         }
+      } else if (service.endsWith('-')) {
+        writeState(holder, {
+          live: false,
+          error: `the service name ${service.slice('svc:'.length)} ends in a hyphen, which a tailnet does not allow, so ${formatImpRef(holder)} has no tailnet service`,
+        });
       } else if (service.length - 'svc:'.length > MAX_SERVICE_NAME_LENGTH) {
         writeState(holder, {
           live: false,

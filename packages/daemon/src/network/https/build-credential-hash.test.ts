@@ -47,6 +47,7 @@ test('#createPublicRoute routes basic auth whose password holds colons, split at
   expect(answer).toStrictEqual({
     kind: 'imp',
     label: 'web',
+    authorized: { id: imp.id, project: null, name: 'web' },
     public: { dropAuthorization: true, release: expect.toBeFunction() },
   });
 });
@@ -120,6 +121,7 @@ test('#createPublicRoute routes a token imp given its bearer token', async () =>
   expect(answer).toStrictEqual({
     kind: 'imp',
     label: 'web',
+    authorized: { id: imp.id, project: null, name: 'web' },
     public: { dropAuthorization: true, release: expect.toBeFunction() },
   });
 });
@@ -171,6 +173,7 @@ test('#createPublicRoute passes the authorization header on for an imp without a
   expect(answer).toStrictEqual({
     kind: 'imp',
     label: 'web',
+    authorized: { id: imp.id, project: null, name: 'web' },
     public: { dropAuthorization: false, release: expect.toBeFunction() },
   });
 });
@@ -449,4 +452,29 @@ test('#createPublicRoute routes the host label of a public imp in a project to i
     { kind: 'unauthorized', challenge: 'Bearer realm="pr-142--shop", charset="UTF-8"' },
     null,
   ]);
+});
+
+test('#createPublicRoute routes an authorized request for the host label of a public imp in a project to that imp, by ID', async () => {
+  const ctx = await createTestDatabase();
+  const imp = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+
+  await updateImpExposure(ctx.db, imp.id, {
+    auth: 'token',
+    user: null,
+    hash: buildCredentialHash('secret'),
+  });
+
+  const route = createPublicRoute((label) => readPublicImp(ctx.db, label), createPublicLimits());
+
+  const answer = await route(
+    'pr-142--shop',
+    new Request('https://pr-142--shop.imp.test/', { headers: { authorization: 'Bearer secret' } }),
+  );
+
+  expect(answer).toStrictEqual({
+    kind: 'imp',
+    label: 'pr-142--shop',
+    authorized: { id: imp.id, project: 'shop', name: 'pr-142' },
+    public: { dropAuthorization: true, release: expect.toBeFunction() },
+  });
 });

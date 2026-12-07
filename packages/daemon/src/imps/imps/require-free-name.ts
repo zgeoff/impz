@@ -41,15 +41,13 @@ export async function requireNoImpNamedLikeApiHost(
   https: ImpHttpsConfig | null,
 ): Promise<void> {
   const reserved = readReservedName(https);
-  const [holder] = reserved === null ? [] : await readImpsByLabel(db, reserved);
+  const holders = reserved === null ? [] : await readImpsByLabel(db, reserved);
 
-  // an abandoned incoming move leaves a receiving row that recovery removes later
-  if (
-    reserved === null ||
-    https === null ||
-    holder === undefined ||
-    holder.moveState === 'receiving'
-  ) {
+  // an abandoned incoming move leaves a receiving row that recovery removes later; any other
+  // holder, whichever row comes first, would lose its hostname to the API
+  const holder = holders.find((each) => each.moveState !== 'receiving');
+
+  if (reserved === null || https === null || holder === undefined) {
     return;
   }
 

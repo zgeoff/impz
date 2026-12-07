@@ -1650,3 +1650,64 @@ test('it sends a request for the bare name to the imp with no project, though an
 
   expect([await bare.text(), await labelled.text()]).toStrictEqual(['no project', 'in shop']);
 });
+
+test('it sends a request to the imp a route authorized, though another imp holds the label by then', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const plain = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.1',
+    routes: { '/*': () => new Response('holds the label now') },
+  });
+
+  const shop = Bun.serve({
+    port: 0,
+    hostname: '127.0.0.2',
+    routes: { '/*': () => new Response('the authorized imp') },
+  });
+
+  ctx.stack.defer(() => plain.stop(true));
+  ctx.stack.defer(() => shop.stop(true));
+
+  const proxy = startWakeProxy({
+    config: ctx.config,
+    db: ctx.db,
+    imps: ctx.impd.imps,
+    peers: createForwardedPeers(Date.now),
+    ports: { proxy: 0, slot: () => 0 },
+  });
+
+  ctx.stack.defer(() => proxy.stop());
+
+  await seedLoopbackImp(
+    { db: ctx.db, imps: ctx.impd.imps },
+    { name: 'pr-142--shop', httpPort: plain.port },
+  );
+
+  const inShop = await ctx.impd.imps.createImp({
+    name: 'forge',
+    project: 'shop',
+    httpPort: shop.port,
+  });
+
+  await updateImpAddress(ctx.db, inShop.id, '127.0.0.2');
+
+  const listener = proxy.startListener({
+    port: 0,
+    hostname: '127.0.0.1',
+    route: () => ({
+      kind: 'imp',
+      label: 'pr-142--shop',
+      authorized: { id: inShop.id, project: 'shop', name: 'forge' },
+    }),
+  });
+
+  ctx.stack.defer(() => listener.stop(true));
+
+  const response = await fetch(`http://127.0.0.1:${String(listener.port)}/`);
+  const body = await response.text();
+
+  expect(body).toBe('the authorized imp');
+});
