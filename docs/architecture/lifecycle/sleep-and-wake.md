@@ -161,10 +161,12 @@ params are JSON: the VM ID, the placement, the read-only files, the huge page ch
 ID and part paths, the ID of the slot's lease and the agent version the snapshot recorded. Each step
 makes the cgroup and the jail again from them, and a step that needs the guest's NIC reads the lease
 by its ID. A step that finds the lease gone, retiring or held by another imp fails the wake, which
-keeps the sleep memory and boots nothing fresh. A step reaches admission and the cgroup's kill count
-through dependencies that the composition root gives the runtime, keyed by the imp's ID, so a wake
-that a restart cut runs without the closures of the process that queued it. A wake that a restart
-cut never boots cold: it finishes, or it fails and the imp's next wake boots cold.
+keeps the sleep memory and boots nothing fresh.
+
+A step reaches admission and the cgroup's kill count through dependencies that the composition root
+gives the runtime, keyed by the imp's ID, so a wake that a restart cut runs without the closures of
+the process that queued it. A wake that a restart cut never boots cold: it finishes, or it fails and
+the imp's next wake boots cold.
 
 [Durable work](../durable-work.md#operations) defines the restart rules. A restart treats the steps
 of a wake as follows:
@@ -250,10 +252,12 @@ wake's own steps write the imp's row.
 
 The fallback also holds `atMs`, the time of the fallback, and `isMemoryKept`, which says whether the
 sleep memory is still on disk once the fallback ends. A fresh boot writes the disk, so impd drops
-the memory once admission lets the boot run, and `isMemoryKept` is `false` in every `booted` event.
-The memory stays only when no guest resumed from it and no fresh boot ran: after an
-`UnusableMemoryError`, or when admission refuses the fresh boot. Once `resume` has started, the
-guest may have written the disk, so impd removes the memory whatever happens next.
+the memory once admission lets the boot run, and the `booted` event says `isMemoryKept` is `false`.
+The `Fallback` that `wakeVm` returns says what was on disk when it decided, so it is `true` for a
+check that failed before the VM launched. The memory stays only when no guest resumed from it and no
+fresh boot ran: after an `UnusableMemoryError`, or when admission refuses the fresh boot. Once
+`resume` has started, the guest may have written the disk, so impd removes the memory whatever
+happens next.
 
 impd writes the fallback into the `booted` event that ends the wake
 ([events](../../guides/events.md#events)), and into the imp's status as `fallback`, beside

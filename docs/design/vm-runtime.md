@@ -30,13 +30,14 @@ flowchart LR
 const outcome = await vms.wakeVm({
   memory: await artifacts.readTagged({ scope: { imp: imp.id }, name: 'sleep' }), // Artifact | undefined
   spec: buildVmSpec(imp),
-  lease,
+  setUpLease: () => setUpLease(imp), // runs once the wake is admitted; setUpLease is the caller's own
   onUnusableMemory: 'boot', // or 'fail'
 });
 // → { kind: 'restored', vm: { handle: { vmm: 'firecracker', vmId: 'v_9f2…' }, … } }
 //   or { kind: 'booted', vm, fallback: { reason: { code: 'incompatible', part: 'vmmVersion',
 //        was: 'v1.16.0', now: 'v1.17.0' }, isMemoryKept: true } }
-// isMemoryKept is true here because the check failed before the VM was launched.
+// The runtime reports isMemoryKept as true here because the check failed before the VM was
+// launched. impd drops the memory when the fresh boot is admitted, so its `booted` event says false.
 ```
 
 ```ts
@@ -137,15 +138,17 @@ type UnusableMemory =
 // vm/runtime. The steps the lifecycle operations run, from part 2; claimGuest from part 4. Each takes and returns JSON.
 // Each comment gives the step's onRestart rule in @impz/durable: rerun runs the step again,
 // fail ends the operation and runs its undo, and unknown runs `inspect` and lets its answer decide.
+// A step has one rule in each operation it appears in, and the comment names the rule of the wake,
+// or of the operation named in it; lifecycle.md has each operation's table.
 // Only the lifecycle operations in vm/runtime call these, and an import zone fails any import of
 // VmSteps from outside vm/runtime.
 interface VmSteps {
   readonly launch: (plan: LaunchPlan) => Promise<void>; // plan carries the vmId; unknown
   readonly inspect: (handle: VmHandle) => Promise<VmPhase>; // a pure read
-  readonly configureBoot: (handle: VmHandle, spec: VmSpec) => Promise<void>; // rerun
+  readonly configureBoot: (handle: VmHandle, spec: VmSpec) => Promise<void>; // boot: fail
   readonly loadMemory: (handle: VmHandle, memory: string) => Promise<void>; // unknown
-  readonly resume: (handle: VmHandle) => Promise<void>; // rerun; a no-op when running
-  readonly waitForGuest: (handle: VmHandle, expect: GuestExpectation) => Promise<RunningVm>; // rerun
+  readonly resume: (handle: VmHandle) => Promise<void>; // wake: unknown; boot: fail; a no-op when running
+  readonly waitForGuest: (handle: VmHandle, expect: GuestExpectation) => Promise<RunningVm>; // wake: rerun; boot: fail
   readonly claimGuest: (handle: VmHandle, claim: GuestClaim) => Promise<RunningVm>; // rerun by claimId
   readonly pause: (handle: VmHandle) => Promise<void>; // rerun
   readonly writeMemory: (handle: VmHandle, impId: string) => Promise<string>; // fail; undo drops the artifact
@@ -257,7 +260,8 @@ guest.
   boot template's memory stays usable, because each restore from it gets a disk of its own.
 - A VM that won't stop is never a fallback. Its error goes to the caller, and the imp goes to
   `error`, because the group may still hold the disk.
-- impd writes the `Fallback` into the `woke` event and the imp's status, and `explain` shows it.
+- impd writes the `Fallback` into the `booted` event that ends the wake and into the imp's status,
+  and `explain` shows it.
 - `wakeVm` never boots fresh in any other case.
 - `findIncompatibility` never compares `guestKernel`, because the kernel lives in the memory image.
   It skips `systemDrive` when the drive at `systemDrivePath` still exists, and the wake reopens that

@@ -75,7 +75,8 @@ A step that fails ends the operation, and what the runtime does next depends on 
 
 An import zone in `.oxlintrc.json` fails an import of `VmSteps` from outside `vm/runtime`. The one
 exception to the step table is a boot template restore, which still runs its own sequence in the
-backend.
+backend. The [VM runtime design](../../design/vm-runtime.md#one-restore-path) puts it on the same
+steps.
 
 Code outside `vm/` reaches the guest agent through `VmRuntime.dialAgent`, which takes a handle and
 returns an `AgentDial` that opens a connection to a guest port. The Firecracker backend does the
