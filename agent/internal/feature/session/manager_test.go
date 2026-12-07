@@ -19,6 +19,7 @@ import (
 	"gotest.tools/v3/poll"
 
 	"github.com/zgeoff/impz/agent/internal/base/reaper"
+	"github.com/zgeoff/impz/agent/internal/feature/identity"
 	"github.com/zgeoff/impz/agent/internal/feature/launch"
 	"github.com/zgeoff/impz/agent/internal/host/imagecfg"
 	"github.com/zgeoff/impz/agent/internal/host/proc"
@@ -35,7 +36,7 @@ func TestMain(m *testing.M) {
 
 func newTestManager(t *testing.T, bootID string) *Manager {
 	t.Helper()
-	m := NewManager(launch.New(&proc.Direct{Reaper: testReaper}, imagecfg.NewLive(imagecfg.Config{Env: []string{"PATH=/usr/bin:/bin"}}), nil), bootID)
+	m := NewManager(launch.New(&proc.Direct{Reaper: testReaper}, imagecfg.NewLive(imagecfg.Config{Env: []string{"PATH=/usr/bin:/bin"}}), nil), identity.NewCurrentBootID(bootID))
 	t.Cleanup(func() {
 		for _, s := range m.List() {
 			m.Kill(s.Name)
@@ -420,7 +421,7 @@ func TestKillRefusesASessionThatIsAlreadyKilled(t *testing.T) {
 }
 
 func TestNewManagerTakesTheKillGraceTapWaitAndLastWriteTimeout(t *testing.T) {
-	m := NewManager(launch.New(&proc.Direct{Reaper: testReaper}, imagecfg.NewLive(imagecfg.Config{}), nil), "4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11")
+	m := NewManager(launch.New(&proc.Direct{Reaper: testReaper}, imagecfg.NewLive(imagecfg.Config{}), nil), identity.NewCurrentBootID("4f3c0f86-8f8b-4c45-a3b4-8e1c1e9b0d11"))
 
 	assert.Check(t, cmp.Equal(m.killGrace, 2*time.Second))
 	assert.Check(t, cmp.Equal(m.tapWait, 5*time.Second))

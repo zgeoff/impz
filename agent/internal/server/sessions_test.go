@@ -11,6 +11,7 @@ import (
 	"gotest.tools/v3/poll"
 
 	"github.com/zgeoff/impz/agent/internal/feature/exec"
+	"github.com/zgeoff/impz/agent/internal/feature/identity"
 	"github.com/zgeoff/impz/agent/internal/feature/launch"
 	"github.com/zgeoff/impz/agent/internal/feature/session"
 	"github.com/zgeoff/impz/agent/internal/host/imagecfg"
@@ -44,7 +45,7 @@ func request(t *testing.T, s *Server, req *proto.Request) (proto.Frame, net.Conn
 func newSessionServer(t *testing.T) *Server {
 	t.Helper()
 	l := launch.New(&proc.Direct{Reaper: testReaper}, imagecfg.NewLive(imagecfg.Config{Env: []string{"PATH=/usr/bin:/bin"}}), nil)
-	return &Server{Exec: exec.NewManager(l, nil), Outer: exec.NewStrictManager(l, nil), Sessions: session.NewManager(l, "")}
+	return &Server{Exec: exec.NewManager(l, nil), Outer: exec.NewStrictManager(l, nil), Sessions: session.NewManager(l, identity.NewCurrentBootID(""))}
 }
 
 func startSession(t *testing.T, s *Server, name string) (*proto.Started, net.Conn) {

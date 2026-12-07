@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/zgeoff/impz/agent/internal/base/safe"
+	"github.com/zgeoff/impz/agent/internal/feature/identity"
 	"github.com/zgeoff/impz/agent/internal/feature/launch"
 	"github.com/zgeoff/impz/agent/internal/host/proc"
 	"github.com/zgeoff/impz/agent/internal/host/sysutil"
@@ -29,7 +30,7 @@ var NamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 type Manager struct {
 	launcher         *launch.Launcher
-	bootID           string
+	bootID           *identity.CurrentBootID
 	killGrace        time.Duration
 	tapWait          time.Duration
 	lastWriteTimeout time.Duration
@@ -50,7 +51,7 @@ type ended struct {
 	previous *proto.Previous
 }
 
-func NewManager(l *launch.Launcher, bootID string) *Manager {
+func NewManager(l *launch.Launcher, bootID *identity.CurrentBootID) *Manager {
 	return &Manager{
 		launcher:         l,
 		bootID:           bootID,
@@ -102,6 +103,21 @@ func (m *Manager) Kill(name string) error {
 		}
 	}, nil)
 	return nil
+}
+
+// KillAll ends every named session as Kill does, for a guest that takes
+// another identity. A session that already ended keeps its record.
+func (m *Manager) KillAll() {
+	m.mu.Lock()
+	names := make([]string, 0, len(m.sessions))
+	for name := range m.sessions {
+		names = append(names, name)
+	}
+	m.mu.Unlock()
+	for _, name := range names {
+		// a session that ended since the list is already gone
+		_ = m.Kill(name)
+	}
 }
 
 func (m *Manager) Serve(req *proto.Request, conn net.Conn, r *proto.Reader, w *proto.Writer) error {
@@ -215,7 +231,7 @@ func (m *Manager) find(req *proto.Request) (*session, bool, *proto.Error) {
 		return nil, false, proto.StartError(err, errors.Is(err, proc.ErrDown))
 	}
 	m.seq++
-	s = newSession(req.GetSession(), req, run{proc: p, master: master, generation: sysutil.RandomHex(16), seq: m.seq, bootID: m.bootID, tapWait: m.tapWait})
+	s = newSession(req.GetSession(), req, run{proc: p, master: master, generation: sysutil.RandomHex(16), seq: m.seq, bootID: m.bootID.Get(), tapWait: m.tapWait})
 	s.onDelivered = func() { m.removeIfOver(s) }
 	m.mu.Lock()
 	m.sessions[s.name] = s
@@ -297,7 +313,7 @@ func (m *Manager) noSession(name string) *proto.Error {
 	return &proto.Error{
 		Code:    proto.ErrNoSession,
 		Message: fmt.Sprintf("no session %q", name),
-		Data:    &proto.ErrorData{BootId: new(m.bootID), Previous: m.previousOf(name)},
+		Data:    &proto.ErrorData{BootId: new(m.bootID.Get()), Previous: m.previousOf(name)},
 	}
 }
 

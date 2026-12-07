@@ -28,11 +28,7 @@ type keygenFunc func(prefix string) error
 // impd keeps asking, through imp.reset_identity=1, until a boot reports ok.
 // See docs/guides/templates.md#identity.
 func Reset(runner proc.Runner, root fsroot.FS, env []string) string {
-	var keygen keygenFunc
-	if path, err := lookPathIn(root, "ssh-keygen", env); err == nil {
-		keygen = func(prefix string) error { return runKeygen(runner, path, prefix, env) }
-	}
-	err := resetIdentityAt(root, keygen)
+	err := resetIdentityAt(root, keygenIn(runner, root, env))
 	// the new files must outlive a crash: impd stops asking after this boot
 	unix.Sync()
 	if err != nil {
@@ -40,6 +36,26 @@ func Reset(runner proc.Runner, root fsroot.FS, env []string) string {
 		return proto.IdentityResetFailed
 	}
 	return proto.IdentityResetOK
+}
+
+// nil when the image has no ssh-keygen, which resetHostKeys takes as no keys to make
+func keygenIn(runner proc.Runner, root fsroot.FS, env []string) keygenFunc {
+	path, err := lookPathIn(root, "ssh-keygen", env)
+	if err != nil {
+		return nil
+	}
+	return func(prefix string) error { return runKeygen(runner, path, prefix, env) }
+}
+
+// ResetHostKeys makes new SSH host keys as a boot's Reset does. An image with
+// no ssh-keygen keeps its keys.
+func ResetHostKeys(runner proc.Runner, root fsroot.FS, env []string) error {
+	return resetHostKeys(root, keygenIn(runner, root, env))
+}
+
+// WriteMachineID puts id in the files a boot's Reset writes.
+func WriteMachineID(root fsroot.FS, id string) error {
+	return writeMachineID(root, id)
 }
 
 func resetIdentityAt(root fsroot.FS, keygen keygenFunc) error {

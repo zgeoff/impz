@@ -46,6 +46,9 @@ type Manager struct {
 	drainGrace, hangupGrace time.Duration
 
 	leafFailed sync.Once
+
+	liveMu sync.Mutex
+	live   map[*session]struct{}
 }
 
 func NewManager(l *launch.Launcher, cgroups *cgroup.Tree) *Manager {
@@ -69,6 +72,8 @@ func (m *Manager) Serve(req *proto.Request, r *proto.Reader, w *proto.Writer) er
 	if s.group != nil {
 		defer m.cgroups.Release(s.group)
 	}
+	m.track(s)
+	defer m.untrack(s)
 	abort := func() {
 		s.close()
 		_ = s.proc.Signal(syscall.SIGHUP)
@@ -147,6 +152,47 @@ func (m *Manager) Serve(req *proto.Request, r *proto.Reader, w *proto.Writer) er
 	case <-time.After(exitLinger):
 	}
 	return err
+}
+
+func (m *Manager) track(s *session) {
+	m.liveMu.Lock()
+	defer m.liveMu.Unlock()
+	if m.live == nil {
+		m.live = make(map[*session]struct{})
+	}
+	m.live[s] = struct{}{}
+}
+
+func (m *Manager) untrack(s *session) {
+	m.liveMu.Lock()
+	defer m.liveMu.Unlock()
+	delete(m.live, s)
+}
+
+// How long a command that ignores SIGHUP lives on after KillAll.
+const killAllGrace = 2 * time.Second
+
+// KillAll ends every command that runs now, as a host that hung up would: a
+// SIGHUP to its group, and a SIGKILL after killAllGrace for what ignored it.
+func (m *Manager) KillAll() {
+	m.liveMu.Lock()
+	running := make([]*session, 0, len(m.live))
+	for s := range m.live {
+		running = append(running, s)
+	}
+	m.liveMu.Unlock()
+	for _, s := range running {
+		_ = s.proc.Signal(syscall.SIGHUP)
+		safe.Go("exec kill all", func() {
+			select {
+			case <-s.done:
+			case <-time.After(killAllGrace):
+				if !s.exited.Load() {
+					_ = s.proc.Signal(syscall.SIGKILL)
+				}
+			}
+		}, nil)
+	}
 }
 
 type output struct {

@@ -601,3 +601,28 @@ func onDir(t *testing.T, dir string) bool {
 	t.Cleanup(func() { d.Close() })
 	return onTmpfs(int(d.Fd()))
 }
+
+func TestCloseAllClosesAReverseForwardOfEachKind(t *testing.T) {
+	m := newManager(t, shortDir(t))
+	_, port := requireListening(t, m, "tcp", "127.0.0.1:0")
+	_, agent := listen(t, m)
+
+	m.CloseAll()
+
+	poll.WaitOn(t, func(poll.LogT) poll.Result {
+		c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port.GetPort()))
+		if err == nil {
+			c.Close()
+			return poll.Continue("the port still accepts")
+		}
+		return poll.Success()
+	}, poll.WithTimeout(5*time.Second), poll.WithDelay(10*time.Millisecond))
+	poll.WaitOn(t, func(poll.LogT) poll.Result {
+		c, err := net.Dial("unix", agent.GetPath())
+		if err == nil {
+			c.Close()
+			return poll.Continue("the socket still accepts")
+		}
+		return poll.Success()
+	}, poll.WithTimeout(5*time.Second), poll.WithDelay(10*time.Millisecond))
+}

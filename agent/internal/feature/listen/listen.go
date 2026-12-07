@@ -261,6 +261,20 @@ func (m *Manager) CloseLost() {
 	}
 }
 
+// CloseAll closes every listener, the reverse forwards of a host that is
+// gone.
+func (m *Manager) CloseAll() {
+	m.mu.Lock()
+	all := make([]*listener, 0, len(m.listeners))
+	for _, l := range m.listeners {
+		all = append(all, l)
+	}
+	m.mu.Unlock()
+	for _, l := range all {
+		m.close(l)
+	}
+}
+
 // Every tmpfs the user reaches is a mount of the container, made again or
 // gone at its next start. The fd, not the path, decides, so a link such as
 // /var/run -> /run counts as what it leads to.
