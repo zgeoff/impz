@@ -157,7 +157,7 @@ COMMANDS
         sleep    Snapshot an imp to disk and free its RAM, ending its leases
          wake    Resume a sleeping or stopped imp
          hold    Keep an imp awake for a while (0 releases)
-          set    Change an imp's CPU limit or weight (at once when running), its vCPUs (stopped only), or its HTTP port
+          set    Change an imp's CPU limit or weight (at once when running), its vCPUs (stopped only), its HTTP port, its project or its labels
           top    Watch every imp's CPU, memory and traffic
           url    Print an imp's URLs: https first when HTTPS is on, then its tailnet name, local and tailnet
         proxy    Forward local ports to ports in an imp, waking it on connect (impz proxy <name> 5432 3001:3000), or with --reverse, a socket or port in the imp to this machine

@@ -343,3 +343,28 @@ test('it drops an imp removed while its stream was down, before it had a cursor'
 
   expect(empty).toBeInTheDocument();
 });
+
+test('it lists an imp in a project as project/name with its labels, linked by the imp’s ID', async () => {
+  const ctx = await setupTest();
+
+  await ctx.harness.createTestImage('base');
+
+  const shop = await ctx.client.imps.create({
+    name: 'pr-142',
+    project: 'shop',
+    labels: { tier: 'web' },
+  });
+
+  await ctx.logIn();
+
+  const rendered = renderApp();
+
+  const row = await rendered.findByRole('row', { name: /shop\/pr-142/u });
+
+  expect(within(row).getByText('tier=web')).toBeInTheDocument();
+
+  expect(within(row).getByRole('link', { name: 'shop/pr-142' })).toHaveAttribute(
+    'href',
+    `/ui/imps/${shop.id}`,
+  );
+});

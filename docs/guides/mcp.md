@@ -27,6 +27,9 @@ claude mcp add imp -- impz mcp --prefix agent-
 | `--allow a,b`     | the imps `a` and `b`, each an ID, a name or `project/name`; adds to `--prefix` when both are given |
 | `--all`           | every imp on impd; it cannot be combined with the other two                                        |
 
+A fork that names no project sits in its source's project, and the guard checks that project and the
+fork's name, so `--allow shop/pr-143` lets `imp_fork` make `shop/pr-143` from `shop/pr-142`.
+
 `impz mcp` with no guard exits 2. A prefix must start a valid imp name and be at most 23 characters,
 so a generated name fits in 31.
 
@@ -37,23 +40,23 @@ the server. The boundary is the token's scope, which impd enforces. Run `impz mc
 
 ## Tools
 
-| Tool                    | What it does                                                                       | Hints       |
-| ----------------------- | ---------------------------------------------------------------------------------- | ----------- |
-| `imp_list`              | the imps inside the guard, with their state                                        | read-only   |
-| `imp_create`            | create and boot an imp (name, image, vcpus, memoryMib, httpPort)                   |             |
-| `imp_destroy`           | delete an imp, its disk and its checkpoints                                        | destructive |
-| `imp_sleep`             | put an imp to sleep; the next use wakes it                                         | idempotent  |
-| `imp_url`               | the imp's local and tailnet URLs                                                   | read-only   |
-| `imp_fork`              | a new imp from another's disk, now or at a checkpoint; names grants it did not get |             |
-| `imp_image_list`        | every image on the host, which `imp_create` can boot                               | read-only   |
-| `imp_exec`              | run a command to its exit, with capped output and a timeout                        | destructive |
-| `imp_read_file`         | read a file, as UTF-8 or base64, up to `maxBytes`                                  | read-only   |
-| `imp_write_file`        | replace a file whole, through a temp file and a rename                             | destructive |
-| `imp_checkpoint`        | save the imp's disk, with an optional label                                        |             |
-| `imp_checkpoint_list`   | the imp's checkpoints                                                              | read-only   |
-| `imp_restore`           | put the disk back to a checkpoint; later writes and memory are lost                | destructive |
-| `imp_checkpoint_delete` | delete one checkpoint                                                              | destructive |
-| `imp_event_list`        | what happened to the imps since a cursor, one page per call                        | read-only   |
+| Tool                    | What it does                                                                                      | Hints       |
+| ----------------------- | ------------------------------------------------------------------------------------------------- | ----------- |
+| `imp_list`              | the imps inside the guard, with their state                                                       | read-only   |
+| `imp_create`            | create and boot an imp (name, project, labels, image, vcpus, memoryMib, httpPort)                 |             |
+| `imp_destroy`           | delete an imp, its disk and its checkpoints                                                       | destructive |
+| `imp_sleep`             | put an imp to sleep; the next use wakes it                                                        | idempotent  |
+| `imp_url`               | the imp's local and tailnet URLs                                                                  | read-only   |
+| `imp_fork`              | a new imp from another's disk or checkpoint, with project and labels; names grants it did not get |             |
+| `imp_image_list`        | every image on the host, which `imp_create` can boot                                              | read-only   |
+| `imp_exec`              | run a command to its exit, with capped output and a timeout                                       | destructive |
+| `imp_read_file`         | read a file, as UTF-8 or base64, up to `maxBytes`                                                 | read-only   |
+| `imp_write_file`        | replace a file whole, through a temp file and a rename                                            | destructive |
+| `imp_checkpoint`        | save the imp's disk, with an optional label                                                       |             |
+| `imp_checkpoint_list`   | the imp's checkpoints                                                                             | read-only   |
+| `imp_restore`           | put the disk back to a checkpoint; later writes and memory are lost                               | destructive |
+| `imp_checkpoint_delete` | delete one checkpoint                                                                             | destructive |
+| `imp_event_list`        | what happened to the imps since a cursor, one page per call                                       | read-only   |
 
 Each result carries the data twice: as `structuredContent`, and as the same JSON in a text block. A
 failed call (impd's `NOT_FOUND`, a guard refusal, bad arguments) is a result with `isError: true`,

@@ -135,6 +135,7 @@ export type {
   ImpKind,
   ImpState,
   OutdatedPart,
+  UpdateResult,
 } from './schemas/imp-schema';
 
 export { ProtocolSchemaSchema, buildProtocolSchema } from './protocols/build-protocol-schema';

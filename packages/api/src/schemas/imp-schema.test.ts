@@ -886,3 +886,31 @@ test('#ForkResultSchema rejects a fork that is not a valid imp', () => {
 
   expect(result.error?.issues).toPartiallyContain({ path: ['vcpus'], code: 'too_small' });
 });
+
+test.each([
+  { title: 'from an older impd, with neither', extra: {} },
+  {
+    title: 'with labels and an owner',
+    extra: { labels: { tier: 'web' }, owner: { iss: 'host:h1', sub: 'token:t1' } },
+  },
+])('#ImpSchema parses an imp $title', (row) => {
+  const payload = {
+    id: 'imp-1',
+    name: 'dev',
+    image: 'base',
+    state: 'running' as const,
+    vcpus: 2,
+    memoryMib: 1024,
+    diskMib: 4096,
+    ip: '10.0.0.2',
+    slot: 1,
+    port: 7001,
+    httpPort: 8080,
+    url: 'https://dev.example.com',
+    createdAt: new Date('2026-01-02T03:04:05.000Z'),
+    lastActiveAt: new Date('2026-01-02T04:05:06.000Z'),
+    ...row.extra,
+  };
+
+  expect(ImpSchema.safeParse(payload).data).toStrictEqual(payload);
+});

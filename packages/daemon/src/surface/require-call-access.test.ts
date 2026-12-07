@@ -207,3 +207,101 @@ test.each([['shop/pr-142'], ['shop/missing']])(
     });
   },
 );
+
+test('it refuses a caller with a name grant and no projects a create into a project', () => {
+  const ctx = setupTest();
+  const caller = buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['pr-*'] } }] });
+
+  expect(ctx.run('imps.create', caller, { name: 'pr-142', project: 'shop' })).rejects.toMatchObject(
+    { code: 'FORBIDDEN', data: { reason: 'imp_out_of_scope' } },
+  );
+});
+
+test('it lets a caller with a grant on a project create an imp in it', async () => {
+  const ctx = setupTest();
+
+  const caller = buildMockPrincipal({
+    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
+  });
+
+  await expect(ctx.run('imps.create', caller, { name: 'pr-142', project: 'shop' })).toResolve();
+});
+
+test('it refuses a caller with a grant on a label a create with other labels', () => {
+  const ctx = setupTest();
+
+  const caller = buildMockPrincipal({
+    grants: [{ scope: 'manage', on: { labels: { tier: 'web' } } }],
+  });
+
+  expect(
+    ctx.run('imps.create', caller, { name: 'pr-142', labels: { tier: 'db' } }),
+  ).rejects.toMatchObject({ code: 'FORBIDDEN', data: { reason: 'imp_out_of_scope' } });
+});
+
+test('it refuses a caller with a name grant and no projects a fork into a project', () => {
+  const source = buildMockImpRecord({ name: 'dev-a' });
+  const ctx = setupTest([source]);
+  const caller = buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['dev-*'] } }] });
+
+  expect(
+    ctx.run('imps.fork', caller, { source: 'dev-a', name: 'dev-b', project: 'shop' }),
+  ).rejects.toMatchObject({ code: 'FORBIDDEN', data: { reason: 'imp_out_of_scope' } });
+});
+
+test('it checks a fork that names no project in its source’s project', async () => {
+  const source = buildMockImpRecord({ name: 'pr-142', project: 'shop' });
+  const ctx = setupTest([source]);
+
+  const caller = buildMockPrincipal({
+    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
+  });
+
+  await expect(ctx.run('imps.fork', caller, { source: 'shop/pr-142', name: 'pr-143' })).toResolve();
+});
+
+test('it refuses a caller with a name grant and no projects an update that moves an imp into a project', () => {
+  const ctx = setupTest([buildMockImpRecord({ name: 'dev-a' })]);
+  const caller = buildMockPrincipal({ grants: [{ scope: 'manage', on: { names: ['dev-*'] } }] });
+
+  expect(ctx.run('imps.update', caller, { name: 'dev-a', project: 'shop' })).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+    data: { reason: 'imp_out_of_scope' },
+  });
+});
+
+test('it refuses a caller with a grant on a project an update that moves an imp out of it', () => {
+  const ctx = setupTest([buildMockImpRecord({ name: 'pr-142', project: 'shop' })]);
+
+  const caller = buildMockPrincipal({
+    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
+  });
+
+  expect(
+    ctx.run('imps.update', caller, { name: 'shop/pr-142', project: null }),
+  ).rejects.toMatchObject({ code: 'FORBIDDEN', data: { reason: 'imp_out_of_scope' } });
+});
+
+test('it refuses a caller with a grant on a label an update that relabels the imp out of it', () => {
+  const ctx = setupTest([buildMockImpRecord({ name: 'dev-a', labels: { tier: 'web' } })]);
+
+  const caller = buildMockPrincipal({
+    grants: [{ scope: 'manage', on: { labels: { tier: 'web' } } }],
+  });
+
+  expect(
+    ctx.run('imps.update', caller, { name: 'dev-a', labels: { tier: 'db' } }),
+  ).rejects.toMatchObject({ code: 'FORBIDDEN', data: { reason: 'imp_out_of_scope' } });
+});
+
+test('it lets a caller with a grant on a project update an imp in it without moving it', async () => {
+  const ctx = setupTest([buildMockImpRecord({ name: 'pr-142', project: 'shop' })]);
+
+  const caller = buildMockPrincipal({
+    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
+  });
+
+  await expect(
+    ctx.run('imps.update', caller, { name: 'shop/pr-142', labels: { tier: 'web' } }),
+  ).toResolve();
+});

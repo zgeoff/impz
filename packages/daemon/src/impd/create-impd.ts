@@ -23,7 +23,6 @@ import { createForwardedPeers } from '../network/proxy/forwarded-peers';
 import type { WakeProxy } from '../network/proxy/wake-proxy';
 import type { TailnetNames } from '../network/tailnet-names/tailnet-names';
 import { wireTailnetNames } from '../network/tailnet-names/wire-tailnet-names';
-import { isImpSetChange } from '../platform/db/is-imp-set-change';
 import { openDatabase } from '../platform/db/open-database';
 import { getImpdLogger } from '../platform/process/get-impd-logger';
 import { startRealTimer } from '../platform/process/start-real-timer';
@@ -35,7 +34,6 @@ import { removeStaleOperationHolders } from '../vm/storage/artifacts/remove-stal
 import { writeDiskOriginHolds } from '../vm/storage/artifacts/write-disk-origin-holds';
 import { createDataDirs } from '../vm/storage/build-imp-paths';
 import { createStorageBackend } from '../vm/storage/create-storage-backend';
-import { isUsageChange } from '../vm/storage/is-usage-change';
 import { readLiveStorage } from '../vm/storage/read-live-storage';
 import { setupSystemFiles } from '../vm/storage/setup-system-files';
 import { createImpdApp } from './create-impd-app';
@@ -49,6 +47,7 @@ import { createImpdStorage } from './create-impd-storage';
 import type { ImpdStorage } from './create-impd-storage';
 import { createTailnetAccess } from './create-tailnet-access';
 import { createWriteWork } from './create-write-work';
+import { followDbWrites } from './follow-db-writes';
 import type { ImpdBoundaries, ImpdDeps } from './impd-deps';
 import type { ImpdStartupStep, RunImpdStartupStep } from './impd-startup-steps';
 import { loadImpdAccess } from './load-impd-access';
@@ -240,16 +239,14 @@ async function startImpdParts(
 
   const writeWork = createWriteWork();
 
-  const unsubscribeWrites = db.log.subscribe((event) => {
-    if (isUsageChange(event)) {
-      diskUsage.requestRefresh();
-    }
-
-    if (isImpSetChange(event)) {
-      writeWork.run(proxyHolder.proxy?.syncListeners());
-      writeWork.run(broker.applyGrants());
-      writeWork.run(namesHolder.names?.trySync());
-    }
+  const unsubscribeWrites = followDbWrites({
+    log: db.log,
+    writeWork,
+    diskUsage,
+    proxyHolder,
+    namesHolder,
+    egress,
+    broker,
   });
 
   const dbWrites = {

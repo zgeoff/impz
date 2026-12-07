@@ -107,3 +107,15 @@ test('#formatImps shows what a destroy frees and what the imp shares', () => {
     ['-', '-'],
   ]);
 });
+
+test.each([
+  { title: 'in a project', project: 'shop', shown: 'shop/pr-142' },
+  { title: 'with no project', project: undefined, shown: 'pr-142' },
+])('#formatImps names an imp $title as $shown', (row) => {
+  const imp = buildMockImp({
+    name: 'pr-142',
+    ...(row.project !== undefined && { project: row.project }),
+  });
+
+  expect(formatImps([imp]).split('\n')[1]?.split(/\s+/v)[0]).toBe(row.shown);
+});

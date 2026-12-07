@@ -13,6 +13,9 @@ import type { TerminalEnd, TerminalSource } from './terminal-source';
 interface ConsoleViewProps {
   // a new source reconnects, so a caller keeps it stable across renders
   readonly source: TerminalSource;
+
+  // the title of the console; a new one does not reconnect
+  readonly label: string;
 }
 
 export function ConsoleView(props: ConsoleViewProps) {
@@ -23,6 +26,7 @@ export function ConsoleView(props: ConsoleViewProps) {
     <ConsoleSession
       key={attempt}
       source={props.source}
+      label={props.label}
       onReconnect={() => {
         setAttempt((previous) => previous + 1);
       }}
@@ -37,6 +41,7 @@ type Status =
 
 interface ConsoleSessionProps {
   readonly source: TerminalSource;
+  readonly label: string;
   readonly onReconnect: () => void;
 }
 
@@ -118,7 +123,7 @@ function ConsoleSession(props: ConsoleSessionProps) {
   return (
     <div className={styles['console']}>
       <div className={styles['bar']}>
-        <span>{props.source.label}</span>
+        <span>{`console on ${props.label}`}</span>
         <output className={styles['status']}>{formatStatus(status)}</output>
         {status.kind === 'ended' && <Button onClick={props.onReconnect}>Reconnect</Button>}
       </div>

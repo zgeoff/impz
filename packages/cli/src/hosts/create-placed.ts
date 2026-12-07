@@ -1,5 +1,6 @@
 import {
   EGRESS_MODE_TRAITS,
+  formatImpRef,
   hasScope,
   isGrantMatching,
   isImpAllowed,
@@ -13,6 +14,10 @@ import type { HostAnswer } from './run-on-hosts';
 
 export interface PlaceRequest {
   readonly name: string | null;
+
+  // where the new imp sits; the name is free, and a grant covers it, per project
+  readonly project: string | null;
+  readonly labels: Readonly<Record<string, string>>;
   readonly image: string | null;
   readonly memoryMib: number | null;
   readonly cpuLimit: number | null;
@@ -64,7 +69,7 @@ export async function readHostProbe(
     info,
     identity,
     images: collectImageNames(images),
-    imps: imps.map((imp) => imp.name),
+    imps: imps.map((imp) => formatImpRef(imp)),
     networks: networks.map((network) => network.name),
   };
 }
@@ -82,8 +87,11 @@ export function buildRanking(
       continue;
     }
 
-    if (request.name !== null && answer.value.imps.includes(request.name)) {
-      throw new Error(`${request.name} exists on ${answer.host} already; pick another name`);
+    const ref =
+      request.name === null ? null : formatImpRef({ project: request.project, name: request.name });
+
+    if (ref !== null && answer.value.imps.includes(ref)) {
+      throw new Error(`${ref} exists on ${answer.host} already; pick another name`);
     }
 
     const reason = findRefusal(answer.value, request);
@@ -132,6 +140,7 @@ function findRefusal(probe: HostProbe, request: PlaceRequest): string | null {
   }
 
   return (
+    findProjectRefusal(info, request) ??
     findTokenRefusal(probe.identity, request) ??
     findRamRefusal(info.ramBudgetMib, request.memoryMib ?? info.defaults.memoryMib) ??
     (info.storage.isLow ? 'its storage is low' : null) ??
@@ -173,7 +182,15 @@ function findTokenRefusal(identity: Identity, request: PlaceRequest): string | n
     : `its token may not touch ${request.name} (${identity.imps.join(', ')})`;
 }
 
-// A new imp has its name, no project, no owner and no labels.
+function findProjectRefusal(info: SystemInfo, request: PlaceRequest): string | null {
+  const isPlaced = request.project !== null || Object.keys(request.labels).length > 0;
+
+  return isPlaced && findMissingFeatures(info, ['projects']).length > 0
+    ? `impd ${info.version} predates projects and labels; upgrade it or use --host`
+    : null;
+}
+
+// A new imp has its name and the project and labels the request names, and no owner.
 function findGrantRefusal(
   identity: Identity,
   grants: NonNullable<Identity['grants']>,
@@ -193,11 +210,17 @@ function findGrantRefusal(
     return 'its token is limited to some imps, so the imp needs a name';
   }
 
-  const imp = { id: '', name: request.name, project: null, owner: null, labels: {} };
+  const imp = {
+    id: '',
+    name: request.name,
+    project: request.project,
+    owner: null,
+    labels: request.labels,
+  };
 
   return managing.some((grant) => isGrantMatching(grant, imp))
     ? null
-    : `its token may not touch ${request.name}`;
+    : `its token may not touch ${formatImpRef(imp)}`;
 }
 
 // the governor never admits more memory than the whole budget

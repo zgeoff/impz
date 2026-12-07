@@ -15,8 +15,23 @@ test.each([
   ['resyncs', 'stopped', true],
   ['leaves alone', 'slept', false],
   ['leaves alone', 'booted', false],
+  ['leaves alone', 'updated', false],
 ] as const)('it %s the imp set for a %s change', (_verdict, reason, expected) => {
   expect(isImpSetChange({ ev: 'ImpChanged', imp: buildMockImpRecord(), reason })).toBe(expected);
+});
+
+test.each([
+  ['resyncs', 'that moves the imp from web', 'web', true],
+  ['leaves alone', 'of CPU or port only', undefined, false],
+] as const)('it %s the imp set for an update %s', (_verdict, _change, fromHostLabel, expected) => {
+  expect(
+    isImpSetChange({
+      ev: 'ImpChanged',
+      imp: buildMockImpRecord(),
+      reason: 'updated',
+      ...(fromHostLabel !== undefined && { fromHostLabel }),
+    }),
+  ).toBe(expected);
 });
 
 test('it leaves the imp set alone for a checkpoint write', () => {

@@ -1,5 +1,9 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
+import { createImage } from '../../platform/db/create-image';
+import { createImp } from '../../platform/db/list-imps';
+import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
+import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { resolveImpName } from './resolve-imp-name';
 
 function setupTest() {
@@ -21,7 +25,7 @@ function setupTest() {
 
 test('it keeps a requested name as it is', async () => {
   const ctx = await setupTest();
-  const name = await resolveImpName({ db: ctx.db, config: { https: null } }, 'dev');
+  const name = await resolveImpName({ db: ctx.db, config: { https: null } }, 'dev', null);
 
   expect(name).toBe('dev');
 });
@@ -34,6 +38,7 @@ test('it skips a generated name that is the label of the API host', async () => 
   const name = await resolveImpName(
     { db: ctx.db, config: { https: ctx.https } },
     undefined,
+    null,
     () => draws.shift() ?? 0.5,
   );
 
@@ -42,7 +47,63 @@ test('it skips a generated name that is the label of the API host', async () => 
 
 test('it generates the name that the draw gives when no API host is set', async () => {
   const ctx = await setupTest();
-  const name = await resolveImpName({ db: ctx.db, config: { https: null } }, undefined, () => 0);
+
+  const name = await resolveImpName(
+    { db: ctx.db, config: { https: null } },
+    undefined,
+    null,
+    () => 0,
+  );
+
+  expect(name).toBe('imp-aaaa');
+});
+
+test('it skips a generated name that another imp in the project holds', async () => {
+  const ctx = await setupTest();
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  await createImp(
+    ctx.db,
+    buildMockNewImp({
+      name: 'imp-aaaa',
+      project: 'shop',
+      imageName: image.name,
+      imageArtifactId: image.id,
+    }),
+  );
+
+  const draws = [0, 0, 0, 0, 0.5, 0.5, 0.5, 0.5];
+
+  const name = await resolveImpName(
+    { db: ctx.db, config: { https: null } },
+    undefined,
+    'shop',
+    () => draws.shift() ?? 0.5,
+  );
+
+  expect(name).toBe('imp-ssss');
+});
+
+test('it keeps a generated name that only an imp in another project holds', async () => {
+  const ctx = await setupTest();
+  const image = await createImage(ctx.db, buildMockNewImage());
+
+  await createImp(
+    ctx.db,
+    buildMockNewImp({
+      name: 'imp-aaaa',
+      project: 'blog',
+      imageName: image.name,
+      imageArtifactId: image.id,
+    }),
+  );
+
+  const name = await resolveImpName(
+    { db: ctx.db, config: { https: null } },
+    undefined,
+    'shop',
+    () => 0,
+  );
 
   expect(name).toBe('imp-aaaa');
 });

@@ -154,6 +154,26 @@ if (isDefinedError(error) && error.code === 'RAM_BUDGET_EXCEEDED') {
 
 A 401 means the token is wrong.
 
+## Projects and labels
+
+`imps.create` and `imps.fork` take `project` and `labels`. An imp in a project is named
+`project/name` in every call that takes an imp's name, and its URL is its host label,
+`name--project`. A fork takes its source's project and labels unless you name others. `imps.update`
+takes `project`, which `null` clears, and `labels`, which replaces the whole set; a field you leave
+out stays. A name in a project is 3 or more characters with no `--`, and impd refuses a name that is
+taken in the project, or a host label that another imp holds, with `CONFLICT` and no change. The imp
+that `imps.get` returns has `project`, `labels` and `owner` when it has them.
+
+```ts
+const created = await imp.imps.create({ name: 'pr-142', project: 'shop', labels: { tier: 'web' } });
+
+await imp.imps.get({ name: 'shop/pr-142' });
+await imp.imps.update({ name: created.id, labels: { tier: 'db' } });
+```
+
+An older impd drops `project` and `labels` unread, so it creates the imp with no project. Act on an
+imp by its id when two projects can hold the same name.
+
 ## Destroy an imp by its id
 
 When another caller can destroy an imp and make a new one under its name, destroy by name and id.
@@ -200,6 +220,8 @@ features before you send a field that a later impd added:
 | `create` on `images.alias`                            | `secretGenerations` | 8.9.0  |
 | `grants` on `tokens.create`, and on a token           | `tokenGrants`       | 9.0.0  |
 | `hosts.readKey`, `list`, `trust` and `untrust`        | `hostTrust`         | 9.0.0  |
+| `project`, `labels` on `imps.create`, `imps.fork`     | `projects`          | 9.0.0  |
+| `project`, `labels` on `imps.update`                  | `projects`          | 9.0.0  |
 
 An older impd drops `generation`, `generations` and `create` unread, so a call that sends one
 grants, updates or moves without the check. It rejects `filter: null` on `grants.add`. It sends no
@@ -215,6 +237,10 @@ rule when you ask whether an identity manages every imp.
 
 An older impd has no `hosts` calls, so each fails as an unknown procedure. Call `requireFeatures`
 for `hostTrust` before you call one.
+
+An older impd drops `project` and `labels` unread, so a create or fork makes an imp outside the
+project you named, and an update changes nothing of the two. Call `requireFeatures` for `projects`
+before you send either.
 
 `requireFeatures` reads the flags once, from `system.features`, or from `system.info` on an impd
 older than it. It throws a `MissingFeatureError` for the first feature missing, with what that impd

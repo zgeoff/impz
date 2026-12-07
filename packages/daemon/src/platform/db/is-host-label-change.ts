@@ -1,0 +1,7 @@
+import type { ImpLogEntry } from './imp-log-entry';
+
+// An update that moves an imp to another project gives it another host label, and so renames it
+// on the private networks it belongs to and on its listener, tailnet service and public record.
+export function isHostLabelChange(event: Readonly<ImpLogEntry>): boolean {
+  return event.ev === 'ImpChanged' && event.fromHostLabel !== undefined;
+}

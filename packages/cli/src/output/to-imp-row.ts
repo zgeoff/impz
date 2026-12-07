@@ -1,3 +1,4 @@
+import { formatImpRef } from '@impz/api';
 import type { Imp } from '@impz/api';
 import { formatMib } from '@impz/shared';
 import { formatCpuUse } from './format-cpu-use';
@@ -7,7 +8,7 @@ import type { Row } from './format-output';
 
 export function toImpRow(imp: Imp): Row {
   return [
-    imp.name,
+    formatImpRef(imp),
     imp.state,
     imp.image,
     String(imp.vcpus),

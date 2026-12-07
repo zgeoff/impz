@@ -4,6 +4,7 @@ import { call } from '@orpc/server';
 import { isRecord } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
+import { updateImpExposure, updateImpSettings } from '../platform/db/list-imps';
 import { removeTokenRecord, writeTokenRecord } from '../platform/db/list-token-records';
 import { readImpByRef } from '../platform/db/read-imp-by-ref';
 import type { Principal } from '../platform/principal/types';
@@ -72,6 +73,9 @@ async function setupTest() {
     now: () => Date.now(),
   });
 
+  const writtenRecords: string[] = [];
+
+  // a stand-in whose record write always fails, as a DNS provider that refuses the token does
   const routes = createImpRoutes(
     os,
     {
@@ -79,6 +83,11 @@ async function setupTest() {
       exposure: {
         expose: () => Promise.reject(new Error('the test exposes no imp')),
         unexpose: () => Promise.reject(new Error('the test unexposes no imp')),
+        writeRecords: (hostLabel) => {
+          writtenRecords.push(hostLabel);
+
+          return Promise.resolve(`the DNS record for ${hostLabel} is not written yet`);
+        },
       },
     },
     buildCallerImps(harness.impd.imps),
@@ -137,6 +146,12 @@ async function setupTest() {
     releaseCreate: () => {
       gate.released.resolve();
     },
+    updateImp: (input: Parameters<typeof harness.client.imps.update>[0]) =>
+      call(routes.update, input, {
+        context: { principal: buildMockPrincipal(), ends: null },
+        path: ['imps', 'update'],
+      }),
+    writtenRecords,
     createTestImage: harness.createTestImage,
     db: harness.db,
     storage: harness.storage,
@@ -367,6 +382,23 @@ test.each([
   const fork = await readImpByRef(ctx.db, { kind: 'id', id: forked.id });
 
   expect(fork).toMatchObject({ name: 'pr-143', project: 'shop' });
+});
+
+test('#imps.fork puts the fork of an imp in a project in no project when the call names a null project', async () => {
+  const ctx = await setupTest();
+  const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
+
+  const principal = buildMockPrincipal({ grants: [{ scope: 'manage', on: 'all' }] });
+
+  const forked = await call(
+    ctx.routes.fork,
+    { source: seeded.id, name: 'pr-143', project: null },
+    { context: { principal, ends: null }, path: ['imps', 'fork'] },
+  );
+
+  const fork = await readImpByRef(ctx.db, { kind: 'id', id: forked.id });
+
+  expect(fork).toMatchObject({ name: 'pr-143', project: null });
 });
 
 test('#imps.fork records a fork by its own ID, which a grant on its owner reaches, not a no-project imp that holds its name', async () => {
@@ -879,4 +911,360 @@ test('#imps.fork refuses a token removed after the source was read, and leaves n
     before,
     [{ name: 'plot-7' }],
   ]);
+});
+
+test('#imps.create puts an imp in a project with its labels, and a get by project and name returns it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+
+  const created = await ctx.client.imps.create({
+    name: 'pr-142',
+    image: 'base-1',
+    project: 'shop',
+    labels: { tier: 'web' },
+  });
+
+  const read = await ctx.client.imps.get({ name: 'shop/pr-142' });
+
+  expect(read.id).toBe(created.id);
+  expect([created.project, created.labels]).toStrictEqual(['shop', { tier: 'web' }]);
+});
+
+test('#imps.create serves an imp in a project at its host label', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+
+  const created = await ctx.client.imps.create({
+    name: 'pr-142',
+    image: 'base-1',
+    project: 'shop',
+  });
+
+  expect(created.url).toStartWith('http://pr-142--shop.imp.localhost:');
+});
+
+test.each([
+  { title: 'a name of two characters', name: 'ab' },
+  { title: 'a name that holds --', name: 'pr--142' },
+])('#imps.create refuses $title in a project', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+
+  expect(
+    ctx.client.imps.create({ name: row.name, image: 'base-1', project: 'shop' }),
+  ).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+
+  const imps = await ctx.client.imps.list();
+
+  expect(imps).toBeEmpty();
+});
+
+test('#imps.fork gives the fork the source’s project and labels when it names none', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+
+  await ctx.client.imps.create({
+    name: 'pr-142',
+    image: 'base-1',
+    project: 'shop',
+    labels: { tier: 'web' },
+  });
+
+  const fork = await ctx.client.imps.fork({ source: 'shop/pr-142', name: 'pr-143' });
+
+  expect([fork.project, fork.labels]).toStrictEqual(['shop', { tier: 'web' }]);
+});
+
+test('#imps.fork gives the fork the project and labels it names', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+
+  await ctx.client.imps.create({
+    name: 'pr-142',
+    image: 'base-1',
+    project: 'shop',
+    labels: { tier: 'web' },
+  });
+
+  const fork = await ctx.client.imps.fork({
+    source: 'shop/pr-142',
+    name: 'pr-143',
+    project: 'blog',
+    labels: { env: 'dev' },
+  });
+
+  expect([fork.project, fork.labels]).toStrictEqual(['blog', { env: 'dev' }]);
+});
+
+test('#imps.update replaces the labels and leaves the project alone', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+
+  await ctx.client.imps.create({
+    name: 'pr-142',
+    image: 'base-1',
+    project: 'shop',
+    labels: { tier: 'web', env: 'dev' },
+  });
+
+  const updated = await ctx.client.imps.update({ name: 'shop/pr-142', labels: { tier: 'db' } });
+
+  expect([updated.project, updated.labels]).toStrictEqual(['shop', { tier: 'db' }]);
+});
+
+test('#imps.update leaves the labels alone when it names none', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+
+  await ctx.client.imps.create({
+    name: 'pr-142',
+    image: 'base-1',
+    project: 'shop',
+    labels: { tier: 'web' },
+  });
+
+  const updated = await ctx.client.imps.update({ name: 'shop/pr-142', httpPort: 3000 });
+
+  expect([updated.project, updated.labels]).toStrictEqual(['shop', { tier: 'web' }]);
+});
+
+test('#imps.update takes an imp out of its project with null and moves its host label', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+
+  const created = await ctx.client.imps.create({
+    name: 'pr-142',
+    image: 'base-1',
+    project: 'shop',
+  });
+
+  const updated = await ctx.client.imps.update({ name: created.id, project: null });
+
+  expect(updated).toMatchObject({
+    id: created.id,
+    url: expect.stringMatching(/^http:\/\/pr-142\.imp\.localhost:/v),
+  });
+
+  expect(updated.project).toBeUndefined();
+});
+
+test('#imps.update moves an imp into a project and its URL follows', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+  await ctx.client.imps.create({ name: 'pr-142', image: 'base-1' });
+
+  const updated = await ctx.client.imps.update({ name: 'pr-142', project: 'shop' });
+
+  expect(updated).toMatchObject({
+    project: 'shop',
+    url: expect.stringMatching(/^http:\/\/pr-142--shop\.imp\.localhost:/v),
+  });
+});
+
+test('#imps.update refuses a move into a project that holds the name, and changes nothing', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+  await ctx.client.imps.create({ name: 'pr-142', image: 'base-1', project: 'shop' });
+
+  const moving = await ctx.client.imps.create({
+    name: 'pr-142',
+    image: 'base-1',
+    labels: { tier: 'web' },
+  });
+
+  expect(
+    ctx.client.imps.update({ name: moving.id, project: 'shop', labels: { tier: 'db' } }),
+  ).rejects.toMatchObject({ code: 'CONFLICT' });
+
+  const after = await ctx.client.imps.get({ name: moving.id });
+
+  expect([after.project, after.labels, after.url]).toStrictEqual([
+    moving.project,
+    moving.labels,
+    moving.url,
+  ]);
+});
+
+test('#imps.update refuses a move that takes the host label of another imp, and changes nothing', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+  await ctx.client.imps.create({ name: 'pr-142--shop', image: 'base-1' });
+
+  const moving = await ctx.client.imps.create({ name: 'pr-142', image: 'base-1' });
+
+  expect(ctx.client.imps.update({ name: moving.id, project: 'shop' })).rejects.toMatchObject({
+    code: 'CONFLICT',
+    message: expect.stringContaining('would share its host label with imp pr-142--shop'),
+  });
+
+  const after = await ctx.client.imps.get({ name: moving.id });
+
+  expect([after.project, after.labels, after.url]).toStrictEqual([
+    moving.project,
+    moving.labels,
+    moving.url,
+  ]);
+});
+
+test.each([
+  { title: 'a name of two characters', name: 'ab' },
+  { title: 'a name that holds --', name: 'pr--142' },
+])('#imps.update refuses to move an imp with $title into a project', async (row) => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+
+  const moving = await ctx.client.imps.create({ name: row.name, image: 'base-1' });
+
+  expect(ctx.client.imps.update({ name: moving.id, project: 'shop' })).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+  });
+
+  const after = await ctx.client.imps.get({ name: moving.id });
+
+  expect([after.project, after.labels, after.url]).toStrictEqual([
+    moving.project,
+    moving.labels,
+    moving.url,
+  ]);
+});
+
+test('#imps.update refuses a change when the imp changed its project after the access check, and writes nothing', async () => {
+  const ctx = await setupTest();
+  const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+
+  const principal = buildMockPrincipal({
+    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
+  });
+
+  const held = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    held.resolve();
+  });
+
+  const holding = ctx.impd.imps.lockImpId(seeded.id, () => held.promise);
+
+  const updating = call(
+    ctx.routes.update,
+    { name: 'shop/pr-142', labels: { tier: 'db' } },
+    { context: { principal, ends: null }, path: ['imps', 'update'] },
+  );
+
+  await waitFor(() => {
+    // the lock's holder and the call, which has passed the access check
+    expect(ctx.impd.imps.countLockQueue(seeded.id)).toBe(2);
+  });
+
+  await updateImpSettings(ctx.db, seeded.id, {
+    cpu: seeded.cpu,
+    vcpus: seeded.vcpus,
+    httpPort: seeded.httpPort,
+    project: 'blog',
+  });
+
+  held.resolve();
+
+  await holding;
+
+  expect(updating).rejects.toMatchObject({ code: 'CONFLICT' });
+
+  await Promise.allSettled([updating]);
+
+  const after = await readImpByRef(ctx.db, { kind: 'id', id: seeded.id });
+
+  expect([after?.project, after?.labels]).toStrictEqual(['blog', seeded.labels]);
+});
+
+test('#imps.fork refuses a source that changed its labels after the access check, and makes no fork', async () => {
+  const ctx = await setupTest();
+  const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', isRunning: true });
+
+  const principal = buildMockPrincipal({
+    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
+  });
+
+  const held = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    held.resolve();
+  });
+
+  const holding = ctx.impd.imps.lockImpId(seeded.id, () => held.promise);
+
+  const forking = call(
+    ctx.routes.fork,
+    { source: 'shop/pr-142', name: 'pr-143' },
+    { context: { principal, ends: null }, path: ['imps', 'fork'] },
+  );
+
+  await waitFor(() => {
+    expect(ctx.impd.imps.countLockQueue(seeded.id)).toBe(2);
+  });
+
+  await updateImpSettings(ctx.db, seeded.id, {
+    cpu: seeded.cpu,
+    vcpus: seeded.vcpus,
+    httpPort: seeded.httpPort,
+    labels: { tier: 'db' },
+  });
+
+  held.resolve();
+
+  await holding;
+
+  expect(forking).rejects.toMatchObject({ code: 'CONFLICT' });
+
+  await Promise.allSettled([forking]);
+
+  const fork = await readImpByRef(ctx.db, { kind: 'name', project: 'shop', name: 'pr-143' });
+
+  expect(fork).toBeUndefined();
+});
+
+test('#imps.update writes the public record of a public imp’s new host label and returns why it is not written yet', async () => {
+  const ctx = await setupTest();
+  const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+
+  await updateImpExposure(ctx.db, seeded.id, { auth: 'none', user: null, hash: null });
+
+  const updated = await ctx.updateImp({ name: 'shop/pr-142', project: null });
+
+  expect([updated.warning, ctx.writtenRecords]).toStrictEqual([
+    'the DNS record for pr-142 is not written yet',
+    ['pr-142'],
+  ]);
+});
+
+test.each([
+  {
+    title: 'a public imp’s update that keeps its host label',
+    exposure: { auth: 'none', user: null, hash: null } as const,
+    change: { httpPort: 3000 },
+  },
+  {
+    title: 'a move of an imp that is not public',
+    exposure: null,
+    change: { project: null },
+  },
+])('#imps.update writes no public record for $title', async (row) => {
+  const ctx = await setupTest();
+  const seeded = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+
+  await updateImpExposure(ctx.db, seeded.id, row.exposure);
+
+  const updated = await ctx.updateImp({ name: 'shop/pr-142', ...row.change });
+
+  expect([updated.warning, ctx.writtenRecords]).toStrictEqual([undefined, []]);
 });

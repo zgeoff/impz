@@ -70,15 +70,13 @@ test('#toTerminalConnection reports a rejection that is not an Error by its text
 test('#createConsoleSource opens a login shell on the imp sized to the terminal', async () => {
   const stub = buildStubExecHandle({ exit: new Promise(() => {}) });
   const openConsole = mock(() => Promise.resolve(stub.handle));
-  const source = createConsoleSource({ openConsole }, 'web');
+  const source = createConsoleSource({ openConsole }, 'imp-web');
 
   const controller = new AbortController();
 
   await source.open({ cols: 100, rows: 30 }, controller.signal);
 
-  expect(source.label).toBe('console on web');
-
-  expect(openConsole).toHaveBeenCalledExactlyOnceWith('web', {
+  expect(openConsole).toHaveBeenCalledExactlyOnceWith('imp-web', {
     cols: 100,
     rows: 30,
     signal: controller.signal,
@@ -87,7 +85,11 @@ test('#createConsoleSource opens a login shell on the imp sized to the terminal'
 
 test('#createConsoleSource passes resizes, keys and the close to the exec', async () => {
   const stub = buildStubExecHandle({ exit: new Promise(() => {}) });
-  const source = createConsoleSource({ openConsole: () => Promise.resolve(stub.handle) }, 'web');
+
+  const source = createConsoleSource(
+    { openConsole: () => Promise.resolve(stub.handle) },
+    'imp-web',
+  );
 
   const connection = await source.open({ cols: 100, rows: 30 }, new AbortController().signal);
 

@@ -40,6 +40,7 @@ const FEATURE_GAPS = {
   secretIdentity: 'has no identity issuer, or is older than identity tokens',
   tokenGrants: 'has no grants on tokens',
   hostTrust: 'has no host trust',
+  projects: 'has no projects or labels on an imp',
 } as const satisfies Record<ImpdFeature, string>;
 
 export interface FeatureSource {

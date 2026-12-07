@@ -140,7 +140,11 @@ export interface WakeProxy {
 }
 
 export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
-  const listeners = new Map<string, { readonly slot: number; readonly server: ProxyServer }>();
+  const listeners = new Map<
+    string,
+    { readonly slot: number; readonly label: string; readonly server: ProxyServer }
+  >();
+
   const failedSlots = new Set<number>();
 
   const ports = deps.ports ?? {
@@ -537,7 +541,11 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
       }
 
       for (const [id, listener] of listeners) {
-        if (wanted.get(id)?.slot !== listener.slot) {
+        const imp = wanted.get(id);
+        const label = imp === undefined ? null : formatHostLabel(imp);
+
+        // a listener routes by the host label it started with, so a moved imp needs a new one
+        if (imp?.slot !== listener.slot || label !== listener.label) {
           await listener.server.stop(true);
 
           listeners.delete(id);
@@ -552,14 +560,12 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
         const port = ports.slot(imp.slot);
 
         try {
-          const route: ProxyRoute = {
-            kind: 'imp',
-            label: formatHostLabel(imp),
-            ownerId: imp.id,
-          };
+          const label = formatHostLabel(imp);
+          const route: ProxyRoute = { kind: 'imp', label, ownerId: imp.id };
 
           listeners.set(imp.id, {
             slot: imp.slot,
+            label,
             server: startListener({ port, route: () => route }),
           });
 

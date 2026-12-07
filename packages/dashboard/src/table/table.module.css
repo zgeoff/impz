@@ -35,3 +35,8 @@
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+
+.labels {
+  font-size: var(--text-sm);
+  color: var(--muted);
+}

@@ -41,6 +41,8 @@ test('#buildRanking ranks the host with the most free RAM first, a tie in name o
     ],
     {
       name: 'dev',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -86,6 +88,8 @@ test('#buildRanking ranks a host below another when the RAM it keeps for priorit
     ],
     {
       name: 'dev',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -119,6 +123,8 @@ test('#buildRanking counts no sleepers for a host from before ramSleepingMib', (
     ],
     {
       name: 'dev',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -153,6 +159,8 @@ test('#buildRanking ranks a host from before ramPriorityKeptMib by its other RAM
     ],
     {
       name: 'dev',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -200,6 +208,8 @@ test('#buildRanking ranks a host below another when its sleepers take more RAM',
     ],
     {
       name: 'dev',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -250,6 +260,8 @@ test.each([
     ],
     {
       name: 'dev',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -284,6 +296,8 @@ test('#buildRanking counts every sleeper and the kept RAM for a host from before
     ],
     {
       name: 'dev',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -304,6 +318,8 @@ test('#buildRanking drops a host that did not answer, with its error', () => {
     ],
     {
       name: 'dev',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -329,6 +345,8 @@ test('#buildRanking drops a host without the image asked for', () => {
     ],
     {
       name: 'dev',
+      project: null,
+      labels: {},
       image: 'myapp',
       memoryMib: null,
       cpuLimit: null,
@@ -354,6 +372,8 @@ test('#buildRanking drops a host without its own default image when none is aske
     ],
     {
       name: 'dev',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -379,6 +399,8 @@ test('#buildRanking drops a host with no default image when none is asked', () =
     ],
     {
       name: 'dev',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -405,6 +427,8 @@ test('#buildRanking keeps a small host whose budget fits its default memory', ()
     ],
     {
       name: 'dev',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -429,6 +453,8 @@ test('#buildRanking drops a host whose budget is below the memory asked', () => 
     ],
     {
       name: 'dev',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: 2048,
       cpuLimit: null,
@@ -455,6 +481,8 @@ test('#buildRanking drops a host whose budget is below its own default memory', 
     ],
     {
       name: 'dev',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -483,6 +511,8 @@ test.each([['open'], [null]] as const)(
       ],
       {
         name: 'dev',
+        project: null,
+        labels: {},
         image: null,
         memoryMib: null,
         cpuLimit: null,
@@ -506,6 +536,8 @@ test('#buildRanking drops a host that cannot enforce a box policy', () => {
     ],
     {
       name: 'dev',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -525,6 +557,8 @@ test('#buildRanking drops a host that predates the public policy', () => {
 
   const ranking = buildRanking([{ host: 'older', value: older }], {
     name: 'dev',
+    project: null,
+    labels: {},
     image: null,
     memoryMib: null,
     cpuLimit: null,
@@ -548,6 +582,8 @@ test('#buildRanking drops a host that cannot enforce a public policy', () => {
     ],
     {
       name: 'dev',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -565,6 +601,8 @@ test('#buildRanking drops a host that cannot enforce a public policy', () => {
 test('#buildRanking keeps a current host for a public policy', () => {
   const ranking = buildRanking([{ host: 'current', value: buildMockHostProbe() }], {
     name: 'dev',
+    project: null,
+    labels: {},
     image: null,
     memoryMib: null,
     cpuLimit: null,
@@ -586,6 +624,8 @@ test('#buildRanking drops a host with low storage', () => {
     ],
     {
       name: 'dev',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -608,6 +648,8 @@ test('#buildRanking drops a host with fewer cores than the CPU limit', () => {
     ],
     {
       name: 'dev',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: 6,
@@ -630,6 +672,8 @@ test('#buildRanking drops a host without each network asked for, naming the miss
     ],
     {
       name: 'dev',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -655,6 +699,8 @@ test('#buildRanking drops a host whose token has read scope', () => {
     ],
     {
       name: 'dev',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -679,6 +725,8 @@ test("#buildRanking drops a host whose token may not touch the imp's name", () =
     ],
     {
       name: 'dev',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -703,6 +751,8 @@ test("#buildRanking keeps a host whose token patterns match the imp's name", () 
     ],
     {
       name: 'ci-1',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -733,6 +783,8 @@ test('#buildRanking keeps a host whose dev-* manage grant covers the imp named d
     ],
     {
       name: 'dev-x',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -759,6 +811,8 @@ test('#buildRanking drops a host whose dev-* manage grant does not cover prod-x'
     ],
     {
       name: 'prod-x',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -790,6 +844,8 @@ test('#buildRanking drops a host whose grants reach manage only on some imps for
     ],
     {
       name: 'dev-x',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -817,6 +873,8 @@ test('#buildRanking keeps a host whose manage grant covers every imp for --publi
     ],
     {
       name: null,
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -843,6 +901,8 @@ test('#buildRanking drops a host whose grants stop below manage', () => {
     ],
     {
       name: 'dev-x',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -867,6 +927,8 @@ test('#buildRanking drops a host whose limited token cannot create an unnamed im
     ],
     {
       name: null,
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -891,6 +953,8 @@ test('#buildRanking drops a host whose limited token cannot take --public or --n
     ],
     {
       name: 'ci-1',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -913,6 +977,8 @@ test('#buildRanking drops an impd from before placement', () => {
 
   const ranking = buildRanking([{ host: 'old', value: old }], {
     name: 'dev',
+    project: null,
+    labels: {},
     image: null,
     memoryMib: null,
     cpuLimit: null,
@@ -935,6 +1001,8 @@ test('#buildRanking rejects a name another host has already', () => {
   expect(() =>
     buildRanking(answers, {
       name: 'dev',
+      project: null,
+      labels: {},
       image: null,
       memoryMib: null,
       cpuLimit: null,
@@ -948,6 +1016,8 @@ test('#buildRanking rejects a name another host has already', () => {
 test('#buildRanking leaves a generated name to impd though a host has an imp of that name', () => {
   const ranking = buildRanking([{ host: 'b', value: buildMockHostProbe({ imps: ['dev'] }) }], {
     name: null,
+    project: null,
+    labels: {},
     image: null,
     memoryMib: null,
     cpuLimit: null,
@@ -1136,6 +1206,8 @@ test('#readHostProbe lists the names and the aliases of the images of a host', a
 
   const probe = await readHostProbe(client, new AbortController().signal, {
     name: null,
+    project: null,
+    labels: {},
     image: 'agent',
     memoryMib: null,
     cpuLimit: null,
@@ -1158,6 +1230,8 @@ test('#buildRanking keeps a host that holds an alias of the image asked for', ()
     [{ host: 'has', value: buildMockHostProbe({ images: ['base-1', 'agent'] }) }],
     {
       name: 'dev',
+      project: null,
+      labels: {},
       image: 'agent',
       memoryMib: null,
       cpuLimit: null,
@@ -1169,3 +1243,143 @@ test('#buildRanking keeps a host that holds an alias of the image asked for', ()
 
   expect(ranking.dropped).toStrictEqual([]);
 });
+
+test('#buildRanking keeps a host that holds the bare name when the name in the project is free', () => {
+  const ranking = buildRanking([{ host: 'box', value: buildMockHostProbe({ imps: ['web'] }) }], {
+    name: 'web',
+    project: 'shop',
+    labels: {},
+    image: null,
+    memoryMib: null,
+    cpuLimit: null,
+    policyMode: null,
+    networks: [],
+    needsWholeHost: false,
+  });
+
+  const ranked: unknown = ranking.ranked;
+
+  expect(ranked).toStrictEqual([{ host: 'box', freeMib: expect.any(Number) }]);
+});
+
+test('#buildRanking refuses a name that a host holds in the project already', () => {
+  expect(() =>
+    buildRanking([{ host: 'box', value: buildMockHostProbe({ imps: ['shop/web'] }) }], {
+      name: 'web',
+      project: 'shop',
+      labels: {},
+      image: null,
+      memoryMib: null,
+      cpuLimit: null,
+      policyMode: null,
+      networks: [],
+      needsWholeHost: false,
+    }),
+  ).toThrowWithMessage(Error, 'shop/web exists on box already; pick another name');
+});
+
+test.each([
+  {
+    title: 'a project grant covers the project',
+    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
+    project: 'shop',
+    labels: {},
+    isRanked: true,
+  },
+  {
+    title: 'a label grant covers the labels',
+    grants: [{ scope: 'manage', on: { projects: ['shop'], labels: { tier: 'web' } } }],
+    project: 'shop',
+    labels: { tier: 'web' },
+    isRanked: true,
+  },
+  {
+    title: 'a name grant with no project does not reach the project',
+    grants: [{ scope: 'manage', on: { names: ['web'] } }],
+    project: 'shop',
+    labels: {},
+    isRanked: false,
+  },
+  {
+    title: 'a label grant does not cover other labels',
+    grants: [{ scope: 'manage', on: { projects: ['shop'], labels: { tier: 'web' } } }],
+    project: 'shop',
+    labels: { tier: 'db' },
+    isRanked: false,
+  },
+] as const)('#buildRanking ranks a host: $isRanked, when $title', (row) => {
+  const ranking = buildRanking(
+    [{ host: 'box', value: buildMockHostProbe({ identity: { grants: row.grants } }) }],
+    {
+      name: 'web',
+      project: row.project,
+      labels: row.labels,
+      image: null,
+      memoryMib: null,
+      cpuLimit: null,
+      policyMode: null,
+      networks: [],
+      needsWholeHost: false,
+    },
+  );
+
+  expect(ranking.ranked.length > 0).toBe(row.isRanked);
+});
+
+test('#buildRanking names the project and name in the reason a grant does not reach the imp', () => {
+  const ranking = buildRanking(
+    [
+      {
+        host: 'box',
+        value: buildMockHostProbe({
+          identity: { grants: [{ scope: 'manage', on: { names: ['web'] } }] },
+        }),
+      },
+    ],
+    {
+      name: 'web',
+      project: 'shop',
+      labels: {},
+      image: null,
+      memoryMib: null,
+      cpuLimit: null,
+      policyMode: null,
+      networks: [],
+      needsWholeHost: false,
+    },
+  );
+
+  expect(ranking.dropped).toStrictEqual([
+    { host: 'box', reason: 'its token may not touch shop/web' },
+  ]);
+});
+
+test.each([
+  { project: 'shop', labels: {} },
+  { project: null, labels: { tier: 'web' } },
+])(
+  '#buildRanking drops a host that predates projects for project $project and labels $labels',
+  (row) => {
+    const ranking = buildRanking(
+      [{ host: 'old', value: buildMockHostProbe({ info: { features: { projects: false } } }) }],
+      {
+        name: 'web',
+        project: row.project,
+        labels: row.labels,
+        image: null,
+        memoryMib: null,
+        cpuLimit: null,
+        policyMode: null,
+        networks: [],
+        needsWholeHost: false,
+      },
+    );
+
+    expect(ranking.dropped).toStrictEqual([
+      {
+        host: 'old',
+        reason: expect.stringContaining('predates projects and labels'),
+      },
+    ]);
+  },
+);

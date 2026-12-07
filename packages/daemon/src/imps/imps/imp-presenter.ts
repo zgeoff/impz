@@ -67,6 +67,14 @@ export function createImpPresenter(
       api.project = imp.project;
     }
 
+    if (Object.keys(imp.labels).length > 0) {
+      api.labels = imp.labels;
+    }
+
+    if (imp.owner !== null) {
+      api.owner = imp.owner;
+    }
+
     if (imp.maxMemoryMib > imp.memoryMib) {
       api.maxMemoryMib = imp.maxMemoryMib;
     }

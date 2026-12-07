@@ -1155,3 +1155,243 @@ test('it gives the fork as indented JSON text beside its structured content', as
 
   expect(result.content[0].text).toBe(JSON.stringify(result.structuredContent, null, 2));
 });
+
+test('it creates an imp in a project with its labels', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  await ctx.mcp.receive(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: {
+        name: 'imp_create',
+        arguments: { name: 'pr-142', image: 'ubuntu', project: 'shop', labels: { tier: 'web' } },
+      },
+    }),
+    {
+      reply: ctx.reply,
+      client: createImpClient({ url: ctx.url, token: 'root-token' }),
+      guard: buildImpGuard({ all: true }),
+      scope: 'manage',
+    },
+  );
+
+  const created = await ctx.rootClient.imps.get({ name: 'shop/pr-142' });
+
+  expect(created).toMatchObject({ project: 'shop', labels: { tier: 'web' } });
+});
+
+test('it forks an imp into another project with its own labels', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.rootClient.imps.create({ name: 'pr-142', project: 'shop', labels: { tier: 'web' } });
+
+  await ctx.mcp.receive(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: {
+        name: 'imp_fork',
+        arguments: {
+          source: 'shop/pr-142',
+          name: 'pr-143',
+          project: 'blog',
+          labels: { env: 'dev' },
+        },
+      },
+    }),
+    {
+      reply: ctx.reply,
+      client: createImpClient({ url: ctx.url, token: 'root-token' }),
+      guard: buildImpGuard({ all: true }),
+      scope: 'manage',
+    },
+  );
+
+  const fork = await ctx.rootClient.imps.get({ name: 'blog/pr-143' });
+
+  expect(fork).toMatchObject({ project: 'blog', labels: { env: 'dev' } });
+});
+
+test('it checks the guard against the project a fork inherits from its source', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.rootClient.imps.create({ name: 'pr-142', project: 'shop' });
+
+  await ctx.mcp.receive(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'imp_fork', arguments: { source: 'shop/pr-142', name: 'pr-143' } },
+    }),
+    {
+      reply: ctx.reply,
+      client: createImpClient({ url: ctx.url, token: 'root-token' }),
+      guard: buildImpGuard({ allow: ['shop/pr-142', 'pr-143'] }),
+      scope: 'manage',
+    },
+  );
+
+  const bare = await readImpByName(ctx.db, 'pr-143');
+
+  expect(ctx.sent).toStrictEqual([
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        content: [
+          {
+            type: 'text',
+            text: expect.stringContaining("imp shop/pr-143 is outside this server's guard"),
+          },
+        ],
+        isError: true,
+      },
+    },
+  ]);
+
+  expect(bare).toBeUndefined();
+});
+
+test('it forks into the inherited project when the guard allows that name', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.rootClient.imps.create({ name: 'pr-142', project: 'shop' });
+
+  await ctx.mcp.receive(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'imp_fork', arguments: { source: 'shop/pr-142', name: 'pr-143' } },
+    }),
+    {
+      reply: ctx.reply,
+      client: createImpClient({ url: ctx.url, token: 'root-token' }),
+      guard: buildImpGuard({ allow: ['shop/pr-142', 'shop/pr-143'] }),
+      scope: 'manage',
+    },
+  );
+
+  const fork = await ctx.rootClient.imps.get({ name: 'shop/pr-143' });
+
+  expect(fork.project).toBe('shop');
+});
+
+test('it forks into the project the guard checked when the source moves before the fork', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const source = await ctx.rootClient.imps.create({ name: 'pr-142', project: 'shop' });
+
+  const client = createImpClient({
+    url: ctx.url,
+    token: 'root-token',
+    fetch: async (request) => {
+      const response = await ctx.sendToImpd(request);
+
+      if (new URL(request.url).pathname.endsWith('/imps/get')) {
+        await ctx.rootClient.imps.update({ name: source.id, project: 'other' });
+      }
+
+      return response;
+    },
+  });
+
+  await ctx.mcp.receive(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'imp_fork', arguments: { source: source.id, name: 'pr-143' } },
+    }),
+    {
+      reply: ctx.reply,
+      client,
+      guard: buildImpGuard({ allow: [source.id, 'shop/pr-143'] }),
+      scope: 'manage',
+    },
+  );
+
+  const fork = await ctx.rootClient.imps.get({ name: 'shop/pr-143' });
+
+  expect(fork.project).toBe('shop');
+});
+
+test.each([
+  { tool: 'imp_create', fields: '"name":"dev","image":"ubuntu"' },
+  { tool: 'imp_fork', fields: '"source":"pr-142","name":"copy"' },
+])(
+  'it refuses a $tool label named __proto__ instead of dropping it, and changes nothing',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+    await ctx.rootClient.imps.create({ name: 'pr-142', labels: { tier: 'web' } });
+
+    await ctx.mcp.receive(
+      `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"${row.tool}","arguments":{${row.fields},"labels":{"__proto__":"x"}}}}`,
+      {
+        reply: ctx.reply,
+        client: createImpClient({ url: ctx.url, token: 'root-token' }),
+        guard: buildImpGuard({ all: true }),
+        scope: 'manage',
+      },
+    );
+
+    const madeName = row.tool === 'imp_create' ? 'dev' : 'copy';
+
+    const made = await readImpByName(ctx.db, madeName);
+
+    expect(ctx.sent).toStrictEqual([
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        result: {
+          content: [
+            {
+              type: 'text',
+              text: expect.stringContaining('a label key may not be __proto__'),
+            },
+          ],
+          isError: true,
+        },
+      },
+    ]);
+
+    expect(made).toBeUndefined();
+  },
+);
+
+test('it lists the labels of imp_create as an object of text values', async () => {
+  const ctx = await setupTest();
+
+  await ctx.mcp.receive(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }), {
+    reply: ctx.reply,
+    client: createImpClient({ url: ctx.url, token: 'root-token' }),
+    guard: buildImpGuard({ all: true }),
+    scope: 'manage',
+  });
+
+  const [listed] = ctx.sent;
+
+  const labels = expect.objectContaining({
+    type: 'object',
+    additionalProperties: { type: 'string' },
+  });
+
+  const properties = expect.objectContaining({ labels });
+  const inputSchema = expect.objectContaining({ properties });
+  const createTool = expect.objectContaining({ name: 'imp_create', inputSchema });
+
+  expect(listed).toMatchObject({ result: { tools: expect.arrayContaining([createTool]) } });
+});

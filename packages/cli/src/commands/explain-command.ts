@@ -13,8 +13,8 @@ export const explainCommand = defineCommand({
   run: (ctx) =>
     runAction(ctx.extensions.impz, async (client) => {
       const imp = await client.imps.get({ name: ctx.values.name });
-      const lastBoot = await readLastBoot(client, imp.name);
-      const checkpoints = await client.checkpoints.listDetails({ name: imp.name });
+      const lastBoot = await readLastBoot(client, imp.id);
+      const checkpoints = await client.checkpoints.listDetails({ name: imp.id });
 
       const explanation = buildExplanation(imp, lastBoot, checkpoints);
 

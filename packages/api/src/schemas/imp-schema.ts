@@ -1,9 +1,11 @@
 import * as z from 'zod';
 import { PublicAuthSchema } from './exposure-schema';
 import { FallbackSchema } from './fallback-schema';
+import { LabelsSchema } from './labels-schema';
 import { LeaseSummarySchema } from './lease-schema';
 import { MoveStateSchema } from './move-status-schema';
 import { NameSchema } from './name-schema';
+import { PrincipalIdSchema } from './principal-id-schema';
 import { ProjectNameSchema } from './project-name-schema';
 import { SecretNameSchema } from './secret-schema';
 
@@ -45,6 +47,12 @@ export const ImpSchema = z.object({
 
   // absent for an imp with no project
   project: ProjectNameSchema.optional(),
+
+  // absent for an imp with no labels, and from an impd that predates labels
+  labels: LabelsSchema.optional(),
+
+  // absent for an imp with no owner, and from an impd that predates owners
+  owner: PrincipalIdSchema.optional(),
   image: NameSchema,
   state: ImpStateSchema,
 
@@ -135,3 +143,11 @@ export const ForkResultSchema = ImpSchema.extend({
 });
 
 export type ForkResult = z.infer<typeof ForkResultSchema>;
+
+export const UpdateResultSchema = ImpSchema.extend({
+  // set when the update gave a public imp another host label and impd could not write the public
+  // DNS record of the new label yet
+  warning: z.string().optional(),
+});
+
+export type UpdateResult = z.infer<typeof UpdateResultSchema>;

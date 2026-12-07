@@ -22,6 +22,7 @@ import {
   SERVICE_SECRET_ENV,
 } from './constants.ts';
 import { createImp } from './create-imp.ts';
+import { createProjectImp } from './create-project-imp.ts';
 import { createServiceClient } from './create-service-client.ts';
 import { featurePaths, ignoredPaths } from './feature-paths.ts';
 import { listImages } from './list-images.ts';
@@ -31,6 +32,7 @@ import { makeLaunchCommand } from './make-launch-command.ts';
 import { parseProdEndpoints } from './parse-prod-endpoints.ts';
 import { readGuestArch } from './read-guest-arch.ts';
 import { readImpEvents } from './read-imp-events.ts';
+import { readImp } from './read-imp.ts';
 import { removeImp } from './remove-imp.ts';
 import { parseRunEndpoints } from './run-endpoints.ts';
 import { runImpCommand } from './run-imp-command.ts';
@@ -59,6 +61,22 @@ const hostTrustData = z.strictObject({
   remaining: z.array(z.string()),
 });
 
+// a verify imp's name, or project/name for one in a verify project
+const impRef = z
+  .string()
+  .regex(
+    /^(?:wv-[a-z0-9-]+\/)?wv-[a-z0-9-]+$/u,
+    'Name a verify imp wv-<name> or wv-<project>/wv-<name>.',
+  );
+
+const refInput = z.strictObject({ name: impRef });
+
+const projectImpInput = z.strictObject({
+  name: impName,
+  project: z.string().regex(/^wv-[a-z0-9]+$/u, 'Name a verify project wv-<project>.'),
+  label: z.string().regex(/^[a-z0-9._-]+=[a-z0-9._-]+$/u, 'Give one label as key=value.'),
+});
+
 const checkpointInput = z.strictObject({ checkpoint: z.string().min(1) });
 const commandInput = z.strictObject({ name: impName, command: z.string().min(1) });
 const noInput = z.strictObject({});
@@ -74,6 +92,14 @@ const keptCheckpoint = z.strictObject({
 
 const keptData = z.strictObject({ checkpoints: z.array(keptCheckpoint) });
 const impsData = z.strictObject({ imps: z.array(impData) });
+
+const placedImpData = z.strictObject({
+  name: z.string(),
+  project: z.string().nullable(),
+  labels: z.record(z.string(), z.string()),
+  url: z.string(),
+});
+
 const imageData = z.strictObject({ name: z.string(), arch: z.string() });
 const imagesData = z.strictObject({ images: z.array(imageData) });
 const guestArchData = z.strictObject({ guestArch: z.string().nullable() });
@@ -155,6 +181,16 @@ export function createVerifyRegistry(): Wringer {
       run: (input, ctx) => createImp(ctx.endpoints, input.name),
     })
     .action({
+      name: 'create-project-imp',
+      summary:
+        'Create the imp from the tiny image in a project, with one label, as an operator with the root token',
+      effect: 'write',
+      targets: LAUNCH_TARGETS,
+      input: projectImpInput,
+      data: impData,
+      run: (input, ctx) => createProjectImp(ctx.endpoints, input),
+    })
+    .action({
       name: 'sleep-imp',
       summary: 'Put the imp to sleep, as an operator with the root token',
       effect: 'write',
@@ -179,7 +215,7 @@ export function createVerifyRegistry(): Wringer {
         'Destroy the imp, as an operator with the root token; an imp already gone is a no-op',
       effect: 'write',
       targets: LAUNCH_TARGETS,
-      input: nameInput,
+      input: refInput,
       data: removedData,
       run: (input, ctx) => removeImp(ctx.endpoints, input.name),
     })
@@ -229,6 +265,15 @@ export function createVerifyRegistry(): Wringer {
       args: noInput,
       data: impsData,
       run: makeLaunchCommand((_args, ctx) => listImps(ctx.endpoints)),
+    })
+    .command({
+      path: ['imps', 'get'],
+      summary:
+        'Read one imp by its name or project/name, with its project, labels and URL, as an operator with the root token',
+      effect: 'read',
+      args: refInput,
+      data: placedImpData,
+      run: makeLaunchCommand((args, ctx) => readImp(ctx.endpoints, args.name)),
     })
     .command({
       path: ['checkpoints', 'kept'],

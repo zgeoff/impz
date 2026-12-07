@@ -732,3 +732,56 @@ test('#unexpose reads the caller first in the transaction that writes the exposu
     expect.stringMatching(/^select \* from "tokens" where "id" in/u),
   ]);
 });
+
+test.each([
+  {
+    title: 'a warning when the record write fails',
+    records: { isOk: false, error: 'Cloudflare 403', at: 0 },
+    expected:
+      'the DNS record for pr-142.imp.example.com is not written yet (Cloudflare 403); impd tries again every 10 minutes',
+  },
+  {
+    title: 'no warning when the record write succeeds',
+    records: { isOk: true, error: null, at: 0 },
+    expected: null,
+  },
+])('#writeRecords returns $title', async (row) => {
+  const ctx = await setupTest();
+
+  const updateRecords = mock(() => Promise.resolve(row.records));
+
+  const exposure = createExposureService({
+    db: ctx.db,
+    https: loadConfig({
+      IMP_DOMAIN: 'imp.example.com',
+      IMP_DNS_PROVIDER: 'cloudflare',
+      IMP_DNS_API_TOKEN: 'unused',
+      IMP_PUBLIC_IP: '203.0.113.7',
+    }).https,
+    updateRecords,
+  });
+
+  const warning = await exposure.writeRecords('pr-142');
+
+  expect([warning, updateRecords.mock.calls.length]).toStrictEqual([row.expected, 1]);
+});
+
+test('#writeRecords writes nothing on a host with no public IP', async () => {
+  const ctx = await setupTest();
+
+  const updateRecords = mock(() => Promise.resolve(null));
+
+  const exposure = createExposureService({
+    db: ctx.db,
+    https: loadConfig({
+      IMP_DOMAIN: 'imp.example.com',
+      IMP_DNS_PROVIDER: 'cloudflare',
+      IMP_DNS_API_TOKEN: 'unused',
+    }).https,
+    updateRecords,
+  });
+
+  const warning = await exposure.writeRecords('pr-142');
+
+  expect([warning, updateRecords.mock.calls.length]).toStrictEqual([null, 0]);
+});

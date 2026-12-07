@@ -9,6 +9,8 @@ import { decide } from '../platform/principal/decide';
 import type { Principal, Target } from '../platform/principal/types';
 import type { Access } from './procedure-access';
 import { findField } from './procedure-access';
+import { readBecomes, readPlacement } from './read-placement';
+import type { Placement } from './read-placement';
 
 interface CallAccessDeps {
   readonly readImp: (ref: Readonly<ImpRef>) => Promise<ImpRecord | undefined>;
@@ -113,7 +115,10 @@ async function readCallTargets(
   }
 
   if (procedure === 'imps.create') {
-    return { named: [], targets: [buildCreateTarget(findField(input, 'name'), null)] };
+    return {
+      named: [],
+      targets: [buildCreateTarget(findField(input, 'name'), readPlacement(input), null)],
+    };
   }
 
   if (procedure === 'imps.fork') {
@@ -124,7 +129,12 @@ async function readCallTargets(
 
   const imps = named.map((imp) => imp.attributes);
 
-  return { named, targets: [buildImpsTarget(imps, access.noGrantable === true)] };
+  return {
+    named,
+    targets: [
+      buildImpsTarget(imps, access.noGrantable === true, readBecomes(procedure, input, imps)),
+    ],
+  };
 }
 
 async function readImageTargets(
@@ -215,11 +225,20 @@ async function readGrantTargets(
 }
 
 // A create that names no imp gets a name from impd, which no name pattern is promised to reach,
-// so it is checked as the empty name, which only a grant on everything reaches. A fork starts with its source's project and labels.
-function buildCreateTarget(name: string | null, source: Readonly<ImpAttributes> | null): Target {
+// so it is checked as the empty name, which only a grant on everything reaches. A create takes the
+// project and labels the input names, and a fork the source's for each it leaves out.
+function buildCreateTarget(
+  name: string | null,
+  placement: Readonly<Placement>,
+  source: Readonly<ImpAttributes> | null,
+): Target {
   return {
     on: 'create',
-    creates: { name: name ?? '', project: source?.project ?? null, labels: source?.labels ?? {} },
+    creates: {
+      name: name ?? '',
+      project: placement.project ?? source?.project ?? null,
+      labels: placement.labels ?? source?.labels ?? {},
+    },
   };
 }
 
@@ -230,7 +249,12 @@ async function readForkTargets(
   const sources = await readNamedImps(['source'], input, deps);
 
   const [source] = sources;
-  const created = buildCreateTarget(findField(input, 'name'), source?.attributes ?? null);
+
+  const created = buildCreateTarget(
+    findField(input, 'name'),
+    readPlacement(input),
+    source?.attributes ?? null,
+  );
 
   return {
     named: sources,
@@ -238,16 +262,21 @@ async function readForkTargets(
       buildImpsTarget(
         sources.map((imp) => imp.attributes),
         true,
+        null,
       ),
       created,
     ],
   };
 }
 
-function buildImpsTarget(imps: readonly ImpAttributes[], forksOrMoves: boolean): Target {
+function buildImpsTarget(
+  imps: readonly ImpAttributes[],
+  forksOrMoves: boolean,
+  becomes: Readonly<ImpAttributes> | null,
+): Target {
   return forksOrMoves
-    ? { on: 'imps', imps, becomes: null, forksOrMoves: true }
-    : { on: 'imps', imps, becomes: null };
+    ? { on: 'imps', imps, becomes, forksOrMoves: true }
+    : { on: 'imps', imps, becomes };
 }
 
 // A refusal of a name that no imp has is the same NOT_FOUND as a hidden imp, whatever the scope.

@@ -1,3 +1,4 @@
+import { formatImpRef } from '@impz/client';
 import type { Imp } from '@impz/client';
 import { formatBytes, formatMib } from '@impz/shared';
 import { useQuery } from '@tanstack/react-query';
@@ -7,6 +8,7 @@ import { Button } from '../button/button';
 import { CheckpointsPanel } from '../checkpoints/checkpoints-panel';
 import { CpuPanel } from '../cpu/cpu-panel';
 import { ErrorText } from '../error-text/error-text';
+import { formatLabels } from '../imp-details/format-labels';
 import { formatDiskUse, formatRelativeTime } from '../imp-details/format-relative-time';
 import { useNow } from '../imp-details/use-now';
 import { useImpd } from '../impd/impd';
@@ -18,7 +20,8 @@ import { StateBadge } from '../imps/state-badge';
 import styles from './page.module.css';
 
 interface ImpPageProps {
-  readonly name: string;
+  // the imp's ID, which no other imp shares
+  readonly id: string;
 }
 
 export function ImpPage(props: ImpPageProps) {
@@ -27,7 +30,7 @@ export function ImpPage(props: ImpPageProps) {
   const [forking, setForking] = useState(false);
 
   const imp = useQuery({
-    ...impd.query.imps.get.queryOptions({ input: { name: props.name } }),
+    ...impd.query.imps.get.queryOptions({ input: { name: props.id } }),
     ...LIVE,
   });
 
@@ -44,7 +47,7 @@ export function ImpPage(props: ImpPageProps) {
   return (
     <div className={styles['page']}>
       <header className={styles['header']}>
-        <h1>{imp.data.name}</h1>
+        <h1>{formatImpRef(imp.data)}</h1>
         <StateBadge state={imp.data.state} />
         <div>
           <Button
@@ -64,8 +67,8 @@ export function ImpPage(props: ImpPageProps) {
       <section className={styles['card']}>
         <CpuPanel imp={imp.data} />
       </section>
-      <CheckpointsPanel name={props.name} nowMs={nowMs} />
-      <ForkDialog open={forking} onOpenChange={setForking} source={props.name} />
+      <CheckpointsPanel imp={imp.data} nowMs={nowMs} />
+      <ForkDialog open={forking} onOpenChange={setForking} source={imp.data} />
     </div>
   );
 }
@@ -80,12 +83,24 @@ function ImpDetails(props: ImpDetailsProps) {
   const imp = props.imp;
 
   const urls = useQuery({
-    ...impd.query.imps.url.queryOptions({ input: { name: imp.name } }),
+    ...impd.query.imps.url.queryOptions({ input: { name: imp.id } }),
     ...SLOW,
   });
 
   return (
     <dl className={styles['details']}>
+      {imp.project !== undefined && (
+        <>
+          <dt>Project</dt>
+          <dd>{imp.project}</dd>
+        </>
+      )}
+      {imp.labels !== undefined && (
+        <>
+          <dt>Labels</dt>
+          <dd>{formatLabels(imp.labels)}</dd>
+        </>
+      )}
       <dt>Image</dt>
       <dd>{imp.image}</dd>
       <dt>Size</dt>

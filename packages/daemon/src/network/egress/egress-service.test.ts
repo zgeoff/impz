@@ -1659,3 +1659,18 @@ test('#setPolicy reads the caller first in the transaction that writes the polic
     expect.stringMatching(/^select \* from "tokens" where "id" in/u),
   ]);
 });
+
+test('it rebuilds the table, and with it the private network names, when an update moves an imp to another project', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.impd.imps.createImp({ name: 'dev' });
+
+  const runsBefore = ctx.nft.runs.length;
+
+  await ctx.client.imps.update({ name: 'dev', project: 'shop' });
+
+  await waitFor(() => {
+    expect(ctx.nft.runs.length).toBeGreaterThan(runsBefore);
+  });
+});

@@ -1,16 +1,18 @@
 # api-lifecycle
 
 Run this journey on the `local` target, because its fake VMs are enough: the journey checks that an
-operator can create an imp, list it, put it to sleep and destroy it through impd's API, and that the
-image list and the system info name the guest architecture, and it runs no command in a guest.
-Before it, run `bun verify use --target local`, `bun verify up` and `bun verify doctor`.
+operator can create an imp, list it, put it to sleep and destroy it through impd's API, that an imp
+in a project is read by `project/name` and served at its own host label, and that the image list and
+the system info name the guest architecture, and it runs no command in a guest. Before it, run
+`bun verify use --target local`, `bun verify up` and `bun verify doctor`.
 
 `bun verify up` also starts `impz events`, the CLI's event feed, and records what it prints.
 `bun verify imp-events` reads that record, from the point that `use --feature` marks.
 
-The journey's imp is `wv-api`. When a step's result differs from the End state below, skip to
-`destroy-imp`, so the next run starts with no `wv-api`. `destroy-imp` exits 0 when the imp is
-already gone, so you may also run it before `use --feature` to clear a leftover.
+The journey's imp is `wv-api`, and its imp in a project is `wv-pr` in the project `wv-shop`. When a
+step's result differs from the End state below, skip to `destroy-imp`, so the next run starts with
+no `wv-api` and no `wv-shop/wv-pr`. `destroy-imp` exits 0 when the imp is already gone, so you may
+also run it before `use --feature` to clear a leftover.
 
 ## Journey
 
@@ -26,6 +28,9 @@ bun verify images list
 bun verify system guest-arch
 bun verify action sleep-imp-by-id --name wv-api
 bun verify action destroy-imp --name wv-api
+bun verify action create-project-imp --name wv-pr --project wv-shop --label tier=web
+bun verify imps get --name wv-shop/wv-pr
+bun verify action destroy-imp --name wv-shop/wv-pr
 bun verify imp-events --name wv-api
 bun verify imps list
 ```
@@ -49,6 +54,10 @@ bun verify imps list
 - `sleep-imp-by-id` reads the imp's ID and puts it to sleep by that ID. It returns
   `data.state: "sleeping"`.
 - `destroy-imp` returns `data.existed: true`.
+- `create-project-imp` returns `data.state: "running"`.
+- `imps get` returns `data.name: "wv-pr"`, `data.project: "wv-shop"`, `data.labels` of
+  `{"tier": "web"}`, and a `data.url` that holds `wv-pr--wv-shop`.
+- The second `destroy-imp` returns `data.existed: true`.
 - `imp-events` exits 0. It found these events in this order, with others allowed between them:
   - `ImpAdded` with reason `created`;
   - `ImpChanged` to state `running`;
