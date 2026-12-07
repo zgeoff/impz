@@ -58,6 +58,13 @@ async function setupTest() {
   const source = await startImpd('a');
   const target = await startImpd('b');
 
+  // each host trusts the other, as a move needs
+  const sourceKey = await source.client.hosts.readKey();
+  const targetKey = await target.client.hosts.readKey();
+
+  await source.client.hosts.trust({ name: 'b', key: targetKey.key });
+  await target.client.hosts.trust({ name: 'a', key: sourceKey.key });
+
   return {
     calls,
     sourceHost: source.harness,
@@ -65,7 +72,12 @@ async function setupTest() {
     from: source.client,
     to: target.client,
     handleOnTarget: target.respond,
-    advanceTarget: target.advance,
+
+    // time passes on both hosts, as a request that the source signed is checked by its age
+    advanceTarget: (durationMs: number) => {
+      source.advance(durationMs);
+      target.advance(durationMs);
+    },
 
     // the source reaches the target's move routes over the tailnet
     receiveFromSource: (request: Request) => target.moves.respond(request, '100.100.0.1'),
@@ -88,6 +100,7 @@ test('it prepares on the source, takes a ticket from the target, then sends', as
     name: 'dev',
     from: ctx.from,
     to: ctx.to,
+    fromHost: 'a',
     toHost: 'b',
     mode: 'move',
     stop: false,
@@ -132,6 +145,7 @@ test('it draws the send’s progress on a terminal and ends the line', async () 
     name: 'dev',
     from: ctx.from,
     to: ctx.to,
+    fromHost: 'a',
     toHost: 'b',
     mode: 'move',
     stop: false,
@@ -184,6 +198,7 @@ test('it moves an imp that holds leases for --stop, which ends them as impz stop
     name: 'dev',
     from: ctx.from,
     to: ctx.to,
+    fromHost: 'a',
     toHost: 'b',
     mode: 'move',
     stop: true,
@@ -222,6 +237,7 @@ test('it refuses to move a sleeping imp with its memory when the target’s data
       name: 'dev',
       from: ctx.from,
       to: ctx.to,
+      fromHost: 'a',
       toHost: 'b',
       mode: 'move',
       stop: false,
@@ -258,6 +274,7 @@ test('it prepares a sleeping imp without facts when the target is an older impd 
       name: 'dev',
       from: ctx.from,
       to,
+      fromHost: 'a',
       toHost: 'b',
       mode: 'move',
       stop: false,
@@ -288,6 +305,7 @@ test('it moves a sleeping imp with its memory and says it moved asleep', async (
     name: 'dev',
     from: hosts.from,
     to: hosts.to,
+    fromHost: 'a',
     toHost: 'b',
     mode: 'move',
     stop: false,
@@ -322,6 +340,7 @@ test('it takes the source’s mark off when the target refuses the ticket', asyn
     name: 'dev',
     from: ctx.from,
     to: ctx.to,
+    fromHost: 'a',
     toHost: 'b',
     mode: 'move',
     stop: false,
@@ -352,10 +371,14 @@ test('it points at --resume when the target’s commit window ended before the c
   // the commit window is 24 hours from the receipt, and the commit lands a
   // second past it
   network.use(
-    http.post('http://100.100.0.2:7070/move/commit', (info) => {
-      ctx.advanceTarget(24 * 60 * 60 * 1000 + 1000);
+    http.post('http://100.100.0.2:7070/move/receive', async (info) => {
+      const response = await ctx.receiveFromSource(info.request);
 
-      return ctx.receiveFromSource(info.request);
+      if (info.request.headers.get('x-imp-move-finish') === '1') {
+        ctx.advanceTarget(24 * 60 * 60 * 1000 + 1000);
+      }
+
+      return response;
     }),
     http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
   );
@@ -367,6 +390,7 @@ test('it points at --resume when the target’s commit window ended before the c
       name: 'dev',
       from: ctx.from,
       to: ctx.to,
+      fromHost: 'a',
       toHost: 'b',
       mode: 'move',
       stop: false,
@@ -401,6 +425,7 @@ test('it points at --abort when the network to the target is down', async () => 
       name: 'dev',
       from: ctx.from,
       to: ctx.to,
+      fromHost: 'a',
       toHost: 'b',
       mode: 'move',
       stop: false,
@@ -429,15 +454,15 @@ test('it commits a verified move with a fresh ticket from the target on --resume
   // the first commit lands a second past the 24-hour commit window, so the
   // target holds a verified copy
   network.use(
-    http.post(
-      'http://100.100.0.2:7070/move/commit',
-      (info) => {
-        ctx.advanceTarget(24 * 60 * 60 * 1000 + 1000);
+    http.post('http://100.100.0.2:7070/move/receive', async (info) => {
+      const response = await ctx.receiveFromSource(info.request);
 
-        return ctx.receiveFromSource(info.request);
-      },
-      { once: true },
-    ),
+      if (info.request.headers.get('x-imp-move-finish') === '1') {
+        ctx.advanceTarget(24 * 60 * 60 * 1000 + 1000);
+      }
+
+      return response;
+    }),
     http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
   );
 
@@ -447,6 +472,7 @@ test('it commits a verified move with a fresh ticket from the target on --resume
     name: 'dev',
     from: ctx.from,
     to: ctx.to,
+    fromHost: 'a',
     toHost: 'b',
     mode: 'move',
     stop: false,
@@ -467,6 +493,7 @@ test('it commits a verified move with a fresh ticket from the target on --resume
     name: 'dev',
     from: ctx.from,
     to: ctx.to,
+    fromHost: 'a',
     toHost: 'b',
     mode: 'resume',
     stop: false,
@@ -506,6 +533,7 @@ test('it moves an imp of a project, named by its project and name', async () => 
     name: 'forge/pr-52',
     from: ctx.from,
     to: ctx.to,
+    fromHost: 'a',
     toHost: 'b',
     mode: 'move',
     stop: false,
@@ -545,6 +573,7 @@ test('it moves an imp of a project to a target that holds a namesake with no pro
     name: 'forge/pr-52',
     from: ctx.from,
     to: ctx.to,
+    fromHost: 'a',
     toHost: 'b',
     mode: 'move',
     stop: false,
@@ -578,15 +607,15 @@ test('it resumes the move of an imp of a project, named by its ID', async () => 
   // the first commit lands a second past the 24-hour commit window, so the
   // target holds a verified copy
   network.use(
-    http.post(
-      'http://100.100.0.2:7070/move/commit',
-      (info) => {
-        ctx.advanceTarget(24 * 60 * 60 * 1000 + 1000);
+    http.post('http://100.100.0.2:7070/move/receive', async (info) => {
+      const response = await ctx.receiveFromSource(info.request);
 
-        return ctx.receiveFromSource(info.request);
-      },
-      { once: true },
-    ),
+      if (info.request.headers.get('x-imp-move-finish') === '1') {
+        ctx.advanceTarget(24 * 60 * 60 * 1000 + 1000);
+      }
+
+      return response;
+    }),
     http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
   );
 
@@ -597,6 +626,7 @@ test('it resumes the move of an imp of a project, named by its ID', async () => 
       name,
       from: ctx.from,
       to: ctx.to,
+      fromHost: 'a',
       toHost: 'b',
       mode,
       stop: false,
@@ -650,6 +680,7 @@ test('it says the move is complete when an abort finds the target committed it',
     name: 'dev',
     from: ctx.from,
     to: ctx.to,
+    fromHost: 'a',
     toHost: 'b',
     mode: 'move',
     stop: false,
@@ -670,6 +701,7 @@ test('it says the move is complete when an abort finds the target committed it',
     name: 'dev',
     from: ctx.from,
     to: ctx.to,
+    fromHost: 'a',
     toHost: 'b',
     mode: 'abort',
     stop: false,
@@ -700,6 +732,7 @@ test('it says an abort leaves the imp here when no move is underway', async () =
     name: 'dev',
     from: ctx.from,
     to: ctx.to,
+    fromHost: 'a',
     toHost: 'b',
     mode: 'abort',
     stop: false,
@@ -729,6 +762,7 @@ test('it refuses --resume of an imp with no verified move', async () => {
       name: 'dev',
       from: ctx.from,
       to: ctx.to,
+      fromHost: 'a',
       toHost: 'b',
       mode: 'resume',
       stop: false,

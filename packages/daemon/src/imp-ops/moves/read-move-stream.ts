@@ -61,6 +61,7 @@ import { MoveRequestError } from './move-request-error';
 import { writeReceivedLeases } from './read-moved-leases';
 import { removeStagedImp } from './remove-staged-imp';
 import { requireTicketedName } from './require-ticketed-name';
+import { requireTicketedProject } from './require-ticketed-project';
 import { writeMoveStreams } from './write-move-streams';
 
 interface ReceiveStreamDeps {
@@ -75,7 +76,7 @@ interface ReceiveStreamDeps {
   readonly storageGate: Pick<StorageGate, 'join'>;
   readonly diskBudget: Pick<DiskBudget, 'withRoom'>;
   readonly images: Pick<ImageService, 'resolveImage'>;
-  readonly imps: Pick<Imps, 'createImp' | 'destroyImp' | 'requireFreeName'>;
+  readonly imps: Pick<Imps, 'createImp' | 'destroyStagedImp' | 'requireFreeName'>;
   readonly grants: Pick<ImpGrants, 'addGrant'>;
   readonly egress: Pick<EgressService, 'writeAnswers'>;
   readonly readIdentity: () => HostIdentity;
@@ -120,6 +121,7 @@ export async function readMoveStream(
   const headerAt = deps.now();
 
   requireTicketedName(row.name, header.imp.name);
+  requireTicketedProject(row.project, header.imp.project ?? null);
 
   try {
     deps.imps.requireFreeName(header.imp.name, header.imp.project ?? null);
@@ -276,7 +278,7 @@ export async function readMoveStream(
       throw new MoveRequestError('BAD_REQUEST', 'the stream does not end with END');
     }
   } catch (error) {
-    await removeStagedImp(deps, header.imp.id);
+    await removeStagedImp(deps, { id: header.imp.id, name: header.imp.name });
 
     throw error;
   } finally {

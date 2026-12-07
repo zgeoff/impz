@@ -1445,6 +1445,11 @@ test('it refuses every procedure above read scope for a token removed after the 
 
   await ctx.client.imps.create({ name: 'plot-7', image: 'base' });
 
+  // a move ticket is for a host this impd trusts
+  const sender = buildMockHostKey();
+
+  await ctx.client.hosts.trust({ name: 'sender', key: sender });
+
   const [keyed] = await ctx.client.tokens
     .list()
     .then((tokens) => tokens.filter((token) => token.name === 'keyed'));
@@ -1470,7 +1475,7 @@ test('it refuses every procedure above read scope for a token removed after the 
     'leases.list': {},
     'moves.prepare': { name: 'plot-7' },
     'moves.facts': undefined,
-    'moves.receive': { name: 'plot-10', bytes: 1024 },
+    'moves.receive': { name: 'plot-10', bytes: 1024, from: sender.kid },
     'moves.abort': { name: 'plot-7' },
     'checkpoints.create': { name: 'plot-7', label: 'before' },
     'checkpoints.restore': { name: 'plot-7', checkpoint: 'before' },

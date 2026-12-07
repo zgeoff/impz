@@ -24,7 +24,7 @@ test('it returns the ticket row for a known ticket and its secret', async () => 
   const checked = await requireMoveTicket(
     ctx.db,
     new Request('http://peer.test/move/commit', {
-      headers: { authorization: 'ImpMove ticket-1.s3cret' },
+      headers: { 'imp-move-ticket': 'ticket-1.s3cret' },
     }),
   );
 
@@ -32,38 +32,38 @@ test('it returns the ticket row for a known ticket and its secret', async () => 
 });
 
 test.each([
-  ['no Authorization header', {}, 'no move ticket in the Authorization header'],
-  ['an empty header', { authorization: '' }, 'no move ticket in the Authorization header'],
+  ['no Imp-Move-Ticket header', {}, 'no move ticket in the Imp-Move-Ticket header'],
+  ['an empty header', { 'imp-move-ticket': '' }, 'no move ticket in the Imp-Move-Ticket header'],
   [
     'a Bearer token',
     { authorization: 'Bearer ticket-1.s3cret' },
-    'no move ticket in the Authorization header',
+    'no move ticket in the Imp-Move-Ticket header',
   ],
   [
     'the scheme in lowercase',
     { authorization: 'impmove ticket-1.s3cret' },
-    'no move ticket in the Authorization header',
+    'no move ticket in the Imp-Move-Ticket header',
   ],
   [
     'a ticket with no secret',
-    { authorization: 'ImpMove ticket-1' },
-    'no move ticket in the Authorization header',
+    { 'imp-move-ticket': 'ticket-1' },
+    'no move ticket in the Imp-Move-Ticket header',
   ],
   [
     'a ticket with no id',
-    { authorization: 'ImpMove .s3cret' },
-    'no move ticket in the Authorization header',
+    { 'imp-move-ticket': '.s3cret' },
+    'no move ticket in the Imp-Move-Ticket header',
   ],
   [
     'a ticket with an extra part',
-    { authorization: 'ImpMove ticket-1.s3cret.extra' },
-    'no move ticket in the Authorization header',
+    { 'imp-move-ticket': 'ticket-1.s3cret.extra' },
+    'no move ticket in the Imp-Move-Ticket header',
   ],
-  ['an unknown ticket id', { authorization: 'ImpMove ticket-2.s3cret' }, 'unknown move ticket'],
-  ['the wrong secret', { authorization: 'ImpMove ticket-1.guessed' }, 'unknown move ticket'],
+  ['an unknown ticket id', { 'imp-move-ticket': 'ticket-2.s3cret' }, 'unknown move ticket'],
+  ['the wrong secret', { 'imp-move-ticket': 'ticket-1.guessed' }, 'unknown move ticket'],
   [
     'the stored hash as the secret',
-    { authorization: `ImpMove ticket-1.${hashSecret('s3cret').toString('hex')}` },
+    { 'imp-move-ticket': `ticket-1.${hashSecret('s3cret').toString('hex')}` },
     'unknown move ticket',
   ],
 ])('it refuses %s', async (_label, headers, message) => {

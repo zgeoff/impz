@@ -4,9 +4,15 @@ import { buildPeerRanges } from '../../imp-ops/moves/build-peer-ranges';
 import type { MovePeerCalls } from '../../imp-ops/moves/move-receiver';
 import { MoveRequestError } from '../../imp-ops/moves/move-request-error';
 import { requireMoveTicket } from '../../imp-ops/moves/require-move-ticket';
+import type { TrustedIssuerRecord } from '../../platform/db/list-trusted-issuers';
 import { writeMoveTicket } from '../../platform/db/read-move-ticket';
+import { writePeerNonce } from '../../platform/db/write-peer-nonce';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
+import {
+  buildTrustedRecord,
+  createStubPeerHost,
+} from '../../test-utils/imp-ops/create-stub-peer-host';
 import { startStubMovePeer } from '../../test-utils/imp-ops/start-stub-move-peer';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { createMovePeerHandler } from './create-move-peer-handler';
@@ -18,11 +24,24 @@ async function setupTest() {
 
   onTestFinished(() => stack.disposeAsync());
 
+  const trustedBySource: TrustedIssuerRecord[] = [];
+  const trustedByTarget: TrustedIssuerRecord[] = [];
+
+  const source = await createStubPeerHost(trustedBySource);
+  const target = await createStubPeerHost(trustedByTarget);
+
+  trustedBySource.push(buildTrustedRecord(target, 'target'));
+  trustedByTarget.push(buildTrustedRecord(source, 'source'));
+
   const database = await createTestDatabase();
 
   const calls = {
     ranges: buildPeerRanges(null),
     requireTicket: (request: Request) => requireMoveTicket(database.db, request),
+    claimNonce: (issuer: string, nonce: string, createdAtMs: number) =>
+      writePeerNonce(database.db, { issuer, nonce, createdAtMs }, Date.now),
+    readDeadline: () =>
+      Promise.resolve({ expiresAt: Number.POSITIVE_INFINITY, survivesExpiry: false }),
     offer: mock<MovePeerCalls['offer']>(),
     receive: mock<MovePeerCalls['receive']>(),
     commit: mock<MovePeerCalls['commit']>(),
@@ -32,7 +51,8 @@ async function setupTest() {
   const handler = createMovePeerHandler({
     calls,
     audit: { record: () => {} },
-    now: () => 1_800_000_000_000,
+    signer: target.signer,
+    now: Date.now,
   });
 
   const ports = claimFreePorts(1, { cleanup: 'manual' });
@@ -45,11 +65,35 @@ async function setupTest() {
 
   stack.defer(() => server.stop(true));
 
-  return { db: database.db, calls, url: `http://127.0.0.1:${String(port)}` };
+  const url = `http://127.0.0.1:${String(port)}`;
+
+  return {
+    db: database.db,
+    calls,
+    url,
+    source,
+    target,
+    startStub: (answers: Parameters<typeof startStubMovePeer>[0]) =>
+      startStubMovePeer(answers, target.signer),
+    connect: (peer: string) =>
+      makeConnectMovePeer({ signer: source.signer })({
+        peer,
+        ticket: 'ticket-id.ticket-secret',
+        issuer: target.issuer,
+      }),
+    connectHandler: (ticket: string) =>
+      makeConnectMovePeer({ signer: source.signer })({
+        peer: url,
+        ticket,
+        issuer: target.issuer,
+      }),
+  };
 }
 
 test('it posts the offer as JSON to the offer route with the ticket', async () => {
-  const stub = startStubMovePeer({
+  const ctx = await setupTest();
+
+  const stub = ctx.startStub({
     '/move/offer': {
       body: {
         needsImage: true,
@@ -63,7 +107,7 @@ test('it posts the offer as JSON to the offer route with the ticket', async () =
     },
   });
 
-  const peer = makeConnectMovePeer({})({ peer: stub.url, ticket: 'ticket-id.ticket-secret' });
+  const peer = ctx.connect(stub.url);
 
   await peer.offer({ imageDigest: 'sha256:abc' }, new AbortController().signal);
 
@@ -71,7 +115,7 @@ test('it posts the offer as JSON to the offer route with the ticket', async () =
     {
       method: 'POST',
       path: '/move/offer',
-      authorization: 'ImpMove ticket-id.ticket-secret',
+      ticket: 'ticket-id.ticket-secret',
       contentType: 'application/json',
       body: '{"imageDigest":"sha256:abc"}',
     },
@@ -79,7 +123,9 @@ test('it posts the offer as JSON to the offer route with the ticket', async () =
 });
 
 test('it reads the offer reply of a target on the contract', async () => {
-  const stub = startStubMovePeer({
+  const ctx = await setupTest();
+
+  const stub = ctx.startStub({
     '/move/offer': {
       body: {
         needsImage: true,
@@ -93,7 +139,7 @@ test('it reads the offer reply of a target on the contract', async () => {
     },
   });
 
-  const peer = makeConnectMovePeer({})({ peer: stub.url, ticket: 'ticket-id.ticket-secret' });
+  const peer = ctx.connect(stub.url);
 
   const reply = await peer.offer({ imageDigest: 'sha256:abc' }, new AbortController().signal);
 
@@ -109,11 +155,13 @@ test('it reads the offer reply of a target on the contract', async () => {
 });
 
 test('it reads each field an older target leaves out of its offer reply as false', async () => {
-  const stub = startStubMovePeer({
+  const ctx = await setupTest();
+
+  const stub = ctx.startStub({
     '/move/offer': { body: { needsImage: false, storage: 'zfs' } },
   });
 
-  const peer = makeConnectMovePeer({})({ peer: stub.url, ticket: 'ticket-id.ticket-secret' });
+  const peer = ctx.connect(stub.url);
 
   const reply = await peer.offer({ imageDigest: 'sha256:abc' }, new AbortController().signal);
 
@@ -128,15 +176,17 @@ test('it reads each field an older target leaves out of its offer reply as false
   });
 });
 
-test('it names the status and the text of an error body from an older target', () => {
-  const stub = startStubMovePeer({
+test('it names the status and the text of an error body from an older target', async () => {
+  const ctx = await setupTest();
+
+  const stub = ctx.startStub({
     '/move/commit': {
       status: 410,
       body: { error: 'the commit window ended; reissue the ticket' },
     },
   });
 
-  const peer = makeConnectMovePeer({})({ peer: stub.url, ticket: 'ticket-id.ticket-secret' });
+  const peer = ctx.connect(stub.url);
 
   expect(peer.commit()).rejects.toThrowWithMessage(
     Error,
@@ -144,8 +194,10 @@ test('it names the status and the text of an error body from an older target', (
   );
 });
 
-test('it names the status and the message of an error from a target on the contract', () => {
-  const stub = startStubMovePeer({
+test('it names the status and the message of an error from a target on the contract', async () => {
+  const ctx = await setupTest();
+
+  const stub = ctx.startStub({
     '/move/commit': {
       status: 409,
       body: {
@@ -158,7 +210,7 @@ test('it names the status and the message of an error from a target on the contr
     },
   });
 
-  const peer = makeConnectMovePeer({})({ peer: stub.url, ticket: 'ticket-id.ticket-secret' });
+  const peer = ctx.connect(stub.url);
 
   expect(peer.commit()).rejects.toThrowWithMessage(
     Error,
@@ -166,9 +218,11 @@ test('it names the status and the message of an error from a target on the contr
   );
 });
 
-test('it names the status of an error with no body text', () => {
-  const stub = startStubMovePeer({ '/move/commit': { status: 502, body: {} } });
-  const peer = makeConnectMovePeer({})({ peer: stub.url, ticket: 'ticket-id.ticket-secret' });
+test('it names the status of an error with no body text', async () => {
+  const ctx = await setupTest();
+
+  const stub = ctx.startStub({ '/move/commit': { status: 502, body: {} } });
+  const peer = ctx.connect(stub.url);
 
   expect(peer.commit()).rejects.toThrowWithMessage(
     Error,
@@ -176,9 +230,11 @@ test('it names the status of an error with no body text', () => {
   );
 });
 
-test('it names the 404 of an older target that lacks the route', () => {
-  const stub = startStubMovePeer({});
-  const peer = makeConnectMovePeer({})({ peer: stub.url, ticket: 'ticket-id.ticket-secret' });
+test('it names the 404 of an older target that lacks the route', async () => {
+  const ctx = await setupTest();
+
+  const stub = ctx.startStub({});
+  const peer = ctx.connect(stub.url);
 
   expect(peer.commit()).rejects.toThrowWithMessage(
     Error,
@@ -187,13 +243,15 @@ test('it names the 404 of an older target that lacks the route', () => {
 });
 
 test('it follows no redirect, so the ticket goes to no other host', async () => {
-  const other = startStubMovePeer({ '/move/commit': { body: { isCommitted: true } } });
+  const ctx = await setupTest();
 
-  const stub = startStubMovePeer({
+  const other = ctx.startStub({ '/move/commit': { body: { isCommitted: true } } });
+
+  const stub = ctx.startStub({
     '/move/commit': { status: 307, body: {}, headers: { location: `${other.url}/move/commit` } },
   });
 
-  const peer = makeConnectMovePeer({})({ peer: stub.url, ticket: 'ticket-id.ticket-secret' });
+  const peer = ctx.connect(stub.url);
 
   const failure = await peer.commit().then(
     () => null,
@@ -222,17 +280,21 @@ test.each([
     'unknown-ticket',
   ],
 ] as const)('it reads the abort answer of %s', async (_label, status, body, outcome) => {
-  const stub = startStubMovePeer({ '/move/abort': { status, body } });
-  const peer = makeConnectMovePeer({})({ peer: stub.url, ticket: 'ticket-id.ticket-secret' });
+  const ctx = await setupTest();
+
+  const stub = ctx.startStub({ '/move/abort': { status, body } });
+  const peer = ctx.connect(stub.url);
 
   const answered = await peer.abort();
 
   expect(answered).toBe(outcome);
 });
 
-test('it refuses an abort the target fails with another status', () => {
-  const stub = startStubMovePeer({ '/move/abort': { status: 500, body: { error: 'disk full' } } });
-  const peer = makeConnectMovePeer({})({ peer: stub.url, ticket: 'ticket-id.ticket-secret' });
+test('it refuses an abort the target fails with another status', async () => {
+  const ctx = await setupTest();
+
+  const stub = ctx.startStub({ '/move/abort': { status: 500, body: { error: 'disk full' } } });
+  const peer = ctx.connect(stub.url);
 
   expect(peer.abort()).rejects.toThrowWithMessage(
     Error,
@@ -241,11 +303,13 @@ test('it refuses an abort the target fails with another status', () => {
 });
 
 test('it passes on a transport failure to a target that is gone', async () => {
-  const stub = startStubMovePeer({});
+  const ctx = await setupTest();
+
+  const stub = ctx.startStub({});
 
   await stub.stop();
 
-  const peer = makeConnectMovePeer({})({ peer: stub.url, ticket: 'ticket-id.ticket-secret' });
+  const peer = ctx.connect(stub.url);
 
   expect(peer.commit()).rejects.toThrow();
 });
@@ -255,7 +319,11 @@ test('it sends an offer the handler of the same build takes, and reads its reply
 
   await writeMoveTicket(
     ctx.db,
-    buildMockMoveTicketRow({ id: 'ticket-1', secret_sha256: hashSecret('s3cret').toString('hex') }),
+    buildMockMoveTicketRow({
+      id: 'ticket-1',
+      secret_sha256: hashSecret('s3cret').toString('hex'),
+      peer_issuer: ctx.source.issuer,
+    }),
   );
 
   ctx.calls.offer.mockResolvedValue({
@@ -268,17 +336,17 @@ test('it sends an offer the handler of the same build takes, and reads its reply
     keepsBackupOff: true,
   });
 
-  const peer = makeConnectMovePeer({})({ peer: ctx.url, ticket: 'ticket-1.s3cret' });
+  const peer = ctx.connectHandler('ticket-1.s3cret');
 
   const reply = await peer.offer(
     { imageDigest: 'sha256:abc', receivedImageDigest: 'sha256:def' },
     new AbortController().signal,
   );
 
-  expect(ctx.calls.offer).toHaveBeenCalledExactlyOnceWith({
-    imageDigest: 'sha256:abc',
-    receivedImageDigest: 'sha256:def',
-  });
+  expect(ctx.calls.offer).toHaveBeenCalledExactlyOnceWith(
+    { issuer: ctx.source.issuer, keyX: ctx.source.key.x },
+    { imageDigest: 'sha256:abc', receivedImageDigest: 'sha256:def' },
+  );
 
   expect(reply).toStrictEqual({
     needsImage: true,
@@ -297,22 +365,23 @@ test('it sends a commit the handler of the same build takes, for the ticket it n
   const row = buildMockMoveTicketRow({
     id: 'ticket-1',
     secret_sha256: hashSecret('s3cret').toString('hex'),
+    peer_issuer: ctx.source.issuer,
   });
 
   await writeMoveTicket(ctx.db, row);
 
   ctx.calls.commit.mockResolvedValue({ isCommitted: true });
 
-  const peer = makeConnectMovePeer({})({ peer: ctx.url, ticket: 'ticket-1.s3cret' });
+  const peer = ctx.connectHandler('ticket-1.s3cret');
 
   const reply = await peer.commit();
 
   expect(reply).toStrictEqual({ isCommitted: true });
 
-  expect(ctx.calls.commit).toHaveBeenCalledExactlyOnceWith({
-    row,
-    ticket: { id: 'ticket-1', secret: 's3cret' },
-  });
+  expect(ctx.calls.commit).toHaveBeenCalledExactlyOnceWith(
+    { issuer: ctx.source.issuer, keyX: ctx.source.key.x },
+    { row, ticket: { id: 'ticket-1', secret: 's3cret' } },
+  );
 });
 
 test.each([
@@ -328,12 +397,13 @@ test.each([
       buildMockMoveTicketRow({
         id: 'ticket-1',
         secret_sha256: hashSecret('s3cret').toString('hex'),
+        peer_issuer: ctx.source.issuer,
       }),
     );
 
     ctx.calls.abort.mockResolvedValue({ isCommitted });
 
-    const peer = makeConnectMovePeer({})({ peer: ctx.url, ticket: 'ticket-1.s3cret' });
+    const peer = ctx.connectHandler('ticket-1.s3cret');
 
     const answered = await peer.abort();
 
@@ -345,7 +415,7 @@ test.each([
 test('it reads the refusal of a ticket the handler of the same build does not hold as an unknown ticket', async () => {
   const ctx = await setupTest();
 
-  const peer = makeConnectMovePeer({})({ peer: ctx.url, ticket: 'ticket-1.s3cret' });
+  const peer = ctx.connectHandler('ticket-1.s3cret');
 
   const answered = await peer.abort();
 
@@ -358,14 +428,18 @@ test('it names the error the handler of the same build answers a commit with', a
 
   await writeMoveTicket(
     ctx.db,
-    buildMockMoveTicketRow({ id: 'ticket-1', secret_sha256: hashSecret('s3cret').toString('hex') }),
+    buildMockMoveTicketRow({
+      id: 'ticket-1',
+      secret_sha256: hashSecret('s3cret').toString('hex'),
+      peer_issuer: ctx.source.issuer,
+    }),
   );
 
   ctx.calls.commit.mockRejectedValue(
     new MoveRequestError('CONFLICT', 'nothing to commit: the received copy is gone'),
   );
 
-  const peer = makeConnectMovePeer({})({ peer: ctx.url, ticket: 'ticket-1.s3cret' });
+  const peer = ctx.connectHandler('ticket-1.s3cret');
 
   expect(peer.commit()).rejects.toThrowWithMessage(
     Error,

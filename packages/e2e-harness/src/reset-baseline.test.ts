@@ -343,7 +343,11 @@ test('#resetBaseline fails when the move of a marked imp cannot be ended', async
   await ctx.client.imps.stop({ name: 'e2e-x-dev' });
   await ctx.client.moves.prepare({ name: 'e2e-x-dev', targetStorage: 'xfs' });
 
-  await seedMoveSendPeer(ctx, imp.id, { peerUrl: 'http://127.0.0.1:1', ticket: 'ticket' });
+  await seedMoveSendPeer(ctx, imp.id, {
+    peerUrl: 'http://127.0.0.1:1',
+    ticket: 'ticket',
+    issuer: `host:${'c'.repeat(32)}`,
+  });
 
   expect(
     resetBaseline({ client: ctx.client, prefixes: ['e2e-x-'], dataDir: ctx.dataDir }),
@@ -440,12 +444,14 @@ test('#removeImpIfPresent ends a send that runs on after its caller stopped wait
   const ticket = await hosts.targetApp.client.moves.receive({
     name: 'e2e-x-dev',
     bytes: plan.bytes,
+    from: hosts.sourceIssuer,
   });
 
   await hosts.sourceApp.client.moves.send({
     name: 'e2e-x-dev',
     to: ticket.peerUrl,
     ticket: ticket.ticket,
+    peer: hosts.targetIssuer,
   });
 
   await stalled.promise;

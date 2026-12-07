@@ -609,6 +609,9 @@
               "hostTrust": {
                 "type": "boolean"
               },
+              "signedMoves": {
+                "type": "boolean"
+              },
               "projects": {
                 "type": "boolean"
               }

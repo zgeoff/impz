@@ -10,6 +10,8 @@ import invariant from 'tiny-invariant';
 import { GUEST_LINK } from '../../host-net/leases/guest-link';
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import { readWarmHost } from '../../imp-ops/moves/read-warm-host';
+import { signPeerAnswer } from '../../imp-ops/moves/sign-peer-answer';
+import { signPeerRequest } from '../../imp-ops/moves/sign-peer-request';
 import { readHostGuestArch } from '../../platform/arch/read-host-guest-arch';
 import type { StartTimer } from '../../platform/process/start-timer';
 import { buildImagePaths } from '../../vm/storage/build-imp-paths';
@@ -23,8 +25,13 @@ const TARGET_PEER = '100.100.0.2';
 interface MoveHookHosts {
   readonly target: Readonly<Pick<TestImpd, 'advance' | 'config' | 'db'>>;
   readonly sourceApp: Readonly<Pick<TestImpd, 'client'>>;
+
+  // The target's answer signed anew, for a hook that changes what the target answered. It signs
+  // for the request that the target last received.
+  readonly signAnswer: (response: Response) => Promise<Response>;
 }
 
+// A replacement request is signed anew by the source, as a source that sent it would have.
 export type FetchHook = (
   request: Request,
   forward: (replacement?: Request) => Promise<Response>,
@@ -89,18 +96,83 @@ export async function createMoveHosts(
   const facts = readWarmHost(target.config, target.readIdentity(), target.storage.kind);
   const shared = options.isShared === true ? { readWarmHost: () => facts } : {};
   const slotPlan = { subnet: target.config.subnet, portBase: 0 };
-  const sendToTarget = (request: Request) => target.moves.respond(request, SOURCE_PEER);
+  const targetNow = () => target.now();
+  const last: { original: Request | null } = { original: null };
+
+  // the target's answer signed for the request that the source sent, whatever request the target
+  // received in its place
+  const signAnswerFor = (original: Request, response: Response): Promise<Response> =>
+    signPeerAnswer(
+      { issuer: target.impd.trust.self.issuer, sign: target.impd.trust.sign, now: targetNow },
+      { method: 'POST', targetUri: original.url, headers: original.headers },
+      response,
+    );
+
+  // A source whose clock was not advanced as the target's was signs a request that the target
+  // reads as stale, so the hosts keep one time for a request that went through a hook.
+  const signAsSource = async (request: Request): Promise<Request> => {
+    const buffer = await request.arrayBuffer();
+
+    const bytes = new Uint8Array(buffer);
+
+    const headers: Record<string, string> = {};
+
+    for (const [name, value] of request.headers) {
+      if (!['signature', 'signature-input', 'content-digest'].includes(name)) {
+        headers[name] = value;
+      }
+    }
+
+    const signed = signPeerRequest(
+      {
+        issuer: source.impd.trust.self.issuer,
+        sign: source.impd.trust.sign,
+        now: targetNow,
+      },
+      { url: request.url, headers, bytes: bytes.length > 0 ? bytes : undefined },
+    );
+
+    return new Request(request.url, {
+      method: 'POST',
+      headers: signed,
+      ...(bytes.length > 0 && { body: bytes }),
+      signal: request.signal,
+    });
+  };
+
   const hook = options.hook;
   const built: { hosts: MoveHookHosts | null } = { hosts: null };
 
   const runHook = (request: Request, call: FetchHook): Promise<Response> => {
     invariant(built.hosts);
 
-    return call(request, (replacement) => sendToTarget(replacement ?? request), built.hosts);
+    last.original = request;
+
+    return call(request, (replacement) => forwardToTarget(request, replacement), built.hosts);
+  };
+
+  const forwardToTarget = async (original: Request, replacement?: Request): Promise<Response> => {
+    last.original = original;
+
+    const sent =
+      replacement === undefined ? await keepInWindow(original) : await signAsSource(replacement);
+
+    const response = await target.moves.respond(sent, SOURCE_PEER);
+
+    return sent === original ? response : signAnswerFor(original, response);
+  };
+
+  const keepInWindow = (request: Request): Promise<Request> => {
+    const created = /created=(?<seconds>\d+)/u.exec(request.headers.get('signature-input') ?? '');
+    const seconds = Number(created?.groups?.['seconds'] ?? '0');
+
+    return Math.abs(targetNow() - seconds * 1000) > 30_000
+      ? signAsSource(request)
+      : Promise.resolve(request);
   };
 
   const sendSourceRequest = (request: Request) =>
-    hook === undefined ? sendToTarget(request) : runHook(request, hook);
+    hook === undefined ? forwardToTarget(request) : runHook(request, hook);
 
   const source = await startTestImpd(stack, {
     ...options.source,
@@ -132,8 +204,29 @@ export async function createMoveHosts(
   const sourceApp = { client: source.client };
   const targetApp = { client: target.client };
 
-  built.hosts = { target, sourceApp };
+  built.hosts = {
+    target,
+    sourceApp,
+    signAnswer: (response) => {
+      invariant(last.original);
+
+      return signAnswerFor(last.original, response);
+    },
+  };
+
   back.source = source;
+
+  // each host trusts the other's key, as an operator does with impz host trust
+  const sourceKey = await source.client.hosts.readKey();
+  const targetKey = await target.client.hosts.readKey();
+
+  await target.client.hosts.trust({ name: 'source', key: sourceKey.key });
+  await source.client.hosts.trust({ name: 'target', key: targetKey.key });
+
+  const issuers = new Map([
+    [source, sourceKey.issuer],
+    [target, targetKey.issuer],
+  ]);
 
   const waitForMoveFrom = (from: Readonly<TestImpd>, name: string): Promise<MoveStatus> =>
     waitFor(
@@ -171,14 +264,27 @@ export async function createMoveHosts(
 
     // the ticket holds the imp's plain name, which its project does not change
     const ref = parseImpRef(name);
+    const fromIssuer = issuers.get(from);
+    const toIssuer = issuers.get(to);
+
+    invariant(fromIssuer !== undefined && toIssuer !== undefined);
+
+    const imp = await from.client.imps.get({ name });
 
     const ticket = await to.client.moves.receive({
       name: ref?.kind === 'name' ? ref.name : name,
+      project: imp.project ?? null,
+      from: fromIssuer,
       bytes: plan.bytes,
       ...(plan.warm !== null && { warm: plan.warm }),
     });
 
-    await from.client.moves.send({ name, to: ticket.peerUrl, ticket: ticket.ticket });
+    await from.client.moves.send({
+      name,
+      to: ticket.peerUrl,
+      ticket: ticket.ticket,
+      peer: toIssuer,
+    });
 
     return waitForMoveFrom(from, name);
   };
@@ -195,6 +301,16 @@ export async function createMoveHosts(
     sourceApp,
     targetApp,
     commits,
+
+    // for a test that calls a hook itself
+    forwardToTarget,
+    get hookHosts(): Readonly<MoveHookHosts> {
+      invariant(built.hosts);
+
+      return built.hosts;
+    },
+    sourceIssuer: sourceKey.issuer,
+    targetIssuer: targetKey.issuer,
     runMove,
     runMoveBack,
     waitForMove,

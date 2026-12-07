@@ -125,6 +125,7 @@ test('it serves system.info from config and the database', async () => {
     public: null,
     https: null,
     features: {
+      signedMoves: true,
       sessionOffsets: true,
       leases: true,
       grantableTokens: true,

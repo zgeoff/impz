@@ -19,6 +19,7 @@ import { resetBaseline } from './reset-baseline';
 import { resolveDataWipe } from './resolve-data-wipe';
 import { createInstanceClient, runImpWith } from './run-imp';
 import { connectHeadscale, disconnectHeadscale } from './start-headscale';
+import { writeHostTrust } from './write-host-trust';
 
 // B's data dir stays between runs, so only its first start seeds the default
 // image.
@@ -212,6 +213,9 @@ export interface HostBFixtureDeps {
     env: Readonly<Record<string, string>>,
   ) => Promise<void>;
 
+  // A and B each trust the other, as a signed move needs
+  readonly trustEachOther: (hostB: Readonly<DevInstance>) => Promise<void>;
+
   readonly resetHost: (host: Readonly<DevInstance>, prefix: string) => Promise<void>;
 
   readonly removeHost: (host: Readonly<DevInstance>) => Promise<void>;
@@ -254,6 +258,15 @@ export function buildHostBFixtureDeps(keep: boolean, env: HarnessEnv): HostBFixt
         HOST_B,
       );
     },
+    trustEachOther: async (hostB) => {
+      const clientA = await createInstanceClient(instance);
+      const clientB = await createInstanceClient(hostB);
+      const keyA = await clientA.hosts.readKey();
+      const keyB = await clientB.hosts.readKey();
+
+      await writeHostTrust(clientA, HOST_B, keyB.key);
+      await writeHostTrust(clientB, 'a', keyA.key);
+    },
     resetHost: async (host, prefix) => {
       const client = await createInstanceClient(host);
 
@@ -290,6 +303,7 @@ export function createHostBFixture(
     mkdirSync(deps.cliDir, { recursive: true });
 
     await deps.login(hostB, { XDG_CONFIG_HOME: deps.cliDir });
+    await deps.trustEachOther(hostB);
   };
 
   return {
