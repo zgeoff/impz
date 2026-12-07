@@ -43,6 +43,9 @@ interface Verified {
   readonly caller: PeerCaller;
   readonly claim: PeerClaim;
 
+  // the URL the request was signed for: this host's own peer URL, with the request's path and query
+  readonly targetUri: string;
+
   // the name this host trusts the issuer under
   readonly name: string;
 }
@@ -127,7 +130,11 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
     const nonce = await deps.calls.claimNonce(claim.issuer, claim.nonce, claim.createdAtMs);
 
     if (nonce !== 'written') {
-      const code = nonce === 'full' ? 'FORBIDDEN' : 'UNAUTHORIZED';
+      const code = match(nonce)
+        .with('replayed', () => 'CONFLICT' as const)
+        .with('full', () => 'TOO_MANY_REQUESTS' as const)
+        .with('stale', 'ahead', () => 'UNAUTHORIZED' as const)
+        .exhaustive();
 
       throw new MoveRequestError(code, describeNonceRefusal(nonce));
     }
@@ -209,7 +216,7 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
       );
 
       if (!handled.matched) {
-        throw new MoveRequestError('BAD_REQUEST', 'no such move step');
+        throw new MoveRequestError('NOT_FOUND', 'no such move step');
       }
 
       return handled.response;
@@ -265,7 +272,7 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
       .with('receive', () => respondReceive(auth))
       .with('offer', 'commit', 'abort', (routed) => respondRouted(routed, auth))
       .otherwise(() => {
-        throw new MoveRequestError('BAD_REQUEST', 'no such move step');
+        throw new MoveRequestError('NOT_FOUND', 'no such move step');
       });
   };
 
@@ -274,7 +281,7 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
       deps.signer,
       {
         method: auth.request.method,
-        targetUri: auth.request.url,
+        targetUri: auth.targetUri,
         headers: auth.request.headers,
       },
       response,
@@ -282,7 +289,12 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
 
   const requireSigner = async (
     request: Request,
-  ): Promise<{ claim: PeerClaim; keyX: string; name: string }> => {
+  ): Promise<{
+    claim: PeerClaim;
+    keyX: string;
+    name: string;
+    targetUri: string;
+  }> => {
     const parsed = parsePeerClaim(request.headers);
 
     if (parsed.kind === 'refused') {
@@ -291,6 +303,13 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
 
     const claim = parsed.claim;
 
+    // never the URL the server saw, which a proxy in front of it can rewrite
+    const requested = new URL(request.url);
+
+    const peerUrl = await deps.calls.readPeerUrl();
+
+    const targetUri = new URL(`${requested.pathname}${requested.search}`, peerUrl).toString();
+
     const issuer = await deps.signer.readIssuer(claim.issuer);
 
     const key =
@@ -298,7 +317,11 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
         ? null
         : findSigningKey(
             {
-              message: { method: request.method, targetUri: request.url, headers: request.headers },
+              message: {
+                method: request.method,
+                targetUri,
+                headers: request.headers,
+              },
               request: null,
               input: claim.input,
               signature: claim.signature,
@@ -310,7 +333,12 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
       throw new MoveRequestError('UNAUTHORIZED', 'no trusted key signed this request');
     }
 
-    return { claim, keyX: key.x, name: issuer?.name ?? claim.issuer };
+    return {
+      claim,
+      keyX: key.x,
+      name: issuer?.name ?? claim.issuer,
+      targetUri,
+    };
   };
 
   // Refuses, with an unsigned answer, a request from outside the tailnet or one that no trusted
@@ -331,12 +359,15 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
         request,
         caller: { issuer: signer.claim.issuer, keyX: signer.keyX },
         claim: signer.claim,
+        targetUri: signer.targetUri,
         name: signer.name,
       };
     } catch (error) {
       const failure = toPeerError(error);
 
-      return Response.json(encodePeerError(failure), { status: failure.status });
+      return Response.json(encodePeerError(failure), {
+        status: failure.status,
+      });
     }
   };
 

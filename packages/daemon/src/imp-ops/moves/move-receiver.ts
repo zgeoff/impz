@@ -54,6 +54,9 @@ export interface MovePeerCalls {
   readonly ranges: Pick<PeerRanges, 'isAllowed'>;
   readonly requireTicket: (request: Request) => Promise<CheckedTicket>;
 
+  // this host's own URL for peers, which a signed request names
+  readonly readPeerUrl: () => Promise<string>;
+
   // writes the nonce of a request whose age is checked by the clock of the same transaction
   readonly claimNonce: (
     issuer: string,
@@ -65,7 +68,10 @@ export interface MovePeerCalls {
   readonly readDeadline: (
     checked: CheckedTicket,
     step: PeerStep,
-  ) => Promise<{ readonly expiresAt: number; readonly survivesExpiry: boolean }>;
+  ) => Promise<{
+    readonly expiresAt: number;
+    readonly survivesExpiry: boolean;
+  }>;
   readonly offer: (
     caller: PeerCaller,
     offer: z.output<typeof MoveOfferSchema>,
@@ -158,7 +164,14 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
     secret: string,
   ): Promise<StreamOutcome> => {
     try {
-      return { receipt: await readMoveStream(deps, { tempDir, stream: pipe.stream, row, secret }) };
+      return {
+        receipt: await readMoveStream(deps, {
+          tempDir,
+          stream: pipe.stream,
+          row,
+          secret,
+        }),
+      };
     } catch (error) {
       const failure = toStreamFailure(error);
 
@@ -263,6 +276,23 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
     // a part and the finish each check the key before they touch the pipe
     await requireSigningKey(deps.signer, deps.db, caller);
 
+    if (!request.isBodyValid) {
+      const failure = new MoveRequestError(
+        'BAD_REQUEST',
+        `part ${String(part)} does not match its Content-Digest`,
+      );
+
+      // no byte of it reached the reader, and the stream it belongs to ends here; a finish whose
+      // digest fails ends it too, before any receipt is written
+      if (existing !== undefined) {
+        existing.pipe.fail(failure);
+
+        await existing.result;
+      }
+
+      throw failure;
+    }
+
     if (request.isFinish) {
       if (existing === undefined) {
         throw new MoveRequestError('CONFLICT', 'no stream to finish for this ticket');
@@ -275,22 +305,6 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
       sessions.delete(row.id);
 
       return requireReceipt(outcome);
-    }
-
-    if (!request.isBodyValid) {
-      const failure = new MoveRequestError(
-        'BAD_REQUEST',
-        `part ${String(part)} does not match its Content-Digest`,
-      );
-
-      // no byte of it reached the reader, and the stream it belongs to ends here
-      if (existing !== undefined) {
-        existing.pipe.fail(failure);
-
-        await existing.result;
-      }
-
-      throw failure;
     }
 
     const session = part === 0 ? await openSession(caller, row, checked.ticket.secret) : existing;
@@ -440,7 +454,10 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
       const imp = row.imp_id === null ? undefined : await readImpById(deps.db, row.imp_id);
       const isSettled = readSettled(row, imp) === 'committed';
 
-      return { expiresAt: row.commit_until ?? row.stream_by, survivesExpiry: isSettled };
+      return {
+        expiresAt: row.commit_until ?? row.stream_by,
+        survivesExpiry: isSettled,
+      };
     }
 
     // a part after the first and the finish belong to a stream that has begun
@@ -464,6 +481,7 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
     peerCalls: {
       ranges: deps.ranges,
       requireTicket: (request) => requireMoveTicket(deps.db, request),
+      readPeerUrl: deps.readPeerUrl,
       claimNonce: (issuer, nonce, createdAtMs) =>
         writePeerNonce(deps.db, { issuer, nonce, createdAtMs }, deps.now),
       readDeadline,
@@ -516,5 +534,8 @@ function toStreamFailure(error: unknown): Error {
     return error;
   }
 
-  return new ImpdError('INTERNAL_SERVER_ERROR', { message: getErrorMessage(error), cause: error });
+  return new ImpdError('INTERNAL_SERVER_ERROR', {
+    message: getErrorMessage(error),
+    cause: error,
+  });
 }

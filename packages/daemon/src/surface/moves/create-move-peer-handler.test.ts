@@ -72,8 +72,12 @@ async function setupTest(overrides: Partial<MovePeerCalls> = {}) {
   const calls = {
     ranges: buildPeerRanges(null),
     requireTicket: mock(() =>
-      Promise.resolve({ row, ticket: { id: 'ticket-id', secret: 'ticket-secret' } }),
+      Promise.resolve({
+        row,
+        ticket: { id: 'ticket-id', secret: 'ticket-secret' },
+      }),
     ),
+    readPeerUrl: () => Promise.resolve(TARGET_URL),
     claimNonce: mock((issuer: string, nonce: string, createdAtMs: number) =>
       writePeerNonce(database.db, { issuer, nonce, createdAtMs }, () => NOW_MS),
     ),
@@ -104,10 +108,17 @@ async function setupTest(overrides: Partial<MovePeerCalls> = {}) {
     const bytes = typeof spec.body === 'string' ? new TextEncoder().encode(spec.body) : spec.body;
 
     const headers = signPeerRequest(
-      { issuer: by.issuer, sign: by.signer.sign, now: () => spec.atMs ?? NOW_MS },
+      {
+        issuer: by.issuer,
+        sign: by.signer.sign,
+        now: () => spec.atMs ?? NOW_MS,
+      },
       {
         url,
-        headers: { ...buildTicketHeader('ticket-id.ticket-secret'), ...spec.headers },
+        headers: {
+          ...buildTicketHeader('ticket-id.ticket-secret'),
+          ...spec.headers,
+        },
         bytes,
       },
     );
@@ -158,7 +169,11 @@ test('it answers a signed offer with the offer reply, signed for that request', 
       {
         path: '/move/offer',
         issuer: ctx.target.issuer,
-        request: { method: 'POST', targetUri: request.url, headers: request.headers },
+        request: {
+          method: 'POST',
+          targetUri: request.url,
+          headers: request.headers,
+        },
         response,
       },
     ),
@@ -231,7 +246,12 @@ test('it refuses a request with no signature, unsigned, and reads no ticket', as
 
   expect(response.status).toBe(401);
   expect(response.headers.get('signature')).toBeNull();
-  expect(body).toMatchObject({ code: 'UNAUTHORIZED', message: 'the request carries no signature' });
+
+  expect(body).toMatchObject({
+    code: 'UNAUTHORIZED',
+    message: 'the request carries no signature',
+  });
+
   expect(ctx.calls.requireTicket).not.toHaveBeenCalled();
 });
 
@@ -376,7 +396,7 @@ test('it refuses a copy of a request it answered, and acts once for two sent at 
 
   const statuses = answers.map((answer) => answer.status).toSorted();
 
-  expect(statuses).toStrictEqual([200, 401]);
+  expect(statuses).toStrictEqual([200, 409]);
   expect(ctx.calls.commit).toHaveBeenCalledOnce();
 });
 
@@ -387,7 +407,11 @@ test('it refuses a trusted host that presents a ticket made for another host, an
   const rows = await ctx.countNonces();
 
   expect(response.status).toBe(403);
-  expect(body).toMatchObject({ message: 'this move ticket was not made for this host' });
+
+  expect(body).toMatchObject({
+    message: 'this move ticket was not made for this host',
+  });
+
   expect(rows).toStrictEqual([{ count: 0 }]);
   expect(ctx.calls.commit).not.toHaveBeenCalled();
 });
@@ -434,7 +458,11 @@ test('it signs the answer of a refused call, with the status and the request it 
       {
         path: '/move/commit',
         issuer: ctx.target.issuer,
-        request: { method: 'POST', targetUri: request.url, headers: request.headers },
+        request: {
+          method: 'POST',
+          targetUri: request.url,
+          headers: request.headers,
+        },
         response,
       },
     ),
@@ -455,7 +483,11 @@ test('it signs an answer so that another request is not the one it answers', asy
       {
         path: '/move/commit',
         issuer: ctx.target.issuer,
-        request: { method: 'POST', targetUri: another.url, headers: another.headers },
+        request: {
+          method: 'POST',
+          targetUri: another.url,
+          headers: another.headers,
+        },
         response,
       },
     ),
@@ -465,7 +497,10 @@ test('it signs an answer so that another request is not the one it answers', asy
 test('it refuses an offer whose body does not match its digest, and reads no offer', async () => {
   const ctx = await setupTest();
 
-  const request = ctx.buildRequest({ step: 'offer', body: '{"imageDigest":"a"}' });
+  const request = ctx.buildRequest({
+    step: 'offer',
+    body: '{"imageDigest":"a"}',
+  });
 
   const response = await ctx.respond(
     new Request(request.url, {
@@ -499,7 +534,12 @@ test('it tells the receiver that a part does not match its digest, with no byte 
   expect(ctx.calls.receive).toHaveBeenCalledExactlyOnceWith(
     { issuer: ctx.source.issuer, keyX: ctx.source.key.x },
     expect.anything(),
-    { part: 0, isFinish: false, body: new Uint8Array([1, 2, 4]), isBodyValid: false },
+    {
+      part: 0,
+      isFinish: false,
+      body: new Uint8Array([1, 2, 4]),
+      isBodyValid: false,
+    },
   );
 });
 
@@ -530,7 +570,10 @@ test('it refuses a body that its length says is over the part limit, before it r
 
   const request = ctx.buildRequest({
     step: 'receive',
-    headers: { [MOVE_PART_HEADER]: '0', 'content-length': String(64 * 1024 * 1024) },
+    headers: {
+      [MOVE_PART_HEADER]: '0',
+      'content-length': String(64 * 1024 * 1024),
+    },
     body: 'frames',
   });
 
@@ -606,7 +649,11 @@ test('it answers a stream part it took with 202 and the part', async () => {
   });
 
   const response = await ctx.respond(
-    ctx.buildRequest({ step: 'receive', headers: { [MOVE_PART_HEADER]: '3' }, body: 'frames' }),
+    ctx.buildRequest({
+      step: 'receive',
+      headers: { [MOVE_PART_HEADER]: '3' },
+      body: 'frames',
+    }),
   );
 
   const body: unknown = await response.json();
@@ -618,11 +665,17 @@ test('it answers a stream part it took with 202 and the part', async () => {
 test('it answers the finish of a stream with the receipt', async () => {
   const ctx = await setupTest({
     receive: () =>
-      Promise.resolve({ kind: 'receipt' as const, receipt: { body: '{}', mac: 'ab' } }),
+      Promise.resolve({
+        kind: 'receipt' as const,
+        receipt: { body: '{}', mac: 'ab' },
+      }),
   });
 
   const response = await ctx.respond(
-    ctx.buildRequest({ step: 'receive', headers: { 'x-imp-move-finish': '1' } }),
+    ctx.buildRequest({
+      step: 'receive',
+      headers: { 'x-imp-move-finish': '1' },
+    }),
   );
 
   const body: unknown = await response.json();
@@ -637,7 +690,11 @@ test('it answers a stream that fails inside the target with 500 and the failure'
   });
 
   const response = await ctx.respond(
-    ctx.buildRequest({ step: 'receive', headers: { [MOVE_PART_HEADER]: '0' }, body: 'frames' }),
+    ctx.buildRequest({
+      step: 'receive',
+      headers: { [MOVE_PART_HEADER]: '0' },
+      body: 'frames',
+    }),
   );
 
   const body: unknown = await response.json();
@@ -653,9 +710,57 @@ test('it answers a stream that fails inside the target with 500 and the failure'
   });
 });
 
-test('it answers a signed call to a route the contract lacks with 400', async () => {
+test('it answers a signed call to a step that does not exist with a signed 404, and writes no nonce', async () => {
   const ctx = await setupTest();
-  const response = await ctx.respond(ctx.buildRequest({ step: 'nowhere' }));
 
-  expect(response.status).toBe(400);
+  const request = ctx.buildRequest({ step: 'nowhere' });
+
+  const response = await ctx.respond(request);
+
+  expect(response.status).toBe(404);
+
+  expect(
+    readPeerResponse(
+      { readIssuer: ctx.source.signer.readIssuer },
+      {
+        path: '/move/nowhere',
+        issuer: ctx.target.issuer,
+        request: {
+          method: 'POST',
+          targetUri: request.url,
+          headers: request.headers,
+        },
+        response,
+      },
+    ),
+  ).resolves.toBeInstanceOf(Response);
+
+  const nonces = await ctx.countNonces();
+
+  expect(nonces).toStrictEqual([{ count: 0 }]);
+});
+
+test('it checks a request against its own peer URL, whatever URL the server saw', async () => {
+  const ctx = await setupTest();
+
+  const signed = ctx.buildRequest({ step: 'commit' });
+
+  const rewritten = new Request('https://proxy.example/move/commit', {
+    method: 'POST',
+    headers: signed.headers,
+  });
+
+  const response = await ctx.respond(rewritten);
+
+  expect(response.status).toBe(200);
+});
+
+test('it refuses with a 429 a request from an issuer that holds its limit of live nonces', async () => {
+  const ctx = await setupTest({
+    claimNonce: () => Promise.resolve('full' as const),
+  });
+
+  const response = await ctx.respond(ctx.buildRequest({ step: 'commit' }));
+
+  expect(response.status).toBe(429);
 });

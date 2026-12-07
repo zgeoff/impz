@@ -6,7 +6,7 @@ test('it listens on the API port with a 30 second idle timeout by default', () =
 
   expect(options).toStrictEqual({
     port: 7070,
-    maxRequestBodySize: 17 * 1024 ** 2,
+    maxRequestBodySize: 5 * 1024 ** 2,
     idleTimeout: 30,
   });
 });

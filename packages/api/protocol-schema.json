@@ -21086,6 +21086,43 @@
       },
       "stream": false
     },
+    "hosts.checkTrust": {
+      "input": {
+        "type": "object",
+        "properties": {
+          "issuer": {
+            "type": "string",
+            "pattern": "^host:[0-9a-f]{32}$"
+          },
+          "thumbprint": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          }
+        },
+        "required": [
+          "issuer",
+          "thumbprint"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "trust": {
+            "type": "string",
+            "enum": [
+              "trusted",
+              "unknown",
+              "other-key"
+            ]
+          }
+        },
+        "required": [
+          "trust"
+        ],
+        "additionalProperties": false
+      },
+      "stream": false
+    },
     "hosts.list": {
       "input": {},
       "output": {

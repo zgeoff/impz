@@ -121,7 +121,7 @@ test('#setupMoveHosts sends the request a hook forwards in place of the one sent
 
   const status = await hosts.runMove('dev');
 
-  expect(status.error).toContain('offer: the target answered 400 no such move step');
+  expect(status.error).toContain('offer: the target answered 404 no such move step');
 });
 
 test('#createMoveHosts gives up waiting for a move that never ends', async () => {
@@ -228,4 +228,39 @@ test('#createZfsUbuntuImage makes the ubuntu image as a dataset on the pool', as
   expect(image.digest).toBe('sha256:ubuntu');
   expect(zfs.readPool().listDatasets()).toContain(`tank/imp/artifacts/${image.storageKey}`);
   expect(readFileSync(rootfs, 'utf8')).toBe('rootfs');
+});
+
+test('#setupMoveHosts hands a hook a respond that sends a request to the target without a new signature', async () => {
+  const answers: number[] = [];
+
+  const hosts = await setupMoveHosts({
+    hook: async (request, forward, hookHosts) => {
+      if (!request.url.endsWith('/move/offer')) {
+        return forward();
+      }
+
+      const buffer = await request.arrayBuffer();
+
+      const bytes = new Uint8Array(buffer);
+
+      bytes.set([(bytes.at(-1) ?? 0) ^ 0xff], bytes.length - 1);
+
+      const response = await hookHosts.respond(
+        new Request(request.url, { method: 'POST', headers: request.headers, body: bytes }),
+      );
+
+      answers.push(response.status);
+
+      return response;
+    },
+  });
+
+  await createUbuntuImage(hosts.source);
+  await createUbuntuImage(hosts.target);
+
+  await hosts.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await hosts.sourceApp.client.imps.stop({ name: 'dev' });
+  await hosts.runMove('dev');
+
+  expect(answers).toStrictEqual([400]);
 });

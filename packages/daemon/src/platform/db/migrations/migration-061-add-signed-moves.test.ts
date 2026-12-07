@@ -31,3 +31,21 @@ test('it keeps a nonce to one row for each issuer', async () => {
 
   expect(runSql(db, insert, ['host:a', 'n1'])).rejects.toThrow();
 });
+
+test('it removes the trust of each issuer that shares a key, and keeps the rest', async () => {
+  const db = createUnmigratedDatabase();
+
+  await runMigrationsTo(db, '060_add_trusted_issuers');
+
+  const insert =
+    'INSERT INTO trusted_issuers (issuer, kind, name, keys, created_at) VALUES (?, ?, ?, ?, 1)';
+
+  await runSql(db, insert, ['host:a', 'host', 'one', '[{"x":"shared"}]']);
+  await runSql(db, insert, ['host:b', 'host', 'two', '[{"x":"shared"}]']);
+  await runSql(db, insert, ['host:c', 'host', 'three', '[{"x":"own"}]']);
+  await runMigrations(db);
+
+  const left = await runSql(db, 'SELECT issuer FROM trusted_issuers');
+
+  expect(left).toStrictEqual([{ issuer: 'host:c' }]);
+});

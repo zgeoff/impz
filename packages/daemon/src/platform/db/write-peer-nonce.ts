@@ -1,9 +1,9 @@
 import type { ImpDatabase } from './open-database';
 
 // how long a nonce is kept: the 60 s that a request may be old, with a margin
-export const PEER_NONCE_KEEP_MS = 70_000;
-export const PEER_MAX_AGE_MS = 60_000;
-export const PEER_MAX_AHEAD_MS = 5000;
+const PEER_NONCE_KEEP_MS = 70_000;
+const PEER_MAX_AGE_MS = 60_000;
+const PEER_MAX_AHEAD_MS = 5000;
 
 // the live nonces one issuer may hold
 export const PEER_NONCE_LIMIT = 20_000;

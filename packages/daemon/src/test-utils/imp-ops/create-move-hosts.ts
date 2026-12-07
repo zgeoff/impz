@@ -29,6 +29,10 @@ interface MoveHookHosts {
   // The target's answer signed anew, for a hook that changes what the target answered. It signs
   // for the request that the target last received.
   readonly signAnswer: (response: Response) => Promise<Response>;
+
+  // A request handed to the target as it is, with no new signature, for a hook that tampers with
+  // a request after it was signed.
+  readonly respond: (request: Request) => Promise<Response>;
 }
 
 // A replacement request is signed anew by the source, as a source that sent it would have.
@@ -207,6 +211,7 @@ export async function createMoveHosts(
   built.hosts = {
     target,
     sourceApp,
+    respond: (request) => target.moves.respond(request, SOURCE_PEER),
     signAnswer: (response) => {
       invariant(last.original);
 

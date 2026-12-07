@@ -27,7 +27,7 @@ export const TrustedHostNameSchema = z
     'must be 1 to 63 lowercase letters, digits, ".", "_" or "-"',
   );
 
-const ThumbprintSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/u);
+export const ThumbprintSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/u);
 
 export const HostKeyInfoSchema = z.object({
   issuer: HostKeySchema.shape.kid,

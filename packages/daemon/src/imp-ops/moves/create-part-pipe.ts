@@ -1,8 +1,10 @@
 import type { Clock } from '@zgeoff/std';
 import { systemClock } from '@zgeoff/std';
 
-// A part is held whole in memory on each side, so its hash is known before any of it is used.
-export const MOVE_PART_BYTES = 16 * 1024 * 1024;
+// A part is held whole in memory on each side, so its hash is known before any of it is used. A
+// 4 GiB stream took 41.7 s in 4 MiB parts, 43.3 s in 16 MiB parts and 43.2 s in 64 MiB parts, so
+// the smallest size within 5% of the fastest is used.
+export const MOVE_PART_BYTES = 4 * 1024 * 1024;
 export const PART_WAIT_MS = 60_000;
 
 export interface PartPipe {

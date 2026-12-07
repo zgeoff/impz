@@ -1783,3 +1783,49 @@ test.each<HasRunPassedRow>([
     }),
   ).toBe(row.expected);
 });
+
+test('#runSuites starts a suite’s fixture again after a failed cleanup made the instance anew, so the fixture trusts its new key', async () => {
+  const ctx = setupTest();
+  let resets = 0;
+
+  const outcome = await runSuites({
+    ...ctx.recorders,
+    names: ['moves'],
+    prefixOf: (name) => `e2e-${name}-`,
+    journeysOf: () => ['moves-cold', 'moves-abort'],
+    keep: false,
+    settingsOf: () => null,
+    fixturesOf: () => ['host-b'],
+    isInterrupted: () => false,
+    now: () => 0,
+    checkJourney: () => Promise.resolve(true),
+    runJourney: (journey) => {
+      ctx.steps.push(`run ${journey}`);
+
+      return Promise.resolve(0);
+    },
+    reset: (prefixes) => {
+      ctx.steps.push(`reset ${prefixes.join(',')}`);
+
+      resets += 1;
+
+      return resets === 1 ? Promise.reject(new Error('CONFLICT')) : Promise.resolve();
+    },
+  });
+
+  expect(ctx.steps).toStrictEqual([
+    'start host-b',
+    'run moves-cold',
+    'reset e2e-moves-',
+    'log the moves-cold journey left the baseline dirty: CONFLICT',
+    'recreate',
+    'stop host-b',
+    'start host-b',
+    'run moves-abort',
+    'reset e2e-moves-',
+    'reset host-b',
+    'stop host-b',
+  ]);
+
+  expect(outcome.results.map((result) => result.passed)).toStrictEqual([false]);
+});

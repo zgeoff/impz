@@ -1,12 +1,22 @@
 import type { Kysely } from 'kysely';
 import type { Migration } from 'kysely/migration';
-import type { NoTables } from './no-tables';
+import { collectIssuersSharingKeys } from './collect-issuers-sharing-keys';
 
-// A move ticket records the one host that may present it and the project the imp sits in, and a
-// send records the host it goes to. `peer_nonces` holds each nonce that a trusted host signed a
-// request with, until the request is too old to pass, so a copy of the request is refused.
+interface SignedMovesSnapshot {
+  trusted_issuers: { issuer: string; name: string; keys: string };
+}
+
+// A ticket records the one host that may present it and its project, a send records its target,
+// and `peer_nonces` holds the nonces of signed requests until they are too old to pass. A key
+// trusted under several issuers is removed from each, since a move names its sender by issuer.
 export const MIGRATION_061_ADD_SIGNED_MOVES: Migration = {
-  async up(db: Kysely<NoTables>) {
+  async up(db: Kysely<SignedMovesSnapshot>) {
+    const trusted = await db.selectFrom('trusted_issuers').select(['issuer', 'keys']).execute();
+
+    for (const issuer of collectIssuersSharingKeys(trusted)) {
+      await db.deleteFrom('trusted_issuers').where('issuer', '=', issuer).execute();
+    }
+
     await db.schema.alterTable('move_tickets').addColumn('peer_issuer', 'text').execute();
     await db.schema.alterTable('move_tickets').addColumn('project', 'text').execute();
     await db.schema.alterTable('move_sends').addColumn('peer_issuer', 'text').execute();

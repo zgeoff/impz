@@ -34,6 +34,7 @@ import type { ImpOpsConfig } from '../imp-ops-config';
 import type { PeerRanges } from './build-peer-ranges';
 import { buildPublicError } from './build-public-error';
 import { findReceiptImpId } from './build-ticket-header';
+import { buildUnsignedSendError } from './build-unsigned-send-error';
 import { checkWarmMove } from './check-warm-move';
 import { countMoveBytes } from './count-move-bytes';
 import type { ConnectMovePeer } from './move-peer';
@@ -44,12 +45,14 @@ import { removeSentCopy } from './remove-sent-copy';
 import { requirePeerAddress } from './require-peer-address';
 import { requirePeerIssuer } from './require-peer-issuer';
 import { requireRecordedIssuer } from './require-recorded-issuer';
+import { requireSignedSend } from './require-signed-send';
 import { requireSleepMemory } from './require-sleep-memory';
 import { runMoveSend } from './run-move-send';
 import type { SendTarget } from './run-move-send';
 import { sendMoveAbort } from './send-move-abort';
 import { startHaltedAgain } from './start-halted-again';
 import { withPeerError } from './with-peer-error';
+import { writeHaltedMark } from './write-halted-mark';
 
 interface PrepareOptions {
   readonly stop: boolean;
@@ -150,6 +153,18 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
     ticket: string,
     issuer: string,
   ): Promise<void> => {
+    // The ticket may belong to another move: only the imp that the saved receipt names goes. With
+    // no readable receipt there is nothing to compare the reply with, so nothing is committed.
+    const saved = await readMoveSend(deps.db, imp.id);
+
+    const sentImpId = findReceiptImpId(saved?.receipt ?? null);
+
+    if (sentImpId === null) {
+      throw new Error(
+        `commit: no saved receipt names the imp that this send put on the target, so the copy of ${formatImpRef(imp)} here stays and nothing is committed`,
+      );
+    }
+
     await deps.releaseName().catch((error: unknown) => {
       getImpdLogger('move')
         .with({ imp: imp.name })
@@ -161,11 +176,6 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
     if (!reply.isCommitted) {
       throw new Error('commit: the target did not commit');
     }
-
-    // The ticket may belong to another move: only the imp that the saved receipt names goes.
-    const saved = await readMoveSend(deps.db, imp.id);
-
-    const sentImpId = findReceiptImpId(saved?.receipt ?? null) ?? imp.id;
 
     if (reply.impId !== sentImpId) {
       throw new Error(
@@ -208,11 +218,23 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
     const ticket = send.ticket;
     const issuer = send.issuer;
 
-    // a send with no issuer, from before moves were signed, has no peer that can be asked
-    if (peer === null || ticket === null || issuer === null) {
+    // a send that never reached its target has nothing there to undo
+    if (peer === null || ticket === null) {
       await removeMark(imp);
 
       return true;
+    }
+
+    // A send from before moves were signed records no host to ask, and its target may have
+    // committed already, so the mark stays until the operator learns the outcome.
+    if (issuer === null) {
+      const message = buildUnsignedSendError(imp.name);
+
+      await updateMoveSend(deps.db, imp.id, { error: message });
+
+      getImpdLogger('move').with({ imp: imp.name }).warning('{message}', { message });
+
+      return false;
     }
 
     try {
@@ -356,36 +378,6 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
     return { bytes, checkpoints: checkpoints.length, warm };
   };
 
-  const writeHaltedMark = async (
-    imp: LockedImp,
-    stopped: LockedImp,
-    options: PrepareOptions,
-  ): Promise<MovePlan> => {
-    const isHalted = imp.state === 'running';
-
-    try {
-      const plan = await writeSendMark(stopped, options, { isWarm: false, isHalted });
-
-      if (options.force) {
-        await deps.imps.endForcedLeases(stopped);
-      }
-
-      return plan;
-    } catch (error) {
-      await removeMark(imp);
-
-      if (isHalted) {
-        await deps.imps.requireRunningImp(stopped).catch((startError: unknown) => {
-          getImpdLogger('move')
-            .with({ imp: imp.name })
-            .warning('could not start it again: {error}', { error: getErrorMessage(startError) });
-        });
-      }
-
-      throw error;
-    }
-  };
-
   const recovery: { last: Promise<void> } = { last: Promise.resolve() };
 
   const runRecover = async (): Promise<void> => {
@@ -468,7 +460,13 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
 
         const stopped = await deps.imps.haltImp(imp);
 
-        return writeHaltedMark(imp, stopped, options);
+        return writeHaltedMark(deps, {
+          imp,
+          stopped,
+          force: options.force,
+          writeMark: (isHalted) => writeSendMark(stopped, options, { isWarm: false, isHalted }),
+          removeMark: () => removeMark(imp),
+        });
       }),
 
     send: async (target, to, ticket, options) => {
@@ -535,10 +533,8 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
 
       await guard?.();
 
-      if (ticket !== undefined) {
-        await updateMoveSend(deps.db, imp.id, { ticket, peer_issuer: issuer });
-      }
-
+      // A new ticket is saved only by a send that starts with it. A commit with it can name
+      // another imp's copy, and then the send's own ticket must stay.
       if (imp.moveState === 'moved') {
         await withPeerError(() => runCommit(imp, row.peer_url ?? '', useTicket, issuer));
 
@@ -591,6 +587,10 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
       const ticket = row?.ticket ?? null;
       const issuer = row?.peer_issuer ?? null;
       const isMarked = imp.moveState === 'sending' || imp.moveState === 'moved';
+
+      if (isMarked) {
+        requireSignedSend(imp, row);
+      }
 
       if (isMarked && peer !== null && ticket !== null && issuer !== null) {
         const outcome = await withPeerError(() =>

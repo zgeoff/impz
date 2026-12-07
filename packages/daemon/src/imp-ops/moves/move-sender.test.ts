@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readImpByName } from '../../platform/db/list-imps';
+import { readMoveSend, updateMoveSendStep } from '../../platform/db/read-move-send';
 import {
   TARGET_URL,
   createUbuntuImage,
@@ -7,6 +8,7 @@ import {
 } from '../../test-utils/imp-ops/create-move-hosts';
 import type { MoveHostsOptions } from '../../test-utils/imp-ops/create-move-hosts';
 import { createStubPeerHost } from '../../test-utils/imp-ops/create-stub-peer-host';
+import { runSql } from '../../test-utils/platform/run-sql';
 import { signPeerAnswer } from './sign-peer-answer';
 
 function setupTest(config: Readonly<MoveHostsOptions> = {}) {
@@ -151,7 +153,7 @@ test('it ends a move whose target answer a host the source does not trust signed
   expect(status.error).toContain('is not signed by');
 });
 
-test('it keeps the copy on the source when a resume names the ticket of another move', async () => {
+test('it keeps both source copies and the send ticket when a resume names the ticket of another move', async () => {
   const state = { isFailing: true };
 
   const ctx = await setupTest({
@@ -167,7 +169,8 @@ test('it keeps the copy on the source when a resume names the ticket of another 
   await createUbuntuImage(ctx.source);
   await createUbuntuImage(ctx.target);
 
-  await ctx.sourceApp.client.imps.create({ name: 'one', image: 'ubuntu' });
+  const one = await ctx.sourceApp.client.imps.create({ name: 'one', image: 'ubuntu' });
+
   await ctx.sourceApp.client.imps.create({ name: 'two', image: 'ubuntu' });
   await ctx.sourceApp.client.imps.stop({ name: 'one' });
   await ctx.sourceApp.client.imps.stop({ name: 'two' });
@@ -176,6 +179,7 @@ test('it keeps the copy on the source when a resume names the ticket of another 
 
   state.isFailing = false;
 
+  const sent = await readMoveSend(ctx.source.db, one.id);
   const other = await ctx.targetApp.client.moves.reissue({ name: 'two', from: ctx.sourceIssuer });
 
   const resuming = ctx.sourceApp.client.moves.resume({
@@ -188,7 +192,104 @@ test('it keeps the copy on the source when a resume names the ticket of another 
 
   await Promise.allSettled([resuming]);
 
-  const kept = await readImpByName(ctx.source.db, 'one');
+  const kept = await readMoveSend(ctx.source.db, one.id);
+  const keptOne = await readImpByName(ctx.source.db, 'one');
+  const keptTwo = await readImpByName(ctx.source.db, 'two');
 
-  expect(kept).toBeDefined();
+  expect(keptOne).toBeDefined();
+  expect(keptTwo).toBeDefined();
+  expect(kept?.ticket).toBe(sent?.ticket);
+
+  await ctx.sourceApp.client.moves.resume({ name: 'one' });
+
+  const resumedOne = await readImpByName(ctx.source.db, 'one');
+
+  expect(resumedOne).toBeUndefined();
+});
+
+test('it keeps the mark of a send from before moves were signed, and says to resume it', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.source);
+
+  const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+  await ctx.sourceApp.client.moves.prepare({ name: 'dev' });
+
+  await updateMoveSendStep(ctx.source.db, created.id, 'streaming', {
+    peer_url: TARGET_URL,
+    ticket: 'ticket-id.secret',
+  });
+
+  const aborting = ctx.sourceApp.client.moves.abort({ name: 'dev' });
+
+  expect(aborting).rejects.toMatchObject({ code: 'CONFLICT' });
+
+  await Promise.allSettled([aborting]);
+
+  const kept = await readImpByName(ctx.source.db, 'dev');
+
+  expect(kept?.moveState).toBe('sending');
+});
+
+test('it keeps the mark of a send from before moves were signed through a restart', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.source);
+
+  const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+  await ctx.sourceApp.client.moves.prepare({ name: 'dev' });
+
+  await updateMoveSendStep(ctx.source.db, created.id, 'streaming', {
+    peer_url: TARGET_URL,
+    ticket: 'ticket-id.secret',
+  });
+
+  await ctx.source.restartImpd();
+  await ctx.source.moves.waitForRecovery();
+
+  const kept = await readImpByName(ctx.source.db, 'dev');
+  const send = await readMoveSend(ctx.source.db, created.id);
+
+  expect(kept?.moveState).toBe('sending');
+  expect(send?.error).toContain('began before moves were signed');
+});
+
+test('it commits nothing and keeps the copy when the saved receipt of a send is gone', async () => {
+  const state = { isFailing: true };
+
+  const ctx = await setupTest({
+    hook: (request, forward, hosts) => {
+      if (!state.isFailing || !request.url.endsWith('/move/commit')) {
+        return forward();
+      }
+
+      return hosts.signAnswer(Response.json({ error: 'the answer was lost' }, { status: 500 }));
+    },
+  });
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+  await ctx.runMove('dev');
+
+  state.isFailing = false;
+
+  await runSql(ctx.source.db, 'UPDATE move_sends SET receipt = NULL');
+
+  const resuming = ctx.sourceApp.client.moves.resume({ name: 'dev' });
+
+  expect(resuming).rejects.toThrow('no saved receipt');
+
+  await Promise.allSettled([resuming]);
+
+  const kept = await readImpByName(ctx.source.db, 'dev');
+
+  expect(kept?.moveState).toBe('moved');
+  expect(ctx.commits).toStrictEqual([]);
 });

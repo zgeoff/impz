@@ -277,6 +277,12 @@ export async function readMoveStream(
     if (end?.type !== MOVE_FRAMES.end) {
       throw new MoveRequestError('BAD_REQUEST', 'the stream does not end with END');
     }
+
+    // The stream closes only on a finish request that passed its checks, and fails on any other
+    // end, so the receipt below is written only after one.
+    if ((await reader.readFrame()) !== null) {
+      throw new MoveRequestError('BAD_REQUEST', 'the stream has data after END');
+    }
   } catch (error) {
     await removeStagedImp(deps, { id: header.imp.id, name: header.imp.name });
 

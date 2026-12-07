@@ -40,6 +40,7 @@ async function setupTest() {
     requireTicket: (request: Request) => requireMoveTicket(database.db, request),
     claimNonce: (issuer: string, nonce: string, createdAtMs: number) =>
       writePeerNonce(database.db, { issuer, nonce, createdAtMs }, Date.now),
+    readPeerUrl: () => Promise.resolve(url),
     readDeadline: () =>
       Promise.resolve({ expiresAt: Number.POSITIVE_INFINITY, survivesExpiry: false }),
     offer: mock<MovePeerCalls['offer']>(),

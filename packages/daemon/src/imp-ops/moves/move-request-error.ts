@@ -4,6 +4,8 @@ type MoveRequestCode =
   | 'BAD_REQUEST'
   | 'UNAUTHORIZED'
   | 'FORBIDDEN'
+  | 'NOT_FOUND'
+  | 'TOO_MANY_REQUESTS'
   | 'CONFLICT'
   | 'GONE'
   | 'PAYLOAD_TOO_LARGE';

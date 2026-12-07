@@ -2603,6 +2603,7 @@ test('it undoes on restart a send cut short in its stream', async () => {
   await updateMoveSendStep(ctx.source.db, created.id, 'streaming', {
     peer_url: ticket.peerUrl,
     ticket: ticket.ticket,
+    peer_issuer: ctx.targetIssuer,
   });
 
   const lines = captureImpdLogs();
@@ -2636,6 +2637,7 @@ test('it logs a recovery after a restart that cannot undo a send cut short', asy
   await updateMoveSendStep(ctx.source.db, created.id, 'streaming', {
     peer_url: ticket.peerUrl,
     ticket: ticket.ticket,
+    peer_issuer: ctx.targetIssuer,
   });
 
   await runSql(

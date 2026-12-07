@@ -52,6 +52,8 @@ another host.
 - `trust` and `untrust` need a `manage` token with no imp patterns, and leave a row in the API audit
   log: `trust` records the name and the issuer, and `untrust` the name. `host trusted` needs `read`
   on the host, and `host key` any token.
+- An impd upgraded from a release that let one key stand under several issuers removes those trust
+  rows when it starts, since an issuer must name one host. Trust each such host again.
 - A restore onto a new host brings no trust. The new host has a new ID and a new key, so every peer
   has to trust it again, and it has to trust each peer.
 - A restore of the database onto the same host brings back the trust list as of the copy
@@ -180,7 +182,9 @@ impz --host small move dev big-box   # from a host other than the current one
 ```
 
 Before it calls any host, `impz move` checks that each host trusts the other, and prints the
-`impz host trust` commands for each missing side. Trust each host once, as
+`impz host trust` commands for each missing side, and `impz host untrust` first for a host that
+holds another key under the other's issuer. The check asks each host whether it trusts the other's
+key, so the token that may move the one imp is enough for it. Trust each host once, as
 [Trusting a host](#trusting-a-host) says. The CLI needs a saved host on both sides: a `manage` token
 for the imp on the source, and a `manage` token with no imp patterns on the target, since a receive
 takes in an image and grants. A move goes in four steps:
