@@ -44,6 +44,7 @@ import { startStubBrokerGuestSocket } from '../test-utils/network/start-stub-bro
 import { buildOperationKiller } from '../test-utils/platform/build-operation-killer';
 import { buildQueryGate } from '../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../test-utils/platform/capture-impd-logs';
+import { seedOperationParams } from '../test-utils/platform/seed-operation-params';
 import { buildStubCpuCgroups } from '../test-utils/vm/build-stub-cpu-cgroups';
 import { buildStubHostResources } from '../test-utils/vm/build-stub-host-resources';
 import { readArtifactHolders } from '../test-utils/vm/read-artifact-holders';
@@ -53,7 +54,7 @@ import { seedLegacyTemplateFolder } from '../test-utils/vm/seed-legacy-template-
 import type { CpuCgroups } from '../vm/backends/firecracker/cpu-cgroups';
 import { readGroupRecord } from '../vm/backends/firecracker/group-record';
 import { SLEEP_KIND } from '../vm/runtime/sleep-params';
-import { WAKE_KIND } from '../vm/runtime/wake-params';
+import { WAKE_KIND, WakeParamsSchema } from '../vm/runtime/wake-params';
 import { buildSleepTag } from '../vm/sleep/build-sleep-tag';
 import { readTaggedArtifact } from '../vm/storage/artifacts/read-tagged-artifact';
 import { runPartHashes } from '../vm/storage/artifacts/run-part-hashes';
@@ -1201,7 +1202,7 @@ test('it finishes the startup recovery of a publish that waits for a seal, with 
 test.each(['before-commit', 'after-commit'] as const)(
   'it leaves every imp one VM or none, and no VM for a boot that never committed, wherever impd dies %s',
   async (moment) => {
-    const outcomes: { stopAt: number; state: string; vms: number }[] = [];
+    const outcomes: { stopAt: number; state: string; vms: number; broken: string[] }[] = [];
 
     for (let stopAt = 1; ; stopAt += 1) {
       invariant(stopAt < 40, 'the boot never ran to its end');
@@ -1233,12 +1234,22 @@ test.each(['before-commit', 'after-commit'] as const)(
 
       const imp = await readImpByName(ctx.db, 'dev');
 
-      outcomes.push({ stopAt, state: imp?.state ?? 'missing', vms: ctx.fake.alive.size });
+      outcomes.push({
+        stopAt,
+        state: imp?.state ?? 'missing',
+        vms: ctx.fake.alive.size,
+        broken: await readBrokenInvariants(ctx, true),
+      });
     }
 
     expect(outcomes).toSatisfyAll((outcome: (typeof outcomes)[number]) =>
       outcome.state === 'running' ? outcome.vms === 1 : outcome.vms === 0,
     );
+
+    // a running imp's VM is attached to the tap and namespace of its own lease, and of no other
+    expect(
+      outcomes.flatMap((outcome) => outcome.broken.filter((line) => line.includes('attached'))),
+    ).toBeEmpty();
 
     expect(outcomes.map((outcome) => outcome.state)).toIncludeAllMembers(['error']);
   },
@@ -1357,6 +1368,105 @@ test.each(['before-commit', 'after-commit'] as const)(
     expect(outcomes.map((outcome) => outcome.cutResume)).toContain(true);
   },
 );
+
+test.each([
+  {
+    name: 'fails and undoes a wake whose lease was released while impd was down, and leaves no VM',
+    change: 'release',
+    expected: { operation: 'failed', state: 'sleeping', vms: 0 },
+  },
+  {
+    name: 'resumes a wake stored with no lease ID by the slot of its imp',
+    change: 'forget-lease-id',
+    expected: { operation: 'succeeded', state: 'running', vms: 1 },
+  },
+] as const)('it $name', async (row) => {
+  let outcome: { operation: string; state: string; vms: number } | null = null;
+
+  await using baselineStack = new AsyncDisposableStack();
+
+  const baseline = buildOperationKiller({
+    stopAt: Number.MAX_SAFE_INTEGER,
+    moment: 'after-commit',
+  });
+
+  const baselineCtx = await startTestImpd(baselineStack, {
+    env: readImpEnv(),
+    frozenClockMs: Date.UTC(2026, 0, 1),
+    wrapDatabase: baseline.wrap,
+  });
+
+  await baselineCtx.createTestImage('ubuntu');
+  await baselineCtx.client.imps.create({ name: 'dev' });
+  await baselineCtx.client.imps.sleep({ name: 'dev' });
+
+  const setupWrites = baseline.countWrites();
+
+  for (let stopAt = setupWrites + 1; outcome === null; stopAt += 1) {
+    invariant(stopAt < setupWrites + 40, 'no kill cut a wake after its launch');
+
+    await using stack = new AsyncDisposableStack();
+
+    const killer = buildOperationKiller({ stopAt, moment: 'after-commit' });
+
+    const ctx = await startTestImpd(stack, {
+      env: readImpEnv(),
+      frozenClockMs: Date.UTC(2026, 0, 1),
+      wrapDatabase: killer.wrap,
+    });
+
+    await ctx.createTestImage('ubuntu');
+    await ctx.client.imps.create({ name: 'dev' });
+    await ctx.client.imps.sleep({ name: 'dev' });
+
+    const waking = ctx.client.imps.wake({ name: 'dev' });
+
+    const ended = await Promise.race([
+      waking.then(() => 'woke'),
+      killer.stopped.then(() => 'killed'),
+    ]);
+
+    invariant(ended === 'killed', 'the wake ran to its end before a kill cut it after its launch');
+
+    const [wake] = await readOperationsOfKind(ctx.db, WAKE_KIND);
+
+    const steps = new Map(wake?.steps.map((step) => [step.name, step.state]));
+
+    // the launch is done, and the load was cut before it ended
+    if (steps.get('launch') !== 'succeeded' || steps.get('loadMemory') !== 'running') {
+      continue;
+    }
+
+    const imp = await readImpByName(ctx.db, 'dev');
+
+    invariant(imp && wake);
+
+    if (row.change === 'release') {
+      const lease = await ctx.imps.guestNetwork.readImpLease(imp.id);
+
+      invariant(lease);
+
+      await ctx.imps.guestNetwork.releaseSlot(lease);
+    } else {
+      const { leaseId: _, ...stored } = WakeParamsSchema.parse(wake.params);
+
+      await seedOperationParams(ctx.db, wake.id, stored);
+    }
+
+    await ctx.restartImpd();
+
+    const [recovered] = await readOperationsOfKind(ctx.db, WAKE_KIND);
+    const after = await readImpByName(ctx.db, 'dev');
+
+    outcome = {
+      operation: recovered?.state ?? 'missing',
+      state: after?.state ?? 'missing',
+      vms: ctx.fake.alive.size,
+    };
+  }
+
+  expect(outcome).toStrictEqual(row.expected);
+});
 
 test.each(['before-commit', 'after-commit'] as const)(
   'it leaves every imp running with its VM or asleep with whole memory, and rolls back only a sleep cut in its memory write, wherever impd dies %s',

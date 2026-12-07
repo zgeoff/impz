@@ -178,6 +178,10 @@ export function buildStubVmm() {
   const bootPlans: StubBootPlan[] = [];
 
   const launchPlans = new Map<string, LaunchPlan>();
+
+  // what each VM's NIC attached to: the namespace it launched in, and the tap that its boot
+  // configured or its load named, which a wake on a host tap leaves to the snapshot
+  const attachments = new Map<string, { netns: string | null; tap: string | null }>();
   const recordedBoots = new Set<string>();
 
   const wakePlans: (LaunchPlan & { hugePages?: LoadPlan['hugePages'] })[] = [];
@@ -471,6 +475,7 @@ export function buildStubVmm() {
       launch: (plan) =>
         runCall('launch', () => {
           launchPlans.set(plan.vmId, plan);
+          attachments.set(plan.vmId, { netns: plan.netns ?? null, tap: null });
 
           return match(plan.purpose)
             .with('boot', () => launchBootVm(plan))
@@ -496,12 +501,18 @@ export function buildStubVmm() {
           }
 
           resets.set(group.vmId, config.isIdentityReset);
+          attachments.set(group.vmId, { netns: launch.netns ?? null, tap: config.tap ?? null });
 
           return Promise.resolve();
         }),
       loadMemory: (group, paths, plan) =>
         runCall('loadMemory', async () => {
           const wakePlan = wakePlans[wakePlanByVm.get(group.vmId) ?? -1];
+          const launched = attachments.get(group.vmId);
+
+          if (launched !== undefined) {
+            attachments.set(group.vmId, { netns: launched.netns, tap: plan.tap ?? null });
+          }
 
           if (wakePlan !== undefined && plan.hugePages !== undefined) {
             wakePlan.hugePages = plan.hugePages;
@@ -976,6 +987,7 @@ export function buildStubVmm() {
     templateBuilds,
     restores,
     bootPlans,
+    attachments,
     wakePlans,
     buildPlans,
     handlerWatches,

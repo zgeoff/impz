@@ -17,6 +17,8 @@ import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
 import { seedSpentSleepMemory } from '../../test-utils/vm/seed-spent-sleep-memory';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import { WAKE_KIND } from '../../vm/runtime/wake-params';
+import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
+import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
 
 interface TestOptions {
   readonly taps?: TapDevices;
@@ -475,4 +477,48 @@ test('it binds the system drive and the memory files of the sleep into the jail 
   expect(ctx.fake.wakePlans.map((plan) => plan.readOnlyFiles)).toStrictEqual([
     [meta.systemDrivePath, memory.vmstate, memory.memFile],
   ]);
+});
+
+test('it fails a wake whose lease another lease replaced after its launch, and keeps the memory and boots nothing fresh', async () => {
+  const ctx = await setupTest();
+  const created = await ctx.client.imps.create({ name: 'dev' });
+
+  await ctx.client.imps.sleep({ name: 'dev' });
+
+  const lease = await ctx.imps.guestNetwork.readImpLease(created.id);
+
+  invariant(lease);
+
+  const bootsBefore = ctx.fake.boots.length;
+  const launched = ctx.fake.holdCall('launch', 'after');
+  const waking = ctx.client.imps.wake({ name: 'dev' });
+  const settled = Promise.allSettled([waking]);
+
+  await launched.reached;
+
+  await ctx.imps.guestNetwork.releaseSlot(lease);
+
+  await ctx.imps.guestNetwork.setupSlot({
+    slot: lease.slot,
+    impId: created.id,
+    link: lease.link,
+    state: 'open',
+  });
+
+  launched.release();
+
+  await settled;
+
+  const imp = await readImpByName(ctx.db, 'dev');
+  const tagged = await readTaggedArtifact(ctx.db, buildSleepTag(created.id));
+
+  expect(waking).rejects.toThrow();
+
+  expect({
+    state: imp?.state,
+    vmId: imp?.vmId,
+    hasSleepTag: tagged !== undefined,
+    vms: ctx.fake.alive.size,
+    freshBoots: ctx.fake.boots.length - bootsBefore,
+  }).toStrictEqual({ state: 'sleeping', vmId: null, hasSleepTag: true, vms: 0, freshBoots: 0 });
 });

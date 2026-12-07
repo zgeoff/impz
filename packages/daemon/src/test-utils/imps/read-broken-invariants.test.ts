@@ -54,3 +54,26 @@ test('#readBrokenInvariants reports a running imp whose VM died once liveness ra
 
   expect(broken).toStrictEqual(['dev (running): its VM is dead']);
 });
+
+test('#readBrokenInvariants reports a VM attached to the namespace of another lease', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const harness = await startTestImpd(stack);
+
+  await harness.createTestImage('ubuntu');
+  await harness.imps.createImp({ name: 'dev' });
+
+  const [imp] = await listImps(harness.db);
+
+  invariant(typeof imp?.vmId === 'string');
+
+  harness.fake.attachments.set(imp.vmId, { netns: 'imp-other-9', tap: 'tap9' });
+
+  const broken = await readBrokenInvariants(harness, true);
+
+  expect(broken).toStrictEqual([
+    'dev (running): its VM is not attached to the tap and namespace of its lease',
+  ]);
+});

@@ -1,6 +1,8 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
 import { listImps } from '../../platform/db/list-imps';
+import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
 import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
@@ -13,6 +15,10 @@ interface InvariantParts {
     readonly alive: ReadonlySet<number>;
     readonly findPid: (vmId: string) => number | null;
     readonly usedSnapshots: ReadonlySet<string>;
+    readonly attachments: ReadonlyMap<
+      string,
+      { readonly netns: string | null; readonly tap: string | null }
+    >;
   };
 }
 
@@ -23,6 +29,7 @@ export async function readBrokenInvariants(
   livenessRan: boolean,
 ): Promise<string[]> {
   const imps = await listImps(ctx.db);
+  const leases = await listSlotLeases(ctx.db);
 
   const broken: string[] = [];
 
@@ -96,6 +103,37 @@ export async function readBrokenInvariants(
         broken.push(`${where}: shares VM ${imp.vmId}`);
       } else if (pid !== null) {
         owned.add(pid);
+      }
+
+      // the VM's NIC is the one of the lease that its imp holds, and of no other imp's lease
+      const attached = imp.vmId === null ? undefined : ctx.fake.attachments.get(imp.vmId);
+      const held = leases.find((lease) => lease.impId === imp.id);
+
+      if (attached !== undefined && held === undefined) {
+        broken.push(`${where}: its VM is attached, and the imp holds no lease`);
+      }
+
+      if (attached !== undefined && held !== undefined) {
+        const nic = pickGuestNic(held);
+
+        // a wake on a host tap names no tap, because its snapshot holds it
+        const isOnNic = attached.netns === nic.netns && (attached.tap ?? nic.tap) === nic.tap;
+
+        if (!isOnNic) {
+          broken.push(`${where}: its VM is not attached to the tap and namespace of its lease`);
+        }
+
+        const other = leases.find(
+          (lease) =>
+            lease.impId !== imp.id &&
+            attached.tap !== null &&
+            attached.tap === pickGuestNic(lease).tap &&
+            attached.netns === pickGuestNic(lease).netns,
+        );
+
+        if (other !== undefined) {
+          broken.push(`${where}: its VM is attached to the lease of imp ${other.impId}`);
+        }
       }
     }
   }
