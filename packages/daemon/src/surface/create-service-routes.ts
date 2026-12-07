@@ -17,10 +17,10 @@ type ServiceRouteDeps = Readonly<{
 
 export function createServiceRoutes(os: RpcImplementer, deps: ServiceRouteDeps) {
   return {
-    list: os.services.list.handler((context) => deps.imps.listServices(readImp(context).target)),
+    list: os.services.list.handler((context) => deps.imps.listServices(readTarget(context))),
     add: os.services.add.handler(async (context) => {
       const input = context.input;
-      const imp = readImp(context);
+      const imp = readManagedTarget(context);
 
       await deps.imps.addService(imp.target, input.service, {
         ...imp.rights,
@@ -30,27 +30,35 @@ export function createServiceRoutes(os: RpcImplementer, deps: ServiceRouteDeps) 
       return {};
     }),
     remove: os.services.remove.handler(async (context) => {
-      const imp = readImp(context);
+      const imp = readManagedTarget(context);
 
       await deps.imps.removeService(imp.target, context.input.service, imp.rights);
 
       return {};
     }),
     restart: os.services.restart.handler(async (context) => {
-      const imp = readImp(context);
+      const imp = readManagedTarget(context);
 
       await deps.imps.restartService(imp.target, context.input.service, imp.rights);
 
       return {};
     }),
     logs: os.services.logs.handler((context) =>
-      deps.imps.openServiceLogs(readImp(context).target, {
+      deps.imps.openServiceLogs(readTarget(context), {
         service: context.input.service,
         lines: context.input.lines ?? DEFAULT_LOG_LINES,
         follow: context.input.follow ?? false,
       }),
     ),
   };
+}
+
+// the imp the access check resolved
+function readTarget(call: Readonly<{ context: { imps: ResolvedImps }; input: { name: string } }>) {
+  return {
+    kind: 'resolved',
+    imp: requireResolvedImp(call.context.imps, 'name', call.input.name),
+  } as const;
 }
 
 interface ServiceCall {
@@ -63,15 +71,15 @@ interface ServiceCall {
 }
 
 // the imp the access check resolved, and whether the caller may also manage it
-function readImp(call: Readonly<ServiceCall>) {
-  const imp = requireResolvedImp(call.context.imps, 'name', call.input.name);
+function readManagedTarget(call: Readonly<ServiceCall>) {
+  const target = readTarget(call);
 
   return {
-    target: { kind: 'resolved', imp } as const,
+    target,
     rights: {
       canManage: isImpVisible(
         call.context.principal,
-        toImpAttributes(imp),
+        toImpAttributes(target.imp),
         'manage',
         call.context.nowMs,
       ),
