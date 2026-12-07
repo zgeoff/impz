@@ -339,8 +339,9 @@ test.each([
 
   const resuming = ctx.run('resume', null);
 
-  await expect(resuming).rejects.toBeInstanceOf(LeaseLostError);
+  await Promise.allSettled([resuming]);
 
+  expect(resuming).rejects.toBeInstanceOf(LeaseLostError);
   expect(ctx.calls).toStrictEqual([]);
 });
 
