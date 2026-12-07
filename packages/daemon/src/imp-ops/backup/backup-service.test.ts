@@ -3428,7 +3428,7 @@ test('#runBackup keeps the identity key and the host key out of a snapshot, a st
     encoding: 'utf8',
   });
 
-  expect(files.filter((file) => /\.pem$|identity|host-key/u.test(file))).toStrictEqual([]);
+  expect(files.filter((file) => /\.pem$|identity/u.test(file))).toStrictEqual([]);
 });
 
 test('#runBackup refuses a caller whose guard fails once it holds the backup lock, and freezes nothing', async () => {

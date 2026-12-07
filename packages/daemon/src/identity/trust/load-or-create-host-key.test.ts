@@ -163,16 +163,18 @@ test('it leaves no key file when the write of the key is cut off, and the next s
       ctx.hostId,
     ],
     stdout: 'ignore',
-    stderr: 'ignore',
+    stderr: 'pipe',
   });
 
-  await cutOff.exited;
+  const [childError] = await Promise.all([new Response(cutOff.stderr).text(), cutOff.exited]);
 
   const keyFileAfterCutOff = existsSync(ctx.path);
 
   const key = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
 
-  expect({ keyFileAfterCutOff, kid: key.kid }).toStrictEqual({
+  // the child's own error shows that it reached the write and that the cut-off stopped it there
+  expect({ childError, keyFileAfterCutOff, kid: key.kid }).toStrictEqual({
+    childError: expect.stringMatching(/EFBIG/v),
     keyFileAfterCutOff: false,
     kid: `host:${ctx.hostId}`,
   });
