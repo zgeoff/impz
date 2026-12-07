@@ -51,22 +51,6 @@ export async function listTokenRecords(db: ImpDatabase): Promise<TokenRecord[]> 
   return rows.map((row) => toTokenRecord(row));
 }
 
-function toTokenRecord(row: Readonly<Selectable<Tokens>>): TokenRecord {
-  const imps: unknown = row.imps === null ? null : JSON.parse(row.imps);
-
-  return {
-    id: row.id,
-    name: row.name,
-    secretHash: row.secret_hash,
-    scope: row.scope,
-    imps: ImpsSchema.parse(imps),
-    grants: parseStoredGrants(row),
-    grantable: GrantableSchema.parse(JSON.parse(row.grantable)),
-    imageRefPrefix: row.image_ref_prefix,
-    createdAt: new Date(row.created_at),
-  };
-}
-
 export async function listTokenSshKeyRecords(db: ImpDatabase): Promise<TokenSshKeyRecord[]> {
   const rows = await db.selectFrom('token_ssh_keys').selectAll().orderBy('created_at').execute();
 
@@ -210,6 +194,24 @@ async function writeSshKeyRow(
     .execute();
 }
 
+const GrantableSchema = z.array(z.object({ name: z.string(), generation: z.string() }));
+
+function toTokenRecord(row: Readonly<Selectable<Tokens>>): TokenRecord {
+  const imps: unknown = row.imps === null ? null : JSON.parse(row.imps);
+
+  return {
+    id: row.id,
+    name: row.name,
+    secretHash: row.secret_hash,
+    scope: row.scope,
+    imps: ImpsSchema.parse(imps),
+    grants: parseStoredGrants(row),
+    grantable: GrantableSchema.parse(JSON.parse(row.grantable)),
+    imageRefPrefix: row.image_ref_prefix,
+    createdAt: new Date(row.created_at),
+  };
+}
+
 const StoredGrantsSchema = z.array(AccessGrantSchema).min(1);
 
 // A row that does not parse is a token with no grants, so its scope and imps decide.
@@ -231,8 +233,6 @@ function parseStoredGrants(row: Readonly<Selectable<Tokens>>): readonly AccessGr
 
   return parsed.data;
 }
-
-const GrantableSchema = z.array(z.object({ name: z.string(), generation: z.string() }));
 
 function toTokenSshKeyRecord(row: Readonly<Selectable<TokenSshKeys>>): TokenSshKeyRecord {
   return {
