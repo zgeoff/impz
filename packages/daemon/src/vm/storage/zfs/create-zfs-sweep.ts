@@ -281,6 +281,9 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
 
     const kept = await readOrphans(entries, plan);
 
+    // the mount table is a listing too, so it is read before the check
+    const mounted = [...parseZfsMounts(ctx.readMounts()).keys()];
+
     await options.beforeDrop?.();
 
     if (options.isDryRun) {
@@ -333,8 +336,6 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
         force: true,
       });
     }
-
-    const mounted = [...parseZfsMounts(ctx.readMounts()).keys()];
 
     for (const impId of plan.impDirs) {
       const directory = buildImpPaths(ctx.dataDir, impId).directory;

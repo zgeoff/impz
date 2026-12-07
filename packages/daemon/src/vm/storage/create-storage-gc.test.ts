@@ -703,3 +703,64 @@ test('it checks a ZFS collection after the sweep lists the pool and before its f
     datasets: expect.arrayContaining(['tank/imp/disks/a']),
   });
 });
+
+test('it reads the ZFS mount table before the check when an orphan imp folder is the only candidate, and a refusal keeps the folder', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'storage-gc-zfs-'));
+
+  onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
+
+  const database = await createTestDatabase();
+
+  const zfs = buildStubZfs({ root: 'tank/imp', rootDir: dataDir });
+  const events: string[] = [];
+
+  const backend = createZfsBackend({
+    dataDir,
+    root: 'tank/imp',
+    run: zfs.run,
+    readMounts: () => {
+      events.push('mounts');
+
+      return zfs.readMounts();
+    },
+    readModuleVersion: () => '2.4.4',
+  });
+
+  const live = await readLiveStorage(database.db);
+
+  await backend.start(live);
+
+  const orphan = backend.resolveImpPaths('orphan').directory;
+
+  await mkdir(orphan, { recursive: true });
+
+  const gc = createStorageGc({
+    db: database.db,
+    storage: backend,
+    storageGate: createStorageGate(),
+  });
+
+  events.length = 0;
+
+  const [settled] = await Promise.allSettled([
+    gc.runGc({
+      isDryRun: false,
+      isOrphans: true,
+      guard: () => {
+        events.push('check');
+
+        return Promise.reject(buildCredentialGoneError());
+      },
+    }),
+  ]);
+
+  expect({
+    settled: settled.status === 'rejected' ? settled.reason : null,
+    events,
+    isFolderKept: existsSync(orphan),
+  }).toMatchObject({
+    settled: { code: 'UNAUTHORIZED' },
+    events: ['mounts', 'check'],
+    isFolderKept: true,
+  });
+});
