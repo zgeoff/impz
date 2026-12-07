@@ -274,8 +274,25 @@ declare function decide(request: AccessRequest): Decision;
   lists `names` and no `projects`, B may list no `projects` other than `'-'`, so a minted grant
   never reaches an imp in a project.
 - Only an `imp` principal holds a `self` grant.
-- `tokens.create` takes `grants`, or the old `scope` and `imps`, never both. `tokens.list` and
-  whoami return `grants`, and the old fields too until the next major version.
+- `tokens.create` takes `grants` (1 to 32), or the old `scope` and `imps`, never both. It refuses a
+  `self` grant with `BAD_REQUEST`, and a grant that none of the caller's grants covers with
+  `FORBIDDEN`; for the old form it checks the one grant that `scope` and `imps` make. A selector
+  lists at most 32 entries per dimension.
+- A token stores its grants in the nullable `tokens.grants` column, as JSON. A row with NULL is a
+  token from before grants, and its grants come from `scope` and `imps`. A row whose grants no
+  longer parse is read as NULL and logged.
+- A token made with `grants` still fills `scope` and `imps` on its row, as the highest scope and the
+  name globs, or null when a grant is on `'all'`. A client from before grants reads them as a
+  summary, and nothing decides access from them once `grants` is set. `tokens.list` and whoami
+  return `grants`, and the old fields too until the next major version. A token from before grants
+  has no `grants` in `tokens.list`.
+- `grantable` and `imageRefPrefix` keep their rule in grant terms: the token needs a `manage` grant
+  and no grant on `'all'`.
+- The tokens routes stay `manageHost`, which only a `manage` grant on `'all'` passes. A token with
+  `manage` on a project cannot manage tokens. `host` stays all-access only.
+- `impz token new --grant <scope>:<selector>` makes a grant, and `impz token ls` and
+  `impz token whoami` print each grant in the same spelling. The impd feature `tokenGrants` tells a
+  client that impd takes `grants`.
 
 ### Callers from before grants
 

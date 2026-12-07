@@ -40,7 +40,7 @@ use `scripts/impz`.
 | `mcp --prefix <p>`                         | serve imps to a coding agent as MCP tools over stdio                        |
 | `oauth client`, `grant`, `passkey`         | manage the clients that may sign in, their grants, and passkeys             |
 | `bench`                                    | time create, wake and restore on this host ([benchmarks](./bench.md))       |
-| `token new`, `ls`, `rm`, `key`, `whoami`   | scoped API tokens and their SSH keys, limited to some imps if you like      |
+| `token new`, `ls`, `rm`, `key`, `whoami`   | scoped API tokens and their SSH keys, limited by grants if you like         |
 | `login <url>`, `host ls`, `use`, `rm`      | save impd hosts and their tokens; pick one (`--host`); `hosts` lists them   |
 | `completion bash\|zsh\|fish`               | print the shell completion script                                           |
 
