@@ -20,3 +20,16 @@ test.each([301, 302, 303, 307, 308])(
     });
   },
 );
+
+test('it rejects a redirect that a browser hides as an unexpected answer with status 0', () => {
+  const response = Object.defineProperties(new Response(null), {
+    type: { value: 'opaqueredirect' },
+    status: { value: 0 },
+  });
+
+  expect(requireNoRedirect(response)).rejects.toMatchObject({
+    code: 'UNEXPECTED_ANSWER',
+    message: 'impd answered with a redirect',
+    cause: { response: { status: 0 } },
+  });
+});

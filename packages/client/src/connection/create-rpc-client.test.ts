@@ -95,6 +95,30 @@ test('it sends the call through a fetch the caller gives', async () => {
   expect(sent).toHaveBeenCalledExactlyOnceWith('/rpc/system/features');
 });
 
+test('it rejects a redirect that a browser hides, in place of an empty output', async () => {
+  const hiddenRedirect = Object.defineProperties(new Response(null), {
+    type: { value: 'opaqueredirect' },
+    status: { value: 0 },
+  });
+
+  const rpc = createRpcClient({
+    url: 'http://in-process.test',
+    token: 'root-token',
+    fetch: () => Promise.resolve(hiddenRedirect),
+  });
+
+  const failure: unknown = await rpc.system.features().then(
+    () => null,
+    (error: unknown) => error,
+  );
+
+  expect(failure).toMatchObject({
+    code: 'UNEXPECTED_ANSWER',
+    message: 'impd answered with a redirect',
+    cause: { response: { status: 0 } },
+  });
+});
+
 test('it calls a procedure with the query string of the base url', async () => {
   const received = mock<(url: string) => void>();
 

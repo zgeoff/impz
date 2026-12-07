@@ -164,6 +164,30 @@ test('#createImpClient rejects a redirect with its status, and sends the token t
   expect(redirected).not.toHaveBeenCalled();
 });
 
+test('#createImpClient rejects a redirect that a browser hides, in place of an empty output', async () => {
+  const hiddenRedirect = Object.defineProperties(new Response(null), {
+    type: { value: 'opaqueredirect' },
+    status: { value: 0 },
+  });
+
+  const client = createImpClient({
+    url: 'http://in-process.test',
+    token: 'root-token',
+    fetch: () => Promise.resolve(hiddenRedirect),
+  });
+
+  const failure: unknown = await client.imps.list().then(
+    () => null,
+    (error: unknown) => error,
+  );
+
+  expect(failure).toMatchObject({
+    code: 'UNEXPECTED_ANSWER',
+    message: 'impd answered with a redirect',
+    cause: { response: { status: 0 } },
+  });
+});
+
 test('#createImpClient rejects a procedure impd does not have as an unknown procedure', async () => {
   const ctx = await setupTest();
   const harness = await ctx.startImpd();
