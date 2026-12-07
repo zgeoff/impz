@@ -6,6 +6,18 @@ memory as they were. Read [`docs/architecture/overview.md`](docs/architecture/ov
 the pieces fit, and [`docs/runbooks/development.md`](docs/runbooks/development.md) for the checks,
 the end-to-end harness, worktree dev instances, the hooks, and CI.
 
+## Vision
+
+Aim every design, build and review decision at these goals:
+
+- impz gives you discardable, resource-efficient sandboxes, on hosts you run.
+- An imp is a real computer, with real root, its own kernel and Docker inside, and any Linux image
+  runs in one unchanged.
+- An imp sleeps when idle, holds no RAM while asleep, and wakes in about a tenth of a second with
+  every process still running.
+- An imp is cheap to make, fork, roll back and throw away, so you can let an agent loose in one.
+- An agent in an imp works with your real accounts and services, through keys that stay on the host.
+
 ## Required reading
 
 The rules a task needs are not repeated here. Load the skill for the work before starting it.
