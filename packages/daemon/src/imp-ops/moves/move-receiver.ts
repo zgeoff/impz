@@ -224,16 +224,18 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
     const session: ReceiveSession = { pipe, nextPart: 0, lastPartAt: deps.now(), result };
 
     sessions.set(row.id, session);
-    void removeSessionLater(row.id, result);
+    void removeSessionLater(row.id, session);
 
     return session;
   };
 
-  const removeSessionLater = async (id: string, result: Promise<StreamOutcome>): Promise<void> => {
-    await result;
+  const removeSessionLater = async (id: string, session: ReceiveSession): Promise<void> => {
+    await session.result;
 
     setTimeout(() => {
-      sessions.delete(id);
+      if (sessions.get(id) === session) {
+        sessions.delete(id);
+      }
     }, PART_WAIT_MS).unref();
   };
 

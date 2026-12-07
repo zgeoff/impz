@@ -237,11 +237,11 @@ end, as at any sleep.
 
 ### URLs
 
-| URL                                    | After a move                                                                                                                              |
-| -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `http://<tailnet-host>:<20000 + slot>` | Ends. The imp has a new host and slot: `impz url` on the target. A warm move keeps the slot, so the port stays and only the host changes. |
-| `https://<label>.<domain>`             | Ends. It follows the target's domain, when the target has one.                                                                            |
-| `https://<label>.<tailnet>.ts.net`     | Comes back: the target takes the per-imp name after the commit.                                                                           |
+| URL                                        | After a move                                                                                                                              |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `http://<tailnet-host>:<20000 + slot>`     | Ends. The imp has a new host and slot: `impz url` on the target. A warm move keeps the slot, so the port stays and only the host changes. |
+| `https://<label>.<domain>`                 | Ends. It follows the target's domain, when the target has one.                                                                            |
+| `https://<prefix><label>.<tailnet>.ts.net` | Comes back: the target takes the per-imp name after the commit.                                                                           |
 
 The source removes the per-imp name before it asks the target to commit, so the two hosts never both
 serve it. A failed removal does not stop the commit. The target's pass then finds the service still

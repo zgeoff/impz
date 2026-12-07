@@ -141,7 +141,7 @@ export async function readMoveStream(
   }
 
   if ((await readImpById(deps.db, header.imp.id)) !== undefined) {
-    throw new MoveRequestError('CONFLICT', `this host has an imp with id ${header.imp.id}`);
+    throw new MoveHeaderRefusedError('CONFLICT', `this host has an imp with id ${header.imp.id}`);
   }
 
   if (header.warm !== null) {
@@ -149,7 +149,7 @@ export async function readMoveStream(
     requireOwnDrivePath(deps, header.warm);
 
     if (header.warm.move.slot !== row.slot) {
-      throw new MoveRequestError(
+      throw new MoveHeaderRefusedError(
         'CONFLICT',
         `the ticket keeps slot ${String(row.slot)}, not this one`,
       );
@@ -157,7 +157,10 @@ export async function readMoveStream(
 
     requireWarmLink(deps, header.warm);
   } else if (row.slot !== null) {
-    throw new MoveRequestError('CONFLICT', 'the ticket is for a warm move, and the stream is cold');
+    throw new MoveHeaderRefusedError(
+      'CONFLICT',
+      'the ticket is for a warm move, and the stream is cold',
+    );
   }
 
   await updateMoveTicket(deps.db, row.id, { imp_id: header.imp.id });

@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, jest, onTestFinished, test } from 'bun:test';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { copyFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -1387,6 +1387,47 @@ test('it refuses a ticket for a name the target has', async () => {
   expect(ctx.targetApp.client.moves.receive({ name: 'taken', bytes: 1 })).rejects.toMatchObject({
     code: 'CONFLICT',
   });
+});
+
+test('it keeps the retry session of a ticket when the timer of a refused stream fires', async () => {
+  const ctx = await setupTest();
+  const ticket = await ctx.targetApp.client.moves.receive({ name: 'dev', bytes: 1 });
+
+  jest.useFakeTimers();
+
+  onTestFinished(() => {
+    jest.useRealTimers();
+  });
+
+  const send = (part: number, body: Uint8Array) =>
+    ctx.target.moves.respond(
+      new Request(`${TARGET_URL}/move/receive`, {
+        method: 'POST',
+        headers: { ...buildTicketHeader(ticket.ticket), [MOVE_PART_HEADER]: String(part) },
+        body,
+      }),
+      SOURCE_PEER,
+    );
+
+  // a header frame whose JSON is not a header: refused, so the ticket is free again
+  const refusedHeader = new Uint8Array([MOVE_FRAMES.header, 0, 0, 0, 2, 123, 125]);
+
+  await send(0, refusedHeader);
+
+  await waitFor(async () => {
+    const tickets = await listMoveTickets(ctx.target.db);
+
+    expect(tickets.map((row) => row.stream_used_at)).toStrictEqual([null]);
+  });
+
+  // the retry opens a session and stays inside its first frame
+  await send(0, new Uint8Array([MOVE_FRAMES.header, 0, 0]));
+
+  jest.advanceTimersByTime(61_000);
+
+  const next = await send(1, new Uint8Array([0]));
+
+  expect(next.status).not.toBe(409);
 });
 
 test('it refuses a stream that starts past its ticket window', async () => {
@@ -3795,6 +3836,51 @@ test('it leaves a ticket unused when its name became the API host before the str
   const status = await ctx.runMove('dev');
 
   expect(status.error).toContain('imp name dev is taken');
+  expect(refused).toStrictEqual([true]);
+});
+
+test('it leaves a ticket unused when its stream names another imp', async () => {
+  const refused: boolean[] = [];
+
+  const rewrite = makeStubMoveStreamRewrite((frames) =>
+    frames.map((frame) => {
+      if (frame.type !== MOVE_FRAMES.header) {
+        return frame;
+      }
+
+      const header = MoveHeaderSchema.parse(readJsonPayload(frame.payload));
+
+      return buildJsonMoveFrame(frame.type, { ...header, imp: { ...header.imp, name: 'other' } });
+    }),
+  );
+
+  const ctx = await setupTest({
+    hook: async (request, forward, hosts) => {
+      const response = await rewrite(request, forward);
+
+      if (request.headers.get(MOVE_PART_HEADER) === '0') {
+        await waitFor(async () => {
+          const tickets = await listMoveTickets(hosts.target.db);
+
+          expect(tickets.map((ticket) => ticket.stream_used_at)).toStrictEqual([null]);
+        });
+
+        refused.push(true);
+      }
+
+      return response;
+    },
+  });
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const status = await ctx.runMove('dev');
+
+  expect(status.error).toContain('the ticket is for dev, not other');
   expect(refused).toStrictEqual([true]);
 });
 

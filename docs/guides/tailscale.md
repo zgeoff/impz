@@ -153,8 +153,9 @@ that case. `scripts/dev/dev.sh` also starts the host container with `--dns 1.1.1
 ## Per-imp names
 
 With `IMP_TAILNET_NAMES=1`, each imp also gets a name of its own on the tailnet,
-`https://<label>.<tailnet>.ts.net` and `http://` the same, with no port. The label is the imp's
-name, or `<name>--<project>` for an imp in a project. impd makes each name a
+`https://<prefix><label>.<tailnet>.ts.net` and `http://` the same, with no port. The label is the
+imp's name, or `<name>--<project>` for an imp in a project. The prefix is `IMP_TAILNET_NAME_PREFIX`,
+empty unless you set it. impd makes each name a
 [Tailscale Service](https://tailscale.com/kb/1552/tailscale-services): a virtual IP and a MagicDNS
 name that this host serves. Per-imp names are off by default.
 

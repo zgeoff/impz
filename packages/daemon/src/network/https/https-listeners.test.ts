@@ -8,6 +8,7 @@ import { readPublicImp } from '../../platform/db/read-public-imp';
 import { createMockCertificate } from '../../test-utils/network/create-mock-certificate';
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
+import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { createForwardedPeers } from '../proxy/forwarded-peers';
 import { startWakeProxy } from '../proxy/wake-proxy';
 import { buildCredentialHash, createPublicScope } from './build-credential-hash';
@@ -761,6 +762,55 @@ test('it answers the bare domain on the public listener with the 404 for no imp'
 
   expect(body).toInclude('No public imp here.');
 });
+
+test.each([
+  {
+    host: 'pr-142--shop.imp.test',
+    status: 401,
+    challenge: 'Bearer realm="pr-142--shop", charset="UTF-8"',
+  },
+  { host: 'pr-142.imp.test', status: 404, challenge: null },
+])(
+  'it answers a public imp in a project on the public listener with $status for Host $host',
+  async (row) => {
+    const ctx = await setupTest();
+
+    const listeners = createHttpsListeners({
+      proxy: ctx.proxy,
+      domain: 'imp.test',
+      apiHost: 'imp.test',
+      httpsPort: 0,
+      httpPort: 0,
+      scope: createPublicScope((label) => readPublicImp(ctx.db, label), createPublicLimits()),
+    });
+
+    ctx.stack.defer(() => listeners.stop());
+
+    const imp = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+
+    await updateImpExposure(ctx.db, imp.id, {
+      auth: 'token',
+      user: null,
+      hash: buildCredentialHash('secret'),
+    });
+
+    listeners.setAddresses(['127.0.0.1']);
+
+    const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
+
+    listeners.setCertificate(certificate);
+
+    const response = await fetch(`https://127.0.0.1:${String(listeners.readPorts().https)}/`, {
+      headers: { host: row.host },
+      tls: { rejectUnauthorized: false },
+    });
+
+    expect([response.status, response.headers.get('www-authenticate')]).toStrictEqual([
+      row.status,
+      row.challenge,
+    ]);
+  },
+);
 
 test('it answers plain http for a tailnet-only imp on the public listener with a 404', async () => {
   const ctx = await setupTest();
