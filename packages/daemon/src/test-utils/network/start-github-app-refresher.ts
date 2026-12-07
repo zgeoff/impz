@@ -7,6 +7,7 @@ import type { SecretFiles } from '../../network/broker/secrets/secret-files';
 import { SECRET_KINDS } from '../../network/broker/secrets/secret-kinds';
 import { createSecret } from '../../platform/db/create-checked-grant';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import type { TickerTimer } from '../../platform/process/ticker';
 import { buildMockGithubAppKey } from './build-mock-github-app-key';
 import { createStubGithubAppEndpoint } from './create-stub-github-app-endpoint';
 
@@ -14,6 +15,7 @@ interface GithubAppRefresherOptions {
   readonly db: ImpDatabase;
   readonly files: SecretFiles;
   readonly storedKey?: string;
+  readonly timer?: TickerTimer;
 }
 
 // A github-app secret named `app` for installation 4242, its refresher on a clock the test moves,
@@ -45,6 +47,7 @@ export async function startGithubAppRefresher(options: Readonly<GithubAppRefresh
     files: options.files,
     resolveUpstream: (host) => ({ origin: `https://${host}`, ca: null }),
     now: () => clock.nowMs,
+    timer: options.timer,
   });
 
   return {

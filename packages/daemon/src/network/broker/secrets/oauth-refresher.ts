@@ -12,7 +12,7 @@ import { startTicker } from '../../../platform/process/ticker';
 import type { Ticker, TickerTimer } from '../../../platform/process/ticker';
 import type { ResolveUpstream } from '../tls/create-forwarder';
 import { isDue } from './is-due';
-import { isGithubAppDue } from './is-github-app-due';
+import { GITHUB_APP_REFRESH_LEAD_MS, isGithubAppDue } from './is-github-app-due';
 import { isRefreshedSecret } from './is-refreshed-secret';
 import { parseInstallationTokenAnswer } from './parse-installation-token-answer';
 import { formatOAuthState, parseOAuthState, readJwtExpiry } from './parse-oauth-state';
@@ -82,6 +82,9 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
   // a result whose write failed is kept: a rotated refresh token in it may be
   // the only live one
   const unsaved = new Map<string, { valueFile: string; state: OAuthStateFile }>();
+
+  // work for a secret whose lock another task holds runs apart from the pass, so the pass ends
+  const detached = new Map<string, Promise<void>>();
 
   const lifecycle = { stopping: false };
   const timer: { ticker: Ticker | null } = { ticker: null };
@@ -310,7 +313,9 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
       expiresAt = null;
     }
 
-    if (tokens.expiresAt !== undefined && expiresAt !== null && expiresAt <= at) {
+    const minted = tokens.expiresAt !== undefined;
+
+    if (minted && !isWorthStoring(expiresAt, state, at)) {
       return writeTransient(name, secret, state, 'invalid response');
     }
 
@@ -326,9 +331,13 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
       error: null,
     };
 
-    backoff.delete(name);
-
     writeState(name, secret.valueFile, next);
+
+    if (minted && expiresAt !== null && expiresAt <= now()) {
+      return writeTransient(name, secret, state, 'minted token expired while saved');
+    }
+
+    backoff.delete(name);
 
     const rotated = refreshToken !== state.refreshToken;
 
@@ -529,20 +538,26 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
           continue;
         }
 
-        // a held lock on this secret must not delay another's mint
-        pending.push(writeUnsaved(secret.name));
-
-        const at = now();
-        const wait = backoff.get(secret.name);
-
-        if (wait !== undefined && wait.nextAt > at) {
+        if (detached.has(secret.name)) {
           continue;
         }
 
-        const state = loadState(secret.name, secret);
+        const held = locks.isLocked(secret.name);
+        const work: Promise<void>[] = [writeUnsaved(secret.name)];
+        const at = now();
+        const wait = backoff.get(secret.name);
+
+        const state =
+          wait !== undefined && wait.nextAt > at ? null : loadState(secret.name, secret);
 
         if (state !== null && (secret.kind === 'github-app' ? isGithubAppDue : isDue)(state, at)) {
-          pending.push(refreshQuietly(secret.name));
+          work.push(refreshQuietly(secret.name));
+        }
+
+        if (held) {
+          detachWork(secret.name, work);
+        } else {
+          pending.push(...work);
         }
       }
 
@@ -552,6 +567,16 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
         error: getErrorMessage(error),
       });
     }
+  };
+
+  const detachWork = (name: string, work: readonly Promise<void>[]): void => {
+    const settle = async (): Promise<void> => {
+      await Promise.all(work);
+
+      detached.delete(name);
+    };
+
+    detached.set(name, settle());
   };
 
   return {
@@ -573,6 +598,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
 
       await timer.ticker?.stop();
       await inflight.waitForAll();
+      await Promise.all(detached.values());
       await Promise.allSettled([...unsaved.keys()].map((name) => writeUnsaved(name)));
     },
   };
@@ -580,4 +606,20 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
 
 function isValidTime(durationMs: number): boolean {
   return Number.isFinite(durationMs) && !Number.isNaN(new Date(durationMs).getTime());
+}
+
+function isWorthStoring(
+  expiresAt: number | null,
+  state: Readonly<OAuthStateFile>,
+  at: number,
+): boolean {
+  if (expiresAt === null || expiresAt <= at) {
+    return false;
+  }
+
+  if (expiresAt - at >= GITHUB_APP_REFRESH_LEAD_MS) {
+    return true;
+  }
+
+  return state.accessToken === null || (state.expiresAt !== null && state.expiresAt <= at);
 }

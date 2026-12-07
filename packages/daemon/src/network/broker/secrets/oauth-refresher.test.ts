@@ -3062,3 +3062,142 @@ test('it starts a due mint while a later secret’s lock is held and its result 
 
   await Promise.all([held, ticking]);
 });
+
+test('it keeps the old token when a minted token has less than the refresh window left', async () => {
+  const ctx = await setupTest();
+  const app = await startGithubAppRefresher(ctx);
+
+  app.endpoint.issue('ghs_fake1', () => app.clock.nowMs + 3_600_000);
+
+  await app.refresher.tick();
+
+  app.clock.nowMs += 51 * 60_000;
+
+  app.endpoint.issue('ghs_fake2', () => app.clock.nowMs + 1000);
+
+  const outcome = await app.refresher.refresh('app', true);
+
+  expect(outcome).toStrictEqual({ kind: 'transient', error: 'invalid response' });
+  expect(app.readCredential()?.value).toBe('ghs_fake1');
+});
+
+test('it stores a short-lived minted token when no usable token is stored', async () => {
+  const ctx = await setupTest();
+  const app = await startGithubAppRefresher(ctx);
+
+  app.endpoint.issue('ghs_fake1', () => app.clock.nowMs + 5 * 60_000);
+
+  const outcome = await app.refresher.refresh('app', true);
+
+  expect(outcome).toStrictEqual({ kind: 'refreshed', rotated: false });
+  expect(app.readCredential()?.value).toBe('ghs_fake1');
+});
+
+test('it keeps the old token when a minted token expires while it is being saved', async () => {
+  const ctx = await setupTest();
+
+  const onRewrite = { run: (): void => undefined };
+
+  const files = {
+    ...ctx.files,
+    rewrite: (valueFile: string, content: string): void => {
+      onRewrite.run();
+      ctx.files.rewrite(valueFile, content);
+    },
+  };
+
+  const app = await startGithubAppRefresher({ ...ctx, files });
+
+  app.endpoint.issue('ghs_fake1', () => app.clock.nowMs + 3_600_000);
+
+  await app.refresher.tick();
+
+  app.clock.nowMs += 60_000;
+
+  app.endpoint.issue('ghs_fake2', () => app.clock.nowMs + 11 * 60_000);
+
+  onRewrite.run = () => {
+    app.clock.nowMs += 12 * 60_000;
+    onRewrite.run = () => {};
+  };
+
+  const outcome = await app.refresher.refresh('app', true);
+
+  expect(outcome).toStrictEqual({ kind: 'transient', error: 'minted token expired while saved' });
+  expect(app.readCredential()?.value).toBe('ghs_fake1');
+});
+
+test('it mints a token that falls due while a later secret’s lock holds up a refresh pass', async () => {
+  const ctx = await setupTest();
+
+  const timer = buildStubTickerTimer();
+
+  const app = await startGithubAppRefresher({ ...ctx, timer: timer.timer });
+
+  const endpoint = createStubBrokerTokenEndpoint('https://auth.example.com/oauth/token');
+  const valueFile = buildValueFile('codex');
+  const valuePath = join(ctx.dataDir, 'secrets', valueFile);
+
+  network.use(endpoint.handler);
+
+  network.use(
+    http.post(
+      'https://auth.example.com/oauth/token',
+      () => {
+        rmSync(valuePath);
+        mkdirSync(valuePath);
+        writeFileSync(join(valuePath, 'keep'), 'x');
+      },
+      { once: true },
+    ),
+  );
+
+  endpoint.issue('fake-refresh-0', {
+    access_token: 'fake-access-1',
+    refresh_token: 'fake-refresh-1',
+    expires_in: 240 * 3600,
+  });
+
+  ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
+
+  await createSecret(ctx.db, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
+
+  await app.refresher.refresh('codex', true);
+
+  app.endpoint.issue('ghs_fake1', () => app.clock.nowMs + 3_600_000);
+  app.endpoint.issue('ghs_fake2', () => app.clock.nowMs + 3_600_000);
+
+  await app.refresher.refresh('app', true);
+
+  const release = Promise.withResolvers<undefined>();
+  const held = app.refresher.withLock('codex', () => release.promise);
+
+  app.refresher.start();
+
+  onTestFinished(async () => {
+    release.resolve(undefined);
+
+    await held;
+
+    await app.refresher.stop();
+  });
+
+  void timer.fire('oauth-refresh');
+
+  await waitFor(() => {
+    expect(timer.readDelays()).toStrictEqual({ 'oauth-refresh': 60_000 });
+  });
+
+  app.clock.nowMs += 51 * 60_000;
+  void timer.fire('oauth-refresh');
+
+  await waitFor(() => {
+    expect(app.readCredential()?.value).toBe('ghs_fake2');
+  });
+});
