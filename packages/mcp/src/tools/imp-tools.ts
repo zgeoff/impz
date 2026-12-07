@@ -1,9 +1,12 @@
-import { ImpCreateInputSchema, NameSchema } from '@impz/api';
+import { ImpCreateInputSchema, ImpRefSchema, NameSchema } from '@impz/api';
 import * as z from 'zod';
 import { defineTool } from './define-tool';
 import type { Tool } from './define-tool';
 
-export const ImpNameInput = NameSchema.describe('The imp name, from imp_list');
+export const ImpNameInput = ImpRefSchema.describe(
+  'The imp: its name, project/name or ID, from imp_list',
+);
+
 const NameOnly = z.strictObject({ name: ImpNameInput });
 
 // No tool takes a host path, such as an image build's context directory:
@@ -127,7 +130,7 @@ export const IMP_TOOLS: readonly Tool[] = [
     description:
       "Create a new imp from the disk of another, now or as it was at one of its checkpoints. The fork boots fresh: it has the disk, not the running processes. Use it to try two approaches side by side. A token limited to some imps gives the fork only the source's secret grants it could make itself; grantsNotCopied names each grant the fork did not get, and grantsError says why it got none. A cancel does not stop the fork, and its result still comes back.",
     input: z.strictObject({
-      source: NameSchema.describe('The imp to fork, from imp_list'),
+      source: ImpRefSchema.describe('The imp to fork: its name, project/name or ID, from imp_list'),
       name: NameSchema.optional().describe("The fork's name; omit to have one picked"),
       checkpoint: z
         .string()

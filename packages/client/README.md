@@ -46,6 +46,7 @@ const dev = await imp.imps.create({ name: 'dev', memoryMib: 2048 });
 const checkpoint = await imp.checkpoints.create({ name: 'dev', label: 'clean' });
 await imp.imps.fork({ source: 'dev', name: 'dev-2', checkpoint: checkpoint.id }); // from the checkpoint's disk
 await imp.imps.sleep({ name: 'dev' });
+await imp.imps.sleep({ name: 'shop/pr-142' }); // an imp in a project; its ID works too
 ```
 
 Run commands, stream them, or open a shell. Without `stdin`, `run` closes stdin at once:

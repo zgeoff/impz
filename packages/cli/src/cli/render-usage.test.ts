@@ -229,7 +229,7 @@ USAGE service add [OPTIONS] <NAME> <SERVICE>
 
 ARGUMENTS
 
-     NAME    imp name (Required)
+     NAME    imp: its ID, name or project/name (Required)
   SERVICE    service name (Required)
 
 OPTIONS
