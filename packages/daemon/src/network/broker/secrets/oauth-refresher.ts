@@ -310,6 +310,10 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
       expiresAt = null;
     }
 
+    if (tokens.expiresAt !== undefined && expiresAt !== null && expiresAt <= at) {
+      return writeTransient(name, secret, state, 'invalid response');
+    }
+
     const next: OAuthStateFile = {
       // oxlint-disable-next-line id-length -- `v` is the OAuth state file's version field
       v: 1,
@@ -512,7 +516,7 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
     try {
       const listed = await listSecrets(deps.db);
 
-      const due: string[] = [];
+      const pending: Promise<void>[] = [];
 
       for (const entry of listed) {
         const secret = entry.secret;
@@ -525,7 +529,8 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
           continue;
         }
 
-        await writeUnsaved(secret.name);
+        // a held lock on this secret must not delay another's mint
+        pending.push(writeUnsaved(secret.name));
 
         const at = now();
         const wait = backoff.get(secret.name);
@@ -537,11 +542,11 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
         const state = loadState(secret.name, secret);
 
         if (state !== null && (secret.kind === 'github-app' ? isGithubAppDue : isDue)(state, at)) {
-          due.push(secret.name);
+          pending.push(refreshQuietly(secret.name));
         }
       }
 
-      await Promise.all(due.map((name) => refreshQuietly(name)));
+      await Promise.all(pending);
     } catch (error) {
       getImpdLogger('broker').warning('oauth refresh check failed: {error}', {
         error: getErrorMessage(error),

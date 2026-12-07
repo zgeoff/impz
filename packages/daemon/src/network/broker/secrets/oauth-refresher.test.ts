@@ -8,6 +8,7 @@ import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule
 import { buildMockOAuthConfig } from '@impz/api/test-utils/build-mock-oauth-config';
 import { network } from '@impz/shared/test-utils/network';
 import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub-ticker-timer';
+import { waitFor } from '@zgeoff/testing';
 import { HttpResponse, delay, http } from 'msw';
 import invariant from 'tiny-invariant';
 import { createSecret, readSecret, removeSecret } from '../../../platform/db/create-checked-grant';
@@ -2975,4 +2976,89 @@ test('it answers a key it cannot sign with as a failed mint and sends nothing', 
   });
 
   expect(app.endpoint.requests).toStrictEqual([]);
+});
+
+test('it keeps the old token when the clock passes a minted token’s expiry before the result is saved', async () => {
+  const ctx = await setupTest();
+  const app = await startGithubAppRefresher(ctx);
+
+  app.endpoint.issue('ghs_fake1', () => app.clock.nowMs + 3_600_000);
+
+  await app.refresher.tick();
+
+  app.clock.nowMs += 51 * 60_000;
+
+  let reads = 0;
+  const base = app.clock.nowMs;
+
+  app.endpoint.issue('ghs_fake2', () => base + 1000);
+
+  // the signing and the parsing of the answer read the clock first; the save reads it later
+  Object.defineProperty(app.clock, 'nowMs', {
+    get: () => {
+      reads += 1;
+
+      return reads <= 2 ? base : base + 10_000;
+    },
+  });
+
+  const outcome = await app.refresher.refresh('app', true);
+
+  expect(outcome).toStrictEqual({ kind: 'transient', error: 'invalid response' });
+  expect(app.readState()).toMatchObject({ accessToken: 'ghs_fake1' });
+});
+
+test('it starts a due mint while a later secret’s lock is held and its result is unsaved', async () => {
+  const ctx = await setupTest();
+  const app = await startGithubAppRefresher(ctx);
+
+  const endpoint = createStubBrokerTokenEndpoint('https://auth.example.com/oauth/token');
+  const valueFile = buildValueFile('codex');
+  const valuePath = join(ctx.dataDir, 'secrets', valueFile);
+
+  network.use(endpoint.handler);
+
+  network.use(
+    http.post(
+      'https://auth.example.com/oauth/token',
+      () => {
+        rmSync(valuePath);
+        mkdirSync(valuePath);
+        writeFileSync(join(valuePath, 'keep'), 'x');
+      },
+      { once: true },
+    ),
+  );
+
+  endpoint.issue('fake-refresh-0', {
+    access_token: 'fake-access-1',
+    refresh_token: 'fake-refresh-1',
+    expires_in: 240 * 3600,
+  });
+
+  ctx.files.write(valueFile, formatOAuthState(buildPendingState('fake-refresh-0')));
+
+  await createSecret(ctx.db, {
+    name: 'codex',
+    kind: 'oauth',
+    rules: [buildMockBrokerRule()],
+    oauth: buildMockOAuthConfig({ tokenUrl: 'https://auth.example.com/oauth/token' }),
+    valueFile,
+  });
+
+  await app.refresher.refresh('codex', true);
+
+  app.endpoint.issue('ghs_fake1', () => app.clock.nowMs + 3_600_000);
+
+  const release = Promise.withResolvers<undefined>();
+  const held = app.refresher.withLock('codex', () => release.promise);
+  const ticking = app.refresher.tick();
+
+  await waitFor(() => {
+    expect(app.readCredential()?.value).toBe('ghs_fake1');
+  });
+
+  release.resolve(undefined);
+
+  await Promise.all([held, ticking]);
 });
