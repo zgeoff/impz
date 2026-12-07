@@ -1495,8 +1495,10 @@ test('#imps.destroy refuses a destroy of an imp that moved out of the caller’s
 
   invariant(after !== undefined);
 
+  const reason: unknown = settled.status === 'rejected' ? settled.reason : null;
+
   expect({
-    settled: settled.status === 'rejected' ? settled.reason : null,
+    settled: reason,
     project: after.project,
     isVmAlive: ctx.fake.alive.has(getStubPid(ctx.fake, after)),
     vmStops: ctx.fake.stops,
