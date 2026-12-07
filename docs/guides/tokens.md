@@ -353,8 +353,8 @@ IMP_TAILNET_IDENTITIES='[
 | `tag:<tag>`    | a tagged node with that tag; a tagged node matches by tags only |
 | `*`            | any tailnet peer                                                |
 
-A user's node is named by the user's login. A tagged node has no login, so a rule matches it by its
-tags. impd keeps each whois answer for a minute.
+impd shows the identity by the user's login, or by the node's name for a tagged node, which has no
+login. impd keeps each whois answer for a minute.
 
 The address must be the client's own:
 
