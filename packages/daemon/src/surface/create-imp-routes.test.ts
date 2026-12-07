@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { call } from '@orpc/server';
+import { isRecord } from '@zgeoff/std';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { removeTokenRecord, writeTokenRecord } from '../platform/db/list-token-records';
@@ -667,8 +668,10 @@ test.each([
 
   invariant(after !== undefined);
 
+  const reason: unknown = settled.status === 'rejected' ? settled.reason : null;
+
   expect({
-    settled: settled.status === 'rejected' ? settled.reason.code : 'resolved',
+    settled: isRecord(reason) ? reason['code'] : 'resolved',
     row: after,
     isVmAlive: ctx.fake.alive.has(getStubPid(ctx.fake, after)),
     vmStops: ctx.fake.stops,

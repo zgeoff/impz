@@ -690,9 +690,10 @@ test('it checks a ZFS collection after the sweep lists the pool and before its f
   const [settled] = await Promise.allSettled([refused]);
 
   const ranBefore = seen.flat();
+  const reason: unknown = settled.status === 'rejected' ? settled.reason : null;
 
   expect({
-    settled: settled.status === 'rejected' ? settled.reason : null,
+    settled: reason,
     isListed: ranBefore.includes('zfs list'),
     isDestroyed: commands.some((command) => command === 'zfs destroy'),
     datasets: zfs.listDatasets(),
@@ -754,8 +755,10 @@ test('it reads the ZFS mount table before the check when an orphan imp folder is
     }),
   ]);
 
+  const reason: unknown = settled.status === 'rejected' ? settled.reason : null;
+
   expect({
-    settled: settled.status === 'rejected' ? settled.reason : null,
+    settled: reason,
     events,
     isFolderKept: existsSync(orphan),
   }).toMatchObject({
