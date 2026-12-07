@@ -1761,6 +1761,28 @@ test('#addSecret refuses a caller whose token row is gone, and leaves no secret 
   expect(files).toStrictEqual([]);
 });
 
+test('#addSecret writes no value file until the caller check has passed', async () => {
+  const ctx = await setupTest();
+
+  const seen: string[][] = [];
+
+  const adding = ctx.impd.broker.addSecret(
+    { name: 'gh', kind: 'github', value: 'sk-synthetic-1' },
+    async () => {
+      const listed = await readdir(join(ctx.dataDir, 'secrets'));
+
+      seen.push(listed);
+      throw buildCredentialGoneError();
+    },
+  );
+
+  expect(adding).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([adding]);
+
+  expect(seen).toStrictEqual([[]]);
+});
+
 test('#addSecret reads the caller first in the transaction that writes the secret', async () => {
   const ctx = await setupTest();
 

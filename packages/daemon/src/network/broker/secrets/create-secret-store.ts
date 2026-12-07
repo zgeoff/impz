@@ -153,18 +153,19 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
 
       const kind = SECRET_KINDS[binding.kind];
 
-      // decides the caller's grants again, on the row as the write's own transaction reads it
-      const check: LiveCheck = async (trx) => {
-        const live = await guard?.(trx);
-
-        requireAllowed(live, 'manage', { on: 'host' });
-      };
-
       const saved = await refresher.withLock(input.name, async () => {
-        // the row's write runs the one check, and a refusal there removes this value file again
         const valueFile = buildValueFile(input.name);
 
-        files.write(valueFile, kind.formatValueFile(input.value));
+        // decides the caller's grants again, on the row as the write's own transaction reads it,
+        // then writes the value file, so nothing reaches the disk for a caller it refuses; a later
+        // failure removes the file again
+        const check: LiveCheck = async (trx) => {
+          const live = await guard?.(trx);
+
+          requireAllowed(live, 'manage', { on: 'host' });
+
+          files.write(valueFile, kind.formatValueFile(input.value));
+        };
 
         const written = await writeSecretRow(
           { name: input.name, ...binding, valueFile },

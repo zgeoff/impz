@@ -280,6 +280,67 @@ test('#dropUnnamed removes what is provably nothing and keeps each orphan with i
   );
 });
 
+test('#dropUnnamed runs beforeDrop after listing, and removes nothing when it refuses', async () => {
+  const ctx = await setupTest();
+
+  const empty = join(ctx.dataDir, 'images', 'empty');
+
+  mkdirSync(empty, { recursive: true });
+
+  const live = {
+    impIds: new Set<string>(),
+    checkpointIds: new Set<string>(),
+    imageDigests: new Set<string>(),
+    artifactKeys: new Set<string>(),
+    openOperationIds: new Set<string>(),
+    templateKeys: new Set<string>(),
+  };
+
+  // a folder that appears while the check runs is in the sweep's listing only if it listed after
+  const refused = ctx.backend.dropUnnamed(live, {
+    isDryRun: false,
+    isOrphans: false,
+    beforeDrop: () => Promise.reject(new Error('credential gone')),
+  });
+
+  expect(refused).rejects.toThrow('credential gone');
+
+  await Promise.allSettled([refused]);
+
+  expect(existsSync(empty)).toBe(true);
+});
+
+test('#dropUnnamed lists before it runs beforeDrop, so a folder made during the check stays', async () => {
+  const ctx = await setupTest();
+
+  const empty = join(ctx.dataDir, 'images', 'empty');
+  const late = join(ctx.dataDir, 'images', 'late');
+
+  mkdirSync(empty, { recursive: true });
+
+  await ctx.backend.dropUnnamed(
+    {
+      impIds: new Set(),
+      checkpointIds: new Set(),
+      imageDigests: new Set(),
+      artifactKeys: new Set(),
+      openOperationIds: new Set(),
+      templateKeys: new Set(),
+    },
+    {
+      isDryRun: false,
+      isOrphans: false,
+      beforeDrop: () => {
+        mkdirSync(late, { recursive: true });
+
+        return Promise.resolve();
+      },
+    },
+  );
+
+  expect([existsSync(empty), existsSync(late)]).toStrictEqual([false, true]);
+});
+
 test('#dropUnnamed removes the stage of a sleep whose operation ended and keeps one that runs', async () => {
   const ctx = await setupTest();
 

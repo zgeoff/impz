@@ -337,12 +337,19 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
     renameSync(`${file}.new`, file);
   };
 
-  const removeUnnamed = (
+  const removeUnnamed = async (
     live: LiveStorage,
-    options: Readonly<{ isDryRun: boolean; isOrphans: boolean }>,
-  ): SweepResult => {
+    options: Readonly<{
+      isDryRun: boolean;
+      isOrphans: boolean;
+      beforeDrop?: (() => Promise<unknown>) | undefined;
+    }>,
+  ): Promise<SweepResult> => {
     const plan = planLeftovers(live, options.isOrphans);
     const kept = plan.orphans.map((orphan) => readOrphan(orphan));
+
+    // after every listing and before the first removal; nothing awaits between it and them
+    await options.beforeDrop?.();
 
     if (!options.isDryRun) {
       for (const leftover of plan.dropped) {
@@ -356,27 +363,21 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
   return {
     kind: 'xfs',
     readWarnings: () => [],
-    start: (live) => {
+    start: async (live) => {
       const imagesDir = buildImagesDir(deps.dataDir);
 
       for (const name of listEntries(imagesDir).filter((entry) => entry.startsWith('.'))) {
         rmSync(join(imagesDir, name), { recursive: true, force: true });
       }
 
-      const swept = removeUnnamed(live, { isDryRun: false, isOrphans: false });
+      const swept = await removeUnnamed(live, { isDryRun: false, isOrphans: false });
 
       printSweep(getImpdLogger('storage'), swept, 'each');
 
-      return setupReserveFile();
+      await setupReserveFile();
     },
 
-    // the sweep lists and removes with no await, so the check before it is the one right before
-    // its first removal
-    dropUnnamed: async (live, options) => {
-      await options.beforeDrop?.();
-
-      return removeUnnamed(live, options);
-    },
+    dropUnnamed: (live, options) => removeUnnamed(live, options),
     resolveImpPaths,
 
     // sends the files in place, since the move's fence keeps every writer off them
