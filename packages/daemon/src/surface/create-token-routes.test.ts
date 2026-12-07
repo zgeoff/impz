@@ -850,7 +850,7 @@ test.each([
 
     await ctx.client.tokens.update({ name: 'agent', grantable: [] });
 
-    const left: Record<string, string[]> = {};
+    const left: Record<string, readonly string[]> = {};
 
     for (const imp of Object.keys(row.left)) {
       const secrets = await ctx.client.grants.list({ name: imp });
