@@ -245,7 +245,8 @@ test('#setUpWakeLease sets an imp with no lease up with the link that its row st
 
   const stored = { ...lease.link, ip: '10.66.0.6/30', gateway: '10.66.0.5' };
 
-  await removeSlotLease(ctx.db, lease.leaseId);
+  await ctx.imps.guestNetwork.releaseSlot(lease);
+
   await writeGuestLink(ctx.db, imp.id, stored);
 
   await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
@@ -335,14 +336,16 @@ test('#wakeImp boots the fallback on the lease that its own setup replaced the k
   invariant(created, 'the imp holds a lease');
 
   // a namespace lease on another link: the wake keeps it, and the cold boot that follows replaces it
-  const old = {
-    ...created,
-    leaseId: 'old-lease',
-    link: { ...created.link, ip: '10.66.0.6/30', gateway: '10.66.0.5' },
-  };
+  const oldLink = { ...created.link, ip: '10.66.0.6/30', gateway: '10.66.0.5' };
 
-  await removeSlotLease(ctx.db, created.leaseId);
-  await writeSlotLease(ctx.db, old);
+  await ctx.imps.guestNetwork.releaseSlot(created);
+
+  const old = await ctx.imps.guestNetwork.setupSlot({
+    slot: created.slot,
+    impId: created.impId,
+    link: oldLink,
+    state: 'open',
+  });
 
   // the identity of the host changed, so the sleep memory is unusable and the wake boots fresh
   const restarted = await ctx.restartImpd({ ...ctx.readIdentity(), firecrackerVersion: 'v1.18.0' });
@@ -357,7 +360,7 @@ test('#wakeImp boots the fallback on the lease that its own setup replaced the k
   invariant(replaced?.attachment.kind === 'netns');
 
   expect({
-    isReplaced: replaced.leaseId !== 'old-lease',
+    isReplaced: replaced.leaseId !== old.leaseId,
     params: boots.map((boot) => boot.params).slice(-1),
     launched,
   }).toStrictEqual({
