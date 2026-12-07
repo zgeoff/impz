@@ -2,6 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { generateKeyPairSync } from 'node:crypto';
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -144,4 +145,35 @@ test('it leaves no stray file beside the key it makes', async () => {
   await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
 
   expect(readdirSync(join(ctx.dataDir, 'identity'))).toStrictEqual(['host-key.pem']);
+});
+
+test('it leaves no key file when the write of the key is cut off, and the next start makes one', async () => {
+  const ctx = setupTest();
+  const loader = join(import.meta.dir, 'load-or-create-host-key.ts');
+
+  // the shell's file size limit cuts every write short, as a full disk or a kill would
+  const cutOff = Bun.spawn({
+    cmd: [
+      'sh',
+      '-c',
+      'ulimit -f 0; trap "" XFSZ; exec "$0" -e "const m = await import(process.argv[1]); await m.loadOrCreateHostKey(process.argv[2], process.argv[3]);" "$@"',
+      process.execPath,
+      loader,
+      ctx.dataDir,
+      ctx.hostId,
+    ],
+    stdout: 'ignore',
+    stderr: 'ignore',
+  });
+
+  await cutOff.exited;
+
+  const keyFileAfterCutOff = existsSync(ctx.path);
+
+  const key = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+
+  expect({ keyFileAfterCutOff, kid: key.kid }).toStrictEqual({
+    keyFileAfterCutOff: false,
+    kid: `host:${ctx.hostId}`,
+  });
 });
