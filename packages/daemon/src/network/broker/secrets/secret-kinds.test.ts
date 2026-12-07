@@ -6,7 +6,7 @@ test('it writes a static secret’s value file as the bare value', () => {
 });
 
 test('it sends a static secret’s value file as the credential', () => {
-  expect(SECRET_KINDS.static.findCredential('sk-fake', 0)).toStrictEqual({
+  expect(SECRET_KINDS.static.findCredential('sk-fake')).toStrictEqual({
     value: 'sk-fake',
     oauth: null,
   });
@@ -39,7 +39,7 @@ test('it sends an oauth secret’s access token, with when it was refreshed', ()
     error: null,
   });
 
-  expect(SECRET_KINDS.oauth.findCredential(content, 0)).toStrictEqual({
+  expect(SECRET_KINDS.oauth.findCredential(content)).toStrictEqual({
     value: 'fake-access',
     oauth: { refreshedAt: 1000 },
   });
@@ -47,12 +47,12 @@ test('it sends an oauth secret’s access token, with when it was refreshed', ()
 
 test('it sends no credential for an oauth secret with no access token yet', () => {
   expect(
-    SECRET_KINDS.oauth.findCredential(SECRET_KINDS.oauth.formatValueFile('fake-refresh'), 0),
+    SECRET_KINDS.oauth.findCredential(SECRET_KINDS.oauth.formatValueFile('fake-refresh')),
   ).toBeNull();
 });
 
 test('it sends no credential for an oauth value file it cannot read', () => {
-  expect(SECRET_KINDS.oauth.findCredential('not json', 0)).toBeNull();
+  expect(SECRET_KINDS.oauth.findCredential('not json')).toBeNull();
 });
 
 test('it refreshes an oauth secret', () => {
