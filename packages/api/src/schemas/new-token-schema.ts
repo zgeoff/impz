@@ -10,7 +10,7 @@ import {
   SshPublicKeySchema,
 } from './token-schema';
 
-export const MAX_TOKEN_GRANTS = 32;
+const MAX_TOKEN_GRANTS = 32;
 
 // A token is made with grants, or with the scope and imp patterns that it had before grants, and
 // never with both.
