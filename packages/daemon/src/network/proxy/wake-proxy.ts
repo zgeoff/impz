@@ -219,8 +219,10 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
     let running: { readonly imp: ImpRecord; readonly wokeMs: number | null };
 
     try {
-      const found =
-        route.authorized === undefined ? await readImpByLabel(deps.db, name) : route.authorized;
+      const looked =
+        route.authorized === undefined ? await readImpByLabel(deps.db, name) : undefined;
+
+      const found = route.authorized ?? looked;
 
       if (found === undefined) {
         throw buildNotFoundError('imp', name);
