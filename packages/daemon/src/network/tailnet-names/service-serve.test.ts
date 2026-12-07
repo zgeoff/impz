@@ -1,12 +1,21 @@
 import { expect, test } from 'bun:test';
 import { buildStubTailscaleServe } from '../../test-utils/network/build-stub-tailscale-serve';
-import { createServiceServe, listServeEntries } from './service-serve';
+import { createServiceServe, isExtraEntry, listServeEntries } from './service-serve';
 
 test('it lists HTTPS on 443 and HTTP on 80 as what a service to a target serves', () => {
   expect(listServeEntries('http://127.0.0.1:20000')).toStrictEqual([
     'https:443 http://127.0.0.1:20000',
     'http:80 http://127.0.0.1:20000',
   ]);
+});
+
+test.each([
+  { entry: 'https:443 unix:/run/a.sock', extra: false },
+  { entry: 'http:80 unix:/run/a.sock', extra: false },
+  { entry: 'https:443 /admin http://127.0.0.1:9', extra: true },
+  { entry: 'https:8443 http://127.0.0.1:9', extra: true },
+])('#isExtraEntry returns $extra for $entry', (row) => {
+  expect(isExtraEntry(row.entry)).toBe(row.extra);
 });
 
 test('it serves a service over HTTP on 80, then HTTPS on 443', async () => {

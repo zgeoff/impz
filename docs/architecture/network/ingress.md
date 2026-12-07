@@ -72,8 +72,15 @@ access, and its listener answers 404 once another imp holds the slot.
 A service made before this change targets a slot's port, so it reaches whichever imp holds that slot
 until a names pass replaces its target. The first pass after the upgrade reads the local serve
 config before the Tailscale API: it moves the service of a current imp to that imp's socket in
-place, and clears the service of a gone imp, even when the API call fails. If the clear fails, the
-old target survives until a later pass clears it.
+place, and clears the service of a gone imp, even when the API call fails. A service counts as made
+before this change when any one of its handlers targets a slot's port, so a config that mixes a slot
+target with a handler for another target gets the same repair. If the clear fails, the old target
+survives until a later pass clears it.
+
+A pass that publishes a socket target clears the service first when it holds a handler that the two
+writes do not replace, such as an added mount or a root handler on another port. It clears the
+service again when the socket goes away or a write fails partway, so the service never stays
+published with a part of its handlers.
 
 impd owns only the services it tagged and marked with this host's ID, and never overwrites one it
 does not own. A service is named by the prefix and the imp's host label, and an imp whose service

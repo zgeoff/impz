@@ -14,9 +14,12 @@ export function listServeEntries(target: string): readonly string[] {
   return [`https:443 ${target}`, `http:80 ${target}`];
 }
 
-// an entry is the listener, such as https:443, then a mount other than /, then the target
-export function isMountEntry(entry: string): boolean {
-  return entry.split(' ').length > 2;
+// An entry is the listener, such as https:443, then a mount other than /, then the target. A write
+// sets only the / handlers of https:443 and http:80, so any entry beyond those two outlives it.
+export function isExtraEntry(entry: string): boolean {
+  const [listener, ...rest] = entry.split(' ');
+
+  return rest.length > 1 || (listener !== 'https:443' && listener !== 'http:80');
 }
 
 export function readEntryTarget(entry: string): string {

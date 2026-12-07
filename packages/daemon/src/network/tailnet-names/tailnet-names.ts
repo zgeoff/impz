@@ -8,7 +8,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
 import { buildTailnetSocketPath } from './build-tailnet-socket-path';
 import { collectTailnetServices, formatTailnetService } from './collect-tailnet-services';
-import { isMountEntry, listServeEntries, readEntryTarget } from './service-serve';
+import { isExtraEntry, listServeEntries, readEntryTarget } from './service-serve';
 import type { ServiceServe } from './service-serve';
 import type { ServiceDefinition, ServicesApi, TailnetService } from './services-api';
 import type { TailnetNamesConfig } from './tailnet-names-config';
@@ -142,21 +142,30 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
       return;
     }
 
-    // a write sets only the / mount, so a mount someone added would stay; any other stored
+    const readIsServed = (): boolean => deps.sockets.readPath(imp.id) === path;
+    const lostMessage = `impd stopped serving the socket for ${service} while the service was written`;
+
+    // a write sets only the two / handlers, so a handler someone added would stay; any other stored
     // config is replaced in place, so the service keeps a target while it changes
-    if (stored.some((entry) => isMountEntry(entry))) {
-      await deps.serve.clearServe(service);
-    }
+    try {
+      if (stored.some((entry) => isExtraEntry(entry))) {
+        await deps.serve.clearServe(service);
+      }
 
-    await deps.serve.writeServe(service, target);
+      // the imp can go while the service is cleared or written, and its socket with it
+      if (!readIsServed()) {
+        throw new Error(lostMessage);
+      }
 
-    // the imp can go while the service is written, and its socket with it
-    if (deps.sockets.readPath(imp.id) !== path) {
-      await deps.serve.clearServe(service);
+      await deps.serve.writeServe(service, target);
 
-      throw new Error(
-        `impd stopped serving the socket for ${service} while the service was written`,
-      );
+      if (!readIsServed()) {
+        throw new Error(lostMessage);
+      }
+    } catch (error) {
+      await tryCleanUp(service, () => deps.serve.clearServe(service));
+
+      throw error;
     }
   };
 
@@ -170,8 +179,7 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
     let repaired = false;
 
     for (const [service, entries] of served) {
-      const isSlotService =
-        entries.length > 0 && entries.every((entry) => deps.isSlotTarget(readEntryTarget(entry)));
+      const isSlotService = entries.some((entry) => deps.isSlotTarget(readEntryTarget(entry)));
 
       if (!isSlotService) {
         continue;
