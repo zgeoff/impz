@@ -19,7 +19,10 @@ function setupTest() {
   const buildStored = (name: string, key = peer) =>
     buildMockTrustedIssuerRecord({ name, issuer: key.kid, keys: [key], createdAt: new Date(0) });
 
-  return { self, peer, other, buildStored };
+  const selfKey = buildMockHostKey({ kid: self });
+  const selfIdentity = { issuer: self, keyX: selfKey.x };
+
+  return { self, selfKey, selfIdentity, peer, other, buildStored };
 }
 
 test.each<[string, (ctx: ReturnType<typeof setupTest>) => Scenario]>([
@@ -68,15 +71,35 @@ test.each<[string, (ctx: ReturnType<typeof setupTest>) => Scenario]>([
   const picked = scenario(ctx);
 
   expect(
-    pickTrustAction({ name: picked.name, key: ctx.peer }, picked.stored, ctx.self),
+    pickTrustAction({ name: picked.name, key: ctx.peer }, picked.stored, ctx.selfIdentity),
   ).toStrictEqual(picked.expected);
 });
 
 test('#pickTrustAction refuses this host’s own issuer, whatever is stored', () => {
   const ctx = setupTest();
-  const own = buildMockHostKey({ kid: ctx.self });
 
-  expect(pickTrustAction({ name: 'self', key: own }, [], ctx.self)).toStrictEqual({
+  expect(pickTrustAction({ name: 'self', key: ctx.selfKey }, [], ctx.selfIdentity)).toStrictEqual({
     action: 'self',
+  });
+});
+
+test('#pickTrustAction refuses this host’s own key under another issuer', () => {
+  const ctx = setupTest();
+  const key = buildMockHostKey({ x: ctx.selfKey.x });
+
+  expect(pickTrustAction({ name: 'copy', key }, [], ctx.selfIdentity)).toStrictEqual({
+    action: 'key-in-use',
+    holder: null,
+  });
+});
+
+test('#pickTrustAction refuses a key that is stored under another issuer', () => {
+  const ctx = setupTest();
+  const stored = ctx.buildStored('cobalt');
+  const key = buildMockHostKey({ x: ctx.peer.x });
+
+  expect(pickTrustAction({ name: 'copper', key }, [stored], ctx.selfIdentity)).toStrictEqual({
+    action: 'key-in-use',
+    holder: stored,
   });
 });

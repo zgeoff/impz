@@ -896,7 +896,7 @@ test('#updateImpCommitted leaves a warm move’s imp asleep on its memory, trust
 
   await updateImpState(ctx.db, imp.id, { reason: 'stopped', state: 'stopped' });
 
-  const committed = await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000, true);
+  const committed = await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true });
 
   expect(committed).toMatchObject({
     state: 'sleeping',
@@ -917,7 +917,9 @@ test('#updateImpCommitted refuses a warm commit the lifecycle table does not lis
 
   await updateImpState(ctx.db, imp.id, { reason: 'failed', state: 'error' });
 
-  expect(updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000, true)).rejects.toMatchObject({
+  expect(
+    updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true }),
+  ).rejects.toMatchObject({
     code: 'INVALID_STATE',
   });
 });
@@ -932,7 +934,7 @@ test('#updateImpCommitted leaves the move mark on a warm commit it refuses', asy
   );
 
   await updateImpState(ctx.db, imp.id, { reason: 'failed', state: 'error' });
-  await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000, true).catch(() => {});
+  await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true }).catch(() => {});
 
   const after = await readImpById(ctx.db, imp.id);
 
@@ -963,7 +965,7 @@ test('#removeTrustPending clears a pending trust install', async () => {
   );
 
   await updateImpState(ctx.db, imp.id, { reason: 'stopped', state: 'stopped' });
-  await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000, true);
+  await updateImpCommitted(ctx.db, imp.id, 1_800_000_000_000, { isWarm: true });
 
   const removed = await removeTrustPending(ctx.db, imp.id);
 

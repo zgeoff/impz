@@ -312,13 +312,19 @@ export async function countImpsByState(db: ImpDatabase): Promise<Map<ImpState, n
   return new Map(rows.map((row) => [row.state, row.count]));
 }
 
+// `check` runs first in the transaction, so a commit by a caller whose key was removed writes
+// nothing.
 export function updateImpCommitted(
   db: ImpDatabase,
   id: string,
   committedAt: number,
-  isWarm = false,
+  options: Readonly<{ isWarm?: boolean; check?: LiveCheck }> = {},
 ): Promise<ImpRecord> {
+  const isWarm = options.isWarm ?? false;
+
   return withImpTransaction(db, async (trx, at) => {
+    await options.check?.(trx);
+
     if (isWarm) {
       const received = await trx
         .selectFrom('imps')

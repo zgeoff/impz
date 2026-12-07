@@ -11,7 +11,7 @@ export interface LongRequestInit {
   readonly method: string;
   readonly redirect?: Request['redirect'];
   readonly headers?: Readonly<Record<string, string>>;
-  readonly body?: string | ReadableStream<Uint8Array>;
+  readonly body?: string | Uint8Array<ArrayBuffer> | ReadableStream<Uint8Array>;
   readonly duplex?: 'half';
   readonly signal?: AbortSignal;
 }

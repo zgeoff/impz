@@ -2,7 +2,7 @@ import type { Insertable, Selectable, Updateable } from 'kysely';
 import type { DB } from './db';
 import type { ImpDatabase, ImpQueries } from './open-database';
 import { probeSlotFree } from './probe-slot-free';
-import type { LiveGuard } from './types';
+import type { LiveCheck, LiveGuard } from './types';
 
 export type MoveTicketRow = Selectable<DB['move_tickets']>;
 
@@ -59,19 +59,26 @@ export async function updateMoveTicket(
   await db.updateTable('move_tickets').set(fields).where('id', '=', id).execute();
 }
 
-export async function claimMoveTicketStream(
-  db: ImpQueries,
+// `check` runs first in the transaction that claims the stream, so a claim by a caller whose key
+// was removed writes nothing.
+export function claimMoveTicketStream(
+  db: ImpDatabase,
   id: string,
   at: number,
+  check?: LiveCheck,
 ): Promise<boolean> {
-  const marked = await db
-    .updateTable('move_tickets')
-    .set({ stream_used_at: at })
-    .where('id', '=', id)
-    .where('stream_used_at', 'is', null)
-    .executeTakeFirst();
+  return db.transaction().execute(async (trx) => {
+    await check?.(trx);
 
-  return marked.numUpdatedRows > 0n;
+    const marked = await trx
+      .updateTable('move_tickets')
+      .set({ stream_used_at: at })
+      .where('id', '=', id)
+      .where('stream_used_at', 'is', null)
+      .executeTakeFirst();
+
+    return marked.numUpdatedRows > 0n;
+  });
 }
 
 export async function removeMoveTickets(

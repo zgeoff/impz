@@ -32,7 +32,9 @@ function setupTest() {
 test('it makes a key document whose kid is the host issuer', async () => {
   const ctx = setupTest();
 
-  const key = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+  const keyLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+
+  const key = keyLoaded.key;
 
   expect(key).toStrictEqual({
     kty: 'OKP',
@@ -47,8 +49,13 @@ test('it makes a key document whose kid is the host issuer', async () => {
 test('it reads the same key on a second start', async () => {
   const ctx = setupTest();
 
-  const first = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
-  const second = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+  const firstLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+
+  const first = firstLoaded.key;
+
+  const secondLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+
+  const second = secondLoaded.key;
 
   expect(second).toStrictEqual(first);
 });
@@ -107,11 +114,15 @@ test('it fails the start for a file that holds no key', async () => {
 test('it closes an existing key file that others can read, and keeps its key', async () => {
   const ctx = setupTest();
 
-  const first = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+  const firstLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+
+  const first = firstLoaded.key;
 
   chmodSync(ctx.path, 0o644);
 
-  const second = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+  const secondLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+
+  const second = secondLoaded.key;
 
   expect({ key: second, mode: statSync(ctx.path).mode & 0o777 }).toStrictEqual({
     key: first,
@@ -130,8 +141,13 @@ test('it makes a whole key after a start that died half way through writing one'
     '-----BEGIN PRIVATE KEY-----\nMC4',
   );
 
-  const first = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
-  const second = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+  const firstLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+
+  const first = firstLoaded.key;
+
+  const secondLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+
+  const second = secondLoaded.key;
 
   expect({ same: second, files: readdirSync(folder).toSorted() }).toStrictEqual({
     same: first,
@@ -170,7 +186,9 @@ test('it leaves no key file when the write of the key is cut off, and the next s
 
   const keyFileAfterCutOff = existsSync(ctx.path);
 
-  const key = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+  const keyLoaded = await loadOrCreateHostKey(ctx.dataDir, ctx.hostId);
+
+  const key = keyLoaded.key;
 
   // the child's own error shows that it reached the write and that the cut-off stopped it there
   expect({ childError, keyFileAfterCutOff, kid: key.kid }).toStrictEqual({
