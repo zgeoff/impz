@@ -17,20 +17,6 @@ test.each([
     targetTrust: 'impz host key | impz --host laptop host trust box --key -',
   },
   {
-    row: 'a saved current host and IMP_TOKEN',
-    typedHost: null,
-    sourceName: 'box',
-    sourceTrust: 'impz --host laptop host key | impz host trust laptop --key -',
-    targetTrust: 'impz host key | impz --host laptop host trust box --key -',
-  },
-  {
-    row: 'IMP_HOST',
-    typedHost: null,
-    sourceName: 'box',
-    sourceTrust: 'impz --host laptop host key | impz host trust laptop --key -',
-    targetTrust: 'impz host key | impz --host laptop host trust box --key -',
-  },
-  {
     row: 'IMP_URL',
     typedHost: null,
     sourceName: null,

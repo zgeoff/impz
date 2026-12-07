@@ -863,3 +863,38 @@ test('it prints trust commands with no --host for a source reached through IMP_U
     code: 2,
   });
 });
+
+test.each([
+  {
+    row: 'IMP_TOKEN',
+    env: { IMP_TOKEN: 'root-token' },
+    note: 'impz: note: IMP_TOKEN is ignored; laptop uses its saved token\n',
+  },
+  { row: 'IMP_HOST', env: { IMP_HOST: 'box' }, note: '' },
+])(
+  'it prints a source command with no --host when a saved current host is set beside $row',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.to.hosts.untrust({ name: 'a' });
+
+    writeHostConfig(ctx.configEnv, {
+      current: 'box',
+      hosts: {
+        box: { url: ctx.sourceHost.url, token: 'root-token' },
+        laptop: { url: ctx.targetHost.url, token: 'root-token' },
+      },
+    });
+
+    const result = await runCLIInProcess({
+      args: ['move', 'dev', 'laptop'],
+      env: { ...ctx.configEnv, ...row.env },
+    });
+
+    expect(result).toStrictEqual({
+      stdout: '',
+      stderr: `${row.note}impz: box and laptop must trust each other before a move; nothing was changed. Compare the thumbprints each command prints, then run:\n  impz host key | impz --host laptop host trust box --key -\n`,
+      code: 2,
+    });
+  },
+);
