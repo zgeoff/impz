@@ -1,9 +1,10 @@
 name: Breaking change
 
 # From 1.0 a client accepts any impd of its own major, and release-please bumps the major only for
-# a `!` or a BREAKING CHANGE footer. The shared workflow fails a pull request whose change to the
-# protocol (packages/api/protocol-schema.json) or to the CLI's --json output
-# (packages/cli/json-output-schema.json) is not marked so. Its own workflow, so that editing the
+# a `!` or a BREAKING CHANGE footer. The shared workflow compares the protocol
+# (packages/api/protocol-schema.json) and the CLI's --json output
+# (packages/cli/json-output-schema.json) with the base's, by the rule in
+# docs/runbooks/releasing.md#breaking-changes. Its own workflow, so that editing the
 # title reruns only this check. The job's name, `breaking-change / breaking-change`, is a required
 # status check: rename both together. An edit cancels only an older edit's run, and a push only an
 # older push's run, so an edit of the description never cancels the run of a push.
@@ -25,5 +26,8 @@ jobs:
   breaking-change:
     uses: zgeoff/tools/.github/workflows/breaking-change.yml@e644b2ffda4e1f21e6e967935107a15647d46ad0 # main
     with:
-      compare: cat packages/api/protocol-schema.json packages/cli/json-output-schema.json
+      # sed drops the comma after a list entry, so a new last entry of a list changes no line
+      compare:
+        sed -E 's/^( *"[^"]*"),$/\1/' packages/api/protocol-schema.json
+        packages/cli/json-output-schema.json
       against: base

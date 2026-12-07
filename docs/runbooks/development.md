@@ -474,12 +474,9 @@ of the IPv6 network and the pipeline that reads the host's addresses. After an e
 `bootstrap.sh`. `bun test` fails until it has (`scripts/render/render-imp-host.test.ts`), and so
 does a hand edit to `bootstrap.sh`. The NixOS module reads the arguments file itself.
 
-`.github/workflows/breaking-change.yml` fails a pull request that changes the protocol schema or the
-CLI's `--json` schema without marking the change as breaking
-([Breaking changes](./releasing.md#breaking-changes)). It calls the shared workflow, which runs
-`cat` over both schema files at the head and at the base, and fails when the outputs differ and the
-PR title has no `!` before its colon. It runs again when the title or body changes, and its job is a
-required check.
+`.github/workflows/breaking-change.yml` runs the
+[breaking-change check](./releasing.md#breaking-changes). It runs again when the title or body
+changes, and its job is a required check.
 
 The `e2e-images` job runs the images suite, which sits outside `FAST_GROUPS`, on a KVM runner with
 the e2e groups' inputs. It runs on the daily run only, and a dispatch skips it even when it names
