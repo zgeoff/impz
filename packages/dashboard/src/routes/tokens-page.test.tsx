@@ -47,7 +47,7 @@ test('it makes a token limited to some imps and shows its secret', async () => {
   expect(token).toMatchObject({ scope: 'exec', imps: ['dev-*', 'ci-*'], grantable: [] });
 });
 
-test('it makes a token from a row of grants and shows them', async () => {
+test('it makes a token with only an added grant when the scope is none, and shows it', async () => {
   const user = userEvent.setup();
 
   const ctx = await setupTest();
@@ -60,7 +60,7 @@ test('it makes a token from a row of grants and shows them', async () => {
   const field = await rendered.findByLabelText('Name');
 
   await user.type(field, 'ci');
-  await user.selectOptions(rendered.getByLabelText('Scope'), 'read');
+  await user.selectOptions(rendered.getByLabelText('Scope'), 'none, only the grants below');
   await user.click(rendered.getByRole('button', { name: 'Add grant' }));
   await user.selectOptions(rendered.getByLabelText('Grant scope'), 'exec');
   await user.type(rendered.getByLabelText('Grant selector'), 'project=shop,label=tier=web');
@@ -69,10 +69,10 @@ test('it makes a token from a row of grants and shows them', async () => {
   const row = await rendered.findByRole('row', { name: /ci/u });
   const tokens = await ctx.client.tokens.list();
 
-  expect(within(row).getByText('read:all exec:project=shop,label=tier=web')).toBeInTheDocument();
+  expect(within(row).getByText('exec:project=shop,label=tier=web')).toBeInTheDocument();
+  expect(within(row).getAllByText('-')).toHaveLength(2);
 
   expect(tokens.find((listed) => listed.name === 'ci')?.grants).toStrictEqual([
-    { scope: 'read', on: 'all' },
     { scope: 'exec', on: { projects: ['shop'], labels: { tier: 'web' } } },
   ]);
 });

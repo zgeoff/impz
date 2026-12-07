@@ -1,11 +1,11 @@
-import { AccessGrantSchema } from '../schemas/access-grant-schema';
 import type { AccessGrant } from '../schemas/access-grant-schema';
+import { NewTokenGrantSchema } from '../schemas/new-token-grant-schema';
 import { ScopeSchema } from '../schemas/scope-schema';
 
 interface SelectorParts {
   projects: string[];
   owners: { iss: string; sub: string }[];
-  labels: Record<string, string>;
+  labels: Map<string, string>;
   names: string[];
 }
 
@@ -13,9 +13,9 @@ export type ParsedGrant =
   | { readonly grant: AccessGrant; readonly error?: undefined }
   | { readonly grant?: undefined; readonly error: string };
 
-// A grant as people type it: `<scope>:<selector>`, where the selector is `all` or a comma list of
-// `project=<name>` (`project=-` for no project), `label=<key>=<value>`, `name=<glob>` and
-// `owner=<iss>|<sub>`. A repeated key adds to its list. It reads no `self` grant.
+// A grant as people type it: `<scope>:<selector>`, where the selector is `all`, `{}`, or a comma
+// list of `project=<name>`, `label=<key>=<value>`, `name=<glob>` and `owner=<iss>|<sub>`. A
+// backslash escapes a comma, a backslash, and in an issuer a pipe. It reads no `self` grant.
 export function parseGrantSpelling(text: string): ParsedGrant {
   const colon = text.indexOf(':');
   const scope = ScopeSchema.safeParse(text.slice(0, colon));
@@ -30,9 +30,13 @@ export function parseGrantSpelling(text: string): ParsedGrant {
     return { grant: { scope: scope.data, on: 'all' } };
   }
 
-  const parts: SelectorParts = { projects: [], owners: [], labels: {}, names: [] };
+  if (selector === '{}') {
+    return { grant: { scope: scope.data, on: {} } };
+  }
 
-  for (const entry of selector.split(',').map((each) => each.trim())) {
+  const parts: SelectorParts = { projects: [], owners: [], labels: new Map(), names: [] };
+
+  for (const entry of splitEntries(selector)) {
     const failure = addEntry(parts, entry);
 
     if (failure !== null) {
@@ -40,12 +44,12 @@ export function parseGrantSpelling(text: string): ParsedGrant {
     }
   }
 
-  const parsed = AccessGrantSchema.safeParse({
+  const parsed = NewTokenGrantSchema.safeParse({
     scope: scope.data,
     on: {
       ...(parts.projects.length > 0 && { projects: parts.projects }),
       ...(parts.owners.length > 0 && { owners: parts.owners }),
-      ...(Object.keys(parts.labels).length > 0 && { labels: parts.labels }),
+      ...(parts.labels.size > 0 && { labels: Object.fromEntries(parts.labels) }),
       ...(parts.names.length > 0 && { names: parts.names }),
     },
   });
@@ -53,6 +57,31 @@ export function parseGrantSpelling(text: string): ParsedGrant {
   return parsed.success
     ? { grant: parsed.data }
     : { error: `${text}: ${parsed.error.issues.map((issue) => issue.message).join('; ')}` };
+}
+
+// Splits at each comma that no backslash escapes, and keeps the escapes for the entry to read.
+function splitEntries(selector: string): string[] {
+  const entries: string[] = [];
+  let current = '';
+
+  for (let index = 0; index < selector.length; index += 1) {
+    const char = selector.charAt(index);
+
+    if (char === '\\' && index + 1 < selector.length) {
+      current += char + selector.charAt(index + 1);
+      index += 1;
+    } else if (char === ',') {
+      entries.push(current.trim());
+
+      current = '';
+    } else {
+      current += char;
+    }
+  }
+
+  entries.push(current.trim());
+
+  return entries;
 }
 
 const SELECTOR_KEYS = 'project, label, name or owner';
@@ -85,23 +114,54 @@ function addEntry(parts: SelectorParts, entry: string): string | null {
       return `${entry} is not label=<key>=<value>`;
     }
 
-    parts.labels[value.slice(0, split)] = value.slice(split + 1);
+    const labelKey = value.slice(0, split);
+
+    if (labelKey === '__proto__') {
+      return `${entry} is not a label key: __proto__ is reserved`;
+    }
+
+    const labelValue = value.slice(split + 1);
+    const held = parts.labels.get(labelKey);
+
+    if (held !== undefined && held !== labelValue) {
+      return `${entry} gives label ${labelKey} a second value; a label key holds one value`;
+    }
+
+    parts.labels.set(labelKey, labelValue);
 
     return null;
   }
 
   if (key === 'owner') {
-    // an issuer rarely holds a pipe, and a subject such as auth0|123 may
-    const bar = value.indexOf('|');
+    const bar = pickBarIndex(value);
 
     if (bar < 1 || bar === value.length - 1) {
       return `${entry} is not owner=<iss>|<sub>`;
     }
 
-    parts.owners.push({ iss: value.slice(0, bar), sub: value.slice(bar + 1) });
+    parts.owners.push({ iss: unescape(value.slice(0, bar)), sub: unescape(value.slice(bar + 1)) });
 
     return null;
   }
 
   return `${key} is not a selector key; use ${SELECTOR_KEYS}`;
+}
+
+// The first pipe that no backslash escapes
+function pickBarIndex(text: string): number {
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text.charAt(index);
+
+    if (char === '\\') {
+      index += 1;
+    } else if (char === '|') {
+      return index;
+    }
+  }
+
+  return -1;
+}
+
+function unescape(text: string): string {
+  return text.replaceAll(/\\(?<char>.)/gu, '$<char>');
 }

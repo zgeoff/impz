@@ -203,6 +203,11 @@ test.each([
     'tokenImageAdd',
     'has no token image adds and would not change the image ref prefix',
   ],
+  [
+    ['token', 'new', 'ci', '--grant', 'exec:project=shop', '--grant', 'read:all'],
+    'tokenGrants',
+    'has no grants on tokens and would drop --grant and make the token with --scope and --imps',
+  ],
 ])(
   'it makes no call past the feature check for %p on an impd from before %s',
   async (args, feature, reason) => {
@@ -474,7 +479,28 @@ test('it sends the grants of --grant and prints them back in the same spelling i
     made: 0,
     sent: [[{ scope: 'exec', on: { projects: ['shop'], labels: { tier: 'web' } } }]],
     listed: true,
-    whoami: 'token ci: exec on ; grants exec:project=shop,label=tier=web',
+    whoami: 'token ci: grants exec:project=shop,label=tier=web',
+  });
+});
+
+test('it sends one grant for each --grant flag', async () => {
+  const ctx = await setupTest();
+
+  const made = await runCLIInProcess({
+    args: ['token', 'new', 'ci', '--grant', 'exec:project=shop', '--grant', 'read:name=dev-*'],
+    env: { IMP_URL: ctx.url, IMP_TOKEN: 'root-token' },
+  });
+
+  const stored = await ctx.client.tokens.list();
+
+  expect({ code: made.code, sent: stored.map((token) => token.grants) }).toStrictEqual({
+    code: 0,
+    sent: [
+      [
+        { scope: 'exec', on: { projects: ['shop'] } },
+        { scope: 'read', on: { names: ['dev-*'] } },
+      ],
+    ],
   });
 });
 

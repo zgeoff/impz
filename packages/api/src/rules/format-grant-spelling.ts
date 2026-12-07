@@ -13,8 +13,14 @@ export function formatGrantSpelling(grant: Readonly<AccessGrant>): string {
     ...(selector.projects ?? []).map((project) => `project=${project}`),
     ...Object.entries(selector.labels ?? {}).map(([key, value]) => `label=${key}=${value}`),
     ...(selector.names ?? []).map((name) => `name=${name}`),
-    ...(selector.owners ?? []).map((owner) => `owner=${owner.iss}|${owner.sub}`),
+    ...(selector.owners ?? []).map(
+      (owner) => `owner=${escapeText(owner.iss, /[\\,|]/gu)}|${escapeText(owner.sub, /[\\,]/gu)}`,
+    ),
   ];
 
   return `${grant.scope}:${entries.length === 0 ? '{}' : entries.join(',')}`;
+}
+
+function escapeText(text: string, special: RegExp): string {
+  return text.replaceAll(special, String.raw`\$&`);
 }

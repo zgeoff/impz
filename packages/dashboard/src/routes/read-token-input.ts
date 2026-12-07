@@ -6,8 +6,9 @@ export type TokenInput =
   | { readonly name: string; readonly scope: Scope; readonly imps?: string[] }
   | { readonly name: string; readonly grants: AccessGrant[] };
 
-// The token a form asks for. The scope and imps fields are the first grant, and each added row
-// adds one. With no added row, the token is made from the scope and imps, as before grants.
+// The token a form asks for. The scope and imps fields are the first grant, unless the scope is
+// left empty, and each added row adds one. With no added row, the token is made from the scope and
+// imps, as before grants.
 export function readTokenInput(form: FormData): TokenInput {
   const name = readText(form, 'name') ?? '';
   const scope = readScope(form);
@@ -16,10 +17,15 @@ export function readTokenInput(form: FormData): TokenInput {
   const scopes = form.getAll('grant-scope').map(String);
 
   if (selectors.length === 0) {
+    if (scope === null) {
+      throw new Error('choose a scope, or add a grant');
+    }
+
     return { name, scope, ...(imps.length > 0 && { imps }) };
   }
 
-  const first: AccessGrant = { scope, on: imps.length === 0 ? 'all' : { names: imps } };
+  const first: AccessGrant[] =
+    scope === null ? [] : [{ scope, on: imps.length === 0 ? 'all' : { names: imps } }];
 
   const added = selectors.map((selector, index) => {
     const parsed = parseGrantSpelling(`${scopes[index] ?? ''}:${selector}`);
@@ -31,11 +37,16 @@ export function readTokenInput(form: FormData): TokenInput {
     return parsed.grant;
   });
 
-  return { name, grants: [first, ...added] };
+  return { name, grants: [...first, ...added] };
 }
 
-function readScope(form: FormData): Scope {
+// null when the form leaves the scope empty
+function readScope(form: FormData): Scope | null {
   const scope = readText(form, 'scope');
+
+  if (scope === undefined) {
+    return null;
+  }
 
   return ScopeSchema.options.find((each) => each === scope) ?? 'read';
 }

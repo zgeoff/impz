@@ -69,6 +69,7 @@ export function TokensPage() {
           <label className={formStyles['field']}>
             Scope
             <select name="scope" defaultValue="read">
+              <option value="">none, only the grants below</option>
               {ScopeSchema.options.map((scope) => (
                 <option key={scope} value={scope}>
                   {scope}
@@ -145,8 +146,8 @@ export function TokensPage() {
             {tokens.data.map((token) => (
               <tr key={token.name}>
                 <td>{token.name}</td>
-                <td>{token.scope}</td>
-                <td>{token.imps === null ? 'every imp' : token.imps.join(', ')}</td>
+                <td>{token.grants === undefined ? token.scope : '-'}</td>
+                <td>{formatImps(token)}</td>
                 <td>
                   {listTokenGrants(token)
                     .map((grant) => formatGrantSpelling(grant))
@@ -218,6 +219,15 @@ function MadeTokenCard(props: MadeTokenCardProps) {
       </div>
     </section>
   );
+}
+
+// the grants of a token made with them decide its access, so its imps summary stays blank
+function formatImps(token: Readonly<Pick<Token, 'grants' | 'imps'>>): string {
+  if (token.grants !== undefined) {
+    return '-';
+  }
+
+  return token.imps === null ? 'every imp' : token.imps.join(', ');
 }
 
 function formatSshKeys(keys: readonly SshKey[]): string {

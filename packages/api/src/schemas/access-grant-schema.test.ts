@@ -69,16 +69,8 @@ test.each([
   expect(SelectorSchema.safeParse(value).success).toBe(success);
 });
 
-test.each([
-  ['projects', { projects: Array.from({ length: 32 }, () => '-') }, true],
-  ['projects', { projects: Array.from({ length: 33 }, () => '-') }, false],
-  ['names', { names: Array.from({ length: 32 }, () => 'dev') }, true],
-  ['names', { names: Array.from({ length: 33 }, () => 'dev') }, false],
-  [
-    'owners',
-    { owners: Array.from({ length: 33 }, () => ({ iss: 'host:a', sub: 'token:one' })) },
-    false,
-  ],
-])('#SelectorSchema counts the entries of %s: %j is %p', (_list, value, success) => {
-  expect(SelectorSchema.safeParse(value).success).toBe(success);
+test('#SelectorSchema keeps a selector of 33 names, as a tailnet rule may list', () => {
+  const names = Array.from({ length: 33 }, () => 'dev');
+
+  expect(SelectorSchema.safeParse({ names }).success).toBe(true);
 });

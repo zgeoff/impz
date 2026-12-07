@@ -21,6 +21,18 @@ test.each<[string, AccessGrant]>([
     { scope: 'read', on: { owners: [{ iss: 'https://id.test/', sub: 'auth0|123' }] } },
   ],
   [
+    String.raw`read:project=shop,owner=host\,a|token\\one`,
+    {
+      scope: 'read',
+      on: { projects: ['shop'], owners: [{ iss: 'host,a', sub: String.raw`token\one` }] },
+    },
+  ],
+  [
+    String.raw`read:owner=a\|b|c\,d`,
+    { scope: 'read', on: { owners: [{ iss: 'a|b', sub: 'c,d' }] } },
+  ],
+  ['read:{}', { scope: 'read', on: {} }],
+  [
     'manage:project=shop,label=tier=web,label=team=blue,name=pr-*',
     {
       scope: 'manage',
@@ -45,6 +57,8 @@ test.each([
   ['a bad project name', 'exec:project=Shop', /3 to 30 lowercase/u],
   ['a bad name glob', 'exec:name=Dev', /must be an imp name/u],
   ['a trailing comma', 'exec:project=shop,', /an empty entry/u],
+  ['a label key twice with two values', 'exec:label=tier=web,label=tier=db', /second value/u],
+  ['a label key named __proto__', 'exec:label=__proto__=x', /__proto__ is reserved/u],
 ])('#parseGrantSpelling refuses %s', (_label, text, message) => {
   expect(parseGrantSpelling(text).error).toMatch(message);
 });
@@ -59,9 +73,12 @@ test('#parseGrantSpelling refuses 33 projects', () => {
   expect(parseGrantSpelling(text).error).toBeString();
 });
 
-test('#formatGrantSpelling prints a self grant and an empty selector', () => {
-  expect([
-    formatGrantSpelling({ scope: 'exec', on: 'self' }),
-    formatGrantSpelling({ scope: 'read', on: {} }),
-  ]).toStrictEqual(['exec:self', 'read:{}']);
+test('#formatGrantSpelling prints a self grant', () => {
+  expect(formatGrantSpelling({ scope: 'exec', on: 'self' })).toBe('exec:self');
+});
+
+test('#parseGrantSpelling reads a label key twice with one value as one label', () => {
+  expect(parseGrantSpelling('exec:label=tier=web,label=tier=web')).toStrictEqual({
+    grant: { scope: 'exec', on: { labels: { tier: 'web' } } },
+  });
 });

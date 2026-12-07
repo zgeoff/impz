@@ -55,6 +55,17 @@ test.each<{ title: string; fields: readonly (readonly [string, string])[]; expec
       ],
     },
   },
+  {
+    title: 'only the added rows when the scope is empty',
+    fields: [
+      ['name', 'ci'],
+      ['scope', ''],
+      ['imps', ''],
+      ['grant-scope', 'exec'],
+      ['grant-selector', 'project=shop'],
+    ],
+    expected: { name: 'ci', grants: [{ scope: 'exec', on: { projects: ['shop'] } }] },
+  },
 ])('#readTokenInput reads $title', (row) => {
   const form = new FormData();
 
@@ -74,6 +85,15 @@ test('#readTokenInput refuses an added row whose selector does not parse', () =>
   form.append('grant-selector', 'team=web');
 
   expect(() => readTokenInput(form)).toThrow('team is not a selector key');
+});
+
+test('#readTokenInput refuses an empty scope with no added row', () => {
+  const form = new FormData();
+
+  form.append('name', 'ci');
+  form.append('scope', '');
+
+  expect(() => readTokenInput(form)).toThrow('choose a scope, or add a grant');
 });
 
 test.each([

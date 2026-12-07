@@ -9,15 +9,13 @@ const ProjectEntrySchema = z.union([ProjectNameSchema, z.literal('-')]);
 
 // Every listed dimension must match; an absent one matches all, except that `names` with no
 // `projects` matches only imps with no project.
-export const MAX_SELECTOR_ENTRIES = 32;
-
 export const SelectorSchema = z.strictObject({
-  projects: z.array(ProjectEntrySchema).max(MAX_SELECTOR_ENTRIES).readonly().optional(),
-  owners: z.array(PrincipalIdSchema).max(MAX_SELECTOR_ENTRIES).readonly().optional(),
+  projects: z.array(ProjectEntrySchema).readonly().optional(),
+  owners: z.array(PrincipalIdSchema).readonly().optional(),
 
   // each pair must be on the imp
   labels: LabelsSchema.optional(),
-  names: z.array(ImpPatternSchema).max(MAX_SELECTOR_ENTRIES).readonly().optional(),
+  names: z.array(ImpPatternSchema).readonly().optional(),
 });
 
 export type Selector = z.infer<typeof SelectorSchema>;

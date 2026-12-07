@@ -291,7 +291,7 @@ export function createVerifyRegistry(): Wringer {
       {
         name: 'api-lifecycle',
         summary:
-          'Create, list, sleep and destroy an imp through the API, follow it in `impz events`, and use a token made with grants',
+          'Create, list, sleep and destroy an imp through the API, follow `impz events`, and use a grants token',
         paths: featurePaths['api-lifecycle'],
       },
       {

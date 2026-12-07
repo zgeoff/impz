@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import type { ImpContract } from '@impz/api';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
@@ -812,4 +812,67 @@ test('#tokens.create allows grantable on a token that manages one project', asyn
   });
 
   expect(made.token.grantable).toStrictEqual(['gh']);
+});
+
+test.each([
+  {
+    title: 'a project',
+    on: { projects: ['shop'] },
+    left: { 'shop/pr-1': [], 'shop/web': [], 'blog/pr-9': ['gh'], 'dev-a': ['gh'] },
+  },
+  {
+    title: 'a project and a name',
+    on: { projects: ['shop'], names: ['pr-*'] },
+    left: { 'shop/pr-1': [], 'shop/web': ['gh'], 'blog/pr-9': ['gh'], 'dev-a': ['gh'] },
+  },
+])(
+  '#tokens.update revokes a secret taken off a token whose manage grant is on $title, on its imps only',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await seedProjectImp(ctx, { name: 'pr-1', project: 'shop' });
+    await seedProjectImp(ctx, { name: 'web', project: 'shop' });
+    await seedProjectImp(ctx, { name: 'pr-9', project: 'blog' });
+    await seedProjectImp(ctx, { name: 'dev-a' });
+
+    await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-119-0' });
+
+    await ctx.client.tokens.create({
+      name: 'agent',
+      grants: [{ scope: 'manage', on: row.on }],
+      grantable: ['gh'],
+    });
+
+    for (const imp of Object.keys(row.left)) {
+      await ctx.client.grants.add({ name: imp, secret: 'gh' });
+    }
+
+    await ctx.client.tokens.update({ name: 'agent', grantable: [] });
+
+    const left: Record<string, string[]> = {};
+
+    for (const imp of Object.keys(row.left)) {
+      const secrets = await ctx.client.grants.list({ name: imp });
+
+      left[imp] = secrets;
+    }
+
+    expect(left).toStrictEqual(row.left);
+  },
+);
+
+test('#tokens.create hands the store the principal of the caller', async () => {
+  const ctx = await setupTest();
+  const admin = await ctx.client.tokens.create({ name: 'admin', scope: 'manage' });
+
+  const creating = spyOn(ctx.tokens, 'create');
+
+  onTestFinished(() => creating.mockRestore());
+
+  await ctx.buildClient(admin.secret).tokens.create({ name: 'ci', scope: 'read' });
+
+  expect(creating).toHaveBeenCalledWith(
+    expect.objectContaining({ name: 'ci' }),
+    expect.objectContaining({ display: 'admin', grants: [{ scope: 'manage', on: 'all' }] }),
+  );
 });

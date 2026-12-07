@@ -125,7 +125,7 @@ export interface NewImp {
 export const JAIL_UIDS = { first: 900_000, count: 65_536 } as const;
 export const TEMPLATE_BUILD_UID = JAIL_UIDS.first - 1;
 
-export async function listImps(db: ImpDatabase): Promise<ImpRecord[]> {
+export async function listImps(db: ImpQueries): Promise<ImpRecord[]> {
   const rows = await db.selectFrom('imps').selectAll().orderBy('name').execute();
 
   return rows.map((row) => toImpRecord(row));

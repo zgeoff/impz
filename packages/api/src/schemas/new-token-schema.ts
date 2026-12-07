@@ -1,7 +1,7 @@
 import * as z from 'zod';
-import { AccessGrantSchema } from './access-grant-schema';
 import { ImpPatternSchema } from './imp-pattern-schema';
 import { NameSchema } from './name-schema';
+import { NewTokenGrantSchema } from './new-token-grant-schema';
 import { ScopeSchema } from './scope-schema';
 import {
   GrantableSchema,
@@ -17,7 +17,7 @@ export const MAX_TOKEN_GRANTS = 32;
 export const NewTokenSchema = z
   .object({
     name: NameSchema,
-    grants: z.array(AccessGrantSchema).min(1).max(MAX_TOKEN_GRANTS).optional(),
+    grants: z.array(NewTokenGrantSchema).min(1).max(MAX_TOKEN_GRANTS).optional(),
     scope: ScopeSchema.optional(),
     imps: z.array(ImpPatternSchema).min(1).max(32).optional(),
     sshKeys: z.array(SshPublicKeySchema).min(1).max(MAX_SSH_KEYS).optional(),

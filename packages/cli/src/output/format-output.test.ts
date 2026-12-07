@@ -304,7 +304,7 @@ test('#formatTokens prints each grant of a token in the spelling that --grant re
 
   expect(text.split('\n').map((line) => line.trimEnd())).toStrictEqual([
     'NAME  SCOPE  IMPS  GRANTS                                     GRANTABLE  IMAGE REF PREFIX  SSH KEYS  CREATED',
-    'ci    exec         exec:project=shop,label=tier=web read:all  -          -                 0         2026-10-02T00:00:00.000Z',
+    'ci    -      -     exec:project=shop,label=tier=web read:all  -          -                 0         2026-10-02T00:00:00.000Z',
   ]);
 });
 
@@ -383,9 +383,7 @@ test('#formatIdentity prints each grant of the caller in the spelling that --gra
     grants: [{ scope: 'exec', on: { projects: ['shop'], labels: { tier: 'web' } } }],
   });
 
-  expect(formatIdentity(identity)).toBe(
-    'token ci: exec on ; grants exec:project=shop,label=tier=web',
-  );
+  expect(formatIdentity(identity)).toBe('token ci: grants exec:project=shop,label=tier=web');
 });
 
 test('#formatRefusedRequests lists each refusal with its reason, and a dash for what it lacks', () => {

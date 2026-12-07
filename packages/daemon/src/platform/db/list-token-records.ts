@@ -1,11 +1,15 @@
-import { AccessGrantSchema, isImpAllowed } from '@impz/api';
+import { AccessGrantSchema } from '@impz/api';
 import type { AccessGrant, Scope } from '@impz/api';
 import type { Selectable } from 'kysely';
 import * as z from 'zod';
+import { toLegacyGrants } from '../principal/to-legacy-grants';
 import { getImpdLogger } from '../process/get-impd-logger';
 import type { TokenSshKeys, Tokens } from './db';
 import { ImpsSchema } from './imps-schema';
+import { listImps } from './list-imps';
 import type { ImpDatabase, ImpQueries } from './open-database';
+import { pickReachedImpIds } from './pick-reached-imp-ids';
+import { toImpAttributes } from './to-imp-attributes';
 
 export interface GrantableSecret {
   readonly name: string;
@@ -48,7 +52,11 @@ export interface TokenSshKeyRecord {
 export async function listTokenRecords(db: ImpDatabase): Promise<TokenRecord[]> {
   const rows = await db.selectFrom('tokens').selectAll().orderBy('name').execute();
 
-  return rows.map((row) => toTokenRecord(row));
+  return rows.flatMap((row) => {
+    const record = readTokenRecord(row);
+
+    return record === null ? [] : [record];
+  });
 }
 
 export async function listTokenSshKeyRecords(db: ImpDatabase): Promise<TokenSshKeyRecord[]> {
@@ -96,11 +104,13 @@ export function updateTokenRecord(
   return db.transaction().execute(async (trx) => {
     const row = await trx
       .selectFrom('tokens')
-      .select(['imps', 'grantable', 'image_ref_prefix'])
+      .select(['id', 'scope', 'imps', 'grants', 'grantable', 'image_ref_prefix'])
       .where('id', '=', id)
       .executeTakeFirst();
 
-    if (row === undefined) {
+    const reach = row === undefined ? null : readReach(row);
+
+    if (row === undefined || reach === null) {
       return null;
     }
 
@@ -121,16 +131,17 @@ export function updateTokenRecord(
     const kept = new Set(grantable.map((secret) => secret.name));
 
     const removed = old.map((secret) => secret.name).filter((name) => !kept.has(name));
-    const imps: unknown = row.imps === null ? null : JSON.parse(row.imps);
-    const patterns = ImpsSchema.parse(imps);
 
-    if (removed.length === 0 || patterns === null) {
+    if (removed.length === 0) {
       return { grantable, imageRefPrefix, dropped: 0 };
     }
 
-    const rows = await trx.selectFrom('imps').select(['id', 'name']).execute();
+    const imps = await listImps(trx);
 
-    const impIds = rows.filter((imp) => isImpAllowed(patterns, imp.name)).map((imp) => imp.id);
+    const impIds = pickReachedImpIds(
+      reach,
+      imps.map((imp) => toImpAttributes(imp)),
+    );
 
     if (impIds.length === 0) {
       return { grantable, imageRefPrefix, dropped: 0 };
@@ -196,8 +207,15 @@ async function writeSshKeyRow(
 
 const GrantableSchema = z.array(z.object({ name: z.string(), generation: z.string() }));
 
-function toTokenRecord(row: Readonly<Selectable<Tokens>>): TokenRecord {
+// null for a row whose grants impd cannot read: the token is disabled, so it never signs in and
+// nothing widens its access.
+function readTokenRecord(row: Readonly<Selectable<Tokens>>): TokenRecord | null {
   const imps: unknown = row.imps === null ? null : JSON.parse(row.imps);
+  const stored = readStoredGrants(row);
+
+  if (!stored.readable) {
+    return null;
+  }
 
   return {
     id: row.id,
@@ -205,33 +223,67 @@ function toTokenRecord(row: Readonly<Selectable<Tokens>>): TokenRecord {
     secretHash: row.secret_hash,
     scope: row.scope,
     imps: ImpsSchema.parse(imps),
-    grants: parseStoredGrants(row),
+    grants: stored.grants,
     grantable: GrantableSchema.parse(JSON.parse(row.grantable)),
     imageRefPrefix: row.image_ref_prefix,
     createdAt: new Date(row.created_at),
   };
 }
 
-const StoredGrantsSchema = z.array(AccessGrantSchema).min(1);
+const StoredGrantsSchema = z
+  .string()
+  .transform((text, ctx): unknown => {
+    try {
+      const value: unknown = JSON.parse(text);
 
-// A row that does not parse is a token with no grants, so its scope and imps decide.
-function parseStoredGrants(row: Readonly<Selectable<Tokens>>): readonly AccessGrant[] | null {
+      return value;
+    } catch {
+      ctx.addIssue({ code: 'custom', message: 'grants is not JSON' });
+
+      return z.NEVER;
+    }
+  })
+  .pipe(z.array(AccessGrantSchema).min(1));
+
+type StoredGrants =
+  | { readonly readable: true; readonly grants: readonly AccessGrant[] | null }
+  | { readonly readable: false };
+
+// A row with no grants is a token from before grants. A row with grants that do not parse is
+// unreadable, never a token from before grants: its scope and imps summarise grants it may not
+// hold, so reading them would widen its access.
+function readStoredGrants(row: Readonly<Pick<Tokens, 'id' | 'grants'>>): StoredGrants {
   if (row.grants === null) {
-    return null;
+    return { readable: true, grants: null };
   }
 
-  const parsed = StoredGrantsSchema.safeParse(JSON.parse(row.grants));
+  const parsed = StoredGrantsSchema.safeParse(row.grants);
 
   if (!parsed.success) {
-    getImpdLogger('api').warning(
-      'token {id} stores grants that impd cannot read, so its scope and imps decide',
-      { id: row.id },
+    getImpdLogger('api').error(
+      'token {id} stores grants that impd cannot read, so it is disabled',
+      {
+        id: row.id,
+      },
     );
 
+    return { readable: false };
+  }
+
+  return { readable: true, grants: parsed.data };
+}
+
+// The grants that a token holds: its stored grants, or the one that its scope and imps make
+function readReach(row: Readonly<Pick<Tokens, 'id' | 'grants' | 'scope' | 'imps'>>) {
+  const stored = readStoredGrants(row);
+
+  if (!stored.readable) {
     return null;
   }
 
-  return parsed.data;
+  const imps: unknown = row.imps === null ? null : JSON.parse(row.imps);
+
+  return stored.grants ?? toLegacyGrants({ scope: row.scope, imps: ImpsSchema.parse(imps) });
 }
 
 function toTokenSshKeyRecord(row: Readonly<Selectable<TokenSshKeys>>): TokenSshKeyRecord {

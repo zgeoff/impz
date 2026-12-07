@@ -60,17 +60,20 @@ test('#listTokenRecords reads back the grants a token was written with', async (
 });
 
 test.each([
-  ['not JSON grants', '[{"scope":"admin"}]'],
+  ['text that is not JSON', '[{"scope"'],
+  ['JSON of the wrong shape', '[{"scope":"admin"}]'],
   ['an empty list', '[]'],
-])('#listTokenRecords reads %s as a token with no grants', async (_label, stored) => {
+])('#listTokenRecords leaves out a token whose grants are %s', async (_label, stored) => {
   const ctx = await setupTest();
 
-  const token = buildMockTokenRecord();
+  const bad = buildMockTokenRecord({ name: 'bad' });
+  const good = buildMockTokenRecord({ name: 'good' });
 
-  await writeTokenRecord(ctx.db, token, []);
-  await runSql(ctx.db, 'UPDATE tokens SET grants = ? WHERE id = ?', [stored, token.id]);
+  await writeTokenRecord(ctx.db, bad, []);
+  await writeTokenRecord(ctx.db, good, []);
+  await runSql(ctx.db, 'UPDATE tokens SET grants = ? WHERE id = ?', [stored, bad.id]);
 
   const tokens = await listTokenRecords(ctx.db);
 
-  expect(tokens.map((each) => each.grants)).toStrictEqual([null]);
+  expect(tokens.map((each) => each.name)).toStrictEqual(['good']);
 });

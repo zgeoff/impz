@@ -1505,21 +1505,24 @@ test('#authenticate gives a token row with no grants the grant of its scope and 
   ]);
 });
 
-test('#authenticate gives a token row whose stored grants do not parse the grant of its scope and imps', async () => {
-  const ctx = await setupTest();
+test.each([
+  ['text that is not JSON', '[{"scope"'],
+  ['JSON of the wrong shape', '[{"scope":"admin"}]'],
+])(
+  '#load starts with a token whose stored grants are %s, and does not know the token',
+  async (_label, stored) => {
+    const ctx = await setupTest();
 
-  const record = buildMockTokenRecord({ scope: 'read', imps: null });
+    const record = buildMockTokenRecord({ scope: 'read', imps: null });
 
-  await writeTokenRecord(ctx.db, record, []);
+    await writeTokenRecord(ctx.db, record, []);
+    await runSql(ctx.db, 'UPDATE tokens SET grants = ? WHERE id = ?', [stored, record.id]);
 
-  await runSql(ctx.db, `UPDATE tokens SET grants = '[{"scope":"admin"}]' WHERE id = ?`, [
-    record.id,
-  ]);
+    const tokens = await ctx.load('root-secret');
 
-  const tokens = await ctx.load('root-secret');
-
-  expect(tokens.findById(record.id)?.grants).toStrictEqual([{ scope: 'read', on: 'all' }]);
-});
+    expect(tokens.findById(record.id)).toBeNull();
+  },
+);
 
 test('#createRestored brings a token back with its grants', async () => {
   const ctx = await setupTest();

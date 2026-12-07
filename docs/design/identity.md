@@ -276,16 +276,19 @@ declare function decide(request: AccessRequest): Decision;
 - Only an `imp` principal holds a `self` grant.
 - `tokens.create` takes `grants` (1 to 32), or the old `scope` and `imps`, never both. It refuses a
   `self` grant with `BAD_REQUEST`, and a grant that none of the caller's grants covers with
-  `FORBIDDEN`; for the old form it checks the one grant that `scope` and `imps` make. A selector
-  lists at most 32 entries per dimension.
+  `FORBIDDEN`; for the old form it checks the one grant that `scope` and `imps` make. A selector in
+  a new token's grants lists at most 32 entries per dimension; a stored grant or an identity may
+  list more.
 - A token stores its grants in the nullable `tokens.grants` column, as JSON. A row with NULL is a
-  token from before grants, and its grants come from `scope` and `imps`. A row whose grants no
-  longer parse is read as NULL and logged.
+  token from before grants, and its grants come from `scope` and `imps`. A row whose grants do not
+  parse disables its token, which impd logs and leaves out of every read.
 - A token made with `grants` still fills `scope` and `imps` on its row, as the highest scope and the
-  name globs, or null when a grant is on `'all'`. A client from before grants reads them as a
-  summary, and nothing decides access from them once `grants` is set. `tokens.list` and whoami
-  return `grants`, and the old fields too until the next major version. A token from before grants
-  has no `grants` in `tokens.list`.
+  name globs, or null when a grant is on `'all'`. A token whose grants name no globs, such as one
+  limited to a project, reports an empty `imps`, never null, because a client from before grants
+  reads null as every imp. A client from before grants reads them as a summary, and nothing decides
+  access from them once `grants` is set. `tokens.list` and whoami return `grants`, and the old
+  fields too until the next major version. A token from before grants has no `grants` in
+  `tokens.list`.
 - `grantable` and `imageRefPrefix` keep their rule in grant terms: the token needs a `manage` grant
   and no grant on `'all'`.
 - The tokens routes stay `manageHost`, which only a `manage` grant on `'all'` passes. A token with

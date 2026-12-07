@@ -44,3 +44,21 @@ test('#NewTokenSchema names both forms when it refuses a mix', () => {
     message: 'must set grants, or scope with optional imps, and not both forms',
   });
 });
+
+test.each([
+  ['projects', { projects: Array.from({ length: 33 }, () => '-') }],
+  ['names', { names: Array.from({ length: 33 }, () => 'dev') }],
+  ['owners', { owners: Array.from({ length: 33 }, () => ({ iss: 'host:a', sub: 'token:one' })) }],
+])('#NewTokenSchema refuses a grant with 33 %s', (_list, on) => {
+  expect(NewTokenSchema.safeParse({ name: 'ci', grants: [{ scope: 'read', on }] }).success).toBe(
+    false,
+  );
+});
+
+test('#NewTokenSchema accepts a grant with 32 names', () => {
+  const on = { names: Array.from({ length: 32 }, () => 'dev') };
+
+  expect(NewTokenSchema.safeParse({ name: 'ci', grants: [{ scope: 'read', on }] }).success).toBe(
+    true,
+  );
+});

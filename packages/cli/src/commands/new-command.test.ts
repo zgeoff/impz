@@ -98,6 +98,67 @@ test('#new refuses --public for a token limited to some imps, and creates nothin
   expect(dev).toBeUndefined();
 });
 
+test('#new refuses --public for a token with read on every imp and manage on a project, and creates nothing', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
+
+  await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
+
+  await createImage(box.db, image);
+
+  const scoped = await box.client.tokens.create({
+    name: 'agent',
+    grants: [
+      { scope: 'read', on: 'all' },
+      { scope: 'manage', on: { projects: ['shop'] } },
+    ],
+  });
+
+  const result = await runCLIInProcess({
+    args: ['new', 'dev', '--public'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: scoped.secret },
+  });
+
+  const dev = await readImpByName(box.db, 'dev');
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr: 'impz: --public needs a token with manage scope on the host; this one is limited\n',
+    code: 1,
+  });
+
+  expect(dev).toBeUndefined();
+});
+
+test('#new creates the imp for --public with a token that has manage on every imp', async () => {
+  const ctx = await setupTest();
+  const box = await startImpdHost(ctx.stack, { env: {} });
+
+  const image = buildMockNewImage({ name: 'base', sizeBytes: 6 });
+
+  await Bun.write(buildImagePaths(box.dataDir, image.digest).rootfs, 'rootfs');
+
+  await createImage(box.db, image);
+
+  const manager = await box.client.tokens.create({
+    name: 'agent',
+    grants: [{ scope: 'manage', on: 'all' }],
+  });
+
+  // this host has no domain, so impd refuses the exposure after the imp exists
+  const result = await runCLIInProcess({
+    args: ['new', 'dev', '--public'],
+    env: { ...ctx.home, IMP_URL: box.url, IMP_TOKEN: manager.secret },
+  });
+
+  const dev = await readImpByName(box.db, 'dev');
+
+  expect(result.stderr).toContain('public imps need IMP_DOMAIN and IMP_PUBLIC_IP on the host');
+  expect(dev?.name).toBe('dev');
+});
+
 test('#new creates an imp left out of every backup for --no-backup', async () => {
   const ctx = await setupTest();
   const box = await startImpdHost(ctx.stack, { env: {} });

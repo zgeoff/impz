@@ -19341,7 +19341,6 @@
                         "properties": {
                           "projects": {
                             "readOnly": true,
-                            "maxItems": 32,
                             "type": "array",
                             "items": {
                               "anyOf": [
@@ -19358,7 +19357,6 @@
                           },
                           "owners": {
                             "readOnly": true,
-                            "maxItems": 32,
                             "type": "array",
                             "items": {
                               "type": "object",
@@ -19393,7 +19391,6 @@
                           },
                           "names": {
                             "readOnly": true,
-                            "maxItems": 32,
                             "type": "array",
                             "items": {
                               "type": "string",
@@ -19524,7 +19521,6 @@
                       "properties": {
                         "projects": {
                           "readOnly": true,
-                          "maxItems": 32,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -19541,7 +19537,6 @@
                         },
                         "owners": {
                           "readOnly": true,
-                          "maxItems": 32,
                           "type": "array",
                           "items": {
                             "type": "object",
@@ -19566,7 +19561,6 @@
                         },
                         "names": {
                           "readOnly": true,
-                          "maxItems": 32,
                           "type": "array",
                           "items": {
                             "type": "string",
@@ -19693,7 +19687,6 @@
                           "properties": {
                             "projects": {
                               "readOnly": true,
-                              "maxItems": 32,
                               "type": "array",
                               "items": {
                                 "anyOf": [
@@ -19710,7 +19703,6 @@
                             },
                             "owners": {
                               "readOnly": true,
-                              "maxItems": 32,
                               "type": "array",
                               "items": {
                                 "type": "object",
@@ -19745,7 +19737,6 @@
                             },
                             "names": {
                               "readOnly": true,
-                              "maxItems": 32,
                               "type": "array",
                               "items": {
                                 "type": "string",
@@ -19949,7 +19940,6 @@
                       "properties": {
                         "projects": {
                           "readOnly": true,
-                          "maxItems": 32,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -19966,7 +19956,6 @@
                         },
                         "owners": {
                           "readOnly": true,
-                          "maxItems": 32,
                           "type": "array",
                           "items": {
                             "type": "object",
@@ -20001,7 +19990,6 @@
                         },
                         "names": {
                           "readOnly": true,
-                          "maxItems": 32,
                           "type": "array",
                           "items": {
                             "type": "string",
@@ -20271,7 +20259,6 @@
                       "properties": {
                         "projects": {
                           "readOnly": true,
-                          "maxItems": 32,
                           "type": "array",
                           "items": {
                             "anyOf": [
@@ -20288,7 +20275,6 @@
                         },
                         "owners": {
                           "readOnly": true,
-                          "maxItems": 32,
                           "type": "array",
                           "items": {
                             "type": "object",
@@ -20323,7 +20309,6 @@
                         },
                         "names": {
                           "readOnly": true,
-                          "maxItems": 32,
                           "type": "array",
                           "items": {
                             "type": "string",
@@ -21403,7 +21388,6 @@
                         "properties": {
                           "projects": {
                             "readOnly": true,
-                            "maxItems": 32,
                             "type": "array",
                             "items": {
                               "anyOf": [
@@ -21420,7 +21404,6 @@
                           },
                           "owners": {
                             "readOnly": true,
-                            "maxItems": 32,
                             "type": "array",
                             "items": {
                               "type": "object",
@@ -21455,7 +21438,6 @@
                           },
                           "names": {
                             "readOnly": true,
-                            "maxItems": 32,
                             "type": "array",
                             "items": {
                               "type": "string",
