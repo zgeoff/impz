@@ -18,22 +18,29 @@ flowchart LR
 ```
 
 Each guest reaches the broker on its own gateway. Besides the resolver's port and any port in
-`IMP_HOST_TCP_PORTS`, which is empty by default, the broker's is the only port of the host container
-a guest may reach ([networking](./networking.md#the-base-firewall)). The broker takes only
-`CONNECT`, and names the guest by the source address of the connection, which belongs to the `open`
-lease of one slot; the reverse-path check on the taps keeps a guest from sending with another
-guest's address, so that name holds. The broker closes a connection from an address that has no
-`open` lease, with namespaces on or off, and reads the lease again after the `CONNECT` head and
-after it resolves a tunnel's target, on every path, so a lease that retired meanwhile gets no
-tunnel, no refusal and no terminator. It keys its connection limit, its open tunnels, its refusal
-budget and its terminators by the lease, not the imp, so a slot's next lease starts with none of the
-last lease's, and the lease's drain prunes them.
+`IMP_HOST_TCP_PORTS` (empty by default), the broker's port is the only port of the host container
+that a guest may reach ([networking](./networking.md#the-base-firewall)). The broker takes only
+`CONNECT`.
+
+The broker identifies the imp by the source address of the connection. That address belongs to one
+slot, the block of addresses that impd gives an imp for its life, and the slot's `open`
+[lease](./networking.md#slot-leases) records which imp holds it. The reverse-path check on the taps
+keeps a guest from sending with another guest's address. The broker closes a connection from an
+address with no `open` lease, whether or not guests run in
+[network namespaces](./networking.md#a-guests-namespace).
+
+The broker reads the lease again after the `CONNECT` head and after it resolves a tunnel's target,
+on every path, so a lease that retired in the meantime gets no tunnel, no refusal record and no
+terminator (the TLS server that adds a credential). It keys its connection limit, open tunnels,
+refusal budget and terminators by the lease. A slot's next lease starts with none of the previous
+lease's state, and the drain that releases a lease prunes it.
 
 A connection to a host the imp has a grant for goes into a TLS terminator for that lease and host, a
 Bun server on a unix socket in the data directory, with a leaf certificate from the broker's own CA.
 The guest trusts that CA, because impd writes it into the guest's trust bundle. The terminator reads
 the grant, the rule and the value for each request as it arrives, not when the connection opens, so
-a revoke takes effect on the next request.
+a revoke takes effect on the next request. A periodic task in impd stops each terminator that no
+grant covers, and renews the leaf certificates of the rest.
 
 The terminator writes an audit row for each request it sent with a credential. A grant may carry a
 method and path filter, read with the grant, and the terminator refuses a request outside it before
@@ -44,30 +51,33 @@ never holds one.
 
 A WebSocket upgrade takes the same checks as a request. The terminator then opens its own WebSocket
 to the service with the credential, and relays each message between the guest's connection and its
-own. The terminator tracks each open WebSocket by lease and host, and the ticker that stops a
-terminator no grant covers closes them as well, so a revoke ends an open WebSocket as it ends the
-next request.
+own. The terminator tracks each open WebSocket by lease and host, and the periodic task that stops a
+terminator closes them as well, so a revoke ends an open WebSocket as it ends the next request.
 
 Any other host gets a plain tunnel. A tunnel starts inside the host container, past the firewall
 that holds the guests in, so the broker refuses a tunnel to every private, shared, loopback and
-link-local range, the imp range, the blocked IPv6 ranges, and the container's own addresses, and
-holds a tunnel to the imp's egress policy ([egress](./egress.md)). The broker reads these ranges
-from the reach policy that builds the egress firewall's, so a range the firewall refuses an imp is
-refused to its tunnels as well. A host a grant covers stays reachable under every policy, because
-the terminator dials it from the host container.
+link-local range, the imp range, the blocked IPv6 ranges and the container's own addresses. It also
+limits tunnels to what the imp's egress policy allows ([egress](./egress.md)). The broker takes
+these ranges from the code that builds the egress firewall's rules, so a range the firewall refuses
+an imp is refused to its tunnels as well. A host a grant covers stays reachable under every policy,
+because the terminator dials it from the host container.
 
 ## Secrets
 
-The values live in the data directory, one file each, readable by root only, and the database keeps
-only the names, the hosts and the grants with their filters. No backup and no move carries a value:
-a restore and a move bring each grant back, with its filter, only where a secret of that name exists
-on the new host. A filtered grant travels apart from the others, so an impd that knows no filters
-drops it rather than grant the whole host. An OAuth secret holds a refresh token, and impd exchanges
-it for access tokens from the host before each expires, so the guest only ever holds the
-placeholder. A GitHub App secret holds the App's private key instead, and impd signs a JWT with it
-to mint an installation token before the current one expires. A secret can also name an upstream for
-a host with no public name, such as a service on the owner's machine, and the guest then names a
-made-up host that only the broker resolves.
+The values live in the data directory, one file each, readable by root only. The database holds each
+secret's name, hosts and grants with their filters, and never a value.
+
+A backup and a move carry no value. A restore or a move brings back each grant, with its filter,
+only on a host that has a secret of the same name. impd sends a filtered grant separately from the
+others, so an impd that predates filters drops it instead of granting the whole host.
+
+An OAuth secret holds a refresh token. impd exchanges it on the host for an access token before the
+current one expires, so the guest holds only the placeholder. A GitHub App secret holds the App's
+private key. impd signs a short-lived JSON Web Token (JWT) with the key, trades the JWT with GitHub
+for an installation token, and mints the next token before the current one expires.
+
+A secret may also set an upstream for a host with no public name, such as a service on the owner's
+machine. The guest then uses a made-up host name, and only the broker resolves it.
 
 An imp may hold one credential per host, so two grants that cover the same host conflict, and impd
 checks the clash and writes the grant in one transaction. A fork copies its source's grants with
@@ -76,15 +86,14 @@ their filters, as far as the forking caller could make them itself
 
 ## Naming the imp
 
-When a secret is set to name the imp to the service, the terminator adds a token that impd signs,
-and it removes the guest's own `Imp-Identity` header on every request, so the guest cannot claim
-another imp's identity ([imp identity](./identity.md)).
+When a secret has `--identity`, the terminator adds a token that impd signs, and it removes the
+guest's own `Imp-Identity` header on every request, so the guest cannot claim another imp's identity
+([imp identity](./identity.md)).
 
 ## Who gets the proxy
 
 An exec in an imp with a grant gets the proxy and CA variables once impd has written the CA bundle
-into this boot of the guest. An exec can require the bundle before it starts, and then fails rather
-than run without the broker. Services started from the image's service files get none of it. A tool
-that ignores `HTTPS_PROXY`, or keeps a trust store of its own, goes around the broker and gets no
-credential. A ticker stops each terminator that no grant covers, and renews the leaf certificates of
-the rest.
+into this boot of the guest. An exec that
+[requires the broker](../../guides/connectors.md#requiring-the-broker) fails instead of starting
+without it. Services started from the image's service files get none of it. A tool that ignores
+`HTTPS_PROXY`, or keeps a trust store of its own, goes around the broker and gets no credential.

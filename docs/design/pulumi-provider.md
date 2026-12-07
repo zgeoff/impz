@@ -12,9 +12,10 @@ doc is for whoever builds or changes the provider. An operator who uses it start
 [package README](../../packages/pulumi/README.md).
 
 The provider manages 8 resources and 1 data source: Token, Secret, Grant, Network, NetworkMember,
-Image, ImageAlias, Template and `getIdentityJwks`. A rebind of a secret deletes its grants and
-leaves each token's `grantable` entry for it at the old generation, so impd's API exposes secret
-generations, and gains 4 small inputs.
+Image, ImageAlias, Template and `getIdentityJwks`. A
+[rebind](../guides/connectors.md#rotate-or-rebind) of a secret deletes its grants and leaves each
+token's `grantable` entry for it at the old generation. So impd's API exposes secret generations and
+takes 4 new inputs ([impd's API changes](#impds-api-changes)).
 
 ## Shape
 
@@ -132,14 +133,20 @@ interface TokenOutputs extends TokenArgs {
   sshKeyFingerprints: string[]; // impd's fingerprint of each key
 }
 
+// a github-app secret's `value` is the App's private key, a PEM
+interface GithubAppBinding {
+  kind: 'github-app';
+  githubApp: { clientId: string; installationId: string };
+}
+
 interface SecretArgs {
   name: string;
   value: Secret<string>;
-  binding: StaticBinding | OAuthBinding | GithubAppBinding | PresetBinding; // @impz/api's binding shapes, without the older `kind: <preset>` and `kind: 'custom'` forms
+  binding: StaticBinding | OAuthBinding | GithubAppBinding | PresetBinding; // @impz/api's binding shapes, except the kind names `github`, `anthropic`, `npm` and `custom`
 }
 interface SecretOutputs extends SecretArgs {
   ref: { name: string; generation: string };
-  status?: 'ready' | 'pending' | 'needs_login'; // oauth and github-app secrets only
+  status?: 'ready' | 'pending' | 'needs_login'; // oauth and github-app secrets only; only oauth reaches `needs_login`
 }
 
 interface GrantArgs {
@@ -209,6 +216,8 @@ and reads `images.buildStream`.
 
 ### Every resource
 
+- `configure`, `check`, `diff`, `create`, `read`, `update` and `delete` are the methods that Pulumi
+  calls on a provider.
 - The provider calls impd only through `@impz/client`.
 - The provider ships at the same imp release as impd.
 - The provider reads its `url` and `token` from the provider resource's config, and falls back to
@@ -239,8 +248,8 @@ and reads `images.buildStream`.
 
 ### Plugin and delivery
 
-The [spike](./spikes/pulumi-plugin/results.md) shows the first two rules. It did not try the third
-rule's schema-driven delivery.
+The [spike](./spikes/pulumi-plugin/results.md) ran the first two rules below. It did not try the
+`pluginDownloadURL` route of the third.
 
 - The plugin runs on Bun, and imports `@impz/client` as source.
 - The release attaches the plugin as one executable per os and arch, built with
@@ -249,13 +258,13 @@ rule's schema-driven delivery.
 - The package's schema sets `pluginDownloadURL` to `github://api.github.com/zgeoff/impz`, so Pulumi
   reads the release tagged `v<version>`, and a program needs no `plugins.providers` entry. The spike
   did not try this route: its program passed `pluginDownloadURL` and `version` as resource options,
-  to a local file server, and its one request to GitHub stopped at the lookup of a tag that does not
-  exist. A generated SDK and a real release settle it.
+  to a local file server. A generated SDK and a real release settle it.
 - The package ships the SDK as JavaScript with `.d.ts` files, and no `.ts` source. A consumer's
   compiler checks a shipped `.ts` file under the consumer's own flags, such as `noImplicitOverride`,
   and the generated source fails them.
 - A Bun program needs the `pulumi` CLI, `bun` on `PATH`, `runtime: bun` in `Pulumi.yaml` and
-  `@pulumi/pulumi`. The README asks for nothing else.
+  `@pulumi/pulumi`. The [package README](../../packages/pulumi/README.md) lists no other
+  requirement.
 
 ### Import
 
@@ -292,17 +301,18 @@ rule's schema-driven delivery.
   `replace: true` and `rebind: true`. impd keeps the secret's name, deletes its grants and gives it
   a new generation, so `ref` changes. Every Grant and Token that holds the `ref` updates in the same
   apply.
-- A rebind fails in `check` unless `value` changes too, when the binding moves between static and
-  oauth, or the secret is oauth. A value only means what its binding pairs it with, and impd trades
-  the refresh token it holds, so the program's older one may be spent.
-- A github-app binding is `{ kind: 'github-app', githubApp: { clientId, installationId } }` and
-  `value` is the App's private key as a PEM. A change of the client ID or installation ID is a
-  rebind; a change of the key is a rotation.
-- The provider expands a preset with `SECRET_PRESETS` before it compares a binding with impd's,
-  because `secrets.list` returns the expanded rules.
-- An oauth secret's create or update succeeds in every state that impd reports, and sets `status` to
-  it. To fix a `needs_login` secret, the owner signs in again and sets the new refresh token as
-  `value`.
+- `check` fails a rebind unless `value` changes too, when the binding's kind changes or the secret
+  is oauth. A value works only with the binding it was stored for, and impd keeps rotating an oauth
+  secret's refresh token, so the program's earlier value may no longer work.
+- A change of a github-app binding's `clientId` or `installationId` is a rebind, and it passes
+  `check` with the same `value`. A change of the key alone calls `secrets.add` with `replace: true`
+  and keeps the generation, as any change of `value` does.
+- The provider expands a preset with `SECRET_PRESETS` from `@impz/api` before it compares a binding
+  with impd's, because `secrets.list` returns the expanded rules.
+- An oauth or github-app secret's create or update succeeds in every state that impd reports, and
+  sets `status` to it. A github-app secret reports `ready` or `pending`, because impd retries every
+  failed mint. To fix a `needs_login` secret, the operator signs in again and sets the new refresh
+  token as `value`.
 
 ### Grant, NetworkMember and Template
 
@@ -346,10 +356,10 @@ rule's schema-driven delivery.
   a stored value to a destination that the operator didn't pair with that value.
 - **impd exposes generations.** Without `generation` and `staleGrantable`, neither a plan nor a
   refresh could see the `grantable` entries that a rebind leaves behind.
-- **An apply in CI holds a host-wide `manage` token.** The owner accepts that a leaked token is a
+- **An apply in CI holds a host-wide `manage` token.** The operator accepts that a leaked token is a
   full impd admin, because impd's token model can't narrow it. Give the apply its own named token,
-  so the owner can revoke it alone, and reach impd only on its HTTPS port. A narrower token waits on
-  the [identity](./identity.md) design's grants.
+  so the operator can revoke it alone, and reach impd only on its HTTPS port. A narrower token waits
+  on the [identity](./identity.md) design's grants.
 - **The provider lives in the impz repo as `packages/pulumi`, and publishes as `@impz/pulumi`.** It
   ships with the impd release whose API it calls.
 
