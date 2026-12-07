@@ -493,7 +493,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       try {
         const fork = await deps.imps.createImp({
           name: input.name,
-          image: await deps.images.resolveImage(source.imp.image),
+          image: await deps.images.resolveImage(source.imp.image, caller),
           imageDigest: source.imageDigest,
           imageArtifactId: source.imageArtifactId,
 

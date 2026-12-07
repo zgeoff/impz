@@ -13,6 +13,7 @@ import { listImageAliases } from '../../platform/db/list-image-aliases';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import { readImageByAlias } from '../../platform/db/read-image-by-alias';
 import { removeImageAlias } from '../../platform/db/remove-image-alias';
+import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import type { LiveGuard } from '../../platform/db/types';
 import { updateAliasedImageUse } from '../../platform/db/update-aliased-image-use';
 import { updateImageAlias } from '../../platform/db/update-image-alias';
@@ -22,6 +23,7 @@ import {
   buildForbiddenError,
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
+import type { Principal } from '../../platform/principal/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { StreamedRunner } from '../../platform/process/run-streamed';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
@@ -44,7 +46,9 @@ export type ImageService = ImageAdds &
     readonly readImage: (name: string) => Promise<ImageRecord | undefined>;
     readonly removeImage: (name: string, guard?: LiveGuard) => Promise<void>;
 
-    readonly resolveImage: (name?: string) => Promise<ImageRecord>;
+    // `caller`, when named, is checked in the transaction that records the image's use, so a
+    // credential that went leaves no use behind
+    readonly resolveImage: (name?: string, caller?: Readonly<Principal>) => Promise<ImageRecord>;
 
     readonly updateImageAlias: (
       alias: string,
@@ -161,21 +165,35 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
     return undefined;
   };
 
-  const resolveImageName = async (name: string): Promise<ImageRecord | undefined> => {
+  const resolveImageName = async (
+    name: string,
+    caller: Readonly<Principal> | undefined,
+  ): Promise<ImageRecord | undefined> => {
     // The use goes in before the read, so an eviction either sees it and keeps the image, or
     // removed the image first and the read finds nothing.
-    await updateImageUse(deps.db, 'name', [name], clock.now());
+    await deps.db.transaction().execute(async (trx) => {
+      const at = clock.now();
+
+      if (caller !== undefined) {
+        await requireLiveCredential(trx, caller, at);
+      }
+
+      await updateImageUse(trx, 'name', [name], at);
+    });
 
     const image = await readImageByName(deps.db, name);
 
-    return image ?? updateAliasedImageUse(deps.db, name, clock.now());
+    return image ?? updateAliasedImageUse(deps.db, name, clock.now(), caller);
   };
 
-  const resolveImage = async (name?: string): Promise<ImageRecord> => {
+  const resolveImage = async (
+    name?: string,
+    caller?: Readonly<Principal>,
+  ): Promise<ImageRecord> => {
     const names = name === undefined ? [deps.config.defaultImage, FALLBACK_DEFAULT_IMAGE] : [name];
 
     for (const candidate of names) {
-      const image = await resolveImageName(candidate);
+      const image = await resolveImageName(candidate, caller);
 
       if (image !== undefined) {
         return image;

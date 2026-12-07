@@ -14,6 +14,7 @@ import { openDatabase } from '../../platform/db/open-database';
 import { runCommand } from '../../platform/process/run-command';
 import { runStreamed } from '../../platform/process/run-streamed';
 import { startRealTimer } from '../../platform/process/start-real-timer';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubImageBuilder } from '../../test-utils/imps/build-stub-image-builder';
@@ -970,6 +971,43 @@ test('#resolveImage records the lookup as a use of the image', async () => {
   const uses = await ctx.readLastUses();
 
   expect(uses[0]?.lastUsedAt).toBe(Date.parse('2030-01-01T00:00:00Z'));
+});
+
+test('#resolveImage refuses a caller whose token is gone, and records no use', async () => {
+  const ctx = await setupTest();
+
+  const images = createImageService({
+    ...ctx.artifactDeps,
+    runCommand,
+    startTar: startTarProcess,
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: createStorageGate(),
+    diskBudget: ctx.diskBudget,
+    readBuilders: () => null,
+    clock: { now: () => Date.parse('2030-01-01T00:00:00Z') },
+  });
+
+  await createImage(ctx.db, buildMockNewImage({ name: 'web-0a1b2c3' }));
+
+  const before = await ctx.readLastUses();
+
+  const resolving = images.resolveImage(
+    'web-0a1b2c3',
+    buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] }),
+  );
+
+  expect(resolving).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([resolving]);
+
+  const after = await ctx.readLastUses();
+
+  expect(after).toStrictEqual(before);
 });
 
 test('#addImage evicts an old image under storage pressure, even when the add fails', async () => {

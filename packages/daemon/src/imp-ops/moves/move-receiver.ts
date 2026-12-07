@@ -137,31 +137,39 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
     bytes: number,
     fields: Partial<MoveTicketRow>,
     options: Readonly<{
-      write?: (row: NewMoveTicketRow) => Promise<void>;
+      write?: (row: NewMoveTicketRow, guard: LiveGuard | undefined) => Promise<void>;
       guard?: LiveGuard;
     }> = {},
   ) => {
-    const write = options.write ?? ((row: NewMoveTicketRow) => writeMoveTicket(deps.db, row));
-
-    await options.guard?.();
+    // the write runs the guard first in the transaction that writes the row
+    const write =
+      options.write ??
+      ((row: NewMoveTicketRow, guard: LiveGuard | undefined) =>
+        deps.db.transaction().execute(async (trx) => {
+          await guard?.(trx);
+          await writeMoveTicket(trx, row);
+        }));
 
     const created = mintOpaqueToken(MOVE_TICKET_PREFIX);
     const now = deps.now();
 
-    await write({
-      id: created.id,
-      secret_sha256: hashSecret(created.secret).toString('hex'),
-      name,
-      bytes,
-      imp_id: fields.imp_id ?? null,
-      issued_at: now,
-      stream_by: now + STREAM_WINDOW_MS,
-      stream_used_at: fields.stream_used_at ?? null,
-      receipt: fields.receipt ?? null,
-      commit_until: fields.commit_until ?? null,
-      committed_at: null,
-      slot: fields.slot ?? null,
-    });
+    await write(
+      {
+        id: created.id,
+        secret_sha256: hashSecret(created.secret).toString('hex'),
+        name,
+        bytes,
+        imp_id: fields.imp_id ?? null,
+        issued_at: now,
+        stream_by: now + STREAM_WINDOW_MS,
+        stream_used_at: fields.stream_used_at ?? null,
+        receipt: fields.receipt ?? null,
+        commit_until: fields.commit_until ?? null,
+        committed_at: null,
+        slot: fields.slot ?? null,
+      },
+      options.guard,
+    );
 
     return {
       ticket: created.text,
@@ -423,11 +431,12 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
         { slot: warm.slot },
         {
           ...(guard !== undefined && { guard }),
-          write: async (row) => {
+          write: async (row, writeGuard) => {
             const isKept = await createMoveTicketInFreeSlot(
               deps.db,
               { ...row, slot: warm.slot },
               deps.now(),
+              writeGuard,
             );
 
             if (!isKept) {

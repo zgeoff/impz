@@ -72,7 +72,8 @@ interface DiskCopy {
 }
 
 export interface BackupService {
-  // `guard` runs once the backup mutex is held, before the first effect
+  // `guard` runs once the backup mutex is held and the storage gate admits the backup, before its
+  // first repository work
   readonly runBackup: (guard?: LiveGuard) => Promise<BackupRun>;
   readonly readStatus: () => Promise<BackupStatus>;
   readonly restoreBackup: (input: RestoreInput, guard?: LiveGuard) => Promise<BackupRestore>;
@@ -273,10 +274,15 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
     };
   };
 
-  const runBackup = async (): Promise<BackupRun> => {
+  // `guard` runs once the storage gate admits the backup, before its first repository work
+  const runBackup = async (guard?: LiveGuard): Promise<BackupRun> => {
     await diskBudget.requireRoom(0);
 
-    return storageGate.join(runJoinedBackup);
+    return storageGate.join(async () => {
+      await guard?.();
+
+      return runJoinedBackup();
+    });
   };
 
   const runJoinedBackup = async (): Promise<BackupRun> => {
@@ -469,12 +475,7 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
   };
 
   return {
-    runBackup: (guard) =>
-      runExclusive(async () => {
-        await guard?.();
-
-        return runBackup();
-      }),
+    runBackup: (guard) => runExclusive(() => runBackup(guard)),
 
     readStatus: async () => {
       const points = await restic.listSnapshots();

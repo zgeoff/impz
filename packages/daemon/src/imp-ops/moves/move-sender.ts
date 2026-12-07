@@ -548,6 +548,9 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
 
       const row = await readMoveSend(deps.db, imp.id);
 
+      // the read awaits, so the credential is checked again before the peer hears of the abort
+      await guard?.();
+
       const peer = row?.peer_url ?? null;
       const ticket = row?.ticket ?? null;
       const isMarked = imp.moveState === 'sending' || imp.moveState === 'moved';

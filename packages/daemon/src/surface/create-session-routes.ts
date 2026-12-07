@@ -35,7 +35,7 @@ export function createSessionRoutes(os: RpcImplementer, deps: RouterDeps) {
     }),
     deleteLog: os.sessions.deleteLog.handler(async (context) => {
       const { name, ...logs } = context.input;
-      const target = requireResolvedTarget(context.context.imps, 'name', name);
+      const target = requireWriteTarget(context.context, 'name', name);
 
       return {
         deleted: await deps.imps.removeSessionLogs(target, logs, context.context.requireLive),

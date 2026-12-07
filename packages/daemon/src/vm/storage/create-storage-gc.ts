@@ -31,7 +31,7 @@ interface ManualGcOptions extends GcOptions {
   readonly isSecretFiles?: boolean;
   readonly isRemoveSecretFiles?: boolean;
 
-  // runs once the storage gate admits the collection, before it reads or drops anything
+  // runs once the storage gate admits the collection, before it reads anything, and again right before it drops
   readonly guard?: LiveGuard;
 }
 
@@ -48,6 +48,9 @@ export function createStorageGc(deps: StorageGcDeps): StorageGcService {
       await options.guard?.();
 
       const live = await readLiveStorage(deps.db);
+
+      // the read awaits, so the credential is checked again right before the drop
+      await options.guard?.();
 
       return deps.storage.dropUnnamed(live, options);
     }, waitMs);

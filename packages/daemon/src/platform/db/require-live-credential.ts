@@ -36,7 +36,7 @@ export async function requireLiveCredential(
   };
 }
 
-// the token whose row holds a principal's grants: a token or a dashboard session's own, or the
+// the rows that make the principal's credential live, read together
 async function readFoundRows(
   queries: ImpQueries,
   principal: Readonly<Principal>,

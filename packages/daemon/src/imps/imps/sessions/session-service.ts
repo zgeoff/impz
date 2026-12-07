@@ -2,6 +2,7 @@ import type { Session, SessionLog, SessionLogRead } from '@impz/api';
 import { updateImpActivity } from '../../../platform/db/list-imps';
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpTarget } from '../../../platform/db/read-imp-by-target';
+import { requireLiveCaller } from '../../../platform/db/require-live-caller';
 import type { LiveGuard } from '../../../platform/db/types';
 import {
   buildAgentOutdatedApiError,
@@ -11,7 +12,7 @@ import { isAgentError } from '../../../vm/agent-client/is-agent-error';
 import { toSeenSessions } from '../../../vm/agent-client/seen-session';
 import { sendActivity, sendSessionKill } from '../../../vm/agent-client/send-agent-request';
 import { dialImpAgent } from '../dial-imp-agent';
-import type { ImpDisk, ImpGuest, ImpHost, ImpVms } from '../imp-context';
+import type { ImpClock, ImpDisk, ImpGuest, ImpHost, ImpVms } from '../imp-context';
 import type { ImpLock } from '../imp-lock';
 import type { ImpRuntime } from '../imp-runtime';
 import { findSessionLogImp } from '../session-logs/find-session-log-imp';
@@ -36,7 +37,11 @@ export interface SessionService {
 }
 
 interface SessionServiceParts {
-  readonly context: ImpHost & ImpVms & ImpGuest & Pick<ImpDisk, 'sleepMemory'>;
+  readonly context: ImpHost &
+    ImpVms &
+    ImpGuest &
+    Pick<ImpClock, 'now'> &
+    Pick<ImpDisk, 'sleepMemory'>;
   readonly lock: Pick<ImpLock, 'findImp'>;
   readonly requireRunning: ImpRuntime['requireRunning'];
 }
@@ -108,6 +113,9 @@ export function createSessionService(parts: SessionServiceParts): SessionService
         const imp = running.imp;
 
         await updateImpActivity(context.db, imp.id, new Date());
+
+        // the activity write awaits after the check that found the imp running
+        await requireLiveCaller(context.db, target.caller, context.now());
 
         await sendSessionKill(dialImpAgent(context.vms, imp), session).catch((error: unknown) => {
           if (isAgentError(error, 'NO_SESSION')) {

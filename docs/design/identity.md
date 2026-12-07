@@ -267,16 +267,25 @@ declare function decide(request: AccessRequest): Decision;
   - A write that is one transaction runs the check first in that transaction.
   - A call that takes the imp's lock carries its caller to the lock. The lock runs the check before
     its first read of the imp, because that read can repair a lost VM or snapshot, and runs it again
-    once the lock is held, before the locked re-read and the action's first effect. A stop or a
+    once the lock is held, before the locked re-read and the action's first effect. The repair that
+    a read makes runs the check again after its probes and before its first effect. A stop or a
     sleep changes the VM before its first row commits, and its steps run as durable operations that
     carry no caller. A call from impd itself, such as the idle loop, names no caller and skips the
     check. A fork's destination create carries the caller; its source lock does not, so the check
-    runs once at the effect that matters. An SSH login, a forward and a service log follow carry the
-    login's principal the same way.
+    runs once at the effect that matters, and the image use that the create records runs it in the
+    transaction that records it. An SSH login, a forward and a service log follow carry the login's
+    principal the same way. A call that awaits after its check and before it opens a stream, such as
+    the activity write of a stream open or the service listing of a log follow, runs the check again
+    right before the stream opens.
   - A call that takes a mutex or a gate in place of the imp's lock, such as a backup, a storage
     collection, an image add or build, a secret's refresh, or a move, runs the check once it holds
     that mutex or gate and before its first effect. Image add and build run it after the builder is
-    ready, and again before the image row.
+    ready, again right before the pull, and again before the image row. A backup runs it once the
+    storage gate admits it, a storage collection runs it again after its inventory read and right
+    before it drops, a secret's refresh runs it after its secret read and before the provider call,
+    and a move's ticket runs it in the transaction that writes the ticket. The OAuth client calls
+    run it right before the call into the OAuth library; the library reads the client again before
+    its own write, and that read sits outside the check.
   - A call that writes no row runs the check just before its effect. `exec.ticket` audits only its
     refusals, so a ticket refused for a removed credential leaves an audit row.
 

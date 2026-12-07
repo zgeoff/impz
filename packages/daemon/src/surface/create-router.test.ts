@@ -1556,6 +1556,9 @@ test('it refuses every procedure above read scope for a token removed after the 
           .filter((row) => !(name === 'tokens' && isRecord(row) && row['id'] === callerID)),
       }));
 
+  // The removal starts on the access check's first read of the grants. A check between a handler's
+  // entry and its write is proved where the credential goes after the handler began: the waiting
+  // stop in create-imp-routes.test.ts and the grant in create-grant-routes.test.ts.
   const refused: Record<string, string> = {};
   const changed: string[] = [];
 

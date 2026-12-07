@@ -633,3 +633,34 @@ test('it refuses a collection whose credential went while it waited on the gate'
 
   expect(dropUnnamed).not.toHaveBeenCalled();
 });
+
+test('it refuses a collection whose credential went during its inventory read, and drops nothing', async () => {
+  const database = await createTestDatabase();
+
+  const dropUnnamed = mock();
+  const checks = { count: 0 };
+
+  const gc = createStorageGc({
+    db: database.db,
+    storage: { dropUnnamed },
+    storageGate: createStorageGate(),
+  });
+
+  const refused = gc.runGc({
+    isDryRun: false,
+    isOrphans: true,
+    guard: () => {
+      checks.count += 1;
+
+      return checks.count === 1
+        ? Promise.resolve({ principal: buildMockPrincipal(), nowMs: 0 })
+        : Promise.reject(buildCredentialGoneError());
+    },
+  });
+
+  expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([refused]);
+
+  expect(dropUnnamed).not.toHaveBeenCalled();
+});

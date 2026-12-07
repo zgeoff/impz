@@ -30,3 +30,55 @@ test('it keeps every other field of the principal', () => {
     ['tok-2'],
   ]);
 });
+
+test('it runs the removal on the first read of the grantable list, and not on a read of the grants', () => {
+  const calls: string[] = [];
+  const principal = buildMockPrincipal({ credentialId: 'tok-3' });
+
+  const wrapped = buildRemovedAfterAccessPrincipal(
+    principal,
+    () => {
+      calls.push('removed');
+
+      return Promise.resolve();
+    },
+    { onRead: 'grantable' },
+  );
+
+  const grants = wrapped.grants;
+  const before = [...calls];
+  const grantable = wrapped.grantable;
+
+  expect([before, calls, grants, grantable]).toStrictEqual([
+    [],
+    ['removed'],
+    principal.grants,
+    principal.grantable,
+  ]);
+});
+
+test('it runs the removal on the read after the reads it is told to let pass', () => {
+  const calls: string[] = [];
+  const principal = buildMockPrincipal({ credentialId: 'tok-4' });
+
+  const wrapped = buildRemovedAfterAccessPrincipal(
+    principal,
+    () => {
+      calls.push('removed');
+
+      return Promise.resolve();
+    },
+    { afterReads: 2 },
+  );
+
+  const reads = [wrapped.grants, wrapped.grants];
+  const before = [...calls];
+  const third = wrapped.grants;
+
+  expect([before, calls, reads, third]).toStrictEqual([
+    [],
+    ['removed'],
+    [principal.grants, principal.grants],
+    principal.grants,
+  ]);
+});

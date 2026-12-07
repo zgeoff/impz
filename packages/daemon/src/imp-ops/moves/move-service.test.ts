@@ -25,6 +25,7 @@ import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { readMoveSend, updateMoveSendStep } from '../../platform/db/read-move-send';
 import { listMoveTickets, writeMoveTicket } from '../../platform/db/read-move-ticket';
 import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
 import { buildStubOverlappingMove } from '../../test-utils/imp-ops/build-stub-overlapping-move';
 import {
@@ -4032,4 +4033,50 @@ test('#reissueTicket refuses a caller whose guard fails, and writes no ticket', 
   const after = await ctx.target.db.selectFrom('move_tickets').select('id').execute();
 
   expect(after).toStrictEqual(before);
+});
+
+test('#abort refuses a caller whose credential went while it read the send, and leaves the imp marked', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.source);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+  await ctx.sourceApp.client.moves.prepare({ name: 'dev' });
+
+  const checks = { count: 0 };
+
+  const aborting = ctx.source.impd.moves.abort({ kind: 'name', name: 'dev' }, () => {
+    checks.count += 1;
+
+    return checks.count === 1
+      ? Promise.resolve({ principal: buildMockPrincipal(), nowMs: 0 })
+      : Promise.reject(buildCredentialGoneError());
+  });
+
+  expect(aborting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([aborting]);
+
+  const listed = await ctx.sourceApp.client.imps.get({ name: 'dev' });
+
+  expect(listed.move).toBe('sending');
+});
+
+test('#issueTicket runs its guard in the transaction that writes the ticket', async () => {
+  const ctx = await setupTest();
+
+  const seen: (boolean | undefined)[] = [];
+
+  await ctx.target.impd.moves.issueTicket('dev', null, 1, {
+    guard: (queries) => {
+      seen.push(queries?.isTransaction);
+
+      return Promise.resolve({ principal: buildMockPrincipal(), nowMs: 0 });
+    },
+  });
+
+  const tickets = await ctx.target.db.selectFrom('move_tickets').select('name').execute();
+
+  expect([seen, tickets]).toStrictEqual([[true], [{ name: 'dev' }]]);
 });

@@ -1,8 +1,11 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createImp, readImpById, updateImpMove } from '../../platform/db/list-imps';
+import { removeTokenRecord, writeTokenRecord } from '../../platform/db/list-token-records';
 import { updateImpState } from '../../platform/db/update-imp-state';
+import type { Principal } from '../../platform/principal/types';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
 import { createTestVmRuntime } from '../../test-utils/vm/create-test-vm-runtime';
@@ -282,4 +285,49 @@ test('#withImp repairs a sleeping imp whose memory is lost for a call from impd 
   );
 
   expect(state).toBe('stopped');
+});
+
+test('#withImp refuses a caller whose token went before the repair of a sleeping imp, and repairs nothing', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running' });
+  await updateImpState(ctx.db, imp.id, { reason: 'slept', state: 'sleeping' });
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const base = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+  const reads = { count: 0 };
+
+  // the first check, before the lock's read of the imp, passes; the token goes before the second,
+  // which the repair of the lost memory makes
+  const caller: Principal = {
+    ...base,
+    get revokedBy() {
+      reads.count += 1;
+
+      if (reads.count === 2) {
+        void removeTokenRecord(ctx.db, token.id);
+      }
+
+      return base.revokedBy;
+    },
+  };
+
+  const refusal = ctx.lock.withImp({ kind: 'name', name: 'dev', caller }, () => Promise.resolve());
+
+  expect(refusal).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([refusal]);
+
+  const after = await readImpById(ctx.db, imp.id);
+
+  expect(after?.state).toBe('sleeping');
 });

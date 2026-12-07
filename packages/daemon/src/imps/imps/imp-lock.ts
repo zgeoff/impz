@@ -85,9 +85,15 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
   const mutex = buildKeyedMutex();
   const runJoined = <T>(task: () => Promise<T>) => context.storageGate.join(task);
 
+  // a call that carries its caller fails here when its credential went while it waited: with the
+  // lock held before the locked read, and again inside a repair before the repair's first effect
+  const requireLiveCallerNow = (caller: Readonly<Principal> | undefined): Promise<void> =>
+    requireLiveCaller(context.db, caller, context.now());
+
   const readLocked = async (
     id: string,
     options: WithImpOptions,
+    caller?: Readonly<Principal>,
   ): Promise<LockedImp | undefined> => {
     const imp = await readImpById(context.db, id);
 
@@ -95,7 +101,7 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
       return undefined;
     }
 
-    const live = await checkLiveness(context, imp, true);
+    const live = await checkLiveness(context, imp, true, () => requireLiveCallerNow(caller));
 
     if (live.moveState !== null && options.isMove !== true) {
       throw buildMovingError(formatImpRef(live));
@@ -104,12 +110,6 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
     return { ...live, [LOCKED]: { impId: id } };
   };
 
-  // a call that carries its caller fails here, with the lock held and before anything else runs on
-  // its behalf, not even the repair that the locked read does, when its credential went while it
-  // waited
-  const requireLiveCallerNow = (caller: Readonly<Principal> | undefined): Promise<void> =>
-    requireLiveCaller(context.db, caller, context.now());
-
   const readImp = async (target: ImpTarget): Promise<ImpRecord> => {
     const imp = await readImpByTarget(context.db, target);
 
@@ -117,7 +117,9 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
       throw buildNotFoundError('imp', formatImpTarget(target));
     }
 
-    return checkLiveness(context, imp, !mutex.isLocked(imp.id));
+    return checkLiveness(context, imp, !mutex.isLocked(imp.id), () =>
+      requireLiveCallerNow(target.caller),
+    );
   };
 
   return {
@@ -133,7 +135,7 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
         runJoined(async () => {
           await requireLiveCallerNow(target.caller);
 
-          const imp = await readLocked(found.id, options);
+          const imp = await readLocked(found.id, options, target.caller);
 
           if (imp === undefined) {
             throw buildNotFoundError('imp', formatImpTarget(target));
