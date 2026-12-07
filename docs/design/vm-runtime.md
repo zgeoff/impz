@@ -99,7 +99,7 @@ interface GuestIdentity {
   readonly impId: string;
   readonly hostname: string;
   readonly machineId: string;
-  readonly isHostKeyReset: boolean; // new SSH host keys, then an sshd restart
+  readonly isHostKeyReset: boolean; // new SSH host keys, then a restart of the `ssh` or `sshd` service
 }
 
 interface WakeRequest {
@@ -249,12 +249,9 @@ under 32 bytes. After that it does the steps below in order, so a repeat after a
 3. It reseeds the entropy pool from `seed`, as a claim does.
 4. It sets the hostname in the kernel, in `/etc/hostname` and in `/etc/hosts`, as boot does.
 5. It writes `machineId` to the files boot writes.
-6. When `resetHostKeys` is set, it makes new SSH host keys as boot's identity reset does, then
-   restarts each service that is running when its turn comes and whose command runs `sshd`, as its
-   program or as a command of a shell line such as `sh -c 'exec /usr/sbin/sshd -D'`. A command that
-   only names `sshd` in an argument, such as `tail -f /var/log/sshd`, does not count. The shipped
-   images run no sshd, so no image restarts one by itself, and only a service that a user added to
-   run one gets the restart.
+6. When `resetHostKeys` is set, it makes new SSH host keys as boot's identity reset does. It
+   restarts the supervised service named `ssh` or `sshd` when one is running; a guest that starts
+   sshd another way serves its old keys until that sshd restarts. The shipped images run no sshd.
 7. It draws a new boot ID and reports it from then on, in the ping, in session info, in output and
    in the `NO_SESSION` data, because the kernel's `boot_id` can't change in a running guest.
 

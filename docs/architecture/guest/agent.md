@@ -58,8 +58,8 @@ socket in every network namespace of the guest, reseeds the entropy pool, sets t
 machine ID, optionally makes new SSH host keys, and draws a new boot ID that it reports from then
 on. It answers a repeat of the last `claim_id` with its first answer and changes nothing. The
 [VM runtime design](../../design/vm-runtime.md#contracts) lists the steps in order and what each
-failure answers. The shipped images run no sshd, so the host-key reset restarts only a service that
-a user added to run one.
+failure answers. It restarts the supervised service named `ssh` or `sshd` when one is running; a
+guest that starts sshd another way serves its old keys until that sshd restarts.
 
 ## The inner container
 

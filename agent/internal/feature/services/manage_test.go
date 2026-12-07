@@ -212,53 +212,91 @@ func TestRestartReportsNoServiceForAnUnknownName(t *testing.T) {
 	requireCode(t, err, proto.ErrNoService)
 }
 
-func nameIs(name string) func(*Def) bool {
-	return func(def *Def) bool { return def.GetName() == name }
+func waitState(t *testing.T, s *Supervisor, name, state string) {
+	t.Helper()
+	poll.WaitOn(t, func(poll.LogT) poll.Result {
+		list := s.List()
+		for _, st := range list {
+			if st.Name == name && st.State == state {
+				return poll.Success()
+			}
+		}
+		return poll.Continue("%s is not %s: %v", name, state, list)
+	}, poll.WithTimeout(5*time.Second), poll.WithDelay(10*time.Millisecond))
 }
 
-func TestRestartRunningRestartsTheRunningServicesThatMatchAndNoOther(t *testing.T) {
+func TestRestartIfRunningRestartsTheRunningServiceOnceAndNoOther(t *testing.T) {
 	s := newManagedSupervisor(t)
 	assert.NilError(t, s.Add(&Def{Name: new("web"), Argv: []string{"sleep", "30"}}, false))
 	assert.NilError(t, s.Add(&Def{Name: new("db"), Argv: []string{"sleep", "31"}}, false))
 	web := waitRunning(t, s, "web", 0)
 	db := waitRunning(t, s, "db", 0)
 
-	err := s.RestartRunning(nameIs("web"))
+	restarted, err := s.RestartIfRunning("web")
 
 	assert.NilError(t, err)
-	waitRunning(t, s, "web", web.GetPid())
+	assert.Assert(t, restarted)
+	again := waitRunning(t, s, "web", web.GetPid())
+	assert.Equal(t, again.GetRestarts(), uint32(0))
+	assert.Equal(t, len(s.List()), 2)
 	assert.Equal(t, waitRunning(t, s, "db", 0).GetPid(), db.GetPid())
 }
 
-func TestRestartRunningLeavesAServiceThatExitedAlone(t *testing.T) {
+func TestRestartIfRunningLeavesAServiceThatExitedAlone(t *testing.T) {
 	s := newManagedSupervisor(t)
 	assert.NilError(t, s.Add(&Def{Name: new("once"), Argv: []string{"true"}, Restart: new("never")}, false))
-	poll.WaitOn(t, func(poll.LogT) poll.Result {
-		for _, st := range s.List() {
-			if st.Name == "once" && st.State == "exited" {
-				return poll.Success()
-			}
-		}
-		return poll.Continue("once has not exited")
-	}, poll.WithTimeout(5*time.Second), poll.WithDelay(10*time.Millisecond))
+	waitState(t, s, "once", "exited")
 
-	err := s.RestartRunning(nameIs("once"))
+	restarted, err := s.RestartIfRunning("once")
 
 	assert.NilError(t, err)
+	assert.Assert(t, !restarted)
 	list := s.List()
 	assert.Equal(t, len(list), 1)
 	assert.Equal(t, list[0].State, "exited")
 }
 
-func TestRestartRunningLeavesAServiceThatWasRemovedAlone(t *testing.T) {
+// A service between two runs is held but not running.
+func TestRestartIfRunningLeavesAServiceInItsBackoffAlone(t *testing.T) {
+	s := newManagedSupervisor(t)
+	s.firstBackoff = time.Hour
+	assert.NilError(t, s.Add(&Def{Name: new("flaky"), Argv: []string{"false"}}, false))
+	waitState(t, s, "flaky", "backoff")
+
+	restarted, err := s.RestartIfRunning("flaky")
+
+	assert.NilError(t, err)
+	assert.Assert(t, !restarted)
+	list := s.List()
+	assert.Equal(t, len(list), 1)
+	assert.Equal(t, list[0].State, "backoff")
+	assert.Equal(t, list[0].Restarts, uint32(1))
+}
+
+// Remove stops the service and lets it go, so a stopped service is not held.
+func TestRestartIfRunningLeavesAServiceThatWasStoppedAlone(t *testing.T) {
 	s := newManagedSupervisor(t)
 	assert.NilError(t, s.Add(&Def{Name: new("web"), Argv: []string{"sleep", "30"}}, false))
 	waitRunning(t, s, "web", 0)
 	assert.NilError(t, s.Remove("web"))
 
-	err := s.RestartRunning(nameIs("web"))
+	restarted, err := s.RestartIfRunning("web")
 
 	assert.NilError(t, err)
+	assert.Assert(t, !restarted)
+	assert.Equal(t, len(s.List()), 0)
+}
+
+func TestRestartIfRunningLeavesAnUnknownNameAlone(t *testing.T) {
+	s := newManagedSupervisor(t)
+	assert.NilError(t, os.MkdirAll(s.dir, 0o755))
+	// a file that boot has not started yet is not running
+	assert.NilError(t, os.WriteFile(filepath.Join(s.dir, "sshd.json"), []byte(`{"argv":["sleep","30"]}`), 0o644))
+
+	restarted, err := s.RestartIfRunning("sshd")
+
+	assert.NilError(t, err)
+	assert.Assert(t, !restarted)
 	assert.Equal(t, len(s.List()), 0)
 }
 

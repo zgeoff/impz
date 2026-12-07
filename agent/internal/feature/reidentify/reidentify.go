@@ -6,10 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"path/filepath"
 	"regexp"
-	"slices"
-	"strings"
 	"sync"
 
 	"golang.org/x/sys/unix"
@@ -69,6 +66,9 @@ type System struct {
 // is ready.
 type Handler struct {
 	steps steps
+	// a test's hook, called with every start held, after the last step and
+	// before the new boot ID is published
+	whileHeld func()
 
 	mu       sync.Mutex
 	answered *answer
@@ -210,6 +210,9 @@ func (h *Handler) Handle(req *proto.Reidentify) (*proto.Reidentified, error) {
 	// the new files must outlive a crash, as a boot's identity reset has it
 	h.steps.sync()
 
+	if h.whileHeld != nil {
+		h.whileHeld()
+	}
 	bootID := h.steps.newBootID()
 	h.steps.publishBootID(bootID)
 	h.answered = &answer{claimID: req.ClaimId, bootID: bootID}
@@ -241,55 +244,17 @@ func failed(req *proto.Reidentify, step string, err error) error {
 	return &proto.Error{Code: proto.ErrInternal, Message: fmt.Sprintf("reidentify: %s: %v", step, err)}
 }
 
-// The shipped images run no sshd, so this reaches only a service that the
-// user added to run one. A service that is not running reads the new keys when
-// it starts.
+// sshServices are the names of the supervised service that runs sshd.
+var sshServices = []string{"ssh", "sshd"}
+
+// restartSSHD restarts the supervised service named ssh or sshd when one runs
+// now. One that does not run reads the new keys when it starts.
 func restartSSHD(sup *services.Supervisor) error {
-	return sup.RestartRunning(func(def *proto.ServiceDef) bool { return runsSSHD(def.GetArgv()) })
-}
-
-// Whether a command line runs sshd: as its program, or as a command of a
-// shell line such as sh -c 'exec /usr/sbin/sshd -D'. A word of the line that
-// only mentions sshd, such as the file tail -f /var/log/sshd reads, does not
-// count.
-func runsSSHD(argv []string) bool {
-	if len(argv) == 0 {
-		return false
-	}
-	if i := slices.Index(argv, "-c"); i == 1 && i+1 < len(argv) && isShell(argv[0]) {
-		return slices.ContainsFunc(shellCommands(argv[i+1]), startsSSHD)
-	}
-	return startsSSHD(argv)
-}
-
-func isShell(program string) bool {
-	return slices.Contains([]string{"sh", "bash", "dash", "ash", "zsh"}, filepath.Base(program))
-}
-
-// the words of each command of a shell line, split where a command ends
-func shellCommands(line string) [][]string {
-	var commands [][]string
-	for _, part := range strings.FieldsFunc(line, func(r rune) bool { return strings.ContainsRune(";&|()\n", r) }) {
-		if words := strings.Fields(part); len(words) > 0 {
-			commands = append(commands, words)
+	var errs []error
+	for _, name := range sshServices {
+		if _, err := sup.RestartIfRunning(name); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
 		}
 	}
-	return commands
-}
-
-// whether the program of a command is sshd, past what runs it or sets its
-// environment
-func startsSSHD(words []string) bool {
-	for _, w := range words {
-		if slices.Contains([]string{"exec", "env", "nohup", "then", "do", "else"}, w) || isAssignment(w) {
-			continue
-		}
-		return filepath.Base(strings.Trim(w, "'\"`")) == "sshd"
-	}
-	return false
-}
-
-func isAssignment(w string) bool {
-	name, _, ok := strings.Cut(w, "=")
-	return ok && name != "" && !strings.ContainsAny(name, "/'\"`")
+	return errors.Join(errs...)
 }

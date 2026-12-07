@@ -6,7 +6,9 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -125,6 +127,47 @@ func TestHandleAnswersARepeatedClaimIDWithTheFirstAnswerAndRunsNothing(t *testin
 	assert.NilError(t, err)
 	assert.Equal(t, second.BootId, first.BootId)
 	assert.Equal(t, len(f.rec.calls), ran)
+}
+
+// The caller sends a claim again after a timeout or a restart, so the repeat
+// can come while the first is still running.
+func TestHandleAnswersAClaimIDThatComesDuringItsFirstRunWithTheFirstAnswer(t *testing.T) {
+	f := setupTest("")
+	inHook := make(chan struct{})
+	release := make(chan struct{})
+	// a second run, which this test must not see, comes here too
+	var entered sync.Once
+	f.handler.whileHeld = func() {
+		entered.Do(func() { close(inHook) })
+		<-release
+	}
+	type result struct {
+		resp *proto.Reidentified
+		err  error
+	}
+	first := make(chan result, 1)
+	go func() {
+		resp, err := f.handler.Handle(validRequest("claim-1"))
+		first <- result{resp, err}
+	}()
+	<-inHook
+	secondDone := make(chan struct{})
+	var second result
+	go func() {
+		second.resp, second.err = f.handler.Handle(validRequest("claim-1"))
+		close(secondDone)
+	}()
+
+	seen := waitBlocked("(*Handler).Handle(", secondDone)
+	close(release)
+	got := <-first
+	<-secondDone
+
+	assert.Equal(t, seen, blocked)
+	assert.NilError(t, got.err)
+	assert.NilError(t, second.err)
+	assert.Equal(t, second.resp.GetBootId(), got.resp.GetBootId())
+	assert.DeepEqual(t, f.rec.calls, []string{"sockets", "entropy", "hostname", "machine id", "host keys", "sshd", "sync"})
 }
 
 func TestHandleRunsEveryStepAgainForAnotherClaimIDAndAnswersAnotherBootID(t *testing.T) {
@@ -346,110 +389,214 @@ func TestHandleEndsASessionOfTheOldBootBeforeItAnswers(t *testing.T) {
 	assert.ErrorIs(t, syscall.Kill(pid, 0), syscall.ESRCH)
 }
 
-func sessionRequest() *proto.Request {
-	return &proto.Request{Op: proto.OpExec, Session: new("main"), Tty: new(true),
+func sessionRequest(name string) *proto.Request {
+	return &proto.Request{Op: proto.OpExec, Session: new(name), Tty: new(true),
 		Argv: []string{"sleep", "30"}, Cols: new(uint32(80)), Rows: new(uint32(24))}
 }
 
-func TestHandleEndsASessionThatWasStartingWhenItBegan(t *testing.T) {
-	paused := newPausedRunner()
-	m := setupManagersOn(t, paused)
-	guest, host := net.Pipe()
-	t.Cleanup(func() { host.Close() })
-	go func() {
-		_ = m.sessions.Serve(sessionRequest(), guest, proto.NewReader(guest), proto.NewWriter(guest))
-		guest.Close()
-	}()
-	<-paused.entered
-	answered := make(chan error, 1)
-	go func() {
-		_, err := m.handler.Handle(keepHostKeys("claim-1"))
-		answered <- err
-	}()
-
-	close(paused.release)
-	assert.NilError(t, host.SetReadDeadline(time.Now().Add(5*time.Second)))
-	f, err := proto.NewReader(host).Next()
-	assert.NilError(t, err)
-	pid := startedPid(t, f)
-
-	assert.NilError(t, <-answered)
-	assert.ErrorIs(t, syscall.Kill(pid, 0), syscall.ESRCH)
+// firstFrame serves one stream on its own goroutine and reads the first frame
+// the guest sends; got closes once frame or err is set.
+type firstFrame struct {
+	got   chan struct{}
+	frame proto.Frame
+	err   error
 }
 
-func TestHandleEndsACommandThatWasStartingWhenItBegan(t *testing.T) {
-	paused := newPausedRunner()
-	m := setupManagersOn(t, paused)
-	guest, host := net.Pipe()
-	t.Cleanup(func() { host.Close() })
-	go func() {
-		_ = m.execs.Serve(&proto.Request{Argv: []string{"sleep", "30"}}, proto.NewReader(guest), proto.NewWriter(guest))
-		guest.Close()
-	}()
-	<-paused.entered
-	answered := make(chan error, 1)
-	go func() {
-		_, err := m.handler.Handle(keepHostKeys("claim-1"))
-		answered <- err
-	}()
-
-	close(paused.release)
-	assert.NilError(t, host.SetReadDeadline(time.Now().Add(5*time.Second)))
-	f, err := proto.NewReader(host).Next()
-	assert.NilError(t, err)
-	pid := startedPid(t, f)
-
-	assert.NilError(t, <-answered)
-	assert.ErrorIs(t, syscall.Kill(pid, 0), syscall.ESRCH)
+func serveOnHost(t *testing.T, serve func(guest net.Conn)) *firstFrame {
+	t.Helper()
+	ff := newFirstFrame()
+	ff.serve(t, serve)
+	return ff
 }
 
-func TestHandleHoldsAStartThatComesAfterTheSweepUntilItAnswersWithTheNewBootID(t *testing.T) {
-	paused := newPausedRunner()
-	close(paused.release)
-	m := setupManagersOn(t, paused)
-	inStep := make(chan struct{})
-	proceed := make(chan struct{})
-	// a step after the sweep, so the sessions are already ended when it holds
-	m.handler.steps.destroySockets = func() error {
-		close(inStep)
-		<-proceed
-		return nil
-	}
-	type result struct {
-		resp *proto.Reidentified
-		err  error
-	}
-	answered := make(chan result, 1)
-	go func() {
-		resp, err := m.handler.Handle(keepHostKeys("claim-1"))
-		answered <- result{resp, err}
-	}()
-	<-inStep
+func newFirstFrame() *firstFrame {
+	return &firstFrame{got: make(chan struct{})}
+}
+
+func (ff *firstFrame) serve(t *testing.T, serve func(guest net.Conn)) {
+	t.Helper()
 	guest, host := net.Pipe()
 	t.Cleanup(func() { host.Close() })
 	go func() {
-		_ = m.sessions.Serve(sessionRequest(), guest, proto.NewReader(guest), proto.NewWriter(guest))
+		serve(guest)
 		guest.Close()
 	}()
+	assert.NilError(t, host.SetReadDeadline(time.Now().Add(10*time.Second)))
+	go func() {
+		ff.frame, ff.err = proto.NewReader(host).Next()
+		close(ff.got)
+	}()
+}
 
-	// the start has no other way to reach the runner than to wait for the
-	// hold, so a start that comes through shows within this wait
-	select {
-	case <-paused.entered:
-		t.Fatal("a session started while the old boot was ending")
-	case <-time.After(200 * time.Millisecond):
+func (ff *firstFrame) wait(t *testing.T) proto.Frame {
+	t.Helper()
+	<-ff.got
+	assert.NilError(t, ff.err)
+	return ff.frame
+}
+
+// What waitBlocked saw first.
+const (
+	blocked  = "blocked on a lock"
+	passed   = "passed every lock"
+	timedOut = "neither within 10s"
+)
+
+// waitBlocked waits until a goroutine whose stack holds fn waits on a
+// sync.Mutex or sync.RWMutex, or until done closes. Either one shows at once
+// in the goroutines' states, so the answer depends on no timing.
+func waitBlocked(fn string, done <-chan struct{}) string {
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		select {
+		case <-done:
+			return passed
+		default:
+		}
+		if blockedOnLock(fn) {
+			return blocked
+		}
+		runtime.Gosched()
 	}
-	close(proceed)
-	got := <-answered
-	assert.NilError(t, got.err)
-	assert.NilError(t, host.SetReadDeadline(time.Now().Add(5*time.Second)))
-	f, err := proto.NewReader(host).Next()
-	assert.NilError(t, err)
-	startedPid(t, f)
+	return timedOut
+}
 
-	infos := m.sessions.List()
-	assert.Equal(t, len(infos), 1)
-	assert.Equal(t, infos[0].BootId, got.resp.BootId)
+func blockedOnLock(fn string) bool {
+	buf := make([]byte, 1<<16)
+	for {
+		n := runtime.Stack(buf, true)
+		if n < len(buf) {
+			buf = buf[:n]
+			break
+		}
+		buf = make([]byte, 2*len(buf))
+	}
+	for g := range strings.SplitSeq(string(buf), "\n\n") {
+		header, _, _ := strings.Cut(g, "\n")
+		if strings.Contains(header, "[sync.") && strings.Contains(g, fn) {
+			return true
+		}
+	}
+	return false
+}
+
+// a kind of start that the handler holds: how to serve one, the function a
+// start of it waits on the hold in, and what each start's first frame shows
+type startKind struct {
+	name    string
+	waitsIn string
+	serve   func(m *managers, label string, guest net.Conn)
+	// whether what the first frame names still runs or listens
+	alive func(t *testing.T, f proto.Frame) bool
+}
+
+func pidAlive(t *testing.T, f proto.Frame) bool {
+	return syscall.Kill(startedPid(t, f), 0) == nil
+}
+
+var startKinds = []startKind{
+	{
+		name:    "a session",
+		waitsIn: "session.(*Manager).find(",
+		serve: func(m *managers, label string, guest net.Conn) {
+			_ = m.sessions.Serve(sessionRequest(label), guest, proto.NewReader(guest), proto.NewWriter(guest))
+		},
+		alive: pidAlive,
+	},
+	{
+		name:    "a command",
+		waitsIn: "exec.(*Manager).startTracked(",
+		serve: func(m *managers, _ string, guest net.Conn) {
+			_ = m.execs.Serve(&proto.Request{Argv: []string{"sleep", "30"}}, proto.NewReader(guest), proto.NewWriter(guest))
+		},
+		alive: pidAlive,
+	},
+	{
+		name:    "a reverse forward",
+		waitsIn: "listen.(*Manager).serve(",
+		serve: func(m *managers, _ string, guest net.Conn) {
+			_ = m.listen.ServeAgent(proto.NewReader(guest), proto.NewWriter(guest))
+		},
+		alive: func(t *testing.T, f proto.Frame) bool {
+			assert.Equal(t, f.Type, proto.TypeResponse, "first frame %q", f.Payload)
+			var listening proto.Listening
+			assert.NilError(t, proto.Unmarshal(f.Payload, &listening))
+			c, err := net.Dial("unix", listening.GetPath())
+			if err != nil {
+				return false
+			}
+			c.Close()
+			return true
+		},
+	},
+}
+
+// The hook runs with every start held, after the sweep and before the new
+// boot ID is out. A start that came through then would outlive the sweep with
+// the old boot ID.
+func TestHandleLetsNoStartThroughUntilItHasTheNewBootID(t *testing.T) {
+	for _, kind := range startKinds {
+		t.Run(kind.name, func(t *testing.T) {
+			m := setupManagers(t)
+			old := serveOnHost(t, func(guest net.Conn) { kind.serve(m, "old", guest) }).wait(t)
+			inHook := make(chan struct{})
+			entered := make(chan struct{})
+			later := newFirstFrame()
+			var seen string
+			m.handler.whileHeld = func() {
+				close(inHook)
+				// the start's goroutine runs before the hook lets go
+				<-entered
+				seen = waitBlocked(kind.waitsIn, later.got)
+			}
+			answered := make(chan *proto.Reidentified, 1)
+			go func() {
+				resp, err := m.handler.Handle(keepHostKeys("claim-1"))
+				assert.Check(t, err)
+				answered <- resp
+			}()
+			<-inHook
+			later.serve(t, func(guest net.Conn) {
+				close(entered)
+				kind.serve(m, "new", guest)
+			})
+
+			resp := <-answered
+
+			assert.Equal(t, seen, blocked)
+			assert.Assert(t, !kind.alive(t, old), "the start before the sweep outlived it")
+			assert.Assert(t, kind.alive(t, later.wait(t)), "the start held through the sweep did not come through")
+			for _, info := range m.sessions.List() {
+				assert.Equal(t, info.Name, "new")
+				assert.Equal(t, info.BootId, resp.GetBootId())
+			}
+		})
+	}
+}
+
+func TestHandleWaitsForAStartInFlightAndEndsIt(t *testing.T) {
+	for _, kind := range startKinds[:2] {
+		t.Run(kind.name, func(t *testing.T) {
+			paused := newPausedRunner()
+			m := setupManagersOn(t, paused)
+			started := serveOnHost(t, func(guest net.Conn) { kind.serve(m, "old", guest) })
+			<-paused.entered
+			handled := make(chan struct{})
+			go func() {
+				_, err := m.handler.Handle(keepHostKeys("claim-1"))
+				assert.Check(t, err)
+				close(handled)
+			}()
+
+			seen := waitBlocked("(*Handler).Handle(", handled)
+			close(paused.release)
+			<-handled
+
+			assert.Equal(t, seen, blocked)
+			assert.Assert(t, !kind.alive(t, started.wait(t)), "the start in flight outlived the sweep")
+			assert.Equal(t, len(m.sessions.List()), 0)
+		})
+	}
 }
 
 func TestHandleClosesAReverseForwardOfTheOldBoot(t *testing.T) {
@@ -482,30 +629,4 @@ func TestHandleAnswersInternalAndKeepsTheOldBootIDWhenACommandOutlivesTheKill(t 
 	assert.Assert(t, resp == nil)
 	assert.Equal(t, f.bootID.Get(), "old-boot-id")
 	assert.DeepEqual(t, f.rec.calls, []string(nil))
-}
-
-func TestRunsSSHD(t *testing.T) {
-	tests := []struct {
-		name string
-		argv []string
-		want bool
-	}{
-		{"sshd as the program", []string{"/usr/sbin/sshd", "-D"}, true},
-		{"a shell line that execs sshd", []string{"sh", "-c", "exec /usr/sbin/sshd -D"}, true},
-		{"a shell line that runs sshd after another command", []string{"sh", "-c", "mkdir -p /run/sshd; sshd -D"}, true},
-		{"a shell line that sets a variable for sshd", []string{"bash", "-c", "LOG=1 sshd -D"}, true},
-		{"sshd run through env", []string{"env", "A=1", "sshd", "-D"}, true},
-		{"a quoted path to sshd in a shell line", []string{"sh", "-c", "exec '/usr/sbin/sshd' -D"}, true},
-		{"a program that only mentions sshd in an argument", []string{"tail", "-f", "/var/log/sshd"}, false},
-		{"a shell line that only mentions sshd in an argument", []string{"sh", "-c", "tail -f /var/log/sshd"}, false},
-		{"a shell line that echoes sshd", []string{"sh", "-c", "echo sshd"}, false},
-		{"sshd only in a longer word", []string{"sh", "-c", "exec sshd-proxy"}, false},
-		{"a command that is not sshd", []string{"sleep", "30"}, false},
-		{"an empty command", nil, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.Equal(t, runsSSHD(tt.argv), tt.want)
-		})
-	}
 }

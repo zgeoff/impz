@@ -2,7 +2,6 @@ package services
 
 import (
 	"errors"
-	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -101,42 +100,30 @@ func (s *Supervisor) Restart(name string) error {
 	if err := s.refuseStopping(); err != nil {
 		return err
 	}
-	return s.restartLocked(name, s.find(name), func(*service) bool { return true })
+	_, err := s.restartLocked(name, s.find(name), func(*service) bool { return true })
+	return err
 }
 
-// RestartRunning restarts each service that runs now and whose definition
-// matches, and says which failed. The state is read again when each service
-// stops, so one that exited or was removed in between is left alone, not
-// started again.
-func (s *Supervisor) RestartRunning(matches func(*Def) bool) error {
+// RestartIfRunning restarts the service called name when the supervisor holds
+// it as running, and answers whether it did. The state is read under mu as the
+// service is stopped, so a service that exited, stopped or was removed is left
+// alone, not started again.
+func (s *Supervisor) RestartIfRunning(name string) (bool, error) {
 	s.opMu.Lock()
 	defer s.opMu.Unlock()
 	if err := s.refuseStopping(); err != nil {
-		return err
+		return false, err
 	}
-	running := func(svc *service) bool { return svc.state == "running" && matches(svc.def) }
-	s.mu.Lock()
-	var chosen []*service
-	for _, svc := range s.services {
-		if running(svc) {
-			chosen = append(chosen, svc)
-		}
+	svc := s.find(name)
+	if svc == nil {
+		return false, nil
 	}
-	s.mu.Unlock()
-
-	var errs []error
-	for _, svc := range chosen {
-		name := svc.def.GetName()
-		if err := s.restartLocked(name, svc, running); err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", name, err))
-		}
-	}
-	return errors.Join(errs...)
+	return s.restartLocked(name, svc, func(svc *service) bool { return svc.state == "running" })
 }
 
 // restartLocked, with opMu held, stops svc when stopWhen says so, under mu,
-// and starts the service again from its file.
-func (s *Supervisor) restartLocked(name string, svc *service, stopWhen func(*service) bool) error {
+// starts the service again from its file, and answers whether it did.
+func (s *Supervisor) restartLocked(name string, svc *service, stopWhen func(*service) bool) (bool, error) {
 	path := filepath.Join(s.dir, name+".json")
 	if svc != nil && svc.path != "" {
 		path = svc.path
@@ -146,15 +133,15 @@ func (s *Supervisor) restartLocked(name string, svc *service, stopWhen func(*ser
 	case errors.Is(err, fs.ErrNotExist) && svc != nil:
 		def, path = svc.def, svc.path
 	case errors.Is(err, fs.ErrNotExist):
-		return noService(name)
+		return false, noService(name)
 	case err != nil:
-		return badRequest(path + ": " + err.Error())
+		return false, badRequest(path + ": " + err.Error())
 	}
 	if svc != nil && !s.stopIf(svc, stopWhen) {
-		return nil
+		return false, nil
 	}
 	s.startAt(def, path)
-	return nil
+	return true, nil
 }
 
 func (s *Supervisor) refuseStopping() error {
