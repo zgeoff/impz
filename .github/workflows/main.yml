@@ -1415,10 +1415,12 @@ jobs:
           subject-checksums: ${{ runner.temp }}/release-assets/SHA256SUMS
 
   # Publishes each package version that npm lacks, from the tarballs that release-build packed
-  # with no credential: the shared workflow downloads them, checks each SHA-256 against the list,
-  # and runs `npm publish <tarball> --ignore-scripts`. It installs nothing and runs no package code
-  # while it holds the token. A failed publish fails the run, and the next passed push run tries
-  # again. The shared script has no dist-tag option, so every version goes out under `latest`.
+  # with no credential, when the release tag for that version points at this run's commit: the
+  # shared workflow downloads them, checks each SHA-256 against the list, and runs
+  # `npm publish <tarball> --ignore-scripts`. It installs nothing and runs no package code while it
+  # holds the token. A later run's tarballs hold commits the release lacks, so that run warns and
+  # publishes nothing. A failed publish fails the run: rerun its failed jobs. The shared script has
+  # no dist-tag option, so every version goes out under `latest`.
   # queue: max keeps every waiting run; the default replaces a waiting run.
   npm-publish:
     needs: [release, release-build]
