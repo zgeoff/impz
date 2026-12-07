@@ -270,10 +270,9 @@ Or delete those services in the admin console; the next pass makes them again wi
   can reach it; the first HTTPS request to a new name then fails until the week rolls on. Plain
   `http://` keeps working.
 - A service cannot take a name a device already has. That imp's name fails; set a prefix.
-- A service name is one DNS label, so the prefix and the imp's label together stay within 63
-  characters, and does not end in a hyphen. An imp whose service name is longer, or ends in one,
-  gets no tailnet service, `impz url` prints none for it, and `impz info` lists it as failed with
-  that reason.
+- A service name is one DNS label, so it holds at most 63 characters and cannot end in a hyphen. An
+  imp whose prefix and label together break either limit gets no tailnet service, `impz url` prints
+  none for it, and `impz info` lists it as failed with that reason.
 
 ## Limits
 
@@ -286,8 +285,8 @@ Or delete those services in the admin console; the next pass makes them again wi
 
 ## Verify reachability
 
-The `tailscale` suite of the end-to-end harness checks the tailnet from this machine, which must be
-a member (`tailscale status` reports `Running`):
+The `tailscale` suite of the end-to-end harness checks the tailnet through a member the harness
+starts:
 
 ```sh
 scripts/test-e2e.sh --only tailscale
@@ -295,9 +294,7 @@ scripts/test-e2e.sh --only tailscale
 
 It waits for impd's node to come up, checks DNS inside the host container, then fetches an imp by
 the node's IP, MagicDNS name and short name, on the imp's own port and on the proxy port. Last, it
-sleeps the imp and checks that a tailnet request wakes it. The key comes from `TAILSCALE_AUTHKEY`,
-then 1Password (`op read` with a 20-second limit, reference in `IMP_TAILSCALE_AUTHKEY_REF`; the
-harness turns this on only for runs that include this suite), then `.env`, as for
-`scripts/dev/dev.sh`. Without one the suite skips, except in the `acceptance` set, where it fails.
+sleeps the imp and checks that a tailnet request wakes it. The suite needs no key: the harness
+starts a Headscale tailnet of the run's own ([the e2e tailnet](../runbooks/e2e-tailnet.md)).
 `scripts/test-e2e.sh --clean` logs the node out with `tailscale-down.sh` before it wipes the
 instance.

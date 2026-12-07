@@ -68,8 +68,8 @@ const ImpRefInputSchema = z.object({ name: ImpRefSchema });
   network's DNS serves each member at the same label. The guest's hostname stays the bare name.
 - A project name is 3 to 30 characters of `a-z`, `0-9` and `-`, with no leading, trailing or doubled
   `-`. An imp in a project needs a name of 3 or more characters with no `--`. A label is at most 63
-  characters, by the limits of the two names, 31, 2 and 30.
-- A label does not split one way. A name with no project may hold `--` (`NameSchema` allows it), so
+  characters: a name of up to 31, `--`, and a project of up to 30.
+- Two imps can share a label. A name with no project may hold `--` (`NameSchema` allows it), so
   `pr--shop` with no project and `pr` in `shop` share a label. impd refuses every write that gives
   an imp a label another imp holds, with `CONFLICT`: a create, a fork, a restore, a move and a
   template build. A move header and a backup manifest also have to hold a valid project, and a name
@@ -389,8 +389,9 @@ interface TrustedIssuer {
 - Every API call, SSH session, MCP call, dashboard call and move peer call goes through `decide()`.
 - A reused slot never sees a previous imp's grants, tunnels, flows or rate buckets, because each of
   them is keyed by a `leaseId` that `releaseSlot` retires and drains first.
-- impd no longer trusts a peer host for having a tailnet address. A send still needs HTTPS, or plain
-  HTTP to a tailnet address, because impd trusts the tailnet to keep the disk stream private.
+- impd no longer trusts a peer host for having a tailnet address. A send goes only to a peer URL
+  that is a literal tailnet address, over HTTPS or plain HTTP, because impd trusts the tailnet to
+  keep the disk stream private.
 
 ## Decisions
 

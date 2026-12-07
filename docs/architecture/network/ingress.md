@@ -15,10 +15,10 @@ by the port. On the proxy port, the first label of the Host header is the imp's 
 `<label>.imp.localhost` on the host or `<label>.<domain>` under an HTTPS domain. An imp with no
 project has its name for a label, and an imp in a project has `<name>--<project>`. impd finds the
 imp whose label equals the one in the Host header, and never splits a label into a name and a
-project. A host that holds two imps with one label serves neither, and logs both at start. And each
-imp has a port of its own, by its slot, where every request goes to that imp. Without an HTTPS
-domain or per-imp names, the tailnet uses those ports, because MagicDNS has no wildcard names. impd
-refuses to start when its own ports fall in the per-imp range.
+project. A host that holds two imps with one label serves neither, and logs both at start. Each imp
+also has a port of its own, set by its slot, and every request on it goes to that imp. Without an
+HTTPS domain or per-imp names, the tailnet uses those ports, because MagicDNS has no wildcard names.
+impd refuses to start when its own ports fall in the per-imp range.
 
 For each request, the proxy asks the lifecycle for a running VM, which wakes a sleeping imp or boots
 a stopped one, and then sends the request to the guest's address from the host container. When a

@@ -83,10 +83,11 @@ no network asks `IMP_DNS` directly and gets its NXDOMAIN from there.
 
 ## Access
 
-Every network call is host-wide. A [token](./tokens.md) limited to some imps cannot create, delete,
-join or leave a network, and cannot pass `--net` to `impz new`: a member reaches every other member,
-so a `dev-*` token could reach past its imps. It can list networks, and sees only its own imps in
-them. `impz net ls` needs `read`; the other `impz net` commands need `manage`.
+Creating and deleting a network are host-wide calls, so a [token](./tokens.md) limited to some imps
+can do neither. It cannot pass `--net` to `impz new` either: a member reaches every other member, so
+a `dev-*` token could reach past its imps. It can join and leave its own imps, and list networks,
+and sees only its own imps in them. `impz net ls` needs `read`; `impz net join` and `impz net leave`
+need `manage` on the imp; `impz net create` and `impz net rm` need `manage` with no imp patterns.
 
 ## How it works
 
