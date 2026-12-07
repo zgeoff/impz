@@ -7,10 +7,10 @@ Releases come from `main` through [release-please](https://github.com/googleapis
 one workflow. `main.yml` runs on every merge to `main`, and after every test job of that run passed
 or was skipped, its `release` job opens or updates the release PR, which bumps every version, the
 changelog and the lock file. The job calls the shared release-please workflow of `zgeoff/tools` at
-the commit that repo-sync pins. The job leaves the release PR open, and each later merge to `main`
-adds to it. Merge the release PR when the release is ready, so that one major version holds every
-breaking change you mean to ship together. The run that the merge's push starts tests the merge
-commit and tags it `vX.Y.Z`.
+the commit that repo-sync pins. The job leaves the release PR open, and each later `feat:` or `fix:`
+merge to `main` adds to it. Merge the release PR when the release is ready, so that one major
+version holds every breaking change you mean to ship together. The first passed run whose commit is
+the merge commit, or contains it, tags the merge commit `vX.Y.Z`.
 
 A release builds nothing. On every push, the run builds each artifact once and stores it under the
 commit's SHA: the CLI and the Pulumi plugin tarballs (`release-build`), the x86_64 kernel and system
@@ -92,10 +92,10 @@ release PR for that version.
 
 The release App's token has no Workflows permission, so GitHub refuses it a tag on a merge commit
 that a change to `.github/workflows/` has left behind the head of `main`. The `release` job tags the
-merge commit in the run that the merge's push starts, after that run's tests. After you merge the
-release PR, merge no pull request that changes `.github/workflows/` until that run has tagged it.
-When a workflow change lands first, the job fails with `Resource not accessible by integration`, and
-it fails on every later run until you recover:
+merge commit after a run's tests pass, so minutes pass between the merge and the tag. After you
+merge the release PR, merge no pull request that changes `.github/workflows/` until a run has tagged
+it. When a workflow change lands first, the job fails with `Resource not accessible by integration`
+or `404 Not Found`, and it fails on every later run until you recover:
 
 1. On the merged release PR, replace the label `autorelease: pending` with `autorelease: tagged`.
    release-please then skips that version.
