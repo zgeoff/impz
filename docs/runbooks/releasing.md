@@ -105,9 +105,7 @@ fails on every later run until you recover:
 ## Breaking changes
 
 A client accepts any impd of its own major version, so a change that breaks the protocol between
-them must ship as a new major. release-please bumps the major only for a commit marked as breaking,
-and the breaking-change workflow fails a pull request that removes or changes a line of the protocol
-and has no `!` in its title.
+them must ship as a new major. release-please bumps the major only for a commit marked as breaking.
 
 The protocol lives in `packages/api/protocol-schema.json`: every oRPC procedure's input and output,
 the messages of the `/exec` and `/tunnel` streams and of the `/images/build-context` upload, the
@@ -117,13 +115,14 @@ The CLI's `--json` output that other programs read has its own schema, one JSON 
 in `packages/cli/json-output-schema.json`, which the same command writes.
 [JSON output](../guides/cli.md#json-output) covers what a reader can rely on.
 
-The check is the shared `breaking-change.yml` of `zgeoff/tools`, which runs `cat` over both schema
-files. The workflow prints them at the pull request's head and at its base commit, and fails when
-the head removes or changes a line and the PR title has no `!` before its colon. A change that only
-adds lines needs no mark. A field added after the last entry of a list puts a comma on the line
-before it, so that change needs the mark.
+The breaking-change check is the shared `breaking-change.yml` of `zgeoff/tools`. It compares both
+schema files at the pull request's head with the ones at its merge base, and fails when the head
+removes or changes a line and the PR title has no `!`. A change that only adds lines needs no mark.
+When you add an entry after the last one of a `required` or `enum` list, the line before it gains a
+comma, so mark that change. The check passes some changes that break a client, such as a required
+input added in the middle of a list, so mark those too.
 
-To mark a change, put a `!` after the type, as in `feat(#412)!: drop imps.get`, or add a
+To mark a change, put a `!` before the colon, as in `feat(#412)!: drop imps.get`, or add a
 `BREAKING CHANGE: <what breaks>` footer to a commit message. The repository squash-merges, and the
 check reads the PR title, so put the `!` in the PR title. A `BEGIN_COMMIT_OVERRIDE` block in the PR
 body replaces the message release-please reads. Editing the title runs the check again.
