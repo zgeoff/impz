@@ -86,7 +86,7 @@ test('#startProxy relays a half-closed request and its reply on both loopbacks',
   const writeNotice = mock<(text: string) => void>();
 
   const proxy = await startProxy(
-    { url: ctx.url, token: ctx.rootToken, host: null },
+    { url: ctx.url, token: ctx.rootToken, host: null, savedName: null },
     'box',
     [{ local: 0, remote: 5432 }],
     { writeNotice },
@@ -148,7 +148,7 @@ test('#startProxy stops reading an upload at the window while the guest takes no
   const onWindowFull = mock<(unackedBytes: number) => void>();
 
   const proxy = await startProxy(
-    { url: ctx.url, token: ctx.rootToken, host: null },
+    { url: ctx.url, token: ctx.rootToken, host: null, savedName: null },
     'box',
     [{ local: 0, remote: 80 }],
     { writeNotice: () => {}, onWindowFull },
@@ -227,7 +227,7 @@ test('#startProxy sends the rest of an upload once the guest takes it again', as
   const writeNotice = mock<(text: string) => void>();
 
   const proxy = await startProxy(
-    { url: ctx.url, token: ctx.rootToken, host: null },
+    { url: ctx.url, token: ctx.rootToken, host: null, savedName: null },
     'box',
     [{ local: 0, remote: 80 }],
     { writeNotice, onWindowFull },
@@ -274,7 +274,7 @@ test('#startProxy fails at once naming a local port in use, before any call to i
   await listening.promise;
 
   const started = startProxy(
-    { url: 'http://127.0.0.1:1', token: 'root-token', host: null },
+    { url: 'http://127.0.0.1:1', token: 'root-token', host: null, savedName: null },
     'box',
     [{ local: port, remote: 5432 }],
     { writeNotice: () => {} },
@@ -304,7 +304,7 @@ test('#startProxy fails naming the local port when only its IPv6 loopback is in 
   await listening.promise;
 
   const started = startProxy(
-    { url: 'http://127.0.0.1:1', token: 'root-token', host: null },
+    { url: 'http://127.0.0.1:1', token: 'root-token', host: null, savedName: null },
     'box',
     [{ local: port, remote: 5432 }],
     { writeNotice: () => {} },
@@ -321,7 +321,7 @@ test.skipIf(
     Number(readFileSync('/proc/sys/net/ipv4/ip_unprivileged_port_start', 'utf8')) <= 1,
 )('#startProxy fails naming a privileged local port, with one above 1023 to map', () => {
   const started = startProxy(
-    { url: 'http://127.0.0.1:1', token: 'root-token', host: null },
+    { url: 'http://127.0.0.1:1', token: 'root-token', host: null, savedName: null },
     'box',
     [{ local: 1, remote: 80 }],
     { writeNotice: () => {} },
@@ -339,7 +339,7 @@ test('#startProxy rejects an imp that impd does not have, and frees its local po
   const port = claimFreePorts(1).take();
 
   const started = startProxy(
-    { url: ctx.url, token: ctx.rootToken, host: null },
+    { url: ctx.url, token: ctx.rootToken, host: null, savedName: null },
     'nope',
     [{ local: port, remote: 80 }],
     { writeNotice: () => {} },
@@ -392,7 +392,7 @@ test('#startProxy reports impd’s refusal of a dial and resets the local connec
   const writeNotice = mock<(text: string) => void>();
 
   const proxy = await startProxy(
-    { url: ctx.url, token: ctx.rootToken, host: null },
+    { url: ctx.url, token: ctx.rootToken, host: null, savedName: null },
     'box',
     [{ local: 0, remote: 9 }],
     { writeNotice },
@@ -441,7 +441,7 @@ test('#startProxy ends only the tunnel that gets a message that is not JSON, and
   const writeNotice = mock<(text: string) => void>();
 
   const proxy = await startProxy(
-    { url: faulty.url, token: ctx.rootToken, host: null },
+    { url: faulty.url, token: ctx.rootToken, host: null, savedName: null },
     'box',
     [{ local: 0, remote: 5432 }],
     { writeNotice },
@@ -534,7 +534,7 @@ test('#startProxy says impd restarted when impd closes an open tunnel to restart
   const writeNotice = mock<(text: string) => void>();
 
   const proxy = await startProxy(
-    { url: ctx.url, token: ctx.rootToken, host: null },
+    { url: ctx.url, token: ctx.rootToken, host: null, savedName: null },
     'box',
     [{ local: 0, remote: 80 }],
     { writeNotice },
@@ -575,7 +575,7 @@ test('#startProxy prints one notice for a burst of connections that cannot reach
   const writeNotice = mock<(text: string) => void>();
 
   const proxy = await startProxy(
-    { url: ctx.url, token: ctx.rootToken, host: null },
+    { url: ctx.url, token: ctx.rootToken, host: null, savedName: null },
     'box',
     [{ local: 0, remote: 80 }],
     { writeNotice, now: () => Date.UTC(2026, 0, 1) },
@@ -616,7 +616,7 @@ test('#startProxy prints the notice again once the quiet time passed without a f
   const clock = { nowMs: Date.UTC(2026, 0, 1) };
 
   const proxy = await startProxy(
-    { url: ctx.url, token: ctx.rootToken, host: null },
+    { url: ctx.url, token: ctx.rootToken, host: null, savedName: null },
     'box',
     [{ local: 0, remote: 80 }],
     { writeNotice, now: () => clock.nowMs },

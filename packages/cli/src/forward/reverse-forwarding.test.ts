@@ -77,7 +77,7 @@ test('it relays a client in the imp to the local unix socket, both ways', async 
   app.listen(join(directory, 'app.sock'));
 
   const forwarding = await startReverseForward(
-    { url: ctx.url, token: ctx.rootToken, host: null },
+    { url: ctx.url, token: ctx.rootToken, host: null, savedName: null },
     'box',
     parseReverse(`:${join(directory, 'app.sock')}`),
     { writeNotice: () => {} },
@@ -131,7 +131,7 @@ test('it rejects a listen the agent refuses, with the agent’s code', async () 
   });
 
   const starting = startReverseForward(
-    { url: ctx.url, token: ctx.rootToken, host: null },
+    { url: ctx.url, token: ctx.rootToken, host: null, savedName: null },
     'box',
     parseReverse('/nope/app.sock:9000'),
     { writeNotice: () => {} },
@@ -145,7 +145,7 @@ test('it rejects a listen the agent refuses, with the agent’s code', async () 
 
 test('it rejects a forward whose tunnel cannot reach impd', () => {
   const starting = startReverseForward(
-    { url: 'http://127.0.0.1:1', token: 'imp-token', host: null },
+    { url: 'http://127.0.0.1:1', token: 'imp-token', host: null, savedName: null },
     'box',
     parseReverse('9000'),
     { writeNotice: () => {} },
@@ -176,7 +176,7 @@ test('it fails the forward when the imp is destroyed while it waits for a wake',
   const watched = mock<(state: ImpState) => void>();
 
   const forwarding = await startReverseForward(
-    { url: ctx.url, token: ctx.rootToken, host: null },
+    { url: ctx.url, token: ctx.rootToken, host: null, savedName: null },
     'box',
     parseReverse('9000'),
     {
@@ -227,7 +227,7 @@ test('it fails the forward with impd’s refusal of the state watch once its tok
   const writeNotice = mock<(text: string) => void>();
 
   const forwarding = await startReverseForward(
-    { url: ctx.url, token: made.secret, host: null },
+    { url: ctx.url, token: made.secret, host: null, savedName: null },
     'box',
     parseReverse('9000'),
     { writeNotice, wait: stub.wait },
@@ -280,7 +280,7 @@ test('it waits for an imp that slept to wake before it listens again after a los
   const writeNotice = mock<(text: string) => void>();
 
   const forwarding = await startReverseForward(
-    { url: ctx.url, token: ctx.rootToken, host: null },
+    { url: ctx.url, token: ctx.rootToken, host: null, savedName: null },
     'box',
     parseReverse('9000:8080'),
     {
@@ -343,7 +343,7 @@ test('it listens again once the grace passes on an imp that stayed running', asy
   const watched = mock<(state: ImpState) => void>();
 
   const forwarding = await startReverseForward(
-    { url: ctx.url, token: ctx.rootToken, host: null },
+    { url: ctx.url, token: ctx.rootToken, host: null, savedName: null },
     'box',
     parseReverse('9000'),
     {
@@ -399,7 +399,7 @@ test('it fails the forward for good when the agent refuses the listen after a lo
   const watched = mock<(state: ImpState) => void>();
 
   const forwarding = await startReverseForward(
-    { url: ctx.url, token: ctx.rootToken, host: null },
+    { url: ctx.url, token: ctx.rootToken, host: null, savedName: null },
     'box',
     parseReverse('9000'),
     {
@@ -456,7 +456,7 @@ test('it ends the wait for a wake when the forward stops', async () => {
   const watched = mock<(state: ImpState) => void>();
 
   const forwarding = await startReverseForward(
-    { url: ctx.url, token: ctx.rootToken, host: null },
+    { url: ctx.url, token: ctx.rootToken, host: null, savedName: null },
     'box',
     parseReverse('9000'),
     {
@@ -535,7 +535,7 @@ test('it fails the forward when the imp’s state watch ends while it waits', as
   });
 
   const forwarding = await startReverseForward(
-    { url: ctx.url, token: ctx.rootToken, host: null },
+    { url: ctx.url, token: ctx.rootToken, host: null, savedName: null },
     'box',
     parseReverse('9000'),
     {
@@ -582,7 +582,7 @@ test('it listens again after the retry time when impd closes the tunnel to resta
   const writeNotice = mock<(text: string) => void>();
 
   const forwarding = await startReverseForward(
-    { url: ctx.url, token: ctx.rootToken, host: null },
+    { url: ctx.url, token: ctx.rootToken, host: null, savedName: null },
     'box',
     parseReverse('9000'),
     { writeNotice, wait: stub.wait },

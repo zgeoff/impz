@@ -31,7 +31,10 @@ export function listSavedTargets(
   }
 
   return hosts
-    .map(([host, saved]) => ({ host, config: { url: saved.url, token: saved.token, host } }))
+    .map(([host, saved]) => ({
+      host,
+      config: { url: saved.url, token: saved.token, host, savedName: host },
+    }))
     .toSorted((first, second) => first.host.localeCompare(second.host));
 }
 

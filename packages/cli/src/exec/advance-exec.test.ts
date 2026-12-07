@@ -6,7 +6,7 @@ test('#advanceExec marks a session started and says whether it was away', () => 
   const machine: ExecMachine = {
     imp: 'box',
     session: 'main',
-    config: { url: 'http://impd.test', token: null, host: null },
+    config: { url: 'http://impd.test', token: null, host: null, savedName: null },
     windowMs: 60_000,
     firstDelayMs: 1000,
     started: true,
@@ -24,7 +24,7 @@ test('#advanceExec ends a plain exec with the code its command exited with', () 
   const machine: ExecMachine = {
     imp: 'box',
     session: null,
-    config: { url: 'http://impd.test', token: null, host: null },
+    config: { url: 'http://impd.test', token: null, host: null, savedName: null },
     windowMs: 60_000,
     firstDelayMs: 1000,
     started: true,
@@ -45,7 +45,7 @@ test('#advanceExec attaches again to a lost session, doubling each pause up to i
   const machine: ExecMachine = {
     imp: 'box',
     session: 'main',
-    config: { url: 'http://impd.test', token: null, host: null },
+    config: { url: 'http://impd.test', token: null, host: null, savedName: null },
     windowMs: 60_000,
     firstDelayMs: 1000,
     started: true,
@@ -69,7 +69,7 @@ test('#advanceExec opens the reattach window on the first loss', () => {
   const machine: ExecMachine = {
     imp: 'box',
     session: 'main',
-    config: { url: 'http://impd.test', token: null, host: null },
+    config: { url: 'http://impd.test', token: null, host: null, savedName: null },
     windowMs: 60_000,
     firstDelayMs: 1000,
     started: true,
@@ -93,7 +93,7 @@ test('#advanceExec gives up on a lost session once the window is over', () => {
   const machine: ExecMachine = {
     imp: 'box',
     session: 'main',
-    config: { url: 'http://impd.test', token: null, host: null },
+    config: { url: 'http://impd.test', token: null, host: null, savedName: null },
     windowMs: 60_000,
     firstDelayMs: 1000,
     started: true,
@@ -118,7 +118,7 @@ test('#advanceExec never attaches again to a session that never started', () => 
   const machine: ExecMachine = {
     imp: 'box',
     session: 'main',
-    config: { url: 'http://impd.test', token: null, host: null },
+    config: { url: 'http://impd.test', token: null, host: null, savedName: null },
     windowMs: 60_000,
     firstDelayMs: 1000,
     started: false,
@@ -143,7 +143,7 @@ test('#advanceExec ends with 254 when another client holds the session', () => {
   const machine: ExecMachine = {
     imp: 'box',
     session: 'main',
-    config: { url: 'http://impd.test', token: null, host: null },
+    config: { url: 'http://impd.test', token: null, host: null, savedName: null },
     windowMs: 60_000,
     firstDelayMs: 1000,
     started: true,
@@ -166,7 +166,7 @@ test.each([
   const machine: ExecMachine = {
     imp: 'box',
     session: null,
-    config: { url: 'http://impd.test', token: null, host: null },
+    config: { url: 'http://impd.test', token: null, host: null, savedName: null },
     windowMs: 60_000,
     firstDelayMs: 1000,
     started: false,

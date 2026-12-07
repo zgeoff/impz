@@ -14,6 +14,7 @@ export function buildMockSavedTarget(overrides: SavedTargetOverrides = {}): Save
     url: faker.internet.url({ appendSlash: false }),
     token: faker.string.alphanumeric(24),
     host,
+    savedName: host,
   };
 
   return { host, config: { ...config, ...overrides.config } };

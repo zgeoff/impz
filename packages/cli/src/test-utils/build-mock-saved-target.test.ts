@@ -11,6 +11,7 @@ test('it builds a default saved target', () => {
       url: expect.stringMatching(/^https?:\/\/[^/]+$/u),
       token: expect.stringMatching(/^[a-zA-Z0-9]{24}$/u),
       host: target.host,
+      savedName: target.host,
     },
   });
 });
@@ -23,6 +24,6 @@ test('it applies overrides on top of the defaults', () => {
 
   expect(target).toStrictEqual({
     host: 'old',
-    config: { url: 'http://old:7070', token: null, host: 'old' },
+    config: { url: 'http://old:7070', token: null, host: 'old', savedName: 'old' },
   });
 });

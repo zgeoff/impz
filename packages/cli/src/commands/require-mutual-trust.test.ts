@@ -56,6 +56,7 @@ test('it returns the issuer of each host when each trusts the other', async () =
     from: ctx.buildSource([ctx.issuerB]),
     to: ctx.buildTarget([ctx.issuerA]),
     fromHost: 'a',
+    fromName: 'a',
     toHost: 'b',
   });
 
@@ -69,6 +70,7 @@ test('it names the command that makes the source trust the target when it does n
     from: ctx.buildSource([]),
     to: ctx.buildTarget([ctx.issuerA]),
     fromHost: 'a',
+    fromName: 'a',
     toHost: 'b',
   });
 
@@ -87,6 +89,7 @@ test('it names both commands when neither host trusts the other', async () => {
     from: ctx.buildSource([]),
     to: ctx.buildTarget([]),
     fromHost: 'a',
+    fromName: 'a',
     toHost: 'b',
   });
 
@@ -104,6 +107,7 @@ test('it refuses a target whose impd signs no move request, and names the host',
     from: ctx.buildSource([ctx.issuerB]),
     to: ctx.buildTarget([ctx.issuerA], false),
     fromHost: 'a',
+    fromName: 'a',
     toHost: 'b',
   });
 
@@ -122,6 +126,7 @@ test('it asks the source to drop the key it holds for the target when the issuer
     from: ctx.buildSource([`${ctx.issuerB}:other`]),
     to: ctx.buildTarget([ctx.issuerA]),
     fromHost: 'a',
+    fromName: 'a',
     toHost: 'b',
   });
 

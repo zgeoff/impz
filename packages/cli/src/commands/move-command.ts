@@ -102,6 +102,7 @@ export const moveCommand = defineCommand({
         from: client,
         to: createImpClient(target),
         fromHost: source.host,
+        fromName: source.savedName,
         toHost: ctx.values.to,
         mode,
         stop: ctx.values.stop === true,
@@ -123,6 +124,7 @@ export interface MoveRun {
   readonly from: MoveClient;
   readonly to: MoveClient;
   readonly fromHost: string | null;
+  readonly fromName: string | null;
   readonly toHost: string;
   readonly mode: 'move' | 'resume' | 'abort';
   readonly stop: boolean;

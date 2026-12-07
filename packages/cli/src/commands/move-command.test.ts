@@ -108,6 +108,7 @@ test('it prepares on the source, takes a ticket from the target, then sends', as
     from: ctx.from,
     to: ctx.to,
     fromHost: 'a',
+    fromName: 'a',
     toHost: 'b',
     mode: 'move',
     stop: false,
@@ -153,6 +154,7 @@ test('it draws the send’s progress on a terminal and ends the line', async () 
     from: ctx.from,
     to: ctx.to,
     fromHost: 'a',
+    fromName: 'a',
     toHost: 'b',
     mode: 'move',
     stop: false,
@@ -206,6 +208,7 @@ test('it moves an imp that holds leases for --stop, which ends them as impz stop
     from: ctx.from,
     to: ctx.to,
     fromHost: 'a',
+    fromName: 'a',
     toHost: 'b',
     mode: 'move',
     stop: true,
@@ -245,6 +248,7 @@ test('it refuses to move a sleeping imp with its memory when the target’s data
       from: ctx.from,
       to: ctx.to,
       fromHost: 'a',
+      fromName: 'a',
       toHost: 'b',
       mode: 'move',
       stop: false,
@@ -282,6 +286,7 @@ test('it prepares a sleeping imp without facts when the target is an older impd 
       from: ctx.from,
       to,
       fromHost: 'a',
+      fromName: 'a',
       toHost: 'b',
       mode: 'move',
       stop: false,
@@ -313,6 +318,7 @@ test('it moves a sleeping imp with its memory and says it moved asleep', async (
     from: hosts.from,
     to: hosts.to,
     fromHost: 'a',
+    fromName: 'a',
     toHost: 'b',
     mode: 'move',
     stop: false,
@@ -348,6 +354,7 @@ test('it takes the source’s mark off when the target refuses the ticket', asyn
     from: ctx.from,
     to: ctx.to,
     fromHost: 'a',
+    fromName: 'a',
     toHost: 'b',
     mode: 'move',
     stop: false,
@@ -398,6 +405,7 @@ test('it points at --resume when the target’s commit window ended before the c
       from: ctx.from,
       to: ctx.to,
       fromHost: 'a',
+      fromName: 'a',
       toHost: 'b',
       mode: 'move',
       stop: false,
@@ -433,6 +441,7 @@ test('it points at --abort when the network to the target is down', async () => 
       from: ctx.from,
       to: ctx.to,
       fromHost: 'a',
+      fromName: 'a',
       toHost: 'b',
       mode: 'move',
       stop: false,
@@ -480,6 +489,7 @@ test('it commits a verified move with a fresh ticket from the target on --resume
     from: ctx.from,
     to: ctx.to,
     fromHost: 'a',
+    fromName: 'a',
     toHost: 'b',
     mode: 'move',
     stop: false,
@@ -501,6 +511,7 @@ test('it commits a verified move with a fresh ticket from the target on --resume
     from: ctx.from,
     to: ctx.to,
     fromHost: 'a',
+    fromName: 'a',
     toHost: 'b',
     mode: 'resume',
     stop: false,
@@ -541,6 +552,7 @@ test('it moves an imp of a project, named by its project and name', async () => 
     from: ctx.from,
     to: ctx.to,
     fromHost: 'a',
+    fromName: 'a',
     toHost: 'b',
     mode: 'move',
     stop: false,
@@ -581,6 +593,7 @@ test('it moves an imp of a project to a target that holds a namesake with no pro
     from: ctx.from,
     to: ctx.to,
     fromHost: 'a',
+    fromName: 'a',
     toHost: 'b',
     mode: 'move',
     stop: false,
@@ -634,6 +647,7 @@ test('it resumes the move of an imp of a project, named by its ID', async () => 
       from: ctx.from,
       to: ctx.to,
       fromHost: 'a',
+      fromName: 'a',
       toHost: 'b',
       mode,
       stop: false,
@@ -688,6 +702,7 @@ test('it says the move is complete when an abort finds the target committed it',
     from: ctx.from,
     to: ctx.to,
     fromHost: 'a',
+    fromName: 'a',
     toHost: 'b',
     mode: 'move',
     stop: false,
@@ -709,6 +724,7 @@ test('it says the move is complete when an abort finds the target committed it',
     from: ctx.from,
     to: ctx.to,
     fromHost: 'a',
+    fromName: 'a',
     toHost: 'b',
     mode: 'abort',
     stop: false,
@@ -740,6 +756,7 @@ test('it says an abort leaves the imp here when no move is underway', async () =
     from: ctx.from,
     to: ctx.to,
     fromHost: 'a',
+    fromName: 'a',
     toHost: 'b',
     mode: 'abort',
     stop: false,
@@ -770,6 +787,7 @@ test('it refuses --resume of an imp with no verified move', async () => {
       from: ctx.from,
       to: ctx.to,
       fromHost: 'a',
+      fromName: 'a',
       toHost: 'b',
       mode: 'resume',
       stop: false,
@@ -819,6 +837,32 @@ test('it prints trust commands that name the saved current host when no --host n
     stdout: '',
     stderr:
       'impz: box and laptop must trust each other before a move; nothing was changed. Compare the thumbprints each command prints, then run:\n  impz --host box host key | impz --host laptop host trust box --key -\n',
+    code: 2,
+  });
+});
+
+test('it names the saved current host when IMP_TOKEN replaces its token', async () => {
+  const ctx = await setupTest();
+
+  await ctx.to.hosts.untrust({ name: 'a' });
+
+  writeHostConfig(ctx.configEnv, {
+    current: 'box',
+    hosts: {
+      box: { url: ctx.sourceHost.url, token: 'other-token' },
+      laptop: { url: ctx.targetHost.url, token: 'root-token' },
+    },
+  });
+
+  const result = await runCLIInProcess({
+    args: ['move', 'dev', 'laptop'],
+    env: { ...ctx.configEnv, IMP_TOKEN: 'root-token' },
+  });
+
+  expect(result).toStrictEqual({
+    stdout: '',
+    stderr:
+      'impz: note: IMP_TOKEN is ignored; laptop uses its saved token\nimpz: box and laptop must trust each other before a move; nothing was changed. Compare the thumbprints each command prints, then run:\n  impz host key | impz --host laptop host trust box --key -\n',
     code: 2,
   });
 });

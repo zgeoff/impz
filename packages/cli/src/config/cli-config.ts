@@ -12,6 +12,10 @@ export interface CliConfig {
   // the saved host whose own token the config carries; null when the url or the token came from
   // elsewhere, such as IMP_URL or IMP_TOKEN, so that `--host <name>` would not reach the same host
   readonly host: string | null;
+
+  // the saved host whose url the config carries, even when IMP_TOKEN replaced its token; null when
+  // the url came from IMP_URL or the default
+  readonly savedName: string | null;
 }
 
 const DEFAULT_URL = 'http://localhost:7070';
@@ -39,7 +43,7 @@ export function loadCliConfig(
       throw new UsageError(`IMP_URL is not an http(s) URL: ${envUrl}`);
     }
 
-    return { url: envUrl, token: envToken, host: null };
+    return { url: envUrl, token: envToken, host: null, savedName: null };
   }
 
   const config = readHostConfig(env, warn);
@@ -50,7 +54,12 @@ export function loadCliConfig(
     return envToken === null ? saved : { ...saved, token: envToken, host: null };
   }
 
-  return { url: DEFAULT_URL, token: envToken ?? readTokenFile(env, warn), host: null };
+  return {
+    url: DEFAULT_URL,
+    token: envToken ?? readTokenFile(env, warn),
+    host: null,
+    savedName: null,
+  };
 }
 
 export function isHttpUrl(url: string): boolean {
@@ -66,7 +75,7 @@ function loadSavedHost(env: CliEnv, name: string, warn: (line: string) => void):
     );
   }
 
-  return { url: saved.url, token: saved.token, host: name };
+  return { url: saved.url, token: saved.token, host: name, savedName: name };
 }
 
 function readHostVariable(env: CliEnv): string | null {

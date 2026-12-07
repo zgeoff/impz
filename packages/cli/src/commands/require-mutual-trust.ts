@@ -22,9 +22,12 @@ export interface MoveHosts {
   readonly from: TrustClient;
   readonly to: TrustClient;
 
-  // the saved host the CLI reached the source as, or null when it reached it with no saved name,
-  // through IMP_URL or the default URL
+  // the saved host whose token the CLI reached the source with, so that `--host` reaches it again;
+  // null when IMP_URL, IMP_TOKEN or the default URL did
   readonly fromHost: string | null;
+
+  // the saved host whose url the CLI reached the source at, which `host trust` can name it after
+  readonly fromName: string | null;
   readonly toHost: string;
 }
 
@@ -36,8 +39,8 @@ export interface MoveIssuers {
 // Reads both hosts' issuers, and refuses a move unless each host signs moves and trusts the other,
 // before any call changes a host. The error names the commands that make the trust.
 export async function requireMutualTrust(hosts: Readonly<MoveHosts>): Promise<MoveIssuers> {
-  const source = buildHostNames(hosts.fromHost);
-  const target = buildHostNames(hosts.toHost);
+  const source = buildHostNames(hosts.fromHost, hosts.fromName);
+  const target = buildHostNames(hosts.toHost, hosts.toHost);
 
   await requireSignedMoves(hosts.from, source.label);
   await requireSignedMoves(hosts.to, target.label);
@@ -76,13 +79,16 @@ interface HostNames {
   readonly trustName: string;
 }
 
-// A host with no saved name is the one a bare impz reaches, and `host trust` needs a name for it.
-function buildHostNames(saved: string | null): HostNames {
-  if (saved === null) {
-    return { impz: 'impz', label: 'this host', trustName: '<a name for this host>' };
+// A host reached through the saved name's url keeps that name, and one with none gets a placeholder,
+// as `host trust` needs a name for it.
+function buildHostNames(flag: string | null, name: string | null): HostNames {
+  const impz = flag === null ? 'impz' : `impz --host ${flag}`;
+
+  if (name === null) {
+    return { impz, label: 'this host', trustName: '<a name for this host>' };
   }
 
-  return { impz: `impz --host ${saved}`, label: saved, trustName: saved };
+  return { impz, label: name, trustName: name };
 }
 
 async function requireSignedMoves(client: TrustClient, host: string): Promise<void> {
