@@ -114,7 +114,7 @@ export function buildStubTailscaleServe(options: Readonly<StubTailscaleServeOpti
       return { exitCode: 1, stdout: '', stderr: `unknown command: ${argv.join(' ')}` };
     }
 
-    const ports = services.get(service) ?? new Map();
+    const ports: StubServiceConfig = services.get(service) ?? new Map();
     const portNumber = Number(port['port']);
     const mounts = ports.get(portNumber)?.mounts ?? new Map<string, string>();
 
