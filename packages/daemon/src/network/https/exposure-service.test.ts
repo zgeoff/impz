@@ -7,6 +7,7 @@ import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { buildCredentialHash } from './build-credential-hash';
 import { createExposureService } from './exposure-service';
 
@@ -555,4 +556,35 @@ test('#unexpose refuses an imp a move marks between its read and its write', asy
   gate.release();
 
   expect(unexposed).rejects.toMatchObject({ code: 'MOVING' });
+});
+
+test('#expose serves an imp in a project at its host label and warns by that host', async () => {
+  const ctx = await setupTest();
+
+  const exposure = createExposureService({
+    db: ctx.db,
+    https: loadConfig({
+      IMP_DOMAIN: 'imp.example.com',
+      IMP_DNS_PROVIDER: 'cloudflare',
+      IMP_DNS_API_TOKEN: 'unused',
+      IMP_PUBLIC_IP: '203.0.113.7',
+    }).https,
+    updateRecords: () => Promise.resolve({ isOk: false, error: 'DNS down', at: 0 }),
+  });
+
+  const imp = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+
+  const exposed = await exposure.expose({
+    name: { kind: 'resolved', imp },
+    auth: 'none',
+  });
+
+  expect(exposed).toStrictEqual({
+    url: 'https://pr-142--shop.imp.example.com',
+    auth: 'none',
+    user: null,
+    credential: null,
+    warning:
+      'the DNS record for pr-142--shop.imp.example.com is not written yet (DNS down); impd tries again every 10 minutes',
+  });
 });

@@ -1,8 +1,8 @@
 import { deriveSlotAddress } from '../../host-net/net/derive-slot-address';
 import type { TailscaleStatus } from '../../host-net/net/tailscale-status';
 import type { Imps } from '../../imps/imps/imp-service';
-import { readImpByName } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { readImpByLabel } from '../../platform/db/read-imp-by-label';
 import { runChecked, runCommand } from '../../platform/process/run-command';
 import type { CommandRunner } from '../../platform/process/run-command';
 import type { NetworkConfig } from '../network-config';
@@ -50,9 +50,9 @@ export function wireTailnetNames(options: BuildTailnetNamesOptions): TailnetName
 export function makePresenceCheck(
   imps: Pick<Imps, 'tryLockImpId'>,
   db: ImpDatabase,
-): (name: string) => Promise<boolean> {
-  return async (name) => {
-    const imp = await readImpByName(db, name);
+): (label: string) => Promise<boolean> {
+  return async (label) => {
+    const imp = await readImpByLabel(db, label);
 
     if (imp === undefined) {
       return false;

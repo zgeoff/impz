@@ -9,6 +9,7 @@ import { openDatabase } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { setupLogging } from '../../platform/process/setup-logging';
 import { buildMockImpRecord } from '../imps/build-mock-imp-record';
+import { seedProjectImp } from '../platform/seed-project-imp';
 import { startStubCutStream } from './start-stub-cut-stream';
 
 setupLogging();
@@ -24,6 +25,9 @@ const db = await openDatabase(':memory:');
 stack.defer(() => db.destroy());
 
 const upstream = startStubCutStream(stack, 'data: first\n\n');
+
+await seedProjectImp({ db }, { name: 'web' });
+
 const imp = buildMockImpRecord({ name: 'web', ip: '127.0.0.1', httpPort: upstream.port });
 
 const proxy = startWakeProxy({
@@ -44,7 +48,7 @@ stack.defer(() => proxy.stop());
 const listener = proxy.startListener({
   port: 0,
   hostname: '127.0.0.1',
-  route: () => ({ kind: 'imp', name: 'web' }),
+  route: () => ({ kind: 'imp', label: 'web' }),
 });
 
 stack.defer(() => listener.stop(true));

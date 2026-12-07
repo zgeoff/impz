@@ -729,3 +729,78 @@ test.each([
 
   expect(result.error?.issues).toPartiallyContain({ path, code });
 });
+
+test.each([
+  { form: 'an older header with no project', name: 'pr', project: undefined, read: undefined },
+  { form: 'a header with a null project', name: 'pr', project: null, read: null },
+  { form: 'a header with a project', name: 'pr-142', project: 'shop', read: 'shop' },
+  { form: 'a doubled hyphen in a name with no project', name: 'pr--x', project: null, read: null },
+])('it reads $form', (row) => {
+  const result = MoveHeaderSchema.safeParse({
+    version: 1,
+    imp: {
+      id: '0199a000-0000-7000-8000-000000000001',
+      name: row.name,
+      vcpus: 1,
+      memoryMib: 256,
+      httpPort: 8080,
+      diskBytes: 1024,
+      cpu: { limit: null, weight: 100 },
+      egress: { mode: 'open', allow: [] },
+      grants: [],
+      isIdentityResetPending: false,
+      ...(row.project !== undefined && { project: row.project }),
+    },
+    image: {
+      name: 'ubuntu',
+      ref: 'ubuntu:latest',
+      digest: 'sha256:ubuntu',
+      sizeBytes: 6,
+      source: 'oci',
+      sourceImp: null,
+      isIncluded: false,
+    },
+    checkpoints: [],
+    streams: null,
+  });
+
+  expect(result.data?.imp.project).toBe(row.read);
+});
+
+test.each([
+  { form: 'a project with a capital', name: 'pr-142', project: 'Shop' },
+  { form: 'a project of two characters', name: 'pr-142', project: 'sh' },
+  { form: 'a project with a doubled hyphen', name: 'pr-142', project: 'sh--op' },
+  { form: 'a name of two characters in a project', name: 'pr', project: 'shop' },
+  { form: 'a name with a doubled hyphen in a project', name: 'pr--142', project: 'shop' },
+])('it refuses $form', (row) => {
+  const result = MoveHeaderSchema.safeParse({
+    version: 1,
+    imp: {
+      id: '0199a000-0000-7000-8000-000000000001',
+      name: row.name,
+      project: row.project,
+      vcpus: 1,
+      memoryMib: 256,
+      httpPort: 8080,
+      diskBytes: 1024,
+      cpu: { limit: null, weight: 100 },
+      egress: { mode: 'open', allow: [] },
+      grants: [],
+      isIdentityResetPending: false,
+    },
+    image: {
+      name: 'ubuntu',
+      ref: 'ubuntu:latest',
+      digest: 'sha256:ubuntu',
+      sizeBytes: 6,
+      source: 'oci',
+      sourceImp: null,
+      isIncluded: false,
+    },
+    checkpoints: [],
+    streams: null,
+  });
+
+  expect(result.success).toBeFalse();
+});

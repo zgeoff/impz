@@ -1,3 +1,4 @@
+import { formatImpRef } from '@impz/api';
 import type { EgressPolicy, ImpKind, PrincipalId } from '@impz/api';
 import { countSlots } from '../../host-net/net/derive-slot-address';
 import { buildImpDiskHolder } from '../../platform/db/build-imp-disk-holder';
@@ -116,10 +117,25 @@ export async function createImpRecord(
       }
 
       if (clash !== null && clash !== 'jail_uid') {
-        throw buildConflictError('imp', name);
+        throw buildConflictError(
+          'imp',
+          formatImpRef({ project: input.project ?? null, name }),
+          toClashMessage(error, input.project ?? null, name),
+        );
       }
 
       throw error;
     }
   }
+}
+
+// A label another imp holds says which imp holds it; the same project and name is plainly a repeat.
+function toClashMessage(error: unknown, project: string | null, name: string): string | undefined {
+  const holder = error instanceof ImpClashError ? error.holder : undefined;
+
+  if (holder === undefined || formatImpRef(holder) === formatImpRef({ project, name })) {
+    return undefined;
+  }
+
+  return `imp ${formatImpRef({ project, name })} would share its host label with imp ${formatImpRef(holder)}`;
 }

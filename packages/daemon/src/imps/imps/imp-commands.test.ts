@@ -348,3 +348,40 @@ test('it finishes the unfinished release of a slot before an explicit-slot creat
     [created.id],
   ]);
 });
+
+test.each([
+  {
+    held: { name: 'pr--shop', project: null },
+    made: { name: 'pr', project: 'shop' },
+    message: 'imp shop/pr would share its host label with imp pr--shop',
+  },
+  {
+    held: { name: 'pr', project: 'shop' },
+    made: { name: 'pr--shop', project: null },
+    message: 'imp pr--shop would share its host label with imp shop/pr',
+  },
+])(
+  '#createImp refuses $made.name in project $made.project while $held.name holds its host label',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await ctx.createTestImage('ubuntu');
+    await ctx.imps.createImp(row.held);
+
+    expect(ctx.imps.createImp(row.made)).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: row.message,
+    });
+  },
+);
+
+test('#createImp keeps one name in two projects at two host labels', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.imps.createImp({ name: 'pr-142', project: 'shop' });
+
+  const second = await ctx.imps.createImp({ name: 'pr-142', project: 'blog' });
+
+  expect(second.project).toBe('blog');
+});

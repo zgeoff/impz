@@ -68,7 +68,7 @@ export interface GovernedParts {
   readonly broker: Pick<BrokerService, 'readExecEnv'>;
   readonly egress: EgressService;
   readonly ipv6: Ipv6Plan | null;
-  readonly readServiceUrl: (name: string) => string | null;
+  readonly readServiceUrl: (impId: string) => string | null;
   readonly readTailscale: () => Promise<TailscaleStatus>;
 
   // wakes the seal reconciler, which starts after the imps are built

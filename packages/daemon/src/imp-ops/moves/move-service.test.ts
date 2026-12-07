@@ -252,6 +252,76 @@ test('it moves an imp with its owner and labels', async () => {
   });
 });
 
+test('it refuses to move an imp of a project to a host where another imp holds its host label, and writes no imp there', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.target.imps.createImp({
+    name: 'web--forge',
+    image: await ctx.target.images.resolveImage('ubuntu'),
+  });
+
+  await ctx.source.imps.createImp({
+    name: 'web',
+    image: await ctx.source.images.resolveImage('ubuntu'),
+    project: 'forge',
+  });
+
+  await ctx.sourceApp.client.imps.stop({ name: 'forge/web' });
+
+  const status = await ctx.runMove('forge/web');
+  const held = await listImps(ctx.target.db);
+
+  expect(status.error).toContain(
+    'this host has imp web--forge, which holds the host label of forge/web',
+  );
+
+  expect(held.map((imp) => imp.name)).toStrictEqual(['web--forge']);
+});
+
+test.each([
+  { project: 'Forge', name: 'pr-52' },
+  { project: 'fo', name: 'pr-52' },
+  { project: 'forge', name: 'pr' },
+  { project: 'forge', name: 'p--r' },
+])('it refuses a header that puts $name in project $project, and writes no imp', async (row) => {
+  const ctx = await setupTest({
+    hook: makeStubMoveStreamRewrite((frames) =>
+      frames.map((frame) => {
+        if (frame.type !== MOVE_FRAMES.header) {
+          return frame;
+        }
+
+        const header = MoveHeaderSchema.parse(readJsonPayload(frame.payload));
+
+        return buildJsonMoveFrame(frame.type, {
+          ...header,
+          imp: { ...header.imp, name: row.name, project: row.project },
+        });
+      }),
+    ),
+  });
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.source.imps.createImp({
+    name: 'pr-52',
+    image: await ctx.source.images.resolveImage('ubuntu'),
+    project: 'forge',
+  });
+
+  await ctx.sourceApp.client.imps.stop({ name: 'forge/pr-52' });
+
+  const status = await ctx.runMove('forge/pr-52');
+  const held = await listImps(ctx.target.db);
+
+  expect(status.error).toContain("the stream's header is not valid");
+  expect(held).toStrictEqual([]);
+});
+
 test('it lands an imp from a header with no owner, project or labels with none of them', async () => {
   const ctx = await setupTest({
     hook: makeStubMoveStreamRewrite((frames) =>

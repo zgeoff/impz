@@ -1,5 +1,6 @@
-import { readImpByName } from '../../platform/db/list-imps';
+import { formatHostLabel, formatImpRef } from '@impz/api';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { readImpsByLabel } from '../../platform/db/read-imps-by-label';
 import { ImpdError } from '../../platform/errors/impd-error';
 import type { ImpHttpsConfig } from '../imps-config';
 
@@ -11,15 +12,25 @@ export function readReservedName(https: ImpHttpsConfig | null): string | null {
   return https.apiHost.slice(0, -(https.domain.length + 1));
 }
 
-export function requireFreeName(https: ImpHttpsConfig | null, name: string | undefined): void {
+export function requireFreeName(
+  https: ImpHttpsConfig | null,
+  name: string | undefined,
+  project: string | null = null,
+): void {
   const reserved = readReservedName(https);
 
-  if (reserved === null || https === null || name !== reserved) {
+  if (reserved === null || https === null || name === undefined) {
+    return;
+  }
+
+  const label = formatHostLabel({ project, name });
+
+  if (label !== reserved) {
     return;
   }
 
   throw new ImpdError('BAD_REQUEST', {
-    message: `imp name ${name} is taken: ${https.apiHost} serves impd's API and dashboard (IMP_API_HOST), so an imp named ${name} would share its host`,
+    message: `imp name ${name} is taken: ${https.apiHost} serves impd's API and dashboard (IMP_API_HOST), so an imp served at ${label} would share its host`,
   });
 }
 
@@ -30,7 +41,7 @@ export async function requireNoImpNamedLikeApiHost(
   https: ImpHttpsConfig | null,
 ): Promise<void> {
   const reserved = readReservedName(https);
-  const holder = reserved === null ? undefined : await readImpByName(db, reserved);
+  const [holder] = reserved === null ? [] : await readImpsByLabel(db, reserved);
 
   // an abandoned incoming move leaves a receiving row that recovery removes later
   if (
@@ -43,6 +54,6 @@ export async function requireNoImpNamedLikeApiHost(
   }
 
   throw new Error(
-    `IMP_API_HOST ${https.apiHost} is the hostname of the imp ${reserved}; destroy that imp, or choose another host`,
+    `IMP_API_HOST ${https.apiHost} is the hostname of the imp ${formatImpRef(holder)}; destroy that imp, or choose another host`,
   );
 }

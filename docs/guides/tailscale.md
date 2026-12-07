@@ -107,11 +107,11 @@ how impd keeps them safe, see [Tokens and identities](./tokens.md#tailnet-identi
 
 ## URL scheme
 
-| URL                                                  | Routes to                                    |
-| ---------------------------------------------------- | -------------------------------------------- |
-| `http://imp:<20000+slot>/`                           | the imp in that slot (one listener per slot) |
-| `http://imp:7080/` with `Host: <name>.imp.localhost` | Host-header routing, same as local           |
-| `http://imp.<tailnet>.ts.net:...`                    | the same, by full MagicDNS name              |
+| URL                                                   | Routes to                                    |
+| ----------------------------------------------------- | -------------------------------------------- |
+| `http://imp:<20000+slot>/`                            | the imp in that slot (one listener per slot) |
+| `http://imp:7080/` with `Host: <label>.imp.localhost` | Host-header routing, same as local           |
+| `http://imp.<tailnet>.ts.net:...`                     | the same, by full MagicDNS name              |
 
 `imp` alone resolves on member devices through the MagicDNS search domain. Both the short name and
 the FQDN were checked from WSL and from Windows.
@@ -223,9 +223,9 @@ Keep it in a file only root can read, and give it no other scope.
   services, then for each imp:
   1. Reads the service again just before any write. If one by that name exists and is not this
      host's, impd never overwrites it: that imp's name fails with
-     `svc:<name> exists and this host does not own it`. The API has no conditional write, so a
-     service someone makes in the moment between that read and the write is overwritten.
-  2. Writes the service, `svc:<prefix><imp>`, with ports `tcp:80` and `tcp:443`.
+     `svc:<prefix><label> exists and this host does not own it`. The API has no conditional write,
+     so a service someone makes in the moment between that read and the write is overwritten.
+  2. Writes the service, `svc:<prefix><label>`, with ports `tcp:80` and `tcp:443`.
   3. Serves it with `tailscale serve --service`, HTTP on 80 and HTTPS on 443, both to the imp's own
      port on loopback. That port wakes a sleeping imp, as a tailnet request to it does.
 - For a service of this host's that no imp has any more, impd takes the imp's lock, checks that no
@@ -268,6 +268,9 @@ Or delete those services in the admin console; the next pass makes them again wi
   can reach it; the first HTTPS request to a new name then fails until the week rolls on. Plain
   `http://` keeps working.
 - A service cannot take a name a device already has. That imp's name fails; set a prefix.
+- A service name is one DNS label, so the prefix and the imp's label together stay within 63
+  characters. An imp in a project whose service name is longer gets no tailnet service, `impz url`
+  prints none for it, and `impz info` lists it as failed with that reason.
 
 ## Limits
 

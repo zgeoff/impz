@@ -4,6 +4,7 @@ import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildMockNetworkRecord } from '../../test-utils/network/build-mock-network-record';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { createImage } from './create-image';
 import { createImp, removeImp } from './list-imps';
 import {
@@ -74,8 +75,8 @@ test('#listNetworkMembers lists an imp created on a network from its insert', as
   const members = await listNetworkMembers(ctx.db);
 
   expect(members).toStrictEqual([
-    { network: 'lab', impId: db.id, name: 'db', slot: 1, guestIp: '10.66.0.6' },
-    { network: 'lab', impId: web.id, name: 'web', slot: 0, guestIp: '10.66.0.2' },
+    { network: 'lab', impId: db.id, name: 'db', project: null, slot: 1, guestIp: '10.66.0.6' },
+    { network: 'lab', impId: web.id, name: 'web', project: null, slot: 0, guestIp: '10.66.0.2' },
   ]);
 });
 
@@ -333,4 +334,25 @@ test('#writeNetworkWithMembers writes nothing when a member is gone', async () =
   const names = await listNetworkNames(ctx.db);
 
   expect(names).toStrictEqual([]);
+});
+
+test('#listNetworkMembers gives each member its project', async () => {
+  const ctx = await createTestDatabase();
+  const lab = await writeNetwork(ctx.db, 'lab');
+
+  invariant(lab);
+
+  const imp = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop', network: 'lab' });
+  const members = await listNetworkMembers(ctx.db);
+
+  expect(members).toStrictEqual([
+    {
+      network: 'lab',
+      impId: imp.id,
+      name: 'pr-142',
+      project: 'shop',
+      slot: imp.slot,
+      guestIp: imp.ip,
+    },
+  ]);
 });

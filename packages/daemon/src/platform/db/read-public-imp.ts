@@ -1,7 +1,8 @@
-import { PublicAuthSchema } from '@impz/api';
+import { PublicAuthSchema, formatHostLabel } from '@impz/api';
 import type { ImpState } from '@impz/api';
 import type { StoredPublicAuth } from './list-imps';
 import type { ImpDatabase } from './open-database';
+import { readImpByLabel } from './read-imp-by-label';
 
 export interface PublicImp {
   readonly id: string;
@@ -10,12 +11,21 @@ export interface PublicImp {
   readonly stored: StoredPublicAuth;
 }
 
-export async function readPublicImp(db: ImpDatabase, name: string): Promise<PublicImp | undefined> {
+// The public imp served at a host label.
+export async function readPublicImp(
+  db: ImpDatabase,
+  label: string,
+): Promise<PublicImp | undefined> {
+  const imp = await readImpByLabel(db, label);
+
+  if (imp === undefined) {
+    return undefined;
+  }
+
   const row = await db
     .selectFrom('imps')
     .select(['id', 'state', 'exposure', 'public_auth', 'public_user', 'public_hash'])
-    .where('name', '=', name)
-    .where('project', 'is', null)
+    .where('id', '=', imp.id)
     .executeTakeFirst();
 
   const auth = PublicAuthSchema.safeParse(row?.public_auth);
@@ -37,13 +47,18 @@ export async function readPublicImp(db: ImpDatabase, name: string): Promise<Publ
   };
 }
 
+// The host label of every public imp. An imp whose label another imp shares is left out, because
+// the host serves neither.
 export async function listPublicImpNames(db: ImpDatabase): Promise<string[]> {
   const rows = await db
     .selectFrom('imps')
-    .select('name')
-    .where('exposure', '=', 'public')
+    .select(['name', 'project', 'exposure'])
     .orderBy('name')
     .execute();
 
-  return rows.map((row) => row.name);
+  const labels = Map.groupBy(rows, (row) => formatHostLabel(row));
+
+  return [...labels]
+    .filter(([, holders]) => holders.length === 1 && holders[0]?.exposure === 'public')
+    .map(([label]) => label);
 }

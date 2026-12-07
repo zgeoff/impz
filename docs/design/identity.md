@@ -63,14 +63,25 @@ const ImpRefInputSchema = z.object({ name: ImpRefSchema });
 
 ### Projects and labels
 
-- An imp in a project is served at `<name>--<project>.<domain>`, one label under the existing
-  wildcard certificate. An imp with no project keeps `<name>.<domain>`. The guest's hostname stays
-  the bare name.
-- A private network's DNS serves each member under the same label: `<name>` with no project,
-  `<name>--<project>` in one.
+- An imp's host label is `<name>` with no project and `<name>--<project>` in one. impd serves the
+  imp at `<label>.<domain>`, one label under the existing wildcard certificate, and a private
+  network's DNS serves each member at the same label. The guest's hostname stays the bare name.
 - A project name is 3 to 30 characters of `a-z`, `0-9` and `-`, with no leading, trailing or doubled
-  `-`. An imp in a project needs a name of 3 or more characters with no `--`, so a label splits one
-  way.
+  `-`. An imp in a project needs a name of 3 or more characters with no `--`. A label is at most 63
+  characters, by the limits of the two names, 31, 2 and 30.
+- A label does not split one way. A name with no project may hold `--` (`NameSchema` allows it), so
+  `pr--shop` with no project and `pr` in `shop` share a label. impd refuses every write that gives
+  an imp a label another imp holds, with `CONFLICT`: a create, a fork, a restore, a move and a
+  template build. A move header and a backup manifest also have to hold a valid project, and a name
+  that fits a project, or impd refuses them before it writes anything. An older header or manifest
+  with no `project` reads as no project.
+- impd never parses a label into a name and a project. It finds the imp whose label, computed from
+  its name and project, equals the one in the request, and acts on that imp by ID. A host that holds
+  two imps with one label, from before impd refused it, serves neither at that label, and logs both
+  at start.
+- A tailnet service is named by the prefix and the label. When that is longer than the 63 characters
+  a tailnet allows, the imp gets no tailnet service, `imps.url` returns no `service` for it, and
+  impd logs why.
 - An imp has at most 32 labels. Keys and values are 1 to 63 characters of `a-z`, `0-9`, `-`, `_` and
   `.`.
 - The imps table gains `owner_iss`, `owner_sub`, `project` and `labels`. Names are unique per

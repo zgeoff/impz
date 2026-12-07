@@ -110,7 +110,7 @@ export interface ImpServiceDeps {
   // differ from it.
   readonly readTailnetHostname?: () => Promise<string | null>;
 
-  readonly readServiceUrl?: (name: string) => string | null;
+  readonly readServiceUrl?: (impId: string) => string | null;
 
   readonly now?: () => number;
 
@@ -221,7 +221,7 @@ export interface ImpDisk {
 interface ImpNetwork {
   readonly egress: ImpEgress;
   readonly readTailnetHostname: (() => Promise<string | null>) | undefined;
-  readonly readServiceUrl: (name: string) => string | null;
+  readonly readServiceUrl: (impId: string) => string | null;
 }
 
 export type ImpContext = ImpHost & ImpClock & ImpVms & ImpMemory & ImpGuest & ImpDisk & ImpNetwork;

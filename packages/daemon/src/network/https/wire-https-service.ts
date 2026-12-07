@@ -47,7 +47,7 @@ export function wireHttpsService(options: BuildHttpsOptions): HttpsService {
     readServePorts,
     now: Date.now,
     listPublicImps: () => listPublicImpNames(options.db),
-    readPublicImpByName: (name) => readPublicImp(options.db, name),
+    readPublicImpByLabel: (label) => readPublicImp(options.db, label),
   });
 
   const unsubscribe = options.db.log.subscribe((event) => {

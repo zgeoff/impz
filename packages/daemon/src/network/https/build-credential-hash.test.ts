@@ -1,6 +1,10 @@
 import { expect, test } from 'bun:test';
+import { updateImpExposure } from '../../platform/db/list-imps';
+import { readPublicImp } from '../../platform/db/read-public-imp';
 import { buildMockPublicImp } from '../../test-utils/network/build-mock-public-imp';
 import { buildMockStoredPublicAuth } from '../../test-utils/network/build-mock-stored-public-auth';
+import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { seedProjectImp } from '../../test-utils/platform/seed-project-imp';
 import { buildCredentialHash, createPublicRoute } from './build-credential-hash';
 import { createPublicLimits } from './public-limits';
 
@@ -42,7 +46,7 @@ test('#createPublicRoute routes basic auth whose password holds colons, split at
 
   expect(answer).toStrictEqual({
     kind: 'imp',
-    name: 'web',
+    label: 'web',
     public: { dropAuthorization: true, release: expect.toBeFunction() },
   });
 });
@@ -115,7 +119,7 @@ test('#createPublicRoute routes a token imp given its bearer token', async () =>
 
   expect(answer).toStrictEqual({
     kind: 'imp',
-    name: 'web',
+    label: 'web',
     public: { dropAuthorization: true, release: expect.toBeFunction() },
   });
 });
@@ -166,7 +170,7 @@ test('#createPublicRoute passes the authorization header on for an imp without a
 
   expect(answer).toStrictEqual({
     kind: 'imp',
-    name: 'web',
+    label: 'web',
     public: { dropAuthorization: false, release: expect.toBeFunction() },
   });
 });
@@ -424,4 +428,25 @@ test('#createPublicRoute gives back the open slot of a wake it limits', async ()
   const answer = await running('web', new Request('https://web.imp.test/'));
 
   expect(answer?.kind).toBe('imp');
+});
+
+test('#createPublicRoute routes the host label of a public imp in a project to it, with that label as its realm, and the bare name to none', async () => {
+  const ctx = await createTestDatabase();
+  const imp = await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+
+  await updateImpExposure(ctx.db, imp.id, {
+    auth: 'token',
+    user: null,
+    hash: buildCredentialHash('secret'),
+  });
+
+  const route = createPublicRoute((label) => readPublicImp(ctx.db, label), createPublicLimits());
+
+  const labelled = await route('pr-142--shop', new Request('https://pr-142--shop.imp.test/'));
+  const bare = await route('pr-142', new Request('https://pr-142.imp.test/'));
+
+  expect([labelled, bare]).toStrictEqual([
+    { kind: 'unauthorized', challenge: 'Bearer realm="pr-142--shop", charset="UTF-8"' },
+    null,
+  ]);
 });

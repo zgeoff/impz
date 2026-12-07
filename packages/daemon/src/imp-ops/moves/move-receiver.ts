@@ -8,7 +8,7 @@ import type {
   WarmHost,
   WarmMove,
 } from '@impz/api';
-import { formatImpRef, parseImpRef } from '@impz/api';
+import { formatHostLabel, formatImpRef, parseImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type * as z from 'zod';
 import type { ImageService } from '../../imps/images/image-service';
@@ -18,6 +18,7 @@ import { listImps, updateImpCommitted } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
+import { readImpsByLabel } from '../../platform/db/read-imps-by-label';
 import {
   claimMoveTicketStream,
   createMoveTicketInFreeSlot,
@@ -324,7 +325,7 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
       }
 
       // the setting may have turned on since the stream landed
-      deps.imps.requireFreeName(row.name);
+      deps.imps.requireFreeName(row.name, imp.project);
 
       await writeCommit(imp, row);
 
@@ -369,13 +370,16 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
 
   return {
     issueTicket: async (name, project, bytes, warm) => {
-      deps.imps.requireFreeName(name);
+      deps.imps.requireFreeName(name, project);
 
-      const taken = await readImpByRef(deps.db, { kind: 'name', project, name });
+      const [taken] = await readImpsByLabel(deps.db, formatHostLabel({ project, name }));
 
       if (taken !== undefined) {
         throw new ImpdError('CONFLICT', {
-          message: `this host has an imp named ${formatImpRef({ project, name })}`,
+          message:
+            formatImpRef(taken) === formatImpRef({ project, name })
+              ? `this host has an imp named ${formatImpRef(taken)}`
+              : `this host has imp ${formatImpRef(taken)}, which holds the host label of ${formatImpRef({ project, name })}`,
           data: { kind: 'imp' as const, name },
         });
       }

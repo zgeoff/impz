@@ -821,6 +821,67 @@ test('#restoreBackup rejects a restore over a namesake in the same project as CO
   });
 });
 
+test('#restoreBackup rejects a restore of a project imp whose host label an imp with no project holds, and restores nothing', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  const forge = await ctx.imps.createImp({ name: 'web', project: 'forge' });
+
+  await backups.runBackup();
+  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...forge, project: 'forge' } });
+  await ctx.imps.createImp({ name: 'web--forge' });
+
+  expect(backups.restoreBackup({ name: forge.id })).rejects.toMatchObject({
+    code: 'CONFLICT',
+    data: { kind: 'imp', name: 'forge/web' },
+    message: expect.stringContaining('would share its host label web--forge with imp web--forge'),
+  });
+});
+
+test('#restoreBackup rejects a restore of a project imp --as a name too short for a project', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  await ctx.imps.createImp({ name: 'pr-52', project: 'forge' });
+  await backups.runBackup();
+
+  expect(backups.restoreBackup({ name: 'forge/pr-52', as: 'ab' })).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+  });
+});
+
+test('#restoreBackup rejects a manifest that puts an imp in an invalid project, and restores nothing', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  const dev = await ctx.imps.createImp({ name: 'dev' });
+  const run = await backups.runBackup();
+
+  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
+  const stored = readFileSync(manifestPath, 'utf8');
+
+  writeFileSync(manifestPath, stored.replaceAll(/"project":\s*null/gv, '"project":"Shop"'));
+
+  await ctx.imps.destroyImp({ kind: 'name', name: 'dev' });
+
+  expect(backups.restoreBackup({ name: dev.id })).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+});
+
 test('#restoreBackup grants a restored project imp its secrets, and its namesake none', async () => {
   const ctx = await setupTest();
 

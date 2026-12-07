@@ -102,3 +102,64 @@ test('it drops an imp field it does not know, as a manifest from a newer impd ho
   expect(result.success).toBeTrue();
   expect(result.data?.imps[0]).not.toContainKey('laterField');
 });
+
+test.each([
+  { form: 'a manifest from before projects', imp: { name: 'pr' }, project: null },
+  { form: 'a manifest with a null project', imp: { name: 'pr', project: null }, project: null },
+  { form: 'a manifest with a project', imp: { name: 'pr-142', project: 'shop' }, project: 'shop' },
+])('it reads $form', (row) => {
+  const result = BackupManifestSchema.safeParse({
+    version: 1,
+    runId: 'run-1',
+    createdAt: '2026-10-01T00:00:00.000Z',
+    imps: [
+      {
+        id: 'imp-1',
+        imageDigest: 'sha256:base',
+        vcpus: 1,
+        memoryMib: 512,
+        httpPort: 8080,
+        state: 'stopped',
+        synced: true,
+        dir: 'imps/imp-1',
+        disk: 'imps/imp-1/disk.ext4',
+        checkpoints: [],
+        ...row.imp,
+      },
+    ],
+    images: [],
+  });
+
+  expect(result.data?.imps[0]?.project).toBe(row.project);
+});
+
+test.each([
+  { form: 'a project with a capital', imp: { name: 'pr-142', project: 'Shop' } },
+  { form: 'a project with a doubled hyphen', imp: { name: 'pr-142', project: 'sh--op' } },
+  { form: 'a name of two characters in a project', imp: { name: 'pr', project: 'shop' } },
+  { form: 'a doubled hyphen in a name in a project', imp: { name: 'pr--142', project: 'shop' } },
+])('it refuses $form', (row) => {
+  const result = BackupManifestSchema.safeParse({
+    version: 1,
+    runId: 'run-1',
+    createdAt: '2026-10-01T00:00:00.000Z',
+    imps: [
+      {
+        id: 'imp-1',
+        imageDigest: 'sha256:base',
+        vcpus: 1,
+        memoryMib: 512,
+        httpPort: 8080,
+        state: 'stopped',
+        synced: true,
+        dir: 'imps/imp-1',
+        disk: 'imps/imp-1/disk.ext4',
+        checkpoints: [],
+        ...row.imp,
+      },
+    ],
+    images: [],
+  });
+
+  expect(result.success).toBeFalse();
+});

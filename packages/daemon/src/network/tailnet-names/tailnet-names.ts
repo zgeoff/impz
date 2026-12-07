@@ -1,3 +1,4 @@
+import { formatHostLabel, formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type { ServedServices } from '../../host-net/net/read-serve-ports';
 import { listImps } from '../../platform/db/list-imps';
@@ -14,6 +15,9 @@ import type { TailnetNamesConfig } from './tailnet-names-config';
 export const SERVICE_TAG = 'tag:imp-svc';
 const SERVICE_PORTS = ['tcp:80', 'tcp:443'];
 
+// a service name is one DNS label, so the prefix and the imp's label together stay within 63
+const MAX_SERVICE_NAME_LENGTH = 63;
+
 interface TailnetNameFailure {
   readonly name: string;
   readonly error: string;
@@ -28,7 +32,7 @@ export interface TailnetNames {
   readonly runSync: () => Promise<void>;
   readonly trySync: () => Promise<void>;
 
-  readonly readUrl: (impName: string) => string | null;
+  readonly readUrl: (impId: string) => string | null;
   readonly readStatus: () => TailnetNamesStatus;
 }
 
@@ -41,41 +45,51 @@ export interface TailnetNamesDeps {
 
   readonly findPort: (slot: number) => number;
 
-  readonly isImpPresent: (name: string) => Promise<boolean>;
+  readonly isImpPresent: (label: string) => Promise<boolean>;
 
   readonly readSuffix: () => Promise<string | null>;
 }
 
 type NameState = { readonly live: true } | { readonly live: false; readonly error: string };
 
+interface ImpNameState {
+  readonly ref: string;
+  readonly label: string;
+  readonly state: NameState;
+}
+
 export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
   const owner = `imp host ${deps.hostId}`;
 
-  const states = new Map<string, NameState>();
+  const states = new Map<string, ImpNameState>();
 
   const pass = createSemaphore(1);
   const view: { suffix: string | null } = { suffix: null };
-  const toService = (impName: string): string => `svc:${deps.config.prefix}${impName}`;
+  const toService = (label: string): string => `svc:${deps.config.prefix}${label}`;
 
   const isOurs = (service: TailnetService): boolean =>
     (service.tags ?? []).includes(SERVICE_TAG) && service.comment === owner;
 
-  const writeState = (impName: string, next: NameState): void => {
-    const last = states.get(impName);
+  const writeState = (
+    imp: Readonly<{ id: string; project: string | null; name: string }>,
+    next: NameState,
+  ): void => {
+    const label = formatHostLabel(imp);
+    const last = states.get(imp.id)?.state;
 
     if (!next.live && (last === undefined || last.live || last.error !== next.error)) {
       getImpdLogger('tailnet')
-        .with({ imp: impName })
+        .with({ imp: formatImpRef(imp) })
         .warning('tailnet names: {error}', { error: next.error });
     }
 
     if (next.live && last?.live !== true) {
       getImpdLogger('tailnet')
-        .with({ imp: impName })
-        .info('tailnet names: named {service}', { service: toService(impName) });
+        .with({ imp: formatImpRef(imp) })
+        .info('tailnet names: named {service}', { service: toService(label) });
     }
 
-    states.set(impName, next);
+    states.set(imp.id, { ref: formatImpRef(imp), label, state: next });
   };
 
   const claimService = async (service: string, listed: TailnetService | undefined) => {
@@ -107,9 +121,9 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
   };
 
   const removeService = async (service: string, isServed: boolean) => {
-    const impName = service.slice(`svc:${deps.config.prefix}`.length);
+    const label = service.slice(`svc:${deps.config.prefix}`.length);
 
-    const present = await deps.isImpPresent(impName);
+    const present = await deps.isImpPresent(label);
 
     if (present) {
       return;
@@ -132,12 +146,40 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
     const listed = await listImps(deps.db);
 
     const imps = listed.filter((imp) => imp.moveState === null && imp.kind === 'user');
+    const sharers = Map.groupBy(imps, (imp) => formatHostLabel(imp));
 
-    const wanted = new Map(imps.map((imp) => [toService(imp.name), imp]));
+    const wanted = new Map<string, (typeof imps)[number]>();
 
-    for (const name of states.keys()) {
-      if (!wanted.has(toService(name))) {
-        states.delete(name);
+    for (const [label, holders] of sharers) {
+      const service = toService(label);
+      const [holder] = holders;
+
+      if (holder === undefined) {
+        continue;
+      }
+
+      if (holders.length > 1) {
+        for (const sharer of holders) {
+          writeState(sharer, {
+            live: false,
+            error: `${formatImpRef(sharer)} shares its host label ${label} with another imp, so no imp has the service ${service}`,
+          });
+        }
+      } else if (service.length - 'svc:'.length > MAX_SERVICE_NAME_LENGTH) {
+        writeState(holder, {
+          live: false,
+          error: `the service name ${service.slice('svc:'.length)} is longer than the ${String(MAX_SERVICE_NAME_LENGTH)} characters a tailnet allows, so ${formatImpRef(holder)} has no tailnet service`,
+        });
+      } else {
+        wanted.set(service, holder);
+      }
+    }
+
+    const present = new Set(imps.map((imp) => imp.id));
+
+    for (const id of states.keys()) {
+      if (!present.has(id)) {
+        states.delete(id);
       }
     }
 
@@ -148,8 +190,8 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
       services = await deps.api.listServices();
       served = await deps.serve.readServed();
     } catch (error) {
-      for (const imp of imps) {
-        writeState(imp.name, { live: false, error: getErrorMessage(error) });
+      for (const imp of wanted.values()) {
+        writeState(imp, { live: false, error: getErrorMessage(error) });
       }
 
       return;
@@ -167,9 +209,9 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
           await deps.serve.writeServe(service, target);
         }
 
-        writeState(imp.name, { live: true });
+        writeState(imp, { live: true });
       } catch (error) {
-        writeState(imp.name, { live: false, error: getErrorMessage(error) });
+        writeState(imp, { live: false, error: getErrorMessage(error) });
       }
     }
 
@@ -197,19 +239,22 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
         });
       }
     },
-    readUrl: (impName) =>
-      states.get(impName)?.live === true && view.suffix !== null
-        ? `https://${deps.config.prefix}${impName}.${view.suffix}`
-        : null,
+    readUrl: (impId) => {
+      const named = states.get(impId);
+
+      return named?.state.live === true && view.suffix !== null
+        ? `https://${deps.config.prefix}${named.label}.${view.suffix}`
+        : null;
+    },
     readStatus: () => {
       const failed: TailnetNameFailure[] = [];
       let live = 0;
 
-      for (const [name, state] of states) {
-        if (state.live) {
+      for (const named of states.values()) {
+        if (named.state.live) {
           live += 1;
         } else {
-          failed.push({ name, error: state.error });
+          failed.push({ name: named.ref, error: named.state.error });
         }
       }
 

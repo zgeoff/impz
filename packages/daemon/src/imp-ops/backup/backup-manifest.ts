@@ -4,6 +4,8 @@ import {
   ImageSourceSchema,
   LabelsSchema,
   PrincipalIdSchema,
+  ProjectNameSchema,
+  isProjectImpName,
 } from '@impz/api';
 import * as z from 'zod';
 import { LEGACY_DISK_BYTES } from '../../platform/process/legacy-disk-bytes';
@@ -53,11 +55,15 @@ const ManifestImpSchema = z
 
     // a manifest from before owners restores an imp with none
     owner: PrincipalIdSchema.nullable().default(null),
-    project: z.string().nullable().default(null),
+    project: ProjectNameSchema.nullable().default(null),
     labels: LabelsSchema.default({}),
     networks: z.array(z.string()).readonly().default([]),
 
     checkpoints: z.array(ManifestCheckpointSchema).readonly(),
+  })
+  .refine((imp) => imp.project === null || isProjectImpName(imp.name), {
+    message: 'a name in a project is 3 or more characters with no doubled hyphen',
+    path: ['name'],
   })
   .readonly();
 

@@ -171,13 +171,13 @@ passes restic those, never the rest of its environment.
 
 ### HTTPS
 
-With `IMP_DOMAIN` set, impd serves every imp at `https://<name>.<domain>` on the tailnet
+With `IMP_DOMAIN` set, impd serves every imp at `https://<label>.<domain>` on the tailnet
 ([HTTPS](./https.md)). Without it, impd ignores the rest of these, and refuses to start when
 `IMP_API_HOST` or `IMP_PUBLIC_IP` is set.
 
 | Variable                 | Default        | Meaning                                                                                                                                                                              |
 | ------------------------ | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `IMP_DOMAIN`             | none           | The domain: imps at `<name>.<domain>`, impd's API at `<domain>`.                                                                                                                     |
+| `IMP_DOMAIN`             | none           | The domain: imps at `<label>.<domain>`, impd's API at `<domain>`.                                                                                                                    |
 | `IMP_API_HOST`           | `IMP_DOMAIN`   | The host for impd's API and dashboard, one label below `IMP_DOMAIN`, such as `dash.<domain>` ([HTTPS](./https.md#the-api-on-its-own-host)). Unset, they answer on the domain itself. |
 | `IMP_DNS_PROVIDER`       | none           | `cloudflare`, or `challtestsrv` with `IMP_E2E=1` in tests. Needed with `IMP_DOMAIN`.                                                                                                 |
 | `IMP_DNS_API_TOKEN`      | none           | The provider's API token; a secret ([HTTPS](./https.md#set-it-up)). Cloudflare needs it or `IMP_DNS_API_TOKEN_FILE`.                                                                 |

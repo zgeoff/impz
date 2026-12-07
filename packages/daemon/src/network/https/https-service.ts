@@ -56,7 +56,7 @@ interface HttpsServiceDeps {
   readonly now: () => number;
 
   readonly listPublicImps: () => Promise<readonly string[]>;
-  readonly readPublicImpByName: (name: string) => Promise<PublicImp | undefined>;
+  readonly readPublicImpByLabel: (label: string) => Promise<PublicImp | undefined>;
 
   readonly timer?: TickerTimer;
 
@@ -95,7 +95,7 @@ export function createHttpsService(deps: HttpsServiceDeps): HttpsService {
           apiHost,
           httpsPort: publicConfig.httpsPort,
           httpPort: publicConfig.httpPort,
-          scope: createPublicScope(deps.readPublicImpByName, createPublicLimits(deps.now)),
+          scope: createPublicScope(deps.readPublicImpByLabel, createPublicLimits(deps.now)),
         });
 
   const setCertificate = (certificate: Certificate): void => {

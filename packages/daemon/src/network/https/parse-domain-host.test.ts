@@ -6,7 +6,7 @@ test.each([['box.imp.example.com'], ['Box.IMP.example.com.:443']])(
   (host) => {
     expect(
       parseDomainHost(host, { domain: 'imp.example.com', apiHost: 'imp.example.com' }),
-    ).toStrictEqual({ kind: 'imp', name: 'box' });
+    ).toStrictEqual({ kind: 'imp', label: 'box' });
   },
 );
 
@@ -65,6 +65,6 @@ test('it still names an imp for another label when the API has its own host', ()
     }),
   ).toStrictEqual({
     kind: 'imp',
-    name: 'box',
+    label: 'box',
   });
 });

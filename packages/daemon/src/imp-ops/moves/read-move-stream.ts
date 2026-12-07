@@ -1,6 +1,7 @@
 import { mkdirSync, rmSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
+import { formatHostLabel, formatImpRef } from '@impz/api';
 import type { WarmHost } from '@impz/api';
 import invariant from 'tiny-invariant';
 import type { ImageService } from '../../imps/images/image-service';
@@ -11,6 +12,7 @@ import { requireGuestArch } from '../../platform/arch/require-guest-arch';
 import { writeMovedBoots } from '../../platform/db/list-cold-boots';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { readImpsByLabel } from '../../platform/db/read-imps-by-label';
 import { updateMoveTicket } from '../../platform/db/read-move-ticket';
 import type { MoveTicketRow } from '../../platform/db/read-move-ticket';
 import { writeGuestLink } from '../../platform/db/write-guest-link';
@@ -102,12 +104,34 @@ export async function readMoveStream(
     throw new MoveRequestError('BAD_REQUEST', 'the stream does not start with its header');
   }
 
-  const header = MoveHeaderSchema.parse(readJsonPayload(first.payload));
+  const parsedHeader = MoveHeaderSchema.safeParse(readJsonPayload(first.payload));
+
+  if (!parsedHeader.success) {
+    throw new MoveRequestError(
+      'BAD_REQUEST',
+      `the stream's header is not valid: ${parsedHeader.error.issues
+        .map((issue) => `${issue.path.join('.')} ${issue.message}`)
+        .join('; ')}`,
+    );
+  }
+
+  const header = parsedHeader.data;
   const headerAt = deps.now();
 
   requireTicketedName(row.name, header.imp.name);
 
-  deps.imps.requireFreeName(header.imp.name);
+  deps.imps.requireFreeName(header.imp.name, header.imp.project ?? null);
+
+  const incoming = { project: header.imp.project ?? null, name: header.imp.name };
+
+  const [holder] = await readImpsByLabel(deps.db, formatHostLabel(incoming));
+
+  if (holder !== undefined) {
+    throw new MoveRequestError(
+      'CONFLICT',
+      `this host has imp ${formatImpRef(holder)}, which holds the host label of ${formatImpRef(incoming)}`,
+    );
+  }
 
   if ((await readImpById(deps.db, header.imp.id)) !== undefined) {
     throw new MoveRequestError('CONFLICT', `this host has an imp with id ${header.imp.id}`);

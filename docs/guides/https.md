@@ -138,10 +138,11 @@ when it changes. When a check fails, impd leaves them where they are and cuts no
 
 - **443** terminates TLS and hands the request to the
   [wake proxy](../architecture/network/ingress.md#the-wake-proxy). The Host header must be exactly
-  `<name>.<domain>` for an imp, or exactly `<domain>` for the API. Anything else, such as
-  `a.b.<domain>`, gets a 404. The bare domain therefore never reaches an imp named after its first
-  label. The upstream request carries `x-forwarded-proto: https`. By default the dashboard's session
-  cookie goes to the API on the bare domain, and never to an imp.
+  `<label>.<domain>` for an imp, or exactly `<domain>` for the API. An imp's label is its name, or
+  `<name>--<project>` for an imp in a project. Anything else, such as `a.b.<domain>`, gets a 404.
+  The bare domain therefore never reaches an imp named after its first label. The upstream request
+  carries `x-forwarded-proto: https`. By default the dashboard's session cookie goes to the API on
+  the bare domain, and never to an imp.
 - With `IMP_API_HOST` set, the Host header for the API is exactly that host, and the bare domain
   gets a 404.
 - **80** answers `308` with the same path on `https://`, for hosts under the domain only. It never

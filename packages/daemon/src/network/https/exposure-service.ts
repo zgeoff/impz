@@ -1,4 +1,4 @@
-import { formatImpRef } from '@impz/api';
+import { formatHostLabel, formatImpRef } from '@impz/api';
 import type { ExposeResult, PublicAuth } from '@impz/api';
 import { updateImpExposure } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -74,15 +74,16 @@ export function createExposureService(deps: ExposureDeps): ExposureService {
 
       const records = await deps.updateRecords();
 
+      const host = `${formatHostLabel(imp)}.${https.domain}`;
       const isWritten = records === null || records.isOk;
 
       return {
-        url: `https://${imp.name}.${https.domain}`,
+        url: `https://${host}`,
         auth: request.auth,
         user,
         credential,
         ...(!isWritten && {
-          warning: `the DNS record for ${imp.name}.${https.domain} is not written yet (${records.error ?? 'unknown error'}); impd tries again every 10 minutes`,
+          warning: `the DNS record for ${host} is not written yet (${records.error ?? 'unknown error'}); impd tries again every 10 minutes`,
         }),
       };
     },

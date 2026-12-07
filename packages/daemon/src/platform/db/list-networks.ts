@@ -12,6 +12,7 @@ export interface NetworkMember {
   readonly network: string;
   readonly impId: string;
   readonly name: string;
+  readonly project: string | null;
   readonly slot: number;
   readonly guestIp: string;
 }
@@ -119,7 +120,14 @@ export async function listNetworkMembers(db: ImpDatabase): Promise<NetworkMember
     .selectFrom('network_members')
     .innerJoin('networks', 'networks.id', 'network_members.network_id')
     .innerJoin('imps', 'imps.id', 'network_members.imp_id')
-    .select(['networks.name as network', 'imps.id', 'imps.name', 'imps.slot', 'imps.ip'])
+    .select([
+      'networks.name as network',
+      'imps.id',
+      'imps.name',
+      'imps.project',
+      'imps.slot',
+      'imps.ip',
+    ])
     .orderBy('networks.name')
     .orderBy('imps.name')
     .execute();
@@ -128,6 +136,7 @@ export async function listNetworkMembers(db: ImpDatabase): Promise<NetworkMember
     network: row.network,
     impId: row.id,
     name: row.name,
+    project: row.project,
     slot: row.slot,
     guestIp: row.ip,
   }));

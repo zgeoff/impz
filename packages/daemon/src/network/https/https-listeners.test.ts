@@ -318,6 +318,37 @@ test('it redirects plain http on the domain to https on its port', async () => {
   );
 });
 
+test('it redirects plain http on the host label of an imp in a project to https at that label', async () => {
+  const ctx = await setupTest();
+
+  const listeners = createHttpsListeners({
+    proxy: ctx.proxy,
+    domain: 'imp.test',
+    apiHost: 'imp.test',
+    httpsPort: 0,
+    httpPort: 0,
+    scope: { kind: 'tailnet' },
+  });
+
+  ctx.stack.defer(() => listeners.stop());
+  listeners.setAddresses(['127.0.0.1']);
+
+  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
+
+  listeners.setCertificate(certificate);
+
+  const ports = listeners.readPorts();
+
+  const response = await fetch(`http://127.0.0.1:${String(ports.http)}/`, {
+    headers: { host: 'pr-142--shop.imp.test' },
+    redirect: 'manual',
+  });
+
+  expect(response.headers.get('location')).toBe(
+    `https://pr-142--shop.imp.test:${String(ports.https)}/`,
+  );
+});
+
 test('it answers plain http for another domain with a 404', async () => {
   const ctx = await setupTest();
 

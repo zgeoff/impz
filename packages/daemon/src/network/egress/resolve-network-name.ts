@@ -1,3 +1,4 @@
+import { formatHostLabel } from '@impz/api';
 import { parseIpv4 } from '../../host-net/net/derive-slot-address';
 import type { Subnet } from '../../host-net/net/derive-slot-address';
 import type { NetworkMember } from '../../platform/db/list-networks';
@@ -43,7 +44,7 @@ export function resolveNetworkName(
 
     const peer =
       labels.length === 3
-        ? peers.find((each) => each.name === imp && each.network === network)
+        ? peers.find((each) => formatHostLabel(each) === imp && each.network === network)
         : undefined;
 
     return peer === undefined ? NXDOMAIN : buildAddressAnswer(query, peer.guestIp);
@@ -57,7 +58,7 @@ export function resolveNetworkName(
 
   const peer = query.name.includes('.')
     ? undefined
-    : peers.find((each) => each.name === query.name);
+    : peers.find((each) => formatHostLabel(each) === query.name);
 
   return peer === undefined ? null : buildAddressAnswer(query, peer.guestIp);
 }
@@ -120,7 +121,7 @@ function buildPointerAnswer(
           type: 'PTR',
           name: query.name,
           ttl: LOCAL_TTL_S,
-          data: `${peer.name}.${peer.network}.${INTERNAL}`,
+          data: `${formatHostLabel(peer)}.${peer.network}.${INTERNAL}`,
         }))
       : [];
 

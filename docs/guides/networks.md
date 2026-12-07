@@ -55,11 +55,11 @@ impd answers for the members' names. A guest asks through its usual resolver, `I
 queries go to impd, which answers these names itself and never sends them upstream. An `open` imp on
 no network asks `IMP_DNS` directly and gets its NXDOMAIN from there.
 
-| Name                                   | Answer                                                              |
-| -------------------------------------- | ------------------------------------------------------------------- |
-| `<imp>.<network>.internal`             | the imp's address, for an imp on that network with the asker        |
-| `<imp>`                                | the same, for a bare name of an imp the asker shares a network with |
-| the reverse name of a member's address | `<imp>.<network>.internal`, once for each network the two share     |
+| Name                                   | Answer                                                               |
+| -------------------------------------- | -------------------------------------------------------------------- |
+| `<label>.<network>.internal`           | the imp's address, for an imp on that network with the asker         |
+| `<label>`                              | the same, for a bare label of an imp the asker shares a network with |
+| the reverse name of a member's address | `<label>.<network>.internal`, once for each network the two share    |
 
 - Any other name under `<network>.internal` for a network that exists, or under the reverse zone of
   `IMP_SUBNET`, is NXDOMAIN, the same answer whether the name does not exist or names an imp the
@@ -67,9 +67,10 @@ no network asks `IMP_DNS` directly and gets its NXDOMAIN from there.
   which network names exist.
 - Every other `.internal` name, such as `metadata.google.internal` or a company's own, is resolved
   as it would be without a network.
-- A bare name that is a peer's imp name gets the peer's address, even when `IMP_DNS` has an answer
-  for it. Imp names are unique on a host, so two peers never tie. A bare name that is no peer is
-  resolved as it would be without a network.
+- A bare name that is a peer's host label gets the peer's address, even when `IMP_DNS` has an answer
+  for it. An imp's label is its name, or `<name>--<project>` for an imp in a project, and impd
+  refuses an imp whose label another imp holds, so two peers never tie. A bare name that is no peer
+  is resolved as it would be without a network.
 - When the guest shares more than one network with a peer, a reverse lookup answers one name for
   each, sorted by network name.
 - The answers have a TTL of 5 s, so a join or a leave shows soon in a guest's cache.

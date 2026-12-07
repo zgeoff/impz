@@ -18,6 +18,7 @@ test('it builds a default network member', () => {
     network: expect.toBeString(),
     impId: expect.toBeString(),
     name: expect.toBeString(),
+    project: null,
     slot: expect.toBeWithin(0, 4096),
     guestIp: expect.toSatisfy(isIPv4),
   });
@@ -35,6 +36,7 @@ test('it applies overrides on top of the defaults', () => {
     network: 'lab',
     impId: expect.toBeString(),
     name: 'web',
+    project: null,
     slot: 1,
     guestIp: '10.66.0.6',
   });
