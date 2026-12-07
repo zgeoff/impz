@@ -6,7 +6,11 @@ import { P, match } from 'ts-pattern';
 // and holds back the events that name an imp by ID until then.
 export function createEventFilter(reference: string | undefined): (event: ImpEvent) => boolean {
   const ref = reference === undefined ? undefined : parseImpRef(reference);
-  const followed: { id: string | null } = { id: ref?.kind === 'id' ? ref.id : null };
+
+  const followed: { id: string | null; name: string | null } = {
+    id: ref?.kind === 'id' ? ref.id : null,
+    name: null,
+  };
 
   return (event) =>
     match(event)
@@ -17,21 +21,22 @@ export function createEventFilter(reference: string | undefined): (event: ImpEve
           return true;
         }
 
-        if (ref === null || ref === undefined || !isNamedBy(ref, changed.imp)) {
-          return changed.imp.id === followed.id;
+        const isFollowed =
+          changed.imp.id === followed.id ||
+          (ref !== null && ref !== undefined && isNamedBy(ref, changed.imp));
+
+        if (isFollowed) {
+          followed.id = changed.imp.id;
+          followed.name = changed.imp.name;
         }
 
-        followed.id = changed.imp.id;
-
-        return true;
+        return isFollowed;
       })
       .with(
         {
           ev: P.union('CheckpointAdded', 'CheckpointRemoved', 'GovernorDecision', 'AgentExec'),
         },
-        (named) =>
-          reference === undefined ||
-          (followed.id !== null && named.impId !== undefined && named.impId === followed.id),
+        (named) => reference === undefined || isOfFollowed(followed, named),
       )
       .otherwise(() => false);
 }
@@ -44,4 +49,15 @@ function isNamedBy(ref: Readonly<ImpRef>, imp: Readonly<Imp>): boolean {
       (byName) => imp.name === byName.name && (imp.project ?? null) === byName.project,
     )
     .exhaustive();
+}
+
+// An event from an impd that predates the imp's ID on its events names the imp by its plain name
+// alone, which a namesake in another project shares, so it goes to the watch of either.
+function isOfFollowed(
+  followed: Readonly<{ id: string | null; name: string | null }>,
+  named: Readonly<{ name: string; impId?: string | undefined }>,
+): boolean {
+  return named.impId === undefined
+    ? followed.name !== null && named.name === followed.name
+    : named.impId === followed.id;
 }

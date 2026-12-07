@@ -43,6 +43,20 @@ function setupTest() {
     checkpoint: buildMockCheckpoint(),
   };
 
+  const olderCheckpoint: ImpEvent = {
+    ...envelope,
+    ev: 'CheckpointAdded',
+    name: 'pr-52',
+    checkpoint: buildMockCheckpoint(),
+  };
+
+  const olderOtherCheckpoint: ImpEvent = {
+    ...envelope,
+    ev: 'CheckpointAdded',
+    name: 'dev',
+    checkpoint: buildMockCheckpoint(),
+  };
+
   const projectGovernor: ImpEvent = {
     ...envelope,
     ev: 'GovernorDecision',
@@ -69,6 +83,8 @@ function setupTest() {
     checkpoint,
     projectAdded,
     projectCheckpoint,
+    olderCheckpoint,
+    olderOtherCheckpoint,
     projectGovernor,
     otherAdded,
     reset,
@@ -134,6 +150,23 @@ test('it follows the events of an ID by the ID, not by a name that another imp h
 
   expect(answers).toStrictEqual([false, true, false, true]);
 });
+
+test.each(['forge/pr-52', '01a24e1d-26dc-7388-b044-3b6233dd22e2'])(
+  'it delivers to a watch of %s the events of its imp that an older impd names by plain name alone',
+  (reference) => {
+    const ctx = setupTest();
+    const isDelivered = createEventFilter(reference);
+
+    const answers = [
+      ctx.olderCheckpoint,
+      ctx.projectAdded,
+      ctx.olderCheckpoint,
+      ctx.olderOtherCheckpoint,
+    ].map((event) => isDelivered(event));
+
+    expect(answers).toStrictEqual([false, true, true, false]);
+  },
+);
 
 test('it delivers a reset to a watch of one imp', () => {
   const ctx = setupTest();
