@@ -47,6 +47,24 @@ test('it keeps a local path local when a slash comes before its colon', () => {
   });
 });
 
+test('it reads a side shaped like project/name:path as an imp', () => {
+  expect(parseCpArgs('forge/pr-52:notes', '.')).toStrictEqual({
+    direction: 'download',
+    name: 'forge/pr-52',
+    guestPath: 'notes',
+    localPath: '.',
+  });
+});
+
+test('it keeps a side shaped like project/name:path local when it starts with ./', () => {
+  expect(parseCpArgs('./forge/pr-52:notes', 'box:/tmp')).toStrictEqual({
+    direction: 'upload',
+    name: 'box',
+    guestPath: '/tmp',
+    localPath: './forge/pr-52:notes',
+  });
+});
+
 test('it keeps a side local when the part before its colon is no imp name', () => {
   expect(() => parseCpArgs('Not_A_Name:/a', 'b')).toThrowWithMessage(
     UsageError,

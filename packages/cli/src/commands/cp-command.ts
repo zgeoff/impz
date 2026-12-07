@@ -2,21 +2,16 @@ import { toProgressOutput } from '../cli/command-io';
 import { defineCommand } from '../cli/define-command';
 import { runCp } from '../cp/run-cp';
 
+const SIDE_DESCRIPTION =
+  'a local path, or IMP:PATH in an imp, where IMP is a name, project/name or ID; write a local path that looks like one with ./ in front, as ./forge/pr-52:notes';
+
 export const cpCommand = defineCommand({
   name: 'cp',
   description:
     'Copy a file or directory into or out of an imp (impz cp ./dir box:/srv/dir, impz cp box:/var/log/x .)',
   args: {
-    source: {
-      type: 'positional',
-      description: 'a local path, or NAME:PATH in an imp',
-      required: true,
-    },
-    target: {
-      type: 'positional',
-      description: 'a local path, or NAME:PATH in an imp',
-      required: true,
-    },
+    source: { type: 'positional', description: SIDE_DESCRIPTION, required: true },
+    target: { type: 'positional', description: SIDE_DESCRIPTION, required: true },
     owner: {
       type: 'string',
       description:

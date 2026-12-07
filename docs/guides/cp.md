@@ -14,8 +14,9 @@ impz cp --owner www-data ./site box:/var/www
 
 The rules follow `cp -r`. When the target is a directory, the copy goes into it under its own name;
 otherwise the copy takes the target's name. A path in the imp that is not absolute is relative to
-the home of the image's USER, as with `scp`: `box:work` is `/home/dev/work` for a `dev` image. Start
-a local path with `./` when its first part holds a colon.
+the home of the image's USER, as with `scp`: `box:work` is `/home/dev/work` for a `dev` image. Name
+the imp by its name, by `project/name`, or by its ID. Start a local path with `./` when it looks
+like one of those followed by a colon, such as `./forge/pr-52:notes`.
 
 A copy wakes a sleeping imp. On a terminal, `impz cp` prints the bytes copied and the percent of the
 total to stderr. The command exits 0 when everything was copied, 1 when anything was not, and 2 for
