@@ -10,5 +10,5 @@ export async function readImpByLabel(
 ): Promise<ImpRecord | undefined> {
   const holders = await readImpsByLabel(db, label);
 
-  return pickImpByLabel(holders, label);
+  return pickImpByLabel(holders);
 }
