@@ -25,9 +25,12 @@ export function createEventFilter(reference: string | undefined): (event: ImpEve
           changed.imp.id === followed.id ||
           (ref !== null && ref !== undefined && isNamedBy(ref, changed.imp));
 
+        // a watch by name follows the next imp to take the name, and a watch by ID keeps its ID
         if (isFollowed) {
-          followed.id = changed.imp.id;
-          followed.name = changed.imp.name;
+          const isRemoved = changed.ev === 'ImpRemoved';
+
+          followed.id = isRemoved && ref?.kind !== 'id' ? null : changed.imp.id;
+          followed.name = isRemoved ? null : changed.imp.name;
         }
 
         return isFollowed;

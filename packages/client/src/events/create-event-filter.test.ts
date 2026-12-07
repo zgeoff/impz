@@ -75,14 +75,57 @@ function setupTest() {
     imp: buildMockImp({ id: 'other-id', name: 'dev' }),
   };
 
+  const removed: ImpEvent = { ...envelope, ev: 'ImpRemoved', imp: added.imp };
+  const projectRemoved: ImpEvent = { ...envelope, ev: 'ImpRemoved', imp: projectAdded.imp };
+
+  const replacementAdded: ImpEvent = {
+    ...envelope,
+    ev: 'ImpAdded',
+    reason: 'created',
+    imp: buildMockImp({ id: '01a24e1d-26dc-7388-b044-3b6233dd33e3', name: 'pr-52' }),
+  };
+
+  const replacementCheckpoint: ImpEvent = {
+    ...envelope,
+    ev: 'CheckpointAdded',
+    name: 'pr-52',
+    impId: '01a24e1d-26dc-7388-b044-3b6233dd33e3',
+    checkpoint: buildMockCheckpoint(),
+  };
+
+  const projectReplacementAdded: ImpEvent = {
+    ...envelope,
+    ev: 'ImpAdded',
+    reason: 'created',
+    imp: buildMockImp({
+      id: '01a24e1d-26dc-7388-b044-3b6233dd44e4',
+      name: 'pr-52',
+      project: 'forge',
+    }),
+  };
+
+  const projectReplacementCheckpoint: ImpEvent = {
+    ...envelope,
+    ev: 'CheckpointAdded',
+    name: 'pr-52',
+    impId: '01a24e1d-26dc-7388-b044-3b6233dd44e4',
+    checkpoint: buildMockCheckpoint(),
+  };
+
   const reset: ImpEvent = { ...envelope, ev: 'Reset' };
   const position: ImpEvent = { ...envelope, ev: 'Position' };
 
   return {
     added,
     checkpoint,
+    removed,
+    replacementAdded,
+    replacementCheckpoint,
     projectAdded,
     projectCheckpoint,
+    projectRemoved,
+    projectReplacementAdded,
+    projectReplacementCheckpoint,
     olderCheckpoint,
     olderOtherCheckpoint,
     projectGovernor,
@@ -178,6 +221,58 @@ test('it delivers to a watch of a plain name the events of its imp that an older
 
   expect(answers).toStrictEqual([true, true, false]);
 });
+
+test.each([
+  {
+    reference: '01a24e1d-26dc-7388-b044-3b6233dd22e2',
+    events: [
+      'projectAdded',
+      'projectRemoved',
+      'projectReplacementAdded',
+      'projectReplacementCheckpoint',
+      'olderCheckpoint',
+      'projectCheckpoint',
+    ],
+    delivered: [true, true, false, false, false, true],
+  },
+  {
+    reference: 'forge/pr-52',
+    events: [
+      'projectAdded',
+      'projectRemoved',
+      'projectCheckpoint',
+      'olderCheckpoint',
+      'projectReplacementAdded',
+      'projectReplacementCheckpoint',
+      'olderCheckpoint',
+      'projectCheckpoint',
+    ],
+    delivered: [true, true, false, false, true, true, true, false],
+  },
+  {
+    reference: 'pr-52',
+    events: [
+      'added',
+      'removed',
+      'checkpoint',
+      'olderCheckpoint',
+      'replacementAdded',
+      'replacementCheckpoint',
+      'olderCheckpoint',
+      'checkpoint',
+    ],
+    delivered: [true, true, false, false, true, true, true, false],
+  },
+] as const)(
+  'it delivers $delivered of a removal and a replacement to a watch of $reference',
+  (row) => {
+    const ctx = setupTest();
+    const isDelivered = createEventFilter(row.reference);
+    const answers = row.events.map((key) => isDelivered(ctx[key]));
+
+    expect(answers).toStrictEqual([...row.delivered]);
+  },
+);
 
 test('it delivers a reset to a watch of one imp', () => {
   const ctx = setupTest();
