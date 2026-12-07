@@ -1,8 +1,10 @@
 import * as z from 'zod';
 import { AccessGrantSchema } from './access-grant-schema';
 import { ApiActorSchema } from './api-call-schema';
+import { ImpPatternSchema } from './imp-pattern-schema';
+import { ScopeSchema } from './scope-schema';
 import { SecretNameSchema } from './secret-schema';
-import { ImageRefPrefixSchema, ImpPatternSchema, ScopeSchema } from './token-schema';
+import { ImageRefPrefixSchema } from './token-schema';
 
 export const IdentitySchema = z.object({
   kind: ApiActorSchema,

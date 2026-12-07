@@ -68,3 +68,9 @@ test.each([
 ])('#SelectorSchema parses %j with success %p', (value, success) => {
   expect(SelectorSchema.safeParse(value).success).toBe(success);
 });
+
+test('#SelectorSchema keeps a selector of 33 names, as a tailnet rule may list', () => {
+  const names = Array.from({ length: 33 }, () => 'dev');
+
+  expect(SelectorSchema.safeParse({ names }).success).toBe(true);
+});

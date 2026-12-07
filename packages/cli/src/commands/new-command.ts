@@ -1,4 +1,4 @@
-import { EGRESS_MODE_TRAITS } from '@impz/api';
+import { EGRESS_MODE_TRAITS, isManageOnAll } from '@impz/api';
 import type { ExposeResult, Imp } from '@impz/api';
 import { requireFeatures } from '@impz/client';
 import { authArgs } from '../args/auth-args';
@@ -164,7 +164,7 @@ async function runNew(
   if (auth !== null && placed === null) {
     const identity = await client.tokens.whoami();
 
-    if (identity.scope !== 'manage' || identity.imps !== null) {
+    if (!isManageOnAll(identity)) {
       // a refusal, as impd's own would be: exit 1, not a usage error
       throw new Error('--public needs a token with manage scope on the host; this one is limited');
     }

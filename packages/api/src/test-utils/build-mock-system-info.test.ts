@@ -78,6 +78,7 @@ test('it builds a default system info', () => {
       eventCursor: true,
       secretGenerations: true,
       secretIdentity: true,
+      tokenGrants: true,
     },
   });
 
@@ -169,6 +170,7 @@ test('it applies overrides on top of the defaults', () => {
       eventCursor: true,
       secretGenerations: true,
       secretIdentity: true,
+      tokenGrants: true,
     },
   });
 });

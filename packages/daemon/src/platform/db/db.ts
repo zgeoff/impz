@@ -474,6 +474,7 @@ export interface SlotLeases {
 export interface Tokens {
   created_at: number;
   grantable: Generated<string>;
+  grants: string | null;
   id: string;
   image_ref_prefix: string | null;
   imps: string | null;

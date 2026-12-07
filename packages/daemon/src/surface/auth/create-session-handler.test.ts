@@ -2,6 +2,7 @@ import { expect, mock, test } from 'bun:test';
 import invariant from 'tiny-invariant';
 import { loadTokenStore } from '../../identity/auth/token-store';
 import { readSession, readSessionCookies } from '../../platform/http/session-cookie';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { createSessionHandler } from './create-session-handler';
 
@@ -25,7 +26,11 @@ async function setupTest() {
 test('#login sets a session cookie naming the token, for 30 days', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
-  const made = await tokens.create({ name: 'viewer', scope: 'read', imps: null });
+
+  const made = await tokens.create(
+    { name: 'viewer', scope: 'read', imps: null },
+    buildMockPrincipal(),
+  );
 
   const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
 

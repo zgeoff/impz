@@ -17,6 +17,7 @@ import { MAX_AGENT_CHANNELS } from '../../imps/ssh/agent-forwarding';
 import { createAuthorizedKeys } from '../../imps/ssh/authorized-keys';
 import { buildMovingError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockImpRecord } from '../../test-utils/imps/build-mock-imp-record';
 import { buildStubSshBackend } from '../../test-utils/imps/build-stub-ssh-backend';
 import { startStubSilentTcpProxy } from '../../test-utils/network/start-stub-silent-tcp-proxy';
@@ -2218,7 +2219,10 @@ test('it logs a key bound to a token in to its imps, as the token', async () => 
     run.emit({ type: 'exit', code: 0, signal: 0 });
   };
 
-  await ctx.tokens.create({ name: 'boxes', scope: 'exec', imps: ['bo*'], sshKeys: [key.public] });
+  await ctx.tokens.create(
+    { name: 'boxes', scope: 'exec', imps: ['bo*'], sshKeys: [key.public] },
+    buildMockPrincipal(),
+  );
 
   const client = await openSshClient({
     host: '127.0.0.1',
@@ -2301,7 +2305,10 @@ test('it refuses a key bound to dev-* on another imp before any imp lookup', asy
 
   writeFileSync(ctx.keysPath, '', { mode: 0o600 });
 
-  await ctx.tokens.create({ name: 'dev', scope: 'exec', imps: ['dev-*'], sshKeys: [key.public] });
+  await ctx.tokens.create(
+    { name: 'dev', scope: 'exec', imps: ['dev-*'], sshKeys: [key.public] },
+    buildMockPrincipal(),
+  );
 
   const login = openSshClient({
     host: '127.0.0.1',
@@ -2324,7 +2331,10 @@ test('it refuses a key bound to dev-* on an imp in a project, with one lookup an
 
   writeFileSync(ctx.keysPath, '', { mode: 0o600 });
 
-  await ctx.tokens.create({ name: 'dev', scope: 'exec', imps: ['dev-*'], sshKeys: [key.public] });
+  await ctx.tokens.create(
+    { name: 'dev', scope: 'exec', imps: ['dev-*'], sshKeys: [key.public] },
+    buildMockPrincipal(),
+  );
 
   const login = openSshClient({
     host: '127.0.0.1',
@@ -2348,7 +2358,10 @@ test('it refuses a key bound to dev-* on an imp that does not exist, with one lo
 
   writeFileSync(ctx.keysPath, '', { mode: 0o600 });
 
-  await ctx.tokens.create({ name: 'dev', scope: 'exec', imps: ['dev-*'], sshKeys: [key.public] });
+  await ctx.tokens.create(
+    { name: 'dev', scope: 'exec', imps: ['dev-*'], sshKeys: [key.public] },
+    buildMockPrincipal(),
+  );
 
   const login = openSshClient({
     host: '127.0.0.1',
@@ -2375,7 +2388,10 @@ test('it refuses a key on a read-only token as it refuses an unknown key', async
 
   writeFileSync(ctx.keysPath, '', { mode: 0o600 });
 
-  await ctx.tokens.create({ name: 'viewer', scope: 'read', imps: null, sshKeys: [key.public] });
+  await ctx.tokens.create(
+    { name: 'viewer', scope: 'read', imps: null, sshKeys: [key.public] },
+    buildMockPrincipal(),
+  );
 
   const login = openSshClient({
     host: '127.0.0.1',
@@ -2399,7 +2415,10 @@ test('it logs a bound key that authorized_keys lists later in only as its token'
 
   writeFileSync(ctx.keysPath, '', { mode: 0o600 });
 
-  await ctx.tokens.create({ name: 'dev', scope: 'exec', imps: ['dev-*'], sshKeys: [key.public] });
+  await ctx.tokens.create(
+    { name: 'dev', scope: 'exec', imps: ['dev-*'], sshKeys: [key.public] },
+    buildMockPrincipal(),
+  );
 
   const later = new Date(Date.now() + 60_000);
 
@@ -2426,7 +2445,7 @@ test('it refuses a key once its binding is removed after its file line was', asy
 
   writeFileSync(ctx.keysPath, `${key.public}\n`, { mode: 0o600 });
 
-  await ctx.tokens.create({ name: 'dev', scope: 'exec', imps: ['dev-*'] });
+  await ctx.tokens.create({ name: 'dev', scope: 'exec', imps: ['dev-*'] }, buildMockPrincipal());
 
   const removed = new Date(Date.now() + 60_000);
 
@@ -2465,7 +2484,7 @@ test('it refuses a key whose binding was removed', async () => {
 
   writeFileSync(ctx.keysPath, '', { mode: 0o600 });
 
-  await ctx.tokens.create({ name: 'ci', scope: 'exec', imps: null });
+  await ctx.tokens.create({ name: 'ci', scope: 'exec', imps: null }, buildMockPrincipal());
 
   const added = await ctx.tokens.addKey('ci', key.public);
 
@@ -2541,7 +2560,10 @@ test('it logs a bound key in while authorized_keys is off', async () => {
 
   writeFileSync(ctx.keysPath, '', { mode: 0o600 });
 
-  await ctx.tokens.create({ name: 'ci', scope: 'exec', imps: null, sshKeys: [key.public] });
+  await ctx.tokens.create(
+    { name: 'ci', scope: 'exec', imps: null, sshKeys: [key.public] },
+    buildMockPrincipal(),
+  );
 
   const login = openSshClient({
     host: '127.0.0.1',
@@ -2595,7 +2617,10 @@ test('it ends a live ssh connection when its token is removed', async () => {
 
   writeFileSync(ctx.keysPath, '', { mode: 0o600 });
 
-  await ctx.tokens.create({ name: 'ci', scope: 'exec', imps: null, sshKeys: [key.public] });
+  await ctx.tokens.create(
+    { name: 'ci', scope: 'exec', imps: null, sshKeys: [key.public] },
+    buildMockPrincipal(),
+  );
 
   const client = await openSshClient({
     host: '127.0.0.1',
@@ -2623,7 +2648,7 @@ test('it ends a live ssh connection when its bound key is removed', async () => 
 
   writeFileSync(ctx.keysPath, '', { mode: 0o600 });
 
-  await ctx.tokens.create({ name: 'ci', scope: 'exec', imps: null });
+  await ctx.tokens.create({ name: 'ci', scope: 'exec', imps: null }, buildMockPrincipal());
 
   const added = await ctx.tokens.addKey('ci', key.public);
 
@@ -2653,7 +2678,10 @@ test('it ends at once a login whose key was removed as it logged in', async () =
 
   writeFileSync(ctx.keysPath, '', { mode: 0o600 });
 
-  await ctx.tokens.create({ name: 'ci', scope: 'exec', imps: null, sshKeys: [key.public] });
+  await ctx.tokens.create(
+    { name: 'ci', scope: 'exec', imps: null, sshKeys: [key.public] },
+    buildMockPrincipal(),
+  );
 
   const parsed = utils.parseKey(key.public);
 

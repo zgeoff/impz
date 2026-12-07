@@ -1,4 +1,4 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import type { ImpContract } from '@impz/api';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
@@ -8,6 +8,7 @@ import invariant from 'tiny-invariant';
 import { readSecret } from '../platform/db/create-checked-grant';
 import { readImpByName } from '../platform/db/list-imps';
 import { listTokenRecords } from '../platform/db/list-token-records';
+import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -18,7 +19,17 @@ async function setupTest() {
 
   const sendToImpd = (request: Request) => harness.impd.api.app.handle(request);
 
-  return Object.assign(harness, { sendToImpd });
+  return Object.assign(harness, {
+    sendToImpd,
+    buildClient: (secret: string): ContractRouterClient<ImpContract> =>
+      createORPCClient(
+        new RPCLink({
+          url: 'http://impd.test/rpc',
+          headers: { authorization: `Bearer ${secret}` },
+          fetch: sendToImpd,
+        }),
+      ),
+  });
 }
 
 test('it lets a host-wide manage token change another token’s list', async () => {
@@ -660,4 +671,211 @@ test('it clears the list with an empty update', async () => {
 
   expect(cleared.grantable).toStrictEqual([]);
   expect(records.find((record) => record.name === 'agent')?.grantable).toStrictEqual([]);
+});
+
+test('#tokens.create makes a token whose grants reach a project imp and nothing else', async () => {
+  const ctx = await setupTest();
+
+  await seedProjectImp(ctx, { name: 'pr-142', project: 'shop' });
+  await seedProjectImp(ctx, { name: 'pr-142' });
+
+  const made = await ctx.client.tokens.create({
+    name: 'ci',
+    grants: [{ scope: 'exec', on: { projects: ['shop'] } }],
+  });
+
+  const caller = ctx.buildClient(made.secret);
+
+  const ticket = await caller.exec.ticket({ name: 'shop/pr-142' });
+
+  expect(ticket).toMatchObject({ ticket: expect.any(String) });
+  expect(caller.exec.ticket({ name: 'pr-142' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  expect(caller.imps.destroy({ name: 'shop/pr-142' })).rejects.toMatchObject({ code: 'FORBIDDEN' });
+});
+
+test('#tokens.create fills scope and imps as a summary of the grants, and list and whoami return them', async () => {
+  const ctx = await setupTest();
+
+  const made = await ctx.client.tokens.create({
+    name: 'ci',
+    grants: [{ scope: 'exec', on: { projects: ['shop'] } }],
+  });
+
+  const listed = await ctx.client.tokens.list();
+  const identity = await ctx.buildClient(made.secret).tokens.whoami();
+
+  expect(listed).toStrictEqual([
+    {
+      name: 'ci',
+      scope: 'exec',
+      imps: [],
+      grants: [{ scope: 'exec', on: { projects: ['shop'] } }],
+      sshKeys: [],
+      grantable: [],
+      staleGrantable: [],
+      imageRefPrefix: null,
+      createdAt: expect.any(Date),
+    },
+  ]);
+
+  expect(identity.grants).toStrictEqual([{ scope: 'exec', on: { projects: ['shop'] } }]);
+  expect(identity.imps).toStrictEqual([]);
+});
+
+test('#tokens.create summarises a token with one grant on names as the name patterns', async () => {
+  const ctx = await setupTest();
+
+  const made = await ctx.client.tokens.create({
+    name: 'ci',
+    grants: [{ scope: 'exec', on: { names: ['dev-*'] } }],
+  });
+
+  expect(made.token).toMatchObject({ scope: 'exec', imps: ['dev-*'] });
+});
+
+test('#tokens.create summarises a token with a grant on all as no patterns', async () => {
+  const ctx = await setupTest();
+
+  const made = await ctx.client.tokens.create({
+    name: 'ci',
+    grants: [{ scope: 'exec', on: 'all' }],
+  });
+
+  expect(made.token).toMatchObject({ scope: 'exec', imps: null });
+});
+
+test('#tokens.create keeps a token from before grants without grants in its answer', async () => {
+  const ctx = await setupTest();
+  const made = await ctx.client.tokens.create({ name: 'ci', scope: 'exec', imps: ['dev-*'] });
+
+  expect(Object.keys(made.token)).not.toContain('grants');
+});
+
+test.each([
+  {
+    title: 'grants with a scope',
+    input: { name: 'ci', grants: [{ scope: 'exec', on: 'all' }], scope: 'exec' },
+    code: 'BAD_REQUEST',
+  },
+  { title: 'neither grants nor a scope', input: { name: 'ci' }, code: 'BAD_REQUEST' },
+  {
+    title: 'a self grant',
+    input: { name: 'ci', grants: [{ scope: 'exec', on: 'self' }] },
+    code: 'BAD_REQUEST',
+  },
+  {
+    title: '33 grants',
+    input: {
+      name: 'ci',
+      grants: Array.from({ length: 33 }, () => ({ scope: 'read', on: 'all' })),
+    },
+    code: 'BAD_REQUEST',
+  },
+])('#tokens.create refuses $title', async (row) => {
+  const ctx = await setupTest();
+
+  const sending = ctx.sendToImpd(
+    new Request('http://impd.test/rpc/tokens/create', {
+      method: 'POST',
+      headers: { authorization: 'Bearer test-token', 'content-type': 'application/json' },
+      body: JSON.stringify({ json: row.input }),
+    }),
+  );
+
+  const response = await sending;
+
+  expect(response.status).toBe(400);
+});
+
+test('#tokens.create refuses grantable on a token whose grants include all imps', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-119-0' });
+
+  const creating = ctx.client.tokens.create({
+    name: 'agent',
+    grants: [{ scope: 'manage', on: 'all' }],
+    grantable: ['gh'],
+  });
+
+  expect(creating).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+});
+
+test('#tokens.create allows grantable on a token that manages one project', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-119-0' });
+
+  const made = await ctx.client.tokens.create({
+    name: 'agent',
+    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
+    grantable: ['gh'],
+  });
+
+  expect(made.token.grantable).toStrictEqual(['gh']);
+});
+
+test.each([
+  {
+    title: 'a project',
+    on: { projects: ['shop'] },
+    left: { 'shop/pr-1': [], 'shop/web': [], 'blog/pr-9': ['gh'], 'dev-a': ['gh'] },
+  },
+  {
+    title: 'a project and a name',
+    on: { projects: ['shop'], names: ['pr-*'] },
+    left: { 'shop/pr-1': [], 'shop/web': ['gh'], 'blog/pr-9': ['gh'], 'dev-a': ['gh'] },
+  },
+])(
+  '#tokens.update revokes a secret taken off a token whose manage grant is on $title, on its imps only',
+  async (row) => {
+    const ctx = await setupTest();
+
+    await seedProjectImp(ctx, { name: 'pr-1', project: 'shop' });
+    await seedProjectImp(ctx, { name: 'web', project: 'shop' });
+    await seedProjectImp(ctx, { name: 'pr-9', project: 'blog' });
+    await seedProjectImp(ctx, { name: 'dev-a' });
+
+    await ctx.client.secrets.add({ name: 'gh', kind: 'github', value: 'sk-synthetic-119-0' });
+
+    await ctx.client.tokens.create({
+      name: 'agent',
+      grants: [{ scope: 'manage', on: row.on }],
+      grantable: ['gh'],
+    });
+
+    for (const imp of Object.keys(row.left)) {
+      await ctx.client.grants.add({ name: imp, secret: 'gh' });
+    }
+
+    await ctx.client.tokens.update({ name: 'agent', grantable: [] });
+
+    const left: Record<string, readonly string[]> = {};
+
+    for (const imp of Object.keys(row.left)) {
+      const secrets = await ctx.client.grants.list({ name: imp });
+
+      left[imp] = secrets;
+    }
+
+    expect(left).toStrictEqual(row.left);
+  },
+);
+
+test('#tokens.create hands the store the principal of the caller', async () => {
+  const ctx = await setupTest();
+  const admin = await ctx.client.tokens.create({ name: 'admin', scope: 'manage' });
+
+  const creating = spyOn(ctx.tokens, 'create');
+
+  onTestFinished(() => {
+    creating.mockRestore();
+  });
+
+  await ctx.buildClient(admin.secret).tokens.create({ name: 'ci', scope: 'read' });
+
+  expect(creating).toHaveBeenCalledWith(
+    expect.objectContaining({ name: 'ci' }),
+    expect.objectContaining({ display: 'admin', grants: [{ scope: 'manage', on: 'all' }] }),
+  );
 });

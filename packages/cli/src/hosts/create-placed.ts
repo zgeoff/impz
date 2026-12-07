@@ -1,4 +1,10 @@
-import { EGRESS_MODE_TRAITS, hasScope, isGrantMatching, isImpAllowed } from '@impz/api';
+import {
+  EGRESS_MODE_TRAITS,
+  hasScope,
+  isGrantMatching,
+  isImpAllowed,
+  isManageOnAll,
+} from '@impz/api';
 import type { EgressMode, Identity, Image, SystemInfo } from '@impz/api';
 import { ORPCError, findMissingFeatures } from '@impz/client';
 import type { ImpClient } from '../config/create-imp-client';
@@ -137,6 +143,10 @@ function findRefusal(probe: HostProbe, request: PlaceRequest): string | null {
 }
 
 function findTokenRefusal(identity: Identity, request: PlaceRequest): string | null {
+  if (isManageOnAll(identity)) {
+    return null;
+  }
+
   if (identity.grants !== undefined) {
     return findGrantRefusal(identity, identity.grants, request);
   }
@@ -173,10 +183,6 @@ function findGrantRefusal(
 
   if (managing.length === 0) {
     return `its token has ${identity.scope} scope, not manage`;
-  }
-
-  if (managing.some((grant) => grant.on === 'all')) {
-    return null;
   }
 
   if (request.needsWholeHost) {

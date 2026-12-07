@@ -70,6 +70,30 @@ test('it refuses a token that reaches only some imps', async () => {
   );
 });
 
+test('it refuses a token whose grants manage only one project', async () => {
+  const ctx = await setupTest();
+
+  const limited = await ctx.impd.client.tokens.create({
+    name: 'build-bot',
+    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
+  });
+
+  expect(configureImpd({ url: ctx.impd.url, token: limited.secret }, {})).rejects.toThrow(
+    'some imps',
+  );
+});
+
+test('it accepts a token whose only grant is manage on every imp', async () => {
+  const ctx = await setupTest();
+
+  const wide = await ctx.impd.client.tokens.create({
+    name: 'build-bot',
+    grants: [{ scope: 'manage', on: 'all' }],
+  });
+
+  expect(configureImpd({ url: ctx.impd.url, token: wide.secret }, {})).resolves.toBeDefined();
+});
+
 test('it stays unconfigured and calls nothing while the config is unknown in a preview', async () => {
   const ctx = await setupTest();
   const client = await configureImpd({ url: UNKNOWN, token: ctx.token }, {});

@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { MAX_SSH_KEYS } from '@impz/api';
-import type { Scope, SshKey, Token } from '@impz/api';
+import { MAX_SSH_KEYS, isScopedManager } from '@impz/api';
+import type { AccessGrant, SshKey, Token } from '@impz/api';
 import { formatKeyFingerprint, parsePublicKey } from '../../imps/ssh/authorized-keys';
 import type { AuthorizedKey } from '../../imps/ssh/authorized-keys';
 import { readSecret, readSecretGeneration } from '../../platform/db/create-checked-grant';
@@ -24,12 +24,15 @@ import {
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
+import { toLegacyGrants } from '../../platform/principal/to-legacy-grants';
 import type { Principal } from '../../platform/principal/types';
 import { hashSecret } from '../../platform/secrets/hash-secret';
 import { isSameDigest } from '../../platform/secrets/is-same-digest';
 import { mintOpaqueToken } from '../../platform/secrets/mint-opaque-token';
 import { parseOpaqueToken } from '../../platform/secrets/parse-opaque-token';
 import { buildTokenPrincipal } from './build-token-principal';
+import { resolveNewTokenAccess } from './resolve-new-token-access';
+import type { TokenAccessInput } from './resolve-new-token-access';
 
 // A made token's id is 16 characters, so this one never clashes with it.
 /* @internal */
@@ -37,10 +40,8 @@ export const ROOT_TOKEN_ID = 'root';
 const ROOT_NAME = 'root';
 const SECRET_PREFIX = 'imp_';
 
-interface NewToken {
+interface NewToken extends TokenAccessInput {
   readonly name: string;
-  readonly scope: Scope;
-  readonly imps: readonly string[] | null;
 
   readonly sshKeys?: readonly string[];
 
@@ -81,7 +82,11 @@ export interface TokenStore {
   // them
   readonly readTokens: () => Promise<Token[]>;
 
-  readonly create: (token: Readonly<NewToken>) => Promise<{ token: Token; secret: string }>;
+  // refuses a grant that none of the caller's own grants covers
+  readonly create: (
+    token: Readonly<NewToken>,
+    caller: Readonly<Pick<Principal, 'grants'>>,
+  ) => Promise<{ token: Token; secret: string }>;
 
   readonly update: (
     name: string,
@@ -263,27 +268,29 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
           .toSorted((left, right) => left.name.localeCompare(right.name))
           .map((record) => readToken(record)),
       ),
-    create: async (token) => {
+    create: async (token, caller) => {
       if (token.name === ROOT_NAME || findByName(token.name) !== null) {
         throw buildConflictError('token', token.name);
       }
 
+      const access = resolveNewTokenAccess(token, caller);
       const minted = mintOpaqueToken(SECRET_PREFIX);
       const id = minted.id;
       const entries = buildKeyEntries(token.sshKeys ?? [], (line) => buildKeyEntry(id, line));
 
-      const grantable = await readGrantable(deps.db, token.grantable ?? [], token);
+      const grantable = await readGrantable(deps.db, token.grantable ?? [], access.grants);
 
       const imageRefPrefix = token.imageRefPrefix ?? null;
 
-      requireImageScope(imageRefPrefix, token);
+      requireImageScope(imageRefPrefix, access.grants);
 
       const record: TokenRecord = {
         id,
         name: token.name,
         secretHash: hashSecret(minted.secret).toString('hex'),
-        scope: token.scope,
-        imps: token.imps,
+        scope: access.scope,
+        imps: access.imps,
+        grants: access.stored,
         grantable,
         imageRefPrefix,
         createdAt: new Date(deps.now()),
@@ -308,14 +315,16 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
       const names = change.grantable;
 
       if (change.imageRefPrefix !== undefined) {
-        requireImageScope(change.imageRefPrefix, record);
+        requireImageScope(change.imageRefPrefix, pickRecordGrants(record));
       }
 
       const generations = change.generations;
 
       const written = await updateTokenRecord(deps.db, record.id, {
         ...(generations !== undefined && { check: (trx) => checkGenerations(trx, generations) }),
-        ...(names !== undefined && { readGrantable: (trx) => readGrantable(trx, names, record) }),
+        ...(names !== undefined && {
+          readGrantable: (trx) => readGrantable(trx, names, pickRecordGrants(record)),
+        }),
         ...(change.imageRefPrefix !== undefined && { imageRefPrefix: change.imageRefPrefix }),
       });
 
@@ -464,15 +473,15 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
 async function readGrantable(
   db: ImpQueries,
   names: readonly string[],
-  token: Readonly<Pick<NewToken, 'scope' | 'imps'>>,
+  grants: readonly AccessGrant[],
 ): Promise<GrantableSecret[]> {
   if (names.length === 0) {
     return [];
   }
 
-  if (token.imps === null || token.scope !== 'manage') {
+  if (!isScopedManager(grants)) {
     throw new ImpdError('BAD_REQUEST', {
-      message: 'a token that may grant secrets needs scope manage and imp patterns',
+      message: 'a token that may grant secrets needs a manage grant and none on all imps',
     });
   }
 
@@ -521,13 +530,10 @@ async function checkGenerations(
   }
 }
 
-function requireImageScope(
-  imageRefPrefix: string | null,
-  token: Readonly<Pick<NewToken, 'scope' | 'imps'>>,
-): void {
-  if (imageRefPrefix !== null && (token.imps === null || token.scope !== 'manage')) {
+function requireImageScope(imageRefPrefix: string | null, grants: readonly AccessGrant[]): void {
+  if (imageRefPrefix !== null && !isScopedManager(grants)) {
     throw new ImpdError('BAD_REQUEST', {
-      message: 'a token that may add images needs scope manage and imp patterns',
+      message: 'a token that may add images needs a manage grant and none on all imps',
     });
   }
 }
@@ -552,11 +558,17 @@ export function findBearer(header: string | null): string | null {
   return header !== null && header.startsWith('Bearer ') ? header.slice('Bearer '.length) : null;
 }
 
+// a token from before grants holds the one grant that its scope and imps make
+function pickRecordGrants(record: Readonly<TokenRecord>): readonly AccessGrant[] {
+  return record.grants ?? toLegacyGrants(record);
+}
+
 function toToken(record: Readonly<TokenRecord>): Omit<Token, 'sshKeys'> {
   return {
     name: record.name,
     scope: record.scope,
     imps: record.imps,
+    ...(record.grants !== null && { grants: record.grants }),
     grantable: record.grantable.map((secret) => secret.name),
     imageRefPrefix: record.imageRefPrefix,
     createdAt: record.createdAt,

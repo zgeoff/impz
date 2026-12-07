@@ -1,4 +1,5 @@
 import type {
+  AccessGrant,
   ApiCall,
   AuditEntry,
   BackupRun,
@@ -25,6 +26,7 @@ import type {
   SystemInfo,
   Token,
 } from '@impz/api';
+import { formatGrantSpelling } from '@impz/api';
 import { formatBytes, formatDuration, formatMib } from '@impz/shared';
 import { getImageAliases } from '../image/get-image-aliases';
 
@@ -273,11 +275,12 @@ type WithOptionalGrantable<T> = Omit<T, 'grantable' | 'imageRefPrefix'> & {
 
 export function formatTokens(tokens: readonly WithOptionalGrantable<Token>[]): string {
   return formatTable(
-    ['NAME', 'SCOPE', 'IMPS', 'GRANTABLE', 'IMAGE REF PREFIX', 'SSH KEYS', 'CREATED'],
+    ['NAME', 'SCOPE', 'IMPS', 'GRANTS', 'GRANTABLE', 'IMAGE REF PREFIX', 'SSH KEYS', 'CREATED'],
     tokens.map((token) => [
       token.name,
-      token.scope,
-      token.imps === null ? '*' : token.imps.join(','),
+      token.grants === undefined ? token.scope : '-',
+      token.grants === undefined ? formatImpPatterns(token.imps) : '-',
+      formatGrantList(token.grants, '-'),
       formatGrantable(token, '-'),
       token.imageRefPrefix ?? '-',
       String(token.sshKeys.length),
@@ -338,13 +341,19 @@ export function formatSshKey(key: SshKey): string {
 }
 
 export function formatIdentity(identity: WithOptionalGrantable<Identity>): string {
-  const imps = identity.imps === null ? 'every imp' : identity.imps.join(',');
   const names = formatGrantable(identity, '');
   const grants = names === '' ? '' : `; may grant ${names}`;
   const prefix = identity.imageRefPrefix ?? null;
   const images = prefix === null ? '' : `; may add images from ${prefix}`;
+  const held = formatGrantList(identity.grants, '');
 
-  return `${identity.kind} ${identity.name}: ${identity.scope} on ${imps}${grants}${images}`;
+  // the grants decide what a caller may do; the scope and imps of an impd from before grants do
+  const reach =
+    held === ''
+      ? `${identity.scope} on ${identity.imps === null ? 'every imp' : identity.imps.join(',')}`
+      : `grants ${held}`;
+
+  return `${identity.kind} ${identity.name}: ${reach}${grants}${images}`;
 }
 
 export function formatAudit(entries: readonly AuditEntry[]): string {
@@ -526,4 +535,18 @@ function formatOrphanContents(orphan: Readonly<OrphanStorage>): string {
   }
 
   return orphan.snapshots.length === 0 ? '-' : orphan.snapshots.join(',');
+}
+
+// an impd from before grants sends none, and a token made before them holds none of its own
+function formatImpPatterns(imps: readonly string[] | null): string {
+  return imps === null ? '*' : imps.join(',');
+}
+
+function formatGrantList(
+  grants: readonly Readonly<AccessGrant>[] | undefined,
+  none: string,
+): string {
+  return grants === undefined || grants.length === 0
+    ? none
+    : grants.map((grant) => formatGrantSpelling(grant)).join(' ');
 }

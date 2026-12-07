@@ -6,16 +6,20 @@ export function createTokenRoutes(os: RpcImplementer, deps: RouterDeps) {
   return {
     list: os.tokens.list.handler(() => deps.tokens.readTokens()),
     create: os.tokens.create.handler((context) =>
-      deps.tokens.create({
-        name: context.input.name,
-        scope: context.input.scope,
-        imps: context.input.imps ?? null,
-        sshKeys: context.input.sshKeys ?? [],
-        grantable: context.input.grantable ?? [],
-        ...(context.input.imageRefPrefix !== undefined && {
-          imageRefPrefix: context.input.imageRefPrefix,
-        }),
-      }),
+      deps.tokens.create(
+        {
+          name: context.input.name,
+          ...(context.input.grants !== undefined && { grants: context.input.grants }),
+          ...(context.input.scope !== undefined && { scope: context.input.scope }),
+          ...(context.input.imps !== undefined && { imps: context.input.imps }),
+          sshKeys: context.input.sshKeys ?? [],
+          grantable: context.input.grantable ?? [],
+          ...(context.input.imageRefPrefix !== undefined && {
+            imageRefPrefix: context.input.imageRefPrefix,
+          }),
+        },
+        context.context.principal,
+      ),
     ),
     update: os.tokens.update.handler(async (context) => {
       const updated = await deps.tokens.update(context.input.name, {

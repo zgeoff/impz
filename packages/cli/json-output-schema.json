@@ -602,6 +602,9 @@
               },
               "secretGenerations": {
                 "type": "boolean"
+              },
+              "tokenGrants": {
+                "type": "boolean"
               }
             },
             "required": [

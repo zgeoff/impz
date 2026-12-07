@@ -9,7 +9,6 @@ import { createImpdMcpAuth } from '../../../identity/oauth/create-impd-mcp-auth'
 import { buildMockTokenRecord } from '../../../test-utils/identity/build-mock-token-record';
 import { createUnmigratedDatabase } from '../../../test-utils/platform/create-unmigrated-database';
 import { seedLegacyOAuthGrant } from '../../../test-utils/platform/seed-legacy-oauth-grant';
-import { writeTokenRecord } from '../list-token-records';
 import type { GrantableSecret } from '../list-token-records';
 import { readNames } from '../read-names';
 import { runMigrations, runMigrationsTo } from '../run-migrations';
@@ -60,7 +59,11 @@ async function setupTest() {
   const writeApprover = async (grantable: readonly GrantableSecret[] = []) => {
     const record = buildMockTokenRecord({ name: 'laptop', scope: 'manage', imps: null, grantable });
 
-    await writeTokenRecord(db, record, []);
+    await sql`
+      INSERT INTO tokens (id, name, secret_hash, scope, imps, grantable, created_at)
+      VALUES (${record.id}, ${record.name}, ${record.secretHash}, ${record.scope}, NULL,
+        ${JSON.stringify(record.grantable)}, ${record.createdAt.getTime()})
+    `.execute(db);
 
     return record.id;
   };

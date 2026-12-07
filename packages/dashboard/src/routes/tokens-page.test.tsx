@@ -47,6 +47,84 @@ test('it makes a token limited to some imps and shows its secret', async () => {
   expect(token).toMatchObject({ scope: 'exec', imps: ['dev-*', 'ci-*'], grantable: [] });
 });
 
+test('it makes a token with only an added grant when the scope is none, and shows it', async () => {
+  const user = userEvent.setup();
+
+  const ctx = await setupTest();
+  const admin = await ctx.client.tokens.create({ name: 'admin', scope: 'manage' });
+
+  await ctx.logIn(admin.secret);
+
+  const rendered = renderApp('/tokens');
+
+  const field = await rendered.findByLabelText('Name');
+
+  await user.type(field, 'ci');
+  await user.selectOptions(rendered.getByLabelText('Scope'), 'none, only the grants below');
+  await user.click(rendered.getByRole('button', { name: 'Add grant' }));
+  await user.selectOptions(rendered.getByLabelText('Grant scope'), 'exec');
+  await user.type(rendered.getByLabelText('Grant selector'), 'project=shop,label=tier=web');
+  await user.click(rendered.getByRole('button', { name: 'Make token' }));
+
+  const row = await rendered.findByRole('row', { name: /ci/u });
+  const tokens = await ctx.client.tokens.list();
+
+  expect(within(row).getByText('exec:project=shop,label=tier=web')).toBeInTheDocument();
+  expect(within(row).getAllByText('-')).toHaveLength(2);
+
+  expect(tokens.find((listed) => listed.name === 'ci')?.grants).toStrictEqual([
+    { scope: 'exec', on: { projects: ['shop'], labels: { tier: 'web' } } },
+  ]);
+});
+
+test('it asks for a scope or a grant when the form has only a name, and makes no token', async () => {
+  const user = userEvent.setup();
+
+  const ctx = await setupTest();
+  const admin = await ctx.client.tokens.create({ name: 'admin', scope: 'manage' });
+
+  await ctx.logIn(admin.secret);
+
+  const rendered = renderApp('/tokens');
+
+  const field = await rendered.findByLabelText('Name');
+
+  await user.type(field, 'ci');
+  await user.click(rendered.getByRole('button', { name: 'Make token' }));
+
+  const message = await rendered.findByText('choose a scope, or add a grant');
+  const tokens = await ctx.client.tokens.list();
+
+  expect(message).toBeInTheDocument();
+  expect(tokens.map((listed) => listed.name)).toStrictEqual(['admin']);
+});
+
+test('it sends only the added grant when the scope field is left at its default', async () => {
+  const user = userEvent.setup();
+
+  const ctx = await setupTest();
+  const admin = await ctx.client.tokens.create({ name: 'admin', scope: 'manage' });
+
+  await ctx.logIn(admin.secret);
+
+  const rendered = renderApp('/tokens');
+
+  const field = await rendered.findByLabelText('Name');
+
+  await user.type(field, 'ci');
+  await user.click(rendered.getByRole('button', { name: 'Add grant' }));
+  await user.selectOptions(rendered.getByLabelText('Grant scope'), 'exec');
+  await user.type(rendered.getByLabelText('Grant selector'), 'project=shop');
+  await user.click(rendered.getByRole('button', { name: 'Make token' }));
+  await rendered.findByRole('row', { name: /ci/u });
+
+  const tokens = await ctx.client.tokens.list();
+
+  expect(tokens.find((listed) => listed.name === 'ci')?.grants).toStrictEqual([
+    { scope: 'exec', on: { projects: ['shop'] } },
+  ]);
+});
+
 test('it deletes a token after a confirm', async () => {
   const user = userEvent.setup();
 
@@ -86,6 +164,40 @@ test('it hides the tokens link from a caller limited to some imps', async () => 
   await rendered.findByText('dev (manage)');
 
   expect(rendered.queryByRole('link', { name: 'Tokens' })).toBeNull();
+});
+
+test('it hides the tokens link from a caller whose only grant manages one project', async () => {
+  const ctx = await setupTest();
+
+  const shop = await ctx.client.tokens.create({
+    name: 'shop',
+    grants: [{ scope: 'manage', on: { projects: ['shop'] } }],
+  });
+
+  await ctx.logIn(shop.secret);
+
+  const rendered = renderApp('/');
+
+  await rendered.findByText('shop (manage)');
+
+  expect(rendered.queryByRole('link', { name: 'Tokens' })).toBeNull();
+});
+
+test('it links to tokens for a caller whose only grant is manage on every imp', async () => {
+  const ctx = await setupTest();
+
+  const admin = await ctx.client.tokens.create({
+    name: 'admin',
+    grants: [{ scope: 'manage', on: 'all' }],
+  });
+
+  await ctx.logIn(admin.secret);
+
+  const rendered = renderApp('/');
+
+  const link = await rendered.findByRole('link', { name: 'Tokens' });
+
+  expect(link).toBeInTheDocument();
 });
 
 test('it links to tokens for a caller that manages the whole host', async () => {

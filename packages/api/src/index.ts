@@ -260,15 +260,11 @@ export {
   SystemInfoSchema,
 } from './schemas/system-info-schema';
 
-export {
-  ImageRefPrefixSchema,
-  ImpPatternSchema,
-  MAX_SSH_KEYS,
-  ScopeSchema,
-  TokenSchema,
-} from './schemas/token-schema';
-
-export type { Scope, SshKey, Token } from './schemas/token-schema';
+export { ImpPatternSchema } from './schemas/imp-pattern-schema';
+export { ScopeSchema } from './schemas/scope-schema';
+export type { Scope } from './schemas/scope-schema';
+export { ImageRefPrefixSchema, MAX_SSH_KEYS, TokenSchema } from './schemas/token-schema';
+export type { SshKey, Token } from './schemas/token-schema';
 export type { Identity } from './schemas/identity-schema';
 export { GrantPatternSchema, RedirectUriSchema } from './schemas/oauth-client-schema';
 
@@ -281,6 +277,13 @@ export type {
 
 export type { SystemFeaturesInfo, SystemInfo } from './schemas/system-info-schema';
 export { hasScope } from './rules/has-scope';
+export { formatGrantSpelling } from './rules/format-grant-spelling';
+export { isManageOnAll } from './rules/is-manage-on-all';
+export { isScopedManager } from './rules/is-scoped-manager';
+export { parseGrantSpelling } from './rules/parse-grant-spelling';
+export type { ParsedGrant } from './rules/parse-grant-spelling';
+export { NewTokenSchema } from './schemas/new-token-schema';
+export type { NewToken } from './schemas/new-token-schema';
 export { AccessGrantSchema } from './schemas/access-grant-schema';
 export type { AccessGrant } from './schemas/access-grant-schema';
 export { ImpAttributesSchema } from './schemas/imp-attributes-schema';

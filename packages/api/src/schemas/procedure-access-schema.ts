@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { ScopeSchema } from './token-schema';
+import { ScopeSchema } from './scope-schema';
 
 const FieldsSchema = z.array(z.string()).readonly();
 const NoSessionAccessSchema = z.object({ on: z.literal('none') });

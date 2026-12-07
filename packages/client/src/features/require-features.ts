@@ -38,6 +38,7 @@ const FEATURE_GAPS = {
   eventCursor: 'has no event cursor',
   secretGenerations: 'has no secret generations',
   secretIdentity: 'has no identity issuer, or is older than identity tokens',
+  tokenGrants: 'has no grants on tokens',
 } as const satisfies Record<ImpdFeature, string>;
 
 export interface FeatureSource {

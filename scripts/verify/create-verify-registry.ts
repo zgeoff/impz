@@ -36,10 +36,20 @@ import { parseRunEndpoints } from './run-endpoints.ts';
 import { runImpCommand } from './run-imp-command.ts';
 import { sleepImpById } from './sleep-imp-by-id.ts';
 import { sleepImp } from './sleep-imp.ts';
+import { tryTokenGrants } from './try-token-grants.ts';
 import { unpinKeptCheckpoint } from './unpin-kept-checkpoint.ts';
 
 const impName = z.string().regex(/^wv-[a-z0-9-]+$/u, 'Name a verify imp wv-<name>.');
 const nameInput = z.strictObject({ name: impName });
+const tokenGrantsInput = z.strictObject({ covered: impName, outside: impName });
+
+const tokenGrantsData = z.strictObject({
+  grants: z.array(z.unknown()),
+  listed: z.array(z.string()),
+  outside: z.string(),
+  deleted: z.boolean(),
+});
+
 const checkpointInput = z.strictObject({ checkpoint: z.string().min(1) });
 const commandInput = z.strictObject({ name: impName, command: z.string().min(1) });
 const noInput = z.strictObject({});
@@ -165,6 +175,16 @@ export function createVerifyRegistry(): Wringer {
       run: (input, ctx) => removeImp(ctx.endpoints, input.name),
     })
     .action({
+      name: 'try-token-grants',
+      summary:
+        'Make a token with one exec grant on the covered imp, list the imps with it, ask it for the outside imp, and delete the token',
+      effect: 'write',
+      targets: LAUNCH_TARGETS,
+      input: tokenGrantsInput,
+      data: tokenGrantsData,
+      run: (input, ctx) => tryTokenGrants(ctx.endpoints, input.covered, input.outside),
+    })
+    .action({
       name: 'unpin-kept-checkpoint',
       summary:
         'Drop every pin of a checkpoint that outlived its imp, as an operator with the root token; one already gone is a no-op',
@@ -271,7 +291,7 @@ export function createVerifyRegistry(): Wringer {
       {
         name: 'api-lifecycle',
         summary:
-          'Create, list, sleep and destroy an imp through the API, and follow it in `impz events`',
+          'Create, list, sleep and destroy an imp through the API, follow `impz events`, and use a grants token',
         paths: featurePaths['api-lifecycle'],
       },
       {
