@@ -8,7 +8,7 @@ interface StoredCredential {
 
 interface SecretKindRules {
   readonly formatValueFile: (value: string) => string;
-  readonly findCredential: (content: string) => StoredCredential | null;
+  readonly findCredential: (content: string, at: number) => StoredCredential | null;
   readonly isRefreshed: boolean;
 }
 
@@ -26,6 +26,27 @@ export const SECRET_KINDS = {
       return state === null || state.accessToken === null
         ? null
         : { value: state.accessToken, oauth: { refreshedAt: state.refreshedAt } };
+    },
+    isRefreshed: true,
+  },
+
+  // The state file keeps the App's private key where an oauth secret keeps its refresh token.
+  // An installation token that has expired is not sent: GitHub refuses it, and a stale one hides
+  // that the mint is failing.
+  'github-app': {
+    formatValueFile: (privateKey) => formatOAuthState(buildPendingState(privateKey)),
+    findCredential: (content, at) => {
+      const state = parseOAuthState(content);
+
+      if (state === null || state.accessToken === null) {
+        return null;
+      }
+
+      if (state.expiresAt !== null && state.expiresAt <= at) {
+        return null;
+      }
+
+      return { value: state.accessToken, oauth: { refreshedAt: state.refreshedAt } };
     },
     isRefreshed: true,
   },

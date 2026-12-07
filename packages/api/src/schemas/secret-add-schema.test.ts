@@ -265,13 +265,58 @@ test('#SecretAddSchema reports the field of an oauth secret it refuses', () => {
   expect(result.error?.issues).toPartiallyContain({ path: ['oauth', 'tokenFormat'] });
 });
 
-test('#SecretAddKindSchema accepts the two kinds and the older names', () => {
+test('#SecretAddKindSchema accepts the three kinds and the older names', () => {
   expect(SecretAddKindSchema.options).toStrictEqual([
     'static',
     'oauth',
+    'github-app',
     'github',
     'anthropic',
     'npm',
     'custom',
   ]);
+});
+
+test('#SecretAddSchema accepts a github-app secret with its App, installation and PEM', () => {
+  const payload = {
+    name: 'app',
+    kind: 'github-app',
+    value: '-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----\n',
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  } as const;
+
+  expect(SecretAddSchema.safeParse(payload).data).toStrictEqual(payload);
+});
+
+test.each([
+  ['rules', { rules: [{ host: 'api.example.com', header: 'x-token', scheme: 'raw' }] }],
+  ['env', { env: ['EXAMPLE_TOKEN'] }],
+])('#SecretAddSchema refuses %s on a github-app secret', (_field, extra) => {
+  const result = SecretAddSchema.safeParse({
+    name: 'app',
+    kind: 'github-app',
+    value: '-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----\n',
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    ...extra,
+  });
+
+  expect(result.success).toBeFalse();
+});
+
+test.each([
+  ['a value that is not a PEM', 'ghp_fake', '4242'],
+  [
+    'an installation ID that is not digits',
+    '-----BEGIN PRIVATE KEY-----\nZmFrZQ==\n-----END PRIVATE KEY-----\n',
+    'abc',
+  ],
+])('#SecretAddSchema refuses a github-app secret with %s', (_name, value, installationId) => {
+  const result = SecretAddSchema.safeParse({
+    name: 'app',
+    kind: 'github-app',
+    value,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId },
+  });
+
+  expect(result.success).toBeFalse();
 });

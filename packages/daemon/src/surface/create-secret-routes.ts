@@ -24,6 +24,7 @@ export function createSecretRoutes(os: RpcImplementer, deps: RouterDeps) {
         createdAt: secret.createdAt,
         generation: secret.generation,
         oauth: secret.oauth,
+        githubApp: secret.githubApp,
       }));
     }),
     refresh: os.secrets.refresh.handler((context) => deps.broker.refreshSecret(context.input.name)),

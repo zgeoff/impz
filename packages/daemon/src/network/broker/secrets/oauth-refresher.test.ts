@@ -1,4 +1,5 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { verify } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,10 +10,11 @@ import { network } from '@impz/shared/test-utils/network';
 import { buildStubTickerTimer } from '@impz/testing/stand-in/platform/build-stub-ticker-timer';
 import { HttpResponse, delay, http } from 'msw';
 import invariant from 'tiny-invariant';
-import { createSecret, removeSecret } from '../../../platform/db/create-checked-grant';
+import { createSecret, readSecret, removeSecret } from '../../../platform/db/create-checked-grant';
 import { buildMockOAuthStateFile } from '../../../test-utils/identity/build-mock-oauth-state-file';
 import { buildStubBrokerJwt } from '../../../test-utils/network/build-stub-broker-jwt';
 import { createStubBrokerTokenEndpoint } from '../../../test-utils/network/create-stub-broker-token-endpoint';
+import { startGithubAppRefresher } from '../../../test-utils/network/start-github-app-refresher';
 import { startStubBrokerTlsUpstream } from '../../../test-utils/network/start-stub-broker-tls-upstream';
 import { buildQueryGate } from '../../../test-utils/platform/build-query-gate';
 import { captureImpdLogs } from '../../../test-utils/platform/capture-impd-logs';
@@ -2810,4 +2812,167 @@ test('it answers a rejection for a secret that does not exist as no new token', 
   const renewed = await refresher.refreshAfterRejection('nothing', null);
 
   expect(renewed).toBeFalse();
+});
+
+test('it mints an installation token with a JWT the App’s key signed, at the installation’s URL', async () => {
+  const ctx = await setupTest();
+  const app = await startGithubAppRefresher(ctx);
+
+  app.endpoint.issue('ghs_fake1', () => app.clock.nowMs + 3_600_000);
+
+  const outcome = await app.refresher.refresh('app', true);
+
+  expect(outcome).toStrictEqual({ kind: 'refreshed', rotated: false });
+
+  expect(app.endpoint.requests).toStrictEqual([
+    {
+      installationId: '4242',
+      authorization: expect.stringMatching(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/u),
+      accept: 'application/vnd.github+json',
+      apiVersion: '2022-11-28',
+    },
+  ]);
+
+  const [header = '', claims = '', signature = ''] = (app.endpoint.requests[0]?.authorization ?? '')
+    .replace('Bearer ', '')
+    .split('.');
+
+  expect(JSON.parse(Buffer.from(claims, 'base64url').toString())).toStrictEqual({
+    iat: app.clock.nowMs / 1000 - 60,
+    exp: app.clock.nowMs / 1000 + 9 * 60,
+    iss: 'Iv1.fakeclient',
+  });
+
+  expect(
+    verify(
+      'RSA-SHA256',
+      Buffer.from(`${header}.${claims}`),
+      app.key.publicKey,
+      Buffer.from(signature, 'base64url'),
+    ),
+  ).toBeTrue();
+
+  expect(app.readState()).toMatchObject({
+    refreshToken: app.key.privateKeyPem,
+    accessToken: 'ghs_fake1',
+    expiresAt: app.clock.nowMs + 3_600_000,
+    refreshedAt: app.clock.nowMs,
+    status: 'ready',
+    error: null,
+  });
+});
+
+test('it keeps a credential usable for three hours across refreshes with no outside rotation', async () => {
+  const ctx = await setupTest();
+  const app = await startGithubAppRefresher(ctx);
+
+  for (const token of ['ghs_a', 'ghs_b', 'ghs_c', 'ghs_d']) {
+    app.endpoint.issue(token, () => app.clock.nowMs + 3_600_000);
+  }
+
+  const seen = new Set<string>();
+
+  for (let elapsed = 0; elapsed <= 3 * 3_600_000; elapsed += 60_000) {
+    await app.refresher.tick();
+
+    seen.add(app.readCredential()?.value ?? 'none');
+
+    app.clock.nowMs += 60_000;
+  }
+
+  expect([...seen].toSorted()).toStrictEqual(['ghs_a', 'ghs_b', 'ghs_c', 'ghs_d']);
+  expect(app.endpoint.requests).toHaveLength(4);
+});
+
+test('it keeps the old token through a failed mint until it expires, then has no credential', async () => {
+  const ctx = await setupTest();
+  const app = await startGithubAppRefresher(ctx);
+
+  app.endpoint.issue('ghs_fake1', () => app.clock.nowMs + 3_600_000);
+
+  await app.refresher.tick();
+
+  app.endpoint.refuse(401);
+  app.endpoint.refuse(401);
+  app.endpoint.refuse(401);
+
+  app.clock.nowMs += 51 * 60_000;
+
+  await app.refresher.tick();
+
+  expect(app.readCredential()?.value).toBe('ghs_fake1');
+  expect(app.readState()).toMatchObject({ accessToken: 'ghs_fake1', error: 'HTTP 401' });
+
+  app.clock.nowMs += 8 * 60_000;
+
+  expect(app.readCredential()?.value).toBe('ghs_fake1');
+
+  app.clock.nowMs += 2 * 60_000;
+
+  expect(app.readCredential()).toBeNull();
+});
+
+test('it retries a failed mint on the refresher’s backoff, not on every tick', async () => {
+  const ctx = await setupTest();
+  const app = await startGithubAppRefresher(ctx);
+
+  app.endpoint.issue('ghs_fake1', () => app.clock.nowMs + 3_600_000);
+
+  await app.refresher.tick();
+
+  app.clock.nowMs += 51 * 60_000;
+
+  await app.refresher.tick();
+  await app.refresher.tick();
+  await app.refresher.tick();
+
+  expect(app.endpoint.requests).toHaveLength(2);
+
+  app.clock.nowMs += 2 * 60_000;
+
+  app.endpoint.issue('ghs_fake2', () => app.clock.nowMs + 3_600_000);
+
+  await app.refresher.tick();
+
+  expect(app.readCredential()?.value).toBe('ghs_fake2');
+});
+
+test('it logs and stores a failed mint without the key, the JWT or a token', async () => {
+  const ctx = await setupTest();
+  const app = await startGithubAppRefresher(ctx);
+
+  const logs = captureImpdLogs();
+
+  app.endpoint.issue('ghs_fake1', () => app.clock.nowMs + 3_600_000);
+
+  await app.refresher.tick();
+
+  app.clock.nowMs += 51 * 60_000;
+
+  await app.refresher.tick();
+
+  const jwt = (app.endpoint.requests.at(-1)?.authorization ?? '').replace('Bearer ', '');
+
+  const row = await readSecret(ctx.db, 'app');
+
+  const everything = [...logs, JSON.stringify(row), app.readState()?.error ?? ''].join('\n');
+
+  expect(logs.some((line) => line.includes('could not refresh'))).toBeTrue();
+  expect(jwt).not.toBe('');
+  expect(everything).not.toInclude(app.key.privateKeyPem.split('\n')[1] ?? 'missing');
+  expect(everything).not.toInclude(jwt);
+  expect(everything).not.toInclude('ghs_fake1');
+});
+
+test('it answers a key it cannot sign with as a failed mint and sends nothing', async () => {
+  const ctx = await setupTest();
+  const app = await startGithubAppRefresher({ ...ctx, storedKey: 'not a key' });
+  const outcome = await app.refresher.refresh('app', true);
+
+  expect(outcome).toStrictEqual({
+    kind: 'transient',
+    error: 'could not sign with the private key',
+  });
+
+  expect(app.endpoint.requests).toStrictEqual([]);
 });

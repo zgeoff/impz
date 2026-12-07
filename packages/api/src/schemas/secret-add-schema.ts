@@ -1,6 +1,8 @@
 import * as z from 'zod';
 import {
   BrokerRuleSchema,
+  GithubAppConfigSchema,
+  GithubAppKeySchema,
   OAuthConfigSchema,
   SecretEnvSchema,
   SecretKindSchema,
@@ -43,6 +45,11 @@ const OAuthBindingSchema = z.strictObject({
   oauth: OAuthConfigSchema,
 });
 
+const GithubAppBindingSchema = z.strictObject({
+  kind: z.literal('github-app'),
+  githubApp: GithubAppConfigSchema,
+});
+
 // An impz older than presets names the preset as the kind, and a static
 // secret as `custom`.
 const OldPresetBindingSchema = z.strictObject({ kind: SecretPresetSchema });
@@ -68,6 +75,7 @@ const PresetBindingSchema = z.strictObject({
 export const SecretBindingSchema = z.discriminatedUnion('kind', [
   StaticBindingSchema,
   OAuthBindingSchema,
+  GithubAppBindingSchema,
   PresetBindingSchema,
   OldPresetBindingSchema,
   OldCustomBindingSchema,
@@ -85,6 +93,7 @@ const AddFields = {
 export const SecretAddSchema = z.discriminatedUnion('kind', [
   StaticBindingSchema.extend(AddFields),
   OAuthBindingSchema.extend(AddFields),
+  GithubAppBindingSchema.extend({ ...AddFields, value: GithubAppKeySchema }),
   PresetBindingSchema.extend(AddFields),
   OldPresetBindingSchema.extend(AddFields),
   OldCustomBindingSchema.extend(AddFields),

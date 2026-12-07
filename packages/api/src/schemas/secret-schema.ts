@@ -102,10 +102,10 @@ export const SecretPresetSchema = z.enum(['github', 'anthropic', 'npm']);
 
 export type SecretPreset = z.infer<typeof SecretPresetSchema>;
 
-// An `oauth` secret holds a refresh token that impd trades for access tokens.
-// The `oauth` ApiActor of an audit row is another thing: a caller that signed
-// in to impd through its own OAuth server.
-export const SecretKindSchema = z.enum(['static', 'oauth']);
+// An `oauth` secret holds a refresh token that impd trades for access tokens, and a `github-app`
+// secret a GitHub App's private key, which it trades for installation tokens. The `oauth` ApiActor
+// of an audit row is a caller that signed in through impd's own OAuth server.
+export const SecretKindSchema = z.enum(['static', 'oauth', 'github-app']);
 
 export type SecretKind = z.infer<typeof SecretKindSchema>;
 
@@ -121,6 +121,35 @@ export const OAuthConfigSchema = z.object(
 );
 
 export type OAuthConfig = z.infer<typeof OAuthConfigSchema>;
+
+export const GithubAppConfigSchema = z.object(
+  {
+    clientId: PrintableSchema.min(1).max(256),
+    installationId: z.string().regex(/^[0-9]{1,20}$/u, 'must be the installation ID, digits only'),
+  },
+  {
+    error: (issue) =>
+      issue.input === undefined ? 'needs a client id and an installation id' : undefined,
+  },
+);
+
+export type GithubAppConfig = z.infer<typeof GithubAppConfigSchema>;
+
+const GithubAppStateSchema = GithubAppConfigSchema.extend({
+  status: z.enum(['pending', 'ready']),
+  expiresAt: z.date().nullable(),
+  refreshedAt: z.date().nullable(),
+  error: z.string().nullable(),
+});
+
+// A GitHub App's private key, as a PEM.
+export const GithubAppKeySchema = z
+  .string()
+  .max(8192)
+  .regex(
+    /^-----BEGIN (?:RSA )?PRIVATE KEY-----\r?\n[\s\S]+\r?\n-----END (?:RSA )?PRIVATE KEY-----\s*$/u,
+    'must be a PEM private key',
+  );
 
 // Never a token: any token able to list secrets sees this state, so the ID
 // token appears only as its claims.
@@ -173,6 +202,7 @@ export const SecretSchema = z.object({
   generation: z.string().optional(),
 
   oauth: OAuthStateSchema.optional(),
+  githubApp: GithubAppStateSchema.optional(),
 });
 
 export type Secret = z.infer<typeof SecretSchema>;

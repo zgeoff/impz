@@ -77,6 +77,7 @@ test('it builds a default system info', () => {
       destroyIdCheck: true,
       eventCursor: true,
       secretGenerations: true,
+      githubAppSecrets: true,
       secretIdentity: true,
     },
   });
@@ -168,6 +169,7 @@ test('it applies overrides on top of the defaults', () => {
       destroyIdCheck: true,
       eventCursor: true,
       secretGenerations: true,
+      githubAppSecrets: true,
       secretIdentity: true,
     },
   });

@@ -11744,6 +11744,56 @@
             "type": "object",
             "properties": {
               "kind": {
+                "type": "string",
+                "const": "github-app"
+              },
+              "githubApp": {
+                "type": "object",
+                "properties": {
+                  "clientId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256,
+                    "pattern": "^[!-~]+$"
+                  },
+                  "installationId": {
+                    "type": "string",
+                    "pattern": "^[0-9]{1,20}$"
+                  }
+                },
+                "required": [
+                  "clientId",
+                  "installationId"
+                ]
+              },
+              "name": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,30}$"
+              },
+              "value": {
+                "type": "string",
+                "maxLength": 8192,
+                "pattern": "^-----BEGIN (?:RSA )?PRIVATE KEY-----\\r?\\n[\\s\\S]+\\r?\\n-----END (?:RSA )?PRIVATE KEY-----\\s*$"
+              },
+              "replace": {
+                "type": "boolean"
+              },
+              "rebind": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "kind",
+              "githubApp",
+              "name",
+              "value"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
                 "not": {}
               },
               "preset": {
@@ -11903,7 +11953,8 @@
             "type": "string",
             "enum": [
               "static",
-              "oauth"
+              "oauth",
+              "github-app"
             ]
           },
           "rules": {
@@ -12059,6 +12110,65 @@
             ],
             "additionalProperties": false
           },
+          "githubApp": {
+            "type": "object",
+            "properties": {
+              "clientId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "pattern": "^[!-~]+$"
+              },
+              "installationId": {
+                "type": "string",
+                "pattern": "^[0-9]{1,20}$"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "ready"
+                ]
+              },
+              "expiresAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "refreshedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "clientId",
+              "installationId",
+              "status",
+              "expiresAt",
+              "refreshedAt",
+              "error"
+            ],
+            "additionalProperties": false
+          },
           "droppedGrants": {
             "default": 0,
             "type": "integer",
@@ -12094,7 +12204,8 @@
               "type": "string",
               "enum": [
                 "static",
-                "oauth"
+                "oauth",
+                "github-app"
               ]
             },
             "rules": {
@@ -12249,6 +12360,65 @@
                 "idClaims"
               ],
               "additionalProperties": false
+            },
+            "githubApp": {
+              "type": "object",
+              "properties": {
+                "clientId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256,
+                  "pattern": "^[!-~]+$"
+                },
+                "installationId": {
+                  "type": "string",
+                  "pattern": "^[0-9]{1,20}$"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "pending",
+                    "ready"
+                  ]
+                },
+                "expiresAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "refreshedAt": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "error": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "clientId",
+                "installationId",
+                "status",
+                "expiresAt",
+                "refreshedAt",
+                "error"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -12288,7 +12458,8 @@
             "type": "string",
             "enum": [
               "static",
-              "oauth"
+              "oauth",
+              "github-app"
             ]
           },
           "rules": {
@@ -12441,6 +12612,65 @@
               "refreshedAt",
               "error",
               "idClaims"
+            ],
+            "additionalProperties": false
+          },
+          "githubApp": {
+            "type": "object",
+            "properties": {
+              "clientId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "pattern": "^[!-~]+$"
+              },
+              "installationId": {
+                "type": "string",
+                "pattern": "^[0-9]{1,20}$"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "pending",
+                  "ready"
+                ]
+              },
+              "expiresAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "refreshedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "error": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "clientId",
+              "installationId",
+              "status",
+              "expiresAt",
+              "refreshedAt",
+              "error"
             ],
             "additionalProperties": false
           }
@@ -18264,6 +18494,9 @@
               },
               "secretGenerations": {
                 "type": "boolean"
+              },
+              "githubAppSecrets": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -18549,6 +18782,9 @@
                 "type": "boolean"
               },
               "secretGenerations": {
+                "type": "boolean"
+              },
+              "githubAppSecrets": {
                 "type": "boolean"
               }
             },

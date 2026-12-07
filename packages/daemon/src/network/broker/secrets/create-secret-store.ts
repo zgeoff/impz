@@ -17,6 +17,7 @@ import {
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { buildStoredBinding } from './build-stored-binding';
+import { isRefreshedSecret } from './is-refreshed-secret';
 import type { OAuthRefresher } from './oauth-refresher';
 import { findIdClaims, parseOAuthState } from './parse-oauth-state';
 import { buildValueFile } from './secret-files';
@@ -69,12 +70,29 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
       generation: secret.generation,
     };
 
-    if (secret.kind !== 'oauth' || secret.oauth === null) {
+    if (!isRefreshedSecret(secret)) {
       return shown;
     }
 
     const text = files.read(secret.valueFile);
     const stored = text === null ? null : parseOAuthState(text);
+
+    if (secret.githubApp !== null) {
+      return {
+        ...shown,
+        githubApp: {
+          ...secret.githubApp,
+          status: stored?.status === 'ready' ? 'ready' : 'pending',
+          expiresAt: toDate(stored?.expiresAt),
+          refreshedAt: toDate(stored?.refreshedAt),
+          error: stored === null ? 'value file missing or unreadable' : stored.error,
+        },
+      };
+    }
+
+    if (secret.oauth === null) {
+      return shown;
+    }
 
     return {
       ...shown,

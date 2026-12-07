@@ -26,7 +26,9 @@ import { buildMockGuestLink } from '../../test-utils/host-net/build-mock-guest-l
 import { buildMockSlotLease } from '../../test-utils/host-net/build-mock-slot-lease';
 import { buildStubHostRoutes } from '../../test-utils/host-net/build-stub-host-routes';
 import { createStubGuestNetwork } from '../../test-utils/host-net/create-stub-guest-network';
+import { buildMockGithubAppKey } from '../../test-utils/network/build-mock-github-app-key';
 import { createStubBrokerTokenEndpoint } from '../../test-utils/network/create-stub-broker-token-endpoint';
+import { createStubGithubAppEndpoint } from '../../test-utils/network/create-stub-github-app-endpoint';
 import { startStubBrokerGuestSocket } from '../../test-utils/network/start-stub-broker-guest-socket';
 import { startStubBrokerReplyTarget } from '../../test-utils/network/start-stub-broker-reply-target';
 import { buildMockNewAuditEntry } from '../../test-utils/platform/build-mock-new-audit-entry';
@@ -751,6 +753,135 @@ test('it gives an imp granted a static secret the variables the secret names', a
       'EXAMPLE_TOKEN=imp-broker-placeholder',
     ],
   });
+});
+
+test('it answers a github-app secret with the github preset’s hosts, its App and the state of its token', async () => {
+  const ctx = await setupTest();
+
+  const app = createStubGithubAppEndpoint();
+  const key = buildMockGithubAppKey();
+
+  network.use(app.handler);
+  app.issue('ghs_SECRETTOKEN', () => Date.now() + 3_600_000);
+
+  const added: unknown = await ctx.client.secrets.add({
+    name: 'app',
+    kind: 'github-app',
+    value: key.privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  expect(added).toStrictEqual({
+    name: 'app',
+    kind: 'github-app',
+    rules: [
+      { host: 'github.com', header: 'authorization', scheme: 'basic', user: 'x-access-token' },
+      { host: 'api.github.com', header: 'authorization', scheme: 'bearer' },
+      { host: 'uploads.github.com', header: 'authorization', scheme: 'bearer' },
+    ],
+    env: ['GH_TOKEN', 'GITHUB_TOKEN'],
+    imps: [],
+    createdAt: expect.any(Date),
+    generation: expect.any(String),
+    githubApp: {
+      clientId: 'Iv1.fakeclient',
+      installationId: '4242',
+      status: 'ready',
+      expiresAt: expect.any(Date),
+      refreshedAt: expect.any(Date),
+      error: null,
+    },
+    droppedGrants: 0,
+  });
+});
+
+test('it never shows a github-app secret’s key, JWT or token through the API', async () => {
+  const ctx = await setupTest();
+
+  const app = createStubGithubAppEndpoint();
+  const key = buildMockGithubAppKey();
+
+  network.use(app.handler);
+  app.issue('ghs_SECRETTOKEN', () => Date.now() + 3_600_000);
+  app.issue('ghs_SECRETTOKEN', () => Date.now() + 3_600_000);
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const added = await ctx.client.secrets.add({
+    name: 'app',
+    kind: 'github-app',
+    value: key.privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  await ctx.client.grants.add({ name: 'dev', secret: 'app' });
+
+  const refreshed = await ctx.client.secrets.refresh({ name: 'app' });
+
+  const everything = JSON.stringify([
+    added,
+    refreshed,
+    await ctx.client.secrets.list(),
+    await ctx.client.grants.list({ name: 'dev' }),
+    await ctx.client.imps.list(),
+    await ctx.client.imps.get({ name: 'dev' }),
+    await ctx.client.system.info(),
+    await ctx.client.audit.list({}),
+    await ctx.client.audit.refused({}),
+    await ctx.client.audit.calls({}),
+    await ctx.client.events.list({}),
+  ]);
+
+  const jwts = app.requests.map((request) => (request.authorization ?? '').replace('Bearer ', ''));
+
+  expect(jwts).toHaveLength(2);
+
+  for (const jwt of jwts) {
+    expect(everything).not.toInclude(jwt);
+  }
+
+  expect(everything).not.toInclude('ghs_SECRETTOKEN');
+  expect(everything).not.toInclude(key.privateKeyPem.split('\n')[1] ?? 'missing');
+  expect(everything).not.toInclude('PRIVATE KEY');
+});
+
+test('it keeps a github-app secret’s key out of the error of a refused add and of a mint that fails', async () => {
+  const ctx = await setupTest();
+
+  const app = createStubGithubAppEndpoint();
+  const key = buildMockGithubAppKey();
+
+  network.use(app.handler);
+  app.refuse(401);
+
+  const added = await ctx.client.secrets.add({
+    name: 'app',
+    kind: 'github-app',
+    value: key.privateKeyPem,
+    githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+  });
+
+  expect(added.githubApp).toMatchObject({ status: 'pending', expiresAt: null, error: 'HTTP 401' });
+
+  const refusal: unknown = await ctx.client.secrets
+    .add({
+      name: 'app',
+      kind: 'github-app',
+      value: key.privateKeyPem,
+      githubApp: { clientId: 'Iv1.fakeclient', installationId: '4242' },
+    })
+    .catch((error: unknown) => error);
+
+  expect(refusal).toMatchObject({ code: 'CONFLICT' });
+  expect(JSON.stringify(refusal)).not.toInclude(key.privateKeyPem.split('\n')[1] ?? 'missing');
+  expect(JSON.stringify(refusal)).not.toInclude('PRIVATE KEY');
+
+  const secrets = await ctx.client.secrets.list();
+
+  const listed = JSON.stringify(secrets);
+
+  expect(listed).not.toInclude(key.privateKeyPem.split('\n')[1] ?? 'missing');
 });
 
 test('it gives an imp granted an oauth secret the variables the secret names', async () => {

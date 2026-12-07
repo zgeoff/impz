@@ -118,6 +118,9 @@ const SystemFeaturesSchema = z.object({
   // `generation` on `grants.add`, `generations` on `tokens.update` and `create` on `images.alias`
   // unread, and rejects `filter: null` on `grants.add`.
   secretGenerations: z.boolean().optional(),
+
+  // An impd without this refuses the `github-app` secret kind.
+  githubAppSecrets: z.boolean().optional(),
 });
 
 const GuestInfoSchema = z.object({
