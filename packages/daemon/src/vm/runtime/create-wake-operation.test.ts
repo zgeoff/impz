@@ -1,18 +1,21 @@
 import { expect, test } from 'bun:test';
 import invariant from 'tiny-invariant';
+import type { NetAttachment, SlotLease } from '../../platform/db/slot-lease';
+import { buildMockSlotLease } from '../../test-utils/host-net/build-mock-slot-lease';
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
 import { buildStubWakeDependencies } from '../../test-utils/vm/build-stub-wake-dependencies';
 import { buildTestVmPaths } from '../../test-utils/vm/build-test-vm-paths';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { GroupRecord } from '../backends/firecracker/group-record';
 import { createWakeOperation } from './create-wake-operation';
+import { LeaseLostError } from './lease-lost-error';
 import type { VmPhase } from './vm-runtime';
 import type { VmSteps } from './vm-steps';
 
 function setupTest(
   phase: VmPhase,
   stage: NonNullable<GroupRecord['stage']> | 'none' = 'launched',
-  netns: string | null = null,
+  attachment?: NetAttachment,
 ) {
   const calls: string[] = [];
   const launchPlans: unknown[] = [];
@@ -34,7 +37,11 @@ function setupTest(
 
       return Promise.resolve();
     },
-    resume: () => Promise.reject(new Error('the step call is not stubbed')),
+    resume: () => {
+      calls.push('resume');
+
+      return Promise.resolve();
+    },
     waitForGuest: () => Promise.reject(new Error('the step call is not stubbed')),
     checkMemory: () => Promise.reject(new Error('the step call is not stubbed')),
     copyMemoryBase: () => Promise.reject(new Error('the step call is not stubbed')),
@@ -57,11 +64,27 @@ function setupTest(
     },
   };
 
+  const held: { lease: SlotLease | null } = {
+    lease: buildMockSlotLease({
+      impId: 'imp-1',
+      slot: 1,
+      leaseId: 'lease-1',
+      attachment: attachment ?? { kind: 'host-tap', tap: 'imp0' },
+    }),
+  };
+
   const operation = createWakeOperation({
     steps,
     groups,
     firecrackerBin: 'firecracker',
-    readNic: () => Promise.resolve({ tap: netns === null ? 'imp0' : 'tap0', netns }),
+    readLease: (by) => {
+      // a read by slot finds the held lease, and a read by ID finds it only under that ID
+      const wanted = { leaseId: held.lease?.leaseId, ...by };
+
+      return Promise.resolve(
+        [held.lease].find((lease) => lease?.leaseId === wanted.leaseId) ?? null,
+      );
+    },
     findVmPaths: () => paths,
     findGroup: (handle) => ({
       record: {
@@ -118,7 +141,15 @@ function setupTest(
     });
   };
 
-  return { calls, launchPlans, loadPlans, resolve, run, operation };
+  const start = (stepName: string) => {
+    const step = operation.definition.steps.find((candidate) => candidate.name === stepName);
+
+    invariant(step?.start, `step ${stepName} has no start`);
+
+    return step.start({ operationId: 'op-1', targetId: 'imp-1', params: buildMockWakeParams() });
+  };
+
+  return { calls, launchPlans, loadPlans, held, resolve, run, start, operation };
 }
 
 test.each([
@@ -228,7 +259,12 @@ test('it launches again in a load that finds a group cut before its page handler
 });
 
 test('it launches the VM of a guest in a namespace inside it and loads its memory onto the namespace tap', async () => {
-  const ctx = setupTest('gone', 'launched', 'imp-dev-7');
+  const ctx = setupTest('gone', 'launched', {
+    kind: 'netns',
+    netns: 'imp-dev-7',
+    tap: 'tap0',
+    hostIf: 'imp1',
+  });
 
   await ctx.run('loadMemory', null);
 
@@ -253,4 +289,64 @@ test('it loads the memory of a guest on a host tap with no NIC override', async 
     launch: [expect.objectContaining({ netns: null })],
     load: [{ vmstate: '/artifacts/sl-1/vmstate', memFile: '/artifacts/sl-1/mem' }],
   });
+});
+
+test('it fails the load of a wake whose lease another lease replaced since its launch', async () => {
+  const ctx = setupTest('launched');
+
+  await ctx.run('launch', null);
+
+  ctx.held.lease = buildMockSlotLease({
+    impId: 'imp-1',
+    slot: 1,
+    leaseId: 'lease-2',
+    attachment: { kind: 'host-tap', tap: 'imp0' },
+  });
+
+  const loading = ctx.run('loadMemory', null);
+
+  expect(loading).rejects.toBeInstanceOf(LeaseLostError);
+  expect(ctx.calls).toStrictEqual(['launch']);
+});
+
+test.each([
+  { name: 'gone', lease: null },
+  {
+    name: 'another imp',
+    lease: buildMockSlotLease({ impId: 'imp-2', slot: 1, leaseId: 'lease-1' }),
+  },
+] as const)(
+  'it refuses to start the resume of a wake whose lease is $name, so the tag stays',
+  (row) => {
+    const ctx = setupTest('loaded');
+
+    ctx.held.lease = row.lease;
+
+    expect(ctx.start('resume')).rejects.toBeInstanceOf(LeaseLostError);
+  },
+);
+
+test.each([
+  { name: 'gone', lease: null },
+  {
+    name: 'another imp',
+    lease: buildMockSlotLease({ impId: 'imp-2', slot: 1, leaseId: 'lease-1' }),
+  },
+] as const)('it refuses to resume a guest whose wake lease is $name', async (row) => {
+  const ctx = setupTest('loaded');
+
+  ctx.held.lease = row.lease;
+
+  const resuming = ctx.run('resume', null);
+
+  await Promise.allSettled([resuming]);
+
+  expect(resuming).rejects.toBeInstanceOf(LeaseLostError);
+  expect(ctx.calls).toStrictEqual([]);
+});
+
+test('it starts the resume of a wake whose lease it still holds', () => {
+  const ctx = setupTest('loaded');
+
+  expect(ctx.start('resume')).resolves.toBeFunction();
 });

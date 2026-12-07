@@ -1,5 +1,6 @@
 import { expect, onTestFinished, spyOn, test } from 'bun:test';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { readOperationsOfKind } from '@impz/durable';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { STUB_AGENT_VERSION } from '@impz/testing/stand-in/vm/build-stub-vmm';
@@ -7,6 +8,8 @@ import { updateEnv } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import type { TapDevices } from '../../host-net/net/tap-devices';
 import { readImpByName } from '../../platform/db/list-imps';
+import type { ImpDatabase } from '../../platform/db/open-database';
+import { buildOperationKiller } from '../../test-utils/platform/build-operation-killer';
 import { seedOperation } from '../../test-utils/platform/seed-operation';
 import { buildMockWakeParams } from '../../test-utils/vm/build-mock-wake-params';
 import { buildStubCpuCgroups } from '../../test-utils/vm/build-stub-cpu-cgroups';
@@ -17,11 +20,14 @@ import { seedSleepMeta } from '../../test-utils/vm/seed-sleep-meta';
 import { seedSpentSleepMemory } from '../../test-utils/vm/seed-spent-sleep-memory';
 import { VmSurvivedError } from '../../vm/imps-contract/vm-survived-error';
 import { WAKE_KIND } from '../../vm/runtime/wake-params';
+import { buildSleepTag } from '../../vm/sleep/build-sleep-tag';
+import { readTaggedArtifact } from '../../vm/storage/artifacts/read-tagged-artifact';
 
 interface TestOptions {
   readonly taps?: TapDevices;
   readonly isJailed?: boolean;
   readonly hugePool?: { readonly totalMib: number; readonly freeMib: number };
+  readonly wrapDatabase?: (db: ImpDatabase) => ImpDatabase;
 }
 
 async function setupTest(options: Readonly<TestOptions> = {}) {
@@ -38,6 +44,7 @@ async function setupTest(options: Readonly<TestOptions> = {}) {
     ...(isJailed && { cgroups: stubCgroups.cgroups }),
     ...(hugePool !== undefined && { readHugePagePool: () => hugePool }),
     ...(options.taps !== undefined && { boundaries: { taps: options.taps } }),
+    ...(options.wrapDatabase !== undefined && { wrapDatabase: options.wrapDatabase }),
   });
 
   await harness.createTestImage('ubuntu');
@@ -474,4 +481,124 @@ test('it binds the system drive and the memory files of the sleep into the jail 
   expect(ctx.fake.wakePlans.map((plan) => plan.readOnlyFiles)).toStrictEqual([
     [meta.systemDrivePath, memory.vmstate, memory.memFile],
   ]);
+});
+
+test('it fails a wake whose lease was released after its launch, and keeps the memory and boots nothing fresh', async () => {
+  const outcome: {
+    state: string | undefined;
+    vmId: string | null | undefined;
+    hasSleepTag: boolean;
+    vms: number;
+    freshBoots: number;
+  }[] = [];
+
+  const baseline = buildOperationKiller({
+    stopAt: Number.MAX_SAFE_INTEGER,
+    moment: 'after-commit',
+  });
+
+  const baselineCtx = await setupTest({ wrapDatabase: baseline.wrap });
+
+  await baselineCtx.client.imps.create({ name: 'dev' });
+  await baselineCtx.client.imps.sleep({ name: 'dev' });
+
+  const setupWrites = baseline.countWrites();
+
+  for (let stopAt = setupWrites + 1; outcome.length === 0; stopAt += 1) {
+    invariant(stopAt < setupWrites + 40, 'no kill cut the wake between its launch and its load');
+
+    const killer = buildOperationKiller({ stopAt, moment: 'after-commit' });
+
+    const ctx = await setupTest({ wrapDatabase: killer.wrap });
+    const created = await ctx.client.imps.create({ name: 'dev' });
+
+    await ctx.client.imps.sleep({ name: 'dev' });
+
+    const lease = await ctx.imps.guestNetwork.readImpLease(created.id);
+
+    invariant(lease);
+
+    const bootsBefore = ctx.fake.boots.length;
+    const waking = ctx.client.imps.wake({ name: 'dev' });
+
+    const ended = await Promise.race([
+      waking.then(() => 'woke'),
+      killer.stopped.then(() => 'killed'),
+    ]);
+
+    invariant(ended === 'killed', 'the wake ran to its end before a kill cut it');
+
+    const [wake] = await readOperationsOfKind(ctx.db, WAKE_KIND);
+
+    const steps = new Map(wake?.steps.map((step) => [step.name, step.state]));
+
+    if (steps.get('launch') !== 'succeeded' || steps.get('loadMemory') === 'succeeded') {
+      continue;
+    }
+
+    // the dead impd's database hangs every transaction, so setupSlot has nothing to run on
+    await ctx.imps.guestNetwork.releaseSlot(lease);
+    await ctx.restartImpd();
+
+    const imp = await readImpByName(ctx.db, 'dev');
+    const tagged = await readTaggedArtifact(ctx.db, buildSleepTag(created.id));
+
+    outcome.push({
+      state: imp?.state,
+      vmId: imp?.vmId,
+      hasSleepTag: tagged !== undefined,
+      vms: ctx.fake.alive.size,
+      freshBoots: ctx.fake.boots.length - bootsBefore,
+    });
+  }
+
+  expect(outcome).toStrictEqual([
+    { state: 'sleeping', vmId: null, hasSleepTag: true, vms: 0, freshBoots: 0 },
+  ]);
+});
+
+test('it sets the slot up once, in the fresh boot, for a wake whose memory the host cannot load', async () => {
+  const setups: string[] = [];
+
+  const ctx = await setupTest({
+    taps: {
+      setupTap: (address) => {
+        setups.push(address.tap);
+
+        return Promise.resolve();
+      },
+      removeTap: () => Promise.resolve(),
+      readMac: () => null,
+    },
+  });
+
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.restartImpd({ ...ctx.readIdentity(), firecrackerVersion: 'v1.18.0' });
+
+  const setupsBefore = setups.length;
+
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  expect(setups.length - setupsBefore).toBe(1);
+});
+
+test('it boots fresh when the tap setup of a wake that could restore fails once', async () => {
+  const setups = [() => Promise.resolve(), () => Promise.reject(new Error('cannot create tap'))];
+
+  const ctx = await setupTest({
+    taps: {
+      setupTap: () => setups.shift()?.() ?? Promise.resolve(),
+      removeTap: () => Promise.resolve(),
+      readMac: () => null,
+    },
+  });
+
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const fallback = await ctx.readEventFallback();
+
+  expect(fallback).toMatchObject({ reason: { code: 'load-failed', detail: 'cannot create tap' } });
 });

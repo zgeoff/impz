@@ -11,12 +11,6 @@ import type { UffdStats } from './start-uffd-handler';
 // The backend's record of a VM's processes. It never leaves vm/.
 export type ProcessGroup = GroupRecord;
 
-// What the NIC of a guest attaches to: a tap on the host, or the tap of a network namespace.
-export interface GuestNic {
-  readonly tap: string;
-  readonly netns: string | null;
-}
-
 export type StepTimings = Readonly<Record<string, number>>;
 
 export interface LaunchPlan {

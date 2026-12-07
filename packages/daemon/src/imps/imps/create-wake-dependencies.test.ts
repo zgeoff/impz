@@ -1,14 +1,14 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { readOperationsOfKind } from '@impz/durable';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { readGuestLink } from '../../platform/db/read-guest-link';
-import { removeSlotLease } from '../../platform/db/remove-slot-lease';
 import { writeGuestLink } from '../../platform/db/write-guest-link';
 import { writeLeaseAttachment } from '../../platform/db/write-lease-attachment';
-import { writeSlotLease } from '../../platform/db/write-slot-lease';
+import { BOOT_KIND } from '../../vm/runtime/boot-params';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -34,7 +34,7 @@ async function setupTest() {
   return { ...ctx, moveLeaseToHostTap };
 }
 
-test('#prepareNetwork moves the host-tap lease of a sleeping imp to a namespace with its stored link', async () => {
+test('#setUpWakeLease moves the host-tap lease of a sleeping imp to a namespace with its stored link', async () => {
   const ctx = await setupTest();
   const imp = await ctx.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
 
@@ -64,7 +64,7 @@ test('#prepareNetwork moves the host-tap lease of a sleeping imp to a namespace 
   ]);
 });
 
-test('#prepareNetwork sets the slot up on the migration wake only, and a later wake leaves a lost namespace alone', async () => {
+test('#setUpWakeLease sets the slot up on the migration wake only, and a later wake leaves a lost namespace alone', async () => {
   const ctx = await setupTest();
   const imp = await ctx.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
 
@@ -83,7 +83,7 @@ test('#prepareNetwork sets the slot up on the migration wake only, and a later w
   expect(ctx.netnsBuilt).toHaveLength(1);
 });
 
-test('#prepareNetwork keeps the egress chain of an imp with a non-default policy across the move', async () => {
+test('#setUpWakeLease keeps the egress chain of an imp with a non-default policy across the move', async () => {
   const ctx = await setupTest();
   const imp = await ctx.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
 
@@ -96,7 +96,7 @@ test('#prepareNetwork keeps the egress chain of an imp with a non-default policy
   expect(ruleset).toContain(`"imp${String(imp.slot)}" : jump slot${String(imp.slot)}`);
 });
 
-test('#prepareNetwork moves the host-tap lease of a stopped imp to a namespace on its cold boot', async () => {
+test('#setUpWakeLease moves the host-tap lease of a stopped imp to a namespace on its cold boot', async () => {
   const ctx = await setupTest();
   const imp = await ctx.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
 
@@ -188,32 +188,27 @@ test('#runAdmittedBoot gives a new imp the fixed inside link, and stores it with
 
 test('#runAdmittedBoot replaces the lease of a stopped imp that holds an old link with one on the fixed link', async () => {
   const ctx = await setupTest();
-  const imp = await ctx.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
-
-  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
-
-  const [created] = await listSlotLeases(ctx.db);
-
-  invariant(created, 'the imp holds a lease');
 
   // an imp that last ran with namespaces off
-  const old = {
-    ...created,
-    leaseId: 'old-lease',
-    attachment: { kind: 'host-tap', tap: `imp${String(imp.slot)}` },
-    link: { ...created.link, ip: '10.66.0.6/30', gateway: '10.66.0.5' },
-  } as const;
+  const off = await ctx.restartImpd(undefined, { env: { IMP_GUEST_NETNS: 'false' } });
 
-  await removeSlotLease(ctx.db, created.leaseId);
-  await writeSlotLease(ctx.db, old);
+  await off.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
+  await off.imps.stopImp({ kind: 'name', name: 'dev' });
 
-  await ctx.imps.startImp({ kind: 'name', name: 'dev' });
+  const [old] = await listSlotLeases(ctx.db);
+
+  invariant(old?.attachment.kind === 'host-tap', 'the imp holds a host-tap lease');
+
+  const on = await ctx.restartImpd(undefined, { env: { IMP_GUEST_NETNS: 'true' } });
+
+  await on.imps.startImp({ kind: 'name', name: 'dev' });
 
   const [replaced] = await listSlotLeases(ctx.db);
 
-  expect(replaced?.leaseId).not.toBe('old-lease');
-  expect({ ...replaced, leaseId: created.leaseId }).toStrictEqual(created);
-  expect(ctx.fake.bootPlans.at(-1)?.link).toStrictEqual(created.link);
+  expect(replaced?.leaseId).not.toBe(old.leaseId);
+  expect(replaced?.attachment.kind).toBe('netns');
+  expect(ctx.fake.bootPlans.at(-1)?.link).toStrictEqual(replaced?.link);
+  expect(replaced?.link).not.toStrictEqual(old.link);
 });
 
 test('#runAdmittedBoot keeps the lease of a stopped imp that already holds the fixed link', async () => {
@@ -231,7 +226,7 @@ test('#runAdmittedBoot keeps the lease of a stopped imp that already holds the f
   expect(after).toStrictEqual(before);
 });
 
-test('#prepareNetwork sets an imp with no lease up with the link that its row stores', async () => {
+test('#setUpWakeLease sets an imp with no lease up with the link that its row stores', async () => {
   const ctx = await setupTest();
   const imp = await ctx.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
 
@@ -243,7 +238,8 @@ test('#prepareNetwork sets an imp with no lease up with the link that its row st
 
   const stored = { ...lease.link, ip: '10.66.0.6/30', gateway: '10.66.0.5' };
 
-  await removeSlotLease(ctx.db, lease.leaseId);
+  await ctx.imps.guestNetwork.releaseSlot(lease);
+
   await writeGuestLink(ctx.db, imp.id, stored);
 
   await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
@@ -253,7 +249,7 @@ test('#prepareNetwork sets an imp with no lease up with the link that its row st
   expect(woken.map((wokenLease) => wokenLease.link)).toStrictEqual([stored]);
 });
 
-test('#prepareNetwork moves the lease and the row of a sleeping imp to the slot’s address after a restart onto a new IPv4 subnet, and keeps its memory', async () => {
+test('#setUpWakeLease moves the lease and the row of a sleeping imp to the slot’s address after a restart onto a new IPv4 subnet, and keeps its memory', async () => {
   const ctx = await setupTest();
 
   await ctx.imps.createImp({ name: 'dev', policy: { mode: 'open', allow: [] } });
@@ -284,5 +280,76 @@ test('#prepareNetwork moves the lease and the row of a sleeping imp to the slot�
     leaseIps: ['10.77.0.2'],
     namespace: { outsideIp: '10.77.0.2', link: '10.0.0.2/30' },
     host: 'ip saddr != 10.77.0.2 drop',
+  });
+});
+
+test('#runAdmittedBoot boots a stopped imp on the lease that replaced its old one', async () => {
+  const ctx = await setupTest();
+
+  // an imp that last ran with namespaces off
+  const off = await ctx.restartImpd(undefined, { env: { IMP_GUEST_NETNS: 'false' } });
+
+  await off.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
+  await off.imps.stopImp({ kind: 'name', name: 'dev' });
+
+  const on = await ctx.restartImpd(undefined, { env: { IMP_GUEST_NETNS: 'true' } });
+
+  await on.imps.startImp({ kind: 'name', name: 'dev' });
+
+  const [replaced] = await listSlotLeases(ctx.db);
+  const boots = await readOperationsOfKind(ctx.db, BOOT_KIND);
+
+  const [launched] = [...ctx.fake.attachments.values()].slice(-1);
+
+  invariant(replaced?.attachment.kind === 'netns');
+
+  expect({ leaseIds: boots.map((boot) => boot.params).slice(-1), launched }).toStrictEqual({
+    leaseIds: [expect.objectContaining({ leaseId: replaced.leaseId })],
+    launched: { netns: replaced.attachment.netns, tap: replaced.attachment.tap },
+  });
+});
+
+test('#wakeImp boots the fallback on the lease that its own setup replaced the kept one with', async () => {
+  const ctx = await setupTest();
+
+  await ctx.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
+  await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
+
+  const [created] = await listSlotLeases(ctx.db);
+
+  invariant(created, 'the imp holds a lease');
+
+  // a namespace lease on another link: the wake keeps it, and the cold boot that follows replaces it
+  const oldLink = { ...created.link, ip: '10.66.0.6/30', gateway: '10.66.0.5' };
+
+  await ctx.imps.guestNetwork.releaseSlot(created);
+
+  const old = await ctx.imps.guestNetwork.setupSlot({
+    slot: created.slot,
+    impId: created.impId,
+    link: oldLink,
+    state: 'open',
+  });
+
+  // the identity of the host changed, so the sleep memory is unusable and the wake boots fresh
+  const restarted = await ctx.restartImpd({ ...ctx.readIdentity(), firecrackerVersion: 'v1.18.0' });
+
+  await restarted.imps.wakeImp({ kind: 'name', name: 'dev' });
+
+  const [replaced] = await listSlotLeases(ctx.db);
+  const boots = await readOperationsOfKind(ctx.db, BOOT_KIND);
+
+  const [launched] = [...ctx.fake.attachments.values()].slice(-1);
+
+  invariant(replaced?.attachment.kind === 'netns');
+
+  expect({
+    isReplaced: replaced.leaseId !== old.leaseId,
+    params: boots.map((boot) => boot.params).slice(-1),
+    launched,
+  }).toStrictEqual({
+    isReplaced: true,
+    params: [expect.objectContaining({ leaseId: replaced.leaseId })],
+    launched: { netns: replaced.attachment.netns, tap: replaced.attachment.tap },
   });
 });

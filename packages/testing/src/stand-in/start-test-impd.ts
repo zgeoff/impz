@@ -214,8 +214,11 @@ export async function startTestImpd(
   const reconcilerTimers = createFakeClock();
   const taps: string[] = [];
 
-  // a test sets it to make each tap that impd creates fail
-  const tapFailure = { on: false };
+  // the stub VMs load a snapshot only into a host tap that impd made
+  fake.tapCheck.isPresent = (tap) => taps.includes(tap);
+
+  // a test sets `on` to make each tap that impd creates fail, or `only` to fail just the tap it names
+  const tapFailure: { on: boolean; only: string | null } = { on: false, only: null };
   const removedTaps: string[] = [];
 
   // the namespaces that impd built and removed, by name
@@ -434,7 +437,7 @@ export async function startTestImpd(
       images: { seedRef: null, ...extra.images },
       taps: extra.taps ?? {
         setupTap: (address) => {
-          if (tapFailure.on) {
+          if (tapFailure.on || tapFailure.only === address.tap) {
             return Promise.reject(new Error(`cannot create tap ${address.tap}`));
           }
 

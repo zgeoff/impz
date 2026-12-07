@@ -1,3 +1,4 @@
+import type { SlotLease } from '../../platform/db/slot-lease';
 import type { HugePages } from '../backends/firecracker/firecracker-client';
 import type { Fallback, MemoryIdentity } from '../imps-contract/types';
 import type { RunningVm, VmPlacement } from './vm-runtime';
@@ -43,6 +44,11 @@ export interface WakeRequest extends VmPlacement {
   // reaches the wake's caller.
   readonly admit: () => Promise<WakeAdmission>;
 
+  // runs once the wake is admitted, before its operation queues: it makes the imp's slot ready and
+  // returns the lease that the wake's VM attaches to, which the steps read again by its ID. A
+  // failure is a failed load like any other, so a wake with no memory to restore never calls it.
+  readonly setUpLease: () => Promise<SlotLease>;
+
   // boots the guest fresh once the wake has given up on its memory, and the runtime has settled what
   // becomes of that memory; the caller holds the imp it boots, and a boot may start from a template,
   // whose folders sit above this one
@@ -52,9 +58,6 @@ export interface WakeRequest extends VmPlacement {
 // What a wake's steps ask of impd, by imp ID, so a wake that a restart cut finishes without the
 // closures of the process that queued it.
 export interface WakeDependencies {
-  // makes the imp's network ready before a launch
-  readonly prepareNetwork: (impId: string, slot: number, jailUid: number | null) => Promise<void>;
-
   // asks admission for the RAM that the resume gives the guest; an imp that is admitted already
   // stays admitted. A refusal throws.
   readonly admitImp: (impId: string, options: AdmitImpOptions) => Promise<void>;

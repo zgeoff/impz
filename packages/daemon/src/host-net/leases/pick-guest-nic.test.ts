@@ -15,9 +15,8 @@ test.each([
     lease: buildMockSlotLease({ attachment: { kind: 'host-tap', tap: 'imp0' } }),
     expected: { tap: 'imp0', netns: null },
   },
-  { name: 'no lease', lease: null, expected: { tap: 'imp5', netns: null } },
 ])('#pickGuestNic returns the NIC of $name', (row) => {
-  expect(pickGuestNic(row.lease, 'imp5')).toStrictEqual(row.expected);
+  expect(pickGuestNic(row.lease)).toStrictEqual(row.expected);
 });
 
 test('#pickGuestNic refuses a datagram lease', () => {
@@ -25,5 +24,5 @@ test('#pickGuestNic refuses a datagram lease', () => {
     attachment: { kind: 'datagram', slot: 0, attachSocket: '/run/imp-net.sock' },
   });
 
-  expect(() => pickGuestNic(lease, 'imp5')).toThrow(/datagram/v);
+  expect(() => pickGuestNic(lease)).toThrow(/datagram/v);
 });

@@ -3,6 +3,7 @@ import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
 import * as z from 'zod';
+import type { SlotLease } from '../../platform/db/slot-lease';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { VmBackend } from '../backends/vm-backend';
 import type { Fallback, UnusableMemory } from '../imps-contract/types';
@@ -13,7 +14,9 @@ import type { Group } from './create-group-finder';
 import { WrongGuestError } from './create-wake-operation';
 import type { WakeOperation } from './create-wake-operation';
 import { findSurvivor } from './find-survivor';
+import { LeaseLostError } from './lease-lost-error';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
+import { requireLeasePlacement } from './require-lease-placement';
 import type { WakeDependencies, WakeOutcome, WakeRequest } from './types';
 import { UnusableMemoryError } from './unusable-memory-error';
 import type { VmOperations } from './vm-operations';
@@ -135,10 +138,25 @@ async function runRestoreOrFallback(
 ): Promise<WakeOutcome> {
   invariant(request.memoryFiles !== undefined, 'a wake that restores has a memory');
 
+  const setup = await setUpLease(request);
+
+  if (setup.kind === 'failed') {
+    deps.operation.forgetAdmitted(request.impId);
+
+    return runFallback(deps, request, buildLoadFailure(setup.error, false), {
+      isResumeStarted: false,
+    });
+  }
+
+  const lease = setup.lease;
+
+  requireLeasePlacement(request, lease);
+
   const params: WakeParams = {
     vmId: buildVmId(),
     impId: request.impId,
     slot: request.slot,
+    leaseId: lease.leaseId,
     cpu: { limit: request.cpu.limit, weight: request.cpu.weight },
     memoryMib: request.memoryMib,
     jailUid: request.jailUid,
@@ -164,6 +182,28 @@ async function runRestoreOrFallback(
     deps.operation.removeRecords(queued.operationId);
     deps.operation.forgetAdmitted(request.impId);
   }
+}
+
+type LeaseSetup =
+  | { readonly kind: 'ready'; readonly lease: SlotLease }
+  | { readonly kind: 'failed'; readonly error: unknown };
+
+async function setUpLease(request: WakeRequest): Promise<LeaseSetup> {
+  try {
+    return { kind: 'ready', lease: await request.setUpLease() };
+  } catch (error) {
+    return { kind: 'failed', error };
+  }
+}
+
+function buildLoadFailure(error: unknown, isOomKill: boolean): UnusableMemory {
+  if (error instanceof WrongGuestError) {
+    return { code: 'wrong-guest', detail: error.message };
+  }
+
+  const failure = error instanceof Error ? error : new Error(getErrorMessage(error));
+
+  return { code: 'load-failed', detail: failure.message.split('\n')[0] ?? '', isOomKill };
 }
 
 const OomRecordSchema = z.object({ oomKills: z.number() });
@@ -222,6 +262,11 @@ async function settleWake(
     throw error;
   }
 
+  // a lease that is gone says nothing about the memory, which stays asleep with its tag
+  if (error instanceof LeaseLostError) {
+    throw error;
+  }
+
   const resume = operation.steps.find((step) => step.name === 'resume');
   const kills = deps.wake.readOomKills(params.impId);
 
@@ -238,14 +283,4 @@ async function settleWake(
   return runFallback(deps, request, buildLoadFailure(error, isOomKill), {
     isResumeStarted: resume !== undefined && resume.state !== 'queued',
   });
-}
-
-function buildLoadFailure(error: unknown, isOomKill: boolean): UnusableMemory {
-  if (error instanceof WrongGuestError) {
-    return { code: 'wrong-guest', detail: error.message };
-  }
-
-  const failure = error instanceof Error ? error : new Error(getErrorMessage(error));
-
-  return { code: 'load-failed', detail: failure.message.split('\n')[0] ?? '', isOomKill };
 }

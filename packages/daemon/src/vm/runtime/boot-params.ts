@@ -26,7 +26,12 @@ export const BootParamsSchema = z.object({
   dns: z.array(z.string()),
   isIdentityReset: z.boolean(),
 
-  // a boot stored before the link carries none, and its guest is on its slot's host tap link
+  // The lease that the boot attaches its VM to, which each step reads again by this ID. A boot
+  // stored before leases named none, and its steps read the lease by slot and imp.
+  leaseId: z.string().nullable().default(null),
+
+  // the lease's link when the boot began, kept so a stored boot still parses; the steps read the
+  // link from the lease
   link: GuestLinkSchema.nullable().default(null),
 });
 

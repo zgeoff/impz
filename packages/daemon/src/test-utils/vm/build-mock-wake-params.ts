@@ -5,6 +5,7 @@ export function buildMockWakeParams(overrides: Partial<WakeParams> = {}): WakePa
     vmId: 'v_wake',
     impId: 'imp-1',
     slot: 1,
+    leaseId: 'lease-1',
     cpu: { limit: null, weight: 100 },
     memoryMib: 256,
     jailUid: null,

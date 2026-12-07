@@ -1,13 +1,14 @@
 import { defineOperation } from '@impz/durable';
 import type { OperationDefinition } from '@impz/durable';
-import { buildHostTapLink } from '../../host-net/leases/build-host-tap-link';
+import { pickGuestNic } from '../../host-net/leases/pick-guest-nic';
 import type { SlotAddress } from '../../host-net/net/derive-slot-address';
+import type { SlotLease } from '../../platform/db/slot-lease';
 import type { ImpTransaction } from '../../platform/db/with-imp-transaction';
 import type { ImpCgroup } from '../backends/firecracker/cpu-cgroups';
 import type { GroupIndex } from '../backends/firecracker/create-group-index';
 import type { JailUser } from '../backends/firecracker/create-jails';
 import { createMarks } from '../backends/firecracker/setup-vm';
-import type { BootConfig, GuestNic } from '../backends/firecracker/types';
+import type { BootConfig } from '../backends/firecracker/types';
 import type { VmRunner } from '../backends/firecracker/vm-runner';
 import { buildFirecrackerHandle } from '../imps-contract/vm-handle';
 import type { VmHandle } from '../imps-contract/vm-handle';
@@ -16,6 +17,8 @@ import type { ImpVmPaths } from '../storage/vm-paths';
 import { BOOT_KIND, BootParamsSchema } from './boot-params';
 import type { BootParams } from './boot-params';
 import type { Group } from './create-group-finder';
+import { readStepLease } from './read-step-lease';
+import type { ReadLease } from './read-step-lease';
 import type { VmPlacement } from './vm-runtime';
 import type { VmSteps } from './vm-steps';
 
@@ -26,7 +29,7 @@ export interface BootOperationDeps {
   readonly findVmPaths: (impId: string) => ImpVmPaths;
   readonly findGroup: (handle: VmHandle) => Group | null;
   readonly findAddress: (slot: number) => SlotAddress;
-  readonly readNic: (slot: number) => Promise<GuestNic>;
+  readonly readLease: ReadLease;
   readonly describeFailure: VmRunner['describeFailure'];
 
   // each step makes the cgroup and the jail again from the params, so a boot that a restart cut
@@ -111,7 +114,9 @@ export function createBootOperation(deps: Readonly<BootOperationDeps>): BootOper
             // before the spawn, so an undo finds the group of a launch that a restart cut
             await ctx.writeUndo({ vmId: params.vmId });
 
-            const nic = await deps.readNic(params.slot);
+            const lease = await readStepLease(deps.readLease, params);
+
+            const nic = pickGuestNic(lease);
 
             const launched = await deps.steps.launch({
               vmId: params.vmId,
@@ -167,12 +172,12 @@ export function createBootOperation(deps: Readonly<BootOperationDeps>): BootOper
 
             await deps.awaitDisk(params.impId);
 
-            const nic = await deps.readNic(params.slot);
+            const lease = await readStepLease(deps.readLease, params);
 
             await runStep(params, () =>
               deps.steps.configureBoot(
                 buildFirecrackerHandle(params.vmId),
-                buildBootConfig(params, deps.findAddress(params.slot), nic.tap),
+                buildBootConfig(params, deps.findAddress(params.slot), lease),
               ),
             );
 
@@ -246,13 +251,17 @@ function toPlacement(params: BootParams): VmPlacement {
   };
 }
 
-function buildBootConfig(params: BootParams, address: SlotAddress, tap: string): BootConfig {
+function buildBootConfig(
+  params: BootParams,
+  address: SlotAddress,
+  lease: Readonly<SlotLease>,
+): BootConfig {
   return {
     arch: params.arch,
     kernelPath: params.kernelPath,
     systemDrivePath: params.systemDrivePath,
     address,
-    tap,
+    tap: pickGuestNic(lease).tap,
     impId: params.impId,
     hostname: params.hostname,
     vcpus: params.vcpus,
@@ -261,6 +270,6 @@ function buildBootConfig(params: BootParams, address: SlotAddress, tap: string):
     ...(params.hugePages !== null && { hugePages: params.hugePages }),
     dns: params.dns,
     isIdentityReset: params.isIdentityReset,
-    link: params.link ?? buildHostTapLink(address),
+    link: lease.link,
   };
 }

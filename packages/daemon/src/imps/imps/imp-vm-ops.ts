@@ -114,7 +114,10 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
       templates:
         templates === null
           ? null
-          : { ...templates, restore: (plan) => templateSlots.run(() => templates.restore(plan)) },
+          : {
+              ...templates,
+              restore: (plan, lease) => templateSlots.run(() => templates.restore(plan, lease)),
+            },
     },
   };
 
@@ -226,14 +229,16 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
       await context.egress.addSlot(imp.slot);
     }
 
-    if (setup !== 'keep') {
-      await context.guestNetwork.setupSlot({
-        slot: imp.slot,
-        impId: imp.id,
-        link,
-        state: 'open',
-      });
-    }
+    // the boot attaches to the lease that this setup ends with: the one it kept or the one it made
+    const held =
+      setup === 'keep' && lease !== null
+        ? lease
+        : await context.guestNetwork.setupSlot({
+            slot: imp.slot,
+            impId: imp.id,
+            link,
+            state: 'open',
+          });
 
     const hostSteps = {
       admit: Math.round(setupStarted - admitted.admitStarted),
@@ -247,7 +252,7 @@ export function createImpVmOps(host: ImpContext): ImpVmOps {
     return startColdVm(context, {
       imp,
       paths: admitted.paths,
-      link,
+      lease: held,
       hugePages: admitted.hugePages,
       hostSteps,
       loadBefore,

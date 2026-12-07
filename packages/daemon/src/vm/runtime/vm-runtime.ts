@@ -1,6 +1,6 @@
 import type { GuestArch } from '@impz/api';
 import type { CpuSettings } from '../../platform/db/list-imps';
-import type { GuestLink } from '../../platform/db/slot-lease';
+import type { SlotLease } from '../../platform/db/slot-lease';
 import type { Claim } from '../agent-client/send-agent-request';
 import type { TemplateBuildPlan } from '../backends/firecracker/create-template-vm';
 import type { HugePages } from '../backends/firecracker/firecracker-client';
@@ -85,9 +85,6 @@ export interface BootPlan extends VmPlacement {
   readonly dns: readonly string[];
   readonly isIdentityReset: boolean;
 
-  // the inside link that the kernel's boot args and the NIC's MAC carry
-  readonly link: GuestLink;
-
   // resolves once the imp's disk exists, for a caller that creates it while the VM launches; a boot
   // without it takes the disk as it is
   readonly diskReady?: Promise<unknown>;
@@ -132,7 +129,7 @@ interface TemplateRestorePlan extends VmPlacement {
 
 interface VmTemplates {
   readonly create: (plan: TemplateBuildPlan) => Promise<void>;
-  readonly restore: (plan: TemplateRestorePlan) => Promise<RunningVm>;
+  readonly restore: (plan: TemplateRestorePlan, lease: SlotLease) => Promise<RunningVm>;
 }
 
 export interface MemoryHotplug {
@@ -147,7 +144,10 @@ interface StopOptions {
 // The only VM surface outside vm/.
 export interface VmRuntime {
   readonly traits: VmmTraits;
-  readonly bootVm: (plan: BootPlan) => Promise<RunningVm>;
+
+  // boots a VM on the NIC and the link of the slot's lease, which the boot's steps read again by
+  // its ID
+  readonly bootVm: (plan: BootPlan, lease: SlotLease) => Promise<RunningVm>;
 
   // makes the imp's cgroup ahead of a wake, so a wake that cannot have one is refused before it
   // costs another imp its RAM; throws NoJailCgroupError when a jailed VM can have none
