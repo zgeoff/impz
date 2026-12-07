@@ -31,8 +31,8 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
       }
 
       // the check and the create share this record, so an alias that moves between them cannot
-      // bypass the check; the image's use is recorded in a transaction that checks the caller first
-      const image = await deps.images.resolveImage(input.image, principal);
+      // bypass the check
+      const image = await deps.images.resolveCallerImage(input.image);
 
       await requireTemplateSource(deps, {
         principal,

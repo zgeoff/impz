@@ -9,7 +9,6 @@ import {
   buildNotFoundError,
   isMovingError,
 } from '../../platform/errors/build-not-found-error';
-import type { Principal } from '../../platform/principal/types';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import { withImpLogContext } from '../../platform/process/with-imp-log-context';
@@ -46,12 +45,11 @@ export interface ImpLock {
     options?: WithImpOptions,
   ) => Promise<T>;
 
-  // `caller` is checked once the lock is held, before `insert` writes the imp
+  // `insert` checks the caller's credential first in the transaction that writes the imp
   readonly withNewImp: <T>(
     id: string,
     insert: () => Promise<ImpRecord>,
     action: (imp: LockedImp) => Promise<T>,
-    caller?: Readonly<Principal>,
   ) => Promise<T>;
 
   readonly tryWithImpId: <T>(
@@ -85,15 +83,9 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
   const mutex = buildKeyedMutex();
   const runJoined = <T>(task: () => Promise<T>) => context.storageGate.join(task);
 
-  // a call that carries its caller fails here when its credential went while it waited: with the
-  // lock held before the locked read, and again inside a repair before the repair's first effect
-  const requireLiveCallerNow = (caller: Readonly<Principal> | undefined): Promise<void> =>
-    requireLiveCaller(context.db, caller, context.now());
-
   const readLocked = async (
     id: string,
     options: WithImpOptions,
-    caller?: Readonly<Principal>,
   ): Promise<LockedImp | undefined> => {
     const imp = await readImpById(context.db, id);
 
@@ -101,7 +93,7 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
       return undefined;
     }
 
-    const live = await checkLiveness(context, imp, true, () => requireLiveCallerNow(caller));
+    const live = await checkLiveness(context, imp, true);
 
     if (live.moveState !== null && options.isMove !== true) {
       throw buildMovingError(formatImpRef(live));
@@ -117,29 +109,25 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
       throw buildNotFoundError('imp', formatImpTarget(target));
     }
 
-    return checkLiveness(context, imp, !mutex.isLocked(imp.id), () =>
-      requireLiveCallerNow(target.caller),
-    );
+    return checkLiveness(context, imp, !mutex.isLocked(imp.id));
   };
 
   return {
     findImp: readImp,
     withImp: async (target, action, options = {}) => {
-      // the read below repairs a lost VM or snapshot when no call holds the lock, so a credential
-      // that is already gone fails before it; the check under the lock catches one that goes later
-      await requireLiveCallerNow(target.caller);
-
       const found = await readImp(target);
 
       return mutex.runExclusive(found.id, () =>
         runJoined(async () => {
-          await requireLiveCallerNow(target.caller);
-
-          const imp = await readLocked(found.id, options, target.caller);
+          const imp = await readLocked(found.id, options);
 
           if (imp === undefined) {
             throw buildNotFoundError('imp', formatImpTarget(target));
           }
+
+          // The call's one credential check: after the waits for the lock and the storage gate, and
+          // after the locked read with its repair, which is impd's own and runs whole either way.
+          await requireLiveCaller(context.db, target.caller, context.now());
 
           return runAbout(imp, action);
         }),
@@ -153,11 +141,9 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
           return runAbout(imp, action);
         }),
       ),
-    withNewImp: (id, insert, action, caller) =>
+    withNewImp: (id, insert, action) =>
       mutex.runExclusive(id, () =>
         runJoined(async () => {
-          await requireLiveCallerNow(caller);
-
           const imp = await insert();
 
           return runAbout({ ...imp, [LOCKED]: { impId: imp.id } }, action);

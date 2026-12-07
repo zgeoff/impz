@@ -15,7 +15,6 @@ export async function checkLiveness(
   context: ImpHost & ImpVms & ImpMemory & Pick<ImpDisk, 'sleepMemory'>,
   imp: ImpRecord,
   canRepair: boolean,
-  beforeRepair?: () => Promise<void>,
 ): Promise<ImpRecord> {
   // A guest that resumed took the memory off its tag and holds it, for the reconciler to settle, and
   // a wake that is open holds the memory it restores.
@@ -32,10 +31,6 @@ export async function checkLiveness(
   if ((!lostSnapshot && !lostVm) || !canRepair) {
     return imp;
   }
-
-  // the probes above are the last await before the first effect, bar this check: a caller whose
-  // credential went meanwhile repairs nothing
-  await beforeRepair?.();
 
   // A stray can outlive the VM the row names, so the group stops before the row lets go of its
   // handle: a stop that fails leaves the imp in error with the handle where a later stop finds it.
@@ -58,8 +53,6 @@ export async function checkLiveness(
     slept !== null && trigger === KERNEL_OOPS_TRIGGER
       ? { ...slept, detail: { trigger }, error: trigger, hasOopsHold: true, oopsBootId }
       : slept;
-
-  await beforeRepair?.();
 
   const repaired = await updateImpState(
     context.db,

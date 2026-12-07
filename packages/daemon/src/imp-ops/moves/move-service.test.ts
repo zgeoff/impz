@@ -4035,7 +4035,7 @@ test('#reissueTicket refuses a caller whose guard fails, and writes no ticket', 
   expect(after).toStrictEqual(before);
 });
 
-test('#abort refuses a caller whose credential went while it read the send, and leaves the imp marked', async () => {
+test('#abort runs its guard once, and a refusal leaves the imp marked', async () => {
   const ctx = await setupTest();
 
   await createUbuntuImage(ctx.source);
@@ -4049,9 +4049,7 @@ test('#abort refuses a caller whose credential went while it read the send, and 
   const aborting = ctx.source.impd.moves.abort({ kind: 'name', name: 'dev' }, () => {
     checks.count += 1;
 
-    return checks.count === 1
-      ? Promise.resolve({ principal: buildMockPrincipal(), nowMs: 0 })
-      : Promise.reject(buildCredentialGoneError());
+    return Promise.reject(buildCredentialGoneError());
   });
 
   expect(aborting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
@@ -4060,7 +4058,7 @@ test('#abort refuses a caller whose credential went while it read the send, and 
 
   const listed = await ctx.sourceApp.client.imps.get({ name: 'dev' });
 
-  expect(listed.move).toBe('sending');
+  expect([checks.count, listed.move]).toStrictEqual([1, 'sending']);
 });
 
 test('#issueTicket runs its guard in the transaction that writes the ticket', async () => {

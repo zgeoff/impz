@@ -94,9 +94,13 @@ export interface OrphanStorage {
   readonly snapshots: readonly string[];
 }
 
-interface SweepOptions {
+export interface SweepOptions {
   readonly isDryRun: boolean;
   readonly isOrphans: boolean;
+
+  // runs once, after the sweep's last wait and listing and right before its first removal; a dry
+  // run runs it too, at the same point
+  readonly beforeDrop?: (() => Promise<unknown>) | undefined;
 }
 
 export interface SweepResult {

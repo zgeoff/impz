@@ -95,7 +95,7 @@ export interface CheckpointServiceDeps {
   readonly config: Pick<ImpOpsConfig, 'checkpointMaxCount' | 'checkpointMaxBytes'>;
   readonly db: ImpDatabase;
   readonly imps: ImpCheckpointHooks;
-  readonly images: Pick<ImageService, 'resolveImage'>;
+  readonly images: Pick<ImageService, 'resolveCallerImage'>;
   readonly storage: Pick<
     StorageBackend,
     'kind' | 'resolveImpPaths' | 'restoreImpDisk' | 'createImpDisk'
@@ -413,7 +413,12 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       }),
 
     forkImp: async (input) => {
-      const source = await deps.imps.lockImp(input.source, async (imp) => {
+      // The fork's one credential check runs first in the transaction that writes the fork's row,
+      // so the source's locks here name no caller: the first only reads, and a check in the second
+      // would leave a fork half made.
+      const { caller, ...sourceTarget } = input.source;
+
+      const source = await deps.imps.lockImp(sourceTarget, async (imp) => {
         const policy = await readEgressPolicy(deps.db, imp.id);
 
         const checkpoint =
@@ -458,10 +463,6 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         }
       };
 
-      // The fork's own lock checked the caller before it wrote the fork, so the source's lock here
-      // names none: a credential that went since would otherwise leave a fork in the error state.
-      const { caller, ...sourceTarget } = input.source;
-
       const createForkDisk = async (impId: string) => {
         made.forkId = impId;
 
@@ -493,7 +494,7 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       try {
         const fork = await deps.imps.createImp({
           name: input.name,
-          image: await deps.images.resolveImage(source.imp.image, caller),
+          image: await deps.images.resolveCallerImage(source.imp.image),
           imageDigest: source.imageDigest,
           imageArtifactId: source.imageArtifactId,
 

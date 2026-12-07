@@ -369,7 +369,14 @@ export function createXfsBackend(deps: XfsBackendDeps): StorageBackend {
 
       return setupReserveFile();
     },
-    dropUnnamed: (live, options) => Promise.resolve(removeUnnamed(live, options)),
+
+    // the sweep lists and removes with no await, so the check before it is the one right before
+    // its first removal
+    dropUnnamed: async (live, options) => {
+      await options.beforeDrop?.();
+
+      return removeUnnamed(live, options);
+    },
     resolveImpPaths,
 
     // sends the files in place, since the move's fence keeps every writer off them

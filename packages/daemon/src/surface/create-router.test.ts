@@ -1382,6 +1382,10 @@ test('it opens an exec socket for a tailnet identity from impd’s own page', as
 test('it refuses every procedure above read scope for a token removed after the access check, and changes nothing', async () => {
   const ctx = await setupTest();
 
+  // This test proves that every writing procedure checks the credential somewhere before it
+  // changes a row. It cannot tell where: a check at the handler's entry passes it too. The tests
+  // of the transaction or the wait that owns each check prove its place.
+
   // Each procedure above read scope that this test cannot drive, with the test that covers it.
   const undriven: Readonly<Record<string, string>> = {
     // a test impd has no public domain, so imps.expose refuses before its write
@@ -1400,6 +1404,10 @@ test('it refuses every procedure above read scope for a token removed after the 
       'create-image-builds.test.ts, #runImageBuild refuses a caller whose guard fails',
     'images.buildStream':
       'create-image-builds.test.ts, #runImageBuild refuses a caller whose guard fails',
+
+    // a test impd seeds no oauth secret, and a refresh refuses any other kind before its check
+    'secrets.refresh':
+      'create-secret-store.test.ts, #refreshSecret refuses a caller whose credential went while it waited for the secret’s lock, and sends no refresh',
 
     // each needs a kept checkpoint or a move in progress before it reaches its write
     'checkpoints.unpinKept':
@@ -1492,7 +1500,6 @@ test('it refuses every procedure above read scope for a token removed after the 
     'files.write': { name: 'plot-7', path: 'notes.txt', content: 'x' },
     'files.remove': { name: 'plot-7', path: 'notes.txt' },
     'secrets.add': { name: 'npm', kind: 'npm', value: 'sk-synthetic-9h-1' },
-    'secrets.refresh': { name: 'gh' },
     'secrets.delete': { name: 'gh' },
     'networks.create': { name: 'lab-2' },
     'networks.delete': { name: 'lab' },
@@ -1556,9 +1563,7 @@ test('it refuses every procedure above read scope for a token removed after the 
           .filter((row) => !(name === 'tokens' && isRecord(row) && row['id'] === callerID)),
       }));
 
-  // The removal starts on the access check's first read of the grants. A check between a handler's
-  // entry and its write is proved where the credential goes after the handler began: the waiting
-  // stop in create-imp-routes.test.ts and the grant in create-grant-routes.test.ts.
+  // the removal starts on the access check's first read of the grants
   const refused: Record<string, string> = {};
   const changed: string[] = [];
 

@@ -532,11 +532,12 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
     abort: async (target, guard) => {
       const imp = await requireImp(target);
 
-      await guard?.();
-
       const task = tasks.get(imp.id);
 
+      // each branch runs the call's one check right before its first effect
       if (task !== undefined) {
+        await guard?.();
+
         task.abort.abort();
 
         await task.done;
@@ -548,7 +549,6 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
 
       const row = await readMoveSend(deps.db, imp.id);
 
-      // the read awaits, so the credential is checked again before the peer hears of the abort
       await guard?.();
 
       const peer = row?.peer_url ?? null;

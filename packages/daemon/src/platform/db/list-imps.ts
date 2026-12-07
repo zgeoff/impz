@@ -20,6 +20,7 @@ import { readImpsByLabel } from './read-imps-by-label';
 import { requireTransition } from './require-transition';
 import { SlotTakenError } from './slot-taken-error';
 import { toImpRecord } from './to-imp-record';
+import type { LiveCheck } from './types';
 import { withImpTransaction } from './with-imp-transaction';
 import type { ImpTransaction } from './with-imp-transaction';
 
@@ -263,6 +264,9 @@ interface FreeSlots {
   readonly slot?: number | undefined;
 
   readonly now?: () => number;
+
+  // the check of the caller's credential, which the transaction runs before anything else
+  readonly check?: LiveCheck | undefined;
 }
 
 export function createImpInFreeSlot(
@@ -271,6 +275,8 @@ export function createImpInFreeSlot(
   slots: FreeSlots,
 ): Promise<ImpRecord> {
   return withImpTransaction(db, async (trx, at) => {
+    await slots.check?.(trx);
+
     if (slots.slot === undefined) {
       const slot = await allocateSlot(trx, slots.count, (slots.now ?? Date.now)());
 

@@ -3,7 +3,6 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createImp, readImpById, updateImpMove } from '../../platform/db/list-imps';
 import { removeTokenRecord, writeTokenRecord } from '../../platform/db/list-token-records';
 import { updateImpState } from '../../platform/db/update-imp-state';
-import type { Principal } from '../../platform/principal/types';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
@@ -23,6 +22,16 @@ async function setupTest() {
 
   const cgroups = createCpuCgroups({ root: '/nonexistent' });
 
+  const runtime = createTestVmRuntime({
+    runner: harness.fake.startGeneration(),
+    config: harness.config,
+    cgroups,
+    findPaths: harness.storage.resolveImpPaths,
+  });
+
+  // every VM the lock probes answers as healthy, after the test's hook for that probe has run
+  const probes = { count: 0, hooks: new Map<number, () => Promise<unknown>>() };
+
   const context = createImpContext({
     config: harness.config,
     db: harness.db,
@@ -32,12 +41,16 @@ async function setupTest() {
       readMac: () => null,
     },
     admission: { admit: () => Promise.resolve(), release: () => {} },
-    vms: createTestVmRuntime({
-      runner: harness.fake.startGeneration(),
-      config: harness.config,
-      cgroups,
-      findPaths: harness.storage.resolveImpPaths,
-    }),
+    vms: {
+      ...runtime,
+      probeVm: async () => {
+        probes.count += 1;
+
+        await probes.hooks.get(probes.count)?.();
+
+        return true;
+      },
+    },
     storage: harness.storage,
     artifacts: harness.artifacts,
     identity: harness.readIdentity(),
@@ -58,6 +71,9 @@ async function setupTest() {
     db: harness.db,
     createTestImage: harness.createTestImage,
     lock: createImpLock(context),
+    onProbe: (nth: number, hook: () => Promise<unknown>) => {
+      probes.hooks.set(nth, hook);
+    },
   };
 }
 
@@ -228,23 +244,41 @@ test('#withImp runs a call from impd itself, which names no caller', async () =>
   expect(result).toBe('ran');
 });
 
-test('#withNewImp refuses a caller whose token was removed, and inserts no imp', async () => {
+test('#withImp refuses a caller whose token goes while the locked probe finds the VM healthy, and runs no action', async () => {
   const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
 
-  const insert = mock(() => Promise.reject(new Error('the imp was inserted')));
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
 
-  const caller = buildMockPrincipal({
-    credentialId: 'gone',
-    revokedBy: ['gone'],
-  });
+  await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running', vmId: 'vm-dev' });
 
-  const refusal = ctx.lock.withNewImp('imp-1', insert, () => Promise.resolve(), caller);
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const caller = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
+
+  // the first probe is the read before the lock, the second the read under it
+  ctx.onProbe(2, () => removeTokenRecord(ctx.db, token.id));
+
+  const before = await readImpById(ctx.db, imp.id);
+
+  const action = mock(() => Promise.resolve());
+  const refusal = ctx.lock.withImp({ kind: 'name', name: 'dev', caller }, action);
 
   expect(refusal).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-  expect(insert).not.toHaveBeenCalled();
+
+  await Promise.allSettled([refusal]);
+
+  const after = await readImpById(ctx.db, imp.id);
+
+  expect([action.mock.calls, after]).toStrictEqual([[], before]);
 });
 
-test('#withImp refuses a removed caller before the locked read repairs a sleeping imp whose memory is lost', async () => {
+test("#withImp completes impd's repair of a sleeping imp whose memory is lost, then refuses a removed caller", async () => {
   const ctx = await setupTest();
   const image = await ctx.createTestImage('ubuntu');
 
@@ -265,7 +299,7 @@ test('#withImp refuses a removed caller before the locked read repairs a sleepin
 
   const after = await readImpById(ctx.db, imp.id);
 
-  expect(after?.state).toBe('sleeping');
+  expect(after?.state).toBe('stopped');
 });
 
 test('#withImp repairs a sleeping imp whose memory is lost for a call from impd itself', async () => {
@@ -285,49 +319,4 @@ test('#withImp repairs a sleeping imp whose memory is lost for a call from impd 
   );
 
   expect(state).toBe('stopped');
-});
-
-test('#withImp refuses a caller whose token went before the repair of a sleeping imp, and repairs nothing', async () => {
-  const ctx = await setupTest();
-  const image = await ctx.createTestImage('ubuntu');
-
-  const imp = await createImp(
-    ctx.db,
-    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
-  );
-
-  await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running' });
-  await updateImpState(ctx.db, imp.id, { reason: 'slept', state: 'sleeping' });
-
-  const token = buildMockTokenRecord();
-
-  await writeTokenRecord(ctx.db, token, []);
-
-  const base = buildMockPrincipal({ credentialId: token.id, revokedBy: [token.id] });
-  const reads = { count: 0 };
-
-  // the first check, before the lock's read of the imp, passes; the token goes before the second,
-  // which the repair of the lost memory makes
-  const caller: Principal = {
-    ...base,
-    get revokedBy() {
-      reads.count += 1;
-
-      if (reads.count === 2) {
-        void removeTokenRecord(ctx.db, token.id);
-      }
-
-      return base.revokedBy;
-    },
-  };
-
-  const refusal = ctx.lock.withImp({ kind: 'name', name: 'dev', caller }, () => Promise.resolve());
-
-  expect(refusal).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([refusal]);
-
-  const after = await readImpById(ctx.db, imp.id);
-
-  expect(after?.state).toBe('sleeping');
 });

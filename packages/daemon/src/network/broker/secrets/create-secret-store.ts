@@ -205,11 +205,6 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
     },
 
     refreshSecret: async (name, guard) => {
-      // refused before any read, as the write-time check below is refused after the lock wait
-      const live = await guard?.(db);
-
-      requireAllowed(live, 'manage', { on: 'host' });
-
       const secret = await readSecret(db, name);
 
       if (secret === undefined) {

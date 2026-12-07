@@ -270,10 +270,6 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
 
       await updateImpActivity(context.db, imp.id, new Date());
 
-      // the activity write awaits after the check that found the imp running, so a credential that
-      // went meanwhile opens no stream
-      await requireLiveCaller(context.db, target.caller, context.now());
-
       const stream = await options.open(
         context.findPaths(imp.id),
         imp,

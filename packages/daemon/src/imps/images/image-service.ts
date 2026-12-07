@@ -13,7 +13,6 @@ import { listImageAliases } from '../../platform/db/list-image-aliases';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
 import { readImageByAlias } from '../../platform/db/read-image-by-alias';
 import { removeImageAlias } from '../../platform/db/remove-image-alias';
-import { requireLiveCredential } from '../../platform/db/require-live-credential';
 import type { LiveGuard } from '../../platform/db/types';
 import { updateAliasedImageUse } from '../../platform/db/update-aliased-image-use';
 import { updateImageAlias } from '../../platform/db/update-image-alias';
@@ -23,7 +22,6 @@ import {
   buildForbiddenError,
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
-import type { Principal } from '../../platform/principal/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { StreamedRunner } from '../../platform/process/run-streamed';
 import type { ArtifactService } from '../../vm/storage/artifacts/types';
@@ -46,9 +44,12 @@ export type ImageService = ImageAdds &
     readonly readImage: (name: string) => Promise<ImageRecord | undefined>;
     readonly removeImage: (name: string, guard?: LiveGuard) => Promise<void>;
 
-    // `caller`, when named, is checked in the transaction that records the image's use, so a
-    // credential that went leaves no use behind
-    readonly resolveImage: (name?: string, caller?: Readonly<Principal>) => Promise<ImageRecord>;
+    // records the image's use as it reads it, so an eviction keeps it for the call that follows
+    readonly resolveImage: (name?: string) => Promise<ImageRecord>;
+
+    // reads the image and records no use: the create that follows records it in the transaction
+    // that checks its caller, so a refused create leaves the image as it was
+    readonly resolveCallerImage: (name?: string) => Promise<ImageRecord>;
 
     readonly updateImageAlias: (
       alias: string,
@@ -165,35 +166,30 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
     return undefined;
   };
 
-  const resolveImageName = async (
-    name: string,
-    caller: Readonly<Principal> | undefined,
-  ): Promise<ImageRecord | undefined> => {
+  const resolveImageName = async (name: string): Promise<ImageRecord | undefined> => {
     // The use goes in before the read, so an eviction either sees it and keeps the image, or
     // removed the image first and the read finds nothing.
-    await deps.db.transaction().execute(async (trx) => {
-      const at = clock.now();
-
-      if (caller !== undefined) {
-        await requireLiveCredential(trx, caller, at);
-      }
-
-      await updateImageUse(trx, 'name', [name], at);
-    });
+    await updateImageUse(deps.db, 'name', [name], clock.now());
 
     const image = await readImageByName(deps.db, name);
 
-    return image ?? updateAliasedImageUse(deps.db, name, clock.now(), caller);
+    return image ?? updateAliasedImageUse(deps.db, name, clock.now());
   };
 
-  const resolveImage = async (
-    name?: string,
-    caller?: Readonly<Principal>,
+  const readImageNamed = async (name: string): Promise<ImageRecord | undefined> => {
+    const image = await readImageByName(deps.db, name);
+
+    return image ?? readImageByAlias(deps.db, name);
+  };
+
+  const resolveImageWith = async (
+    name: string | undefined,
+    readCandidate: (candidate: string) => Promise<ImageRecord | undefined>,
   ): Promise<ImageRecord> => {
     const names = name === undefined ? [deps.config.defaultImage, FALLBACK_DEFAULT_IMAGE] : [name];
 
     for (const candidate of names) {
-      const image = await resolveImageName(candidate, caller);
+      const image = await readCandidate(candidate);
 
       if (image !== undefined) {
         return image;
@@ -285,7 +281,8 @@ export function createImageService(deps: ImageServiceDeps): ImageService {
 
       throw buildNotFoundError('image', name);
     },
-    resolveImage,
+    resolveImage: (name) => resolveImageWith(name, resolveImageName),
+    resolveCallerImage: (name) => resolveImageWith(name, readImageNamed),
     updateImageAlias: async (alias, imageName, create, guard) => {
       const image = await updateImageAlias(deps.db, alias, imageName, {
         ...(create !== undefined && { create }),

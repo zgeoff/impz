@@ -640,6 +640,10 @@ test.each([
     grants: [{ scope: 'manage', on: 'all' }],
   });
 
+  const before = await readImpByRef(ctx.db, { kind: 'id', id: seeded.id });
+
+  invariant(before !== undefined);
+
   const held = Promise.withResolvers<void>();
   const holding = ctx.impd.imps.lockImpId(seeded.id, () => held.promise);
   const waiting = row.run(ctx)(caller, seeded.id);
@@ -663,13 +667,13 @@ test.each([
 
   expect({
     settled: settled.status === 'rejected' ? settled.reason.code : 'resolved',
-    state: after.state,
+    row: after,
     isVmAlive: ctx.fake.alive.has(getStubPid(ctx.fake, after)),
     vmStops: ctx.fake.stops,
     outcomes: calls.map((each) => [each.procedure, each.outcome]),
   }).toStrictEqual({
     settled: 'UNAUTHORIZED',
-    state: 'running',
+    row: before,
     isVmAlive: true,
     vmStops: [],
     outcomes: [[`imps.${row.route}`, 'UNAUTHORIZED']],
@@ -777,34 +781,49 @@ test.each([
   expect(stopped.state).toBe('stopped');
 });
 
-test('#imps.create refuses a removed token before it writes the use of the image', async () => {
+test('#imps.create refuses a token removed after the image was read, and leaves the image as it was', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base-1');
 
   const caller = await ctx.createCaller();
 
-  await ctx.removeToken(caller);
-
+  // a use written at the later time would show in the image's row
   ctx.advance(60_000);
 
   const before = await ctx.db.selectFrom('artifacts').selectAll().execute();
 
+  ctx.holdNextCreate();
+
   const creating = ctx.callCreate(caller, { name: 'dev-a', image: 'base-1' });
+  const outcome = Promise.allSettled([creating]);
 
-  expect(creating).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  await ctx.reachedCreate;
 
-  const [settled] = await Promise.allSettled([creating]);
+  await ctx.removeToken(caller);
+
+  ctx.releaseCreate();
+
+  const [settled] = await outcome;
   const after = await ctx.db.selectFrom('artifacts').selectAll().execute();
   const imps = await ctx.db.selectFrom('imps').select('name').execute();
 
-  expect([settled.status, after, imps]).toStrictEqual(['rejected', before, []]);
+  expect([settled, after, imps]).toMatchObject([
+    { status: 'rejected', reason: { code: 'UNAUTHORIZED' } },
+    before,
+    [],
+  ]);
 });
 
-test('#imps.fork refuses a token removed after the source was read, and leaves no fork behind', async () => {
+test('#imps.fork refuses a token removed after the source was read, and leaves no fork behind and the image as it was', async () => {
   const ctx = await setupTest();
   const source = await seedProjectImp(ctx, { name: 'plot-7', isRunning: true });
   const caller = await ctx.createCaller();
+
+  // a use written at the later time would show in the image's row
+  ctx.advance(60_000);
+
+  const before = await ctx.db.selectFrom('artifacts').selectAll().execute();
 
   ctx.holdNextCreate();
 
@@ -818,10 +837,12 @@ test('#imps.fork refuses a token removed after the source was read, and leaves n
   ctx.releaseCreate();
 
   const [settled] = await outcome;
+  const after = await ctx.db.selectFrom('artifacts').selectAll().execute();
   const imps = await ctx.db.selectFrom('imps').select('name').execute();
 
-  expect([settled, imps]).toMatchObject([
+  expect([settled, after, imps]).toMatchObject([
     { status: 'rejected', reason: { code: 'UNAUTHORIZED' } },
+    before,
     [{ name: 'plot-7' }],
   ]);
 });

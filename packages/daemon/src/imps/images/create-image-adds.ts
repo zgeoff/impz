@@ -33,7 +33,7 @@ interface AddImageOptions {
 
   readonly onResolved?: (reference: string) => void;
 
-  // runs once a builder is ready, again right before the pull, and again before the image is written
+  // runs once, with a builder ready, right before the pull
   readonly guard?: LiveGuard;
 }
 
@@ -86,13 +86,12 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
     const explicitRef = formatExplicitRef(ref);
 
     return builders.withBuilder({ signal, imageName }, async (exec) => {
-      await options.guard?.();
-
       const started = deps.clock.now();
 
       const platform = await createBuildEngine(toEngineRun(exec)).readPlatform(signal);
 
-      // the platform probe awaits, so the credential is checked again right before the pull
+      // the add's one check: after the wait for a builder and the platform probe, right before the
+      // pull; the pull and the write run to their end
       await options.guard?.();
 
       const pulled = await loadGuestImage(exec, { ref: explicitRef, platform, signal });
@@ -110,8 +109,6 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
         pulled === null
           ? null
           : await readPlatformManifestDigest(exec, { pulled, platform, signal });
-
-      await options.guard?.();
 
       const image = await writer.writeGuestImage(exec, imageName, { ref, manifestDigest }, signal);
 

@@ -31,7 +31,8 @@ interface ManualGcOptions extends GcOptions {
   readonly isSecretFiles?: boolean;
   readonly isRemoveSecretFiles?: boolean;
 
-  // runs once the storage gate admits the collection, before it reads anything, and again right before it drops
+  // runs once, in the backend's sweep, after its last wait and listing and right before its first
+  // removal; the kept secret files go later without another check
   readonly guard?: LiveGuard;
 }
 
@@ -45,14 +46,13 @@ export function createStorageGc(deps: StorageGcDeps): StorageGcService {
 
   const runAlone = async (options: ManualGcOptions, waitMs: number, isScheduled: boolean) => {
     const result = await deps.storageGate.runAlone(async () => {
-      await options.guard?.();
-
       const live = await readLiveStorage(deps.db);
 
-      // the read awaits, so the credential is checked again right before the drop
-      await options.guard?.();
-
-      return deps.storage.dropUnnamed(live, options);
+      return deps.storage.dropUnnamed(live, {
+        isDryRun: options.isDryRun,
+        isOrphans: options.isOrphans,
+        beforeDrop: options.guard,
+      });
     }, waitMs);
 
     if (result.ran && !options.isDryRun) {
@@ -82,12 +82,6 @@ export function createStorageGc(deps: StorageGcDeps): StorageGcService {
       }
 
       const isAsked = options.isSecretFiles === true || options.isRemoveSecretFiles === true;
-
-      // the kept secret files go after the gate, so the credential is read again before they do
-      if (isAsked) {
-        await options.guard?.();
-      }
-
       const secrets = isAsked ? removeSecretFiles(deps, options) : null;
 
       return {

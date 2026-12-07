@@ -53,7 +53,8 @@ interface ImageOpOptions {
   readonly output?: BuildOutput | undefined;
   readonly setBuilder?: (name: string) => void;
 
-  // runs once a builder is ready, before the first step that changes anything
+  // runs once, with a builder ready, before the first step that changes anything; the build and
+  // the image's write run to their end
   readonly guard?: LiveGuard;
 }
 
@@ -189,8 +190,6 @@ export function createImageBuilds(deps: ImageBuildsDeps, writer: ImageWriter): I
           const ran = deps.clock.now();
 
           options.setPhase?.('unpack');
-
-          await options.guard?.();
 
           const image = await writer.writeGuestImage(
             exec,

@@ -14,7 +14,6 @@ import { buildCredentialGoneError } from '../../platform/errors/build-credential
 import { runChecked, runCommand } from '../../platform/process/run-command';
 import { runStreamed } from '../../platform/process/run-streamed';
 import { startRealTimer } from '../../platform/process/start-real-timer';
-import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildStubImageBuilder } from '../../test-utils/imps/build-stub-image-builder';
 import { createBuilderImage } from '../../test-utils/imps/create-builder-image';
@@ -2087,7 +2086,7 @@ test('#addImage refuses a caller whose guard fails once a builder is ready, and 
   expect([pulls, await readImageByName(ctx.db, 'box')]).toStrictEqual([[], undefined]);
 });
 
-test('#addImage refuses a caller whose credential went during the platform probe, and pulls nothing', async () => {
+test('#addImage runs its one check after the platform probe and before the pull, and a refusal pulls nothing', async () => {
   const ctx = await setupTest();
 
   const config = loadConfig({
@@ -2127,15 +2126,13 @@ test('#addImage refuses a caller whose credential went during the platform probe
     ensureImage: (signal) => images.ensureBuilderImage(signal),
   });
 
-  const checks = { count: 0 };
+  const seen: string[][] = [];
 
   const adding = images.addImage('busybox', 'box', {
     guard: () => {
-      checks.count += 1;
+      seen.push(builder.guest.runs.map((run) => run.argv.slice(0, 2).join(' ')));
 
-      return checks.count === 1
-        ? Promise.resolve({ principal: buildMockPrincipal(), nowMs: 0 })
-        : Promise.reject(buildCredentialGoneError());
+      return Promise.reject(buildCredentialGoneError());
     },
   });
 
@@ -2145,5 +2142,10 @@ test('#addImage refuses a caller whose credential went during the platform probe
 
   const pulls = builder.guest.runs.filter((run) => run.argv.includes('pull'));
 
-  expect([pulls, await readImageByName(ctx.db, 'box')]).toStrictEqual([[], undefined]);
+  expect({
+    checks: seen.length,
+    isProbed: seen.flat().includes('docker version'),
+    pulls,
+    image: await readImageByName(ctx.db, 'box'),
+  }).toStrictEqual({ checks: 1, isProbed: true, pulls: [], image: undefined });
 });

@@ -569,50 +569,55 @@ test('it removes the secret values kept aside when told to with orphans', async 
   expect(files.listKept()).toStrictEqual([]);
 });
 
-test('it refuses a collection whose guard fails once the gate admits it, and drops nothing', async () => {
-  const database = await createTestDatabase();
-
-  const dropUnnamed = mock();
+test('it runs its guard once, in the sweep, with secret values to remove as well', async () => {
+  const ctx = await setupTest();
 
   const gc = createStorageGc({
-    db: database.db,
-    storage: { dropUnnamed },
-    storageGate: createStorageGate(),
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
   });
 
-  const refused = gc.runGc({
+  const checks = { count: 0 };
+
+  await gc.runGc({
     isDryRun: false,
     isOrphans: true,
-    guard: () => Promise.reject(buildCredentialGoneError()),
+    isRemoveSecretFiles: true,
+    guard: () => {
+      checks.count += 1;
+
+      return Promise.resolve({ principal: buildMockPrincipal(), nowMs: 0 });
+    },
   });
 
-  expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
-
-  await Promise.allSettled([refused]);
-
-  expect(dropUnnamed).not.toHaveBeenCalled();
+  expect(checks.count).toBe(1);
 });
 
-test('it refuses a collection whose credential went while it waited on the gate', async () => {
-  const database = await createTestDatabase();
+test('it refuses an XFS collection whose credential went while it waited on the gate, and removes nothing', async () => {
+  const ctx = await setupTest();
 
-  const storageGate = createStorageGate();
+  const lost = buildTestVmPaths(ctx.dataDir, 'lost');
+
+  await mkdir(lost.directory, { recursive: true });
+  await writeFile(lost.disk, 'disk');
+
   const stuck = Promise.withResolvers<void>();
 
   onTestFinished(() => {
     stuck.resolve();
   });
 
-  void storageGate.join(() => stuck.promise);
-  const dropUnnamed = mock();
-  const live = { isGone: false };
+  void ctx.impd.storageGate.join(() => stuck.promise);
 
   const gc = createStorageGc({
-    db: database.db,
-    storage: { dropUnnamed },
-    storageGate,
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: ctx.impd.storageGate,
     manualWaitMs: 5000,
   });
+
+  const live = { isGone: false };
 
   const refused = gc.runGc({
     isDryRun: false,
@@ -631,36 +636,70 @@ test('it refuses a collection whose credential went while it waited on the gate'
 
   await Promise.allSettled([refused]);
 
-  expect(dropUnnamed).not.toHaveBeenCalled();
+  expect(existsSync(lost.disk)).toBeTrue();
 });
 
-test('it refuses a collection whose credential went during its inventory read, and drops nothing', async () => {
+test('it checks a ZFS collection after the sweep lists the pool and before its first destroy, and a refusal destroys nothing', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'storage-gc-zfs-'));
+
+  onTestFinished(() => rm(dataDir, { recursive: true, force: true }));
+
   const database = await createTestDatabase();
 
-  const dropUnnamed = mock();
-  const checks = { count: 0 };
+  const zfs = buildStubZfs({ root: 'tank/imp', rootDir: dataDir });
+  const commands: string[] = [];
+
+  const backend = createZfsBackend({
+    dataDir,
+    root: 'tank/imp',
+    run: (argv) => {
+      commands.push(argv.slice(0, 2).join(' '));
+
+      return zfs.run(argv);
+    },
+    readMounts: zfs.readMounts,
+    readModuleVersion: () => '2.4.4',
+  });
+
+  const live = await readLiveStorage(database.db);
+
+  await backend.start(live);
+  await backend.createImpDisk('a', { kind: 'empty' });
 
   const gc = createStorageGc({
     db: database.db,
-    storage: { dropUnnamed },
+    storage: backend,
     storageGate: createStorageGate(),
   });
+
+  const seen: string[][] = [];
+
+  // only the collection's own commands count
+  commands.length = 0;
 
   const refused = gc.runGc({
     isDryRun: false,
     isOrphans: true,
     guard: () => {
-      checks.count += 1;
+      seen.push([...commands]);
 
-      return checks.count === 1
-        ? Promise.resolve({ principal: buildMockPrincipal(), nowMs: 0 })
-        : Promise.reject(buildCredentialGoneError());
+      return Promise.reject(buildCredentialGoneError());
     },
   });
 
-  expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  const [settled] = await Promise.allSettled([refused]);
 
-  await Promise.allSettled([refused]);
+  const ranBefore = seen.flat();
 
-  expect(dropUnnamed).not.toHaveBeenCalled();
+  expect({
+    settled: settled.status === 'rejected' ? settled.reason : null,
+    isListed: ranBefore.includes('zfs list'),
+    isDestroyed: commands.some((command) => command === 'zfs destroy'),
+    datasets: zfs.listDatasets(),
+  }).toMatchObject({
+    settled: { code: 'UNAUTHORIZED' },
+    isListed: true,
+    isDestroyed: false,
+    datasets: expect.arrayContaining(['tank/imp/disks/a']),
+  });
 });

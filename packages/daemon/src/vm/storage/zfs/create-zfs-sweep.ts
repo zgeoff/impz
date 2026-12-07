@@ -9,7 +9,13 @@ import { parseStorageKey } from '../parse-storage-key';
 import { probeHoldingFiles, readDirectoryOrphan } from '../probe-holding-files';
 import { readTemplateLeftovers } from '../read-template-leftovers';
 import { resolveSleepKeyDirectory } from '../resolve-sleep-key-directory';
-import type { DroppedStorage, LiveStorage, OrphanStorage, SweepResult } from '../storage-backend';
+import type {
+  DroppedStorage,
+  LiveStorage,
+  OrphanStorage,
+  SweepOptions,
+  SweepResult,
+} from '../storage-backend';
 import {
   CHECKPOINT_SNAPSHOT,
   getChildId,
@@ -265,7 +271,7 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
   // Snapshots go first, because a retire renames the dataset they are on.
   const removeLeftovers = async (
     live: LiveStorage,
-    options: Readonly<{ isDryRun: boolean; isOrphans: boolean }>,
+    options: Readonly<SweepOptions>,
   ): Promise<SweepResult> => {
     const entries = await ctx.listAll();
 
@@ -274,6 +280,8 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
     const plan = planLeftovers(entries, live, options.isOrphans);
 
     const kept = await readOrphans(entries, plan);
+
+    await options.beforeDrop?.();
 
     if (options.isDryRun) {
       return { dropped: toDropped(plan), kept };
