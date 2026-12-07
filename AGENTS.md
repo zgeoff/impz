@@ -11,8 +11,8 @@ the end-to-end harness, worktree dev instances, the hooks, and CI.
 Aim every design, build and review decision at these goals:
 
 - impz gives you discardable, resource-efficient sandboxes, on hosts you run.
-- An imp is a real computer, with real root, its own kernel and Docker inside, and any Linux image
-  runs in one unchanged.
+- An imp is a real computer, with real root, its own kernel and Docker inside, and it boots any OCI
+  image with nothing of impz in it.
 - An imp sleeps when idle, holds no RAM while asleep, and wakes in about a tenth of a second with
   every process still running.
 - An imp is cheap to make, fork, roll back and throw away, so you can let an agent loose in one.
