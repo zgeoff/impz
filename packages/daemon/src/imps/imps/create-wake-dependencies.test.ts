@@ -6,10 +6,8 @@ import invariant from 'tiny-invariant';
 import { readImpByName } from '../../platform/db/list-imps';
 import { listSlotLeases } from '../../platform/db/list-slot-leases';
 import { readGuestLink } from '../../platform/db/read-guest-link';
-import { removeSlotLease } from '../../platform/db/remove-slot-lease';
 import { writeGuestLink } from '../../platform/db/write-guest-link';
 import { writeLeaseAttachment } from '../../platform/db/write-lease-attachment';
-import { writeSlotLease } from '../../platform/db/write-slot-lease';
 import { BOOT_KIND } from '../../vm/runtime/boot-params';
 
 async function setupTest() {
@@ -190,32 +188,27 @@ test('#runAdmittedBoot gives a new imp the fixed inside link, and stores it with
 
 test('#runAdmittedBoot replaces the lease of a stopped imp that holds an old link with one on the fixed link', async () => {
   const ctx = await setupTest();
-  const imp = await ctx.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
-
-  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
-
-  const [created] = await listSlotLeases(ctx.db);
-
-  invariant(created, 'the imp holds a lease');
 
   // an imp that last ran with namespaces off
-  const old = {
-    ...created,
-    leaseId: 'old-lease',
-    attachment: { kind: 'host-tap', tap: `imp${String(imp.slot)}` },
-    link: { ...created.link, ip: '10.66.0.6/30', gateway: '10.66.0.5' },
-  } as const;
+  const off = await ctx.restartImpd(undefined, { env: { IMP_GUEST_NETNS: 'false' } });
 
-  await removeSlotLease(ctx.db, created.leaseId);
-  await writeSlotLease(ctx.db, old);
+  await off.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
+  await off.imps.stopImp({ kind: 'name', name: 'dev' });
 
-  await ctx.imps.startImp({ kind: 'name', name: 'dev' });
+  const [old] = await listSlotLeases(ctx.db);
+
+  invariant(old?.attachment.kind === 'host-tap', 'the imp holds a host-tap lease');
+
+  const on = await ctx.restartImpd(undefined, { env: { IMP_GUEST_NETNS: 'true' } });
+
+  await on.imps.startImp({ kind: 'name', name: 'dev' });
 
   const [replaced] = await listSlotLeases(ctx.db);
 
-  expect(replaced?.leaseId).not.toBe('old-lease');
-  expect({ ...replaced, leaseId: created.leaseId }).toStrictEqual(created);
-  expect(ctx.fake.bootPlans.at(-1)?.link).toStrictEqual(created.link);
+  expect(replaced?.leaseId).not.toBe(old.leaseId);
+  expect(replaced?.attachment.kind).toBe('netns');
+  expect(ctx.fake.bootPlans.at(-1)?.link).toStrictEqual(replaced?.link);
+  expect(replaced?.link).not.toStrictEqual(old.link);
 });
 
 test('#runAdmittedBoot keeps the lease of a stopped imp that already holds the fixed link', async () => {
@@ -292,25 +285,16 @@ test('#setUpWakeLease moves the lease and the row of a sleeping imp to the slotâ
 
 test('#runAdmittedBoot boots a stopped imp on the lease that replaced its old one', async () => {
   const ctx = await setupTest();
-  const imp = await ctx.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
 
-  await ctx.imps.stopImp({ kind: 'name', name: 'dev' });
+  // an imp that last ran with namespaces off
+  const off = await ctx.restartImpd(undefined, { env: { IMP_GUEST_NETNS: 'false' } });
 
-  const [created] = await listSlotLeases(ctx.db);
+  await off.imps.createImp({ name: 'dev', policy: { mode: 'none', allow: [] } });
+  await off.imps.stopImp({ kind: 'name', name: 'dev' });
 
-  invariant(created, 'the imp holds a lease');
+  const on = await ctx.restartImpd(undefined, { env: { IMP_GUEST_NETNS: 'true' } });
 
-  const old = {
-    ...created,
-    leaseId: 'old-lease',
-    attachment: { kind: 'host-tap', tap: `imp${String(imp.slot)}` },
-    link: { ...created.link, ip: '10.66.0.6/30', gateway: '10.66.0.5' },
-  } as const;
-
-  await removeSlotLease(ctx.db, created.leaseId);
-  await writeSlotLease(ctx.db, old);
-
-  await ctx.imps.startImp({ kind: 'name', name: 'dev' });
+  await on.imps.startImp({ kind: 'name', name: 'dev' });
 
   const [replaced] = await listSlotLeases(ctx.db);
   const boots = await readOperationsOfKind(ctx.db, BOOT_KIND);
