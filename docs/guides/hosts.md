@@ -14,6 +14,51 @@ imp from one host to another over the tailnet: a stopped one cold, a sleeping on
 Placement and `impz ls --all` run in the CLI, never in impd. Each saved host has its own token, and
 no impd holds another's, so the API of each impd stays one host's. The dashboard shows one host.
 
+## Trusting a host
+
+A host trusts another when it stores the other's public key under a name. Each host holds its own
+trust list. Trust moves nothing by itself and checks no request: it only records which keys this
+host will accept from a peer once peers sign their requests.
+
+Each impd makes an Ed25519 key of its own at its first start, in `<data>/identity/host-key.pem`. The
+key is not the credential broker's key. `impz host key` prints its public half as a JWK, whose `kid`
+is the host's issuer, `host:` and the host ID.
+
+To make `big-box` trust `small`, move small's key document to big-box yourself, then compare:
+
+```sh
+impz --host small host key | impz --host big-box host trust small --key -
+```
+
+`impz host trust` prints the issuer and the thumbprint on stderr before it calls impd, from the
+document it is about to send. Read both on small with `impz --host small host key`, which prints
+them on stderr too. The thumbprint (RFC 7638, SHA-256) covers the key and not the `kid`, so compare
+the issuer as well. The CLI never fetches a key from a peer, so `host trust` sends no saved token to
+another host.
+
+| Command                               | What it does                                                             |
+| ------------------------------------- | ------------------------------------------------------------------------ |
+| `impz host key`                       | Prints this host's key document; `--json` adds the issuer and thumbprint |
+| `impz host trust <name> --key <file>` | Trusts the key in the file, or in stdin for `-`, under `<name>`          |
+| `impz host untrust <name>`            | Removes the host                                                         |
+| `impz host trusted`                   | Lists each trusted host with the thumbprint of its key                   |
+
+- A name is 1 to 63 characters of lowercase letters, digits, `.`, `_` and `-`.
+- Trusting the same name and key again changes nothing. A name that holds another key, or an issuer
+  that another name holds, fails with `CONFLICT`: untrust first. A key rotation is not built yet.
+- A host refuses to trust its own key.
+- A key document has exactly `kty`, `crv`, `x`, `alg`, `use` and `kid`. A private `d`, another
+  member, another key type, or an `x` that is not the unpadded base64url of 32 bytes is refused.
+- `trust` and `untrust` need a `manage` token with no imp patterns, and leave a row in the API audit
+  log with the name and the issuer. `host trusted` needs `read` on the host, and `host key` any
+  token.
+- A restore onto a new host brings no trust. The new host has a new ID and a new key, so every peer
+  has to trust it again, and it has to trust each peer.
+- A restore of the database onto the same host brings back the trust list as of the copy
+  ([operations](./operations.md#restore)).
+
+The commands need an impd with the `hostTrust` feature.
+
 ## Placement
 
 ```sh

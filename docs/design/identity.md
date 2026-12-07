@@ -416,7 +416,7 @@ await impz.moves.send({ name: 'shop/pr-142', to: 'cobalt' });
 ```ts
 // identity/trust
 interface TrustBundle {
-  readonly self: HostIdentity; // a stable host ID and an Ed25519 key in the state directory
+  readonly self: HostKeyIdentity; // the host's issuer and its Ed25519 key, from the state directory
   readonly findIssuer: (issuer: string) => TrustedIssuer | null;
   readonly addIssuer: (issuer: TrustedIssuer) => Promise<void>;
   readonly removeIssuer: (issuer: string) => Promise<void>; // also ends that issuer's sessions
@@ -441,6 +441,31 @@ interface TrustedIssuer {
   inserts each nonce under a unique key before acting, so two copies of one request change state at
   most once, and keeps each nonce for 70 s.
 - A verified peer becomes a `host` principal.
+
+The first part stores trust and signs nothing:
+
+- **A separate host key.** impd makes an Ed25519 key of its own, `<data>/identity/host-key.pem`
+  (PKCS8, `0600` in a `0700` folder), at its first start. The broker's identity key stays the
+  broker's. The type is `HostKeyIdentity`, because `HostIdentity` names the VM facts in
+  `vm/sleep/vm-identity.ts`. A backup never holds the key.
+- **The key document carries the host's ID.** A host's public key is a JWK with exactly
+  `kty: 'OKP'`, `crv: 'Ed25519'`, `x`, `alg: 'EdDSA'`, `use: 'sig'` and `kid: 'host:<hostId>'`, and
+  the issuer is the `kid`. `x` is the one canonical spelling of its 32 bytes, unpadded base64url,
+  since another spelling of the same bytes would give another thumbprint. Any other member, the
+  private `d` too, fails the schema.
+- **The table.** `trusted_issuers` holds `issuer` (the primary key), `kind` (`host`; `controller`
+  comes later), `name` (unique), `keys` (a JSON array of JWKs) and `created_at`. It holds no URL.
+- **One key per issuer for now.** Trusting the same name, issuer and key again changes nothing. A
+  name or an issuer already stored with anything different fails with `CONFLICT`: untrust first.
+  impd refuses to trust itself with `BAD_REQUEST`.
+- **The operator moves the key.** The CLI never fetches a peer's key. It prints the issuer and the
+  thumbprint, computed from the exact document it sends, on stderr before the write.
+- **Access.** `hosts.readKey` is open to any caller, as `identity.jwks` is. `hosts.list` takes
+  `read` on the host, and `hosts.trust` and `hosts.untrust` take `manage` on the host. A tailnet
+  rule with `manage` and no imp patterns is the operator's grant of the whole host, as it is for
+  `tokens.create`. Each write runs the credential check first in its transaction.
+- **A restore brings back the trust list as of the copy**, as it brings back the tokens, and impd's
+  backup restore reads no trust row.
 - A controller signs a host credential for a host key with its own key, and the request carries that
   credential. impd checks that credential against the same bundle, in the same way.
 
@@ -471,7 +496,6 @@ interface TrustedIssuer {
 
 - The RFC 9421 library. When no maintained library passes the RFC's own test vectors, the builder
   writes the signing base on WebCrypto and tests it against those vectors.
-- Whether `TrustBundle.self` reuses the key that the broker's identity already stores.
 - The table layout for grants, issuers and seen nonces.
 - How `explain` prints an imp's owner and project.
 - The PR order, as long as every caller is on `decide()` before the part is done.
