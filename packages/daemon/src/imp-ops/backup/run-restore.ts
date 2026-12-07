@@ -89,16 +89,10 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
   const manifest = found.manifest;
   const base = point.paths[0] ?? deps.paths.tree;
   const chosen = manifest.imps.filter((imp) => input.all === true || isNamedBy(ref, imp));
+  const notRestorable = found.excluded.map((imp) => ({ imp: imp.name, reason: imp.reason }));
 
-  const notRestorable = manifest.excluded
-    .filter((imp) => input.all === true || isNamedBy(ref, imp))
-    .map((imp) => ({ imp: imp.name, reason: imp.reason }));
-
-  if (input.name !== undefined && chosen.length === 0 && notRestorable.length > 0) {
-    throw buildNotBackedUpError(
-      input.name,
-      `backup ${point.id} (${point.time.toISOString()}) holds none of its files`,
-    );
+  if (input.name !== undefined && chosen.length === 0 && found.excluded.length > 0) {
+    throw buildLeftOutError(input.name, point, found.excluded);
   }
 
   const present = await listImps(deps.db);
@@ -223,12 +217,19 @@ interface PointQuery {
   readonly label: string;
 }
 
+type ManifestExcluded = BackupManifest['excluded'][number];
+
+interface FoundPoint {
+  readonly point: ResticSnapshot;
+  readonly manifest: BackupManifest;
+
+  // the imps the snapshot leaves out that the restore may name
+  readonly excluded: readonly ManifestExcluded[];
+}
+
 // The newest snapshot at or before `at` whose manifest holds the imp, since a tag names a plain name
 // that several projects can hold.
-async function readPoint(
-  deps: RestoreDeps,
-  query: Readonly<PointQuery>,
-): Promise<{ readonly point: ResticSnapshot; readonly manifest: BackupManifest }> {
+async function readPoint(deps: RestoreDeps, query: Readonly<PointQuery>): Promise<FoundPoint> {
   const points = await deps.restic.listSnapshots();
 
   const candidates = points
@@ -244,12 +245,18 @@ async function readPoint(
   for (const point of candidates) {
     const manifest = await readManifest(deps, point);
 
-    if (
-      query.ref === null ||
-      manifest.imps.some((imp) => isNamedBy(query.ref, imp)) ||
-      manifest.excluded.some((imp) => isNamedBy(query.ref, imp))
-    ) {
-      return { point, manifest };
+    if (query.ref === null) {
+      return { point, manifest, excluded: manifest.excluded };
+    }
+
+    if (manifest.imps.some((imp) => isNamedBy(query.ref, imp))) {
+      return { point, manifest, excluded: [] };
+    }
+
+    const excluded = manifest.excluded.filter((imp) => isExcludedBy(query.ref, imp));
+
+    if (excluded.length > 0) {
+      return { point, manifest, excluded };
     }
   }
 
@@ -264,8 +271,6 @@ async function readManifest(deps: RestoreDeps, point: ResticSnapshot): Promise<B
   return BackupManifestSchema.parse(JSON.parse(manifestText));
 }
 
-// An imp that an older impd left out of a backup records its name only, and is read as one with no
-// project and no ID.
 function isNamedBy(
   ref: Readonly<ImpRef> | null,
   imp: Readonly<Pick<ManifestImp, 'name' | 'project'> & { id: string | null }>,
@@ -275,6 +280,31 @@ function isNamedBy(
     .with({ kind: 'id' }, (byID) => imp.id === byID.id)
     .with({ kind: 'name' }, (byName) => imp.name === byName.name && imp.project === byName.project)
     .exhaustive();
+}
+
+// An older impd recorded an imp it left out by its name alone, with no ID or project, so that
+// record may stand for an imp of the name in any project. An imp is left out from its creation on,
+// so the ID of an imp that a backup holds never names one that a backup leaves out.
+function isExcludedBy(ref: Readonly<ImpRef> | null, imp: Readonly<ManifestExcluded>): boolean {
+  return imp.id === null ? ref?.kind === 'name' && imp.name === ref.name : isNamedBy(ref, imp);
+}
+
+function buildLeftOutError(
+  label: string,
+  point: ResticSnapshot,
+  excluded: readonly ManifestExcluded[],
+): ImpdError {
+  const backup = `backup ${point.id} (${point.time.toISOString()})`;
+
+  if (excluded.some((imp) => imp.id !== null)) {
+    return buildNotBackedUpError(label, `${backup} holds none of its files`);
+  }
+
+  const name = excluded[0]?.name ?? label;
+
+  return new ImpdError('PRECONDITION_FAILED', {
+    message: `${backup} leaves out an imp named ${name} without recording its project, so it may be ${label}; restore it --at a time before that backup`,
+  });
 }
 
 interface CreateRestoredDatabaseOptions {

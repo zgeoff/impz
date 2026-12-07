@@ -65,6 +65,13 @@ reason, and the snapshot carries an `excluded=<name>` tag, so a restore of the i
 and refuses with the reason instead of a bare not-found. A whole-host restore reports each such imp
 as not restorable.
 
+A manifest from an impd older than imp projects lists a left-out imp by its name alone. A restore by
+name or `project/name` refuses at that point for every project, because that point can't tell which
+imp it left out, and restoring an older copy would bring back data from before the point. The
+refusal tells the caller to pick an earlier point with `--at`. A restore by ID skips such an entry,
+because the setting is fixed at create, so an imp that a backup holds is never one that a backup
+leaves out.
+
 Each copy of such an imp's disk keeps the setting. A fork is created with backup off too, and a move
 carries the setting, so a target too old to keep it refuses the move before any byte goes. impd
 refuses to make a template of such an imp, because every run backs up every image.

@@ -2497,6 +2497,88 @@ test('#restoreBackup restores an imp with no project from an older backup when t
   expect(found?.id).toBe(plain.id);
 });
 
+test.each(['forge/web', 'web'])(
+  '#restoreBackup refuses %s when the newest backup leaves out an imp of that name by name alone, not restoring an older copy',
+  async (reference) => {
+    const ctx = await setupTest();
+
+    const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+    await ctx.createTestImage('base');
+
+    writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+    const older = await ctx.imps.createImp({ name: 'web', project: 'forge' });
+
+    await backups.runBackup();
+
+    ctx.advance(60 * 60 * 1000);
+
+    await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...older, project: 'forge' } });
+
+    const newer = await ctx.imps.createImp({ name: 'web', project: 'forge', isBackedUp: false });
+    const run = await backups.runBackup();
+
+    const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
+    const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
+
+    writeFileSync(
+      manifestPath,
+      JSON.stringify({
+        ...manifest,
+        excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
+      }),
+    );
+
+    await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...newer, project: 'forge' } });
+
+    expect(backups.restoreBackup({ name: reference })).rejects.toMatchObject({
+      code: 'PRECONDITION_FAILED',
+      message: `backup ${run.snapshotId} (2026-10-02T01:00:00.000Z) leaves out an imp named web without recording its project, so it may be ${reference}; restore it --at a time before that backup`,
+    });
+  },
+);
+
+test('#restoreBackup restores a destroyed imp by its ID when a newer backup leaves out a namesake by name alone', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  const older = await ctx.imps.createImp({ name: 'web', project: 'forge' });
+
+  await backups.runBackup();
+
+  ctx.advance(60 * 60 * 1000);
+
+  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...older, project: 'forge' } });
+
+  const newer = await ctx.imps.createImp({ name: 'web', project: 'forge', isBackedUp: false });
+  const run = await backups.runBackup();
+
+  const manifestPath = join(ctx.repoDir, run.snapshotId, 'manifest.json');
+  const manifest = BackupManifestSchema.parse(JSON.parse(readFileSync(manifestPath, 'utf8')));
+
+  writeFileSync(
+    manifestPath,
+    JSON.stringify({
+      ...manifest,
+      excluded: manifest.excluded.map((imp) => ({ name: imp.name, reason: imp.reason })),
+    }),
+  );
+
+  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...newer, project: 'forge' } });
+
+  const restored = await backups.restoreBackup({ name: older.id });
+
+  expect(restored.imps).toStrictEqual([
+    expect.objectContaining({ id: older.id, name: 'web', project: 'forge' }),
+  ]);
+});
+
 test('#restoreBackup lists an imp created with backup off as not restorable, with why, in a restore of all imps', async () => {
   const ctx = await setupTest();
 
