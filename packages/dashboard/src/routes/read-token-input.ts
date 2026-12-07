@@ -13,8 +13,14 @@ export function readTokenInput(form: FormData): TokenInput {
   const name = readText(form, 'name') ?? '';
   const scope = readScope(form);
   const imps = readImpPatterns(form);
-  const selectors = form.getAll('grant-selector').map((value) => String(value).trim());
-  const scopes = form.getAll('grant-scope').map(String);
+
+  const selectors = form
+    .getAll('grant-selector')
+    .map((value) => (typeof value === 'string' ? value.trim() : ''));
+
+  const scopes = form
+    .getAll('grant-scope')
+    .map((value) => (typeof value === 'string' ? value : ''));
 
   if (selectors.length === 0) {
     if (scope === null) {

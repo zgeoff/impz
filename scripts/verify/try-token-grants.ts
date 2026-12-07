@@ -48,5 +48,7 @@ function ignoreMissing(error: unknown): void {
 }
 
 function readCode(error: unknown): string {
-  return error instanceof ORPCError ? error.code : 'failed';
+  const code: unknown = error instanceof ORPCError ? error.code : undefined;
+
+  return typeof code === 'string' ? code : 'failed';
 }

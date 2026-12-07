@@ -868,7 +868,9 @@ test('#tokens.create hands the store the principal of the caller', async () => {
 
   const creating = spyOn(ctx.tokens, 'create');
 
-  onTestFinished(() => creating.mockRestore());
+  onTestFinished(() => {
+    creating.mockRestore();
+  });
 
   await ctx.buildClient(admin.secret).tokens.create({ name: 'ci', scope: 'read' });
 
