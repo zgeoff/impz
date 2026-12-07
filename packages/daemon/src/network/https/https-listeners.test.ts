@@ -3,7 +3,12 @@ import { connect } from 'node:tls';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
-import { readImpByName, updateImpAddress, updateImpExposure } from '../../platform/db/list-imps';
+import {
+  readImpById,
+  readImpByName,
+  updateImpAddress,
+  updateImpExposure,
+} from '../../platform/db/list-imps';
 import { readPublicImp } from '../../platform/db/read-public-imp';
 import { createMockCertificate } from '../../test-utils/network/create-mock-certificate';
 import { startStubHeaderEcho } from '../../test-utils/network/start-stub-header-echo';
@@ -811,6 +816,66 @@ test.each([
     ]);
   },
 );
+
+test.each([
+  {
+    host: 'pr-142--shop.imp.test',
+    states: { project: 'running', bare: 'sleeping' },
+  },
+  {
+    host: 'pr-142.imp.test',
+    states: { project: 'sleeping', bare: 'running' },
+  },
+])('it wakes only the imp that Host $host names, given its token', async (row) => {
+  const ctx = await setupTest();
+
+  const listeners = createHttpsListeners({
+    proxy: ctx.proxy,
+    domain: 'imp.test',
+    apiHost: 'imp.test',
+    httpsPort: 0,
+    httpPort: 0,
+    scope: createPublicScope((label) => readPublicImp(ctx.db, label), createPublicLimits()),
+  });
+
+  ctx.stack.defer(() => listeners.stop());
+
+  const projectImp = await seedProjectImp(ctx, {
+    name: 'pr-142',
+    project: 'shop',
+    isRunning: true,
+  });
+
+  const bareImp = await seedProjectImp(ctx, { name: 'pr-142', isRunning: true });
+
+  for (const imp of [projectImp, bareImp]) {
+    await updateImpExposure(ctx.db, imp.id, {
+      auth: 'token',
+      user: null,
+      hash: buildCredentialHash('secret-credential'),
+    });
+
+    await ctx.impd.imps.sleepImp({ kind: 'resolved', imp });
+  }
+
+  listeners.setAddresses(['127.0.0.1']);
+
+  const certificate = await createMockCertificate({ names: ['imp.test', '*.imp.test'] });
+
+  listeners.setCertificate(certificate);
+
+  const response = await fetch(`https://127.0.0.1:${String(listeners.readPorts().https)}/`, {
+    headers: { host: row.host, authorization: 'Bearer secret-credential' },
+    tls: { rejectUnauthorized: false },
+  });
+
+  await response.text();
+
+  const project = await readImpById(ctx.db, projectImp.id);
+  const bare = await readImpById(ctx.db, bareImp.id);
+
+  expect({ project: project?.state, bare: bare?.state }).toStrictEqual(row.states);
+});
 
 test('it answers plain http for a tailnet-only imp on the public listener with a 404', async () => {
   const ctx = await setupTest();
