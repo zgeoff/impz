@@ -135,11 +135,11 @@ interface TokenOutputs extends TokenArgs {
 interface SecretArgs {
   name: string;
   value: Secret<string>;
-  binding: StaticBinding | OAuthBinding | PresetBinding; // @impz/api's binding shapes, without the older `kind: <preset>` and `kind: 'custom'` forms
+  binding: StaticBinding | OAuthBinding | GithubAppBinding | PresetBinding; // @impz/api's binding shapes, without the older `kind: <preset>` and `kind: 'custom'` forms
 }
 interface SecretOutputs extends SecretArgs {
   ref: { name: string; generation: string };
-  status?: 'ready' | 'pending' | 'needs_login'; // oauth secrets only
+  status?: 'ready' | 'pending' | 'needs_login'; // oauth and github-app secrets only
 }
 
 interface GrantArgs {
@@ -295,6 +295,9 @@ rule's schema-driven delivery.
 - A rebind fails in `check` unless `value` changes too, when the binding moves between static and
   oauth, or the secret is oauth. A value only means what its binding pairs it with, and impd trades
   the refresh token it holds, so the program's older one may be spent.
+- A github-app binding is `{ kind: 'github-app', githubApp: { clientId, installationId } }` and
+  `value` is the App's private key as a PEM. A change of the client ID or installation ID is a
+  rebind; a change of the key is a rotation.
 - The provider expands a preset with `SECRET_PRESETS` before it compares a binding with impd's,
   because `secrets.list` returns the expanded rules.
 - An oauth secret's create or update succeeds in every state that impd reports, and sets `status` to

@@ -33,7 +33,7 @@ use `scripts/impz`.
 | `expose <name>`, `unexpose <name>`         | serve the imp to the internet on your domain (`--auth token\|basic`)        |
 | `image build`, `builds`, `add`, `ls`, `rm` | manage images, and list the builds that run now                             |
 | `template create`, `ls`, `rm`              | make an image from an imp's disk, to create imps from                       |
-| `secret add`, `ls`, `refresh`, `rm`        | store API tokens in impd, never in a guest; renew OAuth ones                |
+| `secret add`, `ls`, `refresh`, `rm`        | store API tokens in impd, never in a guest; renew OAuth and GitHub App ones |
 | `identity jwks`, `identity key stage`      | show the keys that verify imp identity tokens, and change the key           |
 | `grant`, `revoke`, `grants`, `audit`       | let an imp use a token through the host-side broker                         |
 | `events [name]`                            | follow impd's events as JSON lines                                          |

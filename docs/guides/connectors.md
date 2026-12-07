@@ -24,22 +24,23 @@ put secrets into the sandbox as environment variables.
 
 ## Secrets and grants
 
-| Command                                                    | What it does                                                                                                                                                               |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `impz secret add <name> --preset <preset>`                 | Stores a secret with a [preset's](#kinds-and-presets) hosts. The value comes from stdin or a prompt that does not echo, never from a flag.                                 |
-| `impz secret add <name> --kind <kind> --hosts <hosts>`     | Stores a `static` or `oauth` secret for the hosts you name ([kinds and presets](#kinds-and-presets)).                                                                      |
-| `impz secret add <name> ... --identity`                    | Also adds a signed `Imp-Identity` header that names the imp ([imp identity](./imp-identity.md)).                                                                           |
-| `impz secret add <name> ... --replace`                     | Replaces the value of a secret that exists, for a rotation. Other hosts or headers need `--rebind` too ([rotate or rebind](#rotate-or-rebind)).                            |
-| `impz secret ls`                                           | Lists each secret's kind, state, hosts and imps. It never shows a value.                                                                                                   |
-| `impz secret refresh <name>`                               | Refreshes an [oauth secret](#oauth-secrets) now, and exits 1 unless it is ready after it.                                                                                  |
-| `impz secret rm <name>`                                    | Deletes a secret and revokes it from every imp.                                                                                                                            |
-| `impz grant <imp> <secret>`                                | Lets the imp use the secret.                                                                                                                                               |
-| `impz grant <imp> <secret> --methods GET --paths '/v1/**'` | Lets the imp use the secret only for those methods and paths ([narrow a grant](#narrow-a-grant)).                                                                          |
-| `impz revoke <imp> <secret>`                               | Takes it away. A request under way finishes and an open WebSocket closes; every later request, on any connection, gets no credential: a 403 or a plain tunnel (see below). |
-| `impz grants <imp>`                                        | Lists the secrets granted to the imp.                                                                                                                                      |
-| `impz grants <imp> --filters`                              | Lists them with the methods and paths each one covers.                                                                                                                     |
-| `impz audit [imp] [--limit n]`                             | Lists the requests the broker sent with a credential, newest first. `--kind api` lists the calls that changed impd instead ([events](./events.md#the-api-audit-log)).      |
-| `impz audit [imp] --kind refused`                          | Lists the requests the broker refused, newest first, each with its reason.                                                                                                 |
+| Command                                                                            | What it does                                                                                                                                                               |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `impz secret add <name> --preset <preset>`                                         | Stores a secret with a [preset's](#kinds-and-presets) hosts. The value comes from stdin or a prompt that does not echo, never from a flag.                                 |
+| `impz secret add <name> --kind <kind> --hosts <hosts>`                             | Stores a `static` or `oauth` secret for the hosts you name ([kinds and presets](#kinds-and-presets)).                                                                      |
+| `impz secret add <name> ... --identity`                                            | Also adds a signed `Imp-Identity` header that names the imp ([imp identity](./imp-identity.md)).                                                                           |
+| `impz secret add <name> ... --replace`                                             | Replaces the value of a secret that exists, for a rotation. Other hosts or headers need `--rebind` too ([rotate or rebind](#rotate-or-rebind)).                            |
+| `impz secret add <name> --kind github-app --client-id <id> --installation-id <id>` | Stores a GitHub App's private key, which comes from stdin, and mints installation tokens from it ([GitHub App secrets](#github-app-secrets)).                              |
+| `impz secret ls`                                                                   | Lists each secret's kind, state, hosts and imps. It never shows a value.                                                                                                   |
+| `impz secret refresh <name>`                                                       | Refreshes an [oauth](#oauth-secrets) or [GitHub App](#github-app-secrets) secret now, and exits 1 unless it is ready after it.                                             |
+| `impz secret rm <name>`                                                            | Deletes a secret and revokes it from every imp.                                                                                                                            |
+| `impz grant <imp> <secret>`                                                        | Lets the imp use the secret.                                                                                                                                               |
+| `impz grant <imp> <secret> --methods GET --paths '/v1/**'`                         | Lets the imp use the secret only for those methods and paths ([narrow a grant](#narrow-a-grant)).                                                                          |
+| `impz revoke <imp> <secret>`                                                       | Takes it away. A request under way finishes and an open WebSocket closes; every later request, on any connection, gets no credential: a 403 or a plain tunnel (see below). |
+| `impz grants <imp>`                                                                | Lists the secrets granted to the imp.                                                                                                                                      |
+| `impz grants <imp> --filters`                                                      | Lists them with the methods and paths each one covers.                                                                                                                     |
+| `impz audit [imp] [--limit n]`                                                     | Lists the requests the broker sent with a credential, newest first. `--kind api` lists the calls that changed impd instead ([events](./events.md#the-api-audit-log)).      |
+| `impz audit [imp] --kind refused`                                                  | Lists the requests the broker refused, newest first, each with its reason.                                                                                                 |
 
 A secret name has the same form as an imp name. The value must be printable ASCII without spaces,
 which every API token is. An imp may hold one credential per host, so two grants that cover the same
@@ -131,7 +132,8 @@ anything.
 ### Rotate or rebind
 
 A secret's binding is its kind and its rules: hosts, headers, schemes, users and upstreams, and for
-an [oauth secret](#oauth-secrets) its token URL, client id and token format. impd compares the rules
+an [oauth secret](#oauth-secrets) its token URL, client id and token format, and for a
+[GitHub App secret](#github-app-secrets) its client ID and installation ID. impd compares the rules
 in host order, so the same rules in another order are the same binding.
 
 - `--replace` with the same binding is a rotation. Only the value changes; grants and the
@@ -203,13 +205,14 @@ undone ([storage cleanup](./operations.md#storage-cleanup)).
 
 ### Kinds and presets
 
-A secret has one of two kinds. A preset is a named set of hosts and variables that impd expands into
-a `static` secret when you add it, so `impz secret ls` lists that secret as `static`.
+A secret has one of three kinds. A preset is a named set of hosts and variables that impd expands
+into a `static` secret when you add it, so `impz secret ls` lists that secret as `static`.
 
-| Kind     | Hosts and headers                                                                                                                                                                                           | Placeholder variables |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------- |
-| `static` | `--hosts a.example.com,b.example.com`, with `--header` (default `authorization`), `--scheme bearer\|basic\|raw`, `--user` and, for one host, `--upstream` ([no public name](#services-with-no-public-name)) | `--env`, if any       |
-| `oauth`  | As `static`, but with no `--upstream`, and the value is a refresh token ([oauth secrets](#oauth-secrets))                                                                                                   | `--env`, if any       |
+| Kind         | Hosts and headers                                                                                                                                                                                           | Placeholder variables      |
+| ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `static`     | `--hosts a.example.com,b.example.com`, with `--header` (default `authorization`), `--scheme bearer\|basic\|raw`, `--user` and, for one host, `--upstream` ([no public name](#services-with-no-public-name)) | `--env`, if any            |
+| `oauth`      | As `static`, but with no `--upstream`, and the value is a refresh token ([oauth secrets](#oauth-secrets))                                                                                                   | `--env`, if any            |
+| `github-app` | The hosts and headers of the `github` preset, and the value is a GitHub App's private key ([GitHub App secrets](#github-app-secrets))                                                                       | `GH_TOKEN`, `GITHUB_TOKEN` |
 
 | Preset      | Hosts and headers                                                                                                            | Placeholder variables      |
 | ----------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
@@ -355,6 +358,41 @@ again once, with the new token, and the guest sees only that answer. The broker 
 any other request upstream and cannot send it again, so the guest gets the 401, and its next request
 carries the new token. `impz audit` lists each send as its own row.
 
+## GitHub App secrets
+
+A GitHub App installation token expires after 1 hour, so it cannot be a `static` secret. Kind
+`github-app` holds the App's private key in impd. impd signs a short-lived JWT with it, trades the
+JWT for an installation token at `api.github.com`, and the broker sets that token on the hosts of
+the `github` preset, as it does for `--preset github`. The key and the tokens never leave impd.
+
+Add the key from stdin, then grant the secret as for any other:
+
+```sh
+impz secret add ci-app --kind github-app --client-id Iv1.0123456789abcdef --installation-id 4242 \
+  < app-private-key.pem
+impz grant dev ci-app
+impz grant dev ci-app --methods GET --paths '/repos/acme/widgets/**'
+```
+
+| Flag                | Meaning                                                   |
+| ------------------- | --------------------------------------------------------- |
+| `--client-id`       | The App's client ID, which impd sets as the JWT's issuer. |
+| `--installation-id` | The installation to mint tokens for, digits only.         |
+
+The secret takes no `--hosts`, `--header`, `--scheme`, `--user`, `--upstream`, `--identity` or
+`--env`. The value must be a PEM private key, piped on stdin. `--replace` rotates the key, and a
+change of the client ID or installation ID needs `--rebind`.
+
+impd mints a token when you add the secret, and again when less than 10 minutes of the current one
+remain. A failed mint keeps the old token until it expires and is retried after 1, 2, 4 ... up to 30
+minutes. Once the token has expired, the broker sends no credential. `impz secret ls` shows
+`ready until <time>`, or `pending` with a short reason such as `HTTP 401`.
+`impz secret refresh <name>` mints one now. An impd without
+`system.info().features.githubAppSecrets` refuses the kind, so `impz secret add` checks first and
+fails before it stores anything.
+
+No key, JWT or token is in the API, the CLI output, the audit log, events, errors or the logs.
+
 ## How it works
 
 ```text
@@ -474,7 +512,7 @@ an impd that checks. A client that sends the `start` itself must check the same.
 | Place                            | What is there                                                                                                                                                                              |
 | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `<data>/secrets/<name>.<random>` | The value, mode 0600 in a 0700 directory, written by a temp file and a rename ([value files](#value-files)); an older impd's file is `<name>`. Never in an imp's disk, snapshot or backup. |
-| The database                     | The name, kind, hosts and grants, and an oauth secret's token URL and client id. Never a value.                                                                                            |
+| The database                     | The name, kind, hosts and grants, and an oauth secret's token URL and client id, or a GitHub App secret's client ID and installation ID. Never a value.                                    |
 | The API, the CLI, logs           | Never a value. A failed `impz secret add` logs the error but not the value.                                                                                                                |
 | The guest, its snapshots         | The placeholder and the public CA bundle only.                                                                                                                                             |
 | `impz audit`                     | Time, imp, secret, method, host, path without the query, status, bytes, time. Never a header or a body.                                                                                    |

@@ -64,8 +64,10 @@ a restore and a move bring each grant back, with its filter, only where a secret
 on the new host. A filtered grant travels apart from the others, so an impd that knows no filters
 drops it rather than grant the whole host. An OAuth secret holds a refresh token, and impd exchanges
 it for access tokens from the host before each expires, so the guest only ever holds the
-placeholder. A secret can also name an upstream for a host with no public name, such as a service on
-the owner's machine, and the guest then names a made-up host that only the broker resolves.
+placeholder. A GitHub App secret holds the App's private key instead, and impd signs a JWT with it
+to mint an installation token before the current one expires. A secret can also name an upstream for
+a host with no public name, such as a service on the owner's machine, and the guest then names a
+made-up host that only the broker resolves.
 
 An imp may hold one credential per host, so two grants that cover the same host conflict, and impd
 checks the clash and writes the grant in one transaction. A fork copies its source's grants with
