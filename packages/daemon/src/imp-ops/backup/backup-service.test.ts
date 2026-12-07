@@ -901,6 +901,17 @@ test('#restoreBackup rejects a restore that names neither an imp nor all of them
   });
 });
 
+test('#restoreBackup rejects a restore of a malformed imp name as BAD_REQUEST, with no imp restored', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  expect(backups.restoreBackup({ name: 'bad/ref/value' })).rejects.toMatchObject({
+    code: 'BAD_REQUEST',
+    message: 'bad/ref/value is not an imp name or ID',
+  });
+});
+
 test('#restoreBackup rejects a restore that names an imp and all of them as BAD_REQUEST', async () => {
   const ctx = await setupTest();
 

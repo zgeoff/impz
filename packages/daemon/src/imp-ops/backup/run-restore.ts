@@ -80,6 +80,12 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
 
   // an ID, a name or project/name; the snapshots are tagged by plain name
   const ref = input.name === undefined ? null : parseImpRef(input.name);
+
+  // a name that is no reference must not read as a restore of every imp
+  if (input.name !== undefined && ref === null) {
+    throw new ImpdError('BAD_REQUEST', { message: `${input.name} is not an imp name or ID` });
+  }
+
   const label = input.name ?? 'any imp';
   const tagged = ref === null ? undefined : await readTaggedName(deps, ref);
 
