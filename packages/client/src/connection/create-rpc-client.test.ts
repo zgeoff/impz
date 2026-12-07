@@ -50,7 +50,7 @@ test('it rejects a plain-text error answer as an ORPCError with its status', () 
 
   expect(rpc.system.features()).rejects.toMatchObject({
     code: 'UNEXPECTED_ANSWER',
-    status: 503,
+    cause: { response: { status: 503 } },
     message: 'impd answered with 503',
   });
 });
@@ -59,7 +59,7 @@ test('it passes impd’s own JSON error through as oRPC reads it', () => {
   network.use(
     http.post('http://impd.test/rpc/system/features', () =>
       HttpResponse.json(
-        { json: { defined: false, code: 'UNAUTHORIZED', status: 401, message: 'Unauthorized' } },
+        { json: { defined: false, code: 'UNAUTHORIZED', message: 'Unauthorized' } },
         { status: 401 },
       ),
     ),
@@ -67,7 +67,10 @@ test('it passes impd’s own JSON error through as oRPC reads it', () => {
 
   const rpc = createRpcClient({ url: 'http://impd.test', token: 'wrong' });
 
-  expect(rpc.system.features()).rejects.toMatchObject({ code: 'UNAUTHORIZED', status: 401 });
+  expect(rpc.system.features()).rejects.toMatchObject({
+    code: 'UNAUTHORIZED',
+    cause: { response: { status: 401 } },
+  });
 });
 
 test('it sends the call through a fetch the caller gives', async () => {

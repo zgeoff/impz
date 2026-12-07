@@ -1,6 +1,6 @@
 import { CONSOLE_SHELL } from '@impz/api';
 import type { ExecRequirement, ImpContract, ResumeFrom } from '@impz/api';
-import type { ContractRouterClient } from '@orpc/contract';
+import type { RouterContractClient } from '@orpc/contract';
 import { ExecError } from './exec-error';
 import { openExecSession } from './open-exec-session';
 import type {
@@ -47,7 +47,7 @@ export interface ExecHandle {
 }
 
 export interface ExecDeps {
-  readonly rpc: Readonly<ContractRouterClient<ImpContract>>;
+  readonly rpc: Readonly<RouterContractClient<ImpContract>>;
   readonly baseUrl: string;
   readonly token: string | null;
   readonly fetch?: (request: Request) => Promise<Response>;

@@ -1,8 +1,8 @@
-import { StandardRPCJsonSerializer, StandardRPCSerializer } from '@orpc/client/standard';
+import { RPCSerializer } from '@orpc/client';
 import * as z from 'zod';
 import type { ImpdFeature } from '../features/require-features';
 
-const serializer = new StandardRPCSerializer(new StandardRPCJsonSerializer());
+const serializer = new RPCSerializer();
 const FEATURE_PATHS = new Set(['/rpc/system/features', '/rpc/system/info']);
 
 const FeatureAnswerSchema = z.looseObject({

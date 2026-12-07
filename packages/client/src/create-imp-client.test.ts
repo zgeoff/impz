@@ -80,7 +80,10 @@ test('#createImpClient rejects a call with a wrong token as UNAUTHORIZED', async
 
   const client = createImpClient({ url: 'http://impd.test/', token: 'wrong' });
 
-  expect(client.system.info()).rejects.toMatchObject({ code: 'UNAUTHORIZED', status: 401 });
+  expect(client.system.info()).rejects.toMatchObject({
+    code: 'UNAUTHORIZED',
+    cause: { response: { status: 401 } },
+  });
 });
 
 test('#createImpClient rejects a procedure impd does not have as an unknown procedure', async () => {
@@ -112,7 +115,7 @@ test('#createImpClient keeps impd’s NOT_FOUND for an imp it does not have', as
 
   expect(ctx.client.imps.get({ name: 'ghost' })).rejects.toMatchObject({
     code: 'NOT_FOUND',
-    status: 404,
+    cause: { response: { status: 404 } },
   });
 });
 

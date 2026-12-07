@@ -1,6 +1,6 @@
 import type { Imp, ImpContract } from '@impz/api';
 import { ORPCError } from '@orpc/client';
-import type { ContractRouterClient } from '@orpc/contract';
+import type { RouterContractClient } from '@orpc/contract';
 import pRetry from 'p-retry';
 
 export interface RequireAwakeOptions {
@@ -10,7 +10,7 @@ export interface RequireAwakeOptions {
 }
 
 export async function requireAwake(
-  rpc: Readonly<ContractRouterClient<ImpContract>>,
+  rpc: Readonly<RouterContractClient<ImpContract>>,
   name: string,
   options: Readonly<RequireAwakeOptions> = {},
 ): Promise<Imp> {

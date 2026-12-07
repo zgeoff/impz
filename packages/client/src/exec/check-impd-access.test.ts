@@ -39,7 +39,7 @@ test('it reports an older impd that has no system.features as reachable', async 
   network.use(
     http.post('http://impd.test/rpc/system/features', () =>
       HttpResponse.json(
-        { json: { defined: false, code: 'NOT_FOUND', status: 404, message: 'Not found' } },
+        { json: { defined: false, code: 'NOT_FOUND', message: 'Not found' } },
         { status: 404 },
       ),
     ),

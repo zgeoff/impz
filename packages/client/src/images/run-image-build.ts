@@ -1,6 +1,7 @@
 import { BUILD_CONTEXT_PATH, BuildContextErrorSchema, BuildContextUploadSchema } from '@impz/api';
 import type { BuildContextUpload, Image, ImageBuildProgress } from '@impz/api';
 import { ORPCError } from '@orpc/client';
+import { buildStatusError } from '../connection/build-status-error';
 import { resolveImpdUrl } from '../connection/resolve-impd-url';
 import type { ExecDeps } from '../exec/open-exec';
 import { requireFeatures } from '../features/require-features';
@@ -93,7 +94,7 @@ async function writeBuildContext(
   const failure = BuildContextErrorSchema.safeParse(body);
 
   if (failure.success) {
-    throw new ORPCError(failure.data.code, {
+    throw buildStatusError(failure.data.code, {
       status: response.status,
       message: failure.data.message,
     });
@@ -102,7 +103,7 @@ async function writeBuildContext(
   // A 401 comes from impd's auth before the route, without a code.
   const code = response.status === 401 ? 'UNAUTHORIZED' : 'INTERNAL_SERVER_ERROR';
 
-  throw new ORPCError(code, {
+  throw buildStatusError(code, {
     status: response.status,
     message: `impd answered ${String(response.status)} to the build context upload`,
   });

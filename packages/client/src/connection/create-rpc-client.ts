@@ -1,12 +1,14 @@
 import type { ImpContract } from '@impz/api';
-import { ORPCError, createORPCClient } from '@orpc/client';
+import { createORPCClient } from '@orpc/client';
 import type { ClientContext } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { RPCLinkOptions } from '@orpc/client/fetch';
-import type { ContractRouterClient } from '@orpc/contract';
-import { resolveImpdUrl } from './resolve-impd-url';
+import type { RouterContractClient } from '@orpc/contract';
+import { buildLinkTarget } from './build-link-target';
+import { buildStatusError } from './build-status-error';
+import { nameRefusals } from './name-refusals';
 
-export type RpcClient = ContractRouterClient<ImpContract>;
+export type RpcClient = RouterContractClient<ImpContract>;
 
 export interface RpcClientOptions {
   readonly url: string;
@@ -19,10 +21,10 @@ type LinkFetch = NonNullable<RPCLinkOptions<ClientContext>['fetch']>;
 export function createRpcClient(options: Readonly<RpcClientOptions>): RpcClient {
   const customFetch = options.fetch;
 
-  const sendRequest: LinkFetch = async (request, init) => {
+  const sendRequest: LinkFetch = async (url, init) => {
     const response = await (customFetch === undefined
-      ? fetch(request, init)
-      : customFetch(request));
+      ? fetch(url, init)
+      : customFetch(new Request(url, init)));
 
     if (response.ok || isJson(response.headers.get('content-type'))) {
       return response;
@@ -30,7 +32,7 @@ export function createRpcClient(options: Readonly<RpcClientOptions>): RpcClient 
 
     await response.body?.cancel();
 
-    throw new ORPCError('UNEXPECTED_ANSWER', {
+    throw buildStatusError('UNEXPECTED_ANSWER', {
       status: response.status,
       message: `impd answered with ${String(response.status)}`,
     });
@@ -38,7 +40,8 @@ export function createRpcClient(options: Readonly<RpcClientOptions>): RpcClient 
 
   return createORPCClient(
     new RPCLink({
-      url: resolveImpdUrl(options.url, '/rpc').href,
+      ...buildLinkTarget(options.url),
+      interceptors: [nameRefusals],
       headers: options.token === null ? {} : { authorization: `Bearer ${options.token}` },
       fetch: sendRequest,
     }),
