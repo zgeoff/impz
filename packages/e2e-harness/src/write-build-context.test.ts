@@ -96,7 +96,7 @@ test('#runRawBuild throws impd’s refusal of another token', async () => {
       files: ['Dockerfile'],
       name: 'e2e-img-raw',
     }),
-  ).rejects.toMatchObject({ code: 'UNAUTHORIZED', status: 401 });
+  ).rejects.toMatchObject({ code: 'UNAUTHORIZED', cause: { response: { status: 401 } } });
 });
 
 test('#runRawBuild throws with tar’s reason when a named file is missing', async () => {
