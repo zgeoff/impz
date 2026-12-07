@@ -33,15 +33,17 @@ ships nothing.
   when the release is the newest.
 - `npm-publish` calls the shared `npm-publish.yml` of `zgeoff/tools`, which downloads the tarballs
   that `release-build` packed with no credential, checks each SHA-256, and runs
-  `npm publish <tarball> --ignore-scripts` for each version npm lacks. It installs nothing and runs
-  no package code while it holds the token. It publishes `@impz/client`, and `@impz/testing` and
-  `@impz/pulumi` once their variables are set. It publishes every version under `latest`, so a rerun
-  of an old run puts an older version there; rerun the newest run last.
+  `npm publish <tarball> --ignore-scripts` for each version that npm lacks and that the release tag
+  at the run's commit names. It installs nothing and runs no package code while it holds the token.
+  It publishes `@impz/client`, and `@impz/testing` and `@impz/pulumi` once their variables are set.
+  It publishes every version under `latest`, so a rerun of an old run puts an older version there;
+  rerun the newest run last.
 
 When a newer push replaced the run of the tagged commit, which [the main run](./development.md#ci)
-allows, that commit has no build, so the release keeps no assets and its images stay untagged. Cut
-the next release, with a `Release-As:` footer when no `feat:` or `fix:` commit is waiting. The
-workflows' own comments cover each job; this runbook holds the steps they do not do.
+allows, that commit has no build, so the release keeps no assets, its images stay untagged and npm
+gets no packages: the `npm-publish` job of the newer run warns that the tag points at another
+commit. Cut the next release, with a `Release-As:` footer when no `feat:` or `fix:` commit is
+waiting. The workflows' own comments cover each job; this runbook holds the steps they do not do.
 
 ## What a release publishes for each architecture
 
@@ -154,8 +156,8 @@ body replaces the message release-please reads. Editing the title runs the check
 
    Then add the trusted publisher on npmjs.com (workflow `main.yml`, environment `release`). From
    then on the `npm-publish` job of `main.yml` publishes each release with OIDC, and no npm token
-   lives in CI. It publishes whenever npm lacks the version, so the `NPM_PUBLISH_ENABLED` variable
-   that an earlier workflow read does nothing and can be deleted.
+   lives in CI. It publishes a release's version whenever npm lacks it, so the `NPM_PUBLISH_ENABLED`
+   variable that an earlier workflow read does nothing and can be deleted.
 
    Take the same steps for `@impz/testing`, with its own variable. Its check installs the client
    tarball of the same release beside it:
@@ -208,14 +210,15 @@ brew install --formula /tmp/impz.rb && brew test impz    # on a machine with bre
 ## A release whose jobs failed
 
 The jobs after `release` are safe to run again: `attach` uploads only the names the release lacks,
-`images` leaves a version tag that exists, and `npm-publish` skips a version npm holds. A rerun runs
-the workflow and the step scripts of its own commit. When a job failed for a cause outside the repo,
-such as an outage, rerun the failed jobs of the run of the tagged commit. When the cause is in the
-workflow or a step script, push the fix to `main`: the next passed push run publishes the npm
-packages that the release lacks. `attach`, `images` and `tap` act only in the run of the commit that
-the release tags, so what they failed to publish stays missing until the next release, which ships
-with the fix. A fix to the sources needs a new release. A published file is never replaced: when a
-person must replace one, delete it from the release first.
+`images` leaves a version tag that exists, and `npm-publish` skips a version npm holds. When you
+rerun more than one run, rerun the newest last, because `npm-publish` puts what it publishes under
+`latest`. A rerun runs the workflow and the step scripts of its own commit. When a job failed for a
+cause outside the repo, such as an outage, rerun the failed jobs of the run of the tagged commit.
+When the cause is in the workflow or a step script, push the fix to `main`. `attach`, `images`,
+`tap` and `npm-publish` act only in the run of the commit that the release tags, so what they failed
+to publish stays missing until the next release, which ships with the fix. A fix to the sources
+needs a new release. A published file is never replaced: when a person must replace one, delete it
+from the release first.
 
 ## A version tag that names another image
 
