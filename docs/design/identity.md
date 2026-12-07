@@ -263,31 +263,32 @@ declare function decide(request: AccessRequest): Decision;
   The root token, a tailnet caller, a service client and an `authorized_keys` key have no row to
   remove, so they stay live. Every kind fails once its `expiresAt` has passed, by the clock read at
   the check, not the one the middleware read. A removed credential fails with `UNAUTHORIZED` and an
-  expired one with `FORBIDDEN`, and the audit row holds that code. The check runs here:
-  - A write that is one transaction runs the check first in that transaction.
-  - A call that takes the imp's lock carries its caller to the lock. The lock runs the check before
-    its first read of the imp, because that read can repair a lost VM or snapshot, and runs it again
-    once the lock is held, before the locked re-read and the action's first effect. The repair that
-    a read makes runs the check again after its probes and before its first effect. A stop or a
-    sleep changes the VM before its first row commits, and its steps run as durable operations that
-    carry no caller. A call from impd itself, such as the idle loop, names no caller and skips the
-    check. A fork's destination create carries the caller; its source lock does not, so the check
-    runs once at the effect that matters, and the image use that the create records runs it in the
-    transaction that records it. An SSH login, a forward and a service log follow carry the login's
-    principal the same way. A call that awaits after its check and before it opens a stream, such as
-    the activity write of a stream open or the service listing of a log follow, runs the check again
-    right before the stream opens.
-  - A call that takes a mutex or a gate in place of the imp's lock, such as a backup, a storage
-    collection, an image add or build, a secret's refresh, or a move, runs the check once it holds
-    that mutex or gate and before its first effect. Image add and build run it after the builder is
-    ready, again right before the pull, and again before the image row. A backup runs it once the
-    storage gate admits it, a storage collection runs it again after its inventory read and right
-    before it drops, a secret's refresh runs it after its secret read and before the provider call,
-    and a move's ticket runs it in the transaction that writes the ticket. The OAuth client calls
-    run it right before the call into the OAuth library; the library reads the client again before
-    its own write, and that read sits outside the check.
-  - A call that writes no row runs the check just before its effect. `exec.ticket` audits only its
-    refusals, so a ticket refused for a removed credential leaves an audit row.
+  expired one with `FORBIDDEN`, and the audit row holds that code. A call runs the check once, in
+  one of two places:
+  - A write that is one transaction runs the check as the first statement of that transaction. The
+    function that opens the transaction runs it, the `platform/db` write or the store method, and
+    takes the caller or the caller's check as an argument. Removing a token is a transaction on the
+    same single connection, so the write commits only when the credential was live in its
+    transaction. A create runs the check in the transaction that writes the imp's row, its holds and
+    the image's use.
+  - Every other call runs the check after its last wait that can be long, such as the imp's lock, a
+    mutex, the storage gate, the backup lock or the wait for a builder, and right before the first
+    effect the caller asked for. Under the imp's lock, the lock re-reads the imp, probes its VM and
+    makes any repair the probe calls for, then runs the check, then the action. A repair is impd's
+    own fix of a dead VM's row, so it runs whole whatever the credential. A storage collection runs
+    the check inside the backend's sweep, after the sweep lists what it drops and before its first
+    removal. An OAuth client update or delete runs it right before the call into the OAuth library,
+    which reads the client again before its own write, out of impd's reach.
+
+  A check holds only at its point. A call that passed its check runs to its end, and removing the
+  token later neither stops nor undoes it: an image add that passed its check before the pull still
+  writes the image. Nothing impd writes for the caller commits before the check, bookkeeping
+  included, so a refused create or fork leaves the image's last use as it was, and a stream records
+  the imp's activity only after the check. Two calls check again at a later wait: an exec that needs
+  the broker takes the imp's lock a second time after a wake, and a log follow checks each time it
+  opens its streams again. A call from impd itself, such as the idle loop, names no caller and skips
+  the check. `exec.ticket` audits only its refusals, so a ticket refused for a removed credential
+  leaves an audit row.
 
   A write that changes grants or secrets also builds the principal again from the rows the check
   read and runs `decide()` again on the same target in that transaction, as `create-checked-grant`

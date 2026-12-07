@@ -146,8 +146,8 @@ it asked for that are not used yet.
 
 A call that is already waiting when you remove its token, such as a stop queued behind another call
 on the same imp, fails with `UNAUTHORIZED` and changes nothing. A call whose token expires while it
-waits fails with `FORBIDDEN`. The root token and a tailnet caller have nothing to remove, so their
-calls still run.
+waits fails with `FORBIDDEN`. A call that has already started its work, such as an image pull, runs
+to its end. The root token and a tailnet caller have nothing to remove, so their calls still run.
 
 ## Granting secrets
 
