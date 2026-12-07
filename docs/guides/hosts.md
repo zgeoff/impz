@@ -50,8 +50,8 @@ another host.
 - A key document has exactly `kty`, `crv`, `x`, `alg`, `use` and `kid`. A private `d`, another
   member, another key type, or an `x` that is not the unpadded base64url of 32 bytes is refused.
 - `trust` and `untrust` need a `manage` token with no imp patterns, and leave a row in the API audit
-  log with the name and the issuer. `host trusted` needs `read` on the host, and `host key` any
-  token.
+  log: `trust` records the name and the issuer, and `untrust` the name. `host trusted` needs `read`
+  on the host, and `host key` any token.
 - A restore onto a new host brings no trust. The new host has a new ID and a new key, so every peer
   has to trust it again, and it has to trust each peer.
 - A restore of the database onto the same host brings back the trust list as of the copy

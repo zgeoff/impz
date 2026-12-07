@@ -505,24 +505,35 @@ test('#host trust prints the issuer and thumbprint before the call, with --json 
 
   const thumbprint = await readHostKeyThumbprint(key);
 
-  const failing = startStubImpdRelease(ctx.stack, ctx.sendRequest, {
-    withoutProcedures: ['hosts/trust'],
+  const liveOutput = { stdout: '', stderr: '' };
+  const seenOnRequest: string[] = [];
+
+  const failing = startStubImpdRelease(ctx.stack, (request) => {
+    if (request.url.endsWith('/hosts/trust')) {
+      seenOnRequest.push(liveOutput.stderr);
+
+      return Promise.resolve(new Response('unavailable', { status: 503 }));
+    }
+
+    return ctx.sendRequest(request);
   });
 
   const result = await runCLIInProcess({
     args: ['host', 'trust', 'cobalt', '--key', '-', '--json'],
     env: { ...ctx.env, IMP_URL: failing.url, IMP_TOKEN: ctx.rootToken },
     stdin: JSON.stringify(key),
+    liveOutput,
   });
 
-  expect({ result, calls: failing.calls }).toStrictEqual({
-    result: {
-      stdout: '',
-      stderr: expect.stringContaining(`issuer      ${key.kid}\n  thumbprint  ${thumbprint}\n`),
-      code: 1,
-    },
+  expect({ stdout: result.stdout, code: result.code, calls: failing.calls }).toStrictEqual({
+    stdout: '',
+    code: 1,
     calls: ['system/features', 'hosts/trust'],
   });
+
+  expect(seenOnRequest).toStrictEqual([
+    expect.stringContaining(`issuer      ${key.kid}\n  thumbprint  ${thumbprint}\n`),
+  ]);
 });
 
 test('#host trust is a usage error without --key', async () => {
@@ -657,6 +668,30 @@ test('#host untrust removes the host, and answers an unknown name with NOT_FOUND
       code: 1,
     },
     rows: [],
+  });
+});
+
+test('#host trust and #host untrust print what impd answered with --json', async () => {
+  const ctx = await setupTest();
+
+  const key = buildMockHostKey();
+  const env = { ...ctx.env, IMP_URL: ctx.url, IMP_TOKEN: ctx.rootToken };
+
+  const trusted = await runCLIInProcess({
+    args: ['host', 'trust', 'cobalt', '--key', '-', '--json'],
+    env,
+    stdin: JSON.stringify(key),
+  });
+
+  const rows = await ctx.client.hosts.list();
+  const untrusted = await runCLIInProcess({ args: ['host', 'untrust', 'cobalt', '--json'], env });
+
+  expect({
+    trusted: JSON.parse(trusted.stdout),
+    untrusted: JSON.parse(untrusted.stdout),
+  }).toStrictEqual({
+    trusted: { ...rows[0], createdAt: rows[0]?.createdAt.toISOString() },
+    untrusted: {},
   });
 });
 

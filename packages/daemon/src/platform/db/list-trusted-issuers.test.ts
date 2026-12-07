@@ -84,7 +84,16 @@ test.each([
 
   const rows = await listTrustedIssuers(ctx.db);
 
-  expect(rows).toStrictEqual([good]);
+  const again = writeTrustedIssuer(
+    ctx.db,
+    buildMockTrustedIssuerRecord({ name: 'bad' }),
+    (present) => ({ action: present.some((row) => row.name === 'bad') ? 'present' : 'insert' }),
+  );
+
+  expect({ rows, again: await again }).toStrictEqual({
+    rows: [good],
+    again: { action: 'present' },
+  });
 });
 
 test('#writeTrustedIssuer refuses a caller whose token row is gone, and writes nothing', async () => {

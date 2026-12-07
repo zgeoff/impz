@@ -4,6 +4,7 @@ import { buildMockHostKey } from '@impz/api/test-utils/build-mock-host-key';
 import { createImpClient } from '@impz/client';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { loadOrCreateHostId } from '../platform/host/load-or-create-host-id';
+import { runSql } from '../test-utils/platform/run-sql';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -98,6 +99,24 @@ test('#trust refuses another key under a trusted name with CONFLICT, and keeps t
   const rows = await ctx.client.hosts.list();
 
   expect(rows.map((row) => row.keys)).toStrictEqual([[first]]);
+});
+
+test('#trust refuses a name whose stored keys cannot be read with CONFLICT, and lists no row for it', async () => {
+  const ctx = await setupTest();
+
+  await ctx.client.hosts.trust({ name: 'cobalt', key: buildMockHostKey() });
+
+  await runSql(ctx.db, 'UPDATE trusted_issuers SET keys = ? WHERE name = ?', ['[]', 'cobalt']);
+
+  const trusting = ctx.client.hosts.trust({ name: 'cobalt', key: buildMockHostKey() });
+
+  expect(trusting).rejects.toMatchObject({ code: 'CONFLICT' });
+
+  await Promise.allSettled([trusting]);
+
+  const rows = await ctx.client.hosts.list();
+
+  expect(rows).toStrictEqual([]);
 });
 
 test('#trust refuses a trusted issuer under another name with CONFLICT', async () => {

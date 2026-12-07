@@ -12,6 +12,10 @@ test('it covers the commands other programs read, each with the procedure it pri
     ['info <name>', 'imps.get'],
     ['ls', 'imps.list'],
     ['db copy', 'system.copyDatabase'],
+    ['host key', 'hosts.readKey'],
+    ['host trust', 'hosts.trust'],
+    ['host untrust', 'hosts.untrust'],
+    ['host trusted', 'hosts.list'],
   ]);
 });
 

@@ -14,12 +14,12 @@ export interface TrustedIssuerRecord {
 }
 
 export async function listTrustedIssuers(db: ImpQueries): Promise<TrustedIssuerRecord[]> {
-  const rows = await db.selectFrom('trusted_issuers').selectAll().orderBy('name').execute();
+  const rows = await selectRows(db);
 
   return rows.flatMap((row) => {
-    const keys = readKeys(row.keys);
+    const record = readRecord(row);
 
-    if (row.kind !== 'host' || keys === null) {
+    if (record === null) {
       getImpdLogger('api').error(
         'trusted issuer {issuer} is not a host with keys, so it is left out',
         {
@@ -30,20 +30,35 @@ export async function listTrustedIssuers(db: ImpQueries): Promise<TrustedIssuerR
       return [];
     }
 
-    return [
-      {
-        issuer: row.issuer,
-        kind: row.kind,
-        name: row.name,
-        keys,
-        createdAt: new Date(row.created_at),
-      },
-    ];
+    return [record];
   });
 }
 
-// Runs the guard first in its transaction, reads the stored rows, and lets `pick` choose from them
-// whether the row is written. A choice whose action is not `insert` writes nothing.
+function selectRows(db: ImpQueries) {
+  return db.selectFrom('trusted_issuers').selectAll().orderBy('name').execute();
+}
+
+type Row = Awaited<ReturnType<typeof selectRows>>[number];
+
+function readRecord(row: Readonly<Row>): TrustedIssuerRecord | null {
+  const keys = readKeys(row.keys);
+
+  if (row.kind !== 'host' || keys === null) {
+    return null;
+  }
+
+  return {
+    issuer: row.issuer,
+    kind: row.kind,
+    name: row.name,
+    keys,
+    createdAt: new Date(row.created_at),
+  };
+}
+
+// Runs the guard first in its transaction, and lets `pick` choose from every stored row whether the
+// row is written. A row that the list leaves out comes to `pick` with no keys, because it still
+// holds its name and issuer.
 export function writeTrustedIssuer<Choice extends { readonly action: string }>(
   db: ImpDatabase,
   record: Readonly<TrustedIssuerRecord>,
@@ -53,7 +68,18 @@ export function writeTrustedIssuer<Choice extends { readonly action: string }>(
   return db.transaction().execute(async (trx) => {
     await guard?.(trx);
 
-    const stored = await listTrustedIssuers(trx);
+    const rows = await selectRows(trx);
+
+    const stored = rows.map(
+      (row): TrustedIssuerRecord =>
+        readRecord(row) ?? {
+          issuer: row.issuer,
+          kind: 'host',
+          name: row.name,
+          keys: [],
+          createdAt: new Date(row.created_at),
+        },
+    );
 
     const choice = pick(stored);
 

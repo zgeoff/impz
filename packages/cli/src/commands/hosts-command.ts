@@ -159,7 +159,9 @@ const trustCommand = defineCommand({
 
       const trusted = await client.hosts.trust({ name, key });
 
-      io.print(formatOutput([trusted], ctx.values.json, formatTrustedHosts));
+      const shown = ctx.values.json === true ? formatJson(trusted) : formatTrustedHosts([trusted]);
+
+      io.print(shown);
     }),
 });
 
@@ -176,10 +178,10 @@ const untrustCommand = defineCommand({
 
       const name = parseTrustedHostName(ctx.values.name);
 
-      await client.hosts.untrust({ name });
+      const answer = await client.hosts.untrust({ name });
 
       if (ctx.values.json === true) {
-        ctx.extensions.impz.io.print(formatJson({ untrusted: name }));
+        ctx.extensions.impz.io.print(formatJson(answer));
       }
     }),
 });
