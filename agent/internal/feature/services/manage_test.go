@@ -212,6 +212,56 @@ func TestRestartReportsNoServiceForAnUnknownName(t *testing.T) {
 	requireCode(t, err, proto.ErrNoService)
 }
 
+func nameIs(name string) func(*Def) bool {
+	return func(def *Def) bool { return def.GetName() == name }
+}
+
+func TestRestartRunningRestartsTheRunningServicesThatMatchAndNoOther(t *testing.T) {
+	s := newManagedSupervisor(t)
+	assert.NilError(t, s.Add(&Def{Name: new("web"), Argv: []string{"sleep", "30"}}, false))
+	assert.NilError(t, s.Add(&Def{Name: new("db"), Argv: []string{"sleep", "31"}}, false))
+	web := waitRunning(t, s, "web", 0)
+	db := waitRunning(t, s, "db", 0)
+
+	err := s.RestartRunning(nameIs("web"))
+
+	assert.NilError(t, err)
+	waitRunning(t, s, "web", web.GetPid())
+	assert.Equal(t, waitRunning(t, s, "db", 0).GetPid(), db.GetPid())
+}
+
+func TestRestartRunningLeavesAServiceThatExitedAlone(t *testing.T) {
+	s := newManagedSupervisor(t)
+	assert.NilError(t, s.Add(&Def{Name: new("once"), Argv: []string{"true"}, Restart: new("never")}, false))
+	poll.WaitOn(t, func(poll.LogT) poll.Result {
+		for _, st := range s.List() {
+			if st.Name == "once" && st.State == "exited" {
+				return poll.Success()
+			}
+		}
+		return poll.Continue("once has not exited")
+	}, poll.WithTimeout(5*time.Second), poll.WithDelay(10*time.Millisecond))
+
+	err := s.RestartRunning(nameIs("once"))
+
+	assert.NilError(t, err)
+	list := s.List()
+	assert.Equal(t, len(list), 1)
+	assert.Equal(t, list[0].State, "exited")
+}
+
+func TestRestartRunningLeavesAServiceThatWasRemovedAlone(t *testing.T) {
+	s := newManagedSupervisor(t)
+	assert.NilError(t, s.Add(&Def{Name: new("web"), Argv: []string{"sleep", "30"}}, false))
+	waitRunning(t, s, "web", 0)
+	assert.NilError(t, s.Remove("web"))
+
+	err := s.RestartRunning(nameIs("web"))
+
+	assert.NilError(t, err)
+	assert.Equal(t, len(s.List()), 0)
+}
+
 func TestRestartRefusesAFileThatDoesNotParse(t *testing.T) {
 	s := newManagedSupervisor(t)
 	assert.NilError(t, os.MkdirAll(s.dir, 0o755))

@@ -122,7 +122,7 @@ func TestDestroyInEndsAnEstablishedConnectionAtOnceOnBothEnds(t *testing.T) {
 	ns := newNamespace(t)
 	c := ns.connect(t)
 
-	n, err := destroyIn(ns.path)
+	n, err := destroyIn(ns.path, idOfPath(t, ns.path))
 
 	assert.NilError(t, err)
 	assert.Assert(t, n >= 1, "destroyed %d sockets", n)
@@ -133,7 +133,7 @@ func TestDestroyInEndsAnEstablishedConnectionAtOnceOnBothEnds(t *testing.T) {
 func TestDestroyInLeavesAListenerAccepting(t *testing.T) {
 	ns := newNamespace(t)
 	c := ns.connect(t)
-	_, err := destroyIn(ns.path)
+	_, err := destroyIn(ns.path, idOfPath(t, ns.path))
 	assert.NilError(t, err)
 
 	var accepted net.Conn
@@ -198,7 +198,7 @@ func TestDestroyInAnyEntersTheNextProcessOfTheNamespaceWhenTheFirstIsGone(t *tes
 	ns := newNamespace(t)
 	c := ns.connect(t)
 
-	_, err := destroyInAny([]string{filepath.Join(t.TempDir(), "gone"), ns.path})
+	_, err := destroyInAny(foundNamespace{id: idOfPath(t, ns.path), paths: []string{filepath.Join(t.TempDir(), "gone"), ns.path}})
 
 	assert.NilError(t, err)
 	readFails(t, c.client)
@@ -206,8 +206,50 @@ func TestDestroyInAnyEntersTheNextProcessOfTheNamespaceWhenTheFirstIsGone(t *tes
 }
 
 func TestDestroyInAnyAnswersAnEnterErrorWhenNoProcessOfTheNamespaceCanBeEntered(t *testing.T) {
-	_, err := destroyInAny([]string{filepath.Join(t.TempDir(), "gone")})
+	_, err := destroyInAny(foundNamespace{paths: []string{filepath.Join(t.TempDir(), "gone")}})
 
 	var enter *enterError
 	assert.Assert(t, errors.As(err, &enter), "error %v", err)
+}
+
+func idOfPath(t *testing.T, path string) nsID {
+	t.Helper()
+	id, ok := idOf(path)
+	assert.Assert(t, ok, "no namespace at %s", path)
+	return id
+}
+
+func TestDestroyInAnySkipsAPathThatNowLeadsToAnotherNamespaceAndEntersTheNextOne(t *testing.T) {
+	found := newNamespace(t)
+	changed := newNamespace(t)
+	inFound := found.connect(t)
+	inChanged := changed.connect(t)
+
+	// the first process has left the namespace that was found for another
+	n, err := destroyInAny(foundNamespace{id: idOfPath(t, found.path), paths: []string{changed.path, found.path}})
+
+	assert.NilError(t, err)
+	assert.Assert(t, n >= 1, "destroyed %d sockets", n)
+	readFails(t, inFound.client)
+	assertCarriesData(t, changed, inChanged)
+}
+
+func TestDestroyInAnyAnswersAnEnterErrorAndTouchesNothingWhenEveryPathLeadsToAnotherNamespace(t *testing.T) {
+	found := newNamespace(t)
+	changed := newNamespace(t)
+	inChanged := changed.connect(t)
+
+	_, err := destroyInAny(foundNamespace{id: idOfPath(t, found.path), paths: []string{changed.path}})
+
+	var enter *enterError
+	assert.Assert(t, errors.As(err, &enter), "error %v", err)
+	assertCarriesData(t, changed, inChanged)
+}
+
+// a connection that no one destroyed still carries data
+func assertCarriesData(t *testing.T, ns *namespace, c *connection) {
+	t.Helper()
+	var err error
+	ns.run(func() { _, err = c.client.Write([]byte("x")) })
+	assert.NilError(t, err)
 }

@@ -268,17 +268,39 @@ func (m *Manager) CloseLost() {
 	}
 }
 
-// CloseAll closes every listener, the reverse forwards of a host that is
-// gone.
-func (m *Manager) CloseAll() {
+// Hold stops every open of a listener until the release it returns is called.
+// An open in flight when Hold begins is recorded by the time Hold returns.
+func (m *Manager) Hold() (release func()) {
 	m.opening.Lock()
+	return m.opening.Unlock
+}
+
+// CloseAll closes every listener, the reverse forwards of a host that is
+// gone. An open that comes after CloseAll took the listeners is not closed: a
+// caller that must close it too calls Hold first and CloseHeld.
+func (m *Manager) CloseAll() {
+	release := m.Hold()
+	all := m.listening()
+	release()
+	m.closeEach(all)
+}
+
+// CloseHeld is CloseAll for a caller that holds opens with Hold.
+func (m *Manager) CloseHeld() {
+	m.closeEach(m.listening())
+}
+
+func (m *Manager) listening() []*listener {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	all := make([]*listener, 0, len(m.listeners))
 	for _, l := range m.listeners {
 		all = append(all, l)
 	}
-	m.mu.Unlock()
-	m.opening.Unlock()
+	return all
+}
+
+func (m *Manager) closeEach(all []*listener) {
 	for _, l := range all {
 		m.close(l)
 	}

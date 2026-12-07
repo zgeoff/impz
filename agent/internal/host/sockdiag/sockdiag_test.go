@@ -160,7 +160,11 @@ func TestFindNamespacesListsEachOtherNamespaceOnceWithEveryProcessThatHoldsIt(t 
 	got, err := findNamespaces(root)
 
 	assert.NilError(t, err)
-	assert.DeepEqual(t, got, [][]string{{filepath.Join(root, "10", "ns", "net"), filepath.Join(root, "11", "ns", "net")}})
+	want, ok := idOf(foreign)
+	assert.Assert(t, ok)
+	assert.Equal(t, len(got), 1)
+	assert.Equal(t, got[0].id, want)
+	assert.DeepEqual(t, got[0].paths, []string{filepath.Join(root, "10", "ns", "net"), filepath.Join(root, "11", "ns", "net")})
 }
 
 func TestFindNamespacesFailsWhenItCannotReadTheProcFolder(t *testing.T) {

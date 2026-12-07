@@ -108,22 +108,43 @@ func (m *Manager) Kill(name string) error {
 	return nil
 }
 
+// Hold stops every start of a session until the release it returns is called.
+// A start in flight when Hold begins has put its session in the map by the time
+// Hold returns.
+func (m *Manager) Hold() (release func()) {
+	m.starting.Lock()
+	return m.starting.Unlock
+}
+
 // KillAll ends every named session as Kill does, for a guest that takes
 // another identity, and returns once each has exited, or says which did not.
-// A session that already ended keeps its record.
+// A session that already ended keeps its record. A start that comes after
+// KillAll took the sessions is not ended: a caller that must end it too calls
+// Hold first and KillHeld.
 func (m *Manager) KillAll() error {
-	// a start in flight has put its session in the map by the time this
-	// holds the lock
-	m.starting.Lock()
+	release := m.Hold()
+	all := m.takeSessions()
+	release()
+	return m.end(all)
+}
+
+// KillHeld is KillAll for a caller that holds starts with Hold.
+func (m *Manager) KillHeld() error {
+	return m.end(m.takeSessions())
+}
+
+func (m *Manager) takeSessions() []*session {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	all := make([]*session, 0, len(m.sessions))
 	for name, s := range m.sessions {
 		all = append(all, s)
 		delete(m.sessions, name)
 	}
-	m.mu.Unlock()
-	m.starting.Unlock()
+	return all
+}
 
+func (m *Manager) end(all []*session) error {
 	var running []*session
 	for _, s := range all {
 		m.retire(s)

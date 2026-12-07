@@ -62,10 +62,11 @@ type System struct {
 }
 
 // A Handler runs one reidentify at a time and keeps the last claim it
-// answered, in memory, which is where a fork's identity lives. It holds
-// nothing of the other requests: a request that starts a command, a session or
-// a listener while a reidentify runs is the manager's to order, as each manager
-// does, so the sweep ends whatever started before it.
+// answered, in memory, which is where a fork's identity lives. From the sweep
+// of the old boot until the new boot ID is published, it holds every start of
+// a command, a session and a listener, so none begins after its manager was
+// swept and ends up with the old boot ID. Those starts go on once the answer
+// is ready.
 type Handler struct {
 	steps steps
 
@@ -80,6 +81,7 @@ type answer struct {
 
 // Each step of a request, so a test can fail or count any of them.
 type steps struct {
+	holdStarts     func() (release func())
 	endOldBoot     func() error
 	destroySockets func() error
 	addEntropy     func(seed []byte) error
@@ -94,13 +96,31 @@ type steps struct {
 
 func New(c Config) *Handler {
 	s := steps{
-		// every process of the old boot has exited when this returns
-		endOldBoot: func() error {
-			errs := []error{c.Sessions.KillAll()}
+		holdStarts: func() func() {
+			releases := []func(){c.Sessions.Hold(), c.Listen.Hold()}
 			for _, m := range c.Execs {
-				errs = append(errs, m.KillAll())
+				releases = append(releases, m.Hold())
 			}
-			c.Listen.CloseAll()
+			return func() {
+				for _, release := range releases {
+					release()
+				}
+			}
+		},
+		// every process of the old boot has exited when this returns, with the
+		// starts held; each manager ends its own at the same time
+		endOldBoot: func() error {
+			kills := []func() error{c.Sessions.KillHeld}
+			for _, m := range c.Execs {
+				kills = append(kills, m.KillHeld)
+			}
+			errs := make([]error, len(kills))
+			var wg sync.WaitGroup
+			for i, kill := range kills {
+				wg.Go(func() { errs[i] = kill() })
+			}
+			c.Listen.CloseHeld()
+			wg.Wait()
 			return errors.Join(errs...)
 		},
 		destroySockets: func() error {
@@ -161,6 +181,8 @@ func (h *Handler) Handle(req *proto.Reidentify) (*proto.Reidentified, error) {
 		return &proto.Reidentified{BootId: h.answered.bootID}, nil
 	}
 
+	release := h.steps.holdStarts()
+	defer release()
 	log.Printf("reidentify: claim %s: ending the old boot", req.ClaimId)
 	if err := h.steps.endOldBoot(); err != nil {
 		return nil, failed(req, "old processes", err)
@@ -201,7 +223,7 @@ func check(req *proto.Reidentify) error {
 	case req.GetClaimId() == "":
 		return badRequest("reidentify needs a claim_id")
 	case !hostname.Valid(req.Hostname):
-		return badRequest("reidentify needs a hostname of 1 to 64 printable ASCII characters, with no space")
+		return badRequest("reidentify needs a hostname of 1 to 64 bytes of UTF-8, with no space or control character")
 	case !machineIDPattern.MatchString(req.MachineId):
 		return badRequest("reidentify needs a machine_id of 32 lower-case hex digits")
 	case len(req.Seed) < minSeedBytes:
@@ -220,31 +242,54 @@ func failed(req *proto.Reidentify, step string, err error) error {
 }
 
 // The shipped images run no sshd, so this reaches only a service that the
-// user added to run one.
+// user added to run one. A service that is not running reads the new keys when
+// it starts.
 func restartSSHD(sup *services.Supervisor) error {
-	var errs []error
-	for _, name := range runningSSHD(sup.List()) {
-		if err := sup.Restart(name); err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", name, err))
-		}
-	}
-	return errors.Join(errs...)
+	return sup.RestartRunning(func(def *proto.ServiceDef) bool { return runsSSHD(def.GetArgv()) })
 }
 
-// The names of the services that run now and have sshd in their command: as
-// its program, or inside a shell line such as sh -c 'exec /usr/sbin/sshd -D'.
-// A service that is not running reads the new keys when it starts.
-func runningSSHD(all []*proto.ServiceStatus) []string {
-	var names []string
-	for _, st := range all {
-		if st.State == "running" && slices.ContainsFunc(st.GetDef().GetArgv(), namesSSHD) {
-			names = append(names, st.Name)
-		}
+// Whether a command line runs sshd: as its program, or as a command of a
+// shell line such as sh -c 'exec /usr/sbin/sshd -D'. A word of the line that
+// only mentions sshd, such as the file tail -f /var/log/sshd reads, does not
+// count.
+func runsSSHD(argv []string) bool {
+	if len(argv) == 0 {
+		return false
 	}
-	return names
+	if i := slices.Index(argv, "-c"); i == 1 && i+1 < len(argv) && isShell(argv[0]) {
+		return slices.ContainsFunc(shellCommands(argv[i+1]), startsSSHD)
+	}
+	return startsSSHD(argv)
 }
 
-func namesSSHD(arg string) bool {
-	words := strings.FieldsFunc(arg, func(r rune) bool { return strings.ContainsRune(" \t\n;&|()'\"`", r) })
-	return slices.ContainsFunc(words, func(w string) bool { return filepath.Base(w) == "sshd" })
+func isShell(program string) bool {
+	return slices.Contains([]string{"sh", "bash", "dash", "ash", "zsh"}, filepath.Base(program))
+}
+
+// the words of each command of a shell line, split where a command ends
+func shellCommands(line string) [][]string {
+	var commands [][]string
+	for _, part := range strings.FieldsFunc(line, func(r rune) bool { return strings.ContainsRune(";&|()\n", r) }) {
+		if words := strings.Fields(part); len(words) > 0 {
+			commands = append(commands, words)
+		}
+	}
+	return commands
+}
+
+// whether the program of a command is sshd, past what runs it or sets its
+// environment
+func startsSSHD(words []string) bool {
+	for _, w := range words {
+		if slices.Contains([]string{"exec", "env", "nohup", "then", "do", "else"}, w) || isAssignment(w) {
+			continue
+		}
+		return filepath.Base(strings.Trim(w, "'\"`")) == "sshd"
+	}
+	return false
+}
+
+func isAssignment(w string) bool {
+	name, _, ok := strings.Cut(w, "=")
+	return ok && name != "" && !strings.ContainsAny(name, "/'\"`")
 }

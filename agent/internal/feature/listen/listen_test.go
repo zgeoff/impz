@@ -645,10 +645,11 @@ func TestCloseAllAndTheEndOfTheHostStreamCloseAPathBoundForwardsDirectoryOnce(t 
 	m := NewManager(filepath.Join(dir, "agents"), filepath.Join(dir, "forwards"),
 		imagecfg.NewLive(imagecfg.Config{User: fmt.Sprint(os.Getuid())}), binder, fsroot.Host)
 	h, _ := requireListening(t, m, "unix", path)
-	m.CloseAll()
-	// another open takes the descriptor number that CloseAll released
+	// opened while the forward still holds dirFD, so it has a number of its own
 	other, err := unix.Open(os.DevNull, unix.O_RDONLY|unix.O_CLOEXEC, 0)
 	assert.NilError(t, err)
+	m.CloseAll()
+	// another open takes the descriptor number that CloseAll released
 	assert.NilError(t, unix.Dup3(other, dirFD, unix.O_CLOEXEC))
 	assert.NilError(t, unix.Close(other))
 	t.Cleanup(func() { unix.Close(dirFD) })

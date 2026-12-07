@@ -161,7 +161,7 @@ message Claim {
 // mixed into the kernel's entropy pool before the CRNG reseeds.
 message Reidentify {
   string claim_id = 1;
-  // a hostname the boot path accepts: 1 to 64 printable ASCII bytes, with no space
+  // a hostname the boot path accepts: 1 to 64 bytes of UTF-8, with no space or control character
   string hostname = 2;
   // 32 lower-case hex digits
   string machine_id = 3;

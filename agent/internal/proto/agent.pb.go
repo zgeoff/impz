@@ -617,7 +617,7 @@ func (x *Claim) GetResetIdentity() bool {
 type Reidentify struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	ClaimId string                 `protobuf:"bytes,1,opt,name=claim_id,json=claimId,proto3" json:"claim_id,omitempty"`
-	// a hostname the boot path accepts: 1 to 64 printable ASCII bytes, with no space
+	// a hostname the boot path accepts: 1 to 64 bytes of UTF-8, with no space or control character
 	Hostname string `protobuf:"bytes,2,opt,name=hostname,proto3" json:"hostname,omitempty"`
 	// 32 lower-case hex digits
 	MachineId string `protobuf:"bytes,3,opt,name=machine_id,json=machineId,proto3" json:"machine_id,omitempty"`

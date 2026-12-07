@@ -230,27 +230,31 @@ The agent protocol gains one request,
 `Reidentify { claimId, hostname, machineId, resetHostKeys, seed }`, and answers it with
 `Reidentified { bootId }`. The agent refuses a bad request with `BAD_REQUEST` before it changes
 anything. A request is bad when its `claimId` is empty, its `hostname` is empty, over 64 bytes or
-holds a byte that is not printable ASCII (the boot path takes the same names, such as `node_1`), its
-`machineId` is not 32 lower-case hex digits, or its `seed` is under 32 bytes. After that it does the
-steps below in order, so a repeat after a failure is safe.
+holds a space, a control character or a byte that is not UTF-8 (the boot path takes the other names,
+such as `node_1` and `web-förk`), its `machineId` is not 32 lower-case hex digits, or its `seed` is
+under 32 bytes. After that it does the steps below in order, so a repeat after a failure is safe.
 
 1. It ends every named session and every exec of the old boot, and closes the reverse-forward
    listeners, as a guest that lost its host would. A command that ignores the hangup gets a kill
    after two seconds, and the agent goes on only once every one of them has exited. A command whose
    host stream closed first and that ignored the hangup still counts: the agent tracks it until it
-   exits. A session, exec or listener that a request is starting when this step begins is ended too.
+   exits. A session, exec or listener that a request is starting when this step begins is ended too,
+   and a request that starts one after that waits until the agent has published the new boot ID in
+   step 7, so no session of the new boot carries the old one.
 2. It destroys every established inet TCP socket, IPv4 and IPv6, with `SOCK_DESTROY` over
    `NETLINK_SOCK_DIAG`, in its own network namespace and in every other one that a process of the
    guest holds, so a connection from a Docker container in the guest fails at once too. Listening
    sockets stay. The agent logs and skips a namespace that no process of it lets the agent enter. A
    failed read of `/proc`, or a dump that ends with an error, fails the step.
 3. It reseeds the entropy pool from `seed`, as a claim does.
-4. It sets the hostname: the kernel's, `/etc/hostname` and `/etc/hosts`, as boot does.
+4. It sets the hostname in the kernel, in `/etc/hostname` and in `/etc/hosts`, as boot does.
 5. It writes `machineId` to the files boot writes.
 6. When `resetHostKeys` is set, it makes new SSH host keys as boot's identity reset does, then
-   restarts each running service whose command has `sshd` in it, as its program or inside a shell
-   line such as `sh -c 'exec /usr/sbin/sshd -D'`. The shipped images run no sshd, so no image
-   restarts one by itself, and only a service that a user added to run one gets the restart.
+   restarts each service that is running when its turn comes and whose command runs `sshd`, as its
+   program or as a command of a shell line such as `sh -c 'exec /usr/sbin/sshd -D'`. A command that
+   only names `sshd` in an argument, such as `tail -f /var/log/sshd`, does not count. The shipped
+   images run no sshd, so no image restarts one by itself, and only a service that a user added to
+   run one gets the restart.
 7. It draws a new boot ID and reports it from then on, in the ping, in session info, in output and
    in the `NO_SESSION` data, because the kernel's `boot_id` can't change in a running guest.
 

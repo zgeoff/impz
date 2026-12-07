@@ -65,21 +65,22 @@ func DestroyEstablished(procRoot string) (Destroyed, error) {
 	}
 
 	own := filepath.Join(procRoot, "self", "ns", "net")
-	n, err := destroyIn(own)
+	ownID, _ := idOf(own)
+	n, err := destroyIn(own, ownID)
 	count("agent network namespace", n, err)
 	others, err := findNamespaces(procRoot)
 	if err != nil {
 		errs = append(errs, err)
 	}
-	for _, paths := range others {
-		n, err := destroyInAny(paths)
+	for _, ns := range others {
+		n, err := destroyInAny(ns)
 		var enter *enterError
 		if errors.As(err, &enter) {
-			log.Printf("reidentify: network namespace of %s skipped: %v", paths[0], err)
+			log.Printf("reidentify: network namespace of %s skipped: %v", ns.paths[0], err)
 			result.Skipped++
 			continue
 		}
-		count(paths[0], n, err)
+		count(ns.paths[0], n, err)
 	}
 	return result, errors.Join(errs...)
 }
@@ -91,6 +92,10 @@ func idOf(path string) (nsID, bool) {
 	if err != nil {
 		return nsID{}, false
 	}
+	return idOfInfo(fi)
+}
+
+func idOfInfo(fi os.FileInfo) (nsID, bool) {
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	if !ok {
 		return nsID{}, false
@@ -98,19 +103,26 @@ func idOf(path string) (nsID, bool) {
 	return nsID{dev: uint64(st.Dev), ino: st.Ino}, true
 }
 
+// A foundNamespace is a network namespace as discovered: its identity, and the path of every
+// process that held it then.
+type foundNamespace struct {
+	id    nsID
+	paths []string
+}
+
 // Each network namespace but the agent's own, once, with the path of every
 // process that holds it: a process can exit before the agent enters its
 // namespace, and another one of the namespace is still there to enter. A
 // process that exits before its namespace is read is no loss, since a
 // namespace that no process holds has no socket left to destroy.
-func findNamespaces(procRoot string) ([][]string, error) {
+func findNamespaces(procRoot string) ([]foundNamespace, error) {
 	entries, err := os.ReadDir(procRoot)
 	if err != nil {
 		return nil, fmt.Errorf("scan %s: %w", procRoot, err)
 	}
 	own, _ := idOf(filepath.Join(procRoot, "self", "ns", "net"))
 	index := map[nsID]int{own: -1}
-	var groups [][]string
+	var groups []foundNamespace
 	for _, e := range entries {
 		if _, err := strconv.Atoi(e.Name()); err != nil {
 			continue
@@ -124,9 +136,9 @@ func findNamespaces(procRoot string) ([][]string, error) {
 		switch {
 		case !seen:
 			index[id] = len(groups)
-			groups = append(groups, []string{path})
+			groups = append(groups, foundNamespace{id: id, paths: []string{path}})
 		case i >= 0:
-			groups[i] = append(groups[i], path)
+			groups[i].paths = append(groups[i].paths, path)
 		}
 	}
 	return groups, nil
@@ -143,11 +155,13 @@ type result struct {
 }
 
 // destroyInAny tries each path of one namespace until one can be entered, and
-// answers an enterError when none can.
-func destroyInAny(paths []string) (int, error) {
+// answers an enterError when none can. A path whose process has left the
+// namespace or been replaced by another since the discovery does not count as
+// one that can.
+func destroyInAny(ns foundNamespace) (int, error) {
 	var last error
-	for _, path := range paths {
-		n, err := destroyIn(path)
+	for _, path := range ns.paths {
+		n, err := destroyIn(path, ns.id)
 		var enter *enterError
 		if !errors.As(err, &enter) {
 			return n, err
@@ -160,11 +174,11 @@ func destroyInAny(paths []string) (int, error) {
 // destroyIn runs on an OS thread of its own. The thread enters the namespace
 // and never goes back to the pool: its goroutine ends with the thread locked,
 // and the runtime then ends the thread.
-func destroyIn(path string) (int, error) {
+func destroyIn(path string, want nsID) (int, error) {
 	done := make(chan result, 1)
 	go func() {
 		runtime.LockOSThread()
-		if err := enter(path); err != nil {
+		if err := enter(path, want); err != nil {
 			done <- result{err: &enterError{err}}
 			return
 		}
@@ -175,12 +189,23 @@ func destroyIn(path string) (int, error) {
 	return r.n, r.err
 }
 
-func enter(path string) error {
+// enter checks the namespace behind the opened file, not behind the path: a
+// process can leave its namespace or exit, and its pid be reused, between the
+// discovery and the open, but the file that is open stays the namespace it
+// was.
+func enter(path string, want nsID) error {
 	f, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if got, ok := idOfInfo(fi); !ok || got != want {
+		return fmt.Errorf("%s is no longer the namespace that was found", path)
+	}
 	return unix.Setns(int(f.Fd()), unix.CLONE_NEWNET)
 }
 

@@ -188,19 +188,41 @@ func (m *Manager) startTracked(req *proto.Request) (*session, error) {
 // How long a command that ignores SIGHUP lives on after KillAll.
 const killAllGrace = 2 * time.Second
 
+// Hold stops every start of a command until the release it returns is called.
+// A start in flight when Hold begins is in live by the time Hold returns.
+func (m *Manager) Hold() (release func()) {
+	m.starting.Lock()
+	return m.starting.Unlock
+}
+
 // KillAll ends every command that runs now, as a host that hung up would: a
 // SIGHUP to its group, and a SIGKILL after killAllGrace for what ignored it. It
-// returns once each has exited, or says which did not.
+// returns once each has exited, or says which did not. A start that comes
+// after KillAll took the commands is not ended: a caller that must end it too
+// calls Hold first and KillHeld.
 func (m *Manager) KillAll() error {
-	m.starting.Lock()
+	release := m.Hold()
+	running := m.running()
+	release()
+	return m.end(running)
+}
+
+// KillHeld is KillAll for a caller that holds starts with Hold.
+func (m *Manager) KillHeld() error {
+	return m.end(m.running())
+}
+
+func (m *Manager) running() []*session {
 	m.liveMu.Lock()
+	defer m.liveMu.Unlock()
 	running := make([]*session, 0, len(m.live))
 	for s := range m.live {
 		running = append(running, s)
 	}
-	m.liveMu.Unlock()
-	m.starting.Unlock()
+	return running
+}
 
+func (m *Manager) end(running []*session) error {
 	for _, s := range running {
 		_ = s.proc.Signal(syscall.SIGHUP)
 	}

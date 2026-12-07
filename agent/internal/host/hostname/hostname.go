@@ -4,6 +4,8 @@ package hostname
 
 import (
 	"errors"
+	"unicode"
+	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
 
@@ -13,18 +15,17 @@ import (
 
 const maxLen = 64
 
-// Valid says whether name can be the guest's name on both paths that set it,
-// a boot and a reidentify. The boot takes any name that the kernel command
-// line can hold, such as node_1, so this refuses only what the kernel or the
-// files would break on: an empty name, one over 64 bytes, and a byte that is
-// not printable ASCII, since a space or a newline would split the line
-// /etc/hosts holds.
+// Valid says whether name can be the guest's name. The boot takes any name
+// that the kernel command line can hold, such as node_1 or web-förk, so this
+// refuses only what the kernel or the files would break on: an empty name, one
+// over 64 bytes, bytes that are not UTF-8, and a space or control character,
+// since one would split the line /etc/hosts holds.
 func Valid(name string) bool {
-	if name == "" || len(name) > maxLen {
+	if name == "" || len(name) > maxLen || !utf8.ValidString(name) {
 		return false
 	}
-	for i := range len(name) {
-		if c := name[i]; c <= ' ' || c > '~' {
+	for _, r := range name {
+		if unicode.IsSpace(r) || unicode.IsControl(r) {
 			return false
 		}
 	}

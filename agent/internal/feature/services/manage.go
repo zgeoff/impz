@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -100,7 +101,42 @@ func (s *Supervisor) Restart(name string) error {
 	if err := s.refuseStopping(); err != nil {
 		return err
 	}
-	svc := s.find(name)
+	return s.restartLocked(name, s.find(name), func(*service) bool { return true })
+}
+
+// RestartRunning restarts each service that runs now and whose definition
+// matches, and says which failed. The state is read again when each service
+// stops, so one that exited or was removed in between is left alone, not
+// started again.
+func (s *Supervisor) RestartRunning(matches func(*Def) bool) error {
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+	if err := s.refuseStopping(); err != nil {
+		return err
+	}
+	running := func(svc *service) bool { return svc.state == "running" && matches(svc.def) }
+	s.mu.Lock()
+	var chosen []*service
+	for _, svc := range s.services {
+		if running(svc) {
+			chosen = append(chosen, svc)
+		}
+	}
+	s.mu.Unlock()
+
+	var errs []error
+	for _, svc := range chosen {
+		name := svc.def.GetName()
+		if err := s.restartLocked(name, svc, running); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// restartLocked, with opMu held, stops svc when stopWhen says so, under mu,
+// and starts the service again from its file.
+func (s *Supervisor) restartLocked(name string, svc *service, stopWhen func(*service) bool) error {
 	path := filepath.Join(s.dir, name+".json")
 	if svc != nil && svc.path != "" {
 		path = svc.path
@@ -114,8 +150,8 @@ func (s *Supervisor) Restart(name string) error {
 	case err != nil:
 		return badRequest(path + ": " + err.Error())
 	}
-	if svc != nil {
-		s.stopOne(svc)
+	if svc != nil && !s.stopIf(svc, stopWhen) {
+		return nil
 	}
 	s.startAt(def, path)
 	return nil
@@ -137,7 +173,17 @@ func (s *Supervisor) find(name string) *service {
 }
 
 func (s *Supervisor) stopOne(svc *service) {
+	s.stopIf(svc, func(*service) bool { return true })
+}
+
+// stopIf stops svc when when, called under mu, says so, and answers whether it
+// did.
+func (s *Supervisor) stopIf(svc *service, when func(*service) bool) bool {
 	s.mu.Lock()
+	if !when(svc) {
+		s.mu.Unlock()
+		return false
+	}
 	if !isClosed(svc.stop) {
 		close(svc.stop)
 	}
@@ -162,6 +208,7 @@ func (s *Supervisor) stopOne(svc *service) {
 		delete(s.services, svc.def.GetName())
 	}
 	s.mu.Unlock()
+	return true
 }
 
 // A crash leaves at most the temp file, whose name does not end in .json, so

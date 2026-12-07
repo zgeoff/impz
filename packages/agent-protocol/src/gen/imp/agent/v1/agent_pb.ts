@@ -760,7 +760,7 @@ export type Reidentify = Message<"imp.agent.v1.Reidentify"> & {
   claimId: string;
 
   /**
-   * a hostname the boot path accepts: 1 to 64 printable ASCII bytes, with no space
+   * a hostname the boot path accepts: 1 to 64 bytes of UTF-8, with no space or control character
    *
    * @generated from field: string hostname = 2;
    */
@@ -804,7 +804,7 @@ export type ReidentifyJson = {
   claimId?: string;
 
   /**
-   * a hostname the boot path accepts: 1 to 64 printable ASCII bytes, with no space
+   * a hostname the boot path accepts: 1 to 64 bytes of UTF-8, with no space or control character
    *
    * @generated from field: string hostname = 2;
    */
