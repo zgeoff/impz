@@ -1,4 +1,5 @@
 import { oc } from '@orpc/contract';
+import { openapi } from '@orpc/openapi';
 import {
   MoveCommitReplySchema,
   MoveOfferReplySchema,
@@ -9,11 +10,11 @@ import {
 // a target on either side of that change still move imps between them.
 export const movePeerContract = {
   offer: oc
-    .route({ method: 'POST', path: '/move/offer' })
+    .meta(openapi({ method: 'POST', path: '/move/offer' }))
     .input(MoveOfferSchema)
     .output(MoveOfferReplySchema),
 
-  commit: oc.route({ method: 'POST', path: '/move/commit' }).output(MoveCommitReplySchema),
+  commit: oc.meta(openapi({ method: 'POST', path: '/move/commit' })).output(MoveCommitReplySchema),
 
-  abort: oc.route({ method: 'POST', path: '/move/abort' }).output(MoveCommitReplySchema),
+  abort: oc.meta(openapi({ method: 'POST', path: '/move/abort' })).output(MoveCommitReplySchema),
 };

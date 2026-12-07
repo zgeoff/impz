@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import * as z from 'zod';
 import { IMP_ERRORS } from './imp-errors';
 
-test('#NOT_FOUND carries its message, no status of its own and a data schema', () => {
+test('#NOT_FOUND carries its message and a data schema', () => {
   const error: unknown = IMP_ERRORS.NOT_FOUND;
 
   expect(error).toStrictEqual({
@@ -43,7 +43,7 @@ test('#NOT_FOUND rejects a reason outside the list', () => {
   expect(result.error?.issues).toPartiallyContain({ path: ['reason'], code: 'invalid_value' });
 });
 
-test('#CONFLICT carries its message, no status of its own and a data schema', () => {
+test('#CONFLICT carries its message and a data schema', () => {
   const error: unknown = IMP_ERRORS.CONFLICT;
 
   expect(error).toStrictEqual({
@@ -64,7 +64,7 @@ test('#CONFLICT rejects a kind outside the list', () => {
   expect(result.error?.issues).toPartiallyContain({ path: ['kind'], code: 'invalid_value' });
 });
 
-test('#FORBIDDEN carries its message, no status of its own and a data schema', () => {
+test('#FORBIDDEN carries its message and a data schema', () => {
   const error: unknown = IMP_ERRORS.FORBIDDEN;
 
   expect(error).toStrictEqual({
@@ -101,7 +101,7 @@ test('#FORBIDDEN rejects a reason outside the list', () => {
   expect(result.error?.issues).toPartiallyContain({ path: ['reason'], code: 'invalid_value' });
 });
 
-test('#PRECONDITION_FAILED carries its message, no status of its own and a data schema', () => {
+test('#PRECONDITION_FAILED carries its message and a data schema', () => {
   const error: unknown = IMP_ERRORS.PRECONDITION_FAILED;
 
   expect(error).toStrictEqual({
@@ -132,12 +132,11 @@ test('#PRECONDITION_FAILED rejects a reason outside the list', () => {
   expect(result.error?.issues).toPartiallyContain({ path: ['reason'], code: 'invalid_value' });
 });
 
-test('#RAM_BUDGET_EXCEEDED carries its message, status 503 and a data schema', () => {
+test('#RAM_BUDGET_EXCEEDED carries its message and a data schema', () => {
   const error: unknown = IMP_ERRORS.RAM_BUDGET_EXCEEDED;
 
   expect(error).toStrictEqual({
     message: 'Not enough RAM budget, even after sleeping idle imps',
-    status: 503,
     data: expect.any(z.ZodType),
   });
 });
@@ -273,16 +272,15 @@ test('#RAM_BUDGET_EXCEEDED rejects a protected imp with negative RAM', () => {
   });
 });
 
-test('#SERVICE_UNAVAILABLE carries its message, no status of its own', () => {
+test('#SERVICE_UNAVAILABLE carries its message', () => {
   expect(IMP_ERRORS.SERVICE_UNAVAILABLE).toStrictEqual({ message: 'impd is stopping' });
 });
 
-test('#INVALID_STATE carries its message, status 409 and a data schema', () => {
+test('#INVALID_STATE carries its message and a data schema', () => {
   const error: unknown = IMP_ERRORS.INVALID_STATE;
 
   expect(error).toStrictEqual({
     message: 'The imp is not in a state that allows this',
-    status: 409,
     data: expect.any(z.ZodType),
   });
 });
@@ -332,12 +330,11 @@ test('#INVALID_STATE rejects a cold boot of an unknown cause', () => {
   });
 });
 
-test('#INVALID_RESUME carries its message, status 409 and a data schema', () => {
+test('#INVALID_RESUME carries its message and a data schema', () => {
   const error: unknown = IMP_ERRORS.INVALID_RESUME;
 
   expect(error).toStrictEqual({
     message: 'The resume offset is past the end of the output',
-    status: 409,
     data: expect.any(z.ZodType),
   });
 });
@@ -360,12 +357,11 @@ test('#INVALID_RESUME rejects a negative buffer start', () => {
   expect(result.error?.issues).toPartiallyContain({ path: ['bufferStart'], code: 'too_small' });
 });
 
-test('#DISK_FULL carries its message, status 507 and a data schema', () => {
+test('#DISK_FULL carries its message and a data schema', () => {
   const error: unknown = IMP_ERRORS.DISK_FULL;
 
   expect(error).toStrictEqual({
     message: 'Not enough free disk on the host',
-    status: 507,
     data: expect.any(z.ZodType),
   });
 });
@@ -406,12 +402,11 @@ test('#DISK_FULL rejects a negative request', () => {
   expect(result.error?.issues).toPartiallyContain({ path: ['requestedBytes'], code: 'too_small' });
 });
 
-test('#LEASED carries its message, status 409 and a data schema', () => {
+test('#LEASED carries its message and a data schema', () => {
   const error: unknown = IMP_ERRORS.LEASED;
 
   expect(error).toStrictEqual({
     message: 'The imp is leased',
-    status: 409,
     data: expect.any(z.ZodType),
   });
 });
@@ -484,26 +479,23 @@ test('#LEASED rejects a negative count of other leases', () => {
   expect(result.error?.issues).toPartiallyContain({ path: ['otherCount'], code: 'too_small' });
 });
 
-test('#LEASE_NOT_HELD carries its message, status 409', () => {
+test('#LEASE_NOT_HELD carries its message', () => {
   expect(IMP_ERRORS.LEASE_NOT_HELD).toStrictEqual({
     message: 'The caller holds no such lease',
-    status: 409,
   });
 });
 
-test('#AGENT_OUTDATED carries its message, status 409', () => {
+test('#AGENT_OUTDATED carries its message', () => {
   expect(IMP_ERRORS.AGENT_OUTDATED).toStrictEqual({
     message: "The imp's agent is too old for this",
-    status: 409,
   });
 });
 
-test('#MOVING carries its message, status 409 and a data schema', () => {
+test('#MOVING carries its message and a data schema', () => {
   const error: unknown = IMP_ERRORS.MOVING;
 
   expect(error).toStrictEqual({
     message: 'The imp is moving between hosts',
-    status: 409,
     data: expect.any(z.ZodType),
   });
 });
@@ -539,12 +531,11 @@ test('#IMP_ERRORS declares exactly these error codes, in this order', () => {
   ]);
 });
 
-test('#CHECKPOINT_BUDGET_EXCEEDED carries its message, status 409 and a data schema', () => {
+test('#CHECKPOINT_BUDGET_EXCEEDED carries its message and a data schema', () => {
   const error: unknown = IMP_ERRORS.CHECKPOINT_BUDGET_EXCEEDED;
 
   expect(error).toStrictEqual({
     message: 'The imp holds as many checkpoints as its budget allows',
-    status: 409,
     data: expect.any(z.ZodType),
   });
 });

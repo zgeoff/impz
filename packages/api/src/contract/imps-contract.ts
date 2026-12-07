@@ -16,6 +16,7 @@ import { PortSchema } from '../schemas/port-schema';
 import { ProjectNameSchema } from '../schemas/project-name-schema';
 import { VcpusSchema } from '../schemas/vcpus-schema';
 import { ACCESS } from './access';
+import { accessMeta } from './access-meta';
 import { contractBase as base } from './contract-base';
 
 const ForceInputSchema = z.object({ name: ImpRefSchema, force: z.boolean().optional() });
@@ -86,7 +87,11 @@ export const impsContract = {
   unexpose: base.meta(ACCESS.manageImp).input(ImpRefInputSchema).output(ImpSchema),
 
   fork: base
-    .meta({ access: { scope: 'manage', on: 'imp', fields: ['source', 'name'], noGrantable: true } })
+    .meta(
+      accessMeta({
+        access: { scope: 'manage', on: 'imp', fields: ['source', 'name'], noGrantable: true },
+      }),
+    )
     .input(
       z.object({
         source: ImpRefSchema,
