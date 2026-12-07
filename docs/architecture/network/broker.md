@@ -17,23 +17,25 @@ flowchart LR
   P --> U
 ```
 
-Each guest reaches the broker on its own gateway. Besides the resolver's port and any port in
-`IMP_HOST_TCP_PORTS` (empty by default), the broker's port is the only port of the host container
-that a guest may reach ([networking](./networking.md#the-base-firewall)). The broker takes only
-`CONNECT`.
+Each guest reaches the broker's front port on its own gateway. Besides the resolver's port and any
+port in `IMP_HOST_TCP_PORTS` (empty by default), the front port is the only port of the host
+container that a guest may reach ([networking](./networking.md#the-base-firewall)). The broker takes
+only `CONNECT`.
 
 The broker identifies the imp by the source address of the connection. That address belongs to one
 slot, the block of addresses that impd gives an imp for its life, and the slot's `open`
-[lease](./networking.md#slot-leases) records which imp holds it. The reverse-path check on the taps
-keeps a guest from sending with another guest's address. The broker closes a connection from an
-address with no `open` lease, whether or not guests run in
+[lease](./networking.md#slot-leases) records which imp holds it. Each imp has its own tap, the
+host's end of its network link. A strict reverse-path check on the taps drops a packet whose source
+address is not the sending imp's, so a guest cannot send with another guest's address. The broker
+closes a connection from an address with no `open` lease, whether or not guests run in
 [network namespaces](./networking.md#a-guests-namespace).
 
 The broker reads the lease again after the `CONNECT` head and after it resolves a tunnel's target,
 on every path, so a lease that retired in the meantime gets no tunnel, no refusal record and no
 terminator (the TLS server that adds a credential). It keys its connection limit, open tunnels,
 refusal budget and terminators by the lease. A slot's next lease starts with none of the previous
-lease's state, and the drain that releases a lease prunes it.
+lease's state, because each broker drain, one of the cleanup steps that
+[release a lease](./networking.md#slot-leases), prunes that state.
 
 A connection to a host the imp has a grant for goes into a TLS terminator for that lease and host, a
 Bun server on a unix socket in the data directory, with a leaf certificate from the broker's own CA.
@@ -73,18 +75,19 @@ others, so an impd that predates filters drops it instead of granting the whole 
 
 An OAuth secret holds a refresh token. impd exchanges it on the host for an access token before the
 current one expires, so the guest holds only the placeholder. A GitHub App secret holds the App's
-private key. impd signs a short-lived JSON Web Token (JWT) with the key, trades the JWT with GitHub
-for an installation token, and mints the next token before the current one expires.
+private key instead of a refresh token. impd signs a short-lived JSON Web Token (JWT) with the key,
+trades the JWT with GitHub for an installation token, and mints the next token before the current
+one expires.
 
 A secret may also set an upstream for a host with no public name, such as a service on the owner's
 machine. The guest then uses a made-up host name, and only the broker resolves it.
 
-An imp may hold one credential per host, so two grants that cover the same host conflict, and impd
-checks the clash and writes the grant in one transaction. A fork copies its source's grants with
-their filters, as far as the forking caller could make them itself
+An imp holds one credential per host, so impd refuses a grant that covers a host another of the
+imp's grants covers. It checks for the clash and writes the grant in one transaction. A fork copies
+its source's grants with their filters, as far as the forking caller could make them itself
 ([auth](../control/auth.md#scopes)).
 
-## Naming the imp
+## Imp identity tokens
 
 When a secret has `--identity`, the terminator adds a token that impd signs, and it removes the
 guest's own `Imp-Identity` header on every request, so the guest cannot claim another imp's identity
@@ -92,8 +95,10 @@ guest's own `Imp-Identity` header on every request, so the guest cannot claim an
 
 ## Who gets the proxy
 
-An exec in an imp with a grant gets the proxy and CA variables once impd has written the CA bundle
-into this boot of the guest. An exec that
-[requires the broker](../../guides/connectors.md#requiring-the-broker) fails instead of starting
-without it. Services started from the image's service files get none of it. A tool that ignores
-`HTTPS_PROXY`, or keeps a trust store of its own, goes around the broker and gets no credential.
+An exec in an imp with a grant gets the proxy and CA variables (`HTTPS_PROXY`, `SSL_CERT_FILE` and
+the other variables in [how the broker works](../../guides/connectors.md#how-it-works)) once impd
+has written the CA bundle into the guest, which it does before the first exec of each boot or wake.
+An exec that [requires the broker](../../guides/connectors.md#requiring-the-broker) fails instead of
+starting without it. Services started from the image's service files get none of it. A tool that
+ignores `HTTPS_PROXY`, or keeps a trust store of its own, goes around the broker and gets no
+credential.
