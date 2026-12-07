@@ -2,7 +2,7 @@ import { ORPCError } from '@orpc/server';
 
 // An error that is no oRPC error says nothing of itself to the caller: not its message, and not a
 // `code` of its own, such as a file system error's.
-export function toInternalError(error: unknown): ORPCError<string, unknown> {
+export function toInternalError(error: unknown): Error {
   if (error instanceof ORPCError) {
     return error;
   }

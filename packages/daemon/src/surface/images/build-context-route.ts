@@ -247,10 +247,12 @@ function toFailure(error: unknown): BuildFailure {
       ? mapped
       : new ORPCError('INTERNAL_SERVER_ERROR', { message: getErrorMessage(error) });
 
+  const code = String(known.code);
+
   return {
-    code: String(known.code),
+    code,
     message: known.message,
-    status: ERROR_STATUS_MAP[known.code] ?? 500,
+    status: ERROR_STATUS_MAP[code] ?? 500,
     data: known.data,
   };
 }

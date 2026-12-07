@@ -18,8 +18,10 @@ export function readErrorStatus(error: unknown): number | undefined {
     return error.cause.response.status;
   }
 
-  if (error instanceof ORPCError && Object.hasOwn(CODE_STATUS_MAP, error.code)) {
-    return CODE_STATUS_MAP[error.code];
+  if (error instanceof ORPCError) {
+    const code = String(error.code);
+
+    return Object.hasOwn(CODE_STATUS_MAP, code) ? CODE_STATUS_MAP[code] : undefined;
   }
 
   return undefined;
