@@ -1335,16 +1335,13 @@ jobs:
     uses: zgeoff/tools/.github/workflows/release-please.yml@e644b2ffda4e1f21e6e967935107a15647d46ad0 # main
     with:
       app-id: ${{ vars.RELEASE_APP_ID }}
-      merge: true
+      # a person merges the release PR, so one release can hold several breaking changes
+      merge: false
       # release-please names the branch for the root package's component
       release-branch: release-please--branches--main--components--impz
       # the release PR bumps versions that bun.lock records, and writes a
       # CHANGELOG.md that oxfmt reformats in one pass (.oxfmtrc.test.ts)
       sync-command: bun install && bun run format && bun run format:check
-      # longer than any pull request job's timeout, with time for the runner
-      # queue: a check still pending at the deadline leaves the release PR
-      # open, unmerged, until the next push to main
-      checks-timeout-minutes: 60
     secrets:
       # the key lives in the release environment, and the called job reads it only through this line
       app-private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
