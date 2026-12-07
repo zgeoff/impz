@@ -32,12 +32,7 @@ import { resolveImportedImageName } from '../imp-import/resolve-imported-image-n
 import { resolveImportedPolicy } from '../imp-import/resolve-imported-policy';
 import { restoreGrants } from '../imp-import/restore-grants';
 import { BackupManifestSchema } from './backup-manifest';
-import type {
-  BackupManifest,
-  ManifestExcluded,
-  ManifestImage,
-  ManifestImp,
-} from './backup-manifest';
+import type { BackupManifest, ManifestImage, ManifestImp } from './backup-manifest';
 import { createRestoredAccess } from './create-restored-access';
 import type { Restic, ResticSnapshot } from './restic';
 
@@ -96,7 +91,7 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
   const chosen = manifest.imps.filter((imp) => input.all === true || isNamedBy(ref, imp));
 
   const notRestorable = manifest.excluded
-    .filter((imp) => input.all === true || isExcludedBy(ref, imp))
+    .filter((imp) => input.all === true || isNamedBy(ref, imp))
     .map((imp) => ({ imp: imp.name, reason: imp.reason }));
 
   if (input.name !== undefined && chosen.length === 0 && notRestorable.length > 0) {
@@ -252,7 +247,7 @@ async function readPoint(
     if (
       query.ref === null ||
       manifest.imps.some((imp) => isNamedBy(query.ref, imp)) ||
-      manifest.excluded.some((imp) => isExcludedBy(query.ref, imp))
+      manifest.excluded.some((imp) => isNamedBy(query.ref, imp))
     ) {
       return { point, manifest };
     }
@@ -269,23 +264,17 @@ async function readManifest(deps: RestoreDeps, point: ResticSnapshot): Promise<B
   return BackupManifestSchema.parse(JSON.parse(manifestText));
 }
 
+// An imp that an older impd left out of a backup records its name only, and is read as one with no
+// project and no ID.
 function isNamedBy(
   ref: Readonly<ImpRef> | null,
-  imp: Readonly<Pick<ManifestImp, 'id' | 'name' | 'project'>>,
+  imp: Readonly<Pick<ManifestImp, 'name' | 'project'> & { id: string | null }>,
 ): boolean {
   return match(ref)
     .with(null, () => false)
     .with({ kind: 'id' }, (byID) => imp.id === byID.id)
     .with({ kind: 'name' }, (byName) => imp.name === byName.name && imp.project === byName.project)
     .exhaustive();
-}
-
-// An imp left out of a backup records its name only, so only a plain name reaches it.
-function isExcludedBy(
-  ref: Readonly<ImpRef> | null,
-  imp: Readonly<Pick<ManifestExcluded, 'name'>>,
-): boolean {
-  return ref?.kind === 'name' && ref.project === null && imp.name === ref.name;
 }
 
 interface CreateRestoredDatabaseOptions {

@@ -32,8 +32,8 @@ export async function runMove(run: MoveRun): Promise<void> {
     return;
   }
 
-  // The target names the imp by the plain name its ticket holds, which the reference the person
-  // typed may not be.
+  // The target's ticket holds the imp's name and project, which the reference the person typed may
+  // not spell.
   const imp = await run.from.imps.get({ name: run.name });
   const info = await run.to.system.info();
   const facts = await readFacts(run);
@@ -121,6 +121,7 @@ async function requireTicket(run: MoveRun, imp: Readonly<Imp>, plan: Readonly<Mo
   try {
     return await run.to.moves.receive({
       name: imp.name,
+      project: imp.project ?? null,
       bytes: plan.bytes,
       ...(plan.warm !== null && { warm: plan.warm }),
     });

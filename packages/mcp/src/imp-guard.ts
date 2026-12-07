@@ -7,12 +7,18 @@ export interface ImpGuard {
   // `reference` is an imp ID, a name or project/name, as a tool call spells it
   readonly isAllowed: (reference: string) => boolean;
 
-  // An imp as a list or an event shows it, with a name and no project: a project's imp of a listed
-  // name is shown, and a call on it still has to name the project.
-  readonly isListed: (imp: Readonly<{ id: string | null; name: string }>) => boolean;
+  // An imp as a list or an event shows it. A project of undefined is one the reader could not
+  // find, which no allowed project/name reaches.
+  readonly isListed: (imp: Readonly<ListedImp>) => boolean;
   readonly require: (reference: string) => void;
   readonly pickNewName: () => string | null;
   readonly summary: string;
+}
+
+export interface ListedImp {
+  readonly id: string | null;
+  readonly project: string | null | undefined;
+  readonly name: string;
 }
 
 export interface GuardOptions {
@@ -77,10 +83,14 @@ export function buildImpGuard(options: Readonly<GuardOptions>): ImpGuard {
     );
   };
 
-  const isListed = (imp: Readonly<{ id: string | null; name: string }>): boolean =>
+  const isListed = (imp: Readonly<ListedImp>): boolean =>
     all ||
     isPrefixed(imp.name) ||
-    allowed.some((held) => (held.kind === 'id' ? held.id === imp.id : held.name === imp.name));
+    allowed.some((held) =>
+      held.kind === 'id'
+        ? held.id === imp.id
+        : held.project === imp.project && held.name === imp.name,
+    );
 
   return {
     isAllowed,

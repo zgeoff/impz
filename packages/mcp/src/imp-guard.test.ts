@@ -87,10 +87,14 @@ test.each([
 );
 
 test.each([
-  [{ id: 'a', name: 'agent-x' }, true],
-  [{ id: 'b', name: 'dbx' }, true],
-  [{ id: 'c', name: 'prod' }, false],
-  [{ id: '01a24e1d-26dc-7388-b044-3b6233dd11e1', name: 'prod' }, true],
+  [{ id: 'a', project: null, name: 'agent-x' }, true],
+  [{ id: 'a', project: 'other', name: 'agent-x' }, true],
+  [{ id: 'b', project: 'forge', name: 'dbx' }, true],
+  [{ id: 'b', project: null, name: 'dbx' }, false],
+  [{ id: 'b', project: 'other', name: 'dbx' }, false],
+  [{ id: 'b', project: undefined, name: 'dbx' }, false],
+  [{ id: 'c', project: null, name: 'prod' }, false],
+  [{ id: '01a24e1d-26dc-7388-b044-3b6233dd11e1', project: 'other', name: 'prod' }, true],
 ])('#buildImpGuard lists the imp %o as %p', (imp, listed) => {
   const guard = buildImpGuard({
     prefix: 'agent-',

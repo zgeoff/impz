@@ -8,13 +8,13 @@ import type {
   WarmHost,
   WarmMove,
 } from '@impz/api';
-import { parseImpRef } from '@impz/api';
+import { formatImpRef, parseImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import type * as z from 'zod';
 import type { ImageService } from '../../imps/images/image-service';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { EgressService } from '../../network/egress/egress-service';
-import { listImps, readImpByName, updateImpCommitted } from '../../platform/db/list-imps';
+import { listImps, updateImpCommitted } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
@@ -75,7 +75,13 @@ export interface MovePeerCalls {
 }
 
 export interface MoveReceiver {
-  readonly issueTicket: (name: string, bytes: number, warm?: WarmMove) => Promise<MoveTicket>;
+  // the project is the one the incoming imp sits in, or null for an imp with none
+  readonly issueTicket: (
+    name: string,
+    project: string | null,
+    bytes: number,
+    warm?: WarmMove,
+  ) => Promise<MoveTicket>;
 
   // the reference is the ID, name or project/name of the imp that waits for a commit
   readonly reissueTicket: (reference: string) => Promise<MoveTicket>;
@@ -362,14 +368,14 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
   };
 
   return {
-    issueTicket: async (name, bytes, warm) => {
+    issueTicket: async (name, project, bytes, warm) => {
       deps.imps.requireFreeName(name);
 
-      const taken = await readImpByName(deps.db, name);
+      const taken = await readImpByRef(deps.db, { kind: 'name', project, name });
 
       if (taken !== undefined) {
         throw new ImpdError('CONFLICT', {
-          message: `this host has an imp named ${name}`,
+          message: `this host has an imp named ${formatImpRef({ project, name })}`,
           data: { kind: 'imp' as const, name },
         });
       }

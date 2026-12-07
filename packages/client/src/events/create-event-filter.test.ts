@@ -20,7 +20,38 @@ function setupTest() {
     ...envelope,
     ev: 'CheckpointAdded',
     name: 'pr-52',
+    impId: '01a24e1d-26dc-7388-b044-3b6233dd11e1',
     checkpoint: buildMockCheckpoint(),
+  };
+
+  const projectAdded: ImpEvent = {
+    ...envelope,
+    ev: 'ImpAdded',
+    reason: 'created',
+    imp: buildMockImp({
+      id: '01a24e1d-26dc-7388-b044-3b6233dd22e2',
+      name: 'pr-52',
+      project: 'forge',
+    }),
+  };
+
+  const projectCheckpoint: ImpEvent = {
+    ...envelope,
+    ev: 'CheckpointAdded',
+    name: 'pr-52',
+    impId: '01a24e1d-26dc-7388-b044-3b6233dd22e2',
+    checkpoint: buildMockCheckpoint(),
+  };
+
+  const projectGovernor: ImpEvent = {
+    ...envelope,
+    ev: 'GovernorDecision',
+    decision: 'admitted',
+    name: 'pr-52',
+    impId: '01a24e1d-26dc-7388-b044-3b6233dd22e2',
+    trigger: 'wake',
+    usedMib: 1,
+    budgetMib: 2,
   };
 
   const otherAdded: ImpEvent = {
@@ -33,13 +64,22 @@ function setupTest() {
   const reset: ImpEvent = { ...envelope, ev: 'Reset' };
   const position: ImpEvent = { ...envelope, ev: 'Position' };
 
-  return { added, checkpoint, otherAdded, reset, position };
+  return {
+    added,
+    checkpoint,
+    projectAdded,
+    projectCheckpoint,
+    projectGovernor,
+    otherAdded,
+    reset,
+    position,
+  };
 }
 
 test.each([
   { reference: undefined, delivered: [true, true, true] },
   { reference: 'pr-52', delivered: [true, true, false] },
-  { reference: 'forge/pr-52', delivered: [true, true, false] },
+  { reference: 'forge/pr-52', delivered: [false, false, false] },
   { reference: '01a24e1d-26dc-7388-b044-3b6233dd11e1', delivered: [true, true, false] },
   { reference: 'Not Valid', delivered: [false, false, false] },
 ])('it delivers the events $delivered of a watch of $reference', (row) => {
@@ -50,12 +90,49 @@ test.each([
   expect(answers).toStrictEqual([...row.delivered]);
 });
 
-test('it holds back an event of an ID until the imp events of that ID name the imp', () => {
+test('it holds back an event of a name until the imp events of that name give the imp ID', () => {
   const ctx = setupTest();
-  const isDelivered = createEventFilter('01a24e1d-26dc-7388-b044-3b6233dd11e1');
+  const isDelivered = createEventFilter('pr-52');
   const answers = [ctx.checkpoint, ctx.added, ctx.checkpoint].map((event) => isDelivered(event));
 
   expect(answers).toStrictEqual([false, true, true]);
+});
+
+test('it follows the one imp of a project and name, and none of a namesake in another project', () => {
+  const ctx = setupTest();
+  const isDelivered = createEventFilter('forge/pr-52');
+
+  const answers = [
+    ctx.added,
+    ctx.projectAdded,
+    ctx.checkpoint,
+    ctx.projectCheckpoint,
+    ctx.projectGovernor,
+  ].map((event) => isDelivered(event));
+
+  expect(answers).toStrictEqual([false, true, false, true, true]);
+});
+
+test('it follows the imp with no project of a plain name, and none of a namesake in a project', () => {
+  const ctx = setupTest();
+  const isDelivered = createEventFilter('pr-52');
+
+  const answers = [ctx.projectAdded, ctx.added, ctx.projectCheckpoint, ctx.checkpoint].map(
+    (event) => isDelivered(event),
+  );
+
+  expect(answers).toStrictEqual([false, true, false, true]);
+});
+
+test('it follows the events of an ID by the ID, not by a name that another imp holds', () => {
+  const ctx = setupTest();
+  const isDelivered = createEventFilter('01a24e1d-26dc-7388-b044-3b6233dd22e2');
+
+  const answers = [ctx.added, ctx.projectAdded, ctx.checkpoint, ctx.projectCheckpoint].map(
+    (event) => isDelivered(event),
+  );
+
+  expect(answers).toStrictEqual([false, true, false, true]);
 });
 
 test('it delivers a reset to a watch of one imp', () => {

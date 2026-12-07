@@ -1,5 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
+import { seedProjectImp } from '@impz/daemon/test-utils/platform/seed-project-imp';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { buildImpGuard } from '../imp-guard';
 import { createMcpServer } from '../test-utils/create-mcp-server';
@@ -20,6 +21,8 @@ async function setupTest() {
 
   return {
     createTestImage: harness.createTestImage,
+    db: harness.db,
+    impd: harness.impd,
     rootClient: createImpClient({
       url: 'http://impd.test',
       token: 'root-token',
@@ -82,6 +85,71 @@ test('it lists the events after a cursor of the imps its guard allows', async ()
             }),
           ],
           after: unguarded.after,
+          logId: seen.logId,
+          hasMore: false,
+        },
+        isError: false,
+      },
+    },
+  ]);
+});
+
+test('it lists the events of the imp an allowed project and name names, and of no namesake', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+
+  const seedDeps = { db: ctx.db, impd: ctx.impd, createTestImage: ctx.createTestImage };
+
+  const forge = await seedProjectImp(seedDeps, { name: 'dbx', project: 'forge', isRunning: true });
+
+  await seedProjectImp(seedDeps, { name: 'dbx', project: 'other', isRunning: true });
+  await seedProjectImp(seedDeps, { name: 'dbx', isRunning: true });
+
+  const seen = await ctx.rootClient.events.list({});
+
+  await ctx.rootClient.checkpoints.create({ name: 'forge/dbx', label: 'cp1' });
+  await ctx.rootClient.checkpoints.create({ name: 'other/dbx', label: 'cp2' });
+  await ctx.rootClient.checkpoints.create({ name: 'dbx', label: 'cp3' });
+  await ctx.rootClient.imps.sleep({ name: 'forge/dbx' });
+  await ctx.rootClient.imps.sleep({ name: 'other/dbx' });
+  await ctx.rootClient.imps.sleep({ name: 'dbx' });
+
+  await ctx.mcp.receive(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'imp_event_list', arguments: { after: seen.after, logId: seen.logId } },
+    }),
+    {
+      reply: ctx.reply,
+      client: createImpClient({
+        url: 'http://impd.test',
+        token: 'root-token',
+        fetch: ctx.sendToImpd,
+      }),
+      guard: buildImpGuard({ allow: ['forge/dbx'] }),
+      scope: 'read',
+    },
+  );
+
+  expect(ctx.sent).toStrictEqual([
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        content: [{ type: 'text', text: expect.any(String) }],
+        structuredContent: {
+          events: [
+            expect.objectContaining({ ev: 'CheckpointAdded', impId: forge.id }),
+            expect.objectContaining({
+              ev: 'ImpChanged',
+              reason: 'slept',
+              imp: expect.objectContaining({ id: forge.id, project: 'forge' }),
+            }),
+          ],
+          after: expect.any(Number),
           logId: seen.logId,
           hasMore: false,
         },

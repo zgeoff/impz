@@ -2397,8 +2397,8 @@ test('#runBackup names an imp created with backup off in the run, the tags and t
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.imps.createImp({ name: 'chat', isBackedUp: false });
 
+  const chat = await ctx.imps.createImp({ name: 'chat', isBackedUp: false });
   const run = await backups.runBackup();
 
   const manifestText = readFileSync(join(ctx.repoDir, run.snapshotId, 'manifest.json'), 'utf8');
@@ -2409,7 +2409,10 @@ test('#runBackup names an imp created with backup off in the run, the tags and t
   expect(run.skipped).toStrictEqual([]);
   expect(run.excluded).toStrictEqual([{ name: 'chat', reason: 'created with backup off' }]);
   expect(manifest.imps.map((imp) => imp.name)).toStrictEqual(['dev']);
-  expect(manifest.excluded).toStrictEqual([{ name: 'chat', reason: 'created with backup off' }]);
+
+  expect(manifest.excluded).toStrictEqual([
+    { id: chat.id, project: null, name: 'chat', reason: 'created with backup off' },
+  ]);
 
   expect(snapshot?.tags).toStrictEqual([
     'imp-backup',
@@ -2440,6 +2443,58 @@ test('#restoreBackup rejects a restore of an imp created with backup off as PREC
     code: 'PRECONDITION_FAILED',
     message: `imp chat is left out of backups (created with backup off): backup ${run.snapshotId} (2026-10-02T00:00:00.000Z) holds none of its files`,
   });
+});
+
+test('#restoreBackup refuses a project imp that the newest backup leaves out, not restoring an older copy', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  const older = await ctx.imps.createImp({ name: 'web', project: 'forge' });
+
+  await backups.runBackup();
+
+  ctx.advance(60 * 60 * 1000);
+
+  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...older, project: 'forge' } });
+
+  const newer = await ctx.imps.createImp({ name: 'web', project: 'forge', isBackedUp: false });
+
+  await backups.runBackup();
+  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...newer, project: 'forge' } });
+
+  expect(backups.restoreBackup({ name: 'forge/web' })).rejects.toMatchObject({
+    code: 'PRECONDITION_FAILED',
+  });
+});
+
+test('#restoreBackup restores an imp with no project from an older backup when the newest leaves out a namesake in a project', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  const plain = await ctx.imps.createImp({ name: 'web' });
+
+  await backups.runBackup();
+
+  ctx.advance(60 * 60 * 1000);
+
+  await ctx.imps.destroyImp({ kind: 'name', name: 'web' });
+  await ctx.imps.createImp({ name: 'web', project: 'forge', isBackedUp: false });
+  await backups.runBackup();
+  await backups.restoreBackup({ name: 'web' });
+
+  const found = await readImpByRef(ctx.db, { kind: 'name', project: null, name: 'web' });
+
+  expect(found?.id).toBe(plain.id);
 });
 
 test('#restoreBackup lists an imp created with backup off as not restorable, with why, in a restore of all imps', async () => {

@@ -1,16 +1,12 @@
 import { parseImpRef } from '@impz/api';
-import type { ImpEvent } from '@impz/api';
+import type { Imp, ImpEvent, ImpRef } from '@impz/api';
 import { P, match } from 'ts-pattern';
 
-// An event names its imp by the plain name, with no project, so a project/name follows the imps of
-// that name in any project. An ID follows the name its imp events carry, which the snapshot at the
-// start of a stream gives first.
+// A watch by name or project/name learns the imp's ID from the snapshot at the start of a stream,
+// and holds back the events that name an imp by ID until then.
 export function createEventFilter(reference: string | undefined): (event: ImpEvent) => boolean {
   const ref = reference === undefined ? undefined : parseImpRef(reference);
-
-  const followed: { name: string | null } = {
-    name: ref?.kind === 'name' ? ref.name : null,
-  };
+  const followed: { id: string | null } = { id: ref?.kind === 'id' ? ref.id : null };
 
   return (event) =>
     match(event)
@@ -21,20 +17,31 @@ export function createEventFilter(reference: string | undefined): (event: ImpEve
           return true;
         }
 
-        if (ref?.kind === 'id' && changed.imp.id === ref.id) {
-          followed.name = changed.imp.name;
-
-          return true;
+        if (ref === null || ref === undefined || !isNamedBy(ref, changed.imp)) {
+          return changed.imp.id === followed.id;
         }
 
-        return ref?.kind === 'name' && changed.imp.name === ref.name;
+        followed.id = changed.imp.id;
+
+        return true;
       })
       .with(
         {
           ev: P.union('CheckpointAdded', 'CheckpointRemoved', 'GovernorDecision', 'AgentExec'),
         },
         (named) =>
-          reference === undefined || (followed.name !== null && named.name === followed.name),
+          reference === undefined ||
+          (followed.id !== null && named.impId !== undefined && named.impId === followed.id),
       )
       .otherwise(() => false);
+}
+
+function isNamedBy(ref: Readonly<ImpRef>, imp: Readonly<Imp>): boolean {
+  return match(ref)
+    .with({ kind: 'id' }, (byID) => imp.id === byID.id)
+    .with(
+      { kind: 'name' },
+      (byName) => imp.name === byName.name && (imp.project ?? null) === byName.project,
+    )
+    .exhaustive();
 }

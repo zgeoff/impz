@@ -55,6 +55,17 @@ test('it passes only the events of the named imp', async () => {
     imp: buildMockImp({ name: 'other' }),
   };
 
+  const added: ImpEvent = {
+    // oxlint-disable-next-line id-length -- `v` is the event format's version field
+    v: EVENT_VERSION,
+    at: new Date(),
+    seq: 12,
+    logId: 'log-a',
+    ev: 'ImpAdded',
+    reason: 'snapshot',
+    imp: buildMockImp({ id: '01a24e1d-26dc-7388-b044-3b6233dd11e1', name: 'box' }),
+  };
+
   const checkpoint: ImpEvent = {
     // oxlint-disable-next-line id-length -- `v` is the event format's version field
     v: EVENT_VERSION,
@@ -63,17 +74,18 @@ test('it passes only the events of the named imp', async () => {
     logId: 'log-a',
     ev: 'CheckpointAdded',
     name: 'box',
+    impId: '01a24e1d-26dc-7388-b044-3b6233dd11e1',
     checkpoint: buildMockCheckpoint(),
   };
 
   const onEvent = mock<(event: ImpEvent) => void>();
 
   await watchEvents(
-    { events: { stream: () => Promise.resolve(Readable.from([other, checkpoint])) } },
+    { events: { stream: () => Promise.resolve(Readable.from([other, added, checkpoint])) } },
     { onEvent, name: 'box' },
   );
 
-  expect(onEvent).toHaveBeenCalledExactlyOnceWith(checkpoint);
+  expect(onEvent.mock.calls).toStrictEqual([[added], [checkpoint]]);
 });
 
 test.each([

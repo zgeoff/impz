@@ -524,6 +524,44 @@ test('it moves an imp of a project, named by its project and name', async () => 
   expect(moved.name).toBe('pr-52');
 });
 
+test('it moves an imp of a project to a target that holds a namesake with no project', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.sourceHost);
+  await createUbuntuImage(ctx.targetHost);
+
+  await ctx.sourceHost.imps.createImp({
+    name: 'pr-52',
+    image: await ctx.sourceHost.images.resolveImage('ubuntu'),
+    project: 'forge',
+  });
+
+  await ctx.to.imps.create({ name: 'pr-52' });
+  await ctx.from.imps.stop({ name: 'forge/pr-52' });
+
+  network.use(http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)));
+
+  await runMove({
+    name: 'forge/pr-52',
+    from: ctx.from,
+    to: ctx.to,
+    toHost: 'b',
+    mode: 'move',
+    stop: false,
+    output: { isTTY: false, write: () => {} },
+    print: () => {},
+    wait: () =>
+      new Promise((resolve) => {
+        setImmediate(resolve);
+      }),
+    now: () => 0,
+  });
+
+  const moved = await ctx.to.imps.get({ name: 'forge/pr-52' });
+
+  expect(moved.name).toBe('pr-52');
+});
+
 test('it resumes the move of an imp of a project, named by its ID', async () => {
   const ctx = await setupTest();
 

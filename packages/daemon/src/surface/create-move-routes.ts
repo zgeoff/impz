@@ -16,7 +16,12 @@ export function createMoveRoutes(os: RpcImplementer, deps: RouterDeps) {
     ),
     facts: os.moves.facts.handler(() => deps.moves.readFacts()),
     receive: os.moves.receive.handler((context) =>
-      deps.moves.issueTicket(context.input.name, context.input.bytes, context.input.warm),
+      deps.moves.issueTicket(
+        context.input.name,
+        context.input.project ?? null,
+        context.input.bytes,
+        context.input.warm,
+      ),
     ),
     send: os.moves.send.handler((context) =>
       deps.moves.send(readTarget(context), context.input.to, context.input.ticket),

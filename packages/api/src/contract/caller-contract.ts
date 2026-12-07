@@ -48,6 +48,7 @@ import {
   OAuthPasskeySchema,
   RedirectUrisSchema,
 } from '../schemas/oauth-client-schema';
+import { ProjectNameSchema } from '../schemas/project-name-schema';
 import { SecretAddSchema } from '../schemas/secret-add-schema';
 import {
   AuditEntrySchema,
@@ -155,6 +156,9 @@ export const callerContract = {
       .input(
         z.object({
           name: NameSchema,
+
+          // the project the imp sits in on the source; a name is free per project
+          project: ProjectNameSchema.nullable().optional(),
           bytes: z.int().nonnegative(),
           warm: WarmMoveSchema.optional(),
         }),

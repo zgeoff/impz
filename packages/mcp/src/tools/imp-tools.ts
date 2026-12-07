@@ -22,7 +22,13 @@ export const IMP_TOOLS: readonly Tool[] = [
     run: async (_input, context) => {
       const imps = await context.client.imps.list();
 
-      return { data: { imps: imps.filter((imp) => context.guard.isListed(imp)) } };
+      return {
+        data: {
+          imps: imps.filter((imp) =>
+            context.guard.isListed({ id: imp.id, project: imp.project ?? null, name: imp.name }),
+          ),
+        },
+      };
     },
   }),
   defineTool({
