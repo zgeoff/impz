@@ -9,6 +9,7 @@ import { createImpClient } from '../config/create-imp-client';
 import type { ImpClient } from '../config/create-imp-client';
 import { createCopyProgress } from '../cp/copy-progress';
 import type { ProgressOutput } from '../cp/copy-progress';
+import { requireMutualTrust } from './require-mutual-trust';
 
 const POLL_MS = 1000;
 
@@ -32,6 +33,8 @@ export async function runMove(run: MoveRun): Promise<void> {
     return;
   }
 
+  const issuers = await requireMutualTrust(run);
+
   // The target's ticket holds the imp's name and project, which the reference the person typed may
   // not spell.
   const imp = await run.from.imps.get({ name: run.name });
@@ -48,9 +51,14 @@ export async function runMove(run: MoveRun): Promise<void> {
     ...(facts !== null && { target: facts }),
   });
 
-  const ticket = await requireTicket(run, imp, plan);
+  const ticket = await requireTicket(run, imp, { plan, from: issuers.source });
 
-  await run.from.moves.send({ name: imp.id, to: ticket.peerUrl, ticket: ticket.ticket });
+  await run.from.moves.send({
+    name: imp.id,
+    to: ticket.peerUrl,
+    ticket: ticket.ticket,
+    peer: issuers.target,
+  });
 
   const status = await waitForSend(run, imp.id, plan.bytes);
 
@@ -76,7 +84,7 @@ export const moveCommand = defineCommand({
     abort: { type: 'boolean', description: 'end a move; the imp stays here' },
   },
   run: async (ctx) => {
-    await runAction(ctx.extensions.impz, async (client) => {
+    await runAction(ctx.extensions.impz, async (client, source) => {
       if (ctx.values.resume === true && ctx.values.abort === true) {
         throw new UsageError('--resume and --abort do not go together');
       }
@@ -93,6 +101,8 @@ export const moveCommand = defineCommand({
         name: ctx.values.name,
         from: client,
         to: createImpClient(target),
+        typedHost: ctx.extensions.impz.host,
+        fromHost: source.host,
         toHost: ctx.values.to,
         mode,
         stop: ctx.values.stop === true,
@@ -107,6 +117,31 @@ export const moveCommand = defineCommand({
   },
 });
 
+type MoveClient = Pick<ImpClient, 'hosts' | 'imps' | 'moves' | 'system'>;
+
+export interface MoveRun {
+  readonly name: string;
+  readonly from: MoveClient;
+  readonly to: MoveClient;
+  readonly typedHost: string | null;
+  readonly fromHost: string | null;
+  readonly toHost: string;
+  readonly mode: 'move' | 'resume' | 'abort';
+  readonly stop: boolean;
+  readonly output: ProgressOutput;
+  readonly print: (line: string) => void;
+  readonly wait: (durationMs: number) => Promise<void>;
+  readonly now: () => number;
+}
+
+function readMode(isResume: boolean, isAbort: boolean): MoveRun['mode'] {
+  if (isResume) {
+    return 'resume';
+  }
+
+  return isAbort ? 'abort' : 'move';
+}
+
 // an older target has no facts to give, and takes cold moves only
 async function readFacts(run: MoveRun): Promise<WarmHost | null> {
   try {
@@ -117,12 +152,19 @@ async function readFacts(run: MoveRun): Promise<WarmHost | null> {
 }
 
 // a refused ticket leaves the source marked: the mark comes off first
-async function requireTicket(run: MoveRun, imp: Readonly<Imp>, plan: Readonly<MovePlan>) {
+async function requireTicket(
+  run: MoveRun,
+  imp: Readonly<Imp>,
+  ticketed: Readonly<{ plan: MovePlan; from: string }>,
+) {
+  const plan = ticketed.plan;
+
   try {
     return await run.to.moves.receive({
       name: imp.name,
       project: imp.project ?? null,
       bytes: plan.bytes,
+      from: ticketed.from,
       ...(plan.warm !== null && { warm: plan.warm }),
     });
   } catch (error) {
@@ -133,6 +175,7 @@ async function requireTicket(run: MoveRun, imp: Readonly<Imp>, plan: Readonly<Mo
 }
 
 async function runResume(run: MoveRun): Promise<void> {
+  const issuers = await requireMutualTrust(run);
   const imp = await run.from.imps.get({ name: run.name });
   const before = await run.from.moves.status({ name: imp.id });
 
@@ -143,8 +186,13 @@ async function runResume(run: MoveRun): Promise<void> {
   }
 
   // the imp keeps its ID on the target, where a name may sit in a project
-  const ticket = await run.to.moves.reissue({ name: imp.id });
-  const status = await run.from.moves.resume({ name: imp.id, ticket: ticket.ticket });
+  const ticket = await run.to.moves.reissue({ name: imp.id, from: issuers.source });
+
+  const status = await run.from.moves.resume({
+    name: imp.id,
+    ticket: ticket.ticket,
+    peer: issuers.target,
+  });
 
   requireDone(run, status);
 
@@ -198,27 +246,4 @@ function readFailureHint(run: MoveRun, status: Readonly<MoveStatus>): string {
   }
 
   return '; nothing changed on either host';
-}
-
-type MoveClient = Pick<ImpClient, 'imps' | 'moves' | 'system'>;
-
-export interface MoveRun {
-  readonly name: string;
-  readonly from: MoveClient;
-  readonly to: MoveClient;
-  readonly toHost: string;
-  readonly mode: 'move' | 'resume' | 'abort';
-  readonly stop: boolean;
-  readonly output: ProgressOutput;
-  readonly print: (line: string) => void;
-  readonly wait: (durationMs: number) => Promise<void>;
-  readonly now: () => number;
-}
-
-function readMode(isResume: boolean, isAbort: boolean): MoveRun['mode'] {
-  if (isResume) {
-    return 'resume';
-  }
-
-  return isAbort ? 'abort' : 'move';
 }

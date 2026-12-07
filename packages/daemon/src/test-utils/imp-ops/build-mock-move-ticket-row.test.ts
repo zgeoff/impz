@@ -15,6 +15,8 @@ test('it builds a default move ticket row', () => {
     commit_until: null,
     committed_at: null,
     slot: null,
+    peer_issuer: null,
+    project: null,
   });
 });
 
@@ -32,6 +34,8 @@ test('it applies overrides on top of the defaults', () => {
     commit_until: 120_000,
     committed_at: 90_000,
     slot: 2,
+    peer_issuer: 'host:abc',
+    project: 'forge',
   });
 
   expect(row).toStrictEqual({
@@ -47,6 +51,8 @@ test('it applies overrides on top of the defaults', () => {
     commit_until: 120_000,
     committed_at: 90_000,
     slot: 2,
+    peer_issuer: 'host:abc',
+    project: 'forge',
   });
 });
 

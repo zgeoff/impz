@@ -8,6 +8,7 @@ export function buildMockMoveSendRow(overrides: Partial<MoveSendRow> = {}): Move
   return {
     imp_id: faker.string.uuid(),
     peer_url: null,
+    peer_issuer: null,
     ticket: null,
     total_bytes: faker.number.int({ min: 1, max: 64 * 1024 ** 3 }),
     mode: 'files',

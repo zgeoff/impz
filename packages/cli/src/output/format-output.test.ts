@@ -641,3 +641,22 @@ test('#formatArtifactFiles names an artifact with no name by its ID and counts t
 
   expect(line).toBe('3 bad: sleep slp-05c6 (disk missing), and 2 more');
 });
+
+test('#formatApiCalls names the host that signed a peer call, and the move step it made', () => {
+  const text = formatApiCalls([
+    buildMockApiCall({
+      at: new Date(0),
+      procedure: 'move.commit',
+      actor: 'host',
+      actorName: 'cobalt',
+      imp: 'dev',
+      outcome: 'ok',
+      durationMs: 4,
+    }),
+  ]);
+
+  expect(text.split('\n')).toStrictEqual([
+    'TIME                      IMP  PROCEDURE    ACTOR        OUTCOME  MS  DETAIL',
+    '1970-01-01T00:00:00.000Z  dev  move.commit  host cobalt  ok       4   -',
+  ]);
+});

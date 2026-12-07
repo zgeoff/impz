@@ -1,4 +1,10 @@
-import { createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes } from 'node:crypto';
+import {
+  createPrivateKey,
+  createPublicKey,
+  generateKeyPairSync,
+  randomBytes,
+  sign,
+} from 'node:crypto';
 import {
   chmodSync,
   existsSync,
@@ -13,10 +19,15 @@ import { HostKeySchema } from '@impz/api';
 import type { HostKey } from '@impz/api';
 import { exportJWK } from 'jose';
 
+export interface HostSigner {
+  readonly key: HostKey;
+  readonly sign: (bytes: Uint8Array) => Uint8Array;
+}
+
 // Reads this host's Ed25519 signing key from the data dir, or makes it on the first start, and
-// returns its public key as a document whose `kid` is the host's issuer. The broker's key is
-// another key and stays the broker's.
-export async function loadOrCreateHostKey(dataDir: string, hostId: string): Promise<HostKey> {
+// returns its public key as a document whose `kid` is the host's issuer, and a function that signs
+// with it. Nothing else holds the private key. The broker's key is another key.
+export async function loadOrCreateHostKey(dataDir: string, hostId: string): Promise<HostSigner> {
   const directory = join(dataDir, 'identity');
   const path = join(directory, 'host-key.pem');
 
@@ -29,12 +40,14 @@ export async function loadOrCreateHostKey(dataDir: string, hostId: string): Prom
 
   const privateKey = readPrivateKey(path);
 
-  return HostKeySchema.parse({
+  const key = HostKeySchema.parse({
     ...(await exportJWK(createPublicKey(privateKey))),
     alg: 'EdDSA',
     use: 'sig',
     kid: `host:${hostId}`,
   });
+
+  return { key, sign: (bytes) => new Uint8Array(sign(null, bytes, privateKey)) };
 }
 
 // The key file appears whole or not at all: the key is written to a file of its own and then

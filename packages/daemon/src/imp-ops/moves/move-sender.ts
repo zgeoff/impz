@@ -1,5 +1,5 @@
 import { formatImpRef } from '@impz/api';
-import type { MovePlan, MoveState, MoveStatus, WarmHost } from '@impz/api';
+import type { MovePlan, MoveStatus, WarmHost } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import invariant from 'tiny-invariant';
 import { match } from 'ts-pattern';
@@ -9,7 +9,6 @@ import type { EgressService } from '../../network/egress/egress-service';
 import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { listImps, readImpById, updateImpMove } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
-import type { MoveSendStep } from '../../platform/db/move-send-steps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
@@ -25,23 +24,35 @@ import {
   buildInvalidStateError,
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
-import { ImpdError, isImpdError } from '../../platform/errors/impd-error';
+import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { StartTimer } from '../../platform/process/start-timer';
 import type { SleepMemory } from '../../vm/sleep/types';
 import type { MoveMode, StorageBackend } from '../../vm/storage/storage-backend';
 import type { ImpGrants } from '../imp-grants';
 import type { ImpOpsConfig } from '../imp-ops-config';
-import { parsePeerUrlAddress } from './build-peer-ranges';
 import type { PeerRanges } from './build-peer-ranges';
+import { buildPublicError } from './build-public-error';
+import { findReceiptImpId } from './build-ticket-header';
+import { buildUnsignedSendError } from './build-unsigned-send-error';
 import { checkWarmMove } from './check-warm-move';
 import { countMoveBytes } from './count-move-bytes';
 import type { ConnectMovePeer } from './move-peer';
 import { OfferRefusalError } from './offer-refusal-error';
+import type { PeerSigner } from './peer-signer';
+import { pickSendRecovery } from './pick-send-recovery';
+import { removeSentCopy } from './remove-sent-copy';
+import { requirePeerAddress } from './require-peer-address';
+import { requirePeerIssuer } from './require-peer-issuer';
+import { requireRecordedIssuer } from './require-recorded-issuer';
+import { requireSignedSend } from './require-signed-send';
 import { requireSleepMemory } from './require-sleep-memory';
 import { runMoveSend } from './run-move-send';
 import type { SendTarget } from './run-move-send';
 import { sendMoveAbort } from './send-move-abort';
+import { startHaltedAgain } from './start-halted-again';
+import { withPeerError } from './with-peer-error';
+import { writeHaltedMark } from './write-halted-mark';
 
 interface PrepareOptions {
   readonly stop: boolean;
@@ -55,16 +66,21 @@ export interface MoveSender {
 
   // `guard` of send, resume and abort runs after the call reads the imp's move state and before its
   // first effect
+
+  // `peer` is the target's issuer, which the source trusts; a call without one is refused
   readonly send: (
     target: ImpTarget,
     to: string,
     ticket: string,
-    guard?: LiveGuard,
+    options: Readonly<{ peer: string | undefined; guard?: LiveGuard }>,
   ) => Promise<MoveStatus>;
   readonly readStatus: (target: ImpTarget) => Promise<MoveStatus>;
+
+  // a new ticket needs the target's issuer as `peer`; with no ticket, the send's own is used
   readonly resume: (
     target: ImpTarget,
     ticket: string | undefined,
+    peer: string | undefined,
     guard?: LiveGuard,
   ) => Promise<MoveStatus>;
   readonly abort: (target: ImpTarget, guard?: LiveGuard) => Promise<MoveStatus>;
@@ -101,6 +117,7 @@ export interface MoveSenderDeps {
   readonly connectPeer: ConnectMovePeer;
   readonly fetch?: (request: Request) => Promise<Response>;
   readonly startPeerDeadline?: StartTimer;
+  readonly signer: PeerSigner;
   readonly partBytes?: number;
   readonly now: () => number;
 }
@@ -130,37 +147,59 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
     return imp;
   };
 
-  const runCommit = async (imp: ImpRecord, peer: string, ticket: string): Promise<void> => {
+  const runCommit = async (
+    imp: ImpRecord,
+    peer: string,
+    ticket: string,
+    issuer: string,
+  ): Promise<void> => {
+    // The ticket may belong to another move: only the imp that the saved receipt names goes. With
+    // no readable receipt there is nothing to compare the reply with, so nothing is committed.
+    const saved = await readMoveSend(deps.db, imp.id);
+
+    const sentImpId = findReceiptImpId(saved?.receipt ?? null);
+
+    if (sentImpId === null) {
+      throw new Error(
+        `commit: no saved receipt names the imp that this send put on the target, so the copy of ${formatImpRef(imp)} here stays and nothing is committed`,
+      );
+    }
+
     await deps.releaseName().catch((error: unknown) => {
       getImpdLogger('move')
         .with({ imp: imp.name })
         .warning('tailnet name not released yet: {error}', { error: getErrorMessage(error) });
     });
 
-    const reply = await deps.connectPeer({ peer, ticket }).commit();
+    const reply = await deps.connectPeer({ peer, ticket, issuer }).commit();
 
     if (!reply.isCommitted) {
       throw new Error('commit: the target did not commit');
     }
 
-    try {
-      await deps.imps.destroyImp({ kind: 'resolved', imp }, { isMove: true });
-    } catch (error) {
-      if (!isImpdError(error, 'NOT_FOUND')) {
-        throw error;
-      }
+    if (reply.impId !== sentImpId) {
+      throw new Error(
+        `commit: the target committed ${reply.impId ?? 'an imp it did not name'}, not ${formatImpRef(imp)} (${sentImpId}); this ticket belongs to another move, so the copy here stays`,
+      );
     }
 
-    await removeMoveSend(deps.db, imp.id);
+    // the reply names this imp, so the ticket is the move's own; saved before the copy goes
+    await updateMoveSend(deps.db, imp.id, { ticket, peer_issuer: issuer });
+    await removeSentCopy(deps, imp);
 
     getImpdLogger('move')
       .with({ imp: imp.name })
       .info('committed on {peer}; the copy here is gone', { peer });
   };
 
-  const runCommitAfterRestart = async (imp: ImpRecord, peer: string, ticket: string) => {
+  const runCommitAfterRestart = async (
+    imp: ImpRecord,
+    peer: string,
+    ticket: string,
+    issuer: string,
+  ) => {
     try {
-      await runCommit(imp, peer, ticket);
+      await runCommit(imp, peer, ticket, issuer);
     } catch (error) {
       getImpdLogger('move')
         .with({ imp: imp.name })
@@ -175,17 +214,33 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
 
   const resetSend = async (
     imp: ImpRecord,
-    peer: string | null,
-    ticket: string | null,
+    send: Readonly<{ peer: string | null; ticket: string | null; issuer: string | null }>,
   ): Promise<boolean> => {
+    const peer = send.peer;
+    const ticket = send.ticket;
+    const issuer = send.issuer;
+
+    // a send that never reached its target has nothing there to undo
     if (peer === null || ticket === null) {
       await removeMark(imp);
 
       return true;
     }
 
+    // A send from before moves were signed records no host to ask, and its target may have
+    // committed already, so the mark stays until the operator learns the outcome.
+    if (issuer === null) {
+      const message = buildUnsignedSendError(imp.name);
+
+      await updateMoveSend(deps.db, imp.id, { error: message });
+
+      getImpdLogger('move').with({ imp: imp.name }).warning('{message}', { message });
+
+      return false;
+    }
+
     try {
-      await sendMoveAbort(deps.connectPeer({ peer, ticket }), imp);
+      await sendMoveAbort(deps.connectPeer({ peer, ticket, issuer }), imp);
     } catch (error) {
       const message = `the target did not confirm the abort (${getErrorMessage(error)}); run impz move ${imp.name} <host> --abort`;
 
@@ -201,21 +256,16 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
     return true;
   };
 
-  const startHaltedAgain = async (imp: ImpRecord): Promise<void> => {
-    try {
-      await deps.imps.startImp({ kind: 'resolved', imp });
-    } catch (error) {
-      getImpdLogger('move')
-        .with({ imp: imp.name })
-        .warning('could not start it again: {error}', { error: getErrorMessage(error) });
-    }
-  };
-
   const startSend = async (imp: ImpRecord, target: SendTarget, send: SentRow): Promise<void> => {
     const peer = target.peer;
     const ticket = target.ticket;
+    const issuer = target.issuer;
 
-    await updateMoveSendStep(deps.db, imp.id, 'streaming', { peer_url: peer, ticket });
+    await updateMoveSendStep(deps.db, imp.id, 'streaming', {
+      peer_url: peer,
+      ticket,
+      peer_issuer: issuer,
+    });
 
     const task: SendTask = {
       abort: new AbortController(),
@@ -235,7 +285,7 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
           },
         });
 
-        await runCommit(imp, peer, ticket);
+        await runCommit(imp, peer, ticket, issuer);
 
         task.isDone = true;
       } catch (error) {
@@ -246,11 +296,11 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
         const fresh = await readImpById(deps.db, imp.id);
 
         if (fresh?.moveState === 'sending') {
-          await resetSend(imp, peer, ticket);
+          await resetSend(imp, { peer, ticket, issuer });
         }
 
         if (error instanceof OfferRefusalError && send.halted === 1) {
-          await startHaltedAgain(imp);
+          await startHaltedAgain(deps, imp);
         }
 
         task.error = message;
@@ -330,48 +380,6 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
     return { bytes, checkpoints: checkpoints.length, warm };
   };
 
-  const writeHaltedMark = async (
-    imp: LockedImp,
-    stopped: LockedImp,
-    options: PrepareOptions,
-  ): Promise<MovePlan> => {
-    const isHalted = imp.state === 'running';
-
-    try {
-      const plan = await writeSendMark(stopped, options, { isWarm: false, isHalted });
-
-      if (options.force) {
-        await deps.imps.endForcedLeases(stopped);
-      }
-
-      return plan;
-    } catch (error) {
-      await removeMark(imp);
-
-      if (isHalted) {
-        await deps.imps.requireRunningImp(stopped).catch((startError: unknown) => {
-          getImpdLogger('move')
-            .with({ imp: imp.name })
-            .warning('could not start it again: {error}', { error: getErrorMessage(startError) });
-        });
-      }
-
-      throw error;
-    }
-  };
-
-  const requirePeer = (to: string): string => {
-    const address = parsePeerUrlAddress(to);
-
-    if (address === null || !deps.ranges.isAllowed(address)) {
-      throw new ImpdError('BAD_REQUEST', {
-        message: `${to}: a move goes only to a literal tailnet address`,
-      });
-    }
-
-    return to;
-  };
-
   const recovery: { last: Promise<void> } = { last: Promise.resolve() };
 
   const runRecover = async (): Promise<void> => {
@@ -397,7 +405,11 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
         log.info('a prepared send waits for its send after a restart');
       })
       .with('abort', async () => {
-        const isUndone = await resetSend(imp, row?.peer_url ?? null, row?.ticket ?? null);
+        const isUndone = await resetSend(imp, {
+          peer: row?.peer_url ?? null,
+          ticket: row?.ticket ?? null,
+          issuer: row?.peer_issuer ?? null,
+        });
 
         if (isUndone) {
           log.info('a send cut short by a restart was undone');
@@ -410,7 +422,16 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
         const moved =
           imp.moveState === 'moved' ? imp : await updateImpMove(deps.db, imp.id, 'moved');
 
-        await runCommitAfterRestart(moved, row.peer_url, row.ticket);
+        if (row.peer_issuer === null) {
+          log.warning(
+            'a send from before signed moves cannot commit: run impz move {name} <host> --resume',
+            { name: imp.name },
+          );
+
+          return;
+        }
+
+        await runCommitAfterRestart(moved, row.peer_url, row.ticket, row.peer_issuer);
       })
       .with('none', () => {})
       .exhaustive();
@@ -441,12 +462,21 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
 
         const stopped = await deps.imps.haltImp(imp);
 
-        return writeHaltedMark(imp, stopped, options);
+        return writeHaltedMark(deps, {
+          imp,
+          stopped,
+          force: options.force,
+          writeMark: (isHalted) => writeSendMark(stopped, options, { isWarm: false, isHalted }),
+          removeMark: () => removeMark(imp),
+        });
       }),
 
-    send: async (target, to, ticket, guard) => {
-      const peer = requirePeer(to);
+    send: async (target, to, ticket, options) => {
+      const peerIssuer = options.peer;
+      const guard = options.guard;
+      const peer = requirePeerAddress(deps.ranges, to);
 
+      const issuer = await requirePeerIssuer(deps.signer, peerIssuer);
       const imp = await requireImp(target);
 
       const name = formatImpRef(imp);
@@ -466,7 +496,7 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
       }
 
       await guard?.();
-      await startSend(imp, { peer, ticket, mode: row.mode, isWarm: row.warm === 1 }, row);
+      await startSend(imp, { peer, ticket, issuer, mode: row.mode, isWarm: row.warm === 1 }, row);
 
       return readStatusOf(imp);
     },
@@ -481,7 +511,7 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
       return readStatusOf(imp);
     },
 
-    resume: async (target, ticket, guard) => {
+    resume: async (target, ticket, peerIssuer, guard) => {
       const imp = await requireImp(target);
 
       const name = formatImpRef(imp);
@@ -497,14 +527,16 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
         });
       }
 
+      // a new ticket comes with the issuer of the host that minted it
+      const issuer =
+        ticket === undefined
+          ? requireRecordedIssuer(name, row.peer_issuer)
+          : await requirePeerIssuer(deps.signer, peerIssuer);
+
       await guard?.();
 
-      if (ticket !== undefined) {
-        await updateMoveSend(deps.db, imp.id, { ticket });
-      }
-
       if (imp.moveState === 'moved') {
-        await withPeerError(() => runCommit(imp, row.peer_url ?? '', useTicket));
+        await withPeerError(() => runCommit(imp, row.peer_url ?? '', useTicket, issuer));
 
         return {
           state: null,
@@ -519,7 +551,7 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
       if (imp.moveState === 'sending' && !tasks.has(imp.id) && ticket !== undefined) {
         await startSend(
           imp,
-          { peer: row.peer_url, ticket, mode: row.mode, isWarm: row.warm === 1 },
+          { peer: row.peer_url, ticket, issuer, mode: row.mode, isWarm: row.warm === 1 },
           row,
         );
 
@@ -553,15 +585,20 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
 
       const peer = row?.peer_url ?? null;
       const ticket = row?.ticket ?? null;
+      const issuer = row?.peer_issuer ?? null;
       const isMarked = imp.moveState === 'sending' || imp.moveState === 'moved';
 
-      if (isMarked && peer !== null && ticket !== null) {
+      if (isMarked) {
+        requireSignedSend(imp, row);
+      }
+
+      if (isMarked && peer !== null && ticket !== null && issuer !== null) {
         const outcome = await withPeerError(() =>
-          sendMoveAbort(deps.connectPeer({ peer, ticket }), imp),
+          sendMoveAbort(deps.connectPeer({ peer, ticket, issuer }), imp),
         );
 
         if (outcome === 'committed') {
-          await withPeerError(() => runCommit(imp, peer, ticket));
+          await withPeerError(() => runCommit(imp, peer, ticket, issuer));
 
           return { state: null, peer, sentBytes: 0, totalBytes: 0, isDone: true, error: null };
         }
@@ -583,40 +620,4 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
     },
     waitForRecovery: () => recovery.last,
   };
-}
-
-function buildPublicError(name: string) {
-  return new ImpdError('PRECONDITION_FAILED', {
-    message: `${name} is public: run impz unexpose ${name} first, and impz expose on the target after the move`,
-  });
-}
-
-type SendRecovery = 'unmark' | 'wait' | 'abort' | 'commit' | 'none';
-
-function pickSendRecovery(
-  moveState: MoveState | null,
-  step: MoveSendStep | undefined,
-): SendRecovery {
-  if (moveState === 'sending') {
-    return match(step)
-      .with(undefined, () => 'unmark' as const)
-      .with('prepared', () => 'wait' as const)
-      .with('streaming', () => 'abort' as const)
-      .with('sent', () => 'commit' as const)
-      .exhaustive();
-  }
-
-  return moveState === 'moved' && step === 'sent' ? 'commit' : 'none';
-}
-
-async function withPeerError<T>(call: () => Promise<T>): Promise<T> {
-  try {
-    return await call();
-  } catch (error) {
-    if (error instanceof ImpdError) {
-      throw error;
-    }
-
-    throw new ImpdError('BAD_GATEWAY', { message: getErrorMessage(error), cause: error });
-  }
 }

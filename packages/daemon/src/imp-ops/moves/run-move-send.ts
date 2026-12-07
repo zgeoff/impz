@@ -30,6 +30,7 @@ import type { ConnectMovePeer } from './move-peer';
 import { OfferRefusalError } from './offer-refusal-error';
 import { openMoveParts } from './open-move-parts';
 import type { StreamPart } from './open-move-parts';
+import type { PeerSigner } from './peer-signer';
 import { pickMoveHeaderVersion } from './pick-move-header-version';
 import { readMovedLeases, requireLeasesKept } from './read-moved-leases';
 import { removeMoveParts } from './remove-move-parts';
@@ -51,6 +52,7 @@ interface MoveSendDeps {
   readonly connectPeer: ConnectMovePeer;
   readonly fetch?: (request: Request) => Promise<Response>;
   readonly startPeerDeadline?: StartTimer;
+  readonly signer: PeerSigner;
   readonly partBytes?: number;
   readonly now: () => number;
 }
@@ -58,6 +60,9 @@ interface MoveSendDeps {
 export interface SendTarget {
   readonly peer: string;
   readonly ticket: string;
+
+  // the issuer of the target, which signs each answer
+  readonly issuer: string;
   readonly mode: MoveMode;
   readonly isWarm: boolean;
 }
@@ -77,6 +82,7 @@ export async function runMoveSend(
 ): Promise<void> {
   const peer = target.peer;
   const ticket = target.ticket;
+  const issuer = target.issuer;
   const secret = parseOpaqueToken(MOVE_TICKET_PREFIX, ticket)?.secret ?? '';
   const signal = progress.signal;
 
@@ -88,7 +94,7 @@ export async function runMoveSend(
   const memory = target.isWarm ? await requireSleepMemory(deps, imp) : null;
   const meta = memory?.meta ?? null;
 
-  const reply = await deps.connectPeer({ peer, ticket }).offer(
+  const reply = await deps.connectPeer({ peer, ticket, issuer }).offer(
     {
       imageDigest: image?.digest ?? '',
       receivedImageDigest: image?.receivedDigest ?? null,
@@ -167,9 +173,9 @@ export async function runMoveSend(
           peer,
           path: MOVE_RECEIVE_PATH,
           ticket,
+          issuer,
           init: {
             body,
-            duplex: 'half',
             signal,
             extraHeaders: { [MOVE_PART_HEADER]: String(part) },
           },
@@ -187,6 +193,7 @@ export async function runMoveSend(
     peer,
     path: MOVE_RECEIVE_PATH,
     ticket,
+    issuer,
     init: { signal, extraHeaders: { [MOVE_FINISH_HEADER]: '1' } },
   });
 

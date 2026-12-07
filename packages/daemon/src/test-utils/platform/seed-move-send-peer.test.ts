@@ -26,9 +26,17 @@ test('it sets the peer and the ticket of the move send', async () => {
     ticket: null,
   });
 
-  await seedMoveSendPeer(ctx, imp.id, { peerUrl: 'http://127.0.0.1:1', ticket: 'ticket' });
+  await seedMoveSendPeer(ctx, imp.id, {
+    peerUrl: 'http://127.0.0.1:1',
+    ticket: 'ticket',
+    issuer: `host:${'c'.repeat(32)}`,
+  });
 
   const send = await readMoveSend(ctx.db, imp.id);
 
-  expect(send).toMatchObject({ peer_url: 'http://127.0.0.1:1', ticket: 'ticket' });
+  expect(send).toMatchObject({
+    peer_url: 'http://127.0.0.1:1',
+    ticket: 'ticket',
+    peer_issuer: `host:${'c'.repeat(32)}`,
+  });
 });

@@ -254,3 +254,58 @@ test('it records the name of an untrust in its audit row', async () => {
 
   expect(call?.detail).toBe('cobalt');
 });
+
+test('#checkTrust answers trusted for a key it trusts, unknown for an issuer it does not, and other-key for the issuer under another key', async () => {
+  const ctx = await setupTest();
+
+  const key = buildMockHostKey();
+  const stranger = buildMockHostKey();
+  const swapped = buildMockHostKey({ kid: key.kid });
+
+  await ctx.client.hosts.trust({ name: 'cobalt', key });
+
+  const thumbprintOf = (hostKey: typeof key) =>
+    createHash('sha256')
+      .update(`{"crv":"Ed25519","kty":"OKP","x":"${hostKey.x}"}`)
+      .digest('base64url');
+
+  const answers = await Promise.all([
+    ctx.client.hosts.checkTrust({ issuer: key.kid, thumbprint: thumbprintOf(key) }),
+    ctx.client.hosts.checkTrust({ issuer: stranger.kid, thumbprint: thumbprintOf(stranger) }),
+    ctx.client.hosts.checkTrust({ issuer: key.kid, thumbprint: thumbprintOf(swapped) }),
+  ]);
+
+  expect(answers).toStrictEqual([
+    { trust: 'trusted' },
+    { trust: 'unknown' },
+    { trust: 'other-key' },
+  ]);
+});
+
+test('#checkTrust answers a token that may move one imp and may not list the host', async () => {
+  const ctx = await setupTest();
+
+  const key = buildMockHostKey();
+
+  await ctx.client.hosts.trust({ name: 'cobalt', key });
+
+  const caller = await ctx.createCaller({
+    name: 'one-imp',
+    scope: 'manage',
+    imps: ['dev'],
+  });
+
+  const thumbprint = createHash('sha256')
+    .update(`{"crv":"Ed25519","kty":"OKP","x":"${key.x}"}`)
+    .digest('base64url');
+
+  const listing = caller.hosts.list();
+
+  expect(listing).rejects.toMatchObject({ code: 'FORBIDDEN' });
+
+  expect(caller.hosts.checkTrust({ issuer: key.kid, thumbprint })).resolves.toStrictEqual({
+    trust: 'trusted',
+  });
+
+  await Promise.allSettled([listing]);
+});

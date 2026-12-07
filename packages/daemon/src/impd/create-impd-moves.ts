@@ -1,6 +1,8 @@
 import type { Config } from '../config';
+import type { TrustBundle } from '../identity/trust/create-trust-bundle';
 import { createMoveService } from '../imp-ops/moves/move-service';
 import type { MoveService, MoveServiceDeps } from '../imp-ops/moves/move-service';
+import type { PeerSigner } from '../imp-ops/moves/peer-signer';
 import type { PeerDeps } from '../imp-ops/moves/send-to-peer';
 import type { Imps } from '../imps/imps/imp-service';
 import type { EgressService } from '../network/egress/egress-service';
@@ -21,7 +23,7 @@ export type ImpdMoveBoundaries = Partial<
     'partBytes' | 'readWarmHost' | 'readTapMac' | 'readNetnsTapMac' | 'onCommitted'
   >
 > &
-  PeerDeps;
+  Omit<PeerDeps, 'signer'>;
 
 export type ImpdMoves = MoveService & MovePeerHandler;
 
@@ -36,13 +38,22 @@ export function createImpdMoves(
     egress: EgressService;
     audit: ApiAudit;
     readIdentity: () => HostIdentity;
+    trust: Pick<TrustBundle, 'self' | 'sign' | 'readIssuer' | 'watchRemoved'>;
   }>,
   hooks: Readonly<Pick<MoveServiceDeps, 'readTailnetIp' | 'releaseName' | 'onCommitted'>>,
 ): ImpdMoves {
   const now = deps.now ?? Date.now;
   const { fetch, startPeerDeadline, ...boundaries } = deps.moves ?? {};
 
+  const signer: PeerSigner = {
+    issuer: parts.trust.self.issuer,
+    sign: parts.trust.sign,
+    readIssuer: parts.trust.readIssuer,
+    now,
+  };
+
   const peerDeps: PeerDeps = {
+    signer,
     ...(fetch !== undefined && { fetch }),
     ...(startPeerDeadline !== undefined && { startPeerDeadline }),
   };
@@ -76,7 +87,15 @@ export function createImpdMoves(
     now,
   });
 
-  const handler = createMovePeerHandler({ calls: service.peerCalls, audit: parts.audit, now });
+  const handler = createMovePeerHandler({
+    calls: service.peerCalls,
+    audit: parts.audit,
+    signer,
+    now,
+  });
+
+  // a host that is no longer trusted loses the streams it has open
+  parts.trust.watchRemoved(service.failIssuerSessions);
 
   return { ...service, respond: handler.respond };
 }

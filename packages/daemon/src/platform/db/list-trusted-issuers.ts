@@ -13,6 +13,21 @@ export interface TrustedIssuerRecord {
   readonly createdAt: Date;
 }
 
+// The issuer's row as it stands in `db`, which a transaction's queries may be. A row that holds no
+// host key reads as no issuer.
+export async function readTrustedIssuer(
+  db: ImpQueries,
+  issuer: string,
+): Promise<TrustedIssuerRecord | null> {
+  const row = await db
+    .selectFrom('trusted_issuers')
+    .selectAll()
+    .where('issuer', '=', issuer)
+    .executeTakeFirst();
+
+  return row === undefined ? null : readRecord(row);
+}
+
 export async function listTrustedIssuers(db: ImpQueries): Promise<TrustedIssuerRecord[]> {
   const rows = await selectRows(db);
 
@@ -100,21 +115,22 @@ export function writeTrustedIssuer<Choice extends { readonly action: string }>(
   });
 }
 
+// Removes the host trusted under `name` and returns its issuer, or null when no host has the name.
 export function removeTrustedIssuer(
   db: ImpDatabase,
   name: string,
   guard?: LiveGuard,
-): Promise<boolean> {
+): Promise<string | null> {
   return db.transaction().execute(async (trx) => {
     await guard?.(trx);
 
     const row = await trx
       .deleteFrom('trusted_issuers')
       .where('name', '=', name)
-      .returning('name')
+      .returning('issuer')
       .executeTakeFirst();
 
-    return row !== undefined;
+    return row?.issuer ?? null;
   });
 }
 

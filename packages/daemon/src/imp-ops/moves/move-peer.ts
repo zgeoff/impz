@@ -9,6 +9,9 @@ export interface MovePeer {
 interface MovePeerTarget {
   readonly peer: string;
   readonly ticket: string;
+
+  // the issuer of the host at `peer`, which signs each answer
+  readonly issuer: string;
 }
 
 export type ConnectMovePeer = (target: MovePeerTarget) => MovePeer;

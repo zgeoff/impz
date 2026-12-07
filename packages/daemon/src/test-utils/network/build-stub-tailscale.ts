@@ -103,8 +103,6 @@ export function buildStubTailscale(options: Readonly<StubTailscaleOptions> = {})
       return Promise.resolve(status);
     }
 
-    outage.error = null;
-
     return Promise.reject(error);
   };
 
@@ -114,7 +112,7 @@ export function buildStubTailscale(options: Readonly<StubTailscaleOptions> = {})
     registerPeer,
     run,
     readTailscale,
-    failNextStatus: (error: Error) => {
+    failStatus: (error: Error) => {
       outage.error = error;
     },
   };

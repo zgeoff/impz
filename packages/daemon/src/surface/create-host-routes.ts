@@ -15,6 +15,12 @@ export function createHostRoutes(os: RpcImplementer, deps: RouterDeps) {
         thumbprint: await readHostKeyThumbprint(key),
       };
     }),
+    checkTrust: os.hosts.checkTrust.handler(async (context) => {
+      const records = await deps.trust.listIssuers();
+      const hosts = await Promise.all(records.map((record) => readTrustedHost(record)));
+
+      return { trust: pickTrust(hosts, context.input) };
+    }),
     list: os.hosts.list.handler(async () => {
       const records = await deps.trust.listIssuers();
 
@@ -51,4 +57,18 @@ async function readTrustedHost(record: Readonly<TrustedIssuerRecord>): Promise<T
     thumbprints,
     createdAt: record.createdAt,
   };
+}
+
+// `other-key` when the issuer is trusted here, but under a key whose thumbprint differs
+function pickTrust(
+  hosts: readonly TrustedHost[],
+  asked: Readonly<{ issuer: string; thumbprint: string }>,
+): 'trusted' | 'unknown' | 'other-key' {
+  const known = hosts.find((host) => host.issuer === asked.issuer);
+
+  if (known === undefined) {
+    return 'unknown';
+  }
+
+  return known.thumbprints.includes(asked.thumbprint) ? 'trusted' : 'other-key';
 }

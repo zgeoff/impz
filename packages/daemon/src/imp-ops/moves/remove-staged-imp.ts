@@ -1,27 +1,21 @@
 import { getErrorMessage } from '@impz/shared';
 import type { Imps } from '../../imps/imps/imp-service';
-import { readImpById } from '../../platform/db/list-imps';
-import type { ImpDatabase } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 
 interface StagedImpDeps {
-  readonly db: ImpDatabase;
-  readonly imps: Pick<Imps, 'destroyImp'>;
+  readonly imps: Pick<Imps, 'destroyStagedImp'>;
 }
 
 // Destroys the imp by its ID, so a same-named imp in another project, or with no project, stays.
-export async function removeStagedImp(deps: StagedImpDeps, impId: string): Promise<void> {
-  const staged = await readImpById(deps.db, impId);
-
-  if (staged?.moveState !== 'receiving') {
-    return;
-  }
-
-  await deps.imps
-    .destroyImp({ kind: 'resolved', imp: staged }, { isMove: true })
-    .catch((error: unknown) => {
-      getImpdLogger('move')
-        .with({ imp: staged.name })
-        .warning('a failed receive left the imp: {error}', { error: getErrorMessage(error) });
-    });
+// The imp goes only if it is still a staged copy when its lock is held, so a commit that landed
+// first keeps it.
+export async function removeStagedImp(
+  deps: StagedImpDeps,
+  staged: Readonly<{ id: string; name: string }>,
+): Promise<void> {
+  await deps.imps.destroyStagedImp(staged.id).catch((error: unknown) => {
+    getImpdLogger('move')
+      .with({ imp: staged.name })
+      .warning('a failed receive left the imp: {error}', { error: getErrorMessage(error) });
+  });
 }

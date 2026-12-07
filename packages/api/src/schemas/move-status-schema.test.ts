@@ -4,7 +4,6 @@ import {
   MoveStateSchema,
   MoveStatusSchema,
   MoveTicketSchema,
-  PeerUrlSchema,
   WarmHostSchema,
   WarmMoveSchema,
 } from './move-status-schema';
@@ -20,17 +19,30 @@ test('#MoveStateSchema rejects the unknown state sent', () => {
 });
 
 test.each(['http://100.64.0.2:7070', 'https://100.64.0.2:7070/impd'])(
-  '#PeerUrlSchema accepts the URL %s',
+  '#MoveTicketSchema accepts the peer URL %s',
   (input) => {
-    expect(PeerUrlSchema.safeParse(input).data).toBe(input);
+    const result = MoveTicketSchema.safeParse({
+      ticket: 'ticket-id.ticket-secret',
+      expiresAt: new Date('2026-08-01T00:00:00Z'),
+      peerUrl: input,
+    });
+
+    expect(result.data?.peerUrl).toBe(input);
   },
 );
 
-test.each(['ftp://100.64.0.2', '100.64.0.2:7070'])('#PeerUrlSchema rejects the URL %s', (input) => {
-  const result = PeerUrlSchema.safeParse(input);
+test.each(['ftp://100.64.0.2', '100.64.0.2:7070'])(
+  '#MoveTicketSchema rejects the peer URL %s',
+  (input) => {
+    const result = MoveTicketSchema.safeParse({
+      ticket: 'ticket-id.ticket-secret',
+      expiresAt: new Date('2026-08-01T00:00:00Z'),
+      peerUrl: input,
+    });
 
-  expect(result.error?.issues).toPartiallyContain({ path: [], code: 'invalid_format' });
-});
+    expect(result.error?.issues).toPartiallyContain({ path: ['peerUrl'], code: 'invalid_format' });
+  },
+);
 
 test('#WarmHostSchema accepts a host', () => {
   const payload = {

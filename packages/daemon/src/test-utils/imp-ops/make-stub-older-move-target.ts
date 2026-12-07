@@ -6,7 +6,7 @@ import type { FetchHook } from './create-move-hosts';
 type OfferField = 'keepsMaxMemory' | 'keepsLeases' | 'keepsPublicEgress' | 'keepsBackupOff';
 
 export function makeStubOlderMoveTarget(field: OfferField): FetchHook {
-  return async (request, forward) => {
+  return async (request, forward, hosts) => {
     const response = await forward();
 
     if (!request.url.endsWith('/move/offer')) {
@@ -17,6 +17,6 @@ export function makeStubOlderMoveTarget(field: OfferField): FetchHook {
 
     const reply = Object.entries(MoveOfferReplySchema.parse(body)).filter(([key]) => key !== field);
 
-    return Response.json(Object.fromEntries(reply), { status: response.status });
+    return hosts.signAnswer(Response.json(Object.fromEntries(reply), { status: response.status }));
   };
 }

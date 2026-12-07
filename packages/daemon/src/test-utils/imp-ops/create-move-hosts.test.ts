@@ -61,9 +61,16 @@ test('#setupMoveHosts records one commit report for a move resumed on a reissued
   await hosts.sourceApp.client.imps.stop({ name: 'dev' });
   await hosts.runMove('dev');
 
-  const ticket = await hosts.targetApp.client.moves.reissue({ name: 'dev' });
+  const ticket = await hosts.targetApp.client.moves.reissue({
+    from: hosts.sourceIssuer,
+    name: 'dev',
+  });
 
-  await hosts.sourceApp.client.moves.resume({ name: 'dev', ticket: ticket.ticket });
+  await hosts.sourceApp.client.moves.resume({
+    peer: hosts.targetIssuer,
+    name: 'dev',
+    ticket: ticket.ticket,
+  });
 
   expect(hosts.commits).toStrictEqual(['dev']);
 });
@@ -96,7 +103,13 @@ test('#setupMoveHosts sends the request a hook forwards in place of the one sent
   const hosts = await setupMoveHosts({
     hook: (request, forward) =>
       request.url.endsWith('/move/offer')
-        ? forward(new Request(`${TARGET_URL}/move/nowhere`, { method: 'POST' }))
+        ? forward(
+            new Request(`${TARGET_URL}/move/nowhere`, {
+              method: 'POST',
+              headers: request.headers,
+              body: new Uint8Array([1]),
+            }),
+          )
         : forward(),
   });
 
@@ -108,7 +121,7 @@ test('#setupMoveHosts sends the request a hook forwards in place of the one sent
 
   const status = await hosts.runMove('dev');
 
-  expect(status.error).toBe('offer: the target answered 404 not found');
+  expect(status.error).toContain('offer: the target answered 404 no such move step');
 });
 
 test('#createMoveHosts gives up waiting for a move that never ends', async () => {
@@ -215,4 +228,39 @@ test('#createZfsUbuntuImage makes the ubuntu image as a dataset on the pool', as
   expect(image.digest).toBe('sha256:ubuntu');
   expect(zfs.readPool().listDatasets()).toContain(`tank/imp/artifacts/${image.storageKey}`);
   expect(readFileSync(rootfs, 'utf8')).toBe('rootfs');
+});
+
+test('#setupMoveHosts hands a hook a respond that sends a request to the target without a new signature', async () => {
+  const answers: number[] = [];
+
+  const hosts = await setupMoveHosts({
+    hook: async (request, forward, hookHosts) => {
+      if (!request.url.endsWith('/move/offer')) {
+        return forward();
+      }
+
+      const buffer = await request.arrayBuffer();
+
+      const bytes = new Uint8Array(buffer);
+
+      bytes.set([(bytes.at(-1) ?? 0) ^ 0xff], bytes.length - 1);
+
+      const response = await hookHosts.respond(
+        new Request(request.url, { method: 'POST', headers: request.headers, body: bytes }),
+      );
+
+      answers.push(response.status);
+
+      return response;
+    },
+  });
+
+  await createUbuntuImage(hosts.source);
+  await createUbuntuImage(hosts.target);
+
+  await hosts.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await hosts.sourceApp.client.imps.stop({ name: 'dev' });
+  await hosts.runMove('dev');
+
+  expect(answers).toStrictEqual([400]);
 });

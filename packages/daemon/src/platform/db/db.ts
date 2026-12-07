@@ -236,6 +236,7 @@ export interface MoveSends {
   halted: Generated<number>;
   imp_id: string;
   mode: Generated<"files" | "zfs">;
+  peer_issuer: string | null;
   peer_url: string | null;
   receipt: string | null;
   step: Generated<MoveSendStep>;
@@ -252,6 +253,8 @@ export interface MoveTickets {
   imp_id: string | null;
   issued_at: number;
   name: string;
+  peer_issuer: string | null;
+  project: string | null;
   receipt: string | null;
   secret_sha256: string;
   slot: number | null;
@@ -425,6 +428,12 @@ export interface OperationSteps {
   undone_at: number | null;
 }
 
+export interface PeerNonces {
+  expires_at: number;
+  issuer: string;
+  nonce: string;
+}
+
 export interface Reconcilers {
   at: number;
   consecutive_errors: number;
@@ -557,6 +566,7 @@ export interface DB {
   oauthResource: OauthResource;
   operation_steps: OperationSteps;
   operations: Operations;
+  peer_nonces: PeerNonces;
   reconcilers: Reconcilers;
   secret_file_removals: SecretFileRemovals;
   secrets: Secrets;

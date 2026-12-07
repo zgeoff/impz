@@ -20,6 +20,8 @@ export function buildMockMoveTicketRow(overrides: Partial<MoveTicketRow> = {}): 
     commit_until: null,
     committed_at: null,
     slot: null,
+    peer_issuer: null,
+    project: null,
     ...overrides,
   };
 }

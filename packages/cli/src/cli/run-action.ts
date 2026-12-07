@@ -16,12 +16,12 @@ const ValidationDataSchema = z.object({ issues: z.array(IssueSchema) });
 
 export async function runAction(
   impz: ImpzExtension,
-  action: (client: ImpClient) => Promise<void>,
+  action: (client: ImpClient, config: CliConfig) => Promise<void>,
 ): Promise<void> {
   const config = loadCliConfig(impz.io.env, impz.host, impz.io.printError);
 
   try {
-    await action(createImpClient(config));
+    await action(createImpClient(config), config);
   } catch (error) {
     throw toCallError(error, config);
   }
