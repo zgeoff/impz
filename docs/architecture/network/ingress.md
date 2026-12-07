@@ -69,18 +69,26 @@ path. impd checks no Host, `X-Forwarded-Host` or path to pick the imp. Tailscale
 listener hands that value to the imp as its Host. The slot's port on the tailnet stays for direct
 access, and its listener answers 404 once another imp holds the slot.
 
-A service made before this change targets a slot's port, so it reaches whichever imp holds that slot
-until a names pass replaces its target. The first pass after the upgrade reads the local serve
-config before the Tailscale API: it moves the service of a current imp to that imp's socket in
-place, and clears the service of a gone imp, even when the API call fails. A service counts as made
-before this change when any one of its handlers targets a slot's port, so a config that mixes a slot
-target with a handler for another target gets the same repair. If the clear fails, the old target
-survives until a later pass clears it.
+A pass reads the local serve config and the Tailscale API's services, then decides every step from
+both. impd writes serve config only for a service this host owns or that no one has. For a service
+that another owner holds, or that is gone from the tailnet, it only clears this host's serve config.
 
-A pass that publishes a socket target clears the service first when it holds a handler that the two
-writes do not replace, such as an added mount or a root handler on another port. It clears the
-service again when the socket goes away or a write fails partway, so the service never stays
-published with a part of its handlers.
+A pass publishes a socket target with one `tailscale serve set-config` call, which replaces every
+handler of the service in one change to tailscaled. A failed write leaves the config as it was, and
+no write leaves a part of the two handlers. A service whose config is anything but those two
+handlers, such as one with an added mount or a root handler on another port, gets the same write.
+When the write fails, or the socket goes away during it, impd clears the service unless it already
+held exactly the two handlers to the imp's socket. So a published handler only ever targets the
+socket of the imp that holds the name now.
+
+A service made before this change targets a slot's port, so it reaches whichever imp holds that slot
+until a names pass replaces its target. A pass moves the service of a current imp to that imp's
+socket in place, and clears the service of a gone imp. A service counts as made before this change
+when any one of its handlers targets a slot's port, so a config that mixes a slot target with a
+handler for another target gets the same repair. While the API call fails, a pass can't tell who
+owns a service, so it clears every service with a slot target, a current imp's too, and a pass after
+the API answers serves that imp again. If a clear fails, the old target survives until a later pass
+clears it.
 
 impd owns only the services it tagged and marked with this host's ID, and never overwrites one it
 does not own. A service is named by the prefix and the imp's host label, and an imp whose service

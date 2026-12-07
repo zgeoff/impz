@@ -1,5 +1,6 @@
 import { formatHostLabel, formatImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { match } from 'ts-pattern';
 import type { ServedServices } from '../../host-net/net/read-serve-ports';
 import { listImps } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -7,8 +8,9 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSemaphore } from '../../platform/process/semaphore';
 import { buildTailnetSocketPath } from './build-tailnet-socket-path';
+import { collectServiceActions } from './collect-service-actions';
+import type { ServiceAction, ServiceFacts } from './collect-service-actions';
 import { collectTailnetServices, formatTailnetService } from './collect-tailnet-services';
-import { isExtraEntry, listServeEntries, readEntryTarget } from './service-serve';
 import type { ServiceServe } from './service-serve';
 import type { ServiceDefinition, ServicesApi, TailnetService } from './services-api';
 import type { TailnetNamesConfig } from './tailnet-names-config';
@@ -101,9 +103,15 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
     states.set(imp.id, { ref: formatImpRef(imp), label, state: next });
   };
 
-  const claimService = async (service: string, listed: TailnetService | undefined) => {
-    if (listed !== undefined && !isOurs(listed)) {
-      throw new Error(`${service} exists and this host does not own it`);
+  // returns false when the service turns out to have another owner
+  const claimService = async (service: string): Promise<boolean> => {
+    // The API has no conditional write, so a service someone makes between
+    // this read and the PUT is overwritten; the read narrows that to the
+    // time one request takes.
+    const current = await deps.api.readService(service);
+
+    if (current !== null && !isOurs(current)) {
+      return false;
     }
 
     const definition: ServiceDefinition = {
@@ -113,98 +121,54 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
       tags: [SERVICE_TAG],
     };
 
-    if (listed !== undefined && isSameDefinition(listed, definition)) {
-      return;
-    }
-
-    // The API has no conditional write, so a service someone makes between
-    // this read and the PUT is overwritten; the read narrows that to the
-    // time one request takes.
-    const current = await deps.api.readService(service);
-
-    if (current !== null && !isOurs(current)) {
-      throw new Error(`${service} exists and this host does not own it`);
-    }
-
     await deps.api.writeService(definition);
+
+    return true;
   };
 
-  const publishTarget = async (service: string, imp: ImpRecord, stored: readonly string[]) => {
+  const publishService = async (action: Extract<ServiceAction<ImpRecord>, { kind: 'publish' }>) => {
+    const service = action.service;
+    const imp = action.imp;
     const path = buildTailnetSocketPath(deps.dataDir, imp.id, service);
+    const written = { value: false };
 
-    if (deps.sockets.readPath(imp.id) !== path) {
-      throw new Error(`impd does not serve the socket for ${service} yet`);
-    }
-
-    const target = `unix:${path}`;
-
-    if (isSameEntries(stored, listServeEntries(target))) {
-      return;
-    }
-
-    const readIsServed = (): boolean => deps.sockets.readPath(imp.id) === path;
-    const lostMessage = `impd stopped serving the socket for ${service} while the service was written`;
-
-    // a write sets only the two / handlers, so a handler someone added would stay; any other stored
-    // config is replaced in place, so the service keeps a target while it changes
     try {
-      if (stored.some((entry) => isExtraEntry(entry))) {
-        await deps.serve.clearServe(service);
+      if (!action.isClaimed && !(await claimService(service))) {
+        if (action.stored !== 'none') {
+          await tryCleanUp(service, () => deps.serve.clearServe(service));
+        }
+
+        writeState(imp, { live: false, error: `${service} exists and this host does not own it` });
+
+        return;
       }
 
-      // the imp can go while the service is cleared or written, and its socket with it
-      if (!readIsServed()) {
-        throw new Error(lostMessage);
+      if (deps.sockets.readPath(imp.id) !== path) {
+        throw new Error(`impd does not serve the socket for ${service} yet`);
       }
 
-      await deps.serve.writeServe(service, target);
+      if (action.stored !== 'current') {
+        await deps.serve.writeServe(service, path);
 
-      if (!readIsServed()) {
-        throw new Error(lostMessage);
+        written.value = true;
+
+        // the imp can go while the service is written, and its socket with it
+        if (deps.sockets.readPath(imp.id) !== path) {
+          throw new Error(
+            `impd stopped serving the socket for ${service} while the service was written`,
+          );
+        }
       }
+
+      writeState(imp, { live: true });
     } catch (error) {
-      await tryCleanUp(service, () => deps.serve.clearServe(service));
-
-      throw error;
-    }
-  };
-
-  // A service that an impd from before the sockets wrote targets a slot's port, and reaches whichever
-  // imp holds that slot now. It needs no API call to find, so it goes before the API is read: a service
-  // of a gone imp is cleared, and one of a current imp moves to its socket.
-  const repairSlotServices = async (
-    served: ServedServices,
-    wanted: ReadonlyMap<string, ImpRecord>,
-  ): Promise<boolean> => {
-    let repaired = false;
-
-    for (const [service, entries] of served) {
-      const isSlotService = entries.some((entry) => deps.isSlotTarget(readEntryTarget(entry)));
-
-      if (!isSlotService) {
-        continue;
+      // a target other than the imp's served socket must not outlive a pass that failed to replace it
+      if (action.stored === 'stale' || written.value) {
+        await tryCleanUp(service, () => deps.serve.clearServe(service));
       }
 
-      repaired = true;
-
-      const imp = wanted.get(service);
-
-      await tryCleanUp(service, async () => {
-        if (imp === undefined) {
-          await deps.serve.clearServe(service);
-
-          return;
-        }
-
-        try {
-          await publishTarget(service, imp, entries);
-        } catch {
-          await deps.serve.clearServe(service);
-        }
-      });
+      writeState(imp, { live: false, error: getErrorMessage(error) });
     }
-
-    return repaired;
   };
 
   const removeService = async (service: string, isServed: boolean) => {
@@ -250,19 +214,10 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
       }
     }
 
-    let services: readonly TailnetService[];
     let served: ServedServices;
 
     try {
       served = await deps.serve.readServed();
-
-      const repaired = await repairSlotServices(served, wanted);
-
-      if (repaired) {
-        served = await deps.serve.readServed();
-      }
-
-      services = await deps.api.listServices();
     } catch (error) {
       for (const imp of wanted.values()) {
         writeState(imp, { live: false, error: getErrorMessage(error) });
@@ -271,29 +226,37 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
       return;
     }
 
-    const byName = new Map(services.map((service) => [service.name, service]));
+    const actions = collectServiceActions({
+      dataDir: deps.dataDir,
+      served,
+      wanted,
+      listed: await readListed(),
+      isOwned: isOurs,
+      isClaimed: (service) => isOurs(service) && isSameEntries(service.ports ?? [], SERVICE_PORTS),
+      isSlotTarget: deps.isSlotTarget,
+    });
 
-    for (const [service, imp] of wanted) {
-      try {
-        await claimService(service, byName.get(service));
-        await publishTarget(service, imp, served.get(service) ?? []);
-
-        writeState(imp, { live: true });
-      } catch (error) {
-        writeState(imp, { live: false, error: getErrorMessage(error) });
-      }
+    for (const action of actions) {
+      await match(action)
+        .with({ kind: 'publish' }, (publish) => publishService(publish))
+        .with({ kind: 'refuse' }, (refusal) => {
+          writeState(refusal.imp, { live: false, error: refusal.error });
+        })
+        .with({ kind: 'clear' }, (clear) =>
+          tryCleanUp(clear.service, () => deps.serve.clearServe(clear.service)),
+        )
+        .with({ kind: 'remove' }, (removal) =>
+          tryCleanUp(removal.service, () => removeService(removal.service, removal.isServed)),
+        )
+        .exhaustive();
     }
+  };
 
-    for (const service of services) {
-      if (isOurs(service) && !wanted.has(service.name)) {
-        await tryCleanUp(service.name, () => removeService(service.name, served.has(service.name)));
-      }
-    }
-
-    for (const service of served.keys()) {
-      if (!wanted.has(service) && !byName.has(service)) {
-        await tryCleanUp(service, () => deps.serve.clearServe(service));
-      }
+  const readListed = async (): Promise<ServiceFacts<ImpRecord>['listed']> => {
+    try {
+      return { ok: true, services: await deps.api.listServices() };
+    } catch (error) {
+      return { ok: false, error: getErrorMessage(error) };
     }
   };
 
@@ -330,10 +293,6 @@ export function createTailnetNames(deps: TailnetNamesDeps): TailnetNames {
       return { live, failed };
     },
   };
-}
-
-function isSameDefinition(service: TailnetService, definition: ServiceDefinition): boolean {
-  return isSameEntries(service.ports ?? [], definition.ports);
 }
 
 function isSameEntries(have: readonly string[], want: readonly string[]): boolean {

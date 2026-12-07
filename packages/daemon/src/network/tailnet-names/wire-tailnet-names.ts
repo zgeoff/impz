@@ -36,7 +36,9 @@ export function wireTailnetNames(options: BuildTailnetNamesOptions): TailnetName
     hostId: options.hostId,
     db: options.db,
     api: createServicesApi({ readCredential: () => readOAuthCredential(names.oauthFile) }),
-    serve: createServiceServe((argv) => runChecked(argv, {}, options.runCommand ?? runCommand)),
+    serve: createServiceServe((argv, runOptions) =>
+      runChecked(argv, runOptions, options.runCommand ?? runCommand),
+    ),
     dataDir: options.config.dataDir,
     sockets: {
       sync: async () => {

@@ -145,11 +145,11 @@ test('it serves each imp’s service to the socket impd serves for that imp', as
 
   await names.runSync();
 
-  expect(ctx.tailscale.calls).toStrictEqual([
-    ['tailscale', 'serve', 'status', '--json'],
-    ['tailscale', 'serve', '--service=svc:box', '--http=80', target],
-    ['tailscale', 'serve', '--service=svc:box', '--https=443', target],
-  ]);
+  const served = await createServiceServe(ctx.tailscale.runChecked).readServed();
+
+  expect(served).toStrictEqual(
+    new Map([['svc:box', [`http:80 ${target}`, `https:443 ${target}`]]]),
+  );
 });
 
 test('it rewrites a service that holds the port target of an earlier impd', async () => {
@@ -321,94 +321,93 @@ test('it resets a service that holds a / handler on another port beside its two'
   );
 });
 
-test('it writes nothing when the socket goes away while an extra handler is cleared', async () => {
+test('it leaves no service with one handler when tailscaled refuses every write after the first', async () => {
   const ctx = await setupTest();
 
   await ctx.createTestImage('base');
   await ctx.client.imps.create({ name: 'box' });
+
+  const imp = await readImpByName(ctx.db, 'box');
+
+  invariant(imp);
+
+  const target = `unix:${buildTailnetSocketPath(ctx.dataDir, imp.id, 'svc:box')}`;
+
+  ctx.tailscale.failWritesAfter(1, 'tailscaled refused the write');
+
+  const names = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
+
+  await names.runSync();
+
+  const served = await createServiceServe(ctx.tailscale.runChecked).readServed();
+
+  expect(served).toStrictEqual(
+    new Map([['svc:box', [`http:80 ${target}`, `https:443 ${target}`]]]),
+  );
+});
+
+test('it keeps a service as it was when tailscaled refuses its write', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'box' });
+
+  ctx.tailscale.failWritesAfter(0, 'tailscaled refused the write');
+
+  const names = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
+
+  await names.runSync();
+
+  const served = await createServiceServe(ctx.tailscale.runChecked).readServed();
+
+  expect(served).toStrictEqual(new Map());
+
+  expect(names.readStatus().failed).toStrictEqual([
+    { name: 'box', error: expect.stringContaining('tailscaled refused the write') },
+  ]);
+});
+
+test('it clears, and never writes, a mixed serve config for an imp’s service that another host owns', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'box' });
+
+  await ctx.tailscaleApi.services.create({
+    name: 'svc:box',
+    comment: 'imp host host-b',
+    tags: [SERVICE_TAG],
+  });
+
+  await ctx.tailscale.runChecked([
+    'tailscale',
+    'serve',
+    '--service=svc:box',
+    '--http=80',
+    ctx.slotTarget,
+  ]);
 
   await ctx.tailscale.runChecked([
     'tailscale',
     'serve',
     '--service=svc:box',
     '--https=443',
-    '--set-path=/admin',
     'http://127.0.0.1:9',
   ]);
 
   const callsBefore = ctx.tailscale.calls.length;
-  const real = createServiceServe(ctx.tailscale.runChecked);
-  const gone = { value: false };
-
-  const names = createTailnetNames({
-    ...ctx.namesDeps,
-    hostId: 'host-a',
-    serve: {
-      ...real,
-      clearServe: async (service) => {
-        await real.clearServe(service);
-
-        gone.value = true;
-      },
-    },
-    sockets: {
-      sync: ctx.namesDeps.sockets.sync,
-      readPath: (id) => (gone.value ? null : ctx.namesDeps.sockets.readPath(id)),
-    },
-  });
+  const names = createTailnetNames({ ...ctx.namesDeps, hostId: 'host-a' });
 
   await names.runSync();
+
+  const served = await createServiceServe(ctx.tailscale.runChecked).readServed();
 
   const writes = ctx.tailscale.calls
     .slice(callsBefore)
-    .filter((call) => call.some((arg) => arg.startsWith('--http')));
-
-  expect(writes).toStrictEqual([]);
-
-  expect(names.readStatus().failed).toStrictEqual([
-    {
-      name: 'box',
-      error: 'impd stopped serving the socket for svc:box while the service was written',
-    },
-  ]);
-});
-
-test('it clears a service whose second handler write fails after the first succeeds', async () => {
-  const ctx = await setupTest();
-
-  await ctx.createTestImage('base');
-  await ctx.client.imps.create({ name: 'box' });
-
-  const real = createServiceServe(ctx.tailscale.runChecked);
-
-  const names = createTailnetNames({
-    ...ctx.namesDeps,
-    hostId: 'host-a',
-    serve: {
-      ...real,
-      writeServe: async (service, target) => {
-        await ctx.tailscale.runChecked([
-          'tailscale',
-          'serve',
-          `--service=${service}`,
-          '--http=80',
-          target,
-        ]);
-
-        throw new Error('tailscaled refused the HTTPS handler');
-      },
-    },
-  });
-
-  await names.runSync();
-
-  const served = await real.readServed();
+    .filter((call) => call.some((arg) => arg.startsWith('--http') || arg === 'set-config'));
 
   expect(served).toStrictEqual(new Map());
-
-  expect(names.readStatus().failed).toStrictEqual([
-    { name: 'box', error: 'tailscaled refused the HTTPS handler' },
-  ]);
+  expect(writes).toStrictEqual([]);
 });
 
 test('it rewrites a service whose HTTP and HTTPS listeners are swapped', async () => {

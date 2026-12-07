@@ -228,22 +228,28 @@ Keep it in a file only root can read, and give it no other scope.
      `svc:<prefix><label> exists and this host does not own it`. The API has no conditional write,
      so a service someone makes in the moment between that read and the write is overwritten.
   2. Writes the service, `svc:<prefix><label>`, with ports `tcp:80` and `tcp:443`.
-  3. Serves it with `tailscale serve --service`, HTTP on 80 and HTTPS on 443, both to
+  3. Serves it with one `tailscale serve set-config --service`, HTTP on 80 and HTTPS on 443, both to
      `unix:<data dir>/tailnet-names/sockets/<hash>.sock`, a socket that impd serves for this imp
      alone. A request on it wakes a sleeping imp, as a tailnet request to its port does. impd
      rewrites a service whose stored config is not exactly those two handlers, an extra mount
-     included.
+     included. The write replaces every handler of the service at once, so a failed write leaves the
+     config as it was.
 - For a service of this host's that no imp has any more, impd takes the imp's lock, checks that no
   imp has the name, then runs `tailscale serve clear` and deletes the service. There is no
   `tailscale serve drain` first: the imp is gone, so no connection through it is left to finish.
-- Serve config for a service that is gone from the tailnet is cleared.
+- impd writes serve config only for a service that this host owns or that no one has. It clears its
+  serve config for a service that is gone from the tailnet or that another owner holds, and never
+  writes it.
+- When a write for an imp fails, impd clears any other target the service held, so the service never
+  stays on a target that is not the imp's socket.
 - A service whose imp is gone, and whose removal failed, points at a socket that no listener serves.
   It reaches nothing, and not the imp that takes the old imp's slot, until a pass removes it.
 - A service made before impd served sockets targets the imp's port on loopback, and reaches
-  whichever imp holds that slot until the first pass after the upgrade. That pass reads the local
-  serve config before it calls the API. It moves the service of a current imp to that imp's socket,
-  and clears the service of an imp that is gone, even when the API call then fails. If that clear
-  fails too, impd logs it and the service stays on its old target until a pass clears it.
+  whichever imp holds that slot until the first pass after the upgrade. That pass moves the service
+  of a current imp to that imp's socket, and clears the rest. While the API call fails, a pass can't
+  tell who owns a service, so it clears every service on a slot's port, a current imp's too, and the
+  next pass after the API answers serves that imp again. If a clear fails, impd logs it and the
+  service stays on its old target until a pass clears it.
 - A failure (the API, a name a device holds, a missing policy) fails that name only. It never fails
   the create, and the next pass tries again.
 

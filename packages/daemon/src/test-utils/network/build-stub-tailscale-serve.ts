@@ -1,5 +1,6 @@
+import * as z from 'zod';
 import { runChecked } from '../../platform/process/run-command';
-import type { CommandResult } from '../../platform/process/run-command';
+import type { CommandOptions, CommandResult } from '../../platform/process/run-command';
 
 type StubServiceConfig = Map<
   number,
@@ -10,6 +11,11 @@ interface StubTailscaleServeOptions {
   readonly tailnet?: string;
 }
 
+// the services configuration file of tailscale serve set-config, for one service
+const ServiceConfigFileSchema = z
+  .object({ version: z.literal('0.0.1'), endpoints: z.record(z.string(), z.string()) })
+  .strict();
+
 export function buildStubTailscaleServe(options: Readonly<StubTailscaleServeOptions> = {}) {
   const tailnet = options.tailnet ?? 'tail1234.ts.net';
 
@@ -18,6 +24,7 @@ export function buildStubTailscaleServe(options: Readonly<StubTailscaleServeOpti
 
   const calls: (readonly string[])[] = [];
   const failures: string[] = [];
+  const writeFailure: { allowed: number; stderr: string | null } = { allowed: 0, stderr: null };
 
   const renderStatus = (): string => {
     const tcp = Object.fromEntries([...nodePorts].map((port) => [String(port), { HTTPS: true }]));
@@ -58,7 +65,7 @@ export function buildStubTailscaleServe(options: Readonly<StubTailscaleServeOpti
     return `${JSON.stringify(status, null, 2)}\n`;
   };
 
-  const runServe = (argv: readonly string[]): CommandResult => {
+  const runServe = (argv: readonly string[], stdin: string | undefined): CommandResult => {
     const [binary, verb, ...rest] = argv;
 
     if (binary !== 'tailscale' || verb !== 'serve') {
@@ -67,6 +74,18 @@ export function buildStubTailscaleServe(options: Readonly<StubTailscaleServeOpti
 
     if (rest.join(' ') === 'status --json') {
       return { exitCode: 0, stdout: renderStatus(), stderr: '' };
+    }
+
+    if (writeFailure.stderr !== null) {
+      if (writeFailure.allowed === 0) {
+        return { exitCode: 1, stdout: '', stderr: writeFailure.stderr };
+      }
+
+      writeFailure.allowed -= 1;
+    }
+
+    if (rest[0] === 'set-config') {
+      return runSetConfig(rest, stdin);
     }
 
     if (rest[0] === 'clear' && rest.length === 2 && rest[1] !== undefined) {
@@ -106,7 +125,42 @@ export function buildStubTailscaleServe(options: Readonly<StubTailscaleServeOpti
     return { exitCode: 0, stdout: '', stderr: '' };
   };
 
-  const run = (argv: readonly string[]): Promise<CommandResult> => {
+  // set-config replaces every handler of the service in one change, as tailscaled does
+  const runSetConfig = (rest: readonly string[], stdin: string | undefined): CommandResult => {
+    const [, serviceFlag = '', file] = rest;
+    const service = /^--service=(?<name>svc:.+)$/v.exec(serviceFlag)?.groups?.['name'];
+    const parsed = ServiceConfigFileSchema.safeParse(JSON.parse(stdin ?? 'null'));
+
+    if (service === undefined || file !== '/dev/stdin' || rest.length !== 3 || !parsed.success) {
+      return { exitCode: 1, stdout: '', stderr: `unknown command: ${rest.join(' ')}` };
+    }
+
+    const ports: StubServiceConfig = new Map();
+
+    for (const [listener, handler] of Object.entries(parsed.data.endpoints)) {
+      const port = /^tcp:(?<port>\d+)$/v.exec(listener)?.groups?.['port'];
+      const target = /^(?<scheme>https?):\/\/(?<destination>.+)$/v.exec(handler)?.groups;
+
+      if (port === undefined || target === undefined) {
+        return { exitCode: 1, stdout: '', stderr: `unknown endpoint: ${listener} ${handler}` };
+      }
+
+      const scheme = target['scheme'] === 'https' ? 'https' : 'http';
+      const destination = target['destination'] ?? '';
+      const proxy = destination.startsWith('unix:') ? destination : `${scheme}://${destination}`;
+
+      ports.set(Number(port), { scheme, mounts: new Map([['/', proxy]]) });
+    }
+
+    services.set(service, ports);
+
+    return { exitCode: 0, stdout: '', stderr: '' };
+  };
+
+  const run = (
+    argv: readonly string[],
+    runOptions: CommandOptions = {},
+  ): Promise<CommandResult> => {
     calls.push([...argv]);
 
     const failure = failures.shift();
@@ -115,13 +169,14 @@ export function buildStubTailscaleServe(options: Readonly<StubTailscaleServeOpti
       return Promise.resolve({ exitCode: 1, stdout: '', stderr: failure });
     }
 
-    return Promise.resolve(runServe(argv));
+    return Promise.resolve(runServe(argv, runOptions.stdin));
   };
 
   return {
     run,
     calls,
-    runChecked: (argv: readonly string[]): Promise<string> => runChecked(argv, {}, run),
+    runChecked: (argv: readonly string[], runOptions: CommandOptions = {}): Promise<string> =>
+      runChecked(argv, runOptions, run),
 
     holdPort: (port: number): void => {
       nodePorts.add(port);
@@ -129,6 +184,12 @@ export function buildStubTailscaleServe(options: Readonly<StubTailscaleServeOpti
 
     failNext: (stderr: string): void => {
       failures.push(stderr);
+    },
+
+    // every call that changes the config fails once `allowed` of them have succeeded
+    failWritesAfter: (allowed: number, stderr: string): void => {
+      writeFailure.allowed = allowed;
+      writeFailure.stderr = stderr;
     },
   };
 }
