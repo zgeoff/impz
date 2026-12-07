@@ -130,9 +130,10 @@ and takes a full snapshot.
    its sleep and a floor for a fresh wake. When the budget has no room, the imp stays asleep with
    its snapshot. When the imp can boot on the huge page pool instead, it boots cold there, as the
    `no-room` fallback.
-3. It queues the wake as a durable operation of kind `vm.wake` ([below](#the-wake-as-an-operation)).
-   The operation makes the tap if it is gone, starts Firecracker in the jail, and loads the snapshot
-   as the first API call, paused.
+3. Before the wake starts, impd has set up the slot's lease, which makes the tap if it is gone. It
+   queues the wake as a durable operation of kind `vm.wake` ([below](#the-wake-as-an-operation)).
+   The operation starts Firecracker in the jail on that lease's tap and loads the snapshot as the
+   first API call, paused.
 4. The operation's `resume` step starts. In the transaction that marks the step started, impd takes
    the `sleep` tag off the artifact. The imp's hold stays, because the guest's next sleep builds its
    diff on this memory. From here the guest may run and write its disk. The step asks the governor
@@ -157,11 +158,13 @@ with it.
 
 `wakeVm` queues the `vm.wake` operation with the imp's ID as its target and joins its run. The
 params are JSON: the VM ID, the placement, the read-only files, the huge page choice, the artifact's
-ID and part paths and the agent version the snapshot recorded. Each step makes the cgroup and the
-jail again from them. A step reaches the network, admission and the cgroup's kill count through
-dependencies that the composition root gives the runtime, keyed by the imp's ID, so a wake that a
-restart cut runs without the closures of the process that queued it. A wake that a restart cut never
-boots cold: it finishes, or it fails and the imp's next wake boots cold.
+ID and part paths, the ID of the slot's lease and the agent version the snapshot recorded. Each step
+makes the cgroup and the jail again from them, and a step that needs the guest's NIC reads the lease
+by its ID. A step that finds the lease gone, retiring or held by another imp fails the wake, which
+keeps the sleep memory and boots nothing fresh. A step reaches admission and the cgroup's kill count
+through dependencies that the composition root gives the runtime, keyed by the imp's ID, so a wake
+that a restart cut runs without the closures of the process that queued it. A wake that a restart
+cut never boots cold: it finishes, or it fails and the imp's next wake boots cold.
 
 [Durable work](../durable-work.md#operations) defines the restart rules. A restart treats the steps
 of a wake as follows:
@@ -242,7 +245,8 @@ A wake that cannot use its memory boots the disk cold and records why, as a `fal
 The VM runtime decides every fallback. `wakeVm` checks the memory against the host and restores it.
 When it can't, it calls the fresh boot that the caller passed in, or throws an `UnusableMemoryError`
 when the caller set `onUnusableMemory` to `fail`. The caller keeps the first admission and the fresh
-boot. The wake's own steps set up the network and write the imp's row.
+boot. The caller sets up the slot's lease before the wake, and the wake's own steps write the imp's
+row.
 
 The fallback also holds `atMs`, the time of the fallback, and `isMemoryKept`, which says whether the
 sleep memory is still on disk once the fallback ends. A fresh boot writes the disk, so impd drops

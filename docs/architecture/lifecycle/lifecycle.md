@@ -34,11 +34,12 @@ calls a step:
 
 `bootVm` runs as a durable operation of kind `vm.boot`, with the imp's ID as its target. Its params
 are JSON: the VM ID, which `bootVm` mints when it queues the operation, and what the steps need to
-rebuild the launch plan, such as the slot, the CPU and memory settings, the jail uid and the files
-the jail binds. Each step makes the cgroup and the jail again from the params, so a boot that a
-restart cut needs no object from the process that began it. `bootVm` joins the operation's run and
-returns the VM that the last step's result describes, or throws the error of the step that failed.
-The host steps' timings stay in impd's memory.
+rebuild the launch plan, such as the slot, the ID of the slot's lease, the CPU and memory settings,
+the jail uid and the files the jail binds. Each step makes the cgroup and the jail again from the
+params, and reads the lease by its ID for the guest's NIC, so a boot that a restart cut needs no
+object from the process that began it. `bootVm` joins the operation's run and returns the VM that
+the last step's result describes, or throws the error of the step that failed. The host steps'
+timings stay in impd's memory.
 
 [Durable work](../durable-work.md#operations) explains the restart rules. A restart treats the steps
 of a boot as follows:
