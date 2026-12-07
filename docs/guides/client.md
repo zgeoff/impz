@@ -152,7 +152,18 @@ if (isDefinedError(error) && error.code === 'RAM_BUDGET_EXCEEDED') {
 }
 ```
 
-A 401 means the token is wrong.
+An `ORPCError` holds no HTTP status. Read the status of impd's answer with `readErrorStatus(error)`.
+For an error that arrives inside a stream, it returns the status that impd answers for the error's
+code. It returns `undefined` for an error with no status, such as a network failure. A 401 means the
+token is wrong.
+
+```ts
+import { readErrorStatus } from '@impz/client';
+
+if (readErrorStatus(error) === 401) {
+  console.error('the token is wrong');
+}
+```
 
 ## Projects and labels
 

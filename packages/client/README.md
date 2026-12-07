@@ -97,6 +97,9 @@ if (isDefinedError(error) && error.code === 'RAM_BUDGET_EXCEEDED') {
 }
 // ORPCError, ExecError, NoSessionError, InvalidStateError, InvalidResumeError,
 // UnknownProcedureError (an older impd) and MissingFeatureError (requireFeatures)
+if (readErrorStatus(error) === 401) {
+  console.error('the token is wrong'); // the HTTP status of impd's answer, which an ORPCError lacks
+}
 ```
 
 Verify which imp sent a request, in your own service:

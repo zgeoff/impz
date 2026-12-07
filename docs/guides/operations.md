@@ -38,6 +38,11 @@ accepts that major. A client accepts only an impd of its own major version
 ([breaking changes](../runbooks/releasing.md#breaking-changes)), so an older client refuses the new
 impd.
 
+Release 9.0.0 changes the wire format of every RPC call, so a client of 9 cannot call an impd of 8
+either. Upgrade a host's impd together with the clients that drive it: the CLI, the MCP server and
+the Pulumi provider. Two hosts speak the same format to each other during a move, so upgrade every
+host to 9 before you move an imp between hosts.
+
 Take `upgrade.sh` from the new image, not from the release the host runs, with the `lib/host-env.sh`
 beside it that it sources. A host that runs under Docker needs the new image's `upgrade.sh`, because
 the `upgrade.sh` of the release it runs cannot move it to Podman. Each release's `upgrade.sh` moves
