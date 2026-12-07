@@ -1458,7 +1458,7 @@ test.each([
     isCut: (steps: ReadonlyMap<string, string>) =>
       steps.get('launch') === 'succeeded' && steps.get('loadMemory') === 'running',
     change: 'release',
-    expected: { operation: 'failed', state: 'sleeping', vms: 1, hasMemory: true },
+    expected: { operation: 'failed', state: 'sleeping', vms: 1, hasMemory: true, resumed: 0 },
   },
   {
     name: 'fails and undoes a wake cut in its load whose lease was released, with namespaces on',
@@ -1467,7 +1467,7 @@ test.each([
     isCut: (steps: ReadonlyMap<string, string>) =>
       steps.get('launch') === 'succeeded' && steps.get('loadMemory') === 'running',
     change: 'release',
-    expected: { operation: 'failed', state: 'sleeping', vms: 1, hasMemory: true },
+    expected: { operation: 'failed', state: 'sleeping', vms: 1, hasMemory: true, resumed: 0 },
   },
   {
     name: 'fails and undoes a wake whose load finished and was cut before its commit when its lease was released, and never resumes the guest',
@@ -1476,7 +1476,7 @@ test.each([
     isCut: (steps: ReadonlyMap<string, string>, loads: number) =>
       steps.get('loadMemory') === 'running' && loads === 1,
     change: 'release',
-    expected: { operation: 'failed', state: 'sleeping', vms: 1, hasMemory: true },
+    expected: { operation: 'failed', state: 'sleeping', vms: 1, hasMemory: true, resumed: 0 },
   },
   {
     name: 'fails and undoes a wake whose load finished and was cut before its commit when its lease was released, with namespaces on',
@@ -1485,7 +1485,7 @@ test.each([
     isCut: (steps: ReadonlyMap<string, string>, loads: number) =>
       steps.get('loadMemory') === 'running' && loads === 1,
     change: 'release',
-    expected: { operation: 'failed', state: 'sleeping', vms: 1, hasMemory: true },
+    expected: { operation: 'failed', state: 'sleeping', vms: 1, hasMemory: true, resumed: 0 },
   },
   {
     name: 'resumes a wake stored with no lease ID by the slot of its imp',
@@ -1494,7 +1494,7 @@ test.each([
     isCut: (steps: ReadonlyMap<string, string>) =>
       steps.get('launch') === 'succeeded' && steps.get('loadMemory') === 'running',
     change: 'forget-lease-id',
-    expected: { operation: 'succeeded', state: 'running', vms: 2, hasMemory: false },
+    expected: { operation: 'succeeded', state: 'running', vms: 2, hasMemory: false, resumed: 1 },
   },
   {
     name: 'resumes a wake stored with no lease ID by the slot of its imp, with namespaces on',
@@ -1503,7 +1503,7 @@ test.each([
     isCut: (steps: ReadonlyMap<string, string>) =>
       steps.get('launch') === 'succeeded' && steps.get('loadMemory') === 'running',
     change: 'forget-lease-id',
-    expected: { operation: 'succeeded', state: 'running', vms: 2, hasMemory: false },
+    expected: { operation: 'succeeded', state: 'running', vms: 2, hasMemory: false, resumed: 1 },
   },
   {
     name: 'loads a cut wake onto a host tap that impd makes again, when the container restart took the taps',
@@ -1512,7 +1512,7 @@ test.each([
     isCut: (steps: ReadonlyMap<string, string>) =>
       steps.get('launch') === 'succeeded' && steps.get('loadMemory') === 'running',
     change: 'clear-taps',
-    expected: { operation: 'succeeded', state: 'running', vms: 2, hasMemory: false },
+    expected: { operation: 'succeeded', state: 'running', vms: 2, hasMemory: false, resumed: 1 },
   },
   {
     name: 'starts impd and fails a cut wake whose host tap cannot be made again, and keeps its memory asleep',
@@ -1521,7 +1521,23 @@ test.each([
     isCut: (steps: ReadonlyMap<string, string>) =>
       steps.get('launch') === 'succeeded' && steps.get('loadMemory') === 'running',
     change: 'fail-taps',
-    expected: { operation: 'failed', state: 'sleeping', vms: 1, hasMemory: true },
+    expected: { operation: 'failed', state: 'sleeping', vms: 1, hasMemory: true, resumed: 0 },
+  },
+  {
+    name: 'fails a wake cut in its resume whose lease was released, never resumes the guest and leaves the imp stopped',
+    netns: 'false',
+    moment: 'after-commit',
+    isCut: (steps: ReadonlyMap<string, string>) => steps.get('resume') === 'running',
+    change: 'release',
+    expected: { operation: 'failed', state: 'stopped', vms: 1, hasMemory: false, resumed: 0 },
+  },
+  {
+    name: 'fails a wake cut in its resume whose lease was released, with namespaces on',
+    netns: 'true',
+    moment: 'after-commit',
+    isCut: (steps: ReadonlyMap<string, string>) => steps.get('resume') === 'running',
+    change: 'release',
+    expected: { operation: 'failed', state: 'stopped', vms: 1, hasMemory: false, resumed: 0 },
   },
 ] as const)('it $name', async (row) => {
   const outcome: {
@@ -1529,6 +1545,7 @@ test.each([
     state: string;
     vms: number;
     hasMemory: boolean;
+    resumed: number;
     isOnOwnLease: boolean;
   }[] = [];
 
@@ -1649,6 +1666,7 @@ test.each([
       state: after?.state ?? 'missing',
       vms: ctx.fake.alive.size,
       hasMemory: memoryParts.length > 0 && memoryParts.every((part) => existsSync(part)),
+      resumed: ctx.fake.usedSnapshots.size,
       isOnOwnLease: nics.every(
         (nic) =>
           nic.observed !== null &&
@@ -1660,7 +1678,7 @@ test.each([
     });
   }
 
-  // a wake that failed on its lease keeps its sleep tag and its memory files, and leaves no VM of its own
+  // a wake that failed on its lease leaves no VM of its own, and keeps its memory while its tag stands
   expect(outcome).toStrictEqual([{ ...row.expected, isOnOwnLease: true }]);
 });
 

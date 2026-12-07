@@ -37,7 +37,11 @@ function setupTest(
 
       return Promise.resolve();
     },
-    resume: () => Promise.reject(new Error('the step call is not stubbed')),
+    resume: () => {
+      calls.push('resume');
+
+      return Promise.resolve();
+    },
     waitForGuest: () => Promise.reject(new Error('the step call is not stubbed')),
     checkMemory: () => Promise.reject(new Error('the step call is not stubbed')),
     copyMemoryBase: () => Promise.reject(new Error('the step call is not stubbed')),
@@ -321,6 +325,24 @@ test.each([
     expect(ctx.start('resume')).rejects.toBeInstanceOf(LeaseLostError);
   },
 );
+
+test.each([
+  { name: 'gone', lease: null },
+  {
+    name: 'another imp',
+    lease: buildMockSlotLease({ impId: 'imp-2', slot: 1, leaseId: 'lease-1' }),
+  },
+] as const)('it refuses to resume a guest whose wake lease is $name', async (row) => {
+  const ctx = setupTest('loaded');
+
+  ctx.held.lease = row.lease;
+
+  const resuming = ctx.run('resume', null);
+
+  await expect(resuming).rejects.toBeInstanceOf(LeaseLostError);
+
+  expect(ctx.calls).toStrictEqual([]);
+});
 
 test('it starts the resume of a wake whose lease it still holds', () => {
   const ctx = setupTest('loaded');
