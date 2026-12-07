@@ -3,6 +3,7 @@ import type { ImpRef } from '@impz/api';
 import { buildMockImp } from '@impz/api/test-utils/build-mock-imp';
 import { Procedure, call } from '@orpc/server';
 import type { ImpRecord } from '../platform/db/list-imps';
+import { buildCredentialGoneError } from '../platform/errors/build-credential-gone-error';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
 import { createTestDatabase } from '../test-utils/platform/create-test-database';
@@ -309,4 +310,24 @@ test('it records a destroy whose read of the imp failed once, by the project and
     }),
     failure,
   );
+});
+
+test('it records the refusal of an exec ticket whose credential went before the handler finished', async () => {
+  const ctx = await setupTest();
+
+  const procedure = ctx.implementer.exec.ticket.handler(() =>
+    Promise.reject(buildCredentialGoneError()),
+  );
+
+  const calling = call(
+    procedure,
+    { name: 'dev-a' },
+    { context: { principal: buildMockPrincipal(), ends: null }, path: ['exec', 'ticket'] },
+  );
+
+  expect(calling).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([calling]);
+
+  expect(ctx.record).toHaveBeenCalledTimes(1);
 });

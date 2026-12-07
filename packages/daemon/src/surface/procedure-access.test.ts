@@ -42,6 +42,7 @@ test.each([
 test.each([
   ['images.addStream', true],
   ['images.buildStream', true],
+  ['exec.ticket', true],
   ['imps.sleep', false],
   ['imps.someday', false],
 ])('#isRefusalAudited answers %s with %p', (procedure, audited) => {

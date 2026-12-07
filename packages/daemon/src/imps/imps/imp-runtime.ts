@@ -452,6 +452,9 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
       }),
 
     readAgent: async (target, feature) => {
+      // a follow reads again each time it reopens a stream, so a credential that went ends it
+      await requireLiveCaller(context.db, target.caller, context.now());
+
       const imp = await lock.findImp(target);
 
       if (imp.kind === 'builder') {

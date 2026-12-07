@@ -104,8 +104,9 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
     return { ...live, [LOCKED]: { impId: id } };
   };
 
-  // a call that carries its caller fails here, with the lock held and before its first effect, when
-  // its credential went while it waited
+  // a call that carries its caller fails here, with the lock held and before anything else runs on
+  // its behalf, not even the repair that the locked read does, when its credential went while it
+  // waited
   const requireLiveCallerNow = (caller: Readonly<Principal> | undefined): Promise<void> =>
     requireLiveCaller(context.db, caller, context.now());
 
@@ -122,17 +123,21 @@ export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory &
   return {
     findImp: readImp,
     withImp: async (target, action, options = {}) => {
+      // the read below repairs a lost VM or snapshot when no call holds the lock, so a credential
+      // that is already gone fails before it; the check under the lock catches one that goes later
+      await requireLiveCallerNow(target.caller);
+
       const found = await readImp(target);
 
       return mutex.runExclusive(found.id, () =>
         runJoined(async () => {
+          await requireLiveCallerNow(target.caller);
+
           const imp = await readLocked(found.id, options);
 
           if (imp === undefined) {
             throw buildNotFoundError('imp', formatImpTarget(target));
           }
-
-          await requireLiveCallerNow(target.caller);
 
           return runAbout(imp, action);
         }),

@@ -13,27 +13,15 @@ export function createBackupRoutes(os: RpcImplementer, deps: RouterDeps) {
   };
 
   return {
-    run: os.backups.run.handler(async (context) => {
-      await context.context.requireLive();
-
-      const backups = requireBackups();
-
-      return backups.runBackup();
-    }),
+    run: os.backups.run.handler((context) =>
+      requireBackups().runBackup(context.context.requireLive),
+    ),
     list: os.backups.list.handler(() => requireBackups().readStatus()),
-    restore: os.backups.restore.handler(async (context) => {
-      await context.context.requireLive();
-
-      const backups = requireBackups();
-
-      return backups.restoreBackup(context.input);
-    }),
+    restore: os.backups.restore.handler((context) =>
+      requireBackups().restoreBackup(context.input, context.context.requireLive),
+    ),
     check: os.backups.check.handler(async (context) => {
-      await context.context.requireLive();
-
-      const backups = requireBackups();
-
-      await backups.checkBackups(context.input.subset);
+      await requireBackups().checkBackups(context.input.subset, context.context.requireLive);
 
       return {};
     }),

@@ -1,6 +1,7 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { createImp, updateImpMove } from '../../platform/db/list-imps';
+import { createImp, readImpById, updateImpMove } from '../../platform/db/list-imps';
+import { updateImpState } from '../../platform/db/update-imp-state';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
@@ -238,4 +239,47 @@ test('#withNewImp refuses a caller whose token was removed, and inserts no imp',
 
   expect(refusal).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
   expect(insert).not.toHaveBeenCalled();
+});
+
+test('#withImp refuses a removed caller before the locked read repairs a sleeping imp whose memory is lost', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running' });
+  await updateImpState(ctx.db, imp.id, { reason: 'slept', state: 'sleeping' });
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+  const refusal = ctx.lock.withImp({ kind: 'name', name: 'dev', caller }, () => Promise.resolve());
+
+  expect(refusal).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([refusal]);
+
+  const after = await readImpById(ctx.db, imp.id);
+
+  expect(after?.state).toBe('sleeping');
+});
+
+test('#withImp repairs a sleeping imp whose memory is lost for a call from impd itself', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'dev', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  await updateImpState(ctx.db, imp.id, { reason: 'booted', state: 'running' });
+  await updateImpState(ctx.db, imp.id, { reason: 'slept', state: 'sleeping' });
+
+  const state = await ctx.lock.withImp({ kind: 'name', name: 'dev' }, (locked) =>
+    Promise.resolve(locked.state),
+  );
+
+  expect(state).toBe('stopped');
 });

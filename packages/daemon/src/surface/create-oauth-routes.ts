@@ -35,9 +35,10 @@ export function createOAuthRoutes(os: RpcImplementer, deps: RouterDeps) {
       ),
       update: os.oauth.clients.update.handler((context) =>
         withClientErrors(context.input.client, async () => {
+          const target = await resolveClient(admin, context.input.client);
+
           await context.context.requireLive();
 
-          const target = await resolveClient(admin, context.input.client);
           const updated = await admin.clients.update(target.clientID, context.input.redirectUris);
 
           return toOAuthClient(updated);
@@ -45,10 +46,9 @@ export function createOAuthRoutes(os: RpcImplementer, deps: RouterDeps) {
       ),
       delete: os.oauth.clients.delete.handler((context) =>
         withClientErrors(context.input.client, async () => {
-          await context.context.requireLive();
-
           const target = await resolveClient(admin, context.input.client);
 
+          await context.context.requireLive();
           await admin.clients.remove(target.clientID);
 
           return {};

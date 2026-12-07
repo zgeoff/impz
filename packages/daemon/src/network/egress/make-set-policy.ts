@@ -43,8 +43,9 @@ export function makeSetPolicy(
         throw buildMovingError(formatImpRef(imp));
       }
 
-      await requireLiveCaller(deps.db, target.caller, deps.now());
-      await writeEgressPolicy(deps.db, imp.id, policy);
+      await writeEgressPolicy(deps.db, imp.id, policy, (trx) =>
+        requireLiveCaller(trx, target.caller, deps.now()),
+      );
 
       const rules = buildAllowRules(policy.allow);
 

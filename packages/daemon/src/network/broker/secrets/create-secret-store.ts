@@ -10,7 +10,7 @@ import {
 } from '../../../platform/db/create-checked-grant';
 import type { NewSecret, SecretRecord } from '../../../platform/db/create-checked-grant';
 import type { ImpDatabase } from '../../../platform/db/open-database';
-import type { LiveGuard } from '../../../platform/db/types';
+import type { LiveCheck, LiveGuard } from '../../../platform/db/types';
 import {
   buildConflictError,
   buildNotFoundError,
@@ -94,6 +94,7 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
   const writeSecretRow = async (
     secret: Readonly<NewSecret>,
     input: Readonly<SecretAdd>,
+    check: LiveCheck,
   ): Promise<{
     readonly secret: SecretRecord;
     readonly oldValueFile: string | null;
@@ -101,7 +102,11 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
   }> => {
     try {
       if (input.replace !== true) {
-        const made = await createSecret(db, secret);
+        const made = await db.transaction().execute(async (trx) => {
+          await check(trx);
+
+          return createSecret(trx, secret);
+        });
 
         if (made === null) {
           throw buildConflictError('secret', secret.name);
@@ -110,7 +115,7 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
         return { secret: made, oldValueFile: null, droppedGrants: 0 };
       }
 
-      const outcome = await upsertSecret(db, secret, input.rebind === true);
+      const outcome = await upsertSecret(db, secret, input.rebind === true, check);
 
       if (outcome.kind === 'binding-changed') {
         throw buildBindingChangedError(secret.name);
@@ -148,17 +153,26 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
 
       const kind = SECRET_KINDS[binding.kind];
 
-      const saved = await refresher.withLock(input.name, async () => {
-        // before the value file, which is the first effect
-        const live = await guard?.(db);
+      // decides the caller's grants again, on the row as the write's own transaction reads it
+      const check: LiveCheck = async (trx) => {
+        const live = await guard?.(trx);
 
         requireAllowed(live, 'manage', { on: 'host' });
+      };
+
+      const saved = await refresher.withLock(input.name, async () => {
+        // before the value file, which is the first effect; the row's write checks again
+        await check(db);
 
         const valueFile = buildValueFile(input.name);
 
         files.write(valueFile, kind.formatValueFile(input.value));
 
-        const written = await writeSecretRow({ name: input.name, ...binding, valueFile }, input);
+        const written = await writeSecretRow(
+          { name: input.name, ...binding, valueFile },
+          input,
+          check,
+        );
 
         if (written.oldValueFile !== null) {
           await removeDisplacedFile(written.oldValueFile);
@@ -191,6 +205,7 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
     },
 
     refreshSecret: async (name, guard) => {
+      // refused before any read, as the write-time check below is refused after the lock wait
       const live = await guard?.(db);
 
       requireAllowed(live, 'manage', { on: 'host' });
@@ -205,7 +220,16 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
         throw new ImpdError('BAD_REQUEST', { message: `secret ${name} is not an oauth secret` });
       }
 
-      await refresher.refresh(name, true);
+      const checkLive =
+        guard === undefined
+          ? undefined
+          : async () => {
+              const fresh = await guard();
+
+              requireAllowed(fresh, 'manage', { on: 'host' });
+            };
+
+      await refresher.refresh(name, true, checkLive);
 
       const current = await readSecret(db, name);
 

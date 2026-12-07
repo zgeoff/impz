@@ -7,6 +7,9 @@ export interface LiveCredential {
   readonly nowMs: number;
 }
 
+// A check that a write runs first in its own transaction, with that transaction's queries.
+export type LiveCheck = (queries: ImpQueries) => Promise<unknown>;
+
 // Checks that the credential behind a call is still live, with the queries it is given, and
 // returns the principal as its rows hold it now. A service runs it first in the transaction of its
 // write; a call from impd itself passes none.

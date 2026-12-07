@@ -2,11 +2,13 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { call } from '@orpc/server';
 import { waitFor } from '@zgeoff/testing';
+import invariant from 'tiny-invariant';
 import { removeTokenRecord, writeTokenRecord } from '../platform/db/list-token-records';
 import { readImpByRef } from '../platform/db/read-imp-by-ref';
 import type { Principal } from '../platform/principal/types';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../test-utils/identity/build-mock-token-record';
+import { getStubPid } from '../test-utils/imps/get-stub-pid';
 import { seedDeletedUser } from '../test-utils/platform/seed-deleted-user';
 import { seedOAuthUser } from '../test-utils/platform/seed-oauth-user';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
@@ -16,6 +18,16 @@ import { createImpRoutes } from './create-imp-routes';
 import { createImplementer } from './create-implementer';
 
 type Ctx = Awaited<ReturnType<typeof setupTest>>;
+
+interface CreateInput {
+  readonly name: string;
+  readonly image: string;
+}
+
+interface ForkInput {
+  readonly source: string;
+  readonly name: string;
+}
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -108,6 +120,12 @@ async function setupTest() {
         { name },
         { context: { principal, ends: null }, path: ['imps', 'destroy'] },
       ),
+    fake: harness.fake,
+    advance: harness.advance,
+    callCreate: (principal: Principal, input: CreateInput) =>
+      call(routes.create, input, { context: { principal, ends: null }, path: ['imps', 'create'] }),
+    callFork: (principal: Principal, input: ForkInput) =>
+      call(routes.fork, input, { context: { principal, ends: null }, path: ['imps', 'fork'] }),
     client: harness.client,
     buildClient: harness.buildClient,
     holdNextCreate: () => {
@@ -641,13 +659,19 @@ test.each([
   const after = await readImpByRef(ctx.db, { kind: 'id', id: seeded.id });
   const calls = await ctx.listCalls(viewer);
 
+  invariant(after !== undefined);
+
   expect({
     settled: settled.status === 'rejected' ? settled.reason.code : 'resolved',
-    state: after?.state,
+    state: after.state,
+    isVmAlive: ctx.fake.alive.has(getStubPid(ctx.fake, after)),
+    vmStops: ctx.fake.stops,
     outcomes: calls.map((each) => [each.procedure, each.outcome]),
   }).toStrictEqual({
     settled: 'UNAUTHORIZED',
     state: 'running',
+    isVmAlive: true,
+    vmStops: [],
     outcomes: [[`imps.${row.route}`, 'UNAUTHORIZED']],
   });
 });
@@ -677,10 +701,10 @@ test('it refuses a stop of a dashboard session whose cookie expired while its ca
 
   const [settled] = await outcome;
 
-  expect(settled).toMatchObject({
-    status: 'rejected',
-    reason: { code: 'FORBIDDEN' },
-  });
+  expect([settled, ctx.fake.stops]).toMatchObject([
+    { status: 'rejected', reason: { code: 'FORBIDDEN' } },
+    [],
+  ]);
 });
 
 test('it refuses a stop of an oauth grant revoked while its call waited on the lock', async () => {
@@ -712,10 +736,10 @@ test('it refuses a stop of an oauth grant revoked while its call waited on the l
 
   const [settled] = await outcome;
 
-  expect(settled).toMatchObject({
-    status: 'rejected',
-    reason: { code: 'UNAUTHORIZED' },
-  });
+  expect([settled, ctx.fake.stops]).toMatchObject([
+    { status: 'rejected', reason: { code: 'UNAUTHORIZED' } },
+    [],
+  ]);
 });
 
 test.each([
@@ -751,4 +775,53 @@ test.each([
   const stopped = await waiting;
 
   expect(stopped.state).toBe('stopped');
+});
+
+test('#imps.create refuses a removed token before it writes the use of the image', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+
+  const caller = await ctx.createCaller();
+
+  await ctx.removeToken(caller);
+
+  ctx.advance(60_000);
+
+  const before = await ctx.db.selectFrom('artifacts').selectAll().execute();
+
+  const creating = ctx.callCreate(caller, { name: 'dev-a', image: 'base-1' });
+
+  expect(creating).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  const [settled] = await Promise.allSettled([creating]);
+  const after = await ctx.db.selectFrom('artifacts').selectAll().execute();
+  const imps = await ctx.db.selectFrom('imps').select('name').execute();
+
+  expect([settled.status, after, imps]).toStrictEqual(['rejected', before, []]);
+});
+
+test('#imps.fork refuses a token removed after the source was read, and leaves no fork behind', async () => {
+  const ctx = await setupTest();
+  const source = await seedProjectImp(ctx, { name: 'plot-7', isRunning: true });
+  const caller = await ctx.createCaller();
+
+  ctx.holdNextCreate();
+
+  const forking = ctx.callFork(caller, { source: source.id, name: 'plot-8' });
+  const outcome = Promise.allSettled([forking]);
+
+  await ctx.reachedCreate;
+
+  await ctx.removeToken(caller);
+
+  ctx.releaseCreate();
+
+  const [settled] = await outcome;
+  const imps = await ctx.db.selectFrom('imps').select('name').execute();
+
+  expect([settled, imps]).toMatchObject([
+    { status: 'rejected', reason: { code: 'UNAUTHORIZED' } },
+    [{ name: 'plot-7' }],
+  ]);
 });

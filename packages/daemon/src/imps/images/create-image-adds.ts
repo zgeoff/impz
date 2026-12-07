@@ -5,6 +5,7 @@ import type { Clock } from '@zgeoff/std';
 import { listImages, readImageByName } from '../../platform/db/create-image';
 import type { ImageRecord } from '../../platform/db/create-image';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import type { LiveGuard } from '../../platform/db/types';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { createSingleFlight } from '../../platform/process/single-flight';
@@ -31,6 +32,9 @@ interface AddImageOptions {
   readonly signal?: AbortSignal | undefined;
 
   readonly onResolved?: (reference: string) => void;
+
+  // runs once a builder is ready, before the pull and again before the image is written
+  readonly guard?: LiveGuard;
 }
 
 interface AddFromRefOptions extends AddImageOptions {
@@ -82,6 +86,8 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
     const explicitRef = formatExplicitRef(ref);
 
     return builders.withBuilder({ signal, imageName }, async (exec) => {
+      await options.guard?.();
+
       const started = deps.clock.now();
 
       const platform = await createBuildEngine(toEngineRun(exec)).readPlatform(signal);
@@ -100,6 +106,8 @@ export function createImageAdds(deps: ImageAddsDeps, writer: ImageWriter): Image
         pulled === null
           ? null
           : await readPlatformManifestDigest(exec, { pulled, platform, signal });
+
+      await options.guard?.();
 
       const image = await writer.writeGuestImage(exec, imageName, { ref, manifestDigest }, signal);
 

@@ -54,6 +54,8 @@ export function buildStubSshBackend() {
 
   const execs: StubExec[] = [];
   const dials: StubDial[] = [];
+  const wakeTargets: ImpTarget[] = [];
+  const dialImps: (ImpTarget | undefined)[] = [];
   const listeners: StubListener[] = [];
   const accepts: StubAccept[] = [];
   const tracker = buildActivityTracker();
@@ -169,6 +171,7 @@ export function buildStubSshBackend() {
     const input: string[] = [];
 
     dials.push({ target, kind, input });
+    dialImps.push(imp);
 
     const stream: DialStream = {
       write: (data) => {
@@ -316,6 +319,8 @@ export function buildStubSshBackend() {
 
       stub.wakes += 1;
 
+      wakeTargets.push(target);
+
       if (stub.wakeError !== null) {
         return Promise.reject(stub.wakeError);
       }
@@ -347,6 +352,8 @@ export function buildStubSshBackend() {
     activity,
     execs,
     dials,
+    wakeTargets,
+    dialImps,
     listeners,
     accepts,
     tracker,

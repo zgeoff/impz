@@ -7,7 +7,9 @@ import type { ContractRouterClient } from '@orpc/contract';
 import { call as callProcedure } from '@orpc/server';
 import invariant from 'tiny-invariant';
 import { listApiCalls } from '../platform/db/list-api-calls';
+import { removeTokenRecord } from '../platform/db/list-token-records';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
+import { buildRemovedAfterAccessPrincipal } from '../test-utils/identity/build-removed-after-access-principal';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -213,11 +215,22 @@ test('#grants.add refuses a manage-on-all token that was removed after the acces
     value: 'sk-synthetic-9h-2',
   });
 
-  const removed = buildMockPrincipal({
-    credentialId: 'removed-token',
-    revokedBy: ['removed-token'],
-    grants: [{ scope: 'manage', on: 'all' }],
-  });
+  await ctx.client.tokens.create({ name: 'manager', scope: 'manage' });
+
+  const row = await ctx.db
+    .selectFrom('tokens')
+    .select('id')
+    .where('name', '=', 'manager')
+    .executeTakeFirstOrThrow();
+
+  const removed = buildRemovedAfterAccessPrincipal(
+    buildMockPrincipal({
+      credentialId: row.id,
+      revokedBy: [row.id],
+      grants: [{ scope: 'manage', on: 'all' }],
+    }),
+    () => removeTokenRecord(ctx.db, row.id),
+  );
 
   const refused = callProcedure(
     ctx.impd.api.router.grants.add,

@@ -265,17 +265,27 @@ declare function decide(request: AccessRequest): Decision;
   the check, not the one the middleware read. A removed credential fails with `UNAUTHORIZED` and an
   expired one with `FORBIDDEN`, and the audit row holds that code. The check runs here:
   - A write that is one transaction runs the check first in that transaction.
-  - A call that takes the imp's lock carries its caller to the lock. Once the lock is held, after
-    the locked re-read of the imp and before the action's first effect, the lock runs the check. A
-    stop or a sleep changes the VM before its first row commits, and its steps run as durable
-    operations that carry no caller. A call from impd itself, such as the idle loop, names no caller
-    and skips the check.
-  - A call that writes no row runs the check just before its effect.
+  - A call that takes the imp's lock carries its caller to the lock. The lock runs the check before
+    its first read of the imp, because that read can repair a lost VM or snapshot, and runs it again
+    once the lock is held, before the locked re-read and the action's first effect. A stop or a
+    sleep changes the VM before its first row commits, and its steps run as durable operations that
+    carry no caller. A call from impd itself, such as the idle loop, names no caller and skips the
+    check. A fork's destination create carries the caller; its source lock does not, so the check
+    runs once at the effect that matters. An SSH login, a forward and a service log follow carry the
+    login's principal the same way.
+  - A call that takes a mutex or a gate in place of the imp's lock, such as a backup, a storage
+    collection, an image add or build, a secret's refresh, or a move, runs the check once it holds
+    that mutex or gate and before its first effect. Image add and build run it after the builder is
+    ready, and again before the image row.
+  - A call that writes no row runs the check just before its effect. `exec.ticket` audits only its
+    refusals, so a ticket refused for a removed credential leaves an audit row.
 
   A write that changes grants or secrets also builds the principal again from the rows the check
   read and runs `decide()` again on the same target in that transaction, as `create-checked-grant`
-  does. `tokens.create` runs its cover rule in its write transaction, after the check. A write that
-  changes a project or labels will call the same check.
+  does, including a token with `manage` on every imp: its row is read in the same transaction, and
+  the `grantable` list is the only part that skipped. A secret's replacement runs the check and the
+  second `decide()` inside the upsert transaction. `tokens.create` runs its cover rule in its write
+  transaction, after the check. A write that changes a project or labels will call the same check.
 
 - Exec tickets, lease routes, event, network and secret lists, and `imps.list` filter with
   `decide({ principal, scope: 'read', target: { on: 'imps', imps: [imp], becomes: null }, now })`.

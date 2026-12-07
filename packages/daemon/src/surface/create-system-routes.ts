@@ -15,16 +15,15 @@ export function createSystemRoutes(os: RpcImplementer, deps: RouterDeps) {
       version: packageJson.version,
       features: readFeatures(deps),
     })),
-    gc: os.system.gc.handler(async (context) => {
-      await context.context.requireLive();
-
-      return deps.gc.runGc({
+    gc: os.system.gc.handler((context) =>
+      deps.gc.runGc({
+        guard: context.context.requireLive,
         isDryRun: context.input.dryRun ?? false,
         isOrphans: context.input.orphans ?? false,
         isSecretFiles: context.input.secretFiles ?? false,
         isRemoveSecretFiles: context.input.removeSecretFiles ?? false,
-      });
-    }),
+      }),
+    ),
     copyDatabase: os.system.copyDatabase.handler(async (context) => {
       await context.context.requireLive();
 

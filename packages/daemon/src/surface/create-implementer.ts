@@ -10,6 +10,7 @@ import type { ImpQueries } from '../platform/db/open-database';
 import { requireLiveCredential } from '../platform/db/require-live-credential';
 import type { LiveGuard } from '../platform/db/types';
 import { buildBuilderError } from '../platform/errors/build-not-found-error';
+import { isImpdError } from '../platform/errors/impd-error';
 import type { Principal } from '../platform/principal/types';
 import type { RouterDeps } from './create-router';
 import { findDeclaredAccess, isAuditedAccess, isRefusalAuditedAccess } from './procedure-access';
@@ -145,6 +146,14 @@ export function createImplementer(deps: ImplementerDeps) {
 
           return withStreamErrors(result, toApiError);
         } catch (error) {
+          // a call that audits only its refusals leaves a row when its credential went while it ran
+          if (
+            isRefusalAuditedAccess(access) &&
+            (isImpdError(error, 'UNAUTHORIZED') || isImpdError(error, 'FORBIDDEN'))
+          ) {
+            deps.audit.record(buildCall(imp), error);
+          }
+
           throw toApiError(error);
         }
       }

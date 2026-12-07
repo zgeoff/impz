@@ -1,6 +1,7 @@
 import { posix } from 'node:path';
 import { formatImpRef } from '@impz/api';
 import type { Connection, ServerChannel } from 'ssh2';
+import type { Principal } from '../../platform/principal/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { GuestListener, ListenSpec } from '../../vm/agent-client/open-listener';
 import { formatGuestFailure } from '../../vm/guest-channels/format-guest-failure';
@@ -10,6 +11,7 @@ import {
   runGuestListener,
 } from '../../vm/guest-channels/run-guest-listener';
 import { stopGuestClient } from '../../vm/guest-channels/stop-guest-client';
+import { buildSshTarget } from './build-ssh-target';
 import { runChannelRelay } from './run-channel-relay';
 import type { SshBackend, SshImp } from './ssh-connection-context';
 
@@ -48,6 +50,9 @@ export interface RemoteForwarding {
 interface RemoteForwardingDeps {
   readonly client: Connection;
   readonly imp: SshImp;
+
+  // the principal that logged in, whose credential each open of the imp checks is still live
+  readonly caller?: Readonly<Principal> | undefined;
   readonly backend: Pick<SshBackend, 'openListener' | 'openAccept'>;
   readonly awake: Promise<void>;
 }
@@ -77,7 +82,7 @@ export function createRemoteForwarding(deps: RemoteForwardingDeps): RemoteForwar
 
   const refuseGuestClient = (listener: GuestListener, id: number): Promise<void> =>
     stopGuestClient(() =>
-      deps.backend.openAccept({ kind: 'resolved', imp: deps.imp }, listener.id, id, 'ssh'),
+      deps.backend.openAccept(buildSshTarget(deps.imp, deps.caller), listener.id, id, 'ssh'),
     );
 
   const openClientChannel = (request: RemoteForwardRequest, port: number): Promise<ServerChannel> =>
@@ -120,7 +125,7 @@ export function createRemoteForwarding(deps: RemoteForwardingDeps): RemoteForwar
 
       try {
         const relay = await deps.backend.openAccept(
-          { kind: 'resolved', imp: deps.imp },
+          buildSshTarget(deps.imp, deps.caller),
           forward.listener.id,
           id,
           'ssh',
@@ -189,10 +194,12 @@ export function createRemoteForwarding(deps: RemoteForwardingDeps): RemoteForwar
       try {
         await deps.awake;
 
-        listener = await deps.backend.openListener(deps.imp.name, spec, null, {
-          kind: 'resolved',
-          imp: deps.imp,
-        });
+        listener = await deps.backend.openListener(
+          deps.imp.name,
+          spec,
+          null,
+          buildSshTarget(deps.imp, deps.caller),
+        );
       } catch (error) {
         writeLog(`${label}: ${formatGuestFailure(error)}`);
         reject?.();

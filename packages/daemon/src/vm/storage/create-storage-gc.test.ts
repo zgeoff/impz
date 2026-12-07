@@ -8,7 +8,9 @@ import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { createSecretFiles } from '../../network/broker/secrets/secret-files';
 import { createImage } from '../../platform/db/create-image';
+import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { runChecked } from '../../platform/process/run-command';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
@@ -565,4 +567,69 @@ test('it removes the secret values kept aside when told to with orphans', async 
   expect(lines).toContain(`INFO impd.gc removed kept secret values ${kept.directory}`);
   expect(existsSync(kept.directory)).toBeFalse();
   expect(files.listKept()).toStrictEqual([]);
+});
+
+test('it refuses a collection whose guard fails once the gate admits it, and drops nothing', async () => {
+  const database = await createTestDatabase();
+
+  const dropUnnamed = mock();
+
+  const gc = createStorageGc({
+    db: database.db,
+    storage: { dropUnnamed },
+    storageGate: createStorageGate(),
+  });
+
+  const refused = gc.runGc({
+    isDryRun: false,
+    isOrphans: true,
+    guard: () => Promise.reject(buildCredentialGoneError()),
+  });
+
+  expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([refused]);
+
+  expect(dropUnnamed).not.toHaveBeenCalled();
+});
+
+test('it refuses a collection whose credential went while it waited on the gate', async () => {
+  const database = await createTestDatabase();
+
+  const storageGate = createStorageGate();
+  const stuck = Promise.withResolvers<void>();
+
+  onTestFinished(() => {
+    stuck.resolve();
+  });
+
+  void storageGate.join(() => stuck.promise);
+  const dropUnnamed = mock();
+  const live = { isGone: false };
+
+  const gc = createStorageGc({
+    db: database.db,
+    storage: { dropUnnamed },
+    storageGate,
+    manualWaitMs: 5000,
+  });
+
+  const refused = gc.runGc({
+    isDryRun: false,
+    isOrphans: true,
+    guard: () =>
+      live.isGone
+        ? Promise.reject(buildCredentialGoneError())
+        : Promise.resolve({ principal: buildMockPrincipal(), nowMs: 0 }),
+  });
+
+  live.isGone = true;
+
+  stuck.resolve();
+
+  expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([refused]);
+
+  expect(dropUnnamed).not.toHaveBeenCalled();
 });

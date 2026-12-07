@@ -997,11 +997,11 @@ test('it names only the read tools in the instructions it gives a read grant', a
 });
 
 test.each([
-  ['read', undefined, 'dev-a', 'FORBIDDEN:'],
-  ['exec', ['dev-*'], 'box', 'NOT_FOUND:'],
+  ['read', undefined, 'dev-a', 'FORBIDDEN'],
+  ['exec', ['dev-*'], 'box', 'NOT_FOUND'],
 ] as const)(
-  'it refuses an exec by a %s grant with patterns %p on %s, with %s, and audits nothing',
-  async (scope, imps, name, code) => {
+  'it refuses an exec by a %s grant with patterns %p on %s, with %s, and audits only the refusal',
+  async (scope, imps, name, outcome) => {
     const ctx = await setupTest();
 
     const guest = buildStubExecGuest();
@@ -1102,9 +1102,12 @@ test.each([
 
     const calls = await listApiCalls(ctx.db, null, 100, null);
 
-    expect(result.result.content[0]?.text).toStartWith(code);
+    expect(result.result.content[0]?.text).toStartWith(`${outcome}:`);
     expect(guest.requests).toStrictEqual([]);
-    expect(calls.filter((call) => call.actor === 'oauth')).toStrictEqual([]);
+
+    expect(
+      calls.filter((call) => call.actor === 'oauth').map((call) => [call.procedure, call.outcome]),
+    ).toStrictEqual([['exec.ticket', outcome]]);
   },
 );
 

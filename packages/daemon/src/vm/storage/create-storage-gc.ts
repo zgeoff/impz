@@ -1,5 +1,6 @@
 import type { DroppedStorage, OrphanStorage, StorageGc } from '@impz/api';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import type { LiveGuard } from '../../platform/db/types';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { KeptSecretFiles } from './kept-secret-files';
@@ -29,6 +30,9 @@ interface GcOptions {
 interface ManualGcOptions extends GcOptions {
   readonly isSecretFiles?: boolean;
   readonly isRemoveSecretFiles?: boolean;
+
+  // runs once the storage gate admits the collection, before it reads or drops anything
+  readonly guard?: LiveGuard;
 }
 
 export interface StorageGcService {
@@ -39,8 +43,10 @@ export interface StorageGcService {
 export function createStorageGc(deps: StorageGcDeps): StorageGcService {
   const hourly: { lastKept: string | null } = { lastKept: null };
 
-  const runAlone = async (options: GcOptions, waitMs: number, isScheduled: boolean) => {
+  const runAlone = async (options: ManualGcOptions, waitMs: number, isScheduled: boolean) => {
     const result = await deps.storageGate.runAlone(async () => {
+      await options.guard?.();
+
       const live = await readLiveStorage(deps.db);
 
       return deps.storage.dropUnnamed(live, options);
@@ -73,6 +79,12 @@ export function createStorageGc(deps: StorageGcDeps): StorageGcService {
       }
 
       const isAsked = options.isSecretFiles === true || options.isRemoveSecretFiles === true;
+
+      // the kept secret files go after the gate, so the credential is read again before they do
+      if (isAsked) {
+        await options.guard?.();
+      }
+
       const secrets = isAsked ? removeSecretFiles(deps, options) : null;
 
       return {

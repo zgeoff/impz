@@ -30,6 +30,9 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
         requireNetworkScope(principal);
       }
 
+      // a refused call leaves no trace: the image's use is written below, so the check comes first
+      await context.context.requireLive();
+
       // the check and the create share this record, so an alias that moves between them cannot
       // bypass the check
       const image = await deps.images.resolveImage(input.image);

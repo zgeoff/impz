@@ -32,6 +32,7 @@ export function createCheckpointRoutes(os: RpcImplementer, deps: RouterDeps, vie
         requireWriteTarget(context.context, 'name', context.input.name),
         context.input.checkpoint,
         toPinSubject(context.context.principal),
+        context.context.requireLive,
       );
 
       return {};
@@ -44,6 +45,7 @@ export function createCheckpointRoutes(os: RpcImplementer, deps: RouterDeps, vie
           subject: toPinSubject(context.context.principal),
           isScoped: !isHostManager(context.context.principal, context.context.nowMs),
         },
+        context.context.requireLive,
       );
 
       return {};
@@ -55,8 +57,10 @@ export function createCheckpointRoutes(os: RpcImplementer, deps: RouterDeps, vie
     ),
     listKept: os.checkpoints.listKept.handler(() => deps.checkpoints.listKeptCheckpoints()),
     unpinKept: os.checkpoints.unpinKept.handler(async (context) => {
-      await context.context.requireLive();
-      await deps.checkpoints.unpinKeptCheckpoint(context.input.checkpoint);
+      await deps.checkpoints.unpinKeptCheckpoint(
+        context.input.checkpoint,
+        context.context.requireLive,
+      );
 
       return {};
     }),
@@ -64,6 +68,7 @@ export function createCheckpointRoutes(os: RpcImplementer, deps: RouterDeps, vie
       await deps.checkpoints.removeCheckpoint(
         requireWriteTarget(context.context, 'name', context.input.name),
         context.input.checkpoint,
+        context.context.requireLive,
       );
 
       return {};

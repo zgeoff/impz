@@ -21,6 +21,7 @@ import { createFakeClock } from '@zgeoff/testing/clock';
 import invariant from 'tiny-invariant';
 import { readImpByName, updateImpActivity } from '../../platform/db/list-imps';
 import { writeLease } from '../../platform/db/list-leases';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockLeaseRecord } from '../../test-utils/imps/build-mock-lease-record';
 import { waitForOutcome } from '../../test-utils/imps/wait-for-outcome';
 import { captureImpdLogs } from '../../test-utils/platform/capture-impd-logs';
@@ -1847,4 +1848,18 @@ test('it boots the imp again and checks again when a stop takes the lock before 
   expect(agent.readExecs()[0]?.env).toContain(
     `HTTPS_PROXY=http://10.66.0.1:${String(ctx.config.brokerPort)}`,
   );
+});
+
+test('#readAgent refuses a caller whose credential is gone, as a follow does on each reopen', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+  const reading = ctx.impd.imps.readAgent({ kind: 'name', name: 'dev', caller });
+
+  expect(reading).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([reading]);
 });

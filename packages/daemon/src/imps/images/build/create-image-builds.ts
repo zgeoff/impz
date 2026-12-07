@@ -13,6 +13,7 @@ import {
 import type { Clock } from '@zgeoff/std';
 import type { ImageRecord } from '../../../platform/db/create-image';
 import type { ImpDatabase } from '../../../platform/db/open-database';
+import type { LiveGuard } from '../../../platform/db/types';
 import { ImpdError } from '../../../platform/errors/impd-error';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { buildUploadsDir } from '../../../vm/storage/build-imp-paths';
@@ -51,6 +52,9 @@ interface ImageOpOptions {
   readonly setPhase?: (phase: ImageBuildPhase) => void;
   readonly output?: BuildOutput | undefined;
   readonly setBuilder?: (name: string) => void;
+
+  // runs once a builder is ready, before the first step that changes anything
+  readonly guard?: LiveGuard;
 }
 
 export interface ImageBuilds {
@@ -166,6 +170,8 @@ export function createImageBuilds(deps: ImageBuildsDeps, writer: ImageWriter): I
         }
 
         return builders.withBuilder({ signal, imageName }, async (exec, builderName) => {
+          await options.guard?.();
+
           options.setBuilder?.(builderName);
           const started = deps.clock.now();
 
@@ -183,6 +189,8 @@ export function createImageBuilds(deps: ImageBuildsDeps, writer: ImageWriter): I
           const ran = deps.clock.now();
 
           options.setPhase?.('unpack');
+
+          await options.guard?.();
 
           const image = await writer.writeGuestImage(
             exec,

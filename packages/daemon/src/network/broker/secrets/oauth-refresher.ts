@@ -40,7 +40,13 @@ type RefreshOutcome =
   | { readonly kind: 'skipped' };
 
 export interface OAuthRefresher {
-  readonly refresh: (name: string, force: boolean) => Promise<RefreshOutcome>;
+  // `check` runs once the secret's lock is held, before the refresh writes; a refresh that names
+  // one takes the lock itself instead of joining a refresh in flight, so its failure is its own
+  readonly refresh: (
+    name: string,
+    force: boolean,
+    check?: () => Promise<unknown>,
+  ) => Promise<RefreshOutcome>;
 
   readonly refreshAfterRejection: (name: string, refreshedAt: number | null) => Promise<boolean>;
 
@@ -327,13 +333,26 @@ export function createOAuthRefresher(deps: OAuthRefresherDeps): OAuthRefresher {
     return { kind: 'needs-login', error: failure.error };
   };
 
-  const startRefresh = async (name: string, force: boolean): Promise<RefreshOutcome> => {
+  const startRefresh = async (
+    name: string,
+    force: boolean,
+    check?: () => Promise<unknown>,
+  ): Promise<RefreshOutcome> => {
     if (lifecycle.stopping) {
       return { kind: 'transient', error: 'impd is stopping' };
     }
 
+    const runChecked = (): Promise<RefreshOutcome> =>
+      withLock(name, async () => {
+        await check?.();
+
+        return runRefresh(name, force);
+      });
+
     const run = (): Promise<RefreshOutcome> =>
-      inflight.run(name, () => withLock(name, () => runRefresh(name, force)));
+      check === undefined
+        ? inflight.run(name, () => withLock(name, () => runRefresh(name, force)))
+        : runChecked();
 
     const outcome = await run();
 

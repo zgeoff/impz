@@ -34,12 +34,12 @@ export function createSessionRoutes(os: RpcImplementer, deps: RouterDeps) {
       );
     }),
     deleteLog: os.sessions.deleteLog.handler(async (context) => {
-      await context.context.requireLive();
-
       const { name, ...logs } = context.input;
       const target = requireResolvedTarget(context.context.imps, 'name', name);
 
-      return { deleted: await deps.imps.removeSessionLogs(target, logs) };
+      return {
+        deleted: await deps.imps.removeSessionLogs(target, logs, context.context.requireLive),
+      };
     }),
   };
 }

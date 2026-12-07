@@ -2,6 +2,7 @@ import type { Session, SessionLog, SessionLogRead } from '@impz/api';
 import { updateImpActivity } from '../../../platform/db/list-imps';
 import type { ImpRecord } from '../../../platform/db/list-imps';
 import type { ImpTarget } from '../../../platform/db/read-imp-by-target';
+import type { LiveGuard } from '../../../platform/db/types';
 import {
   buildAgentOutdatedApiError,
   buildNotFoundError,
@@ -30,6 +31,7 @@ export interface SessionService {
   readonly removeSessionLogs: (
     target: ImpTarget,
     logs: Readonly<SessionLogTarget>,
+    guard?: LiveGuard,
   ) => Promise<number>;
 }
 
@@ -80,8 +82,10 @@ export function createSessionService(parts: SessionServiceParts): SessionService
 
       return context.sessionLogs.readLog(imp, request);
     },
-    removeSessionLogs: async (target, logs) => {
+    removeSessionLogs: async (target, logs, guard) => {
       const imp = await readLogImp(target);
+
+      await guard?.();
 
       return context.sessionLogs.removeLogs(imp, logs);
     },

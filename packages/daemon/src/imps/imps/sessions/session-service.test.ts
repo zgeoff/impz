@@ -1,8 +1,9 @@
-import { expect, onTestFinished, test } from 'bun:test';
+import { expect, mock, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { readImpByName } from '../../../platform/db/list-imps';
+import { buildCredentialGoneError } from '../../../platform/errors/build-credential-gone-error';
 import { buildTestVmPaths } from '../../../test-utils/vm/build-test-vm-paths';
 import { dialStubAgent } from '../../../test-utils/vm/dial-stub-agent';
 import { readSleepMeta } from '../../../test-utils/vm/read-sleep-meta';
@@ -502,4 +503,32 @@ test('it keeps a session’s generation and when impd saw its end across a sleep
     end: 4096,
     endObservedAt: seen.endObservedAt,
   });
+});
+
+test('#removeSessionLogs refuses a caller whose guard fails once the imp is read', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const removing = ctx.impd.imps.removeSessionLogs({ kind: 'name', name: 'dev' }, {}, () =>
+    Promise.reject(buildCredentialGoneError()),
+  );
+
+  expect(removing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([removing]);
+});
+
+test('#removeSessionLogs runs its guard after it finds the imp, so an unknown imp is not found', async () => {
+  const ctx = await setupTest();
+
+  const guard = mock(() => Promise.reject(buildCredentialGoneError()));
+  const removing = ctx.impd.imps.removeSessionLogs({ kind: 'name', name: 'nobody' }, {}, guard);
+
+  expect(removing).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+  await Promise.allSettled([removing]);
+
+  expect(guard).not.toHaveBeenCalled();
 });

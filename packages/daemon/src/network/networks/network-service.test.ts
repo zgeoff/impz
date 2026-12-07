@@ -2,7 +2,10 @@ import { expect, mock, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
 import { listImps, readImpByName, updateImpMove } from '../../platform/db/list-imps';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildStubNft } from '../../test-utils/network/build-stub-nft';
+import { buildStubLiveGuard } from '../../test-utils/platform/build-stub-live-guard';
+import { createNetworkService } from './network-service';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -669,4 +672,69 @@ test('it names no imp the caller cannot see in a join or a leave of a limited to
   expect(joined.warning).toContain('1 other imp');
   expect(warnings.join(' ')).not.toContain('other-a');
   expect(left.imps).toStrictEqual([]);
+});
+
+test('#createNetwork runs its guard in the transaction of its write', async () => {
+  const ctx = await setupTest();
+
+  const networks = createNetworkService({ db: ctx.db, egress: ctx.egress, imps: ctx.imps });
+  const stub = buildStubLiveGuard();
+
+  await networks.createNetwork('lab', stub.guard);
+
+  expect(stub.inTransaction).toStrictEqual([true]);
+});
+
+test('#removeNetwork runs its guard in the transaction of its write', async () => {
+  const ctx = await setupTest();
+
+  const networks = createNetworkService({ db: ctx.db, egress: ctx.egress, imps: ctx.imps });
+  const stub = buildStubLiveGuard();
+
+  await networks.createNetwork('lab');
+  await networks.removeNetwork('lab', stub.guard);
+
+  expect(stub.inTransaction).toStrictEqual([true]);
+});
+
+test('#joinNetwork refuses a caller whose token was removed, and adds no member', async () => {
+  const ctx = await setupTest();
+
+  const networks = createNetworkService({ db: ctx.db, egress: ctx.egress, imps: ctx.imps });
+
+  await ctx.createTestImage('base');
+  await ctx.client.networks.create({ name: 'lab' });
+  await ctx.client.imps.create({ name: 'db' });
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+  const joining = networks.joinNetwork('lab', { kind: 'name', name: 'db', caller }, () => true);
+
+  expect(joining).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([joining]);
+
+  const lab = await ctx.client.networks.list();
+
+  expect(lab.map((network) => network.imps)).toStrictEqual([[]]);
+});
+
+test('#leaveNetwork refuses a caller whose token was removed, and keeps the member', async () => {
+  const ctx = await setupTest();
+
+  const networks = createNetworkService({ db: ctx.db, egress: ctx.egress, imps: ctx.imps });
+
+  await ctx.createTestImage('base');
+  await ctx.client.networks.create({ name: 'lab' });
+  await ctx.client.imps.create({ name: 'db', networks: ['lab'] });
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+  const leaving = networks.leaveNetwork('lab', { kind: 'name', name: 'db', caller }, () => true);
+
+  expect(leaving).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([leaving]);
+
+  const lab = await ctx.client.networks.list();
+
+  expect(lab.map((network) => network.imps)).toStrictEqual([['db']]);
 });

@@ -5,6 +5,7 @@ import type { ImpAttributes } from '@impz/api';
 import { Server } from 'ssh2';
 import type { AuthContext, ClientInfo, Connection } from 'ssh2';
 import { createAgentForwarding } from '../../imps/ssh/agent-forwarding';
+import { buildSshTarget } from '../../imps/ssh/build-ssh-target';
 import {
   handleForward,
   resolveSocketTarget,
@@ -330,7 +331,7 @@ function handleLogin(
   const release = backend.tracker.open(imp.id, 'ssh');
 
   const wakeImp = async (): Promise<void> => {
-    const running = await backend.requireRunning({ kind: 'resolved', imp });
+    const running = await backend.requireRunning(buildSshTarget(imp, granted.principal));
 
     if (running.wokeMs !== null) {
       getImpdLogger('ssh')
@@ -354,11 +355,12 @@ function handleLogin(
   };
 
   void printWakeFailure();
-  const agent = createAgentForwarding({ client, imp, backend });
+  const agent = createAgentForwarding({ client, imp, caller: granted.principal, backend });
 
   const remote = createRemoteForwarding({
     client,
     imp,
+    caller: granted.principal,
     backend,
     awake,
   });

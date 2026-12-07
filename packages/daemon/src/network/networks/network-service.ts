@@ -180,11 +180,7 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
 
     createNetwork: async (name, guard) => {
       const network = await deps.egress.changeNetworks({
-        write: async () => {
-          await guard?.(db);
-
-          return writeNetwork(db, name);
-        },
+        write: () => writeNetwork(db, name, guard),
         undo: async (created) => {
           if (created !== null) {
             await removeNetwork(db, created.id);
@@ -204,11 +200,9 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
 
       await deps.egress.changeNetworks({
         write: async () => {
-          await guard?.(db);
-
           const members = await listNetworkMembers(db);
 
-          await removeNetwork(db, network.id);
+          await removeNetwork(db, network.id, guard);
 
           return members.filter((member) => member.network === name).map((member) => member.impId);
         },
@@ -221,7 +215,10 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
 
       const joinedImp = await deps.imps.lockImp(target, async (imp) => {
         await deps.egress.changeNetworks({
-          write: () => writeMember(db, network.id, imp.id),
+          write: () =>
+            writeMember(db, network.id, imp.id, (trx) =>
+              requireLiveCaller(trx, target.caller, (deps.now ?? Date.now)()),
+            ),
           undo: async (added) => {
             if (added) {
               await removeMember(db, network.id, imp.id);
@@ -245,11 +242,10 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
       const impId = imp.id;
 
       await deps.egress.changeNetworks({
-        write: async () => {
-          await requireLiveCaller(db, target.caller, (deps.now ?? Date.now)());
-
-          return removeMember(db, network.id, impId);
-        },
+        write: () =>
+          removeMember(db, network.id, impId, (trx) =>
+            requireLiveCaller(trx, target.caller, (deps.now ?? Date.now)()),
+          ),
         undo: async (removed) => {
           if (removed) {
             await writeMember(db, network.id, impId);

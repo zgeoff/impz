@@ -20,6 +20,7 @@ import type { Imps } from '../../imps/imps/imp-service';
 import type { NetworkService } from '../../network/networks/network-service';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { parseStoredPolicy } from '../../platform/db/read-egress-policy';
+import type { LiveGuard } from '../../platform/db/types';
 import { NOT_BACKED_UP_REASON } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { buildBackoffMs } from '../../platform/process/build-backoff-ms';
@@ -71,10 +72,11 @@ interface DiskCopy {
 }
 
 export interface BackupService {
-  readonly runBackup: () => Promise<BackupRun>;
+  // `guard` runs once the backup mutex is held, before the first effect
+  readonly runBackup: (guard?: LiveGuard) => Promise<BackupRun>;
   readonly readStatus: () => Promise<BackupStatus>;
-  readonly restoreBackup: (input: RestoreInput) => Promise<BackupRestore>;
-  readonly checkBackups: (subset?: string) => Promise<void>;
+  readonly restoreBackup: (input: RestoreInput, guard?: LiveGuard) => Promise<BackupRestore>;
+  readonly checkBackups: (subset?: string, guard?: LiveGuard) => Promise<void>;
   readonly runScheduled: () => Promise<void>;
 }
 
@@ -467,7 +469,12 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
   };
 
   return {
-    runBackup: () => runExclusive(runBackup),
+    runBackup: (guard) =>
+      runExclusive(async () => {
+        await guard?.();
+
+        return runBackup();
+      }),
 
     readStatus: async () => {
       const points = await restic.listSnapshots();
@@ -492,9 +499,19 @@ export function createBackupService(deps: BackupServiceDeps): BackupService {
       };
     },
 
-    restoreBackup: (input) => runExclusive(() => runRestore(restoreDeps, input)),
+    restoreBackup: (input, guard) =>
+      runExclusive(async () => {
+        await guard?.();
 
-    checkBackups: (subset) => runExclusive(() => runCheck(subset ?? CHECK_SUBSET)),
+        return runRestore(restoreDeps, input);
+      }),
+
+    checkBackups: (subset, guard) =>
+      runExclusive(async () => {
+        await guard?.();
+
+        return runCheck(subset ?? CHECK_SUBSET);
+      }),
 
     runScheduled: () =>
       runExclusive(async () => {

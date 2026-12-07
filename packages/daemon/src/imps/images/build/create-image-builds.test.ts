@@ -16,6 +16,7 @@ import {
 } from '../../../platform/db/create-image';
 import { createImp } from '../../../platform/db/list-imps';
 import { openDatabase } from '../../../platform/db/open-database';
+import { buildCredentialGoneError } from '../../../platform/errors/build-credential-gone-error';
 import { runCommand } from '../../../platform/process/run-command';
 import { runStreamed } from '../../../platform/process/run-streamed';
 import { startRealTimer } from '../../../platform/process/start-real-timer';
@@ -2184,4 +2185,51 @@ test('it writes nothing into the host directory an /etc/imp link names', async (
   });
 
   expect(existsSync(join(hostDir, 'image.json'))).toBeFalse();
+});
+
+test('#runImageBuild refuses a caller whose guard fails once a builder is ready, and builds and writes nothing', async () => {
+  const ctx = await setupTest();
+
+  const builder = buildStubImageBuilder({
+    exported: [createFilesTar(ctx.directoryPath, { hello: 'from the builder\n' })],
+    repoDigest: `sha256:${'a'.repeat(64)}`,
+  });
+
+  const images = createImageService({
+    ...ctx.artifactDeps,
+    runCommand,
+    startTar: startTarProcess,
+    startTimer: startRealTimer,
+    countTreeBytes,
+    runStreamed,
+    config: loadConfig({ IMP_DATA_DIR: ctx.dataDir }),
+    db: ctx.db,
+    storage: ctx.storage,
+    storageGate: createStorageGate(),
+    diskBudget: ctx.recordedBudget,
+    readBuilders: () => builder.builders,
+  });
+
+  await Bun.write(
+    join(ctx.directoryPath, 'context.tar'),
+    createFilesTar(ctx.directoryPath, { Dockerfile: 'FROM base.test/a:1\nRUN true\n' }),
+  );
+
+  const building = images.buildImageFromContext(
+    join(ctx.directoryPath, 'context.tar'),
+    'web',
+    undefined,
+    {
+      signal: new AbortController().signal,
+      guard: () => Promise.reject(buildCredentialGoneError()),
+    },
+  );
+
+  expect(building).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([building]);
+
+  const builds = builder.guest.runs.filter((run) => run.argv.includes('build'));
+
+  expect([builds, await readImageByName(ctx.db, 'web')]).toStrictEqual([[], undefined]);
 });

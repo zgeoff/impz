@@ -24,6 +24,7 @@ import { MOVE_TRANSITIONS } from '../../platform/db/move-transitions';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { readMoveSend, updateMoveSendStep } from '../../platform/db/read-move-send';
 import { listMoveTickets, writeMoveTicket } from '../../platform/db/read-move-ticket';
+import { buildCredentialGoneError } from '../../platform/errors/build-credential-gone-error';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
 import { buildStubOverlappingMove } from '../../test-utils/imp-ops/build-stub-overlapping-move';
 import {
@@ -3916,4 +3917,119 @@ test('it moves an imp in a project whose bare name is the API host', async () =>
 
   expect(status.error).toBeNull();
   expect(held.map((imp) => formatImpRef(imp))).toStrictEqual(['yard/forge']);
+});
+
+test('#abort refuses a caller whose guard fails, and leaves the imp marked', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.source);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+  await ctx.sourceApp.client.moves.prepare({ name: 'dev' });
+
+  const aborting = ctx.source.impd.moves.abort({ kind: 'name', name: 'dev' }, () =>
+    Promise.reject(buildCredentialGoneError()),
+  );
+
+  expect(aborting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([aborting]);
+
+  const listed = await ctx.sourceApp.client.imps.get({ name: 'dev' });
+
+  expect(listed.move).toBe('sending');
+});
+
+test('#send refuses a caller whose guard fails, and starts no send', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const plan = await ctx.sourceApp.client.moves.prepare({ name: 'dev' });
+  const ticket = await ctx.targetApp.client.moves.receive({ name: 'dev', bytes: plan.bytes });
+
+  const sending = ctx.source.impd.moves.send(
+    { kind: 'name', name: 'dev' },
+    ticket.peerUrl,
+    ticket.ticket,
+    () => Promise.reject(buildCredentialGoneError()),
+  );
+
+  expect(sending).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([sending]);
+
+  const status = await ctx.sourceApp.client.moves.status({ name: 'dev' });
+
+  expect([status.sentBytes, ctx.commits]).toStrictEqual([0, []]);
+});
+
+test('#resume refuses a caller whose guard fails, and leaves the commit undone', async () => {
+  const ctx = await setupTest({ hook: makeStubDroppedCommit() });
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+  await ctx.runMove('dev');
+
+  const resuming = ctx.source.impd.moves.resume({ kind: 'name', name: 'dev' }, undefined, () =>
+    Promise.reject(buildCredentialGoneError()),
+  );
+
+  expect(resuming).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([resuming]);
+
+  const source = await readImpByName(ctx.source.db, 'dev');
+  const target = await readImpByName(ctx.target.db, 'dev');
+
+  expect([source?.moveState, target?.moveState]).toStrictEqual(['moved', 'receiving']);
+});
+
+test('#issueTicket refuses a caller whose guard fails, and writes no ticket', async () => {
+  const ctx = await setupTest();
+
+  const issuing = ctx.target.impd.moves.issueTicket('dev', null, 1, {
+    guard: () => Promise.reject(buildCredentialGoneError()),
+  });
+
+  expect(issuing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([issuing]);
+
+  const tickets = await ctx.target.db.selectFrom('move_tickets').select('id').execute();
+
+  expect(tickets).toStrictEqual([]);
+});
+
+test('#reissueTicket refuses a caller whose guard fails, and writes no ticket', async () => {
+  const ctx = await setupTest({ hook: makeStubDroppedCommit() });
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+  await ctx.runMove('dev');
+
+  const before = await ctx.target.db.selectFrom('move_tickets').select('id').execute();
+
+  const reissuing = ctx.target.impd.moves.reissueTicket('dev', () =>
+    Promise.reject(buildCredentialGoneError()),
+  );
+
+  expect(reissuing).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([reissuing]);
+
+  const after = await ctx.target.db.selectFrom('move_tickets').select('id').execute();
+
+  expect(after).toStrictEqual(before);
 });

@@ -31,6 +31,7 @@ import {
 } from '../../platform/db/read-move-ticket';
 import type { MoveTicketRow, NewMoveTicketRow } from '../../platform/db/read-move-ticket';
 import { SlotTakenError } from '../../platform/db/slot-taken-error';
+import type { LiveGuard } from '../../platform/db/types';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { hashSecret } from '../../platform/secrets/hash-secret';
@@ -82,11 +83,13 @@ export interface MoveReceiver {
     name: string,
     project: string | null,
     bytes: number,
-    warm?: WarmMove,
+
+    // `guard` runs just before the ticket's row is written
+    options?: Readonly<{ warm?: WarmMove | undefined; guard?: LiveGuard }>,
   ) => Promise<MoveTicket>;
 
   // the reference is the ID, name or project/name of the imp that waits for a commit
-  readonly reissueTicket: (reference: string) => Promise<MoveTicket>;
+  readonly reissueTicket: (reference: string, guard?: LiveGuard) => Promise<MoveTicket>;
   readonly peerCalls: MovePeerCalls;
   readonly recover: () => Promise<void>;
 }
@@ -133,8 +136,15 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
     name: string,
     bytes: number,
     fields: Partial<MoveTicketRow>,
-    write: (row: NewMoveTicketRow) => Promise<void> = (row) => writeMoveTicket(deps.db, row),
+    options: Readonly<{
+      write?: (row: NewMoveTicketRow) => Promise<void>;
+      guard?: LiveGuard;
+    }> = {},
   ) => {
+    const write = options.write ?? ((row: NewMoveTicketRow) => writeMoveTicket(deps.db, row));
+
+    await options.guard?.();
+
     const created = mintOpaqueToken(MOVE_TICKET_PREFIX);
     const now = deps.now();
 
@@ -375,7 +385,10 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
   };
 
   return {
-    issueTicket: async (name, project, bytes, warm) => {
+    issueTicket: async (name, project, bytes, options = {}) => {
+      const warm = options.warm;
+      const guard = options.guard;
+
       deps.imps.requireFreeName(name, project);
 
       const [taken] = await readImpsByLabel(deps.db, formatHostLabel({ project, name }));
@@ -393,7 +406,7 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
       await deps.diskBudget.requireRoom(2 * bytes);
 
       if (warm === undefined) {
-        return writeTicketRow(name, bytes, {});
+        return writeTicketRow(name, bytes, {}, { ...(guard !== undefined && { guard }) });
       }
 
       const mismatches = collectWarmMismatches(warm, deps.readWarmHost());
@@ -404,22 +417,30 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
         });
       }
 
-      return writeTicketRow(name, bytes, { slot: warm.slot }, async (row) => {
-        const isKept = await createMoveTicketInFreeSlot(
-          deps.db,
-          { ...row, slot: warm.slot },
-          deps.now(),
-        );
+      return writeTicketRow(
+        name,
+        bytes,
+        { slot: warm.slot },
+        {
+          ...(guard !== undefined && { guard }),
+          write: async (row) => {
+            const isKept = await createMoveTicketInFreeSlot(
+              deps.db,
+              { ...row, slot: warm.slot },
+              deps.now(),
+            );
 
-        if (!isKept) {
-          throw new ImpdError('CONFLICT', {
-            message: `slot ${String(warm.slot)}, which ${name}'s memory needs, is taken here`,
-          });
-        }
-      });
+            if (!isKept) {
+              throw new ImpdError('CONFLICT', {
+                message: `slot ${String(warm.slot)}, which ${name}'s memory needs, is taken here`,
+              });
+            }
+          },
+        },
+      );
     },
 
-    reissueTicket: async (reference) => {
+    reissueTicket: async (reference, guard) => {
       const ref = parseImpRef(reference);
       const imp = ref === null ? undefined : await readImpByRef(deps.db, ref);
 
@@ -433,13 +454,18 @@ export function createMoveReceiver(deps: MoveReceiverDeps): MoveReceiver {
         });
       }
 
-      return writeTicketRow(imp.name, 0, {
-        imp_id: imp.id,
-        stream_used_at: deps.now(),
-        receipt: staged.receipt,
-        commit_until: deps.now() + COMMIT_WINDOW_MS,
-        slot: staged.slot,
-      });
+      return writeTicketRow(
+        imp.name,
+        0,
+        {
+          imp_id: imp.id,
+          stream_used_at: deps.now(),
+          receipt: staged.receipt,
+          commit_until: deps.now() + COMMIT_WINDOW_MS,
+          slot: staged.slot,
+        },
+        { ...(guard !== undefined && { guard }) },
+      );
     },
 
     peerCalls: {

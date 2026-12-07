@@ -13,7 +13,7 @@ import type { DB } from './db';
 import { readTokenGrantable } from './list-token-records';
 import type { ImpDatabase, ImpQueries } from './open-database';
 import { requireGrantAllowed } from './require-grant-allowed';
-import type { LiveGuard } from './types';
+import type { LiveCheck, LiveGuard } from './types';
 
 export type SecretRow = Selectable<DB['secrets']>;
 
@@ -46,7 +46,9 @@ export interface GrantClash {
 
 export interface GrantAuthority {
   readonly tokenId: string;
-  readonly generation: string;
+
+  // the generation of the secret the token's list names; null for a token that needs no listing
+  readonly generation: string | null;
 }
 
 export interface GrantOptions {
@@ -117,8 +119,11 @@ export function upsertSecret(
   db: ImpDatabase,
   secret: Readonly<NewSecret>,
   rebind: boolean,
+  check?: LiveCheck,
 ): Promise<ReplaceOutcome> {
   return db.transaction().execute(async (trx) => {
+    await check?.(trx);
+
     const existing = await readSecret(trx, secret.name);
 
     if (existing === undefined) {
@@ -469,6 +474,10 @@ async function checkAuthority(
 
   if (grantable === null) {
     return 'no-token';
+  }
+
+  if (authority.generation === null) {
+    return null;
   }
 
   const listed = grantable.some(

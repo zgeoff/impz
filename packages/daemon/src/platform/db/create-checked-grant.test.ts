@@ -2,7 +2,14 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { buildMockBrokerRule } from '@impz/api/test-utils/build-mock-broker-rule';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
-import { listGrantNames, listGrantedRules, readSecretGeneration } from './create-checked-grant';
+import { buildCredentialGoneError } from '../errors/build-credential-gone-error';
+import {
+  listGrantNames,
+  listGrantedRules,
+  readSecret,
+  readSecretGeneration,
+  upsertSecret,
+} from './create-checked-grant';
 import { readImpByName } from './list-imps';
 
 async function setupTest() {
@@ -380,4 +387,29 @@ test('#readSecretGeneration returns undefined for a secret that is gone', async 
   const generation = await readSecretGeneration(ctx.db, 'gone');
 
   expect(generation).toBeUndefined();
+});
+
+test('#upsertSecret runs its check first, and a refusal writes nothing', async () => {
+  const ctx = await setupTest();
+
+  const upserting = upsertSecret(
+    ctx.db,
+    {
+      name: 'gh',
+      kind: 'static',
+      valueFile: 'gh.json',
+      rules: [buildMockBrokerRule()],
+      oauth: null,
+    },
+    false,
+    () => Promise.reject(buildCredentialGoneError()),
+  );
+
+  expect(upserting).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  await Promise.allSettled([upserting]);
+
+  const stored = await readSecret(ctx.db, 'gh');
+
+  expect(stored).toBeUndefined();
 });

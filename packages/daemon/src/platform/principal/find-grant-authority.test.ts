@@ -1,9 +1,27 @@
 import { expect, test } from 'bun:test';
 import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
+import { ROOT_TOKEN_ID } from './constants';
 import { findGrantAuthority } from './find-grant-authority';
 
-test('#findGrantAuthority puts no limit on a principal with a grant on every imp', () => {
-  expect(findGrantAuthority(buildMockPrincipal(), 'gh')).toBeNull();
+test('#findGrantAuthority names the token of a principal with a grant on every imp, with no generation to match', () => {
+  const principal = buildMockPrincipal({ credentialId: 'tok-all' });
+
+  expect(findGrantAuthority(principal, 'gh')).toStrictEqual({
+    tokenId: 'tok-all',
+    generation: null,
+  });
+});
+
+test('#findGrantAuthority puts no limit on the root token', () => {
+  const principal = buildMockPrincipal({ credentialId: ROOT_TOKEN_ID });
+
+  expect(findGrantAuthority(principal, 'gh')).toBeNull();
+});
+
+test('#findGrantAuthority puts no limit on a principal that holds no token row', () => {
+  const principal = buildMockPrincipal({ kind: 'tailnet' });
+
+  expect(findGrantAuthority(principal, 'gh')).toBeNull();
 });
 
 test('#findGrantAuthority gives a limited token principal its token and the listed generation', () => {

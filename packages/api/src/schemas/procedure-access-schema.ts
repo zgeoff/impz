@@ -15,7 +15,7 @@ const ImpAccessSchema = z.object({
   on: z.literal('imp'),
   fields: FieldsSchema,
   noGrantable: z.literal(true).optional(),
-  audit: z.literal(false).optional(),
+  audit: z.union([z.literal(false), z.literal('refusals')]).optional(),
 });
 
 const GrantAccessSchema = z.object({
