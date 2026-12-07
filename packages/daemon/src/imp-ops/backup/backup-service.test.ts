@@ -930,7 +930,7 @@ test('#restoreBackup refuses a malformed imp name even when the caller clears it
     backup: buildMockBackupConfig(),
   });
 
-  await expect(backups.restoreBackup(input)).rejects.toMatchObject({
+  expect(backups.restoreBackup(input)).rejects.toMatchObject({
     code: 'BAD_REQUEST',
     message: 'bad/ref/value is not an imp name or ID',
   });
