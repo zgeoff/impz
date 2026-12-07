@@ -1,7 +1,7 @@
 import { AccessGrantSchema } from './access-grant-schema';
 import type { AccessGrant } from './access-grant-schema';
 
-export const MAX_SELECTOR_ENTRIES = 32;
+const MAX_SELECTOR_ENTRIES = 32;
 
 // A grant on a token that is being made. A stored grant, or one that an identity reports, may list
 // more entries, so only a new token holds to this limit.
