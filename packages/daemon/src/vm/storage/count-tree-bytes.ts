@@ -2,20 +2,14 @@ import type { Dirent, Stats } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 
-export interface CountTreeBytesDeps {
-  readonly readDir?: (directory: string) => Promise<Dirent[]>;
-}
-
-export async function countTreeBytes(root: string, deps: CountTreeBytesDeps = {}): Promise<number> {
-  const readDir = deps.readDir ?? readDirEntries;
-
+export async function countTreeBytes(root: string): Promise<number> {
   const inodes = new Map<string, number>();
 
   const dirs = [root];
 
   // a hand walk, because Bun's recursive readdir follows symlinks
   for (let directory = dirs.pop(); directory !== undefined; directory = dirs.pop()) {
-    const entries = await readEntries(readDir, directory);
+    const entries = await readEntries(directory);
 
     // spreading a wide directory's subdirectories into push passes the engine's argument limit
     for (const entry of entries) {
@@ -41,16 +35,9 @@ export async function countTreeBytes(root: string, deps: CountTreeBytesDeps = {}
   return [...inodes.values()].reduce((sum, bytes) => sum + bytes, 0);
 }
 
-function readDirEntries(directory: string): Promise<Dirent[]> {
-  return readdir(directory, { withFileTypes: true });
-}
-
-async function readEntries(
-  readDir: (directoryPath: string) => Promise<Dirent[]>,
-  directory: string,
-): Promise<Dirent[]> {
+async function readEntries(directory: string): Promise<Dirent[]> {
   try {
-    return await readDir(directory);
+    return await readdir(directory, { withFileTypes: true });
   } catch (error) {
     if (isMissing(error)) {
       return [];
