@@ -713,7 +713,7 @@ test('it keeps the broker CA install pending when the guest fails the push in th
   await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
   await ctx.runMove('dev');
   await ctx.target.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_EXAMPLE' });
-  await ctx.target.broker.addGrant('dev', 'gh');
+  await ctx.target.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
   await startStubAgent(
     buildVmPaths(ctx.target.storage.resolveImpPaths(created.id).directory).vsockSocket,
@@ -749,7 +749,7 @@ test('it pushes the broker CA in the next wake after the guest failed the push i
   await ctx.sourceApp.client.imps.sleep({ name: 'dev' });
   await ctx.runMove('dev');
   await ctx.target.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_EXAMPLE' });
-  await ctx.target.broker.addGrant('dev', 'gh');
+  await ctx.target.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
   const failing = await startStubAgent(
     vsockPath,

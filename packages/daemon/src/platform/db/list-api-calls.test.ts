@@ -31,7 +31,12 @@ test('#writeApiCall drops the oldest row once the log is past its cap', async ()
 
   await writeApiCall(ctx.db, buildMockNewApiCall({ at: new Date(API_AUDIT_ROWS) }));
 
-  const calls = await listApiCalls(ctx.db, 'oldest', 10, null);
+  const calls = await listApiCalls(
+    ctx.db,
+    { kind: 'name', project: null, name: 'oldest' },
+    10,
+    null,
+  );
 
   expect(calls).toStrictEqual([]);
 });
@@ -54,7 +59,7 @@ test('#listApiCalls lists the calls that named one imp', async () => {
     }),
   );
 
-  const calls = await listApiCalls(ctx.db, 'new', 10, null);
+  const calls = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'new' }, 10, null);
 
   expect(calls).toStrictEqual([
     {
@@ -79,7 +84,7 @@ test('#listApiCalls leaves out of a named imp’s calls those of a project imp o
     buildMockNewApiCall({ impName: 'dev', impProject: 'shop', procedure: 'imps.start' }),
   );
 
-  const calls = await listApiCalls(ctx.db, 'dev', 10, null);
+  const calls = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'dev' }, 10, null);
 
   expect(calls.map((call) => call.procedure)).toStrictEqual(['imps.stop']);
 });

@@ -1,20 +1,22 @@
+import { parseImpRef } from '@impz/api';
 import { toCallerError } from '../../identity/auth/require-lease-holder';
 import type { ExecBackend } from '../../imps/exec/exec-session';
 import type { ImpService } from '../../imps/imps/imp-service';
-import { toImpAttributes } from '../../platform/db/to-imp-attributes';
 import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
-import { buildUnknownImp } from '../../platform/principal/build-unknown-imp';
 import { decide } from '../../platform/principal/decide';
 import { formatPrincipal } from '../../platform/principal/format-principal';
 import { isHostManager } from '../../platform/principal/is-host-manager';
+import { isImpVisible } from '../../platform/principal/is-imp-visible';
 import type { Principal } from '../../platform/principal/types';
-import { readImpAllowed } from '../read-imp-allowed';
+import { buildNamedAttributes } from '../require-call-access';
 
 // Each start checks the scope, so a client reads FORBIDDEN on the socket
 // instead of a refused upgrade it cannot read.
 export interface ExecGrant {
   readonly principal: Principal;
-  readonly name: string | null;
+
+  // the imp an exec ticket was issued for, by its ID; null for a caller that holds no ticket
+  readonly impId: string | null;
 }
 
 export function buildGrantedBackend(
@@ -32,16 +34,18 @@ export function buildGrantedBackend(
       return buildForbiddenError('the exec socket was not authorized');
     }
 
-    if (grant.name !== null && name !== grant.name) {
-      return buildForbiddenError(`the exec ticket is for imp ${grant.name}`);
+    const record = await view.imps.readImpRecord(name);
+
+    if (grant.impId !== null && record?.id !== grant.impId) {
+      return buildForbiddenError('the exec ticket is for another imp');
     }
 
-    const isAllowed = await readImpAllowed(view.imps, {
+    const isAllowed = isImpVisible(
       principal,
-      name,
-      scope: 'exec',
-      nowMs: view.now(),
-    });
+      buildNamedAttributes(name, parseImpRef(name), record),
+      'exec',
+      view.now(),
+    );
 
     return isAllowed
       ? null
@@ -55,7 +59,7 @@ export function buildGrantedBackend(
 
     const record = await view.imps.readImpRecord(name);
 
-    const imp = record === undefined ? buildUnknownImp(name) : toImpAttributes(record);
+    const imp = buildNamedAttributes(name, parseImpRef(name), record);
 
     const decision = decide({
       principal,
@@ -72,7 +76,7 @@ export function buildGrantedBackend(
   };
 
   const checkOuter = (): Error | null => {
-    if (grant === undefined || grant.name !== null) {
+    if (grant === undefined || grant.impId !== null) {
       return buildForbiddenError('an exec ticket cannot run an exec in the agent');
     }
 
@@ -112,7 +116,7 @@ export function buildGrantedBackend(
         return openAsCaller(backend.openExec(name, request, feature, target));
       }
 
-      if (grant?.name !== null) {
+      if (grant?.impId !== null) {
         throw buildForbiddenError('an exec ticket cannot run a tool');
       }
 

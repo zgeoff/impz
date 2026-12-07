@@ -207,7 +207,7 @@ export function startWakeProxy(deps: WakeProxyDeps): WakeProxy {
     let running: { readonly imp: ImpRecord; readonly wokeMs: number | null };
 
     try {
-      running = await deps.imps.requireRunning(name, (imp) => {
+      running = await deps.imps.requireRunning({ kind: 'name', name }, (imp) => {
         const releaseTracker = deps.imps.tracker.open(imp.id, 'proxy');
 
         opened.release = () => {

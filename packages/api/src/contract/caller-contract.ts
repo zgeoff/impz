@@ -25,6 +25,8 @@ import { ImageOpEventSchema } from '../schemas/image-op-event-schema';
 import { ImageRefSchema } from '../schemas/image-ref-schema';
 import { ImageSchema } from '../schemas/image-schema';
 import { EventCursorSchema, EventPageSchema, ImpEventSchema } from '../schemas/imp-event-schema';
+import { ImpRefInputSchema } from '../schemas/imp-ref-input-schema';
+import { ImpRefSchema } from '../schemas/imp-ref-schema';
 import { ImpSchema } from '../schemas/imp-schema';
 import { LeaseLabelSchema, LeaseSchema, LeaseTtlSchema } from '../schemas/lease-schema';
 import {
@@ -80,14 +82,14 @@ import { tokensContract } from './tokens-contract';
 
 // A lease labelled `hold` never blocks a sleep, so it would hold nothing.
 const LeaseInputSchema = z.object({
-  name: NameSchema,
+  name: ImpRefSchema,
   label: LeaseLabelSchema.refine((label) => label !== 'hold', 'hold is the label imps.hold writes'),
   ttlSeconds: LeaseTtlSchema,
 });
 
 const ImageAddInputSchema = z.union([
   z.object({ ref: ImageRefSchema, name: NameSchema.optional() }),
-  z.object({ imp: NameSchema, name: NameSchema }),
+  z.object({ imp: ImpRefSchema, name: NameSchema }),
 ]);
 
 const ImageBuildInputSchema = z.object({
@@ -106,7 +108,7 @@ const ImageBuildStreamInputSchema = z.union([
 ]);
 
 export const CheckpointCreateInputSchema = z.object({
-  name: NameSchema,
+  name: ImpRefSchema,
   label: z.string().min(1).max(64).optional(),
 });
 
@@ -120,12 +122,12 @@ export const callerContract = {
 
     release: base
       .meta(ACCESS.execImp)
-      .input(z.object({ name: NameSchema, label: LeaseLabelSchema }))
+      .input(z.object({ name: ImpRefSchema, label: LeaseLabelSchema }))
       .output(z.object({ released: z.boolean() })),
 
     list: base
       .meta({ access: { scope: 'exec', on: 'any', audit: false } })
-      .input(z.object({ name: NameSchema.optional(), label: LeaseLabelSchema.optional() }))
+      .input(z.object({ name: ImpRefSchema.optional(), label: LeaseLabelSchema.optional() }))
       .output(z.array(LeaseSchema)),
   },
 
@@ -136,7 +138,7 @@ export const callerContract = {
       .meta(ACCESS.manageImpNoGrantable)
       .input(
         z.object({
-          name: NameSchema,
+          name: ImpRefSchema,
           stop: z.boolean().optional(),
 
           force: z.boolean().optional(),
@@ -161,12 +163,12 @@ export const callerContract = {
 
     send: base
       .meta(ACCESS.manageImpNoGrantable)
-      .input(z.object({ name: NameSchema, to: PeerUrlSchema, ticket: z.string() }))
+      .input(z.object({ name: ImpRefSchema, to: PeerUrlSchema, ticket: z.string() }))
       .output(MoveStatusSchema),
 
     status: base
       .meta(ACCESS.readImp)
-      .input(z.object({ name: NameSchema }))
+      .input(z.object({ name: ImpRefSchema }))
       .output(MoveStatusSchema),
 
     reissue: base
@@ -176,46 +178,46 @@ export const callerContract = {
 
     resume: base
       .meta(ACCESS.manageImpNoGrantable)
-      .input(z.object({ name: NameSchema, ticket: z.string().optional() }))
+      .input(z.object({ name: ImpRefSchema, ticket: z.string().optional() }))
       .output(MoveStatusSchema),
 
     abort: base
       .meta(ACCESS.manageImp)
-      .input(z.object({ name: NameSchema }))
+      .input(z.object({ name: ImpRefSchema }))
       .output(MoveStatusSchema),
   },
 
   checkpoints: {
     create: base.meta(ACCESS.manageImp).input(CheckpointCreateInputSchema).output(CheckpointSchema),
 
-    list: base.meta(ACCESS.readImp).input(NameInputSchema).output(z.array(CheckpointSchema)),
+    list: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(z.array(CheckpointSchema)),
 
     restore: base
       .meta(ACCESS.manageImp)
-      .input(z.object({ name: NameSchema, checkpoint: CheckpointRefSchema }))
+      .input(z.object({ name: ImpRefSchema, checkpoint: CheckpointRefSchema }))
       .output(ImpSchema),
 
     delete: base
       .meta(ACCESS.manageImp)
-      .input(z.object({ name: NameSchema, checkpoint: CheckpointRefSchema }))
+      .input(z.object({ name: ImpRefSchema, checkpoint: CheckpointRefSchema }))
       .output(EmptySchema),
 
     // A pin keeps a checkpoint after its imp is destroyed. A caller scoped to some imps drops only
     // its own pin, and only while the imp lives.
     pin: base
       .meta(ACCESS.manageImp)
-      .input(z.object({ name: NameSchema, checkpoint: CheckpointRefSchema }))
+      .input(z.object({ name: ImpRefSchema, checkpoint: CheckpointRefSchema }))
       .output(EmptySchema),
 
     unpin: base
       .meta(ACCESS.manageImp)
-      .input(z.object({ name: NameSchema, checkpoint: CheckpointRefSchema }))
+      .input(z.object({ name: ImpRefSchema, checkpoint: CheckpointRefSchema }))
       .output(EmptySchema),
 
     // `list` keeps the public checkpoint shape; this adds what a pin and a seal show
     listDetails: base
       .meta(ACCESS.readImp)
-      .input(NameInputSchema)
+      .input(ImpRefInputSchema)
       .output(z.array(CheckpointDetailSchema)),
 
     // the checkpoints that pins keep after their imps were destroyed
@@ -237,7 +239,7 @@ export const callerContract = {
       .meta(ACCESS.manageHost)
       .input(
         z.object({
-          name: NameSchema.optional(),
+          name: ImpRefSchema.optional(),
           all: z.boolean().optional(),
           at: z.date().optional(),
 
@@ -297,16 +299,16 @@ export const callerContract = {
   exec: {
     ticket: base
       .meta({ access: { scope: 'exec', on: 'imp', fields: ['name'], audit: false } })
-      .input(NameInputSchema)
+      .input(ImpRefInputSchema)
       .output(z.object({ ticket: z.string(), expiresAt: z.date() })),
   },
 
   sessions: {
-    list: base.meta(ACCESS.readImp).input(NameInputSchema).output(z.array(SessionSchema)),
+    list: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(z.array(SessionSchema)),
 
     kill: base
       .meta(ACCESS.execImp)
-      .input(z.object({ name: NameSchema, session: SessionNameSchema }))
+      .input(z.object({ name: ImpRefSchema, session: SessionNameSchema }))
       .output(EmptySchema),
 
     // a session's output can hold anything its program printed: reading or
@@ -330,13 +332,13 @@ export const callerContract = {
   // a service runs a command as an exec does, and its log can hold
   // anything the command prints
   services: {
-    list: base.meta(ACCESS.readImp).input(NameInputSchema).output(ServiceListSchema),
+    list: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(ServiceListSchema),
 
     add: base
       .meta(ACCESS.execImp)
       .input(
         z.object({
-          name: NameSchema,
+          name: ImpRefSchema,
           service: ServiceDefSchema,
           replace: z.boolean().optional(),
         }),
@@ -345,19 +347,19 @@ export const callerContract = {
 
     remove: base
       .meta(ACCESS.execImp)
-      .input(z.object({ name: NameSchema, service: ServiceNameSchema }))
+      .input(z.object({ name: ImpRefSchema, service: ServiceNameSchema }))
       .output(EmptySchema),
 
     restart: base
       .meta(ACCESS.execImp)
-      .input(z.object({ name: NameSchema, service: ServiceNameSchema }))
+      .input(z.object({ name: ImpRefSchema, service: ServiceNameSchema }))
       .output(EmptySchema),
 
     logs: base
       .meta(ACCESS.execImp)
       .input(
         z.object({
-          name: NameSchema,
+          name: ImpRefSchema,
           service: ServiceNameSchema.optional(),
           lines: z.int().min(0).max(SERVICE_LOG_MAX_LINES).optional(),
           follow: z.boolean().optional(),
@@ -370,12 +372,12 @@ export const callerContract = {
   files: {
     write: base
       .meta(ACCESS.execImp)
-      .input(z.object({ name: NameSchema, path: FilePathSchema, content: FileContentSchema }))
+      .input(z.object({ name: ImpRefSchema, path: FilePathSchema, content: FileContentSchema }))
       .output(z.object({ path: z.string() })),
 
     remove: base
       .meta(ACCESS.execImp)
-      .input(z.object({ name: NameSchema, path: FilePathSchema }))
+      .input(z.object({ name: ImpRefSchema, path: FilePathSchema }))
       .output(z.object({ removed: z.boolean() })),
   },
 
@@ -407,14 +409,14 @@ export const callerContract = {
 
     join: base
       .meta(ACCESS.manageImp)
-      .input(z.object({ network: NameSchema, name: NameSchema }))
+      .input(z.object({ network: NameSchema, name: ImpRefSchema }))
       .output(NetworkJoinSchema),
 
-    warnings: base.meta(ACCESS.readImp).input(NameInputSchema).output(z.array(z.string())),
+    warnings: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(z.array(z.string())),
 
     leave: base
       .meta(ACCESS.manageImp)
-      .input(z.object({ network: NameSchema, name: NameSchema }))
+      .input(z.object({ network: NameSchema, name: ImpRefSchema }))
       .output(NetworkSchema),
   },
 
@@ -423,7 +425,7 @@ export const callerContract = {
       .meta(ACCESS.manageGrant)
       .input(
         z.object({
-          name: NameSchema,
+          name: ImpRefSchema,
           secret: SecretNameSchema,
 
           // null clears the grant's filter; left out keeps it
@@ -437,12 +439,12 @@ export const callerContract = {
 
     delete: base
       .meta(ACCESS.manageGrant)
-      .input(z.object({ name: NameSchema, secret: SecretNameSchema }))
+      .input(z.object({ name: ImpRefSchema, secret: SecretNameSchema }))
       .output(EmptySchema),
 
-    list: base.meta(ACCESS.readImp).input(NameInputSchema).output(z.array(SecretNameSchema)),
+    list: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(z.array(SecretNameSchema)),
 
-    details: base.meta(ACCESS.readImp).input(NameInputSchema).output(z.array(GrantSchema)),
+    details: base.meta(ACCESS.readImp).input(ImpRefInputSchema).output(z.array(GrantSchema)),
   },
 
   audit: {
@@ -450,7 +452,7 @@ export const callerContract = {
       .meta(ACCESS.readAny)
       .input(
         z.object({
-          name: NameSchema.optional(),
+          name: ImpRefSchema.optional(),
           limit: z.int().min(1).max(1000).optional(),
         }),
       )
@@ -460,7 +462,7 @@ export const callerContract = {
       .meta(ACCESS.readAny)
       .input(
         z.object({
-          name: NameSchema.optional(),
+          name: ImpRefSchema.optional(),
           limit: z.int().min(1).max(1000).optional(),
         }),
       )
@@ -470,7 +472,7 @@ export const callerContract = {
       .meta(ACCESS.readAny)
       .input(
         z.object({
-          name: NameSchema.optional(),
+          name: ImpRefSchema.optional(),
           limit: z.int().min(1).max(1000).optional(),
         }),
       )

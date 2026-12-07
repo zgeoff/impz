@@ -381,7 +381,9 @@ test('it refuses a revoke on an imp that is moving', async () => {
 
   await updateImpMove(ctx.db, dev.id, 'receiving');
 
-  expect(ctx.impd.broker.removeGrant('dev', 'gh')).rejects.toMatchObject({ code: 'MOVING' });
+  expect(ctx.impd.broker.removeGrant({ kind: 'name', name: 'dev' }, 'gh')).rejects.toMatchObject({
+    code: 'MOVING',
+  });
 });
 
 test('it copies the grants of the source to a fork', async () => {

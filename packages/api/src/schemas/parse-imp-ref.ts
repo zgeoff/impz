@@ -1,3 +1,4 @@
+import { IMP_ID_PATTERN } from './imp-id-schema';
 import { isProjectImpName } from './is-project-imp-name';
 import { NameSchema } from './name-schema';
 import { ProjectNameSchema } from './project-name-schema';
@@ -6,10 +7,8 @@ export type ImpRef =
   | { readonly kind: 'id'; readonly id: string }
   | { readonly kind: 'name'; readonly project: string | null; readonly name: string };
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
-
 export function parseImpRef(text: string): ImpRef | null {
-  if (UUID.test(text)) {
+  if (IMP_ID_PATTERN.test(text)) {
     return { kind: 'id', id: text };
   }
 

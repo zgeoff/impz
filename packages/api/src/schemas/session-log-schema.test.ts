@@ -209,10 +209,10 @@ test('#SessionLogListInputSchema accepts an imp alone, for the logs of every ses
   expect(SessionLogListInputSchema.safeParse(payload).data).toStrictEqual(payload);
 });
 
-test('#SessionLogListInputSchema rejects an imp name that is not a name', () => {
+test('#SessionLogListInputSchema rejects an imp that is not an imp reference', () => {
   const result = SessionLogListInputSchema.safeParse({ name: 'Dev', session: 'main' });
 
-  expect(result.error?.issues).toPartiallyContain({ path: ['name'], code: 'invalid_format' });
+  expect(result.error?.issues).toPartiallyContain({ path: ['name'], code: 'custom' });
 });
 
 test('#SessionLogListInputSchema rejects a session name that is not a session name', () => {
@@ -246,7 +246,7 @@ test('#SessionLogReadInputSchema accepts a read without a limit', () => {
   expect(SessionLogReadInputSchema.safeParse(payload).data).toStrictEqual(payload);
 });
 
-test('#SessionLogReadInputSchema rejects an imp name that is not a name', () => {
+test('#SessionLogReadInputSchema rejects an imp that is not an imp reference', () => {
   const result = SessionLogReadInputSchema.safeParse({
     name: 'Dev',
     session: 'main',
@@ -255,7 +255,7 @@ test('#SessionLogReadInputSchema rejects an imp name that is not a name', () => 
     limit: 1024,
   });
 
-  expect(result.error?.issues).toPartiallyContain({ path: ['name'], code: 'invalid_format' });
+  expect(result.error?.issues).toPartiallyContain({ path: ['name'], code: 'custom' });
 });
 
 test('#SessionLogReadInputSchema rejects a session name that is not a session name', () => {
@@ -457,14 +457,14 @@ test('#SessionLogDeleteInputSchema rejects a generation without its session', ()
   });
 });
 
-test('#SessionLogDeleteInputSchema rejects an imp name that is not a name', () => {
+test('#SessionLogDeleteInputSchema rejects an imp that is not an imp reference', () => {
   const result = SessionLogDeleteInputSchema.safeParse({
     name: 'Dev',
     session: 'main',
     executionGeneration: '0123456789abcdef0123456789abcdef',
   });
 
-  expect(result.error?.issues).toPartiallyContain({ path: ['name'], code: 'invalid_format' });
+  expect(result.error?.issues).toPartiallyContain({ path: ['name'], code: 'custom' });
 });
 
 test('#SessionLogDeleteInputSchema rejects a session name that is not a session name', () => {

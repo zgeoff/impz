@@ -100,7 +100,7 @@ test('#withAuditedOpen records an open that succeeds as ok, with its duration', 
   );
 
   const calls = await waitFor(async () => {
-    const rows = await listApiCalls(ctx.db, 'dev', 10, null);
+    const rows = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'dev' }, 10, null);
 
     expect(rows).toHaveLength(1);
 
@@ -142,7 +142,7 @@ test('#withAuditedOpen records the code of a refused open and rethrows its error
   expect(opening).rejects.toBe(refusal);
 
   const calls = await waitFor(async () => {
-    const rows = await listApiCalls(ctx.db, 'dev', 10, null);
+    const rows = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'dev' }, 10, null);
 
     expect(rows).toHaveLength(1);
 
@@ -169,7 +169,7 @@ test('#withAuditedOpen records an open that throws a plain error as INTERNAL_SER
   expect(opening).rejects.toThrowWithMessage(Error, 'socket closed');
 
   const calls = await waitFor(async () => {
-    const rows = await listApiCalls(ctx.db, 'dev', 10, null);
+    const rows = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'dev' }, 10, null);
 
     expect(rows).toHaveLength(1);
 
@@ -195,7 +195,7 @@ test('#createApiAudit records a call that started after the clock reads as takin
   );
 
   const calls = await waitFor(async () => {
-    const rows = await listApiCalls(ctx.db, 'dev', 10, null);
+    const rows = await listApiCalls(ctx.db, { kind: 'name', project: null, name: 'dev' }, 10, null);
 
     expect(rows).toHaveLength(1);
 

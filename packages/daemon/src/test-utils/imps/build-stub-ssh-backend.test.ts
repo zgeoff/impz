@@ -45,7 +45,7 @@ test('it answers a wake with the imp as it holds it, already running', async () 
 
   ssh.putImp(imp);
 
-  const running = await ssh.backend.requireRunning(imp.name);
+  const running = await ssh.backend.requireRunning({ kind: 'name', name: imp.name });
 
   expect(running).toStrictEqual({ imp, wokeMs: null });
 });
@@ -58,7 +58,7 @@ test('it answers a wake with the wake time a test sets', async () => {
 
   ssh.stub.wokeMs = 840;
 
-  const running = await ssh.backend.requireRunning(imp.name);
+  const running = await ssh.backend.requireRunning({ kind: 'name', name: imp.name });
 
   expect(running).toStrictEqual({ imp, wokeMs: 840 });
 });
@@ -70,7 +70,7 @@ test('it answers a wake with the imp put last under its name', async () => {
   ssh.putImp(imp);
   ssh.putImp({ ...imp, vmId: 'v_101' });
 
-  const running = await ssh.backend.requireRunning(imp.name);
+  const running = await ssh.backend.requireRunning({ kind: 'name', name: imp.name });
 
   expect(running.imp.vmId).toBe('v_101');
 });
@@ -78,7 +78,9 @@ test('it answers a wake with the imp put last under its name', async () => {
 test('it rejects a wake of an imp it does not hold as NOT_FOUND', () => {
   const ssh = buildStubSshBackend();
 
-  expect(ssh.backend.requireRunning('nobody')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  expect(ssh.backend.requireRunning({ kind: 'name', name: 'nobody' })).rejects.toMatchObject({
+    code: 'NOT_FOUND',
+  });
 });
 
 test('it rejects a wake with the wake error a test sets, and counts it', () => {
@@ -86,7 +88,11 @@ test('it rejects a wake with the wake error a test sets, and counts it', () => {
 
   ssh.stub.wakeError = new Error('no room');
 
-  expect(ssh.backend.requireRunning('box')).rejects.toThrowWithMessage(Error, 'no room');
+  expect(ssh.backend.requireRunning({ kind: 'name', name: 'box' })).rejects.toThrowWithMessage(
+    Error,
+    'no room',
+  );
+
   expect(ssh.stub.wakes).toBe(1);
 });
 
@@ -436,7 +442,7 @@ test('it rejects a listen on an imp it does not hold as NOT_FOUND', () => {
 
 test('it rejects an accept on an imp it does not hold as NOT_FOUND', () => {
   const ssh = buildStubSshBackend();
-  const accept = ssh.backend.openAccept('nobody', 'stub1', 1, 'ssh');
+  const accept = ssh.backend.openAccept({ kind: 'name', name: 'nobody' }, 'stub1', 1, 'ssh');
 
   expect(accept).rejects.toMatchObject({ code: 'NOT_FOUND' });
 });
@@ -518,7 +524,7 @@ test('it relays what a test sends for a guest client, and records what comes bac
 
   ssh.putImp(buildMockImpRecord({ name: 'box' }));
 
-  const relay = await ssh.backend.openAccept('box', 'stub1', 1, 'ssh');
+  const relay = await ssh.backend.openAccept({ kind: 'name', name: 'box' }, 'stub1', 1, 'ssh');
 
   const [accept] = ssh.accepts;
 
@@ -553,7 +559,7 @@ test('it keeps a relay open after the gateway half-closes, until the guest clien
 
   ssh.putImp(buildMockImpRecord({ name: 'box' }));
 
-  const relay = await ssh.backend.openAccept('box', 'stub1', 1, 'ssh');
+  const relay = await ssh.backend.openAccept({ kind: 'name', name: 'box' }, 'stub1', 1, 'ssh');
 
   const [accept] = ssh.accepts;
 
@@ -576,7 +582,7 @@ test('it keeps a relay open after the guest client closes, until the gateway hal
 
   ssh.putImp(buildMockImpRecord({ name: 'box' }));
 
-  const relay = await ssh.backend.openAccept('box', 'stub1', 1, 'ssh');
+  const relay = await ssh.backend.openAccept({ kind: 'name', name: 'box' }, 'stub1', 1, 'ssh');
 
   const [accept] = ssh.accepts;
 
@@ -601,7 +607,7 @@ test('it counts an open relay on the tracker under its kind until it closes', as
 
   ssh.putImp(imp);
 
-  const relay = await ssh.backend.openAccept('box', 'stub1', 1, 'tunnel');
+  const relay = await ssh.backend.openAccept({ kind: 'name', name: 'box' }, 'stub1', 1, 'tunnel');
 
   const countWhileOpen = ssh.tracker.count(imp.id, 'tunnel');
 
@@ -616,7 +622,7 @@ test('it marks a guest client closed when the gateway closes its relay', async (
 
   ssh.putImp(buildMockImpRecord({ name: 'box' }));
 
-  const relay = await ssh.backend.openAccept('box', 'stub1', 1, 'ssh');
+  const relay = await ssh.backend.openAccept({ kind: 'name', name: 'box' }, 'stub1', 1, 'ssh');
 
   relay.close();
 

@@ -34,6 +34,7 @@ import { readImpEvents } from './read-imp-events.ts';
 import { removeImp } from './remove-imp.ts';
 import { parseRunEndpoints } from './run-endpoints.ts';
 import { runImpCommand } from './run-imp-command.ts';
+import { sleepImpById } from './sleep-imp-by-id.ts';
 import { sleepImp } from './sleep-imp.ts';
 import { unpinKeptCheckpoint } from './unpin-kept-checkpoint.ts';
 
@@ -142,6 +143,16 @@ export function createVerifyRegistry(): Wringer {
       input: nameInput,
       data: impData,
       run: (input, ctx) => sleepImp(ctx.endpoints, input.name),
+    })
+    .action({
+      name: 'sleep-imp-by-id',
+      summary:
+        'Put the imp to sleep by its ID, which it reads first, as an operator with the root token',
+      effect: 'write',
+      targets: LAUNCH_TARGETS,
+      input: nameInput,
+      data: impData,
+      run: (input, ctx) => sleepImpById(ctx.endpoints, input.name),
     })
     .action({
       name: 'destroy-imp',

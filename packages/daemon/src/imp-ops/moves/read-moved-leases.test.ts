@@ -303,7 +303,12 @@ test('it lets the same tailnet node renew its warm-moved lease on the target', a
 
   const holder = { principal: 'tailnet-node:n1', display: 'laptop' };
 
-  const renewed = await ctx.target.imps.renewLease('dev', holder, 'job', 60);
+  const renewed = await ctx.target.imps.renewLease(
+    { kind: 'name', name: 'dev' },
+    holder,
+    'job',
+    60,
+  );
 
   expect(renewed.lease.until).toStrictEqual(new Date(targetStart + 600_000));
 });
@@ -340,7 +345,7 @@ test('it lets a tagged node whose stable ID is decimal renew its warm-moved leas
 
   const node = { principal: 'tailnet-node:42', display: 'runner' };
 
-  const renewed = await ctx.target.imps.renewLease('dev', node, 'job', 60);
+  const renewed = await ctx.target.imps.renewLease({ kind: 'name', name: 'dev' }, node, 'job', 60);
   const leases = await listLeases(ctx.target.db, ctx.target.now(), [created.id]);
 
   expect(renewed.lease.until).toStrictEqual(new Date(targetStart + 600_000));
@@ -399,7 +404,7 @@ test.each([
 
   const asker = { principal: row.asker, display: 'laptop' };
 
-  const released = await ctx.target.imps.releaseLease('dev', asker, 'job');
+  const released = await ctx.target.imps.releaseLease({ kind: 'name', name: 'dev' }, asker, 'job');
 
   expect(released).toBe(row.isReleased);
 });
@@ -437,7 +442,9 @@ test("it refuses a target token the warm-moved lease of the source's token", asy
 
   const holder = { principal: caller.id.sub, display: 'ci' };
 
-  expect(ctx.target.imps.renewLease('dev', holder, 'ci', 60)).rejects.toMatchObject({
+  expect(
+    ctx.target.imps.renewLease({ kind: 'name', name: 'dev' }, holder, 'ci', 60),
+  ).rejects.toMatchObject({
     code: 'LEASE_NOT_HELD',
   });
 });

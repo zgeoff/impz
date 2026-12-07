@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { NameSchema } from '../schemas/name-schema';
+import { ImpRefSchema } from '../schemas/imp-ref-schema';
 import { ResumeFromSchema, SessionOutputSchema } from '../schemas/session-output-schema';
 import { SessionNameSchema } from '../schemas/session-schema';
 
@@ -52,7 +52,7 @@ export const KILL_GRACE_MAX_MS = 60_000;
 export const ExecStartMessageSchema = z
   .object({
     type: z.literal('start'),
-    name: NameSchema,
+    name: ImpRefSchema,
     argv: z.array(z.string()).min(1),
     env: z.record(z.string(), z.string()).optional(),
     cwd: z.string().optional(),
@@ -122,7 +122,7 @@ export const ExecStartMessageSchema = z
 
 export const ExecAttachMessageSchema = z.object({
   type: z.literal('attach'),
-  name: NameSchema,
+  name: ImpRefSchema,
   session: SessionNameSchema,
   cols: DimensionSchema.optional(),
   rows: DimensionSchema.optional(),

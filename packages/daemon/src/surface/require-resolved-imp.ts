@@ -1,4 +1,5 @@
 import type { ImpRecord } from '../platform/db/list-imps';
+import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
 import type { ResolvedImps } from './require-call-access';
 
@@ -16,4 +17,13 @@ export function requireResolvedImp(
   }
 
   return imp;
+}
+
+// The imp a call's field resolved to, as the target a service acts on by its ID.
+export function requireResolvedTarget(
+  resolved: ResolvedImps,
+  field: string,
+  reference: string,
+): ImpTarget {
+  return { kind: 'resolved', imp: requireResolvedImp(resolved, field, reference) };
 }

@@ -1810,14 +1810,14 @@ test('it carries only the grants of secrets the target has', async () => {
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
   await ctx.source.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
   await ctx.source.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
-  await ctx.source.broker.addGrant('dev', 'gh');
-  await ctx.source.broker.addGrant('dev', 'npm');
+  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'npm');
   await ctx.target.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_other' });
 
   const lines = captureImpdLogs();
 
   const status = await ctx.runMove('dev');
-  const grants = await ctx.target.broker.listGrants('dev');
+  const grants = await ctx.target.broker.listGrants({ kind: 'name', name: 'dev' });
 
   expect(status).toMatchObject({ isDone: true, error: null });
   expect(grants).toStrictEqual(['gh']);
@@ -1833,7 +1833,7 @@ test('it lands an imp without a grant the target cannot write, and logs the gran
   await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
   await ctx.sourceApp.client.imps.stop({ name: 'dev' });
   await ctx.source.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
-  await ctx.source.broker.addGrant('dev', 'gh');
+  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
   await ctx.target.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_other' });
 
   await runSql(
@@ -1845,7 +1845,7 @@ test('it lands an imp without a grant the target cannot write, and logs the gran
   const lines = captureImpdLogs();
 
   const status = await ctx.runMove('dev');
-  const grants = await ctx.target.broker.listGrants('dev');
+  const grants = await ctx.target.broker.listGrants({ kind: 'name', name: 'dev' });
 
   expect(status).toMatchObject({ isDone: true, error: null });
   expect(grants).toStrictEqual([]);
@@ -1939,16 +1939,16 @@ test('it carries each grant’s filter to the target', async () => {
   await ctx.source.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
   await ctx.source.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_real' });
 
-  await ctx.source.broker.addGrant('dev', 'gh', null, {
+  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh', null, {
     filter: { methods: ['GET'], paths: ['/user'] },
   });
 
-  await ctx.source.broker.addGrant('dev', 'npm');
+  await ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'npm');
   await ctx.target.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_other' });
   await ctx.target.broker.addSecret({ name: 'npm', kind: 'npm', value: 'npm_other' });
 
   const status = await ctx.runMove('dev');
-  const grants = await ctx.target.broker.listGrantDetails('dev');
+  const grants = await ctx.target.broker.listGrantDetails({ kind: 'name', name: 'dev' });
 
   expect(status).toMatchObject({ isDone: true, error: null });
 
@@ -2174,7 +2174,9 @@ test('it refuses a grant change to a marked imp', async () => {
   await ctx.source.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_real' });
   await ctx.sourceApp.client.moves.prepare({ name: 'dev' });
 
-  expect(ctx.source.broker.addGrant('dev', 'gh')).rejects.toMatchObject({ code: 'MOVING' });
+  expect(ctx.source.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh')).rejects.toMatchObject({
+    code: 'MOVING',
+  });
 });
 
 test('it refuses an egress policy change to a marked imp', async () => {

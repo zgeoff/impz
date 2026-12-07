@@ -1,7 +1,7 @@
 import { EGRESS_MODE_TRAITS } from '@impz/api';
 import type { EgressMode, Network, NetworkJoin } from '@impz/api';
 import type { ImpCheckpointHooks } from '../../imps/imps/imp-service';
-import { readImpByName } from '../../platform/db/list-imps';
+import type { ImpRecord } from '../../platform/db/list-imps';
 import {
   listNetworkMembers,
   listNetworks,
@@ -15,6 +15,8 @@ import {
 import type { NetworkMember, NetworkRecord } from '../../platform/db/list-networks';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { listEgressSlots } from '../../platform/db/read-egress-policy';
+import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import {
   buildConflictError,
   buildNotFoundError,
@@ -39,10 +41,14 @@ export interface NetworkService {
   readonly removeNetwork: (name: string) => Promise<void>;
 
   // `canSee` says by ID which imps the caller may see; the answer names no other imp
-  readonly joinNetwork: (network: string, imp: string, canSee: CanSeeImp) => Promise<NetworkJoin>;
-  readonly leaveNetwork: (network: string, imp: string, canSee: CanSeeImp) => Promise<Network>;
+  readonly joinNetwork: (
+    network: string,
+    imp: ImpTarget,
+    canSee: CanSeeImp,
+  ) => Promise<NetworkJoin>;
+  readonly leaveNetwork: (network: string, imp: ImpTarget, canSee: CanSeeImp) => Promise<Network>;
 
-  readonly readTrustWarnings: (imp: string, canSee: CanSeeImp) => Promise<string[]>;
+  readonly readTrustWarnings: (imp: ImpTarget, canSee: CanSeeImp) => Promise<string[]>;
 
   readonly resolveNetworkIds: (names: readonly string[]) => Promise<string[]>;
 
@@ -69,14 +75,14 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
     return network;
   };
 
-  const requireImpId = async (name: string): Promise<string> => {
-    const imp = await readImpByName(db, name);
+  const requireImp = async (target: ImpTarget): Promise<ImpRecord> => {
+    const imp = await readImpByTarget(db, target);
 
     if (imp === undefined) {
-      throw buildNotFoundError('imp', name);
+      throw buildNotFoundError('imp', formatImpTarget(target));
     }
 
-    return imp.id;
+    return imp;
   };
 
   const requireWritten = async (name: string): Promise<NetworkRecord> => {
@@ -199,19 +205,21 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
       });
     },
 
-    joinNetwork: async (networkName, impName, canSee) => {
+    joinNetwork: async (networkName, target, canSee) => {
       const network = await requireNetwork(networkName);
 
-      await deps.imps.lockImp({ kind: 'name', name: impName }, (imp) =>
-        deps.egress.changeNetworks({
+      const impName = await deps.imps.lockImp(target, async (imp) => {
+        await deps.egress.changeNetworks({
           write: () => writeMember(db, network.id, imp.id),
           undo: async (added) => {
             if (added) {
               await removeMember(db, network.id, imp.id);
             }
           },
-        }),
-      );
+        });
+
+        return imp.name;
+      });
 
       const joined = await readNetwork(networkName, canSee);
       const warning = await readTrustWarning(networkName, impName, canSee);
@@ -219,9 +227,11 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
       return { ...joined, warning };
     },
 
-    leaveNetwork: async (networkName, impName, canSee) => {
+    leaveNetwork: async (networkName, target, canSee) => {
       const network = await requireNetwork(networkName);
-      const impId = await requireImpId(impName);
+      const imp = await requireImp(target);
+
+      const impId = imp.id;
 
       await deps.egress.changeNetworks({
         write: () => removeMember(db, network.id, impId),
@@ -235,13 +245,15 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
       return readNetwork(networkName, canSee);
     },
 
-    readTrustWarnings: async (impName, canSee) => {
-      await requireImpId(impName);
+    readTrustWarnings: async (target, canSee) => {
+      const imp = await requireImp(target);
+
+      const impName = imp.name;
 
       const members = await listNetworkMembers(db);
 
       const warnings: string[] = [];
-      const joined = members.filter((member) => member.name === impName);
+      const joined = members.filter((member) => member.impId === imp.id);
 
       for (const networkName of new Set(joined.map((member) => member.network))) {
         const warning = await readTrustWarning(networkName, impName, canSee);

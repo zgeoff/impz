@@ -6,6 +6,7 @@ import { EgressPolicySchema } from '../schemas/egress-policy-schema';
 import { EmptySchema } from '../schemas/empty-schema';
 import { ExposeInputSchema, ExposeResultSchema } from '../schemas/exposure-schema';
 import { ImpCreateInputSchema } from '../schemas/imp-create-input-schema';
+import { ImpIDSchema } from '../schemas/imp-id-schema';
 import { ImpRefInputSchema } from '../schemas/imp-ref-input-schema';
 import { ImpRefSchema } from '../schemas/imp-ref-schema';
 import { ForkResultSchema, ImpSchema } from '../schemas/imp-schema';
@@ -29,7 +30,7 @@ export const impsContract = {
 
   destroy: base
     .meta(ACCESS.manageImp)
-    .input(z.object({ name: ImpRefSchema, id: z.string().optional() }))
+    .input(z.object({ name: ImpRefSchema, id: ImpIDSchema.optional() }))
     .output(EmptySchema),
 
   start: base.meta(ACCESS.execImp).input(ImpRefInputSchema).output(ImpSchema),

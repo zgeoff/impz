@@ -1,5 +1,5 @@
 import { rmSync } from 'node:fs';
-import { formatImpRef } from '@impz/api';
+import { formatImpRef, parseImpRef } from '@impz/api';
 import type { EgressPolicy, Imp, ImpKind, ImpRef, PrincipalId } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
 import { requireGuestArch } from '../../platform/arch/require-guest-arch';
@@ -9,13 +9,7 @@ import {
   readCheckpointDetails,
 } from '../../platform/db/checkpoint-record';
 import type { ImageRecord } from '../../platform/db/create-image';
-import {
-  listImps,
-  readImpByName,
-  removeImp,
-  updateImpDisk,
-  updateImpSettings,
-} from '../../platform/db/list-imps';
+import { listImps, removeImp, updateImpDisk, updateImpSettings } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
@@ -106,7 +100,9 @@ export interface ImpCommands {
   readonly listImps: () => Promise<Imp[]>;
   readonly readImp: (name: ImpTarget) => Promise<Imp>;
   readonly listImpRecords: () => Promise<ImpRecord[]>;
-  readonly readImpRecord: (name: string) => Promise<ImpRecord | undefined>;
+
+  // the imp that an ID, a name or project/name names; undefined for text that is none of those
+  readonly readImpRecord: (reference: string) => Promise<ImpRecord | undefined>;
 
   // the imp a caller's reference names, read once for the call that carries it
   readonly readImpRecordByRef: (ref: Readonly<ImpRef>) => Promise<ImpRecord | undefined>;
@@ -400,7 +396,11 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
     },
 
     listImpRecords: () => listImps(context.db),
-    readImpRecord: (name) => readImpByName(context.db, name),
+    readImpRecord: (reference) => {
+      const ref = parseImpRef(reference);
+
+      return ref === null ? Promise.resolve(undefined) : readImpByRef(context.db, ref);
+    },
     readImpRecordByRef: (ref) => readImpByRef(context.db, ref),
 
     startImp: (name) =>

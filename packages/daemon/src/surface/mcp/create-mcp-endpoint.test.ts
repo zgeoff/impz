@@ -155,7 +155,12 @@ test('it audits a tool call as the token that made it', async () => {
     }),
   });
 
-  const calls = await listApiCalls(ctx.db, 'agent-a', 10, null);
+  const calls = await listApiCalls(
+    ctx.db,
+    { kind: 'name', project: null, name: 'agent-a' },
+    10,
+    null,
+  );
 
   expect(calls).toPartiallyContain({ procedure: 'imps.create', actorName: 'agent', outcome: 'ok' });
 });

@@ -1,6 +1,7 @@
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import { readImpSight } from './read-imp-sight';
+import { requireResolvedTarget } from './require-resolved-imp';
 
 export function createNetworkRoutes(os: RpcImplementer, deps: RouterDeps) {
   return {
@@ -28,7 +29,11 @@ export function createNetworkRoutes(os: RpcImplementer, deps: RouterDeps) {
         context.context.nowMs,
       );
 
-      return deps.networks.joinNetwork(context.input.network, context.input.name, canSee);
+      return deps.networks.joinNetwork(
+        context.input.network,
+        requireResolvedTarget(context.context.imps, 'name', context.input.name),
+        canSee,
+      );
     }),
     leave: os.networks.leave.handler(async (context) => {
       const canSee = await readImpSight(
@@ -37,7 +42,11 @@ export function createNetworkRoutes(os: RpcImplementer, deps: RouterDeps) {
         context.context.nowMs,
       );
 
-      return deps.networks.leaveNetwork(context.input.network, context.input.name, canSee);
+      return deps.networks.leaveNetwork(
+        context.input.network,
+        requireResolvedTarget(context.context.imps, 'name', context.input.name),
+        canSee,
+      );
     }),
     warnings: os.networks.warnings.handler(async (context) => {
       const canSee = await readImpSight(
@@ -46,7 +55,10 @@ export function createNetworkRoutes(os: RpcImplementer, deps: RouterDeps) {
         context.context.nowMs,
       );
 
-      return deps.networks.readTrustWarnings(context.input.name, canSee);
+      return deps.networks.readTrustWarnings(
+        requireResolvedTarget(context.context.imps, 'name', context.input.name),
+        canSee,
+      );
     }),
   };
 }

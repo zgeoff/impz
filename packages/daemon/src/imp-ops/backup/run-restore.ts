@@ -1,7 +1,9 @@
 import { rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { BackupRestore, Imp } from '@impz/api';
+import { parseImpRef } from '@impz/api';
+import type { BackupRestore, Imp, ImpRef } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import { match } from 'ts-pattern';
 import type { TokenStore } from '../../identity/auth/token-store';
 import type { ImageService } from '../../imps/images/image-service';
 import type { Imps } from '../../imps/imps/imp-service';
@@ -72,17 +74,25 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
   // A stale lock from a crashed run would block even reading the repository.
   await deps.restic.unlock();
 
-  const point = await readPoint(deps, input.at ?? deps.now(), input.name);
+  // an ID, a name or project/name; the snapshots are tagged by plain name
+  const ref = input.name === undefined ? null : parseImpRef(input.name);
+  const tagged = ref === null ? undefined : await readTaggedName(deps, ref);
+
+  const point = await readPoint(deps, input.at ?? deps.now(), tagged);
 
   const base = point.paths[0] ?? deps.paths.tree;
 
   const manifestText = await deps.restic.dump(point.id, join(base, BACKUP_TREE.manifest));
 
   const manifest = BackupManifestSchema.parse(JSON.parse(manifestText));
-  const chosen = manifest.imps.filter((imp) => input.all === true || imp.name === input.name);
+  const chosen = manifest.imps.filter((imp) => input.all === true || isNamedBy(ref, imp));
 
   const notRestorable = manifest.excluded
-    .filter((imp) => input.all === true || imp.name === input.name)
+    .filter(
+      (imp) =>
+        input.all === true ||
+        (ref?.kind === 'name' && ref.project === null && imp.name === ref.name),
+    )
     .map((imp) => ({ imp: imp.name, reason: imp.reason }));
 
   if (input.name !== undefined && chosen.length === 0 && notRestorable.length > 0) {
@@ -185,6 +195,21 @@ export async function runRestore(deps: RestoreDeps, input: RestoreInput): Promis
   }
 }
 
+// The plain name the snapshots of the imp that a reference names are tagged with; none for an ID of
+// an imp that no longer exists, which the manifests of every snapshot are searched for.
+async function readTaggedName(
+  deps: RestoreDeps,
+  ref: Readonly<ImpRef>,
+): Promise<string | undefined> {
+  if (ref.kind === 'name') {
+    return ref.name;
+  }
+
+  const imp = await readImpById(deps.db, ref.id);
+
+  return imp?.name;
+}
+
 async function readPoint(
   deps: RestoreDeps,
   at: Date,
@@ -205,6 +230,17 @@ async function readPoint(
   }
 
   return point;
+}
+
+function isNamedBy(
+  ref: Readonly<ImpRef> | null,
+  imp: Readonly<Pick<ManifestImp, 'id' | 'name' | 'project'>>,
+): boolean {
+  return match(ref)
+    .with(null, () => false)
+    .with({ kind: 'id' }, (byID) => imp.id === byID.id)
+    .with({ kind: 'name' }, (byName) => imp.name === byName.name && imp.project === byName.project)
+    .exhaustive();
 }
 
 interface CreateRestoredDatabaseOptions {

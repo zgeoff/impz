@@ -5,6 +5,7 @@ import { call } from '@orpc/server';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
+import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 import { buildTestVmPaths } from '../test-utils/vm/build-test-vm-paths';
 import { startStubServiceAgent } from '../test-utils/vm/start-stub-service-agent';
 import { createImplementer } from './create-implementer';
@@ -70,7 +71,9 @@ test('#services.restart lets a caller whose expiry falls after the call’s chec
   ctx.clock.nextMs = Date.UTC(2026, 0, 1);
   ctx.clock.stepMs = 1000;
 
-  ctx.records.set('dev-a', buildMockImpRecord({ name: 'dev-a', project: null }));
+  const record = buildMockImpRecord({ name: 'dev-a', project: null });
+
+  ctx.records.set('dev-a', record);
 
   const authenticated = buildMockPrincipal({
     grants: [{ scope: 'manage', on: { names: ['dev-*'] } }],
@@ -84,7 +87,10 @@ test('#services.restart lets a caller whose expiry falls after the call’s chec
   );
 
   expect(restarted).toStrictEqual({});
-  expect(ctx.restartService).toHaveBeenCalledWith('dev-a', 'db', { canManage: true });
+
+  expect(ctx.restartService).toHaveBeenCalledWith({ kind: 'resolved', imp: record }, 'db', {
+    canManage: true,
+  });
 });
 
 test('#services.restart lets a manage token limited to some imps restart a service that runs as root on an imp it reaches', async () => {
@@ -139,4 +145,24 @@ test('#services.restart answers NOT_FOUND to a manage token limited to some imps
     .services.restart({ name: 'prod-a', service: 'db' });
 
   expect(restarting).rejects.toMatchObject({ code: 'NOT_FOUND' });
+});
+
+test('#services.list reaches an imp in a project by its project and name', async () => {
+  const ctx = await setupTest();
+
+  ctx.fake.agent.version = '0.10.0';
+
+  const seeded = await seedProjectImp(
+    { db: ctx.impd.db, impd: ctx.impd, createTestImage: ctx.createTestImage },
+    { name: 'pr-142', project: 'shop', isRunning: true },
+  );
+
+  await startStubServiceAgent(buildTestVmPaths(ctx.dataDir, seeded.id).vsockSocket, {
+    knowsServices: true,
+    stack: ctx.stack,
+  });
+
+  const listed = await ctx.client.services.list({ name: 'shop/pr-142' });
+
+  expect(listed).toStrictEqual({ recorded: true, services: [] });
 });

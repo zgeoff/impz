@@ -256,8 +256,8 @@ test.each([
     await imps.createImp({ name: 'shut', policy: { mode: 'none', allow: [] } });
     await imps.createImp({ name: 'pub', policy: { mode: 'public', allow: [] } });
     await ctx.impd.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
-    await ctx.impd.broker.addGrant('dev', 'gh');
-    await ctx.impd.broker.addGrant('shut', 'gh');
+    await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
+    await ctx.impd.broker.addGrant({ kind: 'name', name: 'shut' }, 'gh');
 
     const given = await ctx.impd.egress.checkName(slot, name);
 

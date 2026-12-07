@@ -15,7 +15,8 @@ async function setupTest() {
 
   return {
     audit,
-    listCalls: () => listApiCalls(database.db, 'dev', 10, null),
+    listCalls: () =>
+      listApiCalls(database.db, { kind: 'name', project: null, name: 'dev' }, 10, null),
   };
 }
 

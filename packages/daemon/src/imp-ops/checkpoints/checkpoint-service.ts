@@ -23,10 +23,11 @@ import {
 } from '../../platform/db/checkpoint-record';
 import type { CheckpointRecord } from '../../platform/db/checkpoint-record';
 import { writeNextBootCause } from '../../platform/db/list-cold-boots';
-import { readImpByName, updateImpDisk } from '../../platform/db/list-imps';
+import { updateImpDisk } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { readEgressPolicy } from '../../platform/db/read-egress-policy';
+import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { withImpTransaction } from '../../platform/db/with-imp-transaction';
 import {
@@ -56,21 +57,21 @@ interface ForkInput {
 }
 
 export interface CheckpointService {
-  readonly createCheckpoint: (name: string, label: string | undefined) => Promise<Checkpoint>;
-  readonly listCheckpoints: (name: string) => Promise<Checkpoint[]>;
-  readonly removeCheckpoint: (name: string, ref: string) => Promise<void>;
-  readonly restoreCheckpoint: (name: string, ref: string) => Promise<Imp>;
+  readonly createCheckpoint: (target: ImpTarget, label: string | undefined) => Promise<Checkpoint>;
+  readonly listCheckpoints: (target: ImpTarget) => Promise<Checkpoint[]>;
+  readonly removeCheckpoint: (target: ImpTarget, ref: string) => Promise<void>;
+  readonly restoreCheckpoint: (target: ImpTarget, ref: string) => Promise<Imp>;
 
   // `subject` names the caller in the pin's holder
-  readonly pinCheckpoint: (name: string, ref: string, subject: string) => Promise<void>;
+  readonly pinCheckpoint: (target: ImpTarget, ref: string, subject: string) => Promise<void>;
 
   // A caller scoped to some imps drops only its own pin; any other caller drops every pin.
   readonly unpinCheckpoint: (
-    name: string,
+    target: ImpTarget,
     ref: string,
     caller: Readonly<{ subject: string; isScoped: boolean }>,
   ) => Promise<void>;
-  readonly listCheckpointDetails: (name: string) => Promise<CheckpointDetail[]>;
+  readonly listCheckpointDetails: (target: ImpTarget) => Promise<CheckpointDetail[]>;
   readonly listKeptCheckpoints: () => Promise<KeptCheckpoint[]>;
   readonly unpinKeptCheckpoint: (checkpointId: string) => Promise<void>;
 
@@ -192,8 +193,8 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
   };
 
   return {
-    createCheckpoint: (name, label) =>
-      deps.imps.lockImp({ kind: 'name', name }, async (imp) => {
+    createCheckpoint: (target, label) =>
+      deps.imps.lockImp(target, async (imp) => {
         if (label !== undefined) {
           if (!isValidCheckpointLabel(label)) {
             throw new ImpdError('BAD_REQUEST', {
@@ -252,11 +253,11 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         return toApiCheckpoint(checkpoint);
       }),
 
-    listCheckpoints: async (name) => {
-      const imp = await readImpByName(deps.db, name);
+    listCheckpoints: async (target) => {
+      const imp = await readImpByTarget(deps.db, target);
 
       if (imp === undefined) {
-        throw buildNotFoundError('imp', name);
+        throw buildNotFoundError('imp', formatImpTarget(target));
       }
 
       const checkpoints = await listCheckpoints(deps.db, imp.id);
@@ -264,11 +265,11 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       return checkpoints.map((checkpoint) => toApiCheckpoint(checkpoint));
     },
 
-    listCheckpointDetails: async (name) => {
-      const imp = await readImpByName(deps.db, name);
+    listCheckpointDetails: async (target) => {
+      const imp = await readImpByTarget(deps.db, target);
 
       if (imp === undefined) {
-        throw buildNotFoundError('imp', name);
+        throw buildNotFoundError('imp', formatImpTarget(target));
       }
 
       const checkpoints = await listCheckpoints(deps.db, imp.id);
@@ -283,8 +284,8 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       return kept.map((detail) => toApiKeptCheckpoint(detail));
     },
 
-    pinCheckpoint: (name, ref, subject) =>
-      deps.imps.lockImp({ kind: 'name', name }, async (imp) => {
+    pinCheckpoint: (target, ref, subject) =>
+      deps.imps.lockImp(target, async (imp) => {
         const checkpoint = await readCheckpointOrThrow(imp, ref);
         const held = await deps.artifacts.holdArtifact(checkpoint.id, { holder: `pin:${subject}` });
 
@@ -293,8 +294,8 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         }
       }),
 
-    unpinCheckpoint: (name, ref, caller) =>
-      deps.imps.lockImp({ kind: 'name', name }, async (imp) => {
+    unpinCheckpoint: (target, ref, caller) =>
+      deps.imps.lockImp(target, async (imp) => {
         const checkpoint = await readCheckpointOrThrow(imp, ref);
 
         const ownSubject = caller.isScoped ? caller.subject : null;
@@ -313,8 +314,8 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
       await runRetention(checkpointId);
     },
 
-    removeCheckpoint: (name, ref) =>
-      deps.imps.lockImp({ kind: 'name', name }, async (imp) => {
+    removeCheckpoint: (target, ref) =>
+      deps.imps.lockImp(target, async (imp) => {
         const checkpoint = await readCheckpointOrThrow(imp, ref);
 
         // the label and the imp's hold go together, and retention removes the files once no other
@@ -336,8 +337,8 @@ export function createCheckpointService(deps: CheckpointServiceDeps): Checkpoint
         await runRetention(imp.name);
       }),
 
-    restoreCheckpoint: (name, ref) =>
-      deps.imps.lockImp({ kind: 'name', name }, async (imp) => {
+    restoreCheckpoint: (target, ref) =>
+      deps.imps.lockImp(target, async (imp) => {
         const checkpoint = await readCheckpointOrThrow(imp, ref);
 
         if (imp.state === 'creating') {

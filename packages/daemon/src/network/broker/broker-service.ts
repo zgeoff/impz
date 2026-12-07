@@ -1,5 +1,6 @@
 import type { Socket } from 'node:net';
 import { join } from 'node:path';
+import { formatImpRef } from '@impz/api';
 import type {
   AuditEntry,
   EgressMode,
@@ -34,10 +35,12 @@ import type {
 } from '../../platform/db/create-checked-grant';
 import { createForkGrants } from '../../platform/db/create-fork-grants';
 import type { ForkAuthority } from '../../platform/db/create-fork-grants';
-import { listImps, readImpByName } from '../../platform/db/list-imps';
+import { listImps } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import type { AuditedImpRef } from '../../platform/db/list-visible-rows';
 import type { ImpDatabase } from '../../platform/db/open-database';
+import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { listAuditEntries, listRefusedRequests } from '../../platform/db/write-audit-entry';
 import {
   buildConflictError,
@@ -89,28 +92,28 @@ export interface BrokerService {
   readonly readSecretGeneration: (name: string) => Promise<string | null>;
 
   readonly addGrant: (
-    impName: string,
+    target: ImpTarget,
     secretName: string,
     authority?: Readonly<GrantAuthority> | null,
     options?: Readonly<GrantOptions>,
   ) => Promise<void>;
   readonly removeGrant: (
-    impName: string,
+    target: ImpTarget,
     secretName: string,
     authority?: Readonly<GrantAuthority> | null,
   ) => Promise<void>;
-  readonly listGrants: (impName: string) => Promise<string[]>;
+  readonly listGrants: (target: ImpTarget) => Promise<string[]>;
 
-  readonly listGrantDetails: (impName: string) => Promise<Grant[]>;
+  readonly listGrantDetails: (target: ImpTarget) => Promise<Grant[]>;
 
   readonly listAudit: (
-    impName: string | null,
+    impId: string | null,
     limit: number,
     isVisible: ((imp: AuditedImpRef) => boolean) | null,
   ) => Promise<AuditEntry[]>;
 
   readonly listRefused: (
-    impName: string | null,
+    impId: string | null,
     limit: number,
     isVisible: ((imp: AuditedImpRef) => boolean) | null,
   ) => Promise<RefusedRequest[]>;
@@ -249,11 +252,11 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
     findLease: deps.findLease,
   });
 
-  const requireImp = async (name: string): Promise<ImpRecord> => {
-    const imp = await readImpByName(db, name);
+  const requireImp = async (target: ImpTarget): Promise<ImpRecord> => {
+    const imp = await readImpByTarget(db, target);
 
     if (imp === undefined) {
-      throw buildNotFoundError('imp', name);
+      throw buildNotFoundError('imp', formatImpTarget(target));
     }
 
     return imp;
@@ -311,8 +314,10 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       return secret?.generation ?? null;
     },
 
-    addGrant: async (impName, secretName, authority, options) => {
-      const imp = await requireImp(impName);
+    addGrant: async (target, secretName, authority, options) => {
+      const imp = await requireImp(target);
+
+      const impName = formatImpRef(imp);
 
       if (imp.moveState === 'sending' || imp.moveState === 'moved') {
         throw buildMovingError(impName);
@@ -339,8 +344,10 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
         .exhaustive();
     },
 
-    removeGrant: async (impName, secretName, authority = null) => {
-      const imp = await requireImp(impName);
+    removeGrant: async (target, secretName, authority = null) => {
+      const imp = await requireImp(target);
+
+      const impName = formatImpRef(imp);
 
       if (imp.moveState !== null) {
         throw buildMovingError(impName);
@@ -359,29 +366,23 @@ export async function createBroker(deps: BrokerDeps): Promise<BrokerService> {
       await applyGrants();
     },
 
-    listGrants: async (impName) => {
-      const imp = await requireImp(impName);
+    listGrants: async (target) => {
+      const imp = await requireImp(target);
 
       return listGrantNames(db, imp.id);
     },
 
-    listGrantDetails: async (impName) => {
-      const imp = await requireImp(impName);
+    listGrantDetails: async (target) => {
+      const imp = await requireImp(target);
 
       return listGrants(db, imp.id);
     },
 
-    listAudit: async (impName, limit, isVisible) => {
-      const imp = impName === null ? null : await requireImp(impName);
+    listAudit: (impId, limit, isVisible) =>
+      listAuditEntries(db, impId, Math.min(limit, 1000), isVisible),
 
-      return listAuditEntries(db, imp?.id ?? null, Math.min(limit, 1000), isVisible);
-    },
-
-    listRefused: async (impName, limit, isVisible) => {
-      const imp = impName === null ? null : await requireImp(impName);
-
-      return listRefusedRequests(db, imp?.id ?? null, Math.min(limit, 1000), isVisible);
-    },
+    listRefused: (impId, limit, isVisible) =>
+      listRefusedRequests(db, impId, Math.min(limit, 1000), isVisible),
 
     createForkGrants: async (source, fork, authority) => {
       try {

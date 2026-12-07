@@ -51,7 +51,11 @@ test('it holds the imp until the end of its earlier lease once the later lease i
     { at, reason: 'held' },
   );
 
-  await ctx.impd.imps.releaseLease('dev', { principal: 'token:a', display: 'a' }, 'late');
+  await ctx.impd.imps.releaseLease(
+    { kind: 'name', name: 'dev' },
+    { principal: 'token:a', display: 'a' },
+    'late',
+  );
 
   const held = await readImpByName(ctx.db, 'dev');
 
@@ -84,7 +88,7 @@ test('it reports that it released a lease the caller held', async () => {
   );
 
   const released = await ctx.impd.imps.releaseLease(
-    'dev',
+    { kind: 'name', name: 'dev' },
     { principal: 'token:a', display: 'a' },
     'late',
   );
@@ -118,7 +122,11 @@ test('it keeps an idle imp awake while the earlier of its leases runs', async ()
     { at, reason: 'held' },
   );
 
-  await ctx.impd.imps.releaseLease('dev', { principal: 'token:a', display: 'a' }, 'late');
+  await ctx.impd.imps.releaseLease(
+    { kind: 'name', name: 'dev' },
+    { principal: 'token:a', display: 'a' },
+    'late',
+  );
 
   await updateImpActivity(ctx.db, imp.id, new Date(at - 60_000));
 
@@ -163,7 +171,11 @@ test('it sleeps an idle imp once the earlier of its leases has ended', async () 
     { at, reason: 'held' },
   );
 
-  await ctx.impd.imps.releaseLease('dev', { principal: 'token:a', display: 'a' }, 'late');
+  await ctx.impd.imps.releaseLease(
+    { kind: 'name', name: 'dev' },
+    { principal: 'token:a', display: 'a' },
+    'late',
+  );
 
   await updateImpActivity(ctx.db, imp.id, new Date(at - 60_000));
 

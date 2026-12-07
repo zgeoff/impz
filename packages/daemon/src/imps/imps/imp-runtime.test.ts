@@ -247,7 +247,7 @@ test('it gives way to a request while an idle sleep waits for a young guest', as
     opened.release();
   });
 
-  const request = ctx.imps.requireRunning('dev', (found) => {
+  const request = ctx.imps.requireRunning({ kind: 'name', name: 'dev' }, (found) => {
     opened.release = ctx.imps.tracker.open(found.id, 'proxy');
   });
 
@@ -1054,7 +1054,7 @@ test('it refuses to find the agent of an image builder', async () => {
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'imp-build-x', kind: 'builder' });
 
-  expect(ctx.imps.readAgent('imp-build-x')).rejects.toMatchObject({
+  expect(ctx.imps.readAgent({ kind: 'name', name: 'imp-build-x' })).rejects.toMatchObject({
     code: 'PRECONDITION_FAILED',
     message: 'imp-build-x is an image builder that impd made for one build; only rm reaches it',
   });
@@ -1393,7 +1393,7 @@ test('it refuses the exec when the CA bundle step fails', async () => {
   });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant('dev', 'gh');
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
   expect(
     ctx.imps.openExec('dev', { argv: ['true'], tty: false, require: ['broker'] }),
@@ -1425,7 +1425,7 @@ test('it tries the CA bundle step again at the next exec after one failed', asyn
   });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant('dev', 'gh');
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
   const failed = await ctx.imps
     .openExec('dev', { argv: ['true'], tty: false, require: ['broker'] })
@@ -1471,7 +1471,7 @@ test('it never sends the requirement to the agent', async () => {
   });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant('dev', 'gh');
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
   const stream = await ctx.imps.openExec('dev', {
     argv: ['true'],
@@ -1511,7 +1511,7 @@ test('it runs the CA bundle step before the first exec of a boot, with the broke
   agentRef.readExecs = agent.readExecs;
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant('dev', 'gh');
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
   const stream = await ctx.imps.openExec('dev', {
     argv: ['true'],
@@ -1541,7 +1541,7 @@ test('it runs the CA bundle step again after a reboot', async () => {
   });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant('dev', 'gh');
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
   const first = await ctx.imps.openExec('dev', { argv: ['true'], tty: false, require: ['broker'] });
 
@@ -1572,7 +1572,7 @@ test('it installs the broker CA within the wake a warm move left it to', async (
   const imp = await ctx.imps.createImp({ name: 'dev' });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_EXAMPLE' });
-  await ctx.broker.addGrant('dev', 'gh');
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
   await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
 
   await seedImpTrustPending(ctx, imp.id);
@@ -1634,7 +1634,7 @@ test('it installs no broker CA in a wake with no install pending', async () => {
   await ctx.createTestImage('ubuntu');
   await ctx.imps.createImp({ name: 'dev' });
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_EXAMPLE' });
-  await ctx.broker.addGrant('dev', 'gh');
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
   await ctx.imps.sleepImp({ kind: 'name', name: 'dev' });
   await ctx.imps.wakeImp({ kind: 'name', name: 'dev' });
 
@@ -1653,7 +1653,7 @@ test('it refuses an env that replaces a broker variable, and names it', async ()
   });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant('dev', 'gh');
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
   expect(
     ctx.imps.openExec('dev', {
@@ -1685,7 +1685,7 @@ test('it passes an env variable the broker does not set', async () => {
   });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant('dev', 'gh');
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
   const stream = await ctx.imps.openExec('dev', {
     argv: ['true'],
@@ -1711,7 +1711,7 @@ test('it refuses the broker requirement for an outer exec', async () => {
   });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant('dev', 'gh');
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
   expect(
     ctx.imps.openExec(
@@ -1752,7 +1752,7 @@ test('it runs no lifecycle operation between the CA bundle step and the start', 
   });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant('dev', 'gh');
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
   const order: string[] = [];
 
@@ -1809,7 +1809,7 @@ test('it boots the imp again and checks again when a stop takes the lock before 
   });
 
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_SECRET' });
-  await ctx.broker.addGrant('dev', 'gh');
+  await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
   const stopGate = Promise.withResolvers<void>();
 

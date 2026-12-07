@@ -1,3 +1,4 @@
+import { parseImpRef } from '@impz/api';
 import {
   isLeaseVisible,
   requireLeaseHolder,
@@ -5,11 +6,12 @@ import {
 } from '../identity/auth/require-lease-holder';
 import { toImpAttributes } from '../platform/db/to-imp-attributes';
 import { buildForbiddenError, buildNotFoundError } from '../platform/errors/build-not-found-error';
-import { buildUnknownImp } from '../platform/principal/build-unknown-imp';
 import { decide } from '../platform/principal/decide';
 import { isImpVisible } from '../platform/principal/is-imp-visible';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
+import { buildNamedAttributes } from './require-call-access';
+import { requireResolvedTarget } from './require-resolved-imp';
 
 export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
   return {
@@ -17,7 +19,7 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
       const input = context.input;
 
       const acquired = await deps.imps.acquireLease(
-        input.name,
+        requireResolvedTarget(context.context.imps, 'name', input.name),
         requireLeaseHolder(context.context.principal),
         input.label,
         input.ttlSeconds,
@@ -29,7 +31,7 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
       const input = context.input;
 
       const renewed = await deps.imps.renewLease(
-        input.name,
+        requireResolvedTarget(context.context.imps, 'name', input.name),
         requireLeaseHolder(context.context.principal),
         input.label,
         input.ttlSeconds,
@@ -41,7 +43,11 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
       const input = context.input;
       const holder = requireLeaseHolder(context.context.principal);
 
-      const released = await deps.imps.releaseLease(input.name, holder, input.label);
+      const released = await deps.imps.releaseLease(
+        requireResolvedTarget(context.context.imps, 'name', input.name),
+        holder,
+        input.label,
+      );
 
       return { released };
     }),
@@ -55,11 +61,11 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
 
       const attributesByID = new Map(records.map((record) => [record.id, toImpAttributes(record)]));
 
-      // the imp that the name addresses is the one with no project
-      const named = records.find((record) => record.name === name && record.project === null);
+      const ref = name === undefined ? null : parseImpRef(name);
+      const named = ref === null ? undefined : await deps.imps.readImpRecordByRef(ref);
 
       if (name !== undefined) {
-        const imp = named === undefined ? buildUnknownImp(name) : toImpAttributes(named);
+        const imp = buildNamedAttributes(name, ref, named);
 
         if (!isImpVisible(principal, imp, 'read', now)) {
           throw buildNotFoundError('imp', name);
@@ -76,7 +82,9 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
           throw buildForbiddenError(decision.message, decision.reason, decision.closest);
         }
 
-        await deps.imps.readImp({ kind: 'name', name });
+        if (named === undefined) {
+          throw buildNotFoundError('imp', name);
+        }
       }
 
       const viewer = { principal, nowMs: now };

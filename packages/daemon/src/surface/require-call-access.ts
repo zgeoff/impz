@@ -180,7 +180,7 @@ function readNamedImps(
 
 // An imp that no reference reaches is checked as one with the reference's project and name; an ID
 // has neither, so it is checked as the empty name.
-function buildNamedAttributes(
+export function buildNamedAttributes(
   text: string,
   ref: Readonly<ImpRef> | null,
   record: Readonly<ImpRecord> | undefined,

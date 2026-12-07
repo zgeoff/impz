@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
+import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -100,4 +101,22 @@ test('#checkpoints.listDetails gives the digest of a checkpoint once it is seale
       { ...ctx.checkpoint, pinned: false, digest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/u) },
     ]);
   });
+});
+
+test('#checkpoints.create reaches an imp in a project by its project and name', async () => {
+  const stack = new AsyncDisposableStack();
+
+  onTestFinished(() => stack.disposeAsync());
+
+  const harness = await startTestImpd(stack);
+
+  const seeded = await seedProjectImp(
+    { db: harness.impd.db, impd: harness.impd, createTestImage: harness.createTestImage },
+    { name: 'pr-142', project: 'shop', isRunning: true },
+  );
+
+  const made = await harness.client.checkpoints.create({ name: 'shop/pr-142', label: 'clean' });
+  const listed = await harness.client.checkpoints.list({ name: seeded.id });
+
+  expect(listed.map((checkpoint) => checkpoint.id)).toStrictEqual([made.id]);
 });

@@ -237,7 +237,7 @@ async function readHeader(deps: MoveSendDeps, options: ReadHeaderOptions): Promi
   const checkpoints = listed.toReversed();
 
   const egress = await deps.egress.readPolicy({ kind: 'name', name: imp.name });
-  const grants = await deps.grants.listGrantDetails(imp.name);
+  const grants = await deps.grants.listGrantDetails({ kind: 'resolved', imp });
   const leases = await readMovedLeases(deps, imp);
 
   const warmHeader = warm === null ? null : await readWarmHeader(deps, imp, warm);

@@ -57,6 +57,7 @@ Then:
 ```sh
 ssh box@imp                  # a login shell
 ssh box@imp 'uname -a'       # one command
+ssh shop/pr-142@imp          # an imp in a project, by its project and name
 scp notes.txt box@imp:/tmp/  # copy a file
 sftp box@imp
 ```

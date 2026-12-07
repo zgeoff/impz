@@ -1,3 +1,4 @@
+import { formatImpRef } from '@impz/api';
 import type { Connection, ServerChannel } from 'ssh2';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { GuestListener } from '../../vm/agent-client/open-listener';
@@ -5,7 +6,7 @@ import { formatGuestFailure } from '../../vm/guest-channels/format-guest-failure
 import { runGuestListener } from '../../vm/guest-channels/run-guest-listener';
 import { stopGuestClient } from '../../vm/guest-channels/stop-guest-client';
 import { runChannelRelay } from './run-channel-relay';
-import type { SshBackend } from './ssh-connection-context';
+import type { SshBackend, SshImp } from './ssh-connection-context';
 
 /* @internal */
 export const MAX_AGENT_CHANNELS = 16;
@@ -18,7 +19,7 @@ export interface AgentForwarding {
 
 interface AgentForwardingDeps {
   readonly client: Connection;
-  readonly impName: string;
+  readonly imp: SshImp;
   readonly backend: Pick<SshBackend, 'requireRunning' | 'openListener' | 'openAccept'>;
 }
 
@@ -60,12 +61,14 @@ export function createAgentForwarding(deps: AgentForwardingDeps): AgentForwardin
 
   const writeLog = (message: string): void => {
     getImpdLogger('ssh')
-      .with({ imp: deps.impName })
+      .with({ imp: formatImpRef(deps.imp) })
       .info('agent forwarding: {message}', { message });
   };
 
   const refuseGuestClient = (listener: GuestListener, id: number): Promise<void> =>
-    stopGuestClient(() => deps.backend.openAccept(deps.impName, listener.id, id, 'ssh'));
+    stopGuestClient(() =>
+      deps.backend.openAccept({ kind: 'resolved', imp: deps.imp }, listener.id, id, 'ssh'),
+    );
 
   const openClientChannel = (): Promise<ServerChannel> =>
     new Promise((resolve, reject) => {
@@ -94,7 +97,12 @@ export function createAgentForwarding(deps: AgentForwardingDeps): AgentForwardin
     }
 
     try {
-      const relay = await deps.backend.openAccept(deps.impName, listener.id, id, 'ssh');
+      const relay = await deps.backend.openAccept(
+        { kind: 'resolved', imp: deps.imp },
+        listener.id,
+        id,
+        'ssh',
+      );
 
       await runChannelRelay(channel, relay);
     } catch (error) {
@@ -136,7 +144,10 @@ export function createAgentForwarding(deps: AgentForwardingDeps): AgentForwardin
     let listener: GuestListener;
 
     try {
-      listener = await deps.backend.openListener(deps.impName, { network: 'ssh-agent' }, 'ssh');
+      listener = await deps.backend.openListener(deps.imp.name, { network: 'ssh-agent' }, 'ssh', {
+        kind: 'resolved',
+        imp: deps.imp,
+      });
     } catch (error) {
       if (state.generation === generation) {
         state.listening = null;
@@ -166,7 +177,7 @@ export function createAgentForwarding(deps: AgentForwardingDeps): AgentForwardin
 
       // impd may learn that a forced sleep reset the listener's agent connection only after the
       // next session asks, so a new VM restarts the listener.
-      const running = await deps.backend.requireRunning(deps.impName);
+      const running = await deps.backend.requireRunning({ kind: 'resolved', imp: deps.imp });
 
       if (state.listening !== null && state.vmId !== running.imp.vmId) {
         stopListener();

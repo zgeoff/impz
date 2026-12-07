@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { NameSchema } from '../schemas/name-schema';
+import { ImpRefSchema } from '../schemas/imp-ref-schema';
 
 // One socket per TCP connection: the client sends `open` and waits for `opened`.
 // A reverse forward's control socket answers `listen`, then sends a `connection`
@@ -21,7 +21,7 @@ const AckSchema = z.object({ type: z.literal('ack'), bytes: z.int().positive() }
 const TunnelListenSchema = z
   .object({
     type: z.literal('listen'),
-    name: NameSchema,
+    name: ImpRefSchema,
     network: z.enum(['unix', 'tcp']),
     path: z.string().startsWith('/').nullable().optional(),
     port: z.int().min(0).max(65_535).optional(),
@@ -39,7 +39,7 @@ export type TunnelListen = z.infer<typeof TunnelListenSchema>;
 export const TunnelClientMessageSchema = z.discriminatedUnion('type', [
   z.object({
     type: z.literal('open'),
-    name: NameSchema,
+    name: ImpRefSchema,
     port: z.int().min(1).max(65_535),
   }),
   z.object({ type: z.literal('eof') }),
@@ -47,7 +47,7 @@ export const TunnelClientMessageSchema = z.discriminatedUnion('type', [
   TunnelListenSchema,
   z.object({
     type: z.literal('accept'),
-    name: NameSchema,
+    name: ImpRefSchema,
     listener: z.string().min(1),
     connection: z.int().positive(),
   }),

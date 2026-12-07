@@ -1,4 +1,5 @@
 import { posix } from 'node:path';
+import { formatImpRef } from '@impz/api';
 import type { AcceptConnection, RejectConnection, ServerChannel } from 'ssh2';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { DialStream, DialTarget } from '../../vm/agent-client/dial-stream';
@@ -50,10 +51,13 @@ export async function handleForward(
   try {
     await context.awake;
 
-    dial = await context.backend.openDial(context.impName, target, 'ssh');
+    dial = await context.backend.openDial(context.imp.name, target, 'ssh', {
+      kind: 'resolved',
+      imp: context.imp,
+    });
   } catch (error) {
     getImpdLogger('ssh')
-      .with({ imp: context.impName })
+      .with({ imp: formatImpRef(context.imp) })
       .warning('forward to {address}: {error}', {
         address: target.address,
         error: formatGuestFailure(error),
@@ -68,7 +72,7 @@ export async function handleForward(
     await runChannelRelay(accept(), dial);
   } catch (error) {
     getImpdLogger('ssh')
-      .with({ imp: context.impName })
+      .with({ imp: formatImpRef(context.imp) })
       .warning('forward to {address}: {error}', {
         address: target.address,
         error: formatGuestFailure(error),

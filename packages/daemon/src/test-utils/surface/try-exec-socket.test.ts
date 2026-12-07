@@ -65,7 +65,7 @@ test('#tryExecSocket opens /exec with the query', async () => {
   const reply = await tryExecSocket(ctx.port, `ticket=${issued.ticket}`, 'other');
 
   expect(reply).toBe(
-    '{"type":"error","code":"FORBIDDEN","message":"the exec ticket is for imp dev"}',
+    '{"type":"error","code":"FORBIDDEN","message":"the exec ticket is for another imp"}',
   );
 });
 
@@ -120,7 +120,12 @@ test('#tryTunnelSocket opens the tunnel on port 5432', async () => {
 
   // the audit row lands after the open settles
   const calls = await waitFor(async () => {
-    const listed = await listApiCalls(ctx.db, 'dev', 10, null);
+    const listed = await listApiCalls(
+      ctx.db,
+      { kind: 'name', project: null, name: 'dev' },
+      10,
+      null,
+    );
 
     return listed.some((call) => call.procedure.startsWith('tunnel:')) ? listed : null;
   });

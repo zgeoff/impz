@@ -1,13 +1,14 @@
 import type { Grant, Secret } from '@impz/api';
 import type { GrantAuthority, GrantOptions } from '../platform/db/create-checked-grant';
+import type { ImpTarget } from '../platform/db/read-imp-by-target';
 
 export interface ImpGrants {
   readonly addGrant: (
-    impName: string,
+    target: ImpTarget,
     secretName: string,
     authority?: Readonly<GrantAuthority> | null,
     options?: Readonly<GrantOptions>,
   ) => Promise<void>;
   readonly listSecrets: (canSee: (impId: string) => boolean) => Promise<Secret[]>;
-  readonly listGrantDetails: (impName: string) => Promise<Grant[]>;
+  readonly listGrantDetails: (target: ImpTarget) => Promise<Grant[]>;
 }

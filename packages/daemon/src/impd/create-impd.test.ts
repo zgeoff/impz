@@ -843,7 +843,7 @@ test('it sets a lease end from the wall clock when no clock is given', async () 
   const startedMs = Date.now();
 
   const acquired = await impd.imps.acquireLease(
-    'dev',
+    { kind: 'name', name: 'dev' },
     { principal: 'root', display: 'root' },
     'job',
     30,

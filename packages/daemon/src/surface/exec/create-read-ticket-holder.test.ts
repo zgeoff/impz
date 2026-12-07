@@ -11,7 +11,7 @@ function setupTest() {
 
   const readTicketHolder = createReadTicketHolder({
     tokens: { findById: (id) => store.callers.get(id) ?? null },
-    imps: { readImpRecord: (name) => Promise.resolve(store.records.get(name)) },
+    imps: { readImpRecord: (reference) => Promise.resolve(store.records.get(reference)) },
     now: () => 1_000_000,
   });
 
@@ -32,11 +32,11 @@ test('it gives the holder the principal as its token stands now', async () => {
   });
 
   ctx.store.callers.set('token-a', current);
-  ctx.store.records.set('dev-a', buildMockImpRecord({ name: 'dev-a' }));
+  ctx.store.records.set('id-dev-a', buildMockImpRecord({ id: 'id-dev-a', name: 'dev-a' }));
 
-  const holder = await ctx.readTicketHolder({ name: 'dev-a', principal: issuedTo });
+  const holder = await ctx.readTicketHolder({ impId: 'id-dev-a', principal: issuedTo });
 
-  expect(holder).toStrictEqual({ name: 'dev-a', principal: current });
+  expect(holder).toStrictEqual({ impId: 'id-dev-a', principal: current });
 });
 
 test('it refuses a ticket once the grant of its token no longer covers the imp', async () => {
@@ -53,9 +53,9 @@ test('it refuses a ticket once the grant of its token no longer covers the imp',
   });
 
   ctx.store.callers.set('token-a', current);
-  ctx.store.records.set('dev-a', buildMockImpRecord({ name: 'dev-a' }));
+  ctx.store.records.set('id-dev-a', buildMockImpRecord({ id: 'id-dev-a', name: 'dev-a' }));
 
-  const holder = await ctx.readTicketHolder({ name: 'dev-a', principal: issuedTo });
+  const holder = await ctx.readTicketHolder({ impId: 'id-dev-a', principal: issuedTo });
 
   expect(holder).toBeNull();
 });
@@ -74,9 +74,9 @@ test('it refuses a ticket once the scope of its token drops below exec', async (
   });
 
   ctx.store.callers.set('token-a', current);
-  ctx.store.records.set('dev-a', buildMockImpRecord({ name: 'dev-a' }));
+  ctx.store.records.set('id-dev-a', buildMockImpRecord({ id: 'id-dev-a', name: 'dev-a' }));
 
-  const holder = await ctx.readTicketHolder({ name: 'dev-a', principal: issuedTo });
+  const holder = await ctx.readTicketHolder({ impId: 'id-dev-a', principal: issuedTo });
 
   expect(holder).toBeNull();
 });
@@ -91,7 +91,7 @@ test('it refuses a ticket for an imp that no longer exists, though the grant cov
 
   ctx.store.callers.set('token-a', principal);
 
-  const holder = await ctx.readTicketHolder({ name: 'dev-gone', principal });
+  const holder = await ctx.readTicketHolder({ impId: 'id-dev-gone', principal });
 
   expect(holder).toBeNull();
 });
@@ -104,9 +104,9 @@ test('it refuses a ticket whose token is gone', async () => {
     credentialId: 'token-a',
   });
 
-  ctx.store.records.set('dev-a', buildMockImpRecord({ name: 'dev-a' }));
+  ctx.store.records.set('id-dev-a', buildMockImpRecord({ id: 'id-dev-a', name: 'dev-a' }));
 
-  const holder = await ctx.readTicketHolder({ name: 'dev-a', principal });
+  const holder = await ctx.readTicketHolder({ impId: 'id-dev-a', principal });
 
   expect(holder).toBeNull();
 });
@@ -115,11 +115,11 @@ test('it keeps the principal of a ticket that has no token', async () => {
   const ctx = setupTest();
   const principal = buildMockPrincipal({ grants: [{ scope: 'exec', on: 'all' }], kind: 'tailnet' });
 
-  ctx.store.records.set('dev-a', buildMockImpRecord({ name: 'dev-a' }));
+  ctx.store.records.set('id-dev-a', buildMockImpRecord({ id: 'id-dev-a', name: 'dev-a' }));
 
-  const holder = await ctx.readTicketHolder({ name: 'dev-a', principal });
+  const holder = await ctx.readTicketHolder({ impId: 'id-dev-a', principal });
 
-  expect(holder).toStrictEqual({ name: 'dev-a', principal });
+  expect(holder).toStrictEqual({ impId: 'id-dev-a', principal });
 });
 
 test('it keeps the grant of an OAuth principal that its approving token stands behind', async () => {
@@ -138,13 +138,13 @@ test('it keeps the grant of an OAuth principal that its approving token stands b
   });
 
   ctx.store.callers.set('token-a', approver);
-  ctx.store.records.set('dev-a', buildMockImpRecord({ name: 'dev-a' }));
-  ctx.store.records.set('prod', buildMockImpRecord({ name: 'prod' }));
+  ctx.store.records.set('id-dev-a', buildMockImpRecord({ id: 'id-dev-a', name: 'dev-a' }));
+  ctx.store.records.set('id-prod', buildMockImpRecord({ id: 'id-prod', name: 'prod' }));
 
-  const inside = await ctx.readTicketHolder({ name: 'dev-a', principal });
-  const outside = await ctx.readTicketHolder({ name: 'prod', principal });
+  const inside = await ctx.readTicketHolder({ impId: 'id-dev-a', principal });
+  const outside = await ctx.readTicketHolder({ impId: 'id-prod', principal });
 
-  expect(inside).toStrictEqual({ name: 'dev-a', principal });
+  expect(inside).toStrictEqual({ impId: 'id-dev-a', principal });
   expect(outside).toBeNull();
 });
 
@@ -163,9 +163,9 @@ test('it refuses a ticket of a dashboard session that has expired, though its to
     buildMockPrincipal({ grants: [{ scope: 'exec', on: 'all' }], credentialId: 'token-a' }),
   );
 
-  ctx.store.records.set('dev-a', buildMockImpRecord({ name: 'dev-a' }));
+  ctx.store.records.set('id-dev-a', buildMockImpRecord({ id: 'id-dev-a', name: 'dev-a' }));
 
-  const holder = await ctx.readTicketHolder({ name: 'dev-a', principal: issuedTo });
+  const holder = await ctx.readTicketHolder({ impId: 'id-dev-a', principal: issuedTo });
 
   expect(holder).toBeNull();
 });

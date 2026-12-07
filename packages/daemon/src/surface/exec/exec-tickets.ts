@@ -18,12 +18,13 @@ interface IssuedTicket {
 }
 
 export interface TicketHolder {
-  readonly name: string;
+  // the imp's ID, so every reference to the imp redeems the ticket
+  readonly impId: string;
   readonly principal: Principal;
 }
 
 export interface ExecTickets {
-  readonly issue: (name: string, principal: Principal) => IssuedTicket;
+  readonly issue: (impId: string, principal: Principal) => IssuedTicket;
   readonly redeem: (ticket: string) => Promise<TicketHolder | null>;
 }
 
@@ -66,7 +67,7 @@ export function createExecTickets(deps: Readonly<ExecTicketsDeps>): ExecTickets 
     [...live.rkeys()].filter((id) => live.peek(id)?.owner === owner);
 
   return {
-    issue: (name, principal) => {
+    issue: (impId, principal) => {
       const at = now();
       const owner = readOwner(principal);
 
@@ -83,7 +84,7 @@ export function createExecTickets(deps: Readonly<ExecTicketsDeps>): ExecTickets 
 
       live.set(minted.id, {
         secretHash: hashSecret(minted.secret),
-        holder: { name, principal },
+        holder: { impId, principal },
         owner,
       });
 
