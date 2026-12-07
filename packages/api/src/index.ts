@@ -277,7 +277,11 @@ export type {
 
 export type { SystemFeaturesInfo, SystemInfo } from './schemas/system-info-schema';
 export { hasScope } from './rules/has-scope';
+export { formatGrantSpelling } from './rules/format-grant-spelling';
 export { isManageOnAll } from './rules/is-manage-on-all';
+export { isScopedManager } from './rules/is-scoped-manager';
+export { parseGrantSpelling } from './rules/parse-grant-spelling';
+export type { ParsedGrant } from './rules/parse-grant-spelling';
 export { NewTokenSchema } from './schemas/new-token-schema';
 export type { NewToken } from './schemas/new-token-schema';
 export { AccessGrantSchema } from './schemas/access-grant-schema';

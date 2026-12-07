@@ -263,9 +263,9 @@ test('#formatTokens lists tokens with their scope and imps, and * for every imp'
   ]);
 
   expect(text.split('\n').map((line) => line.trimEnd())).toStrictEqual([
-    'NAME  SCOPE   IMPS        GRANTABLE  IMAGE REF PREFIX  SSH KEYS  CREATED',
-    'ci    manage  dev-*,ci-*  gh,npm     ghcr.io/org/ci-   1         2026-10-02T00:00:00.000Z',
-    'ops   manage  *           -          -                 0         2026-10-02T00:00:00.000Z',
+    'NAME  SCOPE   IMPS        GRANTS  GRANTABLE  IMAGE REF PREFIX  SSH KEYS  CREATED',
+    'ci    manage  dev-*,ci-*  -       gh,npm     ghcr.io/org/ci-   1         2026-10-02T00:00:00.000Z',
+    'ops   manage  *           -       -          -                 0         2026-10-02T00:00:00.000Z',
   ]);
 });
 
@@ -283,8 +283,28 @@ test('#formatTokens lists a token from an impd that sends no grantable list or p
   const text = formatTokens([older]);
 
   expect(text.split('\n').map((line) => line.trimEnd())).toStrictEqual([
-    'NAME  SCOPE  IMPS  GRANTABLE  IMAGE REF PREFIX  SSH KEYS  CREATED',
-    'ci    exec   *     -          -                 0         2026-10-02T00:00:00.000Z',
+    'NAME  SCOPE  IMPS  GRANTS  GRANTABLE  IMAGE REF PREFIX  SSH KEYS  CREATED',
+    'ci    exec   *     -       -          -                 0         2026-10-02T00:00:00.000Z',
+  ]);
+});
+
+test('#formatTokens prints each grant of a token in the spelling that --grant reads', () => {
+  const text = formatTokens([
+    buildMockToken({
+      name: 'ci',
+      scope: 'exec',
+      imps: [],
+      grants: [
+        { scope: 'exec', on: { projects: ['shop'], labels: { tier: 'web' } } },
+        { scope: 'read', on: 'all' },
+      ],
+      createdAt: new Date('2026-10-02T00:00:00Z'),
+    }),
+  ]);
+
+  expect(text.split('\n').map((line) => line.trimEnd())).toStrictEqual([
+    'NAME  SCOPE  IMPS  GRANTS                                     GRANTABLE  IMAGE REF PREFIX  SSH KEYS  CREATED',
+    'ci    exec         exec:project=shop,label=tier=web read:all  -          -                 0         2026-10-02T00:00:00.000Z',
   ]);
 });
 
@@ -352,6 +372,20 @@ test('#formatIdentity names a caller from an impd that sends no grantable list',
   });
 
   expect(formatIdentity(identity)).toBe('token ci: read on every imp');
+});
+
+test('#formatIdentity prints each grant of the caller in the spelling that --grant reads', () => {
+  const identity = buildMockIdentity({
+    kind: 'token',
+    name: 'ci',
+    scope: 'exec',
+    imps: [],
+    grants: [{ scope: 'exec', on: { projects: ['shop'], labels: { tier: 'web' } } }],
+  });
+
+  expect(formatIdentity(identity)).toBe(
+    'token ci: exec on ; grants exec:project=shop,label=tier=web',
+  );
 });
 
 test('#formatRefusedRequests lists each refusal with its reason, and a dash for what it lacks', () => {

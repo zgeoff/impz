@@ -198,6 +198,7 @@ features before you send a field that a later impd added:
 | `generation`, and `filter: null`, on `grants.add`     | `secretGenerations` | 8.9.0  |
 | `generations` on `tokens.update`                      | `secretGenerations` | 8.9.0  |
 | `create` on `images.alias`                            | `secretGenerations` | 8.9.0  |
+| `grants` on `tokens.create`, and on a token           | `tokenGrants`       | 9.0.0  |
 
 An older impd drops `generation`, `generations` and `create` unread, so a call that sends one
 grants, updates or moves without the check. It rejects `filter: null` on `grants.add`. It sends no

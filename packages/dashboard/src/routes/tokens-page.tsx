@@ -1,11 +1,10 @@
-import { ScopeSchema } from '@impz/api';
-import type { Scope, SshKey, Token } from '@impz/client';
+import { ScopeSchema, formatGrantSpelling } from '@impz/api';
+import type { SshKey, Token } from '@impz/client';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Button } from '../button/button';
 import { ErrorText } from '../error-text/error-text';
 import formStyles from '../forms/form.module.css';
-import { readText } from '../forms/read-text';
 import { formatRelativeTime } from '../imp-details/format-relative-time';
 import { useNow } from '../imp-details/use-now';
 import { useImpd } from '../impd/impd';
@@ -14,6 +13,7 @@ import { useRefresh } from '../impd/use-refresh';
 import { ConfirmDialog } from '../modal/confirm-dialog';
 import tableStyles from '../table/table.module.css';
 import styles from './page.module.css';
+import { listTokenGrants, readTokenInput } from './read-token-input';
 
 // impd keeps only a hash of a new token's secret, so the page can show the
 // secret only until it is left
@@ -28,18 +28,12 @@ export function TokensPage() {
   const refresh = useRefresh();
   const [made, setMade] = useState<MadeToken | null>(null);
   const [removing, setRemoving] = useState<Token | null>(null);
+  const [addedRows, setAddedRows] = useState<readonly number[]>([]);
+  const [nextRow, setNextRow] = useState(0);
   const tokens = useQuery({ ...impd.query.tokens.list.queryOptions(), ...SLOW });
 
   const create = useMutation({
-    mutationFn: (form: FormData) => {
-      const imps = readImpPatterns(form);
-
-      return impd.client.tokens.create({
-        name: readText(form, 'name') ?? '',
-        scope: readScope(form),
-        ...(imps.length > 0 && { imps }),
-      });
-    },
+    mutationFn: (form: FormData) => impd.client.tokens.create(readTokenInput(form)),
     onSuccess: (result) => {
       setMade({ name: result.token.name, secret: result.secret });
     },
@@ -61,6 +55,8 @@ export function TokensPage() {
           create.mutate(new FormData(form), {
             onSuccess: () => {
               form.reset();
+
+              setAddedRows([]);
             },
           });
         }}
@@ -85,8 +81,46 @@ export function TokensPage() {
             <input name="imps" placeholder="every imp, or dev-*, ci-*" autoComplete="off" />
           </label>
         </div>
+        {addedRows.map((row) => (
+          <div key={row} className={formStyles['row']}>
+            <label className={formStyles['field']}>
+              Grant scope
+              <select name="grant-scope" defaultValue="read">
+                {ScopeSchema.options.map((scope) => (
+                  <option key={scope} value={scope}>
+                    {scope}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className={formStyles['field']}>
+              Grant selector
+              <input
+                name="grant-selector"
+                required
+                placeholder="all, or project=shop,label=tier=web"
+                autoComplete="off"
+              />
+            </label>
+            <Button
+              onClick={() => {
+                setAddedRows(addedRows.filter((each) => each !== row));
+              }}
+            >
+              Remove grant
+            </Button>
+          </div>
+        ))}
         <ErrorText error={create.error} />
         <div className={formStyles['actions']}>
+          <Button
+            onClick={() => {
+              setAddedRows([...addedRows, nextRow]);
+              setNextRow(nextRow + 1);
+            }}
+          >
+            Add grant
+          </Button>
           <Button tone="primary" type="submit" disabled={create.isPending}>
             Make token
           </Button>
@@ -101,6 +135,7 @@ export function TokensPage() {
               <th>Token</th>
               <th>Scope</th>
               <th>Imps</th>
+              <th>Grants</th>
               <th>SSH keys</th>
               <th>Made</th>
               <th aria-label="Actions" />
@@ -112,6 +147,11 @@ export function TokensPage() {
                 <td>{token.name}</td>
                 <td>{token.scope}</td>
                 <td>{token.imps === null ? 'every imp' : token.imps.join(', ')}</td>
+                <td>
+                  {listTokenGrants(token)
+                    .map((grant) => formatGrantSpelling(grant))
+                    .join(' ')}
+                </td>
                 <td>{formatSshKeys(token.sshKeys)}</td>
                 <td>{formatRelativeTime(token.createdAt, nowMs)}</td>
                 <td className={tableStyles['actions']}>
@@ -149,19 +189,6 @@ export function TokensPage() {
       )}
     </div>
   );
-}
-
-function readImpPatterns(form: FormData): string[] {
-  return (readText(form, 'imps') ?? '')
-    .split(',')
-    .map((pattern) => pattern.trim())
-    .filter((pattern) => pattern !== '');
-}
-
-function readScope(form: FormData): Scope {
-  const scope = readText(form, 'scope');
-
-  return ScopeSchema.options.find((each) => each === scope) ?? 'read';
 }
 
 interface MadeTokenCardProps {

@@ -1,3 +1,4 @@
+import { isManageOnAll } from '@impz/api';
 import { createImpClient, readFeatures } from '@impz/client';
 import type { ImpClient } from '@impz/client';
 import * as z from 'zod';
@@ -50,9 +51,9 @@ export async function configureImpd(inputs: unknown, env: ImpzEnv): Promise<ImpC
 
   const identity = await callImpd('tokens.whoami', () => client.tokens.whoami());
 
-  if (identity.imps !== null) {
+  if (!isManageOnAll(identity)) {
     throw new Error(
-      'the provider token is limited to some imps, so it sees only some of impd state; use a token that reaches every imp',
+      'the provider token does not manage every imp, so it sees only some imps; use a token with scope manage on every imp',
     );
   }
 

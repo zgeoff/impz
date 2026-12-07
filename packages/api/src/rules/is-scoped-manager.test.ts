@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import type { AccessGrant } from '@impz/api';
+import type { AccessGrant } from '../schemas/access-grant-schema';
 import { isScopedManager } from './is-scoped-manager';
 
 test.each<[string, AccessGrant[], boolean]>([

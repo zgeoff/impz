@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { MAX_SSH_KEYS } from '@impz/api';
+import { MAX_SSH_KEYS, isScopedManager } from '@impz/api';
 import type { AccessGrant, SshKey, Token } from '@impz/api';
 import { formatKeyFingerprint, parsePublicKey } from '../../imps/ssh/authorized-keys';
 import type { AuthorizedKey } from '../../imps/ssh/authorized-keys';
@@ -24,7 +24,6 @@ import {
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
-import { isScopedManager } from '../../platform/principal/is-scoped-manager';
 import { toLegacyGrants } from '../../platform/principal/to-legacy-grants';
 import type { Principal } from '../../platform/principal/types';
 import { hashSecret } from '../../platform/secrets/hash-secret';

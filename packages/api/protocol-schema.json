@@ -18264,6 +18264,9 @@
               },
               "secretGenerations": {
                 "type": "boolean"
+              },
+              "tokenGrants": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -18549,6 +18552,9 @@
                 "type": "boolean"
               },
               "secretGenerations": {
+                "type": "boolean"
+              },
+              "tokenGrants": {
                 "type": "boolean"
               }
             },
