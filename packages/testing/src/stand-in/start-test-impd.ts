@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises';
 import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import type { GuestArch, ImpContract } from '@impz/api';
+import { createImpClient } from '@impz/client';
 import { loadConfig } from '@impz/daemon/host/config';
 import type { Config } from '@impz/daemon/host/config';
 import { formatSubnet } from '@impz/daemon/host/host-net/net/derive-slot-address';
@@ -42,7 +43,7 @@ import { createXfsBackend } from '@impz/daemon/host/vm/storage/create-xfs-backen
 import type { StorageBackend } from '@impz/daemon/host/vm/storage/storage-backend';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
-import type { ContractRouterClient } from '@orpc/contract';
+import type { RouterContractClient } from '@orpc/contract';
 import { createFakeClock } from '@zgeoff/testing/clock';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import invariant from 'tiny-invariant';
@@ -600,23 +601,23 @@ export async function startTestImpd(
     return seeded;
   };
 
-  const sendRequest = (request: Request) => current.impd.api.app.handle(request);
+  const sendRequest = (url: string, init: RequestInit) =>
+    current.impd.api.app.handle(new Request(url, init));
 
-  const buildClient = (token: string): ContractRouterClient<ImpContract> =>
-    createORPCClient(
-      new RPCLink({
-        url: 'http://impd.test/rpc',
-        headers: { authorization: `Bearer ${token}` },
-        fetch: sendRequest,
-      }),
-    );
+  const buildClient = (token: string): RouterContractClient<ImpContract> =>
+    createImpClient({
+      url: 'http://impd.test',
+      token,
+      fetch: (request) => current.impd.api.app.handle(request),
+    });
 
   const client = buildClient(options.rootToken ?? TEST_TOKEN);
 
   // takes any input, to send what the contract refuses
-  const uncheckedClient: UncheckedClient<ContractRouterClient<ImpContract>> = createORPCClient(
+  const uncheckedClient: UncheckedClient<RouterContractClient<ImpContract>> = createORPCClient(
     new RPCLink({
-      url: 'http://impd.test/rpc',
+      origin: 'http://impd.test',
+      url: '/rpc',
       headers: { authorization: `Bearer ${options.rootToken ?? TEST_TOKEN}` },
       fetch: sendRequest,
     }),

@@ -2,7 +2,7 @@ import { expect, onTestFinished, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ORPCError } from '@impz/client';
+import { buildStubImpdError } from '@impz/client/test-utils/build-stub-impd-error';
 import { fireNextTimer } from '@impz/shared/test-utils/fire-next-timer';
 import { waitFor } from '@zgeoff/testing';
 import { createFakeClock } from '@zgeoff/testing/clock';
@@ -30,7 +30,7 @@ test('#runOnHosts gives each host its own answer or error, and a silent one the 
     () => Promise.resolve('imps'),
 
     () => new Promise<string>(() => {}),
-    () => Promise.reject(new ORPCError('UNAUTHORIZED', { status: 401 })),
+    () => Promise.reject(buildStubImpdError('UNAUTHORIZED')),
   ];
 
   const answers = runOnHosts(

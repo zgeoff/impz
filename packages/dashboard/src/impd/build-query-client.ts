@@ -1,3 +1,4 @@
+import { readErrorStatus } from '@impz/client';
 import { ORPCError } from '@orpc/client';
 import { MutationCache, QueryCache, QueryClient } from '@tanstack/react-query';
 
@@ -18,7 +19,7 @@ export function buildQueryClient(onUnauthorized: () => void): QueryClient {
 }
 
 export function isUnauthorized(error: unknown): boolean {
-  return error instanceof ORPCError && error.status === 401;
+  return error instanceof ORPCError && readErrorStatus(error) === 401;
 }
 
 // an answer from impd (NOT_FOUND, INVALID_STATE, 401) does not change on a retry
@@ -27,5 +28,7 @@ function shouldRetry(failureCount: number, error: Error): boolean {
     return false;
   }
 
-  return !(error instanceof ORPCError && error.status < 500);
+  const status = error instanceof ORPCError ? readErrorStatus(error) : undefined;
+
+  return status === undefined || status >= 500;
 }

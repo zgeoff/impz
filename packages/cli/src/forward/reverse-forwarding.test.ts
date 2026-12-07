@@ -257,7 +257,7 @@ test('it fails the forward with impd’s refusal of the state watch once its tok
     'reverse forward to localhost:9000: impd closed it (code 1008); listening again once box runs',
   );
 
-  expect(failure).toMatchObject({ code: 'UNAUTHORIZED', status: 401 });
+  expect(failure).toMatchObject({ code: 'UNAUTHORIZED', cause: { response: { status: 401 } } });
 });
 
 test('it waits for an imp that slept to wake before it listens again after a loss', async () => {

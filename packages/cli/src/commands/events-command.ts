@@ -1,4 +1,4 @@
-import { ORPCError, UnknownProcedureError, watchEvents } from '@impz/client';
+import { ORPCError, UnknownProcedureError, readErrorStatus, watchEvents } from '@impz/client';
 import type { EventSource as ClientEventSource, ServerCheck } from '@impz/client';
 import pRetry, { AbortError } from 'p-retry';
 import { defineCommand } from '../cli/define-command';
@@ -124,7 +124,9 @@ async function readStream(
       );
     }
 
-    if (!(error instanceof ORPCError) || error.status < 400 || error.status >= 500) {
+    const status = error instanceof ORPCError ? readErrorStatus(error) : undefined;
+
+    if (status === undefined || status < 400 || status >= 500) {
       return error instanceof Error ? error.message : String(error);
     }
 
@@ -136,6 +138,7 @@ async function readStream(
 // oRPC router answers it with NOT_FOUND
 function isMissingStream(error: unknown): boolean {
   return (
-    error instanceof UnknownProcedureError || (error instanceof ORPCError && error.status === 404)
+    error instanceof UnknownProcedureError ||
+    (error instanceof ORPCError && readErrorStatus(error) === 404)
   );
 }

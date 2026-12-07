@@ -1,15 +1,16 @@
 import { expect, test } from 'bun:test';
 import { ORPCError } from '@impz/client';
+import { buildStubImpdError } from '@impz/client/test-utils/build-stub-impd-error';
 import { pickFailureOutcome } from './pick-failure-outcome';
 
 test('it sends the console to the login page when the session ended', () => {
-  expect(pickFailureOutcome(new ORPCError('UNAUTHORIZED', { status: 401 }), false)).toStrictEqual({
+  expect(pickFailureOutcome(buildStubImpdError('UNAUTHORIZED'), false)).toStrictEqual({
     kind: 'login',
   });
 });
 
 test('it ignores an ended session once the console is unmounted', () => {
-  expect(pickFailureOutcome(new ORPCError('UNAUTHORIZED', { status: 401 }), true)).toStrictEqual({
+  expect(pickFailureOutcome(buildStubImpdError('UNAUTHORIZED'), true)).toStrictEqual({
     kind: 'ignore',
   });
 });
