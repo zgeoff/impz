@@ -12,6 +12,7 @@ import { getStubPid } from '../test-utils/imps/get-stub-pid';
 import { seedDeletedUser } from '../test-utils/platform/seed-deleted-user';
 import { seedOAuthUser } from '../test-utils/platform/seed-oauth-user';
 import { seedProjectImp } from '../test-utils/platform/seed-project-imp';
+import { runArtifactRetention } from '../test-utils/vm/run-artifact-retention';
 import { buildCallerImps } from './build-caller-imps';
 import { createAuditRoutes } from './create-audit-routes';
 import { createImpRoutes } from './create-imp-routes';
@@ -137,6 +138,7 @@ async function setupTest() {
     },
     createTestImage: harness.createTestImage,
     db: harness.db,
+    storage: harness.storage,
   };
 }
 
@@ -811,6 +813,35 @@ test('#imps.create refuses a token removed after the image was read, and leaves 
   expect([settled, after, imps]).toMatchObject([
     { status: 'rejected', reason: { code: 'UNAUTHORIZED' } },
     before,
+    [],
+  ]);
+});
+
+test('#imps.create fails with NOT_FOUND when its image is removed after the route read it, and makes no imp', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base-1');
+
+  const caller = await ctx.createCaller();
+
+  ctx.holdNextCreate();
+
+  const creating = ctx.callCreate(caller, { name: 'dev-a', image: 'base-1' });
+  const outcome = Promise.allSettled([creating]);
+
+  await ctx.reachedCreate;
+
+  await ctx.client.images.delete({ name: 'base-1' });
+
+  await runArtifactRetention(ctx);
+
+  ctx.releaseCreate();
+
+  const [settled] = await outcome;
+  const imps = await ctx.db.selectFrom('imps').select('name').execute();
+
+  expect([settled, imps]).toMatchObject([
+    { status: 'rejected', reason: { code: 'NOT_FOUND', data: { kind: 'image', name: 'base-1' } } },
     [],
   ]);
 });

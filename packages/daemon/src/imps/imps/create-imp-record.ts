@@ -9,6 +9,7 @@ import { createImpInFreeSlot } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import { buildConflictError } from '../../platform/errors/build-not-found-error';
+import { ImpdError } from '../../platform/errors/impd-error';
 import type { Principal } from '../../platform/principal/types';
 import type { ArtifactHolder } from '../../vm/storage/artifacts/types';
 import type { ImpClock, ImpDisk, ImpHost, ImpVms } from './imp-context';
@@ -106,7 +107,17 @@ export async function createImpRecord(
           };
 
           if (artifactId !== null) {
-            await hold(artifactId, `imp:${created.id}`);
+            const held = await context.artifacts.holdArtifact(
+              artifactId,
+              { holder: `imp:${created.id}` },
+              trx,
+            );
+
+            // The image is read before this transaction and its use recorded only here, so an
+            // eviction can remove it in between; the caller can retry, as with any missing image.
+            if (held.kind === 'refused') {
+              throw buildGoneImageError(image.name, held.refusal.code);
+            }
           }
 
           for (const diskArtifactId of input.holdArtifactIds ?? []) {
@@ -137,6 +148,13 @@ export async function createImpRecord(
       throw error;
     }
   }
+}
+
+function buildGoneImageError(name: string, refusal: string): ImpdError {
+  return new ImpdError('NOT_FOUND', {
+    message: `image ${name} was removed before the imp could hold it (${refusal}); retry the create`,
+    data: { kind: 'image', name },
+  });
 }
 
 // A label another imp holds says which imp holds it; the same project and name is plainly a repeat.
