@@ -107,7 +107,7 @@ new grant keeps every dimension that yours lists and gives each one only values 
 The new grant may add dimensions of its own, which narrows it further. For example,
 `exec:project=shop` covers `exec:project=shop,name=pr-*`, but not `exec:name=pr-*` or
 `exec:project=shop,project=blog`. Otherwise `tokens.create` fails with `FORBIDDEN`. Only a `manage`
-grant on `all` manages tokens, so in practice the root token and its like mint tokens.
+grant on `all` manages tokens, so only the root token and tokens with `manage` on `all` make tokens.
 
 A token made with grants still shows `scope` and `imps` in `impz token ls --json`: its highest
 scope, and its name patterns, or `null` when a grant is on `all`. They summarise the grants for a

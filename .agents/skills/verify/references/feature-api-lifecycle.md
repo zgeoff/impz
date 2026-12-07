@@ -1,9 +1,9 @@
 # api-lifecycle
 
-Run this journey on the `local` target to check that an operator can create an imp, list it, put it
-to sleep and destroy it through impd's API, and that the image list and the system info name the
-guest architecture. Before it, run `bun verify use --target local`, `bun verify up` and
-`bun verify doctor`.
+Run this journey on the `local` target, because its fake VMs are enough: the journey checks that an
+operator can create an imp, list it, put it to sleep and destroy it through impd's API, and that the
+image list and the system info name the guest architecture, and it runs no command in a guest.
+Before it, run `bun verify use --target local`, `bun verify up` and `bun verify doctor`.
 
 `bun verify up` also starts `impz events`, the CLI's event feed, and records what it prints.
 `bun verify imp-events` reads that record, from the point that `use --feature` marks.
