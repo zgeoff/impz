@@ -1,4 +1,4 @@
-import { ScopeSchema } from '../schemas/token-schema';
+import { ScopeSchema } from '../schemas/scope-schema';
 
 const RANKED: readonly string[] = ScopeSchema.options;
 

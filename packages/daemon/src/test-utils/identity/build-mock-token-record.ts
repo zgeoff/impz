@@ -9,6 +9,7 @@ export function buildMockTokenRecord(overrides: Partial<TokenRecord> = {}): Toke
     secretHash: hashSecret(faker.string.alphanumeric(43)).toString('hex'),
     scope: 'manage',
     imps: null,
+    grants: null,
     grantable: [],
     imageRefPrefix: null,
     createdAt: faker.date.past(),

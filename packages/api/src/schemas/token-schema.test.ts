@@ -1,43 +1,13 @@
 import { expect, test } from 'bun:test';
+import type { AccessGrant } from './access-grant-schema';
 import {
   GrantableSchema,
   GrantableUpdateSchema,
   ImageRefPrefixSchema,
-  ImpPatternSchema,
-  ScopeSchema,
   SshKeySchema,
   SshPublicKeySchema,
   TokenSchema,
 } from './token-schema';
-
-test.each(['read', 'exec', 'manage'])('#ScopeSchema accepts the scope %s', (scope) => {
-  expect(ScopeSchema.safeParse(scope).data).toBe(scope);
-});
-
-test('#ScopeSchema rejects a scope outside the list', () => {
-  const result = ScopeSchema.safeParse('admin');
-
-  expect(result.error?.issues).toPartiallyContain({ path: [], code: 'invalid_value' });
-});
-
-test.each(['dev', 'dev-*', '*', '*-test', `a${'b'.repeat(30)}`])(
-  '#ImpPatternSchema accepts the pattern %s',
-  (pattern) => {
-    expect(ImpPatternSchema.safeParse(pattern).data).toBe(pattern);
-  },
-);
-
-test.each(['', '2dev', '-dev', 'Dev', 'dev_*', 'dev?', `a${'b'.repeat(31)}`])(
-  '#ImpPatternSchema rejects the pattern %p',
-  (pattern) => {
-    const result = ImpPatternSchema.safeParse(pattern);
-
-    expect(result.error?.issues).toPartiallyContain({
-      path: [],
-      message: 'must be an imp name, with * for any run of characters, such as dev-*',
-    });
-  },
-);
 
 test('#GrantableSchema accepts distinct secret names', () => {
   expect(GrantableSchema.safeParse(['github-token', 'npm-token']).data).toStrictEqual([
@@ -192,6 +162,24 @@ test('#TokenSchema defaults grantable and the image ref prefix to none for an ol
     imageRefPrefix: null,
     createdAt: new Date('2026-01-02T03:04:05.000Z'),
   });
+});
+
+test.each<[string, AccessGrant[] | undefined]>([
+  ['a token with grants', [{ scope: 'exec', on: { projects: ['shop'] } }]],
+  ['a token from an impd before grants', undefined],
+])('#TokenSchema parses %s', (_label, grants) => {
+  const payload = {
+    name: 'ci',
+    scope: 'exec',
+    imps: null,
+    ...(grants !== undefined && { grants }),
+    sshKeys: [],
+    grantable: [],
+    imageRefPrefix: null,
+    createdAt: new Date('2026-01-02T03:04:05.000Z'),
+  } as const;
+
+  expect(TokenSchema.safeParse(payload).data).toStrictEqual(payload);
 });
 
 test('#TokenSchema rejects a name that is not a name', () => {

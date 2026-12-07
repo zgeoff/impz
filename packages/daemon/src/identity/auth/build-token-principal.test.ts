@@ -29,3 +29,20 @@ test('it builds the principal of a token with its grants, secrets and revocation
     canOwn: true,
   });
 });
+
+test('it gives a token its stored grants, and ignores its scope and imps', () => {
+  const principal = buildTokenPrincipal(
+    {
+      id: 't1',
+      name: 'ci',
+      scope: 'exec',
+      imps: [],
+      grants: [{ scope: 'exec', on: { projects: ['shop'] } }],
+      grantable: [],
+      imageRefPrefix: null,
+    },
+    'h1',
+  );
+
+  expect(principal.grants).toStrictEqual([{ scope: 'exec', on: { projects: ['shop'] } }]);
+});

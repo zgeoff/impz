@@ -3,6 +3,7 @@ import invariant from 'tiny-invariant';
 import { buildSessionValue } from '../../platform/http/session-cookie';
 import type { Principal } from '../../platform/principal/types';
 import { generateEd25519Key } from '../../surface/ssh/load-or-create-host-key';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildStubTailscale } from '../../test-utils/network/build-stub-tailscale';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
 import { authenticate } from './authenticate';
@@ -64,7 +65,11 @@ test('#authenticate takes the root token as root, from any origin', async () => 
 test('#authenticate takes a made token as itself, with its scope and imps', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
-  const made = await tokens.create({ name: 'ci', scope: 'exec', imps: ['dev-*'] });
+
+  const made = await tokens.create(
+    { name: 'ci', scope: 'exec', imps: ['dev-*'] },
+    buildMockPrincipal(),
+  );
 
   const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
 
@@ -99,7 +104,10 @@ test('#authenticate makes a token, its dashboard session and its bound key one p
 
   const line = `${generateEd25519Key().public} me@laptop`;
 
-  const made = await tokens.create({ name: 'ci', scope: 'exec', imps: null, sshKeys: [line] });
+  const made = await tokens.create(
+    { name: 'ci', scope: 'exec', imps: null, sshKeys: [line] },
+    buildMockPrincipal(),
+  );
 
   const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
   const sources = { tokens, rootToken: 'root-secret', now: () => 1_800_000_000_000, tailnet: null };
@@ -182,13 +190,20 @@ test('#authenticate makes a token, its dashboard session and its bound key one p
 test('#authenticate makes a new token under a removed token’s name another principal', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
-  const first = await tokens.create({ name: 'ci', scope: 'exec', imps: null });
+
+  const first = await tokens.create(
+    { name: 'ci', scope: 'exec', imps: null },
+    buildMockPrincipal(),
+  );
 
   const [firstId = ''] = first.secret.slice('imp_'.length).split('.');
 
   await tokens.remove('ci');
 
-  const again = await tokens.create({ name: 'ci', scope: 'exec', imps: null });
+  const again = await tokens.create(
+    { name: 'ci', scope: 'exec', imps: null },
+    buildMockPrincipal(),
+  );
 
   const caller = await ctx.readCaller(
     new Request('http://imp:7070/rpc/imps/list', {
@@ -249,7 +264,11 @@ test('#authenticate refuses a wrong bearer token, even with a valid session besi
 test('#authenticate takes a same-origin session as the dashboard, with its token’s scope and the session’s expiry', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
-  const made = await tokens.create({ name: 'viewer', scope: 'read', imps: null });
+
+  const made = await tokens.create(
+    { name: 'viewer', scope: 'read', imps: null },
+    buildMockPrincipal(),
+  );
 
   const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
 
@@ -285,7 +304,11 @@ test('#authenticate takes a same-origin session as the dashboard, with its token
 test('#authenticate refuses a session at its expiry', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
-  const made = await tokens.create({ name: 'viewer', scope: 'read', imps: null });
+
+  const made = await tokens.create(
+    { name: 'viewer', scope: 'read', imps: null },
+    buildMockPrincipal(),
+  );
 
   const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
 
@@ -308,7 +331,11 @@ test('#authenticate refuses a session at its expiry', async () => {
 test('#authenticate refuses a session whose token was removed', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
-  const made = await tokens.create({ name: 'viewer', scope: 'read', imps: null });
+
+  const made = await tokens.create(
+    { name: 'viewer', scope: 'read', imps: null },
+    buildMockPrincipal(),
+  );
 
   const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
 
@@ -732,7 +759,7 @@ test('#authenticate takes a tailnet identity from the dashboard’s own page', a
 test('#authenticate refuses a removed token’s bearer and does not fall through to the cookie', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
-  const made = await tokens.create({ name: 'ci', scope: 'exec', imps: null });
+  const made = await tokens.create({ name: 'ci', scope: 'exec', imps: null }, buildMockPrincipal());
 
   await tokens.remove('ci');
 
@@ -769,7 +796,11 @@ test('#authenticate answers absent when no way in is tried', async () => {
 test('#authenticate gives a bearer token a principal with its ID, grants and revocation IDs', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
-  const made = await tokens.create({ name: 'ci', scope: 'exec', imps: ['dev-*'] });
+
+  const made = await tokens.create(
+    { name: 'ci', scope: 'exec', imps: ['dev-*'] },
+    buildMockPrincipal(),
+  );
 
   const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
 
@@ -803,7 +834,11 @@ test('#authenticate gives a bearer token a principal with its ID, grants and rev
 test('#authenticate gives a dashboard session the session’s expiry and its token’s revocation ID', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.loadTokens('root-secret');
-  const made = await tokens.create({ name: 'viewer', scope: 'read', imps: null });
+
+  const made = await tokens.create(
+    { name: 'viewer', scope: 'read', imps: null },
+    buildMockPrincipal(),
+  );
 
   const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
 

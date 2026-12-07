@@ -9,6 +9,7 @@ import * as z from 'zod';
 import { createImage } from '../../platform/db/create-image';
 import { listApiCalls } from '../../platform/db/list-api-calls';
 import { readImpByName } from '../../platform/db/list-imps';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { readServiceToken } from '../../test-utils/identity/read-service-token';
 import { seedOAuthGrant } from '../../test-utils/identity/seed-oauth-grant';
 import { seedServiceFiles } from '../../test-utils/identity/seed-service-files';
@@ -343,7 +344,11 @@ test('it refuses /mcp with the root token, as it takes only an OAuth access toke
 
 test('it refuses /mcp with a named imp token', async () => {
   const ctx = await setupTest();
-  const named = await ctx.impd.tokens.create({ name: 'named', scope: 'manage', imps: null });
+
+  const named = await ctx.impd.tokens.create(
+    { name: 'named', scope: 'manage', imps: null },
+    buildMockPrincipal(),
+  );
 
   const response = await ctx.handle(
     new Request(`http://127.0.0.1:7171/mcp`, {
@@ -690,7 +695,10 @@ test('it ends the grant a removed token approved, and its running command', asyn
     boxAgent.close();
   });
 
-  const made = await ctx.impd.tokens.create({ name: 'laptop', scope: 'manage', imps: null });
+  const made = await ctx.impd.tokens.create(
+    { name: 'laptop', scope: 'manage', imps: null },
+    buildMockPrincipal(),
+  );
 
   const approver = ctx.impd.tokens.authenticate(made.secret);
   const tokenID = approver?.credentialId ?? null;
@@ -810,7 +818,10 @@ test('it ends the running command of a grant an imp token approved once only tha
     boxAgent.close();
   });
 
-  const made = await ctx.impd.tokens.create({ name: 'laptop', scope: 'manage', imps: null });
+  const made = await ctx.impd.tokens.create(
+    { name: 'laptop', scope: 'manage', imps: null },
+    buildMockPrincipal(),
+  );
 
   const approver = ctx.impd.tokens.authenticate(made.secret);
   const tokenID = approver?.credentialId ?? null;

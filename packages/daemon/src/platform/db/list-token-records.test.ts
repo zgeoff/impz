@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockTokenSshKeyRecord } from '../../test-utils/identity/build-mock-token-ssh-key-record';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { runSql } from '../../test-utils/platform/run-sql';
 import {
   listTokenRecords,
   listTokenSshKeyRecords,
@@ -42,4 +43,34 @@ test('#removeTokenRecord never removes another token', async () => {
   const tokens = await listTokenRecords(ctx.db);
 
   expect(tokens.map((token) => token.id)).toStrictEqual([kept.id]);
+});
+
+test('#listTokenRecords reads back the grants a token was written with', async () => {
+  const ctx = await setupTest();
+
+  const token = buildMockTokenRecord({ grants: [{ scope: 'exec', on: { projects: ['shop'] } }] });
+
+  await writeTokenRecord(ctx.db, token, []);
+
+  const tokens = await listTokenRecords(ctx.db);
+
+  expect(tokens.map((each) => each.grants)).toStrictEqual([
+    [{ scope: 'exec', on: { projects: ['shop'] } }],
+  ]);
+});
+
+test.each([
+  ['not JSON grants', '[{"scope":"admin"}]'],
+  ['an empty list', '[]'],
+])('#listTokenRecords reads %s as a token with no grants', async (_label, stored) => {
+  const ctx = await setupTest();
+
+  const token = buildMockTokenRecord();
+
+  await writeTokenRecord(ctx.db, token, []);
+  await runSql(ctx.db, 'UPDATE tokens SET grants = ? WHERE id = ?', [stored, token.id]);
+
+  const tokens = await listTokenRecords(ctx.db);
+
+  expect(tokens.map((each) => each.grants)).toStrictEqual([null]);
 });

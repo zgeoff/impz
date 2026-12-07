@@ -26,6 +26,7 @@ import { readImageByName } from '../../platform/db/create-image';
 import { createImp, listImps, readImpByName } from '../../platform/db/list-imps';
 import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { ImpdError } from '../../platform/errors/impd-error';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
 import { buildStubRestic } from '../../test-utils/imp-ops/build-stub-restic';
@@ -2411,12 +2412,15 @@ test('#restoreBackup grants a restored imp so that a token’s list entry from b
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
   await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
-  const made = await ctx.tokens.create({
-    name: 'agent',
-    scope: 'manage',
-    imps: ['back*'],
-    grantable: ['gh'],
-  });
+  const made = await ctx.tokens.create(
+    {
+      name: 'agent',
+      scope: 'manage',
+      imps: ['back*'],
+      grantable: ['gh'],
+    },
+    buildMockPrincipal(),
+  );
 
   const caller = ctx.tokens.authenticate(made.secret);
 
@@ -2913,7 +2917,7 @@ test('#runBackup puts the database copy, with the named tokens, in the snapshot 
   writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
 
   await ctx.imps.createImp({ name: 'dev' });
-  await ctx.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev'] });
+  await ctx.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev'] }, buildMockPrincipal());
 
   const run = await backups.runBackup();
 
@@ -2958,7 +2962,10 @@ test('#runBackup puts no secret value, key, password or root token in a backup w
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_never_backed_up' });
   await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
-  const made = await ctx.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev'] });
+  const made = await ctx.tokens.create(
+    { name: 'agent', scope: 'exec', imps: ['dev'] },
+    buildMockPrincipal(),
+  );
 
   mkdirSync(join(ctx.dataDir, 'tls'), { recursive: true });
   writeFileSync(join(ctx.dataDir, 'tls', 'account.json'), 'acme-account-key-text');
@@ -3066,7 +3073,11 @@ test('#restoreBackup brings back the named tokens, the secrets and the grants on
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
   await ctx.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
-  const made = await ctx.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev'] });
+  const made = await ctx.tokens.create(
+    { name: 'agent', scope: 'exec', imps: ['dev'] },
+    buildMockPrincipal(),
+  );
+
   const run = await backups.runBackup();
   const fresh = await startTestImpd(ctx.stack);
 
@@ -3206,12 +3217,15 @@ test('#restoreBackup restores a token’s grantable list on a fresh host, so the
   await ctx.imps.createImp({ name: 'dev' });
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
 
-  const made = await ctx.tokens.create({
-    name: 'agent',
-    scope: 'manage',
-    imps: ['dev'],
-    grantable: ['gh'],
-  });
+  const made = await ctx.tokens.create(
+    {
+      name: 'agent',
+      scope: 'manage',
+      imps: ['dev'],
+      grantable: ['gh'],
+    },
+    buildMockPrincipal(),
+  );
 
   await backups.runBackup();
 
@@ -3268,7 +3282,7 @@ test('#restoreBackup brings back no token or secret in a restore of one imp from
 
   await ctx.imps.createImp({ name: 'dev' });
   await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
-  await ctx.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev'] });
+  await ctx.tokens.create({ name: 'agent', scope: 'exec', imps: ['dev'] }, buildMockPrincipal());
   await backups.runBackup();
 
   const fresh = await startTestImpd(ctx.stack);

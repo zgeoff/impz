@@ -1,5 +1,5 @@
 import * as z from 'zod';
-import { ScopeSchema } from './token-schema';
+import { ScopeSchema } from './scope-schema';
 
 const MAX_REDIRECT_URIS = 8;
 

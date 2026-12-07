@@ -6,11 +6,17 @@ import { join } from 'node:path';
 import invariant from 'tiny-invariant';
 import { createAuthorizedKeys, formatKeyFingerprint } from '../../imps/ssh/authorized-keys';
 import { createSecret, readSecret, upsertSecret } from '../../platform/db/create-checked-grant';
-import { removeTokenRecord, writeTokenRecord } from '../../platform/db/list-token-records';
+import {
+  listTokenRecords,
+  removeTokenRecord,
+  writeTokenRecord,
+} from '../../platform/db/list-token-records';
 import { generateEd25519Key } from '../../surface/ssh/load-or-create-host-key';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockTokenRecord } from '../../test-utils/identity/build-mock-token-record';
 import { buildMockTokenSshKeyRecord } from '../../test-utils/identity/build-mock-token-ssh-key-record';
 import { createTestDatabase } from '../../test-utils/platform/create-test-database';
+import { runSql } from '../../test-utils/platform/run-sql';
 import { ROOT_TOKEN_ID, findBearer, loadTokenStore } from './token-store';
 
 async function setupTest() {
@@ -83,7 +89,12 @@ test('#list leaves out the root token', async () => {
 test('#create stores the secret only as its hash', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
-  const made = await tokens.create({ name: 'ci', scope: 'exec', imps: ['dev-*'] });
+
+  const made = await tokens.create(
+    { name: 'ci', scope: 'exec', imps: ['dev-*'] },
+    buildMockPrincipal(),
+  );
+
   const row = await ctx.db.selectFrom('tokens').selectAll().executeTakeFirstOrThrow();
 
   expect(row.secret_hash).toMatch(/^[0-9a-f]{64}$/u);
@@ -96,7 +107,11 @@ test('#create stores the secret only as its hash', async () => {
 test('#create gives the token and its secret once, as imp_<id>.<secret>', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret', () => 1_800_000_000_000);
-  const made = await tokens.create({ name: 'ci', scope: 'exec', imps: ['dev-*'] });
+
+  const made = await tokens.create(
+    { name: 'ci', scope: 'exec', imps: ['dev-*'] },
+    buildMockPrincipal(),
+  );
 
   expect(made).toStrictEqual({
     token: {
@@ -118,7 +133,11 @@ test('#create gives the token and its secret once, as imp_<id>.<secret>', async 
 test('#authenticate takes a made token’s secret after a restart', async () => {
   const ctx = await setupTest();
   const before = await ctx.load('root-secret');
-  const made = await before.create({ name: 'ci', scope: 'exec', imps: ['dev-*'] });
+
+  const made = await before.create(
+    { name: 'ci', scope: 'exec', imps: ['dev-*'] },
+    buildMockPrincipal(),
+  );
 
   const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
 
@@ -144,7 +163,7 @@ test('#list lists a made token after a restart', async () => {
   const ctx = await setupTest();
   const before = await ctx.load('root-secret', () => 1_800_000_000_000);
 
-  await before.create({ name: 'ci', scope: 'exec', imps: ['dev-*'] });
+  await before.create({ name: 'ci', scope: 'exec', imps: ['dev-*'] }, buildMockPrincipal());
 
   const restarted = await ctx.load('root-secret');
 
@@ -165,8 +184,8 @@ test('#list sorts tokens by name', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await tokens.create({ name: 'web', scope: 'read', imps: null });
-  await tokens.create({ name: 'ci', scope: 'read', imps: null });
+  await tokens.create({ name: 'web', scope: 'read', imps: null }, buildMockPrincipal());
+  await tokens.create({ name: 'ci', scope: 'read', imps: null }, buildMockPrincipal());
 
   expect(tokens.list().map((token) => token.name)).toStrictEqual(['ci', 'web']);
 });
@@ -180,7 +199,7 @@ test.each([
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await tokens.create({ name: 'ci', scope: 'read', imps: null });
+  await tokens.create({ name: 'ci', scope: 'read', imps: null }, buildMockPrincipal());
 
   expect(tokens.authenticate(secret)).toBeNull();
 });
@@ -188,7 +207,7 @@ test.each([
 test('#authenticate takes nobody from an unknown id with a made token’s real secret', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
-  const made = await tokens.create({ name: 'ci', scope: 'read', imps: null });
+  const made = await tokens.create({ name: 'ci', scope: 'read', imps: null }, buildMockPrincipal());
 
   const [, secret = ''] = made.secret.slice('imp_'.length).split('.');
 
@@ -198,7 +217,7 @@ test('#authenticate takes nobody from an unknown id with a made token’s real s
 test('#authenticate takes nobody from a made token with its secret changed', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
-  const made = await tokens.create({ name: 'ci', scope: 'read', imps: null });
+  const made = await tokens.create({ name: 'ci', scope: 'read', imps: null }, buildMockPrincipal());
 
   const [id] = made.secret.split('.');
 
@@ -208,7 +227,7 @@ test('#authenticate takes nobody from a made token with its secret changed', asy
 test('#authenticate takes nobody from a made token with its secret left out', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
-  const made = await tokens.create({ name: 'ci', scope: 'read', imps: null });
+  const made = await tokens.create({ name: 'ci', scope: 'read', imps: null }, buildMockPrincipal());
 
   const [id] = made.secret.split('.');
 
@@ -218,7 +237,7 @@ test('#authenticate takes nobody from a made token with its secret left out', as
 test('#authenticate takes nobody from a made token with a part added', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
-  const made = await tokens.create({ name: 'ci', scope: 'read', imps: null });
+  const made = await tokens.create({ name: 'ci', scope: 'read', imps: null }, buildMockPrincipal());
 
   expect(tokens.authenticate(`${made.secret}.extra`)).toBeNull();
 });
@@ -226,7 +245,7 @@ test('#authenticate takes nobody from a made token with a part added', async () 
 test('#authenticate takes nobody from a made token with its dot left out', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
-  const made = await tokens.create({ name: 'ci', scope: 'read', imps: null });
+  const made = await tokens.create({ name: 'ci', scope: 'read', imps: null }, buildMockPrincipal());
 
   expect(tokens.authenticate(made.secret.replace('.', ''))).toBeNull();
 });
@@ -248,7 +267,7 @@ test('#authenticate takes nobody for a stored hash that is not a SHA-256 digest'
 test('#remove ends a token’s secret', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
-  const made = await tokens.create({ name: 'ci', scope: 'read', imps: null });
+  const made = await tokens.create({ name: 'ci', scope: 'read', imps: null }, buildMockPrincipal());
 
   await tokens.remove('ci');
 
@@ -258,7 +277,7 @@ test('#remove ends a token’s secret', async () => {
 test('#remove ends a token’s id, as a dashboard session names it', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
-  const made = await tokens.create({ name: 'ci', scope: 'read', imps: null });
+  const made = await tokens.create({ name: 'ci', scope: 'read', imps: null }, buildMockPrincipal());
 
   const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
 
@@ -270,7 +289,7 @@ test('#remove ends a token’s id, as a dashboard session names it', async () =>
 test('#remove reports the token’s id so what it opened ends', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
-  const made = await tokens.create({ name: 'ci', scope: 'read', imps: null });
+  const made = await tokens.create({ name: 'ci', scope: 'read', imps: null }, buildMockPrincipal());
 
   const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
 
@@ -282,7 +301,7 @@ test('#remove reports the token’s id so what it opened ends', async () => {
 test('#remove ends the grants the token approved', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
-  const made = await tokens.create({ name: 'ci', scope: 'read', imps: null });
+  const made = await tokens.create({ name: 'ci', scope: 'read', imps: null }, buildMockPrincipal());
 
   const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
 
@@ -305,9 +324,11 @@ test('#create refuses a name a token has', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await tokens.create({ name: 'ci', scope: 'read', imps: null });
+  await tokens.create({ name: 'ci', scope: 'read', imps: null }, buildMockPrincipal());
 
-  expect(tokens.create({ name: 'ci', scope: 'exec', imps: null })).rejects.toMatchObject({
+  expect(
+    tokens.create({ name: 'ci', scope: 'exec', imps: null }, buildMockPrincipal()),
+  ).rejects.toMatchObject({
     code: 'CONFLICT',
     message: 'token ci already exists',
   });
@@ -317,7 +338,9 @@ test('#create refuses the name root', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  expect(tokens.create({ name: 'root', scope: 'read', imps: null })).rejects.toMatchObject({
+  expect(
+    tokens.create({ name: 'root', scope: 'read', imps: null }, buildMockPrincipal()),
+  ).rejects.toMatchObject({
     code: 'CONFLICT',
     message: 'token root already exists',
   });
@@ -338,7 +361,7 @@ test('#addKey binds a key to a token and gives the key as the API shows it', asy
 
   const line = `${generateEd25519Key().public} me@desk`;
 
-  await tokens.create({ name: 'dev', scope: 'exec', imps: ['dev-*'] });
+  await tokens.create({ name: 'dev', scope: 'exec', imps: ['dev-*'] }, buildMockPrincipal());
 
   const blob = Buffer.from(line.split(' ')[1] ?? '', 'base64');
 
@@ -358,7 +381,11 @@ test('#list lists a token’s keys after a restart, made with it or added after'
   const laptop = `${generateEd25519Key().public} me@laptop`;
   const desk = `${generateEd25519Key().public} me@desk`;
 
-  await before.create({ name: 'dev', scope: 'exec', imps: ['dev-*'], sshKeys: [laptop] });
+  await before.create(
+    { name: 'dev', scope: 'exec', imps: ['dev-*'], sshKeys: [laptop] },
+    buildMockPrincipal(),
+  );
+
   await before.addKey('dev', desk);
 
   const laptopBlob = Buffer.from(laptop.split(' ')[1] ?? '', 'base64');
@@ -386,12 +413,15 @@ test('#findSshKey logs a bound key in as its token, after a restart', async () =
 
   const line = `${generateEd25519Key().public} me@laptop`;
 
-  const made = await before.create({
-    name: 'dev',
-    scope: 'exec',
-    imps: ['dev-*'],
-    sshKeys: [line],
-  });
+  const made = await before.create(
+    {
+      name: 'dev',
+      scope: 'exec',
+      imps: ['dev-*'],
+      sshKeys: [line],
+    },
+    buildMockPrincipal(),
+  );
 
   const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
   const blob = Buffer.from(line.split(' ')[1] ?? '', 'base64');
@@ -425,7 +455,10 @@ test('#findSshKey gives two keys of one token each its own key ID as credential'
   const first = `${generateEd25519Key().public} me@laptop`;
   const second = `${generateEd25519Key().public} me@desk`;
 
-  await tokens.create({ name: 'dev', scope: 'exec', imps: null, sshKeys: [first, second] });
+  await tokens.create(
+    { name: 'dev', scope: 'exec', imps: null, sshKeys: [first, second] },
+    buildMockPrincipal(),
+  );
 
   const found = [first, second].map((line) =>
     tokens.findSshKey(Buffer.from(line.split(' ')[1] ?? '', 'base64')),
@@ -442,12 +475,15 @@ test('#findSshKey finds nothing for a key no token holds', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await tokens.create({
-    name: 'dev',
-    scope: 'exec',
-    imps: null,
-    sshKeys: [`${generateEd25519Key().public} me@laptop`],
-  });
+  await tokens.create(
+    {
+      name: 'dev',
+      scope: 'exec',
+      imps: null,
+      sshKeys: [`${generateEd25519Key().public} me@laptop`],
+    },
+    buildMockPrincipal(),
+  );
 
   const [, other = ''] = generateEd25519Key().public.split(' ');
 
@@ -486,8 +522,12 @@ test('#addKey refuses a key bound to another token', async () => {
   const blob = Buffer.from(line.split(' ')[1] ?? '', 'base64');
   const fingerprint = formatKeyFingerprint(blob);
 
-  await tokens.create({ name: 'a', scope: 'read', imps: null, sshKeys: [line] });
-  await tokens.create({ name: 'b', scope: 'read', imps: null });
+  await tokens.create(
+    { name: 'a', scope: 'read', imps: null, sshKeys: [line] },
+    buildMockPrincipal(),
+  );
+
+  await tokens.create({ name: 'b', scope: 'read', imps: null }, buildMockPrincipal());
 
   expect(tokens.addKey('b', line)).rejects.toMatchObject({
     code: 'CONFLICT',
@@ -502,7 +542,10 @@ test('#create refuses the same key given twice', async () => {
   const line = `${generateEd25519Key().public} me@laptop`;
 
   expect(
-    tokens.create({ name: 'c', scope: 'read', imps: null, sshKeys: [line, line] }),
+    tokens.create(
+      { name: 'c', scope: 'read', imps: null, sshKeys: [line, line] },
+      buildMockPrincipal(),
+    ),
   ).rejects.toMatchObject({ code: 'CONFLICT', message: 'the same key is given twice' });
 });
 
@@ -513,7 +556,10 @@ test('#create makes no token when one of its keys is refused', async () => {
   const line = `${generateEd25519Key().public} me@laptop`;
 
   expect(
-    tokens.create({ name: 'c', scope: 'read', imps: null, sshKeys: [line, line] }),
+    tokens.create(
+      { name: 'c', scope: 'read', imps: null, sshKeys: [line, line] },
+      buildMockPrincipal(),
+    ),
   ).rejects.toMatchObject({ code: 'CONFLICT' });
 
   expect(tokens.list()).toStrictEqual([]);
@@ -528,7 +574,7 @@ test('#addKey refuses a key authorized_keys lists', async () => {
 
   ctx.fileKeys.add(blob.toString('base64'));
 
-  await tokens.create({ name: 'b', scope: 'read', imps: null });
+  await tokens.create({ name: 'b', scope: 'read', imps: null }, buildMockPrincipal());
 
   expect(tokens.addKey('b', line)).rejects.toMatchObject({
     code: 'CONFLICT',
@@ -559,7 +605,7 @@ test('#addKey refuses a key that a group-writable authorized_keys lists', async 
     isFileKey: createAuthorizedKeys(keysPath).probeListed,
   });
 
-  await tokens.create({ name: 'ci', scope: 'exec', imps: null });
+  await tokens.create({ name: 'ci', scope: 'exec', imps: null }, buildMockPrincipal());
 
   expect(tokens.addKey('ci', key.public)).rejects.toMatchObject({
     code: 'CONFLICT',
@@ -590,7 +636,7 @@ test.each([
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await tokens.create({ name: 'ci', scope: 'read', imps: null });
+  await tokens.create({ name: 'ci', scope: 'read', imps: null }, buildMockPrincipal());
 
   expect(tokens.addKey('ci', line)).rejects.toMatchObject({ code: 'BAD_REQUEST', message });
 });
@@ -599,7 +645,7 @@ test('#addKey refuses a key whose data does not parse', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await tokens.create({ name: 'ci', scope: 'read', imps: null });
+  await tokens.create({ name: 'ci', scope: 'read', imps: null }, buildMockPrincipal());
 
   expect(tokens.addKey('ci', 'ssh-ed25519 !!!')).rejects.toMatchObject({
     code: 'BAD_REQUEST',
@@ -611,12 +657,15 @@ test('#addKey refuses a 17th key', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await tokens.create({
-    name: 'ci',
-    scope: 'read',
-    imps: null,
-    sshKeys: Array.from({ length: 16 }, () => generateEd25519Key().public),
-  });
+  await tokens.create(
+    {
+      name: 'ci',
+      scope: 'read',
+      imps: null,
+      sshKeys: Array.from({ length: 16 }, () => generateEd25519Key().public),
+    },
+    buildMockPrincipal(),
+  );
 
   expect(tokens.addKey('ci', generateEd25519Key().public)).rejects.toMatchObject({
     code: 'BAD_REQUEST',
@@ -632,7 +681,10 @@ test('#removeKey refuses to unbind a key authorized_keys lists since it was boun
   const blob = Buffer.from(line.split(' ')[1] ?? '', 'base64');
   const fingerprint = formatKeyFingerprint(blob);
 
-  await tokens.create({ name: 'a', scope: 'exec', imps: ['dev-*'], sshKeys: [line] });
+  await tokens.create(
+    { name: 'a', scope: 'exec', imps: ['dev-*'], sshKeys: [line] },
+    buildMockPrincipal(),
+  );
 
   ctx.fileKeys.add(blob.toString('base64'));
 
@@ -649,7 +701,10 @@ test('#removeKey leaves a key authorized_keys lists bound to its token after the
   const line = `${generateEd25519Key().public} me@laptop`;
   const blob = Buffer.from(line.split(' ')[1] ?? '', 'base64');
 
-  await tokens.create({ name: 'a', scope: 'exec', imps: ['dev-*'], sshKeys: [line] });
+  await tokens.create(
+    { name: 'a', scope: 'exec', imps: ['dev-*'], sshKeys: [line] },
+    buildMockPrincipal(),
+  );
 
   ctx.fileKeys.add(blob.toString('base64'));
 
@@ -666,7 +721,10 @@ test('#remove refuses a token while authorized_keys lists one of its keys, which
   const line = `${generateEd25519Key().public} me@laptop`;
   const blob = Buffer.from(line.split(' ')[1] ?? '', 'base64');
 
-  await tokens.create({ name: 'a', scope: 'exec', imps: ['dev-*'], sshKeys: [line] });
+  await tokens.create(
+    { name: 'a', scope: 'exec', imps: ['dev-*'], sshKeys: [line] },
+    buildMockPrincipal(),
+  );
 
   ctx.fileKeys.add(blob.toString('base64'));
 
@@ -686,7 +744,10 @@ test('#remove takes a token whose key authorized_keys no longer lists', async ()
   const line = `${generateEd25519Key().public} me@laptop`;
   const blob = Buffer.from(line.split(' ')[1] ?? '', 'base64');
 
-  await tokens.create({ name: 'a', scope: 'exec', imps: ['dev-*'], sshKeys: [line] });
+  await tokens.create(
+    { name: 'a', scope: 'exec', imps: ['dev-*'], sshKeys: [line] },
+    buildMockPrincipal(),
+  );
 
   ctx.fileKeys.add(blob.toString('base64'));
 
@@ -707,7 +768,10 @@ test('#removeKey unbinds a key and reports its id', async () => {
   const line = `${generateEd25519Key().public} me@laptop`;
   const blob = Buffer.from(line.split(' ')[1] ?? '', 'base64');
 
-  await tokens.create({ name: 'a', scope: 'exec', imps: null, sshKeys: [line] });
+  await tokens.create(
+    { name: 'a', scope: 'exec', imps: null, sshKeys: [line] },
+    buildMockPrincipal(),
+  );
 
   const bound = tokens.findSshKey(blob);
 
@@ -726,7 +790,10 @@ test('#addKey binds a key again under a new id', async () => {
   const line = `${generateEd25519Key().public} me@laptop`;
   const blob = Buffer.from(line.split(' ')[1] ?? '', 'base64');
 
-  await tokens.create({ name: 'a', scope: 'exec', imps: null, sshKeys: [line] });
+  await tokens.create(
+    { name: 'a', scope: 'exec', imps: null, sshKeys: [line] },
+    buildMockPrincipal(),
+  );
 
   const first = tokens.findSshKey(blob);
 
@@ -749,7 +816,10 @@ test('#remove ends a token’s keys and reports the token’s id', async () => {
   const line = `${generateEd25519Key().public} me@laptop`;
   const blob = Buffer.from(line.split(' ')[1] ?? '', 'base64');
 
-  const made = await tokens.create({ name: 'a', scope: 'exec', imps: null, sshKeys: [line] });
+  const made = await tokens.create(
+    { name: 'a', scope: 'exec', imps: null, sshKeys: [line] },
+    buildMockPrincipal(),
+  );
 
   const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
 
@@ -766,9 +836,17 @@ test('#create binds a key a removed token held', async () => {
   const line = `${generateEd25519Key().public} me@laptop`;
   const blob = Buffer.from(line.split(' ')[1] ?? '', 'base64');
 
-  await tokens.create({ name: 'a', scope: 'exec', imps: null, sshKeys: [line] });
+  await tokens.create(
+    { name: 'a', scope: 'exec', imps: null, sshKeys: [line] },
+    buildMockPrincipal(),
+  );
+
   await tokens.remove('a');
-  await tokens.create({ name: 'b', scope: 'read', imps: null, sshKeys: [line] });
+
+  await tokens.create(
+    { name: 'b', scope: 'read', imps: null, sshKeys: [line] },
+    buildMockPrincipal(),
+  );
 
   expect(tokens.findSshKey(blob)?.principal.display).toBe('b');
 });
@@ -777,7 +855,7 @@ test('#removeKey refuses a fingerprint no key has', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await tokens.create({ name: 'a', scope: 'read', imps: null });
+  await tokens.create({ name: 'a', scope: 'read', imps: null }, buildMockPrincipal());
 
   expect(tokens.removeKey('a', 'SHA256:nothing')).rejects.toMatchObject({
     code: 'NOT_FOUND',
@@ -793,8 +871,12 @@ test('#removeKey refuses a key bound to another token', async () => {
   const blob = Buffer.from(line.split(' ')[1] ?? '', 'base64');
   const fingerprint = formatKeyFingerprint(blob);
 
-  await tokens.create({ name: 'a', scope: 'read', imps: null });
-  await tokens.create({ name: 'b', scope: 'read', imps: null, sshKeys: [line] });
+  await tokens.create({ name: 'a', scope: 'read', imps: null }, buildMockPrincipal());
+
+  await tokens.create(
+    { name: 'b', scope: 'read', imps: null, sshKeys: [line] },
+    buildMockPrincipal(),
+  );
 
   expect(tokens.removeKey('a', fingerprint)).rejects.toMatchObject({
     code: 'NOT_FOUND',
@@ -841,12 +923,15 @@ test('#create binds a grantable list to each secret’s generation now', async (
   const gh = await readSecret(ctx.db, 'gh');
   const npm = await readSecret(ctx.db, 'npm');
 
-  const made = await tokens.create({
-    name: 'agent',
-    scope: 'manage',
-    imps: ['dev-*'],
-    grantable: ['gh', 'npm'],
-  });
+  const made = await tokens.create(
+    {
+      name: 'agent',
+      scope: 'manage',
+      imps: ['dev-*'],
+      grantable: ['gh', 'npm'],
+    },
+    buildMockPrincipal(),
+  );
 
   invariant(gh);
   invariant(npm);
@@ -865,12 +950,15 @@ test('#authenticate gives a made token’s grantable list, after a restart', asy
 
   const gh = await readSecret(ctx.db, 'gh');
 
-  const made = await before.create({
-    name: 'agent',
-    scope: 'manage',
-    imps: ['dev-*'],
-    grantable: ['gh'],
-  });
+  const made = await before.create(
+    {
+      name: 'agent',
+      scope: 'manage',
+      imps: ['dev-*'],
+      grantable: ['gh'],
+    },
+    buildMockPrincipal(),
+  );
 
   const restarted = await ctx.load('root-secret');
 
@@ -885,12 +973,15 @@ test('#authenticate gives a made token’s image ref prefix, after a restart', a
   const ctx = await setupTest();
   const before = await ctx.load('root-secret');
 
-  const made = await before.create({
-    name: 'tansy',
-    scope: 'manage',
-    imps: ['tansy-*'],
-    imageRefPrefix: 'ghcr.io/zgeoff/tansy-',
-  });
+  const made = await before.create(
+    {
+      name: 'tansy',
+      scope: 'manage',
+      imps: ['tansy-*'],
+      imageRefPrefix: 'ghcr.io/zgeoff/tansy-',
+    },
+    buildMockPrincipal(),
+  );
 
   const restarted = await ctx.load('root-secret');
 
@@ -905,13 +996,16 @@ test('#update takes a token’s image ref prefix away and keeps its grantable li
 
   const gh = await readSecret(ctx.db, 'gh');
 
-  const made = await tokens.create({
-    name: 'tansy',
-    scope: 'manage',
-    imps: ['tansy-*'],
-    grantable: ['gh'],
-    imageRefPrefix: 'ghcr.io/zgeoff/tansy-',
-  });
+  const made = await tokens.create(
+    {
+      name: 'tansy',
+      scope: 'manage',
+      imps: ['tansy-*'],
+      grantable: ['gh'],
+      imageRefPrefix: 'ghcr.io/zgeoff/tansy-',
+    },
+    buildMockPrincipal(),
+  );
 
   await tokens.update('tansy', { imageRefPrefix: null });
 
@@ -929,13 +1023,13 @@ test('#update refuses an image ref prefix for a token below manage', async () =>
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await tokens.create({ name: 'viewer', scope: 'exec', imps: ['tansy-*'] });
+  await tokens.create({ name: 'viewer', scope: 'exec', imps: ['tansy-*'] }, buildMockPrincipal());
 
   expect(
     tokens.update('viewer', { imageRefPrefix: 'ghcr.io/zgeoff/tansy-' }),
   ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
-    message: 'a token that may add images needs scope manage and imp patterns',
+    message: 'a token that may add images needs a manage grant and none on all imps',
   });
 });
 
@@ -945,7 +1039,10 @@ test('#list shows a grantable list by name, after a restart', async () => {
 
   await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
 
-  await before.create({ name: 'agent', scope: 'manage', imps: ['dev-*'], grantable: ['gh'] });
+  await before.create(
+    { name: 'agent', scope: 'manage', imps: ['dev-*'], grantable: ['gh'] },
+    buildMockPrincipal(),
+  );
 
   const restarted = await ctx.load('root-secret');
 
@@ -962,13 +1059,16 @@ test('#findSshKey gives a key’s login its token’s grantable list, after a re
 
   const gh = await readSecret(ctx.db, 'gh');
 
-  await before.create({
-    name: 'agent',
-    scope: 'manage',
-    imps: ['dev-*'],
-    sshKeys: [line],
-    grantable: ['gh'],
-  });
+  await before.create(
+    {
+      name: 'agent',
+      scope: 'manage',
+      imps: ['dev-*'],
+      sshKeys: [line],
+      grantable: ['gh'],
+    },
+    buildMockPrincipal(),
+  );
 
   const blob = Buffer.from(line.split(' ')[1] ?? '', 'base64');
 
@@ -988,10 +1088,13 @@ test('#create refuses a grantable list for a host-wide token', async () => {
   await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
 
   expect(
-    tokens.create({ name: 'a', scope: 'manage', imps: null, grantable: ['gh'] }),
+    tokens.create(
+      { name: 'a', scope: 'manage', imps: null, grantable: ['gh'] },
+      buildMockPrincipal(),
+    ),
   ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
-    message: 'a token that may grant secrets needs scope manage and imp patterns',
+    message: 'a token that may grant secrets needs a manage grant and none on all imps',
   });
 });
 
@@ -1002,10 +1105,13 @@ test('#create refuses a grantable list for a token below manage', async () => {
   await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
 
   expect(
-    tokens.create({ name: 'b', scope: 'exec', imps: ['dev-*'], grantable: ['gh'] }),
+    tokens.create(
+      { name: 'b', scope: 'exec', imps: ['dev-*'], grantable: ['gh'] },
+      buildMockPrincipal(),
+    ),
   ).rejects.toMatchObject({
     code: 'BAD_REQUEST',
-    message: 'a token that may grant secrets needs scope manage and imp patterns',
+    message: 'a token that may grant secrets needs a manage grant and none on all imps',
   });
 });
 
@@ -1014,7 +1120,10 @@ test('#create refuses a grantable list naming a secret that does not exist', asy
   const tokens = await ctx.load('root-secret');
 
   expect(
-    tokens.create({ name: 'c', scope: 'manage', imps: ['dev-*'], grantable: ['nope'] }),
+    tokens.create(
+      { name: 'c', scope: 'manage', imps: ['dev-*'], grantable: ['nope'] },
+      buildMockPrincipal(),
+    ),
   ).rejects.toMatchObject({ code: 'NOT_FOUND', data: { kind: 'secret', name: 'nope' } });
 });
 
@@ -1025,7 +1134,10 @@ test('#update binds a new list to each secret’s generation now', async () => {
   await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
   await createSecret(ctx.db, { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' });
 
-  await tokens.create({ name: 'agent', scope: 'manage', imps: ['dev-*'], grantable: ['gh'] });
+  await tokens.create(
+    { name: 'agent', scope: 'manage', imps: ['dev-*'], grantable: ['gh'] },
+    buildMockPrincipal(),
+  );
 
   const updated = await tokens.update('agent', { grantable: ['npm'] });
 
@@ -1051,12 +1163,15 @@ test('#update reports the stale names of the list it wrote, whatever a concurren
   await createSecret(ctx.db, { name: 'alpha', kind: 'static', rules: [], valueFile: 'alpha' });
   await createSecret(ctx.db, { name: 'beta', kind: 'static', rules: [], valueFile: 'beta' });
 
-  await tokens.create({
-    name: 'agent',
-    scope: 'manage',
-    imps: ['dev-*'],
-    grantable: ['alpha', 'beta'],
-  });
+  await tokens.create(
+    {
+      name: 'agent',
+      scope: 'manage',
+      imps: ['dev-*'],
+      grantable: ['alpha', 'beta'],
+    },
+    buildMockPrincipal(),
+  );
 
   await upsertSecret(
     ctx.db,
@@ -1084,7 +1199,11 @@ test('#update gives the token’s next caller the new list', async () => {
   await createSecret(ctx.db, { name: 'npm', kind: 'static', rules: [], valueFile: 'npm' });
 
   const npm = await readSecret(ctx.db, 'npm');
-  const made = await tokens.create({ name: 'agent', scope: 'manage', imps: ['dev-*'] });
+
+  const made = await tokens.create(
+    { name: 'agent', scope: 'manage', imps: ['dev-*'] },
+    buildMockPrincipal(),
+  );
 
   await tokens.update('agent', { grantable: ['npm'] });
 
@@ -1108,7 +1227,11 @@ test('#update refuses a name no token has', async () => {
 test('#update refuses a token removed from the database since it was loaded', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
-  const made = await tokens.create({ name: 'agent', scope: 'manage', imps: ['dev-*'] });
+
+  const made = await tokens.create(
+    { name: 'agent', scope: 'manage', imps: ['dev-*'] },
+    buildMockPrincipal(),
+  );
 
   const [tokenId = ''] = made.secret.slice('imp_'.length).split('.');
 
@@ -1124,7 +1247,7 @@ test('#update refuses a secret that does not exist', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
 
-  await tokens.create({ name: 'agent', scope: 'manage', imps: ['dev-*'] });
+  await tokens.create({ name: 'agent', scope: 'manage', imps: ['dev-*'] }, buildMockPrincipal());
 
   expect(tokens.update('agent', { grantable: ['nope'] })).rejects.toMatchObject({
     code: 'NOT_FOUND',
@@ -1138,11 +1261,11 @@ test('#update refuses a list for a host-wide token', async () => {
 
   await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
 
-  await tokens.create({ name: 'host', scope: 'manage', imps: null });
+  await tokens.create({ name: 'host', scope: 'manage', imps: null }, buildMockPrincipal());
 
   expect(tokens.update('host', { grantable: ['gh'] })).rejects.toMatchObject({
     code: 'BAD_REQUEST',
-    message: 'a token that may grant secrets needs scope manage and imp patterns',
+    message: 'a token that may grant secrets needs a manage grant and none on all imps',
   });
 });
 
@@ -1185,7 +1308,11 @@ test('#createRestored writes a restored token through, so it is there after a re
 test('#createRestored leaves out a token whose name the store has, and keeps the store’s own', async () => {
   const ctx = await setupTest();
   const tokens = await ctx.load('root-secret');
-  const made = await tokens.create({ name: 'dev', scope: 'exec', imps: null });
+
+  const made = await tokens.create(
+    { name: 'dev', scope: 'exec', imps: null },
+    buildMockPrincipal(),
+  );
 
   const [madeId = ''] = made.secret.slice('imp_'.length).split('.');
 
@@ -1274,4 +1401,163 @@ test('#createRestored restores a token without a key that authorized_keys lists'
   });
 
   expect(tokens.findSshKey(blob)).toBeNull();
+});
+
+test('#create refuses with FORBIDDEN a grant that none of the caller’s grants covers', async () => {
+  const ctx = await setupTest();
+  const tokens = await ctx.load('root-secret');
+
+  const caller = buildMockPrincipal({ grants: [{ scope: 'exec', on: { projects: ['shop'] } }] });
+
+  const creating = tokens.create(
+    {
+      name: 'ci',
+      grants: [
+        { scope: 'exec', on: { projects: ['shop'] } },
+        { scope: 'manage', on: { projects: ['shop'] } },
+      ],
+    },
+    caller,
+  );
+
+  expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+  expect(tokens.list()).toStrictEqual([]);
+});
+
+test('#create refuses with FORBIDDEN the legacy grant that the caller’s grants do not cover', async () => {
+  const ctx = await setupTest();
+  const tokens = await ctx.load('root-secret');
+
+  const caller = buildMockPrincipal({ grants: [{ scope: 'exec', on: { names: ['dev-*'] } }] });
+  const creating = tokens.create({ name: 'ci', scope: 'exec', imps: null }, caller);
+
+  expect(creating).rejects.toMatchObject({ code: 'FORBIDDEN' });
+});
+
+test('#create refuses a self grant with BAD_REQUEST', async () => {
+  const ctx = await setupTest();
+  const tokens = await ctx.load('root-secret');
+
+  const creating = tokens.create(
+    { name: 'ci', grants: [{ scope: 'exec', on: 'self' }] },
+    buildMockPrincipal(),
+  );
+
+  expect(creating).rejects.toMatchObject({ code: 'BAD_REQUEST' });
+});
+
+test('#authenticate gives a token made with grants those grants after a restart', async () => {
+  const ctx = await setupTest();
+  const before = await ctx.load('root-secret');
+
+  const made = await before.create(
+    { name: 'ci', grants: [{ scope: 'exec', on: { projects: ['shop'] } }] },
+    buildMockPrincipal(),
+  );
+
+  const restarted = await ctx.load('root-secret');
+
+  expect(restarted.authenticate(made.secret)?.grants).toStrictEqual([
+    { scope: 'exec', on: { projects: ['shop'] } },
+  ]);
+});
+
+test('#create stores the highest scope and the name globs of the grants as scope and imps', async () => {
+  const ctx = await setupTest();
+  const tokens = await ctx.load('root-secret');
+
+  await tokens.create(
+    {
+      name: 'ci',
+      grants: [
+        { scope: 'read', on: { names: ['web-*'] } },
+        { scope: 'exec', on: { names: ['dev-*'] } },
+      ],
+    },
+    buildMockPrincipal(),
+  );
+
+  const records = await listTokenRecords(ctx.db);
+
+  expect(records).toMatchObject([
+    {
+      scope: 'exec',
+      imps: ['web-*', 'dev-*'],
+      grants: [
+        { scope: 'read', on: { names: ['web-*'] } },
+        { scope: 'exec', on: { names: ['dev-*'] } },
+      ],
+    },
+  ]);
+});
+
+test('#authenticate gives a token row with no grants the grant of its scope and imps', async () => {
+  const ctx = await setupTest();
+
+  const record = buildMockTokenRecord({ scope: 'exec', imps: ['dev-*'], grants: null });
+
+  await writeTokenRecord(ctx.db, record, []);
+
+  const tokens = await ctx.load('root-secret');
+
+  expect(tokens.findById(record.id)?.grants).toStrictEqual([
+    { scope: 'exec', on: { names: ['dev-*'] } },
+  ]);
+});
+
+test('#authenticate gives a token row whose stored grants do not parse the grant of its scope and imps', async () => {
+  const ctx = await setupTest();
+
+  const record = buildMockTokenRecord({ scope: 'read', imps: null });
+
+  await writeTokenRecord(ctx.db, record, []);
+
+  await runSql(ctx.db, `UPDATE tokens SET grants = '[{"scope":"admin"}]' WHERE id = ?`, [
+    record.id,
+  ]);
+
+  const tokens = await ctx.load('root-secret');
+
+  expect(tokens.findById(record.id)?.grants).toStrictEqual([{ scope: 'read', on: 'all' }]);
+});
+
+test('#createRestored brings a token back with its grants', async () => {
+  const ctx = await setupTest();
+  const before = await ctx.load('root-secret');
+
+  const record = buildMockTokenRecord({
+    name: 'dev',
+    scope: 'exec',
+    imps: [],
+    grants: [{ scope: 'exec', on: { projects: ['shop'] } }],
+  });
+
+  await before.createRestored([record], []);
+
+  const restarted = await ctx.load('root-secret');
+
+  expect(restarted.findById(record.id)?.grants).toStrictEqual([
+    { scope: 'exec', on: { projects: ['shop'] } },
+  ]);
+});
+
+test('#create refuses grantable for grants that include all imps or no manage', async () => {
+  const ctx = await setupTest();
+  const tokens = await ctx.load('root-secret');
+
+  await createSecret(ctx.db, { name: 'gh', kind: 'static', rules: [], valueFile: 'gh' });
+
+  const creating = tokens.create(
+    {
+      name: 'agent',
+      grants: [
+        { scope: 'manage', on: { projects: ['shop'] } },
+        { scope: 'read', on: 'all' },
+      ],
+      grantable: ['gh'],
+    },
+    buildMockPrincipal(),
+  );
+
+  expect(creating).rejects.toMatchObject({ code: 'BAD_REQUEST' });
 });
