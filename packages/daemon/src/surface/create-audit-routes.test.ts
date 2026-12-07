@@ -29,15 +29,14 @@ async function setupTest() {
 
   const routes = createAuditRoutes(os, harness.impd);
 
-  const listCalls = (grants: AccessGrant[]) =>
-    call(
-      routes.calls,
-      {},
-      {
-        context: { principal: buildMockPrincipal({ grants }), ends: null },
-        path: ['audit', 'calls'],
-      },
-    );
+  const listCalls = (grants: AccessGrant[], name?: string) => {
+    const input = name === undefined ? {} : { name };
+
+    return call(routes.calls, input, {
+      context: { principal: buildMockPrincipal({ grants }), ends: null },
+      path: ['audit', 'calls'],
+    });
+  };
 
   const ctx = {
     createImps: async () => {
@@ -132,6 +131,35 @@ test('#audit.calls shows every call, even one that names no imp, to a grant on e
   const seen = await ctx.listProcedures([{ scope: 'read', on: 'all' }]);
 
   expect(seen).toStrictEqual(['tokens.list', 'imps.plain']);
+});
+
+test('#audit.calls shows the calls of a live imp named by its project and name, and none of a destroyed imp that held the name', async () => {
+  const ctx = await setupTest();
+  const imps = await ctx.createImps();
+
+  await writeApiCall(
+    ctx.db,
+    buildMockNewApiCall({
+      procedure: 'imps.predecessor',
+      impName: 'web',
+      impId: 'destroyed-id',
+      impProject: 'acme',
+    }),
+  );
+
+  await writeApiCall(
+    ctx.db,
+    buildMockNewApiCall({
+      procedure: 'imps.replacement',
+      impName: 'web',
+      impId: imps.shop.id,
+      impProject: 'acme',
+    }),
+  );
+
+  const calls = await ctx.listCalls([{ scope: 'read', on: { projects: ['acme'] } }], 'acme/web');
+
+  expect(calls.map((each) => each.procedure)).toStrictEqual(['imps.replacement']);
 });
 
 test('#audit.calls keeps showing the calls on a destroyed imp to a grant naming its project', async () => {

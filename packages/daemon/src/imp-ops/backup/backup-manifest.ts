@@ -99,4 +99,6 @@ export type BackupManifest = z.infer<typeof BackupManifestSchema>;
 
 export type ManifestImp = z.infer<typeof ManifestImpSchema>;
 
+export type ManifestExcluded = z.infer<typeof ManifestExcludedSchema>;
+
 export type ManifestImage = z.infer<typeof ManifestImageSchema>;

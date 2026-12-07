@@ -14,6 +14,7 @@ export function createGrantGuard(grants: readonly AccessGrant[]): ImpGuard {
 
   return {
     isAllowed: () => true,
+    isListed: () => true,
     require: () => {},
     pickNewName: creating.pickNewName,
     summary: reaching.summary,

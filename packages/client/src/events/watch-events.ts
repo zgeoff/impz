@@ -2,9 +2,9 @@ import type { EventCursor, ImpEvent } from '@impz/api';
 import { ORPCError } from '@orpc/client';
 import pRetry, { AbortError } from 'p-retry';
 import type { RetryContext } from 'p-retry';
-import { P, match } from 'ts-pattern';
 import { UnknownProcedureError } from '../connection/unknown-procedure-error';
 import type { CallOptions } from '../types';
+import { createEventFilter } from './create-event-filter';
 import { pickNextCursor } from './pick-next-cursor';
 
 export interface EventSource {
@@ -23,6 +23,8 @@ export interface WatchReconnect {
 
 export interface WatchEventsOptions {
   readonly onEvent: (event: ImpEvent) => Promise<void> | void;
+
+  // an imp ID, a name or project/name; left out, every imp
   readonly name?: string;
   readonly signal?: AbortSignal;
   readonly onOpen?: (attempt: number, cursor: Readonly<EventCursor>) => Promise<void> | void;
@@ -37,6 +39,7 @@ export async function watchEvents(
   const reconnect = options.reconnect;
   const callOptions: CallOptions = signal === undefined ? {} : { signal };
   const position: { cursor: EventCursor } = { cursor: {} };
+  const isDelivered = createEventFilter(options.name);
 
   const readStream = async (attempt: number): Promise<void> => {
     const input = position.cursor.after === undefined ? undefined : position.cursor;
@@ -61,7 +64,7 @@ export async function watchEvents(
           throw new StreamEndError(null);
         }
 
-        if (isDeliveredEvent(next.value, options.name)) {
+        if (isDelivered(next.value)) {
           await runCallback(() => options.onEvent(next.value));
         }
 
@@ -119,24 +122,6 @@ async function runCallback(run: () => Promise<void> | void): Promise<void> {
 
     throw new AbortError(failure);
   }
-}
-
-// A position names no change, only how far the stream has read; a reset concerns every imp, so it
-// reaches a watch of one imp too. No schema parses an event off the wire, and a newer impd may
-// send a kind this client does not know, which it skips.
-function isDeliveredEvent(event: Readonly<ImpEvent>, name: string | undefined): boolean {
-  return match(event)
-    .with({ ev: 'Position' }, () => false)
-    .with({ ev: 'Reset' }, () => true)
-    .with(
-      { ev: P.union('ImpAdded', 'ImpChanged', 'ImpRemoved') },
-      (changed) => name === undefined || changed.imp.name === name,
-    )
-    .with(
-      { ev: P.union('CheckpointAdded', 'CheckpointRemoved', 'GovernorDecision', 'AgentExec') },
-      (named) => name === undefined || named.name === name,
-    )
-    .otherwise(() => false);
 }
 
 async function disposeEvents(events: AsyncIterator<ImpEvent>): Promise<void> {

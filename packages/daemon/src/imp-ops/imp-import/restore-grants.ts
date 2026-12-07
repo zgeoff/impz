@@ -1,5 +1,6 @@
 import type { GrantFilter } from '@impz/api';
 import { getErrorMessage } from '@impz/shared';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpGrants } from '../imp-grants';
 
 interface ImportedGrants {
@@ -14,7 +15,7 @@ export interface SkippedGrant {
 
 export async function restoreGrants(
   deps: Readonly<{ grants: Pick<ImpGrants, 'addGrant'> }>,
-  impName: string,
+  imp: Readonly<ImpTarget>,
   imported: ImportedGrants,
 ): Promise<SkippedGrant[]> {
   const skipped: SkippedGrant[] = [];
@@ -26,7 +27,7 @@ export async function restoreGrants(
 
   for (const grant of grants) {
     try {
-      await deps.grants.addGrant({ kind: 'name', name: impName }, grant.secret, null, {
+      await deps.grants.addGrant(imp, grant.secret, null, {
         filter: grant.filter,
       });
     } catch (error) {

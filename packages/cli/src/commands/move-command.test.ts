@@ -485,6 +485,106 @@ test('it commits a verified move with a fresh ticket from the target on --resume
   expect(moved.name).toBe('dev');
 });
 
+test('it moves an imp of a project, named by its project and name', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.sourceHost);
+
+  await ctx.sourceHost.imps.createImp({
+    name: 'pr-52',
+    image: await ctx.sourceHost.images.resolveImage('ubuntu'),
+    project: 'forge',
+  });
+
+  await ctx.from.imps.stop({ name: 'forge/pr-52' });
+
+  network.use(http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)));
+
+  const print = mock<(line: string) => void>();
+
+  await runMove({
+    name: 'forge/pr-52',
+    from: ctx.from,
+    to: ctx.to,
+    toHost: 'b',
+    mode: 'move',
+    stop: false,
+    output: { isTTY: false, write: () => {} },
+    print,
+    wait: () =>
+      new Promise((resolve) => {
+        setImmediate(resolve);
+      }),
+    now: () => 0,
+  });
+
+  const moved = await ctx.to.imps.get({ name: 'forge/pr-52' });
+
+  expect(print).toHaveBeenCalledExactlyOnceWith('forge/pr-52: moved to b');
+  expect(moved.name).toBe('pr-52');
+});
+
+test('it resumes the move of an imp of a project, named by its ID', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.sourceHost);
+
+  const created = await ctx.sourceHost.imps.createImp({
+    name: 'pr-52',
+    image: await ctx.sourceHost.images.resolveImage('ubuntu'),
+    project: 'forge',
+  });
+
+  await ctx.from.imps.stop({ name: 'forge/pr-52' });
+
+  // the first commit lands a second past the 24-hour commit window, so the
+  // target holds a verified copy
+  network.use(
+    http.post(
+      'http://100.100.0.2:7070/move/commit',
+      (info) => {
+        ctx.advanceTarget(24 * 60 * 60 * 1000 + 1000);
+
+        return ctx.receiveFromSource(info.request);
+      },
+      { once: true },
+    ),
+    http.all('http://100.100.0.2:7070/*', (info) => ctx.receiveFromSource(info.request)),
+  );
+
+  const print = mock<(line: string) => void>();
+
+  const run = (mode: 'move' | 'resume', name: string) =>
+    runMove({
+      name,
+      from: ctx.from,
+      to: ctx.to,
+      toHost: 'b',
+      mode,
+      stop: false,
+      output: { isTTY: false, write: () => {} },
+      print,
+      wait: () =>
+        new Promise((resolve) => {
+          setImmediate(resolve);
+        }),
+      now: () => 0,
+    });
+
+  await run('move', 'forge/pr-52').catch(() => {
+    // the first run fails at the commit, as arranged
+  });
+
+  print.mockClear();
+
+  await run('resume', created.id);
+
+  const moved = await ctx.to.imps.get({ name: 'forge/pr-52' });
+
+  expect(print).toHaveBeenCalledExactlyOnceWith(`${created.id}: moved to b`);
+  expect(moved.name).toBe('pr-52');
+});
+
 test('it says the move is complete when an abort finds the target committed it', async () => {
   const ctx = await setupTest();
 

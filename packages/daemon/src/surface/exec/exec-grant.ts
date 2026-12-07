@@ -2,6 +2,8 @@ import { parseImpRef } from '@impz/api';
 import { toCallerError } from '../../identity/auth/require-lease-holder';
 import type { ExecBackend } from '../../imps/exec/exec-session';
 import type { ImpService } from '../../imps/imps/imp-service';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import type { ImpTarget } from '../../platform/db/read-imp-by-target';
 import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
 import { decide } from '../../platform/principal/decide';
 import { formatPrincipal } from '../../platform/principal/format-principal';
@@ -29,12 +31,32 @@ export function buildGrantedBackend(
 ): ExecBackend {
   const principal = grant?.principal ?? null;
 
-  const checkGrant = async (name: string): Promise<Error | null> => {
+  // The imp the open acts on: the one the caller already read and recorded, read again by its ID,
+  // so the grant is checked on the imp the open reaches, never on whatever the name holds by then.
+  const readOpenedImp = (
+    name: string,
+    target: Readonly<ImpTarget> | undefined,
+  ): Promise<ImpRecord | undefined> => {
+    if (target?.kind === 'resolved') {
+      return view.imps.readImpRecord(target.imp.id);
+    }
+
+    if (target?.kind === 'none') {
+      return Promise.resolve(undefined);
+    }
+
+    return view.imps.readImpRecord(name);
+  };
+
+  const checkGrant = async (
+    name: string,
+    target: Readonly<ImpTarget> | undefined,
+  ): Promise<Error | null> => {
     if (grant === undefined || principal === null) {
       return buildForbiddenError('the exec socket was not authorized');
     }
 
-    const record = await view.imps.readImpRecord(name);
+    const record = await readOpenedImp(name, target);
 
     if (grant.impId !== null && record?.id !== grant.impId) {
       return buildForbiddenError('the exec ticket is for another imp');
@@ -52,12 +74,15 @@ export function buildGrantedBackend(
       : buildForbiddenError(`${formatPrincipal(grant.principal)} may not exec in imp ${name}`);
   };
 
-  const checkCopyAsRoot = async (name: string): Promise<Error | null> => {
+  const checkCopyAsRoot = async (
+    name: string,
+    target: Readonly<ImpTarget> | undefined,
+  ): Promise<Error | null> => {
     if (grant === undefined || principal === null) {
       return buildForbiddenError('the exec socket was not authorized');
     }
 
-    const record = await view.imps.readImpRecord(name);
+    const record = await readOpenedImp(name, target);
 
     const imp = buildNamedAttributes(name, parseImpRef(name), record);
 
@@ -104,7 +129,7 @@ export function buildGrantedBackend(
     // A tool runs as root, which `exec` scope must not reach, so it needs
     // `manage`, and a ticket never starts one.
     openExec: async (name, request, feature, target) => {
-      const ungranted = await checkGrant(name);
+      const ungranted = await checkGrant(name, target);
 
       const refused = ungranted ?? (request.outer === true ? checkOuter() : null);
 
@@ -120,7 +145,7 @@ export function buildGrantedBackend(
         throw buildForbiddenError('an exec ticket cannot run a tool');
       }
 
-      const unmanaged = await checkCopyAsRoot(name);
+      const unmanaged = await checkCopyAsRoot(name, target);
 
       if (unmanaged !== null) {
         throw unmanaged;
@@ -129,7 +154,7 @@ export function buildGrantedBackend(
       return openAsCaller(backend.openExec(name, request, feature, target));
     },
     openAttach: async (name, request, target) => {
-      const refused = await checkGrant(name);
+      const refused = await checkGrant(name, target);
 
       if (refused !== null) {
         throw refused;

@@ -1,4 +1,5 @@
 import { parseImpRef } from '@impz/api';
+import type { ImpRef } from '@impz/api';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { buildForbiddenError, buildNotFoundError } from '../platform/errors/build-not-found-error';
 import { decide } from '../platform/principal/decide';
@@ -35,14 +36,14 @@ export function createAuditRoutes(os: RpcImplementer, deps: AuditRoutesDeps) {
       );
     }),
     calls: os.audit.calls.handler(async (context) => {
-      await requireReadable(deps, context.context, context.input.name, false);
-
+      const imp = await requireReadable(deps, context.context, context.input.name, false);
       const isVisible = await readAuditFilter(deps, context.context, context.input.name);
 
-      const name = context.input.name;
-      const ref = name === undefined ? null : parseImpRef(name);
-
-      return deps.audit.listCalls(ref, context.input.limit ?? AUDIT_LIMIT, isVisible);
+      return deps.audit.listCalls(
+        readCallsRef(imp, context.input.name),
+        context.input.limit ?? AUDIT_LIMIT,
+        isVisible,
+      );
     }),
   };
 }
@@ -83,4 +84,14 @@ async function requireReadable(
   throw decision.reason === 'imp_out_of_scope'
     ? buildNotFoundError('imp', name)
     : buildForbiddenError(decision.message, decision.reason, decision.closest);
+}
+
+// The rows of the imp the caller was cleared to read, by its ID, so a later imp under the same name
+// shows none of them. A reference to no imp lists the rows that recorded it.
+function readCallsRef(imp: ImpRecord | undefined, name: string | undefined): ImpRef | null {
+  if (imp !== undefined) {
+    return { kind: 'id', id: imp.id };
+  }
+
+  return name === undefined ? null : parseImpRef(name);
 }

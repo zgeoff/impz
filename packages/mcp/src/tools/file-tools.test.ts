@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import { createImpClient } from '@impz/client';
 import { buildStubExecGuest, readImpByName, startStubExecAgent } from '@impz/daemon/test-utils';
+import { seedProjectImp } from '@impz/daemon/test-utils/platform/seed-project-imp';
 import { buildTestVmPaths } from '@impz/daemon/test-utils/vm/build-test-vm-paths';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import invariant from 'tiny-invariant';
@@ -25,6 +26,7 @@ async function setupTest() {
 
   return {
     createTestImage: harness.createTestImage,
+    impd: harness.impd,
     db,
     dataDir,
     stack,
@@ -166,6 +168,60 @@ test('it reads a file with head, asking for one byte past maxBytes', async () =>
 
   expect(guest.requests).toMatchObject([
     { argv: ['head', '-c', String(256 * 1024 + 1), '/root/-odd dir/$(x) file.txt'] },
+  ]);
+});
+
+test('it reads a file of an imp in a project by its project and name', async () => {
+  const ctx = await setupTest();
+
+  const guest = buildStubExecGuest();
+
+  const seeded = await seedProjectImp(
+    { db: ctx.db, impd: ctx.impd, createTestImage: ctx.createTestImage },
+    { name: 'pr-142', project: 'shop', isRunning: true },
+  );
+
+  const agent = await startStubExecAgent(
+    buildTestVmPaths(ctx.dataDir, seeded.id).vsockSocket,
+    guest,
+  );
+
+  ctx.stack.defer(() => {
+    agent.close();
+  });
+
+  guest.files.set('/etc/hosts', new TextEncoder().encode('127.0.0.1 localhost\n'));
+
+  await ctx.mcp.receive(
+    JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'imp_read_file', arguments: { name: 'shop/pr-142', path: '/etc/hosts' } },
+    }),
+    {
+      reply: ctx.reply,
+      client: createImpClient({ url: ctx.url, token: 'root-token' }),
+      guard: buildImpGuard({ all: true }),
+      scope: 'manage',
+    },
+  );
+
+  expect(ctx.sent).toStrictEqual([
+    {
+      jsonrpc: '2.0',
+      id: 1,
+      result: {
+        content: [{ type: 'text', text: expect.any(String) }],
+        structuredContent: {
+          path: '/etc/hosts',
+          encoding: 'utf8',
+          bytes: 20,
+          content: '127.0.0.1 localhost\n',
+        },
+        isError: false,
+      },
+    },
   ]);
 });
 

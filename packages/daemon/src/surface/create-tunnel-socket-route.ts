@@ -102,24 +102,24 @@ export function createTunnelSocketRoute(deps: TunnelSocketDeps) {
 
             return imp.id;
           },
-          openDial: (name, target) => {
+          openDial: (impId, target) => {
             const port = target.address.split(':').at(-1) ?? '';
-            const call = { procedure: `tunnel:${port}`, actor: principal, name };
+            const call = { procedure: `tunnel:${port}`, actor: principal, name: impId };
 
             return withAuditedImpOpen(auditDeps, call, (imp) =>
-              deps.imps.openDial(name, target, 'tunnel', imp),
+              deps.imps.openDial(impId, target, 'tunnel', imp),
             );
           },
-          openListener: (name, spec) => {
+          openListener: (impId, spec) => {
             const where = 'port' in spec ? String(spec.port) : readListenPath(spec);
-            const call = { procedure: `reverse:${where}`, actor: principal, name };
+            const call = { procedure: `reverse:${where}`, actor: principal, name: impId };
 
             return withAuditedImpOpen(auditDeps, call, (imp) =>
-              deps.imps.openListener(name, spec, null, imp),
+              deps.imps.openListener(impId, spec, null, imp),
             );
           },
-          openAccept: async (name, listener, connection) => {
-            const imp = await readAcceptTarget(deps.imps, name);
+          openAccept: async (impId, listener, connection) => {
+            const imp = await readAcceptTarget(deps.imps, impId);
 
             return deps.imps.openAccept(imp, listener, connection, 'tunnel');
           },
@@ -155,14 +155,12 @@ function readListenPath(spec: ListenSpec): string {
   return spec.network === 'unix' ? (spec.path ?? 'auto') : spec.network;
 }
 
-// The imp a listener's client connects from, read again by its ID; a reference to no imp opens none.
+// The imp a listener's client connects from, read again by its ID; an ID of no imp opens none.
 async function readAcceptTarget(
   imps: Pick<ImpService, 'readImpRecord'>,
-  reference: string,
+  impId: string,
 ): Promise<ImpTarget> {
-  const record = await imps.readImpRecord(reference);
+  const record = await imps.readImpRecord(impId);
 
-  return record === undefined
-    ? { kind: 'none', name: reference }
-    : { kind: 'resolved', imp: record };
+  return record === undefined ? { kind: 'none', name: impId } : { kind: 'resolved', imp: record };
 }

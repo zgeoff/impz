@@ -1,4 +1,4 @@
-import { EGRESS_MODE_TRAITS } from '@impz/api';
+import { EGRESS_MODE_TRAITS, formatImpRef } from '@impz/api';
 import type { EgressMode, Network, NetworkJoin } from '@impz/api';
 import type { ImpCheckpointHooks } from '../../imps/imps/imp-service';
 import type { ImpRecord } from '../../platform/db/list-imps';
@@ -107,23 +107,25 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
 
   const readTrustWarning = async (
     networkName: string,
-    impName: string,
+    imp: Readonly<Pick<ImpRecord, 'id' | 'project' | 'name'>>,
     canSee: CanSeeImp,
   ): Promise<string | null> => {
+    const impName = formatImpRef(imp);
+
     await requireNetwork(networkName);
 
     const slots = await listEgressSlots(db);
 
-    const modes = new Map(slots.map((slot) => [slot.name, slot.policy.mode]));
+    const modes = new Map(slots.map((slot) => [slot.impId, slot.policy.mode]));
 
     const members = await readMembers(networkName);
 
-    const others = members.filter((member) => member.name !== impName);
-    const mode = modes.get(impName);
-    const open = others.filter((member) => isOpen(modes.get(member.name)));
-    const closed = others.filter((member) => !isOpen(modes.get(member.name)));
-    const publics = others.filter((member) => isPublic(modes.get(member.name)));
-    const boxed = others.filter((member) => isBoxOrNone(modes.get(member.name)));
+    const others = members.filter((member) => member.impId !== imp.id);
+    const mode = modes.get(imp.id);
+    const open = others.filter((member) => isOpen(modes.get(member.impId)));
+    const closed = others.filter((member) => !isOpen(modes.get(member.impId)));
+    const publics = others.filter((member) => isPublic(modes.get(member.impId)));
+    const boxed = others.filter((member) => isBoxOrNone(modes.get(member.impId)));
 
     if (!isOpen(mode) && open.length > 0) {
       return `${impName} is ${String(mode)}, but ${nameImps(open, canSee)} on ${networkName} ${open.length === 1 ? 'is' : 'are'} open and can relay for it: ${TRUSTS_OPEN}`;
@@ -208,7 +210,7 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
     joinNetwork: async (networkName, target, canSee) => {
       const network = await requireNetwork(networkName);
 
-      const impName = await deps.imps.lockImp(target, async (imp) => {
+      const joinedImp = await deps.imps.lockImp(target, async (imp) => {
         await deps.egress.changeNetworks({
           write: () => writeMember(db, network.id, imp.id),
           undo: async (added) => {
@@ -218,11 +220,11 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
           },
         });
 
-        return imp.name;
+        return { id: imp.id, project: imp.project, name: imp.name };
       });
 
       const joined = await readNetwork(networkName, canSee);
-      const warning = await readTrustWarning(networkName, impName, canSee);
+      const warning = await readTrustWarning(networkName, joinedImp, canSee);
 
       return { ...joined, warning };
     },
@@ -247,16 +249,13 @@ export function createNetworkService(deps: NetworkDeps): NetworkService {
 
     readTrustWarnings: async (target, canSee) => {
       const imp = await requireImp(target);
-
-      const impName = imp.name;
-
       const members = await listNetworkMembers(db);
 
       const warnings: string[] = [];
       const joined = members.filter((member) => member.impId === imp.id);
 
       for (const networkName of new Set(joined.map((member) => member.network))) {
-        const warning = await readTrustWarning(networkName, impName, canSee);
+        const warning = await readTrustWarning(networkName, imp, canSee);
 
         if (warning !== null) {
           warnings.push(warning);

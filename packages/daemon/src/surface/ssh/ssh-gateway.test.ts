@@ -2236,6 +2236,61 @@ test('it logs a key bound to a token in to its imps, as the token', async () => 
   expect(ctx.ssh.actors).toStrictEqual([{ kind: 'ssh', display: 'boxes' }]);
 });
 
+test('it logs a key limited to a project in to an imp of that project named by its ID', async () => {
+  const ctx = await setupTest();
+
+  const imp = buildMockImpRecord({ name: 'pr-52', project: 'forge' });
+  const key = generateEd25519Key();
+
+  ctx.ssh.putImp(imp);
+
+  writeFileSync(ctx.keysPath, `${key.public}\n`, { mode: 0o600 });
+
+  ctx.ssh.stub.onExec = (run) => {
+    run.emit({ type: 'exit', code: 4, signal: 0 });
+  };
+
+  const gateway = await startSshGateway(
+    {
+      ...ctx.deps,
+      keys: {
+        readLoginKey: (blob) => {
+          const found = ctx.deps.keys.readLoginKey(blob);
+
+          return found === null
+            ? null
+            : {
+                ...found,
+                principal: {
+                  ...found.principal,
+                  grants: [{ scope: 'exec', on: { projects: ['forge'] } }],
+                },
+              };
+        },
+      },
+    },
+    0,
+    '127.0.0.1',
+  );
+
+  onTestFinished(() => gateway.stop());
+
+  const client = await openSshClient({
+    host: '127.0.0.1',
+    port: gateway.port,
+    username: imp.id,
+    privateKey: key.private,
+  });
+
+  const opened = await openSshChannel((done) => {
+    client.exec('true', done);
+  });
+
+  const result = await opened.result;
+
+  expect(result.code).toBe(4);
+});
+
 test('it refuses a key bound to dev-* on another imp before any imp lookup', async () => {
   const ctx = await setupTest();
 

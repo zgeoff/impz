@@ -24,6 +24,7 @@ import { listCheckpoints } from '../../platform/db/checkpoint-record';
 import { readSecret } from '../../platform/db/create-checked-grant';
 import { readImageByName } from '../../platform/db/create-image';
 import { createImp, readImpByName } from '../../platform/db/list-imps';
+import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { buildMockBackupConfig } from '../../test-utils/imp-ops/build-mock-backup-config';
 import { buildMockNewCheckpoint } from '../../test-utils/imp-ops/build-mock-new-checkpoint';
@@ -727,6 +728,130 @@ test('#restoreBackup rejects a restore over an imp of the same name as CONFLICT'
     code: 'CONFLICT',
     data: { kind: 'imp', name: 'dev' },
   });
+});
+
+test('#restoreBackup restores a project imp from the backup that holds it, not the newest one that holds its name', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  const forge = await ctx.imps.createImp({ name: 'pr-52', project: 'forge' });
+
+  await backups.runBackup();
+
+  ctx.advance(60 * 60 * 1000);
+
+  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...forge, project: 'forge' } });
+  await ctx.imps.createImp({ name: 'pr-52', project: 'other' });
+  await backups.runBackup();
+
+  const restored = await backups.restoreBackup({ name: 'forge/pr-52' });
+  const found = await readImpByRef(ctx.db, { kind: 'name', project: 'forge', name: 'pr-52' });
+
+  expect(restored.imps).toStrictEqual([expect.objectContaining({ id: forge.id, name: 'pr-52' })]);
+  expect(found?.id).toBe(forge.id);
+});
+
+test('#restoreBackup finds a deleted imp by its ID in an older backup', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  const forge = await ctx.imps.createImp({ name: 'pr-52', project: 'forge' });
+
+  await backups.runBackup();
+
+  ctx.advance(60 * 60 * 1000);
+
+  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...forge, project: 'forge' } });
+  await ctx.imps.createImp({ name: 'dev' });
+  await backups.runBackup();
+  await backups.restoreBackup({ name: forge.id });
+
+  const found = await readImpByRef(ctx.db, { kind: 'name', project: 'forge', name: 'pr-52' });
+
+  expect(found?.id).toBe(forge.id);
+});
+
+test('#restoreBackup restores a project imp beside a namesake in another project or in none', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  const forge = await ctx.imps.createImp({ name: 'pr-52', project: 'forge' });
+
+  await backups.runBackup();
+  await ctx.imps.destroyImp({ kind: 'resolved', imp: { ...forge, project: 'forge' } });
+  await ctx.imps.createImp({ name: 'pr-52', project: 'other' });
+  await ctx.imps.createImp({ name: 'pr-52' });
+  await backups.restoreBackup({ name: 'forge/pr-52' });
+
+  const found = await readImpByRef(ctx.db, { kind: 'name', project: 'forge', name: 'pr-52' });
+
+  expect(found?.id).toBe(forge.id);
+});
+
+test('#restoreBackup rejects a restore over a namesake in the same project as CONFLICT', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  await ctx.imps.createImp({ name: 'pr-52', project: 'forge' });
+  await backups.runBackup();
+
+  expect(backups.restoreBackup({ name: 'forge/pr-52' })).rejects.toMatchObject({
+    code: 'CONFLICT',
+    data: { kind: 'imp', name: 'forge/pr-52' },
+  });
+});
+
+test('#restoreBackup grants a restored project imp its secrets, and its namesake none', async () => {
+  const ctx = await setupTest();
+
+  const backups = createBackupService({ ...ctx.deps, backup: buildMockBackupConfig() });
+
+  await ctx.createTestImage('base');
+
+  writeFileSync(join(ctx.dataDir, 'images', 'base', 'config.json'), '{}');
+
+  const forge = await ctx.imps.createImp({ name: 'pr-52', project: 'forge' });
+
+  const forgeTarget = { kind: 'resolved', imp: { ...forge, project: 'forge' } } as const;
+
+  await ctx.broker.addSecret({ name: 'gh', kind: 'github', value: 'ghp_value' });
+  await ctx.broker.addGrant(forgeTarget, 'gh');
+  await backups.runBackup();
+  await ctx.imps.destroyImp(forgeTarget);
+
+  const namesake = await ctx.imps.createImp({ name: 'pr-52' });
+
+  await backups.restoreBackup({ name: 'forge/pr-52' });
+
+  const restoredGrants = await ctx.broker.listGrants(forgeTarget);
+
+  const namesakeGrants = await ctx.broker.listGrants({
+    kind: 'resolved',
+    imp: { ...namesake, project: null },
+  });
+
+  expect(restoredGrants).toStrictEqual(['gh']);
+  expect(namesakeGrants).toStrictEqual([]);
 });
 
 test('#restoreBackup rejects a restore of all imps on a host with imps as PRECONDITION_FAILED', async () => {

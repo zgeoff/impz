@@ -350,6 +350,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
         open: async (paths, imp): Promise<OpenedExec> => ({
           ...(await openImpExec(parts, { request, feature, paths, imp })),
           impId: imp.id,
+          name: imp.name,
         }),
       }),
     openBuilderExec: (name, request) =>
@@ -368,6 +369,7 @@ export function createImpRuntime(parts: ImpRuntimeParts): ImpRuntime {
         open: async (_paths, imp, dial): Promise<OpenedExec> => ({
           ...(await withColdBoots(context, imp, openAttachStream(dial, request))),
           impId: imp.id,
+          name: imp.name,
         }),
         wake: request.wake ?? true,
       }),

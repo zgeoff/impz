@@ -42,7 +42,7 @@ test('#buildImpGuard picks a 31-character name under the longest prefix it takes
 test('#buildImpGuard refuses an allow-list that holds an invalid name', () => {
   expect(() => buildImpGuard({ allow: ['ok', 'Not Ok'] })).toThrowWithMessage(
     GuardError,
-    '--allow: Not Ok is not a valid imp name',
+    '--allow: Not Ok is not an imp ID, name or project/name',
   );
 });
 
@@ -55,6 +55,49 @@ test.each([
   const guard = buildImpGuard({ prefix: 'agent-', allow: ['shared'] });
 
   expect(guard.isAllowed(name)).toBe(allowed);
+});
+
+test.each([
+  ['agent-x', true],
+  ['forge/agent-x', true],
+  ['forge-agent-/web', false],
+  ['agent', false],
+  ['01a24e1d-26dc-7388-b044-3b6233dd11e1', false],
+])('#buildImpGuard answers the reference %s with %p under a prefix', (reference, allowed) => {
+  const guard = buildImpGuard({ prefix: 'agent-' });
+
+  expect(guard.isAllowed(reference)).toBe(allowed);
+});
+
+test.each([
+  ['forge/dbx', true],
+  ['dbx', false],
+  ['other/dbx', false],
+  ['01a24e1d-26dc-7388-b044-3b6233dd11e1', true],
+  ['01a24e1d-26dc-7388-b044-3b6233dd11e2', false],
+])(
+  '#buildImpGuard answers the reference %s with %p under an allow-list of references',
+  (reference, allowed) => {
+    const guard = buildImpGuard({
+      allow: ['forge/dbx', '01a24e1d-26dc-7388-b044-3b6233dd11e1'],
+    });
+
+    expect(guard.isAllowed(reference)).toBe(allowed);
+  },
+);
+
+test.each([
+  [{ id: 'a', name: 'agent-x' }, true],
+  [{ id: 'b', name: 'dbx' }, true],
+  [{ id: 'c', name: 'prod' }, false],
+  [{ id: '01a24e1d-26dc-7388-b044-3b6233dd11e1', name: 'prod' }, true],
+])('#buildImpGuard lists the imp %o as %p', (imp, listed) => {
+  const guard = buildImpGuard({
+    prefix: 'agent-',
+    allow: ['forge/dbx', '01a24e1d-26dc-7388-b044-3b6233dd11e1'],
+  });
+
+  expect(guard.isListed(imp)).toBe(listed);
 });
 
 test('#buildImpGuard names both the prefix and the allow-list in its summary', () => {

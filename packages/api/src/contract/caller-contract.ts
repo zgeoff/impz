@@ -171,9 +171,10 @@ export const callerContract = {
       .input(z.object({ name: ImpRefSchema }))
       .output(MoveStatusSchema),
 
+    // the ID or reference of the imp that waits for its commit
     reissue: base
       .meta(ACCESS.manageHost)
-      .input(z.object({ name: NameSchema }))
+      .input(z.object({ name: ImpRefSchema }))
       .output(MoveTicketSchema),
 
     resume: base

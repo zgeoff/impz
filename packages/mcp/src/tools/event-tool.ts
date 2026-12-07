@@ -40,11 +40,11 @@ function isAllowedEvent(guard: ImpGuard, event: ImpEvent): boolean {
   return match(event)
     .with({ ev: P.union('Reset', 'Position') }, () => true)
     .with({ ev: P.union('ImpAdded', 'ImpChanged', 'ImpRemoved') }, (changed) =>
-      guard.isAllowed(changed.imp.name),
+      guard.isListed(changed.imp),
     )
     .with(
       { ev: P.union('CheckpointAdded', 'CheckpointRemoved', 'GovernorDecision', 'AgentExec') },
-      (named) => guard.isAllowed(named.name),
+      (named) => guard.isListed({ id: null, name: named.name }),
     )
     .otherwise(() => false);
 }

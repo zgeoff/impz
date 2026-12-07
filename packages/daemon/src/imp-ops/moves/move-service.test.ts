@@ -14,11 +14,13 @@ import { listImages, readImageByDigest, readImageByName } from '../../platform/d
 import type { LoggedImpEvent } from '../../platform/db/imp-log-entry';
 import {
   listImps,
+  readImpById,
   readImpByName,
   updateImpExposure,
   updateImpMove,
 } from '../../platform/db/list-imps';
 import { MOVE_TRANSITIONS } from '../../platform/db/move-transitions';
+import { readImpByRef } from '../../platform/db/read-imp-by-ref';
 import { readMoveSend, updateMoveSendStep } from '../../platform/db/read-move-send';
 import { listMoveTickets, writeMoveTicket } from '../../platform/db/read-move-ticket';
 import { buildMockMoveTicketRow } from '../../test-utils/imp-ops/build-mock-move-ticket-row';
@@ -108,6 +110,119 @@ test('it moves a stopped imp with its id, its checkpoint and its disk', async ()
   expect(checkpointDisk).toStartWith('hello');
   expect(left).toBeUndefined();
   expect(ctx.commits).toStrictEqual(['dev']);
+});
+
+test('it moves an imp of a project with its own egress policy beside a namesake that has none of its own', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  const image = await ctx.source.images.resolveImage('ubuntu');
+
+  await ctx.source.imps.createImp({
+    name: 'pr-52',
+    image,
+    policy: { mode: 'none', allow: [] },
+  });
+
+  const forge = await ctx.source.imps.createImp({
+    name: 'pr-52',
+    image,
+    project: 'forge',
+    policy: { mode: 'box', allow: ['github.com'] },
+  });
+
+  await ctx.sourceApp.client.imps.stop({ name: 'pr-52' });
+  await ctx.sourceApp.client.imps.stop({ name: 'forge/pr-52' });
+
+  const status = await ctx.runMove('forge/pr-52');
+
+  const landed = await ctx.target.egress.readPolicy({
+    kind: 'resolved',
+    imp: { id: forge.id, project: 'forge', name: 'pr-52' },
+  });
+
+  const namesake = await readImpByName(ctx.source.db, 'pr-52');
+
+  const left = await readImpByRef(ctx.source.db, {
+    kind: 'name',
+    project: 'forge',
+    name: 'pr-52',
+  });
+
+  expect(status).toMatchObject({ isDone: true, error: null });
+  expect(landed).toStrictEqual({ mode: 'box', allow: ['github.com'] });
+  expect(namesake).toMatchObject({ name: 'pr-52', project: null });
+  expect(left).toBeUndefined();
+});
+
+test('it moves an imp of a project that has no namesake without a project', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.source.imps.createImp({
+    name: 'pr-52',
+    image: await ctx.source.images.resolveImage('ubuntu'),
+    project: 'forge',
+    policy: { mode: 'box', allow: ['github.com'] },
+  });
+
+  await ctx.sourceApp.client.imps.stop({ name: 'forge/pr-52' });
+
+  const status = await ctx.runMove('forge/pr-52');
+
+  const left = await readImpByRef(ctx.source.db, {
+    kind: 'name',
+    project: 'forge',
+    name: 'pr-52',
+  });
+
+  const landed = await readImpByRef(ctx.target.db, {
+    kind: 'name',
+    project: 'forge',
+    name: 'pr-52',
+  });
+
+  expect(status).toMatchObject({ isDone: true, error: null });
+  expect(left).toBeUndefined();
+  expect(landed).toMatchObject({ name: 'pr-52', project: 'forge', moveState: null });
+});
+
+test('it starts the imp of a project again after a refused offer, and leaves its namesake stopped', async () => {
+  const ctx = await setupTest({ hook: makeStubOlderMoveTarget('keepsPublicEgress') });
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  const image = await ctx.source.images.resolveImage('ubuntu');
+
+  await ctx.source.imps.createImp({ name: 'pr-52', image });
+
+  await ctx.source.imps.createImp({
+    name: 'pr-52',
+    image,
+    project: 'forge',
+    policy: { mode: 'public', allow: [] },
+  });
+
+  await ctx.sourceApp.client.imps.stop({ name: 'pr-52' });
+
+  const status = await ctx.runMove('forge/pr-52', true);
+
+  const forge = await readImpByRef(ctx.source.db, {
+    kind: 'name',
+    project: 'forge',
+    name: 'pr-52',
+  });
+
+  const namesake = await readImpByName(ctx.source.db, 'pr-52');
+
+  expect(status.error).toContain('predates the public egress policy');
+  expect(forge).toMatchObject({ state: 'running', moveState: null });
+  expect(namesake).toMatchObject({ state: 'stopped' });
 });
 
 test('it moves an imp with its owner and labels', async () => {
@@ -2438,6 +2553,42 @@ test('it removes on a target restart a stream cut short and tickets never used',
 
   expect(gone).toBeUndefined();
   expect(rows).toStrictEqual([]);
+});
+
+test('it removes on a target restart the staged imp of a project, and keeps its namesake', async () => {
+  const ctx = await setupTest();
+
+  await createUbuntuImage(ctx.target);
+
+  await ctx.target.imps.createImp({ name: 'half', image: 'ubuntu' });
+
+  const staged = await ctx.target.imps.createImp({
+    name: 'half',
+    image: 'ubuntu',
+    project: 'forge',
+    moveState: 'receiving',
+  });
+
+  const now = ctx.target.now();
+
+  await writeMoveTicket(
+    ctx.target.db,
+    buildMockMoveTicketRow({
+      name: 'half',
+      imp_id: staged.id,
+      issued_at: now,
+      stream_by: now + 1000,
+      stream_used_at: now,
+    }),
+  );
+
+  await ctx.target.moves.recover();
+
+  const gone = await readImpById(ctx.target.db, staged.id);
+  const namesake = await readImpByName(ctx.target.db, 'half');
+
+  expect(gone).toBeUndefined();
+  expect(namesake).toMatchObject({ name: 'half', project: null });
 });
 
 test('it counts a target that holds the imp unmarked as committed', async () => {

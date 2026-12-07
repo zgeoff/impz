@@ -1,10 +1,16 @@
-import { NameSchema } from '@impz/api';
+import { NameSchema, parseImpRef } from '@impz/api';
+import type { ImpRef } from '@impz/api';
 
 // The guard stops an agent's mistakes, not an attack: the security boundary is
 // the token's scope, which impd enforces.
 export interface ImpGuard {
-  readonly isAllowed: (name: string) => boolean;
-  readonly require: (name: string) => void;
+  // `reference` is an imp ID, a name or project/name, as a tool call spells it
+  readonly isAllowed: (reference: string) => boolean;
+
+  // An imp as a list or an event shows it, with a name and no project: a project's imp of a listed
+  // name is shown, and a call on it still has to name the project.
+  readonly isListed: (imp: Readonly<{ id: string | null; name: string }>) => boolean;
+  readonly require: (reference: string) => void;
   readonly pickNewName: () => string | null;
   readonly summary: string;
 }
@@ -27,37 +33,61 @@ const MAX_NAME_LENGTH = 31;
 
 export function buildImpGuard(options: Readonly<GuardOptions>): ImpGuard {
   const prefix = options.prefix ?? '';
-
-  const allow = new Set(options.allow);
-
+  const entries = options.allow ?? [];
   const all = options.all === true;
 
-  if (all && (prefix !== '' || allow.size > 0)) {
+  if (all && (prefix !== '' || entries.length > 0)) {
     throw new GuardError('--all allows every imp; leave out --prefix and --allow');
   }
 
-  if (!all && prefix === '' && allow.size === 0) {
+  if (!all && prefix === '' && entries.length === 0) {
     throw new GuardError('choose the imps this server may touch: --prefix, --allow or --all');
   }
 
   checkPrefix(prefix);
 
-  for (const name of allow) {
-    if (!NameSchema.safeParse(name).success) {
-      throw new GuardError(`--allow: ${name} is not a valid imp name`);
+  const allowed: ImpRef[] = entries.map((entry) => {
+    const ref = parseImpRef(entry);
+
+    if (ref === null) {
+      throw new GuardError(`--allow: ${entry} is not an imp ID, name or project/name`);
     }
-  }
 
-  const summary = formatGuard(all, prefix, [...allow]);
+    return ref;
+  });
 
-  const isAllowed = (name: string): boolean =>
-    all || allow.has(name) || (prefix !== '' && name.startsWith(prefix));
+  const summary = formatGuard(all, prefix, entries);
+  const isPrefixed = (name: string): boolean => prefix !== '' && name.startsWith(prefix);
+
+  // The prefix limits the plain name, in any project. An ID names no plain name, and a plain name
+  // allowed here names the imp with no project, so each is allowed as spelled.
+  const isAllowed = (reference: string): boolean => {
+    const ref = parseImpRef(reference);
+
+    if (all) {
+      return true;
+    }
+
+    if (ref === null) {
+      return false;
+    }
+
+    return (
+      allowed.some((held) => isSameRef(held, ref)) || (ref.kind === 'name' && isPrefixed(ref.name))
+    );
+  };
+
+  const isListed = (imp: Readonly<{ id: string | null; name: string }>): boolean =>
+    all ||
+    isPrefixed(imp.name) ||
+    allowed.some((held) => (held.kind === 'id' ? held.id === imp.id : held.name === imp.name));
 
   return {
     isAllowed,
-    require: (name) => {
-      if (!isAllowed(name)) {
-        throw new GuardError(`imp ${name} is outside this server's guard: ${summary}`);
+    isListed,
+    require: (reference) => {
+      if (!isAllowed(reference)) {
+        throw new GuardError(`imp ${reference} is outside this server's guard: ${summary}`);
       }
     },
     pickNewName: () => {
@@ -73,6 +103,14 @@ export function buildImpGuard(options: Readonly<GuardOptions>): ImpGuard {
     },
     summary,
   };
+}
+
+function isSameRef(first: Readonly<ImpRef>, second: Readonly<ImpRef>): boolean {
+  if (first.kind === 'id') {
+    return second.kind === 'id' && second.id === first.id;
+  }
+
+  return second.kind === 'name' && second.project === first.project && second.name === first.name;
 }
 
 function checkPrefix(prefix: string): void {
@@ -118,6 +156,7 @@ export function createPatternGuard(patterns: readonly string[] | null): ImpGuard
 
   return {
     isAllowed: () => true,
+    isListed: () => true,
     require: () => {},
     pickNewName: () => {
       if (prefix === null) {

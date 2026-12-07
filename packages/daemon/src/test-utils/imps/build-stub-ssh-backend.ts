@@ -130,6 +130,7 @@ export function buildStubSshBackend() {
 
     return {
       impId: findImp(name)?.id ?? '',
+      name: findImp(name)?.name ?? name,
       pid: 42,
       session: null,
       created: false,

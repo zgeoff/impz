@@ -105,6 +105,52 @@ test("it refuses an attach in an imp other than the ticket's", () => {
   expect(stub.opens).toStrictEqual([]);
 });
 
+test('it checks a ticket against the imp an exec opens on, not the imp its name holds now', async () => {
+  const ctx = setupTest();
+  const stub = buildStubExecBackend({ exec: buildStubAgentExecStream().stream });
+  const principal = buildMockPrincipal({ kind: 'dashboard' });
+  const granted = buildGrantedBackend(stub.backend, { principal, impId: 'id-a' }, ctx.view);
+
+  await expect(
+    granted.openExec('b', { argv: ['true'], tty: false }, undefined, {
+      kind: 'resolved',
+      imp: { id: 'id-a', project: null, name: 'a' },
+    }),
+  ).toResolve();
+});
+
+test("it refuses a ticket an exec that opens on another imp than the ticket's, whatever the name holds now", () => {
+  const ctx = setupTest();
+  const stub = buildStubExecBackend();
+  const principal = buildMockPrincipal({ kind: 'dashboard' });
+  const granted = buildGrantedBackend(stub.backend, { principal, impId: 'id-a' }, ctx.view);
+
+  expect(
+    granted.openExec('a', { argv: ['true'], tty: false }, undefined, {
+      kind: 'resolved',
+      imp: { id: 'id-b', project: null, name: 'b' },
+    }),
+  ).rejects.toMatchObject({
+    code: 'FORBIDDEN',
+    message: 'the exec ticket is for another imp',
+  });
+
+  expect(stub.opens).toStrictEqual([]);
+});
+
+test('it refuses an attach on an imp that its name no longer reaches, for a ticket', () => {
+  const ctx = setupTest();
+  const stub = buildStubExecBackend();
+  const principal = buildMockPrincipal({ kind: 'dashboard' });
+  const granted = buildGrantedBackend(stub.backend, { principal, impId: 'id-a' }, ctx.view);
+
+  expect(
+    granted.openAttach('a', { session: 'main' }, { kind: 'none', name: 'a' }),
+  ).rejects.toMatchObject({ code: 'FORBIDDEN', message: 'the exec ticket is for another imp' });
+
+  expect(stub.opens).toStrictEqual([]);
+});
+
 test('it refuses an exec on a socket with no grant', () => {
   const ctx = setupTest();
   const stub = buildStubExecBackend();

@@ -288,8 +288,14 @@ async function checkLogin(ctx: AuthContext, deps: SshGatewayDeps): Promise<Login
   // a username is an imp ID, a name or project/name, as an API call names an imp
   const ref = parseImpRef(ctx.username);
 
+  if (ref === null) {
+    return 'rejected';
+  }
+
+  // An ID names no project, so the grants that a project limits can only be checked on the imp the
+  // ID reads.
   if (
-    ref === null ||
+    ref.kind === 'name' &&
     !isExecAllowed(principal, buildNamedAttributes(ctx.username, ref, undefined), deps.now())
   ) {
     return 'rejected';
