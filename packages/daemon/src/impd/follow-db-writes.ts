@@ -35,7 +35,12 @@ export function followDbWrites(deps: Readonly<FollowDeps>): () => void {
 
     if (isImpSetChange(event)) {
       deps.writeWork.run(deps.proxyHolder.proxy?.syncListeners());
-      deps.writeWork.run(deps.broker.applyGrants());
+
+      // the grants keep a connection by its imp, host and lease, none of which a new label changes
+      if (!isHostLabelChange(event)) {
+        deps.writeWork.run(deps.broker.applyGrants());
+      }
+
       deps.writeWork.run(deps.namesHolder.names?.trySync());
     }
 

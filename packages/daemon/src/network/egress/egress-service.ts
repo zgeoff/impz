@@ -256,6 +256,10 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
       const networkNames = await listNetworkNames(deps.db);
 
+      // A renamed member takes its new name before the write, which can wait on nft; a member that
+      // joins waits for it, so no name resolves to a pair the table does not yet connect.
+      state.members = pickRenamedMembers(state.members, members);
+
       // The private DNS reads the members and the names, and they come from the database, not
       // from the ruleset, so a rejected write leaves them current: a stale answer would name the
       // placement an imp had before it moved.
@@ -580,6 +584,21 @@ export function createEgressService(deps: EgressDeps): EgressService {
     runSweep,
     readAnswers: (slot) => sets.listAnswers(slot, now()),
   };
+}
+
+// the members that stay in the same network at the same slot and address, with their names from
+// the rows; a member that joins or leaves is left out
+function pickRenamedMembers(
+  current: readonly NetworkMember[],
+  rows: readonly NetworkMember[],
+): NetworkMember[] {
+  const placements = new Set(current.map((member) => formatPlacement(member)));
+
+  return rows.filter((member) => placements.has(formatPlacement(member)));
+}
+
+function formatPlacement(member: Readonly<NetworkMember>): string {
+  return `${member.network} ${member.impId} ${String(member.slot)} ${member.guestIp}`;
 }
 
 function hasAllowList(view: SlotView | undefined): boolean {

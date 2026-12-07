@@ -75,7 +75,7 @@ function setupTest() {
   };
 }
 
-test('it closes the imp’s listeners, then resyncs the listeners, grants, tailnet names and egress table, for an update that moves an imp', async () => {
+test('it closes the imp’s listeners, then resyncs the listeners, tailnet names and egress table, and leaves the grants alone, for an update that moves an imp', async () => {
   const ctx = setupTest();
   const web = buildMockImpRecord({ name: 'web', project: 'shop' });
 
@@ -90,13 +90,7 @@ test('it closes the imp’s listeners, then resyncs the listeners, grants, tailn
 
   await ctx.writeWork.stop();
 
-  expect(ctx.calls).toStrictEqual([
-    `close ${web.id}`,
-    'listeners',
-    'grants',
-    'names',
-    'egress table',
-  ]);
+  expect(ctx.calls).toStrictEqual([`close ${web.id}`, 'listeners', 'names', 'egress table']);
 });
 
 test('it closes the imp’s listeners for each of two updates that move an imp out of its project and back', async () => {
