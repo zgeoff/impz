@@ -94,3 +94,29 @@ test('it sends the call through a fetch the caller gives', async () => {
 
   expect(sent).toHaveBeenCalledExactlyOnceWith('/rpc/system/features');
 });
+
+test('it follows no redirect, so the token goes to no other host', async () => {
+  const redirected = mock<(authorization: string | null) => void>();
+
+  network.use(
+    http.post(
+      'http://impd.test/rpc/system/features',
+      () =>
+        new HttpResponse(null, {
+          status: 307,
+          headers: { location: 'http://other.test/rpc/system/features' },
+        }),
+    ),
+    http.post('http://other.test/rpc/system/features', (info) => {
+      redirected(info.request.headers.get('authorization'));
+
+      return HttpResponse.json({ json: {} });
+    }),
+  );
+
+  const rpc = createRpcClient({ url: 'http://impd.test', token: 'root-token' });
+
+  await expect(rpc.system.features()).toReject();
+
+  expect(redirected).not.toHaveBeenCalled();
+});

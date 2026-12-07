@@ -15,10 +15,6 @@ export const LONG_CALL_DEADLINES_MS: ReadonlyMap<string, number> = new Map([
   ['moves.resume', toHoursMs(1)],
 ]);
 
-export interface CallInit {
-  readonly redirect?: Request['redirect'];
-}
-
 interface LongCall {
   readonly procedure: string;
   readonly deadlineMs: number;
@@ -26,11 +22,7 @@ interface LongCall {
   readonly send: ((request: Request) => Promise<Response>) | null;
 }
 
-export async function sendLongCall(
-  request: Request,
-  init: Readonly<CallInit>,
-  call: Readonly<LongCall>,
-): Promise<Response> {
+export async function sendLongCall(request: Request, call: Readonly<LongCall>): Promise<Response> {
   // One controller for the caller's abort and the deadline, since a browser
   // the SDK serves (Firefox 121–123) has no AbortSignal.any.
   const limit = new AbortController();
@@ -63,7 +55,7 @@ export async function sendLongCall(
     const limited = new Request(request, { signal });
 
     const sent =
-      call.send === null ? readWithoutIdleLimit(limited, { ...init, signal }) : call.send(limited);
+      call.send === null ? readWithoutIdleLimit(limited, { signal }) : call.send(limited);
 
     return await Promise.race([sent, expired.promise]);
   } finally {

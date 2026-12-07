@@ -1,11 +1,12 @@
 import { expect, onTestFinished, test } from 'bun:test';
+import { callerContract } from '@impz/api';
 import type { ApiCall, ImpEvent, Scope } from '@impz/api';
 import { buildMockHostKey } from '@impz/api/test-utils/build-mock-host-key';
 import { createImpClient } from '@impz/client';
 import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
-import { Procedure, call as callProcedure } from '@orpc/server';
+import { Procedure, call as callProcedure, walkProcedureContractsSync } from '@orpc/server';
 import { isRecord } from '@zgeoff/std';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
@@ -1634,4 +1635,25 @@ test('it refuses every procedure above read scope for a token removed after the 
   ).toStrictEqual({});
 
   expect(changed).toStrictEqual([]);
+});
+
+test('it puts the access check on every procedure of the router', async () => {
+  const ctx = await setupTest();
+
+  const procedures: { path: string; checks: number }[] = [];
+
+  walkProcedureContractsSync(callerContract, (_contract, path) => {
+    const node = path.reduce<unknown>(
+      (parent, segment) => (isRecord(parent) ? parent[segment] : undefined),
+      ctx.impd.api.router,
+    );
+
+    procedures.push({
+      path: path.join('.'),
+      checks: node instanceof Procedure ? node['~orpc'].orderedMiddlewares.length : 0,
+    });
+  });
+
+  expect(procedures).not.toBeEmpty();
+  expect(procedures.filter((procedure) => procedure.checks !== 1)).toStrictEqual([]);
 });

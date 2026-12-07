@@ -106,6 +106,32 @@ test('#createImpClient names the plain 401 that impd answers outside oRPC UNAUTH
   expect(readErrorStatus(failure)).toBe(401);
 });
 
+test('#createImpClient follows no redirect, so the token goes to no other host', async () => {
+  const redirected = mock<(authorization: string | null) => void>();
+
+  network.use(
+    http.post(
+      'http://impd.test/rpc/system/info',
+      () =>
+        new HttpResponse(null, {
+          status: 307,
+          headers: { location: 'http://other.test/rpc/system/info' },
+        }),
+    ),
+    http.post('http://other.test/rpc/system/info', (info) => {
+      redirected(info.request.headers.get('authorization'));
+
+      return HttpResponse.json({ json: {} });
+    }),
+  );
+
+  const client = createImpClient({ url: 'http://impd.test/', token: 'root-token' });
+
+  await Promise.allSettled([client.system.info()]);
+
+  expect(redirected).not.toHaveBeenCalled();
+});
+
 test('#createImpClient rejects a procedure impd does not have as an unknown procedure', async () => {
   const ctx = await setupTest();
   const harness = await ctx.startImpd();

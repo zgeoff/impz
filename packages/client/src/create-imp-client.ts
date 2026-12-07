@@ -70,7 +70,8 @@ export function createImpClient(options: Readonly<ImpClientOptions>): ImpClient 
     customFetch === undefined ? fetch(request) : customFetch(request);
 
   const sendLinkRequest: LinkFetch = async (url, init, _options, path) => {
-    const request = new Request(url, init);
+    // A followed redirect could send the token to another host.
+    const request = new Request(url, { ...init, redirect: 'manual' });
 
     const procedure = path.join('.');
     const deadlineMs = LONG_CALL_DEADLINES_MS.get(procedure);
@@ -78,16 +79,12 @@ export function createImpClient(options: Readonly<ImpClientOptions>): ImpClient 
     const sent =
       deadlineMs === undefined
         ? sendCall(request)
-        : sendLongCall(
-            request,
-            {},
-            {
-              procedure,
-              deadlineMs,
-              startTimer,
-              send: customFetch ?? null,
-            },
-          );
+        : sendLongCall(request, {
+            procedure,
+            deadlineMs,
+            startTimer,
+            send: customFetch ?? null,
+          });
 
     const response = await sent;
 

@@ -21,7 +21,10 @@ type LinkFetch = NonNullable<RPCLinkOptions<ClientContext>['fetch']>;
 export function createRpcClient(options: Readonly<RpcClientOptions>): RpcClient {
   const customFetch = options.fetch;
 
-  const sendRequest: LinkFetch = async (url, init) => {
+  const sendRequest: LinkFetch = async (url, linkInit) => {
+    // A followed redirect could send the token to another host.
+    const init: RequestInit = { ...linkInit, redirect: 'manual' };
+
     const response = await (customFetch === undefined
       ? fetch(url, init)
       : customFetch(new Request(url, init)));

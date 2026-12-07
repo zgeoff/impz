@@ -22,7 +22,7 @@ in one place, so an error that a streamed call raises after it returned reaches 
 same shape as any other. A long call that could outlast a client's fetch timeout, such as an image
 add or a build, has a streamed twin that yields progress events. Procedures take POST only, because
 a GET is what a link or an image on any page can make a browser send. impd answers a GET on a
-procedure's path with 404.
+procedure's path with 404, even one that carries a valid token.
 
 A checkpoint create that would pass the imp's checkpoint count or byte budget fails with
 `CHECKPOINT_BUDGET_EXCEEDED` before anything is captured. Its data names the budget, the limit, what

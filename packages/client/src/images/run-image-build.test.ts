@@ -10,6 +10,7 @@ import { ORPCError } from '@orpc/client';
 import { waitFor } from '@zgeoff/testing';
 import { http } from 'msw';
 import invariant from 'tiny-invariant';
+import { readErrorStatus } from '../connection/read-error-status';
 import { createImpClient } from '../create-imp-client';
 import { MissingFeatureError } from '../features/require-features';
 import { makeStubImpdWithoutFeature } from '../test-utils/make-stub-impd-without-feature';
@@ -541,12 +542,19 @@ test('it throws the ORPCError that ends the stream', async () => {
   const client = createImpClient({ url: host.url, token: ctx.rootToken });
   const building = client.createImage('web', new Blob([tar]));
 
-  expect(building).rejects.toBeInstanceOf(ORPCError);
+  const failure: unknown = await building.then(
+    () => null,
+    (error: unknown) => error,
+  );
 
-  expect(building).rejects.toMatchObject({
+  expect(failure).toBeInstanceOf(ORPCError);
+
+  expect(failure).toMatchObject({
     code: 'BAD_REQUEST',
     message: expect.toInclude('the Dockerfile: no such file: note'),
   });
+
+  expect(readErrorStatus(failure)).toBe(400);
 });
 
 test('it stops waiting on the feature check when the caller aborts', async () => {
