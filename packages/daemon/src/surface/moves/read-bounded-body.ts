@@ -1,3 +1,4 @@
+import invariant from 'tiny-invariant';
 import { MOVE_PART_BYTES } from '../../imp-ops/moves/create-part-pipe';
 import { MoveRequestError } from '../../imp-ops/moves/move-request-error';
 
@@ -16,18 +17,29 @@ export async function readBoundedBody(request: Request): Promise<Uint8Array<Arra
     return null;
   }
 
+  const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let held = 0;
 
-  for await (const chunk of request.body) {
+  for (;;) {
+    const read = await reader.read();
+
+    if (read.done) {
+      return Buffer.concat(chunks);
+    }
+
+    const chunk: unknown = read.value;
+
+    invariant(chunk instanceof Uint8Array, 'a request body streams bytes');
+
     held += chunk.length;
 
     if (held > MAX_BODY_BYTES) {
+      await reader.cancel();
+
       throw new MoveRequestError('PAYLOAD_TOO_LARGE', 'the request body is over the part limit');
     }
 
     chunks.push(chunk);
   }
-
-  return Buffer.concat(chunks);
 }

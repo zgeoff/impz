@@ -209,7 +209,7 @@ test('it commits once when one signed commit arrives twice at the same moment', 
   const status = await ctx.runMove('dev');
 
   expect(status).toMatchObject({ isDone: true, error: null });
-  expect(statuses.toSorted()).toStrictEqual([200, 409]);
+  expect(statuses.toSorted((left, right) => left - right)).toStrictEqual([200, 409]);
   expect(ctx.commits).toStrictEqual(['dev']);
 });
 
@@ -228,7 +228,9 @@ test('it lets an abort that took the imp lock first win over a commit queued beh
     SOURCE_PEER,
   );
 
-  await waitFor(() => expect(ctx.target.impd.imps.countLockQueue(staged.impId)).toBe(2));
+  await waitFor(() => {
+    expect(ctx.target.impd.imps.countLockQueue(staged.impId)).toBe(2);
+  });
 
   const committing = ctx.target.moves.respond(
     buildSignedPeerRequest(ctx.source, `${TARGET_URL}/move/commit`, {
@@ -238,7 +240,9 @@ test('it lets an abort that took the imp lock first win over a commit queued beh
     SOURCE_PEER,
   );
 
-  await waitFor(() => expect(ctx.target.impd.imps.countLockQueue(staged.impId)).toBe(3));
+  await waitFor(() => {
+    expect(ctx.target.impd.imps.countLockQueue(staged.impId)).toBe(3);
+  });
 
   release.resolve(undefined);
 
@@ -267,7 +271,9 @@ test('it keeps the committed imp when an abort queued behind its commit reaches 
     SOURCE_PEER,
   );
 
-  await waitFor(() => expect(ctx.target.impd.imps.countLockQueue(staged.impId)).toBe(2));
+  await waitFor(() => {
+    expect(ctx.target.impd.imps.countLockQueue(staged.impId)).toBe(2);
+  });
 
   const aborting = ctx.target.moves.respond(
     buildSignedPeerRequest(ctx.source, `${TARGET_URL}/move/abort`, {
@@ -277,7 +283,9 @@ test('it keeps the committed imp when an abort queued behind its commit reaches 
     SOURCE_PEER,
   );
 
-  await waitFor(() => expect(ctx.target.impd.imps.countLockQueue(staged.impId)).toBe(3));
+  await waitFor(() => {
+    expect(ctx.target.impd.imps.countLockQueue(staged.impId)).toBe(3);
+  });
 
   release.resolve(undefined);
 
@@ -307,11 +315,15 @@ test('it refuses a reissue queued behind an abort, so no ticket comes back for a
     SOURCE_PEER,
   );
 
-  await waitFor(() => expect(ctx.target.impd.imps.countLockQueue(staged.impId)).toBe(2));
+  await waitFor(() => {
+    expect(ctx.target.impd.imps.countLockQueue(staged.impId)).toBe(2);
+  });
 
   const reissuing = ctx.targetApp.client.moves.reissue({ name: 'dev', from: ctx.sourceIssuer });
 
-  await waitFor(() => expect(ctx.target.impd.imps.countLockQueue(staged.impId)).toBe(3));
+  await waitFor(() => {
+    expect(ctx.target.impd.imps.countLockQueue(staged.impId)).toBe(3);
+  });
 
   release.resolve(undefined);
 
@@ -339,7 +351,9 @@ test('it refuses a commit that waited on the imp lock while its host was untrust
     SOURCE_PEER,
   );
 
-  await waitFor(() => expect(ctx.target.impd.imps.countLockQueue(staged.impId)).toBe(2));
+  await waitFor(() => {
+    expect(ctx.target.impd.imps.countLockQueue(staged.impId)).toBe(2);
+  });
 
   await ctx.targetApp.client.hosts.untrust({ name: 'source' });
 
@@ -432,14 +446,18 @@ test('it keeps the imp that a commit made between the two steps of an abort', as
     SOURCE_PEER,
   );
 
-  await waitFor(() => expect(ctx.target.impd.imps.countLockQueue(staged.impId)).toBe(2));
+  await waitFor(() => {
+    expect(ctx.target.impd.imps.countLockQueue(staged.impId)).toBe(2);
+  });
 
   // queued behind the abort's first step and ahead of its second, which asks for the lock after
   const committing = ctx.target.imps.lockImpId(staged.impId, () =>
     updateImpMove(ctx.target.db, staged.impId, null),
   );
 
-  await waitFor(() => expect(ctx.target.impd.imps.countLockQueue(staged.impId)).toBe(3));
+  await waitFor(() => {
+    expect(ctx.target.impd.imps.countLockQueue(staged.impId)).toBe(3);
+  });
 
   release.resolve(undefined);
 

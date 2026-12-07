@@ -397,7 +397,7 @@ test('it refuses a copy of a request it answered, and acts once for two sent at 
     ctx.respond(new Request(request.url, { method: 'POST', headers: request.headers })),
   ]);
 
-  const statuses = answers.map((answer) => answer.status).toSorted();
+  const statuses = answers.map((answer) => answer.status).toSorted((left, right) => left - right);
 
   expect(statuses).toStrictEqual([200, 409]);
   expect(ctx.calls.commit).toHaveBeenCalledOnce();
