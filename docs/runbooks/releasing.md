@@ -106,8 +106,8 @@ fails on every later run until you recover:
 
 A client accepts any impd of its own major version, so a change that breaks the protocol between
 them must ship as a new major. release-please bumps the major only for a commit marked as breaking,
-and the breaking-change workflow fails a pull request that changes the protocol and has no `!` in
-its title.
+and the breaking-change workflow fails a pull request that removes or changes a line of the protocol
+and has no `!` in its title.
 
 The protocol lives in `packages/api/protocol-schema.json`: every oRPC procedure's input and output,
 the messages of the `/exec` and `/tunnel` streams and of the `/images/build-context` upload, the
@@ -119,9 +119,9 @@ in `packages/cli/json-output-schema.json`, which the same command writes.
 
 The check is the shared `breaking-change.yml` of `zgeoff/tools`, which runs `cat` over both schema
 files. The workflow prints them at the pull request's head and at its base commit, and fails when
-the two differ and the PR title has no `!` before its colon. It does not tell a change that breaks a
-client from one that only adds a field, so any change to either schema needs the mark in the title,
-even a change that only adds an optional field.
+the head removes or changes a line and the PR title has no `!` before its colon. A change that only
+adds lines needs no mark. A field added after the last entry of a list puts a comma on the line
+before it, so that change needs the mark.
 
 To mark a change, put a `!` after the type, as in `feat(#412)!: drop imps.get`, or add a
 `BREAKING CHANGE: <what breaks>` footer to a commit message. The repository squash-merges, and the

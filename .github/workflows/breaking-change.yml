@@ -1,9 +1,9 @@
 name: Breaking change
 
 # From 1.0 a client accepts any impd of its own major, and release-please bumps the major only for
-# a `!` or a BREAKING CHANGE footer. The shared workflow fails a pull request whose change to the
-# protocol (packages/api/protocol-schema.json) or to the CLI's --json output
-# (packages/cli/json-output-schema.json) is not marked so. Its own workflow, so that editing the
+# a `!` or a BREAKING CHANGE footer. The shared workflow fails a pull request that removes or changes
+# a line of the protocol (packages/api/protocol-schema.json) or of the CLI's --json output
+# (packages/cli/json-output-schema.json) and is not marked so. Its own workflow, so that editing the
 # title reruns only this check. The job's name, `breaking-change / breaking-change`, is a required
 # status check: rename both together. An edit cancels only an older edit's run, and a push only an
 # older push's run, so an edit of the description never cancels the run of a push.
