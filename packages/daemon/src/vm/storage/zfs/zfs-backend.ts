@@ -231,7 +231,6 @@ export function createZfsBackend(deps: ZfsBackendDeps): ZfsBackend {
     heldSnapshots,
     listAll,
     readMounts,
-    removeMount,
     removeDataset,
     buildDiskDir,
     buildImageDir,

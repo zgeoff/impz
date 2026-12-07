@@ -37,7 +37,6 @@ interface ZfsSweepContext {
   readonly heldSnapshots: ReadonlySet<string>;
   readonly listAll: () => Promise<ZfsEntry[]>;
   readonly readMounts: () => string;
-  readonly removeMount: (directory: string) => Promise<void>;
   readonly removeDataset: (name: string) => Promise<void>;
   readonly buildDiskDir: (impId: string) => string;
   readonly buildImageDir: (digest: string) => string;
@@ -282,7 +281,14 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
     const kept = await readOrphans(entries, plan);
 
     // the mount table is a listing too, so it is read before the check
-    const mounted = [...parseZfsMounts(ctx.readMounts()).keys()];
+    const mounted = new Set(parseZfsMounts(ctx.readMounts()).keys());
+
+    // unmounts from the table read before the check, so no removal reads it again
+    const removeMount = async (directory: string): Promise<void> => {
+      if (mounted.delete(directory)) {
+        await ctx.zfs.unmount(directory);
+      }
+    };
 
     await options.beforeDrop?.();
 
@@ -295,12 +301,13 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
     }
 
     for (const disk of plan.disks) {
-      await ctx.removeMount(ctx.buildDiskDir(getChildId(disk.name, ctx.datasets.disks)));
+      await removeMount(ctx.buildDiskDir(getChildId(disk.name, ctx.datasets.disks)));
+
       await ctx.removeDataset(disk.name);
     }
 
     for (const image of plan.images) {
-      await ctx.removeMount(ctx.buildImageDir(getChildId(image.name, ctx.datasets.images)));
+      await removeMount(ctx.buildImageDir(getChildId(image.name, ctx.datasets.images)));
 
       if (names.has(`${image.name}@base`)) {
         await ctx.zfs.destroyDeferred(`${image.name}@base`);
@@ -315,7 +322,7 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
       // the dataset's own name, so a name that reads as a legacy key is removed as it was listed
       const directory = join(buildArtifactsDir(ctx.dataDir), key);
 
-      await ctx.removeMount(directory);
+      await removeMount(directory);
 
       ctx.removeMountDir(directory);
 
@@ -340,7 +347,7 @@ export function createZfsSweep(ctx: ZfsSweepContext) {
     for (const impId of plan.impDirs) {
       const directory = buildImpPaths(ctx.dataDir, impId).directory;
 
-      if (!mounted.some((mount) => mount.startsWith(`${directory}/`))) {
+      if (![...mounted].some((mount) => mount.startsWith(`${directory}/`))) {
         rmSync(directory, { recursive: true, force: true });
       }
     }
