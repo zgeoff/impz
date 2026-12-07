@@ -9,8 +9,8 @@ or was skipped, its `release` job opens or updates the release PR, which bumps e
 changelog and the lock file. The job calls the shared release-please workflow of `zgeoff/tools` at
 the commit that repo-sync pins. The job leaves the release PR open, and each later `feat:` or `fix:`
 merge to `main` adds to it. Merge the release PR when the release is ready, so that one major
-version holds every breaking change you mean to ship together. The first passed run whose commit is
-the merge commit, or contains it, tags the merge commit `vX.Y.Z`.
+version holds every breaking change you mean to ship together. The first passed run of a push whose
+commit is the merge commit, or contains it, tags the merge commit `vX.Y.Z`.
 
 A release builds nothing. On every push, the run builds each artifact once and stores it under the
 commit's SHA: the CLI and the Pulumi plugin tarballs (`release-build`), the x86_64 kernel and system
