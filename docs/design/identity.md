@@ -253,9 +253,30 @@ declare function decide(request: AccessRequest): Decision;
   audit reads no imp after the call. A reference to no imp records the project and name it spells,
   with no ID. A create or a fork records its new name, in the source's project for a fork, and takes
   the new imp's ID only from the handler's result.
-- Every handler that writes re-reads the principal's credential inside its write transaction, and
-  fails when it was revoked or expired. A write that changes grants, secrets, a project or labels
-  also runs `decide()` again in that transaction, as `create-checked-grant` does today.
+- Every handler that writes re-reads the principal's credential where it writes, and fails when the
+  credential was removed or has expired. A credential is live when its row exists:
+  - a `token` or `dashboard` caller needs its row in `tokens`;
+  - an `ssh` caller using a token's key needs the key's row in `token_ssh_keys` and its token's row
+    in `tokens`;
+  - an `oauth` caller needs the grant's `user` row, and its approving token's row when it has one.
+
+  The root token, a tailnet caller, a service client and an `authorized_keys` key have no row to
+  remove, so they stay live. Every kind fails once its `expiresAt` has passed, by the clock read at
+  the check, not the one the middleware read. A removed credential fails with `UNAUTHORIZED` and an
+  expired one with `FORBIDDEN`, and the audit row holds that code. The check runs here:
+  - A write that is one transaction runs the check first in that transaction.
+  - A call that takes the imp's lock carries its caller to the lock. Once the lock is held, after
+    the locked re-read of the imp and before the action's first effect, the lock runs the check. A
+    stop or a sleep changes the VM before its first row commits, and its steps run as durable
+    operations that carry no caller. A call from impd itself, such as the idle loop, names no caller
+    and skips the check.
+  - A call that writes no row runs the check just before its effect.
+
+  A write that changes grants or secrets also builds the principal again from the rows the check
+  read and runs `decide()` again on the same target in that transaction, as `create-checked-grant`
+  does. `tokens.create` runs its cover rule in its write transaction, after the check. A write that
+  changes a project or labels will call the same check.
+
 - Exec tickets, lease routes, event, network and secret lists, and `imps.list` filter with
   `decide({ principal, scope: 'read', target: { on: 'imps', imps: [imp], becomes: null }, now })`.
   An event stream checks each event against the imp's attributes, which it reads from the imp change
@@ -460,6 +481,8 @@ packages/daemon/src/host-net/      GuestAttribution
   reaches the second.
 - Run a chaos case that sends one signed move request twice at once, and across a restart. State
   changes once.
-- Run a chaos case that revokes a token while its stop request waits after `decide()`. The stop
-  doesn't commit.
+- Run a chaos case that removes a token while its stop, sleep or destroy request waits on the imp's
+  lock after `decide()`. The call fails with `UNAUTHORIZED`, the imp keeps its state, and the audit
+  row holds the code. It runs in process in the unit run, where a test can hold the lock; the
+  end-to-end chaos suite can't pause a request at the lock.
 - `explain` shows an imp's owner, project and labels, and for a refused call, the closest grant.

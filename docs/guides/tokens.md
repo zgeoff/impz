@@ -144,6 +144,11 @@ Removing a token ends what it opened at once: its dashboard sessions, its event 
 `/exec` and `/tunnel` sockets (close code 1008), the SSH logins made with its keys, and exec tickets
 it asked for that are not used yet.
 
+A call that is already waiting when you remove its token, such as a stop queued behind another call
+on the same imp, fails with `UNAUTHORIZED` and changes nothing. A call whose token expires while it
+waits fails with `FORBIDDEN`. The root token and a tailnet caller have nothing to remove, so their
+calls still run.
+
 ## Granting secrets
 
 A `manage` token with imp patterns can also be given secrets it may grant to its imps and revoke
