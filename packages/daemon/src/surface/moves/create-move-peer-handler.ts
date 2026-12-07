@@ -308,7 +308,8 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
 
     const peerUrl = await deps.calls.readPeerUrl();
 
-    const targetUri = new URL(`${requested.pathname}${requested.search}`, peerUrl).toString();
+    // the href keeps an empty query, a bare "?", which the search of a URL drops
+    const targetUri = new URL(requested.href.slice(requested.origin.length), peerUrl).toString();
 
     const issuer = await deps.signer.readIssuer(claim.issuer);
 

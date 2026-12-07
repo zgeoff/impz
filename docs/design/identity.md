@@ -514,9 +514,10 @@ The host key and the trust list:
   presents a ticket made for another host is refused, and so is a stream whose header names another
   project than the ticket's.
 - **A part is 4 MiB.** The part size was measured by moving a 4 GiB disk between two test impds
-  twice at each of 4, 16 and 64 MiB through the `partBytes` override: the runs took 41.7 s, 43.3 s
-  and 43.2 s on average. All three are within 5% of the fastest, so the smallest is used, which also
-  holds the least memory on each side.
+  twice each through the `partBytes` override. At 4 MiB the runs took 41.7 s and 41.8 s, and at 16
+  MiB 44.5 s and 42.0 s, so 16 MiB is within 5% of 4 MiB. Both 64 MiB runs failed at once, because
+  the target refuses a body of more than a part and 1 MiB with a `413`, so 64 MiB has no time. The
+  smallest size within 5% of the fastest is used, which also holds the least memory on each side.
 - **A part reaches no reader before its digest matches.** The target reads a part whole, compares it
   with its `Content-Digest`, and passes it on only when the two agree. A part that differs stages
   nothing. A stream writes its receipt only after its finish request passes its own checks, so a

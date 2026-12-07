@@ -95,6 +95,16 @@ test('#writePeerNonce refuses an issuer at its limit of live nonces, and no othe
   expect({ full, other }).toStrictEqual({ full: 'full', other: 'written' });
 });
 
+test('#writePeerNonce answers a repeat of a live nonce with replayed, for an issuer at its limit', async () => {
+  const ctx = await setupTest();
+
+  await ctx.fill('host:a', PEER_NONCE_LIMIT);
+
+  const outcome = await ctx.write('host:a', 'n1', ctx.clock.nowMs);
+
+  expect(outcome).toBe('replayed');
+});
+
 test('#writePeerNonce takes a nonce from an issuer whose live nonces have expired', async () => {
   const ctx = await setupTest();
 

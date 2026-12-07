@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { listImages } from '../../platform/db/create-image';
-import { readImpByName } from '../../platform/db/list-imps';
+import { readImpByName, updateImpMove } from '../../platform/db/list-imps';
 import { listMoveTickets } from '../../platform/db/read-move-ticket';
 import { buildSignedPeerRequest } from '../../test-utils/imp-ops/build-signed-peer-request';
 import {
@@ -17,6 +17,7 @@ import { makeStubDroppedCommit } from '../../test-utils/imp-ops/make-stub-droppe
 import { makeStubHeldMoveEnd } from '../../test-utils/imp-ops/make-stub-held-move-end';
 import { stageMoveAwaitingCommit } from '../../test-utils/imp-ops/stage-move-awaiting-commit';
 import { buildTicketHeader } from './build-ticket-header';
+import { MOVE_PART_HEADER } from './move-header';
 import { signPeerRequest } from './sign-peer-request';
 
 function setupTest(config: Readonly<MoveHostsOptions> = {}) {
@@ -413,4 +414,86 @@ test('it fails the stream of a host that the target stops trusting while the str
   await Promise.allSettled([aborting]);
 
   expect(staged).toBeDefined();
+});
+
+test('it keeps the imp that a commit made between the two steps of an abort', async () => {
+  const ctx = await setupTest({ hook: makeStubDroppedCommit() });
+  const staged = await stageMoveAwaitingCommit(ctx);
+
+  const release = Promise.withResolvers<undefined>();
+  const holding = ctx.target.imps.lockImpId(staged.impId, () => release.promise);
+
+  const aborting = ctx.target.moves.respond(
+    buildSignedPeerRequest(ctx.source, `${TARGET_URL}/move/abort`, {
+      headers: buildTicketHeader(staged.ticket),
+      now: ctx.target.now,
+    }),
+    SOURCE_PEER,
+  );
+
+  await waitFor(() => expect(ctx.target.impd.imps.countLockQueue(staged.impId)).toBe(2));
+
+  // queued behind the abort's first step and ahead of its second, which asks for the lock after
+  const committing = ctx.target.imps.lockImpId(staged.impId, () =>
+    updateImpMove(ctx.target.db, staged.impId, null),
+  );
+
+  await waitFor(() => expect(ctx.target.impd.imps.countLockQueue(staged.impId)).toBe(3));
+
+  release.resolve(undefined);
+
+  await holding;
+  await committing;
+
+  const aborted = await aborting;
+  const left = await readImpByName(ctx.target.db, 'dev');
+
+  expect(aborted.status).toBe(200);
+  expect(left).toMatchObject({ id: staged.impId, moveState: null });
+});
+
+test.each([
+  { row: 'before the part reaches the target', isConcurrent: false },
+  { row: 'while the target takes the part', isConcurrent: true },
+])('it leaves no staged copy when the host is untrusted $row', async (row) => {
+  const holder: { untrust: () => Promise<unknown> } = { untrust: () => Promise.resolve() };
+
+  const ctx = await setupTest({
+    hook: async (request, forward) => {
+      const isFirstPart =
+        request.url.endsWith('/move/receive') && request.headers.get(MOVE_PART_HEADER) === '0';
+
+      if (!isFirstPart) {
+        return forward();
+      }
+
+      if (!row.isConcurrent) {
+        await holder.untrust();
+
+        return forward();
+      }
+
+      const [answer] = await Promise.all([forward(), holder.untrust()]);
+
+      return answer;
+    },
+  });
+
+  holder.untrust = () => ctx.targetApp.client.hosts.untrust({ name: 'source' });
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+
+  const status = await ctx.runMove('dev');
+
+  await waitFor(async () => {
+    const left = await readImpByName(ctx.target.db, 'dev');
+
+    expect(left).toBeUndefined();
+  });
+
+  expect(status.isDone).toBe(false);
 });

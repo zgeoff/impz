@@ -22,6 +22,9 @@ import { createMovePeerHandler } from './create-move-peer-handler';
 
 interface RequestSpec {
   readonly step: string;
+
+  // what follows the step in the URL, such as a bare "?"
+  readonly suffix?: string;
   readonly headers?: Readonly<Record<string, string>>;
   readonly body?: Uint8Array | string;
 
@@ -104,7 +107,7 @@ async function setupTest(overrides: Partial<MovePeerCalls> = {}) {
 
   const buildRequest = (spec: Readonly<RequestSpec>): Request => {
     const by = spec.by ?? source;
-    const url = `${TARGET_URL}/move/${spec.step}`;
+    const url = `${TARGET_URL}/move/${spec.step}${spec.suffix ?? ''}`;
     const bytes = typeof spec.body === 'string' ? new TextEncoder().encode(spec.body) : spec.body;
 
     const headers = signPeerRequest(
@@ -751,6 +754,16 @@ test('it checks a request against its own peer URL, whatever URL the server saw'
   });
 
   const response = await ctx.respond(rewritten);
+
+  expect(response.status).toBe(200);
+});
+
+test.each([
+  { row: 'a bare question mark', suffix: '?' },
+  { row: 'a query', suffix: '?a=1' },
+])('it takes a request signed for a URL with $row', async (row) => {
+  const ctx = await setupTest();
+  const response = await ctx.respond(ctx.buildRequest({ step: 'commit', suffix: row.suffix }));
 
   expect(response.status).toBe(200);
 });

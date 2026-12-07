@@ -183,6 +183,8 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
       );
     }
 
+    // the reply names this imp, so the ticket is the move's own; saved before the copy goes
+    await updateMoveSend(deps.db, imp.id, { ticket, peer_issuer: issuer });
     await removeSentCopy(deps, imp);
 
     getImpdLogger('move')
@@ -533,8 +535,6 @@ export function createMoveSender(deps: MoveSenderDeps): MoveSender {
 
       await guard?.();
 
-      // A new ticket is saved only by a send that starts with it. A commit with it can name
-      // another imp's copy, and then the send's own ticket must stay.
       if (imp.moveState === 'moved') {
         await withPeerError(() => runCommit(imp, row.peer_url ?? '', useTicket, issuer));
 

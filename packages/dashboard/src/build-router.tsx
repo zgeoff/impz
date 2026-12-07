@@ -2,6 +2,7 @@ import type { RouterHistory } from '@tanstack/react-router';
 import { Outlet, createRootRoute, createRoute, createRouter } from '@tanstack/react-router';
 import { lazy } from 'react';
 import { AppLayout } from './routes/app-layout';
+import { CallsPage } from './routes/calls-page';
 import { ImagesPage } from './routes/images-page';
 import { ImpPage } from './routes/imp-page';
 import { ImpsPage } from './routes/imps-page';
@@ -66,9 +67,23 @@ const tokensRoute = createRoute({
   component: TokensPage,
 });
 
+const callsRoute = createRoute({
+  getParentRoute: () => appRoute,
+  path: '/calls',
+  component: CallsPage,
+});
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
-  appRoute.addChildren([impsRoute, impRoute, consoleRoute, imagesRoute, ramRoute, tokensRoute]),
+  appRoute.addChildren([
+    impsRoute,
+    impRoute,
+    consoleRoute,
+    imagesRoute,
+    ramRoute,
+    callsRoute,
+    tokensRoute,
+  ]),
 ]);
 
 export function buildRouter(history?: RouterHistory) {

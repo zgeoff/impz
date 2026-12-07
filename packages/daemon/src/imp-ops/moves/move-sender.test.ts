@@ -207,6 +207,68 @@ test('it keeps both source copies and the send ticket when a resume names the ti
   expect(resumedOne).toBeUndefined();
 });
 
+test('it saves the replacement ticket and issuer of a resume that the target committed, before the copy goes', async () => {
+  const state = { isFailing: true, isHolding: false };
+  const holder: { run: (sql: string) => Promise<unknown> } = { run: () => Promise.resolve([]) };
+
+  const ctx = await setupTest({
+    hook: async (request, forward, hosts) => {
+      if (!request.url.endsWith('/move/commit')) {
+        return forward();
+      }
+
+      if (state.isFailing) {
+        return hosts.signAnswer(Response.json({ error: 'the answer was lost' }, { status: 500 }));
+      }
+
+      const answer = await forward();
+
+      // the copy here cannot go once the target has committed
+      await holder.run(
+        "CREATE TRIGGER keep_imps BEFORE DELETE ON imps BEGIN SELECT RAISE(ABORT, 'kept'); END",
+      );
+
+      return answer;
+    },
+  });
+
+  holder.run = (sql) => runSql(ctx.source.db, sql);
+
+  await createUbuntuImage(ctx.source);
+  await createUbuntuImage(ctx.target);
+
+  const created = await ctx.sourceApp.client.imps.create({ name: 'dev', image: 'ubuntu' });
+
+  await ctx.sourceApp.client.imps.stop({ name: 'dev' });
+  await ctx.runMove('dev');
+
+  await runSql(ctx.source.db, "UPDATE move_sends SET peer_issuer = NULL, ticket = 'old.ticket'");
+
+  const replacement = await ctx.targetApp.client.moves.reissue({
+    name: 'dev',
+    from: ctx.sourceIssuer,
+  });
+
+  state.isFailing = false;
+
+  const resuming = ctx.sourceApp.client.moves.resume({
+    name: 'dev',
+    ticket: replacement.ticket,
+    peer: ctx.targetIssuer,
+  });
+
+  expect(resuming).rejects.toThrow();
+
+  await Promise.allSettled([resuming]);
+
+  const send = await readMoveSend(ctx.source.db, created.id);
+
+  expect({ ticket: send?.ticket, issuer: send?.peer_issuer }).toStrictEqual({
+    ticket: replacement.ticket,
+    issuer: ctx.targetIssuer,
+  });
+});
+
 test('it keeps the mark of a send from before moves were signed, and says to resume it', async () => {
   const ctx = await setupTest();
 

@@ -145,7 +145,8 @@ export async function runSuites(deps: Readonly<RunSuitesDeps>): Promise<RunSuite
         isRecreated: isRecreated && isFixtureStarted,
       });
 
-      if (isRecreated && isFixtureStarted) {
+      // a fixture that would not stop stays marked started, so the suite's last stop tries again
+      if (isRecreated && isFixtureStarted && fixtureReset !== 'lost') {
         isFixtureStarted = false;
       }
 

@@ -46,7 +46,15 @@ export function writePeerNonce(
       .executeTakeFirstOrThrow();
 
     if (live.count >= PEER_NONCE_LIMIT) {
-      return 'full';
+      // a repeat of a live nonce is a replay, even when the issuer is at its limit
+      const held = await trx
+        .selectFrom('peer_nonces')
+        .select('nonce')
+        .where('issuer', '=', peerNonce.issuer)
+        .where('nonce', '=', peerNonce.nonce)
+        .executeTakeFirst();
+
+      return held === undefined ? 'full' : 'replayed';
     }
 
     const inserted = await trx
