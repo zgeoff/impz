@@ -2688,7 +2688,7 @@ test('it commits a move whose tailnet name release fails, and logs the release',
   const ctx = await setupTest({
     hook: (request, forward) => {
       if (request.headers.get(MOVE_FINISH_HEADER) === '1') {
-        tailscale.failNextStatus(new Error('tailscaled is down'));
+        tailscale.failStatus(new Error('tailscaled is down'));
       }
 
       return forward();
