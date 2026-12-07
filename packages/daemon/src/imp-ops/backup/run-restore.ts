@@ -9,6 +9,8 @@ import type { ImageService } from '../../imps/images/image-service';
 import type { Imps } from '../../imps/imps/imp-service';
 import type { NetworkService } from '../../network/networks/network-service';
 import { listImps, readImpById } from '../../platform/db/list-imps';
+import type { ImpRecord } from '../../platform/db/list-imps';
+import { openDatabase } from '../../platform/db/open-database';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import {
   buildConflictError,
@@ -255,8 +257,12 @@ async function readPoint(deps: RestoreDeps, query: Readonly<PointQuery>): Promis
 
     const excluded = manifest.excluded.filter((imp) => isExcludedBy(query.ref, imp));
 
-    if (excluded.length > 0) {
-      return { point, manifest, excluded };
+    const known = await readKnownExclusions(deps, { point, manifest, excluded });
+
+    const named = known.filter((imp) => isExcludedBy(query.ref, imp));
+
+    if (named.length > 0) {
+      return { point, manifest, excluded: named };
     }
   }
 
@@ -289,21 +295,104 @@ function isExcludedBy(ref: Readonly<ImpRef> | null, imp: Readonly<ManifestExclud
   return imp.id === null ? ref?.kind === 'name' && imp.name === ref.name : isNamedBy(ref, imp);
 }
 
+// A snapshot that carries a copy of impd's database records there the ID and project of each imp
+// it left out, which an exclusion by name alone lacks.
+async function readKnownExclusions(
+  deps: RestoreDeps,
+  found: Readonly<FoundPoint>,
+): Promise<readonly ManifestExcluded[]> {
+  const database = found.manifest.database;
+
+  if (database === null || found.excluded.every((imp) => imp.id !== null)) {
+    return found.excluded;
+  }
+
+  const workDir = join(deps.paths.restoreDir, Bun.randomUUIDv7());
+  const base = found.point.paths[0] ?? deps.paths.tree;
+  const file = requireTreeDatabase(database.file);
+
+  try {
+    const copied = await deps.diskBudget.withRoom(database.sizeBytes, async () => {
+      await deps.restic.restore(
+        found.point.id,
+        join(base, dirname(file)),
+        join(workDir, dirname(file)),
+        [],
+      );
+
+      return readCopiedImps(join(workDir, file));
+    });
+
+    return pickKnownExclusions(found.excluded, copied);
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
+// An altered manifest could name another path, which would restore a file
+// outside the restore's directory.
+function requireTreeDatabase(database: string): string {
+  if (database !== BACKUP_TREE.database) {
+    throw new Error(
+      `the backup names its database copy at ${database}, not ${BACKUP_TREE.database}`,
+    );
+  }
+
+  return database;
+}
+
+async function readCopiedImps(copyPath: string): Promise<ImpRecord[]> {
+  const copy = await openDatabase(copyPath);
+
+  try {
+    return await listImps(copy);
+  } finally {
+    await copy.destroy();
+  }
+}
+
+// Each exclusion by name alone becomes the left-out imps of that name in the database copy, and
+// stays as it was when the copy has none, so the restore still refuses rather than go further back.
+function pickKnownExclusions(
+  excluded: readonly ManifestExcluded[],
+  copied: readonly Pick<ImpRecord, 'id' | 'name' | 'project' | 'isBackedUp'>[],
+): ManifestExcluded[] {
+  const known = excluded.flatMap((imp) => {
+    if (imp.id !== null) {
+      return [imp];
+    }
+
+    const matches = copied.filter((copy) => !copy.isBackedUp && copy.name === imp.name);
+
+    return matches.length === 0
+      ? [imp]
+      : matches.map((copy) => ({
+          id: copy.id,
+          project: copy.project,
+          name: imp.name,
+          reason: imp.reason,
+        }));
+  });
+
+  return known.filter(
+    (imp, index) => imp.id === null || known.findIndex((other) => other.id === imp.id) === index,
+  );
+}
+
 function buildLeftOutError(
   label: string,
   point: ResticSnapshot,
   excluded: readonly ManifestExcluded[],
 ): ImpdError {
   const backup = `backup ${point.id} (${point.time.toISOString()})`;
+  const unknown = excluded.find((imp) => imp.id === null);
 
-  if (excluded.some((imp) => imp.id !== null)) {
+  if (unknown === undefined) {
     return buildNotBackedUpError(label, `${backup} holds none of its files`);
   }
 
-  const name = excluded[0]?.name ?? label;
-
   return new ImpdError('PRECONDITION_FAILED', {
-    message: `${backup} leaves out an imp named ${name} without recording its project, so it may be ${label}; restore it --at a time before that backup`,
+    message: `${backup} leaves out an imp named ${unknown.name} (${unknown.reason}) without recording its project, so it may be ${label}; restore it --at a time before that backup`,
   });
 }
 
@@ -335,18 +424,6 @@ async function createRestoredDatabase(deps: RestoreDeps, options: CreateRestored
   });
 
   return access;
-}
-
-// An altered manifest could name another path, which would restore a file
-// outside the restore's directory.
-function requireTreeDatabase(database: string): string {
-  if (database !== BACKUP_TREE.database) {
-    throw new Error(
-      `the backup names its database copy at ${database}, not ${BACKUP_TREE.database}`,
-    );
-  }
-
-  return database;
 }
 
 interface CreateRestoredImageOptions {
