@@ -78,8 +78,9 @@ handler of the service in one change to tailscaled. A failed write leaves the co
 no write leaves a part of the two handlers. A service whose config is anything but those two
 handlers, such as one with an added mount or a root handler on another port, gets the same write.
 When the write fails, or the socket goes away during it, impd clears the service unless it already
-held exactly the two handlers to the imp's socket. So a published handler only ever targets the
-socket of the imp that holds the name now.
+held exactly the two handlers to the imp's socket. So impd only ever writes the socket of the imp
+that holds the name now, and a pass that finds any other target clears it. Another target survives
+only while its clear fails, or, for a target that is not a slot's port, while the API call fails.
 
 A service made before this change targets a slot's port, so it reaches whichever imp holds that slot
 until a names pass replaces its target. A pass moves the service of a current imp to that imp's

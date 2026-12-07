@@ -240,8 +240,8 @@ Keep it in a file only root can read, and give it no other scope.
 - impd writes serve config only for a service that this host owns or that no one has. It clears its
   serve config for a service that is gone from the tailnet or that another owner holds, and never
   writes it.
-- When a write for an imp fails, impd clears any other target the service held, so the service never
-  stays on a target that is not the imp's socket.
+- When a write for an imp fails, impd clears any other target the service held. Another target stays
+  only while that clear fails.
 - A service whose imp is gone, and whose removal failed, points at a socket that no listener serves.
   It reaches nothing, and not the imp that takes the old imp's slot, until a pass removes it.
 - A service made before impd served sockets targets the imp's port on loopback, and reaches
