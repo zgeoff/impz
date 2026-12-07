@@ -26,6 +26,7 @@ async function setupTest() {
     advance: harness.advance,
     scoped: harness.buildClient(made.secret),
     checkpoint,
+    seedDeps: { db: harness.impd.db, impd: harness.impd, createTestImage: harness.createTestImage },
   };
 }
 
@@ -104,19 +105,24 @@ test('#checkpoints.listDetails gives the digest of a checkpoint once it is seale
 });
 
 test('#checkpoints.create reaches an imp in a project by its project and name', async () => {
-  const stack = new AsyncDisposableStack();
+  const ctx = await setupTest();
 
-  onTestFinished(() => stack.disposeAsync());
+  const seeded = await seedProjectImp(ctx.seedDeps, {
+    name: 'pr-142',
+    project: 'shop',
+    isRunning: true,
+  });
 
-  const harness = await startTestImpd(stack);
+  const made = await ctx.client.checkpoints.create({ name: 'shop/pr-142', label: 'clean' });
+  const listed = await ctx.client.checkpoints.list({ name: seeded.id });
 
-  const seeded = await seedProjectImp(
-    { db: harness.impd.db, impd: harness.impd, createTestImage: harness.createTestImage },
-    { name: 'pr-142', project: 'shop', isRunning: true },
-  );
+  expect(made).toStrictEqual({
+    id: expect.any(String),
+    label: 'clean',
+    createdAt: expect.any(Date),
+    diskMib: expect.any(Number),
+    sizeBytes: expect.any(Number),
+  });
 
-  const made = await harness.client.checkpoints.create({ name: 'shop/pr-142', label: 'clean' });
-  const listed = await harness.client.checkpoints.list({ name: seeded.id });
-
-  expect(listed.map((checkpoint) => checkpoint.id)).toStrictEqual([made.id]);
+  expect(listed).toStrictEqual([made]);
 });

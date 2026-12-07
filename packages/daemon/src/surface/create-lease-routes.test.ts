@@ -9,20 +9,34 @@ async function setupTest() {
 
   const harness = await startTestImpd(stack);
 
-  return harness;
+  return {
+    client: harness.client,
+    seedDeps: { db: harness.impd.db, impd: harness.impd, createTestImage: harness.createTestImage },
+  };
 }
 
 test('#leases.acquire reaches an imp in a project by its project and name', async () => {
   const ctx = await setupTest();
 
-  const seeded = await seedProjectImp(
-    { db: ctx.impd.db, impd: ctx.impd, createTestImage: ctx.createTestImage },
-    { name: 'pr-142', project: 'shop', isRunning: true },
-  );
+  const seeded = await seedProjectImp(ctx.seedDeps, {
+    name: 'pr-142',
+    project: 'shop',
+    isRunning: true,
+  });
 
-  await ctx.client.leases.acquire({ name: 'shop/pr-142', label: 'build', ttlSeconds: 60 });
+  const acquired = await ctx.client.leases.acquire({
+    name: 'shop/pr-142',
+    label: 'build',
+    ttlSeconds: 60,
+  });
 
   const held = await ctx.client.leases.list({ name: seeded.id });
 
-  expect(held.map((lease) => lease.owner.label)).toStrictEqual(['build']);
+  expect(acquired).toStrictEqual({
+    name: 'pr-142',
+    owner: { principal: expect.any(String), display: expect.any(String), label: 'build' },
+    until: expect.any(Date),
+  });
+
+  expect(held).toStrictEqual([acquired]);
 });
