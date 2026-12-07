@@ -42,12 +42,14 @@ put secrets into the sandbox as environment variables.
 | `impz audit [imp] [--limit n]`                                                     | Lists the requests the broker sent with a credential, newest first. `--kind api` lists the calls that changed impd instead ([events](./events.md#the-api-audit-log)).      |
 | `impz audit [imp] --kind refused`                                                  | Lists the requests the broker refused, newest first, each with its reason.                                                                                                 |
 
-A secret name has the same form as an imp name. The value must be printable ASCII without spaces,
-which every API token is. An imp may hold one credential per host, so two grants that cover the same
-host conflict. impd checks for the clash and makes the grant in one transaction, so two grants at
-once cannot both pass. `impz rm` takes the imp's grants with it. Its audit rows stay under its name,
-and so does the row of a request that ends after the imp is gone. `impz audit` with no imp lists
-them.
+A secret name has the same form as an imp name. The value of a `static` or `oauth` secret, a preset
+included, must be printable ASCII without spaces, which every API token and refresh token is. The
+value of a `github-app` secret is the App's private key, a PEM that spans several lines
+([GitHub App secrets](#github-app-secrets)). An imp may hold one credential per host, so two grants
+that cover the same host conflict. impd checks for the clash and makes the grant in one transaction,
+so two grants at once cannot both pass. `impz rm` takes the imp's grants with it. Its audit rows
+stay under its name, and so does the row of a request that ends after the imp is gone. `impz audit`
+with no imp lists them.
 
 A fork copies the grants of its source, as it copies the disk, from the live disk or from a
 checkpoint alike. What it copies depends on who forks:
@@ -360,10 +362,11 @@ carries the new token. `impz audit` lists each send as its own row.
 
 ## GitHub App secrets
 
-A GitHub App installation token expires after 1 hour, so it cannot be a `static` secret. Kind
-`github-app` holds the App's private key in impd. impd signs a short-lived JWT with it, trades the
-JWT for an installation token at `api.github.com`, and the broker sets that token on the hosts of
-the `github` preset, as it does for `--preset github`. The key and the tokens never leave impd.
+A GitHub App installation token expires after 1 hour, so a `static` secret that holds one goes stale
+within the hour. Kind `github-app` holds the App's private key in impd. impd signs a short-lived JWT
+with it, trades the JWT for an installation token at `api.github.com`, and the broker sets that
+token on the hosts of the `github` preset, as it does for `--preset github`. The key and the tokens
+never leave impd.
 
 Add the key from stdin, then grant the secret as for any other:
 
