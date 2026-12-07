@@ -117,9 +117,9 @@ in `packages/cli/json-output-schema.json`, which the same command writes.
 
 The breaking-change check is the shared `breaking-change.yml` of `zgeoff/tools`. It compares both
 schema files at the pull request's head with the ones at its merge base, and fails when the head
-removes or changes a line and the PR title has no `!` before its colon. The check passes a change
-that only adds lines. Some of those break a client, such as a required input added in the middle of
-a list, so mark them.
+removes or changes a line, apart from a list entry's comma, and the PR title has no `!` before its
+colon. The check passes a change that only adds lines. Some of those break a client, such as a
+required input added in the middle of a list, so mark them.
 
 To mark a change, put a `!` before the colon, as in `feat(#412)!: drop imps.get`, or add a
 `BREAKING CHANGE: <what breaks>` footer to a commit message. The repository squash-merges, and the
