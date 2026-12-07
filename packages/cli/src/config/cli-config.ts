@@ -9,6 +9,8 @@ export interface CliConfig {
   readonly url: string;
   readonly token: string | null;
 
+  // the saved host whose own token the config carries; null when the url or the token came from
+  // elsewhere, such as IMP_URL or IMP_TOKEN, so that `--host <name>` would not reach the same host
   readonly host: string | null;
 }
 
@@ -45,7 +47,7 @@ export function loadCliConfig(
   if (config.current !== null) {
     const saved = loadSavedHost(env, config.current, warn);
 
-    return { ...saved, token: envToken ?? saved.token };
+    return envToken === null ? saved : { ...saved, token: envToken, host: null };
   }
 
   return { url: DEFAULT_URL, token: envToken ?? readTokenFile(env, warn), host: null };

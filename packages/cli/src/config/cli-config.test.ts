@@ -109,7 +109,7 @@ test("it takes IMP_TOKEN alone over the current host's token", () => {
   ).toStrictEqual({
     url: 'https://home.example',
     token: 'env-token',
-    host: 'home',
+    host: null,
   });
 });
 
