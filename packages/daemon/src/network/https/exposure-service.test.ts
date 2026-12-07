@@ -1,8 +1,14 @@
 import { expect, mock, test } from 'bun:test';
 import { loadConfig } from '../../config';
 import { createImage } from '../../platform/db/create-image';
-import { createImp, updateImpExposure, updateImpMove } from '../../platform/db/list-imps';
+import {
+  createImp,
+  readImpById,
+  updateImpExposure,
+  updateImpMove,
+} from '../../platform/db/list-imps';
 import { readPublicImp } from '../../platform/db/read-public-imp';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockNewImage } from '../../test-utils/imps/build-mock-new-image';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildQueryGate } from '../../test-utils/platform/build-query-gate';
@@ -587,4 +593,68 @@ test('#expose serves an imp in a project at its host label and warns by that hos
     warning:
       'the DNS record for pr-142--shop.imp.example.com is not written yet (DNS down); impd tries again every 10 minutes',
   });
+});
+
+test('#expose refuses a caller whose token was removed and leaves the imp as it was', async () => {
+  const ctx = await setupTest();
+
+  const exposure = createExposureService({
+    db: ctx.db,
+    https: loadConfig({
+      IMP_DOMAIN: 'imp.example.com',
+      IMP_DNS_PROVIDER: 'cloudflare',
+      IMP_DNS_API_TOKEN: 'unused',
+      IMP_PUBLIC_IP: '203.0.113.7',
+    }).https,
+    updateRecords: () => Promise.resolve(null),
+  });
+
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+  const name = { kind: 'name', name: 'web', caller } as const;
+  const refused = exposure.expose({ name, auth: 'none' });
+
+  expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  const after = await readImpById(ctx.db, imp.id);
+
+  expect(after).toStrictEqual(imp);
+});
+
+test('#unexpose refuses a caller whose token was removed and leaves the imp as it was', async () => {
+  const ctx = await setupTest();
+
+  const exposure = createExposureService({
+    db: ctx.db,
+    https: loadConfig({
+      IMP_DOMAIN: 'imp.example.com',
+      IMP_DNS_PROVIDER: 'cloudflare',
+      IMP_DNS_API_TOKEN: 'unused',
+      IMP_PUBLIC_IP: '203.0.113.7',
+    }).https,
+    updateRecords: () => Promise.resolve(null),
+  });
+
+  const image = await createImage(ctx.db, buildMockNewImage({ name: 'ubuntu' }));
+
+  const imp = await createImp(
+    ctx.db,
+    buildMockNewImp({ name: 'web', imageName: image.name, imageArtifactId: image.id }),
+  );
+
+  const caller = buildMockPrincipal({ credentialId: 'gone', revokedBy: ['gone'] });
+  const name = { kind: 'name', name: 'web', caller } as const;
+  const refused = exposure.unexpose(name);
+
+  expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  const after = await readImpById(ctx.db, imp.id);
+
+  expect(after).toStrictEqual(imp);
 });

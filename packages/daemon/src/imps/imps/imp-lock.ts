@@ -3,16 +3,18 @@ import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import {
   buildMovingError,
   buildNotFoundError,
   isMovingError,
 } from '../../platform/errors/build-not-found-error';
+import type { Principal } from '../../platform/principal/types';
 import { buildKeyedMutex } from '../../platform/process/keyed-mutex';
 import type { TryResult } from '../../platform/process/keyed-mutex';
 import { withImpLogContext } from '../../platform/process/with-imp-log-context';
 import { checkLiveness } from './check-liveness';
-import type { ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
+import type { ImpClock, ImpDisk, ImpHost, ImpMemory, ImpVms } from './imp-context';
 
 const LOCKED = Symbol('locked');
 const MOVING: unique symbol = Symbol('moving');
@@ -44,10 +46,12 @@ export interface ImpLock {
     options?: WithImpOptions,
   ) => Promise<T>;
 
+  // `caller` is checked once the lock is held, before `insert` writes the imp
   readonly withNewImp: <T>(
     id: string,
     insert: () => Promise<ImpRecord>,
     action: (imp: LockedImp) => Promise<T>,
+    caller?: Readonly<Principal>,
   ) => Promise<T>;
 
   readonly tryWithImpId: <T>(
@@ -77,7 +81,7 @@ export function toLockedImp(held: LockedImp, next: ImpRecord): LockedImp {
   return { ...next, [LOCKED]: held[LOCKED] };
 }
 
-export function createImpLock(context: ImpHost & ImpVms & ImpMemory & ImpDisk): ImpLock {
+export function createImpLock(context: ImpHost & ImpClock & ImpVms & ImpMemory & ImpDisk): ImpLock {
   const mutex = buildKeyedMutex();
   const runJoined = <T>(task: () => Promise<T>) => context.storageGate.join(task);
 
@@ -99,6 +103,11 @@ export function createImpLock(context: ImpHost & ImpVms & ImpMemory & ImpDisk): 
 
     return { ...live, [LOCKED]: { impId: id } };
   };
+
+  // a call that carries its caller fails here, with the lock held and before its first effect, when
+  // its credential went while it waited
+  const requireLiveCallerNow = (caller: Readonly<Principal> | undefined): Promise<void> =>
+    requireLiveCaller(context.db, caller, context.now());
 
   const readImp = async (target: ImpTarget): Promise<ImpRecord> => {
     const imp = await readImpByTarget(context.db, target);
@@ -123,6 +132,8 @@ export function createImpLock(context: ImpHost & ImpVms & ImpMemory & ImpDisk): 
             throw buildNotFoundError('imp', formatImpTarget(target));
           }
 
+          await requireLiveCallerNow(target.caller);
+
           return runAbout(imp, action);
         }),
       );
@@ -135,9 +146,11 @@ export function createImpLock(context: ImpHost & ImpVms & ImpMemory & ImpDisk): 
           return runAbout(imp, action);
         }),
       ),
-    withNewImp: (id, insert, action) =>
+    withNewImp: (id, insert, action, caller) =>
       mutex.runExclusive(id, () =>
         runJoined(async () => {
+          await requireLiveCallerNow(caller);
+
           const imp = await insert();
 
           return runAbout({ ...imp, [LOCKED]: { impId: imp.id } }, action);

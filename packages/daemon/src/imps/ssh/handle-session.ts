@@ -140,12 +140,10 @@ export function handleSession(session: Session, context: SshConnectionContext): 
 
       request = buildRequest(program, tty, agentSocket);
 
-      stream = await context.backend.openExec(
-        context.imp.id,
-        request,
-        program.feature,
-        context.actor,
-      );
+      stream = await context.backend.openExec(context.imp.id, request, program.feature, {
+        actor: context.actor,
+        ...(context.caller !== undefined && { caller: context.caller }),
+      });
     } catch (error) {
       channel.stderr.write(`imp: ${formatGuestFailure(error)}${newline}`);
       channel.exit(255);

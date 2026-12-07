@@ -44,7 +44,7 @@ export function createServiceRoutes(os: RpcImplementer, deps: ServiceRouteDeps) 
       return {};
     }),
     logs: os.services.logs.handler((context) =>
-      deps.imps.openServiceLogs(readTarget(context), {
+      deps.imps.openServiceLogs(readCallerTarget(context), {
         service: context.input.service,
         lines: context.input.lines ?? DEFAULT_LOG_LINES,
         follow: context.input.follow ?? false,
@@ -72,7 +72,7 @@ interface ServiceCall {
 
 // the imp the access check resolved, and whether the caller may also manage it
 function readManagedTarget(call: Readonly<ServiceCall>) {
-  const target = readTarget(call);
+  const target = readCallerTarget(call);
 
   return {
     target,
@@ -85,4 +85,9 @@ function readManagedTarget(call: Readonly<ServiceCall>) {
       ),
     },
   };
+}
+
+// the same target, with the caller that its write checks
+function readCallerTarget(call: Readonly<ServiceCall>) {
+  return { ...readTarget(call), caller: call.context.principal };
 }

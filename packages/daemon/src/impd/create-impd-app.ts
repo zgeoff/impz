@@ -53,8 +53,10 @@ export function createImpdApp(
 
   return createApp({
     config,
+    db: deps.db,
     exposure: createExposureService({
       db: deps.db,
+      now,
       https: config.https,
       updateRecords: parts.publicRecords.update,
     }),

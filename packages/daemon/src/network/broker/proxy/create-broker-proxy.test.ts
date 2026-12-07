@@ -915,7 +915,7 @@ test('it gives no credential to the next request on a connection whose grant is 
   await ctx.impd.broker.addGrant({ kind: 'name', name: 'dev' }, 'gh');
 
   ctx.answers.set('/a', async () => {
-    await removeCheckedGrant(ctx.db, dev.id, 'gh', null);
+    await removeCheckedGrant(ctx.db, dev.id, 'gh', { authority: null });
 
     return new Response('from upstream');
   });

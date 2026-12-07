@@ -2,12 +2,17 @@ import { requireLeaseHolder } from '../identity/auth/require-lease-holder';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { findForkAuthority } from '../platform/principal/find-fork-authority';
 import { toImpOwner } from '../platform/principal/to-imp-owner';
+import type { Principal } from '../platform/principal/types';
 import type { CallerImps } from './build-caller-imps';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import type { ResolvedImps } from './require-call-access';
 import { requireNetworkScope } from './require-network-scope';
-import { requireResolvedImp, requireResolvedTarget } from './require-resolved-imp';
+import {
+  requireResolvedImp,
+  requireResolvedTarget,
+  requireWriteTarget,
+} from './require-resolved-imp';
 import { requireTemplateSource } from './require-template-source';
 
 type ImpRouteDeps = Pick<
@@ -45,6 +50,7 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
           networkIds,
           isBackedUp: backup,
           owner: toImpOwner(principal),
+          caller: principal,
         }),
       );
     }),
@@ -64,19 +70,19 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
       return views.readCallerImp(context.context, deps.imps.readImp(target));
     }),
     destroy: os.imps.destroy.handler(async (context) => {
-      const target = readNamedTarget(context);
+      const target = readWriteTarget(context);
 
       await deps.imps.destroyImp(target, { id: context.input.id });
 
       return {};
     }),
     start: os.imps.start.handler((context) => {
-      const target = readNamedTarget(context);
+      const target = readWriteTarget(context);
 
       return views.readCallerImp(context.context, deps.imps.startImp(target));
     }),
     stop: os.imps.stop.handler((context) => {
-      const target = readNamedTarget(context);
+      const target = readWriteTarget(context);
 
       return views.readCallerImp(
         context.context,
@@ -84,7 +90,7 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
       );
     }),
     sleep: os.imps.sleep.handler((context) => {
-      const target = readNamedTarget(context);
+      const target = readWriteTarget(context);
 
       return views.readCallerImp(
         context.context,
@@ -92,7 +98,7 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
       );
     }),
     wake: os.imps.wake.handler((context) => {
-      const target = readNamedTarget(context);
+      const target = readWriteTarget(context);
 
       return views.readCallerImp(
         context.context,
@@ -100,7 +106,7 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
       );
     }),
     hold: os.imps.hold.handler((context) => {
-      const target = readNamedTarget(context);
+      const target = readWriteTarget(context);
 
       return views.readCallerImp(
         context.context,
@@ -112,7 +118,7 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
       );
     }),
     resizeDisk: os.imps.resizeDisk.handler((context) => {
-      const target = readNamedTarget(context);
+      const target = readWriteTarget(context);
 
       return views.readCallerImp(
         context.context,
@@ -120,7 +126,7 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
       );
     }),
     update: os.imps.update.handler((context) => {
-      const target = readNamedTarget(context);
+      const target = readWriteTarget(context);
 
       return views.readCallerImp(context.context, deps.imps.updateImp(target, context.input));
     }),
@@ -135,18 +141,18 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
       return deps.egress.readPolicy(target);
     }),
     setPolicy: os.imps.setPolicy.handler((context) => {
-      const target = readNamedTarget(context);
+      const target = readWriteTarget(context);
 
       return deps.egress.setPolicy(target, context.input.policy);
     }),
 
     expose: os.imps.expose.handler((context) => {
-      const target = readNamedTarget(context);
+      const target = readWriteTarget(context);
 
       return deps.exposure.expose({ ...context.input, name: target });
     }),
     unexpose: os.imps.unexpose.handler(async (context) => {
-      const target = readNamedTarget(context);
+      const target = readWriteTarget(context);
 
       await deps.exposure.unexpose(target);
 
@@ -157,7 +163,11 @@ export function createImpRoutes(os: RpcImplementer, deps: ImpRouteDeps, views: C
 
       const forked = await deps.checkpoints.forkImp({
         ...context.input,
-        source: { kind: 'resolved', imp: source },
+        source: {
+          kind: 'resolved',
+          imp: source,
+          caller: context.context.principal,
+        },
         owner: toImpOwner(context.context.principal),
       });
 
@@ -184,4 +194,17 @@ interface NamedCall {
 // the imp a call's `name` field resolved to, which the handler acts on by its ID
 function readNamedTarget(context: Readonly<NamedCall>): ImpTarget {
   return requireResolvedTarget(context.context.imps, 'name', context.input.name);
+}
+
+interface WriteCall {
+  readonly context: {
+    readonly imps: ResolvedImps;
+    readonly principal: Principal;
+  };
+  readonly input: { readonly name: string };
+}
+
+// the imp a writing call's `name` field resolved to, with the caller its write checks
+function readWriteTarget(context: Readonly<WriteCall>): ImpTarget {
+  return requireWriteTarget(context.context, 'name', context.input.name);
 }

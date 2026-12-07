@@ -64,10 +64,15 @@ export async function startSsh(deps: StartSshDeps): Promise<SshGateway | null> {
         backend: {
           requireRunning: imps.requireRunning,
           tracker: imps.tracker,
-          openExec: (name, request, feature, actor) =>
+          openExec: (name, request, feature, who) =>
             withAuditedImpOpen(
               { audit: deps.audit, readImp: imps.readImpRecord, now: deps.now },
-              { procedure: 'ssh', actor, name },
+              {
+                procedure: 'ssh',
+                actor: who.actor,
+                name,
+                ...(who.caller !== undefined && { caller: who.caller }),
+              },
               (target) => imps.openExec(name, request, feature, target),
             ),
           openDial: imps.openDial,

@@ -1,6 +1,7 @@
 import type { ImpRecord } from '../platform/db/list-imps';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
 import { buildNotFoundError } from '../platform/errors/build-not-found-error';
+import type { Principal } from '../platform/principal/types';
 import type { ResolvedImps } from './require-call-access';
 
 // The imp the access check resolved for a field. A caller whose grants reach every imp passes the
@@ -26,4 +27,17 @@ export function requireResolvedTarget(
   reference: string,
 ): ImpTarget {
   return { kind: 'resolved', imp: requireResolvedImp(resolved, field, reference) };
+}
+
+// The target of a call that writes: the imp's lock, or the write's transaction, checks that the
+// caller's credential is still live before it acts.
+export function requireWriteTarget(
+  call: Readonly<{ imps: ResolvedImps; principal: Principal }>,
+  field: string,
+  reference: string,
+): ImpTarget {
+  return {
+    ...requireResolvedTarget(call.imps, field, reference),
+    caller: call.principal,
+  };
 }

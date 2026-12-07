@@ -366,6 +366,7 @@ function handleLogin(
   const context: SshConnectionContext = {
     imp,
     actor: { kind: granted.principal.kind, display: granted.principal.display },
+    caller: granted.principal,
     backend,
     awake,
     sshEnv,

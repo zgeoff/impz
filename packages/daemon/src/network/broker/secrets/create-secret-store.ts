@@ -10,11 +10,13 @@ import {
 } from '../../../platform/db/create-checked-grant';
 import type { NewSecret, SecretRecord } from '../../../platform/db/create-checked-grant';
 import type { ImpDatabase } from '../../../platform/db/open-database';
+import type { LiveGuard } from '../../../platform/db/types';
 import {
   buildConflictError,
   buildNotFoundError,
 } from '../../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../../platform/errors/impd-error';
+import { requireAllowed } from '../../../platform/principal/require-allowed';
 import { getImpdLogger } from '../../../platform/process/get-impd-logger';
 import { buildStoredBinding } from './build-stored-binding';
 import type { OAuthRefresher } from './oauth-refresher';
@@ -24,13 +26,13 @@ import type { SecretFiles } from './secret-files';
 import { SECRET_KINDS } from './secret-kinds';
 
 interface SecretStore {
-  readonly addSecret: (input: Readonly<SecretAdd>) => Promise<SecretAdded>;
+  readonly addSecret: (input: Readonly<SecretAdd>, guard?: LiveGuard) => Promise<SecretAdded>;
 
   // `canSee` says by ID which granted imps the caller may see; a secret names no other imp
   readonly listSecrets: (canSee: (impId: string) => boolean) => Promise<Secret[]>;
 
-  readonly refreshSecret: (name: string) => Promise<Secret>;
-  readonly removeSecret: (name: string) => Promise<void>;
+  readonly refreshSecret: (name: string, guard?: LiveGuard) => Promise<Secret>;
+  readonly removeSecret: (name: string, guard?: LiveGuard) => Promise<void>;
 }
 
 interface SecretStoreDeps {
@@ -134,7 +136,7 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
   };
 
   return {
-    addSecret: async (input) => {
+    addSecret: async (input, guard) => {
       const binding = buildStoredBinding(input);
 
       if (!deps.isIdentityOn && binding.rules.some((rule) => rule.identity === true)) {
@@ -147,6 +149,11 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
       const kind = SECRET_KINDS[binding.kind];
 
       const saved = await refresher.withLock(input.name, async () => {
+        // before the value file, which is the first effect
+        const live = await guard?.(db);
+
+        requireAllowed(live, 'manage', { on: 'host' });
+
         const valueFile = buildValueFile(input.name);
 
         files.write(valueFile, kind.formatValueFile(input.value));
@@ -183,7 +190,11 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
       );
     },
 
-    refreshSecret: async (name) => {
+    refreshSecret: async (name, guard) => {
+      const live = await guard?.(db);
+
+      requireAllowed(live, 'manage', { on: 'host' });
+
       const secret = await readSecret(db, name);
 
       if (secret === undefined) {
@@ -205,9 +216,9 @@ export function createSecretStore(deps: SecretStoreDeps): SecretStore {
       return readApiSecret(current);
     },
 
-    removeSecret: async (name) => {
+    removeSecret: async (name, guard) => {
       await refresher.withLock(name, async () => {
-        const valueFile = await removeSecret(db, name);
+        const valueFile = await removeSecret(db, name, guard);
 
         if (valueFile === null) {
           throw buildNotFoundError('secret', name);

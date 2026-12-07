@@ -5,9 +5,14 @@ import { Procedure, call } from '@orpc/server';
 import type { ImpRecord } from '../platform/db/list-imps';
 import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 import { buildMockImpRecord } from '../test-utils/imps/build-mock-imp-record';
+import { createTestDatabase } from '../test-utils/platform/create-test-database';
 import { createImplementer } from './create-implementer';
 
-function setupTest() {
+async function setupTest() {
+  const database = await createTestDatabase();
+
+  const db = database.db;
+
   const readImpRecordByRef = mock<(ref: ImpRef) => Promise<ImpRecord | undefined>>(() =>
     Promise.resolve(buildMockImpRecord({ name: 'dev-a' })),
   );
@@ -15,6 +20,7 @@ function setupTest() {
   const record = mock(() => {});
 
   const implementer = createImplementer({
+    db,
     broker: { readSecretGeneration: () => Promise.resolve(null) },
     imps: { readImpRecordByRef },
     images: { readImage: () => Promise.resolve(undefined) },
@@ -25,8 +31,8 @@ function setupTest() {
   return { implementer, readImpRecordByRef, record };
 }
 
-test('it runs a procedure whose metadata lets the caller in', () => {
-  const ctx = setupTest();
+test('it runs a procedure whose metadata lets the caller in', async () => {
+  const ctx = await setupTest();
 
   const handler = mock((): never => {
     throw new Error('the handler ran');
@@ -44,8 +50,8 @@ test('it runs a procedure whose metadata lets the caller in', () => {
   expect(handler).toHaveBeenCalledOnce();
 });
 
-test('it refuses a procedure without access metadata at a path the contract rules, before its handler runs', () => {
-  const ctx = setupTest();
+test('it refuses a procedure without access metadata at a path the contract rules, before its handler runs', async () => {
+  const ctx = await setupTest();
 
   const handler = mock((): never => {
     throw new Error('the handler ran');
@@ -66,7 +72,7 @@ test('it refuses a procedure without access metadata at a path the contract rule
 });
 
 test('it reads the imp a call names once for the access check, the builder refusal and the audit', async () => {
-  const ctx = setupTest();
+  const ctx = await setupTest();
 
   const procedure = ctx.implementer.imps.sleep.handler((): never => {
     throw new Error('the handler ran');
@@ -88,7 +94,7 @@ test('it reads the imp a call names once for the access check, the builder refus
 });
 
 test('it records a failed destroy of a missing name by that name with no imp ID, after one read of the name', async () => {
-  const ctx = setupTest();
+  const ctx = await setupTest();
 
   ctx.readImpRecordByRef.mockImplementation(() => Promise.resolve(undefined));
 
@@ -120,7 +126,7 @@ test('it records a failed destroy of a missing name by that name with no imp ID,
 });
 
 test('it records a successful destroy of a name that was missing at the read with no imp ID, without reading the name again', async () => {
-  const ctx = setupTest();
+  const ctx = await setupTest();
 
   ctx.readImpRecordByRef.mockImplementation(() => Promise.resolve(undefined));
 
@@ -147,7 +153,7 @@ test('it records a successful destroy of a name that was missing at the read wit
 });
 
 test('it records a successful create against the ID in its output, not an imp that the new name reads as', async () => {
-  const ctx = setupTest();
+  const ctx = await setupTest();
 
   ctx.readImpRecordByRef.mockImplementation(() =>
     Promise.resolve(buildMockImpRecord({ name: 'dev-a', id: 'imp-other' })),
@@ -176,7 +182,7 @@ test('it records a successful create against the ID in its output, not an imp th
 });
 
 test('it records a successful fork against the ID in its output and the source project, with no read by that ID', async () => {
-  const ctx = setupTest();
+  const ctx = await setupTest();
 
   ctx.readImpRecordByRef.mockImplementation((ref) =>
     ref.kind === 'id'
@@ -207,7 +213,7 @@ test('it records a successful fork against the ID in its output and the source p
 });
 
 test('it records a fork whose source read failed, by its new name in the source project, and never runs it', async () => {
-  const ctx = setupTest();
+  const ctx = await setupTest();
 
   const failure = new Error('source read failed');
 
@@ -241,7 +247,7 @@ test('it records a fork whose source read failed, by its new name in the source 
 });
 
 test('it records a fork whose source named by ID failed to read with no imp, not the new name with no project', async () => {
-  const ctx = setupTest();
+  const ctx = await setupTest();
 
   const failure = new Error('source read failed');
 
@@ -272,7 +278,7 @@ test('it records a fork whose source named by ID failed to read with no imp, not
 });
 
 test('it records a destroy whose read of the imp failed once, by the project and name it spells, and never runs it', async () => {
-  const ctx = setupTest();
+  const ctx = await setupTest();
 
   const failure = new Error('database is locked');
 

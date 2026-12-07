@@ -5,6 +5,7 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 import type { ImpDatabase } from '../../platform/db/open-database';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import { buildMovingError, buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
 import { mintSecret } from '../../platform/secrets/mint-secret';
@@ -27,6 +28,7 @@ export interface ExposureService {
 
 interface ExposureDeps {
   readonly db: ImpDatabase;
+  readonly now?: () => number;
   readonly https: HttpsConfig | null;
 
   readonly updateRecords: () => Promise<RecordsStatus | null>;
@@ -62,11 +64,16 @@ export function createExposureService(deps: ExposureDeps): ExposureService {
       const credential = request.auth === 'none' ? null : mintSecret();
       const user = request.auth === 'basic' ? (request.user ?? DEFAULT_USER) : null;
 
-      const changed = await updateImpExposure(deps.db, imp.id, {
-        auth: request.auth,
-        user,
-        hash: credential === null ? null : buildCredentialHash(credential),
-      });
+      const changed = await updateImpExposure(
+        deps.db,
+        imp.id,
+        {
+          auth: request.auth,
+          user,
+          hash: credential === null ? null : buildCredentialHash(credential),
+        },
+        (trx) => requireLiveCaller(trx, request.name.caller, (deps.now ?? Date.now)()),
+      );
 
       if (changed === undefined) {
         throw buildMovingError(formatImpRef(imp));
@@ -89,7 +96,10 @@ export function createExposureService(deps: ExposureDeps): ExposureService {
     },
     unexpose: async (name) => {
       const imp = await requireImp(name);
-      const changed = await updateImpExposure(deps.db, imp.id, null);
+
+      const changed = await updateImpExposure(deps.db, imp.id, null, (trx) =>
+        requireLiveCaller(trx, name.caller, (deps.now ?? Date.now)()),
+      );
 
       if (changed === undefined) {
         throw buildMovingError(formatImpRef(imp));

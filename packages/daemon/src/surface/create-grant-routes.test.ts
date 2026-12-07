@@ -4,8 +4,10 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
 import type { ContractRouterClient } from '@orpc/contract';
+import { call as callProcedure } from '@orpc/server';
 import invariant from 'tiny-invariant';
 import { listApiCalls } from '../platform/db/list-api-calls';
+import { buildMockPrincipal } from '../test-utils/identity/build-mock-principal';
 
 async function setupTest() {
   const stack = new AsyncDisposableStack();
@@ -197,4 +199,35 @@ test('it puts no secret value in an answer, error, log line or audit row', async
   expect(calls.map((call) => call.outcome)).toContain('FORBIDDEN');
   expect(everything).toContain('gh-api');
   expect(everything).not.toContain('sk-synthetic-201');
+});
+
+test('#grants.add refuses a manage-on-all token that was removed after the access check, and grants nothing', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('base');
+  await ctx.client.imps.create({ name: 'dev-a' });
+
+  await ctx.client.secrets.add({
+    name: 'gh',
+    kind: 'github',
+    value: 'sk-synthetic-9h-2',
+  });
+
+  const removed = buildMockPrincipal({
+    credentialId: 'removed-token',
+    revokedBy: ['removed-token'],
+    grants: [{ scope: 'manage', on: 'all' }],
+  });
+
+  const refused = callProcedure(
+    ctx.impd.api.router.grants.add,
+    { name: 'dev-a', secret: 'gh' },
+    { context: { principal: removed, ends: null }, path: ['grants', 'add'] },
+  );
+
+  expect(refused).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+
+  const left = await ctx.client.grants.list({ name: 'dev-a' });
+
+  expect(left).toStrictEqual([]);
 });

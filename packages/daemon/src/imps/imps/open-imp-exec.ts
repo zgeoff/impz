@@ -1,6 +1,7 @@
 import type { SessionInfo } from '@impz/agent-protocol';
 import { readImpById } from '../../platform/db/list-imps';
 import type { ImpRecord } from '../../platform/db/list-imps';
+import type { Principal } from '../../platform/principal/types';
 import type { AgentFeature } from '../../vm/agent-client/build-agent-outdated-error';
 import { openExecStream } from '../../vm/agent-client/exec-stream';
 import type { AgentExecRequest, ExecStream } from '../../vm/agent-client/exec-stream';
@@ -32,6 +33,9 @@ interface OpenImpExecOptions {
   readonly feature: AgentFeature | undefined;
   readonly paths: ImpPaths;
   readonly imp: ImpRecord;
+
+  // the principal behind the call, which the imp's lock checks once it is held
+  readonly caller?: Readonly<Principal> | undefined;
 }
 
 export function openImpExec(parts: ExecParts, options: OpenImpExecOptions): Promise<ExecStream> {
@@ -145,11 +149,18 @@ export function openImpExec(parts: ExecParts, options: OpenImpExecOptions): Prom
     return startWithBroker(options.imp);
   }
 
-  return lock.withImp({ kind: 'resolved', imp: options.imp }, async (locked) => {
-    const running = locked.state === 'running' ? locked : await ops.requireRunningImp(locked);
+  return lock.withImp(
+    {
+      kind: 'resolved',
+      imp: options.imp,
+      ...(options.caller !== undefined && { caller: options.caller }),
+    },
+    async (locked) => {
+      const running = locked.state === 'running' ? locked : await ops.requireRunningImp(locked);
 
-    return startWithBroker(running);
-  });
+      return startWithBroker(running);
+    },
+  );
 }
 
 async function requireSameBoot(context: ImpHost, imp: ImpRecord): Promise<void> {

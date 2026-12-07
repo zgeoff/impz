@@ -1,0 +1,13 @@
+import type { Principal } from '../principal/types';
+import type { ImpQueries } from './open-database';
+
+// A principal whose credential was found live, as its rows hold it at `nowMs`.
+export interface LiveCredential {
+  readonly principal: Principal;
+  readonly nowMs: number;
+}
+
+// Checks that the credential behind a call is still live, with the queries it is given, and
+// returns the principal as its rows hold it now. A service runs it first in the transaction of its
+// write; a call from impd itself passes none.
+export type LiveGuard = (queries?: ImpQueries) => Promise<LiveCredential>;

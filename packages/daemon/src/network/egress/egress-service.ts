@@ -427,6 +427,7 @@ export function createEgressService(deps: EgressDeps): EgressService {
 
   const setPolicy = makeSetPolicy({
     db: deps.db,
+    now,
     mutex,
     sets,
     requireFirewall,

@@ -10,6 +10,7 @@ import { listImps } from './list-imps';
 import type { ImpDatabase, ImpQueries } from './open-database';
 import { pickReachedImpIds } from './pick-reached-imp-ids';
 import { toImpAttributes } from './to-imp-attributes';
+import type { LiveGuard } from './types';
 
 export interface GrantableSecret {
   readonly name: string;
@@ -37,6 +38,9 @@ export interface TokenChange {
 
   // runs in the update's transaction before any write; a throw rolls the update back
   readonly check?: (trx: ImpQueries) => Promise<void>;
+
+  // runs first in the update's transaction
+  readonly guard?: LiveGuard;
 }
 
 export interface TokenSshKeyRecord {
@@ -69,8 +73,11 @@ export async function writeTokenRecord(
   db: ImpDatabase,
   token: Readonly<TokenRecord>,
   keys: readonly TokenSshKeyRecord[],
+  check?: (trx: ImpQueries) => Promise<void>,
 ): Promise<void> {
   await db.transaction().execute(async (trx) => {
+    await check?.(trx);
+
     await trx
       .insertInto('tokens')
       .values({
@@ -102,6 +109,8 @@ export function updateTokenRecord(
   dropped: number;
 } | null> {
   return db.transaction().execute(async (trx) => {
+    await change.guard?.(trx);
+
     const row = await trx
       .selectFrom('tokens')
       .select(['id', 'scope', 'imps', 'grants', 'grantable', 'image_ref_prefix'])
@@ -170,8 +179,14 @@ export async function readTokenGrantable(
   return row === undefined ? null : GrantableSchema.parse(JSON.parse(row.grantable));
 }
 
-export async function removeTokenRecord(db: ImpDatabase, id: string): Promise<void> {
+export async function removeTokenRecord(
+  db: ImpDatabase,
+  id: string,
+  guard?: LiveGuard,
+): Promise<void> {
   await db.transaction().execute(async (trx) => {
+    await guard?.(trx);
+
     await trx.deleteFrom('token_ssh_keys').where('token_id', '=', id).execute();
     await trx.deleteFrom('tokens').where('id', '=', id).execute();
   });
@@ -180,12 +195,24 @@ export async function removeTokenRecord(db: ImpDatabase, id: string): Promise<vo
 export async function writeTokenSshKeyRecord(
   db: ImpDatabase,
   key: Readonly<TokenSshKeyRecord>,
+  guard?: LiveGuard,
 ): Promise<void> {
-  await writeSshKeyRow(db, key);
+  await db.transaction().execute(async (trx) => {
+    await guard?.(trx);
+    await writeSshKeyRow(trx, key);
+  });
 }
 
-export async function removeTokenSshKeyRecord(db: ImpDatabase, id: string): Promise<void> {
-  await db.deleteFrom('token_ssh_keys').where('id', '=', id).execute();
+export async function removeTokenSshKeyRecord(
+  db: ImpDatabase,
+  id: string,
+  guard?: LiveGuard,
+): Promise<void> {
+  await db.transaction().execute(async (trx) => {
+    await guard?.(trx);
+
+    await trx.deleteFrom('token_ssh_keys').where('id', '=', id).execute();
+  });
 }
 
 async function writeSshKeyRow(
@@ -209,7 +236,7 @@ const GrantableSchema = z.array(z.object({ name: z.string(), generation: z.strin
 
 // null for a row whose grants impd cannot read: the token is disabled, so it never signs in and
 // nothing widens its access.
-function readTokenRecord(row: Readonly<Selectable<Tokens>>): TokenRecord | null {
+export function readTokenRecord(row: Readonly<Selectable<Tokens>>): TokenRecord | null {
   const imps: unknown = row.imps === null ? null : JSON.parse(row.imps);
   const stored = readStoredGrants(row);
 

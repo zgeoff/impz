@@ -1,7 +1,7 @@
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import { readImpSight } from './read-imp-sight';
-import { requireResolvedTarget } from './require-resolved-imp';
+import { requireResolvedTarget, requireWriteTarget } from './require-resolved-imp';
 
 export function createNetworkRoutes(os: RpcImplementer, deps: RouterDeps) {
   return {
@@ -15,10 +15,10 @@ export function createNetworkRoutes(os: RpcImplementer, deps: RouterDeps) {
       return deps.networks.listNetworks(canSee);
     }),
     create: os.networks.create.handler((context) =>
-      deps.networks.createNetwork(context.input.name),
+      deps.networks.createNetwork(context.input.name, context.context.requireLive),
     ),
     delete: os.networks.delete.handler(async (context) => {
-      await deps.networks.removeNetwork(context.input.name);
+      await deps.networks.removeNetwork(context.input.name, context.context.requireLive);
 
       return {};
     }),
@@ -31,7 +31,7 @@ export function createNetworkRoutes(os: RpcImplementer, deps: RouterDeps) {
 
       return deps.networks.joinNetwork(
         context.input.network,
-        requireResolvedTarget(context.context.imps, 'name', context.input.name),
+        requireWriteTarget(context.context, 'name', context.input.name),
         canSee,
       );
     }),
@@ -44,7 +44,7 @@ export function createNetworkRoutes(os: RpcImplementer, deps: RouterDeps) {
 
       return deps.networks.leaveNetwork(
         context.input.network,
-        requireResolvedTarget(context.context.imps, 'name', context.input.name),
+        requireWriteTarget(context.context, 'name', context.input.name),
         canSee,
       );
     }),

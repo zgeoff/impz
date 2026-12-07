@@ -876,6 +876,10 @@ test('#tokens.create hands the store the principal of the caller', async () => {
 
   expect(creating).toHaveBeenCalledWith(
     expect.objectContaining({ name: 'ci' }),
-    expect.objectContaining({ display: 'admin', grants: [{ scope: 'manage', on: 'all' }] }),
+    expect.objectContaining({
+      display: 'admin',
+      grants: [{ scope: 'manage', on: 'all' }],
+    }),
+    expect.any(Function),
   );
 });

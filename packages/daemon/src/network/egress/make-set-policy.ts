@@ -4,6 +4,7 @@ import type { ImpDatabase } from '../../platform/db/open-database';
 import { readEgressPolicy, writeEgressPolicy } from '../../platform/db/read-egress-policy';
 import { formatImpTarget, readImpByTarget } from '../../platform/db/read-imp-by-target';
 import type { ImpTarget } from '../../platform/db/read-imp-by-target';
+import { requireLiveCaller } from '../../platform/db/require-live-caller';
 import { buildMovingError, buildNotFoundError } from '../../platform/errors/build-not-found-error';
 import type { KeyedMutex } from '../../platform/process/keyed-mutex';
 import { buildAllowRules, isNameAllowed, isTunnelAllowed } from './build-allow-rules';
@@ -11,6 +12,7 @@ import type { EgressSets } from './egress-sets';
 
 interface SetPolicyDeps {
   readonly db: ImpDatabase;
+  readonly now: () => number;
   readonly mutex: KeyedMutex;
   readonly sets: EgressSets;
   readonly requireFirewall: (policy: EgressPolicy) => void;
@@ -41,6 +43,7 @@ export function makeSetPolicy(
         throw buildMovingError(formatImpRef(imp));
       }
 
+      await requireLiveCaller(deps.db, target.caller, deps.now());
       await writeEgressPolicy(deps.db, imp.id, policy);
 
       const rules = buildAllowRules(policy.allow);

@@ -88,7 +88,9 @@ export function createApp(deps: AppDeps) {
       getImpdLogger('api').error('rpc failed: {failure}', { failure });
     });
 
-  const handler = new RPCHandler(createRouter({ ...deps, execTickets }), {
+  const router = createRouter({ ...deps, execTickets });
+
+  const handler = new RPCHandler(router, {
     // A GET is what a link or an <img> on any page can make the browser send.
     plugins: [new StrictGetMethodPlugin()],
 
@@ -271,6 +273,7 @@ export function createApp(deps: AppDeps) {
 
   return {
     app,
+    router,
     publicMcp,
 
     closeExecSessions: () => {

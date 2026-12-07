@@ -7,6 +7,7 @@ import type { ImageOpStreamOptions } from '../imps/images/build/run-image-op';
 import { findImpName, toAuditedImp } from '../platform/audit/api-audit';
 import type { ImageRecord } from '../platform/db/create-image';
 import type { ImpTarget } from '../platform/db/read-imp-by-target';
+import type { LiveGuard } from '../platform/db/types';
 import { ImpdError } from '../platform/errors/impd-error';
 import { hasAllGrant } from '../platform/principal/has-all-grant';
 import type { Principal } from '../platform/principal/types';
@@ -43,10 +44,15 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
       const image =
         'imp' in input
           ? await deps.templates.createTemplate(
-              readTemplateTarget(context.context.imps, input.imp),
+              readTemplateTarget(context.context, input.imp),
               input.name,
             )
-          : await deps.images.addImage(input.ref, input.name, { signal, onResolved });
+          : await addLiveImage(context.context, () =>
+              deps.images.addImage(input.ref, input.name, {
+                signal,
+                onResolved,
+              }),
+            );
 
       return readApiImage(image);
     }),
@@ -63,14 +69,16 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
           const image =
             'imp' in input
               ? await deps.templates.createTemplate(
-                  readTemplateTarget(context.context.imps, input.imp),
+                  readTemplateTarget(context.context, input.imp),
                   input.name,
                 )
-              : await deps.images.addImage(input.ref, input.name, {
-                  signal,
-                  setPhase: report.setPhase,
-                  onResolved,
-                });
+              : await addLiveImage(context.context, () =>
+                  deps.images.addImage(input.ref, input.name, {
+                    signal,
+                    setPhase: report.setPhase,
+                    onResolved,
+                  }),
+                );
 
           return readApiImage(image);
         },
@@ -84,6 +92,8 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
       if ('upload' in input) {
         return runImageOp(
           makeShownFailureRun(async (signal, report) => {
+            await context.context.requireLive();
+
             const upload = deps.buildContexts.takeUpload(input.upload, context.context.principal);
             const run = upload.run;
 
@@ -124,6 +134,8 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
 
       return runImageOp(
         makeShownFailureRun(async (signal, report) => {
+          await context.context.requireLive();
+
           const image = await deps.images.runImageBuild(
             input.contextDir,
             input.name,
@@ -142,6 +154,8 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
     }),
     builds: os.images.builds.handler(() => deps.images.listBuildRuns()),
     build: os.images.build.handler(async (context) => {
+      await context.context.requireLive();
+
       const image = await deps.images.runImageBuild(
         context.input.contextDir,
         context.input.name,
@@ -152,7 +166,7 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
       return readApiImage(image);
     }),
     delete: os.images.delete.handler(async (context) => {
-      await deps.images.removeImage(context.input.name);
+      await deps.images.removeImage(context.input.name, context.context.requireLive);
 
       return {};
     }),
@@ -164,6 +178,7 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
           subject: `${context.context.principal.kind}:${context.context.principal.display}`,
         },
         findPinRefPrefix(context.context.principal),
+        context.context.requireLive,
       );
 
       return readApiImage(image);
@@ -176,6 +191,7 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
           subject: `${context.context.principal.kind}:${context.context.principal.display}`,
         },
         findPinRefPrefix(context.context.principal),
+        context.context.requireLive,
       );
 
       return readApiImage(image);
@@ -185,21 +201,41 @@ export function createImageRoutes(os: RpcImplementer, deps: RouterDeps) {
         context.input.alias,
         context.input.image,
         context.input.create,
+        context.context.requireLive,
       );
 
       return readApiImage(image);
     }),
     unalias: os.images.unalias.handler(async (context) => {
-      await deps.images.removeImageAlias(context.input.alias);
+      await deps.images.removeImageAlias(context.input.alias, context.context.requireLive);
 
       return {};
     }),
   };
 }
 
-// the imp an image's `imp` field resolved to, which the template copies by its ID
-function readTemplateTarget(imps: ResolvedImps, reference: string): ImpTarget {
-  return { kind: 'resolved', imp: requireResolvedImp(imps, 'imp', reference) };
+// the imp an image's `imp` field resolved to, which the template copies by its ID, with the caller
+// that the imp's lock checks
+function readTemplateTarget(
+  call: Readonly<{ imps: ResolvedImps; principal: Principal }>,
+  reference: string,
+): ImpTarget {
+  return {
+    kind: 'resolved',
+    imp: requireResolvedImp(call.imps, 'imp', reference),
+    caller: call.principal,
+  };
+}
+
+// an image added from a ref has no lock or transaction, so the call checks its caller just before
+// the pull
+async function addLiveImage<T>(
+  call: Readonly<{ requireLive: LiveGuard }>,
+  add: () => Promise<T>,
+): Promise<T> {
+  await call.requireLive();
+
+  return add();
 }
 
 interface ImageOpCall {

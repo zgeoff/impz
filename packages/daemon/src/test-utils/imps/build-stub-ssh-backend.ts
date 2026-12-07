@@ -106,10 +106,10 @@ export function buildStubSshBackend() {
     name: string,
     request: AgentExecRequest,
     feature: string | undefined,
-    caller?: Readonly<AuditActor> | Readonly<ImpTarget>,
+    caller?: Readonly<{ actor: AuditActor }> | Readonly<ImpTarget>,
   ): Promise<OpenedExec> => {
-    if (caller !== undefined && 'display' in caller) {
-      actors.push(caller);
+    if (caller !== undefined && 'actor' in caller) {
+      actors.push(caller.actor);
     }
 
     if (stub.execError !== null) {

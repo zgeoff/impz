@@ -17,13 +17,17 @@ export function createOAuthRoutes(os: RpcImplementer, deps: RouterDeps) {
 
   return {
     clients: {
-      list: os.oauth.clients.list.handler(async () => {
+      list: os.oauth.clients.list.handler(async (context) => {
+        await context.context.requireLive();
+
         const clients = await admin.clients.list();
 
         return clients.map((client) => toOAuthClient(client));
       }),
       add: os.oauth.clients.add.handler((context) =>
         withClientErrors(context.input.name, async () => {
+          await context.context.requireLive();
+
           const added = await admin.clients.add(context.input.name, context.input.redirectUris);
 
           return toOAuthClient(added);
@@ -31,6 +35,8 @@ export function createOAuthRoutes(os: RpcImplementer, deps: RouterDeps) {
       ),
       update: os.oauth.clients.update.handler((context) =>
         withClientErrors(context.input.client, async () => {
+          await context.context.requireLive();
+
           const target = await resolveClient(admin, context.input.client);
           const updated = await admin.clients.update(target.clientID, context.input.redirectUris);
 
@@ -39,6 +45,8 @@ export function createOAuthRoutes(os: RpcImplementer, deps: RouterDeps) {
       ),
       delete: os.oauth.clients.delete.handler((context) =>
         withClientErrors(context.input.client, async () => {
+          await context.context.requireLive();
+
           const target = await resolveClient(admin, context.input.client);
 
           await admin.clients.remove(target.clientID);
@@ -48,12 +56,16 @@ export function createOAuthRoutes(os: RpcImplementer, deps: RouterDeps) {
       ),
     },
     grants: {
-      list: os.oauth.grants.list.handler(async () => {
+      list: os.oauth.grants.list.handler(async (context) => {
+        await context.context.requireLive();
+
         const grants = await admin.grants.list();
 
         return grants.map((grant) => toOAuthGrant(grant, deps.tokens));
       }),
       delete: os.oauth.grants.delete.handler(async (context) => {
+        await context.context.requireLive();
+
         const isRevoked = await admin.grants.revoke(toTagged<GrantID>(context.input.id));
 
         if (!isRevoked) {
@@ -64,7 +76,9 @@ export function createOAuthRoutes(os: RpcImplementer, deps: RouterDeps) {
       }),
     },
     passkeys: {
-      list: os.oauth.passkeys.list.handler(async () => {
+      list: os.oauth.passkeys.list.handler(async (context) => {
+        await context.context.requireLive();
+
         const passkeys = await admin.passkeys.list();
 
         return passkeys.map((passkey) => ({
@@ -73,16 +87,22 @@ export function createOAuthRoutes(os: RpcImplementer, deps: RouterDeps) {
           lastUsedAt: passkey.lastUsedAt === null ? null : new Date(passkey.lastUsedAt),
         }));
       }),
-      enroll: os.oauth.passkeys.enroll.handler(async () => ({
-        token: await admin.passkeys.createEnrollmentToken(),
-        url: server === null ? null : `${server.issuer}${server.paths.browser.enroll}`,
-      })),
+      enroll: os.oauth.passkeys.enroll.handler(async (context) => {
+        await context.context.requireLive();
+
+        return {
+          token: await admin.passkeys.createEnrollmentToken(),
+          url: server === null ? null : `${server.issuer}${server.paths.browser.enroll}`,
+        };
+      }),
       delete: os.oauth.passkeys.delete.handler(async (context) => {
+        await context.context.requireLive();
         await admin.passkeys.remove(toTagged<PasskeyID>(context.input.id));
 
         return {};
       }),
-      reset: os.oauth.passkeys.reset.handler(async () => {
+      reset: os.oauth.passkeys.reset.handler(async (context) => {
+        await context.context.requireLive();
         await admin.passkeys.reset();
 
         return {};

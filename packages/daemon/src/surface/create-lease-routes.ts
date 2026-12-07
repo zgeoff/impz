@@ -11,7 +11,7 @@ import { isImpVisible } from '../platform/principal/is-imp-visible';
 import type { RpcImplementer } from './create-implementer';
 import type { RouterDeps } from './create-router';
 import { buildNamedAttributes } from './require-call-access';
-import { requireResolvedTarget } from './require-resolved-imp';
+import { requireWriteTarget } from './require-resolved-imp';
 
 export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
   return {
@@ -19,7 +19,7 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
       const input = context.input;
 
       const acquired = await deps.imps.acquireLease(
-        requireResolvedTarget(context.context.imps, 'name', input.name),
+        requireWriteTarget(context.context, 'name', input.name),
         requireLeaseHolder(context.context.principal),
         input.label,
         input.ttlSeconds,
@@ -31,7 +31,7 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
       const input = context.input;
 
       const renewed = await deps.imps.renewLease(
-        requireResolvedTarget(context.context.imps, 'name', input.name),
+        requireWriteTarget(context.context, 'name', input.name),
         requireLeaseHolder(context.context.principal),
         input.label,
         input.ttlSeconds,
@@ -44,7 +44,7 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
       const holder = requireLeaseHolder(context.context.principal);
 
       const released = await deps.imps.releaseLease(
-        requireResolvedTarget(context.context.imps, 'name', input.name),
+        requireWriteTarget(context.context, 'name', input.name),
         holder,
         input.label,
       );
@@ -52,6 +52,8 @@ export function createLeaseRoutes(os: RpcImplementer, deps: RouterDeps) {
       return { released };
     }),
     list: os.leases.list.handler(async (context) => {
+      await context.context.requireLive();
+
       const principal = context.context.principal;
       const name = context.input.name;
       const label = context.input.label;

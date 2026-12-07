@@ -8,6 +8,7 @@ import {
 } from '@impz/api';
 import type { AccessGrant, ImpAttributes } from '@impz/api';
 import { match } from 'ts-pattern';
+import { describeExpired } from './describe-expired';
 import { toImpOwner } from './to-imp-owner';
 import type { AccessRequest, Decision, Principal, Target } from './types';
 
@@ -41,7 +42,7 @@ function pickVerdict(request: Readonly<AccessRequest>): Verdict {
   const who = `${principal.kind} ${principal.display}`;
 
   if (principal.expiresAt !== null && now >= principal.expiresAt) {
-    return refuse(`${who} has expired`, null);
+    return refuse(describeExpired(principal), null);
   }
 
   if (target.on === 'move') {

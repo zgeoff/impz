@@ -8,9 +8,12 @@ import {
 import type { BrokerRule, Grant, GrantFilter, OAuthConfig, SecretKind } from '@impz/api';
 import type { Selectable } from 'kysely';
 import * as z from 'zod';
+import { requireAllowed } from '../principal/require-allowed';
 import type { DB } from './db';
 import { readTokenGrantable } from './list-token-records';
 import type { ImpDatabase, ImpQueries } from './open-database';
+import { requireGrantAllowed } from './require-grant-allowed';
+import type { LiveGuard } from './types';
 
 export type SecretRow = Selectable<DB['secrets']>;
 
@@ -52,6 +55,9 @@ export interface GrantOptions {
 
   // refuses the grant when the secret's generation differs
   readonly generation?: string | undefined;
+
+  // reads the caller's credential in the grant's transaction
+  readonly guard?: LiveGuard | undefined;
 }
 
 export type GrantOutcome =
@@ -208,8 +214,16 @@ export async function listSecrets(
   }));
 }
 
-export function removeSecret(db: ImpDatabase, name: string): Promise<string | null> {
+export function removeSecret(
+  db: ImpDatabase,
+  name: string,
+  guard?: LiveGuard,
+): Promise<string | null> {
   return db.transaction().execute(async (trx) => {
+    const live = await guard?.(trx);
+
+    requireAllowed(live, 'manage', { on: 'host' });
+
     const row = await trx
       .deleteFrom('secrets')
       .where('name', '=', name)
@@ -246,6 +260,9 @@ export interface CreateCheckedGrantOptions {
 
   // refuses the grant when the secret's generation differs
   readonly generation?: string | undefined;
+
+  // runs first in the transaction; a throw rolls it back
+  readonly guard?: LiveGuard | undefined;
 }
 
 export function createCheckedGrant(
@@ -255,12 +272,18 @@ export function createCheckedGrant(
   const impId = options.impId;
 
   return db.transaction().execute(async (trx) => {
+    const live = await options.guard?.(trx);
     const secret = await readSecret(trx, options.secretName);
     const refusal = await checkAuthority(trx, options.authority, secret);
 
     if (refusal !== null) {
       return { kind: refusal };
     }
+
+    await requireGrantAllowed(trx, live, impId, {
+      name: options.secretName,
+      generation: secret?.generation ?? null,
+    });
 
     if (options.generation !== undefined && options.generation !== secret?.generation) {
       return { kind: 'generation-changed' };
@@ -295,19 +318,30 @@ export async function createFileRemoval(
     .execute();
 }
 
+interface RemoveCheckedGrantOptions {
+  readonly authority: Readonly<GrantAuthority> | null;
+  readonly guard?: LiveGuard;
+}
+
 export function removeCheckedGrant(
   db: ImpDatabase,
   impId: string,
   secretName: string,
-  authority: Readonly<GrantAuthority> | null,
+  options: RemoveCheckedGrantOptions,
 ): Promise<RevokeOutcome> {
   return db.transaction().execute(async (trx) => {
+    const live = await options.guard?.(trx);
     const secret = await readSecret(trx, secretName);
-    const refusal = await checkAuthority(trx, authority, secret);
+    const refusal = await checkAuthority(trx, options.authority, secret);
 
     if (refusal !== null) {
       return { kind: refusal };
     }
+
+    await requireGrantAllowed(trx, live, impId, {
+      name: secretName,
+      generation: secret?.generation ?? null,
+    });
 
     const result = await trx
       .deleteFrom('grants')

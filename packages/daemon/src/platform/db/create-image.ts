@@ -10,6 +10,7 @@ import {
 } from './image-record';
 import type { ImageArtifactRecord, ImageRecord } from './image-record';
 import type { ImpDatabase, ImpQueries } from './open-database';
+import type { LiveGuard } from './types';
 
 export type { ImageArtifactRecord, ImageRecord } from './image-record';
 
@@ -194,10 +195,12 @@ export async function countImageDigestUses(db: ImpQueries, digest: string): Prom
 export function updateImagePin(
   db: ImpDatabase,
   name: string,
-  pin: Readonly<{ isPinned: boolean; subject: string }>,
+  pin: Readonly<{ isPinned: boolean; subject: string; guard?: LiveGuard }>,
   refPrefix: string | null = null,
 ): Promise<ImageRecord | undefined> {
   return db.transaction().execute(async (trx) => {
+    await pin.guard?.(trx);
+
     const image = await readImageByName(trx, name);
 
     const isAllowed =

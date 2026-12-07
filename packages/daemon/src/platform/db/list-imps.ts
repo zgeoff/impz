@@ -544,8 +544,11 @@ export function updateImpExposure(
   db: ImpDatabase,
   id: string,
   exposure: StoredPublicAuth | null,
+  check?: (trx: ImpQueries) => Promise<void>,
 ): Promise<ImpRecord | undefined> {
   return withImpTransaction(db, async (trx, at) => {
+    await check?.(trx);
+
     const row = await trx
       .updateTable('imps')
       .set({

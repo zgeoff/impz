@@ -1,6 +1,7 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createImp, updateImpMove } from '../../platform/db/list-imps';
+import { buildMockPrincipal } from '../../test-utils/identity/build-mock-principal';
 import { buildMockNewImp } from '../../test-utils/imps/build-mock-new-imp';
 import { buildStubHostResources } from '../../test-utils/vm/build-stub-host-resources';
 import { createTestVmRuntime } from '../../test-utils/vm/create-test-vm-runtime';
@@ -175,4 +176,66 @@ test('#tryWithImpId runs on an imp that is not moving', async () => {
   const result = await ctx.lock.tryWithImpId(imp.id, (locked) => Promise.resolve(locked?.id));
 
   expect(result).toStrictEqual({ ran: true, value: imp.id });
+});
+
+test('#withImp refuses a caller whose token was removed before it held the lock, and runs no action', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  await createImp(
+    ctx.db,
+    buildMockNewImp({
+      name: 'dev',
+      imageName: image.name,
+      imageArtifactId: image.id,
+    }),
+  );
+
+  const action = mock(() => Promise.resolve());
+
+  const caller = buildMockPrincipal({
+    credentialId: 'gone',
+    revokedBy: ['gone'],
+  });
+
+  const refusal = ctx.lock.withImp({ kind: 'name', name: 'dev', caller }, action);
+
+  expect(refusal).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  expect(action).not.toHaveBeenCalled();
+});
+
+test('#withImp runs a call from impd itself, which names no caller', async () => {
+  const ctx = await setupTest();
+  const image = await ctx.createTestImage('ubuntu');
+
+  await createImp(
+    ctx.db,
+    buildMockNewImp({
+      name: 'dev',
+      imageName: image.name,
+      imageArtifactId: image.id,
+    }),
+  );
+
+  const action = mock(() => Promise.resolve('ran'));
+
+  const result = await ctx.lock.withImp({ kind: 'name', name: 'dev' }, action);
+
+  expect(result).toBe('ran');
+});
+
+test('#withNewImp refuses a caller whose token was removed, and inserts no imp', async () => {
+  const ctx = await setupTest();
+
+  const insert = mock(() => Promise.reject(new Error('the imp was inserted')));
+
+  const caller = buildMockPrincipal({
+    credentialId: 'gone',
+    revokedBy: ['gone'],
+  });
+
+  const refusal = ctx.lock.withNewImp('imp-1', insert, () => Promise.resolve(), caller);
+
+  expect(refusal).rejects.toMatchObject({ code: 'UNAUTHORIZED' });
+  expect(insert).not.toHaveBeenCalled();
 });

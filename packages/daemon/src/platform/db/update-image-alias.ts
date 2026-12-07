@@ -2,6 +2,7 @@ import { buildConflictError } from '../errors/build-not-found-error';
 import { readImageByName } from './create-image';
 import type { ImageRecord } from './create-image';
 import type { ImpDatabase } from './open-database';
+import type { LiveGuard } from './types';
 
 // Sets the alias, or moves it when it exists; with `create`, an alias that exists is a conflict.
 // It finds no image when the image is missing or the alias is an image's name, and leaves the
@@ -10,9 +11,11 @@ export function updateImageAlias(
   db: ImpDatabase,
   alias: string,
   imageName: string,
-  write: Readonly<{ create?: boolean }>,
+  write: Readonly<{ create?: boolean; guard?: LiveGuard }>,
 ): Promise<ImageRecord | undefined> {
   return db.transaction().execute(async (trx) => {
+    await write.guard?.(trx);
+
     const existing = await trx
       .selectFrom('artifact_tags')
       .select('alias_of')

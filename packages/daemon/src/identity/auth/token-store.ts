@@ -19,11 +19,13 @@ import type {
   TokenSshKeyRecord,
 } from '../../platform/db/list-token-records';
 import type { ImpDatabase, ImpQueries } from '../../platform/db/open-database';
+import type { LiveGuard } from '../../platform/db/types';
 import {
   buildConflictError,
   buildNotFoundError,
 } from '../../platform/errors/build-not-found-error';
 import { ImpdError } from '../../platform/errors/impd-error';
+import { ROOT_TOKEN_ID } from '../../platform/principal/constants';
 import { toLegacyGrants } from '../../platform/principal/to-legacy-grants';
 import type { Principal } from '../../platform/principal/types';
 import { hashSecret } from '../../platform/secrets/hash-secret';
@@ -31,12 +33,9 @@ import { isSameDigest } from '../../platform/secrets/is-same-digest';
 import { mintOpaqueToken } from '../../platform/secrets/mint-opaque-token';
 import { parseOpaqueToken } from '../../platform/secrets/parse-opaque-token';
 import { buildTokenPrincipal } from './build-token-principal';
-import { resolveNewTokenAccess } from './resolve-new-token-access';
+import { requireCoveredGrants, resolveNewTokenAccess } from './resolve-new-token-access';
 import type { TokenAccessInput } from './resolve-new-token-access';
 
-// A made token's id is 16 characters, so this one never clashes with it.
-/* @internal */
-export const ROOT_TOKEN_ID = 'root';
 const ROOT_NAME = 'root';
 const SECRET_PREFIX = 'imp_';
 
@@ -86,18 +85,20 @@ export interface TokenStore {
   readonly create: (
     token: Readonly<NewToken>,
     caller: Readonly<Pick<Principal, 'grants'>>,
+    guard?: LiveGuard,
   ) => Promise<{ token: Token; secret: string }>;
 
   readonly update: (
     name: string,
     change: Readonly<TokenUpdate>,
+    guard?: LiveGuard,
   ) => Promise<{ token: Token; droppedGrants: number }>;
 
-  readonly remove: (name: string) => Promise<void>;
+  readonly remove: (name: string, guard?: LiveGuard) => Promise<void>;
 
-  readonly addKey: (name: string, line: string) => Promise<SshKey>;
+  readonly addKey: (name: string, line: string, guard?: LiveGuard) => Promise<SshKey>;
 
-  readonly removeKey: (name: string, fingerprint: string) => Promise<void>;
+  readonly removeKey: (name: string, fingerprint: string, guard?: LiveGuard) => Promise<void>;
 
   readonly findSshKey: (blob: Buffer) => BoundSshKey | null;
 
@@ -268,7 +269,7 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
           .toSorted((left, right) => left.name.localeCompare(right.name))
           .map((record) => readToken(record)),
       ),
-    create: async (token, caller) => {
+    create: async (token, caller, guard) => {
       if (token.name === ROOT_NAME || findByName(token.name) !== null) {
         throw buildConflictError('token', token.name);
       }
@@ -296,10 +297,21 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
         createdAt: new Date(deps.now()),
       };
 
+      // the cover rule runs again in the transaction, on the caller's grants as its row holds them
+      // then
+      const checkCover = async (trx: ImpQueries) => {
+        if (guard !== undefined) {
+          const live = await guard(trx);
+
+          requireCoveredGrants(live.principal.grants, access.grants);
+        }
+      };
+
       await writeTokenRecord(
         deps.db,
         record,
         entries.map((entry) => entry.record),
+        checkCover,
       );
 
       byId.set(id, record);
@@ -310,7 +322,7 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
 
       return { token: await readToken(record), secret: minted.text };
     },
-    update: async (name, change) => {
+    update: async (name, change, guard) => {
       const record = requireByName(name);
       const names = change.grantable;
 
@@ -321,7 +333,10 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
       const generations = change.generations;
 
       const written = await updateTokenRecord(deps.db, record.id, {
-        ...(generations !== undefined && { check: (trx) => checkGenerations(trx, generations) }),
+        ...(guard !== undefined && { guard }),
+        ...(generations !== undefined && {
+          check: (trx) => checkGenerations(trx, generations),
+        }),
         ...(names !== undefined && {
           readGrantable: (trx) => readGrantable(trx, names, pickRecordGrants(record)),
         }),
@@ -342,12 +357,12 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
 
       return { token: await readToken(updated), droppedGrants: written.dropped };
     },
-    remove: async (name) => {
+    remove: async (name, guard) => {
       const record = requireByName(name);
 
       requireNotInFile(listKeys(record.id));
 
-      await removeTokenRecord(deps.db, record.id);
+      await removeTokenRecord(deps.db, record.id, guard);
 
       byId.delete(record.id);
 
@@ -359,7 +374,7 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
 
       await deps.removeGrants(record.id);
     },
-    addKey: async (name, line) => {
+    addKey: async (name, line, guard) => {
       const record = requireByName(name);
 
       if (listKeys(record.id).length >= MAX_SSH_KEYS) {
@@ -370,13 +385,13 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
 
       const entry = buildKeyEntry(record.id, line);
 
-      await writeTokenSshKeyRecord(deps.db, entry.record);
+      await writeTokenSshKeyRecord(deps.db, entry.record, guard);
 
       keysByFingerprint.set(entry.record.fingerprint, entry);
 
       return toSshKey(entry);
     },
-    removeKey: async (name, fingerprint) => {
+    removeKey: async (name, fingerprint, guard) => {
       const record = requireByName(name);
       const entry = keysByFingerprint.get(fingerprint);
 
@@ -386,7 +401,7 @@ export async function loadTokenStore(deps: Readonly<TokenStoreDeps>): Promise<To
 
       requireNotInFile([entry]);
 
-      await removeTokenSshKeyRecord(deps.db, entry.record.id);
+      await removeTokenSshKeyRecord(deps.db, entry.record.id, guard);
 
       keysByFingerprint.delete(fingerprint);
       deps.onRemove(entry.record.id);

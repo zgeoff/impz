@@ -18,6 +18,7 @@ import {
   buildIdChangedError,
   buildInvalidStateError,
 } from '../../platform/errors/build-not-found-error';
+import type { Principal } from '../../platform/principal/types';
 import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import { isRamBudgetError } from '../../vm/imps-contract/ram-budget-error';
 import { resolveMaxMemoryMib } from '../../vm/runtime';
@@ -76,6 +77,9 @@ interface CreateImpInput {
   readonly priorityName?: string;
 
   readonly owner?: PrincipalId | null;
+
+  // the principal behind a call that makes the imp; the lock checks its credential once held
+  readonly caller?: Readonly<Principal>;
   readonly project?: string | null;
   readonly labels?: Readonly<Record<string, string>>;
 }
@@ -243,140 +247,153 @@ export function createImpCommands(parts: ImpCommandParts): ImpCommands {
 
       await context.diskBudget.requireRoom(0);
 
-      return lock.withNewImp(id, writeRecord, async (imp) => {
-        const paths = context.findPaths(imp.id);
+      return lock.withNewImp(
+        id,
+        writeRecord,
+        async (imp) => {
+          const paths = context.findPaths(imp.id);
 
-        if (input.priorityName !== undefined) {
-          context.priorityNames.set(imp.id, input.priorityName);
-        }
-
-        context.sessionLogs.admitImp(imp.id);
-
-        const started = performance.now();
-        const recordMs = Math.round(started - received);
-
-        try {
-          // The slot's firewall is in place before anything can bring its tap up.
-          await context.egress.addSlot(imp.slot);
-
-          // A warm move's guest knows its gateway by the slot's MAC, and a tap that a failed
-          // destroy left in the slot may have another MAC. A lease would have kept the slot taken.
-          if (input.slot !== undefined) {
-            await context.guestNetwork.removeStrayTap(imp.slot);
-          }
-        } catch (error) {
-          await ops.writeFailure(imp, error);
-
-          throw error;
-        }
-
-        const timing = { cloneMs: 0, sizeMs: 0 };
-
-        const createDiskCopy = async () => {
-          await (
-            input.prepareDisk ??
-            ((impId) =>
-              context.storage.createImpDisk(impId, { kind: 'artifact', key: image.storageKey }))
-          )(imp.id);
-
-          timing.cloneMs = Math.round(performance.now() - started);
-
-          getImpdLogger('imps')
-            .with({ imp: imp.name })
-            .info('disk cloned in {cloneMs}ms', { cloneMs: String(timing.cloneMs) });
-        };
-
-        const growNewDisk = async () => {
-          const sizeStarted = performance.now();
-          const cloneBytes = readFileBytes(paths.disk);
-          const sizedBytes = growDiskFile(paths.disk, diskBytes ?? 0);
-
-          if (sizedBytes > cloneBytes) {
-            await growStoppedFilesystem(context, imp.name, paths.disk);
+          if (input.priorityName !== undefined) {
+            context.priorityNames.set(imp.id, input.priorityName);
           }
 
-          const sized = await updateImpDisk(context.db, imp.id, {
-            diskBytes: sizedBytes,
-            isGrowPending: input.isDiskGrowPending === true,
-          });
+          context.sessionLogs.admitImp(imp.id);
 
-          timing.sizeMs = Math.round(performance.now() - sizeStarted);
+          const started = performance.now();
+          const recordMs = Math.round(started - received);
 
-          return sized;
-        };
-
-        const setupNewDisk = async () => {
-          await createDiskCopy();
-
-          return growNewDisk();
-        };
-
-        if (input.start === false) {
           try {
-            await setupNewDisk();
+            // The slot's firewall is in place before anything can bring its tap up.
+            await context.egress.addSlot(imp.slot);
+
+            // A warm move's guest knows its gateway by the slot's MAC, and a tap that a failed
+            // destroy left in the slot may have another MAC. A lease would have kept the slot taken.
+            if (input.slot !== undefined) {
+              await context.guestNetwork.removeStrayTap(imp.slot);
+            }
           } catch (error) {
             await ops.writeFailure(imp, error);
 
             throw error;
           }
 
-          const stopped = await ops.updateState(imp, { reason: 'stopped', state: 'stopped' });
+          const timing = { cloneMs: 0, sizeMs: 0 };
 
-          return presenter.readApi(stopped);
-        }
+          const createDiskCopy = async () => {
+            await (
+              input.prepareDisk ??
+              ((impId) =>
+                context.storage.createImpDisk(impId, {
+                  kind: 'artifact',
+                  key: image.storageKey,
+                }))
+            )(imp.id);
 
-        // A ZFS disk is a mount, which a jail prepared before the clone never sees.
-        try {
-          await createDiskCopy();
-        } catch (error) {
-          await ops.writeFailure(imp, error);
+            timing.cloneMs = Math.round(performance.now() - started);
 
-          throw error;
-        }
-
-        const sizing = growNewDisk();
-
-        void Promise.allSettled([sizing]);
-
-        try {
-          const bootStarted = performance.now();
-
-          const running = await ops.startNewImpVm(imp, sizing);
-
-          const bootMs = Math.round(performance.now() - bootStarted);
-
-          const presented = await presenter.readApi(running);
-
-          const totalMs = Math.round(performance.now() - received);
-
-          getImpdLogger('imps')
-            .with({ imp: imp.name })
-            .info(
-              'created in {totalMs}ms record={recordMs}ms clone={cloneMs}ms size={sizeMs}ms boot={bootMs}ms',
-              {
-                totalMs: String(totalMs),
-                recordMs: String(recordMs),
+            getImpdLogger('imps')
+              .with({ imp: imp.name })
+              .info('disk cloned in {cloneMs}ms', {
                 cloneMs: String(timing.cloneMs),
-                sizeMs: String(timing.sizeMs),
-                bootMs: String(bootMs),
-              },
-            );
+              });
+          };
 
-          return presented;
-        } catch (error) {
-          await Promise.allSettled([sizing]);
+          const growNewDisk = async () => {
+            const sizeStarted = performance.now();
+            const cloneBytes = readFileBytes(paths.disk);
+            const sizedBytes = growDiskFile(paths.disk, diskBytes ?? 0);
 
-          if (isRamBudgetError(error)) {
-            context.priorityNames.delete(imp.id);
+            if (sizedBytes > cloneBytes) {
+              await growStoppedFilesystem(context, imp.name, paths.disk);
+            }
 
-            await releaseImpSlot(imp);
-            await removeImpFiles(context, imp.id, []);
-            await removeImp(context.db, imp.id);
+            const sized = await updateImpDisk(context.db, imp.id, {
+              diskBytes: sizedBytes,
+              isGrowPending: input.isDiskGrowPending === true,
+            });
+
+            timing.sizeMs = Math.round(performance.now() - sizeStarted);
+
+            return sized;
+          };
+
+          const setupNewDisk = async () => {
+            await createDiskCopy();
+
+            return growNewDisk();
+          };
+
+          if (input.start === false) {
+            try {
+              await setupNewDisk();
+            } catch (error) {
+              await ops.writeFailure(imp, error);
+
+              throw error;
+            }
+
+            const stopped = await ops.updateState(imp, {
+              reason: 'stopped',
+              state: 'stopped',
+            });
+
+            return presenter.readApi(stopped);
           }
 
-          throw error;
-        }
-      });
+          // A ZFS disk is a mount, which a jail prepared before the clone never sees.
+          try {
+            await createDiskCopy();
+          } catch (error) {
+            await ops.writeFailure(imp, error);
+
+            throw error;
+          }
+
+          const sizing = growNewDisk();
+
+          void Promise.allSettled([sizing]);
+
+          try {
+            const bootStarted = performance.now();
+
+            const running = await ops.startNewImpVm(imp, sizing);
+
+            const bootMs = Math.round(performance.now() - bootStarted);
+
+            const presented = await presenter.readApi(running);
+
+            const totalMs = Math.round(performance.now() - received);
+
+            getImpdLogger('imps')
+              .with({ imp: imp.name })
+              .info(
+                'created in {totalMs}ms record={recordMs}ms clone={cloneMs}ms size={sizeMs}ms boot={bootMs}ms',
+                {
+                  totalMs: String(totalMs),
+                  recordMs: String(recordMs),
+                  cloneMs: String(timing.cloneMs),
+                  sizeMs: String(timing.sizeMs),
+                  bootMs: String(bootMs),
+                },
+              );
+
+            return presented;
+          } catch (error) {
+            await Promise.allSettled([sizing]);
+
+            if (isRamBudgetError(error)) {
+              context.priorityNames.delete(imp.id);
+
+              await releaseImpSlot(imp);
+              await removeImpFiles(context, imp.id, []);
+              await removeImp(context.db, imp.id);
+            }
+
+            throw error;
+          }
+        },
+        input.caller,
+      );
     },
 
     listImps: async () => {
