@@ -17,8 +17,9 @@ import (
 )
 
 // A network namespace that only this test's sockets live in, held by a thread
-// that stays until the test ends. DestroyEstablished is never called here: it
-// would destroy the sockets of the host that runs the test.
+// that stays until the test ends. DestroyEstablished is called only on a
+// procRoot whose self is such a namespace, never on /proc: that would destroy
+// the sockets of the host that runs the test.
 type namespace struct {
 	path string
 	run  func(func())
@@ -79,18 +80,26 @@ type connection struct {
 
 func (n *namespace) connect(t *testing.T) *connection {
 	t.Helper()
+	return n.connectOn(t, "tcp4", "127.0.0.1:0")
+}
+
+func (n *namespace) connectOn(t *testing.T, network, address string) *connection {
+	t.Helper()
 	var c connection
 	var err error
 	n.run(func() {
-		c.listener, err = net.Listen("tcp", "127.0.0.1:0")
+		c.listener, err = net.Listen(network, address)
 		if err != nil {
 			return
 		}
-		if c.client, err = net.Dial("tcp", c.listener.Addr().String()); err != nil {
+		if c.client, err = net.Dial(network, c.listener.Addr().String()); err != nil {
 			return
 		}
 		c.server, err = c.listener.Accept()
 	})
+	if network == "tcp6" && err != nil {
+		t.Skipf("no IPv6 loopback here: %v", err)
+	}
 	assert.NilError(t, err)
 	t.Cleanup(func() {
 		c.listener.Close()
@@ -142,26 +151,62 @@ func TestDestroyInLeavesAListenerAccepting(t *testing.T) {
 	t.Cleanup(func() { accepted.Close() })
 }
 
-func TestDestroyInEndsAConnectionOfAnotherNamespaceFoundThroughProc(t *testing.T) {
-	ns := newNamespace(t)
-	c := ns.connect(t)
-	procRoot := t.TempDir()
-	assert.NilError(t, os.MkdirAll(filepath.Join(procRoot, "self", "ns"), 0o755))
-	assert.NilError(t, os.Symlink("/proc/self/ns/net", filepath.Join(procRoot, "self", "ns", "net")))
-	assert.NilError(t, os.MkdirAll(filepath.Join(procRoot, "4242", "ns"), 0o755))
-	assert.NilError(t, os.Symlink(ns.path, filepath.Join(procRoot, "4242", "ns", "net")))
-	found := findNamespaces(procRoot)
-	assert.Equal(t, len(found), 1)
+// a procRoot with the agent's own namespace as self and one process in each
+// of the others
+func procRootOf(t *testing.T, own *namespace, others ...*namespace) string {
+	t.Helper()
+	root := t.TempDir()
+	link := func(pid string, ns *namespace) {
+		assert.NilError(t, os.MkdirAll(filepath.Join(root, pid, "ns"), 0o755))
+		assert.NilError(t, os.Symlink(ns.path, filepath.Join(root, pid, "ns", "net")))
+	}
+	link("self", own)
+	for i, ns := range others {
+		link(fmt.Sprint(4242+i), ns)
+	}
+	return root
+}
 
-	_, err := destroyIn(found[0])
+func TestDestroyEstablishedEndsAConnectionOfTheAgentsNamespaceAndOfAnotherFoundThroughProc(t *testing.T) {
+	agents := newNamespace(t)
+	other := newNamespace(t)
+	inAgents := agents.connect(t)
+	inOther := other.connect(t)
+
+	got, err := DestroyEstablished(procRootOf(t, agents, other))
+
+	assert.NilError(t, err)
+	assert.Equal(t, got.Namespaces, 2)
+	readFails(t, inAgents.client)
+	readFails(t, inAgents.server)
+	readFails(t, inOther.client)
+	readFails(t, inOther.server)
+}
+
+func TestDestroyEstablishedEndsAnIPv6Connection(t *testing.T) {
+	agents := newNamespace(t)
+	c := agents.connectOn(t, "tcp6", "[::1]:0")
+
+	_, err := DestroyEstablished(procRootOf(t, agents))
 
 	assert.NilError(t, err)
 	readFails(t, c.client)
 	readFails(t, c.server)
 }
 
-func TestDestroyInSkipsANamespaceItCannotEnter(t *testing.T) {
-	_, err := destroyIn(filepath.Join(t.TempDir(), "gone"))
+func TestDestroyInAnyEntersTheNextProcessOfTheNamespaceWhenTheFirstIsGone(t *testing.T) {
+	ns := newNamespace(t)
+	c := ns.connect(t)
+
+	_, err := destroyInAny([]string{filepath.Join(t.TempDir(), "gone"), ns.path})
+
+	assert.NilError(t, err)
+	readFails(t, c.client)
+	readFails(t, c.server)
+}
+
+func TestDestroyInAnyAnswersAnEnterErrorWhenNoProcessOfTheNamespaceCanBeEntered(t *testing.T) {
+	_, err := destroyInAny([]string{filepath.Join(t.TempDir(), "gone")})
 
 	var enter *enterError
 	assert.Assert(t, errors.As(err, &enter), "error %v", err)

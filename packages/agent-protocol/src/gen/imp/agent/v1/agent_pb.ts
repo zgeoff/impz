@@ -746,8 +746,9 @@ export const ClaimSchema: GenMessage<Claim, {jsonType: ClaimJson}> = /*@__PURE__
 
 /**
  * What a serving guest needs to become another imp, after a fork's restore:
- * the request of docs/design/vm-runtime.md. The agent answers a claim_id it
- * has answered before with its first answer and changes nothing. The seed is
+ * the request of docs/design/vm-runtime.md. The agent keeps only the last claim_id
+ * it answered, and answers a repeat of that one with its answer and changes
+ * nothing. Any other claim_id, an earlier one included, runs every step again. The seed is
  * mixed into the kernel's entropy pool before the CRNG reseeds.
  *
  * @generated from message imp.agent.v1.Reidentify
@@ -759,7 +760,7 @@ export type Reidentify = Message<"imp.agent.v1.Reidentify"> & {
   claimId: string;
 
   /**
-   * a hostname the boot path accepts
+   * a hostname the boot path accepts: 1 to 64 printable ASCII bytes, with no space
    *
    * @generated from field: string hostname = 2;
    */
@@ -789,8 +790,9 @@ export type Reidentify = Message<"imp.agent.v1.Reidentify"> & {
 
 /**
  * What a serving guest needs to become another imp, after a fork's restore:
- * the request of docs/design/vm-runtime.md. The agent answers a claim_id it
- * has answered before with its first answer and changes nothing. The seed is
+ * the request of docs/design/vm-runtime.md. The agent keeps only the last claim_id
+ * it answered, and answers a repeat of that one with its answer and changes
+ * nothing. Any other claim_id, an earlier one included, runs every step again. The seed is
  * mixed into the kernel's entropy pool before the CRNG reseeds.
  *
  * @generated from message imp.agent.v1.Reidentify
@@ -802,7 +804,7 @@ export type ReidentifyJson = {
   claimId?: string;
 
   /**
-   * a hostname the boot path accepts
+   * a hostname the boot path accepts: 1 to 64 printable ASCII bytes, with no space
    *
    * @generated from field: string hostname = 2;
    */

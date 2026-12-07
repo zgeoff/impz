@@ -4,7 +4,6 @@ package hostname
 
 import (
 	"errors"
-	"regexp"
 
 	"golang.org/x/sys/unix"
 
@@ -12,12 +11,25 @@ import (
 	"github.com/zgeoff/impz/agent/internal/host/hosts"
 )
 
-// The kernel refuses a name over 64 bytes, and a name with a space or a
-// newline would break the line /etc/hosts holds.
-var valid = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9.-]{0,63}$`)
+const maxLen = 64
 
-// Valid says whether the boot path can use name.
-func Valid(name string) bool { return valid.MatchString(name) }
+// Valid says whether name can be the guest's name on both paths that set it,
+// a boot and a reidentify. The boot takes any name that the kernel command
+// line can hold, such as node_1, so this refuses only what the kernel or the
+// files would break on: an empty name, one over 64 bytes, and a byte that is
+// not printable ASCII, since a space or a newline would split the line
+// /etc/hosts holds.
+func Valid(name string) bool {
+	if name == "" || len(name) > maxLen {
+		return false
+	}
+	for i := range len(name) {
+		if c := name[i]; c <= ' ' || c > '~' {
+			return false
+		}
+	}
+	return true
+}
 
 // SetKernel sets the name the kernel reports, in the caller's UTS namespace.
 func SetKernel(name string) error { return unix.Sethostname([]byte(name)) }

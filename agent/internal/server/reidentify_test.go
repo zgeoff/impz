@@ -2,6 +2,7 @@ package server
 
 import (
 	"net"
+	"strings"
 	"syscall"
 	"testing"
 	"time"
@@ -152,6 +153,41 @@ func TestReidentifyEndsANamedSessionAndAnExecOpenBefore(t *testing.T) {
 		return poll.Success()
 	}, poll.WithTimeout(10*time.Second), poll.WithDelay(10*time.Millisecond))
 	assert.Assert(t, cmp.Len(s.Sessions.List(), 0))
+}
+
+func TestReidentifyEndsAnExecThatIgnoredSIGHUPAfterItsHostStreamClosed(t *testing.T) {
+	s := newReidentifyServer(t)
+	f, execConn := request(t, s, &proto.Request{Op: proto.OpExec, Argv: []string{"sh", "-c", `trap "" HUP; echo ready; sleep 30`}})
+	assert.Assert(t, cmp.Equal(f.Type, proto.TypeStarted), "%q", f.Payload)
+	started := &proto.Started{}
+	assert.NilError(t, proto.Unmarshal(f.Payload, started))
+	t.Cleanup(func() { syscall.Kill(-int(started.Pid), syscall.SIGKILL) })
+	waitForOutput(t, execConn, "ready")
+	execConn.Close()
+	// Serve detaches from the command a second after the hangup
+	poll.WaitOn(t, func(poll.LogT) poll.Result {
+		if s.Exec.Active() > 0 {
+			return poll.Continue("Serve has not detached")
+		}
+		return poll.Success()
+	}, poll.WithTimeout(10*time.Second), poll.WithDelay(10*time.Millisecond))
+
+	sendReidentify(t, s, "claim-1")
+
+	assert.ErrorIs(t, syscall.Kill(int(started.Pid), 0), syscall.ESRCH)
+}
+
+func waitForOutput(t *testing.T, conn net.Conn, want string) {
+	t.Helper()
+	assert.NilError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
+	r := proto.NewReader(conn)
+	for {
+		f, err := r.Next()
+		assert.NilError(t, err)
+		if f.Type == proto.TypeStdout && strings.Contains(string(f.Payload), want) {
+			return
+		}
+	}
 }
 
 func waitForExit(t *testing.T, conn net.Conn) *proto.Exit {

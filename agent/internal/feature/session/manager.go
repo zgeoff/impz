@@ -25,6 +25,9 @@ const MaxSessions = 16
 
 const killGrace = 2 * time.Second
 
+// how long KillAll waits for a session after its SIGKILL
+const killWait = 5 * time.Second
+
 // the host checks the same rule
 var NamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
@@ -106,18 +109,48 @@ func (m *Manager) Kill(name string) error {
 }
 
 // KillAll ends every named session as Kill does, for a guest that takes
-// another identity. A session that already ended keeps its record.
-func (m *Manager) KillAll() {
+// another identity, and returns once each has exited, or says which did not.
+// A session that already ended keeps its record.
+func (m *Manager) KillAll() error {
+	// a start in flight has put its session in the map by the time this
+	// holds the lock
+	m.starting.Lock()
 	m.mu.Lock()
-	names := make([]string, 0, len(m.sessions))
-	for name := range m.sessions {
-		names = append(names, name)
+	all := make([]*session, 0, len(m.sessions))
+	for name, s := range m.sessions {
+		all = append(all, s)
+		delete(m.sessions, name)
 	}
 	m.mu.Unlock()
-	for _, name := range names {
-		// a session that ended since the list is already gone
-		_ = m.Kill(name)
+	m.starting.Unlock()
+
+	var running []*session
+	for _, s := range all {
+		m.retire(s)
+		if s.exited() {
+			continue
+		}
+		_ = s.proc.Signal(syscall.SIGHUP)
+		running = append(running, s)
 	}
+	graceEnds := time.Now().Add(m.killGrace)
+	for _, s := range running {
+		select {
+		case <-s.done:
+		case <-time.After(time.Until(graceEnds)):
+			_ = s.proc.Signal(syscall.SIGKILL)
+		}
+	}
+	killEnds := time.Now().Add(killWait)
+	var errs []error
+	for _, s := range running {
+		select {
+		case <-s.done:
+		case <-time.After(time.Until(killEnds)):
+			errs = append(errs, fmt.Errorf("session %q outlived SIGKILL by %s", s.name, killWait))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (m *Manager) Serve(req *proto.Request, conn net.Conn, r *proto.Reader, w *proto.Writer) error {

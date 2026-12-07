@@ -70,6 +70,15 @@ func TestCollectSocketsKeepsTheIDOfEachEstablishedSocketAndSeesTheEnd(t *testing
 	assert.Equal(t, ids[1][0], byte(9))
 }
 
+func TestCollectSocketsFailsOnADoneThatCarriesAnError(t *testing.T) {
+	done := message{typ: unix.NLMSG_DONE, payload: errorMessage(-int32(unix.EBUSY)).payload}
+
+	_, ended, err := collectSockets([]message{socketMessage(1, 7), done})
+
+	assert.ErrorIs(t, err, unix.EBUSY)
+	assert.Equal(t, ended, false)
+}
+
 func TestCollectSocketsReturnsTheKernelsError(t *testing.T) {
 	_, _, err := collectSockets([]message{errorMessage(-int32(unix.EPERM))})
 
@@ -132,7 +141,7 @@ func contains(ports []uint16, want uint16) bool {
 	return false
 }
 
-func TestFindNamespacesListsEachOtherNamespaceOnce(t *testing.T) {
+func TestFindNamespacesListsEachOtherNamespaceOnceWithEveryProcessThatHoldsIt(t *testing.T) {
 	root := t.TempDir()
 	own := filepath.Join(root, "self", "ns")
 	assert.NilError(t, os.MkdirAll(own, 0o755))
@@ -148,7 +157,20 @@ func TestFindNamespacesListsEachOtherNamespaceOnce(t *testing.T) {
 	assert.NilError(t, os.Link(filepath.Join(own, "net"), filepath.Join(root, "12", "ns", "net")))
 	assert.NilError(t, os.MkdirAll(filepath.Join(root, "sys"), 0o755))
 
-	got := findNamespaces(root)
+	got, err := findNamespaces(root)
 
-	assert.DeepEqual(t, got, []string{filepath.Join(root, "10", "ns", "net")})
+	assert.NilError(t, err)
+	assert.DeepEqual(t, got, [][]string{{filepath.Join(root, "10", "ns", "net"), filepath.Join(root, "11", "ns", "net")}})
+}
+
+func TestFindNamespacesFailsWhenItCannotReadTheProcFolder(t *testing.T) {
+	_, err := findNamespaces(filepath.Join(t.TempDir(), "gone"))
+
+	assert.ErrorContains(t, err, "scan")
+}
+
+func TestDestroyEstablishedFailsWhenItCannotScanTheProcFolder(t *testing.T) {
+	_, err := DestroyEstablished(filepath.Join(t.TempDir(), "gone"))
+
+	assert.Assert(t, err != nil)
 }

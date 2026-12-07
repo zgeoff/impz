@@ -229,31 +229,38 @@ interface MemoryIdentity {
 The agent protocol gains one request,
 `Reidentify { claimId, hostname, machineId, resetHostKeys, seed }`, and answers it with
 `Reidentified { bootId }`. The agent refuses a bad request with `BAD_REQUEST` before it changes
-anything: an empty `claimId`, a hostname the boot path would refuse, a `machineId` that isn't 32
-lower-case hex digits, or a `seed` under 32 bytes. Then it does these steps in order, so a repeat
-after a failure is safe:
+anything. A request is bad when its `claimId` is empty, its `hostname` is empty, over 64 bytes or
+holds a byte that is not printable ASCII (the boot path takes the same names, such as `node_1`), its
+`machineId` is not 32 lower-case hex digits, or its `seed` is under 32 bytes. After that it does the
+steps below in order, so a repeat after a failure is safe.
 
 1. It ends every named session and every exec of the old boot, and closes the reverse-forward
-   listeners, as a guest that lost its host would.
+   listeners, as a guest that lost its host would. A command that ignores the hangup gets a kill
+   after two seconds, and the agent goes on only once every one of them has exited. A command whose
+   host stream closed first and that ignored the hangup still counts: the agent tracks it until it
+   exits. A session, exec or listener that a request is starting when this step begins is ended too.
 2. It destroys every established inet TCP socket, IPv4 and IPv6, with `SOCK_DESTROY` over
    `NETLINK_SOCK_DIAG`, in its own network namespace and in every other one that a process of the
    guest holds, so a connection from a Docker container in the guest fails at once too. Listening
-   sockets stay. The agent logs and skips a namespace it can't enter.
+   sockets stay. The agent logs and skips a namespace that no process of it lets the agent enter. A
+   failed read of `/proc`, or a dump that ends with an error, fails the step.
 3. It reseeds the entropy pool from `seed`, as a claim does.
 4. It sets the hostname: the kernel's, `/etc/hostname` and `/etc/hosts`, as boot does.
 5. It writes `machineId` to the files boot writes.
 6. When `resetHostKeys` is set, it makes new SSH host keys as boot's identity reset does, then
-   restarts each service whose command is `sshd`. The shipped images run no sshd, so no image
+   restarts each running service whose command has `sshd` in it, as its program or inside a shell
+   line such as `sh -c 'exec /usr/sbin/sshd -D'`. The shipped images run no sshd, so no image
    restarts one by itself, and only a service that a user added to run one gets the restart.
 7. It draws a new boot ID and reports it from then on, in the ping, in session info, in output and
    in the `NO_SESSION` data, because the kernel's `boot_id` can't change in a running guest.
 
-The agent keeps the last `claimId` with its answer, in memory, which is where a fork's identity
-lives. The same `claimId` again returns that answer and changes nothing. Another `claimId` runs
-every step again: a fork of a fork. A request that fails records nothing and answers `INTERNAL`, so
-the caller sends it again. The agent runs one request at a time, and a `ping` during one reports the
-old boot ID. A parked boot template answers `UNKNOWN_OP`, as it does to every request but `ping` and
-`claim`.
+The agent keeps only the last `claimId` with its answer, in memory, which is where a fork's identity
+lives. The same `claimId` as the last one returns that answer and changes nothing. Any other
+`claimId` runs every step again, a fork of a fork included, and so does an earlier `claimId` after a
+later one: claims A, B, then A run the steps three times and answer three boot IDs. A request that
+fails records nothing and answers `INTERNAL`, so the caller sends it again. The agent runs one
+`Reidentify` at a time, and a `ping` during one reports the old boot ID. A parked boot template
+answers `UNKNOWN_OP`, as it does to every request but `ping` and `claim`.
 
 The agent caches no identity token and no broker credential, because impd mints both and keys them
 by lease. `Reidentify` has none to drop: a token already in the guest lives out its lifetime, and

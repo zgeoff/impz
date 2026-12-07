@@ -13,6 +13,9 @@ import (
 	"gotest.tools/v3/assert"
 	"gotest.tools/v3/assert/cmp"
 
+	"github.com/zgeoff/impz/agent/internal/host/cmdline"
+	"github.com/zgeoff/impz/agent/internal/host/fsroot"
+	"github.com/zgeoff/impz/agent/internal/host/imagecfg"
 	"github.com/zgeoff/impz/agent/internal/proto"
 )
 
@@ -105,4 +108,26 @@ func TestMountUserDiskPrintsNothingWhenTheMountFails(t *testing.T) {
 
 	assert.Error(t, err, "no such device")
 	assert.Check(t, cmp.Equal(out.String(), ""))
+}
+
+func TestPrepareRootWritesEachHostnameReidentifyAcceptsToTheHostnameAndHostsFiles(t *testing.T) {
+	for _, name := range []string{"node_1", "-web", "web.fork.internal", "A"} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			assert.NilError(t, os.MkdirAll(filepath.Join(dir, "etc"), 0o755))
+			assert.NilError(t, os.WriteFile(filepath.Join(dir, "etc/hosts"), []byte("127.0.0.1\tlocalhost\n"), 0o644))
+			root, err := fsroot.Open(dir)
+			assert.NilError(t, err)
+			t.Cleanup(func() { root.Close() })
+
+			prepareRoot(root, cmdline.Params{Hostname: name}, imagecfg.NewLive(imagecfg.Config{}))
+
+			hostname, err := os.ReadFile(filepath.Join(dir, "etc/hostname"))
+			assert.NilError(t, err)
+			assert.Equal(t, string(hostname), name+"\n")
+			hosts, err := os.ReadFile(filepath.Join(dir, "etc/hosts"))
+			assert.NilError(t, err)
+			assert.Check(t, cmp.Contains(string(hosts), name))
+		})
+	}
 }

@@ -47,7 +47,24 @@ func TestMain(m *testing.M) {
 }
 
 func newManager() *Manager {
-	return NewManager(launch.New(&proc.Direct{Reaper: testReaper}, imagecfg.NewLive(imagecfg.Config{Env: []string{"PATH=/usr/bin:/bin"}}), nil), nil)
+	return newManagerOn(&proc.Direct{Reaper: testReaper})
+}
+
+func newManagerOn(r proc.Runner) *Manager {
+	return NewManager(launch.New(r, imagecfg.NewLive(imagecfg.Config{Env: []string{"PATH=/usr/bin:/bin"}}), nil), nil)
+}
+
+// a runner that holds each start until the test lets it go
+type pausedRunner struct {
+	proc.Runner
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (p *pausedRunner) Start(s proc.Spec) (*proc.Process, error) {
+	p.entered <- struct{}{}
+	<-p.release
+	return p.Runner.Start(s)
 }
 
 type host struct {
@@ -281,6 +298,53 @@ func TestServeDetachesAProcessThatIgnoresSIGHUPAfterTheHangupGrace(t *testing.T)
 	assert.Check(t, took >= m.hangupGrace, "returned after %s, before the hangup grace", took)
 	assert.Check(t, syscall.Kill(pid, 0), "the process is gone, want it left running")
 	assert.Check(t, cmp.Equal(m.Active(), 0))
+}
+
+func TestKillAllEndsACommandThatServeDetachedForIgnoringSIGHUP(t *testing.T) {
+	m := newManager()
+	m.hangupGrace = 200 * time.Millisecond
+	m.killAllGrace = 200 * time.Millisecond
+	h := startExec(t, m, &proto.Request{Argv: []string{"sh", "-c", `trap "" HUP; echo ready; sleep 30`}})
+	pid := h.started(t)
+	t.Cleanup(func() { syscall.Kill(-pid, syscall.SIGKILL) })
+	f := h.next(t, 5*time.Second)
+	assert.Equal(t, f.Type, proto.TypeStdout, "the ready line")
+	assert.Check(t, cmp.ErrorContains(h.hangUp(t, m.hangupGrace+2*time.Second), "ignored SIGHUP"))
+
+	err := m.KillAll()
+
+	assert.NilError(t, err)
+	assert.ErrorIs(t, syscall.Kill(pid, 0), syscall.ESRCH)
+}
+
+func TestKillAllReturnsOnlyOnceTheCommandHasExited(t *testing.T) {
+	m := newManager()
+	h := startExec(t, m, &proto.Request{Argv: []string{"sh", "-c", "echo ready; sleep 30"}})
+	pid := h.started(t)
+	t.Cleanup(func() { syscall.Kill(-pid, syscall.SIGKILL) })
+	f := h.next(t, 5*time.Second)
+	assert.Equal(t, f.Type, proto.TypeStdout, "the ready line")
+
+	err := m.KillAll()
+
+	assert.NilError(t, err)
+	assert.ErrorIs(t, syscall.Kill(pid, 0), syscall.ESRCH)
+}
+
+func TestKillAllEndsACommandThatWasStartingWhenItBegan(t *testing.T) {
+	paused := &pausedRunner{Runner: &proc.Direct{Reaper: testReaper}, entered: make(chan struct{}, 1), release: make(chan struct{})}
+	m := newManagerOn(paused)
+	h := startExec(t, m, &proto.Request{Argv: []string{"sleep", "30"}})
+	<-paused.entered
+	killed := make(chan error, 1)
+	go func() { killed <- m.KillAll() }()
+
+	close(paused.release)
+	pid := h.started(t)
+	t.Cleanup(func() { syscall.Kill(-pid, syscall.SIGKILL) })
+
+	assert.NilError(t, <-killed)
+	assert.ErrorIs(t, syscall.Kill(pid, 0), syscall.ESRCH)
 }
 
 func TestNewManagersTakeTheDrainAndHangupGraces(t *testing.T) {

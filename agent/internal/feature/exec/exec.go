@@ -47,16 +47,22 @@ type Manager struct {
 
 	leafFailed sync.Once
 
-	liveMu sync.Mutex
-	live   map[*session]struct{}
+	// A start holds starting for reading until its command is in live, and
+	// KillAll takes it for writing, so no start is missed between its fork and
+	// its record.
+	starting sync.RWMutex
+	liveMu   sync.Mutex
+	live     map[*session]struct{}
+
+	killAllGrace time.Duration
 }
 
 func NewManager(l *launch.Launcher, cgroups *cgroup.Tree) *Manager {
-	return &Manager{launcher: l, cgroups: cgroups, drainGrace: drainGrace, hangupGrace: hangupGrace}
+	return &Manager{launcher: l, cgroups: cgroups, drainGrace: drainGrace, hangupGrace: hangupGrace, killAllGrace: killAllGrace}
 }
 
 func NewStrictManager(l *launch.Launcher, cgroups *cgroup.Tree) *Manager {
-	return &Manager{launcher: l, cgroups: cgroups, strict: true, drainGrace: drainGrace, hangupGrace: hangupGrace}
+	return &Manager{launcher: l, cgroups: cgroups, strict: true, drainGrace: drainGrace, hangupGrace: hangupGrace, killAllGrace: killAllGrace}
 }
 
 func (m *Manager) Active() int { return int(m.active.Load()) }
@@ -65,15 +71,13 @@ func (m *Manager) Serve(req *proto.Request, r *proto.Reader, w *proto.Writer) er
 	m.active.Add(1)
 	defer m.active.Add(-1)
 
-	s, err := m.start(req)
+	s, err := m.startTracked(req)
 	if err != nil {
 		return proto.ReplyError(w, proto.StartError(err, errors.Is(err, proc.ErrDown)))
 	}
 	if s.group != nil {
 		defer m.cgroups.Release(s.group)
 	}
-	m.track(s)
-	defer m.untrack(s)
 	abort := func() {
 		s.close()
 		_ = s.proc.Signal(syscall.SIGHUP)
@@ -114,10 +118,12 @@ func (m *Manager) Serve(req *proto.Request, r *proto.Reader, w *proto.Writer) er
 
 	var st reaper.Status
 	select {
-	case st = <-s.proc.Done:
+	case <-s.reaped:
+		st = s.status
 	case <-hangup:
 		select {
-		case st = <-s.proc.Done:
+		case <-s.reaped:
+			st = s.status
 		case <-time.After(m.hangupGrace):
 			s.close()
 			pumps.Wait()
@@ -125,7 +131,6 @@ func (m *Manager) Serve(req *proto.Request, r *proto.Reader, w *proto.Writer) er
 			return fmt.Errorf("pid %d: host hung up, process ignored SIGHUP; detaching", s.proc.Pid)
 		}
 	}
-	s.exited.Store(true)
 	// A command stopped by the host may leave group members that ignored
 	// the signal (nohup). They go before the drain, so their last output
 	// still reaches EOF and the host before EXIT.
@@ -154,44 +159,73 @@ func (m *Manager) Serve(req *proto.Request, r *proto.Reader, w *proto.Writer) er
 	return err
 }
 
-func (m *Manager) track(s *session) {
+// startTracked starts the command and records it as live until it exits, even
+// after Serve has detached from it, so a reidentify still finds it.
+func (m *Manager) startTracked(req *proto.Request) (*session, error) {
+	m.starting.RLock()
+	defer m.starting.RUnlock()
+	s, err := m.start(req)
+	if err != nil {
+		return nil, err
+	}
 	m.liveMu.Lock()
-	defer m.liveMu.Unlock()
 	if m.live == nil {
 		m.live = make(map[*session]struct{})
 	}
 	m.live[s] = struct{}{}
-}
-
-func (m *Manager) untrack(s *session) {
-	m.liveMu.Lock()
-	defer m.liveMu.Unlock()
-	delete(m.live, s)
+	m.liveMu.Unlock()
+	safe.Go("exec reap", func() {
+		s.status = <-s.proc.Done
+		s.exited.Store(true)
+		close(s.reaped)
+		m.liveMu.Lock()
+		delete(m.live, s)
+		m.liveMu.Unlock()
+	}, nil)
+	return s, nil
 }
 
 // How long a command that ignores SIGHUP lives on after KillAll.
 const killAllGrace = 2 * time.Second
 
 // KillAll ends every command that runs now, as a host that hung up would: a
-// SIGHUP to its group, and a SIGKILL after killAllGrace for what ignored it.
-func (m *Manager) KillAll() {
+// SIGHUP to its group, and a SIGKILL after killAllGrace for what ignored it. It
+// returns once each has exited, or says which did not.
+func (m *Manager) KillAll() error {
+	m.starting.Lock()
 	m.liveMu.Lock()
 	running := make([]*session, 0, len(m.live))
 	for s := range m.live {
 		running = append(running, s)
 	}
 	m.liveMu.Unlock()
+	m.starting.Unlock()
+
 	for _, s := range running {
 		_ = s.proc.Signal(syscall.SIGHUP)
-		safe.Go("exec kill all", func() {
-			select {
-			case <-s.done:
-			case <-time.After(killAllGrace):
-				if !s.exited.Load() {
-					_ = s.proc.Signal(syscall.SIGKILL)
-				}
-			}
-		}, nil)
+	}
+	graceEnds := time.Now().Add(m.killAllGrace)
+	for _, s := range running {
+		if !s.waitReaped(time.Until(graceEnds)) {
+			_ = s.proc.Signal(syscall.SIGKILL)
+		}
+	}
+	killEnds := time.Now().Add(groupKillWait)
+	var errs []error
+	for _, s := range running {
+		if !s.waitReaped(time.Until(killEnds)) {
+			errs = append(errs, fmt.Errorf("pid %d outlived SIGKILL by %s", s.proc.Pid, groupKillWait))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (s *session) waitReaped(d time.Duration) bool {
+	select {
+	case <-s.reaped:
+		return true
+	case <-time.After(d):
+		return false
 	}
 }
 
@@ -214,12 +248,17 @@ type session struct {
 	stdinEnded bool
 	done       chan struct{}
 	closeOnce  sync.Once
+
+	// closed once the command is reaped; status is set before it
+	reaped chan struct{}
+	status reaper.Status
 }
 
 func (m *Manager) start(req *proto.Request) (*session, error) {
 	s := &session{
 		stdinQ: make(chan []byte, stdinQueueChunks),
 		done:   make(chan struct{}),
+		reaped: make(chan struct{}),
 		stop:   stopTimer{grace: killGrace(req)},
 	}
 	if req.GetTty() {

@@ -48,9 +48,11 @@ type Destroyed struct {
 
 // DestroyEstablished destroys every established inet TCP socket, IPv4 and
 // IPv6, in the agent's network namespace and in every other one that a
-// process holds, found through procRoot/<pid>/ns/net. A listener stays. A
-// namespace that can't be entered is logged and skipped; any other failure is
-// returned after the rest have been tried, so a caller can ask again.
+// process holds, found through procRoot/<pid>/ns/net; procRoot/self/ns/net is
+// the agent's own. A listener stays. A namespace that no process of it lets
+// the agent enter is logged and skipped; any other failure, a failed scan of
+// procRoot included, is returned after the rest have been tried, so a caller
+// can ask again.
 func DestroyEstablished(procRoot string) (Destroyed, error) {
 	var result Destroyed
 	var errs []error
@@ -62,17 +64,22 @@ func DestroyEstablished(procRoot string) (Destroyed, error) {
 		}
 	}
 
-	n, err := destroyIn("")
+	own := filepath.Join(procRoot, "self", "ns", "net")
+	n, err := destroyIn(own)
 	count("agent network namespace", n, err)
-	for _, path := range findNamespaces(procRoot) {
-		n, err := destroyIn(path)
+	others, err := findNamespaces(procRoot)
+	if err != nil {
+		errs = append(errs, err)
+	}
+	for _, paths := range others {
+		n, err := destroyInAny(paths)
 		var enter *enterError
 		if errors.As(err, &enter) {
-			log.Printf("reidentify: network namespace %s skipped: %v", path, err)
+			log.Printf("reidentify: network namespace of %s skipped: %v", paths[0], err)
 			result.Skipped++
 			continue
 		}
-		count(path, n, err)
+		count(paths[0], n, err)
 	}
 	return result, errors.Join(errs...)
 }
@@ -91,31 +98,38 @@ func idOf(path string) (nsID, bool) {
 	return nsID{dev: uint64(st.Dev), ino: st.Ino}, true
 }
 
-// the network namespace of each process but the agent's own, once each
-func findNamespaces(procRoot string) []string {
-	seen := map[nsID]bool{}
-	if own, ok := idOf(filepath.Join(procRoot, "self", "ns", "net")); ok {
-		seen[own] = true
-	}
+// Each network namespace but the agent's own, once, with the path of every
+// process that holds it: a process can exit before the agent enters its
+// namespace, and another one of the namespace is still there to enter. A
+// process that exits before its namespace is read is no loss, since a
+// namespace that no process holds has no socket left to destroy.
+func findNamespaces(procRoot string) ([][]string, error) {
 	entries, err := os.ReadDir(procRoot)
 	if err != nil {
-		log.Printf("reidentify: %s: %v", procRoot, err)
-		return nil
+		return nil, fmt.Errorf("scan %s: %w", procRoot, err)
 	}
-	var paths []string
+	own, _ := idOf(filepath.Join(procRoot, "self", "ns", "net"))
+	index := map[nsID]int{own: -1}
+	var groups [][]string
 	for _, e := range entries {
 		if _, err := strconv.Atoi(e.Name()); err != nil {
 			continue
 		}
 		path := filepath.Join(procRoot, e.Name(), "ns", "net")
 		id, ok := idOf(path)
-		if !ok || seen[id] {
+		if !ok {
 			continue
 		}
-		seen[id] = true
-		paths = append(paths, path)
+		i, seen := index[id]
+		switch {
+		case !seen:
+			index[id] = len(groups)
+			groups = append(groups, []string{path})
+		case i >= 0:
+			groups[i] = append(groups[i], path)
+		}
 	}
-	return paths
+	return groups, nil
 }
 
 type enterError struct{ err error }
@@ -128,17 +142,29 @@ type result struct {
 	err error
 }
 
-// destroyIn runs on an OS thread of its own. A thread that entered another
-// namespace never goes back to the pool: its goroutine ends with the thread
-// locked, and the runtime then ends the thread. An empty path stays in the
-// agent's namespace.
+// destroyInAny tries each path of one namespace until one can be entered, and
+// answers an enterError when none can.
+func destroyInAny(paths []string) (int, error) {
+	var last error
+	for _, path := range paths {
+		n, err := destroyIn(path)
+		var enter *enterError
+		if !errors.As(err, &enter) {
+			return n, err
+		}
+		last = err
+	}
+	return 0, last
+}
+
+// destroyIn runs on an OS thread of its own. The thread enters the namespace
+// and never goes back to the pool: its goroutine ends with the thread locked,
+// and the runtime then ends the thread.
 func destroyIn(path string) (int, error) {
 	done := make(chan result, 1)
 	go func() {
 		runtime.LockOSThread()
-		if path == "" {
-			defer runtime.UnlockOSThread()
-		} else if err := enter(path); err != nil {
+		if err := enter(path); err != nil {
 			done <- result{err: &enterError{err}}
 			return
 		}
@@ -247,11 +273,26 @@ func errnoOf(m message) error {
 	return nil
 }
 
+// the status that an NLMSG_DONE message carries, 0 when it carries none
+func statusOf(m message) error {
+	if len(m.payload) < 4 {
+		return nil
+	}
+	if n := int32(nativeEndian.Uint32(m.payload)); n < 0 {
+		return unix.Errno(-n)
+	}
+	return nil
+}
+
 // the ids of the sockets in a dump's messages, and whether the dump ended
 func collectSockets(msgs []message) (ids [][]byte, done bool, err error) {
 	for _, m := range msgs {
 		switch m.typ {
 		case unix.NLMSG_DONE:
+			// the dump ended; a negative status says it ended short
+			if err := statusOf(m); err != nil {
+				return nil, false, err
+			}
 			done = true
 		case unix.NLMSG_ERROR:
 			if err := errnoOf(m); err != nil {

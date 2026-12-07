@@ -8,6 +8,8 @@ import (
 	"log"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
 	"sync"
 
 	"golang.org/x/sys/unix"
@@ -59,8 +61,11 @@ type System struct {
 	Sync           func()
 }
 
-// A Handler runs one request at a time and keeps the last claim it answered,
-// in memory, which is where a fork's identity lives.
+// A Handler runs one reidentify at a time and keeps the last claim it
+// answered, in memory, which is where a fork's identity lives. It holds
+// nothing of the other requests: a request that starts a command, a session or
+// a listener while a reidentify runs is the manager's to order, as each manager
+// does, so the sweep ends whatever started before it.
 type Handler struct {
 	steps steps
 
@@ -75,7 +80,7 @@ type answer struct {
 
 // Each step of a request, so a test can fail or count any of them.
 type steps struct {
-	endOldBoot     func()
+	endOldBoot     func() error
 	destroySockets func() error
 	addEntropy     func(seed []byte) error
 	setHostname    func(name string) error
@@ -89,12 +94,14 @@ type steps struct {
 
 func New(c Config) *Handler {
 	s := steps{
-		endOldBoot: func() {
-			c.Sessions.KillAll()
+		// every process of the old boot has exited when this returns
+		endOldBoot: func() error {
+			errs := []error{c.Sessions.KillAll()}
 			for _, m := range c.Execs {
-				m.KillAll()
+				errs = append(errs, m.KillAll())
 			}
 			c.Listen.CloseAll()
+			return errors.Join(errs...)
 		},
 		destroySockets: func() error {
 			d, err := sockdiag.DestroyEstablished(c.ProcRoot)
@@ -155,7 +162,9 @@ func (h *Handler) Handle(req *proto.Reidentify) (*proto.Reidentified, error) {
 	}
 
 	log.Printf("reidentify: claim %s: ending the old boot", req.ClaimId)
-	h.steps.endOldBoot()
+	if err := h.steps.endOldBoot(); err != nil {
+		return nil, failed(req, "old processes", err)
+	}
 	if err := h.steps.destroySockets(); err != nil {
 		return nil, failed(req, "sockets", err)
 	}
@@ -192,7 +201,7 @@ func check(req *proto.Reidentify) error {
 	case req.GetClaimId() == "":
 		return badRequest("reidentify needs a claim_id")
 	case !hostname.Valid(req.Hostname):
-		return badRequest("reidentify needs a hostname of 1 to 64 letters, digits, dots and hyphens")
+		return badRequest("reidentify needs a hostname of 1 to 64 printable ASCII characters, with no space")
 	case !machineIDPattern.MatchString(req.MachineId):
 		return badRequest("reidentify needs a machine_id of 32 lower-case hex digits")
 	case len(req.Seed) < minSeedBytes:
@@ -214,14 +223,28 @@ func failed(req *proto.Reidentify, step string, err error) error {
 // user added to run one.
 func restartSSHD(sup *services.Supervisor) error {
 	var errs []error
-	for _, st := range sup.List() {
-		argv := st.GetDef().GetArgv()
-		if len(argv) == 0 || filepath.Base(argv[0]) != "sshd" {
-			continue
-		}
-		if err := sup.Restart(st.Name); err != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", st.Name, err))
+	for _, name := range runningSSHD(sup.List()) {
+		if err := sup.Restart(name); err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// The names of the services that run now and have sshd in their command: as
+// its program, or inside a shell line such as sh -c 'exec /usr/sbin/sshd -D'.
+// A service that is not running reads the new keys when it starts.
+func runningSSHD(all []*proto.ServiceStatus) []string {
+	var names []string
+	for _, st := range all {
+		if st.State == "running" && slices.ContainsFunc(st.GetDef().GetArgv(), namesSSHD) {
+			names = append(names, st.Name)
+		}
+	}
+	return names
+}
+
+func namesSSHD(arg string) bool {
+	words := strings.FieldsFunc(arg, func(r rune) bool { return strings.ContainsRune(" \t\n;&|()'\"`", r) })
+	return slices.ContainsFunc(words, func(w string) bool { return filepath.Base(w) == "sshd" })
 }

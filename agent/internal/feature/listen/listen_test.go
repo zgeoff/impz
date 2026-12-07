@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/unix"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"gotest.tools/v3/assert"
 	"gotest.tools/v3/assert/cmp"
@@ -622,6 +623,84 @@ func TestCloseAllClosesAReverseForwardOfEachKind(t *testing.T) {
 		if err == nil {
 			c.Close()
 			return poll.Continue("the socket still accepts")
+		}
+		return poll.Success()
+	}, poll.WithTimeout(5*time.Second), poll.WithDelay(10*time.Millisecond))
+}
+
+// a binder that hands out a listener it made itself, with a directory
+// descriptor of its own, and counts nothing
+type fixedBinder struct{ bound *dial.Bound }
+
+func (b fixedBinder) Listen(string, string) (*dial.Bound, error) { return b.bound, nil }
+
+func TestCloseAllAndTheEndOfTheHostStreamCloseAPathBoundForwardsDirectoryOnce(t *testing.T) {
+	dir := shortDir(t)
+	path := filepath.Join(dir, "fwd.sock")
+	ln, err := net.Listen("unix", path)
+	assert.NilError(t, err)
+	dirFD, err := unix.Open(dir, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	assert.NilError(t, err)
+	binder := fixedBinder{&dial.Bound{Listener: ln, Dir: dirFD, Name: "fwd.sock"}}
+	m := NewManager(filepath.Join(dir, "agents"), filepath.Join(dir, "forwards"),
+		imagecfg.NewLive(imagecfg.Config{User: fmt.Sprint(os.Getuid())}), binder, fsroot.Host)
+	h, _ := requireListening(t, m, "unix", path)
+	m.CloseAll()
+	// another open takes the descriptor number that CloseAll released
+	other, err := unix.Open(os.DevNull, unix.O_RDONLY|unix.O_CLOEXEC, 0)
+	assert.NilError(t, err)
+	assert.NilError(t, unix.Dup3(other, dirFD, unix.O_CLOEXEC))
+	assert.NilError(t, unix.Close(other))
+	t.Cleanup(func() { unix.Close(dirFD) })
+
+	h.conn.Close()
+	select {
+	case <-h.served:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Serve did not return after the host closed")
+	}
+
+	_, err = unix.FcntlInt(uintptr(dirFD), unix.F_GETFD, 0)
+	assert.NilError(t, err, "the second close shut a descriptor that another open took")
+}
+
+// a binder that holds each bind until the test lets it go
+type pausedBinder struct {
+	Binder
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (p *pausedBinder) Listen(network, address string) (*dial.Bound, error) {
+	p.entered <- struct{}{}
+	<-p.release
+	return p.Binder.Listen(network, address)
+}
+
+func TestCloseAllClosesAForwardThatWasBindingWhenItBegan(t *testing.T) {
+	paused := &pausedBinder{Binder: testBinder(), entered: make(chan struct{}, 1), release: make(chan struct{})}
+	dir := shortDir(t)
+	m := NewManager(filepath.Join(dir, "agents"), filepath.Join(dir, "forwards"),
+		imagecfg.NewLive(imagecfg.Config{User: fmt.Sprint(os.Getuid())}), paused, fsroot.Host)
+	closed := make(chan struct{})
+	go func() {
+		// CloseAll begins while the bind is in flight, then the bind goes on
+		<-paused.entered
+		go func() {
+			m.CloseAll()
+			close(closed)
+		}()
+		close(paused.release)
+	}()
+
+	_, resp := requireListening(t, m, "tcp", "127.0.0.1:0")
+	<-closed
+
+	poll.WaitOn(t, func(poll.LogT) poll.Result {
+		c, err := net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", resp.GetPort()))
+		if err == nil {
+			c.Close()
+			return poll.Continue("the port still accepts")
 		}
 		return poll.Success()
 	}, poll.WithTimeout(5*time.Second), poll.WithDelay(10*time.Millisecond))

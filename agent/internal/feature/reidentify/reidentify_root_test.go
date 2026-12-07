@@ -3,10 +3,13 @@
 package reidentify
 
 import (
+	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"golang.org/x/sys/unix"
 	"gotest.tools/v3/assert"
@@ -81,4 +84,100 @@ func TestHandleSetsTheKernelHostnameAndWritesTheHostnameHostsAndMachineIDFiles(t
 	machineID, err := os.ReadFile(filepath.Join(dir, "etc/machine-id"))
 	assert.NilError(t, err)
 	assert.Equal(t, string(machineID), "3f1c2a9e7b4d4e589a102c4b8d7e5f31\n")
+}
+
+// The sweep runs for real, but in a network namespace of the test's own that
+// the test's procRoot names as the agent's: the sockets of the machine that
+// runs the test stay.
+func TestHandleDestroysTheEstablishedConnectionsOfTheGuestsNetworkNamespaces(t *testing.T) {
+	procRoot := t.TempDir()
+	type pair struct{ client, server net.Conn }
+	ready := make(chan pair, 1)
+	failed := make(chan error, 1)
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	go func() {
+		// the thread ends with this goroutine, still locked, in its own
+		// network namespace
+		runtime.LockOSThread()
+		if err := unix.Unshare(unix.CLONE_NEWNET); err != nil {
+			failed <- err
+			return
+		}
+		fd, err := unix.Socket(unix.AF_INET, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
+		if err != nil {
+			failed <- err
+			return
+		}
+		ifr, err := unix.NewIfreq("lo")
+		if err == nil {
+			ifr.SetUint16(unix.IFF_UP)
+			err = unix.IoctlIfreq(fd, unix.SIOCSIFFLAGS, ifr)
+		}
+		unix.Close(fd)
+		if err != nil {
+			failed <- err
+			return
+		}
+		l, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			failed <- err
+			return
+		}
+		defer l.Close()
+		client, err := net.Dial("tcp4", l.Addr().String())
+		if err != nil {
+			failed <- err
+			return
+		}
+		defer client.Close()
+		server, err := l.Accept()
+		if err != nil {
+			failed <- err
+			return
+		}
+		defer server.Close()
+		ns := fmt.Sprintf("/proc/self/task/%d/ns/net", unix.Gettid())
+		if err := os.MkdirAll(filepath.Join(procRoot, "self", "ns"), 0o755); err != nil {
+			failed <- err
+			return
+		}
+		if err := os.Symlink(ns, filepath.Join(procRoot, "self", "ns", "net")); err != nil {
+			failed <- err
+			return
+		}
+		ready <- pair{client, server}
+		<-release
+	}()
+	var conns pair
+	select {
+	case conns = <-ready:
+	case err := <-failed:
+		t.Fatal(err)
+	}
+	image := imagecfg.NewLive(imagecfg.Config{})
+	bootID := identity.NewCurrentBootID("old-boot-id")
+	handler := New(Config{
+		Image:    image,
+		Sessions: session.NewManager(launch.New(nil, image, nil), bootID),
+		Listen:   listen.NewManager("", "", image, nil, nil),
+		BootID:   bootID,
+		ProcRoot: procRoot,
+		System: &System{
+			AddEntropy:     func([]byte) error { return nil },
+			SetHostname:    func(string) error { return nil },
+			WriteMachineID: func(string) error { return nil },
+			Sync:           func() {},
+		},
+	})
+	req := validRequest("claim-1")
+	req.ResetHostKeys = false
+
+	_, err := handler.Handle(req)
+
+	assert.NilError(t, err)
+	_ = conns.client.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_, err = conns.client.Read(make([]byte, 1))
+	assert.Assert(t, err != nil)
+	assert.Assert(t, !os.IsTimeout(err), "the read timed out: %v", err)
 }
