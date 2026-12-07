@@ -159,14 +159,8 @@ test('#listSavedTargets lists the saved hosts in name order', () => {
   });
 
   expect(listSavedTargets(ctx.env)).toStrictEqual([
-    {
-      host: 'alpha',
-      config: { url: 'http://alpha:7070', token: null, host: 'alpha', savedName: 'alpha' },
-    },
-    {
-      host: 'zeta',
-      config: { url: 'http://zeta:7070', token: 'z', host: 'zeta', savedName: 'zeta' },
-    },
+    { host: 'alpha', config: { url: 'http://alpha:7070', token: null, host: 'alpha' } },
+    { host: 'zeta', config: { url: 'http://zeta:7070', token: 'z', host: 'zeta' } },
   ]);
 });
 

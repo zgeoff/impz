@@ -55,8 +55,8 @@ test('it returns the issuer of each host when each trusts the other', async () =
   const issuers = await requireMutualTrust({
     from: ctx.buildSource([ctx.issuerB]),
     to: ctx.buildTarget([ctx.issuerA]),
+    typedHost: 'a',
     fromHost: 'a',
-    fromName: 'a',
     toHost: 'b',
   });
 
@@ -69,8 +69,8 @@ test('it names the command that makes the source trust the target when it does n
   const checking = requireMutualTrust({
     from: ctx.buildSource([]),
     to: ctx.buildTarget([ctx.issuerA]),
+    typedHost: 'a',
     fromHost: 'a',
-    fromName: 'a',
     toHost: 'b',
   });
 
@@ -88,8 +88,8 @@ test('it names both commands when neither host trusts the other', async () => {
   const checking = requireMutualTrust({
     from: ctx.buildSource([]),
     to: ctx.buildTarget([]),
+    typedHost: 'a',
     fromHost: 'a',
-    fromName: 'a',
     toHost: 'b',
   });
 
@@ -106,8 +106,8 @@ test('it refuses a target whose impd signs no move request, and names the host',
   const checking = requireMutualTrust({
     from: ctx.buildSource([ctx.issuerB]),
     to: ctx.buildTarget([ctx.issuerA], false),
+    typedHost: 'a',
     fromHost: 'a',
-    fromName: 'a',
     toHost: 'b',
   });
 
@@ -125,8 +125,8 @@ test('it asks the source to drop the key it holds for the target when the issuer
   const checking = requireMutualTrust({
     from: ctx.buildSource([`${ctx.issuerB}:other`]),
     to: ctx.buildTarget([ctx.issuerA]),
+    typedHost: 'a',
     fromHost: 'a',
-    fromName: 'a',
     toHost: 'b',
   });
 

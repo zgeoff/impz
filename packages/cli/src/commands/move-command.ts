@@ -101,8 +101,8 @@ export const moveCommand = defineCommand({
         name: ctx.values.name,
         from: client,
         to: createImpClient(target),
+        typedHost: ctx.extensions.impz.host,
         fromHost: source.host,
-        fromName: source.savedName,
         toHost: ctx.values.to,
         mode,
         stop: ctx.values.stop === true,
@@ -123,8 +123,8 @@ export interface MoveRun {
   readonly name: string;
   readonly from: MoveClient;
   readonly to: MoveClient;
+  readonly typedHost: string | null;
   readonly fromHost: string | null;
-  readonly fromName: string | null;
   readonly toHost: string;
   readonly mode: 'move' | 'resume' | 'abort';
   readonly stop: boolean;

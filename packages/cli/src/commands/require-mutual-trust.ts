@@ -2,6 +2,8 @@ import { MissingFeatureError, requireFeatures } from '@impz/client';
 import type { FeatureSource } from '@impz/client';
 import { match } from 'ts-pattern';
 import { UsageError } from '../cli/usage-error';
+import { buildTrustCommands } from './build-trust-commands';
+import type { TrustCommands } from './build-trust-commands';
 
 type TrustState = 'trusted' | 'unknown' | 'other-key';
 
@@ -22,12 +24,12 @@ export interface MoveHosts {
   readonly from: TrustClient;
   readonly to: TrustClient;
 
-  // the saved host whose token the CLI reached the source with, so that `--host` reaches it again;
-  // null when IMP_URL, IMP_TOKEN or the default URL did
-  readonly fromHost: string | null;
+  // the `--host` value typed on this command line; null when none was typed
+  readonly typedHost: string | null;
 
-  // the saved host whose url the CLI reached the source at, which `host trust` can name it after
-  readonly fromName: string | null;
+  // the saved host the CLI resolved the source to; null when it reached it with no saved name,
+  // through IMP_URL or the default URL
+  readonly fromHost: string | null;
   readonly toHost: string;
 }
 
@@ -39,11 +41,10 @@ export interface MoveIssuers {
 // Reads both hosts' issuers, and refuses a move unless each host signs moves and trusts the other,
 // before any call changes a host. The error names the commands that make the trust.
 export async function requireMutualTrust(hosts: Readonly<MoveHosts>): Promise<MoveIssuers> {
-  const source = buildHostNames(hosts.fromHost, hosts.fromName);
-  const target = buildHostNames(hosts.toHost, hosts.toHost);
+  const sourceLabel = hosts.fromHost ?? 'this host';
 
-  await requireSignedMoves(hosts.from, source.label);
-  await requireSignedMoves(hosts.to, target.label);
+  await requireSignedMoves(hosts.from, sourceLabel);
+  await requireSignedMoves(hosts.to, hosts.toHost);
 
   const sourceKey = await hosts.from.hosts.readKey();
   const targetKey = await hosts.to.hosts.readKey();
@@ -58,37 +59,24 @@ export async function requireMutualTrust(hosts: Readonly<MoveHosts>): Promise<Mo
     thumbprint: sourceKey.thumbprint,
   });
 
+  const commands = buildTrustCommands({
+    typedHost: hosts.typedHost,
+    sourceName: hosts.fromHost,
+    targetName: hosts.toHost,
+  });
+
   const missing = [
-    ...describeMissingTrust(sourceTrusts.trust, { truster: source, trusted: target }),
-    ...describeMissingTrust(targetTrusts.trust, { truster: target, trusted: source }),
+    ...pickTrustSteps(sourceTrusts.trust, commands.source),
+    ...pickTrustSteps(targetTrusts.trust, commands.target),
   ];
 
   if (missing.length > 0) {
     throw new UsageError(
-      `${source.label} and ${target.label} must trust each other before a move; nothing was changed. Compare the thumbprints each command prints, then run:\n${missing.map((line) => `  ${line}`).join('\n')}`,
+      `${sourceLabel} and ${hosts.toHost} must trust each other before a move; nothing was changed. Compare the thumbprints each command prints, then run:\n${missing.map((line) => `  ${line}`).join('\n')}`,
     );
   }
 
   return { source: sourceKey.issuer, target: targetKey.issuer };
-}
-
-// how the printed commands reach a host, name it in prose, and name it to `host trust`
-interface HostNames {
-  readonly impz: string;
-  readonly label: string;
-  readonly trustName: string;
-}
-
-// A host reached through the saved name's url keeps that name, and one with none gets a placeholder,
-// as `host trust` needs a name for it.
-function buildHostNames(flag: string | null, name: string | null): HostNames {
-  const impz = flag === null ? 'impz' : `impz --host ${flag}`;
-
-  if (name === null) {
-    return { impz, label: 'this host', trustName: '<a name for this host>' };
-  }
-
-  return { impz, label: name, trustName: name };
 }
 
 async function requireSignedMoves(client: TrustClient, host: string): Promise<void> {
@@ -105,22 +93,12 @@ async function requireSignedMoves(client: TrustClient, host: string): Promise<vo
   }
 }
 
-// The commands that give `truster` the key of `trusted`. A host that trusts the issuer under
-// another key must drop that trust first, as `host trust` refuses a second key for an issuer.
-function describeMissingTrust(
-  trust: TrustState,
-  hostNames: Readonly<{ truster: HostNames; trusted: HostNames }>,
-): string[] {
-  const truster = hostNames.truster;
-  const trusted = hostNames.trusted;
-  const trustCommand = `${trusted.impz} host key | ${truster.impz} host trust ${trusted.trustName} --key -`;
-
+// A host that trusts the issuer under another key must drop that trust first, as `host trust`
+// refuses a second key for an issuer.
+function pickTrustSteps(trust: TrustState, steps: TrustCommands['source']): string[] {
   return match(trust)
     .with('trusted', () => [])
-    .with('unknown', () => [trustCommand])
-    .with('other-key', () => [
-      `${truster.impz} host untrust <the name that ${truster.impz} host trusted lists for ${trusted.label}'s issuer>`,
-      trustCommand,
-    ])
+    .with('unknown', () => [steps.trust])
+    .with('other-key', () => [steps.untrust, steps.trust])
     .exhaustive();
 }

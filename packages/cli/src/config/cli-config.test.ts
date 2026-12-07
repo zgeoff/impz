@@ -23,7 +23,6 @@ test('it calls the local impd with no token when nothing is set', () => {
     url: 'http://localhost:7070',
     token: null,
     host: null,
-    savedName: null,
   });
 });
 
@@ -37,7 +36,6 @@ test('it pairs the old token file with the local impd', () => {
     url: 'http://localhost:7070',
     token: 'file-token',
     host: null,
-    savedName: null,
   });
 });
 
@@ -53,7 +51,6 @@ test('it pairs a token file saved before the rename to impz with the local impd'
     url: 'http://localhost:7070',
     token: 'file-token',
     host: null,
-    savedName: null,
   });
 });
 
@@ -79,7 +76,6 @@ test('it takes IMP_TOKEN alone over the token file', () => {
     url: 'http://localhost:7070',
     token: 'env-token',
     host: null,
-    savedName: null,
   });
 });
 
@@ -97,7 +93,6 @@ test('it takes the current host over the token file', () => {
     url: 'https://home.example',
     token: 'home-token',
     host: 'home',
-    savedName: 'home',
   });
 });
 
@@ -114,8 +109,7 @@ test("it takes IMP_TOKEN alone over the current host's token", () => {
   ).toStrictEqual({
     url: 'https://home.example',
     token: 'env-token',
-    host: null,
-    savedName: 'home',
+    host: 'home',
   });
 });
 
@@ -131,7 +125,7 @@ test("it never sends the current host's token to IMP_URL", () => {
 
   expect(
     loadCliConfig({ XDG_CONFIG_HOME: ctx.directoryPath, IMP_URL: 'http://other:7070' }, null),
-  ).toStrictEqual({ url: 'http://other:7070', token: null, host: null, savedName: null });
+  ).toStrictEqual({ url: 'http://other:7070', token: null, host: null });
 });
 
 test('it never sends the token file to IMP_URL', () => {
@@ -142,7 +136,7 @@ test('it never sends the token file to IMP_URL', () => {
 
   expect(
     loadCliConfig({ XDG_CONFIG_HOME: ctx.directoryPath, IMP_URL: 'http://other:7070' }, null),
-  ).toStrictEqual({ url: 'http://other:7070', token: null, host: null, savedName: null });
+  ).toStrictEqual({ url: 'http://other:7070', token: null, host: null });
 });
 
 test('it pairs IMP_URL with IMP_TOKEN', () => {
@@ -158,7 +152,7 @@ test('it pairs IMP_URL with IMP_TOKEN', () => {
       { XDG_CONFIG_HOME: ctx.directoryPath, IMP_URL: 'http://other:7070', IMP_TOKEN: 'env-token' },
       null,
     ),
-  ).toStrictEqual({ url: 'http://other:7070', token: 'env-token', host: null, savedName: null });
+  ).toStrictEqual({ url: 'http://other:7070', token: 'env-token', host: null });
 });
 
 test('it takes IMP_HOST over IMP_URL and the current host, with its saved token', () => {
@@ -188,12 +182,7 @@ test('it takes IMP_HOST over IMP_URL and the current host, with its saved token'
     },
   );
 
-  expect(config).toStrictEqual({
-    url: 'https://work.example',
-    token: 'work-token',
-    host: 'work',
-    savedName: 'work',
-  });
+  expect(config).toStrictEqual({ url: 'https://work.example', token: 'work-token', host: 'work' });
 });
 
 test('it takes --host over IMP_HOST, with its saved token', () => {
@@ -223,12 +212,7 @@ test('it takes --host over IMP_HOST, with its saved token', () => {
     },
   );
 
-  expect(config).toStrictEqual({
-    url: 'https://work.example',
-    token: 'work-token',
-    host: 'work',
-    savedName: 'work',
-  });
+  expect(config).toStrictEqual({ url: 'https://work.example', token: 'work-token', host: 'work' });
 });
 
 test('it reads empty variables as unset', () => {
@@ -244,12 +228,7 @@ test('it reads empty variables as unset', () => {
       { XDG_CONFIG_HOME: ctx.directoryPath, IMP_HOST: '', IMP_URL: '', IMP_TOKEN: '' },
       null,
     ),
-  ).toStrictEqual({
-    url: 'https://home.example',
-    token: 'home-token',
-    host: 'home',
-    savedName: 'home',
-  });
+  ).toStrictEqual({ url: 'https://home.example', token: 'home-token', host: 'home' });
 });
 
 test('it rejects a current host that is no longer saved instead of calling the local impd', () => {
@@ -343,5 +322,5 @@ test('it never reads a damaged config.json when IMP_URL is set', () => {
 
   expect(
     loadCliConfig({ XDG_CONFIG_HOME: ctx.directoryPath, IMP_URL: 'http://other:7070' }, null),
-  ).toStrictEqual({ url: 'http://other:7070', token: null, host: null, savedName: null });
+  ).toStrictEqual({ url: 'http://other:7070', token: null, host: null });
 });
