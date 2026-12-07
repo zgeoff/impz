@@ -27,9 +27,14 @@ sequenceDiagram
 
 The CLI makes the first three calls, each with that host's own saved token, so the two impds never
 share a token. A receive takes in an image and grants, which are host-wide, so it needs `manage`
-scope on the whole target. The source then talks to the target on routes that take no token: the
-ticket is their only credential, and the target answers them only for a peer on the tailnet, judged
-by the connected socket's address, never by a header or a lookup.
+scope on the whole target. Each host must trust the other's key first
+([host trust](../../guides/hosts.md#trusting-a-host)), and the CLI names each issuer in the calls:
+`from` on the receive, `peer` on the send. The source then talks to the target on routes that take
+no token. Each request carries the ticket and an RFC 9421 signature of the source's host key, and
+the target answers only a peer on the tailnet, judged by the connected socket's address, never by a
+header or a lookup. The target signs each answer for the request it answers, and the source refuses
+an answer that no trusted key signed. [Host trust](../../design/identity.md#host-trust) holds the
+checks and their order.
 
 The offer, the commit and the abort are the procedures of a typed oRPC contract that both impds
 share, and each goes as a plain JSON POST to a fixed path. The stream goes beside the contract, as
@@ -51,8 +56,10 @@ image when the target asked for it, each checkpoint oldest first, then the disk,
 the memory snapshot. Only the blocks that hold data cross the network, so a sparse disk's holes
 never do. The target writes each checkpoint over the imp's disk block by block and checkpoints it,
 so the checkpoints share every block they shared on the source. The stream goes as a series of
-bounded POSTs, so no request body ever has to fit a whole disk, and the target counts the bytes
-against the ticket and checks each file's hash.
+bounded POSTs, so no request body ever has to fit a whole disk. Each part carries its
+`Content-Digest`, and the target reads the part whole and compares the digest before any byte
+reaches the stream's reader. The target counts the bytes against the ticket and checks each file's
+hash.
 
 The target answers a part once it has read it, and the finish once the whole stream is on its disk,
 so an answer can stay silent for minutes on a large disk. The source therefore lifts its fetch's

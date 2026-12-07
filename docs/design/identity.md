@@ -472,7 +472,7 @@ interface TrustedIssuer {
   most once, and keeps each nonce for 70 s.
 - A verified peer becomes a `host` principal.
 
-The first part stores trust and signs nothing:
+The host key and the trust list:
 
 - **A separate host key.** impd makes an Ed25519 key of its own, `<data>/identity/host-key.pem`
   (PKCS8, `0600` in a `0700` folder), at its first start. The broker's identity key stays the
@@ -497,6 +497,28 @@ The first part stores trust and signs nothing:
 - **A database restore on the same host brings back the trust list as of the copy**, as it brings
   back the tokens. A backup restore onto a new host brings no trust: it reads no trust row, and the
   new host has a key of its own, so each peer trusts it again.
+- **A peer call is signed by one trusted key.** The four move routes, `offer`, `receive`, `commit`
+  and `abort`, take only a request that a key of a `trusted_issuers` row signed, with the issuer as
+  the `keyid`. The signature must cover the method, the target URI and the `Imp-Move-Ticket` header,
+  and `Content-Digest`, `X-Imp-Move-Part` and `X-Imp-Move-Finish` when the request carries them. A
+  request that fails here gets an unsigned answer and writes no nonce, so a host that is not trusted
+  cannot fill the nonce table.
+- **The checks run in this order:** the tailnet address, the signature, the ticket's secret, the
+  ticket's issuer against the signer, the nonce, the body against its `Content-Digest`, then
+  `decide()`. impd keeps at most 20,000 live nonces per issuer, and refuses more with `FORBIDDEN`.
+- **A ticket belongs to one host and one project.** `moves.receive` takes the sender's issuer as
+  `from`, and `moves.send` and `moves.resume` take the target's as `peer`. A trusted host that
+  presents a ticket made for another host is refused, and so is a stream whose header names another
+  project than the ticket's.
+- **A part reaches no reader before its digest matches.** The target reads a part whole, compares it
+  with its `Content-Digest`, and passes it on only when the two agree. A part that differs stages
+  nothing.
+- **The `host` principal holds no grants.** `decide()` allows a peer call by its `move` target
+  alone: the ticket's host is the caller, and the step has not expired or is one that outlives its
+  ticket. The API audit log records the call with the actor `host` and the name the operator gave
+  the host.
+- **Untrusting a host ends its streams.** `hosts.untrust` fails each open stream of that issuer, and
+  each write of a move checks the key again in its own transaction.
 - A controller signs a host credential for a host key with its own key, and the request carries that
   credential. impd checks that credential against the same bundle, in the same way.
 

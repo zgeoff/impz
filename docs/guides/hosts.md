@@ -17,8 +17,8 @@ no impd holds another's, so the API of each impd stays one host's. The dashboard
 ## Trusting a host
 
 A host trusts another when it stores the other's public key under a name. Each host holds its own
-trust list. Trust moves nothing by itself and checks no request: it only records which keys this
-host will accept from a peer once peers sign their requests.
+trust list. Trust moves nothing by itself. A move needs each of its two hosts to trust the other,
+because the source signs each request to the target, and the target signs each answer.
 
 Each impd makes an Ed25519 key of its own at its first start, in `<data>/identity/host-key.pem`. The
 key is not the credential broker's key. `impz host key` prints its public half as a JWK, whose `kid`
@@ -57,7 +57,8 @@ another host.
 - A restore of the database onto the same host brings back the trust list as of the copy
   ([operations](./operations.md#restore)).
 
-The commands need an impd with the `hostTrust` feature.
+The commands need an impd with the `hostTrust` feature, and a move needs `signedMoves` on both
+hosts.
 
 ## Placement
 
@@ -178,9 +179,11 @@ impz move dev big-box --stop     # stop it first if it runs or sleeps, ending it
 impz --host small move dev big-box   # from a host other than the current one
 ```
 
-The CLI needs a saved host on both sides: a `manage` token for the imp on the source, and a `manage`
-token with no imp patterns on the target, since a receive takes in an image and grants. A move goes
-in four steps:
+Before it calls any host, `impz move` checks that each host trusts the other, and prints the
+`impz host trust` commands for each missing side. Trust each host once, as
+[Trusting a host](#trusting-a-host) says. The CLI needs a saved host on both sides: a `manage` token
+for the imp on the source, and a `manage` token with no imp patterns on the target, since a receive
+takes in an image and grants. A move goes in four steps:
 
 1. The source marks the imp `sending` and counts its data.
 2. The target checks that it has no imp with the same host label and room for twice the data, then
@@ -296,8 +299,9 @@ minutes ([per-imp names](./tailscale.md#what-impd-does)).
 
 ### Tickets
 
-A ticket is the target's one-time secret for the one move: it names the imp and its byte count, and
-it travels in the `Authorization` header, never the URL. Its lifetime:
+A ticket is the target's one-time secret for the one move. It names the imp, its project and its
+byte count, and the one host that may use it. It travels in the `Imp-Move-Ticket` header, never the
+URL, and the source's key signs each request that carries it. Its lifetime:
 
 | Use            | Good for                                                                                |
 | -------------- | --------------------------------------------------------------------------------------- |
