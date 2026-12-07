@@ -4,7 +4,7 @@ import type { ImpRecord } from '../../platform/db/list-imps';
 // a service name is one DNS label, so the prefix and the imp's label together stay within 63
 const MAX_SERVICE_NAME_LENGTH = 63;
 
-export interface TailnetServiceRefusal {
+interface TailnetServiceRefusal {
   readonly imp: ImpRecord;
   readonly error: string;
 }

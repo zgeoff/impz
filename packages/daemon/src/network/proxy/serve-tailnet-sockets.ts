@@ -19,7 +19,7 @@ interface SocketServer {
   readonly stop: (closeActive: boolean) => Promise<void>;
 }
 
-export interface TailnetSocket {
+interface TailnetSocket {
   readonly impId: string;
   readonly path: string;
   readonly label: string;
