@@ -184,6 +184,11 @@ export function buildStubVmm() {
   const attachments = new Map<string, { netns: string | null; tap: string | null }>();
   const recordedBoots = new Set<string>();
 
+  // the host tap that each imp's latest boot configured, which a wake's snapshot names; a test sets
+  // the check that says which taps exist, so a load into a tap that is gone fails as a real one does
+  const snapshotTaps = new Map<string, string>();
+
+  const tapCheck: { isPresent: ((tap: string) => boolean) | null } = { isPresent: null };
   const wakePlans: (LaunchPlan & { hugePages?: LoadPlan['hugePages'] })[] = [];
   const buildPlans: TemplateBuildPlan[] = [];
   const handlerWatches: { pid: number; impId: string }[] = [];
@@ -503,6 +508,10 @@ export function buildStubVmm() {
           resets.set(group.vmId, config.isIdentityReset);
           attachments.set(group.vmId, { netns: launch.netns ?? null, tap: config.tap ?? null });
 
+          if (config.tap !== undefined) {
+            snapshotTaps.set(config.impId, config.tap);
+          }
+
           return Promise.resolve();
         }),
       loadMemory: (group, paths, plan) =>
@@ -512,6 +521,12 @@ export function buildStubVmm() {
 
           if (launched !== undefined) {
             attachments.set(group.vmId, { netns: launched.netns, tap: plan.tap ?? null });
+          }
+
+          const snapshotTap = plan.tap === undefined ? snapshotTaps.get(paths.impId) : undefined;
+
+          if (snapshotTap !== undefined && tapCheck.isPresent?.(snapshotTap) === false) {
+            throw new StubVmError(`load failed: tap ${snapshotTap} does not exist`);
           }
 
           if (wakePlan !== undefined && plan.hugePages !== undefined) {
@@ -807,6 +822,8 @@ export function buildStubVmm() {
             throw new TemplateRestoreError('restore failed', 'load', error);
           });
 
+          attachments.set(vm.handle.vmId, { netns: plan.netns ?? null, tap: plan.tap ?? null });
+
           if ((await chooseOutcome('parkedAgent')) !== 'ok') {
             alive.delete(vm.pid);
             throw new TemplateRestoreError('the parked agent never answered', 'agent', null);
@@ -988,6 +1005,7 @@ export function buildStubVmm() {
     restores,
     bootPlans,
     attachments,
+    tapCheck,
     wakePlans,
     buildPlans,
     handlerWatches,
@@ -1089,6 +1107,9 @@ export function buildStubVmm() {
 
         // writes the group record that a VM impd started has
         readonly vmId?: string;
+
+        // what that VM's NIC attached to; it needs the VM ID
+        readonly attachment?: { readonly netns: string | null; readonly tap: string | null };
       } | null = null,
     ): number => {
       const pid = startPid();
@@ -1104,6 +1125,10 @@ export function buildStubVmm() {
 
         if (orphan.vmId !== undefined) {
           writeStubVmId(orphan.paths, pid, orphan.vmId);
+
+          if (orphan.attachment !== undefined) {
+            attachments.set(orphan.vmId, orphan.attachment);
+          }
         }
       }
 

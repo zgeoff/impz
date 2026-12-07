@@ -130,7 +130,7 @@ and takes a full snapshot.
    its sleep and a floor for a fresh wake. When the budget has no room, the imp stays asleep with
    its snapshot. When the imp can boot on the huge page pool instead, it boots cold there, as the
    `no-room` fallback.
-3. Before the wake starts, impd has set up the slot's lease, which makes the tap if it is gone. It
+3. Once the wake is admitted, impd sets up the slot's lease, which makes the tap if it is gone, and
    queues the wake as a durable operation of kind `vm.wake` ([below](#the-wake-as-an-operation)).
    The operation starts Firecracker in the jail on that lease's tap and loads the snapshot as the
    first API call, paused.
@@ -245,8 +245,8 @@ A wake that cannot use its memory boots the disk cold and records why, as a `fal
 The VM runtime decides every fallback. `wakeVm` checks the memory against the host and restores it.
 When it can't, it calls the fresh boot that the caller passed in, or throws an `UnusableMemoryError`
 when the caller set `onUnusableMemory` to `fail`. The caller keeps the first admission and the fresh
-boot. The caller sets up the slot's lease before the wake, and the wake's own steps write the imp's
-row.
+boot. The caller sets up the slot's lease after admission and before it queues the wake, and the
+wake's own steps write the imp's row.
 
 The fallback also holds `atMs`, the time of the fallback, and `isMemoryKept`, which says whether the
 sleep memory is still on disk once the fallback ends. A fresh boot writes the disk, so impd drops

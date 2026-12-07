@@ -111,9 +111,6 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
       return deps.runFallbackBoot(current);
     };
 
-    // the wake's VM attaches to this lease, so the slot is ready before the wake starts
-    const lease = await setUpWakeLease(context, imp);
-
     // The wake keeps the memory's files for its guest, which builds its next diff on them. A wake
     // that ends with no guest from this memory lets the hold go again.
     if (memory !== null) {
@@ -123,7 +120,7 @@ export function makeWakeImpVm(deps: WakeDeps): (imp: LockedImp) => Promise<Locke
     const outcome = await context.vms
       .wakeVm({
         ...buildPlacement(imp),
-        lease,
+        setUpLease: () => setUpWakeLease(context, imp),
         readOnlyFiles: meta?.systemDrivePath === undefined ? [] : [meta.systemDrivePath],
         ...(hugePages !== null && { hugePages }),
         memory: meta === null ? undefined : toMemoryIdentity(meta),

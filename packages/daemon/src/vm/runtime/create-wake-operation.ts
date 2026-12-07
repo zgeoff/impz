@@ -347,15 +347,19 @@ export function createWakeOperation(deps: Readonly<WakeOperationDeps>): WakeOper
         onRestart: 'unknown',
 
         // A guest may run from here on and write the disk, so the memory loses its `sleep` tag in
-        // the transaction that records the start. The wake's hold keeps the files as the guest's
-        // base until the next sleep commits.
+        // the transaction that records the start, after a read that finds the lease still held.
+        // The wake's hold keeps the files as the guest's base until the next sleep commits.
         start: (ctx) =>
-          Promise.resolve(async (trx) => {
+          keepFailure(ctx.operationId, async () => {
             const memory = requireMemory(ctx.params);
 
-            await removeHold(trx, memory.artifactId, {
-              tag: buildSleepTag(ctx.params.impId),
-            });
+            await readStepLease(deps.readLease, ctx.params);
+
+            return async (trx: ImpTransaction) => {
+              await removeHold(trx, memory.artifactId, {
+                tag: buildSleepTag(ctx.params.impId),
+              });
+            };
           }),
         run: (ctx) =>
           keepFailure(ctx.operationId, async () => {

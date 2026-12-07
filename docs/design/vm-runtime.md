@@ -104,7 +104,7 @@ interface GuestIdentity {
 interface WakeRequest {
   readonly memory: Artifact | undefined; // undefined boots fresh with code 'none'
   readonly spec: VmSpec;
-  readonly lease: SlotLease;
+  readonly setUpLease: () => Promise<SlotLease>; // runs once the wake is admitted
   readonly onUnusableMemory: 'boot' | 'fail';
 }
 
@@ -350,17 +350,23 @@ Today's `VmRunner` calls from outside `vm/` move as follows.
   `guest-channels` stay and call the runtime. `files`, `storage`, `imps-contract` and `vm-config.ts`
   don't change.
 - How `VmSpec` is built from an imp row. `VmSpec` stays a sketch: the code keeps the plan types
-  `BootPlan` and `WakeRequest` with their names, and `bootVm(plan, lease)` and `WakeRequest.lease`
-  carry the lease as the sketches above show. `sleepVm` takes no lease, because a sleep attaches
-  nothing, and the boot template restore takes one the same way.
+  `BootPlan` and `WakeRequest` with their names, and `bootVm(plan, lease)` and
+  `WakeRequest.setUpLease` carry the lease as the sketches above show, the wake's by a callback.
+  `sleepVm` takes no lease, because a sleep attaches nothing, and the boot template restore takes
+  one the same way.
 - **The lease says which NIC a VM gets.** The params of a boot and of a wake carry `leaseId`, and
   each step that needs the NIC reads the lease row by that ID and takes the tap, the namespace and
   the link from it. The step fails, and the operation undoes as it does for any failed step, when
   the lease is gone, is `retiring`, or has another `impId` or `slot` than the params. So a restart
   never attaches a VM to a lease that another imp took. Params stored before `leaseId` existed read
-  the lease by slot and imp ID. The caller sets the lease up before it calls `bootVm` or `wakeVm`,
-  so a step reads a lease and never sets one up. A boot takes the lease its setup ends with, and the
-  fallback boot of a wake runs that setup too, so it never reuses the lease the wake was given.
+  the lease by slot and imp ID. The caller sets the lease up before it calls `bootVm`, and a wake
+  asks for it through `setUpLease` once it is admitted, so a wake that boots fresh at once sets
+  nothing up twice. A step reads a lease and never sets one up. The resume step reads the lease
+  again before it takes the `sleep` tag off the memory, so a wake that a restart cut after its load
+  never resumes a guest whose lease went. A read of the lease that fails counts as a lost lease.
+  With namespaces off, impd's start makes the host tap of each cut wake again before any operation
+  resumes. A boot takes the lease its setup ends with, and the fallback boot of a wake runs that
+  setup too, so it never reuses the lease the wake was given.
 - **A step that fails on its lease is not unusable memory.** The wake then fails, keeps its `sleep`
   tag and its memory, and boots nothing fresh, even with `onUnusableMemory: 'boot'`.
 - Whether `@impz/testing` keeps its pid-based stand-ins behind its current API, or takes a major

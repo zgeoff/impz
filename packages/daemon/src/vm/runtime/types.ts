@@ -21,10 +21,6 @@ interface WakeMemoryFiles {
 // A wake of one imp's sleep memory. The runtime decides every fallback: the callbacks hold what
 // only the caller can do, at the point in the wake that each names.
 export interface WakeRequest extends VmPlacement {
-  // the slot's lease, which the caller has set up: the wake attaches its VM to it, and its steps
-  // read it again by its ID
-  readonly lease: SlotLease;
-
   readonly readOnlyFiles: readonly string[];
 
   // 2M restores through a page handler, None restores a 2 MiB snapshot on the host's pages, and a
@@ -47,6 +43,11 @@ export interface WakeRequest extends VmPlacement {
   // asks for the RAM. A refusal that the caller reports as no-room is a fallback; one it throws
   // reaches the wake's caller.
   readonly admit: () => Promise<WakeAdmission>;
+
+  // runs once the wake is admitted, before its operation queues: it makes the imp's slot ready and
+  // returns the lease that the wake's VM attaches to, which the steps read again by its ID. A
+  // failure is a failed load like any other, so a wake with no memory to restore never calls it.
+  readonly setUpLease: () => Promise<SlotLease>;
 
   // boots the guest fresh once the wake has given up on its memory, and the runtime has settled what
   // becomes of that memory; the caller holds the imp it boots, and a boot may start from a template,

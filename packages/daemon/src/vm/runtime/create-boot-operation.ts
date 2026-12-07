@@ -270,6 +270,6 @@ function buildBootConfig(
     ...(params.hugePages !== null && { hugePages: params.hugePages }),
     dns: params.dns,
     isIdentityReset: params.isIdentityReset,
-    link: params.leaseId === null ? (params.link ?? lease.link) : lease.link,
+    link: lease.link,
   };
 }

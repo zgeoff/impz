@@ -513,7 +513,12 @@ test('it adopts a VM a cut wake left running with its memory', async () => {
 
   await ctx.client.imps.sleep({ name: 'dev' });
 
-  const pid = ctx.fake.spawnOrphan({ paths });
+  const pid = ctx.fake.spawnOrphan({
+    paths,
+    vmId: 'v_wake',
+    attachment: { netns: null, tap: null },
+  });
+
   const lines = captureImpdLogs();
 
   await ctx.restartImpd();

@@ -214,6 +214,9 @@ export async function startTestImpd(
   const reconcilerTimers = createFakeClock();
   const taps: string[] = [];
 
+  // the stub VMs load a snapshot only into a host tap that impd made
+  fake.tapCheck.isPresent = (tap) => taps.includes(tap);
+
   // a test sets it to make each tap that impd creates fail
   const tapFailure = { on: false };
   const removedTaps: string[] = [];

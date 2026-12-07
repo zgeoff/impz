@@ -137,7 +137,15 @@ function setupTest(
     });
   };
 
-  return { calls, launchPlans, loadPlans, held, resolve, run, operation };
+  const start = (stepName: string) => {
+    const step = operation.definition.steps.find((candidate) => candidate.name === stepName);
+
+    invariant(step?.start, `step ${stepName} has no start`);
+
+    return step.start({ operationId: 'op-1', targetId: 'imp-1', params: buildMockWakeParams() });
+  };
+
+  return { calls, launchPlans, loadPlans, held, resolve, run, start, operation };
 }
 
 test.each([
@@ -295,4 +303,27 @@ test('it fails the load of a wake whose lease another lease replaced since its l
 
   expect(loading).rejects.toBeInstanceOf(LeaseLostError);
   expect(ctx.calls).toStrictEqual(['launch']);
+});
+
+test.each([
+  { name: 'gone', lease: null },
+  {
+    name: 'another imp',
+    lease: buildMockSlotLease({ impId: 'imp-2', slot: 1, leaseId: 'lease-1' }),
+  },
+] as const)(
+  'it refuses to start the resume of a wake whose lease is $name, so the tag stays',
+  (row) => {
+    const ctx = setupTest('loaded');
+
+    ctx.held.lease = row.lease;
+
+    expect(ctx.start('resume')).rejects.toBeInstanceOf(LeaseLostError);
+  },
+);
+
+test('it starts the resume of a wake whose lease it still holds', () => {
+  const ctx = setupTest('loaded');
+
+  expect(ctx.start('resume')).resolves.toBeFunction();
 });

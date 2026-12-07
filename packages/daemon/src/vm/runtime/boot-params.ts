@@ -30,7 +30,8 @@ export const BootParamsSchema = z.object({
   // stored before leases named none, and its steps read the lease by slot and imp.
   leaseId: z.string().nullable().default(null),
 
-  // the lease's link when the boot began; a boot stored before the link carries none
+  // the lease's link when the boot began, kept so a stored boot still parses; the steps read the
+  // link from the lease
   link: GuestLinkSchema.nullable().default(null),
 });
 

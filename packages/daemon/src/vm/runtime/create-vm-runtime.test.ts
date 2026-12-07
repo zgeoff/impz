@@ -58,6 +58,7 @@ import { cloneMemoryFile } from '../storage/clone-memory-file';
 import type { ImpVmPaths } from '../storage/vm-paths';
 import { createVmRuntime } from './create-vm-runtime';
 import type { VmRuntimeDeps } from './create-vm-runtime';
+import { LeaseLostError } from './lease-lost-error';
 import { NoJailCgroupError } from './no-jail-cgroup-error';
 import type { WakeDependencies, WakeRequest } from './types';
 import { UnusableMemoryError } from './unusable-memory-error';
@@ -183,6 +184,9 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
   const leases = new Map<string, SlotLease>([[lease.leaseId, lease]]);
   const seededImps = new Set<string>();
 
+  // a test sets the error that every read of a lease then fails with
+  const leaseRead: { failure: Error | null } = { failure: null };
+
   // a wake commits its imp's row, so the imp that it names exists and sleeps
   const withSleepingImp = (inner: VmRuntime): VmRuntime => ({
     ...inner,
@@ -233,11 +237,13 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
         operations: options.operations ?? testOperations,
         wake: buildStubWakeDependencies(options.wake),
         readLease: (by) =>
-          Promise.resolve(
-            [...leases.values()].find((held) =>
-              'leaseId' in by ? held.leaseId === by.leaseId : held.slot === by.slot,
-            ) ?? null,
-          ),
+          leaseRead.failure === null
+            ? Promise.resolve(
+                [...leases.values()].find((held) =>
+                  'leaseId' in by ? held.leaseId === by.leaseId : held.slot === by.slot,
+                ) ?? null,
+              )
+            : Promise.reject(leaseRead.failure),
       }),
     );
 
@@ -355,7 +361,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
   // says otherwise
   const buildWake = (overrides: Partial<WakeRequest> = {}): WakeRequest => ({
     ...placement,
-    lease,
+    setUpLease: () => Promise.resolve(lease),
     readOnlyFiles: [],
     memory,
     memoryFiles: {
@@ -381,6 +387,7 @@ function setupTest(options: Readonly<SetupOptions> = {}) {
     runtime,
     lease,
     leases,
+    leaseRead,
     buildWake,
     memories,
     freshBoots,
@@ -2860,4 +2867,66 @@ test('#restore of a template attaches the guest to the tap and namespace that it
     .catch(() => {});
 
   expect(loaded).toStrictEqual([{ tap: 'tap0', netns: 'imp-dev-3' }]);
+});
+
+test('#wakeVm fails with a lease error, and boots nothing fresh, when a step cannot read its lease', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(paths.memFile, '');
+
+  ctx.leaseRead.failure = new Error('database is locked');
+
+  const [woken] = await Promise.allSettled([
+    ctx.runtime.wakeVm(ctx.buildWake({ onUnusableMemory: 'boot' })),
+  ]);
+
+  expect(woken).toMatchObject({ status: 'rejected', reason: expect.any(LeaseLostError) });
+  expect(ctx.freshBoots).toStrictEqual([]);
+});
+
+test('#wakeVm boots fresh when its lease setup fails, as it did when the launch set the network up', async () => {
+  const ctx = setupTest();
+  const paths = ctx.createImpDir('vm');
+
+  mkdirSync(paths.snapshotDir, { recursive: true });
+  writeFileSync(paths.memFile, '');
+
+  const outcome = await ctx.runtime.wakeVm(
+    ctx.buildWake({
+      onUnusableMemory: 'boot',
+      setUpLease: () => Promise.reject(new Error('cannot create tap imp3')),
+    }),
+  );
+
+  expect(outcome).toStrictEqual({
+    kind: 'booted',
+    vm: ctx.freshVm,
+    fallback: {
+      reason: { code: 'load-failed', detail: 'cannot create tap imp3', isOomKill: false },
+      atMs: expect.any(Number),
+      isMemoryKept: false,
+    },
+  });
+});
+
+test('#wakeVm sets no lease up for a wake with no memory to restore', async () => {
+  const calls: string[] = [];
+  const ctx = setupTest();
+
+  await ctx.runtime.wakeVm(
+    ctx.buildWake({
+      onUnusableMemory: 'boot',
+      memory: undefined,
+      memoryFiles: undefined,
+      setUpLease: () => {
+        calls.push('set up lease');
+
+        return Promise.resolve(ctx.lease);
+      },
+    }),
+  );
+
+  expect(calls).toStrictEqual([]);
 });

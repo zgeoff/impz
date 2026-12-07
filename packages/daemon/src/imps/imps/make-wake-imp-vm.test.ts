@@ -432,7 +432,6 @@ test('it marks the next cold boot of an imp as a wake fallback when a wake fails
 test('it records the survivor of a fallback boot in the row of the imp', async () => {
   const setups = [
     () => Promise.resolve(),
-    () => Promise.resolve(),
     () => Promise.reject(new VmSurvivedError(777, 'still runs', 'v_survivor')),
   ];
 
@@ -521,4 +520,50 @@ test('it fails a wake whose lease another lease replaced after its launch, and k
     vms: ctx.fake.alive.size,
     freshBoots: ctx.fake.boots.length - bootsBefore,
   }).toStrictEqual({ state: 'sleeping', vmId: null, hasSleepTag: true, vms: 0, freshBoots: 0 });
+});
+
+test('it sets the slot up once, in the fresh boot, for a wake whose memory the host cannot load', async () => {
+  const setups: string[] = [];
+
+  const ctx = await setupTest({
+    taps: {
+      setupTap: (address) => {
+        setups.push(address.tap);
+
+        return Promise.resolve();
+      },
+      removeTap: () => Promise.resolve(),
+      readMac: () => null,
+    },
+  });
+
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.restartImpd({ ...ctx.readIdentity(), firecrackerVersion: 'v1.18.0' });
+
+  const setupsBefore = setups.length;
+
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  expect(setups.length - setupsBefore).toBe(1);
+});
+
+test('it boots fresh when the tap setup of a wake that could restore fails once', async () => {
+  const setups = [() => Promise.resolve(), () => Promise.reject(new Error('cannot create tap'))];
+
+  const ctx = await setupTest({
+    taps: {
+      setupTap: () => setups.shift()?.() ?? Promise.resolve(),
+      removeTap: () => Promise.resolve(),
+      readMac: () => null,
+    },
+  });
+
+  await ctx.client.imps.create({ name: 'dev' });
+  await ctx.client.imps.sleep({ name: 'dev' });
+  await ctx.client.imps.wake({ name: 'dev' });
+
+  const fallback = await ctx.readEventFallback();
+
+  expect(fallback).toMatchObject({ reason: { code: 'load-failed', detail: 'cannot create tap' } });
 });

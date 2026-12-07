@@ -109,6 +109,10 @@ export async function readBrokenInvariants(
       const attached = imp.vmId === null ? undefined : ctx.fake.attachments.get(imp.vmId);
       const held = leases.find((lease) => lease.impId === imp.id);
 
+      if (imp.vmId !== null && attached === undefined) {
+        broken.push(`${where}: its VM was never attached to a tap or a namespace`);
+      }
+
       if (attached !== undefined && held === undefined) {
         broken.push(`${where}: its VM is attached, and the imp holds no lease`);
       }
@@ -117,9 +121,10 @@ export async function readBrokenInvariants(
         const nic = pickGuestNic(held);
 
         // a wake on a host tap names no tap, because its snapshot holds it
-        const isOnNic = attached.netns === nic.netns && (attached.tap ?? nic.tap) === nic.tap;
+        const isTapRight =
+          attached.tap === nic.tap || (nic.netns === null && attached.tap === null);
 
-        if (!isOnNic) {
+        if (attached.netns !== nic.netns || !isTapRight) {
           broken.push(`${where}: its VM is not attached to the tap and namespace of its lease`);
         }
 
