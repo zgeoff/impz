@@ -18,6 +18,23 @@ test('it answers a path in its table with the status, body and headers of that p
   expect(body).toStrictEqual({ error: 'the commit window ended' });
 });
 
+test('it answers a path whose answer is text with that text as it is, and its headers', async () => {
+  const stub = startStubMovePeer({
+    '/move/commit': {
+      status: 502,
+      text: '{"error": ',
+      headers: { 'content-type': 'application/json' },
+    },
+  });
+
+  const response = await fetch(`${stub.url}/move/commit`, { method: 'POST' });
+  const body = await response.text();
+
+  expect(response.status).toBe(502);
+  expect(response.headers.get('content-type')).toBe('application/json');
+  expect(body).toBe('{"error": ');
+});
+
 test('it answers 200 for a path whose answer names no status', async () => {
   const stub = startStubMovePeer({ '/move/abort': { body: { isCommitted: false } } });
 

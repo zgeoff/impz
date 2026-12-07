@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import { formatRunPrefix } from '@impz/testing/stand-in/platform/format-run-prefix';
 import { readRunOwner } from '@impz/testing/stand-in/platform/read-run-owner';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
-import { ORPCError } from '@orpc/client';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { listImps, readImpByName } from '../../platform/db/list-imps';
@@ -471,17 +470,20 @@ test('it keeps the template through more failed clones than turn a key off', asy
 
   const key = buildTemplateKey(ctx.readIdentity(), { vcpus: 1, memoryMib: 256 });
 
-  expect(secondFailure).toStrictEqual(
-    new ORPCError('INTERNAL_SERVER_ERROR', { status: 500, message: 'Internal server error' }),
-  );
+  expect(secondFailure).toMatchObject({
+    code: 'INTERNAL_SERVER_ERROR',
+    message: 'Internal server error',
+  });
 
-  expect(thirdFailure).toStrictEqual(
-    new ORPCError('INTERNAL_SERVER_ERROR', { status: 500, message: 'Internal server error' }),
-  );
+  expect(thirdFailure).toMatchObject({
+    code: 'INTERNAL_SERVER_ERROR',
+    message: 'Internal server error',
+  });
 
-  expect(fourthFailure).toStrictEqual(
-    new ORPCError('INTERNAL_SERVER_ERROR', { status: 500, message: 'Internal server error' }),
-  );
+  expect(fourthFailure).toMatchObject({
+    code: 'INTERNAL_SERVER_ERROR',
+    message: 'Internal server error',
+  });
 
   expect(second?.error).toBe('clone failed: no space');
   expect(third?.error).toBe('clone failed: no space');
@@ -538,17 +540,20 @@ test('it ends the restored VM when the grow after the clone fails, and keeps the
 
   const key = buildTemplateKey(ctx.readIdentity(), { vcpus: 1, memoryMib: 256 });
 
-  expect(secondFailure).toStrictEqual(
-    new ORPCError('INTERNAL_SERVER_ERROR', { status: 500, message: 'Internal server error' }),
-  );
+  expect(secondFailure).toMatchObject({
+    code: 'INTERNAL_SERVER_ERROR',
+    message: 'Internal server error',
+  });
 
-  expect(thirdFailure).toStrictEqual(
-    new ORPCError('INTERNAL_SERVER_ERROR', { status: 500, message: 'Internal server error' }),
-  );
+  expect(thirdFailure).toMatchObject({
+    code: 'INTERNAL_SERVER_ERROR',
+    message: 'Internal server error',
+  });
 
-  expect(fourthFailure).toStrictEqual(
-    new ORPCError('INTERNAL_SERVER_ERROR', { status: 500, message: 'Internal server error' }),
-  );
+  expect(fourthFailure).toMatchObject({
+    code: 'INTERNAL_SERVER_ERROR',
+    message: 'Internal server error',
+  });
 
   invariant(second);
   invariant(third);

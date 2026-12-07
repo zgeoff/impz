@@ -4,6 +4,7 @@ import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { HttpResponse, http } from 'msw';
 import { createRpcClient } from '../connection/create-rpc-client';
+import { createImpClient } from '../create-imp-client';
 import { checkImpdAccess } from './check-impd-access';
 
 async function setupTest() {
@@ -34,12 +35,26 @@ test('it reports an impd that rejects the token as unauthorized', async () => {
   expect(access).toBe('unauthorized');
 });
 
+test('it reports the plain 401 that impd answers outside oRPC as unauthorized, through the imp client', async () => {
+  network.use(
+    http.post('http://impd.test/rpc/system/features', () =>
+      HttpResponse.json({ error: 'unauthorized' }, { status: 401 }),
+    ),
+  );
+
+  const client = createImpClient({ url: 'http://impd.test', token: 'wrong' });
+
+  const access = await checkImpdAccess(client);
+
+  expect(access).toBe('unauthorized');
+});
+
 test('it reports an older impd that has no system.features as reachable', async () => {
   // oRPC's router answers a procedure it does not know with NOT_FOUND.
   network.use(
     http.post('http://impd.test/rpc/system/features', () =>
       HttpResponse.json(
-        { json: { defined: false, code: 'NOT_FOUND', status: 404, message: 'Not found' } },
+        { json: { defined: false, code: 'NOT_FOUND', message: 'Not found' } },
         { status: 404 },
       ),
     ),

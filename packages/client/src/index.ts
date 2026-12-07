@@ -37,6 +37,7 @@ export type { RequireAwakeOptions } from './require-awake';
 export { openExecSession } from './exec/open-exec-session';
 export { openToolExec } from './exec/open-tool-exec';
 export type { ToolExec, ToolExecOptions } from './exec/open-tool-exec';
+export { readErrorStatus } from './connection/read-error-status';
 export { UnknownProcedureError } from './connection/unknown-procedure-error';
 export { resolveImpdWebSocketUrl } from './connection/resolve-impd-web-socket-url';
 export { readWithoutIdleLimit } from './connection/read-without-idle-limit';

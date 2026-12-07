@@ -1,10 +1,10 @@
+import type { ErrorMap } from '@orpc/contract';
 import * as z from 'zod';
 import { AccessGrantSchema } from '../schemas/access-grant-schema';
 import { ImpStateSchema } from '../schemas/imp-schema';
 import { LeaseSummarySchema } from '../schemas/lease-schema';
 import { NameSchema } from '../schemas/name-schema';
 import { ColdBootsSchema, InvalidResumeDataSchema } from '../schemas/session-output-schema';
-import { defineErrors } from './define-errors';
 
 const ResourceKindSchema = z.enum([
   'imp',
@@ -55,7 +55,7 @@ const ProtectedImpSchema = z.object({
   busy: z.boolean(),
 });
 
-export const IMP_ERRORS = defineErrors({
+export const IMP_ERRORS = {
   NOT_FOUND: { message: 'Not found', data: ResourceDataSchema },
   CONFLICT: { message: 'Already exists', data: ResourceDataSchema },
 
@@ -67,7 +67,6 @@ export const IMP_ERRORS = defineErrors({
   },
   RAM_BUDGET_EXCEEDED: {
     message: 'Not enough RAM budget, even after sleeping idle imps',
-    status: 503,
     data: z.object({
       budgetMib: z.int().nonnegative(),
       usedMib: z.int().nonnegative(),
@@ -82,7 +81,6 @@ export const IMP_ERRORS = defineErrors({
   SERVICE_UNAVAILABLE: { message: 'impd is stopping' },
   INVALID_STATE: {
     message: 'The imp is not in a state that allows this',
-    status: 409,
     data: z.object({
       state: ImpStateSchema,
       allowed: z.array(ImpStateSchema),
@@ -93,13 +91,11 @@ export const IMP_ERRORS = defineErrors({
 
   INVALID_RESUME: {
     message: 'The resume offset is past the end of the output',
-    status: 409,
     data: InvalidResumeDataSchema,
   },
 
   DISK_FULL: {
     message: 'Not enough free disk on the host',
-    status: 507,
     data: z.object({
       availableBytes: z.int().nonnegative(),
       reserveBytes: z.int().nonnegative(),
@@ -109,7 +105,6 @@ export const IMP_ERRORS = defineErrors({
 
   CHECKPOINT_BUDGET_EXCEEDED: {
     message: 'The imp holds as many checkpoints as its budget allows',
-    status: 409,
     data: z.object({
       budget: z.enum(['count', 'bytes']),
       limit: z.int().nonnegative(),
@@ -120,17 +115,15 @@ export const IMP_ERRORS = defineErrors({
 
   LEASED: {
     message: 'The imp is leased',
-    status: 409,
     data: LeaseSummarySchema,
   },
 
-  LEASE_NOT_HELD: { message: 'The caller holds no such lease', status: 409 },
+  LEASE_NOT_HELD: { message: 'The caller holds no such lease' },
 
-  AGENT_OUTDATED: { message: "The imp's agent is too old for this", status: 409 },
+  AGENT_OUTDATED: { message: "The imp's agent is too old for this" },
 
   MOVING: {
     message: 'The imp is moving between hosts',
-    status: 409,
     data: z.object({ retryAfterS: z.int().positive() }),
   },
-});
+} satisfies ErrorMap;

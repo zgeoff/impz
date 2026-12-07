@@ -1,6 +1,6 @@
 import { expect, onTestFinished, test } from 'bun:test';
 import type { Duplex } from 'node:stream';
-import { openReverseForward } from '@impz/client';
+import { openReverseForward, readErrorStatus } from '@impz/client';
 import { loadIdentityIssuers, verifyImpIdentity } from '@impz/client/identity';
 import { TEST_TOKEN, startTestImpd } from '@impz/testing';
 import { createTestIdentityIssuer } from '@impz/testing/identity';
@@ -85,7 +85,13 @@ test('it refuses one call with a fault and answers the next', async () => {
 
   impd.fail('imps/list', { code: 'CONFLICT', status: 409 }, { times: 1 });
 
-  expect(impd.client.imps.list()).rejects.toMatchObject({ code: 'CONFLICT', status: 409 });
+  const refused: unknown = await impd.client.imps.list().then(
+    () => null,
+    (error: unknown) => error,
+  );
+
+  expect(refused).toMatchObject({ code: 'CONFLICT' });
+  expect(readErrorStatus(refused)).toBe(409);
 
   const imps = await impd.client.imps.list();
 

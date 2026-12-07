@@ -2,7 +2,7 @@ import { sessionContract } from '@impz/api';
 import { ORPCError, implement, onError } from '@orpc/server';
 import { RPCHandler } from '@orpc/server/fetch';
 import { setCookie } from '@orpc/server/helpers';
-import { ResponseHeadersPlugin, StrictGetMethodPlugin } from '@orpc/server/plugins';
+import { ResponseHeadersHandlerPlugin } from '@orpc/server/plugins';
 import invariant from 'tiny-invariant';
 import type { TokenStore } from '../../identity/auth/token-store';
 import { buildForbiddenError } from '../../platform/errors/build-not-found-error';
@@ -15,7 +15,9 @@ import {
 } from '../../platform/http/session-cookie';
 import type { SessionCookie } from '../../platform/http/session-cookie';
 import { findTokenID } from '../../platform/principal/find-token-id';
+import { ERROR_STATUS_MAP } from '../error-status-map';
 import { toORPCError } from '../to-orpc-error';
+import { withInternalErrors } from '../with-internal-errors';
 
 export interface SessionHandlerDeps {
   readonly tokens: TokenStore;
@@ -31,19 +33,20 @@ interface SessionContext {
 }
 
 export function createSessionHandler(deps: Readonly<SessionHandlerDeps>) {
-  const session = implement(sessionContract)
-    .$context<SessionContext>()
-    .use((options) => {
-      if (!isAllowedOrigin(options.context.request, { kind: 'same-origin' })) {
-        throw toORPCError(buildForbiddenError('cross-origin'));
-      }
+  const base = implement(sessionContract).$context<SessionContext>();
 
-      return options.next();
-    });
+  const session = base.use((options) => {
+    if (!isAllowedOrigin(options.context.request, { kind: 'same-origin' })) {
+      throw toORPCError(buildForbiddenError('cross-origin'));
+    }
+
+    return options.next();
+  });
 
   const auth = session.auth;
 
-  const router = session.router({
+  // the middleware is on each procedure already, and a router of `session` would add it again
+  const router = base.router({
     auth: {
       login: auth.login.handler((options) => {
         const principal = deps.tokens.authenticate(options.input.token);
@@ -75,14 +78,23 @@ export function createSessionHandler(deps: Readonly<SessionHandlerDeps>) {
   });
 
   const handler = new RPCHandler(router, {
-    // A GET is what a link or an <img> on any page can make the browser send.
-    plugins: [new StrictGetMethodPlugin(), new ResponseHeadersPlugin()],
+    errorStatusMap: { ...ERROR_STATUS_MAP },
+    plugins: [new ResponseHeadersHandlerPlugin()],
     interceptors: [
       onError((failure) => {
         if (!(failure instanceof ORPCError)) {
           deps.logFailure?.(failure);
         }
       }),
+    ],
+    clientInterceptors: [
+      (call) =>
+        withInternalErrors(
+          () => call.next(),
+          (failure) => {
+            deps.logFailure?.(failure);
+          },
+        ),
     ],
   });
 

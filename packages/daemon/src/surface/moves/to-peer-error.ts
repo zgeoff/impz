@@ -7,12 +7,9 @@ export function toPeerError(error: unknown): ORPCError<string, unknown> {
   const converted = toORPCError(error);
 
   if (converted instanceof ORPCError) {
-    const data: unknown = converted.data;
-
     return new ORPCError(String(converted.code), {
-      status: converted.status,
       message: converted.message,
-      data,
+      data: converted.data,
       cause: converted.cause,
     });
   }

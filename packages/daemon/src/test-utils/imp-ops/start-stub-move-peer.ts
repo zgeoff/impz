@@ -3,11 +3,19 @@ import { claimFreePorts } from '@zgeoff/testing/process';
 import type { PeerSigner } from '../../imp-ops/moves/peer-signer';
 import { signPeerAnswer } from '../../imp-ops/moves/sign-peer-answer';
 
-interface StubPeerAnswer {
+interface StubPeerJsonAnswer {
   readonly status?: number;
   readonly body: unknown;
   readonly headers?: Readonly<Record<string, string>>;
 }
+
+interface StubPeerTextAnswer {
+  readonly status?: number;
+  readonly text: string;
+  readonly headers?: Readonly<Record<string, string>>;
+}
+
+type StubPeerAnswer = StubPeerJsonAnswer | StubPeerTextAnswer;
 
 interface ReceivedPeerRequest {
   readonly method: string;
@@ -17,9 +25,9 @@ interface ReceivedPeerRequest {
   readonly body: string;
 }
 
-// A move target of any version, older ones included: each path answers with a fixed status and
-// body, and a path left out answers 404 as an older target does. With a signer, each answer is
-// signed for the request it answers, as a target on this build signs it.
+// A move target of any version: each path answers with a fixed status and body, and a path left
+// out answers 404 as an older target does. A `text` body goes out as it is, as a proxy writes
+// one. With a signer, each answer is signed for its request, as a target on this build signs it.
 export function startStubMovePeer(
   answers: Readonly<Record<string, StubPeerAnswer>>,
   signer: Readonly<Pick<PeerSigner, 'issuer' | 'sign' | 'now'>> | null = null,
@@ -38,14 +46,7 @@ export function startStubMovePeer(
     });
 
     const answer = answers[path];
-
-    const response =
-      answer === undefined
-        ? Response.json({ error: 'not found' }, { status: 404 })
-        : Response.json(answer.body, {
-            status: answer.status ?? 200,
-            headers: { ...answer.headers },
-          });
+    const response = buildStubAnswer(answer);
 
     return signer === null
       ? response
@@ -69,4 +70,14 @@ export function startStubMovePeer(
     received,
     stop: () => server.stop(true),
   };
+}
+
+function buildStubAnswer(answer: Readonly<StubPeerAnswer> | undefined): Response {
+  if (answer === undefined) {
+    return Response.json({ error: 'not found' }, { status: 404 });
+  }
+
+  const init = { status: answer.status ?? 200, headers: { ...answer.headers } };
+
+  return 'text' in answer ? new Response(answer.text, init) : Response.json(answer.body, init);
 }

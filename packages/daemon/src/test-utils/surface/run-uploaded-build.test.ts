@@ -64,7 +64,7 @@ test('it throws the refusal of the upload with its code and status', async () =>
 
   expect(
     runUploadedBuild(harness, { token: ctx.rootToken, query: 'name=Bad', body: 'tar' }),
-  ).rejects.toMatchObject({ code: 'BAD_REQUEST', status: 400 });
+  ).rejects.toMatchObject({ code: 'BAD_REQUEST', cause: { response: { status: 400 } } });
 });
 
 test('it throws the error that ends the build stream', async () => {

@@ -1,6 +1,6 @@
 import { callerContract, formatImpRef, parseImpRef } from '@impz/api';
 import type { ImpRef } from '@impz/api';
-import { mapEventIterator } from '@orpc/client';
+import { wrapAsyncIteratorPreservingEventMeta } from '@orpc/client';
 import { implement } from '@orpc/server';
 import { toCallerError } from '../identity/auth/require-lease-holder';
 import { findImpName, toAuditedImp } from '../platform/audit/api-audit';
@@ -17,6 +17,7 @@ import { findDeclaredAccess, isAuditedAccess, isRefusalAuditedAccess } from './p
 import { readChangedImps } from './read-changed-imps';
 import { requireCallAccess } from './require-call-access';
 import type { ResolvedImps } from './require-call-access';
+import { toInternalError } from './to-internal-error';
 import { toORPCError } from './to-orpc-error';
 
 export interface RpcContext {
@@ -261,9 +262,8 @@ function withStreamErrors<T extends { readonly output: unknown }>(
     return result;
   }
 
-  const output = mapEventIterator(result.output, {
-    value: (value) => Promise.resolve(value),
-    error: (failure) => Promise.resolve(toApiError(failure)),
+  const output = wrapAsyncIteratorPreservingEventMeta(result.output, {
+    mapError: (failure) => toInternalError(toApiError(failure)),
   });
 
   return { ...result, output };

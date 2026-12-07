@@ -2,9 +2,9 @@ import { expect, mock, test } from 'bun:test';
 import { SYSTEM_FEATURES } from '@impz/api';
 import type { SystemFeaturesInfo, SystemInfo } from '@impz/api';
 import { buildMockSystemInfo } from '@impz/api/test-utils/build-mock-system-info';
-import { ORPCError } from '@orpc/client';
 import invariant from 'tiny-invariant';
 import { UnknownProcedureError } from '../connection/unknown-procedure-error';
+import { buildStubImpdError } from '../test-utils/build-stub-impd-error';
 import { collectMissingFeatures, readFeatures, requireFeatures } from './require-features';
 
 test('#requireFeatures resolves when impd reports every needed feature on', () => {
@@ -122,7 +122,7 @@ test('#readFeatures reads system.info on an impd that answers system.features wi
 
   const source = {
     system: {
-      features: () => Promise.reject(new ORPCError('NOT_FOUND')),
+      features: () => Promise.reject(buildStubImpdError('NOT_FOUND')),
       info: () => Promise.resolve(info),
     },
   };
@@ -152,7 +152,7 @@ test('#readFeatures reads no feature from an impd from before the features objec
 
   const source = {
     system: {
-      features: () => Promise.reject(new ORPCError('NOT_FOUND')),
+      features: () => Promise.reject(buildStubImpdError('NOT_FOUND')),
       info: () => Promise.resolve<SystemInfo>(info),
     },
   };
@@ -161,7 +161,7 @@ test('#readFeatures reads no feature from an impd from before the features objec
 });
 
 test('#readFeatures passes on a refusal of system.features that is no missing procedure', () => {
-  const refusal = new ORPCError('UNAUTHORIZED');
+  const refusal = buildStubImpdError('UNAUTHORIZED');
 
   const source = {
     system: {

@@ -6,4 +6,4 @@ export interface ProcedureMeta {
   readonly access?: ProcedureAccess;
 }
 
-export const contractBase = oc.$meta<ProcedureMeta>({}).errors(IMP_ERRORS);
+export const contractBase = oc.errors(IMP_ERRORS);

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { HostKeySchema, TrustedHostNameSchema, readHostKeyThumbprint } from '@impz/api';
 import type { HostKey } from '@impz/api';
-import { ORPCError, requireFeatures } from '@impz/client';
+import { ORPCError, readErrorStatus, requireFeatures } from '@impz/client';
 import { jsonArg } from '../args/name-arg';
 import type { CommandIO } from '../cli/command-io';
 import { defineCommand, defineGroup } from '../cli/define-command';
@@ -297,7 +297,7 @@ async function verifyToken(url: string, token: string): Promise<void> {
   try {
     await createImpClient({ url, token }).system.info();
   } catch (error) {
-    if (error instanceof ORPCError && error.status === 401) {
+    if (error instanceof ORPCError && readErrorStatus(error) === 401) {
       throw new Error(`${url} refused the token; nothing saved`, { cause: error });
     }
 

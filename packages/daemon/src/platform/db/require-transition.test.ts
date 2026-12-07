@@ -103,7 +103,6 @@ test('#requireTransition throws INVALID_STATE with the states that lead to the t
 
   expect(refusal).rejects.toStrictEqual(
     new ImpdError('INVALID_STATE', {
-      status: 409,
       message: 'cannot sleep an imp that is stopped (allowed: running)',
       data: { state: 'stopped', allowed: ['running'] },
     }),

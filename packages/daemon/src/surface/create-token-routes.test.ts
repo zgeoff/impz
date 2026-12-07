@@ -3,7 +3,7 @@ import type { ImpContract } from '@impz/api';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
-import type { ContractRouterClient } from '@orpc/contract';
+import type { RouterContractClient } from '@orpc/contract';
 import invariant from 'tiny-invariant';
 import { readSecret } from '../platform/db/create-checked-grant';
 import { readImpByName } from '../platform/db/list-imps';
@@ -21,12 +21,13 @@ async function setupTest() {
 
   return Object.assign(harness, {
     sendToImpd,
-    buildClient: (secret: string): ContractRouterClient<ImpContract> =>
+    buildClient: (secret: string): RouterContractClient<ImpContract> =>
       createORPCClient(
         new RPCLink({
-          url: 'http://impd.test/rpc',
+          origin: 'http://impd.test',
+          url: '/rpc',
           headers: { authorization: `Bearer ${secret}` },
-          fetch: sendToImpd,
+          fetch: (url, init) => sendToImpd(new Request(url, init)),
         }),
       ),
   });
@@ -47,11 +48,12 @@ test('it lets a host-wide manage token change another token’s list', async () 
 
   const admin = await ctx.client.tokens.create({ name: 'admin', scope: 'manage' });
 
-  const caller: ContractRouterClient<ImpContract> = createORPCClient(
+  const caller: RouterContractClient<ImpContract> = createORPCClient(
     new RPCLink({
-      url: 'http://impd.test/rpc',
+      origin: 'http://impd.test',
+      url: '/rpc',
       headers: { authorization: `Bearer ${admin.secret}` },
-      fetch: ctx.sendToImpd,
+      fetch: (url, init) => ctx.sendToImpd(new Request(url, init)),
     }),
   );
 
@@ -94,11 +96,12 @@ test.each([
 
   const made = await ctx.client.tokens.create({ name: 'caller', ...options });
 
-  const caller: ContractRouterClient<ImpContract> = createORPCClient(
+  const caller: RouterContractClient<ImpContract> = createORPCClient(
     new RPCLink({
-      url: 'http://impd.test/rpc',
+      origin: 'http://impd.test',
+      url: '/rpc',
       headers: { authorization: `Bearer ${made.secret}` },
-      fetch: ctx.sendToImpd,
+      fetch: (url, init) => ctx.sendToImpd(new Request(url, init)),
     }),
   );
 
@@ -116,11 +119,12 @@ test('it lets a host-wide manage token grant on any imp', async () => {
 
   const admin = await ctx.client.tokens.create({ name: 'admin', scope: 'manage' });
 
-  const caller: ContractRouterClient<ImpContract> = createORPCClient(
+  const caller: RouterContractClient<ImpContract> = createORPCClient(
     new RPCLink({
-      url: 'http://impd.test/rpc',
+      origin: 'http://impd.test',
+      url: '/rpc',
       headers: { authorization: `Bearer ${admin.secret}` },
-      fetch: ctx.sendToImpd,
+      fetch: (url, init) => ctx.sendToImpd(new Request(url, init)),
     }),
   );
 
@@ -153,11 +157,12 @@ test.each([
 
   const made = await ctx.client.tokens.create({ name: 'caller', ...options });
 
-  const caller: ContractRouterClient<ImpContract> = createORPCClient(
+  const caller: RouterContractClient<ImpContract> = createORPCClient(
     new RPCLink({
-      url: 'http://impd.test/rpc',
+      origin: 'http://impd.test',
+      url: '/rpc',
       headers: { authorization: `Bearer ${made.secret}` },
-      fetch: ctx.sendToImpd,
+      fetch: (url, init) => ctx.sendToImpd(new Request(url, init)),
     }),
   );
 
@@ -178,11 +183,12 @@ test('it leaves the list as it was after a refused change', async () => {
 
   const dev = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
 
-  const caller: ContractRouterClient<ImpContract> = createORPCClient(
+  const caller: RouterContractClient<ImpContract> = createORPCClient(
     new RPCLink({
-      url: 'http://impd.test/rpc',
+      origin: 'http://impd.test',
+      url: '/rpc',
       headers: { authorization: `Bearer ${dev.secret}` },
-      fetch: ctx.sendToImpd,
+      fetch: (url, init) => ctx.sendToImpd(new Request(url, init)),
     }),
   );
 
@@ -210,11 +216,12 @@ test('it revokes a secret taken off the list on the token’s imps only', async 
     grantable: ['gh', 'npm'],
   });
 
-  const agent: ContractRouterClient<ImpContract> = createORPCClient(
+  const agent: RouterContractClient<ImpContract> = createORPCClient(
     new RPCLink({
-      url: 'http://impd.test/rpc',
+      origin: 'http://impd.test',
+      url: '/rpc',
       headers: { authorization: `Bearer ${made.secret}` },
-      fetch: ctx.sendToImpd,
+      fetch: (url, init) => ctx.sendToImpd(new Request(url, init)),
     }),
   );
 
@@ -265,11 +272,12 @@ test('it refuses a grant of a secret taken off the list', async () => {
 
   await ctx.client.tokens.update({ name: 'agent', grantable: ['npm'] });
 
-  const agent: ContractRouterClient<ImpContract> = createORPCClient(
+  const agent: RouterContractClient<ImpContract> = createORPCClient(
     new RPCLink({
-      url: 'http://impd.test/rpc',
+      origin: 'http://impd.test',
+      url: '/rpc',
       headers: { authorization: `Bearer ${made.secret}` },
-      fetch: ctx.sendToImpd,
+      fetch: (url, init) => ctx.sendToImpd(new Request(url, init)),
     }),
   );
 
@@ -302,11 +310,12 @@ test('it refuses a list entry a rebind left stale', async () => {
     rebind: true,
   });
 
-  const agent: ContractRouterClient<ImpContract> = createORPCClient(
+  const agent: RouterContractClient<ImpContract> = createORPCClient(
     new RPCLink({
-      url: 'http://impd.test/rpc',
+      origin: 'http://impd.test',
+      url: '/rpc',
       headers: { authorization: `Bearer ${made.secret}` },
-      fetch: ctx.sendToImpd,
+      fetch: (url, init) => ctx.sendToImpd(new Request(url, init)),
     }),
   );
 
@@ -421,11 +430,12 @@ test('it lets the token grant each secret on its updated list', async () => {
 
   await ctx.client.tokens.update({ name: 'agent', grantable: ['gh', 'npm'] });
 
-  const agent: ContractRouterClient<ImpContract> = createORPCClient(
+  const agent: RouterContractClient<ImpContract> = createORPCClient(
     new RPCLink({
-      url: 'http://impd.test/rpc',
+      origin: 'http://impd.test',
+      url: '/rpc',
       headers: { authorization: `Bearer ${made.secret}` },
-      fetch: ctx.sendToImpd,
+      fetch: (url, init) => ctx.sendToImpd(new Request(url, init)),
     }),
   );
 
@@ -454,11 +464,12 @@ test('it records each change in the API audit log, refused or made', async () =>
 
   const dev = await ctx.client.tokens.create({ name: 'dev', scope: 'manage', imps: ['dev-*'] });
 
-  const caller: ContractRouterClient<ImpContract> = createORPCClient(
+  const caller: RouterContractClient<ImpContract> = createORPCClient(
     new RPCLink({
-      url: 'http://impd.test/rpc',
+      origin: 'http://impd.test',
+      url: '/rpc',
       headers: { authorization: `Bearer ${dev.secret}` },
-      fetch: ctx.sendToImpd,
+      fetch: (url, init) => ctx.sendToImpd(new Request(url, init)),
     }),
   );
 
@@ -538,11 +549,12 @@ test('it lets the old bearer read the new list after an update', async () => {
     grantable: ['gh'],
   });
 
-  const agent: ContractRouterClient<ImpContract> = createORPCClient(
+  const agent: RouterContractClient<ImpContract> = createORPCClient(
     new RPCLink({
-      url: 'http://impd.test/rpc',
+      origin: 'http://impd.test',
+      url: '/rpc',
       headers: { authorization: `Bearer ${made.secret}` },
-      fetch: ctx.sendToImpd,
+      fetch: (url, init) => ctx.sendToImpd(new Request(url, init)),
     }),
   );
 

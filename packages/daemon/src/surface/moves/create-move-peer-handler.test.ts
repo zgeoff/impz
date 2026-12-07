@@ -226,7 +226,6 @@ test.each([
   expect(body).toStrictEqual({
     defined: false,
     code: 'FORBIDDEN',
-    status: 403,
     message: 'moves come only over the tailnet',
     error: 'moves come only over the tailnet',
   });
@@ -707,7 +706,6 @@ test('it answers a stream that fails inside the target with 500 and the failure'
   expect(body).toStrictEqual({
     defined: false,
     code: 'INTERNAL_SERVER_ERROR',
-    status: 500,
     message: 'the disk went away',
     error: 'the disk went away',
   });
@@ -776,4 +774,48 @@ test('it refuses with a 429 a request from an issuer that holds its limit of liv
   const response = await ctx.respond(ctx.buildRequest({ step: 'commit' }));
 
   expect(response.status).toBe(429);
+});
+
+test('it answers a commit that fails with an error carrying a code of its own as an internal error', async () => {
+  const ctx = await setupTest({
+    commit: () =>
+      Promise.reject(
+        Object.assign(new Error('ENOENT: no such file, open /var/lib/impd/moves/dev'), {
+          code: 'ENOENT',
+        }),
+      ),
+  });
+
+  const response = await ctx.respond(ctx.buildRequest({ step: 'commit' }));
+  const body: unknown = await response.json();
+
+  expect({ status: response.status, body }).toStrictEqual({
+    status: 500,
+    body: {
+      defined: false,
+      code: 'INTERNAL_SERVER_ERROR',
+      message: 'Internal server error',
+      error: 'Internal server error',
+    },
+  });
+});
+
+test('it answers an abort the target refuses with the status of its code and no status in the body', async () => {
+  const ctx = await setupTest({
+    abort: () =>
+      Promise.reject(new MoveRequestError('GONE', 'the commit window ended; reissue the ticket')),
+  });
+
+  const response = await ctx.respond(ctx.buildRequest({ step: 'abort' }));
+  const body: unknown = await response.json();
+
+  expect({ status: response.status, body }).toStrictEqual({
+    status: 410,
+    body: {
+      defined: false,
+      code: 'GONE',
+      message: 'the commit window ended; reissue the ticket',
+      error: 'the commit window ended; reissue the ticket',
+    },
+  });
 });

@@ -6,7 +6,7 @@ import type { ImpContract } from '@impz/api';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
-import type { ContractRouterClient } from '@orpc/contract';
+import type { RouterContractClient } from '@orpc/contract';
 import invariant from 'tiny-invariant';
 import { tryExecSocket } from '../test-utils/surface/try-exec-socket';
 
@@ -64,14 +64,15 @@ test('it accepts the session from its own page', async () => {
 
   const sendBrowserRequest = (request: Request) => ctx.sendToImpd(request);
 
-  const browser: ContractRouterClient<ImpContract> = createORPCClient(
+  const browser: RouterContractClient<ImpContract> = createORPCClient(
     new RPCLink({
-      url: 'http://impd.test/rpc',
+      origin: 'http://impd.test',
+      url: '/rpc',
       headers: {
         cookie,
         'sec-fetch-site': 'same-origin',
       },
-      fetch: sendBrowserRequest,
+      fetch: (url, init) => sendBrowserRequest(new Request(url, init)),
     }),
   );
 
@@ -120,14 +121,15 @@ test('it accepts the __Host- session from its own page', async () => {
 
   const sendBrowserRequest = (request: Request) => ctx.sendToImpd(request);
 
-  const browser: ContractRouterClient<ImpContract> = createORPCClient(
+  const browser: RouterContractClient<ImpContract> = createORPCClient(
     new RPCLink({
-      url: 'http://impd.test/rpc',
+      origin: 'http://impd.test',
+      url: '/rpc',
       headers: {
         cookie,
         'sec-fetch-site': 'same-origin',
       },
-      fetch: sendBrowserRequest,
+      fetch: (url, init) => sendBrowserRequest(new Request(url, init)),
     }),
   );
 
@@ -268,7 +270,7 @@ test.each([
   expect(response.status).toBe(401);
 });
 
-test('it refuses an API GET even with the token', async () => {
+test('it answers an API GET with 404 even with the token', async () => {
   const ctx = await setupTest();
 
   const response = await ctx.sendToImpd(
@@ -277,7 +279,7 @@ test('it refuses an API GET even with the token', async () => {
     }),
   );
 
-  expect(response.status).toBe(405);
+  expect([response.status, await response.text()]).toStrictEqual([404, 'not found']);
 });
 
 test('it refuses a logout from another origin', async () => {

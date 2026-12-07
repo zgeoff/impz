@@ -3,7 +3,7 @@ import type { ImpContract } from '@impz/api';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
-import type { ContractRouterClient } from '@orpc/contract';
+import type { RouterContractClient } from '@orpc/contract';
 import { call as callProcedure } from '@orpc/server';
 import invariant from 'tiny-invariant';
 import { listApiCalls } from '../platform/db/list-api-calls';
@@ -21,7 +21,7 @@ async function setupTest() {
 
   const sendToImpd = (request: Request) => harness.impd.api.app.handle(request);
 
-  const signIn = async (token: string): Promise<ContractRouterClient<ImpContract>> => {
+  const signIn = async (token: string): Promise<RouterContractClient<ImpContract>> => {
     const login = await sendToImpd(
       new Request('http://impd.test/rpc/auth/login', {
         method: 'POST',
@@ -36,19 +36,21 @@ async function setupTest() {
 
     return createORPCClient(
       new RPCLink({
-        url: 'http://impd.test/rpc',
+        origin: 'http://impd.test',
+        url: '/rpc',
         headers: { cookie, 'sec-fetch-site': 'same-origin' },
-        fetch: sendToImpd,
+        fetch: (url, init) => sendToImpd(new Request(url, init)),
       }),
     );
   };
 
-  const buildBearer = (token: string): ContractRouterClient<ImpContract> =>
+  const buildBearer = (token: string): RouterContractClient<ImpContract> =>
     createORPCClient(
       new RPCLink({
-        url: 'http://impd.test/rpc',
+        origin: 'http://impd.test',
+        url: '/rpc',
         headers: { authorization: `Bearer ${token}` },
-        fetch: sendToImpd,
+        fetch: (url, init) => sendToImpd(new Request(url, init)),
       }),
     );
 

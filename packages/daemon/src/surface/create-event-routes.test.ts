@@ -1,10 +1,11 @@
 import { expect, jest, onTestFinished, test } from 'bun:test';
 import type { ImpContract, ImpEvent } from '@impz/api';
+import { createImpClient, watchEvents } from '@impz/client';
 import { appendEvent, pruneEvents } from '@impz/durable';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
-import type { ContractRouterClient } from '@orpc/contract';
+import type { RouterContractClient } from '@orpc/contract';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { P, match } from 'ts-pattern';
@@ -321,14 +322,15 @@ test('it ends a dashboard stream at the session’s expiry', async () => {
   const expiresAt = ctx.now() + 1;
   const sendDashboardRequest = (request: Request) => ctx.impd.api.app.handle(request);
 
-  const dashboard: ContractRouterClient<ImpContract> = createORPCClient(
+  const dashboard: RouterContractClient<ImpContract> = createORPCClient(
     new RPCLink({
-      url: 'http://impd.test/rpc',
+      origin: 'http://impd.test',
+      url: '/rpc',
       headers: {
         cookie: `imp_session=${buildSessionValue('root-token', { tokenId: ROOT_TOKEN_ID, expiresAt })}`,
         'sec-fetch-site': 'same-origin',
       },
-      fetch: sendDashboardRequest,
+      fetch: (url, init) => sendDashboardRequest(new Request(url, init)),
     }),
   );
 
@@ -355,14 +357,15 @@ test('it ends a dashboard stream at any logout, and leaves a token’s stream op
   const expiresAt = ctx.now() + 60_000;
   const sendDashboardRequest = (request: Request) => ctx.impd.api.app.handle(request);
 
-  const dashboard: ContractRouterClient<ImpContract> = createORPCClient(
+  const dashboard: RouterContractClient<ImpContract> = createORPCClient(
     new RPCLink({
-      url: 'http://impd.test/rpc',
+      origin: 'http://impd.test',
+      url: '/rpc',
       headers: {
         cookie: `imp_session=${buildSessionValue('root-token', { tokenId: ROOT_TOKEN_ID, expiresAt })}`,
         'sec-fetch-site': 'same-origin',
       },
-      fetch: sendDashboardRequest,
+      fetch: (url, init) => sendDashboardRequest(new Request(url, init)),
     }),
   );
 
@@ -569,6 +572,133 @@ test('it sends a stream that resumes across an impd restart every event it misse
   controller.abort();
 
   expect(received.map((event) => event.seq)).toStrictEqual(missed.events.map((event) => event.seq));
+});
+
+test('it sends a watch that reconnects after its stream drops every event it missed, and none it read before', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const link = { drop: new AbortController(), held: Promise.resolve() };
+
+  const client = createImpClient({
+    url: 'http://impd.test',
+    token: 'root-token',
+    fetch: async (request) => {
+      await link.held;
+
+      const response = await ctx.impd.api.app.handle(request);
+
+      const drop = new AbortController();
+
+      link.drop = drop;
+
+      invariant(response.body);
+
+      return new Response(
+        response.body.pipeThrough(new TransformStream(), { signal: drop.signal }),
+        response,
+      );
+    },
+  });
+
+  const controller = new AbortController();
+
+  onTestFinished(() => {
+    controller.abort();
+  });
+
+  const received: ImpEvent[] = [];
+  const cursors: unknown[] = [];
+
+  const watching = watchEvents(client, {
+    onEvent: (event) => {
+      received.push(event);
+    },
+    onOpen: (_attempt, cursor) => {
+      cursors.push(cursor);
+    },
+    signal: controller.signal,
+    reconnect: { delayMs: 1 },
+  });
+
+  // the stream reads from the head it takes as it opens, which the snapshot shows it has done
+  await waitFor(() => {
+    expect(received).toHaveLength(1);
+  });
+
+  await ctx.impd.imps.events.write(
+    {
+      ev: 'GovernorDecision',
+      impId: null,
+      decision: 'admitted',
+      name: 'read',
+      trigger: 'wake',
+      usedMib: 512,
+      budgetMib: 4096,
+    },
+    ctx.now(),
+  );
+
+  const read = await waitFor(() => {
+    expect(received).toHaveLength(2);
+
+    return received[1];
+  });
+
+  invariant(read);
+
+  const logged = Promise.withResolvers<void>();
+
+  link.held = logged.promise;
+
+  link.drop.abort();
+
+  await ctx.impd.imps.events.write(
+    {
+      ev: 'GovernorDecision',
+      impId: null,
+      decision: 'admitted',
+      name: 'missed-first',
+      trigger: 'wake',
+      usedMib: 512,
+      budgetMib: 4096,
+    },
+    ctx.now(),
+  );
+
+  await ctx.impd.imps.events.write(
+    {
+      ev: 'GovernorDecision',
+      impId: null,
+      decision: 'admitted',
+      name: 'missed-second',
+      trigger: 'wake',
+      usedMib: 512,
+      budgetMib: 4096,
+    },
+    ctx.now(),
+  );
+
+  logged.resolve();
+
+  await waitFor(() => {
+    expect(received).toHaveLength(4);
+  });
+
+  controller.abort();
+
+  await watching;
+
+  expect(received).toMatchObject([
+    { ev: 'ImpAdded', reason: 'snapshot', imp: { name: 'dev' } },
+    { ev: 'GovernorDecision', name: 'read' },
+    { ev: 'GovernorDecision', name: 'missed-first' },
+    { ev: 'GovernorDecision', name: 'missed-second' },
+  ]);
+
+  expect(cursors).toStrictEqual([{}, { after: read.seq, logId: read.logId }]);
 });
 
 test('it lists the snapshot at the head for a reader with no cursor', async () => {

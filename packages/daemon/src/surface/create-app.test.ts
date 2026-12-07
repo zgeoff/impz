@@ -8,7 +8,7 @@ import { readImpEnv } from '@impz/shared/test-utils/read-imp-env';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
 import { RPCLink } from '@orpc/client/fetch';
-import type { ContractRouterClient } from '@orpc/contract';
+import type { RouterContractClient } from '@orpc/contract';
 import { updateEnv, waitFor } from '@zgeoff/testing';
 import { HttpResponse, http } from 'msw';
 import invariant from 'tiny-invariant';
@@ -265,15 +265,16 @@ test('it rejects a request with the wrong token', async () => {
 
   const sendClientRequest = (request: Request) => ctx.impd.api.app.handle(request);
 
-  const client: ContractRouterClient<ImpContract> = createORPCClient(
+  const client: RouterContractClient<ImpContract> = createORPCClient(
     new RPCLink({
-      url: 'http://impd.test/rpc',
+      origin: 'http://impd.test',
+      url: '/rpc',
       headers: { authorization: 'Bearer wrong' },
-      fetch: sendClientRequest,
+      fetch: (url, init) => sendClientRequest(new Request(url, init)),
     }),
   );
 
-  expect(client.system.info()).rejects.toMatchObject({ status: 401 });
+  expect(client.system.info()).rejects.toMatchObject({ response: { status: 401 } });
 });
 
 test('it answers 404 for a procedure the API does not have', async () => {
@@ -1859,14 +1860,15 @@ test('it records a dashboard session’s calls in the audit log as the dashboard
   const expiresAt = ctx.now() + 60_000;
   const sendDashboardRequest = (request: Request) => ctx.impd.api.app.handle(request);
 
-  const dashboard: ContractRouterClient<ImpContract> = createORPCClient(
+  const dashboard: RouterContractClient<ImpContract> = createORPCClient(
     new RPCLink({
-      url: 'http://impd.test/rpc',
+      origin: 'http://impd.test',
+      url: '/rpc',
       headers: {
         cookie: `imp_session=${buildSessionValue('root-token', { tokenId: ROOT_TOKEN_ID, expiresAt })}`,
         'sec-fetch-site': 'same-origin',
       },
-      fetch: sendDashboardRequest,
+      fetch: (url, init) => sendDashboardRequest(new Request(url, init)),
     }),
   );
 

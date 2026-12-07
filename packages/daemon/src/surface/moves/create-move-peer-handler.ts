@@ -1,4 +1,5 @@
 import { movePeerContract } from '@impz/api';
+import { getErrorMessage } from '@impz/shared';
 import { OpenAPIHandler } from '@orpc/openapi/fetch';
 import { implement } from '@orpc/server';
 import { match } from 'ts-pattern';
@@ -13,7 +14,10 @@ import type { PartRequest, PeerCaller, PeerStep } from '../../imp-ops/moves/type
 import type { ApiAudit } from '../../platform/audit/api-audit';
 import { buildHostPrincipal } from '../../platform/principal/build-host-principal';
 import { decide } from '../../platform/principal/decide';
+import { getImpdLogger } from '../../platform/process/get-impd-logger';
+import { ERROR_STATUS_MAP } from '../error-status-map';
 import { toORPCError } from '../to-orpc-error';
+import { withInternalErrors } from '../with-internal-errors';
 import { describeExpiry } from './describe-expiry';
 import { describeNonceRefusal } from './describe-nonce-refusal';
 import { encodePeerError } from './encode-peer-error';
@@ -173,17 +177,18 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
     }
   };
 
-  const peer = implement(movePeerContract)
-    .$context<StepContext>()
-    .use(async (options) => {
-      try {
-        return await options.next();
-      } catch (error) {
-        throw toORPCError(error);
-      }
-    });
+  const base = implement(movePeerContract).$context<StepContext>();
 
-  const router = peer.router({
+  const peer = base.use(async (options) => {
+    try {
+      return await options.next();
+    } catch (error) {
+      throw toORPCError(error);
+    }
+  });
+
+  // the middleware is on each procedure already, and a router of `peer` would add it again
+  const router = base.router({
     offer: peer.offer.handler((options) =>
       deps.calls.offer(options.context.verified.caller, options.input),
     ),
@@ -196,7 +201,17 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
   });
 
   const handler = new OpenAPIHandler(router, {
-    customErrorResponseBodyEncoder: encodePeerError,
+    errorStatusMap: { ...ERROR_STATUS_MAP },
+    errorResponseBodyEncoder: encodePeerError,
+    clientInterceptors: [
+      (call) =>
+        withInternalErrors(
+          () => call.next(),
+          (failure) => {
+            getImpdLogger('move').error('{error}', { error: getErrorMessage(failure) });
+          },
+        ),
+    ],
   });
 
   const respondRouted = (step: 'offer' | 'commit' | 'abort', auth: Verified): Promise<Response> => {
@@ -367,7 +382,7 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
       const failure = toPeerError(error);
 
       return Response.json(encodePeerError(failure), {
-        status: failure.status,
+        status: ERROR_STATUS_MAP[failure.code] ?? 500,
       });
     }
   };
@@ -393,7 +408,9 @@ export function createMovePeerHandler(deps: MovePeerHandlerDeps): MovePeerHandle
 
         return signAnswer(
           authenticated,
-          Response.json(encodePeerError(failure), { status: failure.status }),
+          Response.json(encodePeerError(failure), {
+            status: ERROR_STATUS_MAP[failure.code] ?? 500,
+          }),
         );
       }
     },

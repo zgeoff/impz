@@ -5,7 +5,6 @@ export class DiskFullError extends ImpdError<'DISK_FULL'> {
 
   constructor(availableBytes: number, reserveBytes: number, requestedBytes: number) {
     super('DISK_FULL', {
-      status: 507,
       message: `not enough free disk: ${formatGib(availableBytes)} free, ${formatGib(requestedBytes)} wanted, and ${formatGib(reserveBytes)} is held in reserve (IMP_DISK_RESERVE_GIB)`,
       data: { availableBytes, reserveBytes, requestedBytes },
     });

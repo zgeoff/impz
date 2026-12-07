@@ -29,7 +29,6 @@ test('it rejects an exec it was given nothing for as INVALID_STATE for a stopped
 
   expect(stub.backend.openExec('dev', { argv: ['sh'], tty: false })).rejects.toMatchObject({
     code: 'INVALID_STATE',
-    status: 409,
     message: 'cannot attach without a wake to an imp that is stopped (allowed: running)',
     data: { state: 'stopped', allowed: ['running'], coldBoots: [] },
   });
@@ -50,7 +49,6 @@ test('it rejects an attach it was given nothing for as INVALID_STATE for a stopp
 
   expect(stub.backend.openAttach('dev', { session: 'main' })).rejects.toMatchObject({
     code: 'INVALID_STATE',
-    status: 409,
     message: 'cannot attach without a wake to an imp that is stopped (allowed: running)',
     data: { state: 'stopped', allowed: ['running'], coldBoots: [] },
   });

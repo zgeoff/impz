@@ -1,7 +1,9 @@
-import { getEventIteratorSchemaDetails, isContractProcedure } from '@orpc/contract';
+import { ProcedureContract, getAsyncIteratorObjectSchemasDetails } from '@orpc/contract';
 import type { AnySchema } from '@orpc/contract';
 import * as z from 'zod';
+import { findOnlySchema } from '../contract/find-only-schema';
 import { impContract } from '../contract/imp-contract';
+import { IMP_ERROR_STATUS_MAP } from '../contract/imp-error-status-map';
 import { IMP_ERRORS } from '../contract/imp-errors';
 import {
   BUILD_CONTEXT_PATH,
@@ -81,7 +83,7 @@ export function buildProtocolSchema(): ProtocolSchema {
     },
     errors: Object.fromEntries(
       Object.entries(IMP_ERRORS).map(([code, error]) => {
-        const status = 'status' in error && typeof error.status === 'number' ? error.status : null;
+        const status = IMP_ERROR_STATUS_MAP[code] ?? null;
         const data = 'data' in error ? error.data : undefined;
 
         return [code, { status, data: buildJsonSchema(data, 'output') }];
@@ -113,14 +115,18 @@ function collectProcedures(
   node: unknown,
   path: readonly string[],
 ): Record<string, ProcedureSchema> {
-  if (isProcedure(node)) {
+  if (node instanceof ProcedureContract) {
+    const procedure = path.join('.');
     const definition = node['~orpc'];
-    const events = getEventIteratorSchemaDetails(definition.outputSchema);
-    const output = events === undefined ? definition.outputSchema : events.yields;
+    const outputSchema = findOnlySchema(definition.outputSchemas, procedure);
+    const events = getAsyncIteratorObjectSchemasDetails(definition.outputSchemas);
+
+    const output =
+      events === undefined ? outputSchema : findOnlySchema(events.yieldSchemas, procedure);
 
     return {
-      [path.join('.')]: {
-        input: buildInputSchema(definition.inputSchema),
+      [procedure]: {
+        input: buildInputSchema(findOnlySchema(definition.inputSchemas, procedure)),
         output: buildJsonSchema(output, 'output'),
         stream: events !== undefined,
       },
@@ -136,17 +142,6 @@ function collectProcedures(
       Object.entries(collectProcedures(child, [...path, key])),
     ),
   );
-}
-
-interface Procedure {
-  readonly '~orpc': {
-    readonly inputSchema?: AnySchema;
-    readonly outputSchema?: AnySchema;
-  };
-}
-
-function isProcedure(node: unknown): node is Procedure {
-  return isContractProcedure(node);
 }
 
 type JsonSchema = z.infer<typeof JsonSchemaSchema>;

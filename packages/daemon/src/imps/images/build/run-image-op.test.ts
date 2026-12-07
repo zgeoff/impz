@@ -4,11 +4,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Image } from '@impz/api';
 import { buildMockImage } from '@impz/api/test-utils/build-mock-image';
+import { readErrorStatus } from '@impz/client';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { waitFor } from '@zgeoff/testing';
 import invariant from 'tiny-invariant';
 import { createImage } from '../../../platform/db/create-image';
 import { listApiCalls } from '../../../platform/db/list-api-calls';
+import { ImpdError } from '../../../platform/errors/impd-error';
 import { runChecked } from '../../../platform/process/run-command';
 import { buildMockNewImage } from '../../../test-utils/imps/build-mock-new-image';
 import { buildStubImageBuilder } from '../../../test-utils/imps/build-stub-image-builder';
@@ -926,4 +928,44 @@ test('it stops the builder pull of a plain add whose client goes, and audits it'
   });
 
   expect(outcomes).toStrictEqual(['INTERNAL_SERVER_ERROR']);
+});
+
+test('it ends a streamed add that fails after its first event with the declared error, its data and its status', async () => {
+  const ctx = await setupTest();
+
+  const builder = buildStubImageBuilder({
+    exported: [],
+    repoDigest: `sha256:${'b'.repeat(64)}`,
+    onPull: () =>
+      Promise.reject(
+        new ImpdError('DISK_FULL', {
+          message: 'the pull needs 3 bytes more than the host has free',
+          data: { availableBytes: 1, reserveBytes: 2, requestedBytes: 6 },
+        }),
+      ),
+  });
+
+  const harness = await startBuilderImpd(ctx.stack, builder, {
+    dataDir: ctx.dataDir,
+    cloneDisk: ctx.cloneDisk,
+  });
+
+  const events = await harness.client.images.addStream({ ref: 'registry.test/big:1' });
+  const first = await events.next();
+
+  const failure: unknown = await events.next().then(
+    () => null,
+    (error: unknown) => error,
+  );
+
+  expect(first.value).toMatchObject({ type: 'progress', phase: 'pull' });
+
+  expect(failure).toMatchObject({
+    defined: true,
+    code: 'DISK_FULL',
+    message: 'the pull needs 3 bytes more than the host has free',
+    data: { availableBytes: 1, reserveBytes: 2, requestedBytes: 6 },
+  });
+
+  expect(readErrorStatus(failure)).toBe(507);
 });

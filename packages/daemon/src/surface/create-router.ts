@@ -1,4 +1,6 @@
+import { callerContract } from '@impz/api';
 import type { SystemInfo } from '@impz/api';
+import { implement } from '@orpc/server';
 import type { TailscaleStatus } from '../host-net/net/tailscale-status';
 import type { TokenStore } from '../identity/auth/token-store';
 import type { ImpdMcpAuth } from '../identity/oauth/create-impd-mcp-auth';
@@ -40,6 +42,7 @@ import { createIdentityRoutes } from './create-identity-routes';
 import { createImageRoutes } from './create-image-routes';
 import { createImpRoutes } from './create-imp-routes';
 import { createImplementer } from './create-implementer';
+import type { RpcContext } from './create-implementer';
 import { createLeaseRoutes } from './create-lease-routes';
 import { createMoveRoutes } from './create-move-routes';
 import { createNetworkRoutes } from './create-network-routes';
@@ -96,26 +99,29 @@ export function createRouter(deps: RouterDeps) {
   const os = createImplementer(deps);
   const views = buildCallerImps(deps.imps);
 
-  return os.router({
-    imps: createImpRoutes(os, deps, views),
-    leases: createLeaseRoutes(os, deps),
-    checkpoints: createCheckpointRoutes(os, deps, views),
-    moves: createMoveRoutes(os, deps),
-    backups: createBackupRoutes(os, deps),
-    images: createImageRoutes(os, deps),
-    exec: createExecRoutes(os, deps),
-    sessions: createSessionRoutes(os, deps),
-    services: createServiceRoutes(os, deps),
-    files: createFileRoutes(os, deps),
-    secrets: createSecretRoutes(os, deps),
-    networks: createNetworkRoutes(os, deps),
-    grants: createGrantRoutes(os, deps),
-    audit: createAuditRoutes(os, deps),
-    events: createEventRoutes(os, deps, views),
-    system: createSystemRoutes(os, deps),
-    identity: createIdentityRoutes(os, deps),
-    oauth: createOAuthRoutes(os, deps),
-    tokens: createTokenRoutes(os, deps),
-    hosts: createHostRoutes(os, deps),
-  });
+  // the middleware is on each procedure already, and a router of `os` would add it again
+  return implement(callerContract)
+    .$context<RpcContext>()
+    .router({
+      imps: createImpRoutes(os, deps, views),
+      leases: createLeaseRoutes(os, deps),
+      checkpoints: createCheckpointRoutes(os, deps, views),
+      moves: createMoveRoutes(os, deps),
+      backups: createBackupRoutes(os, deps),
+      images: createImageRoutes(os, deps),
+      exec: createExecRoutes(os, deps),
+      sessions: createSessionRoutes(os, deps),
+      services: createServiceRoutes(os, deps),
+      files: createFileRoutes(os, deps),
+      secrets: createSecretRoutes(os, deps),
+      networks: createNetworkRoutes(os, deps),
+      grants: createGrantRoutes(os, deps),
+      audit: createAuditRoutes(os, deps),
+      events: createEventRoutes(os, deps, views),
+      system: createSystemRoutes(os, deps),
+      identity: createIdentityRoutes(os, deps),
+      oauth: createOAuthRoutes(os, deps),
+      tokens: createTokenRoutes(os, deps),
+      hosts: createHostRoutes(os, deps),
+    });
 }

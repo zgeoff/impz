@@ -590,7 +590,6 @@ async function readNotAwakeError(context: ImpHost, imp: ImpRecord): Promise<Erro
   const coldBoots = await listColdBoots(context.db, imp.id);
 
   return new ImpdError('INVALID_STATE', {
-    status: error.status,
     message: error.message,
     data: { state: imp.state, allowed: ['running'], coldBoots },
   });

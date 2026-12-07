@@ -1,9 +1,9 @@
 import { expect, test } from 'bun:test';
-import { StandardRPCJsonSerializer, StandardRPCSerializer } from '@orpc/client/standard';
+import { RPCSerializer } from '@orpc/client';
 import { makeStubImpdWithoutFeature } from './make-stub-impd-without-feature';
 
 function setupTest() {
-  return { serializer: new StandardRPCSerializer(new StandardRPCJsonSerializer()) };
+  return { serializer: new RPCSerializer() };
 }
 
 test.each([['/rpc/system/features'], ['/rpc/system/info']])(

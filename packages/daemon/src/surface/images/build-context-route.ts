@@ -16,6 +16,7 @@ import { getImpdLogger } from '../../platform/process/get-impd-logger';
 import type { StartTimer } from '../../platform/process/start-timer';
 import { buildUploadsDir } from '../../vm/storage/build-imp-paths';
 import type { DiskBudget } from '../../vm/storage/disk-budget';
+import { ERROR_STATUS_MAP } from '../error-status-map';
 import { findDeclaredAccess } from '../procedure-access';
 import { requireCallAccess } from '../require-call-access';
 import type { SurfaceConfig } from '../surface-config';
@@ -246,10 +247,12 @@ function toFailure(error: unknown): BuildFailure {
       ? mapped
       : new ORPCError('INTERNAL_SERVER_ERROR', { message: getErrorMessage(error) });
 
+  const code = String(known.code);
+
   return {
-    code: String(known.code),
+    code,
     message: known.message,
-    status: known.status,
+    status: ERROR_STATUS_MAP[code] ?? 500,
     data: known.data,
   };
 }

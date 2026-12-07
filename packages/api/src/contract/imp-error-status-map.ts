@@ -1,0 +1,17 @@
+import type { COMMON_ERROR_STATUS_MAP } from '@orpc/client';
+import type { IMP_ERRORS } from './imp-errors';
+
+type ImpOwnCode = Exclude<keyof typeof IMP_ERRORS, keyof typeof COMMON_ERROR_STATUS_MAP>;
+
+// oRPC answers 400 for a code that the status map of its handler leaves out.
+export const IMP_ERROR_STATUS_MAP: Readonly<Record<string, number>> = {
+  RAM_BUDGET_EXCEEDED: 503,
+  INVALID_STATE: 409,
+  INVALID_RESUME: 409,
+  DISK_FULL: 507,
+  CHECKPOINT_BUDGET_EXCEEDED: 409,
+  LEASED: 409,
+  LEASE_NOT_HELD: 409,
+  AGENT_OUTDATED: 409,
+  MOVING: 409,
+} satisfies Record<ImpOwnCode, number>;

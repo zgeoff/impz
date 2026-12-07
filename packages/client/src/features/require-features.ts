@@ -1,5 +1,6 @@
 import type { SystemFeaturesInfo, SystemInfo } from '@impz/api';
 import { ORPCError } from '@orpc/client';
+import { readErrorStatus } from '../connection/read-error-status';
 import { UnknownProcedureError } from '../connection/unknown-procedure-error';
 import type { CallOptions } from '../types';
 
@@ -99,7 +100,7 @@ export async function readFeatures(
 
     return answer.features ?? {};
   } catch (error) {
-    if (!isMissingProcedure(error)) {
+    if (!isMissingProcedure(error, readErrorStatus(error))) {
       throw error;
     }
   }
@@ -117,10 +118,8 @@ export function collectMissingFeatures(
   return wanted.filter((feature) => info.features?.[feature] !== true);
 }
 
-function isMissingProcedure(error: unknown): boolean {
-  return (
-    error instanceof UnknownProcedureError || (error instanceof ORPCError && error.status === 404)
-  );
+function isMissingProcedure(error: unknown, status: number | undefined): boolean {
+  return error instanceof UnknownProcedureError || (error instanceof ORPCError && status === 404);
 }
 
 function isImpdFeature(key: string): key is ImpdFeature {

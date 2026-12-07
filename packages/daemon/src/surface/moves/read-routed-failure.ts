@@ -30,5 +30,5 @@ export async function readRoutedFailure(
       ? String(parsed.code)
       : 'INTERNAL_SERVER_ERROR';
 
-  return new ORPCError(code, { status: response.status, message });
+  return new ORPCError(code, { message });
 }

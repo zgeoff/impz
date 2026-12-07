@@ -1,5 +1,6 @@
 import { expect, mock, onTestFinished, test } from 'bun:test';
 import { ORPCError } from '@impz/client';
+import { buildStubImpdError } from '@impz/client/test-utils/build-stub-impd-error';
 import { createImage } from '@impz/daemon/test-utils';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { TEST_TOKEN } from '@impz/testing/test-token';
@@ -1074,8 +1075,7 @@ test('#createPlaced moves on to the next host after a RAM refusal, with one crea
   const answers: Record<string, () => Promise<string>> = {
     alpha: () =>
       Promise.reject(
-        new ORPCError('RAM_BUDGET_EXCEEDED', {
-          status: 503,
+        buildStubImpdError('RAM_BUDGET_EXCEEDED', {
           message: 'Not enough RAM budget, even after sleeping idle imps',
         }),
       ),
@@ -1113,8 +1113,7 @@ test('#createPlaced reports each RAM refusal with its host', async () => {
     (host) =>
       host === 'a'
         ? Promise.reject(
-            new ORPCError('RAM_BUDGET_EXCEEDED', {
-              status: 503,
+            buildStubImpdError('RAM_BUDGET_EXCEEDED', {
               message: 'Not enough RAM budget, even after sleeping idle imps',
             }),
           )
@@ -1188,8 +1187,7 @@ test('#createPlaced ends placement on a refusal other than RAM, with no second c
 test('#createPlaced rejects when every host refuses for RAM', () => {
   const create = mock<(host: string) => Promise<string>>(() =>
     Promise.reject(
-      new ORPCError('RAM_BUDGET_EXCEEDED', {
-        status: 503,
+      buildStubImpdError('RAM_BUDGET_EXCEEDED', {
         message: 'Not enough RAM budget, even after sleeping idle imps',
       }),
     ),

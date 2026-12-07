@@ -11,8 +11,10 @@ identity issuer, and how far the stand-in guest copies the real guest agent.
 given to `startTestImpd`, the proxy forwards each request and WebSocket unchanged.
 
 - `fail(procedure, answer, options?)` answers the next calls to a procedure, such as `imps/sleep`,
-  with an oRPC defined error, or with a raw body that is no oRPC error. `options.times` bounds the
-  calls, and `options.when` narrows them by the decoded input.
+  with an oRPC defined error, or with a raw body that is no oRPC error. A defined error's `status`
+  is the HTTP status of the answer, and its body holds `defined`, `code`, `message` and `data`, as
+  impd writes them. Read the status in the client with `readErrorStatus(error)`. `options.times`
+  bounds the calls, and `options.when` narrows them by the decoded input.
 - `stall(procedure)` leaves matching calls with no answer until the client aborts or the test stops
   impd.
 - `clearFaults()` and each handle's `clear()` remove faults.

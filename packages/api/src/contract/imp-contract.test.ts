@@ -1,5 +1,8 @@
 import { expect, test } from 'bun:test';
-import { isContractProcedure } from '@orpc/contract';
+import { ProcedureContract } from '@orpc/contract';
+import invariant from 'tiny-invariant';
+import * as z from 'zod';
+import { findOnlySchema } from './find-only-schema';
 import { impContract } from './imp-contract';
 import { IMP_ERRORS } from './imp-errors';
 
@@ -8,7 +11,7 @@ test('it gives every procedure the imp errors', () => {
   const pending: [string, unknown][] = Object.entries(impContract);
 
   for (const [path, node] of pending) {
-    if (isContractProcedure(node)) {
+    if (node instanceof ProcedureContract) {
       procedures.push({
         procedure: path,
         missingErrors: Object.keys(IMP_ERRORS).filter((code) => !(code in node['~orpc'].errorMap)),
@@ -39,7 +42,11 @@ test('it offers no token procedure beyond the known ones', () => {
 });
 
 test('it lets a token update change only its grantable list and its image ref prefix, and check generations', () => {
-  expect(Object.keys(impContract.tokens.update['~orpc'].inputSchema?.shape ?? {})).toStrictEqual([
+  const schema = findOnlySchema(impContract.tokens.update['~orpc'].inputSchemas, 'tokens.update');
+
+  invariant(schema instanceof z.ZodObject);
+
+  expect(Object.keys(schema.shape)).toStrictEqual([
     'name',
     'grantable',
     'imageRefPrefix',
@@ -48,18 +55,21 @@ test('it lets a token update change only its grantable list and its image ref pr
 });
 
 test('it refuses a token update that changes nothing', () => {
-  const result = impContract.tokens.update['~orpc'].inputSchema?.safeParse({ name: 'ci' });
+  const schema = findOnlySchema(impContract.tokens.update['~orpc'].inputSchemas, 'tokens.update');
 
-  expect(result?.error?.issues).toPartiallyContain({
+  invariant(schema instanceof z.ZodType);
+
+  expect(schema.safeParse({ name: 'ci' }).error?.issues).toPartiallyContain({
     path: [],
     message: 'must set grantable, imageRefPrefix or both',
   });
 });
 
 test('it takes a token update that only clears the image ref prefix', () => {
+  const schema = findOnlySchema(impContract.tokens.update['~orpc'].inputSchemas, 'tokens.update');
   const input = { name: 'ci', imageRefPrefix: null };
 
-  expect(impContract.tokens.update['~orpc'].inputSchema?.safeParse(input).data).toStrictEqual(
-    input,
-  );
+  invariant(schema instanceof z.ZodType);
+
+  expect(schema.safeParse(input).data).toStrictEqual(input);
 });

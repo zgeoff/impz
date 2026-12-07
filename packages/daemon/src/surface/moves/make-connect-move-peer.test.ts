@@ -123,6 +123,17 @@ test('it posts the offer as JSON to the offer route with the ticket', async () =
   ]);
 });
 
+test('it posts to the route of a target whose url ends in a query string', async () => {
+  const ctx = await setupTest();
+
+  const stub = ctx.startStub({ '/move/commit': { body: { isCommitted: true } } });
+  const peer = ctx.connect(`${stub.url}/?route=blue`);
+
+  await peer.commit();
+
+  expect(stub.received.map((request) => request.path)).toStrictEqual(['/move/commit']);
+});
+
 test('it reads the offer reply of a target on the contract', async () => {
   const ctx = await setupTest();
 
@@ -204,7 +215,6 @@ test('it names the status and the message of an error from a target on the contr
       body: {
         defined: false,
         code: 'CONFLICT',
-        status: 409,
         message: 'nothing to commit: the received copy is gone',
         error: 'nothing to commit: the received copy is gone',
       },
@@ -231,6 +241,60 @@ test('it names the status of an error with no body text', async () => {
   );
 });
 
+test('it names the status and the text of a plain-text error that a proxy answers', async () => {
+  const ctx = await setupTest();
+
+  const stub = ctx.startStub({
+    '/move/commit': { status: 502, text: 'upstream connect error' },
+  });
+
+  const peer = ctx.connect(stub.url);
+
+  expect(peer.commit()).rejects.toMatchObject({
+    message: 'commit: the target answered 502 upstream connect error',
+    cause: {
+      code: 'MOVE_PEER_ERROR',
+      message: 'upstream connect error',
+      cause: { response: { status: 502 } },
+    },
+  });
+});
+
+test('it names the status and the text of an error body that claims to be JSON and does not parse', async () => {
+  const ctx = await setupTest();
+
+  const stub = ctx.startStub({
+    '/move/commit': {
+      status: 502,
+      text: '{"error": ',
+      headers: { 'content-type': 'application/json' },
+    },
+  });
+
+  const peer = ctx.connect(stub.url);
+
+  expect(peer.commit()).rejects.toMatchObject({
+    message: 'commit: the target answered 502 {"error": ',
+    cause: {
+      code: 'MOVE_PEER_ERROR',
+      message: '{"error": ',
+      cause: { response: { status: 502 } },
+    },
+  });
+});
+
+test('it names the status of an error with an empty body', async () => {
+  const ctx = await setupTest();
+
+  const stub = ctx.startStub({ '/move/commit': { status: 502, text: '' } });
+  const peer = ctx.connect(stub.url);
+
+  expect(peer.commit()).rejects.toThrowWithMessage(
+    Error,
+    'commit: the target answered 502 with no error text',
+  );
+});
+
 test('it names the 404 of an older target that lacks the route', async () => {
   const ctx = await setupTest();
 
@@ -243,24 +307,50 @@ test('it names the 404 of an older target that lacks the route', async () => {
   );
 });
 
-test('it follows no redirect, so the ticket goes to no other host', async () => {
+test('it rejects a redirect with its status, and sends the ticket to no other host', async () => {
   const ctx = await setupTest();
 
   const other = ctx.startStub({ '/move/commit': { body: { isCommitted: true } } });
 
   const stub = ctx.startStub({
-    '/move/commit': { status: 307, body: {}, headers: { location: `${other.url}/move/commit` } },
+    '/move/commit': {
+      status: 307,
+      body: { isCommitted: true },
+      headers: { location: `${other.url}/move/commit` },
+    },
   });
 
   const peer = ctx.connect(stub.url);
 
-  const failure = await peer.commit().then(
+  const failure: unknown = await peer.commit().then(
     () => null,
     (error: unknown) => error,
   );
 
-  expect(failure).toBeInstanceOf(Error);
+  expect(failure).toMatchObject({
+    message: 'commit: the target answered 307 with a redirect that impd does not follow',
+  });
+
   expect(other.received).toStrictEqual([]);
+});
+
+test('it refuses an abort the target answers with a redirect', async () => {
+  const ctx = await setupTest();
+
+  const stub = ctx.startStub({
+    '/move/abort': {
+      status: 307,
+      body: { isCommitted: true },
+      headers: { location: 'http://other.test/move/abort' },
+    },
+  });
+
+  const peer = ctx.connect(stub.url);
+
+  expect(peer.abort()).rejects.toThrowWithMessage(
+    Error,
+    'abort: the target answered 307 with a redirect that impd does not follow',
+  );
 });
 
 test.each([
@@ -274,7 +364,6 @@ test.each([
     {
       defined: false,
       code: 'UNAUTHORIZED',
-      status: 401,
       message: 'unknown move ticket',
       error: 'unknown move ticket',
     },

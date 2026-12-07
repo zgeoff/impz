@@ -1,7 +1,7 @@
 import { createConnection } from 'node:net';
 import type { Socket } from 'node:net';
 import type { ImpState } from '@impz/api';
-import { ORPCError, openReverseForward, watchEvents } from '@impz/client';
+import { ORPCError, openReverseForward, readErrorStatus, watchEvents } from '@impz/client';
 import type {
   ReverseForward,
   ReverseForwardEnd,
@@ -70,7 +70,9 @@ function watchImpStates(
       try {
         await client.imps.get({ name }, { signal });
       } catch (error) {
-        if (error instanceof ORPCError && error.status >= 400 && error.status < 500) {
+        const status = error instanceof ORPCError ? readErrorStatus(error) : undefined;
+
+        if (status !== undefined && status >= 400 && status < 500) {
           throw error;
         }
       }

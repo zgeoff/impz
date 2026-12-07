@@ -1,4 +1,4 @@
-import { isContractProcedure } from '@orpc/contract';
+import { ProcedureContract } from '@orpc/contract';
 import * as z from 'zod';
 import { ProcedureAccessSchema } from '../schemas/procedure-access-schema';
 import type { ProcedureAccess } from '../schemas/procedure-access-schema';
@@ -14,7 +14,7 @@ export function collectProcedureAccess(router: object, prefix = ''): ProcedureAc
   return Object.entries(router).flatMap(([key, value]: [string, unknown]) => {
     const path = `${prefix}${key}`;
 
-    if (isContractProcedure(value)) {
+    if (value instanceof ProcedureContract) {
       const meta: unknown = value['~orpc'].meta;
       const parsed = MetaSchema.safeParse(meta);
 

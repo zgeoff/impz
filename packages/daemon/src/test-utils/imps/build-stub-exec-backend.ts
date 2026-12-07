@@ -70,7 +70,6 @@ function openOutcome(outcome: ExecStream | Error | undefined): Promise<ExecStrea
 
     return Promise.reject(
       new ImpdError('INVALID_STATE', {
-        status: refused.status,
         message: refused.message,
         data: { state: 'stopped', allowed: ['running'], coldBoots: [] },
       }),

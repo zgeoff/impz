@@ -10,6 +10,7 @@ import { ORPCError } from '@orpc/client';
 import { waitFor } from '@zgeoff/testing';
 import { http } from 'msw';
 import invariant from 'tiny-invariant';
+import { readErrorStatus } from '../connection/read-error-status';
 import { createImpClient } from '../create-imp-client';
 import { MissingFeatureError } from '../features/require-features';
 import { makeStubImpdWithoutFeature } from '../test-utils/make-stub-impd-without-feature';
@@ -68,7 +69,11 @@ test('it throws PAYLOAD_TOO_LARGE for a context over the limit impd keeps', asyn
   const building = client.createImage('big', context, { size: 1024 ** 3 + 1 });
 
   expect(building).rejects.toBeInstanceOf(ORPCError);
-  expect(building).rejects.toMatchObject({ code: 'PAYLOAD_TOO_LARGE', status: 413 });
+
+  expect(building).rejects.toMatchObject({
+    code: 'PAYLOAD_TOO_LARGE',
+    cause: { response: { status: 413 } },
+  });
 });
 
 test('it throws BAD_REQUEST for a Dockerfile outside the context', async () => {
@@ -82,7 +87,7 @@ test('it throws BAD_REQUEST for a Dockerfile outside the context', async () => {
 
   expect(
     client.createImage('web', new Blob(['tar']), { dockerfile: '../Dockerfile' }),
-  ).rejects.toMatchObject({ code: 'BAD_REQUEST', status: 400 });
+  ).rejects.toMatchObject({ code: 'BAD_REQUEST', cause: { response: { status: 400 } } });
 });
 
 test('it throws UNAUTHORIZED for a wrong token', async () => {
@@ -96,7 +101,7 @@ test('it throws UNAUTHORIZED for a wrong token', async () => {
 
   expect(client.createImage('web', new Blob(['tar']))).rejects.toMatchObject({
     code: 'UNAUTHORIZED',
-    status: 401,
+    cause: { response: { status: 401 } },
   });
 });
 
@@ -537,13 +542,19 @@ test('it throws the ORPCError that ends the stream', async () => {
   const client = createImpClient({ url: host.url, token: ctx.rootToken });
   const building = client.createImage('web', new Blob([tar]));
 
-  expect(building).rejects.toBeInstanceOf(ORPCError);
+  const failure: unknown = await building.then(
+    () => null,
+    (error: unknown) => error,
+  );
 
-  expect(building).rejects.toMatchObject({
+  expect(failure).toBeInstanceOf(ORPCError);
+
+  expect(failure).toMatchObject({
     code: 'BAD_REQUEST',
-    status: 400,
     message: expect.toInclude('the Dockerfile: no such file: note'),
   });
+
+  expect(readErrorStatus(failure)).toBe(400);
 });
 
 test('it stops waiting on the feature check when the caller aborts', async () => {
@@ -593,7 +604,7 @@ test('it throws INTERNAL_SERVER_ERROR with the status of an upload failure that 
 
   expect(outcome).toMatchObject({
     code: 'INTERNAL_SERVER_ERROR',
-    status: 502,
+    cause: { response: { status: 502 } },
     message: 'impd answered 502 to the build context upload',
   });
 });
@@ -623,7 +634,7 @@ test('it throws UNAUTHORIZED for an upload refused with a 401 that names no code
 
   expect(outcome).toMatchObject({
     code: 'UNAUTHORIZED',
-    status: 401,
+    cause: { response: { status: 401 } },
     message: 'impd answered 401 to the build context upload',
   });
 });

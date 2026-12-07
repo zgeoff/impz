@@ -9,6 +9,7 @@ import { ORPCError } from '@orpc/client';
 import { waitFor } from '@zgeoff/testing';
 import { claimFreePorts } from '@zgeoff/testing/process';
 import { HttpResponse, http } from 'msw';
+import { readErrorStatus } from './connection/read-error-status';
 import { createImpClient } from './create-imp-client';
 import { CLIENT_VERSION } from './features/check-server';
 import { makeStubImpdWithNewReason } from './test-utils/make-stub-impd-with-new-reason';
@@ -80,7 +81,111 @@ test('#createImpClient rejects a call with a wrong token as UNAUTHORIZED', async
 
   const client = createImpClient({ url: 'http://impd.test/', token: 'wrong' });
 
-  expect(client.system.info()).rejects.toMatchObject({ code: 'UNAUTHORIZED', status: 401 });
+  expect(client.system.info()).rejects.toMatchObject({
+    code: 'UNAUTHORIZED',
+    cause: { response: { status: 401 } },
+  });
+});
+
+test('#createImpClient names the plain 401 that impd answers outside oRPC UNAUTHORIZED, with its status', async () => {
+  network.use(
+    http.post('http://impd.test/rpc/system/info', () =>
+      HttpResponse.json({ error: 'unauthorized' }, { status: 401 }),
+    ),
+  );
+
+  const client = createImpClient({ url: 'http://impd.test/', token: 'wrong' });
+
+  const failure: unknown = await client.system.info().then(
+    () => null,
+    (error: unknown) => error,
+  );
+
+  expect(failure).toBeInstanceOf(ORPCError);
+  expect(failure).toMatchObject({ code: 'UNAUTHORIZED', defined: false });
+  expect(readErrorStatus(failure)).toBe(401);
+});
+
+test('#createImpClient calls the contract with the query string of the base url', async () => {
+  const received = mock<(url: string) => void>();
+
+  network.use(
+    http.post('http://impd.test/prefix/rpc/imps/list', (info) => {
+      received(info.request.url);
+
+      return HttpResponse.json({ json: [] });
+    }),
+  );
+
+  const client = createImpClient({
+    url: 'http://impd.test/prefix?route=blue',
+    token: 'root-token',
+  });
+
+  await client.imps.list();
+
+  expect(received).toHaveBeenCalledExactlyOnceWith(
+    'http://impd.test/prefix/rpc/imps/list?route=blue',
+  );
+});
+
+test('#createImpClient rejects a redirect with its status, and sends the token to no other host', async () => {
+  const redirected = mock<(authorization: string | null) => void>();
+
+  network.use(
+    http.post(
+      'http://impd.test/rpc/imps/list',
+      () =>
+        new HttpResponse(null, {
+          status: 307,
+          headers: { location: 'http://other.test/rpc/imps/list' },
+        }),
+    ),
+    http.post('http://other.test/rpc/imps/list', (info) => {
+      redirected(info.request.headers.get('authorization'));
+
+      return HttpResponse.json({ json: [] });
+    }),
+  );
+
+  const client = createImpClient({ url: 'http://impd.test/', token: 'root-token' });
+
+  const failure: unknown = await client.imps.list().then(
+    () => null,
+    (error: unknown) => error,
+  );
+
+  expect(failure).toMatchObject({
+    code: 'UNEXPECTED_ANSWER',
+    message: 'impd answered with 307',
+    cause: { response: { status: 307 } },
+  });
+
+  expect(redirected).not.toHaveBeenCalled();
+});
+
+test('#createImpClient rejects a redirect that a browser hides, in place of an empty output', async () => {
+  const hiddenRedirect = Object.defineProperties(new Response(null), {
+    type: { value: 'opaqueredirect' },
+    status: { value: 0 },
+  });
+
+  const client = createImpClient({
+    url: 'http://in-process.test',
+    token: 'root-token',
+    fetch: () => Promise.resolve(hiddenRedirect),
+  });
+
+  const failure: unknown = await client.imps.list().then(
+    () => null,
+    (error: unknown) => error,
+  );
+
+  expect(failure).toMatchObject({
+    code: 'UNEXPECTED_ANSWER',
+    message: 'impd answered with a redirect',
+    cause: { response: { status: 0 } },
+  });
 });
 
 test('#createImpClient rejects a procedure impd does not have as an unknown procedure', async () => {
@@ -105,14 +210,17 @@ test('#createImpClient rejects a procedure impd does not have as an unknown proc
   });
 });
 
-test('#createImpClient keeps impd’s NOT_FOUND for an imp it does not have', async () => {
+test('#createImpClient keeps the code, message, data and status of impd’s NOT_FOUND for an imp it does not have', async () => {
   const ctx = await setupTest();
 
   await ctx.startImpd();
 
   expect(ctx.client.imps.get({ name: 'ghost' })).rejects.toMatchObject({
+    defined: true,
     code: 'NOT_FOUND',
-    status: 404,
+    message: 'imp ghost not found',
+    data: { kind: 'imp', name: 'ghost' },
+    cause: { response: { status: 404 } },
   });
 });
 

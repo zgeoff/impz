@@ -42,7 +42,7 @@ test('#backups.run ends at its 24 hour deadline when impd sends no answer', asyn
     message: 'impd sent no answer to backups.run in 24 hours',
   });
 
-  await expect(ctx.origin.longGone).toResolve();
+  await ctx.origin.longGone;
 });
 
 test('#backups.restore ends at its 24 hour deadline when impd sends no answer', async () => {
@@ -247,7 +247,7 @@ test('#backups.run ends at its deadline in a runtime without AbortSignal.any', a
     message: 'impd sent no answer to backups.run in 24 hours',
   });
 
-  await expect(ctx.origin.longGone).toResolve();
+  await ctx.origin.longGone;
 });
 
 test('#backups.run ends when its caller aborts in a runtime without AbortSignal.any', async () => {
@@ -272,7 +272,7 @@ test('#backups.run ends when its caller aborts in a runtime without AbortSignal.
 
   expect(call).rejects.toMatchObject({ name: 'AbortError' });
 
-  await expect(ctx.origin.longGone).toResolve();
+  await ctx.origin.longGone;
 });
 
 test('#backups.run throws the error of a transport that throws at once, and stops its deadline', async () => {

@@ -1,4 +1,5 @@
 import { ORPCError } from '@orpc/client';
+import { readErrorStatus } from '../connection/read-error-status';
 import { MissingFeatureError, requireFeatures } from '../features/require-features';
 import type { FeatureNeeds, FeatureSource } from '../features/require-features';
 import type { ExecOutcome } from './open-exec-session';
@@ -14,11 +15,11 @@ export async function checkExecFeatures(
 
     return null;
   } catch (error) {
-    return buildRefusal(error);
+    return buildRefusal(error, readErrorStatus(error));
   }
 }
 
-function buildRefusal(error: unknown): ExecOutcome {
+function buildRefusal(error: unknown, status: number | undefined): ExecOutcome {
   if (error instanceof MissingFeatureError) {
     const detail = `this impd ${error.gap} and would ${error.outcome}`;
 
@@ -32,7 +33,7 @@ function buildRefusal(error: unknown): ExecOutcome {
 
   // Any answer from impd, or from a proxy in front of it, is an ORPCError;
   // no answer is a TypeError or a timeout.
-  if (error instanceof ORPCError && error.status === 401) {
+  if (error instanceof ORPCError && status === 401) {
     return { kind: 'unauthorized' };
   }
 
@@ -40,7 +41,7 @@ function buildRefusal(error: unknown): ExecOutcome {
     return {
       kind: 'failed',
       code: null,
-      message: `impd answered the feature check with ${String(error.status)}; nothing was started`,
+      message: `impd answered the feature check with ${String(status)}; nothing was started`,
     };
   }
 

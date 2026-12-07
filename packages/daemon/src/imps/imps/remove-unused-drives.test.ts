@@ -87,7 +87,7 @@ test('it keeps every imp through an agent upgrade, and asleep on the kept drive'
 
   expect(breaking).rejects.toMatchObject({
     code: 'INTERNAL_SERVER_ERROR',
-    status: 500,
+    cause: { response: { status: 500 } },
     message: 'Internal server error',
   });
 
@@ -482,7 +482,7 @@ test('it keeps the disk to a woken VM with the wrong agent that will not stop', 
 
   expect(waking).rejects.toMatchObject({
     code: 'INTERNAL_SERVER_ERROR',
-    status: 500,
+    cause: { response: { status: 500 } },
     message: 'Internal server error',
   });
 
