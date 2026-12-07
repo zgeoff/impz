@@ -95,28 +95,50 @@ test('it sends the call through a fetch the caller gives', async () => {
   expect(sent).toHaveBeenCalledExactlyOnceWith('/rpc/system/features');
 });
 
-test('it follows no redirect, so the token goes to no other host', async () => {
+test('it calls a procedure with the query string of the base url', async () => {
+  const received = mock<(url: string) => void>();
+
+  network.use(
+    http.post('http://impd.test/prefix/rpc/system/features', (info) => {
+      received(info.request.url);
+
+      return HttpResponse.json({ json: { version: '2.4.1', features: SYSTEM_FEATURES } });
+    }),
+  );
+
+  const rpc = createRpcClient({ url: 'http://impd.test/prefix?route=blue', token: 'root-token' });
+
+  await rpc.system.features();
+
+  expect(received).toHaveBeenCalledExactlyOnceWith(
+    'http://impd.test/prefix/rpc/system/features?route=blue',
+  );
+});
+
+test('it rejects a redirect with its status, and sends the token to no other host', async () => {
   const redirected = mock<(authorization: string | null) => void>();
 
   network.use(
-    http.post(
-      'http://impd.test/rpc/system/features',
-      () =>
-        new HttpResponse(null, {
-          status: 307,
-          headers: { location: 'http://other.test/rpc/system/features' },
-        }),
+    http.post('http://impd.test/rpc/system/features', () =>
+      HttpResponse.json(
+        { json: { version: '2.4.1', features: SYSTEM_FEATURES } },
+        { status: 307, headers: { location: 'http://other.test/rpc/system/features' } },
+      ),
     ),
     http.post('http://other.test/rpc/system/features', (info) => {
       redirected(info.request.headers.get('authorization'));
 
-      return HttpResponse.json({ json: {} });
+      return HttpResponse.json({ json: { version: '2.4.1', features: SYSTEM_FEATURES } });
     }),
   );
 
   const rpc = createRpcClient({ url: 'http://impd.test', token: 'root-token' });
 
-  await expect(rpc.system.features()).toReject();
+  await expect(rpc.system.features()).rejects.toMatchObject({
+    code: 'UNEXPECTED_ANSWER',
+    message: 'impd answered with 307',
+    cause: { response: { status: 307 } },
+  });
 
   expect(redirected).not.toHaveBeenCalled();
 });

@@ -39,7 +39,11 @@ export function makeConnectMovePeer(deps: PeerDeps): ConnectMovePeer {
 
     const link = new OpenAPILink(movePeerContract, {
       origin: target.peer,
-      fetch: (url, init) => sendLinkRequest(new Request(url, init)),
+      fetch: async (url, init) => {
+        const answer = await sendLinkRequest(new Request(url, init));
+
+        return readPeerAnswer(answer);
+      },
       errorResponseBodyDecoder: decodePeerError,
 
       // The output schemas default each field an older target leaves out.
@@ -76,34 +80,72 @@ export function makeConnectMovePeer(deps: PeerDeps): ConnectMovePeer {
   };
 }
 
+// The link reads an answer below 400 as the call's reply, so a redirect that impd did not follow
+// would pass for one. It reads an error body by its content type: text that is no JSON reaches
+// the decoder as a file, and JSON that does not parse fails before the decoder runs.
+async function readPeerAnswer(answer: Response): Promise<Response> {
+  if (answer.status < 300) {
+    return answer;
+  }
+
+  if (answer.status < 400) {
+    await answer.body?.cancel();
+
+    throw buildPeerError(answer.status, { message: 'with a redirect that impd does not follow' });
+  }
+
+  const text = await answer.text();
+
+  return Response.json(parseErrorBody(text), { status: answer.status });
+}
+
+interface PeerErrorDetail {
+  readonly message: string;
+  readonly data?: unknown;
+}
+
+function buildPeerError(status: number, detail: Readonly<PeerErrorDetail>): Error {
+  const response = { status, headers: {}, body: undefined };
+
+  return new ORPCError('MOVE_PEER_ERROR', {
+    message: detail.message,
+    data: detail.data,
+    cause: new ResponseError({ response }),
+  });
+}
+
+function parseErrorBody(text: string): unknown {
+  try {
+    const body: unknown = JSON.parse(text);
+
+    return body;
+  } catch {
+    return text;
+  }
+}
+
 const PeerErrorBodySchema = z.looseObject({ error: z.string().optional() });
 
 // impd's error body holds the oRPC error and, under `error`, its text. Any other error body, such
 // as one a proxy wrote, becomes an error that keeps the answer's status and text.
 function decodePeerError(body: unknown, answer: Readonly<{ status: number }>): Error {
-  const response = { status: answer.status, headers: {}, body };
-
-  const cause = new ResponseError({ response });
-
   const parsed = PeerErrorBodySchema.safeParse(body);
 
   if (!parsed.success) {
     const text = typeof body === 'string' && body !== '' ? body : 'with no error text';
 
-    return new ORPCError('MOVE_PEER_ERROR', { message: text, cause });
+    return buildPeerError(answer.status, { message: text });
   }
 
   const { error: text, ...rest } = parsed.data;
 
   if (isORPCErrorJson(rest)) {
-    return createORPCErrorFromJson(rest, { cause });
+    const response = { status: answer.status, headers: {}, body };
+
+    return createORPCErrorFromJson(rest, { cause: new ResponseError({ response }) });
   }
 
-  return new ORPCError('MOVE_PEER_ERROR', {
-    message: text ?? 'with no error text',
-    data: rest,
-    cause,
-  });
+  return buildPeerError(answer.status, { message: text ?? 'with no error text', data: rest });
 }
 
 async function withPeerError<T>(procedure: string, call: () => Promise<T>): Promise<T> {

@@ -7,6 +7,7 @@ import type { RouterContractClient } from '@orpc/contract';
 import { buildLinkTarget } from './build-link-target';
 import { buildStatusError } from './build-status-error';
 import { nameRefusals } from './name-refusals';
+import { requireNoRedirect } from './require-no-redirect';
 
 export type RpcClient = RouterContractClient<ImpContract>;
 
@@ -28,6 +29,8 @@ export function createRpcClient(options: Readonly<RpcClientOptions>): RpcClient 
     const response = await (customFetch === undefined
       ? fetch(url, init)
       : customFetch(new Request(url, init)));
+
+    await requireNoRedirect(response);
 
     if (response.ok || isJson(response.headers.get('content-type'))) {
       return response;

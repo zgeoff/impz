@@ -106,28 +106,55 @@ test('#createImpClient names the plain 401 that impd answers outside oRPC UNAUTH
   expect(readErrorStatus(failure)).toBe(401);
 });
 
-test('#createImpClient follows no redirect, so the token goes to no other host', async () => {
+test('#createImpClient calls the contract with the query string of the base url', async () => {
+  const received = mock<(url: string) => void>();
+
+  network.use(
+    http.post('http://impd.test/prefix/rpc/imps/list', (info) => {
+      received(info.request.url);
+
+      return HttpResponse.json({ json: [] });
+    }),
+  );
+
+  const client = createImpClient({
+    url: 'http://impd.test/prefix?route=blue',
+    token: 'root-token',
+  });
+
+  await client.imps.list();
+
+  expect(received).toHaveBeenCalledExactlyOnceWith(
+    'http://impd.test/prefix/rpc/imps/list?route=blue',
+  );
+});
+
+test('#createImpClient rejects a redirect with its status, and sends the token to no other host', async () => {
   const redirected = mock<(authorization: string | null) => void>();
 
   network.use(
     http.post(
-      'http://impd.test/rpc/system/info',
+      'http://impd.test/rpc/imps/list',
       () =>
         new HttpResponse(null, {
           status: 307,
-          headers: { location: 'http://other.test/rpc/system/info' },
+          headers: { location: 'http://other.test/rpc/imps/list' },
         }),
     ),
-    http.post('http://other.test/rpc/system/info', (info) => {
+    http.post('http://other.test/rpc/imps/list', (info) => {
       redirected(info.request.headers.get('authorization'));
 
-      return HttpResponse.json({ json: {} });
+      return HttpResponse.json({ json: [] });
     }),
   );
 
   const client = createImpClient({ url: 'http://impd.test/', token: 'root-token' });
 
-  await Promise.allSettled([client.system.info()]);
+  await expect(client.imps.list()).rejects.toMatchObject({
+    code: 'UNEXPECTED_ANSWER',
+    message: 'impd answered with 307',
+    cause: { response: { status: 307 } },
+  });
 
   expect(redirected).not.toHaveBeenCalled();
 });

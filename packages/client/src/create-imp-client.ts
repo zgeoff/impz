@@ -6,6 +6,7 @@ import type { RPCLinkOptions } from '@orpc/client/fetch';
 import type { RouterContractClient } from '@orpc/contract';
 import { buildLinkTarget } from './connection/build-link-target';
 import { nameRefusals } from './connection/name-refusals';
+import { requireNoRedirect } from './connection/require-no-redirect';
 import { LONG_CALL_DEADLINES_MS, sendLongCall } from './connection/send-long-call';
 import type { StartTimer } from './connection/send-long-call';
 import { UnknownProcedureError } from './connection/unknown-procedure-error';
@@ -87,6 +88,8 @@ export function createImpClient(options: Readonly<ImpClientOptions>): ImpClient 
           });
 
     const response = await sent;
+
+    await requireNoRedirect(response);
 
     if (isUnknownProcedure(response.status, response.headers.get('content-type'))) {
       await response.body?.cancel();

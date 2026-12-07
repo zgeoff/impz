@@ -1,5 +1,6 @@
 import { expect, jest, onTestFinished, test } from 'bun:test';
 import type { ImpContract, ImpEvent } from '@impz/api';
+import { createImpClient, watchEvents } from '@impz/client';
 import { appendEvent, pruneEvents } from '@impz/durable';
 import { startTestImpd } from '@impz/testing/stand-in/start-test-impd';
 import { createORPCClient } from '@orpc/client';
@@ -571,6 +572,133 @@ test('it sends a stream that resumes across an impd restart every event it misse
   controller.abort();
 
   expect(received.map((event) => event.seq)).toStrictEqual(missed.events.map((event) => event.seq));
+});
+
+test('it sends a watch that reconnects after its stream drops every event it missed, and none it read before', async () => {
+  const ctx = await setupTest();
+
+  await ctx.createTestImage('ubuntu');
+  await ctx.client.imps.create({ name: 'dev' });
+
+  const link = { drop: new AbortController(), held: Promise.resolve() };
+
+  const client = createImpClient({
+    url: 'http://impd.test',
+    token: 'root-token',
+    fetch: async (request) => {
+      await link.held;
+
+      const response = await ctx.impd.api.app.handle(request);
+
+      const drop = new AbortController();
+
+      link.drop = drop;
+
+      invariant(response.body);
+
+      return new Response(
+        response.body.pipeThrough(new TransformStream(), { signal: drop.signal }),
+        response,
+      );
+    },
+  });
+
+  const controller = new AbortController();
+
+  onTestFinished(() => {
+    controller.abort();
+  });
+
+  const received: ImpEvent[] = [];
+  const cursors: unknown[] = [];
+
+  const watching = watchEvents(client, {
+    onEvent: (event) => {
+      received.push(event);
+    },
+    onOpen: (_attempt, cursor) => {
+      cursors.push(cursor);
+    },
+    signal: controller.signal,
+    reconnect: { delayMs: 1 },
+  });
+
+  // the stream reads from the head it takes as it opens, which the snapshot shows it has done
+  await waitFor(() => {
+    expect(received).toHaveLength(1);
+  });
+
+  await ctx.impd.imps.events.write(
+    {
+      ev: 'GovernorDecision',
+      impId: null,
+      decision: 'admitted',
+      name: 'read',
+      trigger: 'wake',
+      usedMib: 512,
+      budgetMib: 4096,
+    },
+    ctx.now(),
+  );
+
+  const read = await waitFor(() => {
+    expect(received).toHaveLength(2);
+
+    return received[1];
+  });
+
+  invariant(read);
+
+  const logged = Promise.withResolvers<void>();
+
+  link.held = logged.promise;
+
+  link.drop.abort();
+
+  await ctx.impd.imps.events.write(
+    {
+      ev: 'GovernorDecision',
+      impId: null,
+      decision: 'admitted',
+      name: 'missed-first',
+      trigger: 'wake',
+      usedMib: 512,
+      budgetMib: 4096,
+    },
+    ctx.now(),
+  );
+
+  await ctx.impd.imps.events.write(
+    {
+      ev: 'GovernorDecision',
+      impId: null,
+      decision: 'admitted',
+      name: 'missed-second',
+      trigger: 'wake',
+      usedMib: 512,
+      budgetMib: 4096,
+    },
+    ctx.now(),
+  );
+
+  logged.resolve();
+
+  await waitFor(() => {
+    expect(received).toHaveLength(4);
+  });
+
+  controller.abort();
+
+  await watching;
+
+  expect(received.map((event) => ('name' in event ? event.name : event.ev))).toStrictEqual([
+    'ImpAdded',
+    'read',
+    'missed-first',
+    'missed-second',
+  ]);
+
+  expect(cursors).toStrictEqual([{}, { after: read.seq, logId: read.logId }]);
 });
 
 test('it lists the snapshot at the head for a reader with no cursor', async () => {

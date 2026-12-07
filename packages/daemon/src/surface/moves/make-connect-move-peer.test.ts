@@ -175,6 +175,54 @@ test('it names the status of an error with no body text', () => {
   );
 });
 
+test('it names the status and the text of a plain-text error that a proxy answers', () => {
+  const stub = startStubMovePeer({
+    '/move/commit': { status: 502, text: 'upstream connect error' },
+  });
+
+  const peer = makeConnectMovePeer({})({ peer: stub.url, ticket: 'ticket-id.ticket-secret' });
+
+  expect(peer.commit()).rejects.toMatchObject({
+    message: 'commit: the target answered 502 upstream connect error',
+    cause: {
+      code: 'MOVE_PEER_ERROR',
+      message: 'upstream connect error',
+      cause: { response: { status: 502 } },
+    },
+  });
+});
+
+test('it names the status and the text of an error body that claims to be JSON and does not parse', () => {
+  const stub = startStubMovePeer({
+    '/move/commit': {
+      status: 502,
+      text: '{"error": ',
+      headers: { 'content-type': 'application/json' },
+    },
+  });
+
+  const peer = makeConnectMovePeer({})({ peer: stub.url, ticket: 'ticket-id.ticket-secret' });
+
+  expect(peer.commit()).rejects.toMatchObject({
+    message: 'commit: the target answered 502 {"error": ',
+    cause: {
+      code: 'MOVE_PEER_ERROR',
+      message: '{"error": ',
+      cause: { response: { status: 502 } },
+    },
+  });
+});
+
+test('it names the status of an error with an empty body', () => {
+  const stub = startStubMovePeer({ '/move/commit': { status: 502, text: '' } });
+  const peer = makeConnectMovePeer({})({ peer: stub.url, ticket: 'ticket-id.ticket-secret' });
+
+  expect(peer.commit()).rejects.toThrowWithMessage(
+    Error,
+    'commit: the target answered 502 with no error text',
+  );
+});
+
 test('it names the 404 of an older target that lacks the route', () => {
   const stub = startStubMovePeer({});
   const peer = makeConnectMovePeer({})({ peer: stub.url, ticket: 'ticket-id.ticket-secret' });
@@ -185,22 +233,42 @@ test('it names the 404 of an older target that lacks the route', () => {
   );
 });
 
-test('it follows no redirect, so the ticket goes to no other host', async () => {
+test('it rejects a redirect with its status, and sends the ticket to no other host', async () => {
   const other = startStubMovePeer({ '/move/commit': { body: { isCommitted: true } } });
 
   const stub = startStubMovePeer({
-    '/move/commit': { status: 307, body: {}, headers: { location: `${other.url}/move/commit` } },
+    '/move/commit': {
+      status: 307,
+      body: { isCommitted: true },
+      headers: { location: `${other.url}/move/commit` },
+    },
   });
 
   const peer = makeConnectMovePeer({})({ peer: stub.url, ticket: 'ticket-id.ticket-secret' });
 
-  const failure = await peer.commit().then(
-    () => null,
-    (error: unknown) => error,
+  await expect(peer.commit()).rejects.toThrowWithMessage(
+    Error,
+    'commit: the target answered 307 with a redirect that impd does not follow',
   );
 
-  expect(failure).toBeInstanceOf(Error);
   expect(other.received).toStrictEqual([]);
+});
+
+test('it refuses an abort the target answers with a redirect', () => {
+  const stub = startStubMovePeer({
+    '/move/abort': {
+      status: 307,
+      body: { isCommitted: true },
+      headers: { location: 'http://other.test/move/abort' },
+    },
+  });
+
+  const peer = makeConnectMovePeer({})({ peer: stub.url, ticket: 'ticket-id.ticket-secret' });
+
+  expect(peer.abort()).rejects.toThrowWithMessage(
+    Error,
+    'abort: the target answered 307 with a redirect that impd does not follow',
+  );
 });
 
 test.each([

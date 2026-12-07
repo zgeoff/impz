@@ -1,11 +1,19 @@
 import { onTestFinished } from 'bun:test';
 import { claimFreePorts } from '@zgeoff/testing/process';
 
-interface StubPeerAnswer {
+interface StubPeerJsonAnswer {
   readonly status?: number;
   readonly body: unknown;
   readonly headers?: Readonly<Record<string, string>>;
 }
+
+interface StubPeerTextAnswer {
+  readonly status?: number;
+  readonly text: string;
+  readonly headers?: Readonly<Record<string, string>>;
+}
+
+type StubPeerAnswer = StubPeerJsonAnswer | StubPeerTextAnswer;
 
 interface ReceivedPeerRequest {
   readonly method: string;
@@ -17,6 +25,7 @@ interface ReceivedPeerRequest {
 
 // A move target of any version, older ones included: each path answers with a
 // fixed status and body, and a path left out answers 404 as an older target does.
+// A body given as `text` goes out as it is, as a proxy in front of a target writes one.
 export function startStubMovePeer(answers: Readonly<Record<string, StubPeerAnswer>>) {
   const received: ReceivedPeerRequest[] = [];
 
@@ -37,10 +46,9 @@ export function startStubMovePeer(answers: Readonly<Record<string, StubPeerAnswe
       return Response.json({ error: 'not found' }, { status: 404 });
     }
 
-    return Response.json(answer.body, {
-      status: answer.status ?? 200,
-      headers: { ...answer.headers },
-    });
+    const init = { status: answer.status ?? 200, headers: { ...answer.headers } };
+
+    return 'text' in answer ? new Response(answer.text, init) : Response.json(answer.body, init);
   };
 
   const ports = claimFreePorts(1);
